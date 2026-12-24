@@ -117,7 +117,10 @@ export interface FakeRun {
   asked?: Record<string, unknown>[];
   /** A waiting run's questions (AU-247), as the server's run view gives them; answering one marks it answered. */
   asks?: Record<string, unknown>[];
-  /** What it is once its last question is answered and it goes on: a moment later, as the server's (AU-203). */
+  /**
+   * What it is once its last question is answered and it goes on: a moment later, as the server's (AU-203). One with no
+   * question goes on at its hour (`until`, AU-119), or once the one it called was answered (AU-112).
+   */
   goesOn?: Partial<FakeRun>;
 }
 
@@ -2043,6 +2046,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       /** The runs whose `sets` are in the page already. */
       const putIn = new Set<string>();
       const runViewOf = (a: AutoHere, r: AutoHere["runs"][number]) => {
+        if (r.state === "waiting" && !r.asks && r.goesOn && (r.until ?? 0) <= Date.now())
+          Object.assign(r, r.goesOn);
         const now = runState(a, r);
         // Ended, its «Poner valor» has put what it puts: the page is another version (AU-134).
         const page = now.done && r.sets ? pageList.find((p) => p.id === r.page?.page) : undefined;
@@ -2504,7 +2509,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const left = (fr.asks ?? []).some((x) =>
               (x as { questions: { answered?: boolean }[] }).questions.some((y) => !y.answered),
             );
-            if (!left) setTimeout(() => Object.assign(fr, fr.goesOn), 600);
+            if (!left)
+              setTimeout(() => {
+                Object.assign(fr, fr.goesOn);
+                // The one that called it, whose run's name begins its own, a moment after.
+                for (const other of autos)
+                  for (const r of other.runs)
+                    if (fr.id.startsWith(`${r.id}.`)) r.until = Date.now() + 300;
+              }, 600);
             return [200, JSON.stringify({ run: fr.id })];
           }
           // «Reintentar» (AU-100): another run with its trigger and fields, by the version that runs now; with `undo`,
@@ -2540,6 +2552,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 200,
                 JSON.stringify({ refused: "changed", row: "r_01jfila", title: fr.changed }),
               ];
+            // One that waits is stopped, whether or not it saved anything (AU-203).
+            if (fr.state === "waiting") {
+              fr.state = "cancelled";
+              delete fr.until;
+              return [200, JSON.stringify({ run: runSummary(a, fr) })];
+            }
             if (!runViewOf(a, fr).undoable) return [200, '{"refused":"nothing"}'];
             fr.undone = Date.now();
             return [200, JSON.stringify({ run: runSummary(a, fr) })];

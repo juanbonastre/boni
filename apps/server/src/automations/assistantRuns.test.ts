@@ -465,6 +465,26 @@ describe("AU-142 · what is refused or left over", () => {
     expect(runs(a.id)[0]).toMatchObject({ state: "cancelled" });
   });
 
+  it("AU-142 · AU-18 · while an automation that it called goes on, the turn is not undone: what is saved next would stay", async () => {
+    const b = his([
+      ["Inicio", "manual", { startFrom: ["automation"], fields: [] }],
+      WAIT,
+      SAY("Sí"),
+    ]);
+    const a = his([OPEN(), ["Llamar", "call", { automation: b.id, fields: [] }]]);
+    const t = await at.yes(await at.turn("ejecútala", [run(a.id)]));
+    const called = `${runs(a.id)[0]?.id}.1`;
+    const undo = () => at.send("POST", `/api/agent/runs/${t.run}/undo`);
+    at.store.journal.resumeAutomationRun(called);
+    expect(at.store.journal.automationRun(called)?.state).toBe("running");
+    expect(await undo()).toMatchObject({ status: 409, body: { error: "cannot-undo" } });
+    expect(runs(a.id)[0]?.state).toBe("waiting");
+    const w = at.store.journal.automationWait(called);
+    at.store.journal.waitAutomationRunAgain(called, w?.execution ?? "");
+    expect(await undo()).toMatchObject({ status: 200 });
+    expect([a, b].map((x) => runs(x.id)[0]?.state)).toEqual(["cancelled", "cancelled"]);
+  });
+
   it("AU-142 · what it asks for and the plan gave no value is on the card, as empty; and the assistant is told of 60 at most, first those it may run", async () => {
     const asks = [
       { key: "mes", name: "Mes", type: "text" },

@@ -130,43 +130,68 @@ const writing = () =>
     "textarea, [contenteditable='true'], input:not([type='checkbox'], [type='radio'])",
   ) === true;
 
-/** The runs he started that open a page and wait for his answer first, with where he was and the page they came from. */
-const toOpen = new Map<
-  string,
-  {
-    automation: string;
-    from: string;
-    by: string /** Followed already. */;
-    on?: true /** Answered again. */;
-    more?: true;
-  }
->();
+/** A run he started that opens a page and waits first, for his answer, for its hour or for another automation. */
+interface ToOpen {
+  automation: string;
+  /** Where he was, and the page it came from. */
+  from: string;
+  by: string;
+  /** When this app began to wait for it. */
+  since: number;
+  /** Looked at again at its hour. */
+  timer?: ReturnType<typeof setTimeout>;
+  /** Followed already. */
+  on?: true;
+  /** Answered again. */
+  more?: true;
+}
+const toOpen = new Map<string, ToOpen>();
 /** How long a run just answered is waited for before it is let go: its turn may be behind another's, with a model. */
 const TURN_MS = 10 * 60_000;
+/** The longest a timer takes (24 days); a wait may be of 30. */
+const TIMER_MS = 2 ** 31 - 1;
+/** How long after the hour of the one it called a run says it waits (the server's), and how often it is looked at then. */
+const CALLER_MS = 60_000;
+const LOOK_MS = 5_000;
+/** Whether a waiting run has a question of its own left: those go on when he answers, not at an hour. */
+const left = (v: RunView) => v.asks.some((a) => a.questions.some((q) => !q.answered));
 /**
  * He answered a question of `run`, in the Bandeja or in «Ejecuciones»: one that opens a page at its end (AU-134) is
- * followed again, and opens it, or offers it where he is now (task 258). Any other run is not followed.
+ * followed again, and opens it, or offers it where he is now (task 258). So is the one that called it, however deep: its
+ * run's name begins the called one's (AU-112). Any other run is not followed.
  */
 export async function runAnswered(run: string): Promise<void> {
-  const w = toOpen.get(run);
-  if (!w) return;
-  w.more = true;
-  if (w.on) return;
+  for (const [key, w] of [...toOpen])
+    if (run === key || run.startsWith(`${key}.`)) {
+      w.more = true;
+      await goesOn(key, w);
+    }
+}
+/** A run that waited goes on: followed until it ends, or waits again for something that takes its time. */
+async function goesOn(run: string, w: ToOpen): Promise<void> {
+  if (w.on || toOpen.get(run) !== w) return;
   w.on = true;
+  clearTimeout(w.timer);
   try {
     // It goes on after its last answer, when its turn comes: until then it says it waits, with nothing left to answer.
-    const left = (v: RunView) => v.asks.some((a) => a.questions.some((q) => !q.answered));
+    let answered = false;
     const until = Date.now() + TURN_MS;
     let view: RunView | null;
     for (let wait = 250; ; wait = Math.min(wait * 1.5, 5_000)) {
+      if (w.more) answered = true;
       delete w.more;
       view = await followed(w.automation, run, wait);
       if (view?.run.state !== "waiting" || Date.now() > until) break;
-      if (left(view) && !w.more) break;
+      if (w.more) continue;
+      // It waits for his answer, or for an hour still to come.
+      if (left(view) || (!answered && (view.run.until ?? 0) > Date.now())) break;
     }
-    if (view) await showDone(w.by, view);
+    // Still waiting for another, it is looked at again soon: the page is not asked for all it shows each time.
+    if (view && (answered || view.run.state !== "waiting")) await showDone(w.by, view);
     toOpen.delete(run);
-    if (view) opens(view, w.from, w.by);
+    // After a long wait he is at something else, though nothing on the screen moved: offered, never put before him.
+    const long = !answered && Date.now() - w.since > TURN_MS;
+    if (view) opens(view, long ? "" : w.from, w.by, w.since);
     // Another of its questions, answered as this one was looked at.
     if (w.more) await runAnswered(run);
   } catch {
@@ -182,9 +207,21 @@ let openedByRun: string | null = null;
  * «Abrir página» of a run he started (AU-134): its last one, in front of him if he is still where he started it and is
  * not writing; anywhere else, offered. One that failed after it opens nothing. False when it has none.
  */
-function opens(view: RunView, from: string, by: string): boolean {
-  if (view.run.state === "waiting" && view.automation?.steps.some((s) => openedBy(s)))
-    toOpen.set(view.run.id, { automation: view.run.automation, from, by });
+function opens(view: RunView, from: string, by: string, since = Date.now()): boolean {
+  if (view.run.state === "waiting" && view.automation?.steps.some((s) => openedBy(s))) {
+    const w: ToOpen = { automation: view.run.automation, from, by, since };
+    toOpen.set(view.run.id, w);
+    // Its hour: the server goes on with it within the minute after (AU-119). One that waits for another says an hour a
+    // minute after that one's, and goes on as soon as it ends: looked at from then on, every few seconds.
+    if (!left(view)) {
+      const at = view.run.until ?? 0;
+      const ms =
+        view.run.line?.waits === "automation"
+          ? Math.max(at - CALLER_MS - Date.now(), LOOK_MS)
+          : Math.max(at - Date.now(), 0) + 1_000;
+      w.timer = setTimeout(() => void goesOn(view.run.id, w), Math.min(ms, TIMER_MS));
+    }
+  }
   const done = Object.values(view.steps).flatMap((s) =>
     s.pageOpen?.open ? [s.pageOpen.page] : [],
   );

@@ -2413,7 +2413,12 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   con su propio «Sí», sus «Preguntar» y sus topes: quien llama no le presta permisos, y «Lo que podrá hacer» de «Publicar»
   dice «Llama a «Revisar un mes», que hace lo suyo con su propio permiso». Se ve en «Ejecuciones» de las dos: la de la
   otra dice «La llamó «Cerrar el mes»», con «Ver esa ejecución», y la SALIDA del paso, «Llamó a «Revisar un mes»» con sus
-  ejecuciones. «Deshacer lo que hizo» de la que llamó deshace también lo de las que llamó, todo o nada.
+  ejecuciones. «Deshacer lo que hizo» de la que llamó deshace también lo de las que llamó, todo o nada; mientras una de
+  ellas corre no se deshace ni se reintenta la que llamó, porque lo que guardase después se quedaría (tarea 261).
+  - **Desde el chat de una página** (A-46) la otra tampoco guarda nada sola: sus «Sí», y los de las que ella llame, se leen
+    como «Preguntar», también después de una espera (tarea 261).
+  - **«Reintentos»** del paso repite la llamada solo si la que falló no dejó nada hecho: ni filas, ni una propuesta, ni un
+    aviso, ni una pregunta. Una que él canceló no se vuelve a llamar (tarea 261).
   - **La lista** del paso enseña solo las que se pueden llamar: publicadas, con «Otras automatizaciones» en «La pueden
     iniciar», que no vuelvan a esta ni pasen de tres. Sus «Campos que pide» salen por su nombre, y cada valor llega como
     el campo lo toma: un importe da su número, un instante guardado como texto su momento. Lo que no es de su tipo, o una
@@ -2423,7 +2428,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **«Devolver»** da las filas que le llegan. Si la otra no tiene, siguen las filas de quien llama.
   - **Si la otra espera** (un «Preguntar», un «Esperar» o una llamada suya que espera), quien llama queda «Esperando a otra
     automatización» y sigue con sus filas cuando acaba, también después de un reinicio. Cancelar la que
-    llama cancela la llamada; si se cancela la llamada, el paso que la llamó falla y lo dice.
+    llama cancela la llamada; si se cancela la llamada, el paso que la llamó falla y lo dice, también cuando la que llama
+    aún corría sus otros pasos.
   - **Al llamar se mira todo otra vez**, porque pudo cambiar desde que se publicó: eliminada, apagada, cerrada a otras,
     con otros campos o en un ciclo que trajo una recuperada, el paso falla y dice cuál de ellas. «Si falla» decide como en
     cualquier paso, y la ejecución de la que falló queda enlazada.
@@ -2509,14 +2515,18 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   En el primer PR de la F18 (tarea 88, 2026-12-24):
   - **«Esperar»** pide «Cuánto»: «Durante un tiempo» (minutos, horas o días) o «Hasta una hora», con su «Día» si se
     quiere; sin día, la próxima vez que sea esa hora. Como mucho 30 días, y lo dice debajo; un día fijo más lejano
-    falla al llegar al paso, porque depende de cuándo corra. Una hora que ya pasó no
-    espera. Se reanuda en el minuto siguiente a su hora. Es la espera de «Preguntar» (AU-203), con sus reglas: 20 ejecuciones
+    falla al llegar al paso, porque depende de cuándo corra, y un día que no existe (31 de noviembre) también. Una hora que
+    ya pasó no espera. Se reanuda en el minuto siguiente a su hora. Es la espera de «Preguntar» (AU-203), con sus reglas: 20 ejecuciones
     esperando por automatización, la cola de la cuenta sigue con otras, y apagarla o eliminarla la cancela. «Ejecuciones»
     dice «Esperando · hasta …»; «Probar» no espera y dice hasta cuándo lo haría. En el chat de una página, el turno dice
-    «En espera: la respuesta saldrá aquí».
+    «En espera: la respuesta saldrá aquí». Una que espera sin haber guardado nada tiene «Cancelar la espera» en su barra;
+    «Reintentar» una que espera la cancela, para que lo que queda no se haga dos veces; una llamada que espera no se
+    reintenta mientras la que la llamó espera por ella (tarea 261).
   - **«Por tandas»** pide «Filas por tanda» (10 al ponerlo, 1.000 como mucho). Lo que cuelga de él corre después de lo
     demás, una vez por grupo; cada vez cuenta para el límite de «Pasos», que sale en «Ajustes» cuando hay uno. Un grupo
-    que falla para los siguientes, y lo que hicieron los de antes queda y se deshace con la ejecución.
+    que falla para los siguientes, y lo que hicieron los de antes queda y se deshace con la ejecución. Si a un paso de
+    dentro le llegan además filas de fuera por la misma entrada, pasan una vez, con el primer grupo; una entrada que solo
+    recibe de fuera («Combinar») las tiene en todos (tarea 261).
   - Dentro de «Por tandas» **nada espera** («Preguntar», «Esperar», una llamada que puede esperar): no se publica, y si la
     otra empezó a esperar después, el paso falla. Una tanda dentro de otra vale; dos que se cruzan sin estar una dentro de
     otra, no. «Mostrar en un bloque» dentro enseña lo del último grupo.
@@ -3184,8 +3194,10 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **Errores**: una página que ya no está es un problema al publicar, y un fallo del paso si se quita después.
   - **Conflicto**: si mientras tanto él se fue a otro sitio, o está escribiendo, no se le quita de delante: un aviso dice
     «Página preparada: «Detalle»», con «Abrir». La que antes pregunta algo la abre, o la ofrece, cuando él contesta, en la
-    Bandeja o en «Ejecuciones», mientras siga abierta la app en la que la inició (tarea 258). Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre
-    nada, y su paso dice qué página era, con un enlace.
+    Bandeja o en «Ejecuciones», mientras siga abierta la app en la que la inició (tarea 258). La que espera su hora, o a otra
+    automatización que espera o le pregunta, también, al seguir; si esperó más de diez minutos, la ofrece y no la abre
+    (tarea 261). Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre nada, y su paso dice qué
+    página era, con un enlace. La página que abra la otra, la que se llamó, tampoco se abre sola.
   - **Vacío**: sin filas el paso no corre y no abre nada, como todo paso.
   - **«Probar»** no abre nada: el paso dice «Abriría «Detalle»».
   - **Móvil**: abre igual; el paso se ve y no se cambia (AU-74).

@@ -900,7 +900,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   its fields, by their names, each with «{ }»; one it no longer asks for says so with «Borrar». A limit is a muted line
   under its field («Como mucho, 30 días»). SALIDA says what was called, how many times and a link to each run; the run
   called says who called it on its third line, with «Ver esa ejecución» in its bar. A run that waits says for what:
-  «Esperando · hasta …», «Esperando a otra automatización». A server from before offers none of these steps.
+  «Esperando · hasta …», «Esperando a otra automatización». One that saved nothing has «Cancelar la espera» in its bar,
+  where another has «Deshacer lo que hizo»; its notice is «Espera cancelada», or «Ya no esperaba» when it went on meanwhile
+  (task 261). A server from before offers none of these steps.
 - **An automation the assistant runs** (task 88, F18, AU-142, D-87; `components/Chat.tsx`). «La pueden iniciar» has «El
   asistente» as its third box. Its card in the conversation is the confirmation of always: «¿Ejecutar automatización?», the
   first row «Automatización» with its name alone (never its id), then each field by its own name, a row by its title. The

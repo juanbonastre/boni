@@ -377,6 +377,15 @@ describe("«Esperar» (AU-119)", () => {
     expect(await until({ at: "08:00", day: "2026-11-01" })).toBeUndefined();
   });
 
+  it("AU-119 · a day that does not exist fails its step: it is not the one some days later", async () => {
+    const e = await runRows(wait({ how: "until", at: "08:00", day: "2026-11-31" }), listed(1), {
+      people: people(),
+      clock: clock(start),
+    });
+    expect(e.state).toBe("failed");
+    expect(e.error?.failure).toMatchObject({ code: "wait.value", param: "day" });
+  });
+
   it("AU-119 · thirty days at most: written, it is not published; calculated, its step fails", async () => {
     const said = (amount: number, unit: string) =>
       validate(wait({ amount, unit }).automation, { collection: () => undefined }).map(
@@ -443,6 +452,49 @@ describe("«Por tandas» (AU-119)", () => {
     expect(e.steps[a.id("Llamar")]?.called?.times).toBe(3);
     expect(e.steps[a.id("Junta")]?.in.main).toBe(5);
     expect(ended.filter((s) => s === a.id("Junta"))).toHaveLength(1);
+  });
+
+  it("AU-119 · rows another arrow brings from outside go through once, with the first group; an input fed only from outside has them in each", async () => {
+    const s = sketch(304)
+      .step("Inicio", "manual", {} as never)
+      .step("Filas", "limit", { count: 5000 } as never)
+      .step("Tandas", BATCH_TYPE, { size: 1 } as never)
+      .step("Junto", "limit", { count: 50 } as never)
+      .step("Pares", "combine", { by: "position", keep: "both" } as never)
+      .arrow("Inicio", "Filas")
+      .arrow("Filas", "Tandas")
+      .arrow("Tandas", "Junto")
+      .arrow("Filas", "Junto")
+      .arrow("Tandas", "Pares", undefined, "a")
+      .arrow("Filas", "Pares", undefined, "b");
+    const a = { automation: s.build(), id: (name: string) => s.id(name) };
+    const e = await runRows(a, listed(3), {});
+    expect(e.error).toBeUndefined();
+    expect(e.steps[a.id("Tandas")]?.batch).toEqual({ size: 1, groups: 3 });
+    expect(out(e, a.id("Junto")).map((r) => r.i)).toHaveLength(6);
+    expect(e.steps[a.id("Pares")]?.in).toMatchObject({ a: 3, b: 9 });
+  });
+
+  it("AU-119 AU-14 · a step outside with «Seguir sin filas» does not start one inside again in a group that brings it nothing", async () => {
+    const o = others(() => gives([]));
+    const s = sketch(305)
+      .step("Inicio", "manual", {} as never)
+      .step("Filas", "limit", { count: 5000 } as never, { continueEmpty: true })
+      .step("Tandas", BATCH_TYPE, { size: 1 } as never)
+      .step("Primera", "filter", {
+        where: [{ field: "i", op: "lt", value: 2 }],
+      } as never)
+      .step("Llamar", CALL_TYPE, { automation: OTHER } as never)
+      .arrow("Inicio", "Filas")
+      .arrow("Filas", "Tandas")
+      .arrow("Tandas", "Primera")
+      .arrow("Primera", "Llamar")
+      .arrow("Filas", "Llamar");
+    const a = { automation: s.build(), id: (name: string) => s.id(name) };
+    const e = await runRows(a, listed(3), { calls: o.port });
+    expect(e.error).toBeUndefined();
+    expect(out(e, a.id("Primera"))).toEqual([{ i: 1 }]);
+    expect(o.calls).toHaveLength(1);
   });
 
   it("AU-119 · a group that fails stops the ones after it, and the run says in which step", async () => {
