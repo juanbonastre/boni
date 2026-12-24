@@ -21,6 +21,7 @@ import { type Db, openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
+import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { wireBoni } from "./boni.ts";
 import { ok } from "./run.test-util.ts";
@@ -314,5 +315,38 @@ describe("a note only known to exist is not found by what it holds (task 266)", 
     const said = await point("huerto");
     expect(said.error).toBe(true);
     expect(said.text).toBe((await point("nada")).text.replace("nada", "huerto"));
+  });
+});
+
+describe("an assistant's token, over the server's own routes", () => {
+  it("one with a scope is good for the MCP and for no other route, reading or writing", async () => {
+    const ask = async (route: string, bearer: string) => {
+      const [method, path] = route.split(" ") as [string, string];
+      const r = await fetch(`${base}${path.replace(/:\w+/g, "x")}`, {
+        method,
+        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+        ...(method === "GET" ? {} : { body: "{}" }),
+      });
+      return [route, r.status, ((await r.json()) as { error?: string }).error];
+    };
+    store.setAiAccess(PLAN, "private", "portatil");
+    const his = (await fetch(`${base}/api/data/types/${PLAN}/rows`, {
+      headers: { authorization: `Bearer ${token}` },
+    }).then((r) => r.json())) as { rows: unknown[] };
+    expect(his.rows).toHaveLength(1);
+    const rest = Object.keys(ROUTES).filter((r) => !r.endsWith(" /api/mcp"));
+    expect(rest.length).toBeGreaterThan(200);
+    for (const scope of [["read"], ["read", "write", "extensions:propose"]] as const) {
+      const bearer = issueSession(db, "ana", "lector", { listener: "tailnet", scope })
+        ?.token as string;
+      for (const route of [...rest, "GET /healthz", "GET /api/no-existe"])
+        expect(await ask(route, bearer)).toEqual([route, 403, "mcp-only"]);
+      const r = await fetch(`${base}/api/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(r.status).toBe(200);
+    }
   });
 });
