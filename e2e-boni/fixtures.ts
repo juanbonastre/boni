@@ -2601,7 +2601,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 JSON.stringify({
                   day: today,
                   items:
-                    (new Date().getDate() === dayAtStart ? null : opts.nextDay) ?? opts.today ?? [],
+                    (w.__today as unknown[] | undefined) ??
+                    (new Date().getDate() === dayAtStart ? null : opts.nextDay) ??
+                    opts.today ??
+                    [],
                 }),
               ];
         if (p === "api/data/types")

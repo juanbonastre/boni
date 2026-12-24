@@ -432,7 +432,7 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
               <span className="prop-icon">
                 <CheckSquare size={15} strokeWidth={1.8} />
               </span>
-              <span className="prop-name">{t("event.type")}</span>
+              {/* No name of its own: «Tipo» is a collection's column, and says something else (problem 300). */}
               <div className="prop-value">
                 <div className="segmented small" role="radiogroup" aria-label={t("event.type")}>
                   <button

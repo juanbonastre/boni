@@ -1,6 +1,6 @@
 import type { CalendarDef } from "@boni/calendar";
-import { ChevronDown, Eye, EyeOff, Plus, SlidersHorizontal, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Eye, EyeOff, Plus, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { EXTERNAL_ACCOUNT, type ExternalStatus, isExternalCalendar } from "../external.ts";
 import { t } from "../i18n.ts";
 import type { CalendarCandidates } from "../remote.ts";
@@ -71,6 +71,7 @@ export function CalendarList() {
           </section>
         );
       })}
+      {source === "server" && <TaskOffer />}
       {source === "server" && <AddCalendar />}
       <button
         type="button"
@@ -85,6 +86,78 @@ export function CalendarList() {
 }
 
 /**
+ * A collection of tasks that is no calendar, offered under the calendars (task 236, problem 61: a task for tomorrow
+ * written in Boni was in no day here, and nothing said so). One at a time; «Ahora no» puts it away on this device. One
+ * with no day chosen says where that is done.
+ */
+function TaskOffer() {
+  const calendars = useApp((s) => s.views.map((v) => v.id).join(" "));
+  const live = useApp((s) => s.remote.status === "live");
+  const no = useApp((s) => s.notOffered);
+  const [list, setList] = useState<CalendarCandidates | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    let on = true;
+    const ask = async () => {
+      if (document.visibilityState === "hidden") return;
+      const l = await useApp.getState().calendarCandidates(true);
+      // Not read this time: what was offered stays.
+      if (on && l) setList(l);
+    };
+    void ask();
+    // Back here from Boni, where its day may have been chosen, or its first task written.
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      on = false;
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, [calendars, live]);
+  const offered = (c: { type: string; tasks?: boolean }) => c.tasks && !no.includes(c.type);
+  const ready = list?.candidates.find(offered);
+  const c = ready ?? list?.undated?.find(offered);
+  // Answered, its buttons are gone: the focus goes to the one below, which offers it too.
+  const answered = useRef(false);
+  const shown = c?.type;
+  useEffect(() => {
+    if (!answered.current || shown) return;
+    answered.current = false;
+    if (document.activeElement === document.body)
+      document.querySelector<HTMLElement>(".add-calendar > button")?.focus();
+  }, [shown]);
+  if (!c) return null;
+  return (
+    <section className="task-offer" aria-label={c.name}>
+      <p>{t(ready ? "sidebar.offer" : "sidebar.offerUndated", { name: c.name })}</p>
+      {ready && (
+        <button
+          type="button"
+          className="btn"
+          data-boni-action="calendars.add"
+          onClick={() => {
+            answered.current = true;
+            void useApp.getState().addCalendar(c.type);
+          }}
+        >
+          {t("sidebar.offerAdd")}
+        </button>
+      )}
+      <button
+        type="button"
+        className="icon-btn tiny"
+        onClick={() => {
+          answered.current = true;
+          useApp.getState().stopOffering(c.type);
+        }}
+        title={t("sidebar.offerNo")}
+        aria-label={`${t("sidebar.offerNo")}: ${c.name}`}
+      >
+        <X size={13} strokeWidth={1.8} />
+      </button>
+    </section>
+  );
+}
+
+/**
  * «+ Añadir calendario»: a menu of the server's collections with a day and no calendar yet (asked when it opens);
  * choosing one makes it a calendar, and the server's new snapshot lists it.
  */
@@ -94,7 +167,7 @@ function AddCalendar() {
   const show = async () => {
     setOpen(true);
     setList(null);
-    setList(await useApp.getState().calendarCandidates());
+    setList((await useApp.getState().calendarCandidates()) ?? { candidates: [] });
   };
   return (
     <div className="add-calendar">
