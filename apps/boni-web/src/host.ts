@@ -26,6 +26,17 @@ import type { Lang } from "./i18n.ts";
  * styles.css for the phone say the same (core/phoneQuery.test.ts).
  */
 export const PHONE_QUERY = "(max-width: 639px), (max-device-height: 500px) and (pointer: coarse)";
+/** A file kept by the system's own way: the browser's downloads, or the desktop app's «Guardar como». */
+export function keepBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 /** Whether the phone's layout is the one in use now. */
 export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
 
@@ -289,9 +300,10 @@ export interface Host {
   /**
    * Keeps the list of what was typed and has no answer yet (`core/unsent.ts`), at once: called as the window goes,
    * it is on the device before the page is gone (task 100). The desktop's main process writes it synchronously; a
-   * browser, its localStorage. None: the store's write, which may not finish (Android's is a native call).
+   * browser, its localStorage. None: the store's write, which may not finish (Android's is a native call). `false`:
+   * it did not fit there.
    */
-  keepUnsent?: (text: string) => void;
+  keepUnsent?: (text: string) => unknown;
 }
 
 /** A file chosen with the phone's picker: its name and size, and how the app sends it (`send`, once). */
@@ -512,15 +524,17 @@ function tabsUnsent() {
       });
       return list.length ? JSON.stringify(list) : null;
     },
-    keep(text: string) {
+    /** False when it did not fit, or the browser keeps nothing. */
+    keep(text: string): boolean {
       // Also a tab that was taken for gone while the phone had it frozen: it is here again.
       tab.mark();
       const now = listOf(text).length ? text : null;
       safeSet(mine, now);
       // It did not fit: the others' stay where they are.
-      if (safeGet(mine) !== now) return;
+      if (safeGet(mine) !== now) return false;
       for (const [key, was] of read) if (safeGet(key) === was) safeSet(key, null);
       read.clear();
+      return true;
     },
   };
 }
@@ -652,14 +666,7 @@ export function browserHost(): Host {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (!r.ok) return "error";
-        const url = URL.createObjectURL(await r.blob());
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = name;
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        keepBlob(await r.blob(), name);
         return "opened";
       } catch {
         return "offline";
@@ -675,14 +682,7 @@ export function browserHost(): Host {
         const name =
           /filename="([\w.-]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ??
           "boni.zip";
-        const url = URL.createObjectURL(await r.blob());
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = name;
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        keepBlob(await r.blob(), name);
         return "saved";
       } catch {
         return "offline";

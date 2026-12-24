@@ -30,6 +30,7 @@ import {
   type Value,
   type ValueResult,
 } from "@boni/entities";
+import { type Access, openAccess } from "./access.ts";
 import {
   type Audit,
   auditWriter,
@@ -88,6 +89,8 @@ export interface OpMeta {
   by?: By;
   /** The audit action this change was made in. */
   action?: number;
+  /** Accepted by hand in the Bandeja: the owner's change, whatever the permission of who proposed it (access.ts). Set by code. */
+  accepted?: true;
 }
 
 /** A value to write, with where it came from. `$body` is the entity's free text. */
@@ -192,6 +195,14 @@ interface SchemaBefore {
   values: Record<string, Record<string, Value>>;
 }
 
+/** Whether a change only puts options after those a list has: what writing a value of a new option does. */
+const addsOptions = (schema: Schema, op: SchemaOp, undoes = false): boolean => {
+  if (op.op !== "set_options") return false;
+  const had = schema.types[op.type]?.fields.find((f) => f.id === op.field)?.options ?? [];
+  // Its Undo takes them out again.
+  const [less, more] = undoes ? [op.options, had] : [had, op.options];
+  return less.every((o, i) => o.id === more[i]?.id && o.name === more[i]?.name);
+};
 /** The options of a list that one schema has and the next does not. */
 const optionsLost = (prev: Schema, next: Schema, type: string, field: string): string[] => {
   const at = (s: Schema) => s.types[type]?.fields.find((f) => f.id === field)?.options ?? [];
@@ -363,6 +374,13 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
    */
   aiAccess(): Record<TypeId, AiLevel>;
   /**
+   * What `aiAccess` and no rule of a part of a collection may open: the levels of the assistant this store is for
+   * (`access.as`, DT-22). Nothing in the owner's own store.
+   */
+  aiFloor(): Record<TypeId, AiLevel>;
+  /** Who reaches what: the actors and their permissions (access.ts, DT-19 to DT-22). */
+  readonly access: Access;
+  /**
    * When the owner last closed something of each type to the models: its level, its mother's, or a rule on either
    * (epoch ms). Only the types with something closed now: what was read before that instant was read open.
    */
@@ -477,7 +495,7 @@ export interface StoreOptions {
   cacheBytes?: number;
   /**
    * A connection that can only read, for a thread that reads for long beside the one that writes (DT-36): SQLite
-   * itself refuses any write of it. The database has to be there and at this code's version (nothing is migrated),
+   * itself refuses any write of it. The database has to be there and not older than this code (nothing is migrated),
    * and `audit.storage()` gives the kept sums as the last catching up left them.
    */
   readOnly?: boolean;
@@ -527,7 +545,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   if (!readOnly) migrate(db);
   else if (!migrated(db)) {
     db.close();
-    throw new Error("a store of another version cannot be opened only to read");
+    throw new Error("a store of an earlier version cannot be opened only to read");
   }
   const audited = auditWriter(db);
 
@@ -583,6 +601,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     } catch (e) {
       if (db.isTransaction) db.exec("ROLLBACK"); // on a full disk SQLite has already gone back by itself
       schema = loadSchema(); // a failed schema change must not linger in memory
+      access.forget();
       throw e;
     } finally {
       depth--;
@@ -591,6 +610,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 
   const history = openHistory(db, { now, tx, mode: opts.history, readOnly });
   catchUp = history.catchUp;
+  const access = openAccess(db, { now, tx, schema: fresh, readOnly, store: () => store });
 
   /** `left`: for a collection's change, the values it left in its records (`before` says those they had). */
   function logOp(
@@ -605,6 +625,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   ): number {
     // A record's values are its facts; a collection's own changes, few and small, stay whole here (DT-08).
     const here = kind === "schema" || kind === "purge" || history.keepsOps();
+    access.cite(meta);
     const r = db
       .prepare(
         "INSERT INTO ops (at, actor, device, run, by, action, kind, target, before, after, label, undoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -869,6 +890,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     undoes?: number,
   ): StoredEntity {
     const def = typeOf(type);
+    access.guard(meta, type, "write");
     if (readEntity(id, false)) throw new StoreError("conflict", `"${id}" already exists`);
     const p = prepare(def, writes, meta);
     const t = now();
@@ -908,6 +930,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     if (expected !== undefined && cur.entity.version !== expected)
       throw new StoreError("conflict", `"${id}" changed since version ${expected}`);
     const def = typeOf(cur.entity.type);
+    access.guard(meta, def.id, "write");
+    if (state.type !== undefined && state.type !== def.id) access.guard(meta, state.type, "write");
     let values = state.values;
     let labels: Record<string, Label | null> = state.labels;
     let body = state.body;
@@ -973,6 +997,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         "conflict",
         `"${id}" is already ${deleted ? "in the trash" : "restored"}`,
       );
+    access.guard(meta, cur.entity.type, "write");
     // Its date of last change stays: brought back, it is where it was among the rest (task 223).
     const entity: Entity = { ...cur.entity, version: cur.entity.version + 1 };
     if (deleted) entity.deleted = now();
@@ -1000,6 +1025,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const changed: Record<string, Record<string, Value>> = {}; // values as they were, for undo
     const left: Record<string, Record<string, Value>> = {}; // and as it left them
     const typeId = op.op === "create_type" ? op.type.id : op.type;
+    // One more option is part of writing a value that needs it; the rest changes the collection.
+    const at = op.op === "create_type" ? op.type.parent : op.type;
+    if (at !== undefined)
+      access.guard(meta, at, addsOptions(schema, op, undoes !== undefined) ? "write" : "admin");
     if (op.op === "remove_type") {
       const n = (
         db.prepare("SELECT count(*) AS n FROM entities WHERE type = ?").get(op.type) as {
@@ -1456,7 +1485,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 
   // ------------------------------------------------------------ the API
 
-  return {
+  const store: UserStore = {
     ...merger,
     ...undoer,
     zone: opts.zone ?? "Europe/Madrid",
@@ -1746,6 +1775,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
       return out;
     },
+    aiFloor: () => ({}),
+    access: access.api,
     aiRules() {
       return db
         .prepare("SELECT id, type, filter, level FROM ai_rules ORDER BY at, id")
@@ -2069,6 +2100,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       if (errors.length > 1) throw new AggregateError(errors, "store close: callbacks failed");
     },
   };
+  return store;
 }
 
 /** A sealed file's name in a copy's files folder: keyed, so the folder does not tell which files the store has. */

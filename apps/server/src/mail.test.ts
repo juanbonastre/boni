@@ -1299,6 +1299,19 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
     store.journal.setFlowEnabled(FETCH_FLOW, true);
     expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
     expect(runs()).toHaveLength(2);
+    // DT-21: where he lets the mail write nothing in its collection, the mailbox is not looked at, and Ajustes says why;
+    // allowed again, what waited comes.
+    const correo = m.state(1).type as string;
+    store.access.setGrant("connector", correo, "none", "user:portatil");
+    const before = m.state(1).lastCheck;
+    expect(await m.check(1)).toMatchObject({
+      count: 2,
+      lastError: "fetch-closed",
+      lastCheck: before,
+    });
+    expect(runs()).toHaveLength(2);
+    store.access.setGrant("connector", correo, null, "user:portatil");
+    expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
     // A version that stops before «Guardar en Correos» (the checklist refuses it; one saved some other way): one run,
     // Ajustes says so, and no run more until the flow changes; Boni's again brings what waited.
     store.journal.saveFlow({
@@ -5572,7 +5585,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       const seen = runView(a.store, MAIL_FLOW, first?.id ?? "");
       expect("run" in seen && seen.run.held).toBe("waiting");
       expect(
-        runsForMcp({ store: a.store } as never, { id: MAIL_FLOW })?.runs.map((r) => r.held),
+        runsForMcp({ store: a.store, as: [] } as never, { id: MAIL_FLOW })?.runs.map((r) => r.held),
       ).toEqual(["waiting", "waiting"]);
 
       // He answers one: the two are read, and what they were says that it is over.

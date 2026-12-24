@@ -29,8 +29,10 @@ import {
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
 import { AUTO_AREA } from "./autoAccept.ts";
+import { boniOf } from "./automations/boni.ts";
 import { hearsOf } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
+import { packageBy, packageNames, packageOf } from "./automations/packages.ts";
 import { userTypes } from "./data.ts";
 import {
   FETCH_FLOW,
@@ -122,7 +124,8 @@ export interface MapNode {
   boni?: boolean;
   plan?: unknown;
   steps?: FlowNode[];
-  /** What it came with (the package, docs/sistema.md §4.5): `correo` for the mail's connector, collection and flows. */
+  /** What it came with (the package, docs/sistema.md §4.5): `correo` for the mail's connector, collection and
+   * automations; else an installed package's id, whose name `packs` says (AU-145). */
   pack?: string | null;
   /** The devices: how many notices they were told in the period. */
   notices?: number;
@@ -157,8 +160,12 @@ export interface MapView {
   to: number;
   nodes: MapNode[];
   edges: MapEdge[];
+  /** The name of each installed package that a node came with, by its id. */
+  packs: Record<string, string>;
 }
 
+/** The automations of Boni's that are the mail's, by id (they keep their flows'). */
+const MAIL_AUTOMATIONS: ReadonlySet<string> = new Set([MAIL_FLOW, FETCH_FLOW, REVIEW_FLOW]);
 const DAY = 24 * 60 * 60_000;
 /** The Bandeja's node. */
 const INBOX = "boni:inbox";
@@ -300,6 +307,8 @@ function makeMap(
     edge({ from: who, to: DEVICES, kind: "tells", n, ...(steps ? { steps } : {}), outside });
   };
 
+  const packs = packageNames(store);
+  const packed = packageOf(store);
   // The collections: every one of the user's, each with its rows and where it is.
   const mine = userTypes(store);
   const byKey = new Map(mine.map((t) => [t.key, t.id]));
@@ -314,7 +323,7 @@ function makeMap(
       key: t.key,
       rows: store.count(t.id),
       parent: t.parent && mine.some((x) => x.id === t.parent) ? colId(t.parent) : null,
-      pack: t.id === o.mailType ? "correo" : null,
+      pack: t.id === o.mailType ? "correo" : (packed.get(t.id) ?? null),
     });
   const known = (typeId: string | null | undefined): typeId is string =>
     !!typeId && nodes.has(colId(typeId));
@@ -588,6 +597,12 @@ function makeMap(
   // which does not move the map until it is published; what it reads and writes by `abilities` (the function that
   // writes «Lo que podrá hacer»), and its real runs of the period counted by the index, tests and missed hours left out.
   const named = collectionNamed(store);
+  /** Boni's of the mail are of «Correo», as their flows were; another, of the package it came in while it is installed. */
+  const packOf = (a: { id: string; by: string }): string | null => {
+    if (boniOf(store, a.id)) return MAIL_AUTOMATIONS.has(a.id) ? "correo" : null;
+    const pack = packageBy(a.by);
+    return pack !== null && packs.has(pack) ? pack : null;
+  };
   /** What one starts, an automation or the conversation, drawn once every one has its node. */
   const joined: { from: string; to: string; step: string }[] = [];
   /** What the published versions do in his pages, by page. */
@@ -614,6 +629,7 @@ function makeMap(
       version: a.published,
       // What starts it, as its published version says: each trigger step, by id and kind.
       trigger: doc.steps.filter(isTrigger).map((s) => ({ step: s.id, type: s.type })),
+      pack: packOf(a),
     });
     for (const act of pageActsOf(doc))
       actsIn.set(act.page, [...(actsIn.get(act.page) ?? []), { ...act, from: id }]);
@@ -857,7 +873,8 @@ function makeMap(
     const uses = pageUsesOf(page.spec).filter((u) => nodes.has(`auto:${u.flow}`));
     const acts = actsIn.get(p.id) ?? [];
     if (!cols.length && !uses.length && !acts.length) continue;
-    node({ id: pageId, kind: "page", name: p.title, code: null, icon: p.icon });
+    const pack = packed.get(p.id) ?? null;
+    node({ id: pageId, kind: "page", name: p.title, code: null, icon: p.icon, pack });
     for (const c of cols)
       edge({ from: colId(c), to: pageId, kind: "shows", n: null, outside: false });
     const blocks = page.spec.blocks;
@@ -910,5 +927,13 @@ function makeMap(
 
   // Arrows only between nodes the map has.
   const out = [...edges.values()].filter((e) => nodes.has(e.from) && nodes.has(e.to));
-  return { days: o.days, from, to, nodes: [...nodes.values()], edges: out };
+  const came = new Set([...nodes.values()].map((n) => n.pack));
+  return {
+    days: o.days,
+    from,
+    to,
+    nodes: [...nodes.values()],
+    edges: out,
+    packs: Object.fromEntries([...packs].filter(([id]) => came.has(id))),
+  };
 }

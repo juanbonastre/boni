@@ -5,6 +5,7 @@ import { get, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { TypeDef } from "@boni/entities";
 import { readZip } from "@boni/export";
 import { issueSession } from "@boni/identity";
@@ -341,6 +342,7 @@ describe("DT-36 · long reads beside the server", () => {
         args: { collection: "Nota" },
         now: 0,
         tz: "UTC",
+        device: "lector",
       });
       const failed = expect(first).rejects.toBeInstanceOf(TooHeavy);
       const full = Object.assign(new Error("out of memory"), { code: "ERR_WORKER_OUT_OF_MEMORY" });
@@ -352,7 +354,9 @@ describe("DT-36 · long reads beside the server", () => {
       expect((await rows(l.at, t)).status).toBe(500);
       expect(reading()).toBe(0);
       expect((await mcp(l.at, "query", { collection: "Nota" })).isError).toBe(false);
-      (own as unknown as { heavy: Set<string> }).heavy.add(JSON.stringify([1, "query", "Nota"]));
+      (own as unknown as { heavy: Set<string> }).heavy.add(
+        JSON.stringify([1, "query", "Nota", "portatil"]),
+      );
       expect(await mcp(l.at, "query", { collection: "Nota" })).toMatchObject({
         isError: true,
         content: [{ text: expect.stringMatching(/too large/) }],
@@ -376,5 +380,25 @@ describe("DT-36 · long reads beside the server", () => {
     expect(got).toMatchObject({ ok: true, ops: own.ops });
     expect(got.actions).toBeGreaterThanOrEqual(own.actions);
     expect(here).not.toHaveBeenCalled();
+  });
+
+  it("A-59 · on a store that a newer server has opened, the threads read as ever: «Comprobar registro» answers, and so does the one that stays", async () => {
+    const file = new DatabaseSync(join(dir, "users", "1.db"));
+    const { user_version: v } = file.prepare("PRAGMA user_version").get() as {
+      user_version: number;
+    };
+    const own = new ReadThreads(host, (l) => said.push(l));
+    try {
+      file.exec(`PRAGMA user_version = ${v + 1}`);
+      const r = await fetch(`${withThread.at}/api/data/audit/verify`, { headers: headers() });
+      expect(r.status).toBe(200);
+      expect(await r.json()).toMatchObject({ ok: true });
+      own.start();
+      await ready(own);
+    } finally {
+      await own.close();
+      file.exec(`PRAGMA user_version = ${v}`);
+      file.close();
+    }
   });
 });

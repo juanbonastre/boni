@@ -1206,6 +1206,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
         <Inbox size={12} strokeWidth={1.8} aria-hidden="true" />
         {t("inbox.kind.proposal")}
         {p.runRow && <ByAgent asked={p.runRow} />}
+        {p.card?.by && <span> · {t("inbox.by", { name: p.card.by })}</span>}
       </p>
       <header className="inbox-card-head">
         <h3>{now?.title || where}</h3>
@@ -1410,6 +1411,9 @@ function QuestionCard({ r }: { r: InboxRequest }) {
       )}
       {!answers ? (
         <p className="inbox-source muted">{t("inbox.ask.personalOnly")}</p>
+      ) : r.ask.control === "file" ? (
+        // «Un archivo» (AU-222) came here as its conversation was deleted: it is answered there, once it is restored.
+        <p className="inbox-source muted">{t("auto.ask.fileInChat")}</p>
       ) : r.ask.control === "yesno" ? (
         // An automation's «Sí o no» (AU-125): the words are the app's, neither is the first.
         <div className="ask-options even">

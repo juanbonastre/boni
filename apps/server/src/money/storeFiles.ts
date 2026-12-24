@@ -3,7 +3,7 @@ import { FILE_FIELD, FOLDER_FIELD } from "../paths.ts";
 import type { MoneyFiles } from "./service.ts";
 
 /** The account's files: a row each, with the file, its name (its title) and the folder it is in. */
-const FILES = "t_archivo";
+export const FILES = "t_archivo";
 
 /**
  * The reconciliation's statements from Boni itself: rows of "Archivos", each a file with its name (its title) and

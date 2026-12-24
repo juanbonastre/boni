@@ -1,0 +1,444 @@
+/**
+ * Who reaches each collection, over the server (docs/datos.md §4.5 and §6.4, D4): what a connected assistant finds and may
+ * do at each level, its proposals in the Bandeja, and the list of Ajustes → Privacidad. Invented data only.
+ */
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import type { Server as HttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { label } from "@boni/entities";
+import { issueSession } from "@boni/identity";
+import { LEVELS, type Level, type UserStore } from "@boni/store";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { Reached } from "./accessList.ts";
+import { AgentHost } from "./agent.ts";
+import { addUser } from "./auth.ts";
+import { made, ok, START } from "./automations/run.test-util.ts";
+import { type Db, openDb } from "./db.ts";
+import { Feeds } from "./feeds.ts";
+import { type App, makeApp, serve } from "./http.ts";
+import { LoginGuard } from "./limits.ts";
+import { keep } from "./runUndo.ts";
+import { seed, typeId } from "./seed.test-util.ts";
+
+const PASSWORD = "una contraseña larga de ejemplo";
+const HIS = label("user", "personal", [{ kind: "user-edit", id: "device:portatil" }]);
+let dir: string;
+let db: Db;
+let host: AgentHost;
+let app: App;
+let http: HttpServer;
+let store: UserStore;
+let base = "";
+const tokens: Record<string, string> = {};
+const PLAN = typeId("plan");
+const PASO = typeId("paso");
+const LIBRO = typeId("libro");
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "boni-access-"));
+  db = openDb(join(dir, "system.db"));
+  addUser(db, "ana", PASSWORD);
+  // The models off: a connected assistant is not one of Boni's.
+  host = new AgentHost({ dataDir: dir, providers: null });
+  store = host.store(1);
+  seed(
+    store,
+    [
+      {
+        key: "plan",
+        name: "Planes",
+        folder: "planes/",
+        fields: { horas: "number", estado: { type: "select", options: ["Abierto", "Hecho"] } },
+      },
+      {
+        key: "paso",
+        name: "Pasos",
+        folder: "pasos/",
+        fields: { de: { type: "relation", to: "plan" } },
+      },
+      { key: "libro", name: "Libros", folder: "libros/", fields: { autor: "text" } },
+    ] as never,
+    {
+      "planes/huerto.md": "---\nhoras: 3\nestado: Abierto\n---\nPlantar tomates en marzo.\n",
+      "libros/una.md": "---\nautor: Inventado\n---\nUna historia.\n",
+    },
+  );
+  app = makeApp({
+    db,
+    key: randomBytes(32),
+    feeds: new Feeds(async () => ""),
+    guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 500 }),
+    agent: host,
+  });
+  http = serve(app, "tailnet");
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
+  base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  for (const d of ["portatil", "lector", "otro"])
+    tokens[d] = issueSession(db, "ana", d, { listener: "tailnet" })?.token as string;
+});
+afterAll(async () => {
+  http.closeAllConnections();
+  await new Promise((r) => http.close(r));
+  app.close();
+  host.close();
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+afterEach(() => {
+  for (const g of store.access.grants()) store.access.setGrant(g.actor, g.type, null, "t");
+  for (const t of [PLAN, PASO, LIBRO]) store.setAiAccess(t, "visible", "t", { unlock: true });
+});
+
+async function call(method: string, path: string, body?: unknown, device = "portatil") {
+  const r = await fetch(`${base}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${tokens[device]}`, "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+}
+async function mcp(name: string, args: Record<string, unknown>, device = "lector") {
+  const params = { name, arguments: args };
+  const r = await call(
+    "POST",
+    "/api/mcp",
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params },
+    device,
+  );
+  const res = r.body.result as { content: { text: string }[]; isError: boolean };
+  return { error: res.isError, text: res.content[0]?.text ?? "" };
+}
+const json = async (name: string, args: Record<string, unknown>, device?: string) => {
+  const r = await mcp(name, args, device);
+  expect([name, r.error ? r.text : null]).toEqual([name, null]);
+  return JSON.parse(r.text);
+};
+const give = (level: Level | null, type = PLAN, actor = "mcp:lector") =>
+  store.access.setGrant(actor, type, level, "user:portatil");
+let n = 0;
+const plan = () =>
+  store.create(
+    PLAN,
+    {
+      [store.schema().types[PLAN]?.titleField as string]: { value: `Plan ${++n}`, label: HIS },
+      $body: { value: "Regar los lunes.", label: HIS },
+    },
+    { actor: "user", device: "portatil" },
+  ).entity;
+interface Waiting {
+  id: string;
+  tool: string;
+  card: { by: string | null; action: string; title: string | null } | null;
+}
+const waiting = async () => (await call("GET", "/api/agent/proposals")).body.proposals as Waiting[];
+const lists = async () =>
+  new Map(
+    (
+      (await call("GET", "/api/agent/access")).body.types as { id: string; actors: Reached[] }[]
+    ).map((t) => [t.id, t.actors]),
+  );
+
+describe("a connected assistant, at each level", () => {
+  it("DT-22: below «lee» nothing it asks tells what is inside, by any tool that reads; the other one still finds it", async () => {
+    const e = plan();
+    const paso = store.create(
+      PASO,
+      {
+        [store.schema().types[PASO]?.titleField as string]: { value: "Cavar", label: HIS },
+        [store.schema().types[PASO]?.fields.find((f) => f.key === "de")?.id as string]: {
+          value: e.id,
+          label: HIS,
+        },
+      },
+      { actor: "user", device: "portatil" },
+    ).entity;
+    const title = String(e.values[store.schema().types[PLAN]?.titleField as string]);
+    const asked: [string, Record<string, unknown>][] = [
+      ["search", { query: "Regar" }],
+      ["search", { query: title }],
+      ["query", { collection: "Planes" }],
+      ["read", { id: e.id }],
+      ["read", { collection: "Planes", title }],
+      ["read", { id: paso.id }],
+      ["query", { collection: "Pasos" }],
+      ["query", { collection: "Pasos", filter: [{ property: "de", op: "is", value: title }] }],
+      ["guide", {}],
+      ["collections", {}],
+      ["collections", { collection: "Planes" }],
+      ["origin", { id: e.id }],
+      ["inbox", {}],
+      ["recent_changes", {}],
+      ["automations_runs", {}],
+      ["flows_runs", {}],
+    ];
+    const answers = async (device: string) => {
+      const out: string[] = [];
+      for (const [tool, args] of asked) out.push((await mcp(tool, args, device)).text);
+      return out.join("\n");
+    };
+    expect(await answers("lector")).toContain("Regar los lunes");
+    for (const level of ["none", "know"] as const) {
+      give(level);
+      const all = await answers("lector");
+      expect([level, all.includes("Regar los lunes"), all.includes(title)]).toEqual([
+        level,
+        false,
+        false,
+      ]);
+      // «Sabe que existe» says the collection's name; «nada», not even that.
+      const names = (await mcp("collections", {})).text;
+      expect([level, names.includes("Planes")]).toEqual([level, level === "know"]);
+      expect(await answers("otro")).toContain(title);
+    }
+    // Nor by asking which ones match, which would tell a value guess by guess; nor how many there are.
+    const horas = { property: "horas", op: "is", value: 3 };
+    expect(await json("query", { collection: "Planes", filter: [horas] })).toEqual([]);
+    expect(await json("query", { collection: "Planes" })).toEqual([]);
+    expect(await json("search", { query: "tomates" })).toEqual([]);
+    expect(await json("query", { collection: "Planes", filter: [horas] }, "otro")).toHaveLength(1);
+    const planes = async (device?: string) =>
+      (await json("collections", {}, device)).find((t: { name: string }) => t.name === "Planes");
+    expect("notes" in (await planes())).toBe(false);
+    expect((await planes("otro")).notes).toBeGreaterThan(1);
+    give("read");
+    expect(await answers("lector")).toContain("Regar los lunes");
+  });
+
+  it("DT-22: at «sabe que existe» none of its records is told, by its id nor among the latest changes", async () => {
+    const e = plan();
+    expect((await mcp("recent_changes", {})).text).toContain(e.id);
+    give("know");
+    expect((await mcp("recent_changes", {})).text).not.toContain(e.id);
+    // As one that never was.
+    for (const tool of ["read", "origin"])
+      expect(await mcp(tool, { id: e.id })).toEqual(await mcp(tool, { id: "e_nadie" }));
+  });
+
+  it("DT-22: what the models do not see is not named by what lists automations and extensions either", async () => {
+    const find = { collection: "plan", action: "find" };
+    const uses = made(store, [START, ["Buscar", "collection", find]], { at: Date.now() });
+    ok(uses.publish(Date.now()));
+    const said = async () =>
+      (await mcp("automations_describe", {})).text + (await mcp("flows_describe", {})).text;
+    expect(await said()).toContain('"collection": "plan"');
+    for (const close of [
+      () => give("none"),
+      () => store.setAiAccess(PLAN, "restricted", "portatil"),
+    ]) {
+      close();
+      const all = await said();
+      expect(all).toContain(uses.id);
+      expect(all).not.toContain('"collection": "plan"');
+      give(null);
+    }
+  });
+
+  it("DT-20: with «lee» it changes nothing, and is told what it may do", async () => {
+    const e = plan();
+    give("read");
+    const before = store.version();
+    for (const [tool, args] of [
+      ["create", { collection: "Planes", title: "Nuevo" }],
+      ["edit", { id: e.id, old_text: "lunes", new_text: "martes" }],
+      ["append", { id: e.id, text: "Más." }],
+      ["set_properties", { id: e.id, properties: { horas: 4 } }],
+      ["trash", { id: e.id }],
+      ["set_description", { collection: "Planes", description: "Otra" }],
+    ] as const) {
+      const r = await mcp(tool, args);
+      expect([tool, r.error, /lets this assistant read there/.test(r.text)]).toEqual([
+        tool,
+        true,
+        true,
+      ]);
+    }
+    expect(store.version()).toBe(before);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("DT-20: with «propone» each change waits in the Bandeja with who asks it, and only his «Sí» writes it", async () => {
+    const e = plan();
+    give("propose");
+    const said = await json("read", { id: e.id });
+    expect(said.version).toBe(1);
+    const before = store.version();
+    const made = await json("create", {
+      collection: "Planes",
+      title: "Otro plan",
+      properties: { horas: 2, estado: "Abierto" },
+    });
+    const changed = await json("set_properties", { id: e.id, properties: { horas: 5 } });
+    // Sent again, it is the same card.
+    expect((await json("set_properties", { id: e.id, properties: { horas: 5 } })).proposed).toBe(
+      changed.proposed,
+    );
+    const more = await json("append", { id: e.id, text: "Y podar." });
+    const gone = await json("trash", { id: e.id });
+    expect(store.version()).toBe(before);
+    const cards = await waiting();
+    expect(cards.map((p) => [p.id, p.tool, p.card?.by]).sort()).toEqual(
+      [
+        [made.proposed, "entities.create", "lector"],
+        [changed.proposed, "entities.update", "lector"],
+        [more.proposed, "entities.update", "lector"],
+        [gone.proposed, "entities.delete", "lector"],
+      ].sort(),
+    );
+    const accept = (id: string) => call("POST", `/api/agent/proposals/${id}/accept`, {});
+    expect((await accept(made.proposed)).status).toBe(200);
+    expect((await accept(changed.proposed)).status).toBe(200);
+    const horas = store.schema().types[PLAN]?.fields.find((f) => f.key === "horas")?.id as string;
+    expect(store.get(e.id)?.entity.values[horas]).toBe(5);
+    expect(store.list(PLAN).some((x) => x.entity.values[horas] === 2)).toBe(true);
+    expect((await call("POST", `/api/agent/proposals/${gone.proposed}/reject`, {})).status).toBe(
+      200,
+    );
+    expect(store.get(e.id)?.entity.deleted ?? null).toBe(null);
+    await call("POST", `/api/agent/proposals/${more.proposed}/reject`, {});
+    expect(await waiting()).toEqual([]);
+    await json("read", { id: e.id });
+    // His «Sí» is his: what waited is written though the level went down since.
+    const late = await json("set_properties", { id: e.id, properties: { horas: 8 } });
+    give("read");
+    expect((await accept(late.proposed)).status).toBe(200);
+    expect(store.get(e.id)?.entity.values[horas]).toBe(8);
+    give("propose");
+    // Twenty cards at a time at most, and none of a longer list.
+    const many = Array.from({ length: 21 }, () => plan().id);
+    const refused = await mcp("trash", { ids: many });
+    expect([refused.error, /at most 20/.test(refused.text)]).toEqual([true, true]);
+    expect(await waiting()).toEqual([]);
+    // A value that does not fit is said now, not when he says yes; and an option is not made on the way.
+    for (const properties of [{ horas: "muchas" }, { estado: "Inventado" }])
+      expect((await mcp("set_properties", { id: e.id, properties })).error).toBe(true);
+  });
+
+  it("DT-20: with «escribe» it writes its notes and not the collection, and «administra» is what it could do before", async () => {
+    const e = plan();
+    give("write");
+    await json("set_properties", { id: e.id, properties: { horas: 6 } });
+    expect(
+      (await mcp("set_description", { collection: "Planes", description: "Otra" })).error,
+    ).toBe(true);
+    // One more option is part of writing, and so is taking it back.
+    const estado = () => store.schema().types[PLAN]?.fields.find((f) => f.key === "estado");
+    const { run } = await json("set_properties", { id: e.id, properties: { estado: "Aplazado" } });
+    expect(estado()?.options?.map((o) => o.name)).toContain("Aplazado");
+    await json("undo", { run });
+    expect(estado()?.options?.map((o) => o.name)).not.toContain("Aplazado");
+    give(null);
+    await json("set_description", { collection: "Planes", description: "Lo que se planea" });
+    expect(store.access.actorsOf([store.version()]).get(store.version())).toBe("mcp:lector");
+  });
+
+  it("DT-21: what it did before he lowered it, it does not take back by itself; he does", async () => {
+    const e = plan();
+    await json("set_properties", { id: e.id, properties: { horas: 7 } });
+    const run = store.log().at(-1)?.run as string;
+    give("read");
+    expect((await mcp("undo", { run })).error).toBe(true);
+    expect(store.undoRun(run, { actor: "user", device: "portatil" }).length).toBe(1);
+    // Nor a tab of the collection, which is kept beside the log.
+    give(null);
+    const view = { layout: "table" };
+    const tab = await json("collection_view", { type: "plan", name: "Mía", view });
+    give("write");
+    expect((await mcp("undo", { run: tab.run })).error).toBe(true);
+    give(null);
+    expect((await json("undo", { run: tab.run })).undone).toBe(1);
+    // Nor a calendar, whose definition is kept with those of the others.
+    const def = (key: string, color: string) => ({ id: key, name: key, color });
+    const kept = (color: string) => JSON.stringify([def("plan", color), def("libro", "#111111")]);
+    store.setSetting("calendar/defs", kept("#222222"));
+    keep(store, "mcp-ejemplo", {
+      setting: "calendar/defs",
+      before: kept("#333333"),
+      after: kept("#222222"),
+    });
+    give("write");
+    expect((await mcp("undo", { run: "mcp-ejemplo" })).error).toBe(true);
+    give(null);
+    give("read", LIBRO);
+    expect((await json("undo", { run: "mcp-ejemplo" })).undone).toBe(1);
+    store.setSetting("calendar/defs", null);
+  });
+
+  it("DT-20: what waits in the Bandeja about something that is not a record is still told to whoever has no level", async () => {
+    store.journal.addProposal({
+      id: "p_cambio",
+      run: "r_ejemplo",
+      tool: "automations.edit",
+      args: { op: "automations.edit", values: { id: { value: "a_ejemplo" } } },
+      view: { rows: [] },
+      reason: "",
+      created: Date.now(),
+    } as never);
+    expect((await mcp("inbox", {})).text).toContain("p_cambio");
+  });
+});
+
+describe("Ajustes → Privacidad", () => {
+  it("DT-20: lists for each collection who reaches it and with what level, and he changes it from a personal device", async () => {
+    await mcp("guide", {});
+    const mine = async () => (await lists()).get(PLAN)?.find((a) => a.actor === "mcp:lector");
+    expect(await mine()).toEqual({
+      actor: "mcp:lector",
+      kind: "assistant",
+      name: "lector",
+      most: "admin",
+      set: null,
+      level: "admin",
+      options: ["none", "know", "read", "propose", "write"],
+    });
+    const put = (level: unknown, actor = "mcp:lector", type = PLAN, device?: string) =>
+      call("PUT", `/api/agent/access/${type}`, { actor, level }, device);
+    for (const level of LEVELS.slice(0, -1)) {
+      expect((await put(level)).status).toBe(200);
+      expect(await mine()).toMatchObject({ set: level, level });
+    }
+    // What the models see is its ceiling, said as what it can do now.
+    store.setAiAccess(PLAN, "opaque", "t");
+    expect(await mine()).toMatchObject({ set: "write", level: "know" });
+    expect((await put("admin")).status).toBe(200);
+    expect(await mine()).toMatchObject({ set: null, level: "know" });
+    expect(store.access.grants()).toEqual([]);
+    // Not a level, not one of those who reach it, not a collection, not a device of his alone.
+    expect((await put("dueño")).status).toBe(400);
+    expect((await put("read", "user")).status).toBe(404);
+    expect((await put("read", "mcp:nadie")).status).toBe(404);
+    expect((await put("read", "mcp:lector", "t_no")).status).toBe(404);
+    tokens.tele = issueSession(db, "ana", "tele", { listener: "tailnet", kind: "tv" })
+      ?.token as string;
+    expect((await put("read", "mcp:lector", PLAN, "tele")).status).toBe(403);
+    expect(store.access.grants()).toEqual([]);
+  });
+
+  it("DT-20: no tool of an assistant, and no action of Boni's, sets a permission", async () => {
+    const r = await call(
+      "POST",
+      "/api/mcp",
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      "lector",
+    );
+    const tools = (r.body.result as { tools: { name: string }[] }).tools.map((t) => t.name);
+    expect(tools.length).toBeGreaterThan(10);
+    expect(tools.filter((t) => /access|permission|grant/.test(t))).toEqual([]);
+    expect([...host.tools.names()].filter((t) => /access|permission|grant/.test(t))).toEqual([]);
+  });
+
+  it("DT-20: one whose access was taken away is no longer listed, unless something is chosen for it", async () => {
+    await mcp("guide", {}, "otro");
+    host.devicesOf = () => new Set(["lector"]);
+    try {
+      const names = async () => (await lists()).get(PLAN)?.map((a) => a.name);
+      expect(await names()).not.toContain("otro");
+      give("read", PLAN, "mcp:otro");
+      expect(await names()).toContain("otro");
+    } finally {
+      host.devicesOf = null;
+    }
+  });
+});

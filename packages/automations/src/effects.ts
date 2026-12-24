@@ -189,6 +189,9 @@ export interface ChangeWith {
 
 // ---------------------------------------------------------------- the gate
 
+/** The rule of a no that is the owner's permission for that automation in that collection, and not the policy's (DT-21). */
+export const NOT_PERMITTED = "permission";
+
 /** The policy said no: the step fails with this, and «Si falla» decides what follows (AU-16). */
 export class Denied extends Error {
   readonly rule: string;
@@ -199,6 +202,11 @@ export class Denied extends Error {
     this.name = "Denied";
     this.rule = rule;
     this.waits = waits;
+  }
+  /** Its key among the failures of a step (failures.ts). */
+  get code(): "policy.waits" | "policy.denied" | "permission.denied" {
+    if (this.waits) return "policy.waits";
+    return this.rule === NOT_PERMITTED ? "permission.denied" : "policy.denied";
   }
 }
 

@@ -1,4 +1,4 @@
-import type { UserStore } from "@boni/store";
+import type { By, UserStore } from "@boni/store";
 import { kindFrom } from "@boni/views";
 import { storeBook } from "./book.ts";
 import { categoryRows, ruleRows } from "./collections.ts";
@@ -26,7 +26,7 @@ const categoriesOf = (store: UserStore): string[] => (categoryRows(store) ?? [])
 export function reconcileImport(
   store: UserStore,
   files: MoneyFiles,
-  o: { apply: boolean; today: string; run?: string },
+  o: { apply: boolean; today: string; run?: string; by?: By },
 ): ImportResult {
   ensureMovements(store);
   const names = files
@@ -36,7 +36,7 @@ export function reconcileImport(
     name,
     bytes: files.readBytes(`${STATEMENTS}/${name}`),
   }));
-  return importStatements(storeBook(store, { ...(o.run ? { run: o.run } : {}) }), statements, {
+  return importStatements(storeBook(store, o), statements, {
     rules: rulesOf(store),
     apply: o.apply,
     today: o.today,
@@ -45,11 +45,11 @@ export function reconcileImport(
 
 export function reconcileClose(
   store: UserStore,
-  o: { month: string | null; apply: boolean; run?: string },
+  o: { month: string | null; apply: boolean; run?: string; by?: By },
 ): CloseResult {
   ensureMovements(store);
   const kinds = categoryRows(store);
-  const r = closeMonth(storeBook(store, { ...(o.run ? { run: o.run } : {}) }), o.month, {
+  const r = closeMonth(storeBook(store, o), o.month, {
     cats: categoriesOf(store),
     rules: rulesOf(store),
     apply: o.apply,

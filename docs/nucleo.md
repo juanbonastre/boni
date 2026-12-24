@@ -499,6 +499,10 @@ type Expr =
   vuelve aunque la nota se elimine para siempre (`closedNow`: de lo eliminado decide su colección). Un total no dice
   de qué registros es: va por las colecciones que nombra el plan de su turno, si se cerró algo en ellas después. Lo que
   un turno leyó y se cerró mientras esperaba al dueño no llega a ningún lector al contestar (`closedSinceRead`, tarea 252).
+  Tampoco lo dicen las cuentas ni los filtros que elige un asistente conectado (2026-12-24, tarea 266): al probar o
+  proponer una automatización se le dice cuántas filas da cada paso, así que esa prueba lee solo lo que los modelos ven
+  entero (`readWhole`), también las filas relacionadas, el código, las acciones y las funciones; y por el MCP una nota que
+  «solo sabe que existe» no se encuentra por un filtro, sus palabras ni su título, aunque sale en la lista sin filtrar.
   Diario y Salud empiezan ocultas (la importación lo pone solo si el dueño no ha elegido). `private/` y `restricted/`
   siguen sin entrar en Boni de ninguna forma.
 - **Reglas dentro de una colección (decidido el 2026-10-20; diseño propuesto):** además del nivel de la colección,

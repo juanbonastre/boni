@@ -20,6 +20,7 @@ import {
   RUN_TEXT_MAX,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
+import { parsePackage } from "../packages/automations/src/packages.ts";
 import {
   type FunctionDoc,
   functionProblems,
@@ -434,6 +435,8 @@ function changedRowUi(id: string, b: Rec, held: Held): Answer | null {
 }
 
 const LEVELS: readonly unknown[] = ["visible", "opaque", "restricted", "private"];
+/** What somebody may be let do in a collection (`LEVELS` of packages/store/src/access.ts, which no browser can load). */
+const ACCESS_LEVELS: readonly unknown[] = ["none", "know", "read", "propose", "write", "admin"];
 
 /** A file pasted or dropped into a page (`addFile`): its name and its bytes, as base64 in the request. */
 const MAX_PASTED_BYTES = 5 * 1024 * 1024;
@@ -742,7 +745,26 @@ function badFunction(method: string, rest: string, b: Rec, held: Held): Answer |
   return problems.length ? [200, JSON.stringify({ refused: "blocked", problems })] : null;
 }
 
+/** A package's file, made, looked at or installed (apps/server/src/automations/packages.ts and packageExport.ts). */
+function badPackage(method: string, rest: string, b: Rec, held: Held): Answer | null {
+  if (!held.automation(null) || method !== "POST") return null;
+  if (rest === "file") {
+    const chosen = Array.isArray(b.automations) ? b.automations.map(rec) : [];
+    const pages = Array.isArray(b.pages) ? b.pages : [];
+    return (chosen.length || pages.length) &&
+      chosen.every((a) => typeof a.id === "string" && held.automation(a.id)) &&
+      pages.every((id) => held.pages.some((p) => p.id === id))
+      ? null
+      : badRequest();
+  }
+  if (rest !== "" && rest !== "preview") return null;
+  if (typeof b.text !== "string") return badRequest();
+  const read = parsePackage(b.text);
+  return "pkg" in read ? null : [200, JSON.stringify({ refused: "package", problem: read })];
+}
+
 function askedAutomation(method: string, id: string | null, rest: string, b: Rec, held: Held) {
+  if (id === "packages") return badPackage(method, rest, b, held);
   if (id === "functions") return badFunction(method, rest, b, held);
   if (!held.automation(id)) return null;
   if (method === "POST" && id === null) return badDraft(b.automation, null);
@@ -924,6 +946,8 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (method === "PUT" && /^chats\/[^/]+$/.test(rest)) return changedChat(b);
   if (method === "PUT" && /^visibility\/[^/]+$/.test(rest))
     return LEVELS.includes(b.level) ? null : bad("bad-level");
+  if (method === "PUT" && /^access\/[^/]+$/.test(rest))
+    return b.level === null || ACCESS_LEVELS.includes(b.level) ? null : bad("bad-level");
   const answered = /^requests\/([^/]+)\/answer$/.exec(rest);
   if (answered && method === "POST") {
     const whose = held.asks(answered[1] as string);

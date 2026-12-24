@@ -295,8 +295,11 @@ export function stoppedByLimit(state: EditorState): RunLimit | null {
 }
 
 /** The words of a refusal of «Publicar», «Encendida» or «Ejecutar» (publish.ts's `Refusal`, S2's runs). */
-export function refusedWords(t: T, refused: string): string {
+export function refusedWords(t: T, refused: string, names: readonly string[] = []): string {
   switch (refused) {
+    // Saved anew or deleted while «Publicar» was open (AU-147).
+    case "function-changed":
+      return t("auto.pub.functionChanged", { names: names.map((n) => `«${n}»`).join(", ") });
     case "not-personal":
       return t("mail.error.personal-device-only");
     case "stale":

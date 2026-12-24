@@ -544,6 +544,8 @@ export interface FlowProposalView {
 /** The inbox card (decided 2026-10-22): what it does, where it came from, its day and the days around it. */
 export interface InboxCard {
   action: "create" | "update" | "delete" | "other";
+  /** The connected assistant that proposes it, when it may only propose there (DT-20); its device's name. */
+  by: string | null;
   collection: string | null;
   collectionId: string | null;
   kind: "event" | "task" | "item";
@@ -656,6 +658,7 @@ function parseCard(v: unknown): InboxCard | null {
       : null;
   return {
     action: actions.find((a) => a === v.action) ?? "other",
+    by: optStr(v.by, 200),
     collection: optStr(v.collection, 200),
     collectionId: optStr(v.collectionId, 100),
     kind: kinds.find((k) => k === v.kind) ?? "item",
@@ -786,6 +789,43 @@ export interface Visibility {
   level: AiLevel;
   count: number;
   zone?: Zone;
+}
+
+/** What somebody may do in a collection, from nothing to everything (docs/datos.md DT-20). */
+export const ACCESS_LEVELS = ["none", "know", "read", "propose", "write", "admin"] as const;
+export type AccessLevel = (typeof ACCESS_LEVELS)[number];
+const ACCESS_KINDS = ["assistant", "automation", "extension", "connection"] as const;
+/** One of those who reach a collection, as Privacidad lists them (`GET api/agent/access`). */
+export interface Reached {
+  actor: string;
+  kind: (typeof ACCESS_KINDS)[number];
+  /** Null for the mail, which the app names. */
+  name: string | null;
+  /** The most it does here by itself; `set` is what the owner chose instead, and `level` what it can do now. */
+  most: AccessLevel;
+  set: AccessLevel | null;
+  level: AccessLevel;
+  options: AccessLevel[];
+}
+const accessLevelOf = (v: unknown) => ACCESS_LEVELS.find((l) => l === v) ?? null;
+function parseReached(v: unknown): Reached[] {
+  return (Array.isArray(v) ? v : []).filter(isObj).flatMap((a) => {
+    const kind = ACCESS_KINDS.find((k) => k === a.kind);
+    const most = accessLevelOf(a.most);
+    const level = accessLevelOf(a.level);
+    if (typeof a.actor !== "string" || !kind || !most || !level) return [];
+    return [
+      {
+        actor: a.actor,
+        kind,
+        name: optStr(a.name, 200),
+        most,
+        set: accessLevelOf(a.set),
+        level,
+        options: (Array.isArray(a.options) ? a.options : []).flatMap((o) => accessLevelOf(o) ?? []),
+      },
+    ];
+  });
 }
 
 /** One step of a run as the owner's Registro shows it (`GET api/agent/runs/:id`). */
@@ -1578,6 +1618,8 @@ export interface MapView {
   days: number;
   nodes: MapNode[];
   edges: MapEdge[];
+  /** The name of each installed package something came in, by its id (AU-145); none from a server before them. */
+  packs: Record<string, string>;
 }
 const MAP_KINDS: readonly MapKind[] = [
   "connector",
@@ -1721,7 +1763,12 @@ export function parseMap(b: unknown): MapView | null {
         : {}),
     });
   }
-  return { days: numOf(b.days, 7), nodes, edges };
+  const packs = Object.fromEntries(
+    Object.entries(isObj(b.packs) ? b.packs : {}).flatMap(([id, name]) =>
+      typeof name === "string" ? [[id, name.slice(0, 80)]] : [],
+    ),
+  );
+  return { days: numOf(b.days, 7), nodes, edges, packs };
 }
 
 /** A flow (docs/flujos.md): a plan with a trigger kept as data, as the list shows it. */
@@ -4134,8 +4181,11 @@ export class AgentApi {
     const b = await this.call("PUT", `chats/${encodeURIComponent(flow)}`, edit);
     return isObj(b) ? parsePageChat(b.chat) : null;
   }
-  deleteConversation = async (id: string) =>
-    void (await this.call("DELETE", `conversations/${encodeURIComponent(id)}`));
+  /** To the trash. How many questions of an automation that waits in it went to the Bandeja (AU-222). */
+  deleteConversation = async (id: string): Promise<number> => {
+    const b = await this.call("DELETE", `conversations/${encodeURIComponent(id)}`);
+    return isObj(b) && typeof b.asks === "number" ? b.asks : 0;
+  };
   /** Back from the trash, with its turns. */
   restoreConversation = async (id: string) =>
     void (await this.call("POST", `conversations/${encodeURIComponent(id)}/restore`, {}));
@@ -5331,6 +5381,14 @@ export class AgentApi {
     void (await this.call("POST", `extensions/${encodeURIComponent(id)}/${action}`, {}));
   setVisibility = async (id: string, level: AiLevel) =>
     void (await this.call("PUT", `visibility/${encodeURIComponent(id)}`, { level }));
+  /** Who reaches each collection, by its id. */
+  async access(): Promise<ReadonlyMap<string, Reached[]>> {
+    const b = await this.call("GET", "access");
+    const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
+    return new Map(list.filter(isObj).map((t) => [String(t.id), parseReached(t.actors)]));
+  }
+  setAccess = async (id: string, actor: string, level: AccessLevel | null) =>
+    void (await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, level }));
   async runDetail(id: string): Promise<RunDetail | null> {
     const b = await this.call("GET", `runs/${encodeURIComponent(id)}`);
     if (!isObj(b) || !Array.isArray(b.steps)) return null;

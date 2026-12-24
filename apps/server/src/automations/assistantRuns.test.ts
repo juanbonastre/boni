@@ -31,6 +31,7 @@ import {
   ZONE,
 } from "./run.test-util.ts";
 import {
+  answerAsk,
   answerRun,
   atTurn,
   expireWaits,
@@ -203,6 +204,58 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect(now).toMatchObject({ status: "waiting", pending: { kind: "ask" } });
     const done = await at.answer(now, { yes: true });
     expect(words(done)).toEqual([true, "Tarde"]);
+    expect(requests()).toEqual([]);
+  });
+
+  it("AU-142 · AU-222 · deleting the conversation takes its question to the Bandeja, whatever its «Por dónde»; answered there the run goes on, and the conversation brought back says how it stands", async () => {
+    const a = his([
+      OPEN(),
+      ["Pregunta", "ask", { question: "¿Lo apunto?", answer: "yesNo", via: ["notification"] }],
+      CREATE("desde la bandeja"),
+      ["Otra", "ask", { question: "¿Y el resto?", answer: "yesNo" }],
+      SAY("Hecho"),
+    ]);
+    // One of its own: the others' turns share theirs.
+    const id = createConversation(at.store, { now: NOW });
+    const last = async () =>
+      ((await at.send("GET", `/api/agent/conversations/${id}`)).body.turns as TurnSaid[]).at(-1);
+    const waits = await at.yes(await at.turn("ejecútala", [run(a.id)], { conversation: id }));
+    expect(waits).toMatchObject({ status: "waiting" });
+    expect(requests()).toEqual([]);
+    expect(await at.send("DELETE", `/api/agent/conversations/${id}`)).toEqual({
+      status: 200,
+      body: { asks: 1 },
+    });
+    const [first] = requests();
+    expect(first).toMatchObject({ view: { prompt: { value: "¿Lo apunto?" } } });
+    // Brought back at once and deleted again, it is the same card.
+    await at.send("POST", `/api/agent/conversations/${id}/restore`, {});
+    expect(await last()).toMatchObject({
+      status: "waiting",
+      pending: { id: waits.pending?.id },
+    });
+    expect((await at.send("DELETE", `/api/agent/conversations/${id}`)).body).toEqual({ asks: 1 });
+    expect(requests()).toHaveLength(1);
+
+    ok(answerAsk(at.store, first?.id as string, { yes: true }, OWNER) as never);
+    await settled(at.store);
+    expect(notes(at.store)).toContain("desde la bandeja");
+    // What it asks next has no conversation either.
+    const [second, ...more] = requests();
+    expect(more).toEqual([]);
+    expect(second).toMatchObject({ view: { prompt: { value: "¿Y el resto?" } } });
+    await at.send("POST", `/api/agent/conversations/${id}/restore`, {});
+    const back = (await last()) as TurnSaid;
+    expect(back).toMatchObject({
+      status: "waiting",
+      pending: { prompt: { value: "¿Y el resto?" } },
+    });
+
+    await at.send("DELETE", `/api/agent/conversations/${id}`);
+    ok(answerAsk(at.store, second?.id as string, { yes: true }, OWNER) as never);
+    await settled(at.store);
+    await at.send("POST", `/api/agent/conversations/${id}/restore`, {});
+    expect(await last()).toMatchObject({ status: "done", pending: null, error: null });
     expect(requests()).toEqual([]);
   });
 

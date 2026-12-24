@@ -6,6 +6,7 @@
 import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
+import { PACKAGE_LIMITS } from "../packages/automations/src/packages.ts";
 import { FUNCTION_LIMITS } from "../packages/automations/src/savedFunctions.ts";
 import { MAX_LONGTEXT, MAX_NAME, MAX_OPTIONS, MAX_TEXT } from "../packages/entities/src/values.ts";
 import { MAX_DATA_BLOCKS, MAX_VIEWS, PAGE_LIMITS } from "../packages/views/src/page.ts";
@@ -607,6 +608,56 @@ export function limitCases(automation: string): LimitCase[] {
     blocked("code.functionScope"),
   );
 
+  const pack = (more: object = {}) => ({
+    text: JSON.stringify({
+      boni: "package",
+      format: 1,
+      name: "Ejemplo",
+      about: "",
+      automations: [],
+      collections: [],
+      functions: [],
+      pages: [{ id: PAGE, title: "Casa", icon: "", spec: { version: 1, blocks: [] } }],
+      ...more,
+    }),
+  });
+  const unread = (problem: object): LimitCase["refused"] => [200, { refused: "package", problem }];
+  add("POST", "agent/automations/packages/preview")("a package looked at", pack())(
+    "a package with no text",
+    {},
+    no("bad-request"),
+  )("a file that is no package", { text: "{}" }, unread({ why: "not" }))(
+    "a package of a newer Boni",
+    pack({ format: 2 }),
+    unread({ why: "newer" }),
+  )(
+    "a package whose name is over its limit",
+    pack({ name: x(PACKAGE_LIMITS.name + 1) }),
+    unread({ why: "broken", where: "name" }),
+  );
+  add("POST", "agent/automations/packages")(
+    "a package installed that is none",
+    { text: "nada", seen: "" },
+    unread({ why: "not" }),
+  )("a package installed that nobody looked at", { ...pack(), seen: "" }, [
+    200,
+    { refused: "stale" },
+  ]);
+  add("POST", "agent/automations/packages/file")("a package made of a page", {
+    name: "Ejemplo",
+    about: "",
+    automations: [],
+    pages: [PAGE],
+  })(
+    "a package made of nothing",
+    { name: "Ejemplo", automations: [], pages: [] },
+    no("bad-request"),
+  )(
+    "a package made of an automation there is not",
+    { name: "Ejemplo", automations: [{ id: "a_nada" }], pages: [] },
+    no("bad-request"),
+  );
+
   // ------------------------------------------------------------------ the conversation
   add("POST", "agent/turn")("a message as long as it may be", { text: x(8000) })(
     "a message over its limit",
@@ -719,6 +770,11 @@ export function limitCases(automation: string): LimitCase[] {
   add("PUT", "agent/visibility/t_libro")(
     "what the AI sees, at a level there is not",
     { level: "secreto" },
+    no("bad-level"),
+  );
+  add("PUT", "agent/access/t_libro")(
+    "what an assistant may do, at a level there is not",
+    { actor: "mcp:lector", level: "secreto" },
     no("bad-level"),
   );
   add("PUT", "mail")("a mail server that is not one", { host: "un servidor" }, no("bad-server"))(

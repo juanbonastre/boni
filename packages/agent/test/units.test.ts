@@ -857,6 +857,30 @@ describe("readers and functions", () => {
       "x (https:⁄⁄evil.example/a.png?q=1) &lt;img src=x> &lt;iframe>",
     );
   });
+  it("neutralizes what a model adds to a text, and leaves as they were the images the text already had (P17)", () => {
+    const had = 'Uno.\n\n![mapa](https://ejemplo.example/mapa.png)\n\n<img src="a.png">\n';
+    expect(neutralize(`${had}Más.`, had)).toBe(`${had}Más.`);
+    // Another address, or the same one said another way, is the model's.
+    const added = "![mapa](https://ejemplo.example/mapa.png?q=dato) <img src=x>";
+    expect(neutralize(`${had}${added}`, had)).toBe(
+      `${had}mapa (https:⁄⁄ejemplo.example/mapa.png?q=dato) &lt;img src=x>`,
+    );
+    // Nor what goes on from where the old one is cut: an address with brackets, a sign in an attribute, a line below.
+    const cut = [
+      ["![m](https://ejemplo.example/a_(b).png)", "![m](https://ejemplo.example/a_(b).png?q=dato)"],
+      [
+        '<img alt="a > b" src="https://ejemplo.example/x">',
+        '<img alt="a >" src="https://otro.example/?q=dato">',
+      ],
+      ['<img\nsrc="https://ejemplo.example/x">', '<img\nsrc="https://otro.example/?q=dato">'],
+      ["![m](\nhttps://ejemplo.example/x)", "![m](\nhttps://otro.example/?q=dato)"],
+    ];
+    for (const [was, now] of cut) expect(neutralize(now as string, was)).not.toBe(now);
+    expect(neutralize(cut[0]?.[0] as string, cut[0]?.[0])).toBe(cut[0]?.[0]);
+    // A tag that holds something never stays: what it holds may be other words.
+    const code = "<script>\nuno()\n</script>";
+    expect(neutralize("<script>\ndos()\n</script>", code)).toBe("&lt;script>\ndos()\n&lt;/script>");
+  });
 });
 
 describe("where a date stands from today, for a reader that writes for the owner (task 67)", () => {

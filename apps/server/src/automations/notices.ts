@@ -59,6 +59,7 @@ export const NOTICE_REASONS: Record<StepFailureCode | CodeFailureCode, string> =
   "cite.noPair": "no se sabe qué fila de un paso citado es la suya",
   "cite.noCurrentRow": "no hay una fila actual que citar",
   "policy.denied": "Boni no lo permite",
+  "permission.denied": "no tiene permiso en esa colección",
   "policy.waits": "necesitaría tu permiso, y una lectura no puede esperar",
   "row.changed": "la fila cambió desde que se leyó",
   "row.missing": "la colección no tiene esa fila",

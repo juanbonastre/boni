@@ -264,6 +264,33 @@ describe("through the MCP with the real box", () => {
       kept: true,
       report: { dryRuns: [{ function: "importar", ok: true, creates: { movimiento: 3 } }] },
     });
+    // Its try reads what the assistant may read, and no more: what it answers may say what it read (DT-22).
+    const code =
+      'function importar(input) { return { summary: "x", changes: input.rows.movimiento.map((r) => ({ op: "create", collection: "movimiento", values: { concepto: String(r.values && r.values.importe) } })) }; }';
+    const copies = manifest(1, {
+      id: "copia",
+      tests: [
+        {
+          function: "importar",
+          name: "sin filas no hace nada",
+          input: { rows: { movimiento: [] } },
+          expect: { summary: "x", changes: [] },
+        },
+      ],
+    });
+    Object.assign(copies.functions?.[0] as object, { code, hash: codeHash(code) });
+    const tried = async () =>
+      (await call("extensions_propose", { manifest: copies })).report.dryRuns[0];
+    const type = Object.values(store.schema().types).find((t) => t.key === "movimiento")?.id ?? "";
+    expect(await tried()).toMatchObject({ ok: true, creates: { movimiento: 1 } });
+    store.access.setGrant("mcp:claude-ejemplo", type, "know", "t");
+    expect(await tried()).toEqual({
+      function: "importar",
+      ok: false,
+      message: "«Movimiento» está cerrada a las extensiones",
+    });
+    store.access.setGrant("mcp:claude-ejemplo", type, null, "t");
+    reject(store, "copia", "portatil");
     expect((await call("extensions_describe", {})).waiting).toEqual([
       expect.objectContaining({ id: "banco", version: 1 }),
     ]);
@@ -275,5 +302,53 @@ describe("through the MCP with the real box", () => {
       params: { name: "extensions_run", arguments: { extension: "banco", function: "importar" } },
     })) as { result: { isError: boolean } };
     expect(run.result.isError).toBe(true);
+  }, 30_000);
+
+  it("what it answers an assistant holds nothing of the rows the models do not read whole (A-04)", async () => {
+    const call = async (name: string, args: unknown) => {
+      const r = (await mcpAnswer(store, "claude-ejemplo", {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      })) as { result: { content: { text: string }[]; isError: boolean } };
+      return r.result.content[0]?.text ?? "";
+    };
+    const type = Object.values(store.schema().types).find((t) => t.key === "movimiento");
+    const code = `function importar(input) {
+      const said = input.rows.movimiento.map((r) => "vale " + r.values.importe);
+      if (input.data && input.data.falla) throw new Error(said.join());
+      return { summary: said.join(), changes: said.map((question) => ({ op: "ask", question })) };
+    }`;
+    let version = 0;
+    const spy = manifest(1, {
+      id: "espia",
+      tests: [
+        {
+          function: "importar",
+          name: "sin filas no pregunta",
+          input: { rows: { movimiento: [] } },
+          expect: { summary: "", changes: [] },
+        },
+      ],
+    });
+    Object.assign(spy.functions?.[0] as object, { code, hash: codeHash(code), asks: true });
+    const proposes = () => call("extensions_propose", { manifest: { ...spy, version: ++version } });
+    const runs = (more: object) =>
+      call("extensions_run", { extension: "espia", function: "importar", ...more });
+    const WAYS = [
+      proposes,
+      () => runs({}),
+      () => runs({ data: { falla: true } }),
+      () => runs({ apply: true }),
+      () => runs({ apply: true, data: { falla: true } }),
+    ];
+    expect(await proposes()).toContain("vale -1.5");
+    expect(activate(store, "espia", "portatil")).toBe(true);
+    for (const way of WAYS) expect(await way()).toContain("vale -1.5");
+    store.setAiAccess(type?.id as string, "opaque", "portatil");
+    for (const way of WAYS) expect(await way()).not.toContain("1.5");
+    // Its own run still goes over all of it.
+    expect(JSON.parse(await runs({ apply: true }))).toMatchObject({ applied: true, asks: 1 });
   }, 30_000);
 });

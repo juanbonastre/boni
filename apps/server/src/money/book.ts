@@ -1,5 +1,5 @@
 import { branch, type Entity, type FieldDef, label, type TypeDef } from "@boni/entities";
-import { closedToAi, type StoredEntity, type UserStore } from "@boni/store";
+import { type By, closedToAi, type StoredEntity, type UserStore } from "@boni/store";
 import { type CategoryKind, kindByName } from "@boni/views";
 import { createByName, fieldNamed, propWrites } from "../byName.ts";
 import type { Book, MoneyNote, NewMovement, PropValue } from "./reconcile.ts";
@@ -12,6 +12,8 @@ import type { Book, MoneyNote, NewMovement, PropValue } from "./reconcile.ts";
  */
 const MOVEMENTS = "t_movimiento";
 const DEBTS = "t_deuda";
+/** What the reconciliation writes in; it reads the categories, the rules and the statements too. */
+export const BOOK = [MOVEMENTS, DEBTS] as const;
 /** The account's "Categorías" (collections.ts): a movement's category is read as the row's name. */
 export const CATEGORIES = "t_categoria";
 const EXTRACTS = "extractos";
@@ -135,9 +137,12 @@ export function storeNotes(
   };
 }
 
-export function storeBook(store: UserStore, o: { device?: string; run?: string } = {}): Book {
+export function storeBook(
+  store: UserStore,
+  o: { device?: string; run?: string; by?: By } = {},
+): Book {
   const device = o.device ?? "conciliacion";
-  const run = o.run ? { run: o.run } : {};
+  const run = { ...(o.run ? { run: o.run } : {}), ...(o.by ? { by: o.by } : {}) };
   const types = () => store.schema().types;
   // An assistant starts the reconciliation and reads its report: what the owner keeps from them inside Movimientos is
   // neither told nor changed, and a movement whose category is in the trash has none to say (task 257).

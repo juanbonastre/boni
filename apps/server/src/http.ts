@@ -33,6 +33,7 @@ import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } f
 import { onceOf } from "./automations/once.ts";
 import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
+import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
@@ -502,6 +503,10 @@ export function makeApp(opts: ServerOptions): App {
     const { route, params } = routeOf(req.method, url.pathname, routes);
     // Before anything else, login included: on the public entry only the allow-list exists.
     if (!allowed(route, listener, routes)) return send(res, 404, { error: "not-found" });
+    // An assistant's token (one with a scope) is good for the MCP and nothing else: what it may do, what it is not shown and
+    // what waits for the owner are kept there, and these routes are his own hand's (A-10).
+    if (!route.endsWith(" /api/mcp") && sessionUser(db, tokenOf(req))?.scope)
+      return send(res, 403, { error: "mcp-only" });
     // A route that changes something reaches its actions through the policy engine first, as the owner's own hand on this
     // device (P25, docs/sistema.md §4.1); with no session, the route itself answers 401. One that runs its action
     // itself (`ROUTE_RUNS`) is decided there, with the real arguments: once.
@@ -535,7 +540,7 @@ export function makeApp(opts: ServerOptions): App {
       const automation = async (
         name: string,
         args: Record<string, unknown>,
-        more: { once?: string; stopWaiting?: true } = {},
+        more: { once?: string; stopWaiting?: true; functions?: Record<string, string> } = {},
       ) => {
         const r = await runAction(name, args, {
           store,
@@ -603,6 +608,26 @@ export function makeApp(opts: ServerOptions): App {
           return automation("automations.function", { do: "delete", id: params.fn ?? "" });
         case "POST /api/agent/automations/functions/:fn/restore":
           return automation("automations.function", { do: "restore", id: params.fn ?? "" });
+        // «Paquetes» (AU-145; automations/packages.ts): read by any of his devices, the rest from a personal one.
+        case "GET /api/agent/automations/packages":
+          return automation("automations.read", { id: "packages", part: "packages" });
+        case "POST /api/agent/automations/packages/file": {
+          const { name, about, automations, pages } = await bodyOf(req);
+          const chosen = { name, about, automations, pages };
+          return automation("automations.package", { do: "file", ...chosen });
+        }
+        case "POST /api/agent/automations/packages/preview": {
+          const { text, choose } = await bodyOf(req);
+          return automation("automations.package", { do: "preview", text, choose });
+        }
+        case "POST /api/agent/automations/packages": {
+          const { text, choose, seen } = await bodyOf(req);
+          return automation("automations.package", { do: "install", text, choose, seen });
+        }
+        case "DELETE /api/agent/automations/packages/:pack":
+          return automation("automations.package", { do: "remove", id: params.pack ?? "" });
+        case "POST /api/agent/automations/packages/:pack/restore":
+          return automation("automations.package", { do: "restore", id: params.pack ?? "" });
         case "POST /api/agent/automations/:id/conversion": {
           const b = await bodyOf(req);
           return automation("automations.convert", { id, do: b.do });
@@ -699,11 +724,19 @@ export function makeApp(opts: ServerOptions): App {
         // switch «Encendida» (AU-194). Both from a personal device only (decision 13).
         case "POST /api/agent/automations/:id/publish": {
           const b = await bodyOf(req);
-          return automation("automations.publish", {
-            id,
-            ...(b.rev !== undefined ? { rev: b.rev } : {}),
-            ...(b.version !== undefined ? { version: b.version } : {}),
-          });
+          const seen = b.functions;
+          if (seen !== undefined && !isPrints(seen))
+            return send(res, 400, { error: "bad-argument" });
+          return automation(
+            "automations.publish",
+            {
+              id,
+              ...(b.rev !== undefined ? { rev: b.rev } : {}),
+              ...(b.version !== undefined ? { version: b.version } : {}),
+            },
+            // The functions the screen showed (AU-147): `function-changed` when one is another by now.
+            seen ? { functions: seen } : {},
+          );
         }
         case "PUT /api/agent/automations/:id/enabled": {
           const b = await bodyOf(req);
@@ -892,8 +925,11 @@ export function makeApp(opts: ServerOptions): App {
               args,
               now: at,
               tz: (opts.agent as AgentHost).tz,
+              device: s.device,
             }),
           ),
+        (action, args) => (opts.agent as AgentHost).proposeFor(s.user.id, s.device, action, args),
+        opts.agent.mailTypeOf?.(s.user.id) ?? null,
       );
       if (out === null) {
         res.writeHead(202, { ...CORS, ...SAFE });

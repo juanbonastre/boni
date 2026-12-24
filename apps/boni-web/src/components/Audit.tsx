@@ -20,6 +20,7 @@ import {
   openPage,
   openRow,
   showAudit,
+  toast,
   undoHand,
   useStore,
 } from "../store.ts";
@@ -95,8 +96,9 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
     setVerified("checking");
     try {
       setVerified(await agentApi.auditVerify());
-    } catch {
+    } catch (e) {
       setVerified(null);
+      toast(errorText(t, e));
     }
   };
   const when = (at: number) => moment(at, localeOf(lang));

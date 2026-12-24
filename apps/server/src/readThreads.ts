@@ -124,7 +124,7 @@ export class ReadThreads {
     const key = JSON.stringify(
       ask.read === "rows"
         ? [account, ask.type, ask.after]
-        : [account, ask.tool, ask.args.collection],
+        : [account, ask.tool, ask.args.collection, ask.device],
     );
     if (!worker || !this.ready) {
       if (this.heavy.has(key)) throw new TooHeavy("too large to read");

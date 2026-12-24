@@ -281,6 +281,11 @@ wireBoni({
 // The accounts' mailboxes (mail.ts): new mail into each account's "Correos" every few minutes.
 const mails = new Mails({ db, key, host: agent, feeds });
 agent.mailAccountOf = (account) => mails.settings(account)?.user || null;
+agent.devicesOf = (account) => {
+  const user = listUsers(db).find((u) => u.id === account);
+  const all = user ? devicesOf(db, user.name) : [];
+  return new Set(all.filter((d) => d.sessions > 0).map((d) => d.name));
+};
 agent.mailTypeOf = (account) => mails.state(account).type;
 agent.mailModulesOf = (account) => mails.moduleIdsOf(account);
 agent.mailSample = (account, mail, plan) => mails.sample(account, mail, plan);

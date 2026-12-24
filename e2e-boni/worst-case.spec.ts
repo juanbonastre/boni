@@ -44,6 +44,24 @@ const VISIBILITY_WORST = {
     ...VISIBILITY.types,
   ],
 };
+/** Long names, on the shortest and on the longest collection, and one held back, whose second line is the longest. */
+const ACCESS_WORST = {
+  types: ["t_a", "t_b"].map((id) => ({
+    id,
+    actors: [
+      "asistente-del-ordenador-de-la-biblioteca",
+      "Revisar cada mañana los plazos de los trabajos",
+    ].map((name, i) => ({
+      actor: `${i ? "automation" : "mcp"}:${i}`,
+      kind: i ? "automation" : "assistant",
+      name,
+      most: i ? "write" : "admin",
+      set: i ? "propose" : null,
+      level: "know",
+      options: ["none", "know", "read", "propose"],
+    })),
+  })),
+};
 const MAIL_WORST = {
   mail: {
     ...MAIL_SUGGESTED.mail,
@@ -228,6 +246,7 @@ for (const width of [1440, 900]) {
     await openApp(page, "/?still", {
       agent: {
         "GET api/agent/visibility": [VISIBILITY_WORST],
+        "GET api/agent/access": [ACCESS_WORST],
         "GET api/mail": [MAIL_WORST],
         "GET api/mail/guide": [GUIDE_WORST],
         "GET api/agent/extensions": [EXTENSIONS_WORST],

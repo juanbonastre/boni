@@ -9,7 +9,6 @@ import {
   conversation,
   conversationByKey,
   createConversation,
-  deleteConversation,
   ensureSystemTypes,
   KIND_OF_ROLE,
   type LiveEvent,
@@ -17,9 +16,10 @@ import {
   listConversations,
   type ModelProvider,
   markCorrected,
+  NOT_LET,
+  plain,
   ROLES,
   type Role,
-  restoreConversation,
   runnableNames,
   ToolError,
   type ToolRegistry,
@@ -35,6 +35,7 @@ import { type Box, type Cell, RUN_TEXT_MAX, type StepError } from "@boni/automat
 import { dayToIso, todayIn } from "@boni/calendar";
 import { type Label, label } from "@boni/entities";
 import { openUserStore, type StoreOptions, type UserStore } from "@boni/store";
+import { type Around, accessList, setAccess } from "./accessList.ts";
 import { areasView, setAuto } from "./accuracy.ts";
 import { serverRegistry } from "./actions.ts";
 import { aloneRuns, measure } from "./autoAccept.ts";
@@ -66,6 +67,7 @@ import {
   chatTurn,
 } from "./automations/chatTurn.ts";
 import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
+import { deleteChat, restoreChat } from "./automations/deletedChats.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
 import {
   acceptedReader,
@@ -128,6 +130,7 @@ import type { Runner } from "./functions.ts";
 import { Health, watched } from "./health.ts";
 import type { InboxService } from "./inboxActions.ts";
 import {
+  ASSISTANT_RUN,
   type CardState,
   type InboxCard,
   type InboxContext,
@@ -227,6 +230,8 @@ import type { TurnsService } from "./turnActions.ts";
  *                                               "requests"…; open with the models off too (the desktop app's notices)
  *   GET  /api/agent/visibility               -> { types: [{ id, name, level, count }] } what the models may see
  *   PUT  /api/agent/visibility/:type         { level: visible | opaque | hidden } (a personal device only)
+ *   GET  /api/agent/access                   -> { types: [{ id, actors }] } who reaches each collection (accessList.ts)
+ *   PUT  /api/agent/access/:type             { actor, level | null } -> { id, actors } (a personal device only)
  *   GET  /api/agent/extensions               -> { extensions: [{ id, name, description, version, preset, enabled, needs, … }] }
  *   PUT  /api/agent/extensions/:id           { enabled } (a personal device only; off, the extension does nothing)
  *   GET  /api/agent/extensions/proposals     -> { proposals: [card] } versions proposed through the MCP (personal only)
@@ -286,6 +291,8 @@ export class AgentHost {
   private listeners = new Map<number, Set<(event: string, data: unknown) => void>>();
   /** The account's mailbox as the inbox names it (its address), when it has one (mail.ts). */
   mailAccountOf: ((account: number) => string | null) | null = null;
+  /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
+  devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */
   mails: Mails | null = null;
   /** A saved chart of the account's first pages (the v1 API's), for one pointed at on the screen (F9; http.ts). */
@@ -532,8 +539,9 @@ export class AgentHost {
           box: () => this.turnBox,
         }),
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
-        functions: () => ({
-          store: () => this.store(account),
+        functions: (store, callers) => ({
+          store: () => store,
+          callers,
           today: () => this.today(),
           ...(this.sandboxRun ? { run: this.sandboxRun } : {}),
         }),
@@ -623,9 +631,15 @@ export class AgentHost {
       device?: string;
       inFlow?: boolean;
       conversation?: string;
+      over?: UserStore;
+      limited?: boolean;
     },
   ): unknown {
-    const store = this.store(account);
+    // What reads the data goes over the store as those it is for have it; the rest works on the whole account, so it
+    // is not for one the owner limited (DT-21).
+    const reads = name === "pages" || name === "data" || name === "files";
+    if (run.limited && !reads) throw new ToolError(NOT_LET);
+    const store = (reads && run.over) || this.store(account);
     if (name === "pages" || name === "data")
       return {
         store,
@@ -866,6 +880,29 @@ export class AgentHost {
     for (const l of this.listeners.get(account) ?? []) l(event, data);
   }
 
+  /**
+   * A change an assistant may only propose (DT-20), left in the Bandeja as any other: his «Sí» there makes it. The
+   * same one again, while it waits, is the one that waits.
+   */
+  proposeFor(account: number, device: string, action: string, args: Record<string, Val>): string {
+    const { journal } = this.store(account);
+    const said = (values: Record<string, Val>) =>
+      JSON.stringify(Object.entries(values).map(([k, v]) => [k, plain(v)]));
+    const same = journal.proposals("pending").find((p) => {
+      if (p.tool !== action || journal.run(p.run)?.device !== device) return false;
+      return said((p.args as { values: Record<string, Val> }).values) === said(args);
+    });
+    if (same) return same.id;
+    const id = this.agent(account, true).propose({
+      tool: action,
+      args,
+      origin: ASSISTANT_RUN,
+      device,
+    });
+    this.emit(account, "proposals", { n: 1 });
+    return id;
+  }
+
   /** Whether an app of the account listens to what `emit` says now (the desktop's keeps it open, task 62). */
   listening(account: number): boolean {
     return (this.listeners.get(account)?.size ?? 0) > 0;
@@ -1030,6 +1067,11 @@ function chipsOf(x: unknown): { ref: PointedRef; title: string }[] {
 }
 const liveId = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9-]{8,80}$/.test(v) ? v : null);
 
+const aroundOf = (host: AgentHost, account: number): Around => ({
+  devices: host.devicesOf?.(account) ?? null,
+  mailType: host.mailAccountOf?.(account) ? (host.mailTypeOf?.(account) ?? null) : null,
+});
+
 /** One agent request of an authenticated account (`route` from routes.ts, already allowed here). */
 export async function serveAgent(
   host: AgentHost,
@@ -1125,7 +1167,7 @@ export async function serveAgent(
  * accepted, rejected and answered with no model. So is a value that did not stay (clashes.ts), which its «Deshacer»
  * also takes back. Only those kinds: a proposal a model wrote, or a question of the agent's, still answers
  * `agent-off`; accepting still passes through the policy and needs a personal device, and so does answering. Beside
- * them, only what starts an automation from a page (task 252). Nothing else of /api/agent opens.
+ * them, only what starts an automation from a page (task 252) and Privacidad (task 266). Nothing else of /api/agent opens.
  */
 const OFF_ROUTES = new Set([
   "GET /api/agent/proposals",
@@ -1138,11 +1180,22 @@ const OFF_ROUTES = new Set([
   // A page's button, and what a page starts by itself (AU-131, AU-116): an automation runs with no model as «Ejecutar»
   // does. A button that is a turn still answers `agent-off` (buttons.ts).
   "POST /api/agent/press",
+  // What the models see of each collection and who else reaches it (DT-20): the connected assistants, the automations
+  // and the mail go on with Boni's models off, and so do the owner's limits on them.
+  "GET /api/agent/visibility",
+  "PUT /api/agent/visibility/:type",
+  "GET /api/agent/access",
+  "PUT /api/agent/access/:type",
 ]);
 
-/** Whether code made a proposal, an automation's run or a clash (clashes.ts), and never a model (`OFF_ROUTES`). */
-const isRunProposal = (p: { tool: string } | null): boolean =>
-  p?.tool === ACCEPT_RUN || p?.tool === TAKE_OTHER;
+/**
+ * Whether deciding a proposal needs none of Boni's models (`OFF_ROUTES`): code made it, of an automation's run or of a
+ * clash (clashes.ts), or an assistant that is not Boni's did, through the MCP (`proposeFor`).
+ */
+const isRunProposal = (store: UserStore, p: { tool: string; run: string } | null): boolean =>
+  p?.tool === ACCEPT_RUN || p?.tool === TAKE_OTHER || fromAssistant(store, p);
+const fromAssistant = (store: UserStore, p: { run: string } | null): boolean =>
+  !!p && store.journal.run(p.run)?.origin === ASSISTANT_RUN;
 
 /** The flow routes that write a flow of the old engine: refused on a converted one (F16 S1, AU-228). */
 const FLOW_WRITES = new Set([
@@ -1475,11 +1528,13 @@ async function serveConversations(
         return send(res, 404, { error: "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     }
-    case "DELETE /api/agent/conversations/:id":
-      if (!deleteConversation(store, id, who.device)) return send(res, 404, { error: "not-found" });
-      return send(res, 200, {});
+    case "DELETE /api/agent/conversations/:id": {
+      // What an automation asked in it goes to the Bandeja, and the app says so (`asks`).
+      const gone = deleteChat(store, id, who.device, Date.now());
+      return gone ? send(res, 200, gone) : send(res, 404, { error: "not-found" });
+    }
     case "POST /api/agent/conversations/:id/restore":
-      if (!restoreConversation(store, id, who.device))
+      if (!restoreChat(store, id, who.device, Date.now()))
         return send(res, 404, { error: purged(store, id) ? "purged" : "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     case "GET /api/agent/live/:id": {
@@ -1790,7 +1845,7 @@ async function answerAgent(
       return send(res, 200, {
         proposals: store.journal
           .proposals("pending")
-          .filter((p) => !off || isRunProposal(p))
+          .filter((p) => !off || isRunProposal(store, p))
           .map((p) => {
             let card: InboxCard | null = null;
             try {
@@ -1947,7 +2002,13 @@ async function answerAgent(
       return send(res, 200, { dismissed: agent.dismissRequest(params.id ?? "") });
     }
     case "POST /api/agent/proposals/:id/accept": {
-      if (off && !isRunProposal(host.store(who.account).journal.proposal(params.id ?? "")))
+      if (
+        off &&
+        !isRunProposal(
+          host.store(who.account),
+          host.store(who.account).journal.proposal(params.id ?? ""),
+        )
+      )
         return agentOff();
       // An automation a model proposed (AU-140): his hand on a personal device opens it as a draft, read from what
       // is stored, never from this request; never published, never on. No tool reaches this (acceptCorrected).
@@ -1985,7 +2046,13 @@ async function answerAgent(
       return send(res, 200, after(r.done));
     }
     case "POST /api/agent/proposals/:id/reject":
-      if (off && !isRunProposal(host.store(who.account).journal.proposal(params.id ?? "")))
+      if (
+        off &&
+        !isRunProposal(
+          host.store(who.account),
+          host.store(who.account).journal.proposal(params.id ?? ""),
+        )
+      )
         return agentOff();
       // Accepted meanwhile on another device: what it made stays, so a «No» here is never said to have worked (task 157).
       if (host.store(who.account).journal.proposal(params.id ?? "")?.status === "accepted")
@@ -1995,7 +2062,9 @@ async function answerAgent(
       return send(res, 200, {});
     case "POST /api/agent/proposals/:id/restore": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
-      if (off && host.store(who.account).journal.proposal(params.id ?? "")?.tool !== TAKE_OTHER)
+      const store = host.store(who.account);
+      const was = store.journal.proposal(params.id ?? "");
+      if (off && was?.tool !== TAKE_OTHER && !fromAssistant(store, was))
         return send(res, 503, { error: "agent-off" });
       const b = ((await bodyOf(req)) ?? {}) as { run?: unknown };
       const r = agent.restoreProposal(
@@ -2150,6 +2219,22 @@ async function answerAgent(
             count: store.count(t.id),
           })),
       });
+    }
+    case "GET /api/agent/access":
+      return send(res, 200, {
+        types: accessList(host.store(who.account), aroundOf(host, who.account)),
+      });
+    case "PUT /api/agent/access/:type": {
+      // As what the models see: the owner's choice, from a personal device (DT-20).
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const r = setAccess(
+        host.store(who.account),
+        params.type ?? "",
+        await bodyOf(req),
+        who.device,
+        aroundOf(host, who.account),
+      );
+      return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
     }
     case "PUT /api/agent/visibility/:type": {
       // The owner's choice, from a personal device: never something the agent or a shared device decides.

@@ -9,6 +9,8 @@
  * 1. Only from a personal device (decision 13 of §10): setting a «Sí» and publishing are his hand's; a shared one
  *    looks and tests. The route refuses it before the action (http.ts), and this refuses it again.
  * 2. The draft's `rev` the screen shows: a draft changed since by another device is not published (`stale`).
+ *    Nor is one that calls a saved function changed since (`function-changed`): the version takes a copy of it, and
+ *    what the screen showed was with the one of before (AU-147).
  * 3. The same document as the one that runs (by its print) is nothing to publish (`unchanged`).
  * 4. `publishChecks` over the collections of today, with the names the running version kept (AU-192, `keptKey`): a
  *    problem on a step a trigger reaches stops it (`blocked`, with the problems), whatever the app sent.
@@ -75,10 +77,12 @@ import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import {
+  actorOfAutomation,
   type CallStart,
   calledShape,
   callStartOf,
   changeStartOf,
+  mayRead,
   runningOnes,
   turnStartOf,
 } from "./calls.ts";
@@ -112,6 +116,8 @@ export type Refusal =
   | { refused: "not-personal" }
   /** The draft changed since the screen read it: its `rev` now. */
   | { refused: "stale"; rev: number }
+  /** A saved function it calls changed, or is gone, since the screen showed it (AU-147): which ones. */
+  | { refused: "function-changed"; names: string[] }
   /** The same document as the one that runs. */
   | { refused: "unchanged" }
   /** A problem on a step a trigger reaches (AU-96). */
@@ -120,7 +126,10 @@ export type Refusal =
   | { refused: "unpublished" }
   /** Off (AU-194): no run starts for real. */
   | { refused: "off" }
-  /** The row it was to start with is not there: in the trash, of another collection (AU-138), deleted for good (AU-113). */
+  /**
+   * The row it was to start with is not there: in the trash, of another collection (AU-138), deleted for good (AU-113);
+   * or no longer there for it, what the owner lets it lowered since (DT-21).
+   */
   | { refused: "no-row" }
   /** A page starts it by itself, and it does something that wants his word, which is not given (AU-116, D-79). */
   | { refused: "needs-word"; automation: string; does: DoesAlone[] }
@@ -148,17 +157,23 @@ function schemaKeys(store: UserStore) {
 }
 
 /** What validating a document for publishing reads: today's collections and names, and the names a version kept. */
-export function contextOf(store: UserStore, id: string, kept: KeptNames): CodeContext {
-  const cols = storeCollections(store, {
+export function contextOf(
+  store: UserStore,
+  id: string,
+  kept: KeptNames,
+  /** The store as whoever writes the document knows it (`knownBy`): what is not there for it is not found. */
+  known = store,
+): CodeContext {
+  const cols = storeCollections(known, {
     actor: "user",
     device: null,
     zone: "UTC",
     own: automationLabel(id),
   });
-  const keys = schemaKeys(store);
+  const keys = schemaKeys(known);
   return {
     collection: (key) => cols.shape(key),
-    collectionNamed: collectionNamed(store),
+    collectionNamed: collectionNamed(known),
     collectionName: (key) => keys.nameOf(key),
     keptKey: (step, name) => kept[step]?.[name],
     // The AI steps are step types where a model can be called (AU-57, AU-199): a server with «Modelos».
@@ -253,7 +268,13 @@ export interface PublishView {
   outside: string[];
   /** What it writes that starts automations (AU-113). */
   starts: StartedByWriting[];
+  /** The saved functions it would run with (AU-147), each by its name with its print: sent back, as `rev` is. */
+  functions: Record<string, string>;
 }
+
+/** The functions a document runs with, by name, each with the print of its inputs and code. */
+const functionPrints = (a: Automation): Record<string, string> =>
+  Object.fromEntries((a.functions ?? []).map((f) => [f.name, sha256(JSON.stringify(f))]));
 
 /** One automation that what another writes in a collection may start: `back`, itself, or one that writes what it hears. */
 export interface StartedByWriting {
@@ -398,12 +419,25 @@ export function publishView(
     abilities: abilities(a, { collectionNamed: collectionNamed(store), outside }),
     outside: [...outside].sort(),
     starts: startedByWriting(store, id, a),
+    functions: functionPrints(a),
   };
 }
+
+/** What a request says the screen showed, of the shape `PublishView.functions` has. */
+export const isPrints = (v: unknown): v is Record<string, string> =>
+  !!v &&
+  typeof v === "object" &&
+  !Array.isArray(v) &&
+  Object.values(v).every((x) => typeof x === "string");
 
 export interface PublishRequest {
   /** The draft's `rev` the screen showed. Not read with `version`: the draft is not what is published. */
   rev?: number;
+  /**
+   * The functions the screen showed (`PublishView.functions`): the draft has those of now, and its `rev` says nothing of
+   * them. Absent from an app of before, which cannot say it. Not read with `version`, which keeps its own.
+   */
+  functions?: Readonly<Record<string, string>>;
   /** «Volver a esta» (AU-98): the number of the version whose document is published again, as a new one. */
   version?: number;
 }
@@ -425,6 +459,14 @@ export function publish(
     return { refused: "stale", rev: subject.rev };
   }
   const a = subject.automation;
+  if (subject.draft && request.functions) {
+    const now = functionPrints(a);
+    const seen = request.functions;
+    const names = [...new Set([...Object.keys(now), ...Object.keys(seen)])]
+      .filter((n) => now[n] !== seen[n])
+      .sort();
+    if (names.length) return { refused: "function-changed", names };
+  }
   const running = publishedOf(store, id);
   if (running && running.hash === docHash(a)) return { refused: "unchanged" };
   const blocks = [
@@ -587,6 +629,10 @@ export async function runPublished(
   const heard = automation.steps.find((s) => s.id === request.trigger);
   const changed = change && heard ? changedRow(store, heard, change, hand.zone) : null;
   if (change && !changed) return { refused: "no-row" };
+  // It may have been allowed that row when it was queued, or the first time (DT-21): it is given none it may not read.
+  const about = change?.row ?? (heard?.type === BONI_TRIGGERS.mail ? start?.row.json.id : null);
+  if (typeof about === "string" && !mayRead(store, [actorOfAutomation(id)], about))
+    return { refused: "no-row" };
   if (isChangeType(heard?.type) && !changed) return { refused: "invalid", problems: [] };
   // The assistant started it (AU-142): the same, by the trigger that lets it. One he repeats himself (no turn) is his.
   const turn = turnStartOf(store.journal.automationRun(run));

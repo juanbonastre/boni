@@ -17,6 +17,8 @@ export const STEP_FAILURES = [
   "policy.denied",
   /** A read that the policy would ask the owner about: a read cannot wait. */
   "policy.waits",
+  /** The owner does not let this automation (or one that calls it) do that in that collection (DT-21). */
+  "permission.denied",
   /** The saved row changed since it was read (AU-04). */
   "row.changed",
   /** «Leer una fila»: no row of the collection has that id (AU-120). `detail.collection`. */

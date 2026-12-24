@@ -281,6 +281,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
           },
         });
       }
+  const names = new Map(store.access.actors().map((a) => [a.id, a.name]));
   out.push({
     path: "schema.json",
     data: enc(
@@ -292,6 +293,13 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
           types,
           // What the models may see of each type (the owner's choice; missing = visible).
           aiAccess: store.aiAccess(),
+          // What the owner lets each assistant, automation, extension and the mail do in each (missing = as it came).
+          access: store.access.grants().map(({ actor, type, level }) => ({
+            actor,
+            name: names.get(actor) ?? null,
+            type,
+            level,
+          })),
           // The vault's zones moved into Boni (no model ever sees them) and each attachment's type.
           zones: store.zones(),
           files: fileTypes,

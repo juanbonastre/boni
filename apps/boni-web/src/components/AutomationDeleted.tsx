@@ -1,5 +1,5 @@
 /**
- * «Funciones» (AU-147) and «Eliminadas» from the automations list's «⋯». «Eliminadas», P3b of F14d (docs/automatizaciones.md AU-191): the automations list's «⋯» opens the deleted ones,
+ * «Funciones» (AU-147), «Paquetes» (AU-145) and «Eliminadas» from the automations list's «⋯». «Eliminadas», P3b of F14d (docs/automatizaciones.md AU-191): the automations list's «⋯» opens the deleted ones,
  * read from the same collection as the list (`?deleted=1`, apps/server/src/http.ts) with their names and never a
  * draft, each with «Restaurar»: the route `restore` that the notice of «Eliminar» already uses, which brings it back
  * off, with its draft, versions and runs. Not on the phone, where the list is looked at (decision 15). Every name is
@@ -11,16 +11,23 @@ import { useEffect, useState } from "react";
 import { automationsClient } from "../automations/client.ts";
 import { DO } from "../automations/words.ts";
 import type { DataRow } from "../core/agent.ts";
-import { agentApi, loadRows, toast, useStore } from "../store.ts";
+import { phoneLayout } from "../host.ts";
+import { agentApi, loadRows, showPackages, toast, useStore } from "../store.ts";
 import { FunctionsScreen } from "./AutomationFunctions.tsx";
 import { Modal } from "./AutomationModal.tsx";
+import { PackagesScreen } from "./AutomationPackages.tsx";
 import { touchError } from "./AutomationRuns.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 
 const client = automationsClient(agentApi);
 
-/** The list's «⋯»: «Funciones» and «Eliminadas», each with its screen; «Conversión» (AU-225) when the conversion reached a flow. */
+/**
+ * The list's «⋯»: «Funciones», «Paquetes» and «Eliminadas», each with its screen; «Conversión» (AU-225) when the conversion
+ * reached a flow. On the phone only «Paquetes», where what comes with Boni is switched on and off.
+ */
 export function DeletedMenu({ onConversion }: { onConversion?: (() => void) | undefined } = {}) {
+  const phone = phoneLayout();
+  const packages = useStore((s) => s.packagesOpen);
   const t = useStore((s) => s.t);
   const [open, setOpen] = useState(false);
   const [functions, setFunctions] = useState(false);
@@ -33,22 +40,34 @@ export function DeletedMenu({ onConversion }: { onConversion?: (() => void) | un
       >
         {(close) => (
           <div className="menu-list" role="menu">
+            {!phone && (
+              <MenuRow
+                label={t("auto.fn.title")}
+                boniAction="automations.read"
+                onClick={() => {
+                  close();
+                  setFunctions(true);
+                }}
+              />
+            )}
             <MenuRow
-              label={t("auto.fn.title")}
+              label={t("auto.pack.title")}
               boniAction="automations.read"
               onClick={() => {
                 close();
-                setFunctions(true);
+                showPackages();
               }}
             />
-            <MenuRow
-              label={t(DO.deletedList)}
-              boniAction="automations.read"
-              onClick={() => {
-                close();
-                setOpen(true);
-              }}
-            />
+            {!phone && (
+              <MenuRow
+                label={t(DO.deletedList)}
+                boniAction="automations.read"
+                onClick={() => {
+                  close();
+                  setOpen(true);
+                }}
+              />
+            )}
             {onConversion && (
               <MenuRow
                 label={t("auto.conv.menu")}
@@ -64,6 +83,7 @@ export function DeletedMenu({ onConversion }: { onConversion?: (() => void) | un
       </PopButton>
       {open && <DeletedScreen onClose={() => setOpen(false)} />}
       {functions && <FunctionsScreen onClose={() => setFunctions(false)} />}
+      {packages && <PackagesScreen onClose={() => useStore.setState({ packagesOpen: false })} />}
     </>
   );
 }

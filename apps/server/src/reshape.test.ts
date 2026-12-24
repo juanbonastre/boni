@@ -184,6 +184,21 @@ describe("reshaping an account's tree (docs/clases.md §7, step 5)", () => {
     expect(listPages(store).map((p) => p.title)).toContain("Agenda vieja");
   });
 
+  it("DT-20: what an actor may not reach, it does not reach where the records go; undone, its levels are as they were", () => {
+    const store = fresh();
+    store.access.setGrant("mcp:lector", "t_trabajo", "know", "user:portatil");
+    const was = store.access.grants().map((g) => [g.actor, g.type, g.level]);
+    const r = reshape(store, PLAN, { apply: true });
+    expect(r.problems).toEqual([]);
+    const id = (name: string) =>
+      Object.values(store.schema().types).find((t) => t.name === name)?.id as string;
+    for (const name of ["Evento", "Tarea"])
+      expect([name, store.access.granted(["mcp:lector"], id(name))]).toEqual([name, "know"]);
+    expect(store.access.granted(["mcp:otro"], id("Evento"))).toBe("admin");
+    undoReshape(store, r.run as string);
+    expect(store.access.grants().map((g) => [g.actor, g.type, g.level])).toEqual(was);
+  });
+
   it("applied, it is one run: records keep their ids and every value, calendars follow, all undone at once", async () => {
     const store = fresh();
     const informe = byTitle(store, "Informe");

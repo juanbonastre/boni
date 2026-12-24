@@ -29,7 +29,7 @@ import {
   ROW_FIELD,
 } from "@boni/automations";
 import { type FieldDef, join, type Label, type TypeDef } from "@boni/entities";
-import type { UserStore } from "@boni/store";
+import { reaches, type UserStore } from "@boni/store";
 import {
   type BlockShown,
   feedOf,
@@ -129,9 +129,12 @@ export function pagesPort(
   run: string | null,
   doc: Automation | undefined,
   device: string | null = null,
+  /** The automation and those that called it (DT-22). */
+  actors: readonly string[] = [],
 ): PagesPort {
+  const mayRead = (type: string) => reaches(store.access.granted(actors, type), "read");
   return {
-    controls: controlsPort(store, run ? pageStartOf(store, run) : null, device),
+    controls: controlsPort(store, run ? pageStartOf(store, run) : null, device, mayRead),
     blocks: (page) => pageTargets(store, page),
     show(s: BlockShow) {
       if (!run || !pageTargets(store, s.page)?.some((b) => b.id === s.block)) return false;

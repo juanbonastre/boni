@@ -238,6 +238,42 @@ export const FUNCTION_ROUTES: Readonly<Record<string, { action: string; runs: st
   },
 };
 
+/**
+ * «Paquetes»' touch (packages.ts and packageExport.ts, AU-145, F19), from a personal device only: a file made of what he
+ * chooses, one looked at, installed, taken away and brought back. What is installed is `automations.read`'s part
+ * `packages`.
+ */
+export const PACKAGE_ACTIONS: Readonly<Record<string, AutomationAction>> = {
+  "automations.package": {
+    effect: "touch",
+    undo: "«Deshacer» in the notice of «Instalar» (do remove) and of «Quitar» (do restore); making a file and looking at one change nothing",
+    control:
+      "«Crear paquete», «Instalar» and «Quitar» in «Paquetes», and their notices' «Deshacer»",
+  },
+};
+
+/** Its routes, each with its action and the function it runs. */
+export const PACKAGE_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
+  "GET /api/agent/automations/packages": { action: "automations.read", runs: "packagesView" },
+  "POST /api/agent/automations/packages": { action: "automations.package", runs: "installPackage" },
+  "POST /api/agent/automations/packages/file": {
+    action: "automations.package",
+    runs: "exportPackage",
+  },
+  "POST /api/agent/automations/packages/preview": {
+    action: "automations.package",
+    runs: "previewPackage",
+  },
+  "DELETE /api/agent/automations/packages/:pack": {
+    action: "automations.package",
+    runs: "removePackage",
+  },
+  "POST /api/agent/automations/packages/:pack/restore": {
+    action: "automations.package",
+    runs: "restorePackage",
+  },
+};
+
 /** The routes P1 adds with the controls, each with its action and the function of publish.ts it runs. */
 export const PUBLISH_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
   "POST /api/agent/automations/:id/publish": { action: "automations.publish", runs: "publish" },

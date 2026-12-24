@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import { accessMigration } from "./access.ts";
 import { chainExisting } from "./audit.ts";
+import { AUTOMATION_PACKAGES_MIGRATION } from "./automationPackages.ts";
 import {
   AUTOMATION_RUN_WAITS_MIGRATION,
   AUTOMATION_RUNS_MIGRATION,
@@ -592,13 +594,20 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   historyMigration,
   // «Funciones»: the code with a name his automations call (task 089, F19).
   SAVED_FUNCTIONS_MIGRATION,
+  // The packages installed in «Automatizaciones» (task 089, F19).
+  AUTOMATION_PACKAGES_MIGRATION,
+  // Who reaches what: the actors and their permissions (docs/datos.md §4.5, phase D4).
+  accessMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>
   (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
 
-/** Whether the database is at this code's version: neither older nor newer. */
-export const migrated = (db: DatabaseSync): boolean => versionOf(db) === MIGRATIONS.length;
+/**
+ * Whether a connection opened only to read, which migrates nothing, can read the database: at this code's version or a
+ * newer one, which is what an earlier server finds after going back to it. The server itself opens that one the same.
+ */
+export const migrated = (db: DatabaseSync): boolean => versionOf(db) >= MIGRATIONS.length;
 
 export function migrate(db: DatabaseSync): void {
   const version = versionOf(db);

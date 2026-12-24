@@ -1,18 +1,16 @@
-import { ChevronRight, Eye, EyeOff, Plus, X } from "lucide-react";
+import { Eye, EyeOff, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
+  type AccessLevel,
   AI_LEVELS,
   type AiLevel,
   type AreaAccuracy,
   type MailAuthserv,
   type MailView,
-  type ProposalView,
   type Visibility,
 } from "../core/agent.ts";
-import { ApiError } from "../core/api.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { useMailDraft } from "../core/mailDraft.ts";
-import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { toneOf } from "../core/palette.ts";
 import { host, phoneLayout, type Theme } from "../host.ts";
 import type { Lang } from "../i18n.ts";
@@ -20,11 +18,10 @@ import {
   addWidget,
   agentApi,
   answerSuggestion,
-  changeExtension,
+  changeAccess,
   changeVisibility,
   checkMail,
   configured,
-  decideExtension,
   forgetMail,
   loadDecisions,
   loadMailAuthserv,
@@ -47,15 +44,17 @@ import {
   useStore,
   useVisibleCharts,
 } from "../store.ts";
+import { AccessList } from "./AccessList.tsx";
 import { AppsUpdate } from "./AppsUpdate.tsx";
 import { ACCENT } from "./Chart.tsx";
-import { whoName } from "./Dash.tsx";
+import { Disclosure, Loading } from "./Disclosure.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { LearnedCells, shownCells } from "./LearnedCells.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
+import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
 
 /** Settings (Boni Calendar's modal): account, appearance and, on the desktop, the tray and the widgets. */
 export function SettingsModal() {
@@ -69,7 +68,6 @@ export function SettingsModal() {
     | "models"
     | "ai"
     | "decisions"
-    | "extensions"
     | "mail"
     | "data"
     | "server"
@@ -78,7 +76,7 @@ export function SettingsModal() {
   const sections: Section[] = [
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
-    ...(linked ? (["models", "ai", "decisions", "extensions", "mail"] as const) : []),
+    ...(linked ? (["models", "ai", "decisions", "mail"] as const) : []),
     ...(linked && (host.saveExport || settings.backup) ? (["data"] as const) : []),
     ...(linked ? (["server"] as const) : []),
     "appearance",
@@ -169,7 +167,6 @@ export function SettingsModal() {
             {section === "models" && <ModelsSettings />}
             {section === "ai" && <AiVisibility />}
             {section === "decisions" && <Decisions />}
-            {section === "extensions" && <Extensions />}
             {section === "mail" && <MailSettings />}
             {section === "data" && (
               <>
@@ -416,39 +413,6 @@ function DesktopSettings() {
         </div>
       </div>
     </>
-  );
-}
-
-/**
- * A group that opens and closes (a disclosure): its title and a one-line summary of what is inside, so
- * the section shows the common things first and the rest one click away.
- */
-export function Disclosure({
-  title,
-  summary,
-  defaultOpen = false,
-  children,
-}: {
-  title: string;
-  summary?: string;
-  defaultOpen?: boolean;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div className={`disclosure${open ? " open" : ""}`}>
-      <button
-        type="button"
-        className="disclosure-head"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <ChevronRight className="disclosure-chevron" size={14} strokeWidth={2} />
-        <span className="disclosure-title">{title}</span>
-        {summary && <span className="muted small disclosure-summary">{summary}</span>}
-      </button>
-      {open && <div className="disclosure-body">{children}</div>}
-    </div>
   );
 }
 
@@ -711,42 +675,9 @@ function BackupSettings() {
 }
 
 /**
- * What a section shows, read as it opens: until it comes the section waits (`undefined`), and what could not be read is
- * said as what it was, never as another cause (problem 236), and asked again (`LoadFailed`).
- */
-function useRead<V>(read: () => Promise<V>) {
-  const [value, setValue] = useState<V | undefined>(undefined);
-  const [failed, setFailed] = useState<NotLoaded | null>(null);
-  const live = useRef(true);
-  const again = async () => {
-    try {
-      const v = await read();
-      if (!live.current) return;
-      setValue(v);
-      setFailed(null);
-    } catch (e) {
-      if (live.current) setFailed(failedOf(e));
-    }
-  };
-  useEffect(() => {
-    live.current = true;
-    void again();
-    return () => {
-      live.current = false;
-    };
-  }, []);
-  return { value, setValue, failed: value === undefined ? failed : null, again };
-}
-/** `null` when the server says its agent is off (503 «agent-off»); any other failure is the caller's to say. */
-const offIsNull = <V,>(asked: Promise<V>): Promise<V | null> =>
-  asked.catch((e: unknown) => {
-    if (e instanceof ApiError && e.code === "agent-off") return null;
-    throw e;
-  });
-
-/**
- * «Privacidad» (what the AI sees): per collection, what the models may see (docs/nucleo.md 7.3). The owner's choice only:
- * the agent has no tool for it, and the server takes it from a personal device only.
+ * «Privacidad»: per collection, what the models may see (docs/nucleo.md 7.3) and who else reaches it, each up to where
+ * (docs/datos.md §6.4). The owner's choice only: the agent has no tool for it, and the server takes it from a personal
+ * device only.
  */
 function AiVisibility() {
   const t = useStore((s) => s.t);
@@ -756,41 +687,75 @@ function AiVisibility() {
     failed,
     again,
   } = useRead(() => offIsNull(agentApi.visibility()));
+  const access = useRead(() => beforeIsNull(agentApi.access()));
   const choose = async (id: string, level: AiLevel) => {
     const before = types;
     setTypes((ts) => ts?.map((x) => (x.id === id ? { ...x, level } : x)) ?? ts);
     if (!(await changeVisibility(id, level))) setTypes(before);
+    // What the assistants reach follows it.
+    else void access.again();
+  };
+  const limit = async (id: string, actor: string, level: AccessLevel | null) => {
+    const before = access.value;
+    access.setValue(
+      (all) =>
+        all &&
+        new Map(all).set(
+          id,
+          (all.get(id) ?? []).map((a) =>
+            a.actor === actor ? { ...a, set: level, level: level ?? a.most } : a,
+          ),
+        ),
+    );
+    if (!(await changeAccess(id, actor, level))) access.setValue(before);
+    // Its own level and that of the collections inside, as the server has them now, whoever changed them.
+    void access.again();
   };
   return (
     <>
+      {access.failed && !failed && <LoadFailed failed={access.failed} again={access.again} />}
       {failed ? (
-        <LoadFailed failed={failed} again={again} />
+        // Both, or the list, which came to nothing with it, would not hear that the connection is back.
+        <LoadFailed
+          failed={failed}
+          again={async () => void (await Promise.all([again(), access.again()]))}
+        />
       ) : types === undefined ? null : types === null ? (
         <p className="muted small setting-note">{t("ai.off")}</p>
       ) : (
         types.map((v) => (
-          <div className="setting" key={v.id}>
-            <div className="setting-label">
-              <span>{v.name}</span>
-              <span className="muted small">{t("ai.count", { n: v.count })}</span>
+          <div className="access" key={v.id}>
+            <div className="setting">
+              <div className="setting-label">
+                <span>{v.name}</span>
+                <span className="muted small">{t("ai.count", { n: v.count })}</span>
+              </div>
+              <div className="setting-control">
+                <select
+                  className="input auto-width"
+                  aria-label={v.name}
+                  disabled={v.level === "private"}
+                  // What the level chosen means, said nowhere else here (problem 445).
+                  title={t(
+                    v.level === "private" ? "protect.lockedHere" : `ai.level.${v.level}.help`,
+                  )}
+                  value={v.level}
+                  onChange={(e) => void choose(v.id, e.target.value as AiLevel)}
+                >
+                  {AI_LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {t(`ai.level.${l}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div className="setting-control">
-              <select
-                className="input auto-width"
-                aria-label={v.name}
-                disabled={v.level === "private"}
-                // What the level chosen means, said nowhere else here (problem 445).
-                title={t(v.level === "private" ? "protect.lockedHere" : `ai.level.${v.level}.help`)}
-                value={v.level}
-                onChange={(e) => void choose(v.id, e.target.value as AiLevel)}
-              >
-                {AI_LEVELS.map((l) => (
-                  <option key={l} value={l}>
-                    {t(`ai.level.${l}`)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <AccessList
+              collection={v.name}
+              seen={v.level}
+              actors={access.value?.get(v.id) ?? []}
+              choose={(actor, level) => void limit(v.id, actor, level)}
+            />
           </div>
         ))
       )}
@@ -1446,255 +1411,6 @@ function MailGuideSettings({
         </div>
       </div>
     </Disclosure>
-  );
-}
-
-/**
- * A version of an extension proposed through Boni's MCP, as the card the owner activates it from (docs/extensiones.md §11,
- * E3): what it asks for beyond the active version (in the account's names), what it reads that is private, its
- * tests, a dry run on his data, its code (folded) and Activar / Rechazar. Only a device of his gets here.
- */
-function ProposalCard({
-  p,
-  onDecide,
-}: {
-  p: ProposalView;
-  onDecide: (action: "activate" | "reject") => void;
-}) {
-  const t = useStore((s) => s.t);
-  const lang = useStore((s) => s.settings.language);
-  const when = moment(p.at, localeOf(lang));
-  const list = (xs: string[]) => xs.join(", ");
-  const quoted = (xs: string[]) => xs.map((x) => `«${x}»`).join(", ");
-  const other = (code: string) => {
-    const [kind, rest = ""] = code.split(":");
-    const s = t(`extp.other.${kind}`, { what: rest });
-    return s === `extp.other.${kind}` ? code : s;
-  };
-  const asks = [
-    ...(p.more.code.length ? [t("extp.ask.code", { list: quoted(p.more.code) })] : []),
-    ...p.more.reads.map((g) => t("extp.ask.reads", { name: g.collection, list: list(g.fields) })),
-    ...p.more.writes.map((g) => t("extp.ask.writes", { name: g.collection, list: list(g.fields) })),
-    ...p.more.creates.map((c) => t("extp.ask.creates", { name: c })),
-    ...p.more.updates.map((c) => t("extp.ask.updates", { name: c })),
-    ...(p.more.asks ? [t("extp.ask.asks")] : []),
-    ...p.more.other.map(other),
-  ];
-  const passing = p.tests.filter((x) => x.ok).length;
-  const short = (h: string) => `${h.slice(0, 4)}…${h.slice(-3)}`;
-  return (
-    <section className="ext-proposal" aria-label={`${t("extp.label")}: ${p.name}`}>
-      <header className="ext-proposal-head">
-        <span className="ext-proposal-pill">{t("extp.pill")}</span>
-        <h3>{p.name}</h3>
-        <span className="muted small">
-          {p.active === null
-            ? t("extp.byNew", { who: whoName(t, p.by), when })
-            : t("extp.by", { who: whoName(t, p.by), when, v: p.version, active: p.active })}
-        </span>
-      </header>
-      {p.description && <p className="ext-proposal-what">{p.description}</p>}
-      <h4 className="ext-proposal-h">
-        {p.active === null ? t("extp.moreTitleNew") : t("extp.moreTitle", { v: p.active })}
-      </h4>
-      {asks.length ? (
-        <ul className="ext-proposal-asks">
-          {asks.map((a) => (
-            <li key={a}>{a}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="small">{t("extp.nothingMore")}</p>
-      )}
-      {p.privateReads.length ? (
-        <p className="ext-proposal-private is-warn">
-          {t("extp.privateReads", { list: list(p.privateReads) })}
-        </p>
-      ) : (
-        <p className="ext-proposal-private">
-          <span aria-hidden="true">✓</span> {t("extp.private")}
-        </p>
-      )}
-      <h4 className="ext-proposal-h">{t("extp.testsTitle", { ok: passing, n: p.tests.length })}</h4>
-      <ul className="ext-proposal-tests">
-        {p.tests.map((x) => (
-          <li key={`${x.function}:${x.name}`}>
-            <span className={x.ok ? "ok" : "ko"} aria-hidden="true">
-              {x.ok ? "✓" : "✗"}
-            </span>{" "}
-            {x.name}
-            {!x.ok && x.message ? <span className="muted"> · {x.message}</span> : null}
-          </li>
-        ))}
-      </ul>
-      <h4 className="ext-proposal-h">{t("extp.dryTitle")}</h4>
-      <ul className="ext-proposal-tests">
-        {p.dryRuns.map((d) => (
-          <li key={d.function}>
-            «{d.function}»:{" "}
-            {d.ok
-              ? [
-                  ...Object.entries(d.creates).map(([c, n]) =>
-                    t("extp.dry.creates", { n, name: c }),
-                  ),
-                  ...(d.updates ? [t("extp.dry.updates", { n: d.updates })] : []),
-                  ...(d.asks.length ? [t("extp.dry.asks", { n: d.asks.length })] : []),
-                ].join(", ") || t("extp.dry.nothing")
-              : t("extp.dry.failed", { why: d.message })}
-          </li>
-        ))}
-      </ul>
-      <p className="muted small">{t("extp.dryNote")}</p>
-      <Disclosure
-        title={t("extp.codeTitle")}
-        summary={t(p.functions.length === 1 ? "extp.codeSummaryOne" : "extp.codeSummary", {
-          n: p.functions.length,
-          hash: p.functions.map((f) => short(f.hash)).join(" · "),
-        })}
-      >
-        {p.functions.map((f) => (
-          <div key={f.name}>
-            <p className="small muted">
-              «{f.name}» · sha256 {f.hash}
-            </p>
-            <pre className="ext-proposal-code">{f.code}</pre>
-          </div>
-        ))}
-      </Disclosure>
-      <div className="ext-proposal-actions">
-        <button
-          type="button"
-          className="btn primary"
-          disabled={passing !== p.tests.length}
-          onClick={() => onDecide("activate")}
-        >
-          {t("extp.activate", { v: p.version })}
-        </button>
-        <button type="button" className="btn ghost" onClick={() => onDecide("reject")}>
-          {t("extp.reject")}
-        </button>
-      </div>
-      <p className="muted small">{t("extp.personalOnly")}</p>
-    </section>
-  );
-}
-
-/**
- * "Extensiones" (docs/extensiones.md 3): what Boni has installed, each with what it does in one line, a
- * switch, and what it uses behind a disclosure (sources, what it reads, whether it proposes, its daily
- * budget). The owner's choice only: the agent has no tool for it.
- */
-function Extensions() {
-  const t = useStore((s) => s.t);
-  const [waiting, setWaiting] = useState<ProposalView[]>([]);
-  const {
-    value: list,
-    setValue: setList,
-    failed,
-    again,
-  } = useRead(async () => {
-    const [ext, props] = await Promise.all([
-      offIsNull(agentApi.extensions()),
-      // The versions proposed through the MCP (E3): none when the server says no.
-      agentApi.extensionProposals().catch(() => []),
-    ]);
-    setWaiting(props);
-    return ext;
-  });
-  const decide = async (id: string, action: "activate" | "reject" | "revert") => {
-    if (await decideExtension(id, action)) await again();
-  };
-  if (failed) return <LoadFailed failed={failed} again={again} />;
-  if (list === undefined) return <Loading />;
-  if (list === null) return <p className="muted small setting-note">{t("ai.off")}</p>;
-  // A catalogue piece by its name in the user's language; one an extension defined, by its id.
-  const named = (key: string, fallback: string) => {
-    const s = t(key);
-    return s === key ? fallback : s;
-  };
-  // One that comes with Boni says its name and what it does in the app's language; one that was changed, its own words.
-  const own = (x: (typeof list)[number], what: "name" | "description") =>
-    x.preset ? named(`ext.${x.id}.${what}`, x[what]) : x[what];
-  const nameOf = (x: (typeof list)[number]) => own(x, "name");
-  const toggle = async (id: string, on: boolean) => {
-    const before = list;
-    setList(list.map((x) => (x.id === id ? { ...x, enabled: on } : x)));
-    if (!(await changeExtension(id, on))) setList(before);
-  };
-  return (
-    <>
-      {waiting.map((p) => (
-        <ProposalCard key={p.id} p={p} onDecide={(action) => void decide(p.id, action)} />
-      ))}
-      {list.map((x) => (
-        <div key={x.id} className="extension">
-          <div className="setting">
-            <div className="setting-label">
-              <span>{nameOf(x)}</span>
-              <span className="muted small">{own(x, "description")}</span>
-            </div>
-            <div className="setting-control">
-              <input
-                type="checkbox"
-                className="switch"
-                aria-label={nameOf(x)}
-                data-boni-action="extensions.enable"
-                checked={x.enabled}
-                onChange={(e) => void toggle(x.id, e.target.checked)}
-              />
-            </div>
-          </div>
-          <Disclosure
-            title={t("ext.uses")}
-            summary={
-              x.preset ? t("ext.preset", { v: x.preset }) : t("ext.changed", { v: x.version })
-            }
-          >
-            <ul className="notes-list small muted">
-              {x.sources.length > 0 && (
-                <li>
-                  {t("ext.sources", {
-                    list: x.sources.map((c) => named(`ext.connector.${c}`, c)).join(", "),
-                  })}
-                </li>
-              )}
-              <li>{t("ext.reads", { list: x.reads.join(", ") })}</li>
-              {x.modules.length > 0 && (
-                <li>
-                  {t("ext.modules", {
-                    list: x.modules.map((m) => named(`ext.module.${m}`, m)).join(", "),
-                  })}
-                </li>
-              )}
-              <li>{x.proposes ? t("ext.proposes") : t("ext.noProposes")}</li>
-              {x.readersPerDay !== null && <li>{t("ext.budget", { n: x.readersPerDay })}</li>}
-            </ul>
-          </Disclosure>
-          {x.previous !== null && (
-            <button
-              type="button"
-              className="btn ghost small ext-back"
-              onClick={() => void decide(x.id, "revert")}
-            >
-              {t("extp.back", { v: x.previous })}
-            </button>
-          )}
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** A section still coming from the server keeps its room with the pulsing placeholder (docs/design-guide.md «Waiting»). */
-export function Loading() {
-  const t = useStore((s) => s.t);
-  return (
-    <div
-      className="page-loading short"
-      role="status"
-      aria-busy="true"
-      aria-label={t("chart.loading")}
-    />
   );
 }
 

@@ -24,10 +24,10 @@ import {
   watchOf,
 } from "@boni/automations";
 import { type FieldDef, join, type Label, label, type TypeDef } from "@boni/entities";
-import type { StoredEntity, UserStore } from "@boni/store";
+import { reaches, type StoredEntity, type UserStore } from "@boni/store";
 import { type FilterItem, filterRulesOf } from "@boni/views";
 import { READ_MAX, readFile } from "../fileReading.ts";
-import type { ChangeStart } from "./calls.ts";
+import { actorOfAutomation, type ChangeStart } from "./calls.ts";
 import { closedLabel } from "./closed.ts";
 import { storeCollections } from "./collections.ts";
 
@@ -175,13 +175,15 @@ export function changeTestRow(
   a: Automation,
   trigger: string,
   given: Record<string, unknown>,
-  zone: string,
+  { zone, as = [] }: { zone: string; as?: readonly string[] },
 ): Given | null {
   const step = a.steps.find((s) => s.id === trigger);
   if (!step || !isChangeType(step.type)) return null;
   const watch = watchOf(step);
   const t = watch && typeOfKey(store, watch.collection);
-  if (!watch || !t) return { json: {}, label: OWN };
+  const actors = [actorOfAutomation(a.id), ...as];
+  if (!watch || !t || !reaches(store.access.granted(actors, t.id), "read"))
+    return { json: {}, label: OWN };
   const reads = readsFor(store, zone);
   const passes = reads.meets(t.key, watch.where as unknown as FilterItem[]);
   const hears = (e: StoredEntity) =>

@@ -174,7 +174,8 @@ cada una con lo justo:
   demas) hace que Tailscale rechace guardar un cambio que abra mas. El cliente entra con `--shields-up`, y nadie de la
   tailnet puede conectarse a esa maquina.
 - **Boni:** un token con nombre propio, `cli.ts token <usuario> <nombre> --scope read,write` (se enseña una vez). Alcanza
-  todo lo que la IA puede ver en Boni: `--scope` limita lo que hace, no que colecciones ve. Se anula con
+  todo lo que la IA puede ver en Boni: `--scope` limita lo que hace, no que colecciones ve. Con `--scope` solo sirve
+  para `/api/mcp`: las demas rutas contestan 403. Se anula con
   `cli.ts revoke <usuario> <nombre>`; sin el nombre cierra las sesiones de todos los dispositivos.
 
 ## Dos entradas (2026-10-20)
@@ -336,7 +337,10 @@ Una copia se abre con la versión que la hizo o con una más nueva, que pone el 
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
 las colecciones con su nivel; `PUT /api/agent/visibility/<tipo> { level }` lo cambia, solo desde un dispositivo personal (403
-si no). En la web de Boni: Ajustes → Lo que ve la IA. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
+si no). En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
+extensiones, el correo) y con qué nivel: `GET /api/agent/access`, y `PUT /api/agent/access/<tipo> { actor, level }`, también
+solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cuatro rutas
+contestan también con los modelos apagados. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 
 

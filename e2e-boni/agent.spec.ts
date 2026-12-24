@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
+  ACCESS,
   ACCURACY,
   ACCURACY_ON,
   ANSWER_GONE,
@@ -2709,6 +2710,240 @@ test("what the AI sees: the owner chooses per collection in Settings", async ({ 
   await off.close();
 });
 
+const openPrivacy = async (page: Page) => {
+  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  const modal = page.locator(".modal");
+  await modal.getByRole("tab", { name: "Privacidad" }).click();
+  return modal;
+};
+const asSeen = (level: string, set: string | null) => ({
+  types: ACCESS.types.map((x) => ({
+    ...x,
+    actors: x.actors.map((a) => (a.kind === "automation" ? { ...a, set, level } : a)),
+  })),
+});
+
+test("DT-20: Privacidad lists who else reaches each collection, and the owner gives each one less", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [VISIBILITY],
+      "GET api/agent/access": [ACCESS, asSeen("propose", "propose"), ACCESS],
+      "PUT api/agent/access/:type": [{ id: "t_proyecto", actors: [] }],
+    },
+  });
+  const modal = await openPrivacy(page);
+  const who = (name: string) => modal.getByRole("button", { name: `Quién llega: ${name}` });
+  // Closed, one line says who; a collection nobody else reaches has none.
+  await expect(who("Proyectos")).toHaveAttribute("aria-expanded", "false");
+  await expect(who("Proyectos")).toContainText(
+    "1 con menos · lector, portatil, Revisar proyectos, Correo",
+  );
+  await expect(who("Diario")).toBeVisible();
+  await expect(who("Movimientos")).toHaveCount(0);
+  await who("Proyectos").click();
+  const row = (name: string) =>
+    modal.getByRole("combobox", { name: `${name}, Proyectos`, exact: true });
+  await expect(row("lector")).toHaveValue("admin");
+  await expect(row("portatil")).toHaveValue("read");
+  await expect(row("Correo").locator("option")).toHaveText(["Escribe", "Nada"]);
+  await expect(row("Revisar proyectos").locator("option")).toHaveText([
+    "Escribe",
+    "Propone",
+    "Lee",
+    "Nada",
+  ]);
+  await page.screenshot({ path: `${SHOTS}/access.png` });
+  await row("Revisar proyectos").selectOption("propose");
+  await expect(row("Revisar proyectos")).toHaveValue("propose");
+  await expect(who("Proyectos")).toContainText("2 con menos");
+  // Its first choice takes the limit away.
+  await row("Revisar proyectos").selectOption("write");
+  await expect(who("Proyectos")).toContainText("1 con menos");
+  expect(await requests(page, "PUT api/agent/access")).toEqual([
+    'PUT api/agent/access/t_proyecto {"actor":"automation:a_ejemplo","level":"propose"}',
+    'PUT api/agent/access/t_proyecto {"actor":"automation:a_ejemplo","level":null}',
+  ]);
+  // One held back by what the AI sees of the collection says what it can do now.
+  await who("Diario").click();
+  await expect(modal).toContainText(
+    "Asistente conectado · Ahora: Nada, por lo que ve la IA de esta colección",
+  );
+});
+
+test("DT-20: a refused level goes back to what the server has, and a server from before shows no list", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [VISIBILITY],
+      "GET api/agent/access": [ACCESS],
+      "PUT api/agent/access/:type": [{ __status: 403, error: "personal-device-only" }],
+    },
+  });
+  const modal = await openPrivacy(page);
+  await modal.getByRole("button", { name: "Quién llega: Proyectos" }).click();
+  const row = modal.getByRole("combobox", { name: "lector, Proyectos", exact: true });
+  await row.selectOption("none");
+  await expect(page.locator(".toast")).toContainText(
+    "Solo se puede cambiar desde un dispositivo personal",
+  );
+  await expect(row).toHaveValue("admin");
+
+  const before = await page.context().newPage();
+  await openApp(before, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [VISIBILITY],
+      "GET api/agent/access": [{ __status: 404, error: "not-found" }],
+    },
+  });
+  const old = await openPrivacy(before);
+  await expect(old.getByRole("combobox", { name: "Proyectos" })).toHaveValue("visible");
+  await expect(old.getByRole("button", { name: /Quién llega/ })).toHaveCount(0);
+  await expect(old.locator(".load-failed")).toHaveCount(0);
+  await before.close();
+});
+
+test("DT-20: with no connection the choice goes back and it is said; opened again, or changed on another device, it shows what the server has", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [VISIBILITY],
+      "GET api/agent/access": [ACCESS, asSeen("read", "read"), asSeen("none", "none")],
+      "PUT api/agent/access/:type": [{ id: "t_proyecto", actors: [] }],
+    },
+  });
+  const modal = await openPrivacy(page);
+  const row = (name: string) =>
+    modal.getByRole("combobox", { name: `${name}, Proyectos`, exact: true });
+  await modal.getByRole("button", { name: "Quién llega: Proyectos" }).click();
+  await expect(row("Revisar proyectos")).toHaveValue("write");
+  // Offline: neither the change nor the list can be asked.
+  await fault(page, { on: "" });
+  await row("Revisar proyectos").selectOption("propose");
+  await expect(page.locator(".toast")).toContainText("No se pudo guardar");
+  await expect(row("Revisar proyectos")).toHaveValue("write");
+  await fault(page, null);
+  // Meanwhile another device chose «Lee»: after a change here, the list is the server's.
+  await row("lector").selectOption("propose");
+  await expect(row("Revisar proyectos")).toHaveValue("read");
+  // A choice is sent as it is made: the list closed right after has nothing to lose, and opens as the server has it.
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await openPrivacy(page);
+  await modal.getByRole("button", { name: "Quién llega: Proyectos" }).click();
+  await expect(row("Revisar proyectos")).toHaveValue("none");
+});
+
+test("DT-20: the list by keyboard, and in English", async ({ page }) => {
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: { "GET api/agent/visibility": [VISIBILITY], "GET api/agent/access": [ACCESS] },
+  });
+  await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
+  const modal = page.locator(".modal");
+  await modal.getByRole("tab", { name: "Privacy" }).click();
+  await modal.getByRole("combobox", { name: "Proyectos", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  const who = modal.getByRole("button", { name: "Who reaches it: Proyectos" });
+  await expect(who).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(modal).toContainText("Connected assistant");
+  await page.keyboard.press("Tab");
+  const lector = modal.getByRole("combobox", { name: "lector, Proyectos", exact: true });
+  await expect(lector).toBeFocused();
+  await expect(lector.locator("option")).toHaveText([
+    "Manages",
+    "Writes",
+    "Proposes",
+    "Reads",
+    "Knows it exists",
+    "Nothing",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(page.locator(".sidebar").getByRole("button", { name: "Settings" })).toBeFocused();
+});
+
+test("DT-20: a mailbox kept from writing in its collection says so in Ajustes → Correo", async ({
+  page,
+}) => {
+  const { mail } = MAIL;
+  const shut = { mail: { ...mail, state: { ...mail.state, lastError: "fetch-closed" } } };
+  for (const [language, settings, tab, words, width] of [
+    ["es", "Ajustes", "Correo", "Privacidad no deja que el correo escriba en su colección.", 1280],
+    ["en", "Settings", "Mail", "Privacy does not let mail write in its collection.", 1280],
+    ["es", "Ajustes", "Correo", "Privacidad no deja que el correo escriba en su colección.", 360],
+  ] as const) {
+    const at = await page.context().newPage();
+    await at.setViewportSize({ width, height: 780 });
+    await openApp(at, "/?still", { language, agent: { "GET api/mail": [shut] } });
+    await at.getByRole("button", { name: settings }).first().click();
+    const modal = at.locator(".modal");
+    await modal.getByRole("tab", { name: tab }).click();
+    const line = modal.getByText(words);
+    await expect(line).toBeVisible();
+    const over = await line.evaluate((e) => e.getBoundingClientRect().right - innerWidth);
+    expect(over).toBeLessThanOrEqual(0);
+    await at.close();
+  }
+});
+
+test("DT-20: what a connected assistant proposes says in its card who proposes it", async ({
+  page,
+}) => {
+  const [first] = PROPOSALS.proposals;
+  const card = { ...(first as { card: object }).card, by: "lector" };
+  await openApp(page, "/?still", {
+    agent: { "GET api/agent/proposals": [{ proposals: [{ ...first, card }] }] },
+  });
+  await openInboxPage(page);
+  await expect(page.locator(".inbox-card .inbox-kind")).toHaveText("Propuesta · Lo propone lector");
+  const small = await page.context().newPage();
+  await small.setViewportSize({ width: 390, height: 844 });
+  await openApp(small, "/?still", {
+    language: "en",
+    agent: { "GET api/agent/proposals": [{ proposals: [{ ...first, card }] }] },
+  });
+  await small
+    .getByRole("button", { name: /^Inbox/ })
+    .first()
+    .click();
+  await expect(small.locator(".inbox-card .inbox-kind")).toHaveText(
+    "Proposal · lector proposes it",
+  );
+  await small.close();
+});
+
+test("DT-20: on the phone each one's name and its level fit, and the choice is as easy to press", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [VISIBILITY],
+      "GET api/agent/access": [ACCESS],
+    },
+  });
+  await page.getByRole("button", { name: "Ajustes" }).first().click();
+  const modal = page.locator(".modal");
+  await modal.getByRole("tab", { name: "Privacidad" }).click();
+  await modal.getByRole("button", { name: "Quién llega: Proyectos" }).click();
+  const row = modal.getByRole("combobox", { name: "Revisar proyectos, Proyectos", exact: true });
+  await expect(row).toBeVisible();
+  const box = await row.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(360);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(36);
+  expect(
+    await modal.evaluate((m) =>
+      [...m.querySelectorAll("*")].some((e) => e.scrollWidth > innerWidth),
+    ),
+  ).toBe(false);
+  await page.screenshot({ path: `${SHOTS}/access-phone.png` });
+});
+
 test("on the phone, Boni is the third tab", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/?still", { agent: { "POST api/agent/turn": [TEXT_REPLY] } });
@@ -2974,7 +3209,17 @@ test("the reviewer's suggestion in his words: «Cambiarlo…» puts it in his in
   ]);
 });
 
-test("extensions in Settings: what each does, on or off, and what it uses", async ({ page }) => {
+/** «Paquetes», from the «⋯» of «Automatizaciones» (AU-145): what was Ajustes → Extensiones. */
+async function packages(page: Page) {
+  await page.locator(".sidebar").getByRole("button", { name: "Automatizaciones" }).click();
+  await page.locator(".flows-more").click();
+  await page.getByRole("menuitem", { name: "Paquetes", exact: true }).click();
+  return page.getByRole("dialog", { name: "Paquetes" });
+}
+
+test("AU-145 · what comes with Boni in «Paquetes»: what each does, on or off, and what it uses; Ajustes has no «Extensiones»", async ({
+  page,
+}) => {
   await openApp(page, "/?still", {
     agent: {
       "GET api/agent/visibility": [VISIBILITY],
@@ -2982,9 +3227,7 @@ test("extensions in Settings: what each does, on or off, and what it uses", asyn
       "PUT api/agent/extensions/:id": [{ id: "correo", enabled: false }],
     },
   });
-  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
-  const modal = page.locator(".modal");
-  await modal.getByRole("tab", { name: "Extensiones" }).click();
+  const modal = await packages(page);
   await expect(modal.getByRole("checkbox", { name: "Correo" })).toBeChecked();
   await expect(modal.getByRole("checkbox", { name: "Plazos de los documentos" })).not.toBeChecked();
   // What it uses stays one click away, with whether it is still as it came.
@@ -3001,6 +3244,11 @@ test("extensions in Settings: what each does, on or off, and what it uses", asyn
     'PUT api/agent/extensions/correo {"enabled":false}',
   ]);
   await page.screenshot({ path: `${SHOTS}/agent-extensions.png` });
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  await expect(page.locator(".modal").getByRole("tab", { name: "Privacidad" })).toBeVisible();
+  await expect(page.locator(".modal").getByRole("tab", { name: "Extensiones" })).toHaveCount(0);
 });
 
 test("an extension proposed through the MCP: its card says what it asks for; the owner activates it, or goes back to the version before", async ({
@@ -3021,10 +3269,8 @@ test("an extension proposed through the MCP: its card says what it asks for; the
       "POST api/agent/extensions/:id/revert": [{ ok: true }],
     },
   });
-  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
-  const modal = page.locator(".modal");
-  await modal.getByRole("tab", { name: "Extensiones" }).click();
-  const card = modal.getByRole("region", { name: "Extensión propuesta: Banco ING" });
+  const modal = await packages(page);
+  const card = modal.getByRole("region", { name: "Paquete propuesto: Banco ING" });
   await expect(card).toContainText("La propone MCP · claude-ejemplo");
   await expect(card).toContainText("Lo que pide que no pedía la versión 1");
   for (const line of [

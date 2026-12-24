@@ -1069,6 +1069,29 @@ describe("a collection no model may read (AU-166)", () => {
     expect(t.sent).toEqual([]);
   });
 
+  it("AU-166 · the option he chooses, offered from a collection closed while the run waits, is closed to the steps that are left (task 258)", async () => {
+    const t = server({ read: () => ({ text: "resumen" }) });
+    t.s.setAiAccess(PEDIDO, "visible", OWNER.device, { unlock: true });
+    const a = made(t.s, [
+      START,
+      search("pedido"),
+      ["Preguntar", "ask", { question: "¿Cuál?", answer: "row", collection: "pedido" }],
+      [
+        "Solo eso",
+        "edit",
+        { keep: "none", fields: [{ field: "elegido", value: cite("$json.respuesta") }] },
+      ],
+      write("$json.elegido"),
+    ]);
+    ok(a.publish());
+    const r = await ran(t.s, a.id, a.step("Inicio"), { nota: "x" });
+    expect(r.state, JSON.stringify(r)).toBe("waiting");
+    t.s.setAiAccess(PEDIDO, "private", OWNER.device);
+    answerAsk(t.s, askCardId(r.id, a.step("Preguntar"), 0), { choice: 0 }, OWNER);
+    await settled(t.s);
+    expect(runOf(t.s, a.id, r.id).run.error).toMatchObject({ ai: { code: "ai.private" } });
+    expect(t.sent).toEqual([]);
+  });
   it("AU-166 · closed during the wait, also what no row says where from: a total, by a rule too, and a related row; a collection closed long before, that nothing kept is of, closes nothing", async () => {
     const t = server({ read: () => ({ text: "resumen" }) });
     withDiary(t.s);

@@ -1,7 +1,7 @@
-import { label, type TypeDef } from "@boni/entities";
-import { openUserStore, type UserStore } from "@boni/store";
+import { type Label, label, type TypeDef } from "@boni/entities";
+import { LEVELS, openUserStore, reaches, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
-import { readStore } from "../src/tools.ts";
+import { readStore, readWhole } from "../src/tools.ts";
 
 /** A part of a collection with its own level (decided 2026-10-22): what the models see, row by row. */
 const L = label("user", "personal", [{ kind: "user-edit", id: "test" }]);
@@ -127,6 +127,54 @@ describe("protection rules: a part of a collection with its own level", () => {
     );
     expect(store.setAiRule({ type: "t_mov", filter: salud, level: "private" }, "p")).toMatch(/^r/);
     expect(store.aiRules()).toHaveLength(1);
+  });
+});
+
+describe("what a model finds by its words (task 266)", () => {
+  it("closed records that match come out before the limit: they hide none of the others", () => {
+    const { store, ro } = env();
+    for (let i = 0; i < 30; i++)
+      store.create(
+        "t_mov",
+        {
+          f_concepto: { value: `Consulta ${i}`, label: L },
+          f_cat: { value: "o_salud", label: L },
+        },
+        { actor: "user" },
+      );
+    // Its title is long, so the index gives it after the others.
+    const open = store.create(
+      "t_mov",
+      {
+        f_concepto: { value: `Libro de consulta ${"para la casa ".repeat(20)}`, label: L },
+        f_cat: { value: "o_comida", label: L },
+      },
+      { actor: "user" },
+    ).entity.id;
+    store.setAiRule({ type: "t_mov", filter: salud, level: "restricted" }, "portatil");
+    expect(store.search("consulta", { limit: 5 })).not.toContain(open);
+    expect(ro.search("consulta", { limit: 5 })).toEqual([open]);
+    expect(ro.search("consulta")).toEqual([open]);
+  });
+
+  it("the store a model's test reads has only the records the models read whole, by every way of finding one", () => {
+    const { store, ids } = env();
+    const ways = (s: UserStore) => [
+      s.get(ids.medico) !== null,
+      s.list("t_mov").some((e) => e.entity.id === ids.medico),
+      s.entities("t_mov").some((e) => e.id === ids.medico),
+      s.search("Médico").includes(ids.medico),
+      s.findByTitle("Médico inventado").some((e) => e.id === ids.medico),
+      s.findByValue("f_cat", "o_salud").some((e) => e.id === ids.medico),
+    ];
+    expect(ways(readWhole(store))).toEqual(ways(store));
+    for (const level of ["opaque", "restricted", "private"] as const) {
+      const rule = store.setAiRule({ type: "t_mov", filter: salud, level }, "portatil");
+      expect(new Set(ways(store))).toEqual(new Set([true]));
+      expect(new Set(ways(readWhole(store)))).toEqual(new Set([false]));
+      expect(readWhole(store).get(ids.pan)).not.toBeNull();
+      store.removeAiRule(rule, "portatil", { unlock: true });
+    }
   });
 });
 
@@ -285,5 +333,65 @@ describe("privacy is inherited (docs/clases.md §2.8; A-06)", () => {
     const at = () => Date.UTC(2026, 11, 22, 11, 5);
     expect(titles(readStore(store, at))).toEqual(["De ayer", "Médico inventado", "Pan"]);
     expect(titles(readStore(store, at, "Europe/Madrid"))).toContain("De hoy");
+  });
+});
+
+describe("an assistant with a level of its own (docs/datos.md §4.5, D4)", () => {
+  const BOT = "mcp:lector";
+  type Seen = { labels: Record<string, Label> } | null;
+  /** What a model reads: a row of a collection it only knows of comes labelled as nothing for it. */
+  const forModel = <T extends Seen>(e: T): T | null =>
+    e && !Object.values(e.labels).some((l) => l.noModel) ? e : null;
+  const all = (ro: ReturnType<typeof readStore>, ids: Record<string, string>) => ({
+    types: Object.keys(ro.schema().types),
+    rows: ro.list("t_mov").filter(forModel).length,
+    got: Object.values(ids).map((id) => forModel(ro.get(id))?.entity.values ?? null),
+    found: ["Médico", "Pan"].map((x) => ro.search(x).filter((h) => forModel(ro.get(h))).length),
+  });
+
+  it("DT-22: no rule of the collection opens what the owner keeps from it", () => {
+    const { store, ids, ro } = env();
+    store.setAiAccess("t_mov", "restricted", "portatil");
+    store.setAiRule({ type: "t_mov", filter: salud, level: "visible" }, "portatil");
+    expect(titles(ro)).toEqual(["Médico inventado"]);
+    store.access.setGrant(BOT, "t_mov", "none", "user:portatil");
+    const its = readStore(store.access.as([BOT]));
+    expect(all(its, ids)).toEqual({ types: [], rows: 0, got: [null, null], found: [0, 0] });
+    expect(titles(ro)).toEqual(["Médico inventado"]);
+  });
+
+  it("DT-20: whatever the levels and the rules, one with no level of its own sees what every model sees, and one with it the same or nothing", () => {
+    // The same lives each time: a small generator with a seed.
+    let seed = 7;
+    const pick = <T>(xs: readonly T[]): T => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return xs[Math.floor((seed / 2_147_483_648) * xs.length)] as T;
+    };
+    const levels = ["visible", "opaque", "restricted", "private"] as const;
+    for (let i = 0; i < 60; i++) {
+      const { store, ids, ro } = env();
+      store.setAiAccess("t_mov", pick(levels), "portatil", { unlock: true });
+      for (const cat of ["o_salud", "o_comida"])
+        if (pick([true, false]))
+          store.setAiRule(
+            {
+              type: "t_mov",
+              filter: [{ field: "f_cat", op: "is", value: cat }],
+              level: pick(levels),
+            },
+            "portatil",
+            { unlock: true },
+          );
+      const models = all(ro, ids);
+      expect(all(readStore(store.access.as([BOT])), ids)).toEqual(models);
+      const level = pick(LEVELS);
+      store.access.setGrant(BOT, "t_mov", level, "user:portatil");
+      const its = all(readStore(store.access.as([BOT])), ids);
+      if (reaches(level, "read")) expect(its).toEqual(models);
+      else expect(its).toMatchObject({ rows: 0, got: [null, null], found: [0, 0] });
+      if (level === "none") expect(its.types).toEqual([]);
+      // Nobody else sees less for it.
+      expect(all(ro, ids)).toEqual(models);
+    }
   });
 });

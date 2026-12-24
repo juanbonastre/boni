@@ -60,7 +60,7 @@ import {
   pendingTitles,
   runMailPiece,
 } from "./mailPieces.ts";
-import { mailAutomations } from "./mailRuns.ts";
+import { mailAutomations, passMail } from "./mailRuns.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
 import { type RunProposalView, triggerMail } from "./proposal.ts";
 import { publish } from "./publish.ts";
@@ -451,6 +451,25 @@ describe("mail as an automation (§5.17)", () => {
     } finally {
       s.close();
     }
+  });
+
+  it("DT-21 · a mail does not start one of his automations that may not read the mails; allowed again, the next one does", async () => {
+    const s = mailStore();
+    wired(s);
+    const a = made(s, [
+      ["Llega", BONI_TRIGGERS.mail, {}],
+      ["Avisar", "notify", { text: "un correo", mode: "perRow" }],
+    ]);
+    ok(a.publish());
+    const pass = async (subject: string) => {
+      const row = rowOf(s, mail(s, { from: KNOWN, subject }));
+      return (await passMail(s, mailAutomations(s), row, KNOWN, ZONE, () => NOW)).ran;
+    };
+    s.access.setGrant(`automation:${a.id}`, CORREO, "know", "user:d_portatil");
+    expect(await pass("uno")).toEqual([]);
+    expect(ok(runsOf(s, a.id, {})).runs).toEqual([]);
+    s.access.setGrant(`automation:${a.id}`, CORREO, "read", "user:d_portatil");
+    expect(await pass("dos")).toEqual([a.id]);
   });
 
   it("AU-252 AU-166 · a collection closed to the models is no option of the «Decisora»: no model is told of it, and what may be for it is a doubt (task 253)", async () => {

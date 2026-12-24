@@ -1,7 +1,7 @@
 /** The merge of a page changed in two windows (task 209): by its blocks' ids, against the version both started from. */
 import { type PageBlock, type PageSpec, pageErrors } from "@boni/views";
 import { describe, expect, it } from "vitest";
-import { landed, mergePages, type PageSide, pageMark } from "./pageMerge.ts";
+import { joinedLines, landed, mergePages, type PageSide, pageMark } from "./pageMerge.ts";
 
 const text = (id: string, t: string, more: object = {}) =>
   ({ id, type: "text", text: t, ...more }) as PageBlock;
@@ -66,6 +66,32 @@ describe("a page changed in two windows, merged by its blocks (task 209)", () =>
     // The kept one takes the server's place in the row (its setting changed only there); the copy has none.
     expect(got.spec.blocks[1]).toMatchObject({ id: "p0q8w7bb", at: { row: "r1" } });
     expect(got.spec.blocks[2]).toEqual(text("copia001", "Horarios: martes y jueves"));
+  });
+
+  it("a text of several lines changed on both, each its own lines: one block (task 267)", () => {
+    const three = "lunes\nmartes\njueves";
+    expect(joinedLines(three, "lunes: aula 1\nmartes\njueves", `${three}\nviernes`)).toBe(
+      "lunes: aula 1\nmartes\njueves\nviernes",
+    );
+    // Both added at the same place: this window's first. One took out a line, the other changed another.
+    expect(joinedLines("lunes", "lunes\naquí", "lunes\nallí")).toBe("lunes\naquí\nallí");
+    expect(joinedLines(three, "lunes\njueves", "lunes\nmartes\njueves, no")).toBe(
+      "lunes\njueves, no",
+    );
+    // The same line on both, or one inside what the other changed: nothing is chosen.
+    expect(joinedLines(three, "Lunes\nmartes\njueves", "LUNES\nmartes\njueves")).toBeNull();
+    expect(joinedLines(three, "a\nb", "lunes\nnuevo\nmartes\njueves")).toBeNull();
+    // Added by both: once.
+    expect(joinedLines("Uno", "Uno\nx\ny", "Uno\nx\nz")).toBe("Uno\nx\ny\nz");
+    expect(joinedLines("Uno", "Uno\nx\ny", "Uno\nx")).toBe("Uno\nx\ny");
+    expect(joinedLines("Uno", "Uno\ny\nx", "Uno\nz\nx")).toBe("Uno\ny\nz\nx");
+    const at = (t: string) => page([text("k3j9x2aa", t)]);
+    // Too long together for a block, which would keep the page from being saved: each in its own.
+    const [a, b] = ["a".repeat(3000), "b".repeat(3000)];
+    const long = mergePages(at("Uno"), at(`Uno\n${a}`), at(`Uno\n${b}`), newId).page;
+    expect(texts(long)).toEqual([`Uno\n${a}`, `Uno\n${b}`]);
+    const { page: got } = mergePages(at("lunes"), at("lunes, no"), at("lunes\nmartes"), newId);
+    expect(texts(got)).toEqual(["lunes, no\nmartes"]);
   });
 
   it("its settings changed on one side and its text on the other: both", () => {
@@ -236,6 +262,35 @@ describe("a save refused as stale, told apart from this window's own save whose 
     expect(landed(base, { ...now, spec: local.spec }, marks)).toEqual(base);
     // The name is kept by the server trimmed: so is it read.
     expect(landed(base, now, [pageMark({ title: "Reunión del jueves " })]).title).toBe(now.title);
+  });
+
+  it("its save was taken with the answer lost and another device moved or added blocks since: its text once (task 267)", () => {
+    const from = base.spec;
+    const added = text("n1n1n1n1", "Traer las actas");
+    const [first, , last] = from.blocks as [PageBlock, PageBlock, PageBlock];
+    // Sent: a block changed, one new, one cut.
+    const save = page([text("k3j9x2aa", "Orden del día: actas"), added, last]);
+    const mark = [pageMark({ spec: save.spec }, from)];
+    const now = page([last, text("otro1111", "De fuera"), ...save.spec.blocks.slice(0, 2)]);
+    const here = page([
+      text("k3j9x2aa", "Orden del día: actas y horarios"),
+      text("n1n1n1n1", "Traer las actas firmadas"),
+      last,
+    ]);
+    const got = mergePages(landed(base, now, mark), here, now, newId).page;
+    expect([...texts(got)].sort()).toEqual([
+      "De fuera",
+      "Orden del día: actas y horarios",
+      "Ruegos y preguntas",
+      "Traer las actas firmadas",
+    ]);
+    // What was cut there comes back when it is brought back here (Undo).
+    expect(texts(mergePages(landed(base, now, mark), base, now, newId).page)).toContain(
+      "Horarios del segundo cuatrimestre",
+    );
+    // A block of the server's that no save of here carried is another's.
+    const other = page([text("k3j9x2aa", "Orden del día: otro"), ...from.blocks.slice(1)]);
+    expect(landed(base, other, mark).spec.blocks[0]).toEqual(first);
   });
 
   it("a space at the end of the name is no change of it: another device's rename stays", () => {
