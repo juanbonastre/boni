@@ -35,6 +35,7 @@ import {
   type AreaAccuracy,
   type AskAnswer,
   type AutoAccept,
+  type CellName,
   type ConversationSummary,
   changedIn,
   columnHome,
@@ -42,10 +43,12 @@ import {
   type DataType,
   type DataUsage,
   type DataValue,
+  type DecisionsView,
   fieldEditable,
   type InboxRequest,
   type InstructionsCard,
   isGone,
+  type LearnedCell,
   type LearningCard,
   type LiveEvent,
   type MailAuthserv,
@@ -61,6 +64,7 @@ import {
   type PageInfo,
   type Painted,
   type Proposal,
+  parseDecisions,
   type Rejection,
   type Related,
   type Reply,
@@ -319,6 +323,8 @@ export type View =
        * («Ejecutar» in the list's row, AU-97).
        */
       runs?: { run?: string; start?: number };
+      /** The cell of one of its steps it was opened on («Abrir» of a suggestion or a pause, AU-209): a new one each time. */
+      cell?: CellName;
       map?: {
         center: string | null;
         pages?: boolean;
@@ -700,6 +706,9 @@ export interface State {
   accuracy: AreaAccuracy[];
   /** «Aprender» (docs/preferencias.md §5): whether Boni's learners may suggest anything on their own. */
   learning: boolean;
+  /** The automations' cells of Settings › Decisiones (AU-209), null until read; whether this device answers them. */
+  learnedCells: LearnedCell[] | null;
+  mayAnswerCells: boolean;
   /** How often Boni would have accepted alone, and been right (shown on top of the Registro). */
   autoAccept: AutoAccept | null;
   /** Flips with every confirmation, so its button is never where the last one was. */
@@ -935,6 +944,8 @@ export const useStore = create<State>(() => ({
   refusals: [],
   accuracy: [],
   learning: true,
+  learnedCells: null,
+  mayAnswerCells: false,
   autoAccept: null,
   confirmFlip: false,
 }));
@@ -1062,7 +1073,7 @@ export function undoStep(redo = false): boolean {
   return runStep(stepPlaces(), redo);
 }
 /** Where a decision of the Bandeja is kept for Ctrl+Z: it lies over any screen (task 225, problem 355). */
-const INBOX = "inbox";
+export const INBOX = "inbox";
 /** The last notice of one: while it is on the screen Ctrl+Z is its «Deshacer», wherever the inbox was closed to. */
 let inboxNotice = 0;
 /** The places whose last change Ctrl+Z takes back now: the screen, and the inbox while it is in sight. */
@@ -3881,7 +3892,7 @@ export async function loadInbox() {
 }
 let inboxSeen: Set<string> | null = null;
 /** A pause lifted or a suggestion answered (AU-209, AU-210): its card goes. */
-export const dropLearning = (c: LearningCard) =>
+export const dropLearning = (c: { automation: string } & CellName) =>
   set({
     cellNotices: get().cellNotices.filter(
       (x) =>
@@ -4192,9 +4203,10 @@ export function rejectProposal(id: string) {
 }
 
 /** A decision's notice: its «Deshacer», or Ctrl+Z with the inbox in sight. */
-function decidedToast(text: string, undo: () => unknown) {
-  toastUndo(text, undo, INBOX);
+export function decidedToast(text: string, undo: () => unknown): () => void {
+  const forget = toastUndo(text, undo, INBOX);
   inboxNotice = toastSeq;
+  return forget;
 }
 
 /** What he wrote in a «¿Lo recuerdo?» as it is decided: «Deshacer» brings it back with the question (task 157). */
@@ -4225,14 +4237,13 @@ export async function loadRuns() {
     const [runs, d] = await Promise.all([
       agent.runs(),
       // A server without it: no «Acierto».
-      agent.decisions().catch(() => ({ areas: [] as AreaAccuracy[], learning: true })),
+      agent.decisions().catch(() => parseDecisions(null)),
     ]);
     set({
       runs: runs.runs,
       refusals: runs.rejected,
       autoAccept: runs.autoAccept,
-      accuracy: d.areas,
-      learning: d.learning,
+      ...decisionsRead(d),
     });
     sayLoaded("runs", null);
   } catch (e) {
@@ -4448,10 +4459,16 @@ export async function changeVisibility(id: string, level: AiLevel): Promise<bool
   }
 }
 
+const decisionsRead = (d: DecisionsView) => ({
+  accuracy: d.areas,
+  learning: d.learning,
+  learnedCells: d.cells,
+  mayAnswerCells: d.mayDecide,
+});
 /** The areas Boni decides in, for Settings «Decisiones»; what it cannot read, it throws. */
 export async function loadDecisions() {
   const d = await agent.decisions();
-  set({ accuracy: d.areas, learning: d.learning });
+  set(decisionsRead(d));
 }
 
 /** The owner turns «Aprender» (docs/preferencias.md §5): it flips at once and goes back if the server says no. */
@@ -4460,7 +4477,7 @@ export async function setLearning(on: boolean): Promise<boolean> {
   set({ learning: on });
   try {
     const d = await agent.setLearning(on);
-    set({ accuracy: d.areas, learning: d.learning });
+    set(decisionsRead(d));
     return true;
   } catch (e) {
     set({ learning });
@@ -4478,7 +4495,7 @@ export async function setDecisionAuto(area: string, auto: boolean): Promise<bool
   set({ accuracy: accuracy.map((a) => (a.area === area ? { ...a, auto } : a)) });
   try {
     const d = await agent.setDecisionAuto(area, auto);
-    set({ accuracy: d.areas, learning: d.learning });
+    set(decisionsRead(d));
     return true;
   } catch (e) {
     set({ accuracy });
@@ -6093,8 +6110,14 @@ export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
 export const showFlow = (id: string) => set({ view: { kind: "flows", flow: id }, panel: null });
 /** An automation of the new format in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
 let runStarts = 0;
-export const showAutomation = (id: string | null, runs?: { run?: string; start?: boolean }) =>
+export const showAutomation = (
+  id: string | null,
+  runs?: { run?: string; start?: boolean },
+  cell?: CellName,
+) =>
   set({
+    // On the phone it is seen in «Páginas», whichever tab it was opened from.
+    ...(phoneLayout() ? { tab: "pages" as const } : {}),
     view: {
       kind: "flows",
       automation: id,
@@ -6106,6 +6129,7 @@ export const showAutomation = (id: string | null, runs?: { run?: string; start?:
             },
           }
         : {}),
+      ...(cell ? { cell } : {}),
     },
     panel: null,
   });

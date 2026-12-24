@@ -17,6 +17,7 @@ import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { runAction } from "../actions.ts";
 import { AgentHost, serveAgent } from "../agent.ts";
+import { auditActions } from "../audit.ts";
 import { DAY, lastSuggested, markSuggested, setLearning } from "../learning.ts";
 import { withAutomationActions, withPublishActions, withRunActions } from "./actions.ts";
 import {
@@ -26,12 +27,16 @@ import {
   cellOfArea,
   declineSuggestion,
   judgeCells,
+  type LearnedCell,
   type LearningNotice,
   learnAnswer,
+  learnedCells,
   learningKey,
   learningNotices,
   learningOf,
   pausedDoc,
+  repause,
+  undecline,
   unpause,
 } from "./learning.ts";
 import type { AutomationNotice } from "./notices.ts";
@@ -115,6 +120,14 @@ function hosted() {
       (await ask("GET /api/agent/requests", "", trust)).json.learning as (LearningNotice & {
         mayDecide: boolean;
       })[],
+    /** What Settings › Decisiones reads. */
+    decisions: async (trust?: "personal" | "shared") => {
+      // Settings › Decisiones is the agent's: served only where there are models, and none is called.
+      host.providersFor = () => ({}) as never;
+      const { json } = await ask("GET /api/agent/decisions", "", trust);
+      host.providersFor = null;
+      return json as { cells: LearnedCell[]; mayDecide: boolean };
+    },
   };
 }
 
@@ -680,6 +693,168 @@ describe("what Boni learns from the answers to an automation (F15)", () => {
     expect(cells[0]?.declined).toBeTypeOf("number");
   });
 
+  /** The audit's lines of the cells, oldest first: what, who and the cell in words. */
+  const audited = (s: UserStore) =>
+    auditActions(s, new URL("http://x/?limit=200"))
+      .actions.filter((a) => a.tool.startsWith("automations.learn."))
+      .reverse()
+      .map((a) => [a.tool.slice("automations.learn.".length), a.by, "on" in a ? a.on : null]);
+
+  it("AU-209 · «Deshacer» of a «No» puts the suggestion back as it was, once, from a personal device, and never a «Sí»; the audit keeps each", async () => {
+    const h = hosted();
+    const registry = withRunActions(withPublishActions(withAutomationActions(new ToolRegistry())));
+    const mine = { store: h.s, trust: "personal" as const, device: OWNER.device, registry };
+    const a = made(h.s, [START, CREATE("pedida", "ask")]);
+    ok(a.publish());
+    for (let i = 0; i < 20; i++) {
+      const r = await ran(h.s, a.id, a.step("Inicio"), { nota: "x" });
+      await h.accept(r.proposal as string);
+    }
+    const kept = keptOf(h.s, a.id);
+    const [card] = await h.learning();
+    const cell = { step: a.step("Crear"), collection: "pedido", action: "create" };
+    const learn = async (what: string, hand: object = mine) =>
+      JSON.stringify(
+        await runAction("automations.learn", { id: a.id, do: what, ...cell }, hand as typeof mine),
+      );
+    expect(await learn("undecline")).toMatch(/nothing/);
+    // The answer says what takes it back: an app offers «Deshacer» only then.
+    expect(await learn("decline")).toMatch(/"done":true,"undo":"undecline"/);
+    expect(await h.learning()).toEqual([]);
+    expect((await h.decisions()).cells).toMatchObject([
+      { mode: "ask", decided: 20, right: 20, undo: "undecline", declined: expect.any(Number) },
+    ]);
+    expect(await learn("undecline", { ...mine, trust: "shared", device: SHARED.device })).toMatch(
+      /not-personal|refused/,
+    );
+    expect(await learn("undecline")).toMatch(/"done":true,"undo":null/);
+    expect(await h.learning()).toEqual([card]);
+    expect(await learn("undecline")).toMatch(/nothing/);
+    expect((await h.decisions()).cells).toMatchObject([{ undo: null, declined: null }]);
+    expect(keptOf(h.s, a.id)).toBe(kept);
+    const on = `${publishedOf(h.s, a.id)?.automation.name} · Crear · Pedido`;
+    expect(audited(h.s)).toEqual([
+      ["decline", `user:${OWNER.device}`, on],
+      ["undecline", `user:${OWNER.device}`, on],
+    ]);
+    // Ids and never values, as everything the audit keeps.
+    expect(JSON.stringify(h.s.audit.actions())).not.toContain("pedida");
+    // Another step is another cell: an old «No» of it is not undone.
+    expect(await learn("decline")).toMatch(/"done":true/);
+    a.edit([START, CREATE("cambiada", "ask")]);
+    ok(a.publish());
+    expect(await learn("undecline")).toMatch(/nothing/);
+  });
+
+  it("AU-210 · «Deshacer» of «Quitar pausa» puts the same pause back and the runs ask again; not once Boni has paused the cell again", async () => {
+    const { s, at } = moving();
+    const a = made(s, [START, CREATE("sola")]);
+    ok(a.publish());
+    const fail = async () => {
+      const r = await ran(s, a.id, a.step("Inicio"), { nota: "x" });
+      ok(undoAutomationRun(s, a.id, r.id, OWNER));
+    };
+    for (let i = 0; i < 3; i++) await fail();
+    const cell = cellOf(s, a.id);
+    expect(cell).toMatchObject({ paused: { why: "inARow" }, undo: null });
+    const later = { ...OWNER, now: NOW + HOUR };
+    expect(unpause(s, cell, later)).toBeNull();
+    expect(cellOf(s, a.id)).toMatchObject({ paused: null, lifted: later.now, undo: "repause" });
+    expect(repause(s, cell, { ...SHARED, now: later.now })).toEqual({ refused: "not-personal" });
+    expect(repause(s, cell, later)).toBeNull();
+    expect(cellOf(s, a.id)).toMatchObject({ paused: cell.paused, lifted: null, undo: null });
+    expect((await ran(s, a.id, a.step("Inicio"), { nota: "x" })).proposal).toBeTypeOf("string");
+    expect(repause(s, cell, later)).toEqual({ refused: "nothing" });
+    // Lifted again, and Boni pauses it again by itself: that pause is what stands.
+    expect(unpause(s, cell, later)).toBeNull();
+    at(NOW + 2 * HOUR);
+    for (let i = 0; i < 3; i++) await fail();
+    expect(cellOf(s, a.id)).toMatchObject({ paused: expect.anything(), undo: null });
+    expect(repause(s, cell, later)).toEqual({ refused: "nothing" });
+    const told = audited(s).length;
+    // Lifted, and then published asking: there is no «Sí» to pause.
+    expect(unpause(s, cell, later)).toBeNull();
+    a.edit([START, CREATE("sola", "ask")]);
+    ok(a.publish());
+    expect(cellOf(s, a.id)).toMatchObject({ mode: "ask", undo: null });
+    expect(repause(s, cellOf(s, a.id), later)).toEqual({ refused: "nothing" });
+    expect(
+      audited(s)
+        .slice(0, told)
+        .map(([what, by]) => [what, by]),
+    ).toEqual([
+      ["pause", "agent"],
+      ["unpause", `user:${OWNER.device}`],
+      ["repause", `user:${OWNER.device}`],
+      ["unpause", `user:${OWNER.device}`],
+      ["pause", "agent"],
+    ]);
+  });
+
+  it("AU-209 · AU-210 · the answers a server of before kept are read as they are: its «No» still stands and can be undone, its «Quitar pausa» still stands and cannot", async () => {
+    const h = hosted();
+    const asks = made(h.s, [START, CREATE("pregunta", "ask")]);
+    ok(asks.publish());
+    const saves = made(h.s, [START, CREATE("guarda")]);
+    ok(saves.publish());
+    const no = cellOf(h.s, asks.id);
+    const lifted = cellOf(h.s, saves.id);
+    const bare = ({ automation, step, collection, action, print }: CellKey): CellKey => ({
+      automation,
+      step,
+      collection,
+      action,
+      print,
+    });
+    // The setting exactly as 0.8.133 writes it.
+    h.s.setSetting(
+      "automations/learning",
+      JSON.stringify({
+        [cellArea(no)]: { ...bare(no), suggested: NOW - DAY, declined: NOW - HOUR },
+        [cellArea(lifted)]: { ...bare(lifted), lifted: NOW - HOUR },
+      }),
+    );
+    expect(await h.learning()).toEqual([]);
+    expect(cellOf(h.s, asks.id)).toMatchObject({ declined: NOW - HOUR, undo: "undecline" });
+    expect(cellOf(h.s, saves.id)).toMatchObject({ lifted: NOW - HOUR, undo: null });
+    expect(repause(h.s, lifted, OWNER)).toEqual({ refused: "nothing" });
+    expect(undecline(h.s, no, OWNER)).toBeNull();
+    expect(await h.learning()).toMatchObject([{ kind: "suggested", at: NOW - DAY }]);
+  });
+
+  it("AU-209 · Settings › Decisiones lists the cells of every automation with an answer, with their names and no print; a shared device reads them and answers none", async () => {
+    const h = hosted();
+    const quiet = made(h.s, [START, CREATE("nadie", "ask")]);
+    ok(quiet.publish());
+    const a = made(h.s, [START, CREATE("pedida", "ask")]);
+    ok(a.publish());
+    for (let i = 0; i < 3; i++) {
+      const r = await ran(h.s, a.id, a.step("Inicio"), { nota: "x" });
+      await (i ? h.accept : h.reject)(r.proposal as string);
+    }
+    const seen = await h.decisions();
+    expect(seen.mayDecide).toBe(true);
+    expect(seen.cells).toEqual([
+      {
+        automation: a.id,
+        step: a.step("Crear"),
+        collection: "pedido",
+        action: "create",
+        name: publishedOf(h.s, a.id)?.automation.name,
+        stepName: "Crear",
+        collectionName: "Pedido",
+        mode: "ask",
+        decided: 3,
+        right: 2,
+        paused: null,
+        declined: null,
+        lifted: null,
+        undo: null,
+      },
+    ]);
+    expect((await h.decisions("shared")).mayDecide).toBe(false);
+  });
+
   /** 200 published automations, half paused and half suggested, with a year of hourly answers among their cells. */
   function bandejaYear(): UserStore {
     const { s } = moving();
@@ -745,6 +920,20 @@ describe("what Boni learns from the answers to an automation (F15)", () => {
         measure(() => learningNotices(s), { on: "cpu" }),
         50,
         "the Bandeja's pauses and suggestions of 200 automations, asked again",
+      );
+    },
+  );
+
+  it(
+    "AU-209 · A-15 · with the same 200 automations and a year of hourly answers, the cells of Settings › Decisiones asked again stay within a frame",
+    TIMED,
+    async () => {
+      const s = bandejaYear();
+      expect(learnedCells(s)).toHaveLength(200);
+      under(
+        measure(() => learnedCells(s), { on: "cpu" }),
+        50,
+        "the cells of 200 automations for Settings, asked again",
       );
     },
   );

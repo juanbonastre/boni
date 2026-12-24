@@ -51,6 +51,7 @@ import { AppsUpdate } from "./AppsUpdate.tsx";
 import { ACCENT } from "./Chart.tsx";
 import { whoName } from "./Dash.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { LearnedCells, shownCells } from "./LearnedCells.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
@@ -1707,6 +1708,7 @@ function Decisions() {
   const lang = useStore((s) => s.settings.language);
   const areas = useStore((s) => s.accuracy);
   const learning = useStore((s) => s.learning);
+  const cells = useStore((s) => shownCells(s.learnedCells).length > 0);
   // Until the server answers, the pane shows the switch alone: «Sin decisiones» would be false (decided 2026-11-03).
   const { value, failed, again } = useRead(() => offIsNull(loadDecisions().then(() => true)));
   const loaded = value !== undefined || areas.length > 0;
@@ -1748,7 +1750,7 @@ function Decisions() {
         </div>
       </div>
       {!loaded && <Loading />}
-      {loaded && areas.length === 0 && (
+      {loaded && areas.length === 0 && !cells && (
         <p className="muted small setting-none">{t("decisions.none")}</p>
       )}
       {areas.map((a) => (
@@ -1788,6 +1790,7 @@ function Decisions() {
           )}
         </div>
       ))}
+      {loaded && <LearnedCells />}
     </>
   );
 }

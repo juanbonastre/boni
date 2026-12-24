@@ -122,9 +122,9 @@ export const RUN_ACTIONS: Readonly<Record<string, AutomationAction>> = {
   },
   "automations.learn": {
     effect: "touch",
-    undo: "a pause comes back by the next failures; a «No» stays while the step stays the same (AU-209); a change taken waits unpublished until his hand publishes it, and a «No» to it lasts a week (AU-211)",
+    undo: "«Deshacer» (do repause, do undecline): the pause as it was, the suggestion waiting again, while the step stays the same (AU-209, AU-210); a change taken waits unpublished until his hand publishes it, and a «No» to it lasts a week (AU-211)",
     control:
-      "«Quitar pausa» and «No» in the Bandeja's card of a pause or a suggestion; «Aceptar» in «Ver el cambio» and «No» in the card of «Revisar instrucciones»",
+      "«Quitar pausa» and «No» in the Bandeja's card of a pause or a suggestion, and their «Deshacer» in its notice and in Settings › Decisiones; «Aceptar» in «Ver el cambio» and «No» in the card of «Revisar instrucciones»",
   },
   "automations.answer": {
     effect: "touch",
