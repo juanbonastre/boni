@@ -80,6 +80,7 @@ export {
   WIDTH_MIN,
   withoutRetired,
 } from "./page.ts";
+export * from "./pageShown.ts";
 export * from "./pageValues.ts";
 export { pyRound, pySum } from "./pyround.ts";
 export * from "./recordSays.ts";

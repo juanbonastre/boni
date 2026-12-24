@@ -151,6 +151,8 @@ export interface AutomationRunRow {
   notice: string | null;
   /** When its steps and rows were let go (AU-103); its row stays. Null while it is whole. */
   pruned: number | null;
+  /** JSON of the page's button that started it (AU-111, pageShown.ts); null for any other start. */
+  page: string | null;
 }
 
 /** How a run counts for the streak of failures (AU-102): how it ended and the version it ran. */
@@ -219,8 +221,10 @@ export interface AutomationRunsJournal {
       | "proposal"
       | "notice"
       | "pruned"
+      | "page"
     > & {
       slot?: number | null;
+      page?: string | null;
     },
   ): void;
   /**
@@ -499,6 +503,7 @@ const runOf = (r: Record<string, unknown>): AutomationRunRow => ({
   undone: num(r.undone),
   notice: text(r.notice),
   pruned: num(r.pruned),
+  page: text(r.page),
   before: Number(r.before) === 1,
 });
 
@@ -528,7 +533,7 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
       void db
         .prepare(
           `INSERT INTO automation_runs (id, automation, version, test, state, trigger, fields, started_by, device,
-             retry_of, at, started, doc, slot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             retry_of, at, started, doc, slot, page) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           r.id,
@@ -545,6 +550,7 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
           r.started,
           r.doc,
           r.slot ?? null,
+          r.page ?? null,
         ),
     setAutomationRunProposal: (id, proposal) =>
       void db.prepare("UPDATE automation_runs SET proposal = ? WHERE id = ?").run(proposal, id),

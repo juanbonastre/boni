@@ -9,12 +9,14 @@ import {
   connect,
   copySteps,
   disconnect,
+  draftFromPage,
   pasteSteps,
   removeOption,
   removeSteps,
   rename,
   setParam,
   setSetting,
+  showIn,
 } from "./edit.ts";
 import { optionsLeft, rowsOf } from "./panel.ts";
 import { namer } from "./words.ts";
@@ -584,5 +586,50 @@ describe("a step's parameters and its name", () => {
     expect(changeAction(mine, "s_p", "notify", names).draft.steps[0]?.name).toBe(
       "Confirmar el gasto",
     );
+  });
+});
+
+describe("a page and its automation (AU-133, AU-134)", () => {
+  it("AU-133 · an automation made from a page is open to it and asks for what each control holds, two of the same name told apart", () => {
+    const { draft, inputs } = draftFromPage(
+      "Calcular",
+      [
+        { id: "b_mes", name: "Mes", kind: "month" },
+        { id: "b_n", name: "Mes", kind: "number" },
+      ],
+      names,
+    );
+    const [first] = draft.steps;
+    expect(draft).toMatchObject({ name: "Calcular", arrows: [], settings: {} });
+    expect(draft.steps).toHaveLength(1);
+    expect(first).toMatchObject({ type: "manual", params: { startFrom: ["page"] } });
+    const fields = first?.params.fields as { key: string; name: string; type: string }[];
+    expect(fields.map(({ name, type }) => ({ name, type }))).toEqual([
+      { name: "Mes", type: "text" },
+      { name: "Mes 2", type: "number" },
+    ]);
+    expect(inputs).toEqual({ [fields[0]?.key ?? ""]: "b_mes", [fields[1]?.key ?? ""]: "b_n" });
+    // A page with no control: nothing is asked.
+    expect(draftFromPage("x", [], names).draft.steps[0]?.params).toEqual({ startFrom: ["page"] });
+  });
+  it("AU-134 · another page forgets the block; another kind of block takes the values of the kind before with it", () => {
+    const shows = step("s_mostrar", "pageShow", "Mostrar en un bloque", {
+      page: "p_1",
+      block: "b_1",
+      as: "text",
+      text: "{{ $json.texto }}",
+    });
+    const of = (at: Parameters<typeof showIn>[2]) =>
+      showIn(automation([trigger, shows]), "s_mostrar", at).steps[1]?.params;
+    expect(of({ page: "p_2" })).toEqual({ page: "p_2" });
+    expect(of({ page: "p_1", block: "b_2", as: "text" })).toEqual({
+      ...shows.params,
+      block: "b_2",
+    });
+    expect(of({ page: "p_1", block: "b_3", as: "number" })).toEqual({
+      page: "p_1",
+      block: "b_3",
+      as: "number",
+    });
   });
 });

@@ -41,6 +41,13 @@ describe("problem 138 · Boni's own names", () => {
   });
   it("a sentence with something in it is said whole", () => {
     expect(ownName(en, "Cada día a las 08:00", "start")).toBe("Every day at 08:00");
+    // A page's button that starts an automation (AU-133).
+    expect(ownName(en, "Botón «Calcular» de «Mis gastos»", "start")).toBe(
+      "Button «Calcular» of «Mis gastos»",
+    );
+    expect(ownName(en, "Botón «Calcular» de «Mis gastos» y 2 más", "start")).toBe(
+      "Button «Calcular» of «Mis gastos» and 2 more",
+    );
     const row = {
       id: "a",
       values: {

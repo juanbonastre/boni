@@ -1272,6 +1272,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       "DELETE FROM links WHERE src = ?",
       "DELETE FROM field_prov WHERE entity = ?",
       "DELETE FROM storage_history WHERE target = ?",
+      // What automations showed in a page goes with it (AU-134).
+      "DELETE FROM page_shown WHERE page = ?",
     ].map((sql) => db.prepare(sql));
     const dropMeta = db.prepare("DELETE FROM entity_meta WHERE entity = ?");
     for (const [i, e] of going.entries()) {

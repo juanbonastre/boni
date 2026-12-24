@@ -47,6 +47,8 @@ export interface AutoTestSpec {
   ask?: Record<string, unknown>;
   /** What an «Avisar» would send (AU-201, `NoticeRecord`). */
   notices?: Record<string, unknown>;
+  /** What a «Mostrar en un bloque» would show (AU-134), in his page's words. */
+  shown?: Record<string, unknown>;
 }
 
 /**
@@ -89,6 +91,12 @@ export interface FakeRun {
   held?: "waiting" | "past";
   changed?: string;
   advancing?: boolean;
+  /** What its «Mostrar en un bloque» steps show in the page of its button, once it is done (AU-134), by block. */
+  shows?: { block: string; content: Record<string, unknown> }[];
+  /** The page's button that started it (AU-111). */
+  page?: { page: string; title: string; block: string; button: string };
+  /** What the page's controls held when it was pressed, by control. */
+  values?: Record<string, unknown>;
   /** A run that waits for an answer (AU-203): until when. */
   until?: number | null;
   /** F14d P3b (AU-193): the proposal it left in the inbox and where it is; accepting or rejecting it moves it. */
@@ -242,6 +250,8 @@ export interface Options {
   }[];
   /** F16 P1 (AU-225): when the band was closed (the account's setting), or absent while it shows. */
   conversionClosed?: number;
+  /** A server from before phase F17 (up to 0.8.136): it knows nothing of pages that start automations. */
+  beforePages?: boolean;
   /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
   sharedDevice?: boolean;
   /** A server of before task 129's «Deshacer» (up to 0.8.133): it says no `undo` of «No» nor of «Quitar pausa». */
@@ -1506,6 +1516,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(spec.ai ? { ai: spec.ai } : {}),
         ...(spec.ask ? { ask: spec.ask } : {}),
         ...(spec.notices ? { notices: spec.notices } : {}),
+        ...(spec.shown ? { shown: spec.shown } : {}),
         stale: false,
       });
       const stepsBefore = (a: AutoHere, step: string) => {
@@ -1650,7 +1661,145 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           slot: null,
           notice: now.done ? (r.notice ?? null) : null,
           ...(r.held ? { held: r.held } : {}),
+          ...(r.page ? { page: r.page } : {}),
         };
+      };
+      /**
+       * His pages and the automations (F17, apps/server/src/automations/pages.ts): the published ones open to pages
+       * («La pueden iniciar») with what a button fills and the blocks they show something in, and each one's buttons.
+       */
+      const openToPages = (a: AutoHere) => {
+        const doc = a.deleted ? undefined : a.versions.at(-1)?.doc;
+        const from = doc?.steps.find((s) => {
+          const params = (s as { params?: { startFrom?: unknown } }).params;
+          return (
+            s.type === "manual" &&
+            Array.isArray(params?.startFrom) &&
+            params.startFrom.includes("page")
+          );
+        }) as { id: string; params: { fields?: Record<string, unknown>[] } } | undefined;
+        return doc && from ? { doc, from } : null;
+      };
+      const buttonsOf = (id: string) =>
+        pageList.flatMap((p) =>
+          ((p.spec as { blocks?: Record<string, unknown>[] } | undefined)?.blocks ?? [])
+            .filter((b) => b.type === "action" && b.does === "flow" && b.flow === id)
+            .map((b) => ({ page: p.id, title: p.title, block: b.id, button: b.label })),
+        );
+      const pagesAndAutomations = () => ({
+        startable: autos.flatMap((a) => {
+          const open = openToPages(a);
+          if (!open) return [];
+          return [
+            {
+              id: a.id,
+              name: open.doc.name,
+              enabled: a.enabled,
+              inputs: (open.from.params.fields ?? []).map((f) => ({
+                key: f.key,
+                name: f.name,
+                type: f.type ?? "text",
+              })),
+              shows: open.doc.steps.flatMap((s) => {
+                const { page, block } = (s as { params?: Record<string, unknown> }).params ?? {};
+                return s.type === "pageShow" && page && block ? [{ page, block }] : [];
+              }),
+            },
+          ];
+        }),
+        buttons: Object.fromEntries(autos.map((a) => [a.id, buttonsOf(a.id)])),
+      });
+      /** A button of a page that names an automation, pressed (buttons.ts); null when it runs something of before. */
+      const pressedAutomation = (body: unknown): [number, string] | null => {
+        const b = (body ?? {}) as { page?: string; block?: string };
+        const at = pageList.find((x) => x.id === b.page);
+        const blocks = (at?.spec as { blocks?: Record<string, unknown>[] } | undefined)?.blocks;
+        const button = blocks?.find((x) => x.id === b.block);
+        const a = button?.does === "flow" ? autos.find((x) => x.id === button.flow) : undefined;
+        if (!at || !blocks || !button || !a || opts.beforePages) return null;
+        const no = (error: string, more = {}): [number, string] => [
+          409,
+          JSON.stringify({ error, ...more }),
+        ];
+        const open = openToPages(a);
+        if (!open)
+          return no(a.deleted ? "no-flow" : a.versions.length ? "not-for-pages" : "unpublished");
+        if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+        if (!a.enabled) return no("off");
+        const passed = Object.values((button.inputs ?? {}) as Record<string, unknown>);
+        const values = Object.fromEntries(
+          blocks
+            .filter((x) => x.type === "control" && passed.includes(`$${x.id}`))
+            .map((x) => [x.id, x.value ?? ""]),
+        );
+        const fields = Object.fromEntries(
+          Object.entries((button.inputs ?? {}) as Record<string, unknown>).map(([k, v]) => [
+            k,
+            typeof v === "string" && v.startsWith("$") ? values[v.slice(1)] || null : v,
+          ]),
+        );
+        const gone = open.doc.steps.find((s) => {
+          const at = (s as { params?: Record<string, unknown> }).params ?? {};
+          const there = pageList.find((x) => x.id === at.page)?.spec as
+            | { blocks?: { id: string }[] }
+            | undefined;
+          return s.type === "pageShow" && !there?.blocks?.some((x) => x.id === at.block);
+        });
+        if (gone)
+          return no("invalid", {
+            automation: a.id,
+            problems: [{ code: "block.unknown", step: gone.id, param: "block" }],
+          });
+        const run = startRun(a, {
+          id: `r_01jpagina${String(a.runs.length + 1).padStart(4, "0")}`,
+          at: Date.now(),
+          version: a.versions.at(-1)?.n,
+          trigger: open.from.id,
+          fields,
+          page: {
+            page: at.id as string,
+            title: String(at.title ?? ""),
+            block: button.id as string,
+            button: String(button.label ?? ""),
+          },
+          values,
+          ...a.run?.gives,
+        });
+        if ("refused" in run) return no("running", { automation: a.id, run: run.run });
+        record("__pressed", JSON.stringify({ button: b.block, fields }));
+        const started = { id: a.id, name: open.doc.name, run: run.id, state: "queued" };
+        return [200, JSON.stringify({ automation: started })];
+      };
+      /** The results put away with «Quitar», by run and block. */
+      const putAway = new Set<string>();
+      /** `GET /api/pages/:id/shown` and its DELETE: the last result of each block, of the runs that ended. */
+      const shownAnswer = (method: string, id: string, block?: string): [number, string] => {
+        if (opts.beforePages) return [404, '{"error":"not-found"}'];
+        if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+        const last = new Map<string, Record<string, unknown>>();
+        const names: Record<string, string> = {};
+        for (const a of autos)
+          for (const r of [...a.runs].sort((x, y) => x.at - y.at)) {
+            if (r.page?.page !== id || !runState(a, r).done || r.state === "failed") continue;
+            for (const s of r.shows ?? [])
+              last.set(s.block, {
+                block: s.block,
+                content: s.content,
+                at: r.at,
+                automation: a.id,
+                run: r.id,
+                values: r.values,
+              });
+            names[a.id] = a.doc.name;
+          }
+        if (method === "DELETE") {
+          const was = last.get(block ?? "");
+          if (was) putAway.add(`${was.run}/${block}`);
+          record("__shownDropped", `${id}/${block}`);
+          return [200, '{"ok":true}'];
+        }
+        const shown = [...last.values()].filter((s) => !putAway.has(`${s.run}/${s.block}`));
+        return [200, JSON.stringify({ shown, names })];
       };
       const runViewOf = (a: AutoHere, r: AutoHere["runs"][number]) => {
         const now = runState(a, r);
@@ -1752,6 +1901,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           record("__autoConversion", "close");
           conversionClosed ??= Date.now();
           return [200, JSON.stringify({ closed: conversionClosed })];
+        }
+        if (id === "pages" && !rest) {
+          if (method !== "GET") return bad;
+          if (opts.beforePages) return gone;
+          return [200, JSON.stringify(pagesAndAutomations())];
         }
         if (!id) {
           if (method !== "POST" || !Array.isArray(b.automation?.steps)) return bad;
@@ -3660,7 +3814,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         if (method !== "GET" && /^api\/data\/types(\/[^/]+(\/fields.*)?)?$/.test(p))
           rowLog.push("$types");
-        if (method !== "GET" && p.startsWith("api/pages")) rowLog.push("$page");
+        if (method !== "GET" && p.startsWith("api/pages") && !p.includes("/shown"))
+          rowLog.push("$page");
         const remembered = memoryAnswer(method, p, path, body);
         if (remembered) return remembered;
         // The audit's and the server's own update (A-51) answer as the test says, like the agent's.
@@ -3671,7 +3826,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             200,
             JSON.stringify({ pages: trash.map((x) => ({ ...x, spec: undefined, deleted: 1 })) }),
           ];
+        const shown = /^api\/pages\/([^/]+)\/shown(?:\/([^/]+))?$/.exec(p);
+        if (shown) return shownAnswer(method, shown[1] as string, shown[2]);
         if (p === "api/pages" || p.startsWith("api/pages/")) return pageAnswer(method, p, body);
+        const started =
+          p === "api/agent/press" && method === "POST" ? pressedAutomation(body) : null;
+        if (started) return started;
         const automation =
           /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
             p,

@@ -162,6 +162,14 @@ import {
   pageAbilitiesOf,
 } from "./page.ts";
 import {
+  PAGE_SHOW_TYPE,
+  type PagesPort,
+  SHOW_PARAMS,
+  type ShowRecord,
+  shownOf,
+  targetOf,
+} from "./pageShow.ts";
+import {
   ANSWER_FIELD,
   ASK_LIMITS,
   ASK_PARAMS,
@@ -329,6 +337,8 @@ export interface StepRecord {
   confirm?: { asked?: Asked; until: number; unit?: number };
   /** What an «Avisar» sent or, in a test, would send (AU-201). */
   notices?: NoticeRecord;
+  /** What a «Mostrar en un bloque» showed or, in a test, would show (AU-134). */
+  shown?: ShowRecord;
 }
 
 export interface Execution {
@@ -451,6 +461,11 @@ export interface RunDeps {
    * (S2); a test's recorder. Without one they do not run: validation refuses them (`step.unknownType`).
    */
   people?: PeoplePort;
+  /**
+   * How a step reaches his pages (pageShow.ts, F17): the server's; a test's recorder. Without one «Mostrar en un bloque»
+   * does not run: validation refuses it (`step.unknownType`).
+   */
+  pages?: PagesPort;
   /** A turn's confirmations, which wait inside it (`Confirms`). Without it, a write the policy confirms is asked. */
   confirms?: Confirms;
   /**
@@ -487,6 +502,7 @@ export function validationOf(deps: RunDeps): ValidationContext | CodeContext {
   const ai = {
     ...(deps.ai ? { ai: true } : {}),
     ...(deps.people ? { people: true } : {}),
+    ...(deps.pages ? { pages: (page: string) => deps.pages?.blocks(page) } : {}),
     ...(deps.boni
       ? { boni: deps.boni.automation ? { automation: deps.boni.automation } : {} }
       : {}),
@@ -1130,6 +1146,7 @@ class Run {
       if (r?.state !== "waiting") return [];
       return r.ask ? [r.ask.until] : r.confirm ? [r.confirm.until] : [];
     });
+    if (!error && !until.length && !test) await this.empty();
     return {
       automation: { id: automation.id, version: automation.version },
       trigger,
@@ -1317,6 +1334,61 @@ class Run {
   }
 
   /**
+   * What a «Mostrar en un bloque» shows (AU-134), by what its block takes now, with the label of the rows, of the text and
+   * of what brought them here. In a test it is kept as what it would show, and the page shows nothing new.
+   */
+  async show(
+    step: Step,
+    record: StepRecord,
+    rows: readonly Row[],
+    text: Labeled<Cell> | null,
+    path: Label | null,
+  ): Promise<void> {
+    const port = this.deps.pages;
+    if (!port) throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    const target = targetOf(step);
+    const as = target && port.blocks(target.page)?.find((b) => b.id === target.block)?.as;
+    const gone = () =>
+      new PeopleFault("the block is not there", {
+        code: "show.noBlock",
+        param: SHOW_PARAMS.block,
+      });
+    if (!target || !as || as !== step.params[SHOW_PARAMS.as]) throw gone();
+    const own = path ? join(this.deps.own, path) : this.deps.own;
+    const { content, label } = shownOf(step, as, rows, text, own);
+    const of = { ...target, content, label: path ? join(label, path) : label };
+    if (!this.input.test && !(await port.show({ step: step.id, ...of }))) throw gone();
+    record.shown = { ...of, shown: !this.input.test };
+  }
+
+  /**
+   * The blocks a run did not reach with any row, empty (AU-134): a block holds what the last run gave it, so a category
+   * with nothing leaves no chart of the one before, and a warning whose branch was not taken goes. Never one another
+   * step of the run showed something in, nor one of a step that is off.
+   */
+  private async empty(): Promise<void> {
+    const steps = this.order.flatMap((id) => this.byId.get(id) ?? []);
+    const key = (t: { page: string; block: string }) => `${t.page}\0${t.block}`;
+    const held = new Set(
+      this.order.flatMap((id) => {
+        const s = this.records[id]?.shown;
+        return s ? [key(s)] : [];
+      }),
+    );
+    for (const step of steps) {
+      const target = targetOf(step);
+      const record = this.records[step.id];
+      if (!target || !record || record.state !== "skipped" || held.has(key(target))) continue;
+      held.add(key(target));
+      try {
+        await this.show(step, record, [], null, null);
+      } catch (e) {
+        if (!(e instanceof PeopleFault)) throw e;
+      }
+    }
+  }
+
+  /**
    * One notice of an «Avisar» (AU-201): its text plain and cut to 300 characters, to the devices its «Dónde» names
    * as saved. Past the fifth of the step in this run, it is counted to be sent as one that groups them. In a test it
    * is kept as what it would send, and nothing is sent.
@@ -1481,13 +1553,15 @@ class Run {
             ? READER_EXECUTOR
             : step.type === NOTIFY_TYPE
               ? NOTIFY_EXECUTORS[action.mode]
-              : step.type === REPLY_TYPE
-                ? REPLY_EXECUTORS[action.mode]
-                : step.type === CREATE_CHOSEN
-                  ? CHOSEN_EXECUTORS[action.mode]
-                  : isBoniType(step.type)
-                    ? BONI_EXECUTORS[action.mode]
-                    : EXECUTORS[executorKey(step.type, action.key)]
+              : step.type === PAGE_SHOW_TYPE
+                ? SHOW_EXECUTOR
+                : step.type === REPLY_TYPE
+                  ? REPLY_EXECUTORS[action.mode]
+                  : step.type === CREATE_CHOSEN
+                    ? CHOSEN_EXECUTORS[action.mode]
+                    : isBoniType(step.type)
+                      ? BONI_EXECUTORS[action.mode]
+                      : EXECUTORS[executorKey(step.type, action.key)]
       : undefined;
     const tries = 1 + Math.max(0, settings.retry.times);
     let stop: StepError | undefined;
@@ -1676,6 +1750,8 @@ class Run {
                 pageAsked,
               });
           if (step.type === NOTIFY_TYPE) ctx.notify = (t) => this.notify(step, record, t);
+          if (step.type === PAGE_SHOW_TYPE)
+            ctx.show = (rows, text) => this.show(step, record, rows, text, path);
           if (isBoniType(step.type) && this.deps.boni) {
             const port = this.deps.boni;
             const reads = boniPiece(step.type)?.reads;
@@ -2972,6 +3048,8 @@ export interface StepContext {
   agent?(row: Row | null, rows: readonly Row[]): Promise<RowOut[]>;
   /** An «Avisar» only (AU-201): sends its notice, or in a test keeps what it would send. */
   notify?(text: Labeled<Cell>): Promise<void>;
+  /** A «Mostrar en un bloque» only (AU-134): shows the rows, or `text` in a block of text; in a test, keeps what it would. */
+  show?(rows: readonly Row[], text: Labeled<Cell> | null): Promise<void>;
   /**
    * A «Responder» only (AU-202): sets the run's answer, plain text with the label of what it cites; in a run that
    * started in a chat, painted as «Se ve como» says with the rows that came in (AU-222). False: «Número» with no
@@ -3094,6 +3172,19 @@ const NOTIFY_EXECUTORS: Readonly<Record<"all" | "perRow", Executor>> = {
       await notifyOf(ctx)(ctx.value(ctx.step.params[NOTIFY_PARAMS.text] ?? ""));
       return { [OUT.main]: row ? [copy(row)] : [] };
     },
+  },
+};
+/** «Mostrar en un bloque» (AU-134): once with all the rows, which pass on. */
+const SHOW_EXECUTOR: Executor = {
+  mode: "all",
+  run: async (ctx, input) => {
+    if (!ctx.show) throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    const text =
+      ctx.step.params[SHOW_PARAMS.as] === "text"
+        ? ctx.value(ctx.step.params[SHOW_PARAMS.text] ?? "")
+        : null;
+    await ctx.show(Object.values(input).flat(), text);
+    return { [OUT.main]: passOn(input) };
   },
 };
 const notifyOf = (ctx: StepContext) => {

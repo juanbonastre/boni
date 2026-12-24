@@ -13,6 +13,7 @@ import {
 } from "./automations.ts";
 import { conversionsMigration, conversionsWasOn } from "./conversions.ts";
 import { gistSql } from "./journal.ts";
+import { pageShownMigration } from "./pageShown.ts";
 
 /**
  * The per-user database's tables (docs/nucleo.md, 5.1). Numbered migrations, as in the calendar
@@ -583,6 +584,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
       "CREATE INDEX IF NOT EXISTS model_calls_instead ON model_calls(run, model, instead) WHERE instead IS NOT NULL",
     );
   },
+  // What automations show in his pages' blocks, and the button of a page a run was started by (task 087, F17).
+  pageShownMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

@@ -30,6 +30,7 @@ import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { formatLanguage } from "./format.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
+import { type PageLinks, type PageShown, pageLinksOf, pageShownOf } from "./pageLinks.ts";
 import { type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { tracked } from "./wait.ts";
 
@@ -4276,6 +4277,44 @@ export class AgentApi {
         ...(live ? { live } : {}),
       }),
     );
+  /** A page's button that starts an automation (AU-131): the run, as soon as it started; the app follows it. */
+  startAutomation = async (
+    page: string,
+    block: string,
+  ): Promise<{ id: string; name: string; run: string } | null> => {
+    const b = await this.call("POST", "press", { page, block });
+    const a = isObj(b) && isObj(b.automation) ? b.automation : null;
+    const [id, run] = [str(a?.id, 80), str(a?.run, 80)];
+    return id && run ? { id, run, name: str(a?.name, 200) ?? "" } : null;
+  };
+  /** What connects his pages and the automations (AU-116, AU-131); null: a server from before it. */
+  pageLinks = async (): Promise<PageLinks | null> => {
+    try {
+      return pageLinksOf(await this.call("GET", "automations/pages"));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  };
+  /** What the automations showed in a page's blocks (AU-134); nothing from a server before it. */
+  pageShown = async (page: string): Promise<PageShown> => {
+    try {
+      return pageShownOf(
+        await this.call("GET", `/${encodeURIComponent(page)}/shown`, undefined, "api/pages"),
+      );
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return { shown: [], names: {} };
+      throw e;
+    }
+  };
+  /** «Quitar» of a result: its block goes back to its own data. */
+  dropPageShown = async (page: string, block: string) =>
+    void (await this.call(
+      "DELETE",
+      `/${encodeURIComponent(page)}/shown/${encodeURIComponent(block)}`,
+      undefined,
+      "api/pages",
+    ));
   /** A flow by hand, as a turn of the conversation (its replies, questions and confirmations there). */
   runFlow = async (
     id: string,

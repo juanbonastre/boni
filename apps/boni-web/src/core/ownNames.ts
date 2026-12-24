@@ -74,6 +74,8 @@ const whoWords = (t: T, text: string) => {
 };
 /** An automation's hours: one sentence each. */
 const startWords = (t: T, text: string) =>
+  // Whole first: a page or its button may have a « · » in its name.
+  own(t, text, ["start"]) ??
   text
     .split(" · ")
     .map((x) => ownName(t, x, "start"))

@@ -42,6 +42,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { loadPageLinks, pressPageButton } from "../automations/pagePress.ts";
 import type { Page } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { blocksFor } from "../core/blockSearch.ts";
@@ -62,6 +63,7 @@ import {
   setWidth,
   type Where,
 } from "../core/grid.ts";
+import { actsOn } from "../core/pageLinks.ts";
 import { PALETTE, toneOf } from "../core/palette.ts";
 import { pasteClean, titleLine } from "../core/pasteLine.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
@@ -111,7 +113,6 @@ import {
   openPageWith,
   openRowsPanel,
   openScreen,
-  pressButton,
   restoreFromTrash,
   runShortcut,
   type State,
@@ -132,8 +133,10 @@ import {
 } from "../store.ts";
 import { BlockIcon } from "./BlockIcon.tsx";
 import { kindName } from "./BlockPanel.tsx";
+import { BlockShownView, usePageShown } from "./BlockShown.tsx";
 import { LinkBlock } from "./BoniBlocks.tsx";
 import { useBeside } from "./beside.ts";
+import { namesOfBlocks } from "./blockNaming.ts";
 import { ACCENT } from "./Chart.tsx";
 import { ChartCard, ChartCardContent } from "./ChartCard.tsx";
 import { ControlView, withValue } from "./ControlView.tsx";
@@ -597,6 +600,34 @@ export function Blocks({ page }: { page: Page }) {
   const dataBlocks = useMemo(() => blocks.filter(isDataBlock), [blocks]);
   const controls = useMemo(() => controlsOf(blocks), [blocks]);
   const { results, failureOf, pending } = useBlockResults(dataBlocks, controls);
+  // What the automations showed in its blocks (AU-134), over their own data.
+  const given = usePageShown(page.id, blocks);
+  const types = useStore((s) => s.dataTypes);
+  const names = useMemo(
+    () => (given.of.size ? namesOfBlocks(t, types, blocks) : {}),
+    [given.of, t, types, blocks],
+  );
+  const givenView = (b: Block) => {
+    const shown = given.of.get(b.id);
+    return shown ? (
+      <BlockShownView
+        block={b}
+        shown={shown}
+        title={names[b.id] ?? ""}
+        results={given}
+        blocks={blocks}
+      />
+    ) : null;
+  };
+  // With a button's panel open, the blocks its automation shows something in are outlined (AU-132, «Actúa sobre»).
+  const acted = useStore((s) => {
+    const open = s.panel?.kind === "block" ? s.panel.id : null;
+    const b = open ? blocks.find((x) => x.id === open) : undefined;
+    return b?.type === "action" && b.does === "flow" && b.flow
+      ? actsOn(s.pageLinks, b.flow, page.id).join(" ")
+      : "";
+  });
+  const actedOn = useMemo(() => new Set(acted ? acted.split(" ") : []), [acted]);
   // Whole blocks selected (Notion's, decided 2026-10-30): drawn here, made by a drag across blocks, Shift+click, Esc,
   // Shift+arrows at a block's edge or Ctrl+A twice; the keys then act on them (core/selection.ts).
   const beside = useBeside();
@@ -809,9 +840,13 @@ export function Blocks({ page }: { page: Page }) {
       }
       onDrop={drop}
       onDragEnd={() => setDrag(null)}
-      busy={pending && isDataBlock(b) && results[b.id] !== undefined}
+      busy={pending && isDataBlock(b) && !given.of.has(b.id) && results[b.id] !== undefined}
+      given={given.of.has(b.id)}
+      acted={actedOn.has(b.id)}
     >
-      {isDataBlock(b) ? (
+      {given.of.has(b.id) ? (
+        givenView(b)
+      ) : isDataBlock(b) ? (
         <DataBlockView
           block={b}
           result={results[b.id]}
@@ -886,6 +921,7 @@ export function Blocks({ page }: { page: Page }) {
         keys={keys}
       />
     ),
+    given: givenView,
     inText: (b) =>
       b.type === "file" || b.type === "files" ? (
         <ImageBlock block={b} />
@@ -903,6 +939,8 @@ export function Blocks({ page }: { page: Page }) {
     numbers,
     selected,
     parts,
+    given: given.of,
+    acted: actedOn,
     drag: shown,
     onDragStart: (id) => setDrag({ id, over: null, where: "below" }),
     onDragOver: (id, where) => {
@@ -1162,6 +1200,8 @@ function BlockRow({
   onDrop,
   onDragEnd,
   busy = false,
+  given = false,
+  acted = false,
   children,
 }: {
   block: Block;
@@ -1169,6 +1209,10 @@ function BlockRow({
   selected: boolean;
   /** Its numbers are being asked again (a value of the page changed; I-15): dimmed in place. */
   busy?: boolean;
+  /** An automation's result is painted over it: a click lists no rows (AU-134). */
+  given?: boolean;
+  /** The automation of the button whose panel is open shows something in it (AU-132). */
+  acted?: boolean;
   drag: Drag;
   onDragStart: () => void;
   onDragOver: (where: Where) => void;
@@ -1194,7 +1238,7 @@ function BlockRow({
     ? t(`block.kind.${kind}`)
     : kindName(t, catalogueKind(block.type), block.type);
   const target = drag && drag.over === block.id && drag.id !== block.id ? drag.where : null;
-  const clickRows = CLICK_ROWS.has(block.type);
+  const clickRows = CLICK_ROWS.has(block.type) && !given;
   // A block of a page can be pointed at for Boni (F9, `Ctrl+Shift+E`), by reference: its chip says its kind and
   // its name (a note's paragraphs are pointed at in its text, TextRun.tsx). A line says nothing.
   const onPage = useStore((s) => s.page?.id === page.id);
@@ -1279,7 +1323,7 @@ function BlockRow({
         drag?.id === block.id ? " dragging" : ""
       }${target ? ` drop-${target}` : ""}${isDataBlock(block) && block.bg ? " blk-bg" : ""}${
         clickRows ? " blk-clickable" : ""
-      }${lit ? " by-who" : ""}${over ? " over-limit" : ""}`}
+      }${acted ? " acted-on" : ""}${lit ? " by-who" : ""}${over ? " over-limit" : ""}`}
       data-block={block.id}
       aria-busy={busy || undefined}
       {...pointable}
@@ -1672,15 +1716,24 @@ function ActionButton({
 function RunButton({ block, page }: { block: Extract<Block, { type: "action" }>; page: string }) {
   const t = useStore((s) => s.t);
   // In the store, not here: the page redraws its blocks while the turn runs (D-60, I-15).
-  const pressing = useStore((s) => s.pressing === `${page}:${block.id}`);
-  const busy = useStore((s) => s.chatBusy || s.pressing !== null);
-  const press = () => pressButton(page, block.id, block.label);
+  const running = useStore((s) => s.starting[`${page}:${block.id}`] === true);
+  const pressing = useStore((s) => s.pressing === `${page}:${block.id}`) || running;
+  // An automation runs beside the conversation (AU-131): only a turn's button waits for Boni.
+  const ofBefore = useStore(
+    (s) => block.does !== "flow" || !s.pageLinks?.startable.some((a) => a.id === block.flow),
+  );
+  const busy = useStore((s) => s.chatBusy || s.pressing !== null) && ofBefore;
+  useEffect(() => {
+    if (block.does === "flow") void loadPageLinks();
+  }, [block.does, block.flow]);
+  const press = () => pressPageButton(page, block);
   return (
     <button
       type="button"
       className={`btn decide-btn${pressing ? " busy" : ""}`}
       aria-busy={pressing || undefined}
       disabled={busy && !pressing}
+      data-boni-action={block.does === "flow" ? "automations.run" : undefined}
       title={busy && !pressing ? t("button.busy") : undefined}
       onClick={() => void press()}
     >

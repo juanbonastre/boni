@@ -31,6 +31,7 @@ import {
   undoHand,
 } from "./audit.ts";
 import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
+import { shownOn } from "./automations/pages.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
@@ -543,6 +544,9 @@ export function makeApp(opts: ServerOptions): App {
           return automation("automations.read", { id });
         // F16 P1 (automations/conversion.ts): the conversion's band and «⋯ → Conversión», by any of his devices;
         // «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on the band, from a personal one only.
+        // F17: what connects his pages and the automations, by any of his devices.
+        case "GET /api/agent/automations/pages":
+          return automation("automations.read", { id: "pages", part: "pages" });
         case "GET /api/agent/automations/conversion":
           return automation("automations.read", { id: "conversion", part: "conversion" });
         case "POST /api/agent/automations/conversion":
@@ -553,7 +557,10 @@ export function makeApp(opts: ServerOptions): App {
         }
         case "POST /api/agent/automations": {
           const b = await bodyOf(req);
-          return automation("automations.create", { automation: b.automation });
+          return automation("automations.create", {
+            automation: b.automation,
+            ...(typeof b.page === "string" ? { page: b.page } : {}),
+          });
         }
         case "PUT /api/agent/automations/:id/draft": {
           const b = await bodyOf(req);
@@ -1351,7 +1358,16 @@ export function makeApp(opts: ServerOptions): App {
         const p = getPage(store, id);
         return p ? send(res, 200, { page: p }) : send(res, 404, missing(store, id));
       }
+      // What automations showed in its blocks (F17): rows of his, so only a personal device reads them.
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (route === "GET /api/pages/:id/shown")
+        return getPage(store, id)
+          ? send(res, 200, shownOn(store, id))
+          : send(res, 404, missing(store, id));
+      if (route === "DELETE /api/pages/:id/shown/:block")
+        return store.journal.dropPageShown(id, params.block ?? "")
+          ? send(res, 200, {})
+          : send(res, 404, { error: "not-found" });
       if (route === "DELETE /api/pages-trash" || route === "DELETE /api/pages-trash/:id") {
         // A token given to an assistant for some of its tools is no hand of the user's.
         if (s.scope) return send(res, 403, { error: "personal-device-only" });

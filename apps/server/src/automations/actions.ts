@@ -28,6 +28,7 @@ import {
   undecline,
   unpause,
 } from "./learning.ts";
+import { pagesAndAutomations } from "./pages.ts";
 import { publish, publishView, setEnabled, versionOf, versionsOf } from "./publish.ts";
 import { dropInstructions, pendingSuggestion, takeInstructions } from "./review.ts";
 import { AUTOMATION_ACTIONS, CONVERSION_ACTIONS, PUBLISH_ACTIONS, RUN_ACTIONS } from "./routes.ts";
@@ -144,13 +145,13 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.read"),
     title: "Abrir automatización",
     describe:
-      "Open one of the owner's automations in its editor: its draft, where its boxes are and its last tests; with part rows, a page of a step's last test (step, side in or out, name of the input or output, offset); with part sample, what a step's expressions preview with (step); with part preview, what one expression is worth with one row of its last test (step, param, row, and expr: the text being typed); with part publish, what «Publicar» shows for the draft or, with version, for that version's document; with part versions, its versions without their documents; with part version, one version (version); with part runs, a page of its runs, 50 at a time, the newest first (filter all, failed or tests; before, the last run of the page before); with part run, one run (run); with part runRows, a page of one of a run's steps' rows (run, step, side, name, offset); with part asked, a page of what a run asked, as its card in the inbox shows it (run, offset); with part learning, the cells of its published version with their counts, pauses and suggestions; with part conversion (any id), every flow the conversion reached with «Lo que cambia», its runs since and how many failed, and whether the band was closed",
+      "Open one of the owner's automations in its editor: its draft, where its boxes are and its last tests; with part rows, a page of a step's last test (step, side in or out, name of the input or output, offset); with part sample, what a step's expressions preview with (step); with part preview, what one expression is worth with one row of its last test (step, param, row, and expr: the text being typed); with part publish, what «Publicar» shows for the draft or, with version, for that version's document; with part versions, its versions without their documents; with part version, one version (version); with part runs, a page of its runs, 50 at a time, the newest first (filter all, failed or tests; before, the last run of the page before); with part run, one run (run); with part runRows, a page of one of a run's steps' rows (run, step, side, name, offset); with part asked, a page of what a run asked, as its card in the inbox shows it (run, offset); with part learning, the cells of its published version with their counts, pauses and suggestions; with part conversion (any id), every flow the conversion reached with «Lo que cambia», its runs since and how many failed, and whether the band was closed; with part pages (any id), the automations a page's button may start and the buttons of his pages that name each",
     args: {
       id,
       part: {
         role: "option",
         describe:
-          "view (the default), rows, sample, preview, publish, versions, version, runs, run, runRows, asked, learning or conversion",
+          "view (the default), rows, sample, preview, publish, versions, version, runs, run, runRows, asked, learning, conversion or pages",
       },
       run: { role: "option", describe: "run, runRows and asked: the run's id" },
       filter: { role: "option", describe: "runs: all (the default), failed or tests" },
@@ -168,6 +169,8 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       const s = handOf(c.service);
       const automation = idOf(a.id);
       const part = textOf(a.part) ?? "view";
+      // What connects his pages and the automations (pages.ts, F17): the ones a button may start, the buttons of each.
+      if (part === "pages") return leaf(pagesAndAutomations(s.store) as never, code);
       if (part === "conversion") return leaf(conversionList(s.store) as never, code);
       if (part === "view") return leaf(answer(automationView(s.store, automation)) as never, code);
       if (part === "publish")
@@ -314,13 +317,14 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       name: { role: "content", describe: "its name, in a few words" },
       trigger: { role: "definition", describe: "what starts it" },
       plan: { role: "definition", describe: "what it does, in the plan language" },
+      page: { role: "option", describe: "the id of the page it is made from (his hand)" },
     },
     // Run only by his hand's route (`runAction` gives it the service): a turn's or the MCP's call stays a proposal,
     // which `acceptAutomationProposal` takes from the Bandeja (a flow_save call carries no service: never run here).
     run(c, a) {
       const s = handOf((c as { service?: unknown }).service);
       const doc = a.automation ? plain(a.automation) : null;
-      return leaf(answer(createAutomation(s.store, doc, hand(s))) as never, code);
+      return leaf(answer(createAutomation(s.store, doc, hand(s), textOf(a.page))) as never, code);
     },
   });
   r.register({

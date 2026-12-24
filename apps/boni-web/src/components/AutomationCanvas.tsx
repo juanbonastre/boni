@@ -16,6 +16,7 @@ import {
   isTrigger,
   MAIN,
   outputsOf,
+  PAGE_CATEGORY,
   type Step,
 } from "@boni/automations";
 import {
@@ -68,6 +69,7 @@ import {
   connect,
   copySteps,
   disconnect,
+  newStepId,
   pasteSteps,
   removeSteps,
   rename,
@@ -75,6 +77,7 @@ import {
   setSetting,
 } from "../automations/edit.ts";
 import { lostOf, saidNames } from "../automations/lost.ts";
+import { loadPageLinks } from "../automations/pagePress.ts";
 import {
   type ConditionField,
   cannotTest,
@@ -109,6 +112,7 @@ import {
 } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
 import { toast, useStore } from "../store.ts";
+import { usePlaces } from "./AutomationPages.tsx";
 import { AutomationStepView } from "./AutomationStepView.tsx";
 import { stateMark, TestBar, useLook, usePhone, useStill, useTester } from "./AutomationTest.tsx";
 import { iconOf } from "./automationIcons.ts";
@@ -119,7 +123,6 @@ const LABEL_BUDGET = 30;
 
 /** What a copy holds between automations of this window (AU-68: a clip pastes into another automation). */
 let clip: Clip | null = null;
-const newStepId = () => `s_${Math.random().toString(36).slice(2, 10)}`;
 const arrowId = (a: Arrow) => `${a.from.step}:${a.from.output}>${a.to.step}:${a.to.input}`;
 /** A key typed in a field is the field's (AU-68). */
 const typing = (e: KeyboardEvent) => {
@@ -584,6 +587,7 @@ function Canvas({
 
   const shown = useMemo(() => withPlaces(state.draft, state.places), [state.draft, state.places]);
   const fieldsOf = useCollectionFields();
+  const places = usePlaces(state.draft);
   /** The names the cards' citations go by, made per draft and only for the steps they cite. */
   const cited = useMemo(() => namesOnDemand(t, state.draft, fieldsOf), [t, state.draft, fieldsOf]);
   /** Each card as last made, with what it was made from: the same step, place and marks give the same node. */
@@ -609,7 +613,14 @@ function Canvas({
       // A citation alone is said by its field's name, which a change before the step can change too (AU-21).
       const summary = summaryOf(
         step,
-        summaryWords(t, collections, step, citedName(state.draft, step.id, cited), lang),
+        summaryWords(
+          t,
+          collections,
+          step,
+          citedName(state.draft, step.id, cited),
+          lang,
+          places(step),
+        ),
       ).join(" · ");
       const from = [
         summary,
@@ -657,6 +668,7 @@ function Canvas({
     lang,
     collections,
     cited,
+    places,
     renaming,
   ]);
   /** What an output says it gave in the last test: «128 filas», dimmed at 0 or stale (AU-67, AU-92). */
@@ -1324,8 +1336,14 @@ function AddPanel({
   const [q, setQ] = useState("");
   const [triggers, setTriggers] = useState(false);
   const showing = empty ? "empty" : triggers ? "triggers" : "steps";
-  const list = panelList(showing);
-  const found = q.trim() ? searchPanel(q, showing, (e) => entryNames(t, e)) : null;
+  // The steps that act on a page (F17) only with a server that has them.
+  const without = useStore((s) => (s.pageLinks ? undefined : PAGE_CATEGORY));
+  // An empty canvas lists the triggers alone, and asks the server for nothing (AU-61).
+  useEffect(() => {
+    if (!empty) void loadPageLinks();
+  }, [empty]);
+  const list = panelList(showing, without);
+  const found = q.trim() ? searchPanel(q, showing, (e) => entryNames(t, e), without) : null;
   const say = (e: PanelEntry) => t(e.action ? KEY.action(e.type, e.action) : KEY.step(e.type));
   // The keys of «Buscar» (AU-69): the arrows go through what is listed and Enter adds the one marked, which is the
   // first found while something is searched and none until an arrow is pressed otherwise.

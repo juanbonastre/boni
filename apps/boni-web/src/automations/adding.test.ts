@@ -4,6 +4,7 @@ import {
   CATALOGUE,
   CATEGORIES,
   isTrigger,
+  PAGE_CATEGORY,
   PEOPLE_CATEGORY,
   specOf,
 } from "@boni/automations";
@@ -18,9 +19,9 @@ const say = (e: PanelEntry) => entryNames(t, e);
 describe("the panel «Añadir un paso»", () => {
   it("AU-69 · every category of the catalogue is a category of the panel or the triggers', and the catalogue has a step of each", () => {
     // «Usar IA» has the «Agente» (AU-50) and the four that read a text (AU-57), and «Preguntar o avisar» the three that talk to the owner (AU-125, AU-201,
-    // AU-202), beside the catalogue as «Código» is.
+    // AU-202), beside the catalogue as «Código» is; and «Actuar en una página» «Mostrar en un bloque» (AU-134).
     expect([...PANEL_CATEGORIES, "trigger"].sort()).toEqual(
-      [...CATEGORIES, AI_CATEGORY, PEOPLE_CATEGORY].sort(),
+      [...CATEGORIES, AI_CATEGORY, PEOPLE_CATEGORY, PAGE_CATEGORY].sort(),
     );
     for (const category of CATEGORIES)
       expect(
@@ -53,6 +54,15 @@ describe("the panel «Añadir un paso»", () => {
       true,
     );
   });
+  it("AU-134 · with a server from before pages «Actuar en una página» is neither listed nor found", () => {
+    const list = panelList("steps", PAGE_CATEGORY);
+    if (list.kind !== "steps") throw new Error("steps");
+    expect(list.sections.map((s) => s.category)).toEqual(
+      PANEL_CATEGORIES.filter((c) => c !== PAGE_CATEGORY),
+    );
+    expect(searchPanel("bloque", "steps", say)).toEqual([{ type: "pageShow" }]);
+    expect(searchPanel("bloque", "steps", say, PAGE_CATEGORY)).toEqual([]);
+  });
   it("AU-69 · the search looks in every category at once by a step's name and its actions' names, ignoring case and accents, finds an entry once, and finds nothing for a word no name has", () => {
     // «Crear una fila» is an action of «Colección»; «filtrar» is a step of «Transformar filas»; «si» of «Decidir».
     expect(searchPanel("CREAR una", "steps", say)).toEqual([
@@ -72,13 +82,13 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Código», the five of «Usar IA» and the three of «Preguntar o avisar» beside the
-    // catalogue (AU-30); over the triggers when the panel
+    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar» and the one
+    // of «Actuar en una página» beside the catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        9,
+        10,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);

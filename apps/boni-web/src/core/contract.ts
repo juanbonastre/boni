@@ -159,6 +159,8 @@ export interface ChartData {
   unit?: string;
   series: ChartSeries[];
   total?: number | null;
+  /** Its total is of all it holds, and not of a period. */
+  whole?: boolean;
   previous_total?: number | null;
   delta_pct?: number | null;
   average?: number | null;

@@ -27,6 +27,7 @@ import {
   MessageCircleQuestion,
   MousePointerClick,
   OctagonX,
+  PanelTop,
   PencilLine,
   PenLine,
   Reply,
@@ -66,6 +67,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   ask: MessageCircleQuestion,
   notify: Bell,
   reply: Reply,
+  pageShow: PanelTop,
   // «Leer correo»'s and «Traer correo»'s (AU-249); Boni's other steps take the default.
   "boni.mail": Mail,
   "boni.mailbox": Inbox,

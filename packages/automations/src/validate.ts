@@ -38,6 +38,7 @@ import {
   OUTPUT_BRANCHES,
   outputsOf,
   type ParamSpec,
+  pageStep,
   paramsOf,
   peopleStep,
   readerStep,
@@ -78,6 +79,7 @@ import {
   readCode,
   type Span,
 } from "./javascript.ts";
+import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
 import type { Cell } from "./rows.ts";
 import { notAllowed, writesOf } from "./writes.ts";
@@ -119,6 +121,9 @@ export const PROBLEMS = [
   "limit.over", // a run limit above its ceiling (AU-17): never cut down. param: «limits.<key>»; detail: limit, max, got
   // The collections
   "collection.unknown", // detail: collection
+  // His pages (AU-134)
+  "page.unknown", // the page is not there, or is in the trash
+  "block.unknown", // the page has no such block, or it shows something else now than when it was chosen
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
@@ -159,6 +164,11 @@ export interface ValidationContext {
    * Without it they are `step.unknownType`.
    */
   people?: boolean;
+  /**
+   * His pages can be reached (`RunDeps.pages`, F17): «Mostrar en un bloque» is a step type. The blocks of a page that take
+   * a result; undefined when there is no such page, null while it is not known yet (the editor is still asking).
+   */
+  pages?(page: string): readonly PageTarget[] | undefined | null;
   /**
    * Boni's code can be reached (`RunDeps.boni`, F16): «Acción de Boni», «Lector de Boni», «Llega un correo» and
    * «Mensaje de chat» are step types, and in Boni's automation `automation` (as the server knows it from where the
@@ -203,6 +213,7 @@ export function validate(
     !!stepType(s.type) ||
     (!!context.ai && (!!readerStep(s.type) || s.type === AGENT_TYPE)) ||
     (!!context.people && !!peopleStep(s.type)) ||
+    (!!context.pages && !!pageStep(s.type)) ||
     (!!context.turn && s.type === BRANCH_END_TYPE) ||
     boniTyped(s.type, context);
   const add = (code: ProblemCode, at: Omit<Problem, "code" | "severity"> = {}) =>
@@ -761,6 +772,9 @@ class StepCheck {
         if (typeof v !== "string") this.problem("param.value", path);
         else if (p.of === "collection" && !this.context.collection(v))
           this.problem("collection.unknown", path, { collection: v });
+        else if (p.of === "page" && this.context.pages?.(v) === undefined)
+          this.problem("page.unknown", path);
+        else if (p.of === "block") this.block(v, path);
         return;
       case "list":
         this.list(p, v, path);
@@ -772,6 +786,14 @@ class StepCheck {
         this.fields(p.over, v, path);
         return;
     }
+  }
+
+  /** The block of the step's page, showing what it showed when it was chosen (`as`); its page's own problem says more. */
+  private block(id: string, path: string): void {
+    const { [SHOW_PARAMS.page]: page, [SHOW_PARAMS.as]: as } = this.step.params;
+    const blocks = typeof page === "string" ? this.context.pages?.(page) : undefined;
+    if (blocks && !blocks.some((b) => b.id === id && b.as === as))
+      this.problem("block.unknown", path);
   }
 
   /**

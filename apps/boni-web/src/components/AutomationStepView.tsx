@@ -27,12 +27,14 @@ import {
   isTrigger,
   limitsOf,
   MAX_RETRIES,
+  PAGE_SHOW_TYPE,
   type ParamSpec,
   type ParamValue,
   PERMISSION,
   type Problem,
   paramsOf,
   READER_PARAMS,
+  START_FROM,
   type Step,
   type StepSettings,
 } from "@boni/automations";
@@ -67,9 +69,11 @@ import {
   setSetting,
   setWriteField,
   setWriteLimits,
+  showIn,
 } from "../automations/edit.ts";
 import { lostField, lostNames, optionName } from "../automations/lost.ts";
 import { chosenAmong, chosenRows } from "../automations/mail.ts";
+import { loadPageLinks } from "../automations/pagePress.ts";
 import {
   type ConditionField,
   cannotTest,
@@ -114,6 +118,14 @@ import {
   MailInstructions,
   SenderRules,
 } from "./AutomationMail.tsx";
+import {
+  isPlace,
+  PlacePicker,
+  placeChosen,
+  ShownOut,
+  StartedByButtons,
+  usePlaces,
+} from "./AutomationPages.tsx";
 import { PeopleOut } from "./AutomationPeople.tsx";
 import {
   BoniOwnContext,
@@ -396,8 +408,8 @@ function ChoiceControl(p: ControlProps) {
 }
 
 /**
- * One or more of a closed list («Por dónde», AU-246): a box for each, in the list's order. The last one chosen
- * cannot be taken off, so the step always reaches him by one at least.
+ * One or more of a closed list («Por dónde», AU-246): a box for each, in the list's order. Of one born with some, the
+ * last chosen cannot be taken off, so the step always reaches him by one at least; «La pueden iniciar» may have none.
  */
 function ManyControl({
   value,
@@ -418,7 +430,7 @@ function ManyControl({
             <input
               type="checkbox"
               checked={on}
-              disabled={on && chosen.length === 1}
+              disabled={on && chosen.length === 1 && param.default !== undefined}
               onChange={(e) =>
                 set(options.filter((x) => (x === o ? e.target.checked : chosen.includes(x))))
               }
@@ -998,6 +1010,17 @@ function PickerControl({ param, value, set, label, marked }: ControlProps) {
       <RecordValue target={of?.id ?? ""} value={now || undefined} onChange={(x) => set(x ?? "")} />
     );
   }
+  if (param.of === "page" || param.of === "block")
+    return (
+      <PlacePicker
+        of={param.of}
+        step={v.step}
+        value={now}
+        set={set}
+        label={label}
+        marked={marked}
+      />
+    );
   const choices =
     param.of === "collection"
       ? v.collections.flatMap((d) => (d.key ? [{ id: d.key, name: d.name }] : []))
@@ -1170,6 +1193,13 @@ export function AutomationStepView({
   /** The names the version that runs kept (AU-192), for a «Código»'s context. */
   const kept = useContext(KeptContext);
   const boniOwn = useContext(BoniOwnContext);
+  const linked = useStore((s) => s.pageLinks !== null);
+  const places = usePlaces(state.draft);
+  /** Whether the step says who may start the automation (AU-131). */
+  const startable = !!step && paramsOf(step).some((p) => p.key === START_FROM);
+  useEffect(() => {
+    if (startable) void loadPageLinks();
+  }, [startable, stepId]);
   // «Modelo» of an AI step (AU-238): the choices of its kind of call, asked when one opens, never on a key.
   const kind = callKindOf(step?.type);
   const choices = useStore((s) => (kind ? s.modelChoices[kind] : undefined));
@@ -1252,6 +1282,7 @@ export function AutomationStepView({
       step,
       citedName(state.draft, step.id, cite.names),
       lang === "en" ? "en" : "es",
+      places(step),
     ),
   ).join(" · ");
   const Icon = iconOf(step.type);
@@ -1459,6 +1490,7 @@ export function AutomationStepView({
           locale={cite.locale}
         />
       )}
+      {step.type === PAGE_SHOW_TYPE && <ShownOut step={step} test={state.tests[step.id]} />}
       <StepOutput
         key={step.id}
         state={state}
@@ -1548,6 +1580,8 @@ export function AutomationStepView({
             step.params[AGENT_PARAMS.reads] !== "code"
           )
             return [];
+          // «La pueden iniciar» (AU-111) only with a server that has it: another would not publish it.
+          if (param.key === START_FROM && !linked && !(START_FROM in step.params)) return [];
           const Painted: Painter =
             kind && param.key === AGENT_PARAMS.model
               ? (p) => (
@@ -1575,7 +1609,11 @@ export function AutomationStepView({
           const setValue = (value: ParamValue, typing?: string) =>
             param.key === ACTION && typeof value === "string"
               ? setAction(value)
-              : edit((d) => setParam(d, step.id, param.key, value, names), typing);
+              : step.type === PAGE_SHOW_TYPE && typeof value === "string" && isPlace(param)
+                ? edit((d) => showIn(d, step.id, placeChosen(step, param.key, value)))
+                : param.key === START_FROM && Array.isArray(value) && !value.length
+                  ? edit((d) => removeOption(d, step.id, START_FROM))
+                  : edit((d) => setParam(d, step.id, param.key, value, names), typing);
           // «Leer correo»'s own panels (AU-249): called, not drawn as a component, so each keeps its own type.
           const mail = piece
             ? {
@@ -1655,6 +1693,7 @@ export function AutomationStepView({
                     {words}
                   </p>
                 ))}
+                {param.key === START_FROM && <StartedByButtons id={state.id} />}
                 {param.key === PERMISSION &&
                   permissionWords(t, step, counts).map((words) => (
                     <p key={words} className="auto-param-cost" data-learned="">
