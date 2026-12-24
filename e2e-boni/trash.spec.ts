@@ -173,11 +173,7 @@ test("AU-222 · deleting a conversation where an automation waits says that its 
   );
   await expect(page.locator(".toast").getByRole("button", { name: "Deshacer" })).toBeVisible();
   const cards = page.locator(".inbox-panel .request-card");
-  if (!(await cards.first().isVisible()))
-    await page
-      .locator(".topbar")
-      .getByRole("button", { name: /^Bandeja/ })
-      .click();
+  // The Bandeja comes out by itself with what is new.
   await expect(cards).toHaveCount(2);
   // A file is only given in its conversation: the card says so, and offers nothing to write.
   await expect(cards.nth(1)).toContainText("Se contesta en su conversación, subiendo el archivo");
