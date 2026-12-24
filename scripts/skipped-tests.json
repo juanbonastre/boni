@@ -154,6 +154,70 @@
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     },
     {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-116 · «Disparado por el usuario» says which automations start it, with the buttons that do (with AU-112, F18)",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-130 · a block's name is seen and changed in the head of its panel, unique in its page, and changing it breaks nothing linked to it",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-131 · a control starts an automation «Al cambiar» and a page «Al abrir», with the values the page holds then",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-132 · every value of the page reaches the run in `$page`, beside the fields it asks for",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-134 · «Leer valores» gives the values of a page, «Poner valor» sets a control and «Abrir página» opens a page with its values",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-135 · a block that takes its data from an automation runs it only to read when the page opens or a control changes, and one that writes or calls a model is not offered",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-138 · a row's menu offers the automations open to pages that ask for a row of its collection",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/pageShow.test.ts",
+      "kind": "todo",
+      "title": "AU-139 · what starts an automation and what it acts on come from one registry, which the editor, the map, the assistant and the MCP read",
+      "task": 87,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
       "file": "packages/automations/src/writes.test.ts",
       "kind": "todo",
       "title": "AU-174 · every operation of the step carries the run, so undoing the run undoes all of them and nothing else",

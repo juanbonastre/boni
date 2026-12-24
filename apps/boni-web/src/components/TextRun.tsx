@@ -116,6 +116,10 @@ export interface RunContext {
   selected: ReadonlySet<string>;
   /** A paragraph of a note: its words' key and which of the identical ones it is (pointing, `partsOf`). */
   parts: ReadonlyMap<string, { part: string; n: number }> | null;
+  /** The blocks an automation showed a text in (AU-134): under their own words. */
+  given: ReadonlyMap<string, unknown>;
+  /** The blocks the automation of the button whose panel is open shows something in (AU-132). */
+  acted: ReadonlySet<string>;
   drag: Drag;
   onDragStart: (id: string) => void;
   onDragOver: (id: string, where: Where) => void;
@@ -129,6 +133,8 @@ export interface RunMenus {
   block: (block: Block, close: () => void) => ReactNode;
   icon: (block: TextBlock, close: () => void) => ReactNode;
   slash: (block: TextBlock, query: string, onClose: () => void, keys: HTMLElement) => ReactNode;
+  /** What an automation showed in a block, or null. */
+  given: (block: Block) => ReactNode;
   /** A block in the text that is not text: a file or a link to a page. */
   inText: (block: Block) => ReactNode;
   /** A block's kind as the page names it (its menu's name, its chip when pointed at). */
@@ -327,6 +333,8 @@ class RunCore {
       l.ctx.page.id,
       l.ctx.selected,
       l.ctx.drag,
+      l.ctx.given,
+      l.ctx.acted,
       l.t,
       l.marks,
       l.locale,
@@ -1442,7 +1450,8 @@ class BlockView implements NodeView {
     });
     core.views.add(this);
     this.draw();
-    if (this.host && this.block.type !== "divider") core.notify();
+    if ((this.host && this.block.type !== "divider") || core.live.ctx.given.has(this.block.id))
+      core.notify();
   }
 
   update(node: PMNode): boolean {
@@ -1592,6 +1601,10 @@ class BlockView implements NodeView {
   /** What the page says of the block now: selected, dragged, its number, who wrote it, how it is pointed at. */
   refresh() {
     this.drawTable();
+    if (this.result && !this.core.live.ctx.given.has(this.block.id)) {
+      this.result.remove();
+      this.result = null;
+    }
     const core = this.core;
     const live = core.live;
     const ctx = live.ctx;
@@ -1609,7 +1622,7 @@ class BlockView implements NodeView {
       drag?.id === id ? " dragging" : ""
     }${target ? ` drop-${target}` : ""}${lit ? " by-who" : ""}${core.caretId === id ? " caret" : ""}${
       this.chosen ? " ProseMirror-selectednode" : ""
-    }${isText(b) && !b.text ? " empty" : ""}${this.table ? " as-table" : ""}${over ? " over-limit" : ""}`;
+    }${ctx.acted.has(id) ? " acted-on" : ""}${isText(b) && !b.text ? " empty" : ""}${this.table ? " as-table" : ""}${over ? " over-limit" : ""}`;
     const d = this.drawn;
     if (cls !== d.cls) {
       this.dom.className = cls;
@@ -1765,6 +1778,7 @@ class BlockView implements NodeView {
     if (this.gutter.contains(target) || this.who?.contains(target)) return true;
     if (this.marker?.contains(target)) return true;
     if (this.under?.contains(target) || this.table?.contains(target)) return true;
+    if (this.result?.contains(target)) return true;
     if (this.host?.contains(target)) return !!(target as Element).closest?.(OWN);
     return false;
   }
@@ -1787,6 +1801,17 @@ class BlockView implements NodeView {
       this.body.append(this.under);
     }
     return this.under;
+  }
+
+  /** Where what an automation showed in this text is painted, under its words (AU-134). */
+  private result: HTMLElement | null = null;
+  resultSlot(): HTMLElement {
+    if (!this.result) {
+      this.result = el("div", "blk-given");
+      this.result.contentEditable = "false";
+      this.dom.append(this.result);
+    }
+    return this.result;
   }
 
   destroy() {
@@ -1876,6 +1901,13 @@ export function TextRun({ ids, ctx }: { ids: readonly string[]; ctx: RunContext 
         [...c.views].flatMap((v) =>
           v.host && v.block.type !== "divider"
             ? [createPortal(ctx.menus.inText(v.block), v.host, v.block.id)]
+            : [],
+        )}
+      {c &&
+        ctx.given.size > 0 &&
+        [...c.views].flatMap((v) =>
+          ctx.given.has(v.block.id) && isText(v.block)
+            ? [createPortal(ctx.menus.given(v.block), v.resultSlot(), `given-${v.block.id}`)]
             : [],
         )}
       {c?.slash &&

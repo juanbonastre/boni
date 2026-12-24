@@ -136,6 +136,8 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   // F16 P1: the conversion's band and «⋯ → Conversión» (automations.read), «Volver al formato anterior», «Convertir
   // otra vez» and «Cerrar» on the band (automations.convert; automations/conversion.ts).
   "GET /api/agent/automations/conversion": "tailnet",
+  // The automations a page's button may start, and the buttons that start each (F17).
+  "GET /api/agent/automations/pages": "tailnet",
   "POST /api/agent/automations/conversion": "tailnet",
   "POST /api/agent/automations/:id/conversion": "tailnet",
   "GET /api/agent/models": "tailnet",
@@ -186,6 +188,9 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/mail/authserv": "tailnet",
   "GET /api/pages": "tailnet",
   "GET /api/pages/:id": "tailnet",
+  // What automations showed in its blocks (F17), and putting one away.
+  "GET /api/pages/:id/shown": "tailnet",
+  "DELETE /api/pages/:id/shown/:block": "tailnet",
   "GET /api/pages-trash": "tailnet",
   "GET /api/pages-trash/all": "tailnet",
   "DELETE /api/pages-trash": "tailnet",

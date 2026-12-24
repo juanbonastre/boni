@@ -28,6 +28,12 @@ export interface FieldLabel {
    * (the page, the block and the page's values then), so «Responder» paints it as a figure a click opens.
    */
   rows?: Cell;
+  /**
+   * The control of a page that filled it holds nothing, which there is «everything» (`ControlBlock.value`): a search's or
+   * a count's condition on this field alone filters nothing, as a page's table does (AU-131). Never a write's: «Las que
+   * cumplan…» with nothing finds the rows with nothing there.
+   */
+  any?: true;
 }
 
 export interface Row {
@@ -53,7 +59,10 @@ export interface Row {
 }
 
 /** A field of a row with its exact label (AU-162): `path` is the field's key and then keys inside it. */
-export function cellOf(row: Row, path: readonly string[]): Labeled<Cell> | undefined {
+export function cellOf(
+  row: Row,
+  path: readonly string[],
+): (Labeled<Cell> & Pick<FieldLabel, "any">) | undefined {
   const [key, ...rest] = path;
   if (key === undefined || !Object.hasOwn(row.json, key)) return undefined;
   let v: Cell = row.json[key] as Cell;
@@ -63,7 +72,12 @@ export function cellOf(row: Row, path: readonly string[]): Labeled<Cell> | undef
     v = v[k] as Cell;
   }
   const own = row.fields?.[key];
-  return { value: v, label: own?.label ?? row.label, derived: own?.derived ?? false };
+  return {
+    value: v,
+    label: own?.label ?? row.label,
+    derived: own?.derived ?? false,
+    ...(own?.any && !rest.length ? { any: true } : {}),
+  };
 }
 
 /** The kinds of field that hold a text: an empty one is a value of its own there, and no value in any other kind. */

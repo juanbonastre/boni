@@ -9,6 +9,7 @@
  * a type, an action, a parameter and an option are keys, and each app names them in its `i18n.ts` (I-02).
  */
 
+import { SHOWN_AS, type ShownAs } from "@boni/views";
 import {
   AGENT_ANSWERS,
   AGENT_MEMORY,
@@ -44,6 +45,7 @@ import {
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { ACTION, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
 import { PAGE_ABILITIES } from "./page.ts";
+import { PAGE_CATEGORY, PAGE_SHOW_TYPE, SHOW_PARAMS, START_FROM, STARTS_FROM } from "./pageShow.ts";
 import {
   ASK_ANSWERS,
   ASK_LIMITS,
@@ -143,8 +145,8 @@ export type ParamSpec = ParamBase &
     | { control: "conditions"; over: FieldsOf; min?: number }
     /** The fields of a row: only the ones the owner adds, each with the control of its type (AU-121). */
     | { control: "fields"; over: FieldsOf }
-    /** A selector (F17 and F18 add `automation` and `block`). */
-    | { control: "picker"; of: "collection" | "row" | "step" }
+    /** A selector (F18 adds `automation`). `block`: one of the blocks of the step's `page` that take a result (AU-134). */
+    | { control: "picker"; of: "collection" | "row" | "step" | "page" | "block" }
   );
 
 export interface ActionSpec {
@@ -176,7 +178,12 @@ export interface ActionSpec {
 export interface StepTypeSpec {
   type: string;
   /** A trigger of the category «Boni» is still `trigger`: what starts a run is said by its category (`isTrigger`). */
-  category: Category | typeof AI_CATEGORY | typeof PEOPLE_CATEGORY | typeof BONI_CATEGORY;
+  category:
+    | Category
+    | typeof AI_CATEGORY
+    | typeof PEOPLE_CATEGORY
+    | typeof BONI_CATEGORY
+    | typeof PAGE_CATEGORY;
   /** Its inputs: none for a trigger, `MAIN` for the rest, two with names for «Combinar» (AU-124). */
   inputs: readonly string[];
   /** Parameters every action shares, painted first («Colección»: the collection, AU-120). */
@@ -369,6 +376,15 @@ export const CATALOGUE: readonly StepTypeSpec[] = [
                 default: "text",
               },
             ],
+          },
+          // «La pueden iniciar» (AU-111): who may start it besides him from Boni. Absent, nobody else.
+          {
+            key: START_FROM,
+            control: "choice",
+            options: STARTS_FROM,
+            many: true,
+            place: "shown",
+            shape: true,
           },
         ],
       },
@@ -1494,6 +1510,78 @@ export const peopleStep = (type: string): StepTypeSpec | undefined =>
         ? REPLY_STEP
         : undefined;
 
+// ---------------------------------------------------------------- «Actuar en una página» (§5.11, F17)
+
+/** A field of the rows that arrive, drawn in a block: the first number, or the first text, when none is chosen. */
+const shownField = (key: string, as: readonly ShownAs[]): ParamSpec => ({
+  key,
+  control: "choice",
+  options: INPUT,
+  place: "shown",
+  shape: true,
+  unset: true,
+  when: { param: SHOW_PARAMS.as, in: as },
+});
+/**
+ * «Mostrar en un bloque» (AU-134): **Página** and **Bloque**, fixed, and what that block shows: «Texto» for a text, the
+ * fields a chart or a number draws. `as` is written with the block. It changes nothing he saved, so it asks nobody. The
+ * rows pass on as they came.
+ */
+const PAGE_SHOW_STEP: StepTypeSpec = {
+  type: PAGE_SHOW_TYPE,
+  category: PAGE_CATEGORY,
+  inputs: [MAIN],
+  params: [],
+  actions: [
+    {
+      key: RUN,
+      effect: "none",
+      destroys: false,
+      mode: "all",
+      pairs: true,
+      outputs: [MAIN],
+      params: [
+        {
+          key: SHOW_PARAMS.page,
+          control: "picker",
+          of: "page",
+          place: "shown",
+          required: true,
+          shape: true,
+        },
+        {
+          key: SHOW_PARAMS.block,
+          control: "picker",
+          of: "block",
+          place: "shown",
+          required: true,
+          shape: true,
+        },
+        {
+          key: SHOW_PARAMS.as,
+          control: "choice",
+          options: SHOWN_AS,
+          place: "hidden",
+          shape: true,
+        },
+        {
+          key: SHOW_PARAMS.text,
+          control: "value",
+          of: "text",
+          place: "shown",
+          required: true,
+          when: { param: SHOW_PARAMS.as, in: ["text"] },
+        },
+        shownField(SHOW_PARAMS.label, ["chart"]),
+        shownField(SHOW_PARAMS.value, ["chart", "number"]),
+      ],
+    },
+  ],
+};
+/** The spec of a step that acts on a page, or undefined: only with `ValidationContext.pages`. */
+export const pageStep = (type: string): StepTypeSpec | undefined =>
+  type === PAGE_SHOW_TYPE ? PAGE_SHOW_STEP : undefined;
+
 /** The spec of a reader step's type, or undefined. */
 export const readerStep = (type: string): StepTypeSpec | undefined =>
   isReaderType(type) ? READER_STEPS[type] : undefined;
@@ -1718,7 +1806,7 @@ export const boniSpec = (type: string): StepTypeSpec | undefined => BONI_BY_TYPE
 /**
  * A type the engine can run by its key: the catalogue's, «Código» (the editor's panel adds it, adding.ts), a reader or
  * the «Agente» (F15: validation lets them in only with `ValidationContext.ai`), a «Personas» step (only with
- * `ValidationContext.people`), a Boni one (only with `ValidationContext.boni`), or a turn's «Fin de rama» (only with
+ * `ValidationContext.people`), one that acts on a page (only with `ValidationContext.pages`), a Boni one (only with `ValidationContext.boni`), or a turn's «Fin de rama» (only with
  * `ValidationContext.turn`).
  */
 export const specOf = (type: string): StepTypeSpec | undefined =>
@@ -1728,7 +1816,11 @@ export const specOf = (type: string): StepTypeSpec | undefined =>
       ? AGENT_STEP
       : type === BRANCH_END_TYPE
         ? BRANCH_END_STEP
-        : (stepType(type) ?? readerStep(type) ?? peopleStep(type) ?? boniSpec(type));
+        : (stepType(type) ??
+          readerStep(type) ??
+          peopleStep(type) ??
+          pageStep(type) ??
+          boniSpec(type));
 
 /**
  * The action a step has chosen: the only one of its type, or the one its `ACTION` parameter names. Undefined when

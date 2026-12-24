@@ -241,6 +241,8 @@ export function summaryWords(
   /** A citation's field's name, where the draft knows it (`paint` of cite.ts). */
   cited?: (cite: Citation) => string | undefined,
   lang: "es" | "en" = "es",
+  /** The name of the step's page, or of its block, by its id; undefined until the app knows it. */
+  places?: (of: "page" | "block", id: string) => string | undefined,
 ): (param: ParamSpec, value: ParamValue) => string {
   const name = (p: ParamSpec) => t(KEY.param(step.type, p.key));
   return (p, v) => {
@@ -262,7 +264,10 @@ export function summaryWords(
     }
     switch (p.control) {
       case "picker":
-        return p.of === "collection" && typeof v === "string" ? (collections[v] ?? v) : String(v);
+        if (typeof v !== "string") return String(v);
+        // A page and its block (AU-134) by their names once the app knows them; an id says nothing to him.
+        if (p.of === "page" || p.of === "block") return places?.(p.of, v) ?? "";
+        return p.of === "collection" ? (collections[v] ?? v) : v;
       case "choice":
         // «Por dónde» (AU-246): each one chosen by its word, in the list's order («Notificación, Bandeja»).
         if (Array.isArray(v) && Array.isArray(p.options))

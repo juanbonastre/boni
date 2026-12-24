@@ -183,15 +183,15 @@ test.describe("the list", () => {
     await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
     await page.getByRole("button", { name: "Disparado por el usuario" }).click();
     await expect(saved(page)).toHaveText("Guardado");
-    // The automation, then the box of its first step (AU-05): the server had none to keep before.
-    await expect
-      .poll(() => asked(page))
-      .toEqual(["POST", expect.stringMatching(/^PUT a_\w+\/layout$/)]);
+    // The automation, then the box of its first step (AU-05): the server had none to keep before. The step's view reads
+    // the pages' buttons too (AU-116).
+    const kept = async () => (await asked(page)).filter((x) => x !== "GET pages");
+    await expect.poll(kept).toEqual(["POST", expect.stringMatching(/^PUT a_\w+\/layout$/)]);
     const [made] = await sent(page, "POST api/agent/automations ");
     const first = made?.automation as { name: string; steps: { id: string; type: string }[] };
     expect(first.name).toBe("Nueva automatización");
     expect(first.steps.map((x) => x.type)).toEqual(["manual"]);
-    const id = (await asked(page))[1]?.split(" ")[1]?.split("/")[0] as string;
+    const id = (await kept())[1]?.split(" ")[1]?.split("/")[0] as string;
     const [box] = await layouts(page, id);
     expect(box?.map((p) => p.step)).toEqual([first.steps[0]?.id]);
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();

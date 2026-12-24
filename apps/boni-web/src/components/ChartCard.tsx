@@ -225,7 +225,9 @@ function Total({ data }: { data: ChartData }) {
         </div>
       ) : (
         <div className="card-total-hint">
-          {data.kind === "hbar" || data.kind === "donut" ? t("chart.total") : t("chart.inPeriod")}
+          {data.whole || data.kind === "hbar" || data.kind === "donut"
+            ? t("chart.total")
+            : t("chart.inPeriod")}
         </div>
       )}
     </div>

@@ -193,6 +193,8 @@ export const CONVERSION_ACTIONS: Readonly<Record<string, AutomationAction>> = {
 
 /** F16 P1's routes (conversion.ts), each with its action and the function it runs. */
 export const CONVERSION_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
+  // F17 (pages.ts): the automations a page's button may start, and the buttons that start each.
+  "GET /api/agent/automations/pages": { action: "automations.read", runs: "pagesAndAutomations" },
   "GET /api/agent/automations/conversion": { action: "automations.read", runs: "conversionList" },
   "POST /api/agent/automations/conversion": { action: "automations.convert", runs: "closeBand" },
   "POST /api/agent/automations/:id/conversion": {

@@ -20,7 +20,9 @@ import { type FlowRow, languageOf, type UserStore } from "@boni/store";
 import { automationRowTarget, flowRowTarget, SYS } from "@boni/views";
 import { BONI_AUTHOR, boniOf } from "./automations/boni.ts";
 import { boniWaiting } from "./automations/convert.ts";
+import { type PageButton, pageButtons } from "./automations/pages.ts";
 import { cancelWaits } from "./automations/runs.ts";
+import { PAGE_BY } from "./automations/service.ts";
 import { DataError } from "./data.ts";
 import { createFlow, type Problem, renamable, renameFlow } from "./flows.ts";
 import { triggerId } from "./flowTriggers.ts";
@@ -154,6 +156,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
   };
   // «Ejecuciones» and «Última ejecución» (AU-61, AU-103): a table the store keeps as each run is kept, never a count.
   const counted = store.journal.automationRunCounts();
+  const pressed = pageButtons(store);
   const autos: Entity[] = store.journal.automations().map((a, i) => {
     const runs = counted.get(a.id);
     return {
@@ -161,14 +164,25 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
       type: SYS_FLOWS,
       values: {
         [F.title]: a.name,
-        [F.trigger]: triggerOption(automationTriggerWords(a.trigger, a.schedule)),
+        // AU-133: the button of the page that starts it, which says more than «Disparado por el usuario».
+        [F.trigger]: triggerOption(
+          (a.trigger === "manual" && buttonWords(pressed.get(a.id))) ||
+            automationTriggerWords(a.trigger, a.schedule),
+        ),
         // AU-194: «Sin publicar» until its first version; then the switch says it.
         [F.state]: a.published === null ? F.unpublished : a.enabled ? F.on : F.off,
         [F.runs]: runs?.runs ?? 0,
         ...(runs?.last != null ? { [F.last]: new Date(runs.last).toISOString() } : {}),
         // «De: Boni» for Boni's own (AU-221, by its author as `boniOf` reads it), else the user's; one of Boni's
         // with a newer version of Boni's waiting says so.
-        [F.by]: a.by !== BONI_AUTHOR ? F.user : boniWaiting(store, a.id) ? F.boniNew : F.boni,
+        // One made from a page says which (AU-133).
+        [F.by]: a.by.startsWith(PAGE_BY)
+          ? pageOption(store, a.by.slice(PAGE_BY.length), whose)
+          : a.by !== BONI_AUTHOR
+            ? F.user
+            : boniWaiting(store, a.id)
+              ? F.boniNew
+              : F.boni,
       },
       created: i,
       updated: a.updated,
@@ -205,13 +219,21 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
 /** «De» of a flow of before (AU-61): a page's chat is that page's («Página «Gastos»»), else Boni's or the user's. */
 function whoseFlow(store: UserStore, f: FlowRow, pages: Map<string, SelectOption>): string {
   const chat = chatTrigger(f.trigger);
-  if (chat) {
-    const id = F.page + chat.page;
-    if (!pages.has(id))
-      pages.set(id, opt(id, `Página «${getPage(store, chat.page)?.title || "—"}»`));
-    return id;
-  }
+  if (chat) return pageOption(store, chat.page, pages);
   return f.by === "preset" ? F.boni : F.user;
+}
+/** «Página «Gastos»», an option of «De» made the first time it is said. */
+function pageOption(store: UserStore, page: string, pages: Map<string, SelectOption>): string {
+  const id = F.page + page;
+  if (!pages.has(id)) pages.set(id, opt(id, `Página «${getPage(store, page)?.title || "—"}»`));
+  return id;
+}
+/** «Botón «Calcular» de «Gastos»», and how many more start it; undefined with none. */
+function buttonWords(buttons: readonly PageButton[] | undefined): string | undefined {
+  const first = buttons?.[0];
+  if (!first) return undefined;
+  const more = (buttons?.length ?? 0) - 1;
+  return `Botón «${first.button}» de «${first.title || "—"}»${more ? ` y ${more} más` : ""}`;
 }
 
 /** Boni's collections with «Flujos» among them: made only when asked for, then kept for the request. */

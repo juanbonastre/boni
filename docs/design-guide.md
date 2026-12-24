@@ -888,6 +888,25 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   answer. A link's panel has «Con valores»: for each control of the page it opens, a select with «—», this page's
   controls of the same kind and «Valor»; with «Valor», that control's own input beside it (under it for a period),
   saved as the link's own value.
+- **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
+  `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
+  «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con
+  valores» from the controls called as its fields. Under it, «Abrir» and «Nueva automatización», which makes one from the
+  page (a field for each control), names it in the button and opens its editor; then «Actúa sobre»: the blocks it shows
+  something in, each a small button with a dashed accent frame that brings its block into sight, and while the panel is
+  open the page outlines those blocks with the same dashed line. Not published yet, the button's list says «Calcular · sin publicar».
+  Pressed, only that button waits (dimmed, spinner) and the page goes on being used. A result takes its block's
+  place, in the block's own look (a chart, bars, a figure, a plain table that scrolls inside itself), and under a text
+  block's words, behind a thin line, as plain text. Its foot is one small muted line, in two when it does not fit: the
+  `Workflow` icon and the automation's name (opens that run), when, «200 de 350» with more rows than are shown, «Con otros
+  valores» in the text's colour while the controls the button passes no longer hold what it was made with, and «×» («Quitar resultado», which gives the block its own data back). A click on a result lists no rows:
+  it has none behind it. A notice «Calcular: …» with «Ver» comes only when the run wrote, replied, failed or waits
+  for an answer, or did not start («Automatización apagada»): what is seen in the page is not said again. Back in front, the page
+  asks for its results again only when the one question the window asks says that some result changed (A-15). In the editor,
+  «Disparado por el usuario» has «La pueden iniciar» («Páginas») with «Botones que la inician» under it, each a link to
+  its page; «Mostrar en un bloque» (`PanelTop`, in «Actuar en una página») has «Página», «Bloque» and only what that
+  block takes, its card says «Gastos · Gasto por tipo», and a test says «Mostraría en «…»». On the phone the buttons
+  and the results are the same, one column wide; the step is looked at only (I-42).
 - **A page's chat** (task 87, F11, D-61; `components/PageChatBlock.tsx`, `components/Chat.tsx` `ChatMode`;
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
   wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it

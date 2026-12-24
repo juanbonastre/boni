@@ -106,7 +106,7 @@ export function useBlockResults(
   return { results, failureOf, pending };
 }
 
-const HEIGHTS = { s: 240, m: 340, l: 440 } as const;
+export const HEIGHTS = { s: 240, m: 340, l: 440 } as const;
 
 export function problemText(t: T, block: DataBlock, p: BlockProblem): string {
   const s = kindOf(block.type)?.settings.find((x) => x.key === p.key);

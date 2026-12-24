@@ -158,6 +158,42 @@ export function collectionNamed(store: UserStore): (name: string) => string | un
 /** Whether a cell says nothing, for an order. */
 const blank = (v: Cell) => v === null || v === "" || (Array.isArray(v) && !v.length);
 
+/** The operators that compare an option or a relation with one of its values. */
+const NAMES_ONE: ReadonlySet<string> = new Set(["is", "is_not", "contains", "not_contains"]);
+
+/**
+ * A condition on an option or a relation whose value is its name, as a page's button passes it or a person types it in
+ * «Ejecutar», read as the id the rows hold (AU-131). Exact, capitals aside; an id is left as it is, and so is a name
+ * nothing has or two have, which then finds nothing.
+ */
+function byWord(store: UserStore, t: TypeDef) {
+  const fold = (v: unknown) =>
+    String(v ?? "")
+      .trim()
+      .toLowerCase();
+  const only = (ids: string[]) => (ids.length === 1 ? ids[0] : undefined);
+  return <R extends { field: string; op: string; value?: string | number }>(r: R): R => {
+    if (typeof r.value !== "string" || !r.value || !NAMES_ONE.has(r.op)) return r;
+    const f = t.fields.find((x) => x.id === r.field);
+    const want = fold(r.value);
+    if (f?.options?.length) {
+      if (f.options.some((o) => o.id === r.value)) return r;
+      const id = only(f.options.filter((o) => fold(o.name) === want).map((o) => o.id));
+      return id === undefined ? r : { ...r, value: id };
+    }
+    const target = f?.type === "relation" && f.relation ? f.relation.target : undefined;
+    const title = target && store.schema().types[target]?.titleField;
+    if (!target || !title || store.get(r.value)) return r;
+    const id = only(
+      store
+        .list(target, { body: false })
+        .filter((e) => fold(e.entity.values[title]) === want)
+        .map((e) => e.entity.id),
+    );
+    return id === undefined ? r : { ...r, value: id };
+  };
+}
+
 export function storeCollections(
   store: UserStore,
   who: CollectionsFor,
@@ -214,8 +250,9 @@ export function storeCollections(
       ...r,
       field: idOf.get(r.field) ?? r.field,
     });
+    const word = byWord(store, t);
     const byIds = where.map((x) =>
-      isFilterGroup(x) ? { ...x, rules: x.rules.map(rule) } : rule(x),
+      isFilterGroup(x) ? { ...x, rules: x.rules.map((r) => word(rule(r))) } : word(rule(x)),
     );
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: who.zone,
@@ -430,7 +467,7 @@ export function storeCollections(
         });
         return {
           ...(q.groupBy === undefined ? {} : { group: JSON.parse(g) as Cell }),
-          value: typeof v === "number" ? v : null,
+          value: v,
           label: intern(labels.length ? joinAll(labels) : none),
         };
       });

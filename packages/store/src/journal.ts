@@ -4,6 +4,7 @@ import { QUARTER } from "./audit.ts";
 import { type AutomationRunsJournal, automationRunsJournal } from "./automationRuns.ts";
 import { type AutomationsJournal, automationsJournal } from "./automations.ts";
 import { type ConversionsJournal, conversionsJournal, NOT_CONVERTED_SQL } from "./conversions.ts";
+import { type PageShownJournal, pageShownJournal } from "./pageShown.ts";
 
 /**
  * The agent's journal in the user's database (docs/nucleo.md, 7.6 and 7.7): runs and what each step
@@ -218,7 +219,11 @@ export interface ConfirmationRow {
   used: number | null;
 }
 
-export interface Journal extends AutomationsJournal, AutomationRunsJournal, ConversionsJournal {
+export interface Journal
+  extends AutomationsJournal,
+    AutomationRunsJournal,
+    PageShownJournal,
+    ConversionsJournal {
   startRun(
     r: Omit<
       RunRow,
@@ -531,6 +536,7 @@ export function openJournal(db: DatabaseSync): Journal {
   return {
     ...automationsJournal(db),
     ...automationRunsJournal(db),
+    ...pageShownJournal(db),
     ...conversionsJournal(db),
     addDecision: (d) =>
       void db

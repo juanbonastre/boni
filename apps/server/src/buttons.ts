@@ -4,9 +4,14 @@
  * the one list as a plan of one call, or a flow by hand with its form filled (its trigger is «Botón», `manual`). The
  * policy decides it as that action (its confirmation, its Undo); what it passes carries the label of whoever wrote
  * the page last (the owner's when his device or Boni's code did, the model's when a run did).
+ *
+ * A button that names an automation starts its published version, if its «Disparado por el usuario» is open to pages
+ * (docs/automatizaciones.md AU-111, AU-131, phase F17): the same «Ejecutar» as his hand's (automations/runs.ts), with
+ * «Campos que pide» filled from the button. It answers as soon as it started; the app follows the run.
  */
 import { conversation, fieldName, leaf, rec, runnableNames, typeName, type Val } from "@boni/agent";
-import { atLeast, type FieldDef, type Label, label, type TypeDef } from "@boni/entities";
+import type { Cell, FieldLabel } from "@boni/automations";
+import { atLeast, type FieldDef, join, type Label, label, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   BUTTON_ACTIONS,
@@ -16,11 +21,14 @@ import {
   buttonValues,
   type ControlBlock,
   controlsOf,
+  heldValue,
   RECORD_ACTIONS,
   VALUE_ACTIONS,
 } from "@boni/views";
 import type { AgentHost } from "./agent.ts";
-import { getPage } from "./pages.ts";
+import { startableOf, titled } from "./automations/pages.ts";
+import { type RunHand, startRun } from "./automations/runs.ts";
+import { getPage, type Page } from "./pages.ts";
 
 type Who = { account: number; device: string; trust: "personal" | "shared" | "ambient" };
 type Out = { status: number; body: unknown };
@@ -90,7 +98,7 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
     !ID.test(b.block)
   )
     return { status: 400, body: { error: "bad-request" } };
-  if (!host.onFor(who.account)) return { status: 503, body: { error: "agent-off" } };
+  if (!host.hasData) return { status: 503, body: { error: "no-store" } };
   const store = host.store(who.account);
   const page = getPage(store, b.page);
   const button = page?.spec.blocks.find((x) => x.id === b.block);
@@ -100,6 +108,17 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
   if (does !== "action" && does !== "flow") return { status: 409, body: { error: "not-run-here" } };
   const controls = controlsOf(page.spec.blocks);
   const said = passLabel(store, page.id);
+  if (does === "flow" && button.flow) {
+    const started = await startAutomation(store, page, button, controls, said, {
+      device: who.device,
+      now: Date.now(),
+      trust: who.trust,
+      zone: host.tz,
+    });
+    if (started) return started;
+  }
+  // The rest is a turn of the agent's: not with the models off.
+  if (!host.onFor(who.account)) return { status: 503, body: { error: "agent-off" } };
   const asked =
     typeof b.conversation === "string" && ID.test(b.conversation) ? b.conversation : null;
   const c = asked ? conversation(store, asked) : null;
@@ -118,6 +137,126 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
   const r = await host.agent(who.account).turn({ ...base, ...run });
   if (r.proposals.length) host.emit(who.account, "proposals", { n: r.proposals.length });
   return { status: 200, body: r };
+}
+
+/**
+ * The automation a button names, started as its form asks; null when it names a flow of before, which goes on as it did
+ * (a converted flow keeps its id: its button starts the automation once it is open to pages, and until then its flow).
+ */
+async function startAutomation(
+  store: UserStore,
+  page: Page,
+  button: ButtonBlock,
+  controls: readonly ControlBlock[],
+  said: Label,
+  hand: RunHand,
+): Promise<Out | null> {
+  const id = button.flow as string;
+  const a = startableOf(store, id);
+  if (!a) {
+    const row = store.journal.automation(id);
+    if (!row || store.journal.flow(id)) return null;
+    const error = row.deleted
+      ? "no-flow"
+      : row.published === null
+        ? "unpublished"
+        : "not-for-pages";
+    return { status: 409, body: { error } };
+  }
+  const { values, from } = buttonValues(button.inputs, controls);
+  const fields: Record<string, Cell> = {};
+  const labels: Record<string, FieldLabel> = {};
+  for (const input of a.inputs) {
+    const v = values[input.key] ?? null;
+    const c = controls.find((x) => x.id === from[input.key]);
+    const cell = v === null || v === "" ? null : asInput(store, input.type, v, c);
+    if (cell === undefined)
+      return { status: 409, body: { error: "bad-value", key: input.key, name: input.name } };
+    if (cell) {
+      fields[input.key] = cell.value;
+      // A record's title is said with where it came from, whoever wrote the page.
+      if (cell.label) labels[input.key] = { label: join(said, cell.label), derived: false };
+    } else {
+      fields[input.key] = null;
+      // A control that holds nothing is everything, as in the page's own tables.
+      if (c) labels[input.key] = { label: said, derived: false, any: true };
+    }
+  }
+  // What the controls it passes held: another control of the page does not make its result old.
+  const passed = new Set(Object.values(from));
+  const held: Record<string, string | number> = {};
+  for (const c of controls) if (passed.has(c.id)) held[c.id] = heldValue(c) ?? "";
+  const r = await startRun(store, id, { trigger: a.trigger, fields }, hand, {
+    page: {
+      page: page.id,
+      title: page.title,
+      block: button.id,
+      button: button.label,
+      held,
+      label: said,
+      ...(Object.keys(labels).length ? { fields: labels } : {}),
+    },
+  });
+  if ("error" in r)
+    return { status: r.error === "not-found" ? 409 : 400, body: { error: "no-flow" } };
+  if ("refused" in r)
+    return {
+      status: 409,
+      body: {
+        error: r.refused,
+        ...("run" in r ? { automation: id, run: r.run } : {}),
+        // What of it no longer holds (its block went), for the app to say it.
+        ...("problems" in r ? { automation: id, problems: r.problems } : {}),
+      },
+    };
+  return {
+    status: 200,
+    body: { automation: { id, name: a.name, run: r.run.id, state: r.run.state } },
+  };
+}
+
+/** A civil day, and an instant with its offset or its zone. */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * What a button passes as a field of the trigger takes it, by its type; undefined when it cannot be one. An option goes
+ * by its name and a record by its title, as a person would type them (what a model reads, what a search finds them by:
+ * collections.ts `byWord`); a title two records of the collection share, by the record's id.
+ */
+function asInput(
+  store: UserStore,
+  type: string,
+  v: ButtonArg,
+  c: ControlBlock | undefined,
+): { value: Cell; label?: Label } | undefined {
+  if (type === "number") {
+    const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
+    return Number.isFinite(n) ? { value: n } : undefined;
+  }
+  if (type === "checkbox")
+    return typeof v === "boolean"
+      ? { value: v }
+      : v === "true" || v === "false"
+        ? { value: v === "true" }
+        : undefined;
+  if (type === "date") return DAY.test(String(v)) ? { value: String(v) } : undefined;
+  if (type === "datetime") {
+    const ms = typeof v === "number" ? v : Date.parse(String(v));
+    return Number.isFinite(ms) ? { value: ms } : undefined;
+  }
+  if (typeof v === "string" && c?.kind === "option") {
+    const types = store.schema().types;
+    const t = titled(store, types, v);
+    if (t) {
+      const of = store.get(v)?.entity.type as string;
+      const key = types[of]?.titleField as string;
+      const same = store
+        .list(of, { body: false })
+        .filter((e) => e.entity.values[key] === t.text).length;
+      return { value: t.text && same === 1 ? t.text : v, ...(t.label ? { label: t.label } : {}) };
+    }
+  }
+  return { value: (asText(store, v, c) ?? "").slice(0, 2000) };
 }
 
 /** A flow by hand, as «Ejecutar» runs it (agent.ts), its form filled with what the button passes. */

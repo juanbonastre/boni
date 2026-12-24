@@ -132,7 +132,8 @@ export interface AggregateQuery {
 /** One aggregate: the value of `groupBy` (absent with no grouping), the result and the label of what it read. */
 export interface AggregateResult {
   group?: Cell;
-  value: number | null;
+  /** What the measure gives of that field's values: a number, an amount with its currency, the first or last day. */
+  value: Cell;
   label: Label;
 }
 

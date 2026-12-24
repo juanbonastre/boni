@@ -102,12 +102,15 @@ export function filterOf(
   where: ParamValue | undefined,
   values?: Record<string, Labeled<Cell>>,
   at = "where",
+  /** A read: a value a page's control left empty is «everything» (`FieldLabel.any`), so its rule is left out. */
+  reads = false,
 ): FilterItem[] {
   if (!Array.isArray(where)) return [];
-  const rule = (r: ParamValue, place: string): DatabaseFilter => {
+  const rule = (r: ParamValue, place: string): DatabaseFilter | undefined => {
     const o = r as Record<string, ParamValue>;
     const resolved = o.value === undefined ? undefined : ctx.value(o.value);
     if (resolved && values) values[place] = resolved;
+    if (reads && (resolved as Pick<FieldLabel, "any"> | undefined)?.any) return undefined;
     const value = resolved === undefined ? undefined : filterValue(resolved.value);
     return {
       field: String(o.field),
@@ -115,16 +118,17 @@ export function filterOf(
       ...(value === undefined ? {} : { value }),
     };
   };
-  return where.map((item, i): FilterItem => {
+  return where.flatMap((item, i): FilterItem[] => {
     const o = item as Record<string, ParamValue>;
     if (typeof o === "object" && o !== null && !isExpr(o) && "join" in o) {
       const rules = Array.isArray(o.rules) ? o.rules : [];
-      return {
-        join: o.join === "or" ? "or" : "and",
-        rules: rules.map((r, j) => rule(r, `${at}.${i}.rules.${j}`)),
-      };
+      const kept = rules.flatMap((r, j) => rule(r, `${at}.${i}.rules.${j}`) ?? []);
+      return kept.length || !rules.length
+        ? [{ join: o.join === "or" ? "or" : "and", rules: kept }]
+        : [];
     }
-    return rule(item, `${at}.${i}`);
+    const kept = rule(item, `${at}.${i}`);
+    return kept ? [kept] : [];
   });
 }
 

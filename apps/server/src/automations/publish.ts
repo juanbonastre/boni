@@ -61,6 +61,7 @@ import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { pausedDoc } from "./learning.ts";
+import { pageStartOf, pageTargets } from "./pages.ts";
 import { cancelWaits } from "./runs.ts";
 import { scheduleColumn } from "./scheduler.ts";
 import {
@@ -135,6 +136,7 @@ export function contextOf(store: UserStore, id: string, kept: KeptNames): CodeCo
     // «Preguntar», «Avisar» and «Responder» are step types: the server asks and tells through its port (AU-203,
     // waits.ts `peoplePort`), with or without models.
     people: true,
+    pages: (page) => pageTargets(store, page),
     // Boni's steps validate where a run would reach Boni's code (boni.ts).
     ...boniContextFor(store, id),
   };
@@ -430,6 +432,8 @@ export async function runPublished(
   // values each with the label the server read; by hand («Ejecutar»), what he typed in the run's form is his. A page
   // other than the one its stored trigger names starts nothing.
   const chatRun = chatTriggered(automation, request.trigger);
+  // Started by a page's button (AU-111): what it passed carries the page writer's label, never the hand's that pressed.
+  const button = pageStartOf(store, run);
   const chat = chatRun
     ? chatStart(automation, message ?? typedChat(request.fields, handLabel(hand.device)))
     : null;
@@ -447,7 +451,10 @@ export async function runPublished(
             ? chat.fields
             : {
                 json: request.fields,
-                label: startedBy === "schedule" ? codeLabel("schedule") : handLabel(hand.device),
+                label:
+                  button?.label ??
+                  (startedBy === "schedule" ? codeLabel("schedule") : handLabel(hand.device)),
+                ...(button?.fields ? { fields: button.fields } : {}),
               },
         test: false,
         startedBy,
@@ -498,11 +505,15 @@ export async function resumePublished(
   // A chat's message keeps the label it was written with across the wait, read from its turn (AU-137): never raised
   // by who answers, so a shared device's stays ambient when a personal one answers. No turn naming the run (typed in
   // «Ejecutar»), or one kept without who wrote it, goes on as from outside.
+  // A page's button passed what it passed: the same labels after the wait (AU-111).
+  const button = pageStartOf(store, run);
   const own = chatRun
     ? (turnByRun(store, run)?.requestLabel ?? OUTSIDE_AGAIN)
-    : request.startedBy === "schedule"
-      ? codeLabel("schedule")
-      : handLabel(hand.device);
+    : button
+      ? button.label
+      : request.startedBy === "schedule"
+        ? codeLabel("schedule")
+        : handLabel(hand.device);
   return resume(
     {
       automation,
@@ -512,7 +523,7 @@ export async function resumePublished(
         label: own,
         // A chat's run that waited (AU-137): the store keeps its row, not the labels its values and its last messages
         // had, so they go on as from outside (a model does not see them, and nothing of theirs is saved alone).
-        ...(chatRun ? { fields: RESUMED_CHAT } : {}),
+        ...(chatRun ? { fields: RESUMED_CHAT } : button?.fields ? { fields: button.fields } : {}),
       },
       test: false,
       startedBy: request.startedBy,

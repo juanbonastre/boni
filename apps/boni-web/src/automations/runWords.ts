@@ -101,7 +101,12 @@ export function howWords(
 /** Who started it and which version ran (the list's third line): «Manual · versión 3 · reintento». */
 export function whoWords(t: T, r: RunSummary): string {
   if (r.test) return t("auto.run.by.test");
-  const parts = [t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user")];
+  const parts = [
+    // A page's button (AU-111), as the page and the button were called when it was pressed.
+    r.page
+      ? t("auto.run.by.button", { button: r.page.button, page: r.page.title })
+      : t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user"),
+  ];
   if (r.version !== null) parts.push(t("auto.run.by.version", { n: r.version }));
   if (r.retryOf) parts.push(t("auto.run.by.retry"));
   return parts.join(" · ");

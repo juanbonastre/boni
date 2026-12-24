@@ -32,6 +32,7 @@ import type {
   WriteAction,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
+import type { ShownContent } from "@boni/views";
 import {
   type AgentApi,
   type AskedRow,
@@ -44,6 +45,7 @@ import {
   parseAskedRow,
   queryValue,
 } from "../core/agent.ts";
+import { type PageButton, pageButtonOf } from "../core/pageLinks.ts";
 
 /** Where a step's box is on the canvas, in the canvas's own units (AU-05). */
 export interface Place {
@@ -89,6 +91,8 @@ export interface StepTest {
   ask?: AskRecord;
   /** «Avisaría…» (AU-201): what an «Avisar» would send; a test sends nothing. Plain text (A-01). */
   notices?: NoticeRecord;
+  /** What a «Mostrar en un bloque» would show, or showed in its run (AU-134), in the words his page says it in. */
+  shown?: { page: string; block: string; content: ShownContent; shown: boolean };
 }
 
 /** What a «Código»'s requests would save in a test (AU-181), as the server keeps it: the counts and the first rows. */
@@ -385,6 +389,8 @@ export interface RunSummary {
   held?: "waiting" | "past" | null;
   /** S4: when its steps and rows were let go (AU-103); its line stays. */
   pruned?: number | null;
+  /** The page's button that started it (AU-111); null for any other start, and from a server before it. */
+  page?: PageButton | null;
   /** While it waits (AU-203): the earliest limit of its questions, «Esperando respuesta · hasta…». */
   until?: number | null;
 }
@@ -525,7 +531,7 @@ export interface AutomationsClient {
   /** `GET automations/:id`. */
   open(id: string): Promise<Opened>;
   /** `POST automations`: the first step added to an empty canvas (AU-61). */
-  create(draft: Automation): Promise<Opened>;
+  create(draft: Automation, page?: string): Promise<Opened>;
   /**
    * `PUT automations/:id/draft`: the whole draft, over the `rev` it started from; answers its new `rev` and the steps
    * whose test is now stale. Refused with 409 `stale` when the server has a newer draft (another tab or device).
@@ -724,6 +730,7 @@ export function runSummaryOf(x: unknown): RunSummary {
     held: o.held === "waiting" || o.held === "past" ? o.held : null,
     pruned: num(o.pruned),
     until: num(o.until),
+    page: pageButtonOf(o.page),
   };
 }
 
@@ -797,7 +804,8 @@ export function testAnswerOf(x: unknown): TestAnswer {
 export function automationsClient(api: AutomationsApi): AutomationsClient {
   return {
     open: async (id) => openedOf(await api.automations("GET", path(id))),
-    create: async (draft) => openedOf(await api.automations("POST", "", { automation: draft })),
+    create: async (draft, page) =>
+      openedOf(await api.automations("POST", "", { automation: draft, ...(page ? { page } : {}) })),
     save: async (id, draft, rev) => {
       const r = await api.automations("PUT", path(id, "/draft"), { automation: draft, rev });
       const o = isObj(r) ? r : {};

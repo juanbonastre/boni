@@ -338,6 +338,11 @@ export const PEOPLE_FAILURES = [
   "people.unavailable",
   /** «Se ve como» «Número» with a «Respuesta» that is no number (AU-222): `param` is `text`. */
   "reply.notNumber",
+  // «Mostrar en un bloque» (pageShow.ts, AU-134)
+  "show.unavailable", // no port: nothing reaches his pages here
+  "show.noBlock", // the page or the block went while the run ran. `param` is `block`
+  "show.noNumber", // a number or a chart with no number in the rows that reach it. `param` is `value`; detail: field
+  "show.noLabel", // a chart with nothing to name its points by. `param` is `label`
 ] as const;
 export type PeopleFailureCode = (typeof PEOPLE_FAILURES)[number];
 export interface PeopleFailure {

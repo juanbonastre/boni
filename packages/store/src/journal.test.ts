@@ -184,11 +184,11 @@ describe("a call another model answered (A-54, task 133)", () => {
     const before = openUserStore(path);
     const old = call(before);
     before.close();
-    // As it was before the column: without it, and one migration behind.
+    // As it was before the column: without it, and behind its migration (the ones after it may run again).
     const db = new DatabaseSync(path);
     const { user_version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
     db.exec(
-      `DROP INDEX model_calls_instead; ALTER TABLE model_calls DROP COLUMN instead; PRAGMA user_version = ${user_version - 1}`,
+      `DROP INDEX model_calls_instead; ALTER TABLE model_calls DROP COLUMN instead; PRAGMA user_version = ${user_version - 2}`,
     );
     db.close();
     const store = openUserStore(path);

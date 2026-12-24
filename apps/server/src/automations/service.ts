@@ -79,7 +79,9 @@ import {
 } from "@boni/automations";
 import { type Label, label, newId } from "@boni/entities";
 import type { AutomationPlace, AutomationTestRow, UserStore } from "@boni/store";
+import type { ShownContent } from "@boni/views";
 import { handLabel } from "../actions.ts";
+import { getPage } from "../pages.ts";
 import { aiFor } from "./ai.ts";
 import { boniOf, boniPortFor, boniTestRow, stepErrorCode } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
@@ -89,6 +91,7 @@ import { serverDates } from "./dates.ts";
 import { pruneRuns } from "./keep.ts";
 import { mailCapOf } from "./mailCap.ts";
 import { pageOfRun } from "./page.ts";
+import { inHisWords, pagesPort } from "./pages.ts";
 import { automationPolicy } from "./policy.ts";
 import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts";
 import { cancelWaits } from "./runs.ts";
@@ -145,6 +148,8 @@ export interface StepTestView {
   ask?: KeptRecord["ask"];
   /** What an «Avisar» would send (AU-201: «Avisaría…»): a test sends nothing. */
   notices?: KeptRecord["notices"];
+  /** What a «Mostrar en un bloque» would show (AU-134): a test shows nothing. */
+  shown?: KeptRecord["shown"];
 }
 
 /**
@@ -323,17 +328,22 @@ export const DRAFT_WRITERS: Readonly<Record<string, "hand" | "outside">> = {
   saveTurnAsAutomation: "outside",
 };
 
+/** Who made an automation from a page (AU-133), in its `by`: this and the page's id. */
+export const PAGE_BY = "page:";
+
 /** The first step added to a new canvas: the automation and its first draft. The id is made here. */
 export function createAutomation(
   store: UserStore,
   doc: unknown,
   hand: Hand,
+  /** The page of his it is made from (AU-133): what «De» says. */
+  page?: string,
 ): AutomationView | ServiceError {
   const id = automationId();
   const a = draftOf(doc, id, true);
   if (isError(a)) return a;
   store.journal.createAutomation(
-    { id, by: "user", created: hand.now },
+    { id, by: page && getPage(store, page) ? `${PAGE_BY}${page}` : "user", created: hand.now },
     {
       id,
       name: a.name,
@@ -392,9 +402,13 @@ export function testedFields(
   return out;
 }
 
+const sayer = (store: UserStore, a: Automation) => (c: ShownContent) =>
+  inHisWords(store, a, c).content;
 function views(
   kept: ReadonlyMap<string, AutomationTestRow & { kept: KeptRecord }>,
   prints: Readonly<Record<string, Print>>,
+  /** What a «Mostrar en un bloque» would show, as his page would say it. */
+  said: (content: ShownContent) => ShownContent,
 ): Record<string, StepTestView> {
   const tests: Record<string, StepTestView> = {};
   for (const [step, t] of kept) {
@@ -419,6 +433,7 @@ function views(
       ...(k.ai ? { ai: k.ai } : {}),
       ...(k.ask ? { ask: k.ask } : {}),
       ...(k.notices ? { notices: k.notices } : {}),
+      ...(k.shown ? { shown: { ...k.shown, content: said(k.shown.content) } } : {}),
       stale: prints[step] !== undefined && prints[step] !== t.print,
     };
   }
@@ -437,7 +452,7 @@ export function automationView(store: UserStore, id: string): AutomationView | S
     rev: o.draft.rev,
     automation: o.automation,
     places: store.journal.automationLayout(id),
-    tests: views(kept, prints),
+    tests: views(kept, prints, sayer(store, o.automation)),
     tested,
     pins: pinsView(store, id, o.automation, prints, tested),
     device: o.draft.device,
@@ -726,6 +741,8 @@ export function runDeps(
     ...(boni ? { boni } : {}),
     // «Avisar» and «Preguntar» (AU-201, AU-203): a test's never notifies, and its waits are not counted.
     people: peoplePort(store, id, own, run ?? null),
+    // «Mostrar en un bloque» (AU-134): a test's shows nothing.
+    pages: pagesPort(store, id, run ?? null, doc),
     collections: storeCollections(store, {
       actor: "user",
       device: hand.device,
@@ -832,7 +849,7 @@ export async function testAutomation(
         ran: [],
         reused: [],
         pinned: [],
-        tests: views(keptRows, prints),
+        tests: views(keptRows, prints, sayer(store, a)),
       };
     throw e;
   }
@@ -1098,7 +1115,7 @@ function keptTest(
     reused: execution.reused,
     pinned: execution.pinned,
     ...(run ? { run } : {}),
-    tests: views(keptTests(store, id), prints),
+    tests: views(keptTests(store, id), prints, sayer(store, a)),
     ...(execution.error ? { failedAt: execution.error.step } : {}),
     ...(execution.reply ? { reply: execution.reply } : {}),
   };

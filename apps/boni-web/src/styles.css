@@ -4447,6 +4447,141 @@ th.row-tools .add-col:hover {
   border-radius: 10px;
   background: var(--surface);
 }
+/* What an automation showed in a block (AU-134): over its own data, or under a text's words, and who gave it under it. */
+.blk-shown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-bottom: 6px;
+}
+.blk-bars.blk-bg > .blk-shown,
+.blk-graph.blk-bg > .blk-shown {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+/* A figure's card keeps the room of its frame: without one, its foot goes under the figure. */
+.blk:not(.blk-bg) > .blk-shown.as-number > .kpi {
+  padding-bottom: 0;
+}
+.blk-shown .data-blk-chart > .chart-card {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border-color: transparent;
+  padding: 6px 0 4px;
+}
+.blk-shown-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  margin: 0;
+}
+.blk-shown-foot > svg {
+  flex: none;
+  margin-inline-end: -4px;
+}
+.blk-shown-more.old {
+  color: var(--text);
+}
+.blk-shown-foot > :not(.icon-btn, svg) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blk-shown-foot > :not(.icon-btn):not(.link-btn) {
+  flex-shrink: 0;
+}
+.blk-shown-more::before {
+  content: "·";
+  margin-inline-end: 8px;
+}
+.blk-shown-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.blk-given .blk-shown {
+  margin: 2px 0 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line-strong);
+}
+.blk-shown-table {
+  max-height: 420px;
+  overflow: auto;
+}
+.blk-shown-table table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+.blk-shown-table :is(th, td) {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  max-width: 320px;
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+}
+.blk-shown-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.blk-shown-table .num {
+  text-align: end;
+  white-space: nowrap;
+}
+/* «Actúa sobre» (AU-132): while a button's panel is open, the blocks its automation shows something in. */
+.blk.acted-on {
+  outline: 1.5px dashed var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.acts-on {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acts-on > li,
+.acts-on > li > button {
+  max-width: 100%;
+}
+.acts-on > li > button {
+  padding: 2px 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block-panel-values {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.acts-with {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.auto-people + .auto-out {
+  margin-top: 10px;
+}
+/* «Botones que la inician» (AU-116), under «La pueden iniciar». */
+.auto-started-by > ul {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
 /* A page's value (D-59, docs/sistema.md §4.6): its name over its control, as wide as its column. */
 .control-field {
   display: flex;

@@ -56,6 +56,8 @@ export interface CatalogueData {
 /** A flow a button may start: its id, its name and the names of its form (trigger.ts `manualInputs`). */
 export interface CatalogueFlow extends Option {
   inputs: string[];
+  /** How each input is called, when its key is not its name (an automation's «Campos que pide», AU-111). */
+  names?: Readonly<Record<string, string>>;
 }
 /** A control of the page, as the catalogue offers it to the page's other blocks. */
 export interface CatalogueControl {

@@ -22,6 +22,7 @@ import {
   bornCell,
   bornParams,
   type Connection,
+  FORMAT,
   inputsOf,
   isExpr,
   isTrigger,
@@ -36,6 +37,7 @@ import {
   type ReadLimits,
   renameStep,
   SETTINGS_DEFAULTS,
+  START_FROM,
   type Step,
   type StepSettings,
   specOf,
@@ -44,7 +46,7 @@ import {
   type WriteMode,
   wouldCycle,
 } from "@boni/automations";
-import type { FilterItem } from "@boni/views";
+import type { FilterItem, ShownAs } from "@boni/views";
 import { toExpression, toFixed } from "./cite.ts";
 import { isEmpty, PEOPLE_ACTIONS, rowsOf } from "./panel.ts";
 import type { AddAt } from "./state.ts";
@@ -106,6 +108,47 @@ export function addStep(
     }
   }
   return { draft: { ...draft, steps: [...draft.steps, step], arrows }, step: step.id };
+}
+
+/** A step's id, made here. */
+export const newStepId: NewId = () => `s_${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * An automation made from a page's button (AU-133): «Disparado por el usuario», open to the pages, asking for what the
+ * page's controls hold, each a field called as its control. `inputs`: those fields' keys with the control of each, for
+ * the button to fill them. The first two of the same name are told apart («Mes 2»).
+ */
+export function draftFromPage(
+  name: string,
+  controls: readonly { id: string; name: string; kind: string }[],
+  names: Namer,
+): { draft: Automation; inputs: Record<string, string> } {
+  const empty: Automation = {
+    format: FORMAT,
+    id: "",
+    version: 0,
+    name,
+    steps: [],
+    arrows: [],
+    settings: {},
+  };
+  const taken = new Set<string>();
+  const fields = controls.map((c, i) => {
+    let own = c.name;
+    for (let n = 2; taken.has(own); n++) own = `${c.name} ${n}`;
+    taken.add(own);
+    return {
+      key: `key_${i + 1}_${Math.random().toString(36).slice(2, 8)}`,
+      name: own,
+      type: c.kind === "number" ? "number" : "text",
+    };
+  });
+  const made = addStep(empty, "manual", undefined, { from: "top" }, names, newStepId);
+  const params = { ...(fields.length ? { fields } : {}), [START_FROM]: ["page"] };
+  return {
+    draft: { ...made.draft, steps: made.draft.steps.map((s) => ({ ...s, params })) },
+    inputs: Object.fromEntries(fields.map((f, i) => [f.key, (controls[i] as { id: string }).id])),
+  };
 }
 
 /** Why an arrow cannot be drawn: a key, said by i18n.ts. */
@@ -542,6 +585,29 @@ export function setParam(
   if (!before) return draft;
   const after = withoutLeftovers({ ...before, params: { ...before.params, [key]: value } });
   return followed(draft, before, after, names);
+}
+
+/**
+ * The page of a «Mostrar en un bloque» (AU-134), or its page and block with as what that block takes a result: they are
+ * written together, so another page leaves no block of the one before, and another kind of block none of its fields.
+ */
+export function showIn(
+  draft: Automation,
+  step: string,
+  at: { page: string; block?: string; as?: ShownAs },
+): Automation {
+  const before = draft.steps.find((s) => s.id === step);
+  if (!before) return draft;
+  const { page: _p, block: _b, as: _a, ...rest } = before.params;
+  const after = withoutLeftovers({
+    ...before,
+    params: {
+      page: at.page,
+      ...(at.block && at.as ? { block: at.block, as: at.as } : {}),
+      ...rest,
+    },
+  });
+  return { ...draft, steps: draft.steps.map((s) => (s.id === step ? after : s)) };
 }
 
 /**

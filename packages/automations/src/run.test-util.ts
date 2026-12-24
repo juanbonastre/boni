@@ -266,7 +266,7 @@ export function store(
               );
         return {
           ...(q.groupBy === undefined ? {} : { group: JSON.parse(g) as Cell }),
-          value: typeof v === "number" ? v : null,
+          value: v,
           label: of,
         };
       });

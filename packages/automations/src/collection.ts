@@ -116,7 +116,7 @@ const find: Executor = {
   mode: "perRow",
   async run(ctx) {
     const values: Labelled = {};
-    const where = filterOf(ctx, raw(ctx, "where"), values);
+    const where = filterOf(ctx, raw(ctx, "where"), values, "where", true);
     const sortList = raw(ctx, "sort");
     const sort = (Array.isArray(sortList) ? sortList : []).map((s) => {
       const o = s as Record<string, ParamValue>;
@@ -265,7 +265,7 @@ const aggregate: Executor = {
   mode: "perRow",
   async run(ctx) {
     const values: Labelled = {};
-    const where = filterOf(ctx, raw(ctx, "where"), values);
+    const where = filterOf(ctx, raw(ctx, "where"), values, "where", true);
     const measure = String(raw(ctx, "measure")) as "count" | "sum" | "average" | "min" | "max";
     const field = raw(ctx, "field");
     const groupBy = raw(ctx, "groupBy");

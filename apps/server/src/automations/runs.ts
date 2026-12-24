@@ -71,6 +71,7 @@ import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
 import { type Held, heldOf, notFailures } from "./mailAgain.ts";
 import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
+import { type PageStart, type PageStartView, pageStartOf, startView } from "./pages.ts";
 import { type AskedView, askedOf, proposeRun } from "./proposal.ts";
 import {
   type BoniStart,
@@ -177,6 +178,8 @@ export interface RunSummary {
   held: Held | null;
   /** When its steps and rows were let go (AU-103, keep.ts): its line stays, and «Deshacer lo que hizo» still works. */
   pruned: number | null;
+  /** The page's button that started it (AU-111): «Botón «Calcular» de «Gastos»». Absent for any other start. */
+  page?: PageStartView | null;
 }
 
 /** The event a run sends as it goes, on the account's stream (agent.ts): never its rows. */
@@ -273,6 +276,7 @@ export function summaryOf(r: AutomationRunRow, held?: ReadonlyMap<string, Held>)
     notice: r.notice ? (JSON.parse(r.notice) as RunNotice) : null,
     held: held?.get(r.id) ?? null,
     pruned: r.pruned,
+    ...(r.page ? { page: startView(r.page) } : {}),
   };
 }
 
@@ -389,7 +393,15 @@ export async function startRun(
   id: string,
   request: RunRequest,
   hand: RunHand,
-  o: { box?: Box; retryOf?: string; startedBy?: StartedBy; boni?: BoniStart } = {},
+  o: {
+    box?: Box;
+    retryOf?: string;
+    startedBy?: StartedBy;
+    boni?: BoniStart;
+    /** A page's button starts it (AU-111). */
+    page?: PageStart;
+    ended?: () => void;
+  } = {},
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
   const no = cannotStart(store, id, hand);
   if (no) return no;
@@ -550,6 +562,8 @@ async function enqueue(
     boni?: BoniStart;
     /** A page's chat's message starts it (`runChat`), which is told what the run did. */
     chat?: ChatRun;
+    /** A page's button starts it: kept with the run. */
+    page?: PageStart;
     ended?: () => void;
   },
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
@@ -571,6 +585,7 @@ async function enqueue(
     started: null,
     doc: null,
     ...(o.slot !== undefined ? { slot: o.slot } : {}),
+    ...(o.page ? { page: JSON.stringify(o.page) } : {}),
   });
   const lane = laneOf(store);
   const waiting = lane.pending > 0;
@@ -1323,6 +1338,7 @@ export async function retryRun(
     row = boniTestRow(store, id, BONI_TRIGGERS.mail, request.fields);
     if (!row) return NOT_FOUND;
   }
+  const button = pageStartOf(store, r.id);
   if (o.undo && r.undone === null && store.runUndoable(r.id)) {
     const refused = undoAll(store, r, hand);
     if (refused) return refused;
@@ -1330,6 +1346,8 @@ export async function retryRun(
   const started = await startRun(store, id, request, hand, {
     retryOf: r.id,
     ...(row ? { boni: { row } } : {}),
+    // What a page's button passed is passed again as it was, with its label (AU-111).
+    ...(button ? { page: button } : {}),
     // It runs with that run's trigger data, so a branch over how it started goes the same way (AU-195).
     startedBy: r.startedBy === "schedule" ? "schedule" : "user",
     ...(box ? { box } : {}),

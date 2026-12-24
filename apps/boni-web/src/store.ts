@@ -12,6 +12,7 @@ import {
   MAX_VIEWS,
   type MarkdownSource,
   PAGE_LIMITS,
+  type PageBlock,
   type PageLimitPassed,
   type PageSpec,
   readMarkdown,
@@ -155,6 +156,7 @@ import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.t
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
+import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
 import { pageSender } from "./core/pageSend.ts";
 import { neighbourOf, placeAt } from "./core/pageTree.ts";
@@ -555,6 +557,14 @@ export interface State {
   chatBusy: boolean;
   /** The page's button being pressed (`page:block`), shown waiting in place until its turn answers (D-60, I-15). */
   pressing: string | null;
+  /** The buttons whose automation is running, by `page:block`: only that button waits, the rest go on (AU-131). */
+  starting: Readonly<Record<string, true>>;
+  /** What connects his pages and the automations (AU-116, AU-131); null until it is asked, or on a server before it. */
+  pageLinks: PageLinks | null;
+  /** The blocks of the pages an automation's step names, by page: asked once each; null for one that is gone. */
+  pageBlocksOf: Readonly<Record<string, readonly PageBlock[] | null>>;
+  /** Counts the times what the automations show in the pages may have changed: a page on the screen asks again. */
+  shownTick: number;
   /** The owner's conversations, the latest first; null until they come. */
   conversations: ConversationSummary[] | null;
   /** The pages' chats read so far (D-61), by flow; null: it is no chat any more. */
@@ -916,6 +926,10 @@ export const useStore = create<State>(() => ({
   chat: [],
   chatBusy: false,
   pressing: null,
+  starting: {},
+  pageLinks: null,
+  pageBlocksOf: {},
+  shownTick: 0,
   conversations: null,
   pageChats: {},
   conversationId: null,
@@ -1636,6 +1650,7 @@ async function reloadAll() {
     startPages(),
   ]);
   charts.invalidate();
+  set((s) => ({ shownTick: s.shownTick + 1 }));
   refresh();
 }
 
@@ -5050,7 +5065,7 @@ export function flushPage(): void {
 }
 
 /** Page `id`'s saves only: what needs that page as it was just written waits for them, never for another page's. */
-async function pageSaved(id: string) {
+export async function pageSaved(id: string) {
   flushPage();
   await pageSaves.get(id);
 }
@@ -9614,6 +9629,8 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
 
 /** The server's version this window's lists were read at; null until it said one. */
 let listsAt: number | null = null;
+/** The mark of what the automations show in the pages, as that answer said it (AU-134). */
+let shownMark: string | undefined;
 /** Some of the lists could not be read since then: the next time reads them all again, whatever the version says. */
 let listsMissed = false;
 let catchingUp = false;
@@ -9625,6 +9642,7 @@ async function learnVersion() {
   // Past any version: it answers its own and reads nothing.
   const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
   listsAt = got?.version ?? null;
+  shownMark = got?.shown;
 }
 
 /**
@@ -9643,6 +9661,10 @@ async function catchUp() {
   try {
     const rows = get().recent.filter((r) => r.kind === "row");
     const got = await agent.dataChanges([...new Set(rows.map((r) => r.type))], listsAt);
+    if (got && got.shown !== shownMark) {
+      shownMark = got.shown;
+      set((s) => ({ shownTick: s.shownTick + 1 }));
+    }
     if (!got || (got.version === listsAt && !listsMissed)) return;
     listsAt = got.version;
     listsMissed = false;

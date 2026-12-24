@@ -23,11 +23,15 @@ import {
 } from "@boni/views";
 import { ChevronDown } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { automationsClient } from "../automations/client.ts";
+import { loadPageLinks, newFromPage } from "../automations/pagePress.ts";
+import type { Page } from "../core/agent.ts";
 import { numberText, parseNumber } from "../core/answers.ts";
 import { buttonFlows, catalogueOf } from "../core/blocks.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { setHeight, setWidth } from "../core/grid.ts";
 import { blockTitle } from "../core/ownNames.ts";
+import { actsOn, buttonStarts, type PageLinks } from "../core/pageLinks.ts";
 import { PALETTE, toneOf } from "../core/palette.ts";
 import { formOf, shortcutValues } from "../core/shortcuts.ts";
 import { phoneLayout } from "../host.ts";
@@ -43,11 +47,13 @@ import {
   selectBlocks,
   setPageBlocks,
   setPageFocus,
+  showAutomation,
   toast,
   todayIso,
   useEditing,
   useStore,
 } from "../store.ts";
+import { namesOfBlocks } from "./blockNaming.ts";
 import { ControlInput } from "./ControlView.tsx";
 import { FormView } from "./FormView.tsx";
 import { PageChatSettings } from "./PageChatBlock.tsx";
@@ -73,16 +79,22 @@ export function BlockPanel({ id }: { id: string }) {
   const block = blocks.find((b) => b.id === id);
   const kind = block ? kindOf(block.type) : undefined;
   // A button of the first pages runs a saved shortcut: shown with that shortcut's data, and saved as its own.
-  const raw = (block?.type === "action" && block.shortcut ? ownButton(block, shortcuts) : block) as
+  // A button made to start an automation before there is any to choose: a page is not saved with one that names none,
+  // so it stays here until one is chosen or made.
+  const [half, setHalf] = useState<Record<string, unknown> | null>(null);
+  const raw = (half ??
+    (block?.type === "action" && block.shortcut ? ownButton(block, shortcuts) : block)) as
     | Record<string, unknown>
     | undefined;
   const [filterOpen, setFilterOpen] = useState(Boolean(raw?.filterField));
   // The flows a button may start, once its panel is open (D-60).
   const [flows, setFlows] = useState<CatalogueFlow[] | null>(null);
+  const links = useStore((s) => s.pageLinks);
   const isButton = block?.type === "action";
   useEffect(() => {
     if (!isButton) return;
     let live = true;
+    void loadPageLinks();
     agentApi
       .flows()
       .then((fs) => live && setFlows(buttonFlows(fs)))
@@ -91,6 +103,7 @@ export function BlockPanel({ id }: { id: string }) {
       live = false;
     };
   }, [isButton]);
+  const draft = useDraftName(block?.type === "action" ? block.flow : undefined, flows, links);
   // The setting of a control that cannot change while other blocks follow it, and which ones.
   const [held, setHeld] = useState<{ key: string; by: string[] } | null>(null);
   if (!block || !raw)
@@ -100,14 +113,32 @@ export function BlockPanel({ id }: { id: string }) {
       </p>
     );
   const controls = controlsOf(blocks);
-  const data = catalogueOf(dataTypes, pages, controls, flows);
+  const starts = flows && buttonStarts(flows, links);
+  // What it names and cannot start now (an automation not published yet, one that went, the list still on its way): kept
+  // while something else of the button changes, never swapped for the first of the list.
+  const named = typeof raw.flow === "string" ? raw.flow : null;
+  const apart: CatalogueFlow[] =
+    named && !starts?.some((f) => f.value === named)
+      ? [{ value: named, label: draft ?? named, inputs: Object.keys(raw.inputs ?? {}) }]
+      : [];
+  const data = catalogueOf(dataTypes, pages, controls, [...(starts ?? []), ...apart]);
+  const offered = draft || !starts ? data : catalogueOf(dataTypes, pages, controls, starts);
   // A control's value is changed on the page, in the control itself.
   const settings = (kind?.settings ?? []).filter((s) => applies(s, raw) && s.type !== "current");
   const set = (key: string, value: unknown) => {
     const next: Record<string, unknown> = { ...raw };
     if (value === undefined || value === "") delete next[key];
     else next[key] = value;
+    // An automation's fields called as the page's controls are filled from them.
+    if (key === "flow")
+      next.inputs = filledFrom(
+        starts?.find((f) => f.value === value),
+        controls,
+      );
     const fitted = fitAfter(next, key, data) as unknown as PageBlock;
+    const names = fitted.type !== "action" || fitted.does !== "flow" || !!fitted.flow;
+    setHalf(names ? null : { ...fitted });
+    if (!names) return;
     const after = blocks.map((b) => (b.id === id ? fitted : b));
     // A control of another kind or another field leaves the blocks that follow it naming nothing: the server does not
     // keep such a page. It is said here, with the blocks to change first (task 219: the save failed, saying nothing).
@@ -139,7 +170,7 @@ export function BlockPanel({ id }: { id: string }) {
       />
     ) : (
       <Fragment key={s.key}>
-        <SettingControl s={s} block={raw} data={data} set={set} />
+        <SettingControl s={s} block={raw} data={offered} set={set} />
         {held?.key === s.key && (
           <p role="alert" className="field-error">
             {t(held.by.length === 1 ? "control.held.one" : "control.held", {
@@ -163,7 +194,18 @@ export function BlockPanel({ id }: { id: string }) {
         {section("data").length > 0 && (
           <div className="block-panel-sec">
             <h3 className="block-panel-head">{t("block.panel.data")}</h3>
-            {section("data").map(control)}
+            {section("data").map((x) => (
+              <Fragment key={x.key}>
+                {control(x)}
+                {x.key === "flow" && block.type === "action" && page && (
+                  <ButtonAutomation
+                    page={page}
+                    block={{ ...block, ...raw } as typeof block}
+                    draft={draft !== null}
+                  />
+                )}
+              </Fragment>
+            ))}
           </div>
         )}
         <div className="block-panel-sec">
@@ -240,6 +282,12 @@ function usePanelFocus(id: string, body: { current: HTMLElement | null }) {
     };
   }, []);
 }
+
+/** A block of the page brought into sight, beside the panel. */
+const showBlock = (id: string) =>
+  document
+    .querySelector<HTMLElement>(`.doc-blocks [data-block="${CSS.escape(id)}"]`)
+    ?.scrollIntoView({ block: "center", behavior: "smooth" });
 
 /** How long the page's charts may take to measure themselves in the room the panel leaves. */
 const SETTLES_MS = 600;
@@ -529,6 +577,8 @@ function ArgsControl({
   const t = useStore((st) => st.t);
   const keys = argKeys(s, block, data) ?? [];
   const fields = data.collections.find((c) => c.id === block.collection)?.fields ?? [];
+  const called =
+    block.does === "flow" ? data.flows?.find((f) => f.value === block.flow)?.names : undefined;
   const value = (block[s.key] ?? {}) as ButtonArgs;
   const put = (k: string, v: ButtonArg | undefined) => {
     const next = { ...value };
@@ -545,14 +595,15 @@ function ArgsControl({
         const f = block.does === "flow" ? undefined : fields.find((x) => x.id === k);
         const now = value[k];
         const lit = now !== undefined && refOf(now) === null;
+        const name = f?.name ?? called?.[k] ?? k;
         const numeric = f && (f.type === "number" || f.type === "money" || f.type === "duration");
         return (
           <div key={k} className="field">
-            <span className="field-label">{f?.name ?? k}</span>
+            <span className="field-label">{name}</span>
             <div className="args-row">
               <select
                 className="input"
-                aria-label={f?.name ?? k}
+                aria-label={name}
                 value={now === undefined ? "" : lit ? LIT : String(now)}
                 onChange={(e) =>
                   put(
@@ -579,6 +630,115 @@ function ArgsControl({
         );
       })}
     </div>
+  );
+}
+
+/** A button's values for an automation's fields: each from the page's control of the same name, whatever its case. */
+function filledFrom(f: CatalogueFlow | undefined, controls: readonly ControlBlock[]) {
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const filled = Object.entries(f?.names ?? {}).flatMap(([key, name]) => {
+    const c = controls.find((x) => same(x.name, name));
+    return c ? [[key, refTo(c.id)] as const] : [];
+  });
+  return filled.length ? Object.fromEntries(filled) : undefined;
+}
+
+/** The name of the automation a button names when a page cannot start it yet («Gasto · Sin publicar»); null otherwise. */
+function useDraftName(
+  id: string | undefined,
+  flows: readonly CatalogueFlow[] | null,
+  links: PageLinks | null,
+): string | null {
+  const t = useStore((s) => s.t);
+  const [got, setGot] = useState<{ id: string; name: string } | null>(null);
+  const known =
+    !id ||
+    !flows ||
+    !links ||
+    links.startable.some((a) => a.id === id) ||
+    flows.some((f) => f.value === id);
+  useEffect(() => {
+    if (known || !id) return;
+    let live = true;
+    automationsClient(agentApi)
+      .open(id)
+      .then((o) => live && setGot({ id, name: o.automation.name }))
+      .catch(() => {
+        // Deleted, or out of reach: its choice says it is not there.
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, known]);
+  return !known && got?.id === id && got ? t("button.flow.draft", { name: got.name }) : null;
+}
+
+/**
+ * Under a button's «Automatización» (AU-132, AU-133): «Abrir» and «Nueva», made from this page, and «Actúa sobre», the
+ * blocks its published version shows something in (computed, outlined in the page while this panel is open). Nothing on a
+ * server from before them. A name of «Actúa sobre» brings its block into sight.
+ */
+function ButtonAutomation({
+  page,
+  block,
+  draft,
+}: {
+  page: Page;
+  block: Extract<PageBlock, { type: "action" }>;
+  draft: boolean;
+}) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const links = useStore((s) => s.pageLinks);
+  const [making, setMaking] = useState(false);
+  if (!links) return null;
+  const on = block.flow ? actsOn(links, block.flow, page.id) : [];
+  const names = namesOfBlocks(t, types, page.spec.blocks);
+  const mine = draft || links.startable.some((a) => a.id === block.flow);
+  return (
+    <>
+      <div className="acts-with">
+        {mine && block.flow && (
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => showAutomation(block.flow as string)}
+          >
+            {t("button.flow.open")}
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn small"
+          disabled={making}
+          data-boni-action="automations.create"
+          onClick={() => {
+            setMaking(true);
+            void newFromPage(page, block).finally(() => setMaking(false));
+          }}
+        >
+          {t("button.flow.new")}
+        </button>
+      </div>
+      {on.length > 0 && (
+        <div className="field">
+          <span className="field-label">{t("button.flow.actsOn")}</span>
+          <ul className="acts-on">
+            {on.map((b) => (
+              <li key={b}>
+                {names[b] === undefined ? (
+                  t("button.flow.gone")
+                ) : (
+                  <button type="button" onClick={() => showBlock(b)}>
+                    {names[b]}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 

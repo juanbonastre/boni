@@ -721,7 +721,16 @@ export class Reader {
       values,
       fields,
     );
-    const value = result?.value ?? (ask.op === "count" ? 0 : null);
+    // To the code a sum is a number, of an amount too.
+    const got = result?.value ?? null;
+    const value =
+      typeof got === "number"
+        ? got
+        : typeof (got as { amount?: Cell } | null)?.amount === "number"
+          ? ((got as { amount: number }).amount as number)
+          : ask.op === "count"
+            ? 0
+            : null;
     return {
       value,
       ...(result ? { label: result.label } : {}),
