@@ -50,6 +50,7 @@ import {
   parseAskedRow,
   queryValue,
 } from "../core/agent.ts";
+import { forgetStarts, startOnce } from "../core/once.ts";
 import { type PageButton, pageButtonOf } from "../core/pageLinks.ts";
 
 /** Where a step's box is on the canvas, in the canvas's own units (AU-05). */
@@ -903,6 +904,7 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
       ),
     publish: async (id, what) => {
       const r = await api.automations("POST", path(id, "/publish"), what);
+      forgetStarts();
       if (isRefused(r)) return r;
       const o = isObj(r) ? r : {};
       return { version: Number(o.version) || 0, enabled: o.enabled === true };
@@ -932,7 +934,9 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
       return { enabled: isObj(r) && r.enabled === true };
     },
     run: async (id, request) => {
-      const r = await api.automations("POST", path(id, "/run"), request);
+      const r = await startOnce(`run ${id} ${JSON.stringify(request)}`, (once) =>
+        api.automations("POST", path(id, "/run"), { ...request, once }),
+      );
       if (isRefused(r)) return r;
       const run = isObj(r) && isObj(r.run) ? r.run : {};
       return {

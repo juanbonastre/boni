@@ -78,6 +78,16 @@ const CARD = {
         sources: ["model"],
         marks: [],
       },
+      {
+        arg: "fields.importe",
+        role: "content",
+        name: "Importe",
+        value: "",
+        empty: true,
+        integrity: "own",
+        sources: [],
+        marks: [],
+      },
     ],
   },
 };
@@ -110,7 +120,10 @@ test("AU-142 · AU-111 · «El asistente» in «La pueden iniciar», by the keyb
   await openPanel(page, undefined);
   const mine = param(page, "startFrom").getByRole("checkbox", { name: OPENS });
   await expect(mine).not.toBeChecked();
-  await mine.focus();
+  // From the box before it, with Tab.
+  await param(page, "startFrom").getByRole("checkbox", { name: "Otras automatizaciones" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(mine).toBeFocused();
   await page.keyboard.press("Space");
   const kept = async () => (await lastDraft(page, ID))?.steps[0]?.params?.startFrom;
   await expect.poll(kept).toEqual(["assistant"]);
@@ -158,6 +171,8 @@ test("AU-142 · AU-222 · his yes on a card that names it and each field, its qu
   await expect(card).not.toContainText(ID);
   await expect(card.locator(".confirm-row").nth(1)).toContainText("Mes");
   await expect(card.locator(".confirm-row").nth(1)).toContainText("2026-11");
+  // What it asks for and the plan gave no value is there too, said as such.
+  await expect(card.locator(".confirm-row").nth(2)).toHaveText("ImporteSin valor");
   await page.screenshot({ path: `${SHOTS}/asistente-tarjeta.png` });
   await card.getByRole("button", { name: /^Sí/ }).click();
   const question = page.locator(".ask");
@@ -221,7 +236,7 @@ test("AU-142 · why one was not run, or did not end, is said in words, never as 
     "no está publicada",
     "ya está en marcha",
     "ya no está",
-    "Di el valor de cada campo",
+    "no le vale uno de los datos",
     "marca «El asistente» en «La pueden iniciar»",
     "En sus ejecuciones se ve por qué",
     "La automatización no ha terminado.",
@@ -271,9 +286,52 @@ test("AU-142 · AU-119 · a turn that waits with nothing to press takes the answ
   await expect(last(page)).toContainText("Cerrado tras una hora.");
   await expect(last(page)).not.toContainText("En espera");
   await tick(2);
+  expect(await asked(page, READ)).toBe(3);
   await ask(page);
   await expect(last(page)).toContainText("Hecho.");
   expect(await asked(page, READ)).toBe(3);
+});
+
+test("AU-142 · AU-222 · its question answered on another device goes from the conversation open here as its run ends; another run's end takes nothing away", async ({
+  page,
+}) => {
+  const kept = (o: Record<string, unknown>) => ({
+    conversation: { id: "k_1", title: "Cierre", model: "", last: 1761900000000 },
+    turns: [{ id: "t_1", request: "ejecuta el cierre", at: 1761900000000, ...turn(o) }],
+  });
+  const before = (o: Record<string, unknown>) => {
+    const k = kept(o);
+    const first = { id: "t_0", request: "hola", at: 1761800000000 };
+    return {
+      ...k,
+      turns: [{ ...first, ...turn({ run: "r-0", replies: [text("Dime.")] }) }, ...k.turns],
+    };
+  };
+  const READ = "GET api/agent/conversations/k_1";
+  await openApp(page, "/?still", {
+    files: {
+      "boni-window.json": JSON.stringify({ mode: "float", conversation: "k_1", drafts: {} }),
+    },
+    agent: {
+      ...BEFORE(),
+      [READ]: [
+        before({ status: "waiting", pending: QUESTION }),
+        before({ replies: [text("Cerrado desde el móvil.")] }),
+      ],
+    },
+  });
+  await expect(page.locator(".ask")).toContainText("¿Lo cierro ya?");
+  // He is writing over another message meanwhile: nothing of it goes.
+  await page.locator(".turn").first().getByRole("button", { name: "Editar" }).click();
+  await page.locator(".turn-edit textarea").fill("hola, a medio escribir");
+  await emit(page, { type: "run", automation: ID, run: "ar_otra", state: "done" });
+  await emit(page, { type: "tick", minute: 1, queue: false });
+  await expect(page.locator(".ask")).toBeVisible();
+  expect(await asked(page, READ)).toBe(1);
+  await emit(page, { type: "run", automation: ID, run: "ar_1", state: "done" });
+  await expect(last(page)).toContainText("Cerrado desde el móvil.");
+  await expect(page.locator(".ask")).toHaveCount(0);
+  await expect(page.locator(".turn-edit textarea")).toHaveValue("hola, a medio escribir");
 });
 
 test("AU-142 · in English the option has its name, and on a phone the card and why one was not run fit the screen", async ({
@@ -300,7 +358,8 @@ test("AU-142 · in English the option has its name, and on a phone the card and 
         turn({ status: "waiting", pending: CARD }),
         turn({ status: "stopped", error: "tool-automation-closed" }),
       ],
-      "POST api/agent/confirm": [turn()],
+      "POST api/agent/confirm": [turn({ status: "waiting", pending: QUESTION })],
+      "POST api/agent/answer": [turn()],
     },
   });
   await phone.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
@@ -318,6 +377,9 @@ test("AU-142 · in English the option has its name, and on a phone the card and 
   expect(await wide()).toBe(0);
   await phone.screenshot({ path: `${SHOTS}/asistente-movil.png` });
   await phone.locator(".confirm-card .btn.primary").click();
+  await expect(phone.locator(".ask")).toContainText("¿Lo cierro ya?");
+  expect(await wide()).toBe(0);
+  await phone.locator(".ask").getByRole("button", { name: "Todavía no" }).click();
   await expect(last(phone)).toContainText("Done.");
   await ask(phone);
   await expect(last(phone).locator(".turn-error")).toContainText("tick «The assistant»");

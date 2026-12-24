@@ -157,6 +157,7 @@ import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.t
 import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
+import { forgetStarts } from "./core/once.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
@@ -1369,7 +1370,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   h.onEvent((e) => {
     if (e.type === "tick") void onTick(e.minute, role, e.queue !== false);
     else if (e.type === "run") {
-      if (role === "main" && e.state !== "running") void readWaiting();
+      if (role === "main" && e.state !== "running") void readWaiting(e.run);
     } else if (e.type === "elsewhere") {
       if (role === "main") void (e.left ? leftElsewhere() : Promise.resolve()).then(catchUp);
     } else if (e.type === "changed") void onChanged(e.what, role);
@@ -2975,7 +2976,7 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "tool-busy") return t("agent.error.turnBusy");
   if (code === "tool-corrected") return t("agent.error.turnCorrected");
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
-  const undecided = /^tool-proposal-(stale|gone|by-hand|failed)$/.exec(code)?.[1];
+  const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);
   const some = /^tool-proposal-some-(\d+)$/.exec(code)?.[1];
   if (some)
@@ -4108,13 +4109,25 @@ function leftChat(s: State, next: string | null): Pick<State, "chatsAway"> {
       s.chatQueue.some((q) => q.conversation === id));
   return { chatsAway: going ? { ...away, [id]: s.chat } : away };
 }
+/** What came of a turn, as the server keeps it. */
+const resultOf = (x: Awaited<ReturnType<typeof agent.conversation>>["turns"][number]) => ({
+  run: x.run,
+  status: x.status,
+  replies: x.replies,
+  pending: x.pending,
+  proposals: x.proposals,
+  notices: x.notices,
+  ...(x.instead ? { instead: x.instead } : {}),
+  error: x.error,
+  // Whether its «Deshacer» has something left (a corrected turn's has not).
+  ...(x.changed !== undefined ? { changed: x.changed } : {}),
+});
 /**
  * A conversation's turns, as the server keeps them, into the one open now. `quiet`: the one the device remembered
  * (I-35), which may be gone: then a new one starts, with nothing said.
  * What he sent while they were on their way is not among them: it stays, under them (task 222, problem 120).
- * `again`: read once more by itself, so what fails is not said and leaves all as it was.
  */
-async function loadTurns(id: string, quiet = false, again = false) {
+async function loadTurns(id: string, quiet = false) {
   const turnsOf = (s: State) => (s.conversationId === id ? s.chat : s.chatsAway[id]);
   const before = new Set(turnsOf(get())?.map((e) => e.id));
   const sentSince = (s: State) => (turnsOf(s) ?? []).filter((e) => !before.has(e.id));
@@ -4130,18 +4143,7 @@ async function loadTurns(id: string, quiet = false, again = false) {
           request: x.request,
           ...(x.pointed.length ? { pointed: x.pointed } : {}),
           ...(x.corrected ? { corrected: true } : {}),
-          result: {
-            run: x.run,
-            status: x.status,
-            replies: x.replies,
-            pending: x.pending,
-            proposals: x.proposals,
-            notices: x.notices,
-            ...(x.instead ? { instead: x.instead } : {}),
-            error: x.error,
-            // Whether its «Deshacer» has something left (a corrected turn's has not).
-            ...(x.changed !== undefined ? { changed: x.changed } : {}),
-          },
+          result: resultOf(x),
           error: null,
         })),
         ...sentSince(s).filter((e) => !e.result || !kept.has(e.result.run)),
@@ -4149,7 +4151,6 @@ async function loadTurns(id: string, quiet = false, again = false) {
       return s.conversationId === id ? { chat } : { chatsAway: { ...s.chatsAway, [id]: chat } };
     });
   } catch (e) {
-    if (again) return;
     if (!quiet || sentSince(get()).length) return void toast(errorText(get().t, e));
     // Kept after a restart but not read back (deleted on another device, or the server out of reach): a new
     // conversation, never one whose turns are not shown; what was being written to it goes to the new one.
@@ -4160,14 +4161,34 @@ async function loadTurns(id: string, quiet = false, again = false) {
 /**
  * The open conversation read again while a turn of it waits for no answer of his (an hour, another automation: AU-112,
  * AU-119, AU-142): what the run says then comes there, as `chat.runWaits` promises. Nothing is asked with none waiting,
- * nor while a turn goes on, whose answer brings its own.
+ * nor while a turn goes on: the next minute reads it. `over`: a run that ended or stopped again, whose question may still
+ * be on a card here though it was answered elsewhere (its card's id starts with the run's). Only the turns that wait
+ * change, so what he is writing in another one stays; what fails is not said.
  */
-async function readWaiting() {
+async function readWaiting(over?: string) {
+  if (over) runsOver.add(over);
   const { conversationId: id, chat, chatBusy } = get();
-  if (!id || chatBusy || !chat.some((e) => e.result?.status === "waiting" && !e.result.pending))
-    return;
-  await loadTurns(id, true, true);
+  const stale = ({ result: r }: ChatEntry) =>
+    r?.status === "waiting" &&
+    (!r.pending || (r.pending.id.includes("/") && runsOver.has(r.pending.id.split("/")[0] ?? "")));
+  // A run whose card is not here is nobody's to wait for.
+  if (!chatBusy && !chat.some(stale)) runsOver.clear();
+  if (!id || chatBusy || !chat.some(stale)) return;
+  const read = await agent.conversation(id).catch(() => null);
+  if (!read) return;
+  const now = new Map(read.turns.map((x) => [x.run, resultOf(x)]));
+  set((s) => {
+    if (s.conversationId !== id || s.chatBusy) return {};
+    const mended = s.chat.map((e) => {
+      const result = stale(e) ? now.get(e.result?.run ?? "") : undefined;
+      return result ? { ...e, result } : e;
+    });
+    runsOver.clear();
+    return { chat: mended };
+  });
 }
+/** The runs heard to end whose turns are still to be read again. */
+const runsOver = new Set<string>();
 /** A new conversation: the chat starts empty; the conversation is made with its first message. */
 export function newConversation() {
   if (!canLeaveChat()) return;
@@ -4540,12 +4561,14 @@ export async function saveTurnAsAutomation(run: string, name: string): Promise<s
  * (what it makes arrives as proposals, read again once the queue is empty).
  */
 export function answerRequest(id: string, a: RequestAnswer) {
+  const run = get().requests.find((x) => x.id === id)?.run;
   return decide(id, "accept", async () => {
     try {
       const r = await agent.answerRequest(id, a);
       if (r.error) decideFailed(id, r.error);
       else {
         dropProposal(id);
+        if (run) heard(run);
         // Its work goes on after the answer came: what it proposes shows as it is made, not at the next minute.
         for (const ms of AFTER_ANSWER_MS) setTimeout(() => void loadInbox(), ms);
       }
@@ -4554,6 +4577,11 @@ export function answerRequest(id: string, a: RequestAnswer) {
     }
   });
 }
+/** Told each run whose question he answers in the Bandeja: what follows one to its end (automations/pagePress.ts). */
+let heard: (run: string) => void = () => {};
+export const whenAnswered = (f: typeof heard) => {
+  heard = f;
+};
 /** When the inbox is read again after an answer: a model may be asked before anything is proposed. */
 const AFTER_ANSWER_MS = [1500, 5000, 15_000] as const;
 /** Putting a question away unanswered: its work ends having done nothing more. */
@@ -5312,6 +5340,23 @@ export async function pageStored(id: string): Promise<boolean> {
   do await pageSaved(id);
   while (pageSaves.has(id));
   return !unsent.some((w) => w.id === id);
+}
+
+/** The saves of each row on their way, by row: each says whether the server took it. */
+const rowSaves = new Map<string, Set<Promise<boolean>>>();
+/**
+ * Whether the server has row `id` as it is here (task 258), once what was written in it has come back, its text too: what
+ * reads the row there waits for it, as `pageStored` for a page. False when something did not reach it or was refused.
+ */
+export async function rowStored(id: string): Promise<boolean> {
+  void flushRowBody();
+  let taken = true;
+  // The last one says it: a save whose answer was lost goes again within the next.
+  for (let going = rowSaves.get(id); going; going = rowSaves.get(id))
+    taken = (await Promise.all(going)).at(-1) ?? taken;
+  const s = get();
+  const kept = s.longNotes[id] !== undefined || s.held.some((h) => h.id === id);
+  return taken && !kept && !unsent.some((w) => w.id === id);
 }
 
 async function savePending(p: { id: string; patch: PagePatch }, w: UnsentWrite) {
@@ -9242,7 +9287,25 @@ const put = (w: UnsentWrite): Promise<unknown> =>
  * `fresh`: `w` is newer than what the list holds for its page or row (a write sent again is not). `merge`: it is not
  * in the list yet (a page's save puts it there as it is taken, `flushPage`).
  */
-async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown> {
+function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown> {
+  const sending = sendNow(w, fresh, merge);
+  if (w.kind === "row") {
+    const all = rowSaves.get(w.id) ?? new Set();
+    rowSaves.set(w.id, all);
+    const save = sending.then(
+      () => true,
+      () => false,
+    );
+    all.add(save);
+    void save.then(() => {
+      all.delete(save);
+      if (!all.size) rowSaves.delete(w.id);
+    });
+  }
+  return sending;
+}
+async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<unknown> {
+  if (fresh) forgetStarts();
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
   const kept = unsent.find((x) => x.path === w.path) ?? w;

@@ -2400,9 +2400,12 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   conversación (AU-142; F18, 2026-12-24).
   En el primer PR de la F17 (tarea 87): es el parámetro `startFrom` del disparador, una lista de casillas; sin él, nadie
   más. El servidor lo lee de la versión publicada al pulsar (`apps/server/src/buttons.ts`): cerrada a páginas, sin
-  publicar, apagada, en marcha o eliminada no corre, y el botón dice cuál de ellas. La prueba:
-  `packages/automations/src/pageShow.test.ts`, `apps/server/src/automations/pages.test.ts` y
-  `e2e-boni/page-automations.spec.ts` («AU-111 · …»).
+  publicar, apagada, en marcha o eliminada no corre, y el botón dice cuál de ellas. Pulsar otra vez porque la respuesta se
+  perdió no la inicia dos veces (tarea 258): cada inicio lleva una palabra (`once`), la app repite la misma mientras no
+  tenga respuesta, y el servidor devuelve la ejecución que ya empezó con ella. Vale dos minutos y mientras él no cambie
+  nada (una fila, una página, una versión publicada), para un botón, la fila de una tabla y «Ejecutar»; no para lo que una página inicia sola ni para «Reintentar», y se olvida si el servidor se reinicia. La prueba:
+  `packages/automations/src/pageShow.test.ts`, `apps/server/src/automations/pages.test.ts`,
+  `apps/boni-web/src/core/once.test.ts`, `e2e-boni/page-automations.spec.ts` y `page-feeds.spec.ts` («AU-111 · …»).
 - **AU-112** (F18, hecho) · «Llamar automatización» elige una que lo permita y rellena sus campos; recibe lo que
   llegue a su paso «Devolver». Hasta tres de profundidad y sin llamarse a sí misma. La llamada es un literal, así
   que el mapa las enlaza y un ciclo no se puede publicar.
@@ -3180,7 +3183,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **Límites**: con varios pasos «Abrir página», se abre la del último que corrió.
   - **Errores**: una página que ya no está es un problema al publicar, y un fallo del paso si se quita después.
   - **Conflicto**: si mientras tanto él se fue a otro sitio, o está escribiendo, no se le quita de delante: un aviso dice
-    «Página preparada: «Detalle»», con «Abrir». Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre
+    «Página preparada: «Detalle»», con «Abrir». La que antes pregunta algo la abre, o la ofrece, cuando él contesta, en la
+    Bandeja o en «Ejecuciones», mientras siga abierta la app en la que la inició (tarea 258). Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre
     nada, y su paso dice qué página era, con un enlace.
   - **Vacío**: sin filas el paso no corre y no abre nada, como todo paso.
   - **«Probar»** no abre nada: el paso dice «Abriría «Detalle»».
@@ -3395,7 +3399,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   «Ejecutar». Vale en toda tabla de sus colecciones, dentro o fuera de una página, y un botón también puede pasar la fila
   que tiene un control. Cuando falla:
   - **Límites**: de una en una; con varias filas marcadas el menú es el de siempre.
-  - **Errores**: los de un botón (apagada, sin conexión), y «La fila ya no existe» si se fue o es de otra colección.
+  - **Errores**: los de un botón (apagada, sin conexión), y «La fila ya no existe» si se fue o es de otra colección. Lo que
+    acaba de escribir en la fila se guarda antes de empezar; si no se pudo guardar, no empieza y lo dice (tarea 258).
   - **Conflicto**: en marcha ya, «Ya está en ejecución», y no empieza otra.
   - **Vacío**: sin ninguna, solo «Nueva automatización».
   - **Móvil**: en la hoja que sale al mantener pulsada la fila, si hay alguna que ejecutar; allí no se crean (AU-74). Con un
@@ -3414,9 +3419,11 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   `packages/automations/src/starts.ts`: su mano, sus páginas, otra automatización, el asistente, su hora, un fallo, un correo,
   un chat y lo de las de Boni), y una prueba la compara con los disparadores del catálogo y con las opciones de «La pueden
   iniciar»: uno nuevo que no se apunte ahí la hace fallar. El servidor junta las tres por automatización publicada (`linksOf`,
-  `apps/server/src/automations/starts.ts`), y de ahí leen el asistente («starts», las clases, sin ninguna página), el MCP
+  `apps/server/src/automations/starts.ts`), y de ahí leen el asistente («starts», las clases, sin ninguna página ni sobre qué
+  actúa: para ejecutarla no le hace falta), el MCP
   (`automations_describe`: además qué página, control o automatización la inicia y sobre qué actúa, por su id y su
-  clave, nunca por un título, que puede venir de fuera), «Se inicia» y el Mapa.
+  clave, nunca por un título, que puede venir de fuera) y «Se inicia». El Mapa dibuja sus flechas con las mismas listas
+  (`startersOf`, `pageUsesOf`, `pageActsOf`).
   La prueba: `packages/views/src/pageFeeds.test.ts`, `packages/automations/src/pageFeed.test.ts` y `starts.test.ts`,
   `apps/server/src/automations/pages.test.ts` y `assistantRuns.test.ts` («AU-139 · …»).
 
@@ -3476,12 +3483,16 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     «Preguntar» lo que pregunta. El «Sí» de la tarjeta es para que empiece, no para lo que haga después. Cada campo guarda de dónde
     salió y la decisión de ejecutarla también (`TurnStart`), así que lo que escribió el modelo sigue siendo del modelo dentro.
   - **Se comprueba dos veces**, antes de la tarjeta y al decir «Sí»: publicada, encendida, abierta al asistente, parada ahora, y
-    cada campo con un valor de su tipo; uno de fila toma una fila de su colección, y la tarjeta dice su título.
+    cada campo con un valor de su tipo; uno de fila toma una fila de su colección, y la tarjeta dice su título. Un campo sin
+    valor sale en la tarjeta como «Sin valor».
+  - **Es lo último del turno, y una sola.** Puede esperar días, y lo que el plan tuviera detrás no se haría nunca: un plan
+    así, o con una por fila, no pasa la comprobación (`automation-not-last`) y el modelo lo rehace.
   - **Lo que vuelve al turno**: lo que contesta con «Responder»; su «Preguntar», como tarjeta de la conversación y no de la
     Bandeja (AU-222); lo que propone, que espera en la Bandeja y el turno lo dice; o por qué no terminó. Si no contesta nada, el turno dice «Hecho.». Si
     espera una hora o a otra, dice «En espera: la respuesta saldrá aquí.», y al seguir sola la conversación abierta se lee
     otra vez. Lo que pregunta después de haber seguido sola sale también en la Bandeja, porque él puede no estar delante.
-  - **«Deshacer»** del turno, y corregir su mensaje, deshacen también lo que hizo la automatización, todo o nada (AU-18). Un
+  - **«Deshacer»** del turno, y corregir su mensaje, deshacen también lo que hizo la automatización, todo o nada (AU-18), y
+    solo desde un dispositivo personal. Un
     plan no puede deshacerlo (`turns.undo` se niega si guardó, propone o espera): eso es de su mano.
   - **Qué ve el modelo**: el id, el nombre, qué la inicia (AU-139) y los campos de las que puede ejecutar; como mucho 60, primero
     esas. Lo que la automatización contestó entra en la historia del turno con sus etiquetas, y deja de entrar si leyó algo que el
@@ -3492,10 +3503,11 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   Cuando falla:
   - **Límites**: los de una ejecución y los de un turno; una sola en marcha de cada automatización.
   - **Errores**: no permitida (dice qué marcar), apagada, sin publicar, en marcha, eliminada o con un campo que no le vale, cada
-    una con sus palabras y sin tarjeta; una que falla dice por qué, y lo que hizo hasta ahí se deshace desde el turno.
+    una con sus palabras y sin tarjeta; una que falla dice por qué, y lo que hizo hasta ahí se deshace desde el turno. Si el
+    servidor se reinicia mientras corre, el turno deja de esperar y dice que no ha terminado (AU-190).
   - **Conflicto**: si cambia entre la tarjeta y el «Sí», se vuelve a comprobar; contestada o cancelada en «Ejecuciones» o en otro
-    dispositivo, el turno enseña cómo quedó.
-  - **Vacío**: sin ninguna que lo permita, el asistente lo dice y no llama a nada.
+    dispositivo, el turno enseña cómo quedó, y en la app de escritorio la conversación abierta, en cuanto acaba.
+  - **Vacío**: sin ninguna que lo permita, al modelo se le pide que lo diga y no llame a nada; si llama, se niega con sus palabras.
   - **Móvil**: la tarjeta, la pregunta y la respuesta, iguales; la opción se ve y no se cambia (AU-74). Con un servidor de antes,
     la opción no sale.
 
@@ -4948,7 +4960,8 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   línea del registro del servidor; una ejecución que no empieza (rechazada, sin documento que pueda correr, un error
   antes del primer paso) deja el correo en la cola, acaba esa vuelta y lo dice una vez por racha y en el registro,
   hasta que una ejecución pasa; una que falla deja su ejecución con el porqué, avisa como un fallo (AU-102) y el
-  registro dice el paso y su código. Lo sostiene `apps/server/src/mail.test.ts` («… (task 189)»). Un correo cuya
+  registro dice el paso y su código. Lo sostiene `apps/server/src/mail.test.ts` («… (task 189)»). El que sale de la cola
+  porque esperaban más de 500 se queda guardado sin leer, y un aviso lo dice una vez hasta que vuelva a haber sitio (tarea 258). Un correo cuya
   lectura falla por algo que pasa se vuelve a leer solo (tarea 229, `mailAgain.ts`), y son tres casos: el tope del día
   alcanzado a mitad de su ejecución (conserva su sitio en la cola para el día siguiente, y las del dueño lo esperan);
   20 ejecuciones ya esperando cuando tenía una duda (se lee cuando se contesta o caduca una, tarde lo que tarde); y una

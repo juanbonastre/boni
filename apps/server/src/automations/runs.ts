@@ -100,6 +100,7 @@ import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
 import { type Held, heldOf, noRoom, notFailures } from "./mailAgain.ts";
 import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
+import { startedOnce } from "./once.ts";
 import {
   inHisWords,
   inputsOf,
@@ -565,8 +566,22 @@ export async function startRun(
     turn?: TurnStart;
     seen?: (e: Execution) => void;
     ended?: () => void;
+    /** The app's word for this start (once.ts): sent again with no answer, it is the run it started. */
+    once?: string;
   } = {},
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  if (o.once) {
+    const { once, ...rest } = o;
+    const r = await startedOnce(
+      store,
+      `${hand.device} ${id} ${once}`,
+      () => startRun(store, id, request, hand, rest),
+      (a) => ("run" in a && typeof a.run === "object" ? a.run.id : null),
+    );
+    if (!("again" in r)) return r;
+    const was = store.journal.automationRun(r.again);
+    return was ? { run: summaryOf(was) } : NOT_FOUND;
+  }
   const no = cannotStart(store, id, hand);
   if (no) return no;
   if (!validRequest(request)) return BAD;
@@ -1526,6 +1541,8 @@ export function interruptRuns(store: UserStore, now = Date.now()): string[] {
   for (const run of ids) {
     // Cut while it went on after a wait: its questions left go with it.
     endAskCards(store, run, "expired", now);
+    // The conversation it was started from stops waiting for it.
+    chatEnded(store, run, null);
     const notice = keepNotice(store, run);
     if (notice) told(store, { automation: notice.automation, run, state: "interrupted", notice });
     // What it had called and waits goes with it; the one that called it goes on, and what hears a failure starts, once
@@ -1633,8 +1650,10 @@ export function undoWithTurn(
   const whole = rows.flatMap((r) => wholeOf(store, r.id));
   const waiting = rows.filter((r) => r.state === "waiting");
   const proposed = whole.some((id) => store.journal.automationRun(id)?.proposal);
+  if (!waiting.length && !proposed && !(whole.length && store.runUndoable(whole))) return null;
   let n = 0;
-  if (whole.length && store.runUndoable(whole))
+  // The turn's own changes are tried first also when its runs saved nothing: refused, no question nor proposal goes.
+  if (store.runUndoable([turn, ...whole]))
     try {
       n = store.undoRun([turn, ...whole], { actor: "user", device: hand.device }).length;
     } catch (e) {
@@ -1642,7 +1661,6 @@ export function undoWithTurn(
         return { refused: "changed", row: e.target, title: titleOf(store, e.target) };
       if (!(e instanceof StoreError && e.code === "undo")) throw e;
     }
-  else if (!waiting.length && !proposed) return null;
   undone(store, whole, hand);
   for (const r of waiting) cancelWait(store, r, hand.now);
   return n;

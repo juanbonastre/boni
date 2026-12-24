@@ -71,7 +71,7 @@ export function RowStartList({
   const rest = (s: RowStart) => s.automation.inputs.filter((i) => i !== s.field);
   const go = (s: RowStart) => {
     close();
-    void startWithRow(s.automation, {
+    void startWithRow(s.automation, row, {
       ...Object.fromEntries(rest(s).map((i) => [i.key, values[i.key] ?? null])),
       [s.field.key]: row,
     });

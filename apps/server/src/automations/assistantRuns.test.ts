@@ -10,7 +10,7 @@ import { ACTION_MCP } from "../actions.ts";
 import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { createPage, updatePage } from "../pages.ts";
-import { ranBy, turnAutomations } from "./assistantRuns.ts";
+import { LISTED, ranBy, turnAutomations } from "./assistantRuns.ts";
 import { turnStartOf } from "./calls.ts";
 import { pagesAndAutomations } from "./pages.ts";
 import { setEnabled } from "./publish.ts";
@@ -33,6 +33,7 @@ import {
 import {
   answerRun,
   expireWaits,
+  interruptRuns,
   retryRun,
   runAsks,
   runsOf,
@@ -112,7 +113,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect(theirs?.fields.nota?.label.integrity).toBe("model");
   });
 
-  it("AU-142 · D-87 · what cannot run is refused before any card, each with its code: not open to it, off, never published, under way, gone, a field that is not its own; and only his hand picks the trigger, retries or undoes", async () => {
+  it("AU-142 · D-87 · what cannot run is refused before any card, each with its code: not open to it, off, never published, gone, a field that is not its own, already under way; and only his hand picks the trigger, retries or undoes", async () => {
     const open = his([OPEN([{ key: "n", name: "Número", type: "number" }]), CREATE("uno")]);
     const closed = his([START, CREATE("dos")]);
     const off = his([OPEN(), CREATE("tres")]);
@@ -133,6 +134,14 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
       const t = await at.turn("ejecútala", [step]);
       expect(t, error).toMatchObject({ status: "stopped", pending: null, error: `tool-${error}` });
     }
+    // Under way, another of it is not started: his page or his hand had begun it.
+    const busy = vi.spyOn(at.store.journal, "openAutomationRun").mockReturnValue({} as never);
+    expect(await at.turn("ejecútala", [run(open.id)])).toMatchObject({
+      status: "stopped",
+      pending: null,
+      error: "tool-automation-running",
+    });
+    busy.mockRestore();
     // One that waits for his answer is not under way: another run of it may start (AU-97 is of those going).
     await at.yes(await at.turn("pregúntame", [run(waiting.id)]));
     expect(runs(waiting.id)[0]?.state).toBe("waiting");
@@ -229,6 +238,20 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
       body: { error: "cannot-undo" },
     });
     expect(notes(at.store)).toContain("cambiada");
+  });
+
+  it("AU-142 · AU-190 · cut by a restart, its turn stops waiting and says it did not end", async () => {
+    const a = his([OPEN(), WAIT, SAY("Tarde")]);
+    const t = await at.yes(await at.turn("ejecútala", [run(a.id)]));
+    const [r] = ranBy(at.store, t.run) as [string];
+    // Its hour came and it was going on when the server went.
+    at.store.journal.resumeAutomationRun(r);
+    interruptRuns(at.store, NOW);
+    expect(await at.last()).toMatchObject({
+      status: "stopped",
+      pending: null,
+      error: "automation-failed",
+    });
   });
 
   it("AU-142 · correcting his message takes back what the automation did, waits for and proposed; a plan cannot take it back (`turns.undo`)", async () => {
@@ -378,5 +401,91 @@ describe("AU-139 · one list of what starts an automation, for the assistant, th
     );
     // An app offers «El asistente» only when the server says it knows it.
     expect(pagesAndAutomations(s).knows).toContain("assistant");
+  });
+});
+
+/** Last: they leave more in the store than the others start from. */
+describe("AU-142 · what is refused or left over", () => {
+  it("AU-142 · AU-18 · a turn whose own changes cannot be undone keeps the question its automation waits on; a shared device undoes none of it", async () => {
+    const a = his([OPEN(), ASK]);
+    const both = await at.turn("apunta y ejecútala", [
+      {
+        id: "c",
+        op: "call",
+        tool: "entities.create",
+        args: { type: lit("cliente"), values: obj(lit("nombre"), { quote: "apunta" }) },
+      },
+      run(a.id),
+    ]);
+    const t = await at.yes(both);
+    expect(t).toMatchObject({ status: "waiting", pending: { kind: "ask" } });
+    at.trust("shared");
+    expect(await at.send("POST", `/api/agent/runs/${t.run}/undo`)).toMatchObject({
+      status: 403,
+      body: { error: "personal-device-only" },
+    });
+    // Nor by correcting the message.
+    const { conversations } = (await at.send("GET", "/api/agent/conversations")).body as {
+      conversations: { id: string }[];
+    };
+    const corrects = { text: "otra cosa", conversation: conversations[0]?.id, corrects: t.run };
+    expect(await at.send("POST", "/api/agent/turn", corrects)).toMatchObject({
+      status: 409,
+      body: { error: "cannot-undo" },
+    });
+    at.trust("personal");
+    const cliente = at.store.list("t_cliente").at(-1)?.entity;
+    const nombre = at.store.schema().types.t_cliente?.fields.find((f) => f.key === "nombre")?.id;
+    const mine = label("user", "personal", [{ kind: "user-edit", id: "d_portatil" }]);
+    at.store.update(
+      cliente?.id ?? "",
+      { [nombre ?? ""]: { value: "cambiado", label: mine } },
+      { actor: "user", device: "d_portatil" },
+    );
+    expect(await at.send("POST", `/api/agent/runs/${t.run}/undo`)).toMatchObject({ status: 409 });
+    expect(runs(a.id)[0]).toMatchObject({ state: "waiting", undone: null });
+    expect(await at.last()).toMatchObject({ status: "waiting", pending: { kind: "ask" } });
+    expect(await at.answer(t, { yes: true })).toMatchObject({ pending: null });
+  });
+
+  it("AU-142 · AU-222 · a question for a personal device alone is not on the card a shared one is given, nor when it reads the conversation again; taken back with nothing saved, the turn is undone", async () => {
+    const PERSONAL: StepSpec = [
+      "Solo él",
+      "ask",
+      { question: "¿De verdad?", answer: "yesNo", personal: true },
+    ];
+    const a = his([OPEN(), ASK, PERSONAL, SAY("Hecho")]);
+    const t = await at.yes(await at.turn("ejecútala", [run(a.id)]));
+    at.trust("shared");
+    expect(await at.answer(t, { yes: true })).toMatchObject({ status: "waiting", pending: null });
+    expect(await at.last()).toMatchObject({ status: "waiting", pending: null });
+    at.trust("personal");
+    expect(await at.last()).toMatchObject({ status: "waiting", pending: { kind: "ask" } });
+    expect(await at.send("POST", `/api/agent/runs/${t.run}/undo`)).toMatchObject({ status: 200 });
+    expect(runs(a.id)[0]).toMatchObject({ state: "cancelled" });
+  });
+
+  it("AU-142 · what it asks for and the plan gave no value is on the card, as empty; and the assistant is told of 60 at most, first those it may run", async () => {
+    const asks = [
+      { key: "mes", name: "Mes", type: "text" },
+      { key: "importe", name: "Importe", type: "number" },
+    ];
+    const a = his([OPEN(asks), SAY("Hecho")]);
+    const t = await at.turn("ejecútala", [run(a.id, obj(lit("mes"), lit("noviembre")))]);
+    expect(t.pending?.view.rows.slice(1)).toMatchObject([
+      { name: "Mes", value: "noviembre" },
+      { name: "Importe", value: "", empty: true },
+    ]);
+    expect(await at.yes(t)).toMatchObject({ status: "done" });
+    for (let i = 0; i < LISTED; i++) his([START, CREATE(`de más ${i}`)]);
+    const last = his([OPEN(), SAY("La última")]);
+    await at.turn("hola", [
+      { id: "r", op: "reply", component: "text", data: { template: lit("Hola") } },
+    ]);
+    const told = at.given.at(-1)?.automations as { id: string; starts: string[] }[];
+    expect(told).toHaveLength(LISTED);
+    const mine = told.map((x) => x.starts.includes("assistant"));
+    expect(mine.lastIndexOf(true)).toBeLessThan(mine.indexOf(false));
+    expect(told.some((x) => x.id === last.id)).toBe(true);
   });
 });

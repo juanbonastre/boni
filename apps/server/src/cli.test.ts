@@ -1,10 +1,27 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dayToIso, todayIn } from "@boni/calendar";
+import { label } from "@boni/entities";
+import { openUserStore } from "@boni/store";
 import { expect, it } from "vitest";
+import { backupNow, backupStoresNow } from "./backups.ts";
+import { openDb } from "./db.ts";
+import { loadKey } from "./secret.ts";
 
 /**
  * The console's commands as they are run, `node src/cli.ts <command>`, in a data folder of their own. That no other
@@ -50,5 +67,173 @@ it("sandbox-check gives the box the day of the server's zone, not the UTC day (t
   } finally {
     box.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("A-58 · from nothing but the copies and secret.key, the steps of docs/servidor.md give the whole server back, and check-backups says beforehand whether they would", async () => {
+  const root = mkdtempSync(join(tmpdir(), "boni-cli-"));
+  const run = (data: string, ...args: string[]) =>
+    new Promise<{ code: number; said: string }>((r) =>
+      execFile(
+        process.execPath,
+        [join(import.meta.dirname, "cli.ts"), ...args],
+        {
+          env: {
+            ...process.env,
+            BONI_DB: join(data, "boni-calendar.db"),
+            BONI_PASSWORD: "ejemplo-largo-1234",
+          },
+        },
+        (e, out, err) => r({ code: e ? Number(e.code) : 0, said: out + err }),
+      ),
+    );
+  try {
+    // A server with an account, a record, its history and two files; its copies, made as the server makes them.
+    const was = join(root, "was");
+    mkdirSync(join(was, "users"), { recursive: true });
+    expect((await run(was, "add-user", "ejemplo")).code).toBe(0);
+    const db = openDb(join(was, "system.db"));
+    const store = openUserStore(join(was, "users", "1.db"));
+    const own = label("user", "personal", []);
+    const bytes = [1, 2].map((n) => new Uint8Array(200_000).fill(n));
+    const shas = bytes.map((b) => store.putFile(b, "image/png"));
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: "t_libro",
+          key: "libro",
+          name: "Libros",
+          fields: [{ id: "f_titulo", key: "titulo", name: "Título", type: "text", label: own }],
+          titleField: "f_titulo",
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: own,
+        },
+      },
+      { actor: "user" },
+    );
+    store.create("t_libro", { f_titulo: { value: "Ejemplo", label: own } }, { actor: "user" });
+    const backups = join(was, "backups");
+    const o = {
+      usersDir: join(was, "users"),
+      accounts: () => [1],
+      store: () => store,
+      master: loadKey(join(was, "system.db")),
+    };
+    backupStoresNow(db, backups, 14, o);
+    backupNow(db, backups, 14);
+    db.close();
+    store.close();
+    const sealed = readdirSync(backups).find((n) => n.endsWith(".sealed")) as string;
+    const system = readdirSync(backups).find((n) => /^boni-calendar-.*\.db$/.test(n)) as string;
+    const whole = await run(was, "check-backups");
+    expect(whole).toMatchObject({ code: 0, said: expect.stringContaining("2 copies, 0 that") });
+    expect(whole.said).toMatch(/ok {2}account 1: its newest whole copy is of \d{4}-/);
+    expect(readdirSync(backups)).toHaveLength(4); // nothing of the check is left
+
+    // Another machine: the folder of copies and the key.
+    const fresh = (name: string) => {
+      const d = join(root, name);
+      mkdirSync(d);
+      cpSync(backups, join(d, "backups"), { recursive: true });
+      copyFileSync(join(was, "secret.key"), join(d, "secret.key"));
+      return d;
+    };
+    const now = fresh("now");
+    const at = (d: string) => join(d, "users", "1.db");
+    const restore = (d: string) => run(d, "restore", "ejemplo", join(d, "backups", sealed), at(d));
+    // system.db first; before it, the command says so and makes no store.
+    const early = await restore(now);
+    expect(early).toMatchObject({ code: 1, said: expect.stringContaining("first put the day") });
+    expect([at(now), join(now, "system.db")].map((f) => existsSync(f))).toEqual([false, false]);
+    copyFileSync(join(now, "backups", system), join(now, "system.db"));
+    expect(await restore(now)).toMatchObject({
+      code: 0,
+      said: expect.stringContaining("restored, 2 files"),
+    });
+    const back = openUserStore(at(now));
+    expect(back.list("t_libro").map((s) => s.entity.values.f_titulo)).toEqual(["Ejemplo"]);
+    expect(shas.map((s) => back.getFile(s)?.data)).toEqual(bytes);
+    back.close();
+    expect((await run(now, "users")).said).toBe("ejemplo\t1\n");
+    // Never over what is there, nor beside the log of another store.
+    expect((await restore(now)).said).toContain("exists");
+    renameSync(at(now), join(root, "aside.db"));
+    writeFileSync(`${at(now)}-wal`, "x");
+    expect((await restore(now)).said).toContain("1.db-wal exists");
+
+    // Each on a machine of its own, all at once: every command starts a process, about a second each.
+    await Promise.all([
+      (async () => {
+        // A damaged file: the rest comes back, and it is said, with a code of failure; before a restore, too.
+        const hurt = fresh("hurt");
+        copyFileSync(join(hurt, "backups", system), join(hurt, "system.db"));
+        const folder = join(hurt, "backups", "user-1-files");
+        const one = join(folder, readdirSync(folder)[0] as string);
+        const b = readFileSync(one);
+        b[5000] = (b[5000] as number) ^ 1;
+        writeFileSync(one, b);
+        expect(await run(hurt, "check-backups")).toMatchObject({
+          code: 1,
+          said: expect.stringMatching(/BAD user-1-.*1 of them would not come back/),
+        });
+        expect(await restore(hurt)).toMatchObject({
+          code: 1,
+          said: expect.stringMatching(/restored, 1 files[\s\S]*1 files did not come back/),
+        });
+      })(),
+      (async () => {
+        // An account whose copies stopped weeks ago, or that has none, is said however good the rest are.
+        const old = fresh("old");
+        for (const n of [sealed, `${sealed}.files`])
+          renameSync(
+            join(old, "backups", n),
+            join(old, "backups", n.replace(/\d{4}-\d{2}-\d{2}/, "2026-01-02")),
+          );
+        expect(await run(old, "check-backups")).toMatchObject({
+          code: 1,
+          said: expect.stringMatching(/BAD account 1: its newest whole copy is of 2026-01-02/),
+        });
+        for (const n of readdirSync(join(old, "backups")))
+          if (n.startsWith("user-1-2026")) rmSync(join(old, "backups", n));
+        expect(await run(old, "check-backups")).toMatchObject({
+          code: 1,
+          said: expect.stringContaining("BAD account 1: no whole copy"),
+        });
+      })(),
+      (async () => {
+        // The folder of copies alone, on another machine with the key: looked at, and nothing made.
+        const alone = join(root, "alone");
+        mkdirSync(alone);
+        copyFileSync(join(was, "secret.key"), join(alone, "secret.key"));
+        expect((await run(alone, "check-backups", backups)).code).toBe(0);
+        expect(readdirSync(alone)).toEqual(["secret.key"]);
+      })(),
+      (async () => {
+        // Its folder forgotten, a copy cut short, no key: each says what it is.
+        const none = fresh("none");
+        copyFileSync(join(none, "backups", system), join(none, "system.db"));
+        rmSync(join(none, "backups", "user-1-files"), { recursive: true });
+        expect(await restore(none)).toMatchObject({
+          code: 1,
+          said: expect.stringContaining("2 files did not come back"),
+        });
+      })(),
+      (async () => {
+        const cut = fresh("cut");
+        copyFileSync(join(cut, "backups", system), join(cut, "system.db"));
+        truncateSync(join(cut, "backups", sealed), 5000);
+        expect(await restore(cut)).toMatchObject({
+          code: 1,
+          said: expect.stringContaining("damaged or cut short"),
+        });
+        rmSync(join(cut, "secret.key"));
+        expect((await restore(cut)).said).toContain("put back the one the copies were made with");
+        expect(existsSync(join(cut, "secret.key"))).toBe(false);
+      })(),
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

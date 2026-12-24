@@ -249,6 +249,7 @@ describe("what «Ejecuciones» says of a run", () => {
     expect(by({ startedBy: "user", assistant: true })).toBe("La ejecutó el asistente · versión 3");
     expect(by({ startedBy: "user" })).toBe("Manual · versión 3");
     expect(by({ startedBy: "user", assistant: "yes" })).toBe("Manual · versión 3");
+    expect(en("auto.run.by.assistant")).toBe("Run by the assistant");
   });
   it("AU-112, AU-119 · a run that waits says for what: an hour, the one it called, or his answer", () => {
     const now = Date.parse("2026-12-24T09:00:00Z");

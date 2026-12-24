@@ -657,13 +657,17 @@ test.describe("his answers in the Bandeja (F15)", () => {
                     sources: ["model"],
                     marks: [],
                     asks,
+                    word: "past",
                   },
                 ],
               },
             },
           },
         ],
-        "POST api/agent/confirm": [{ ...turn, status: "stopped", error: "tool-proposal-stale" }],
+        "POST api/agent/confirm": [
+          { ...turn, status: "stopped", error: "tool-proposal-changed" },
+          { ...turn, status: "stopped", error: "tool-proposal-stale" },
+        ],
       },
     });
     const top = page.locator(".topbar").getByRole("button", { name: /^Bandeja/ });
@@ -678,7 +682,15 @@ test.describe("his answers in the Bandeja (F15)", () => {
     await expect(row.locator("dd")).toContainText(
       "Ordenar tareas: modificar 4 filas en Tareas · «Regar las plantas», «Medir la mesa» y 2 más",
     );
+    // What its card in the Bandeja says of it now goes with it (task 258).
+    await expect(row.locator("dd")).toContainText("· Pasado");
     await page.screenshot({ path: "e2e-boni/screenshots/inbox-accept-card.png" });
+    // His yes, and by then its card says another thing: it stays in the Bandeja, and is asked again.
+    await win.getByRole("button", { name: "Sí, aceptar" }).click();
+    await expect(win).toContainText("Esa propuesta ha cambiado desde que la viste");
+    await expect(top).toHaveText("Bandeja (1)");
+    await box.fill("pulsa Aceptar");
+    await box.press("Enter");
     // His yes, and by then a row had changed: Boni says it, and the Bandeja is read again.
     await elsewhere(page, "POST", "api/agent/proposals/p_01jorden/reject", {});
     await win.getByRole("button", { name: "Sí, aceptar" }).click();

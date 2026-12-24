@@ -250,7 +250,9 @@ con Deshacer.
   propuesta y su colección; nunca en un flujo ni por el MCP, y con argumentos que vienen de fuera no se piden.
   De lo que propuso una automatización, la tarjeta dice cuál es, cuántas filas cambia de cada colección y las primeras
   por su título; lo que ya no se puede aceptar (caducó, ya se decidió, o pide un «Sí» más en su propia tarjeta) para
-  el turno y se dice, así que ninguna respuesta escrita antes afirma que se hizo (tarea 256).
+  el turno y se dice, así que ninguna respuesta escrita antes afirma que se hizo (tarea 256). La tarjeta lleva también lo
+  que la de la Bandeja dice de ella en ese momento («Hecho», «Pasado», «Ya está en el calendario»); si cambia antes de su
+  «Sí», no se acepta y se dice, como hace el botón de la Bandeja (tarea 258).
   «Acepta estas dos» señala las tarjetas de la pantalla (`$screen.inbox`). `inbox.correct` acepta una corregida (otro
   título, otra colección), también su toque, con el mismo código que la ruta de aceptar (`acceptCorrected`); «Enlazar»
   y «Es el mismo» siguen siendo solo de la app.
@@ -1163,7 +1165,8 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     cambiada o devuelta de la papelera, una página por los bloques que cambiaron, una colección nueva. Nunca lo que ya
     se deshizo ni lo que está en la papelera; las 20 últimas. No es una respuesta del plan ni la ve un modelo. La app
     las resalta donde estén ya pintadas, a la vez que lo que resalte el plan; no abre nada, y mueve la página solo si
-    nada de lo que cambió está a la vista y el dueño no está escribiendo en ella. Al seguir la misma ejecución (una
+    nada de lo que cambió está a la vista y el dueño no está escribiendo en ella. Tampoco lo que resalta el plan la mueve
+    mientras escribe: espera a que pare, los 3 s que se busca (tarea 258). Al seguir la misma ejecución (una
     respuesta, un «Sí») el servidor dice solo lo que escribió desde entonces, también si entre medias se recargó la
     app. Las tablas abiertas piden lo que cambió en cuanto contesta el turno, sin esperar a su vuelta de cada 4 s, para
     que una fila nueva esté pintada.

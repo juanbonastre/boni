@@ -612,7 +612,7 @@ export function chatRunEnded(store: UserStore, run: string, e: Execution | null,
     status: t ? t.status : "stopped",
     replies: [...before.filter((x) => x.component === "asked"), ...replyOf(e)],
     pending: t?.pending ?? null,
-    error: t ? t.error : state === "failed" ? "run-failed" : "run-cancelled",
+    error: t ? t.error : state === "cancelled" ? "run-cancelled" : "run-failed",
     at,
   });
 }

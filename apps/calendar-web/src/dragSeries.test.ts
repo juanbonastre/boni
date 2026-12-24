@@ -141,6 +141,54 @@ describe("days of one series kept as one event, dragged together (task 254)", ()
   });
 });
 
+describe("a series that ends, or ends sooner, says what went (task 258)", () => {
+  const rule = { freq: "weekly", interval: 1, byWeekday: [1, 3] } as const;
+  const end = (over: Record<string, unknown> | null) =>
+    app().editEvents(["e_2"], { recurrence: over && { ...rule, byWeekday: [1, 3], ...over } });
+
+  it("«No se repite» says how many of the later events went, and its Undo brings them back", () => {
+    end(null);
+    expect(starts()).toEqual(DAYS.slice(0, 3));
+    expect(app().toast).toMatchObject({ text: "events.deleted", params: { n: 3 } });
+    app().undo(app().toast?.undo);
+    expect(starts()).toEqual(DAYS);
+  });
+
+  it("an end put sooner says it too; other days for the later ones, which the calendar shows, say nothing", () => {
+    end({ until: DAYS[4] });
+    expect(starts()).toEqual(DAYS.slice(0, 5));
+    expect(app().toast).toMatchObject({ text: "event.deleted" });
+    app().clearToast();
+    end({ byWeekday: [1, 4], count: 3 });
+    expect(app().toast).toBeNull();
+  });
+
+  it("a series kept as one event says it when it ends sooner, and nothing when its days change (its id is the same)", async () => {
+    await app().disconnectServer();
+    const one: CalEvent = {
+      ...(app().data.events.find((e) => !e.recurrence) as CalEvent),
+      id: "e_una",
+      when: { kind: "allday", startDay: MONDAY, endDay: MONDAY },
+      recurrence: { freq: "weekly", interval: 1, count: 6 },
+    };
+    useApp.setState({ data: { ...app().data, events: [one] } });
+    app().editEvents([`e_una~${MONDAY}`], {
+      recurrence: { freq: "weekly", interval: 2, count: 3 },
+    });
+    expect(app().toast).toBeNull();
+    app().editEvents([`e_una~${MONDAY}`], {
+      recurrence: { freq: "weekly", interval: 2, count: 1 },
+    });
+    expect(app().toast).toMatchObject({ text: "events.deleted", params: { n: 2 } });
+  });
+
+  it("the last one of its series, with none after it, says nothing", () => {
+    app().editEvents(["e_5"], { recurrence: null });
+    expect(starts()).toEqual(DAYS);
+    expect(app().toast).toBeNull();
+  });
+});
+
 describe("a copy of an event linked to an outside one (task 254)", () => {
   it("is not linked: it is where it is put", () => {
     const link = (id: string) => app().data.events.find((e) => e.id === id)?.external ?? null;

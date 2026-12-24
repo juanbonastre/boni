@@ -48,6 +48,7 @@ import {
 } from "./automations/assistant.ts";
 import {
   askedRun,
+  mayAnswerHere,
   ranBy,
   startedInTheWay,
   startedUndoable,
@@ -128,11 +129,13 @@ import type { InboxService } from "./inboxActions.ts";
 import {
   type CardState,
   type InboxCard,
+  type InboxContext,
   inboxCard,
   inboxContext,
   judgeTime,
   recheckOnAccept,
   rejectedSince,
+  stateNow,
   timeOnAccept,
 } from "./inboxCard.ts";
 import { learningOn, setLearning } from "./learning.ts";
@@ -541,6 +544,18 @@ export class AgentHost {
             pendingFacts(this.store(account), {
               mailAccount: this.mailAccountOf?.(account) ?? null,
             }),
+          // As the Bandeja's «Aceptar» checks its card (`acceptCorrected`), on the day and hour it is.
+          wordsOf: (ids) => {
+            const s = this.store(account);
+            const ctx = this.cardContext(account);
+            const words = new Map<string, CardState>();
+            for (const id of ids) {
+              const p = s.journal.proposal(id);
+              const word = p?.status === "pending" ? stateNow(s, p, ctx) : null;
+              if (word) words.set(id, word);
+            }
+            return words;
+          },
         },
         ...(this.o.tz ? { tz: this.o.tz } : {}),
         ...(this.o.now ? { now: this.o.now } : {}),
@@ -904,6 +919,14 @@ export class AgentHost {
   /** The zone the account's days are in (the server's). */
   get tz(): string {
     return this.o.tz ?? "Europe/Madrid";
+  }
+  /** What a card of the Bandeja is checked against (inboxCard.ts): the account's calendars, by the clock and the zone. */
+  cardContext(account: number): InboxContext {
+    return inboxContext(this.store(account), {
+      external: (day) => this.externalItems?.(account, [day]) ?? [],
+      now: this.now(),
+      tz: this.tz,
+    });
   }
   /** The server's clock (epoch ms): tests set it. */
   now(): number {
@@ -1397,7 +1420,11 @@ async function serveConversations(
       if (!c) return send(res, 404, { error: "not-found" });
       return send(res, 200, {
         conversation: c,
-        turns: turnViews(store, id, (run) => host.keptUndoable(who.account, run)),
+        turns: mayAnswerHere(
+          store,
+          turnViews(store, id, (run) => host.keptUndoable(who.account, run)),
+          who.trust,
+        ),
       });
     }
     case "PUT /api/agent/conversations/:id": {
@@ -1596,6 +1623,9 @@ async function answerAgent(
       let corrects: string | undefined;
       if (b.corrects !== undefined) {
         const run = str(b.corrects, 80);
+        // What an automation did is undone from a personal device alone (AU-18), with its turn too.
+        if (run && who.trust !== "personal" && startedInTheWay(store, run))
+          return send(res, 409, { error: "cannot-undo" });
         const back = run ? host.correctTurn(who.account, c.id, run, who.device) : "not-found";
         if (back === "not-found") return send(res, 404, { error: "not-found" });
         if (typeof back === "string") return send(res, 409, { error: back });
@@ -1733,11 +1763,7 @@ async function answerAgent(
     case "GET /api/agent/proposals": {
       const store = host.store(who.account);
       // The cards checked again now, by the request's clock (task 73).
-      const ctx = inboxContext(store, {
-        external: (day) => host.externalItems?.(who.account, [day]) ?? [],
-        now: host.now(),
-        tz: host.tz,
-      });
+      const ctx = host.cardContext(who.account);
       const mailAccount = host.mailAccountOf?.(who.account) ?? null;
       const acceptedOf = acceptedReader(store);
       return send(res, 200, {
@@ -2067,13 +2093,17 @@ async function answerAgent(
       // the owner's in the way stops both.
       const run = params.id ?? "";
       const store = host.store(who.account);
+      if (who.trust !== "personal" && startedInTheWay(store, run))
+        return send(res, 403, { error: "personal-device-only" });
       try {
+        const started = startedInTheWay(store, run);
         // With what the automations it ran saved, first and together (AU-142).
         const ran = undoStarted(store, run, who.device);
         if (typeof ran === "string") return send(res, 409, { error: "cannot-undo" });
         const undone = ran + (store.runUndoable(run) ? agent.undoRun(run).length : 0);
         const flows = host.undoKept(who.account, run);
-        return undone + flows
+        // A question or a proposal of its automation taken back counts as done, with nothing saved.
+        return undone + flows || started
           ? send(res, 200, { undone: undone + flows })
           : send(res, 409, { error: "cannot-undo" });
       } catch {
@@ -2213,16 +2243,7 @@ export async function acceptCorrected(
   // A card is checked again before acting (docs/conversacion.md): one whose word changed since the owner saw it («Ya
   // pasó», «Ya está en el calendario», «Ya hecho») is not accepted without his seeing it.
   if (p?.status === "pending") {
-    const changed = recheckOnAccept(
-      store,
-      p,
-      seen,
-      inboxContext(store, {
-        external: (day) => host.externalItems?.(who.account, [day]) ?? [],
-        now: host.now(),
-        tz: host.tz,
-      }),
-    );
+    const changed = recheckOnAccept(store, p, seen, host.cardContext(who.account));
     if (changed) return changed;
   }
   const edits = asked && p ? acceptEdits(store, p, asked, host.tz) : {};

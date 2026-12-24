@@ -14,9 +14,7 @@
  */
 import {
   abilities,
-  assistantTrigger,
   calledBy,
-  FAILURE_TYPE,
   isTrigger,
   NOTIFY_PARAMS,
   NOTIFY_TYPE,
@@ -24,6 +22,7 @@ import {
   type PageDoes,
   pageActsOf,
   parseAutomation,
+  startersOf,
   viaOf,
 } from "@boni/automations";
 import type { RunRow, UserStore } from "@boni/store";
@@ -635,12 +634,15 @@ function makeMap(
     for (const s of doc.steps) {
       const to = s.settings?.off ? undefined : calledBy(s);
       if (to) joined.push({ from: id, to: `auto:${to}`, step: s.id });
-      if (s.type === FAILURE_TYPE)
-        for (const of of hearsOf(s) ?? []) joined.push({ from: `auto:${of}`, to: id, step: s.id });
     }
-    // The conversation runs it when he asks (AU-142).
-    const open = assistantTrigger(doc);
-    if (open) joined.push({ from: "boni:chat", to: id, step: open.id });
+    // By the one list of what starts it (AU-139): the failure it hears, and the conversation, when he asks (AU-142). Its
+    // hours, his mail and his pages are drawn with theirs.
+    for (const { by, step } of startersOf(doc)) {
+      const s = doc.steps.find((x) => x.id === step);
+      if (by === "assistant") joined.push({ from: "boni:chat", to: id, step });
+      else if (by === "failure" && s)
+        for (const of of hearsOf(s) ?? []) joined.push({ from: `auto:${of}`, to: id, step });
+    }
     for (const l of abilities(doc, { collectionNamed: named })) {
       const t = byKey.get(l.collection);
       if (!t) continue;

@@ -1,7 +1,8 @@
 - **The assistant can run your automations when you ask.** Mark «El asistente» in «La pueden iniciar» of one, publish it,
   and tell Boni in the conversation «ejecuta el cierre de noviembre». A card says which one it is and what each of its
-  fields will hold, and it runs only after your «Sí». Its answer, and what it asks, come in that same turn; what it
-  proposes waits in the Bandeja. «Deshacer» in the turn takes back what the automation did too.
+  fields will hold («Sin valor» when none), and it runs only after your «Sí». Its answer, and what it asks, come in that
+  same turn; what it proposes waits in the Bandeja. «Deshacer» in the turn takes back what the automation did too. One
+  automation a message, as the last thing of what you ask.
 - **Your yes on the card starts it, and nothing more.** Each of its steps keeps its own «Permiso», nothing from a mail or
   a page can start one, and a page's chat runs none.
 - Asked for one that is off, not published, already running or not open to it, Boni says so and what to do.

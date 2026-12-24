@@ -2,11 +2,13 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   rmSync,
   writeSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { ensureSystemTypes } from "@boni/agent";
@@ -24,6 +26,7 @@ import {
 import { openUserStore, removeStoreCopy, restoreBackup, wrappedKeyProvider } from "@boni/store";
 import { addUser, listUsers, revokeSessions } from "./auth.ts";
 import { conversionReport, wireDryConversion } from "./automations/convert.ts";
+import { checkCopies, opensNot } from "./backups.ts";
 import { diagnose } from "./diagnose.ts";
 import { embedCounts, embedDoubts } from "./embeds.ts";
 import { checkConciliacion } from "./money/check.ts";
@@ -52,7 +55,10 @@ import { V1Store } from "./v1/store.ts";
  *       an export back into account <name> (ids already there are left alone); a dry run without --apply.
  *       --trust-labels keeps the file's provenance labels (only for an export of one's own that never left).
  *   node src/cli.ts restore <name> <backups/user-<id>-<day>.db.sealed> <out.db>
- *       opens one of the account's encrypted copies into a plain file; never over a file.
+ *       opens one of the account's encrypted copies into a plain file; never over a file. From nothing: docs/servidor.md,
+ *       «Recuperar Boni desde sus copias»
+ *   node src/cli.ts check-backups [folder]           opens every copy of the folder (default: the server's) the way a
+ *       restore does, each file too, and says which would not come back whole; it changes nothing
  *   node src/cli.ts token <name> <device> [--scope read,write,extensions:propose]
  *       a session for an assistant's tools (Boni's MCP), shown once; with --scope, only those
  *   node src/cli.ts reshape <name> (--plan <file.json> | --plan-note <id>) [--apply]
@@ -82,7 +88,18 @@ import { V1Store } from "./v1/store.ts";
  */
 const [cmd, ...args] = process.argv.slice(2);
 const paths = databasePaths();
-const { db } = openServerDb(paths);
+// Before the open below makes an empty one: what a restore needs first (docs/servidor.md, «Recuperar Boni desde sus copias»).
+const FIRST = `on an empty server, first put the day's copy of system.db (backups/boni-calendar-<day>.db) in place as ${paths.system}, and secret.key beside it`;
+if (cmd === "restore" && !existsSync(paths.system)) {
+  console.error(`No ${paths.system}: ${FIRST}`);
+  process.exit(1);
+}
+// check-backups changes nothing, not even an empty folder.
+const { db } = openServerDb(
+  cmd === "check-backups" && !existsSync(paths.system)
+    ? { legacy: ":memory:", system: ":memory:" }
+    : paths,
+);
 
 /** The server's zone, and the civil day there: what the server gives to what these commands check, never the UTC day. */
 const zone = process.env.BONI_TZ ?? "Europe/Madrid";
@@ -149,18 +166,53 @@ try {
     const [name, sealed, out] = args;
     if (!name || !sealed || !out)
       throw new Error("Usage: restore <name> <file.db.sealed> <out.db>");
+    if (!existsSync(sealed)) throw new Error(`No such file: ${sealed}`);
     const user = listUsers(db).find((u) => u.name === name);
-    if (!user) throw new Error(`No account ${name}`);
-    if (existsSync(out)) throw new Error(`${out} exists: choose a new file`);
-    const key = wrappedKeyProvider(loadKey(paths.system), wrappedKeysIn(db)).dataKey(
-      String(user.id),
-    );
+    if (!user) throw new Error(`No account ${name} in ${paths.system}: ${FIRST}`);
+    // A log of the store that was there would be read into the one put back.
+    for (const f of [out, `${out}-wal`, `${out}-shm`])
+      if (existsSync(f)) throw new Error(`${f} exists: choose a new file, or move what is there`);
+    const wrapped = wrappedKeysIn(db);
+    // Never a key made now: it would open nothing.
+    if (!wrapped.get(String(user.id)))
+      throw new Error(`${paths.system} does not hold the key of ${name}: ${FIRST}`);
+    mkdirSync(dirname(resolve(out)), { recursive: true, mode: 0o700 });
     // Its files on disk, from the copies' own folder (DT-04), into the restored store's (`users/<id>/files`).
     const files = join(dirname(resolve(sealed)), `user-${user.id}-files`);
-    const r = restoreBackup(sealed, key, out, existsSync(files) ? files : undefined);
+    let r: ReturnType<typeof restoreBackup>;
+    const master = loadKey(paths.system, undefined, true);
+    try {
+      const key = wrappedKeyProvider(master, wrapped).dataKey(String(user.id));
+      r = restoreBackup(sealed, key, out, files);
+    } catch (e) {
+      throw new Error(`${sealed}: ${opensNot(e)}`);
+    }
     console.log(
-      `${out}: restored, ${r.files} files${r.missing.length ? `, ${r.missing.length} missing: ${r.missing.slice(0, 5).join(", ")}` : ""} (stop the server before putting it and its folder in place)`,
+      `${out}: restored, ${r.files} files (stop the server before putting it and its folder in place)`,
     );
+    if (r.missing.length) {
+      console.log(
+        `${r.missing.length} files did not come back (not in ${files}, or damaged there): ${r.missing.join(", ")}`,
+      );
+      process.exitCode = 1;
+    }
+  } else if (cmd === "check-backups") {
+    const dir = args[0] ?? join(dirname(paths.system), "backups");
+    if (!existsSync(dir)) throw new Error(`No such folder: ${dir}`);
+    // Opened outside the folder, which may be a copy mounted only to read.
+    const own = mkdtempSync(join(tmpdir(), "boni-check-"));
+    try {
+      const r = checkCopies(
+        dir,
+        loadKey(paths.system, undefined, true),
+        join(own, "copy.db"),
+        (l) => console.log(l),
+      );
+      console.log(`${r.copies} copies, ${r.bad} that would not come back whole`);
+      if (!r.good) process.exitCode = 1;
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
   } else if (cmd === "export" || cmd === "import-export") {
     const flags = new Set(args.filter((a) => a.startsWith("--")));
     const [a, b] = args.filter((x) => !x.startsWith("--"));
@@ -473,7 +525,7 @@ try {
     }
   } else {
     console.log(
-      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | reshape <name> (--plan <file> | --plan-note <id>) [--apply] | reshape <name> --undo <run> | embeds <name> [--dudosas] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
+      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | check-backups [folder] | reshape <name> (--plan <file> | --plan-note <id>) [--apply] | reshape <name> --undo <run> | embeds <name> [--dudosas] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
     );
   }
 } catch (e) {

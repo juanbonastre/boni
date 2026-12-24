@@ -386,6 +386,7 @@ const es = {
   "inbox.state.done": "Hecho",
   "inbox.state.doneWhat": "Hecho: {what}",
   "inbox.state.past": "Pasado",
+  "inbox.state.calendar": "Ya está en el calendario",
   "inbox.today": "Hoy",
   "inbox.tomorrow": "Mañana",
   "inbox.yesterday": "Ayer",
@@ -3404,6 +3405,8 @@ const es = {
   "shown.unnamed": "Sin nombre",
   "row.start": "Ejecutar automatización",
   "row.start.gone": "La fila ya no existe",
+  "row.start.not-saved":
+    "Lo último que escribiste en la fila está sin guardar, así que «{name}» no se ha iniciado",
   "button.args.value": "Valor",
   "block.modify": "Modificar…",
   "block.add": "Añadir un bloque",
@@ -4060,6 +4063,7 @@ const es = {
   "confirm.label": "Confirmación",
   "confirm.title": "¿{action}?",
   "confirm.accept": "Sí, {action}",
+  "confirm.empty": "Sin valor",
   "confirm.cancel": "No",
   "confirm.asks.more": "y {n} más",
   "prov.user": "Lo escribiste tú",
@@ -4206,6 +4210,13 @@ const es = {
   "measures.name.checkpoint": "Pasar a disco",
   "measures.name.export": "Exportar",
   "measures.name.unknown": "Sin identificar",
+  "measures.copies": "Copias · {n}",
+  "measures.copies.none": "Sin copias",
+  "measures.copies.whole": "Se recuperan enteras: {n} · la última, {day}",
+  "measures.copies.damaged": "No se puede abrir",
+  "measures.copies.lost": "Faltan {n} archivos",
+  "measures.copies.lost.one": "Falta 1 archivo",
+  "measures.copies.left": "Por comprobar: {n}",
   "measures.turns": "Turnos · {n} días",
   "measures.turns.none": "Sin turnos",
   "measures.engine.new": "Motor nuevo",
@@ -4454,6 +4465,8 @@ const es = {
   "agent.error.proposal.gone": "Esa propuesta ya no estaba en la Bandeja. No se ha hecho nada.",
   "agent.error.proposal.by-hand":
     "Esa propuesta se acepta en la Bandeja, con su botón. Sigue ahí y no se ha hecho nada.",
+  "agent.error.proposal.changed":
+    "Esa propuesta ha cambiado desde que la viste: puede que ya haya pasado o que ya esté hecha. Sigue en la Bandeja y no se ha hecho nada.",
   "agent.error.proposal.failed": "No se ha podido aceptar. Mira en la Bandeja qué ha pasado.",
   "agent.error.proposal.some":
     "{n} de las propuestas no se han podido decidir: habían caducado o siguen en la Bandeja. Las demás, sí.",
@@ -4479,7 +4492,7 @@ const es = {
   "agent.error.automation.running":
     "Esa automatización ya está en marcha. Espera a que termine y vuelve a pedirlo.",
   "agent.error.automation.fields":
-    "A esa automatización le falta un dato o tiene uno que no le vale. Di el valor de cada campo y vuelve a pedirlo.",
+    "A esa automatización no le vale uno de los datos. Di el valor de cada campo y vuelve a pedirlo.",
   "agent.error.automation.failed":
     "La automatización no ha terminado. En sus ejecuciones se ve por qué.",
   "agent.error.automation.failedWhy": "La automatización no ha terminado. {why}.",
@@ -5048,6 +5061,7 @@ const en: Record<Key, string> = {
   "inbox.state.done": "Done",
   "inbox.state.doneWhat": "Done: {what}",
   "inbox.state.past": "Past",
+  "inbox.state.calendar": "Already in the calendar",
   "inbox.today": "Today",
   "inbox.tomorrow": "Tomorrow",
   "inbox.yesterday": "Yesterday",
@@ -8068,6 +8082,7 @@ const en: Record<Key, string> = {
   "shown.unnamed": "No name",
   "row.start": "Run an automation",
   "row.start.gone": "The row is gone",
+  "row.start.not-saved": "What you last wrote in the row is not saved, so “{name}” has not started",
   "button.args.value": "Value",
   "block.modify": "Modify…",
   "block.add": "Add a block",
@@ -8724,6 +8739,7 @@ const en: Record<Key, string> = {
   "confirm.label": "Confirmation",
   "confirm.title": "{action}?",
   "confirm.accept": "Yes, {action}",
+  "confirm.empty": "No value",
   "confirm.cancel": "No",
   "confirm.asks.more": "and {n} more",
   "prov.user": "You wrote it",
@@ -8870,6 +8886,13 @@ const en: Record<Key, string> = {
   "measures.name.checkpoint": "Write to disk",
   "measures.name.export": "Export",
   "measures.name.unknown": "Not identified",
+  "measures.copies": "Backups · {n}",
+  "measures.copies.none": "No backups",
+  "measures.copies.whole": "Would come back whole: {n} · latest, {day}",
+  "measures.copies.damaged": "Does not open",
+  "measures.copies.lost": "{n} files missing",
+  "measures.copies.lost.one": "1 file missing",
+  "measures.copies.left": "Still to check: {n}",
   "measures.turns": "Turns · {n} days",
   "measures.turns.none": "No turns",
   "measures.engine.new": "New engine",
@@ -9117,6 +9140,8 @@ const en: Record<Key, string> = {
   "agent.error.proposal.gone": "That proposal was no longer in the Inbox. Nothing was done.",
   "agent.error.proposal.by-hand":
     "That proposal is accepted in the Inbox, with its button. It is still there and nothing was done.",
+  "agent.error.proposal.changed":
+    "That proposal has changed since you saw it: its time may have passed or it may be done already. It is still in the Inbox and nothing was done.",
   "agent.error.proposal.failed": "It could not be accepted. See in the Inbox what happened.",
   "agent.error.proposal.some":
     "{n} of the proposals could not be decided: they had expired or are still in the Inbox. The others were.",
@@ -9140,7 +9165,7 @@ const en: Record<Key, string> = {
   "agent.error.automation.running":
     "That automation is already running. Wait until it ends and ask again.",
   "agent.error.automation.fields":
-    "That automation is missing a value or has one it can't take. Say the value of each field and ask again.",
+    "That automation can't take one of the values. Say the value of each field and ask again.",
   "agent.error.automation.failed": "The automation did not finish. Its runs say why.",
   "agent.error.automation.failedWhy": "The automation did not finish. {why}.",
   "agent.error.automation.cancelled": "You cancelled the automation.",

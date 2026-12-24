@@ -9,7 +9,7 @@ import { listUsers } from "./auth.ts";
 import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { AutomationScheduler } from "./automations/scheduler.ts";
-import { startBackups } from "./backups.ts";
+import { backupsKept, CopiesSeen, startBackups } from "./backups.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
@@ -147,28 +147,31 @@ const agent = new AgentHost({
       : null,
   tz,
 });
-const keep = Number(process.env.BONI_BACKUPS ?? 14);
+const keep = backupsKept(process.env.BONI_BACKUPS, console.warn);
 // system.db, and each account's store (encrypted with the account's data key).
-const stopBackups =
-  dbPath !== ":memory:" && keep > 0
-    ? startBackups(
-        db,
-        join(dirname(dbPath), "backups"),
-        keep,
-        {
-          usersDir,
-          accounts: () => listUsers(db).map((u) => u.id),
-          store: (a) => agent.store(a),
-          master: key,
-        },
-        // The first copy ends before the phone's notices are wired (makeApp, below): told once everything is.
-        (code) =>
-          void setImmediate(() => {
-            for (const u of listUsers(db))
-              agent.health.report(u.id, { key: "copies", kind: "copies" }, code);
-          }),
-      )
-    : () => {};
+const copiesSeen =
+  dbPath !== ":memory:" && keep > 0 ? new CopiesSeen(join(dirname(dbPath), "backups")) : null;
+const stopBackups = copiesSeen
+  ? startBackups(
+      db,
+      copiesSeen.dir,
+      keep,
+      {
+        usersDir,
+        accounts: () => listUsers(db).map((u) => u.id),
+        store: (a) => agent.store(a),
+        master: key,
+      },
+      // The first round may end before the phone's notices are wired (makeApp, below): told once everything is.
+      (code) =>
+        void setImmediate(() => {
+          for (const u of listUsers(db))
+            agent.health.report(u.id, { key: "copies", kind: "copies" }, code);
+        }),
+      undefined,
+      copiesSeen,
+    )
+  : () => {};
 // The accounts' files out of their stores onto disk and their history to facts, a step at a time while the server
 // answers, and the files' sweep.
 const keys = wrappedKeyProvider(key, wrappedKeysIn(db));
@@ -337,7 +340,7 @@ const stopSlowness = watchSlowness(console.warn, {
   sample: true,
   keep: (minute) => slowDays.add(minute),
 });
-const measures = agent.hasData ? new ServerMeasures(agent, slowDays) : null;
+const measures = agent.hasData ? new ServerMeasures(agent, slowDays, copiesSeen) : null;
 const checkpoints = onDisk
   ? startCheckpoints({
       paths: () => agent.storePaths(),

@@ -287,7 +287,8 @@ slate `#94a3b8`.
   and «This and following events» moved to another calendar ends the series in the one they leave (task 244).
   Under «Repetir», only «No se repite» ends a series: the repetition it has, picked again, changes nothing, and
   «Personalizado…» always opens its dialog. Changing only when it ends keeps the later events, with what was written in
-  each (task 254).
+  each (task 254). A series that ends, or ends sooner, says how many events went, with «Deshacer», as a deletion does
+  (task 258).
 - **Recurrence:** editing, moving or deleting an occurrence asks "Only this event / This and following events / All
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
   went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
@@ -951,10 +952,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   panel opens with the focus in it. It is the title, the label or the name the block already shows; a table's shows
   in its head, in the place of its collection's. Another block called the same: a muted line under it, «En las listas se llama «Total 2»: …».
   **From a table's row** (AU-138; `components/RowStart.tsx`): «Ejecutar automatización…» (`Workflow`) after «Mover a…» in a row's menu
-  changes the menu for the list of those that take a row of that collection and, last, «Nueva automatización»; one that asks for
+  changes the menu for the list of those that take a row of that collection (what was just written in the row is saved before one starts, task 258) and, last, «Nueva automatización»; one that asks for
   more shows its fields there, as wide as the menu, with «Ejecutar». On the phone it is one more row of the sheet of a record held
   down, only with something to run. The links are asked for as the menu opens, never by the table.
-  **«Abrir página»** (AU-134) opens the page as a click on it would. If he went elsewhere or is writing, a notice «Página
+  **«Abrir página»** (AU-134) opens the page as a click on it would. If he went elsewhere or is writing, or had to answer a question first, a notice «Página
   preparada: «Detalle»» with «Abrir» instead: a page never goes from under his hands. Its card says the page's name, a test
   «Abriría «Detalle»», a run «Abrió «Detalle»», both links. In the map its arrow says «abre».
   **A page this version cannot read** (D-80, task 252; `components/PageView.tsx`): in place of its blocks, one muted line that says
@@ -1105,7 +1106,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   are added where they are dropped. Between the head and the rows, a 34 px line for each on its way: its name, «N %»
   and the 2 px `--accent` line. One that does not go in stays on a 12 % `--bad` tint with why («Pasa de 1 GB», «Está
   vacío», «Sin conexión: añádelo otra vez») until its «×» or the next ones added; the others go on.
-  «Mover a…» turns the menu into the list of the owner's other collections (never Boni's own); a click moves the note
+  «Mover a…» turns the menu into the list of the owner's other collections (never Boni's own), with the focus on the first; a click moves the note
   there, out of this table, with a toast «Movida a X» and its Undo. A card of the
   board, the gallery or the list opens the same menu where the pointer is (task 42), lit while it is open; its
   «Cambiar nombre» writes the card's title in place. **A collection of thousands of rows** (task 213) comes in parts
@@ -1601,13 +1602,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **What a turn wrote lights by itself** (task 104, I-46), with the same outline and at the same time as what the plan
     lights: rows, a page's blocks, a new collection, wherever they are already drawn, the sidebar too. Nothing opens
     for it. The page moves (`nearest`) only when 0.6 s later none of it is in view, and never while he writes in it.
+    What the plan lights waits for him to stop writing too, for the 3 s it is looked for (task 258).
     Said once per change: a confirmation or an answer lights only what came after.
   - **A control lit** (task 167, A-57): «¿qué puedo hacer aquí?» and «pulsa Nuevo» outline the buttons themselves, the
     same way; the conversation names them by the words they carry. The same button on several cards lights on
     all of them, and the page stays when one is already in view.
   - **«¿Aceptar?», told in words** (task 256; `Chat.tsx` `CallRows`): the card names what his «Sí» accepts: «Propuesta»,
     then a run's in the words of its card in the Bandeja («Ordenar tareas: modificar 4 filas en Tareas») and, muted,
-    its first three rows by their titles («y 2 más»). One that can no longer be accepted says so in the
+    its first three rows by their titles («y 2 más»), and the word its card has now («· Pasado», task 258). One that can no longer be accepted says so in the
     turn, in `--bad`, never only in the Bandeja: «Esa propuesta había caducado: los datos cambiaron después. No se ha
     hecho nada.» The Bandeja and what is open are read again with his answer, whatever came of it.
   - **Brief, and only for what changed.** Nielsen Norman Group, «Animation for Attention and Comprehension»: motion
@@ -2827,10 +2829,12 @@ AU-222). Who answers it or puts it away is what the server
   «Actualizando a la …» and the step in words; the seconds without an answer are part of it, not an error. At the end one
   sentence stays (`.server-ended`): updated, muted, or in `--bad` back to the one before and why. Without the piece beside
   the server, one muted sentence says it is updated by hand. On the phone, the same rows in one column. Last, closed,
-  **«Medidas»** (2026-12-24, task 247, A-56; only when the server says it has them): asked when it is opened, three short
+  **«Medidas»** (2026-12-24, task 247, A-56; only when the server says it has them): asked when it is opened, four short
   lists. «Lentitud · 14 días»: «Servidor parado» and «Tardó de más», one line per thing whatever the day, the worst first,
   its name (a route or a function of the code in monospace, a word for the few that have one: «Guardar», «Copia diaria»)
-  and muted «12 veces · hasta 1,7 s · 4 mar, 11:00»; with none, «Nada lento desde: …». «Espacio · 412 MB»: the eight that
+  and muted «12 veces · hasta 1,7 s · 4 mar, 11:00»; with none, «Nada lento desde: …». «Copias · 14» (task 259, A-58):
+  one line for each that would not come back, its day and in `--bad` «Faltan 3 archivos» or «No se puede abrir»; the rest
+  in one muted line, «Se recuperan enteras: 13 · la última, 24 dic 2026», and «Por comprobar: 2» while they are opened. «Espacio · 412 MB»: the eight that
   take most as the bars of «Mis datos», the rest in «Otras». «Planes de los turnos» is the assistant's; the automations'
   runs are in «Índices, búsqueda y ejecuciones» (task 249). «Turnos · 90 días»: by engine, the old one by its reason's code.
 - **Ajustes → Modelos** (again its place, 2026-11-06: the tab «Modelos» of «Flujos», task 59b, is gone with its declared

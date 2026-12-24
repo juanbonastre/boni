@@ -71,6 +71,8 @@ interface HandService {
   meta: { actor: "user"; device: string };
   trust?: Trust;
   zone?: string;
+  /** The app's word for a start (once.ts): the route's, never an argument a model or the MCP could see. */
+  once?: string;
 }
 const handOf = (s: unknown): HandService => {
   const x = s as Partial<HandService> | null | undefined;
@@ -584,7 +586,14 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
       }
       const fields = a.fields ? plain(a.fields) : null;
       const request = { trigger: textOf(a.trigger) ?? "", fields: fields as Record<string, Cell> };
-      return leaf(answer(await startRun(s.store, idOf(a.id), request, h)) as never, code);
+      const started = await startRun(
+        s.store,
+        idOf(a.id),
+        request,
+        h,
+        s.once ? { once: s.once } : {},
+      );
+      return leaf(answer(started) as never, code);
     },
   });
   r.register({

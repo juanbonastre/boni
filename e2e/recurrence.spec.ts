@@ -157,8 +157,13 @@ test("a single event can become a series and back", async ({ page }) => {
   await evs(page, "Dentista").first().click();
   await page.locator(".popover .prop-row", { hasText: "Repetir" }).locator(".choice-btn").click();
   await page.locator(".choice-menu").getByRole("menuitemradio", { name: "No se repite" }).click();
+  // The later ones went: it says so, and «Deshacer» brings them back (task 258).
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("eliminados");
   await nextWeek(page);
   await expectOnScreen(page, "Dentista", 0);
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expectOnScreen(page, "Dentista", 1);
 });
 
 test("custom repetition: every 2 weeks", async ({ page }) => {

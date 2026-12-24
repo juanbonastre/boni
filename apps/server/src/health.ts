@@ -41,6 +41,7 @@ export const HEALTH = {
 
 /** What does not pass by itself: told the first time it is seen. */
 export const AT_ONCE: ReadonlySet<string> = new Set([
+  "store-gone",
   "auth",
   "fetch-stopped",
   "bad-key",

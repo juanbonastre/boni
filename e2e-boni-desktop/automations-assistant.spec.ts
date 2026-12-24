@@ -112,7 +112,10 @@ test("AU-142 · AU-222 · AU-18 · he lets the assistant in the editor, asks, sa
   const w = await (app as ElectronApplication).firstWindow();
   const steps = [
     step("inicio", "Inicio", "manual", {
-      fields: [{ key: "titulo", name: "Título", type: "text" }],
+      fields: [
+        { key: "titulo", name: "Título", type: "text" },
+        { key: "motivo", name: "Motivo", type: "text" },
+      ],
     }),
     step("pregunta", "Preguntar", "ask", { question: "¿Lo apunto?", answer: "yesNo" }),
     step("apunta", "Apuntar", "collection", {
@@ -177,6 +180,8 @@ test("AU-142 · AU-222 · AU-18 · he lets the assistant in the editor, asks, sa
   await expect(card).toContainText("Apuntar un libro", { timeout: 30_000 });
   await expect(card).toContainText("Título");
   await expect(card).toContainText("Largo");
+  // What it asks for and the plan did not say is on the card too.
+  await expect(card.locator(".confirm-row").last()).toHaveText("MotivoSin valor");
   await w.screenshot({ path: "e2e-boni-desktop/screenshots/asistente-tarjeta.png" });
   // It runs once he says yes, not before.
   expect((await ask(w, "GET", `api/agent/automations/${target}/runs`)).runs).toEqual([]);

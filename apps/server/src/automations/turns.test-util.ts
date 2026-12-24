@@ -27,7 +27,7 @@ export interface TurnSaid {
     kind: string;
     id: string;
     control?: string;
-    view: { rows: { arg: string; value: string; name?: string; detail?: string }[] };
+    view: { rows: { arg: string; value: string; name?: string; detail?: string; empty?: true }[] };
   } | null;
   proposals: string[];
   changed: boolean;

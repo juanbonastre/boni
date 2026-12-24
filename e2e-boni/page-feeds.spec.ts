@@ -7,8 +7,11 @@
 import { expect, type Page, test } from "@playwright/test";
 import { arrow, step } from "./automation-data.ts";
 import { BEFORE } from "./automations-kit.ts";
-import { type FakePage, fault, openApp, recorded } from "./fixtures.ts";
+import { elsewhere, type FakePage, fault, openApp, recorded } from "./fixtures.ts";
 import { F, MOV } from "./money-records.ts";
+
+/** The market of today, among the first the table shows. */
+const MOVEMENT = "e_01m6mv000001";
 
 const TOTAL = "a_01jx8tota5m7n9q2r4t6v8w0y1";
 const CALC = "a_01jx8calc5m7n9q2r4t6v8w0y1";
@@ -325,6 +328,81 @@ test("AU-138 · a row's menu starts with it the automations that ask for one of 
     .toEqual({ gasto: id, nota: "Del viaje" });
 });
 
+test("AU-138 · what he has just written in the row reaches the server before the automation that reads it; what does not, starts nothing and it is said (task 258)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const at = `api/data/rows/${MOVEMENT}`;
+  await open(page, {
+    pages: [spending(table)],
+    automations: [noting()],
+    slow: { path: at, ms: 1_500, method: "PUT" },
+  });
+  const row = block(page, "b_tabla").locator(`tr[data-row="${MOVEMENT}"]`);
+  const start = async (amount: string) => {
+    await row.getByRole("button", { name: /^Importe: -/ }).click();
+    await row.getByLabel("Importe", { exact: true }).fill(amount);
+    await page.keyboard.press("Enter");
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Ejecutar automatización…" }).click();
+    await page.getByRole("menuitem", { name: "Apuntar aparte" }).click();
+  };
+  const runs = async () => (await noted(page, "__autoRuns")).length;
+  await start("-140");
+  const saved = async () => (await recorded(page)).answered.includes(`PUT ${at}`);
+  await expect
+    .poll(async () => {
+      const [ran, put] = [await runs(), await saved()];
+      if (ran && !put) throw new Error("it ran before the row was saved");
+      return ran;
+    })
+    .toBe(1);
+  await expect(page.locator(".toast")).toContainText("Apuntar aparte: ");
+  await fault(page, { on: `PUT ${at}` });
+  await start("-150");
+  await expect(page.locator(".toast")).toContainText("no se ha iniciado");
+  expect(await runs()).toBe(1);
+});
+
+test("AU-111 · AU-138 · pressed again after its answer was lost, a button and a row's automation are the run they had started (task 258)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, {
+    pages: [spending(table, { ...button, flow: NOTE })],
+    automations: [{ ...noting([]) }, { ...noting(), id: CALC, name: "Con su fila" }],
+  });
+  const toast = page.locator(".toast");
+  const twice = async (on: string, press: () => Promise<void>, seen: string) => {
+    await fault(page, { on, lost: true });
+    await press();
+    await expect(toast).toContainText("conexión");
+    await fault(page, null);
+    await press();
+    await expect(toast).toContainText(seen);
+    const words = (await recorded(page)).requests
+      .filter((r) => r.startsWith(on) && r.includes('"once"'))
+      .map((r) => JSON.parse(r.slice(r.indexOf("{"))).once);
+    expect(words).toHaveLength(2);
+    expect(new Set(words).size).toBe(1);
+  };
+  await twice(
+    "POST api/agent/press",
+    () => page.getByRole("button", { name: "Ver detalle" }).click(),
+    "Ver detalle: ",
+  );
+  expect(await noted(page, "__pressed")).toHaveLength(1);
+  await twice(
+    `POST api/agent/automations/${CALC}/run`,
+    async () => {
+      await rows(page).first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Ejecutar automatización…" }).click();
+      await page.getByRole("menuitem", { name: "Con su fila" }).click();
+    },
+    "Con su fila: ",
+  );
+});
+
 test("AU-138 · «Nueva automatización» of a row's menu asks for a row of its collection and reads it; one that is refused says why", async ({
   page,
 }) => {
@@ -419,6 +497,102 @@ test("AU-134 · D-79 · «Abrir página» opens it in front of him at the end of
   await expect(page.locator(".doc")).toContainText("Lo del mes");
 });
 
+const asking = () =>
+  auto(
+    GO,
+    "Ir al detalle",
+    [],
+    [
+      step("s_ask", "Preguntar", "ask", { text: "¿Lo abro?", answer: "yesNo" }),
+      step("s_abrir", "Abrir página", "pageOpen", { page: "p_detalle" }),
+    ],
+    {
+      run: {
+        gives: {
+          state: "waiting",
+          until: Date.now() + 3_600_000,
+          steps: { s_ask: { state: "waiting", in: { main: 1 }, out: {}, ms: 5 } },
+          asks: [
+            {
+              step: "s_ask",
+              answer: "yesNo",
+              until: Date.now() + 3_600_000,
+              mayAnswer: true,
+              questions: [{ text: "¿Lo abro?", options: [], answered: false }],
+            },
+          ],
+          goesOn: { state: "done", asks: [], until: null, steps: going.run.gives.steps },
+        },
+      },
+    },
+  );
+
+test("AU-134 · AU-203 · an automation that asks first and opens a page at the end offers it once he answers in «Ejecuciones» (task 258)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { pages: [spending(button), detail], automations: [total(), asking()] });
+  await page.getByRole("button", { name: "Ver detalle" }).click();
+  const toast = page.locator(".toast");
+  await toast.getByRole("button", { name: "Ver" }).click();
+  const asks = page.locator(".auto-run-asks");
+  await asks.getByRole("button", { name: "Sí", exact: true }).click();
+  await asks.getByRole("button", { name: "Enviar" }).click();
+  await expect(toast).toContainText("Página preparada: «Detalle»");
+  await toast.getByRole("button", { name: "Abrir" }).click();
+  await expect(page.locator(".doc")).toContainText("Lo del mes");
+});
+
+test("AU-134 · AU-203 · answered in the Bandeja, over the page he started it from, it opens in front of him (task 258)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const run = "r_01jpagina0001";
+  const says = (value: string) => ({ t: "v", value, integrity: "user", sources: [], marks: [] });
+  const request = {
+    id: "q_lo_abro",
+    run,
+    view: {
+      kind: "ask",
+      id: "q_lo_abro",
+      control: "yesno",
+      prompt: says("¿Lo abro?"),
+      options: [],
+      automation: { automation: GO, run, step: "s_ask", i: 0, answer: "yesNo" },
+    },
+    created: Date.now(),
+    expires: Date.now() + 3_600_000,
+    about: null,
+    open: null,
+    automation: { id: GO, name: "Ir al detalle" },
+  };
+  await open(page, {
+    pages: [spending(button), detail],
+    automations: [total(), asking()],
+    agent: {
+      ...BEFORE({ flows: [] }),
+      "GET api/agent/proposals": [{ proposals: [] }],
+      "GET api/agent/requests": [{ requests: [request] }],
+      "POST api/agent/requests/:id/answer": [
+        { run, status: "done", replies: [], proposals: [], notices: [] },
+      ],
+    },
+  });
+  await page.getByRole("button", { name: "Ver detalle" }).click();
+  await expect(page.locator(".toast")).toContainText("Ver detalle: ");
+  await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Bandeja/ })
+    .click();
+  await page.locator(".request-card").getByRole("button", { name: "Sí", exact: true }).click();
+  // What the answer does to the run in the server.
+  await elsewhere(page, "POST", `api/agent/automations/${GO}/runs/${run}/answer`, {
+    step: "s_ask",
+    i: 0,
+  });
+  await expect(page.locator(".doc")).toContainText("Lo del mes");
+});
+
 test("AU-130 · AU-135 · AU-138 · with a server from before, none of it is offered and a page asks for nothing new", async ({
   page,
 }) => {
@@ -451,6 +625,17 @@ test("AU-135 · AU-138 · in English", async ({ page }) => {
   await rows(page).first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Run an automation…" }).click();
   await expect(page.getByRole("menuitem", { name: "New automation" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await fault(page, { on: "PUT api/data/rows/" });
+  const row = rows(page).first();
+  await row.getByRole("button", { name: /^Importe: -/ }).click();
+  await row.getByLabel("Importe", { exact: true }).fill("-150");
+  await page.keyboard.press("Enter");
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Run an automation…" }).click();
+  await page.getByRole("menuitem", { name: "Apuntar aparte" }).click();
+  await expect(page.locator(".toast")).toContainText("has not started");
 });
 
 test.describe("on the phone", () => {

@@ -272,6 +272,8 @@ function ScreenLight() {
     };
     /** What the turn wrote, on the page (not the sidebar), the first one found. */
     let away: Element | null = null;
+    /** What it names, still to be brought into view. */
+    let ask: Element | null = null;
     const look = () => {
       const named: Element[] = [];
       for (const [el, key] of drawnAt(want)) {
@@ -287,8 +289,10 @@ function ScreenLight() {
         }
       }
       // What it names, the same button on every card too: one he already sees is not left for the first.
-      const [first] = named;
-      if (first && !scrolled) show((!light.scroll && named.find((el) => inView(el))) || first);
+      if (!ask?.isConnected)
+        ask = (!light.scroll && named.find((el) => inView(el))) || named[0] || null;
+      // Not while he writes in the page either (task 258): it waits for him while it is looked for, lit where it is.
+      if (ask && !scrolled && !writing()) show(ask);
       // None of what it wrote is in view: the first is brought, once the rest had time to be drawn, and never while
       // he writes in the page.
       if (!scrolled && away?.isConnected && !asked.size && Date.now() - started > LIT_WAIT_MS)
@@ -297,7 +301,7 @@ function ScreenLight() {
     };
     look();
     const again = window.setInterval(() => {
-      const all = found.size >= want.size && (scrolled || !away);
+      const all = found.size >= want.size && (scrolled || !(away || ask));
       if (all || Date.now() - started > LIT_LOOK_MS) window.clearInterval(again);
       else look();
     }, 150);

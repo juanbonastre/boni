@@ -10,7 +10,12 @@ import { dirname, join } from "node:path";
  */
 export type SecretKey = Buffer;
 
-export function loadKey(dbPath: string, env = process.env.BONI_SECRET_KEY): SecretKey {
+/** `existing`: only the one that is there, for what opens copies: a key made now would open none of them. */
+export function loadKey(
+  dbPath: string,
+  env = process.env.BONI_SECRET_KEY,
+  existing = false,
+): SecretKey {
   if (env) {
     const key = Buffer.from(env, "base64");
     if (key.length !== 32) throw new Error("BONI_SECRET_KEY must be 32 bytes in base64");
@@ -18,6 +23,8 @@ export function loadKey(dbPath: string, env = process.env.BONI_SECRET_KEY): Secr
   }
   if (dbPath === ":memory:") return randomBytes(32);
   const file = join(dirname(dbPath), "secret.key");
+  if (existing && !existsSync(file))
+    throw new Error(`No ${file}: put back the one the copies were made with`);
   if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString("base64"), { mode: 0o600 });
   const key = Buffer.from(readFileSync(file, "utf8").trim(), "base64");
   if (key.length !== 32) throw new Error(`${file} is not a 32-byte key in base64`);

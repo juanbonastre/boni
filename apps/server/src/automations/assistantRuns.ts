@@ -149,7 +149,10 @@ function fieldValue(store: UserStore, f: Callable["fields"][number], val: Val): 
   return leaf(v as Json, l, val.t === "v" ? val.derived : true);
 }
 
-/** What his card calls each row: the automation by its name, each field by its own, a row chosen by its title. */
+/**
+ * What his card calls each row: the automation by its name, each field by its own, a row chosen by its title, and what it
+ * asks for and got no value, as that.
+ */
 function cardRows(
   store: UserStore,
   args: Readonly<Record<string, Val>>,
@@ -162,8 +165,12 @@ function cardRows(
   const types = store.schema().types;
   for (const f of namedFields(assistantTrigger(v.doc))) {
     const val = given[f.key];
-    if (!val) continue;
-    const value = plain(val);
+    const value = val ? plain(val) : null;
+    // One the plan gave no value is said too: he says yes to all it asks for.
+    if (value === null) {
+      out[`fields.${f.key}`] = { name: f.name || f.key, empty: true };
+      continue;
+    }
     const row =
       f.type === ROW_FIELD && typeof value === "string" ? titled(store, types, value) : null;
     out[`fields.${f.key}`] = {
@@ -195,8 +202,12 @@ function failure(e: Execution | null): string {
 }
 
 /** The run's question as the turn's card: its id says the run too, as the turn's own is another. */
-function askOf(store: UserStore, run: string): AskView | null {
-  const view = askCard(store, run, "personal")?.view;
+function askOf(
+  store: UserStore,
+  run: string,
+  trust: RunHand["trust"] = "personal",
+): AskView | null {
+  const view = askCard(store, run, trust)?.view;
   return view ? { ...view, id: `${run}/${view.id}` } : null;
 }
 /** The run and the question of such a card; null for a question of the turn's own. */
@@ -204,6 +215,19 @@ export function askedRun(ask: string): { run: string; ask: string } | null {
   const at = ask.indexOf("/");
   return at > 0 ? { run: ask.slice(0, at), ask: ask.slice(at + 1) } : null;
 }
+
+/** A conversation's turns as this device may see them: a card of a question it may not answer is not on it (AU-222). */
+export const mayAnswerHere = <T extends { pending: Pending | null }>(
+  store: UserStore,
+  turns: T[],
+  trust: RunHand["trust"],
+): T[] =>
+  trust === "personal"
+    ? turns
+    : turns.map((t) => {
+        const on = t.pending?.kind === "ask" ? askedRun(t.pending.id) : null;
+        return on ? { ...t, pending: askOf(store, on.run, trust) } : t;
+      });
 
 const refusalOf = (r: RunRefusal | { error: string }): NotRun =>
   "error" in r
@@ -460,7 +484,11 @@ export async function turnAskAnswered(
       };
   }
   const result = keepTurn(store, r, e, { before, asked, device: hand.device });
-  return result ? { result } : missing;
+  if (!result) return missing;
+  // Kept with the card for his own devices; this one is given it only if it may answer it.
+  return {
+    result: result.pending ? { ...result, pending: askOf(store, r.id, hand.trust) } : result,
+  };
 }
 
 // ---------------------------------------------------------------- taken back with its turn

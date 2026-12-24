@@ -2631,7 +2631,9 @@ export function CallRows({ view }: { view: ConfirmView }) {
           </dt>
           <dd>
             <div className={`confirm-value${r.integrity === "external" ? " ext" : ""}`}>
-              {r.detail ? (
+              {r.empty ? (
+                <span className="muted">{t("confirm.empty")}</span>
+              ) : r.detail ? (
                 <>
                   {reveal(r.detail)}
                   {r.role !== "type" && !whichOne(r) && (
@@ -2650,8 +2652,13 @@ export function CallRows({ view }: { view: ConfirmView }) {
                   {r.when.start ? `, ${r.when.start}` : ""}
                 </span>
               )}
+              {r.word && <span className="small"> · {t(`inbox.state.${r.word}`)}</span>}
             </div>
-            <div className="confirm-prov muted small">{provenance(t, r.integrity, r.sources)}</div>
+            {!r.empty && (
+              <div className="confirm-prov muted small">
+                {provenance(t, r.integrity, r.sources)}
+              </div>
+            )}
             <Marks marks={r.marks} />
           </dd>
         </div>

@@ -116,6 +116,31 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect(started).toMatchObject([{ id: "cierre", fields: { mes: "noviembre" } }]);
   });
 
+  it("AU-142 · it is the last thing a turn does, and one alone: a plan with something after it, or with one per row, is refused before any card, and mended", async () => {
+    env = makeEnv();
+    const { automations, started } = port();
+    const run = plan().steps[0] as Record<string, unknown>;
+    const LIST = {
+      id: "q",
+      op: "call",
+      tool: "entities.query",
+      args: { type: lit("libro") },
+    };
+    const after = { id: "z", op: "reply", component: "text", data: { template: lit("Hecho") } };
+    const planner = fakePlanner([
+      { version: 1, steps: [run, after] },
+      { version: 1, steps: [run, { ...run, id: "otra" }] },
+      { version: 1, steps: [LIST, { ...run, each: { ref: "$q.items" } }] },
+      plan(),
+    ]);
+    const agent = env.agent(planner, undefined, { automations, registry: registry() });
+    expect(await agent.turn(ASK)).toMatchObject({ status: "stopped", error: "plan-invalid" });
+    expect(JSON.stringify(planner.requests[1]?.input)).toContain("automation-not-last");
+    expect(started).toEqual([]);
+    expect(await agent.turn(ASK)).toMatchObject({ pending: { kind: "confirm" } });
+    expect(JSON.stringify(planner.requests[3]?.input)).toContain("steps[1]: automation-not-last");
+  });
+
   it("AU-142 · his no runs nothing, and neither does a yes from a shared device or a turn from one", async () => {
     env = makeEnv();
     const { automations, started } = port();

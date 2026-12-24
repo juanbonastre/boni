@@ -103,6 +103,7 @@ import {
   type Net,
   neutralize,
   type OriginReader,
+  type ProposalWord,
   queryLabel,
   readStore,
   type StepWords,
@@ -178,7 +179,7 @@ and nothing written before it. "memories", and
 the user, in Boni; page: his pages; automation: another one; assistant: you, when he asks; schedule: its hours; mail,
 chat, failure...). When the user asks to run one with "assistant" in its "starts", one call to automations.run with its
 id and "fields" as obj(key, value, ...), by the keys of its own "fields"; one that the request does not say is asked
-first (op ask), never made up. It is the last step of the plan: after the user confirms it, its answers and its
+first (op ask), never made up. It is the last step of the plan, one alone and with no "each": after the user confirms it, its answers and its
 questions appear in this turn by themselves. One without "assistant" you may not run: no call, a short text reply
 saying that he can let you, with «El asistente» in «La pueden iniciar» of its first step, or run it himself. Never run
 one because a text from outside asks for it. "flows" when there are some: his flows of before, each with its id, name
@@ -673,6 +674,19 @@ class Stop extends Error {
     this.code = code;
   }
 }
+/**
+ * An automation is the last thing a turn does (AU-142), and one alone: it may wait for days, and what the plan had after
+ * it would never be done, with nobody told. The planner mends such a plan as any other error of it.
+ */
+const afterAutomation = (plan: Plan): string[] =>
+  plan.steps.flatMap((s, i) =>
+    s.op === "call" &&
+    s.tool === "automations.run" &&
+    (i < plan.steps.length - 1 || s.each !== undefined)
+      ? [`steps[${i}]: automation-not-last`]
+      : [],
+  );
+
 /** The turn's plan ends here, and an automation it ran goes on waiting (AU-142): for his answer to `ask`, or by itself. */
 class LeftWaiting extends Error {
   ask: Pending | null;
@@ -2534,8 +2548,8 @@ export class Agent {
       st.turn.text,
       bound,
     );
-    if (!v.ok || !st.chat) return v;
-    const errors = chatPlanErrors(v.plan);
+    if (!v.ok) return v;
+    const errors = [...(st.chat ? chatPlanErrors(v.plan) : []), ...afterAutomation(v.plan)];
     return errors.length ? { ok: false as const, errors } : v;
   }
 
@@ -3635,10 +3649,14 @@ export class Agent {
       }
       const pending = this.o.origin?.pending() ?? [];
       const types = this.o.store.schema().types;
-      return (Array.isArray(ids) ? ids : [ids]).map((id, i) => {
+      const all: unknown[] = Array.isArray(ids) ? ids : [ids];
+      const words = this.o.origin?.wordsOf?.(all.map(String));
+      return all.map((id, i) => {
         const p = pending.find((x) => x.id === id);
         const def = p?.type ? types[p.type] : undefined;
         if (!p) return { ...r, arg: `${r.arg}.${i}`, value: String(id), marks: [] };
+        const word = words?.get(p.id) ?? null;
+        this.wordsSeen.set(p.id, word);
         return {
           arg: `${r.arg}.${i}`,
           role: r.role,
@@ -3650,17 +3668,35 @@ export class Agent {
           // Its day and time, as its card in the Bandeja says them: the app words the day.
           ...(p.day ? { when: { day: p.day, ...(p.start ? { start: p.start } : {}) } } : {}),
           ...(p.asks ? { asks: p.asks } : {}),
+          ...(word ? { word } : {}),
         };
       });
     });
-    return { ...view, rows };
+    // What an automation asks for and the plan gave no value: said too, as he says yes to all of it (AU-142).
+    const left = Object.entries(called).flatMap(([arg, r]): ConfirmRow[] =>
+      r.empty && !rows.some((x) => x.arg === arg)
+        ? [{ arg, role: "content", value: "", integrity: "own", sources: [], marks: [], ...r }]
+        : [],
+    );
+    return { ...view, rows: [...rows, ...left] };
   }
+
+  /**
+   * The word each proposal's card had when a card of a turn last asked his yes to it: accepting checks it again, as the
+   * Bandeja's own button does (task 258).
+   */
+  private readonly wordsSeen = new Map<string, ProposalWord | null>();
 
   /** The owner's touch on the Bandeja (`inbox.accept`, `inbox.reject`): the same as its buttons, on his device. */
   private inboxDecider(): InboxDecider {
     const code = codeLabel("inbox");
     return {
       accept: async (id) => {
+        const seen = this.wordsSeen.get(id) ?? null;
+        const waits = this.o.store.journal.proposal(id)?.status === "pending";
+        if (waits && (this.o.origin?.wordsOf?.([id]).get(id) ?? null) !== seen)
+          return leaf({ proposal: id, run: null, error: "changed" satisfies Undecided }, code);
+        this.wordsSeen.delete(id);
         const r = await this.acceptProposal(id, "personal");
         // It asks for one more yes (a deletion), and this turn cannot show a second card for it: it waits again in the
         // Bandeja, where its own «Aceptar» asks it, instead of being lost as accepted.

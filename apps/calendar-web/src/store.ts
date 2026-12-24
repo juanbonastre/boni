@@ -72,6 +72,7 @@ import {
   turnedBy,
   validateModel,
   type When,
+  weekday,
   whenStartDay,
   withSchema,
 } from "@boni/calendar";
@@ -995,6 +996,29 @@ export const useApp = create<AppState>((set, get) => {
     return true;
   };
 
+  /** The days an event's rule gives, whenever it ends; "" with no rule. */
+  const daysOf = ({ recurrence: r, when }: CalEvent): string => {
+    if (!r) return "";
+    const week = r.freq === "weekly" ? [...(r.byWeekday ?? [weekday(whenStartDay(when))])] : [];
+    return JSON.stringify([r.freq, r.interval, week.sort(), r.offset ?? 0]);
+  };
+  /**
+   * A series that ended, or ends sooner: how many of its events went, with «Deshacer», as a deletion says it (task 258).
+   * Nothing when it falls on other days now, in the same event or in new ones: the calendar shows them.
+   */
+  const sayEnded = (before: readonly CalEvent[], changed: boolean) => {
+    const was = own(before);
+    const now = own(get().data.events);
+    const ids = new Set(was.map((e) => e.id));
+    const rules = new Map(was.map((e) => [e.id, daysOf(e)]));
+    const moved = (e: CalEvent) =>
+      !!e.recurrence && !!rules.get(e.id) && rules.get(e.id) !== daysOf(e);
+    if (!changed || now.some((e) => !ids.has(e.id) || moved(e))) return;
+    const n = eventsLost(was, now);
+    if (n === null) get().showToast("series.deletedSeveral", true);
+    else if (n > 0) get().showToast(n > 1 ? "events.deleted" : "event.deleted", true, { n });
+  };
+
   const aliasOf = (id: string) => aliases.get(id);
   /** The last of `steps` that still changes something, taken back; `left`: the ones before it. */
   const lastBack = (steps: Step[]) => {
@@ -1736,13 +1760,14 @@ export const useApp = create<AppState>((set, get) => {
       const now = nowMs();
       const was = s.data.events.find((e) => e.id === id);
       const kept = rule && was ? ruleFrom(was, rule, s.settings.tz) : rule;
-      commit(
+      const changed = commit(
         setSeriesRuleOn(s.data.events, id, kept, newSeriesId(now), {
           newId: () => newEventId(now),
           now,
           today: s.today(),
         }),
       );
+      sayEnded(s.data.events, changed);
     },
 
     extendSeries: () => {
@@ -2218,7 +2243,12 @@ export const useApp = create<AppState>((set, get) => {
         return get().setSeriesRule(first.id, patch.recurrence ?? null);
       }
       // Changing the repetition rule itself always applies to the whole series.
-      if ("recurrence" in patch) return get().updateEvents(ids, patch, "all");
+      if ("recurrence" in patch) {
+        const { events } = get().data;
+        const { past } = get();
+        get().updateEvents(ids, patch, "all");
+        return sayEnded(events, get().past !== past);
+      }
       const half = { ids, patch: first ? typedIn(first, patch) : patch };
       get().askScope(
         ids,
