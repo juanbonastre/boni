@@ -10,6 +10,7 @@ import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, errorText, useStore } from "../store.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { ServerMeasures } from "./ServerMeasures.tsx";
 import { Disclosure, Loading } from "./SettingsModal.tsx";
 
 const OFTEN = 3000;
@@ -100,7 +101,14 @@ export function ServerUpdate() {
   }, [watching]);
 
   if (!view) return failed ? <LoadFailed failed={failed} again={read} /> : <Loading />;
-  if (!view.on) return <p className="muted small setting-note">{t("server.off")}</p>;
+  const measures = view.measures && <ServerMeasures />;
+  if (!view.on)
+    return (
+      <>
+        <p className="muted small setting-note">{t("server.off")}</p>
+        {measures}
+      </>
+    );
 
   const say = (e: unknown) =>
     setError(
@@ -269,6 +277,7 @@ export function ServerUpdate() {
         </>
       )}
       {!release && wrong}
+      {measures}
     </>
   );
 }

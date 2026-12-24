@@ -16,11 +16,11 @@ export const CUT_SHOWN_FOR = 10_000;
 /**
  * Requests that are long by nature and say so where they were asked: a turn of the conversation and anything that
  * runs a plan or a model (a page's button, a flow or an automation run or tried, the mailbox's check, review and
- * reread, the models' evaluation), and any request that carries `live` (its steps arrive as they happen). Their own
- * place shows what they do («Comprobando…», the live steps), so «Servidor lento» would be false for them.
+ * reread, the models' evaluation), the server's measures (another thread reads the whole store), and any request that
+ * carries `live` (its steps arrive as they happen). Their own place shows what they do («Comprobando…», the live steps), so «Servidor lento» would be false for them.
  */
 const LONG_WORK =
-  /^api\/(agent\/(turn|answer|confirm|decline|press|flows\/[^/]+\/(test|run)|automations\/[^/]+\/(run|try|test)|automations\/[^/]+\/runs\/[^/]+\/answer|models\/list\/evaluate)|mail\/(check|reread|review|propose))(\?|$)/;
+  /^api\/(agent\/(turn|answer|confirm|decline|press|flows\/[^/]+\/(test|run)|automations\/[^/]+\/(run|try|test)|automations\/[^/]+\/runs\/[^/]+\/answer|models\/list\/evaluate)|mail\/(check|reread|review|propose)|data\/server\/measures)(\?|$)/;
 
 /** Whether a request should answer in seconds, so that taking longer means the server is slow. */
 export function quick(path: string, body?: unknown): boolean {

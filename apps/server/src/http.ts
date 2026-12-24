@@ -95,6 +95,8 @@ import { inboxContext } from "./inboxCard.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
+import { measuresView } from "./measures.ts";
+import { ServerMeasures } from "./measuring.ts";
 import { changeMemory, forgetMemory, memoriesView } from "./memories.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import {
@@ -125,7 +127,7 @@ import {
   TooLarge,
   tokenOf,
 } from "./reply.ts";
-import { allowed, type Listener, ROUTES, routeOf } from "./routes.ts";
+import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -220,6 +222,8 @@ export interface ServerOptions {
   trustedProxies?: ReadonlySet<string>;
   /** The server's own update (update.ts); off when missing. */
   update?: ServerUpdate;
+  /** The server's own measures (measuring.ts); without it, over `agent`'s stores and with nothing kept of slowness. */
+  measures?: ServerMeasures;
 }
 
 export interface App {
@@ -349,6 +353,18 @@ export function makeApp(opts: ServerOptions): App {
   const boniRoot = opts.boniWebDir ? resolve(opts.boniWebDir) : null;
 
   const tz = opts.tz ?? "Europe/Madrid";
+  const measures =
+    opts.measures ?? (opts.agent?.hasData ? new ServerMeasures(opts.agent) : undefined);
+  /** What each answer waited for another thread to measure (ms): it is not the server being slow. */
+  const waited = new WeakMap<ServerResponse, number>();
+  const measured = async (from: ServerMeasures, account: number, res: ServerResponse) => {
+    const t0 = performance.now();
+    try {
+      return await from.of(account);
+    } finally {
+      waited.set(res, (waited.get(res) ?? 0) + performance.now() - t0);
+    }
+  };
   if (opts.agent) {
     // Task 51: the inbox crosses each proposal with the account's external calendars, and a card accepted with
     // «Enlazar» needs the field its record keeps the link in (the calendar's, made if missing).
@@ -791,6 +807,10 @@ export function makeApp(opts: ServerOptions): App {
         (opts.agent as AgentHost).tz,
         opts.actions,
         opts.update,
+        measures && {
+          store: () => measured(measures, s.user.id, res),
+          slow: () => measures.slow(),
+        },
       );
       if (out === null) {
         res.writeHead(202, { ...CORS, ...SAFE });
@@ -805,7 +825,19 @@ export function makeApp(opts: ServerOptions): App {
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const update = opts.update ?? new ServerUpdate(null);
       try {
-        if (route === "GET /api/data/server") return send(res, 200, update.view());
+        // `measures`: this server knows how to measure itself (an app newer than its server asks nothing it cannot say).
+        if (route === "GET /api/data/server")
+          return send(res, 200, { ...update.view(), measures: !!measures });
+        if (route === "GET /api/data/server/measures") {
+          if (!measures || !opts.agent) return send(res, 503, { error: "no-store" });
+          const m = await measured(measures, s.user.id, res);
+          const types = opts.agent.store(s.user.id).schema().types;
+          return send(
+            res,
+            200,
+            measuresView(m, measures.slow(), (t) => types[t]?.name ?? t),
+          );
+        }
         if (route === "POST /api/data/server/look") {
           await update.look();
           return send(res, 200, {});
@@ -1876,15 +1908,18 @@ export function makeApp(opts: ServerOptions): App {
       for (const t of timers) clearInterval(t);
       for (const c of storeCalendars.values()) c.close();
       storeCalendars.clear();
+      void measures?.close();
     },
     handler: (listener) => (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");
       // How long each API request took, counted by its route when slow (perf.ts: the minute's line in the log).
       if (url.pathname.startsWith("/api/")) {
         const t0 = performance.now();
-        res.on("finish", () =>
-          noteRequest(routeOf(req.method, url.pathname, routes).route, performance.now() - t0),
-        );
+        res.on("finish", () => {
+          // A path that is no route may be anyone's words: it is not counted, as its name would be kept and told.
+          const route = knownRoute(req.method, url.pathname, routes);
+          if (route) noteRequest(route, performance.now() - t0 - (waited.get(res) ?? 0));
+        });
       }
       const handle =
         url.pathname.startsWith("/api/") || url.pathname === "/healthz"

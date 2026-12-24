@@ -285,13 +285,13 @@ interface Row {
 export function openFiles(
   db: DatabaseSync,
   dir: string | null,
-  o: { now: () => number; mode?: FilesMode },
+  o: { now: () => number; mode?: FilesMode; readOnly?: boolean },
 ): FileStore {
   const now = o.now;
   const mode: FilesMode = o.mode ?? "disk";
   const own = dir === null;
   const root = dir ?? mkdtempSync(join(tmpdir(), "boni-files-"));
-  ensureDir(root);
+  if (!o.readOnly) ensureDir(root);
   const at = (sha256: string) => pathIn(root, sha256);
 
   const phaseQ = db.prepare("SELECT v FROM file_store WHERE k = 'phase'");
@@ -368,19 +368,22 @@ export function openFiles(
 
   // What a stop left: upload parts and temporary files a day old (never a younger one: another connection, the CLI
   // while the server runs, may be mid-upload), and a sweep's removal cut before its commit (its file goes back).
-  db.prepare("DELETE FROM file_parts WHERE sha256 LIKE 'up-%' AND sha256 < ?").run(
-    uploadId(now() - STALE_MS, ""),
-  );
-  for (const sub of ["tmp", "trash"]) {
-    const d = join(root, sub);
-    if (!existsSync(d)) continue;
-    for (const name of readdirSync(d)) {
-      const p = join(d, name);
-      if (sub === "trash" && SHA256.test(name) && row(name) && !existsSync(at(name))) {
-        ensureDir(dirname(at(name)));
-        renameSync(p, at(name));
-      } else if (sub === "trash" || statSync(p).mtimeMs < now() - STALE_MS)
-        rmSync(p, { force: true });
+  // A connection that only reads leaves it to the one that writes.
+  if (!o.readOnly) {
+    db.prepare("DELETE FROM file_parts WHERE sha256 LIKE 'up-%' AND sha256 < ?").run(
+      uploadId(now() - STALE_MS, ""),
+    );
+    for (const sub of ["tmp", "trash"]) {
+      const d = join(root, sub);
+      if (!existsSync(d)) continue;
+      for (const name of readdirSync(d)) {
+        const p = join(d, name);
+        if (sub === "trash" && SHA256.test(name) && row(name) && !existsSync(at(name))) {
+          ensureDir(dirname(at(name)));
+          renameSync(p, at(name));
+        } else if (sub === "trash" || statSync(p).mtimeMs < now() - STALE_MS)
+          rmSync(p, { force: true });
+      }
     }
   }
 

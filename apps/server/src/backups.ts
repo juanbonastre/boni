@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { wrappedKeysIn } from "@boni/identity";
 import { pruneBackupFiles, type UserStore, wrappedKeyProvider } from "@boni/store";
 import type { Db } from "./db.ts";
+import { timed } from "./perf.ts";
 
 /**
  * Copies of the server's database (phase 6; system.db since the single account): accounts, devices,
@@ -72,7 +73,7 @@ export function backupStoresNow(
     const file = join(dir, `user-${a}-${day}.db.sealed`);
     const files = join(dir, `user-${a}-files`);
     if (!existsSync(file)) {
-      const f = o.store(a).backupTo(file, key, files);
+      const f = timed("the daily copy", 1000, () => o.store(a).backupTo(file, key, files));
       made.push(
         `${file} (files: ${f.files}, ${f.added} new${f.missing ? `, ${f.missing} missing` : ""})`,
       );

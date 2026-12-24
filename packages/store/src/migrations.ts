@@ -585,9 +585,14 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   },
 ];
 
+const versionOf = (db: DatabaseSync): number =>
+  (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+
+/** Whether the database is at this code's version: neither older nor newer. */
+export const migrated = (db: DatabaseSync): boolean => versionOf(db) === MIGRATIONS.length;
+
 export function migrate(db: DatabaseSync): void {
-  const version = (db.prepare("PRAGMA user_version").get() as { user_version: number })
-    .user_version;
+  const version = versionOf(db);
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.exec("BEGIN");
     try {

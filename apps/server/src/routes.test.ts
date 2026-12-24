@@ -13,7 +13,7 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
-import { allowed, ROUTES, routeOf } from "./routes.ts";
+import { allowed, knownRoute, ROUTES, routeOf } from "./routes.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
 
 /** The two entries of the server (routes.ts): the whole API on the tailnet, the allow-list in public. */
@@ -164,6 +164,10 @@ describe("A-03 · the server's two entries", () => {
     expect(routeOf("GET", "/api/v1/charts/a/b/data").route).toBe("GET /api/v1/charts/a/b/data");
     expect(allowed("GET /api/v1/charts/:id", "public")).toBe(false);
     expect(allowed("GET constructor", "public")).toBe(false);
+    // What is counted as slow is kept and told (A-56): a path that is no route may be anyone's words.
+    expect(knownRoute("GET", "/api/v1/charts/gasto%20mes")).toBe("GET /api/v1/charts/:id");
+    expect(knownRoute("GET", "/api/una nota inventada")).toBeNull();
+    expect(knownRoute("GET", "constructor")).toBeNull();
   });
 
   it("serves the calendar's routes and the web app on both, as today", async () => {

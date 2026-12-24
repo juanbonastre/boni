@@ -62,6 +62,7 @@ import { MAX_RUNS, runFacts } from "./flowActions.ts";
 import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
 import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
+import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
 import { storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
@@ -70,6 +71,7 @@ import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
 import { undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
+import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
 
 /**
@@ -119,6 +121,13 @@ interface Ctx {
   actions?: ToolRegistry;
   /** This server's own update (update.ts, A-51); none: this server is not updated so. */
   update?: ServerUpdate;
+  /** This server's own measures (measuring.ts); none: there is no store on disk to measure. */
+  measures?: McpMeasures;
+}
+/** The account's measures and what was slow these days, as measuring.ts gives them. */
+export interface McpMeasures {
+  store: () => Promise<StoreMeasures>;
+  slow: () => SlowView | null;
 }
 /** Tries a saved flow dry with its form's values (`said`: whose they are); the route's status and answer. */
 export type FlowTry = (
@@ -475,6 +484,7 @@ const READS = new Set([
   "inbox",
   "recent_changes",
   "server_status",
+  "server_measures",
   "extensions_describe",
   "flows_test",
   "flows_runs",
@@ -1868,6 +1878,39 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: "server_measures",
+    notAction:
+      "this server's own measures (A-56): counts, sizes and codes of its code, none of the owner's texts, and of a collection only what a model may see whole",
+    description:
+      "How this Boni server is doing, measured now without stopping it (it may take some seconds): `size`, what takes the space, in bytes (each collection open to models with its records and their history, the models' calls, the audit, the runs' plans, and `rest`: files, indexes, the search, free pages and any collection that is not listed); `turns`, how many of the conversation's turns of the last days would run on the new engine and how many still on the old one, by reason and by what it was (`buttons` are counted apart); `slow`, what went over its time on each of the last days since `since` (a day that is not there had nothing slow): `work`, requests by route over 1000 ms, a commit over 250 ms, the daily copy over 1000 ms (it keeps everyone waiting for as long as it takes) and `wal checkpoint` over 250 ms (`beside`: on another thread, nobody waits), and `held`, the server's code that kept everyone waiting over 500 ms in a minute (`unknown`: not known by what), each with how often, the worst time in ms and the last instant; null: this server does not keep it. `took`: how long measuring took, in ms.",
+    inputSchema: obj({}),
+    async call(c) {
+      if (!c.measures) throw new ToolFail("this server keeps no store on disk to measure");
+      const m = await c.measures.store();
+      // Read after waiting: a collection closed meanwhile is not said either.
+      const seen = new Map(
+        view(c)
+          .types()
+          .filter((t) => view(c).level(t.id) === "visible")
+          .map((t) => [t.id, t.name]),
+      );
+      const v = modelMeasures(m, c.measures.slow(), (t) => seen.get(t) ?? null);
+      const said = ({ last, ...s }: Slow) => ({ ...s, last: new Date(last).toISOString() });
+      return {
+        ...v,
+        at: new Date(v.at).toISOString(),
+        slow: v.slow && {
+          since: new Date(v.slow.since).toISOString(),
+          days: v.slow.days.map((d) => ({
+            day: d.day,
+            work: d.work.map(said),
+            held: d.held.map(said),
+          })),
+        },
+      };
+    },
+  },
+  {
     name: "server_update",
     notAction:
       "this server's own update (A-51): the machine's, none of the owner's data; its permission is the owner's one-time code, which only his machine can check",
@@ -2056,6 +2099,7 @@ export async function mcpAnswer(
   tz = "Europe/Madrid",
   actions?: ToolRegistry,
   update?: ServerUpdate,
+  measures?: McpMeasures,
 ): Promise<unknown | null> {
   const c: Ctx = {
     ...(actions ? { actions } : {}),
@@ -2070,6 +2114,7 @@ export async function mcpAnswer(
     mailAccount,
     ...(tryFlow ? { tryFlow } : {}),
     ...(update ? { update } : {}),
+    ...(measures ? { measures } : {}),
   };
   if (Array.isArray(body)) {
     const out: unknown[] = [];

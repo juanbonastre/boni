@@ -4722,7 +4722,8 @@ Flow» (1977).
   nombre de la acción, lo que el traductor no dijo: los códigos de `untranslated`). Solo cuentas y códigos del
   código de Boni: ningún texto, ningún nombre de colección ni de campo (D-14, y lo que ya cumple `diagnose`). Lee
   los planes de uno en uno, sin cargarlos todos, y se mide con un año de turnos (A-15). Con esa cuenta se decide
-  qué formas raras se mueven (la pregunta B) y se sabe cuándo ya no queda nada (AU-266).
+  qué formas raras se mueven (la pregunta B) y se sabe cuándo ya no queda nada (AU-266). La misma cuenta se ve en
+  Ajustes → Servidor y la da `server_measures` (A-56).
 - **AU-257** (F16, hecho) · La fila de un turno es la nota como la veía el planificador. En el documento de un
   turno, lo que da una lectura de una colección es, por fila, lo que daba el motor de antes (`entityVal`,
   `packages/agent/src/tools.ts`): su id, su tipo, cada campo visible por el nombre que ve el planificador

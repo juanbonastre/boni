@@ -15,8 +15,8 @@ import type { Lang } from "./i18n.ts";
  */
 
 /**
- * How long a request may take: a turn of the agent's conversation runs plans and model calls (minutes at worst);
- * anything else answers in seconds. Cut sooner, a slow answer looked like "no connection" (decided 2026-10-23).
+ * How long a request may take: a turn of the agent's conversation runs plans and model calls (minutes at worst), and
+ * the server's measures read the whole store; anything else answers in seconds. Cut sooner, a slow answer looked like "no connection" (decided 2026-10-23).
  * The same in apps/boni-desktop/paths.cjs and apps/boni-android's Net.kt.
  */
 /**
@@ -29,7 +29,9 @@ export const PHONE_QUERY = "(max-width: 639px), (max-device-height: 500px) and (
 export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
 
 export const requestTimeout = (path: string) =>
-  /^api\/agent\/(turn|answer|confirm|decline)$/.test(path) ? 180_000 : 30_000;
+  /^api\/(agent\/(turn|answer|confirm|decline)|data\/server\/measures)$/.test(path)
+    ? 180_000
+    : 30_000;
 
 export type Theme = "system" | "dark" | "light";
 

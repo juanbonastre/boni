@@ -1477,6 +1477,27 @@ describe("two processes on one store", () => {
     expect(store.get(e.entity.id)?.entity.values.f_titulo).toBe("Espera");
     await worker.terminate();
   });
+
+  it("a connection opened only to read sees what the other writes and can write nothing, nor make or migrate a store (A-56)", () => {
+    const { store, dir } = fresh();
+    const path = join(dir, "boni.db");
+    const reader = openUserStore(path, { readOnly: true });
+    const e = store.create("t_libro", { f_titulo: { value: "Leído", label: OWNER } }, me);
+    expect(reader.get(e.entity.id)?.entity.values.f_titulo).toBe("Leído");
+    const write = () => reader.create("t_libro", { f_titulo: { value: "No", label: OWNER } }, me);
+    expect(write).toThrow(/readonly/);
+    // The kept sums are read as they are: what is not counted yet waits for who writes.
+    expect(reader.audit.storage().types).toHaveLength(1);
+    store.audit.storageCatchUp(Number.POSITIVE_INFINITY);
+    expect(reader.audit.storage()).toEqual(store.audit.storage());
+    reader.close();
+    expect(() => openUserStore(join(dir, "none.db"), { readOnly: true })).toThrow();
+    expect(existsSync(join(dir, "none.db"))).toBe(false);
+    const db = new DatabaseSync(path);
+    db.exec("PRAGMA user_version = 1");
+    db.close();
+    expect(() => openUserStore(path, { readOnly: true })).toThrow(/another version/);
+  });
 });
 
 describe("collections as classes (docs/clases.md; D-11, D-12, A-06)", () => {
