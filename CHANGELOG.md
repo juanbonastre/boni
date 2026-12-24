@@ -7,6 +7,112 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (sixty-sixth) — server 0.8.142 · Boni desktop 0.4.107 · Boni Android
+
+What it brings is, above all, automations shared, installed and taken away as a package; notes and pages that lose nothing
+of what is written without connection or in two places; and an assistant that learns nothing, by trying automations, of
+what is closed to it.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day. «Paquetes»
+  needs the server and Boni's app of this release together.
+- **It goes straight over 0.8.136 (release 60), 0.8.140 (release 64) or 0.8.141 (release 65)**, and nothing in between has
+  to be installed first. From release 65, Boni Calendar does not change: its desktop 0.8.36 and its Android 0.1.209 stay.
+- **Whoever has release 65 does well to install this one soon**: there, typing in a note opened again while its last save has
+  no answer yet can, rarely, lose what was typed; the note's «Historial» keeps it.
+- What waits until the server and every app are updated, also those of a computer or a phone used little: «Al cambiar», «Al
+  abrir», the blocks fed by an automation, the names given to tables, «Paquetes», and of the automations' steps «Llamar
+  automatización», «Esperar», «Por tandas», «Falla una automatización», «Cuando cambia una colección», «Al subir un
+  archivo», «El asistente» and «Funciones». An app or a server before release 62 shows a page with them empty, and what is
+  written in it there replaces the page.
+- Coming from 0.8.136, one thing to look at before the server, in the automations already published: a field set as «Fijo»
+  and left blank under «Modificar» or «Crear o modificar», when the field is not a text. In 0.8.136 it fails and changes
+  nothing; from 0.8.137 it **empties that field** in each row it modifies. If the blank was an oversight, write the value or
+  take the field out, and publish, before updating.
+- The server, 0.8.142. It replaces any from 0.8.133. From «Ajustes → Servidor», also on the phone, or by asking an assistant
+  for it, with the owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+  Over 0.8.136 it takes about 65 MB more of memory.
+- **Coming from 0.8.139 or before, the first start moves the history to its new form, by itself**, with free disk for
+  twice the store; without it, or if the day's copy is being made just then, the server works the same and tries again
+  every hour. First it copies the whole store, and while it copies the apps get no answer: seconds on a fast disk, some
+  minutes on a slow one. Then it converts and compares while it answers. Until that ends, best not to restart it; if it
+  is cut, it goes on where it was. Coming from 0.8.140 or 0.8.141 that is done already, and it starts as any other day.
+- **Seven days after that move, at night, the old form of the history is emptied** (decided 2026-12-24), after another copy
+  of the store; the next restart after that makes the store smaller. Until then it takes up to half as much again. The seven
+  days count from the first start with 0.8.140 or later: installing this one over those does not start them again.
+- **Going back to 0.8.139 or before, 0.8.136 included, is possible until that night, and not after it.** Once emptied they
+  show the rows without their history and cannot save anything: what is left is the copy made just before, kept 30 days,
+  without what was written since. **Going back to 0.8.140 or 0.8.141 is possible before and after that night**, but
+  0.8.141 makes no daily copy of the account, and its «Comprobar registro» gives an error, until this one is back. What a
+  package installed stays in any of them as it is, only without «Paquetes» to take it away.
+- Before going back to 0.8.140 or before, with this release still running: turn off the automations that start with «Cuando
+  cambia una colección» or «Al subir un archivo», unmark «El asistente» and take the functions out of those that call one,
+  also in those a package brought, and publish; and answer the «Dos valores a la vez» of the Bandeja.
+- Before going back to 0.8.139 or before, also: «Ninguna» in «Al cambiar» of each control and in «Al abrir» of each page
+  (only for 0.8.136), «Una colección» in the blocks fed by an automation, no name in the tables, and turn off the automations
+  with «Llamar automatización», «Esperar», «Por tandas» or «Falla una automatización», answering first what one of them asks.
+- An assistant's token made with `--scope` opens only `/api/mcp` from now on: a script that uses one on another route gets a
+  403 and needs a session of its own. One made without `--scope` still opens everything, so make an assistant's with one.
+- Automations converted from flows that were run by asking Boni need «El asistente» marked once, and published.
+- After the update, coming from 0.8.138 or before, mail lost in the last 30 days is read by itself, within the day's limits.
+- Boni desktop 0.4.107 and Boni Calendar's 0.8.36, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». An AppImage goes on being replaced by hand.
+- Boni Android 0.2.590 and Boni Calendar's 0.1.209, from main, through Obtainium, on the same day.
+
+Not verified: the apps on a real phone; a real model; a real mailbox; the owner's own store and disk, and so how long the
+copy at the first start takes there.
+
+What it brings:
+- «Paquetes», in the «⋯» of «Automatizaciones»: share automations as a file. «Crear paquete» takes the automations and
+  pages you choose with the collections and functions they need, never a row of yours, and shows what goes in it before you
+  save it. «Instalar paquete…» shows all it will do before doing it, and what it brings does nothing until you publish it.
+  «Quitar» takes it away, with «Deshacer», except what something else of yours uses, which stays and is named.
+- An automation can go in a package as a template: «Nueva» offers it while the package is installed.
+- Ajustes → Extensiones is gone: the mail's switch, what was proposed and going back to a version are in «Paquetes» too.
+  On the map, «Por paquete» groups the mail as «De Correo», its automations included, and each installed package.
+- Not yet: updating an installed package (installing it again makes another copy, and it says so), and the
+  reconciliation as a package.
+- **Notes and pages were tried until they broke** (task 267): hundreds of invented lives of three windows and the
+  assistant writing the same notes and pages, with the connection coming and going, answers lost and the app closed in the
+  middle. What it found is put right:
+  - Opening again the note you are writing, on a slow connection, no longer loses what you type meanwhile.
+  - When the assistant adds something at the end of a note while you are writing its last paragraph, that paragraph no
+    longer stays twice. Nor does one moved in one window and gone on with in another, nor what you wrote in a page whose
+    save got there without its answer.
+  - An open note shows what changed elsewhere as soon as the connection is back.
+  - With a server that does not answer, what you write is on the device after two seconds, not thirty.
+  - A browser with no room left to keep what you write offline says so, instead of saying that it is kept.
+- Deleting a conversation where an automation waits for an answer no longer hides its question: it goes to the Bandeja, and
+  the notice says so. The automation goes on waiting. Restored, the conversation shows how each one stands by then.
+- «Publicar» is stopped when a saved function that the automation calls changed since the screen was opened: it says which
+  one and shows the screen again, with what changes.
+- What an automation offers to choose from, read from a collection that is closed to the models while it waits, reaches no
+  model afterwards.
+- «Comprobar registro» says it when it could not be checked.
+- «Paquetes»: a package made to deceive is refused. One that names a collection or an automation it does not bring, passes
+  for a collection of Boni's, hides text in a name or nests without end is damaged, and nothing of it is installed. A
+  large one no longer stops the server for minutes: the limit of a file is now 1,000,000 characters.
+- «Instalar paquete…» also says what the buttons of each page change, and when an automation uses a «Acción de Boni».
+- «Crear paquete» leaves out the tests of your functions, and the senders and sample mails of a copy of «Leer correo», and
+  says so.
+- «Quitar» works when you put one of the package's collections inside another.
+- **What the AI may not see is no longer told by a test.** An assistant connected to Boni that tried an automation was told
+  how many rows each step gave, also of rows kept from the AI: by asking again and again it could work out what they
+  hold, even of a collection it does not see when one it sees points to it. Its tests and proposals now leave those rows
+  out. Yours, in the app, read everything as before.
+- **«Solo sabe que existe» says less to connected assistants.** They no longer find such a note by a filter, by its words or
+  by its title; they still see that it is there when they list the collection. Boni's own assistant works as before.
+- **A search by an assistant no longer comes back empty** when many notes it may not see match the same words.
+- **An extension an assistant proposes is tried without the rows the AI does not read.** The try that comes with the
+  proposal could answer the assistant with values of a collection left at «Solo sabe que existe». Now those rows are not
+  there for it, nor in what `extensions_run` tells it. An active extension still works on everything it is allowed.
+- **An assistant's token opens only the assistants' door.** A token made with `--scope` was held to it in Boni's tools for
+  assistants, but the server's other routes took it for one of your devices: they gave it every collection, private ones too.
+  Now it is good for the tools (`/api/mcp`) and nothing else. Boni, its apps and its scripts never used one elsewhere; a
+  script of yours that does now gets a 403 (`mcp-only`) and needs a session of its own.
+- A server gone back to, over a store that a newer one has opened, still makes the day's copy, and «Comprobar registro»
+  answers there. It holds from this release on: going back to 0.8.141 has neither.
+
 ## 2026-12-24 (sixty-fifth) — server 0.8.141 · Boni desktop 0.4.106 · Boni Calendar desktop 0.8.36 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, automations that start when a collection changes or a file is uploaded, and that the
