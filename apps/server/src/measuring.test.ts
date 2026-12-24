@@ -175,6 +175,8 @@ describe("A-56 · the server says its own measures", () => {
       ["audit", "calls", "collections", "rest", "runs", "total"].sort(),
     );
     expect(v.size.rest).toBeGreaterThan(400_000 + 123_457);
+    // Where the history's move is (docs/datos.md §6.2), in counts.
+    expect(v.history).toMatchObject({ phase: "facts", found: 0, bad: 0, stopped: false });
     expect(v.slow).toMatchObject({
       since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       days: [{ work: [{ name: "commit", last: expect.stringMatching(/Z$/) }] }],

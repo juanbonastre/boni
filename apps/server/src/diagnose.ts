@@ -84,6 +84,18 @@ export async function diagnose(
   out.push(
     `almacén ${mb(storage.total)} = registros ${mb(records)} + historial ${mb(history)} + ficheros ${mb(storage.files.bytes)} + llamadas ${mb(storage.modelCalls.bytes)} + auditoría ${mb(storage.audit.bytes)} + planes ${mb(plans.bytes)} + resto ${mb(storage.other - plans.bytes)} (índices, búsqueda, páginas libres); la base ${mb(storage.database)}`,
   );
+  // The history as facts (docs/datos.md §6.2) and, with his data, that any record remade from them is what it is (DT-10).
+  const h = store.history.status();
+  const facts = store.history.counts();
+  out.push(
+    `historial (${h.phase}): ${h.last} cambios, ${h.converted} en hechos, ${h.emptied} sin la forma antigua; ${facts.facts} hechos (${facts.whole} textos enteros), ${mb(facts.bytes)}; completados con lo encontrado ${h.found}; no cuadran ${h.bad.length ? h.bad.slice(0, 5).join("; ") : "ninguno"}`,
+  );
+  if (h.phase !== "ops" && h.phase !== "converting") {
+    const [all, ms] = time(() => store.history.compare());
+    out.push(
+      `  ${all.records} registros rehechos desde sus hechos en ${ms}: distintos ${all.different.length}${all.different.length ? ` (${all.different.slice(0, 5).join(", ")})` : ""}`,
+    );
+  }
   // Their gists, never their plans (task 173, A-49): every run of the account is counted here.
   const runs = store.journal.gistsIn(0, o.now + 1);
   const day = runs.filter((r) => r.started >= o.now - DAY);

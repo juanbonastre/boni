@@ -125,8 +125,23 @@ describe("the audit", () => {
 
   it("is out of reach of read queries", () => {
     const { s } = fresh();
-    for (const table of ["actions", "access", "entity_meta", "ops"])
+    for (const table of [
+      "actions",
+      "access",
+      "entity_meta",
+      "ops",
+      "facts",
+      "changes",
+      "fact_labels",
+    ])
       expect(() => s.readQuery(`SELECT * FROM ${table}`)).toThrow();
+    // Nor through a name a query gives them, or the labels' view.
+    for (const sql of [
+      "WITH field_prov AS (SELECT * FROM fact_labels) SELECT * FROM field_prov",
+      `WITH "field_prov"(a, b) /* x */ AS -- y
+        MATERIALIZED (SELECT * FROM fact_labels) SELECT * FROM field_prov`,
+    ])
+      expect(() => s.readQuery(sql)).toThrow("prohibited");
   });
 
   it("verifies both chains, and finds a row changed or removed by hand", () => {
@@ -137,10 +152,19 @@ describe("the audit", () => {
     s.audit.record({ at: clock, by: "mcp:x", tool: "mcp.read", decision: "allow", seen: [] });
     expect(s.audit.verify()).toEqual({ ok: true, ops: 3, actions: 2, broken: null });
     const db = new DatabaseSync(path);
-    db.exec("UPDATE ops SET after = replace(after, 'Dos', 'Tres') WHERE seq = 3");
-    expect(s.audit.verify()).toMatchObject({ ok: false, broken: "ops:3" });
-    db.exec("UPDATE ops SET after = replace(after, 'Tres', 'Dos') WHERE seq = 3");
-    expect(s.audit.verify().ok).toBe(true);
+    for (const [sql, back] of [
+      [
+        "facts SET value = '\"Tres\"' WHERE change = 3",
+        "facts SET value = '\"Dos\"' WHERE change = 3",
+      ],
+      ["changes SET version = 9 WHERE seq = 3", "changes SET version = 2 WHERE seq = 3"],
+      ["ops SET at = at + 1 WHERE seq = 3", "ops SET at = at - 1 WHERE seq = 3"],
+    ]) {
+      db.exec(`UPDATE ${sql}`);
+      expect(s.audit.verify()).toMatchObject({ ok: false, broken: "ops:3" });
+      db.exec(`UPDATE ${back}`);
+      expect(s.audit.verify().ok).toBe(true);
+    }
     db.exec("DELETE FROM actions WHERE seq = 1");
     expect(s.audit.verify()).toMatchObject({ ok: false, broken: "actions:2" });
     db.close();
@@ -576,8 +600,11 @@ describe("the storage figures (task 43)", () => {
         const history = Object.fromEntries(
           db
             .prepare(
-              `SELECT x.type AS type, sum(coalesce(octet_length(o.before), 0) + coalesce(octet_length(o.after), 0)) AS b
-               FROM ops o JOIN entities x ON x.id = o.target GROUP BY x.type`,
+              `SELECT x.type AS type, sum(h.b) AS b FROM (
+                 SELECT target AS id, coalesce(octet_length(before), 0) + coalesce(octet_length(after), 0) AS b FROM ops
+                 UNION ALL
+                 SELECT record, coalesce(octet_length(value), 0) + octet_length(record) + octet_length(field) FROM facts
+               ) h JOIN entities x ON x.id = h.id GROUP BY x.type`,
             )
             .all()
             .map((r) => [r.type, Number(r.b)]),

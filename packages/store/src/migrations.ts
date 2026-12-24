@@ -12,6 +12,7 @@ import {
   automationsVersionsMigration,
 } from "./automations.ts";
 import { conversionsMigration, conversionsWasOn } from "./conversions.ts";
+import { historyMigration } from "./history.ts";
 import { gistSql } from "./journal.ts";
 import { pageShownMigration } from "./pageShown.ts";
 
@@ -586,6 +587,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   },
   // What automations show in his pages' blocks, and the button of a page a run was started by (task 087, F17).
   pageShownMigration,
+  // The history as facts (docs/datos.md §4.3, phase D2): the tables only; the store moves its own while it serves.
+  historyMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

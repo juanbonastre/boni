@@ -49,6 +49,15 @@ describe("diagnose (cli.ts diagnose <name>)", () => {
     expect(lines[1]).toMatch(
       /^lo que más ocupa: .*planes de las ejecuciones [\d.]+ MB \(\d+ ejecuciones\)/,
     );
+    // Its history as facts, and every record remade from them the same (DT-10).
+    expect(lines.find((l) => l.startsWith("historial"))).toMatch(
+      /^historial \(facts\): (\d+) cambios, \1 en hechos, .*; no cuadran ninguno$/,
+    );
+    expect(
+      lines.some((l) =>
+        /^ {2}\d+ registros rehechos desde sus hechos en \d+ ms: distintos 0$/.test(l),
+      ),
+    ).toBe(true);
     // What the files weigh, and every part of the store adding up to it (DT-06).
     expect(
       lines.some((l) =>

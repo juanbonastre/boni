@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { History } from "./history.ts";
 
 /**
  * The audit (decided 2026-10-24): what everyone did and saw, models above all, structured and verifiable. Three
@@ -260,6 +261,8 @@ export interface PurgeNote {
   gone: { n: number; digest: string };
   /** By operation, what it says since. */
   edited?: Record<string, string>;
+  /** And what its facts are since (history.ts), by their digest. */
+  facts?: Record<string, string>;
 }
 /** An operation as it is now, whatever its hash was made of. */
 export const editedDigest = (r: Record<string, unknown>): string =>
@@ -335,6 +338,7 @@ export function auditWriter(db: DatabaseSync) {
 export function openAudit(
   db: DatabaseSync,
   tx: <T>(fn: () => T) => T,
+  history: Pick<History, "broken" | "emptiedUpTo">,
   /** Opened only to read (`StoreOptions.readOnly`): the kept sums are not caught up, who writes does it. */
   readOnly = false,
 ): Audit {
@@ -409,6 +413,15 @@ export function openAudit(
        coalesce(sum(coalesce(octet_length(before), 0) + coalesce(octet_length(after), 0)), 0) AS b
      FROM ops WHERE seq > ? AND seq <= ? GROUP BY target`,
   );
+  const factsSlice = db.prepare(
+    `SELECT record, count(*) AS n,
+       sum(coalesce(octet_length(value), 0) + octet_length(record) + octet_length(field)) AS b
+     FROM facts WHERE change > ? AND change <= ? GROUP BY record`,
+  );
+  // Up to where the facts are chained: what a collection's change left may still be told later before that.
+  const lastFact = db.prepare(
+    "SELECT coalesce(max(seq), 0) AS n FROM changes WHERE hash IS NOT NULL",
+  );
   const lastAction = db.prepare("SELECT coalesce(max(seq), 0) AS n FROM actions");
   const summed = (sql: string) => {
     const q = db.prepare(sql);
@@ -436,6 +449,20 @@ export function openAudit(
         for (const r of opsSlice.all(lo, hi) as { target: string; n: number; b: number }[]) {
           rows += Number(r.n);
           addHistory.run(r.target, Number(r.b));
+        }
+        return { rows, bytes: 0 };
+      },
+    },
+    {
+      // A record's history is its facts (docs/datos.md DT-08); while the form of before is there too, both weigh.
+      part: "facts",
+      step: 1000,
+      last: () => Number((lastFact.get() as { n: number }).n),
+      count: (lo, hi) => {
+        let rows = 0;
+        for (const r of factsSlice.all(lo, hi) as { record: string; n: number; b: number }[]) {
+          rows += Number(r.n);
+          addHistory.run(r.record, Number(r.b));
         }
         return { rows, bytes: 0 };
       },
@@ -924,18 +951,23 @@ export function openAudit(
       // What was deleted for good since (`UserStore.purge`): its operations and the collections' it emptied.
       const purged = new Map<string, number>();
       const edited = new Map<string, string>();
+      const facts = new Map<string, string>();
       for (const r of db
         .prepare("SELECT seq, target, after FROM ops WHERE kind = 'purge' ORDER BY seq")
         .all() as { seq: number; target: string; after: string }[]) {
         purged.set(r.target, r.seq);
-        for (const [seq, now] of Object.entries((p(r.after) as PurgeNote | null)?.edited ?? {}))
-          edited.set(seq, now);
+        const note = p(r.after) as PurgeNote | null;
+        for (const [seq, now] of Object.entries(note?.edited ?? {})) edited.set(seq, now);
+        for (const [seq, now] of Object.entries(note?.facts ?? {})) facts.set(seq, now);
       }
       const earlier = db.prepare("SELECT * FROM ops WHERE target = ? AND seq < ? ORDER BY seq");
+      const upto = history.emptiedUpTo();
       const asLeft = (r: Record<string, unknown>) =>
         r.kind === "schema"
           ? edited.get(String(r.seq)) === editedDigest(r)
-          : emptied(r) && Number(r.seq) < (purged.get(r.target as string) ?? 0);
+          : // Deleted for good, or emptied once its facts were compared with it (§6.2): their chain says the rest.
+            emptied(r) &&
+            (Number(r.seq) <= upto || Number(r.seq) < (purged.get(r.target as string) ?? 0));
       // Operations from before the chain (migration 10 chained them all, so none is left without a hash).
       for (const r of db.prepare("SELECT * FROM ops ORDER BY seq").iterate() as Iterable<
         Record<string, unknown>
@@ -954,6 +986,8 @@ export function openAudit(
         prev = r.hash as string;
         ops++;
       }
+      const broken = history.broken(purged, facts);
+      if (broken) return { ok: false, ops, actions: 0, broken };
       prev = "";
       let actions = 0;
       for (const r of db.prepare("SELECT * FROM actions ORDER BY seq").iterate() as Iterable<

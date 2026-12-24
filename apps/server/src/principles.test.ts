@@ -140,17 +140,31 @@ describe("principles (docs/principios.md)", () => {
       .filter((f) =>
         ((text: string) =>
           // Deleted, replaced, or a text emptied in place (only the hash chain is ever written after the fact).
-          /\b(DELETE\s+FROM|DROP\s+TABLE|REPLACE\s+INTO)\s+(ops|actions|access|model_calls)\b/i.test(
+          /\b(DELETE\s+FROM|DROP\s+TABLE|REPLACE\s+INTO)\s+(ops|changes|facts|actions|access|model_calls)\b/i.test(
             text,
           ) ||
-          /\bUPDATE\s+(ops|actions|access|model_calls)\s+SET\s+(?!hash\s*=\s*\?\s+WHERE)/i.test(
+          /\bUPDATE\s+(ops|changes|facts|actions|access|model_calls)\s+SET\s+(?!hash\s*=\s*\?\s+WHERE)/i.test(
             text,
           ))(
           // «Borrar para siempre» (D-73) empties its record's operations, and takes them out of the sum: purge.test.ts.
-          readFileSync(f, "utf8").replace(
-            /UPDATE ops SET (before = NULL, after = NULL, label = NULL WHERE target|before = \? WHERE seq) = \?/g,
-            "",
-          ),
+          // The move to facts (docs/datos.md §6.2) empties one by one what its facts say, and out of the sum too:
+          // history.test.ts; what a change's facts lack is written before their chain, and only then are they summed.
+          readFileSync(f, "utf8")
+            .replace(
+              /UPDATE ops SET (before = NULL, after = NULL, label = NULL WHERE (target|seq)|before = \? WHERE seq) = \?/g,
+              "",
+            )
+            .replace(
+              "UPDATE facts SET kind = ?, value = ? WHERE record = ? AND field = ? AND change = ?",
+              "",
+            )
+            .replace("UPDATE changes SET digest = ?, hash = ? WHERE seq = ?", "")
+            .replace("UPDATE changes SET digest = NULL, hash = NULL WHERE seq >= ?", "")
+            .replace(/DELETE FROM facts WHERE record = \?/g, "")
+            .replace(
+              "UPDATE changes SET gone = 1, label = NULL WHERE seq IN (SELECT seq FROM ops WHERE target = ? AND kind <> 'purge')",
+              "",
+            ),
         ),
       )
       .map((f) => f.slice(root.length + 1));
