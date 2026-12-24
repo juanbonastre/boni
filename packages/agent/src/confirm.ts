@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { domainToASCII } from "node:url";
-import type { ReadStore, RunAsks, ToolDef } from "./tools.ts";
+import type { ProposalWord, ReadStore, RunAsks, ToolDef } from "./tools.ts";
 import { deepLabel, type From, type Json, leaf, originsOf, plain, type Val } from "./values.ts";
 
 /**
@@ -27,6 +27,8 @@ export interface ConfirmRow {
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: the app words it, as its card in the Bandeja does. */
   asks?: RunAsks;
+  /** What the card of a proposal says of it now («Hecho», «Pasado»): the app words it. */
+  word?: ProposalWord;
 }
 export interface ConfirmView {
   tool: string;

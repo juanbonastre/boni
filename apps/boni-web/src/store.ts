@@ -157,6 +157,7 @@ import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.t
 import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
+import { forgetStarts } from "./core/once.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
@@ -2972,7 +2973,7 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "tool-busy") return t("agent.error.turnBusy");
   if (code === "tool-corrected") return t("agent.error.turnCorrected");
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
-  const undecided = /^tool-proposal-(stale|gone|by-hand|failed)$/.exec(code)?.[1];
+  const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);
   const some = /^tool-proposal-some-(\d+)$/.exec(code)?.[1];
   if (some)
@@ -4513,12 +4514,14 @@ export async function saveTurnAsAutomation(run: string, name: string): Promise<s
  * (what it makes arrives as proposals, read again once the queue is empty).
  */
 export function answerRequest(id: string, a: RequestAnswer) {
+  const run = get().requests.find((x) => x.id === id)?.run;
   return decide(id, "accept", async () => {
     try {
       const r = await agent.answerRequest(id, a);
       if (r.error) decideFailed(id, r.error);
       else {
         dropProposal(id);
+        if (run) heard(run);
         // Its work goes on after the answer came: what it proposes shows as it is made, not at the next minute.
         for (const ms of AFTER_ANSWER_MS) setTimeout(() => void loadInbox(), ms);
       }
@@ -4527,6 +4530,11 @@ export function answerRequest(id: string, a: RequestAnswer) {
     }
   });
 }
+/** Told each run whose question he answers in the Bandeja: what follows one to its end (automations/pagePress.ts). */
+let heard: (run: string) => void = () => {};
+export const whenAnswered = (f: typeof heard) => {
+  heard = f;
+};
 /** When the inbox is read again after an answer: a model may be asked before anything is proposed. */
 const AFTER_ANSWER_MS = [1500, 5000, 15_000] as const;
 /** Putting a question away unanswered: its work ends having done nothing more. */
@@ -5285,6 +5293,23 @@ export async function pageStored(id: string): Promise<boolean> {
   do await pageSaved(id);
   while (pageSaves.has(id));
   return !unsent.some((w) => w.id === id);
+}
+
+/** The saves of each row on their way, by row: each says whether the server took it. */
+const rowSaves = new Map<string, Set<Promise<boolean>>>();
+/**
+ * Whether the server has row `id` as it is here (task 258), once what was written in it has come back, its text too: what
+ * reads the row there waits for it, as `pageStored` for a page. False when something did not reach it or was refused.
+ */
+export async function rowStored(id: string): Promise<boolean> {
+  void flushRowBody();
+  let taken = true;
+  // The last one says it: a save whose answer was lost goes again within the next.
+  for (let going = rowSaves.get(id); going; going = rowSaves.get(id))
+    taken = (await Promise.all(going)).at(-1) ?? taken;
+  const s = get();
+  const kept = s.longNotes[id] !== undefined || s.held.some((h) => h.id === id);
+  return taken && !kept && !unsent.some((w) => w.id === id);
 }
 
 async function savePending(p: { id: string; patch: PagePatch }, w: UnsentWrite) {
@@ -9215,7 +9240,25 @@ const put = (w: UnsentWrite): Promise<unknown> =>
  * `fresh`: `w` is newer than what the list holds for its page or row (a write sent again is not). `merge`: it is not
  * in the list yet (a page's save puts it there as it is taken, `flushPage`).
  */
-async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown> {
+function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown> {
+  const sending = sendNow(w, fresh, merge);
+  if (w.kind === "row") {
+    const all = rowSaves.get(w.id) ?? new Set();
+    rowSaves.set(w.id, all);
+    const save = sending.then(
+      () => true,
+      () => false,
+    );
+    all.add(save);
+    void save.then(() => {
+      all.delete(save);
+      if (!all.size) rowSaves.delete(w.id);
+    });
+  }
+  return sending;
+}
+async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<unknown> {
+  if (fresh) forgetStarts();
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
   const kept = unsent.find((x) => x.path === w.path) ?? w;

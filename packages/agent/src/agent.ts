@@ -103,6 +103,7 @@ import {
   type Net,
   neutralize,
   type OriginReader,
+  type ProposalWord,
   queryLabel,
   readStore,
   type StepWords,
@@ -3531,10 +3532,14 @@ export class Agent {
       }
       const pending = this.o.origin?.pending() ?? [];
       const types = this.o.store.schema().types;
-      return (Array.isArray(ids) ? ids : [ids]).map((id, i) => {
+      const all: unknown[] = Array.isArray(ids) ? ids : [ids];
+      const words = this.o.origin?.wordsOf?.(all.map(String));
+      return all.map((id, i) => {
         const p = pending.find((x) => x.id === id);
         const def = p?.type ? types[p.type] : undefined;
         if (!p) return { ...r, arg: `${r.arg}.${i}`, value: String(id), marks: [] };
+        const word = words?.get(p.id) ?? null;
+        this.wordsSeen.set(p.id, word);
         return {
           arg: `${r.arg}.${i}`,
           role: r.role,
@@ -3546,17 +3551,29 @@ export class Agent {
           // Its day and time, as its card in the Bandeja says them: the app words the day.
           ...(p.day ? { when: { day: p.day, ...(p.start ? { start: p.start } : {}) } } : {}),
           ...(p.asks ? { asks: p.asks } : {}),
+          ...(word ? { word } : {}),
         };
       });
     });
     return { ...view, rows };
   }
 
+  /**
+   * The word each proposal's card had when a card of a turn last asked his yes to it: accepting checks it again, as the
+   * Bandeja's own button does (task 258).
+   */
+  private readonly wordsSeen = new Map<string, ProposalWord | null>();
+
   /** The owner's touch on the Bandeja (`inbox.accept`, `inbox.reject`): the same as its buttons, on his device. */
   private inboxDecider(): InboxDecider {
     const code = codeLabel("inbox");
     return {
       accept: async (id) => {
+        const seen = this.wordsSeen.get(id) ?? null;
+        const waits = this.o.store.journal.proposal(id)?.status === "pending";
+        if (waits && (this.o.origin?.wordsOf?.([id]).get(id) ?? null) !== seen)
+          return leaf({ proposal: id, run: null, error: "changed" satisfies Undecided }, code);
+        this.wordsSeen.delete(id);
         const r = await this.acceptProposal(id, "personal");
         // It asks for one more yes (a deletion), and this turn cannot show a second card for it: it waits again in the
         // Bandeja, where its own «Aceptar» asks it, instead of being lost as accepted.

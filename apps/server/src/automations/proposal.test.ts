@@ -30,7 +30,9 @@ import {
   docOf,
   folder,
   HAND,
+  MINUTE,
   made,
+  NOW,
   notes,
   OUTSIDE,
   OWNER,
@@ -106,10 +108,14 @@ async function atItsHour(
 }
 
 /** A real server's agent over account 1, its store seeded as his. */
-function server(plans: unknown[] = []) {
+function server(plans: unknown[] = [], now?: () => number) {
   const home = mkdtempSync(join(files.dir, "host-"));
   const planner = fakePlanner(plans);
-  const host = new AgentHost({ dataDir: home, providers: { planner, reader: planner } });
+  const host = new AgentHost({
+    dataDir: home,
+    providers: { planner, reader: planner },
+    ...(now ? { now } : {}),
+  });
   const s = host.store(1);
   seeded(s);
   return { host, s, agent: host.agent(1) };
@@ -1331,6 +1337,85 @@ describe("a run's proposal accepted by telling Boni (task 256)", () => {
       } finally {
         host.close();
       }
+    }
+  });
+
+  it("one whose time went by since its card was shown stays, saying that it changed; asked again it says so, and then his yes saves it (task 258)", async () => {
+    const plans: unknown[] = [];
+    let now = NOW;
+    const { host, s, agent } = server(plans, () => now);
+    try {
+      seed(
+        s,
+        [
+          {
+            key: "docencia",
+            name: "Docencia",
+            folder: "agenda/docencia/",
+            calendar: {
+              id: "docencia",
+              name: "Docencia",
+              folder: "agenda/docencia",
+              account: "Agenda",
+              color: "#60a5fa",
+              columns: [
+                { id: "title", name: "Título", type: "text" },
+                { id: "date", name: "Fecha", type: "date" },
+                { id: "startTime", name: "Hora de inicio", type: "time" },
+              ],
+              mapping: {
+                title: "title",
+                when: { kind: "split", date: "date", startTime: "startTime" },
+              },
+            },
+          },
+        ],
+        {},
+      );
+      const [id] = (
+        await agent.background({
+          version: 1,
+          steps: [
+            {
+              id: "c",
+              op: "call",
+              tool: "entities.create",
+              args: {
+                type: { lit: "docencia" },
+                values: {
+                  fn: "obj",
+                  args: [
+                    "title",
+                    "Tutoría de ejemplo",
+                    "date",
+                    "2026-11-17",
+                    "startTime",
+                    "09:02",
+                  ].map((x) => ({ lit: x })),
+                },
+              },
+            },
+          ],
+        })
+      ).proposals as [string];
+      plans.push(accepting(id), accepting(id));
+      const post = async (route: string, body: unknown) =>
+        (await routed(host, `POST /api/agent/${route}`, "", body)).json as unknown as TurnResult;
+      const turn = await post("turn", { text: "pulsa Aceptar" });
+      expect(rowsOf(turn)[0]?.word).toBeUndefined();
+      now += 3 * MINUTE;
+      expect(await post("confirm", yes(turn))).toMatchObject({
+        status: "stopped",
+        error: "tool-proposal-changed",
+        replies: [],
+      });
+      expect(s.journal.proposal(id)?.status).toBe("pending");
+      const again = await post("turn", { text: "pulsa Aceptar" });
+      expect(rowsOf(again)[0]).toMatchObject({ word: "past" });
+      expect((await post("confirm", yes(again))).status).toBe("done");
+      expect(s.journal.proposal(id)?.status).toBe("accepted");
+    } finally {
+      host.close();
     }
   });
 

@@ -2639,6 +2639,7 @@ export function CallRows({ view }: { view: ConfirmView }) {
                   {r.when.start ? `, ${r.when.start}` : ""}
                 </span>
               )}
+              {r.word && <span className="small"> · {t(`inbox.state.${r.word}`)}</span>}
             </div>
             <div className="confirm-prov muted small">{provenance(t, r.integrity, r.sources)}</div>
             <Marks marks={r.marks} />

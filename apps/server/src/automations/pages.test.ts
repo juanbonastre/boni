@@ -320,6 +320,36 @@ describe("a page's button starts an automation, and its result shows in the page
     });
   });
 
+  it("AU-111 · a press sent twice with the same word, its answer lost, is one run, and so is «Ejecutar»; a new word, or none, is another", async () => {
+    const { page, id } = await connected();
+    const press = async (once?: string) =>
+      (await call("POST", "/api/agent/press", { page, block: "b_calcular", once })).body.automation
+        .run as string;
+    const first = await press("e_01pulsado0000000000000");
+    expect(await press("e_01pulsado0000000000000")).toBe(first);
+    await settled(store());
+    // Also once it has ended: what he presses again is what he saw no answer to.
+    expect(await press("e_01pulsado0000000000000")).toBe(first);
+    const second = await press("e_01pulsado0000000000001");
+    const old = [await press(), await press()];
+    expect(new Set([first, second, ...old]).size).toBe(4);
+    const run = async (once: string, fields: unknown = { mes: null, categoria: null }) =>
+      (
+        await call("POST", `/api/agent/automations/${id}/run`, {
+          trigger: "s_inicio",
+          fields,
+          once,
+        })
+      ).body;
+    // A start that was refused is not kept: the same word starts it once it can.
+    expect((await run("e_01ejecutar000000000000", 7)).run).toBeUndefined();
+    const { run: started } = await run("e_01ejecutar000000000000");
+    expect((await run("e_01ejecutar000000000000")).run.id).toBe(started.id);
+    // A word that is not one is as none.
+    expect((await run("a b")).run.id).not.toBe((await run("a b")).run.id);
+    await settled(store());
+  });
+
   it("AU-131 · a control that holds nothing is everything, and one with nothing to show leaves the block empty", async () => {
     const { page, id } = await connected({ cat: null });
     await press(page);

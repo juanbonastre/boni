@@ -31,6 +31,7 @@ import {
   undoHand,
 } from "./audit.ts";
 import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
+import { onceOf } from "./automations/once.ts";
 import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
@@ -515,12 +516,13 @@ export function makeApp(opts: ServerOptions): App {
         return send(res, 403, { error: "personal-device-only" });
       const store = opts.agent.store(s.user.id);
       const id = params.id ?? "";
-      const automation = async (name: string, args: Record<string, unknown>) => {
+      const automation = async (name: string, args: Record<string, unknown>, once?: string) => {
         const r = await runAction(name, args, {
           store,
           trust: s.trust,
           device: s.device,
           zone: (opts.agent as AgentHost).tz,
+          ...(once ? { once } : {}),
           ...(opts.actions ? { registry: opts.actions } : {}),
         });
         if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
@@ -664,7 +666,8 @@ export function makeApp(opts: ServerOptions): App {
         // (decision 13). A run answers at once with its summary and goes on in the server (runs.ts).
         case "POST /api/agent/automations/:id/run": {
           const b = await bodyOf(req);
-          return automation("automations.run", { id, trigger: b.trigger, fields: b.fields });
+          const args = { id, trigger: b.trigger, fields: b.fields };
+          return automation("automations.run", args, onceOf(b.once));
         }
         case "POST /api/agent/automations/:id/runs/:run/retry": {
           const b = await bodyOf(req);

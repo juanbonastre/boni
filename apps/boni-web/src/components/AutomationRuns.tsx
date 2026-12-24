@@ -20,6 +20,7 @@ import {
   type TestGiven,
 } from "../automations/client.ts";
 import { saidNames } from "../automations/lost.ts";
+import { runAnswered } from "../automations/pagePress.ts";
 import { stoppedByLimit } from "../automations/publishing.ts";
 import { mergeRuns, runEditor, seenRun, treeLines } from "../automations/runs.ts";
 import {
@@ -436,6 +437,7 @@ function RunDetail({
       const answer = await client.answerRun(id, runId, at, given);
       if (isRefused(answer)) toast(runRefusedWords(t, answer));
       else if ("gone" in answer) toast(t("auto.ask.gone"));
+      else void runAnswered(runId);
     } catch (e) {
       toast(touchError(t, e));
     }

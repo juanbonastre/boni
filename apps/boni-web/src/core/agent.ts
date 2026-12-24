@@ -30,6 +30,7 @@ import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { formatLanguage } from "./format.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
+import { startOnce } from "./once.ts";
 import {
   type FeedProblem,
   type PageLinks,
@@ -114,6 +115,8 @@ export interface ConfirmRow {
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: said as its card in the Bandeja says it. */
   asks?: RunAsks;
+  /** What the card of a proposal says of it now, worded as its card in the Bandeja (`inbox.state.*`). */
+  word?: (typeof CARD_STATES)[number];
 }
 /** The changes a run's proposal asks for: the automation, how many of each kind, and the titles of the first rows. */
 export interface RunAsks extends Pick<RunProposal, "name" | "counts"> {
@@ -2705,11 +2708,17 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
             },
           }
         : {}),
+      ...cardWord(r.word),
     });
   }
   return { tool, title, rows };
 }
 
+/** A proposal's word, only one this app knows. */
+const cardWord = (v: unknown): Pick<ConfirmRow, "word"> => {
+  const word = CARD_STATES.find((x) => x === v);
+  return word ? { word } : {};
+};
 /** A proposal's day (YYYY-MM-DD) and time (HH:MM), only in that shape. */
 const whenOf = (v: unknown): { day: string; start?: string } | null => {
   if (!isObj(v) || typeof v.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null;
@@ -4335,8 +4344,10 @@ export class AgentApi {
     block: string,
     as?: string,
   ): Promise<{ id: string; name: string; run: string } | null> => {
-    const b = await this.call("POST", "press", { page, block, ...(as ? { as } : {}) });
-    return startedOf(b);
+    const what = { page, block, ...(as ? { as } : {}) };
+    return startOnce(`press ${JSON.stringify(what)}`, async (once) =>
+      startedOf(await this.call("POST", "press", { ...what, once })),
+    );
   };
   /**
    * What the page starts by itself (AU-116): the automation of the control `block` he has just changed, or of the

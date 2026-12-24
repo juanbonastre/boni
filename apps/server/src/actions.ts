@@ -437,7 +437,14 @@ export function handStore(store: UserStore): ReadStore {
 export async function runAction(
   name: string,
   args: Readonly<Record<string, unknown>>,
-  hand: { store: UserStore; trust: Trust; device: string; registry?: ToolRegistry; zone?: string },
+  hand: {
+    store: UserStore;
+    trust: Trust;
+    device: string;
+    registry?: ToolRegistry;
+    zone?: string;
+    once?: string;
+  },
 ): Promise<{ out: unknown } | { refused: string } | { error: string }> {
   const def = (hand.registry ?? ACTIONS).get(name);
   const typed = handLabel(hand.device);
@@ -456,6 +463,7 @@ export async function runAction(
     meta,
     trust: hand.trust,
     ...(hand.zone ? { zone: hand.zone } : {}),
+    ...(hand.once ? { once: hand.once } : {}),
   };
   try {
     const out = await def.run({ store: handStore(hand.store), service } as never, vals, typed);

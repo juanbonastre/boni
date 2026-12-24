@@ -117,6 +117,8 @@ export interface FakeRun {
   asked?: Record<string, unknown>[];
   /** A waiting run's questions (AU-247), as the server's run view gives them; answering one marks it answered. */
   asks?: Record<string, unknown>[];
+  /** What it is once its last question is answered and it goes on: a moment later, as the server's (AU-203). */
+  goesOn?: Partial<FakeRun>;
 }
 
 export interface Options {
@@ -1833,7 +1835,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
        * (apps/server/src/automations/pageEvents.ts); null when it runs something of before.
        */
       const pressedAutomation = (body: unknown): [number, string] | null => {
-        const b = (body ?? {}) as { page?: string; block?: string; event?: "change" | "open" };
+        const b = (body ?? {}) as {
+          page?: string;
+          block?: string;
+          event?: "change" | "open";
+          once?: string;
+        };
         const at = pageList.find((x) => x.id === b.page);
         const spec = at?.spec as
           | { onOpen?: Record<string, unknown>; blocks?: Record<string, unknown>[] }
@@ -1856,6 +1863,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return no(a.deleted ? "no-flow" : a.versions.length ? "not-for-pages" : "unpublished");
         if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
         if (!a.enabled) return no("off");
+        const again = startedOnce(a, b.once);
+        if (again) {
+          const was = {
+            id: a.id,
+            name: open.doc.name,
+            run: again.id,
+            state: runState(a, again).state,
+          };
+          return [200, JSON.stringify({ automation: was })];
+        }
         const does = b.event ? doesAlone(open.doc.steps) : [];
         if (does.length && button.acts !== true)
           return no("needs-word", { automation: a.id, does });
@@ -1900,6 +1917,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...a.run?.gives,
         });
         if ("refused" in run) return no("running", { automation: a.id, run: run.run });
+        starts.set(`${a.id} ${b.once}`, run.id);
         record(
           "__pressed",
           JSON.stringify({ ...(b.event ? { event: b.event } : {}), button: b.block, fields }),
@@ -2079,6 +2097,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
       };
       /** A run «Ejecutar» or «Reintentar» starts: refused while another is under way (one at a time, S2). */
+      /** The runs by the app's word for their start (apps/server/src/automations/once.ts): sent again, the same run. */
+      const starts = new Map<string, string>();
+      const startedOnce = (a: AutoHere, once: unknown) =>
+        once ? a.runs.find((r) => r.id === starts.get(`${a.id} ${once}`)) : undefined;
       const startRun = (a: AutoHere, r: FakeRun) => {
         const live = a.runs.find((x) => !runState(a, x).done);
         if (live) return { refused: "running", run: live.id };
@@ -2349,12 +2371,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // «Ejecutar» (AU-97), S2's shape: the published version, refused off or never published. Every body asked:
         // `window.__autoRuns`.
         if (rest === "/run" && method === "POST") {
-          const req = (body ?? {}) as { trigger?: unknown; fields?: unknown };
+          const { once, ...req } = (body ?? {}) as Record<"trigger" | "fields" | "once", unknown>;
           if (typeof req.trigger !== "string" || !req.fields || typeof req.fields !== "object")
             return bad;
           record("__autoRuns", JSON.stringify(req));
           if (!running) return [200, '{"refused":"unpublished"}'];
           if (!a.enabled) return [200, '{"refused":"off"}'];
+          const again = startedOnce(a, once);
+          if (again) return [200, JSON.stringify({ run: runSummary(a, again) })];
           if (a.run?.refused)
             return [
               200,
@@ -2373,6 +2397,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             ...a.run?.gives,
           });
           if ("refused" in made) return [200, JSON.stringify(made)];
+          starts.set(`${a.id} ${once}`, made.id);
           return [200, JSON.stringify({ run: runSummary(a, made) })];
         }
         // «Ejecuciones» (AU-99): fifty a page, the newest first, «Fallos» and «Pruebas» as the store filters them.
@@ -2466,6 +2491,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const q = ask?.questions?.[req.i ?? -1];
             if (!q) return [200, JSON.stringify({ gone: true })];
             q.answered = true;
+            const left = (fr.asks ?? []).some((x) =>
+              (x as { questions: { answered?: boolean }[] }).questions.some((y) => !y.answered),
+            );
+            if (!left) setTimeout(() => Object.assign(fr, fr.goesOn), 600);
             return [200, JSON.stringify({ run: fr.id })];
           }
           // «Reintentar» (AU-100): another run with its trigger and fields, by the version that runs now; with `undo`,
@@ -4466,6 +4495,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 status: f.status,
                 body: JSON.stringify({ error: f.error ?? "", max: f.max }),
               };
+            if ("lost" in f) {
+              answer(method, path, body);
+              return { ok: false, offline: true, message: "timeout" };
+            }
             if (f.cutAfter) await new Promise((r) => setTimeout(r, f.cutAfter));
             return { ok: false, offline: true, message: f.cutAfter ? "timeout" : "refused" };
           }
@@ -4768,7 +4801,9 @@ export async function recorded(page: Page): Promise<Shell> {
 export type Fault =
   | { on: string; status: number; error?: string; max?: number }
   /** With `cutAfter`: the server never answers, and the shell cuts the request then (ms), as it does at its limit. */
-  | { on: string; cutAfter?: number };
+  | { on: string; cutAfter?: number }
+  /** The server does it, and its answer is lost on the way. */
+  | { on: string; lost: true };
 /** Breaks those requests from now on, and only the app's (`elsewhere` goes through); null mends them. */
 export const fault = (page: Page, f: Fault | null) =>
   page.evaluate((x) => {

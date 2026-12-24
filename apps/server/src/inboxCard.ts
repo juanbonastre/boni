@@ -641,15 +641,23 @@ export function recheckOnAccept(
   seen: unknown,
   ctx: InboxContext,
 ): { error: "changed"; state: CardState | null } | null {
-  let card: InboxCard;
-  try {
-    card = inboxCard(store, p, { decide: false }, ctx);
-  } catch {
-    return null;
-  }
-  const state = card.now.state;
+  const state = stateNow(store, p, ctx);
+  if (state === undefined) return null;
   const said = seen === "done" || seen === "calendar" || seen === "past" ? seen : null;
   return state === said ? null : { error: "changed", state };
+}
+
+/** The word a proposal's card has now; undefined when no card can be made of it. */
+export function stateNow(
+  store: UserStore,
+  p: ProposalRow,
+  ctx: InboxContext,
+): CardState | null | undefined {
+  try {
+    return inboxCard(store, p, { decide: false }, ctx).now.state;
+  } catch {
+    return undefined;
+  }
 }
 
 /** «Banco · importar: 2 nuevos»: an extension's function by its name, with what it says it would do. */

@@ -97,6 +97,7 @@ import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
 import { type Held, heldOf, noRoom, notFailures } from "./mailAgain.ts";
 import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
+import { startedOnce } from "./once.ts";
 import {
   inHisWords,
   inputsOf,
@@ -556,8 +557,22 @@ export async function startRun(
     call?: CallStart;
     failed?: FailedStart;
     ended?: () => void;
+    /** The app's word for this start (once.ts): sent again with no answer, it is the run it started. */
+    once?: string;
   } = {},
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  if (o.once) {
+    const { once, ...rest } = o;
+    const r = await startedOnce(
+      store,
+      `${hand.device} ${id} ${once}`,
+      () => startRun(store, id, request, hand, rest),
+      (a) => ("run" in a && typeof a.run === "object" ? a.run.id : null),
+    );
+    if (!("again" in r)) return r;
+    const was = store.journal.automationRun(r.again);
+    return was ? { run: summaryOf(was) } : NOT_FOUND;
+  }
   const no = cannotStart(store, id, hand);
   if (no) return no;
   if (!validRequest(request)) return BAD;

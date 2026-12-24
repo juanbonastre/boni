@@ -234,6 +234,19 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
   await expect(page.locator(".toast")).toContainText("Movida a Documentos");
 });
 
+test("«Mover a…» from the keyboard: the collections take the focus, and Enter moves the row (task 258)", async ({
+  page,
+}) => {
+  await libros(page);
+  const menu = page.getByRole("dialog", { name: "Opciones de la fila" });
+  const row = page.locator(".db-table tbody tr").filter({ hasText: "Rayuela" });
+  await row.click({ button: "right", position: { x: 120, y: 10 } });
+  await menu.getByRole("menuitem", { name: "Mover a…" }).press("Enter");
+  await expect(menu.getByRole("menuitem", { name: "Documentos" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".toast")).toContainText("Movida a Documentos");
+});
+
 test("the right button on a card (task 42): the board's, the gallery's and the list's open the row's menu where the pointer is", async ({
   page,
 }) => {

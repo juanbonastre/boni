@@ -32,6 +32,7 @@ import {
 import type { AgentHost } from "./agent.ts";
 import { isRowOf } from "./automations/collections.ts";
 import { heldNow, heldWords, passLabel } from "./automations/controls.ts";
+import { onceOf } from "./automations/once.ts";
 import { startEvent } from "./automations/pageEvents.ts";
 import { type Startable, startableOf } from "./automations/pages.ts";
 import { type RunHand, startRun } from "./automations/runs.ts";
@@ -119,7 +120,7 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
   if (does === "flow" && button.flow) {
     const from = { block: button.id, button: button.label };
     const what = { flow: button.flow, inputs: button.inputs };
-    const started = await startAutomation(store, page, what, from, hand);
+    const started = await startAutomation(store, page, what, from, hand, onceOf(b.once));
     if (started) return started;
   }
   // The rest is a turn of the agent's: not with the models off.
@@ -155,6 +156,7 @@ export async function startAutomation(
   { flow: id, inputs }: { flow: string; inputs?: ButtonArgs },
   by: { block: string; button: string; event?: PageEventKind; acts?: true },
   hand: RunHand,
+  once?: string,
 ): Promise<Out | null> {
   const controls = controlsOf(page.spec.blocks);
   const said = passLabel(store, page.id);
@@ -187,6 +189,7 @@ export async function startAutomation(
       ...(Object.keys(labels).length ? { fields: labels } : {}),
       ...(Object.keys(records).length ? { records } : {}),
     },
+    ...(once ? { once } : {}),
   });
   if ("error" in r)
     return { status: r.error === "not-found" ? 409 : 400, body: { error: "no-flow" } };
