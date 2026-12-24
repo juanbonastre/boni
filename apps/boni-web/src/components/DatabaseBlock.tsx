@@ -2627,13 +2627,18 @@ function RowMenu({
   // Where a record may go (F10, `entities.move`): the owner's other collections, never Boni's own.
   const from = row.type ?? type.id;
   const targets = (types ?? []).filter((x) => !x.system && !x.readOnly && x.id !== from);
+  // The collections take the menu's place, and the keyboard with it, as the automations do (task 258).
+  const places = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sub === "move") places.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [sub]);
   return (
     <PointMenu x={at.x} y={at.y} label={t("db.rowMenu")} focusBack onClose={onClose}>
       {(close) =>
         sub === "start" && starts ? (
           <RowStartList starts={starts} row={row.id} close={close} />
         ) : sub === "move" ? (
-          <div className="menu-list" role="menu" aria-label={t("db.moveTo")}>
+          <div ref={places} className="menu-list" role="menu" aria-label={t("db.moveTo")}>
             {targets.map((x) => (
               <MenuRow
                 key={x.id}

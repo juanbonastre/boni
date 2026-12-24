@@ -161,8 +161,13 @@ export interface MemoryWriter {
 export interface FlowWriter {
   save(def: { flow: string | null; name: string; trigger: unknown; plan: unknown }): Val;
 }
-/** Why a proposal could not be decided: it changed since, it no longer waits, only his hand opens it, or it failed. */
-export type Undecided = "stale" | "gone" | "by-hand" | "failed";
+/**
+ * Why a proposal could not be decided: it changed since, it no longer waits, only his hand opens it, its card's word is
+ * another than the one he said yes to (`ProposalWord`), or it failed.
+ */
+export type Undecided = "stale" | "gone" | "by-hand" | "changed" | "failed";
+/** What a card of the Bandeja says of its proposal now: the same is done, it is in the calendar, or its time has gone. */
+export type ProposalWord = "done" | "calendar" | "past";
 /** The same, from the code `acceptProposal` stopped with. */
 export const undecidedBy = (code: string): Undecided =>
   code === "stale"
@@ -240,6 +245,8 @@ export interface OriginReader {
   of(id: string): RecordOrigin | null;
   /** The proposals waiting in the Bandeja, newest first. */
   pending(): readonly PendingProposal[];
+  /** The word on the card of each of these that waits and has one, checked now, all at once. */
+  wordsOf?(proposals: readonly string[]): ReadonlyMap<string, ProposalWord>;
 }
 export interface Notifier {
   /** To the devices of this account only: the recipient is the code's, never an argument. */

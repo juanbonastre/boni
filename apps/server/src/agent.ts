@@ -119,11 +119,13 @@ import type { InboxService } from "./inboxActions.ts";
 import {
   type CardState,
   type InboxCard,
+  type InboxContext,
   inboxCard,
   inboxContext,
   judgeTime,
   recheckOnAccept,
   rejectedSince,
+  stateNow,
   timeOnAccept,
 } from "./inboxCard.ts";
 import { learningOn, setLearning } from "./learning.ts";
@@ -526,6 +528,18 @@ export class AgentHost {
             pendingFacts(this.store(account), {
               mailAccount: this.mailAccountOf?.(account) ?? null,
             }),
+          // As the Bandeja's «Aceptar» checks its card (`acceptCorrected`), on the day and hour it is.
+          wordsOf: (ids) => {
+            const s = this.store(account);
+            const ctx = this.cardContext(account);
+            const words = new Map<string, CardState>();
+            for (const id of ids) {
+              const p = s.journal.proposal(id);
+              const word = p?.status === "pending" ? stateNow(s, p, ctx) : null;
+              if (word) words.set(id, word);
+            }
+            return words;
+          },
         },
         ...(this.o.tz ? { tz: this.o.tz } : {}),
         ...(this.o.now ? { now: this.o.now } : {}),
@@ -879,6 +893,14 @@ export class AgentHost {
   /** The zone the account's days are in (the server's). */
   get tz(): string {
     return this.o.tz ?? "Europe/Madrid";
+  }
+  /** What a card of the Bandeja is checked against (inboxCard.ts): the account's calendars, by the clock and the zone. */
+  cardContext(account: number): InboxContext {
+    return inboxContext(this.store(account), {
+      external: (day) => this.externalItems?.(account, [day]) ?? [],
+      now: this.now(),
+      tz: this.tz,
+    });
   }
   /** The server's clock (epoch ms): tests set it. */
   now(): number {
@@ -1694,11 +1716,7 @@ async function answerAgent(
     case "GET /api/agent/proposals": {
       const store = host.store(who.account);
       // The cards checked again now, by the request's clock (task 73).
-      const ctx = inboxContext(store, {
-        external: (day) => host.externalItems?.(who.account, [day]) ?? [],
-        now: host.now(),
-        tz: host.tz,
-      });
+      const ctx = host.cardContext(who.account);
       const mailAccount = host.mailAccountOf?.(who.account) ?? null;
       const acceptedOf = acceptedReader(store);
       return send(res, 200, {
@@ -2171,16 +2189,7 @@ export async function acceptCorrected(
   // A card is checked again before acting (docs/conversacion.md): one whose word changed since the owner saw it («Ya
   // pasó», «Ya está en el calendario», «Ya hecho») is not accepted without his seeing it.
   if (p?.status === "pending") {
-    const changed = recheckOnAccept(
-      store,
-      p,
-      seen,
-      inboxContext(store, {
-        external: (day) => host.externalItems?.(who.account, [day]) ?? [],
-        now: host.now(),
-        tz: host.tz,
-      }),
-    );
+    const changed = recheckOnAccept(store, p, seen, host.cardContext(who.account));
     if (changed) return changed;
   }
   const edits = asked && p ? acceptEdits(store, p, asked, host.tz) : {};

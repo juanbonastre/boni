@@ -5,7 +5,7 @@
  * before is a turn of the conversation, as it was (`pressButton`). What a page starts by itself (AU-116) goes the same way
  * once `pageEvents.ts` lets it through, and says less: nobody pressed anything.
  */
-import type { Cell } from "@boni/automations";
+import { type Cell, openedBy } from "@boni/automations";
 import {
   type ButtonArgs,
   type ControlBlock,
@@ -34,10 +34,12 @@ import {
   pageStored,
   pressButton,
   pressedOther,
+  rowStored,
   setPageBlocks,
   showAutomation,
   toast,
   useStore,
+  whenAnswered,
 } from "../store.ts";
 import { automationsClient, type RunView } from "./client.ts";
 import { draftFromPage, draftFromRow } from "./edit.ts";
@@ -110,7 +112,7 @@ async function start(page: string, b: Button, as?: string) {
     const made = await agentApi.startAutomation(page, b.id, as);
     if (!made) return;
     const view = await seen(page, made.id, made.run);
-    if (view && !opens(view, from)) say(b.label, page, made.id, view);
+    if (view && !opens(view, from, page)) say(b.label, page, made.id, view);
   } catch (e) {
     if (e instanceof ApiError && e.code === "page-changed") return pressedOther(page);
     notStarted(e, b.flow as string);
@@ -128,13 +130,61 @@ const writing = () =>
     "textarea, [contenteditable='true'], input:not([type='checkbox'], [type='radio'])",
   ) === true;
 
+/** The runs he started that open a page and wait for his answer first, with where he was and the page they came from. */
+const toOpen = new Map<
+  string,
+  {
+    automation: string;
+    from: string;
+    by: string /** Followed already. */;
+    on?: true /** Answered again. */;
+    more?: true;
+  }
+>();
+/** How long a run just answered is waited for before it is let go: its turn may be behind another's, with a model. */
+const TURN_MS = 10 * 60_000;
+/**
+ * He answered a question of `run`, in the Bandeja or in «Ejecuciones»: one that opens a page at its end (AU-134) is
+ * followed again, and opens it, or offers it where he is now (task 258). Any other run is not followed.
+ */
+export async function runAnswered(run: string): Promise<void> {
+  const w = toOpen.get(run);
+  if (!w) return;
+  w.more = true;
+  if (w.on) return;
+  w.on = true;
+  try {
+    // It goes on after its last answer, when its turn comes: until then it says it waits, with nothing left to answer.
+    const left = (v: RunView) => v.asks.some((a) => a.questions.some((q) => !q.answered));
+    const until = Date.now() + TURN_MS;
+    let view: RunView | null;
+    for (let wait = 250; ; wait = Math.min(wait * 1.5, 5_000)) {
+      delete w.more;
+      view = await followed(w.automation, run, wait);
+      if (view?.run.state !== "waiting" || Date.now() > until) break;
+      if (left(view) && !w.more) break;
+    }
+    if (view) await showDone(w.by, view);
+    toOpen.delete(run);
+    if (view) opens(view, w.from, w.by);
+    // Another of its questions, answered as this one was looked at.
+    if (w.more) await runAnswered(run);
+  } catch {
+    toOpen.delete(run);
+    // Lost sight of: «Ejecuciones» has it, with a link to the page.
+  }
+}
+whenAnswered((run) => void runAnswered(run));
+
 /** The page an automation opened last: starting nothing as it opens (D-79), until he comes to it by himself. */
 let openedByRun: string | null = null;
 /**
  * «Abrir página» of a run he started (AU-134): its last one, in front of him if he is still where he started it and is
  * not writing; anywhere else, offered. One that failed after it opens nothing. False when it has none.
  */
-function opens(view: RunView, from: string): boolean {
+function opens(view: RunView, from: string, by: string): boolean {
+  if (view.run.state === "waiting" && view.automation?.steps.some((s) => openedBy(s)))
+    toOpen.set(view.run.id, { automation: view.run.automation, from, by });
   const done = Object.values(view.steps).flatMap((s) =>
     s.pageOpen?.open ? [s.pageOpen.page] : [],
   );
@@ -199,10 +249,13 @@ function runningOf(e: unknown): { automation: string; run: string } | null {
  */
 async function seen(page: string, automation: string, run: string) {
   const view = await followed(automation, run);
+  await showDone(page, view);
+  return view;
+}
+async function showDone(page: string, view: RunView | null) {
   if (Object.values(view?.steps ?? {}).some((s) => s.pageSet?.set && s.pageSet.page === page))
     await pageChanged(page);
   set((s) => ({ shownTick: s.shownTick + 1, refreshTick: s.refreshTick + 1 }));
-  return view;
 }
 
 // ---------------------------------------------------------------- what a page starts by itself
@@ -275,7 +328,7 @@ async function startEvent(a: Ask): Promise<void> {
         const from = placeNow();
         const made = await agentApi.startByPage(a.page, a.block);
         const view = made && (await seen(a.page, made.id, made.run));
-        if (view && !opens(view, from)) say(a.label, a.page, made.id, view, true);
+        if (view && !opens(view, from, a.page)) say(a.label, a.page, made.id, view, true);
         return;
       } catch (e) {
         const at = runningOf(e);
@@ -309,8 +362,8 @@ async function startEvent(a: Ask): Promise<void> {
 }
 
 /** The run once it has ended or waits for an answer; null when nothing is left of it. */
-async function followed(automation: string, run: string): Promise<RunView | null> {
-  let wait = 250;
+async function followed(automation: string, run: string, first = 250): Promise<RunView | null> {
+  let wait = first;
   for (let lost = 0; ; ) {
     await moment(run, wait);
     wait = Math.min(wait * 1.5, 2_500);
@@ -421,13 +474,19 @@ export const buttonStarting = (
 
 // ---------------------------------------------------------------- what the menu of a table's row starts (AU-138)
 
-/** An automation started with a row, and what else it asks for; what it did is said as a button's. */
-export async function startWithRow(a: Startable, fields: Record<string, Cell>): Promise<void> {
+/** An automation started with `row`, and what else it asks for; what it did is said as a button's. */
+export async function startWithRow(
+  a: Startable,
+  row: string,
+  fields: Record<string, Cell>,
+): Promise<void> {
   const key = `row:${a.id}`;
   if (get().starting[key]) return;
   set((s) => ({ starting: { ...s.starting, [key]: true } }));
   const { t } = get();
   try {
+    // What the server would read is the row as it was: what he has just written in it goes first (task 258).
+    if (!(await rowStored(row))) return toast(t("row.start.not-saved", { name: a.name }));
     const from = placeNow();
     const r = await client.run(a.id, { trigger: a.trigger, fields });
     if ("refused" in r) {
@@ -442,7 +501,7 @@ export async function startWithRow(a: Startable, fields: Record<string, Cell>): 
       return;
     }
     const view = await seen("", a.id, r.run.id);
-    if (view && !opens(view, from)) say(a.name, "", a.id, view);
+    if (view && !opens(view, from, "")) say(a.name, "", a.id, view);
   } catch (e) {
     notStarted(e, a.id);
   } finally {

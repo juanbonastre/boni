@@ -228,6 +228,10 @@ export interface MailState {
   capped?: number;
   /** When «Leer correo» was first found off with mail to read in this streak (task 189): told once, cleared when it reads. */
   off?: number;
+  /** When its queue was first found full in this streak (task 258): told once, cleared when it has room. */
+  full?: number;
+  /** How many of the oldest left the queue unread, past what it holds, since that was last looked at. */
+  left?: number;
   /**
    * Mail brought in that has not yet gone through his own automations that start with «Llega un correo» (AU-220): it
    * does once «Leer correo» has had its turn with it (the latest 500). Mail queued again («Volver a leer») is not in it.
@@ -1024,6 +1028,8 @@ export interface MailsOptions {
   firstDays?: number;
   /** At most this many messages per check (the rest on the next one). */
   perCheck?: number;
+  /** The most mails that wait to be read (`QUEUE`): tests make it small. */
+  queue?: number;
   /** Called with the ids of the entities made from new mail (the agent's proposals hang from it). */
   onNew?: (account: number, entities: string[]) => void;
   /** The account's external calendars, downloaded by the server: an invitation already in one is not proposed. */
@@ -1034,6 +1040,8 @@ export interface MailsOptions {
   connect?: () => Duplex;
 }
 
+/** The most mails that wait for «Leer correo» at once. */
+const QUEUE = 500;
 /** How long a Gmail thread not found is not looked for again (`Mails.webmail`). */
 const MISS_TTL = 10 * 60_000;
 
@@ -2406,7 +2414,8 @@ export class Mails {
       }
     }
     withdrawn += withdrawMailWaits(store, set, this.now());
-    st.pending = [...new Set([...(st.pending ?? []), ...mails])].slice(-500);
+    // The ones read before are read again as far as the queue holds: only what was waiting is left unread.
+    this.intoQueue(st, mails, new Set(st.pending ?? []));
     // His to read again whatever read them last, and however often it failed before.
     st.rereadAt = this.now();
     this.saveState(account, st);
@@ -2503,7 +2512,7 @@ export class Mails {
       const brought = (id: string) => {
         made.push(id);
         st.count++;
-        if (st.pending) st.pending = [...st.pending, id].slice(-500);
+        if (st.pending) this.intoQueue(st, [id]);
         st.fresh = [...(st.fresh ?? []), id].slice(-500);
         this.saveState(account, st);
       };
@@ -2606,14 +2615,16 @@ export class Mails {
     // Every mail waits in `pending` until a plan has read it; a state from before `pending` existed gets
     // the mail of the first days (what the first check brought in) once.
     if (st.pending === undefined)
-      st.pending = st.type
-        ? store
-            .list(st.type)
-            .filter((e) => e.entity.created >= this.now() - (this.o.firstDays ?? 3) * 86_400_000)
-            .sort((a, b) => a.entity.created - b.entity.created)
-            .map((e) => e.entity.id)
-        : [];
-    st.pending = [...new Set([...st.pending, ...made])].slice(-500);
+      this.intoQueue(st, [
+        ...(st.type
+          ? store
+              .list(st.type)
+              .filter((e) => e.entity.created >= this.now() - (this.o.firstDays ?? 3) * 86_400_000)
+              .sort((a, b) => a.entity.created - b.entity.created)
+              .map((e) => e.entity.id)
+          : []),
+        ...made,
+      ]);
     if (made.length) st.fresh = [...new Set([...(st.fresh ?? []), ...made])].slice(-500);
     this.saveState(account, st);
     await this.propose(account, s, st);
@@ -3439,13 +3450,39 @@ export class Mails {
   }
 
   /**
+   * `mails` at the end of the queue; the oldest past what it holds leave it, and those not read yet (`unread`, all when
+   * it does not say) are counted to be told (task 258).
+   */
+  private intoQueue(st: MailState, mails: readonly string[], unread?: ReadonlySet<string>): void {
+    const all = [...new Set([...(st.pending ?? []), ...mails])];
+    st.pending = all.slice(-(this.o.queue ?? QUEUE));
+    const gone = all.slice(0, all.length - st.pending.length);
+    const left = unread ? gone.filter((id) => unread.has(id)).length : gone.length;
+    if (left) st.left = (st.left ?? 0) + left;
+  }
+
+  /** Mail left the full queue unread: said once, until it has room again. The mail itself stays in his collection. */
+  private tellLeft(account: number, st: MailState): void {
+    const max = this.o.queue ?? QUEUE;
+    const { left } = st;
+    delete st.left;
+    this.saidOnce(account, st, "full", !!left, (st.pending?.length ?? 0) < max, () =>
+      this.o.host.notify(
+        account,
+        `«Leer correo» tiene la cola llena (${max} correos esperando): los más antiguos se quedan guardados sin leer. «Proponer tarea», en cada correo, lee el que quieras.`,
+        "own",
+      ),
+    );
+  }
+
+  /**
    * Says something once per streak (task 189, as `capped` for AU-253): the first check where it happens tells, and
    * a check where a run went through without it ends the streak, so the next one tells again.
    */
   private saidOnce(
     account: number,
     st: MailState,
-    key: "off",
+    key: "off" | "full",
     happened: boolean,
     over: boolean,
     tell: () => void,
@@ -3593,9 +3630,10 @@ export class Mails {
     this.tellSkipped(account, st);
     const of = this.o.host.store(account);
     if (!st.pending?.length && !st.fresh?.length && !this.toReadAgain(account, of, st).length)
-      return;
+      return this.tellLeft(account, st);
     const c = this.planContext(account, s);
     if (!c) return;
+    this.tellLeft(account, st);
     const version = this.readingVersion(account);
     try {
       this.keepMailFlows(account, c);

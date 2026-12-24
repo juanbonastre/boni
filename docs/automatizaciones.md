@@ -2399,9 +2399,12 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   D-44: decisión 3 del §10; hecha en el primer PR de la F18). Queda «El asistente» (AU-142).
   En el primer PR de la F17 (tarea 87): es el parámetro `startFrom` del disparador, una lista de casillas; sin él, nadie
   más. El servidor lo lee de la versión publicada al pulsar (`apps/server/src/buttons.ts`): cerrada a páginas, sin
-  publicar, apagada, en marcha o eliminada no corre, y el botón dice cuál de ellas. La prueba:
-  `packages/automations/src/pageShow.test.ts`, `apps/server/src/automations/pages.test.ts` y
-  `e2e-boni/page-automations.spec.ts` («AU-111 · …»).
+  publicar, apagada, en marcha o eliminada no corre, y el botón dice cuál de ellas. Pulsar otra vez porque la respuesta se
+  perdió no la inicia dos veces (tarea 258): cada inicio lleva una palabra (`once`), la app repite la misma mientras no
+  tenga respuesta, y el servidor devuelve la ejecución que ya empezó con ella. Vale dos minutos y mientras él no cambie
+  nada (una fila, una página, una versión publicada), para un botón, la fila de una tabla y «Ejecutar»; no para lo que una página inicia sola ni para «Reintentar», y se olvida si el servidor se reinicia. La prueba:
+  `packages/automations/src/pageShow.test.ts`, `apps/server/src/automations/pages.test.ts`,
+  `apps/boni-web/src/core/once.test.ts`, `e2e-boni/page-automations.spec.ts` y `page-feeds.spec.ts` («AU-111 · …»).
 - **AU-112** (F18, hecho) · «Llamar automatización» elige una que lo permita y rellena sus campos; recibe lo que
   llegue a su paso «Devolver». Hasta tres de profundidad y sin llamarse a sí misma. La llamada es un literal, así
   que el mapa las enlaza y un ciclo no se puede publicar.
@@ -3168,7 +3171,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **Límites**: con varios pasos «Abrir página», se abre la del último que corrió.
   - **Errores**: una página que ya no está es un problema al publicar, y un fallo del paso si se quita después.
   - **Conflicto**: si mientras tanto él se fue a otro sitio, o está escribiendo, no se le quita de delante: un aviso dice
-    «Página preparada: «Detalle»», con «Abrir». Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre
+    «Página preparada: «Detalle»», con «Abrir». La que antes pregunta algo la abre, o la ofrece, cuando él contesta, en la
+    Bandeja o en «Ejecuciones», mientras siga abierta la app en la que la inició (tarea 258). Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre
     nada, y su paso dice qué página era, con un enlace.
   - **Vacío**: sin filas el paso no corre y no abre nada, como todo paso.
   - **«Probar»** no abre nada: el paso dice «Abriría «Detalle»».
@@ -3377,7 +3381,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   «Ejecutar». Vale en toda tabla de sus colecciones, dentro o fuera de una página, y un botón también puede pasar la fila
   que tiene un control. Cuando falla:
   - **Límites**: de una en una; con varias filas marcadas el menú es el de siempre.
-  - **Errores**: los de un botón (apagada, sin conexión), y «La fila ya no existe» si se fue o es de otra colección.
+  - **Errores**: los de un botón (apagada, sin conexión), y «La fila ya no existe» si se fue o es de otra colección. Lo que
+    acaba de escribir en la fila se guarda antes de empezar; si no se pudo guardar, no empieza y lo dice (tarea 258).
   - **Conflicto**: en marcha ya, «Ya está en ejecución», y no empieza otra.
   - **Vacío**: sin ninguna, solo «Nueva automatización».
   - **Móvil**: en la hoja que sale al mantener pulsada la fila, si hay alguna que ejecutar; allí no se crean (AU-74). Con un
@@ -4849,7 +4854,8 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   línea del registro del servidor; una ejecución que no empieza (rechazada, sin documento que pueda correr, un error
   antes del primer paso) deja el correo en la cola, acaba esa vuelta y lo dice una vez por racha y en el registro,
   hasta que una ejecución pasa; una que falla deja su ejecución con el porqué, avisa como un fallo (AU-102) y el
-  registro dice el paso y su código. Lo sostiene `apps/server/src/mail.test.ts` («… (task 189)»). Un correo cuya
+  registro dice el paso y su código. Lo sostiene `apps/server/src/mail.test.ts` («… (task 189)»). El que sale de la cola
+  porque esperaban más de 500 se queda guardado sin leer, y un aviso lo dice una vez hasta que vuelva a haber sitio (tarea 258). Un correo cuya
   lectura falla por algo que pasa se vuelve a leer solo (tarea 229, `mailAgain.ts`), y son tres casos: el tope del día
   alcanzado a mitad de su ejecución (conserva su sitio en la cola para el día siguiente, y las del dueño lo esperan);
   20 ejecuciones ya esperando cuando tenía una duda (se lee cuando se contesta o caduca una, tarde lo que tarde); y una

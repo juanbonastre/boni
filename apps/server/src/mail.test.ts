@@ -4493,6 +4493,8 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       fail?: boolean;
       /** What the reader answers instead of its one task, asked at each call. */
       answers?: () => unknown;
+      /** How many mails may wait at once, in place of the real 500. */
+      queue?: number;
       /** Two collections and no decision model: every thing found is a doubt, and is asked (AU-252). */
       doubts?: boolean;
       /** A new account: Boni's code wired from its first look, as main.ts wires it before any account opens. */
@@ -4658,6 +4660,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       host: h,
       now: () => t,
       tz: "Europe/Madrid",
+      ...(o.queue ? { queue: o.queue } : {}),
       connect: () => new Socket().connect(imapPort, "127.0.0.1"),
     });
     box.uidValidity = 189;
@@ -5830,6 +5833,35 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
         return unreadMails(a.store, MAIL_FLOW, NOW + 3 * DAY).map((m) => [m.why, m.tries]);
       };
       expect([again(1), again(2), again(3)]).toEqual([[["answer", 1]], [["answer", 1]], []]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · mail that no longer fits in the queue is said once, not left unread in silence; it stays saved, and once the queue has had room it is said again (task 258)", async () => {
+    let down = true;
+    const a = await clocked({ queue: 2, answers: () => (down ? fault("overloaded") : ONE_TASK) });
+    const full = () => a.notices.filter((n) => n.includes("cola llena"));
+    try {
+      a.arrive("Uno", "Envíame el informe, por favor.");
+      a.arrive("Dos", "Envíame el informe, por favor.");
+      await a.checkAt(NOW);
+      expect(a.pending()).toHaveLength(2);
+      expect(full()).toEqual([]);
+      a.arrive("Tres", "Envíame el informe, por favor.");
+      await a.checkAt(NOW + 5 * 60_000);
+      expect(a.pending()).toHaveLength(2);
+      expect(full()).toEqual([expect.stringContaining("2 correos")]);
+      a.arrive("Cuatro", "Envíame el informe, por favor.");
+      await a.checkAt(NOW + 10 * 60_000);
+      expect(full()).toHaveLength(1);
+      down = false;
+      await a.checkAt(NOW + 2 * HOUR);
+      await a.checkAt(NOW + 2 * HOUR + 5 * 60_000);
+      expect(a.pending()).toEqual([]);
+      for (const x of ["Cinco", "Seis", "Siete"]) a.arrive(x, "Envíame el informe, por favor.");
+      await a.checkAt(NOW + 3 * HOUR);
+      expect(full()).toHaveLength(2);
     } finally {
       a.done();
     }

@@ -977,6 +977,33 @@ test("I-46 · the page moves to what a turn wrote only when none of it is in vie
   await expect(far).toBeInViewport();
 });
 
+test("I-46 · what the plan lights does not move the page under what he is writing either: it is brought once he stops (task 258)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await openApp(page, "/?still", {
+    books: 40,
+    turnMs: 800,
+    agent: { "POST api/agent/turn": [litTurn("r55", "row:b43"), litTurn("r56", "row:b43")] },
+  });
+  await openLibros(page);
+  const far = page.locator('.main tr[data-row="b43"]');
+  const find = page.locator(".main .db").getByRole("textbox", { name: "Buscar" });
+  await askOver(page, "señálalo");
+  await page.locator(".main .db").getByRole("button", { name: "Buscar" }).click();
+  await expect(find).toBeFocused();
+  await expect(far).toHaveAttribute("data-boni-lit", "");
+  await expect(far).not.toHaveAttribute("data-boni-lit", "", { timeout: 8000 });
+  await expect(far).not.toBeInViewport();
+  // He stops while it is still lit: then it comes.
+  await askOver(page, "otra vez");
+  await page.locator(".main .db").getByRole("button", { name: "Buscar" }).click();
+  await expect(far).toHaveAttribute("data-boni-lit", "");
+  await expect(far).not.toBeInViewport();
+  await find.blur();
+  await expect(far).toBeInViewport();
+});
+
 test("I-46 · a record the turn made is lit once the open table brings it; one deleted elsewhere meanwhile lights nothing (task 104)", async ({
   page,
 }) => {
