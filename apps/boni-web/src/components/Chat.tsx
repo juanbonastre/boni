@@ -27,6 +27,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import {
   type AreaAccuracy,
   type AskPending,
+  type ConfirmRow,
   type ConfirmView,
   changeWords,
   type DataType,
@@ -2616,6 +2617,8 @@ export function CallRows({ view }: { view: ConfirmView }) {
   const fmt = useDayFormat();
   // «Ejecutar automatización» (AU-142): which one, by its name alone, never «Elemento» and its id.
   const whichOne = (r: { arg: string }) => view.tool === "automations.run" && r.arg === "id";
+  // A date it is given is said as the day and the hour it is, never as the number the automation takes.
+  const dated = (r: ConfirmRow) => view.tool === "automations.run" && !r.detail && r.when;
   return (
     <dl className="confirm-rows">
       {view.rows.map((r, i) => (
@@ -2642,10 +2645,14 @@ export function CallRows({ view }: { view: ConfirmView }) {
                 </>
               ) : r.asks ? (
                 <AskedOf asks={r.asks} />
+              ) : r.box ? (
+                t(r.value === "true" ? "inbox.yes" : "inbox.no")
+              ) : r.when && dated(r) ? (
+                `${fmt.full(r.when.day)}${r.when.start ? `, ${r.when.start}` : ""}`
               ) : (
                 reveal(blockValue(t, r))
               )}
-              {r.when && (
+              {r.when && !dated(r) && (
                 <span className="muted small">
                   {" · "}
                   {fmt.long(r.when.day)}

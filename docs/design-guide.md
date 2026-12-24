@@ -905,7 +905,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (task 261). A server from before offers none of these steps.
 - **An automation the assistant runs** (task 88, F18, AU-142, D-89; `components/Chat.tsx`). «La pueden iniciar» has «El
   asistente» as its third box. Its card in the conversation is the confirmation of always: «¿Ejecutar automatización?», the
-  first row «Automatización» with its name alone (never its id), then each field by its own name, a row by its title. The
+  first row «Automatización» with its name alone (never its id), then each field by its own name, a row by its title, a day
+  and a moment in words with their year («mar, 17 nov 2026, 10:00»), and a box, here and on any confirmation, as «Sí» or
+  «No». A card that no longer waits says so in a sentence. The
   automation's question is a card of the turn with only its own answers (no «Otra…»), and its answer is the turn's. A turn
   that waits for an hour or for another automation says «En espera: la respuesta saldrá aquí.» and is read again by itself
   (each minute, and as the run ends in the desktop app). One that ends with nothing to show says «Hecho.», muted: a turn is

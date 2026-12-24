@@ -180,8 +180,16 @@ describe("the agent, with a planner that behaves", () => {
     const done = await agent.confirm(res.run, pending.id, "personal");
     expect(done.status).toBe("done");
     expect(env.store.get("e_tarea1")?.entity.deleted).toBeDefined();
-    // The same confirmation a second time does nothing.
-    expect((await agent.confirm(res.run, pending.id, "personal")).error).toBe("nothing-pending");
+    // The same confirmation a second time does nothing more: it is told what the first one did.
+    const before = env.store.version();
+    expect(await agent.confirm(res.run, pending.id, "personal")).toEqual(done);
+    expect(env.store.version()).toBe(before);
+    // Of another run, or from a shared device, it is told nothing.
+    for (const [run, trust] of [
+      ["r_otra", "personal"],
+      [res.run, "shared"],
+    ] as const)
+      expect((await agent.confirm(run, pending.id, trust)).error).toBe("nothing-pending");
   });
 
   it("asks again when the entity changed between asking and confirming (A7)", async () => {

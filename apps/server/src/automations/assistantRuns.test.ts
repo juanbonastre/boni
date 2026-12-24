@@ -32,6 +32,7 @@ import {
 } from "./run.test-util.ts";
 import {
   answerRun,
+  atTurn,
   expireWaits,
   interruptRuns,
   retryRun,
@@ -315,6 +316,95 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect((await at.yes(asked)).status).toBe("done");
     const kept = at.store.journal.automationRun(runs(a.id)[0]?.id as string);
     expect(JSON.parse(kept?.fields ?? "{}").pedido).toMatch(/^e_/);
+  });
+
+  it("AU-142 · D-89 · a yes is to the version its card was about: another one published meanwhile asks him again, with what that one asks for", async () => {
+    const a = his([OPEN(), CREATE("de la primera")]);
+    const asked = await at.turn("apunta", [run(a.id, obj(lit("nota"), lit("pan")))]);
+    a.edit([
+      OPEN([
+        { key: "nota", name: "Nota que borra", type: "text" },
+        { key: "extra", name: "Extra", type: "text" },
+      ]),
+      CREATE("de la segunda"),
+    ]);
+    ok(a.publish());
+    const again = await at.yes(asked);
+    expect(again).toMatchObject({ status: "waiting", pending: { kind: "confirm" } });
+    expect(again.pending?.view.rows.map((r: { name?: string }) => r.name)).toEqual([
+      undefined,
+      "Nota que borra",
+      "Extra",
+    ]);
+    expect(runs(a.id)).toEqual([]);
+    expect((await at.yes(again)).status).toBe("done");
+    expect(notes(at.store)).toContain("de la segunda");
+    expect(notes(at.store)).not.toContain("de la primera");
+  });
+
+  it("AU-142 · D-89 · nor does another version run when it is published while the run waits behind others: the turn says so", async () => {
+    const a = his([OPEN(), CREATE("de la vista")]);
+    const asked = await at.turn("apunta", [run(a.id)]);
+    let free = () => {};
+    atTurn(at.store, () => new Promise<void>((r) => (free = r)));
+    const said = at.yes(asked);
+    await vi.waitFor(() => expect(runs(a.id)).toHaveLength(1));
+    a.edit([OPEN(), CREATE("de la no vista")]);
+    ok(a.publish());
+    free();
+    expect(await said).toMatchObject({
+      status: "stopped",
+      error: "tool-automation-changed",
+      changed: false,
+    });
+    expect(notes(at.store)).not.toContain("de la vista");
+    expect(notes(at.store)).not.toContain("de la no vista");
+    // Run again by his hand, it is the one published now.
+    const [first] = runs(a.id);
+    ok(await retryRun(at.store, a.id, first?.id as string, {}, OWNER));
+    await settled(at.store);
+    expect(notes(at.store)).toContain("de la no vista");
+  });
+
+  it("AU-142 · a day and an hour are the ones of his zone, and his card says them as such: never the server's zone nor a number", async () => {
+    const a = his([
+      OPEN([
+        { key: "hora", name: "Hora", type: "datetime" },
+        { key: "dia", name: "Día", type: "date" },
+        { key: "ok", name: "Conforme", type: "checkbox" },
+      ]),
+      SAY("Visto"),
+    ]);
+    const given = (hora: string) =>
+      obj(lit("hora"), lit(hora), lit("dia"), lit("2026-11-18"), lit("ok"), lit(true));
+    const asked = await at.turn("a las diez", [run(a.id, given("2026-11-17T10:00"))]);
+    expect(asked.pending?.view.rows.slice(1)).toMatchObject([
+      { name: "Hora", when: { day: "2026-11-17", start: "10:00" } },
+      { name: "Día", when: { day: "2026-11-18" } },
+      { name: "Conforme", box: true },
+    ]);
+    await at.yes(asked);
+    const kept = at.store.journal.automationRun(runs(a.id)[0]?.id as string);
+    // Ten in the morning in Madrid, in winter.
+    expect(JSON.parse(kept?.fields ?? "{}").hora).toBe(Date.UTC(2026, 10, 17, 9));
+    expect((await at.turn("ese día", [run(a.id, given("2026-02-30T10:00"))])).error).toBe(
+      "tool-automation-fields",
+    );
+  });
+
+  it("AU-142 · AU-190 · a yes sent twice, because its answer was lost, runs it once, and the second is told how it went", async () => {
+    const a = his([OPEN(), CREATE("una vez"), SAY("Apuntado")]);
+    const asked = await at.turn("apunta", [run(a.id)]);
+    const both = await Promise.all([at.yes(asked), at.yes(asked)]);
+    both.push(await at.yes(asked));
+    for (const t of both) {
+      expect(t).toMatchObject({ status: "done", error: null, changed: true });
+      expect(words(t)).toEqual(["Apuntado"]);
+    }
+    expect(runs(a.id)).toHaveLength(1);
+    // A «No» on the card that stayed there: it was run, and he is told so.
+    expect(await at.no(asked)).toMatchObject({ status: "done", error: null });
+    expect(notes(at.store).filter((x) => x === "una vez")).toHaveLength(1);
   });
 
   it("AU-142 · AU-100 · repeated by his hand it asks in the Bandeja, and undone from «Ejecuciones» its turn has nothing left to undo", async () => {

@@ -79,6 +79,8 @@ export interface TurnStart {
   label: Label;
   fields: Record<string, FieldLabel>;
   path: Label | null;
+  /** The version his card was about, which is the one he said yes to: no other runs. */
+  version?: number;
 }
 /** What a run of «Falla una automatización» keeps of the one that failed (`{ failed }`). */
 export interface FailedStart {

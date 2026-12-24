@@ -41,6 +41,12 @@ const civilText = (day: CivilDay) => {
   return `${y}-${pad2(m)}-${pad2(d)}`;
 };
 
+/** The hour ("HH:MM") an instant has in `zone`. */
+export function timeIn(instant: number, zone: string): string {
+  const { minute } = toLocal(instant, zone);
+  return `${pad2(Math.floor(minute / 60))}:${pad2(Math.floor(minute % 60))}`;
+}
+
 /** The wall clock of a date in `zone`: its civil day and minute (a civil day at its midnight). */
 function local(w: When, zone: string): { day: CivilDay; minute: number } {
   return "civil" in w ? { day: w.civil, minute: 0 } : toLocal(w.instant, zone);

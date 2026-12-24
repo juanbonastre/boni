@@ -2476,7 +2476,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     una transacción. Lo que cambió con el servidor parado se lee al volver, y lo hecho a una fila mucho después de
     crearla sigue siendo un cambio suyo aunque se lean juntos; si el disparador oye las dos cosas, es un inicio, el de
     la fila nueva, con la fila como está. Una ejecución que solo esperaba su turno lo recupera; una cortada a medias
-    queda «Interrumpida» y no se repite sola (AU-190).
+    queda «Interrumpida» y no se repite sola (AU-190). Si el reloj del servidor se atrasa, los inicios y los cambios que
+    quedan con una hora por llegar cuentan como de ahora: ni llenan el minuto ni dejan una fila esperando, ni inician una
+    publicada después (tarea 265).
   - **La ejecución** guarda qué fila fue y qué cambios, nunca sus valores. «Ejecuciones» dice «Fila nueva en Compras»,
     con «Ver la fila». «Reintentar» da esa fila como está ahora, y dice «La fila ya no existe» si se borró. No se inicia
     a mano. «Probar» toma la última que habría oído, o la que se elija en «Fila» de la ENTRADA, y no guarda nada. Un
@@ -3565,7 +3567,12 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     salió y la decisión de ejecutarla también (`TurnStart`), así que lo que escribió el modelo sigue siendo del modelo dentro.
   - **Se comprueba dos veces**, antes de la tarjeta y al decir «Sí»: publicada, encendida, abierta al asistente, parada ahora, y
     cada campo con un valor de su tipo; uno de fila toma una fila de su colección, y la tarjeta dice su título. Un campo sin
-    valor sale en la tarjeta como «Sin valor».
+    valor sale en la tarjeta como «Sin valor». El «Sí» es para la versión de esa tarjeta: si se publicó otra entre medias, sale
+    una tarjeta nueva con lo que pide esa; si se publicó mientras esperaba su turno detrás de otras, no empieza y el turno lo
+    dice (tarea 265).
+  - **Lo que dice la tarjeta es lo que se usa** (tarea 265): un día y una hora sin zona son los de la suya, también en «Llamar
+    automatización», nunca los del servidor; la tarjeta los dice con su día, su año y su hora, y una casilla como «Sí» o «No».
+    Un día que no existe (30 de febrero) no vale.
   - **Es lo último del turno, y una sola.** Puede esperar días, y lo que el plan tuviera detrás no se haría nunca: un plan
     así, o con una por fila, no pasa la comprobación (`automation-not-last`) y el modelo lo rehace.
   - **Lo que vuelve al turno**: lo que contesta con «Responder»; su «Preguntar», como tarjeta de la conversación y no de la
@@ -3585,7 +3592,10 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   - **Límites**: los de una ejecución y los de un turno; una sola en marcha de cada automatización.
   - **Errores**: no permitida (dice qué marcar), apagada, sin publicar, en marcha, eliminada o con un campo que no le vale, cada
     una con sus palabras y sin tarjeta; una que falla dice por qué, y lo que hizo hasta ahí se deshace desde el turno. Si el
-    servidor se reinicia mientras corre, el turno deja de esperar y dice que no ha terminado (AU-190).
+    servidor se reinicia mientras corre, el turno deja de esperar y dice que no ha terminado (AU-190). Una tarjeta que ya no
+    espera (ya contestada, más de 5 minutos, o un reinicio) lo dice, no hace nada y pide mirar si llegó a hacerse.
+  - **Sin conexión**: si se corta al decir «Sí», el mismo «Sí» repetido no la ejecuta otra vez: contesta cómo fue la primera, y un «No»
+    después de ese «Sí» también (tarea 265).
   - **Conflicto**: si cambia entre la tarjeta y el «Sí», se vuelve a comprobar; contestada o cancelada en «Ejecuciones» o en otro
     dispositivo, el turno enseña cómo quedó, y en la app de escritorio la conversación abierta, en cuanto acaba.
   - **Vacío**: sin ninguna que lo permita, al modelo se le pide que lo diga y no llame a nada; si llama, se niega con sus palabras.

@@ -98,12 +98,21 @@ export interface BatchRecord {
   groups: number;
 }
 
+/** A day and an hour as they are written, with the seconds and the zone when they are. */
+const MOMENT =
+  /^(\d{4}-\d{2}-\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d(?:\.\d+)?))?(Z|[+-]\d{2}:?\d{2})?$/;
+const isDay = (day: string): boolean => {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
+};
+
 /**
  * A value given to a field another automation asks for, as that field takes it: an amount of money by its number, an
- * instant a collection keeps as text by its moment, a number or a yes or no as text. One that is not of the type is
- * left as it is, and the call says so (`call.fields`).
+ * instant a collection keeps as text by its moment, a number or a yes or no as text. A day and an hour with no zone
+ * are the owner's, by `at`: never the zone of the machine that reads them. One that is not of the type is left as it is,
+ * and the call says so (`call.fields`).
  */
-export function asAsked(type: string, v: Cell): Cell {
+export function asAsked(type: string, v: Cell, at: (day: string, time: string) => number): Cell {
   if (v === null || v === "") return type === "text" ? v : null;
   if (type === "text") return typeof v === "number" || typeof v === "boolean" ? String(v) : v;
   if (type === "number") {
@@ -111,9 +120,13 @@ export function asAsked(type: string, v: Cell): Cell {
       typeof v === "object" && !Array.isArray(v) && typeof v.amount === "number" ? v.amount : v;
     return typeof n === "string" && n.trim() && Number.isFinite(Number(n)) ? Number(n) : n;
   }
-  if (type === "datetime" && typeof v === "string" && v[10] === "T") {
-    const at = Date.parse(v);
-    return Number.isNaN(at) ? v : at;
+  if (type === "datetime" && typeof v === "string") {
+    const [, day, time, seconds, zone] = MOMENT.exec(v) ?? [];
+    // A day the calendar does not have (30 February) is no moment.
+    if (!day || !time || !isDay(day)) return v;
+    if (!zone) return at(day, time) + Math.round(Number(seconds ?? 0) * 1_000);
+    const instant = Date.parse(v);
+    return Number.isNaN(instant) ? v : instant;
   }
   return v;
 }

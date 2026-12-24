@@ -79,6 +79,8 @@ interface Memory {
   kept: Kept | null;
   version: number;
   due: number;
+  /** When it looked: a clock put back since makes `due` say nothing. */
+  at: number;
 }
 const memory = new WeakMap<UserStore, Memory>();
 
@@ -112,6 +114,22 @@ function stillAt(w: Watch, r: Waiting): number {
   const filling = w.type !== UPLOAD_TYPE && r.at < (r.born ?? 0) + longestMs;
   return Math.min(r.at + (filling ? newMs : quietMs), r.from + longestMs);
 }
+
+/** The rows that wait, none of them at an hour still to come: a clock put back would leave them waiting until it. */
+const notAhead = (rows: Heard["rows"], now: number): Heard["rows"] =>
+  Object.fromEntries(
+    Object.entries(rows).map(([row, r]) => [
+      row,
+      r.at > now
+        ? {
+            ...r,
+            at: now,
+            from: Math.min(r.from, now),
+            ...(r.born === undefined ? {} : { born: Math.min(r.born, now) }),
+          }
+        : r,
+    ]),
+  );
 
 type Passes = (e: StoredEntity) => boolean;
 /** What is left of a row's changes once the file `done` starts a run: its other fields of files. */
@@ -210,7 +228,7 @@ export function lookAtChanges(store: UserStore, o: Look): Promise<unknown>[] {
   // The first look of a server: what an earlier one had only queued takes its turn again.
   const again = mem ? [] : queueKept(store, o);
   const version = store.version();
-  if (mem && mem.version === version && o.now < mem.due) return again;
+  if (mem && mem.version === version && o.now < mem.due && o.now >= mem.at) return again;
   const all = watchesOf(store);
   const watches = all.flatMap((w) => {
     const type = typeOfKey(store, w.watch.collection);
@@ -219,13 +237,20 @@ export function lookAtChanges(store: UserStore, o: Look): Promise<unknown>[] {
   const before = mem ? mem.kept : read(store);
   if (!all.length) {
     if (before) store.setSetting(SETTING, "");
-    memory.set(store, { kept: null, version, due: Number.POSITIVE_INFINITY });
+    memory.set(store, { kept: null, version, due: Number.POSITIVE_INFINITY, at: o.now });
     return again;
   }
   // Its collection deleted: what it had read stays read, or bringing the collection back would start it all again.
   const asleep = all.filter((w) => !watches.some((x) => keyOf(x) === keyOf(w))).map(keyOf);
-  const { started, due, kept, upto } = look(store, watches, asleep, before, o);
-  memory.set(store, { kept, version: upto, due });
+  const { started, due, kept, upto } = look(
+    store,
+    watches,
+    asleep,
+    before,
+    mem?.version ?? before?.seq ?? 0,
+    o,
+  );
+  memory.set(store, { kept, version: upto, due, at: o.now });
   return [...again, ...started];
 }
 
@@ -234,6 +259,8 @@ function look(
   watches: Watching[],
   asleep: string[],
   before: Kept | null,
+  /** The last change read, by whoever heard: what one heard for the first time hears comes after it, whatever its hour. */
+  read: number,
   o: Look,
 ) {
   const { now } = o;
@@ -243,9 +270,19 @@ function look(
     const had = before?.heard[key];
     // One heard for the first time hears what came after it was published or turned on.
     kept.heard[key] = had
-      ? { ...had, rows: { ...had.rows }, fresh: { ...had.fresh } }
-      : { from: store.versionAt(w.since), rows: {}, fresh: {} };
-    const starts = (before?.starts[w.automation] ?? []).filter((at) => at > now - 60_000);
+      ? {
+          ...had,
+          rows: notAhead(had.rows, now),
+          fresh: Object.fromEntries(
+            Object.entries(had.fresh).map(([row, at]) => [row, Math.min(at, now)]),
+          ),
+          ...(had.left ? { left: { ...had.left, at: Math.min(had.left.at, now) } } : {}),
+        }
+      : { from: Math.max(store.versionAt(w.since), read), rows: {}, fresh: {} };
+    // One of an hour still to come was kept by a clock put back since: it counts as of now, not until that hour.
+    const starts = (before?.starts[w.automation] ?? [])
+      .map((at) => Math.min(at, now))
+      .filter((at) => at > now - 60_000);
     if (starts.length) kept.starts[w.automation] = starts;
   }
   for (const key of asleep) {
@@ -260,7 +297,7 @@ function look(
     types: [...new Set(watches.map((w) => w.type.id))],
   });
   kept.seq = upto;
-  hear(store, watches, kept, changes);
+  hear(store, watches, kept, changes, now);
 
   const starts: { w: Watching; start: ChangeStart }[] = [];
   const missed: { w: Watching; left: NonNullable<Heard["left"]> }[] = [];
@@ -376,9 +413,17 @@ function look(
 }
 
 /** The changes read, each with the rows that wait: none is judged here. */
-function hear(store: UserStore, watches: Watching[], kept: Kept, changes: readonly Change[]): void {
+function hear(
+  store: UserStore,
+  watches: Watching[],
+  kept: Kept,
+  changes: readonly Change[],
+  now: number,
+): void {
   const chains = new Map<string, ReturnType<typeof chainOfRun>>();
-  for (const c of changes) {
+  for (const change of changes) {
+    // Made by a clock put back since, it was made now at the latest: its row would wait until that hour comes.
+    const c = change.at > now ? { ...change, at: now } : change;
     const run = c.run ?? "";
     const by = chains.get(run) ?? chainOfRun(store, c.run);
     chains.set(run, by);

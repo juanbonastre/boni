@@ -462,6 +462,42 @@ describe("the limits of what a change starts (AU-113, AU-185)", () => {
     expect(new Set(told(s, a)).size).toBe(100);
   });
 
+  it("AU-113 · D-90 · a clock put back holds nothing: neither the ten starts of its minute, nor a row made while it was ahead", async () => {
+    const s = store();
+    const a = on(s, WHEN("gasto", ["created"]), TELL);
+    for (let i = 0; i < 12; i++) add(s, GASTO, { concepto: `g${i}` });
+    await pass(s, 25);
+    expect(runs(s, a.id)).toHaveLength(CHANGE_LIMITS.perMinute);
+    // Made now, and waiting, as the hour is put right.
+    add(s, GASTO, { concepto: "adelantado" });
+    vi.setSystemTime(Date.now() - HOUR);
+    // The ten of before are of this minute, whatever their hour says: not forgotten, nor held until that hour.
+    await pass(s, 20);
+    expect(runs(s, a.id)).toHaveLength(CHANGE_LIMITS.perMinute);
+    await pass(s, 60);
+    expect(runs(s, a.id)).toHaveLength(13);
+    // Heard already, and not yet still, when it is put back again.
+    add(s, GASTO, { concepto: "oído" });
+    await pass(s, 2);
+    vi.setSystemTime(Date.now() - HOUR);
+    await pass(s, 70);
+    expect(runs(s, a.id)).toHaveLength(14);
+  });
+
+  it("AU-113 · D-90 · one published after the clock was put right does not start by what was made while it was ahead", async () => {
+    const s = store();
+    vi.setSystemTime(Date.now() + HOUR);
+    add(s, GASTO, { concepto: "adelantado" });
+    await pass(s, 2);
+    vi.setSystemTime(Date.now() - HOUR);
+    const later = on(s, WHEN("gasto", ["created"]), TELL);
+    await pass(s, 20);
+    expect(runs(s, later.id)).toEqual([]);
+    add(s, GASTO, { concepto: "de ahora" });
+    await pass(s, 20);
+    expect(runs(s, later.id)).toHaveLength(1);
+  });
+
   it("AU-113 AU-118 · rows left out because of what a failure wrote: nobody hears that line, as no failure of its runs", async () => {
     const s = store();
     s.batch(() => {

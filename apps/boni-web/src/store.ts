@@ -2968,6 +2968,9 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
   if (code === "page-changed") return t("button.start.page-changed");
   if (code === "declined") return t("agent.error.declined");
+  // A card that waited too long, or that a server started since no longer has: what it asked is asked again.
+  if (code === "nothing-pending" || code === "run-expired" || code === "confirmation-invalid")
+    return t("agent.error.cardGone");
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");
@@ -3002,7 +3005,9 @@ export function agentErrorText(t: T, code: string): string {
       why: said(t, "failure", refusalFailure(code.slice("run-failed:".length)), "es-ES"),
     });
   // One of his automations he asked Boni to run (AU-142): why it did not start, or did not end well.
-  const kept = /^tool-automation-(gone|unpublished|off|closed|running|fields)$/.exec(code)?.[1];
+  const kept = /^tool-automation-(gone|unpublished|off|closed|running|changed|fields)$/.exec(
+    code,
+  )?.[1];
   if (kept) return t(`agent.error.automation.${kept}`);
   // A flow of before that is an automation now, asked for by its flow: it is run as one, if it lets the assistant.
   if (code === "tool-flow-converted") return t("agent.error.automation.closed");

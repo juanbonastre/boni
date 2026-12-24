@@ -513,9 +513,12 @@ export interface TurnAutomations {
   list(): Json[];
   /**
    * The call checked against the version that runs now, before his card and again as he says yes: the arguments to run,
-   * as its fields take them, or why it cannot be run, as a fixed code.
+   * as its fields take them, or why it cannot be run, as a fixed code. `shown`: the version his card is about, so a yes
+   * to a card never runs another one published since.
    */
-  check(args: Readonly<Record<string, Val>>): { args: Record<string, Val> } | { error: string };
+  check(
+    args: Readonly<Record<string, Val>>,
+  ): { args: Record<string, Val>; shown: string } | { error: string };
   /** What his card calls each of its rows, by the row's `arg`: the automation by its name, a field by its own. */
   card(args: Readonly<Record<string, Val>>): Readonly<Record<string, Partial<ConfirmRow>>>;
   /** Runs it, and waits until it ends or waits. `control`: what decided that the step runs. */
@@ -1292,12 +1295,21 @@ function shapeOf(out: unknown, expected: number): Record<string, unknown> {
   };
 }
 
+interface Confirmed {
+  run: string;
+  /** When it ended; null while it goes on. */
+  ended: number | null;
+  result: Promise<TurnResult>;
+}
+
 export class Agent {
   private o: AgentOptions;
   private limits: RunLimits;
   private runs = new Map<string, RunState>();
   /** Runs going on right now (planning or between steps), so «Parar» finds them. */
   private active = new Map<string, RunState>();
+  /** What each yes gave, or is giving, by its confirmation: kept, once it ended, for as long as a card lives. */
+  private confirmed = new Map<string, Confirmed>();
   private now: () => number;
 
   constructor(o: AgentOptions) {
@@ -3261,6 +3273,7 @@ export class Agent {
     }
     // An automation, or a flow of before that is one now, is run only if it lets the assistant (AU-142): asked before
     // his card, and again as he says yes, since it may have changed. A rehearsal has no values yet to check.
+    let shown: string | undefined;
     if (tool.effect === "flow" && d.kind !== "deny" && !st.dry && st.litLabel === undefined) {
       const c = this.mayRun(tool, args);
       if ("error" in c) {
@@ -3268,6 +3281,7 @@ export class Agent {
         throw new ToolError(c.error);
       }
       args = c.args;
+      shown = c.shown;
     }
     const ls = Object.values(args).map(deepLabel);
     // What the journal keeps of each call: the tool, its effect and how far its inputs can be trusted.
@@ -3335,7 +3349,7 @@ export class Agent {
       case "confirm": {
         const ro = readStore(this.o.store);
         const origins = originsFor(tool, args, ro);
-        const hash = confirmHash(tool, args, origins);
+        const hash = confirmHash(tool, args, origins, shown);
         if (st.granted === hash && stillCurrent(origins, ro)) {
           st.granted = null;
           this.log(st, step, "call", "confirmed", d.rule, info);
@@ -3376,7 +3390,7 @@ export class Agent {
   private mayRun(
     tool: ToolDef,
     args: Record<string, Val>,
-  ): { args: Record<string, Val> } | { error: string } {
+  ): { args: Record<string, Val>; shown?: string } | { error: string } {
     if (tool.name !== "flows.run")
       return this.o.automations?.check(args) ?? { error: "not-available" };
     const id = args.flow ? plain(args.flow) : null;
@@ -5230,13 +5244,18 @@ export class Agent {
     return n;
   }
 
-  /** The owner confirms on a personal device: valid once, for those exact values, before it expires. */
+  /**
+   * The owner confirms on a personal device: valid once, for those exact values, before it expires. The same yes sent
+   * again (its answer was lost on the way) runs nothing: it is given what the first one gave, or is still giving.
+   */
   async confirm(
     run: string,
     confirmation: string,
     trust: Origin["trust"],
     live?: (e: LiveEvent) => void,
   ): Promise<TurnResult> {
+    const given = this.givenTo(run, confirmation, trust);
+    if (given) return given;
     let st: RunState;
     try {
       st = this.waitingRun(run, "confirm", confirmation);
@@ -5257,6 +5276,30 @@ export class Agent {
       this.runs.delete(run);
       return this.finish(st, "stopped", "confirmation-invalid");
     }
+    const result = this.goOnConfirmed(st, hash, live);
+    for (const [id, c] of this.confirmed)
+      if (c.ended !== null && this.now() - c.ended > this.limits.confirmTtlMs)
+        this.confirmed.delete(id);
+    const kept: Confirmed = { run, ended: null, result };
+    this.confirmed.set(confirmation, kept);
+    const over = () => {
+      kept.ended = this.now();
+    };
+    void result.then(over, over);
+    return result;
+  }
+
+  /** What the yes to that card gave, or is giving, for a personal device; null when none was given lately. */
+  givenTo(run: string, confirmation: string, trust: Origin["trust"]): Promise<TurnResult> | null {
+    const given = this.confirmed.get(confirmation);
+    return given?.run === run && trust === "personal" ? given.result : null;
+  }
+
+  private goOnConfirmed(
+    st: RunState,
+    hash: string,
+    live?: (e: LiveEvent) => void,
+  ): Promise<TurnResult> {
     st.granted = hash;
     st.pending = null;
     if (live) st.live = live;
