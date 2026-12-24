@@ -5,10 +5,12 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { CHANGE_LIMITS, CHANGE_ON } from "@boni/automations";
+import type { Row } from "@boni/calendar";
 import { label, type Value } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { type OpMeta, openUserStore, SERVER_DEVICE, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StoreCalendar, windowsOf } from "../calendarStore.ts";
 import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { seed, typeId } from "../seed.test-util.ts";
@@ -313,25 +315,93 @@ describe("what a change starts (AU-113)", () => {
     const id = add(s, GASTO, { concepto: "Gas", importe: 10 });
     const since = Date.now();
     set(s, id, { importe: 500 }, { actor: "agent" });
+    // One it brought back from the trash and one it put there, which it takes back too (task 264).
+    const [back, away] = [1, 2].map((importe) => add(s, GASTO, { concepto: "Luz", importe }));
+    s.remove(back as string, HAND);
+    s.restore(back as string, { actor: "agent" });
+    s.remove(away as string, { actor: "agent" });
     vi.setSystemTime(Date.now() + 1_000);
     set(s, id, { concepto: "Gas de enero" });
     vi.setSystemTime(Date.now() + 1_000);
     const a = on(s, WHEN("gasto", CHANGE_ON), TELL);
+    const gone = () => [back, away].map((x) => s.get(x as string)?.entity.deleted !== undefined);
     const undone = () =>
       undoBy(s, "d_portatil", { by: "agent", since }, Date.now(), () => {}) as UndoByAnswer;
     const { changes, run } = undone();
-    expect([changes, rows(s, GASTO, "importe"), rows(s, GASTO, "concepto")]).toEqual([
-      1,
-      [10],
-      ["Gas de enero"],
+    expect([changes, s.get(id)?.entity.values[idOf(s, GASTO, "importe")], gone()]).toEqual([
+      3,
+      10,
+      [true, false],
     ]);
+    expect(s.get(id)?.entity.values[idOf(s, GASTO, "concepto")]).toBe("Gas de enero");
     await pass(s, 30);
     undoBy(s, "d_portatil", { back: run }, Date.now(), () => {});
-    expect(rows(s, GASTO, "importe")).toEqual([500]);
+    expect([s.get(id)?.entity.values[idOf(s, GASTO, "importe")], gone()]).toEqual([
+      500,
+      [false, true],
+    ]);
     await pass(s, 30);
     add(s, GASTO, { concepto: "Otro día" }, { actor: "user", device: SERVER_DEVICE });
     await pass(s, 30);
     expect(states(s, a.id)).toEqual([]);
+  });
+
+  it("AU-113 · DT-15 · a calendar's change joined with another's is heard for the field it wrote, once; sent again or refused, not at all", async () => {
+    const s = openUserStore(":memory:", { now: () => Date.now() });
+    const columns = [
+      { id: "title", name: "Título", type: "text" },
+      { id: "date", name: "Fecha", type: "date" },
+      { id: "startTime", name: "Inicio", type: "time" },
+      { id: "endTime", name: "Fin", type: "time" },
+    ];
+    const when = { kind: "split", date: "date", startTime: "startTime", endTime: "endTime" };
+    const calendar = {
+      id: "clase",
+      name: "Clases",
+      folder: "clases",
+      account: "Agenda",
+      color: "#60a5fa",
+      columns,
+      mapping: { title: "title", when },
+    };
+    const note =
+      '---\ntitle: "Ejemplo"\ndate: "2026-11-20"\nstartTime: "10:00"\nendTime: "11:30"\n---\n';
+    const at = seed(s, [{ key: "clase", name: "Clase", folder: "clases/", calendar }], {
+      "clases/ejemplo.md": note,
+    });
+    const id = at.get("clases/ejemplo.md") as string;
+    const cal = new StoreCalendar(s, { write: true, pollMs: 60_000 });
+    try {
+      vi.setSystemTime(Date.now() + 1_000);
+      const say: StepSpec = ["Avisar", "notify", { text: "Cambió", mode: "all" }];
+      const title = on(s, WHEN("clase", ["updated"], { fields: [{ field: "title" }] }), say);
+      const hour = on(s, WHEN("clase", ["updated"], { fields: [{ field: "starttime" }] }), say);
+      const seen = () => [title, hour].map((a) => states(s, a.id).length);
+      const { version, rows: shown } = await cal.snapshot();
+      const row = shown.find((r) => r.id === id) as Row;
+      const send = (values: Row["values"], window: string) =>
+        cal.apply(
+          version,
+          [{ op: "upsert", row: { ...row, values: { ...row.values, ...values } } }],
+          windowsOf("t", [window]),
+        );
+      const type = s.get(id)?.entity.type as string;
+      s.update(id, writes(s, type, { title: "De otra" }), { actor: "agent" });
+      await pass(s, 30);
+      expect(seen()).toEqual([1, 0]);
+      // Its copy still says the title of before: only the hour is its change.
+      expect(await send({ startTime: "12:00" }, "a")).toMatchObject({ ok: true });
+      expect(rows(s, type, "title")).toEqual(["De otra"]);
+      await pass(s, 30);
+      expect(seen()).toEqual([1, 1]);
+      expect(await send({ startTime: "12:00" }, "a")).toMatchObject({ ok: true });
+      expect(await send({ startTime: "13:00" }, "b")).toMatchObject({ ok: false });
+      await pass(s, 30);
+      expect(seen()).toEqual([1, 1]);
+    } finally {
+      cal.close();
+      s.close();
+    }
   });
 
   it("AU-113 · hears only what comes after it was published and turned on; off, nothing", async () => {
