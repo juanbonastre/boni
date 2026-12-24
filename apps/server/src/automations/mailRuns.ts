@@ -7,9 +7,9 @@
  */
 
 import { AGENT_TYPE, BONI_TRIGGERS, DAY_MS, isReaderType } from "@boni/automations";
-import { reaches, type UserStore } from "@boni/store";
+import type { UserStore } from "@boni/store";
 import { type BoniRow, boniOf } from "./boni.ts";
-import { actorOfAutomation } from "./calls.ts";
+import { actorOfAutomation, mayRead } from "./calls.ts";
 import { mailCapLeft } from "./mailCap.ts";
 import { runBoni } from "./runs.ts";
 import { publishedOf } from "./service.ts";
@@ -82,10 +82,9 @@ export async function passMail(
   const ran: string[] = [];
   const skipped: string[] = [];
   const mail = typeof row.json.id === "string" ? row.json.id : "";
-  const type = store.typesOf([mail]).get(mail);
   for (const a of automations) {
     // One that may not read the mails is given none (DT-21).
-    if (type && !reaches(store.access.granted([actorOfAutomation(a.id)], type), "read")) continue;
+    if (!mayRead(store, [actorOfAutomation(a.id)], mail)) continue;
     if (!mailCapLeft(store, a.id, sender, zone, now())) {
       skipped.push(a.id);
       continue;

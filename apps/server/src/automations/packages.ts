@@ -65,6 +65,7 @@ import {
   restorePage,
   updatePage,
 } from "../pages.ts";
+import { actorOfAutomation } from "./calls.ts";
 import { functionsView } from "./functions.ts";
 import { libraryOf } from "./library.ts";
 import { collectionsNamed, packable } from "./packageExport.ts";
@@ -416,6 +417,26 @@ class Stopped extends Error {
   }
 }
 
+/**
+ * One that comes again in a package of the same name is let do no more than the owner let the one of before, deleted or
+ * not (docs/datos.md §6.5): to take a package away and install it again opens nothing.
+ */
+function heldAsBefore(store: UserStore, name: string, doc: Automation, by: string): void {
+  const j = store.journal;
+  const held = [...store.access.grants(), ...store.access.parts()].map((g) => g.actor);
+  for (const actor of new Set(held)) {
+    const was = /^automation:(.+)$/.exec(actor)?.[1];
+    const row = was && was !== doc.id ? j.automation(was) : null;
+    const from = row ? packageBy(row.by) : null;
+    if (
+      j.automationDraft(was ?? "")?.name === doc.name &&
+      from &&
+      j.automationPackage(from)?.name === name
+    )
+      store.access.copyGrants(actor, actorOfAutomation(doc.id), by);
+  }
+}
+
 /** Installs it as the preview said (`seen`), whole or not at all. */
 export function installPackage(
   store: UserStore,
@@ -469,6 +490,7 @@ export function installPackage(
         const made = createAutomation(store, doc, hand, undefined, { package: id, id: doc.id });
         if (isError(made) || isError(placeSteps(store, doc.id, a.places)))
           throw broken(`automations.${i}`);
+        heldAsBefore(store, pkg.name, doc, `user:${hand.device ?? "?"}`);
         automations.push(doc.id);
       }
       const kept: PackageKept = {

@@ -416,6 +416,10 @@ describe("Ajustes → Privacidad", () => {
       set: null,
       level: "admin",
       options: ["none", "know", "read", "propose", "write"],
+      parts: [],
+      above: 0,
+      partOptions: ["none", "read", "propose"],
+      needs: [store.schema().types[PLAN]?.titleField],
     });
     const put = (level: unknown, actor = "mcp:lector", type = PLAN, device?: string) =>
       call("PUT", `/api/agent/access/${type}`, { actor, level }, device);
@@ -438,6 +442,71 @@ describe("Ajustes → Privacidad", () => {
       ?.token as string;
     expect((await put("read", "mcp:lector", PLAN, "tele")).status).toBe(403);
     expect(store.access.grants()).toEqual([]);
+  });
+
+  it("D-100: he limits an assistant in a field and in what a filter matches, only from a personal device, and takes it away", async () => {
+    await mcp("guide", {});
+    const def = store.schema().types[PLAN];
+    const title = def?.titleField as string;
+    const field = def?.fields.find((f) => f.id !== title)?.id as string;
+    const mine = async () => (await lists()).get(PLAN)?.find((a) => a.actor === "mcp:lector");
+    const put = (part: unknown, actor = "mcp:lector", device?: string) =>
+      call("PUT", `/api/agent/access/${PLAN}`, { actor, part }, device);
+    const made = await put({ field, level: "none" });
+    expect(made.status).toBe(200);
+    const [part] = (await mine())?.parts ?? [];
+    expect(part).toEqual({ id: expect.any(String), field, filter: null, level: "none" });
+    // It cannot change the columns any more: what it would add or take away tells of the one it does not see.
+    expect(await mine()).toMatchObject({ set: null, level: "write" });
+    const filter = [{ field: title, op: "contains", value: "secreto" }];
+    expect((await put({ filter, level: "read" })).status).toBe(200);
+    // The same field again is the same part.
+    expect((await put({ field, level: "read" })).status).toBe(200);
+    expect((await mine())?.parts.map((p) => [p.field, p.level])).toEqual([
+      [field, "read"],
+      [null, "read"],
+    ]);
+    const ids = ((await mine())?.parts ?? []).map((p) => p.id);
+    expect((await put({ id: ids[1], filter, level: "none" })).status).toBe(200);
+    // Another level alone: the same part, whatever it is of.
+    for (const id of ids) expect((await put({ id, level: "read" })).status).toBe(200);
+    expect((await mine())?.parts).toEqual([
+      { id: ids[0], field, filter: null, level: "read" },
+      { id: ids[1], field: null, filter, level: "read" },
+    ]);
+    // One that asks for a field hidden from it holds for every record, and the list says so.
+    const asks = [{ field, op: "not_empty" }];
+    expect((await put({ id: ids[1], filter: asks, level: "read" })).status).toBe(200);
+    expect((await put({ id: ids[0], level: "none" })).status).toBe(200);
+    expect((await mine())?.parts[1]).toMatchObject({ filter: asks, all: "unseen" });
+    expect((await put({ id: ids[1], filter, level: "none" })).status).toBe(200);
+    expect((await mine())?.parts[1]).toEqual({ id: ids[1], field: null, filter, level: "none" });
+    for (const [bad, status, error] of [
+      ["todo", 400, "bad-part"],
+      [{ level: "none" }, 400, "bad-part"],
+      [{ field, filter, level: "none" }, 400, "bad-part"],
+      [{ level: null }, 400, "bad-part"],
+      [{ id: ids[0], field, filter, level: "none" }, 400, "bad-part"],
+      [{ field, level: "write" }, 400, "bad-level"],
+      [{ field: title, level: "none" }, 400, "bad-field"],
+      [{ field: "f_no", level: "none" }, 400, "bad-field"],
+      [{ filter: [], level: "none" }, 400, "bad-filter"],
+      [{ filter: Array(21).fill(filter[0]), level: "none" }, 400, "bad-filter"],
+      [{ filter: [{ field: "f_no", op: "empty" }], level: "none" }, 400, "bad-filter"],
+      [{ id: "g_no", field, level: "none" }, 404, "not-found"],
+      [{ id: "g_no", level: null }, 404, "not-found"],
+    ] as const)
+      expect([bad, await put(bad)]).toEqual([
+        bad,
+        expect.objectContaining({ status, body: { error } }),
+      ]);
+    expect((await put({ field, level: "none" }, "mcp:nadie")).status).toBe(404);
+    tokens.tele ??= issueSession(db, "ana", "tele", { listener: "tailnet", kind: "tv" })
+      ?.token as string;
+    expect((await put({ id: ids[0], level: null }, "mcp:lector", "tele")).status).toBe(403);
+    expect((await mine())?.parts.map((p) => p.id)).toEqual(ids);
+    for (const id of ids) expect((await put({ id, level: null })).status).toBe(200);
+    expect(await mine()).toMatchObject({ parts: [], level: "admin" });
   });
 
   it("DT-20: no tool of an assistant, and no action of Boni's, sets a permission", async () => {

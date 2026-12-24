@@ -10,7 +10,7 @@
 import { closedNow, type ReadStore, ToolError } from "@boni/agent";
 import type { Cell, ControlsPort, FieldLabel, HeldValue } from "@boni/automations";
 import { atLeast, join, type Label, label } from "@boni/entities";
-import { closedToAi, type UserStore } from "@boni/store";
+import { closedToAi, type UserStore, wholeOf } from "@boni/store";
 import { type ControlBlock, controlsOf, controlValueOk, heldValue } from "@boni/views";
 import { valueFor, withValue } from "../pageActions.ts";
 import { getPage, PageError, updatePage } from "../pages.ts";
@@ -60,7 +60,9 @@ export function heldWords(
   }
   const f = c.collection ? types[c.collection]?.fields.find((x) => x.id === c.field) : undefined;
   // A record that went is nobody's name.
-  if (f?.type === "relation") return { value: "" };
+  // For one the owner limited (§6.5) it keeps its id, whether it went or is one of those kept from it: neither tells
+  // which, and nothing would be every row to a condition.
+  if (f?.type === "relation") return { value: wholeOf(store) === store ? "" : v };
   const name = f?.options?.find((o) => o.id === v)?.name;
   // The names of a collection the models know that is there (`opaque`) are in what they are told of it (nucleo.md §7.3).
   const shut = c.collection && closedToAi(store.aiAccess()[c.collection]);

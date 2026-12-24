@@ -3,29 +3,42 @@
  * automation, extension and the mail, with a select. The first choice is what it does by itself, and is what everyone has
  * until the owner chooses less. Names come from the store: plain text.
  */
-import type { AccessLevel, AiLevel, Reached } from "../core/agent.ts";
+import { useState } from "react";
+import type { AccessLevel, AccessPartEdit, AiLevel, Reached } from "../core/agent.ts";
 import { useStore } from "../store.ts";
+import { AccessParts } from "./AccessParts.tsx";
 import { Disclosure } from "./Disclosure.tsx";
 
 /** What it can do now is less than what is chosen here: another choice, above this one, says so. */
 const heldBack = (a: Reached) => a.level !== (a.set ?? a.most);
+/** One limited in a part does not change the collection's columns: it would open what is kept from it. */
+const byParts = (a: Reached) =>
+  a.level === "write" && (a.set ?? a.most) === "admin" && a.parts.length + a.above > 0;
 
 export function AccessList({
   collection,
+  type,
   seen,
   actors,
   choose,
+  part,
 }: {
   collection: string;
+  type: string;
   /** What the AI sees of it: the ceiling of the assistants and the extensions. */
   seen: AiLevel;
   actors: readonly Reached[];
   choose: (actor: string, level: AccessLevel | null) => void;
+  part: (actor: string, edit: AccessPartEdit) => Promise<boolean>;
 }) {
   const t = useStore((s) => s.t);
+  const [parts, setParts] = useState<string | null>(null);
   if (!actors.length) return null;
   const nameOf = (a: Reached) => a.name ?? t("access.mail");
-  const less = actors.filter((a) => a.set !== null).length;
+  const less = actors.filter((a) => a.set !== null || a.parts.length > 0).length;
+  const partsOf = (a: Reached) =>
+    a.parts.length ? t("access.parts.open", { n: a.parts.length }) : t("access.parts.openNone");
+  const open = actors.find((a) => a.actor === parts);
   const names = actors.map(nameOf).join(", ");
   return (
     <Disclosure
@@ -36,7 +49,7 @@ export function AccessList({
       {actors.map((a) => {
         const byAi = seen !== "visible" && (a.kind === "assistant" || a.kind === "extension");
         const now = heldBack(a)
-          ? t(byAi ? "access.now.ai" : "access.now.above", {
+          ? t(byAi ? "access.now.ai" : byParts(a) ? "access.now.parts" : "access.now.above", {
               level: t(`access.level.${a.level}`),
             })
           : null;
@@ -50,7 +63,18 @@ export function AccessList({
                 {now && ` · ${now}`}
               </span>
             </div>
-            <div className="setting-control">
+            <div className="setting-control with-gap">
+              {(a.partOptions.length > 0 || a.parts.length > 0) && (
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  aria-haspopup="dialog"
+                  aria-label={`${partsOf(a)}: ${nameOf(a)}, ${collection}`}
+                  onClick={() => setParts(a.actor)}
+                >
+                  {partsOf(a)}
+                </button>
+              )}
               <select
                 className="input auto-width"
                 aria-label={`${nameOf(a)}, ${collection}`}
@@ -72,6 +96,16 @@ export function AccessList({
           </div>
         );
       })}
+      {open && (
+        <AccessParts
+          collection={collection}
+          type={type}
+          who={nameOf(open)}
+          actor={open}
+          save={(edit) => part(open.actor, edit)}
+          onClose={() => setParts(null)}
+        />
+      )}
     </Disclosure>
   );
 }

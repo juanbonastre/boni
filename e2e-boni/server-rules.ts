@@ -38,6 +38,7 @@ import {
   nameWith,
   sameName,
 } from "../packages/entities/src/values.ts";
+import { LEVELS as LEVELS_OF_ACCESS, PART_LEVELS } from "../packages/store/src/levels.ts";
 import { type ButtonBlock, buttonDoes, pressedAs } from "../packages/views/src/buttons.ts";
 import { catalogueErrors } from "../packages/views/src/catalogue.ts";
 import { SpecError, validate } from "../packages/views/src/chart.ts";
@@ -435,8 +436,23 @@ function changedRowUi(id: string, b: Rec, held: Held): Answer | null {
 }
 
 const LEVELS: readonly unknown[] = ["visible", "opaque", "restricted", "private"];
-/** What somebody may be let do in a collection (`LEVELS` of packages/store/src/access.ts, which no browser can load). */
-const ACCESS_LEVELS: readonly unknown[] = ["none", "know", "read", "propose", "write", "admin"];
+/** What somebody may be let do in a collection, or in a part of it: a field or what a filter matches (`accessList.ts`). */
+function newLevel(b: Rec): Answer | null {
+  if (b.part === undefined)
+    return b.level === null || (LEVELS_OF_ACCESS as readonly unknown[]).includes(b.level)
+      ? null
+      : bad("bad-level");
+  const p = b.part as Rec | null;
+  if (!isRec(p)) return bad("bad-part");
+  const byField = typeof p.field === "string";
+  const byFilter = Array.isArray(p.filter);
+  if (byField && byFilter) return bad("bad-part");
+  if (typeof p.id !== "string" && (p.level === null || byField === byFilter))
+    return bad("bad-part");
+  if (p.level === null) return null;
+  if (!(PART_LEVELS as readonly unknown[]).includes(p.level)) return bad("bad-level");
+  return byFilter && filterErrors(p.filter as unknown[]).length ? bad("bad-filter") : null;
+}
 
 /** A file pasted or dropped into a page (`addFile`): its name and its bytes, as base64 in the request. */
 const MAX_PASTED_BYTES = 5 * 1024 * 1024;
@@ -946,8 +962,7 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (method === "PUT" && /^chats\/[^/]+$/.test(rest)) return changedChat(b);
   if (method === "PUT" && /^visibility\/[^/]+$/.test(rest))
     return LEVELS.includes(b.level) ? null : bad("bad-level");
-  if (method === "PUT" && /^access\/[^/]+$/.test(rest))
-    return b.level === null || ACCESS_LEVELS.includes(b.level) ? null : bad("bad-level");
+  if (method === "PUT" && /^access\/[^/]+$/.test(rest)) return newLevel(b);
   const answered = /^requests\/([^/]+)\/answer$/.exec(rest);
   if (answered && method === "POST") {
     const whose = held.asks(answered[1] as string);

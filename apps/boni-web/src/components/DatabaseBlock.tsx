@@ -843,6 +843,9 @@ export function opsFor(f: DataField): DatabaseFilter["op"][] {
   }
 }
 const NO_VALUE = new Set(["empty", "not_empty", "checked", "unchecked"]);
+/** Whether a rule says something already: what it is compared with is chosen, when it needs it. */
+export const ruleReady = (r: DatabaseFilter) =>
+  NO_VALUE.has(r.op) || (r.value !== undefined && r.value !== null && r.value !== "");
 
 /**
  * Whether a page's control can be a rule's value on a field (its «Valor de»): a relation, an option control over a

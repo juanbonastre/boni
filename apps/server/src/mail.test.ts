@@ -1231,6 +1231,82 @@ describe("tasks a mail asks for", () => {
 });
 
 describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
+  it("D-100: what he keeps the mail from in its collection is not saved: a field left empty, a mail left in the mailbox and not asked for again", async () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-parts-"));
+    const sdb = openDb(join(d, "system.db"));
+    addUser(sdb, "elena", PASSWORD);
+    const reader = new ScriptedProvider("fake", () => ({ items: [] }));
+    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
+    const store = h.store(1);
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const text = { type: "text" as const, label: own };
+    const fields = [
+      { id: "f_titulo", key: "titulo", name: "Título", ...text },
+      { id: FILE_FIELD, key: "boni_file", name: "Archivo", type: "file" as const, label: own },
+      { id: FOLDER_FIELD, key: "boni_folder", name: "Carpeta", ...text },
+    ];
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: "t_archivo",
+          key: "archivo",
+          name: "Archivos",
+          fields,
+          titleField: "f_titulo",
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: own,
+        },
+      },
+      { actor: "user" },
+    );
+    const m = new Mails({
+      db: sdb,
+      key,
+      host: h,
+      now: () => NOW,
+      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+    });
+    box.uidValidity = 14;
+    box.mails = new Map([[1, mail(41, "Uno", "El primero.")]]);
+    await m.save(1, {
+      host: "imap.example.com",
+      user: "elena@example.com",
+      password: APP_PASSWORD,
+    });
+    expect(await m.check(1)).toMatchObject({ count: 1, lastError: null });
+    const type = m.state(1).type as string;
+    const part = (about: { field: string } | { filter: unknown[] }) =>
+      store.access.setPart({ actor: "connector", type, level: "none", ...about }, "user:portatil");
+    const filter = part({ filter: [{ field: "f_asunto", op: "contains", value: "privado" }] });
+    part({ field: "f_de_nombre" });
+    part({ field: "f_archivos" });
+    const files = () =>
+      Object.values(store.schema().types)
+        .filter((t) => t.fields.some((f) => f.type === "file"))
+        .reduce((n, t) => n + store.count(t.id), 0);
+    const had = files();
+    box.mails.set(2, mail(42, "Algo privado", "No se guarda."));
+    box.mails.set(3, mailWithFiles(43, "Con adjuntos"));
+    expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
+    const kept = store.entities(type);
+    expect(kept.map((e) => e.values.f_asunto).sort()).toEqual(["Con adjuntos", "Uno"]);
+    const last = kept.find((e) => e.values.f_asunto === "Con adjuntos");
+    expect(last?.values.f_de).toBe("lucia.ejemplo@example.com");
+    expect([last?.values.f_de_nombre, last?.values.f_archivos]).toEqual([undefined, undefined]);
+    // Nor is an attachment left alone among his files.
+    expect(files()).toBe(had);
+    // Looked at: the next look does not bring it, and allowed again what comes after does.
+    store.access.removePart(filter);
+    box.mails.set(4, mail(44, "Otro privado", "Este sí."));
+    expect(await m.check(1)).toMatchObject({ count: 3, lastError: null });
+    expect(store.entities(type).map((e) => e.values.f_asunto)).not.toContain("Algo privado");
+    h.close();
+    sdb.close();
+    rmSync(d, { recursive: true, force: true });
+  });
+
   it("brings the mail through its piece «Guardar en Correos»: a look that finds mail is a run, one that finds none is not, and turned off it brings nothing", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-fetch-flow-"));
     const sdb = openDb(join(d, "system.db"));

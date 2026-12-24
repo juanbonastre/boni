@@ -2185,6 +2185,9 @@ export class Mails {
     folder: string,
   ): Promise<void> {
     const ids = new Set<string>();
+    // One the owner does not let the mail write any more (§6.5) is not asked about.
+    const mayWrite = (id: string) =>
+      reaches(store.access.reach([CONNECTION], def.id, { id, writes: { f_leido: true } }), "write");
     for (const p of store.journal.proposals("pending")) {
       const mail = mailOfProposal(store.journal, p);
       if (mail) ids.add(mail);
@@ -2198,6 +2201,7 @@ export class Mails {
           e.entity.type === def.id &&
           e.entity.deleted === undefined &&
           e.entity.values.f_leido !== true &&
+          mayWrite(e.entity.id) &&
           typeof e.entity.values.f_id_mensaje === "string",
       );
     const { take: mails, next } = readWindow(unread, this.readAt.get(account) ?? 0, READ_PER_CHECK);
@@ -2219,14 +2223,18 @@ export class Mails {
     if (changed) console.log(`mail: ${changed} mails of the Bandeja found read`);
   }
 
-  /** One message as an entity: every value the sender's (external), the body as its text, its original a file. */
+  /**
+   * One message as an entity: every value the sender's (external), the body as its text, its original a file. Null for
+   * one of a part of the collection where the owner lets the mail save nothing (docs/datos.md §6.5): it stays in the
+   * mailbox, looked at.
+   */
   private keep(
     store: UserStore,
     def: TypeDef,
     m: Message,
     arrived: string | null,
     original: Original | null = null,
-  ): string {
+  ): string | null {
     const from = m.from[0];
     const l = label(
       "external",
@@ -2310,10 +2318,36 @@ export class Mails {
       if (note) values.f_evento_nota = w(note);
       values.f_invitacion = w(invitationLine(inv));
     }
+    const kept = m.attachments.filter((a) => a.content);
+    // One count of work for them all, and none is opened once there is text enough (A-55).
+    const work = new ReadingWork();
+    const texts: string[] = [];
+    let size = 0;
+    for (const a of kept) {
+      if (size >= TEXT_MAX) break;
+      const text = attachmentText(a, work).trim();
+      if (!text) continue;
+      texts.push(`[${a.name}]\n${text.slice(0, TEXT_MAX)}`);
+      size += text.length;
+    }
+    if (texts.length && def.fields.some((f) => f.id === "f_adjuntos_texto"))
+      values.f_adjuntos_texto = w(texts.join("\n\n").slice(0, TEXT_MAX));
+    // The parts he keeps the mail from: judged on the whole mail, and then without the fields it may not write, both
+    // before a file of it is made.
+    const limits = store.access.limits([CONNECTION], def.id);
+    const keepsFiles = files && (kept.length > 0 || eml);
+    const saves = () => {
+      const all = Object.entries(values).map(([f, v]) => [f, v.value]);
+      if (keepsFiles) all.push(["f_archivos", ["-"]]);
+      return !limits || reaches(limits.record({ values: Object.fromEntries(all) }), "write");
+    };
+    const mayField = (f: string) => !limits || reaches(limits.field(f), "write");
+    if (!saves()) return null;
+    for (const f of Object.keys(values)) if (!mayField(f)) delete values[f];
+    if (!saves()) return null;
     // The attachments that fit: each a file of the account (a row of its files, in a folder by month), named by
     // the mail, and what the code could read of them for the reader (decided 2026-11-02).
-    const kept = m.attachments.filter((a) => a.content);
-    if (files && (kept.length || eml)) {
+    if (files && keepsFiles && mayField("f_archivos")) {
       const folder = `correo/${(when ?? "").slice(0, 7) || "sin-fecha"}`;
       const taken = new Set(
         store
@@ -2344,19 +2378,6 @@ export class Mails {
       }
       values.f_archivos = w(ids);
     }
-    // One count of work for them all, and none is opened once there is text enough (A-55).
-    const work = new ReadingWork();
-    const texts: string[] = [];
-    let size = 0;
-    for (const a of kept) {
-      if (size >= TEXT_MAX) break;
-      const text = attachmentText(a, work).trim();
-      if (!text) continue;
-      texts.push(`[${a.name}]\n${text.slice(0, TEXT_MAX)}`);
-      size += text.length;
-    }
-    if (texts.length && def.fields.some((f) => f.id === "f_adjuntos_texto"))
-      values.f_adjuntos_texto = w(texts.join("\n\n").slice(0, TEXT_MAX));
     return store.create(def.id, values, { actor: "connector" }).entity.id;
   }
 

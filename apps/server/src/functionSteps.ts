@@ -29,7 +29,7 @@ import { join, label } from "@boni/entities";
 import type { ChangeSet, ExtensionManifest, FunctionSpec } from "@boni/extensions";
 import { levelRank, reaches, type UserStore } from "@boni/store";
 import { installed } from "./extensions.ts";
-import { callFunction, dryRun, extensionActor, type Runner } from "./functions.ts";
+import { callFunction, dryRun, extensionActor, type Runner, writtenBy } from "./functions.ts";
 
 /** What the server gives these steps for one account (AgentHost): its store, and the box (a stand-in in tests). */
 export interface FunctionsHost {
@@ -131,7 +131,9 @@ async function runIt(
       const key =
         c.op === "create" ? c.collection : c.op === "update" ? r.read.get(c.id)?.collection : null;
       const t = Object.values(h.store().schema().types).find((x) => x.key === key);
-      if (t && !reaches(h.store().access.granted(callers, t.id), "propose"))
+      if (!t || c.op === "ask") continue;
+      const change = { ...(c.op === "update" ? { id: c.id } : {}), writes: writtenBy(t, c.values) };
+      if (!reaches(h.store().access.reach(callers, t.id, change), "propose"))
         throw new ToolError(NOT_LET);
     }
   return { ...r, day, seed };
@@ -246,7 +248,12 @@ export function withFunctionSteps(r: ToolRegistry): ToolRegistry {
           const def = types.find((t) => t.key === key && !t.system && !t.archived);
           if (!def) throw new ToolError("no-such-collection");
           // What the owner lets the extension do is the floor, whatever it declared (DT-21).
-          if (!reaches(store.access.granted([extensionActor(found.manifest.id)], def.id), "write"))
+          const change = {
+            ...(ch.op === "update" ? { id: ch.id } : {}),
+            writes: writtenBy(def, ch.values),
+          };
+          const ext = extensionActor(found.manifest.id);
+          if (!reaches(store.access.reach([ext], def.id, change), "write"))
             throw new ToolError("function-closed");
           // What no model may read never lands where a model could read it (A-09: nothing more open to the AI).
           if (made.noModel && levelRank(levels[def.id]) < levelRank("opaque"))

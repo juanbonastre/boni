@@ -461,6 +461,32 @@ describe("AU-145: installing", () => {
     expect(c.journal.savedFunctions().map((f) => f.name)).toEqual(["iva", "iva2"]);
   });
 
+  it("D-100: taken away and installed again, its automations are held as he had them", () => {
+    const b = account();
+    const first = installed(b, file.text);
+    const was = named(b, "Revisar pedidos");
+    const type = b.schema().types;
+    const pedido = Object.values(type).find((x) => x.name === "Pedido")?.id as string;
+    const actor = `automation:${was}`;
+    b.access.setGrant(actor, pedido, "propose", "user:d_portatil");
+    const field = "$body";
+    b.access.setPart({ actor, type: pedido, field, level: "none" }, "user:d_portatil");
+    // One with rows is not taken away with it, and is the one it finds again.
+    const title = type[pedido]?.titleField as string;
+    b.create(
+      pedido,
+      { [title]: { value: "Uno", label: label("user", "personal", []) } },
+      { actor: "user" },
+    );
+    ok(removePackage(b, first.id, OWNER));
+    installed(b, file.text);
+    const now = named(b, "Revisar pedidos");
+    expect(now).not.toBe(was);
+    expect(b.access.granted([`automation:${now}`], pedido)).toBe("propose");
+    expect(b.access.limits([`automation:${now}`], pedido)?.field(field)).toBe("none");
+    expect(b.access.granted([`automation:${named(b, "Cerrar pedidos")}`], pedido)).toBe("admin");
+  });
+
   it("AU-145: what changed since he looked is not installed, nor twice when the first answer was lost", () => {
     const b = account();
     const plan = seen(b, file.text);

@@ -11,6 +11,7 @@ import {
   type Cell,
   CHANGED,
   type ChangeOn,
+  Denied,
   FILE_ROW,
   type FieldLabel,
   type FileKind,
@@ -43,6 +44,19 @@ export const typeOfKey = (store: UserStore, key: string): TypeDef | undefined =>
   Object.values(store.schema().types).find((t) => t.key === key && !t.archived && !t.system);
 
 export const liveFields = (t: TypeDef): FieldDef[] => t.fields.filter((f) => !f.archived);
+
+/**
+ * Whether a record is one a trigger hears. One whose filter goes by a field its automation may not know of (§6.5) hears
+ * none: that field left out, it would hear them all.
+ */
+export function passesOf(store: UserStore, w: Watch, zone: string): (e: StoredEntity) => boolean {
+  try {
+    return readsFor(store, zone).meets(w.collection, w.where as unknown as FilterItem[]);
+  } catch (e) {
+    if (e instanceof Denied) return () => false;
+    throw e;
+  }
+}
 
 /** What a field held before a change, with its label; null when nothing, or when the history no longer says. */
 export function heldBefore(
@@ -184,8 +198,7 @@ export function changeTestRow(
   const actors = [actorOfAutomation(a.id), ...as];
   if (!watch || !t || !reaches(store.access.granted(actors, t.id), "read"))
     return { json: {}, label: OWN };
-  const reads = readsFor(store, zone);
-  const passes = reads.meets(t.key, watch.where as unknown as FilterItem[]);
+  const passes = passesOf(store, watch, zone);
   const hears = (e: StoredEntity) =>
     watch.type === UPLOAD_TYPE ? !!fileIn(store, t, e, watch.kind) : passes(e);
   const chosen = typeof given.id === "string" ? store.get(given.id) : null;

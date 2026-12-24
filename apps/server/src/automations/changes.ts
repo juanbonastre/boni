@@ -31,10 +31,9 @@ import {
   type StoredEntity,
   type UserStore,
 } from "@boni/store";
-import type { FilterItem } from "@boni/views";
 import { isUndoBy } from "../undoBy.ts";
 import { actorOfAutomation, type ChangeStart, chainOfRun, watchesOf } from "./calls.ts";
-import { fileIn, filterFields, heldBefore, liveFields, readsFor, typeOfKey } from "./changedRow.ts";
+import { fileIn, filterFields, heldBefore, liveFields, passesOf, typeOfKey } from "./changedRow.ts";
 import { atTurn, isBusy, keepMissed, queueKept, startByChange } from "./runs.ts";
 
 /** Changes read, and rows judged, in one look: the next look, a second later, goes on. */
@@ -107,7 +106,8 @@ const counts = (c: Change): boolean =>
   !c.moved &&
   c.kind !== "restore";
 
-type Watching = ReturnType<typeof watchesOf>[number] & { type: TypeDef };
+/** `type`, and `seen`: the collection and the store without what the owner keeps from this automation (§6.5). */
+type Watching = ReturnType<typeof watchesOf>[number] & { type: TypeDef; seen: UserStore };
 
 const nothingIn = (v: unknown) =>
   v === null || v === undefined || v === "" || v === false || (Array.isArray(v) && !v.length);
@@ -237,11 +237,12 @@ export function lookAtChanges(store: UserStore, o: Look): Promise<unknown>[] {
   if (mem && mem.version === version && o.now < mem.due && o.now >= mem.at) return again;
   const all = watchesOf(store);
   const watches = all.flatMap((w) => {
-    const type = typeOfKey(store, w.watch.collection);
+    const seen = store.access.as([actorOfAutomation(w.automation)]);
+    const type = typeOfKey(seen, w.watch.collection);
     // One that may not read it does not hear it (DT-21); allowed again, it goes on from then.
     const hears =
       type && reaches(store.access.granted([actorOfAutomation(w.automation)], type.id), "read");
-    return hears ? [{ ...w, type }] : [];
+    return hears ? [{ ...w, type, seen }] : [];
   });
   const before = mem ? mem.kept : read(store);
   if (!all.length) {
@@ -316,15 +317,14 @@ function look(
   const rowsOf = (w: Watching) => Object.entries((kept.heard[keyOf(w)] as Heard).rows);
   const passes = new Map(
     watches.map((w) => {
-      const where = w.watch.where as unknown as FilterItem[];
-      return [w, readsFor(store, o.zone).meets(w.watch.collection, where)] as const;
+      return [w, passesOf(w.seen, w.watch, o.zone)] as const;
     }),
   );
   // Who starts is decided once, and again as its turn comes: the row may be another by then.
   const judgeNow = (w: Watching, row: string, r: Waiting): Judged => {
     const h = kept.heard[keyOf(w)] as Heard;
     judged++;
-    const j = judge(store, w.watch, w.type, passes.get(w) as Passes, row, r);
+    const j = judge(w.seen, w.watch, w.type, passes.get(w) as Passes, row, r);
     if (j === "fresh") h.fresh[row] = r.born as number;
     if (j === null || j === "fresh") delete h.rows[row];
     return j;
@@ -432,12 +432,19 @@ function hear(
   const chains = new Map<string, ReturnType<typeof chainOfRun>>();
   for (const change of changes) {
     // Made by a clock put back since, it was made now at the latest: its row would wait until that hour comes.
-    const c = change.at > now ? { ...change, at: now } : change;
-    const run = c.run ?? "";
-    const by = chains.get(run) ?? chainOfRun(store, c.run);
+    const at = change.at > now ? { ...change, at: now } : change;
+    const run = change.run ?? "";
+    const by = chains.get(run) ?? chainOfRun(store, change.run);
     chains.set(run, by);
     for (const w of watches) {
-      if (w.type.id !== c.type) continue;
+      if (w.type.id !== at.type) continue;
+      // The fields it does not know of do not change for it.
+      const own = w.seen !== store;
+      const c = own
+        ? { ...at, fields: at.fields.filter((f) => w.type.fields.some((x) => x.id === f)) }
+        : at;
+      if (own && at.kind === "update" && at.fields.length && !c.fields.length && !at.moved)
+        continue;
       const h = kept.heard[keyOf(w)] as Heard;
       if (c.seq <= h.from) continue;
       if (c.moved) {

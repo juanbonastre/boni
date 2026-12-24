@@ -910,8 +910,8 @@ export function makeApp(opts: ServerOptions): App {
             said,
             false,
           ),
-        () =>
-          inboxContext((opts.agent as AgentHost).store(s.user.id), {
+        (seen) =>
+          inboxContext(seen, {
             external: (day) => opts.agent?.externalItems?.(s.user.id, [day]) ?? [],
             now: (opts.now ?? Date.now)(),
             tz: (opts.agent as AgentHost).tz,

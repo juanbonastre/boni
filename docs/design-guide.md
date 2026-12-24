@@ -1934,6 +1934,17 @@ AU-222). Who answers it or puts it away is what the server
   name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does
   there to «Nada». The first choice is how everyone starts. What it can do now, when something above holds it back, is said
   in its second line («Ahora: Nada, por lo que ve la IA de esta colección»). On a phone the disclosure's line is 44 px high.
+  Before the select, a quiet button «Partes…» («1 parte», «2 partes» when there are) opens the dialog «lector en «Libros»»
+  (docs/datos.md §6.5, D-100): one line of help, then one row for each part, what it is («Campo Páginas», or the filter in
+  words, «Estado es Leído»), a select from «Propone» to «Nada» that saves at once, a pencil for a filter and the bin that
+  takes the limit away; under them «Limitar un campo» and «Limitar con un filtro», which open one form in place (the field, or
+  the views' filter editor, then «Qué puede hacer» with its meaning under it, «Cancelar» and «Guardar», disabled until every
+  condition says what it compares with). The title has no «Nada». A part counts in «1 con menos», and one that takes away the
+  right to change columns is said in the second line («Ahora: Escribe, porque tiene partes limitadas»). A filter that holds
+  for every record says so under its words, in the small muted text («Una columna suya ha cambiado: limita todos los
+  registros hasta que lo edites o lo quites.», «Pregunta por un campo que no ve: limita todos los registros.»). Esc closes the dialog
+  alone and the focus goes back to its button. On a phone it fills the screen, each part's words over its controls, 44 px
+  high.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
   tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until

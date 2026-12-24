@@ -19,7 +19,8 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@boni/entities": "workspace:*"
+    "@boni/entities": "workspace:*",
+    "@boni/views": "workspace:*"
   },
   "devDependencies": {
     "@boni/pace": "workspace:*",

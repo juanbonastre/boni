@@ -68,6 +68,16 @@ function kept(f: FieldDef | null, v: unknown): { ok: true; value: unknown } | { 
   if (out.some((x) => x === undefined)) return { ok: false };
   return { ok: true, value: f.type === "select" ? out[0] : out };
 }
+/** What a function writes in a record, by the ids of its fields: to ask what the owner lets change (`Access.reach`). */
+export const writtenBy = (t: TypeDef, values: Readonly<Record<string, unknown>>) => {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(values)) {
+    const slot = slotByKey(t, k);
+    const value = slot && kept(slot.field, v);
+    if (slot) out[slot.id] = value?.ok ? value.value : v;
+  }
+  return out;
+};
 /** Nothing comes in when a function reads nothing: Boni's own code is its source. */
 const NOTHING = label("own", "public", [{ kind: "code", id: "extensions" }]);
 
@@ -85,7 +95,8 @@ export function inputFor(
   /** The extension, and who calls it: what the owner keeps from any of them is not given (DT-21). */
   actors: readonly string[] = [],
 ): { ok: true; input: FunctionInput; label: Label; read: Read } | Failure {
-  const view = readStore(store);
+  // Without what the owner keeps from any of them by parts, as if it were not there (§6.5).
+  const view = readStore(store.access.as(actors, store));
   const visible = view.schema().types;
   const rows: FunctionInput["rows"] = {};
   const labels: Label[] = data ? [data.label] : [];
@@ -102,10 +113,29 @@ export function inputFor(
     if (!visible[t.id] || !reaches(store.access.granted(actors, t.id), "read"))
       return { ok: false, error: "closed", message: `«${t.name}» está cerrada a las extensiones` };
     const fields: [string, Slot][] = [];
+    // With a field hidden from the assistant that calls it, none that is not there is named: it could be that one.
+    const missing = {
+      ok: false as const,
+      error: "missing" as const,
+      message: (k: string) =>
+        store.access.limits(asks, t.id)?.hides
+          ? `«${t.name}» no tiene un campo que la función lee`
+          : `«${t.name}» no tiene el campo «${k}»`,
+    };
     for (const k of r.fields) {
       const f = slotByKey(t, k);
-      if (!f)
-        return { ok: false, error: "missing", message: `«${t.name}» no tiene el campo «${k}»` };
+      const level = (as: readonly string[]) =>
+        (f && store.access.limits(as, t.id)?.field(f.id)) ?? "admin";
+      // One kept from the extension is said as closed; from the assistant that calls it, as one that is not there.
+      if (f && f.id !== BODY && level(asks) === "none")
+        return { ...missing, message: missing.message(k) };
+      if (f && level(actors) === "none" && level(asks) !== "none")
+        return {
+          ok: false,
+          error: "closed",
+          message: `«${k}» de «${t.name}» está cerrado a las extensiones`,
+        };
+      if (!f) return { ...missing, message: missing.message(k) };
       fields.push([k, f]);
     }
     rows[r.collection] = view.list(t.id).map((s) => {
@@ -271,7 +301,8 @@ export function applyChangeSet(
     const key = c.op === "create" ? c.collection : (read.get(c.id)?.collection ?? "");
     const t = typeByKey(store, key);
     if (!t) return { ok: false, error: "missing", message: `no hay ninguna colección «${key}»` };
-    if (!reaches(store.access.granted([extensionActor(ext.id), ...callers], t.id), "write"))
+    const change = { ...(c.op === "update" ? { id: c.id } : {}), writes: writtenBy(t, c.values) };
+    if (!reaches(store.access.reach([extensionActor(ext.id), ...callers], t.id, change), "write"))
       return {
         ok: false,
         error: "closed",

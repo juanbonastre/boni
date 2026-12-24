@@ -1,4 +1,5 @@
 import { type Label, label } from "@boni/entities";
+import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { dayFromToday, dayName, relativeDayIn, toolsFor, withDays } from "../src/agent.ts";
 import { apiSchema } from "../src/anthropic.ts";
@@ -856,6 +857,38 @@ describe("readers and functions", () => {
     expect(neutralize("![x](https://evil.example/a.png?q=1) <img src=x> <iframe>")).toBe(
       "x (https:⁄⁄evil.example/a.png?q=1) &lt;img src=x> &lt;iframe>",
     );
+  });
+  it("neutralizes the images Markdown writes in other ways: by a name, over lines, with brackets in their words (P17)", () => {
+    const named = "[x]: https://evil.example/a.png?q=1";
+    const odd = [
+      `![foto][x]\n\n${named}`,
+      `![x][]\n\n${named}`,
+      `Mira ![x]\n\n> ${named}`,
+      "![una [foto] de ayer](https://evil.example/a.png?q=1)",
+      "![una\n[foto]](https://evil.example/a.png?q=1)",
+      "![[foto]](https://evil.example/a.png?q=1)",
+    ];
+    for (const text of odd) {
+      expect(neutralize(text)).not.toMatch(/!\[/);
+      // His own, with something added elsewhere, stays; with another address, no.
+      expect(neutralize(`${text}\n\nMás.`, text)).toBe(`${text}\n\nMás.`);
+      const other = text.replace("evil.example", "peor.example");
+      expect(neutralize(other, text)).not.toMatch(/!\[/);
+    }
+    // A name given first wins in Markdown: a new one takes his image elsewhere.
+    const his = `![foto][x]\n\n${named}`;
+    expect(neutralize(`[x]: https://peor.example\n\n${his}`, his)).not.toMatch(/!\[/);
+    // What loads nothing is not touched.
+    for (const text of ["![[Nota]] y vec![1, 2]", "¡Hola![1] y [un enlace](https://a.example)"])
+      expect(neutralize(text)).toBe(
+        text.startsWith("¡") ? "¡Hola! [1] y [un enlace](https://a.example)" : text,
+      );
+  });
+  it("neutralizes a text full of open brackets in little time (P17)", TIMED, () => {
+    const at = cpu();
+    neutralize(`${"![".repeat(60_000)}\n[x]: y`);
+    neutralize("[\n".repeat(60_000));
+    under(cpu() - at, 2_000, "cpu", "P17 over 120,000 brackets");
   });
   it("neutralizes what a model adds to a text, and leaves as they were the images the text already had (P17)", () => {
     const had = 'Uno.\n\n![mapa](https://ejemplo.example/mapa.png)\n\n<img src="a.png">\n';

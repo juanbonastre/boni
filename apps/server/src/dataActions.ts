@@ -55,6 +55,8 @@ import { rolesToSet } from "./roles.ts";
 /** What the server gives a data action for its run (`ToolDef.service` "data"): the store, and the run's meta. */
 export interface DataService {
   store: UserStore;
+  /** The same as who asks has it (docs/datos.md §6.5), when `store` is the whole one: what it is told comes from here. */
+  seen?: UserStore;
   meta: OpMeta;
 }
 const serviceOf = (s: unknown): DataService => {
@@ -128,7 +130,12 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       const s = serviceOf(c.service);
       const def = typeOf(c.store, a.type);
       wrap(() =>
-        renameCollection(s.store, def.id, { name: text(a.name) }, who(s, [a.name], extra)),
+        renameCollection(
+          s.store,
+          def.id,
+          { name: text(a.name) },
+          { ...who(s, [a.name], extra), knows: (t) => !!c.store.schema().types[t] },
+        ),
       );
       return leaf(typeName(def), code);
     },

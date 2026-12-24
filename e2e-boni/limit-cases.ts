@@ -776,6 +776,25 @@ export function limitCases(automation: string): LimitCase[] {
     "what an assistant may do, at a level there is not",
     { actor: "mcp:lector", level: "secreto" },
     no("bad-level"),
+  )(
+    "a part of a collection that is neither a field nor a filter",
+    { actor: "mcp:lector", part: { level: "none" } },
+    no("bad-part"),
+  )(
+    "a part at a level there is not",
+    { actor: "mcp:lector", part: { field: "f_paginas", level: "write" } },
+    no("bad-level"),
+  )(
+    "a part with a filter that is not one",
+    { actor: "mcp:lector", part: { filter: [{ field: "f_paginas", op: "casi" }], level: "none" } },
+    no("bad-filter"),
+  )(
+    "a part with more conditions than a filter has",
+    {
+      actor: "mcp:lector",
+      part: { filter: Array(21).fill({ field: "f_paginas", op: "gt", value: 1 }), level: "none" },
+    },
+    no("bad-filter"),
   );
   add("PUT", "mail")("a mail server that is not one", { host: "un servidor" }, no("bad-server"))(
     "a port there is not",

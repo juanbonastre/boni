@@ -573,22 +573,22 @@ export function turnPolicy(
 
 /**
  * The policy of one run of `doc`, or of its test (P28): the origin `automation`, the «Sí» read from `doc` as the
- * server keeps it. Make one per run, never share it between two. `allowed`: what the owner lets it do in a collection,
- * by its key (DT-20); it is the floor, and `decide` still judges every call that it lets through (A-01).
+ * server keeps it. Make one per run, never share it between two. `allowed`: what the owner lets it do with
+ * what a call names, its collection and the parts of it that a write touches (DT-20); it is the floor, and `decide` still judges every call that it lets through (A-01).
  */
 export function automationPolicy(
   doc: Automation | undefined,
   own: Label,
   from?: ReachStore,
   page?: PageScope,
-  allowed: (collection: string) => Level = () => "admin",
+  allowed: (call: PolicyCall) => Level = () => "admin",
 ): Policy & { count: RunCount } {
   const yes = consentIn(doc);
   const policy = runPolicy(
     AUTOMATION,
     own,
     // Where the owner lets it only propose, its «Sí» asks (DT-21: the less of what it declares and what it may).
-    (call) => yes(call) && reaches(allowed(call.collection), "write"),
+    (call) => yes(call) && reaches(allowed(call), "write"),
     from ? reachIn(doc, from) : undefined,
     (call) => pageRequest(doc, page, call, own),
   );
@@ -597,7 +597,7 @@ export function automationPolicy(
     decide(call) {
       if (
         call.page === undefined &&
-        !reaches(allowed(call.collection), call.effect === "read" ? "read" : "propose")
+        !reaches(allowed(call), call.effect === "read" ? "read" : "propose")
       )
         return { kind: "deny", rule: NOT_PERMITTED, reason: "the owner does not let it" };
       return policy.decide(call);

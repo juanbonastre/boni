@@ -2894,6 +2894,266 @@ test("DT-20: the list by keyboard, and in English", async ({ page }) => {
   await expect(page.locator(".sidebar").getByRole("button", { name: "Settings" })).toBeFocused();
 });
 
+/** «Libros», whose columns the app knows, reached by one assistant that has these parts of it limited. */
+const books = (parts: object[], more: object = {}) => ({
+  id: "t_libro",
+  actors: [
+    {
+      actor: "mcp:lector",
+      kind: "assistant",
+      name: "lector",
+      most: "admin",
+      set: null,
+      level: parts.length ? "write" : "admin",
+      options: ["none", "know", "read", "propose", "write"],
+      parts,
+      above: 0,
+      partOptions: ["none", "read", "propose"],
+      needs: ["f_titulo"],
+      ...more,
+    },
+  ],
+});
+const BOOKS = { types: [{ id: "t_libro", name: "Libros", level: "visible", count: 3 }] };
+const PAGES = { id: "g_1", field: "f_paginas", filter: null, level: "none" };
+const READ = {
+  id: "g_2",
+  field: null,
+  filter: [{ field: "f_estado", op: "is", value: "o_leido" }],
+  level: "read",
+};
+
+test("D-100: Privacidad limits an assistant in a field and in the rows a filter matches", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [BOOKS],
+      "GET api/agent/access": [
+        { types: [books([])] },
+        { types: [books([PAGES])] },
+        { types: [books([PAGES, READ])] },
+        { types: [books([{ ...PAGES, level: "read" }, READ])] },
+        { types: [books([READ])] },
+      ],
+      "PUT api/agent/access/:type": [
+        books([PAGES]),
+        books([PAGES, READ]),
+        books([{ ...PAGES, level: "read" }, READ]),
+        books([READ]),
+      ],
+    },
+  });
+  const modal = await openPrivacy(page);
+  const who = modal.getByRole("button", { name: "Quién llega: Libros" });
+  await who.click();
+  await modal.getByRole("button", { name: "Partes…: lector, Libros" }).click();
+  const box = page.getByRole("dialog", { name: "lector en «Libros»" });
+  await expect(box).toContainText("Ninguna: en toda la colección puede lo mismo.");
+
+  // A field: the title is offered only with what leaves it readable, for a record with no title is nothing.
+  await box.getByRole("button", { name: "Limitar un campo" }).click();
+  const field = box.getByRole("combobox", { name: "Campo" });
+  const level = box.getByRole("combobox", { name: "Qué puede hacer" });
+  await field.selectOption({ label: "Título" });
+  await expect(level.locator("option")).toHaveText(["Propone", "Lee"]);
+  await field.selectOption({ label: "Páginas" });
+  await level.selectOption({ label: "Nada" });
+  await expect(box).toContainText("Es como si no existiera");
+  await box.getByRole("button", { name: "Guardar" }).click();
+  await expect(box.locator(".rule-row")).toHaveText([/^Campo Páginas/]);
+
+  // The rows of a filter: not saved until it says what it compares with.
+  await box.getByRole("button", { name: "Limitar con un filtro" }).click();
+  const save = box.getByRole("button", { name: "Guardar" });
+  await expect(save).toBeDisabled();
+  await box.getByRole("combobox", { name: "Valor" }).selectOption({ label: "Leído" });
+  await level.selectOption({ label: "Lee" });
+  await page.screenshot({ path: `${SHOTS}/access-parts.png` });
+  await save.click();
+  await expect(box.locator(".rule-row")).toHaveCount(2);
+  await expect(box.locator(".rule-row").last()).toContainText("Estado es Leído");
+
+  // Another level, and none of them any more.
+  await box.getByRole("combobox", { name: "Campo Páginas" }).selectOption({ label: "Lee" });
+  await expect(box.getByRole("combobox", { name: "Campo Páginas" })).toHaveValue("read");
+  await box.getByRole("button", { name: "Quitar el límite: Campo Páginas" }).click();
+  await expect(box.locator(".rule-row")).toHaveCount(1);
+  expect(await requests(page, "PUT api/agent/access")).toEqual(
+    [
+      { field: "f_paginas", level: "none" },
+      { filter: [{ field: "f_estado", op: "is", value: "o_leido" }], level: "read" },
+      { id: "g_1", level: "read" },
+      { id: "g_1", level: null },
+    ].map(
+      (part) => `PUT api/agent/access/t_libro ${JSON.stringify({ actor: "mcp:lector", part })}`,
+    ),
+  );
+
+  // Esc closes it alone; what is under it says how many there are, and what they cost.
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(modal.getByRole("button", { name: "1 parte: lector, Libros" })).toBeFocused();
+  await expect(who).toContainText("1 con menos · lector");
+  await expect(modal).toContainText("Ahora: Escribe, porque tiene partes limitadas");
+});
+
+test("D-100: a refused part leaves the list as it was, one whose column is gone can be taken away, and a server from before offers none", async ({
+  page,
+}) => {
+  const gone = { ...PAGES, field: "f_borrada" };
+  const odd = { ...READ, filter: [{ join: "or", rules: READ.filter }] };
+  const turned = { ...READ, id: "g_3", all: "unread" };
+  const blind = { ...READ, id: "g_4", all: "unseen" };
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [BOOKS],
+      "GET api/agent/access": [{ types: [books([gone, odd, turned, blind], { above: 2 })] }],
+      "PUT api/agent/access/:type": [{ __status: 403, error: "personal-device-only" }],
+    },
+  });
+  const modal = await openPrivacy(page);
+  await modal.getByRole("button", { name: "Quién llega: Libros" }).click();
+  await modal.getByRole("button", { name: "4 partes: lector, Libros" }).click();
+  const box = page.getByRole("dialog", { name: "lector en «Libros»" });
+  await expect(box).toContainText("2 partes limitadas en las colecciones que contienen a esta");
+  const rows = box.locator(".rule-row");
+  await expect(rows.first()).toContainText("Columna borrada");
+  await expect(rows.nth(1)).toContainText("Un filtro que esta versión de Boni no sabe leer");
+  // It cannot be edited as another filter than it is; at another level it stays the one it is.
+  await expect(rows.nth(1).getByRole("button", { name: /^Editar/ })).toHaveCount(0);
+  await rows.nth(1).getByRole("combobox").selectOption({ label: "Nada" });
+  await expect
+    .poll(() => requests(page, "PUT api/agent/access"))
+    .toEqual([
+      `PUT api/agent/access/t_libro ${JSON.stringify({ actor: "mcp:lector", part: { id: "g_2", level: "none" } })}`,
+    ]);
+  // One that holds for every record says so, and why.
+  await expect(rows.nth(2)).toContainText("Una columna suya ha cambiado: limita todos");
+  await expect(rows.nth(3)).toContainText("Pregunta por un campo que no ve: limita todos");
+  await page.screenshot({ path: `${SHOTS}/access-parts-all.png` });
+  await rows
+    .first()
+    .getByRole("button", { name: /^Quitar el límite/ })
+    .click();
+  await expect(page.locator(".toast")).toContainText(
+    "Solo se puede cambiar desde un dispositivo personal",
+  );
+  await expect(rows).toHaveCount(4);
+
+  const before = await page.context().newPage();
+  const [reached] = books([]).actors;
+  const {
+    parts: _p,
+    above: _a,
+    partOptions: _o,
+    needs: _n,
+    ...old
+  } = reached as object as Record<string, unknown>;
+  await openApp(before, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [BOOKS],
+      "GET api/agent/access": [{ types: [{ id: "t_libro", actors: [old] }] }],
+    },
+  });
+  const own = await openPrivacy(before);
+  await own.getByRole("button", { name: "Quién llega: Libros" }).click();
+  await expect(own.getByRole("combobox", { name: "lector, Libros" })).toHaveValue("admin");
+  await expect(own.getByRole("button", { name: /^Partes/ })).toHaveCount(0);
+  await before.close();
+});
+
+test("D-100: with no connection a part is not saved and stays in its form; saved, the list has what another device limited, and a reload halfway saves nothing", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/visibility": [BOOKS],
+      "GET api/agent/access": [{ types: [books([])] }, { types: [books([PAGES, READ])] }],
+      // Meanwhile another device limited the read ones: the answer brings both.
+      "PUT api/agent/access/:type": [books([PAGES, READ])],
+    },
+  });
+  const modal = await openPrivacy(page);
+  await modal.getByRole("button", { name: "Quién llega: Libros" }).click();
+  await modal.getByRole("button", { name: "Partes…: lector, Libros" }).click();
+  const box = page.getByRole("dialog", { name: "lector en «Libros»" });
+  await box.getByRole("button", { name: "Limitar un campo" }).click();
+  const field = box.getByRole("combobox", { name: "Campo" });
+  await field.selectOption({ label: "Páginas" });
+  await fault(page, { on: "" });
+  await box.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.locator(".toast")).toContainText("No se pudo guardar");
+  await expect(field).toHaveValue("f_paginas");
+  await fault(page, null);
+  await box.getByRole("button", { name: "Guardar" }).click();
+  await expect(box.locator(".rule-row")).toHaveCount(2);
+  await expect(box.locator(".rule-row").last()).toContainText("Estado es Leído");
+
+  // Over the conditions a filter may have, it says so and is not sent.
+  await box.getByRole("button", { name: "Limitar con un filtro" }).click();
+  await box.getByRole("combobox", { name: "Valor" }).selectOption({ label: "Leído" });
+  const save = box.getByRole("button", { name: "Guardar" });
+  await expect(save).toBeEnabled();
+  for (let i = 0; i < 20; i++) await box.getByRole("button", { name: "Añadir filtro" }).click();
+  await expect(box).toContainText("Como mucho 20 condiciones.");
+  await expect(save).toBeDisabled();
+
+  await page.reload();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await expect(box).toHaveCount(0);
+  expect(await requests(page, "PUT api/agent/access")).toEqual([]);
+});
+
+test("D-100: the parts on a phone in English, with long names and by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const long = "asistente-del-ordenador-de-la-biblioteca-de-la-facultad";
+  const words = "una condición con un valor larguísimo que no cabe en una línea del teléfono";
+  const wide = { ...READ, filter: [{ field: "f_titulo", op: "contains", value: words }] };
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      "GET api/agent/visibility": [BOOKS],
+      "GET api/agent/access": [{ types: [books([PAGES, wide], { name: long })] }],
+    },
+  });
+  await page.getByRole("button", { name: "Settings" }).first().click();
+  const modal = page.locator(".modal");
+  await modal.getByRole("tab", { name: "Privacy" }).click();
+  await modal.getByRole("button", { name: "Who reaches it: Libros" }).click();
+  const open = modal.getByRole("button", { name: `2 parts: ${long}, Libros` });
+  expect((await open.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(36);
+  await page.screenshot({ path: `${SHOTS}/access-parts-phone-list.png` });
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const box = page.getByRole("dialog", { name: `${long} in “Libros”` });
+  await expect(box).toContainText("Field Páginas");
+  const fits = () =>
+    box.evaluate((m) =>
+      [m, ...m.querySelectorAll("*")].every((e) => e.getBoundingClientRect().right <= innerWidth),
+    );
+  expect(await fits()).toBe(true);
+  for (const name of ["Limit with a filter", "Remove the limit: Field Páginas"])
+    expect((await box.getByRole("button", { name }).boundingBox())?.height).toBeGreaterThanOrEqual(
+      44,
+    );
+  // What each part is stands over its controls, whole.
+  const said = await box.locator(".rule-when").last().boundingBox();
+  const chosen = await box.locator(".rule-row").last().getByRole("combobox").boundingBox();
+  expect((said?.y ?? 0) + (said?.height ?? 0)).toBeLessThanOrEqual(chosen?.y ?? 0);
+  await box.getByRole("button", { name: "Limit with a filter" }).click();
+  await page.screenshot({ path: `${SHOTS}/access-parts-phone.png` });
+  expect(await fits()).toBe(true);
+  // Tab stays in it.
+  for (let i = 0; i < 14; i++) await page.keyboard.press("Tab");
+  expect(await box.evaluate((m) => m.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(open).toBeFocused();
+});
+
 test("DT-20: a mailbox kept from writing in its collection says so in Ajustes → Correo", async ({
   page,
 }) => {

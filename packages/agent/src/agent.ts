@@ -14,17 +14,19 @@ import {
   type Row,
 } from "@boni/automations";
 import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
-import type {
-  Clash,
-  FlowRow,
-  OpMeta,
-  ProposalEdits,
-  ProposalRow,
-  RequestRow,
-  Seen,
-  UserStore,
+import {
+  BODY,
+  type Clash,
+  type FlowRow,
+  kindOf,
+  type OpMeta,
+  type ProposalEdits,
+  type ProposalRow,
+  type RequestRow,
+  reaches,
+  type Seen,
+  type UserStore,
 } from "@boni/store";
-import { kindOf, reaches } from "@boni/store";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
 import { closedSinceRead, historyNow } from "./closedSince.ts";
 import {
@@ -3440,7 +3442,21 @@ export class Agent {
     // One that does not exist for an assistant is not refused: the tool finds none, and saying no would tell it is there.
     const unknown = (type: string) =>
       as.some((a) => kindOf(a) === "assistant" && access.granted([a], type) === "none");
-    return named.every((type) => unknown(type) || reaches(access.granted(as, type), need));
+    if (!named.every((type) => unknown(type) || reaches(access.granted(as, type), need)))
+      return false;
+    // The parts a change touches (§6.5): the record it is of, and the fields it writes.
+    const said = args.values ? plain(args.values) : null;
+    const [type] = named;
+    if (need === "read" || !type || unknown(type)) return true;
+    const def = this.o.store.schema().types[type];
+    const id = args.id ? plain(args.id) : undefined;
+    const writes = Object.fromEntries(
+      Object.entries(said && typeof said === "object" && !Array.isArray(said) ? said : {}).map(
+        ([k, x]) => [(def && fieldByName(def, k)?.id) ?? BODY, x],
+      ),
+    );
+    const change = { ...(typeof id === "string" ? { id } : {}), writes };
+    return reaches(access.reach(as, type, change), need);
   }
 
   /** What a turn asks to run, checked: a flow of before runs as it did, unless it is an automation now. */

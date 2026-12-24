@@ -36,11 +36,13 @@ import {
   type CollectionShape,
   type Collections,
   compare,
+  Denied,
   type FieldLabel,
   type FieldShape,
   type FindQuery,
   type Labelled,
   measure,
+  NOT_PERMITTED,
   StepFault,
   type StoredRow,
 } from "@boni/automations";
@@ -61,8 +63,9 @@ import {
   StoreError,
   type UserStore,
   type Writes,
+  wholeOf,
 } from "@boni/store";
-import { type FilterItem, isFilterGroup, matchesFilters } from "@boni/views";
+import { type FilterItem, filterRulesOf, isFilterGroup, matchesFilters } from "@boni/views";
 import { offerClashes } from "../clashes.ts";
 import { closedLabel, closedRecords } from "./closed.ts";
 import type { ReachStore } from "./policy.ts";
@@ -90,6 +93,11 @@ export interface CollectionsFor {
    * the Bandeja is the change he saw, never a part of it.
    */
   strict?: true;
+  /**
+   * The store whose collections `shape` says, when it is not the one it reads: with the fields the owner keeps from the
+   * automation (docs/datos.md §6.5), so a step that names one is refused as he let it, and not as a field that is gone.
+   */
+  known?: UserStore;
   /**
    * The actors it reads as (DT-21): the automation and those that called it. The policy refuses what they may not do; here,
    * what comes with a row and is not asked of it («Incluir relacionadas», a relation by its name) stays as its id.
@@ -238,11 +246,22 @@ export function storeCollections(
     interned.set(k, l);
     return l;
   };
-  const typeByKey = (key: string): TypeDef | undefined => {
-    const t = Object.values(store.schema().types).find((x) => x.key === key);
+  const typeByKey = (key: string, from = store): TypeDef | undefined => {
+    const t = Object.values(from.schema().types).find((x) => x.key === key);
     return t && !t.archived && !t.system && !SYSTEM.has(t.id) ? t : undefined;
   };
   const live = (t: TypeDef): FieldDef[] => t.fields.filter((f) => !f.archived);
+  /**
+   * The fields the owner keeps from who it is for (§6.5), which the store it reads is without: a step that names one is
+   * told no. Left out in silence, a condition on it would let every row through.
+   */
+  const kept = wholeOf(store);
+  const refused = (t: TypeDef, keys: readonly (string | undefined)[]): void => {
+    if (kept === store) return;
+    const all = kept.schema().types[t.id]?.fields ?? [];
+    if (keys.some((k) => all.some((f) => f.key === k) && !t.fields.some((f) => f.key === k)))
+      throw new Denied(NOT_PERMITTED, "the owner does not let it know of a field");
+  };
   const mayRead = (type: string) => reaches(store.access.granted(who.actors ?? [], type), "read");
   const keyOfType = (id: string) => store.schema().types[id]?.key;
 
@@ -270,6 +289,10 @@ export function storeCollections(
 
   /** Whether a record matches the conditions (field keys turned into the store's ids). */
   const matches = (t: TypeDef, where: readonly FilterItem[]): ((e: StoredEntity) => boolean) => {
+    refused(
+      t,
+      filterRulesOf(where).map((r) => r.field),
+    );
     const idOf = new Map(live(t).map((f) => [f.key, f.id]));
     const typeOf = new Map(live(t).map((f) => [f.id, f.type as string]));
     // A condition on a key the collection lacks stays as it is: no id has it, so the views' code leaves it out.
@@ -349,6 +372,7 @@ export function storeCollections(
         continue;
       }
       const f = live(t).find((x) => x.key === key);
+      refused(t, [key]);
       if (!f) throw new StepFault(`the collection has no field ${key}`, { code: "other" });
       out[f.id] = { value, label: values[key]?.label ?? who.own };
     }
@@ -415,7 +439,7 @@ export function storeCollections(
       return t ? matches(t, where) : () => false;
     },
     shape(key) {
-      const t = typeByKey(key);
+      const t = typeByKey(key, who.known);
       if (!t) return undefined;
       const fields: FieldShape[] = live(t).map((f) => {
         const target = f.relation ? keyOfType(f.relation.target) : undefined;
@@ -450,6 +474,10 @@ export function storeCollections(
       const t = typeByKey(q.collection);
       if (!t) return [];
       const idOf = new Map(live(t).map((f) => [f.key, f.id]));
+      refused(
+        t,
+        q.sort.map((s) => s.field),
+      );
       const sorted = matching(t, q.where).sort((a, b) => {
         for (const s of q.sort) {
           const id = idOf.get(s.field);
@@ -480,6 +508,7 @@ export function storeCollections(
       const t = typeByKey(q.collection);
       if (!t) return [];
       const idOf = new Map(live(t).map((f) => [f.key, f.id]));
+      refused(t, [q.groupBy, q.field]);
       const rows = matching(t, q.where);
       const groups = new Map<string, StoredEntity[]>();
       const groupId = q.groupBy === undefined ? undefined : idOf.get(q.groupBy);
@@ -526,6 +555,7 @@ export function storeCollections(
       if (change.kind === "trash") return;
       const t = typeByKey(change.kind === "create" ? change.collection : change.row.collection);
       if (!t) return;
+      refused(t, Object.keys(change.fields));
       for (const f of live(t)) {
         if (!Object.hasOwn(change.fields, f.key)) continue;
         const id = change.kind === "update" ? change.row.id : undefined;
