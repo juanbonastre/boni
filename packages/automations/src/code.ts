@@ -212,7 +212,7 @@ export const CODE_PROBLEMS = [
   "code.syntax",
   /** Over `sourceChars` or `expressionChars`. `detail.max`, `detail.got`. */
   "code.long",
-  /** `$(…)` or `$col(…)` with anything but a text written there: what it cites must be readable before it runs (AU-163). `detail.what`: "step" or "collection". */
+  /** `$(…)` or `$col(…)` with anything but a text written there: what it cites must be readable before it runs (AU-163); `$fn(…)` too (AU-147). `detail.what`: "step", "collection" or "function". */
   "code.computed",
   /** A name that starts with `$` and is none of `CODE_GLOBALS`. `detail.name`. */
   "code.unknownGlobal",
@@ -227,6 +227,23 @@ export const CODE_PROBLEMS = [
   "code.notConnected",
   /** `$col` in an expression: only «Código» reads collections (AU-46). */
   "code.readInExpression",
+  /** `$fn` of a name «Funciones» does not have (AU-147). `detail.name`. */
+  "code.unknownFunction",
+  /**
+   * `$fn('iva', {…})` without one of the function's inputs, or with one it does not have (AU-147). `detail.name` (the
+   * function), `detail.input`, `detail.why`: "missing" or "unknown".
+   */
+  "code.functionInput",
+  /**
+   * What a saved function may not name (AU-147): the rows of the step that calls it (`$input`), another step
+   * (`$('…')`), the page's values or another saved function. It has its inputs, as `$json`. `detail.name`.
+   */
+  "code.functionScope",
+  /**
+   * A saved function that asks to save (AU-147): it only calculates and reads; who calls it saves. `detail.name` (the
+   * collection, as written), `detail.action`.
+   */
+  "code.functionWrite",
   /** `await`, `async`, `import` or a generator: code gives its result at once. `detail.what`. */
   "code.cannotWait",
   /**

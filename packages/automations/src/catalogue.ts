@@ -18,6 +18,7 @@ import {
   AGENT_READS,
   AGENT_ROUNDS,
   AGENT_TOOLS,
+  SAVED_TOOL,
 } from "./agent.ts";
 import {
   AI_RETRY,
@@ -1325,6 +1326,8 @@ const AGENT_STEP: StepTypeSpec = {
             { key: "name", control: "value", of: "text", place: "shown", required: true },
             { key: "inputs", control: "value", of: "any", place: "shown" },
             { key: "code", control: "value", of: "text", place: "shown", required: true },
+            // It is a function of «Funciones» (AU-147): its inputs and its code follow that one's.
+            { key: SAVED_TOOL, control: "toggle", place: "option", shape: true },
           ],
         },
         // «Memoria» (AU-222): only under «Mensaje de chat» (`agent.memory.notChat`).

@@ -20,6 +20,11 @@ import {
   RUN_TEXT_MAX,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
+import {
+  type FunctionDoc,
+  functionProblems,
+  parseFunctionDoc,
+} from "../packages/automations/src/savedFunctions.ts";
 import { ROLE_TYPES, ROLES, type Role, rolesProblem } from "../packages/entities/src/roles.ts";
 import type { FieldType } from "../packages/entities/src/schema.ts";
 import {
@@ -723,7 +728,22 @@ function badDraft(doc: unknown, id: string | null): Answer | null {
   }
 }
 
+/** A saved function that arrives (`keepFunction`, `testFunction`; apps/server/src/automations/functions.ts). */
+function badFunction(method: string, rest: string, b: Rec, held: Held): Answer | null {
+  if (!held.automation(null)) return null;
+  if (!(method === "PUT" ? rest : method === "POST" && (rest === "" || rest === "test")))
+    return null;
+  const fn: FunctionDoc | null = parseFunctionDoc(b.fn);
+  if (!fn || (method === "PUT" && !Number.isInteger(b.rev))) return badRequest();
+  const problems = functionProblems(fn, (name) => {
+    const found = held.collections.filter((c) => c.name === name);
+    return found.length === 1 ? found[0]?.id : undefined;
+  });
+  return problems.length ? [200, JSON.stringify({ refused: "blocked", problems })] : null;
+}
+
 function askedAutomation(method: string, id: string | null, rest: string, b: Rec, held: Held) {
+  if (id === "functions") return badFunction(method, rest, b, held);
   if (!held.automation(id)) return null;
   if (method === "POST" && id === null) return badDraft(b.automation, null);
   if (method === "PUT" && rest === "draft") return badDraft(b.automation, id);

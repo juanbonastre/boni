@@ -21,6 +21,8 @@ import {
   type Opened,
   type PublishView,
 } from "../automations/client.ts";
+import { wholeDraft } from "../automations/functions.ts";
+import { loadFunctions, useLibrary } from "../automations/library.ts";
 import { lostNames } from "../automations/lost.ts";
 import { reached, triggerFor } from "../automations/panel.ts";
 import {
@@ -74,6 +76,7 @@ import {
 } from "../store.ts";
 import { AutomationCanvas } from "./AutomationCanvas.tsx";
 import { convertStep } from "./AutomationConversion.tsx";
+import { FunctionsScreen } from "./AutomationFunctions.tsx";
 import { PublishScreen, RunScreen, SettingsScreen } from "./AutomationPublish.tsx";
 import { RunsPane, touchError } from "./AutomationRuns.tsx";
 import {
@@ -162,6 +165,14 @@ export function AutomationPage({
   const [attempt, setAttempt] = useState(0);
   /** The version that runs and the switch (AU-95, AU-194): asked when it opens, and kept after each publish. */
   const [published, setPublished] = useState<Published | null>(null);
+  /** His saved functions (AU-147), asked once there is an automation: what a draft would be published with. */
+  const library = useLibrary();
+  const made = !!state?.id;
+  useEffect(() => {
+    // An empty canvas asks the server for nothing (AU-61).
+    if (made) void loadFunctions();
+  }, [made]);
+  const [functions, setFunctions] = useState(false);
   const publishedRef = useRef(published);
   publishedRef.current = published;
   /**
@@ -451,7 +462,10 @@ export function AutomationPage({
         asking = false;
       }
     };
-    const seen = () => void look();
+    const seen = () => {
+      if (document.visibilityState !== "hidden") void loadFunctions();
+      void look();
+    };
     document.addEventListener("visibilitychange", seen);
     window.addEventListener("focus", seen);
     return () => {
@@ -684,14 +698,15 @@ export function AutomationPage({
         return;
       }
       setPublishing(null);
-      setPublished({ running: r.version, enabled: r.enabled, doc: sent });
-      // The names the new version kept (AU-192), which the draft's code is checked against from now on.
+      setPublished({ running: r.version, enabled: r.enabled, doc: wholeDraft(sent, library) });
+      // The names the new version kept (AU-192), which the draft's code is checked against from now on, and the
+      // functions it took (AU-147).
       const at = s.id;
       void client.version(at, r.version).then(
         (v) =>
           setPublished((p) =>
             p && p.running === r.version && latest.current?.id === at
-              ? { ...p, names: v.names }
+              ? { ...p, doc: v.automation, names: v.names }
               : p,
           ),
         () => undefined,
@@ -760,7 +775,7 @@ export function AutomationPage({
     const triggers = handTriggers(doc);
     const only = triggers.length === 1 ? triggers[0] : undefined;
     const draft = latest.current?.draft;
-    const changes = !!draft && publishWord(draft, published) === "changes";
+    const changes = !!draft && publishWord(draft, published, library) === "changes";
     return only && !changes && !triggerFields(doc, only.id).length ? only.id : null;
   };
   /**
@@ -859,6 +874,7 @@ export function AutomationPage({
           onRun={() => void startRun()}
           onSettings={() => apply((s) => ({ ...s, ajustes: { limit: null } }))}
           onVersions={() => setVersions((v) => v ?? { shown: 0 })}
+          onFunctions={() => setFunctions(true)}
           conversion={origin.conversion}
           boni={origin.boni}
           onConvert={(step) => void convert(step)}
@@ -928,11 +944,12 @@ export function AutomationPage({
           />
         )}
         {state?.ajustes && !phone && <SettingsScreen state={state} apply={apply} />}
+        {functions && !phone && <FunctionsScreen onClose={() => setFunctions(false)} />}
         {state && asking && published?.doc && published.running !== null && (
           <RunScreen
             doc={published.doc}
             version={published.running}
-            changes={publishWord(state.draft, published) === "changes"}
+            changes={publishWord(state.draft, published, library) === "changes"}
             busy={running}
             onClose={() => setAsking(false)}
             onRun={(trigger, fields) => void run(trigger, fields)}
@@ -978,6 +995,7 @@ function Header({
   onRun,
   onSettings,
   onVersions,
+  onFunctions,
   conversion,
   boni,
   onConvert,
@@ -1002,6 +1020,8 @@ function Header({
   onSettings: () => void;
   /** «⋯ → Versiones» (AU-98). */
   onVersions: () => void;
+  /** «⋯ → Funciones» (AU-147). */
+  onFunctions: () => void;
   /** F16 P1: the conversion it came from, if any, and whether it is one of Boni's own (no «Eliminar»). */
   conversion: Conversion | null;
   boni: boolean;
@@ -1013,6 +1033,7 @@ function Header({
   tab: "editor" | "runs" | null;
 }) {
   const t = useStore((s) => s.t);
+  const library = useLibrary();
   const kept = state?.draft.name ?? "";
   const name = boni ? ownName(t, kept, "auto") : kept;
   // The text in the box: a name is never empty, so an empty box changes nothing and goes back on leaving it.
@@ -1025,7 +1046,7 @@ function Header({
   const exists = !!state?.id;
   const over = save === "failed" && state ? draftOver(state.draft) : 0;
   const words = over ? tooLarge(t, over) : t(SAVE_WORDS[save]);
-  const pub = state && exists ? publishWord(state.draft, published) : null;
+  const pub = state && exists ? publishWord(state.draft, published, library) : null;
   /** Saved, the one state said is the version's; «Guardado» is heard and is in its tooltip. */
   const plain = pub !== null && save === "saved";
   const isPublished = published !== null && published.running !== null;
@@ -1203,6 +1224,14 @@ function Header({
                   onClick={() => {
                     close();
                     onSettings();
+                  }}
+                />
+                <MenuRow
+                  label={t("auto.fn.title")}
+                  boniAction="automations.read"
+                  onClick={() => {
+                    close();
+                    onFunctions();
                   }}
                 />
                 {isPublished && (

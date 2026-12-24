@@ -21,7 +21,14 @@ import { ChevronRight } from "lucide-react";
 import { lazy, Suspense, useMemo } from "react";
 import { codeCitation } from "../automations/cite.ts";
 import type { StepTest } from "../automations/client.ts";
-import { codeSource, consoleOf, modeOf, type Source, sourceProblems } from "../automations/code.ts";
+import {
+  codeSource,
+  completesIn,
+  consoleOf,
+  modeOf,
+  type Source,
+  sourceProblems,
+} from "../automations/code.ts";
 import { wouldLines } from "../automations/connections.ts";
 import { DO, KEY, type SaidNames, said } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
@@ -85,6 +92,8 @@ export interface SourceBoxProps {
   readOnly: boolean;
   setSource: (source: string) => void;
   connect: (collection: string) => void;
+  /** What an empty editor shows; absent: a «Código»'s first line. */
+  hint?: string;
   /** How its last test failed in its code (AU-33): its line is marked, with the message as it is. */
   failure?: CodeFailure;
 }
@@ -104,6 +113,7 @@ export function SourceBox({
   readOnly,
   setSource,
   connect,
+  hint,
   failure,
 }: SourceBoxProps & { source: Source; label: string }) {
   const { step, param, text: source } = piece;
@@ -134,7 +144,7 @@ export function SourceBox({
           value={source}
           label={label}
           readOnly={readOnly}
-          hint={t("auto.code.hint")}
+          hint={hint ?? t("auto.code.hint")}
           marks={marks}
           onChange={setSource}
           // A field of ENTRADA let go on it is written there by its key (AU-25), as this mode cites it.
@@ -146,7 +156,11 @@ export function SourceBox({
               ? codeCitation(draft, step.id, field.from, field.path, piece.mode, before)
               : "";
           }}
-          complete={(text, at) => completions(text, at, "code", step, draft, context, piece.inputs)}
+          complete={(text, at) =>
+            completions(text, at, "code", step, draft, context, piece.inputs).filter((o) =>
+              completesIn(piece, o),
+            )
+          }
         />
       </Suspense>
       <p className="auto-code-size" aria-live="polite">

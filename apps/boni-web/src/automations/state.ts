@@ -315,6 +315,8 @@ export function created(was: EditorState, made: Opened, sent: Automation): Edito
     selected: was.selected,
     open: was.open,
     adding: was.adding,
+    // A template (AU-146) marks what it leaves to choose at once.
+    asked: was.asked,
     owed: { ...base.owed, places: Object.keys(was.places) },
   };
 }

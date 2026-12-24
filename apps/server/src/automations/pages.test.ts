@@ -80,6 +80,9 @@ beforeAll(async () => {
     agent: host,
   });
   const s = serve(app, "tailnet");
+  // The thousands of movements below are written in one go, and on a slow machine that lasts past Node's keep-alive:
+  // the server closes the connection as fetch sends on it (ECONNRESET, task 116). Its idle limit is not tested here.
+  s.keepAliveTimeout = 120_000;
   servers.push(s);
   await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;

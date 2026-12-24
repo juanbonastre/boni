@@ -796,6 +796,7 @@ test.describe("«Ejecutar»", () => {
     expect(await menuItems(page)).toEqual([
       "Ejecutar",
       "Ajustes",
+      "Funciones",
       "Versiones",
       "Duplicar",
       "Eliminar",

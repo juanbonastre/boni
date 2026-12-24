@@ -555,6 +555,30 @@ export function makeApp(opts: ServerOptions): App {
           return automation("automations.read", { id: "conversion", part: "conversion" });
         case "POST /api/agent/automations/conversion":
           return automation("automations.convert", { do: "close" });
+        // «Funciones» (AU-147; automations/functions.ts): read by any of his devices, changed and tried from a personal one.
+        case "GET /api/agent/automations/functions":
+          return automation("automations.read", { id: "functions", part: "functions" });
+        case "POST /api/agent/automations/functions": {
+          const b = await bodyOf(req);
+          return automation("automations.function", { do: "save", fn: b.fn });
+        }
+        case "POST /api/agent/automations/functions/test": {
+          const b = await bodyOf(req);
+          return automation("automations.test", { id: "functions", fn: b.fn ?? {} });
+        }
+        case "PUT /api/agent/automations/functions/:fn": {
+          const b = await bodyOf(req);
+          return automation("automations.function", {
+            do: "save",
+            id: params.fn ?? "",
+            rev: b.rev,
+            fn: b.fn,
+          });
+        }
+        case "DELETE /api/agent/automations/functions/:fn":
+          return automation("automations.function", { do: "delete", id: params.fn ?? "" });
+        case "POST /api/agent/automations/functions/:fn/restore":
+          return automation("automations.function", { do: "restore", id: params.fn ?? "" });
         case "POST /api/agent/automations/:id/conversion": {
           const b = await bodyOf(req);
           return automation("automations.convert", { id, do: b.do });

@@ -8,6 +8,7 @@ import {
   type DateNames,
   type EvalRequest,
   type EvalResponse,
+  hashedText,
   type WireEvaluated,
   ZONE_YEARS,
   type ZoneTable,
@@ -81,7 +82,7 @@ export function evalRequest(
     reads: {},
     ...more,
   };
-  return more.hash ? req : { ...req, hash: hashOf(req.sources) };
+  return more.hash ? req : { ...req, hash: hashOf([hashedText(req)]) };
 }
 
 export const hashOf = (sources: readonly string[]) =>
