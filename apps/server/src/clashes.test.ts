@@ -12,7 +12,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { chainOfRun } from "./automations/calls.ts";
+import { lookAtChanges } from "./automations/changes.ts";
 import { storeCollections } from "./automations/collections.ts";
+import { made, ok, type StepSpec, ZONE } from "./automations/run.test-util.ts";
+import { runsOf, settled } from "./automations/runs.ts";
 import { offerClashes, TAKE_OTHER } from "./clashes.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
@@ -133,10 +136,10 @@ const task = () =>
 const put = (id: string, values: Record<string, unknown>, was?: Record<string, unknown[]>) =>
   call("PUT", `/api/data/rows/${id}`, { values, ...(was ? { was } : {}) });
 /** An automation's run as its steps write: over the rows it read. */
-const run = (id: string) => {
+const run = (id: string, automation = "a_ejemplo") => {
   store.journal.createAutomationRun({
     id,
-    automation: "a_ejemplo",
+    automation,
     version: 1,
     test: false,
     state: "running",
@@ -239,6 +242,53 @@ describe("two who change one record at once", () => {
       expect(now(e.id, "lugar")).toBe("Patio");
       expect(chain(), first).toEqual(["a_ejemplo"]);
     }
+  });
+
+  it("DT-16 AU-113 · «Poner lo suyo» starts the others that hear that field, once, and never the one whose value it is", async () => {
+    const lugar = F.lugar as string;
+    const hears: StepSpec[] = [
+      ["Cambia", "change", { collection: "tarea", on: ["updated"], fields: [{ field: "lugar" }] }],
+      ["Avisar", "notify", { text: "Cambió", mode: "all" }],
+    ];
+    // Made before them: a change of a row just made would be one more of its making.
+    const e = task();
+    const [own, other] = [1, 2].map(() => {
+      const a = made(store, hears, { at: Date.now() });
+      ok(a.publish(Date.now()));
+      return a.id;
+    }) as [string, string];
+    // They hear what comes after the moment they were published.
+    await new Promise((r) => setTimeout(r, 5));
+    // Looked at when the row has been still for long enough, one start at a time.
+    let later = 0;
+    const started = async () => {
+      later += 70_000;
+      for (let i = 0; i < 4; i++) {
+        await Promise.all(lookAtChanges(store, { now: Date.now() + later + i, zone: ZONE }));
+        await settled(store);
+      }
+      return [own, other].map(
+        (a) => ok(runsOf(store, a, {})).runs.filter((r) => r.startedBy === "change").length,
+      );
+    };
+    const c = run("r_propio", own);
+    const read = await c.get("tarea", e.id);
+    if (!read?.origin) throw new Error("no row");
+    await put(e.id, { [lugar]: "Salón" });
+    await c.apply({ kind: "update", row: read.origin, fields: { lugar: "Patio" } }, {});
+    store.journal.endAutomationRun("r_propio", {
+      state: "done",
+      ended: Date.now(),
+      ms: 1,
+      step: null,
+      line: null,
+      error: null,
+    });
+    expect(await started()).toEqual([1, 1]);
+    const [q] = await waiting();
+    expect((await call("POST", `/api/agent/proposals/${q?.id}/accept`, {})).status).toBe(200);
+    expect(now(e.id, "lugar")).toBe("Patio");
+    expect(await started()).toEqual([1, 2]);
   });
 
   it("DT-16 · what waits is of the moment it was offered: changed again since, accepting it writes nothing", async () => {
