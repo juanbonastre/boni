@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { chainExisting } from "./audit.ts";
+import { AUTOMATION_PACKAGES_MIGRATION } from "./automationPackages.ts";
 import {
   AUTOMATION_RUN_WAITS_MIGRATION,
   AUTOMATION_RUNS_MIGRATION,
@@ -592,6 +593,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   historyMigration,
   // «Funciones»: the code with a name his automations call (task 089, F19).
   SAVED_FUNCTIONS_MIGRATION,
+  // The packages installed in «Automatizaciones» (task 089, F19).
+  AUTOMATION_PACKAGES_MIGRATION,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

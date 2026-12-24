@@ -288,7 +288,6 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
       "GET api/agent/visibility": [
         { types: [{ id: "t_libro", name: "Libros", level: "visible", count: 3 }] },
       ],
-      "GET api/agent/extensions": [{ extensions: [] }],
       "GET api/agent/decisions": [{ areas: [], learning: true }],
       "GET api/mail": [{ mail: null }],
     },
@@ -298,7 +297,7 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
   await page.keyboard.press("Control+,");
   const pane = page.locator(".settings-pane");
   const tab = (name: string) => page.locator(".modal").getByRole("tab", { name }).click();
-  for (const name of ["Modelos", "Privacidad", "Decisiones", "Extensiones", "Correo"]) {
+  for (const name of ["Modelos", "Privacidad", "Decisiones", "Correo"]) {
     await tab(name);
     await expect(pane.locator(".load-failed")).toContainText("Sin conexión");
     await expect(pane).not.toContainText("El agente está apagado");

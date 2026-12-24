@@ -83,7 +83,9 @@ import {
   sameArrow,
   setSetting,
 } from "../automations/edit.ts";
+import { loadPackages } from "../automations/library.ts";
 import { lostOf, saidNames } from "../automations/lost.ts";
+import { packedDraft, packedEntries, packedSteps } from "../automations/packages.ts";
 import { askPageLinks, loadPageLinks } from "../automations/pagePress.ts";
 import {
   type ConditionField,
@@ -670,7 +672,7 @@ function Canvas({
         state.pins[step.id],
       ];
       const was = cards.current.get(step.id);
-      if (was && was.from.every((x, i) => x === from[i])) {
+      if (was?.from.every((x, i) => x === from[i])) {
         kept.set(step.id, was);
         return was.node;
       }
@@ -852,6 +854,12 @@ function Canvas({
       requestAnimationFrame(() => void flow.fitView({ padding, maxZoom: 1, duration: 200 })),
     );
   const choose = (entry: PanelEntry) => {
+    const { packed } = entry;
+    if (packed) {
+      apply((s) => templateChosen(s, packedDraft(t, packed, s.draft, newStepId)));
+      fitAll(0.08);
+      return;
+    }
     const template = templateOf(entry);
     if (template) {
       apply((s) => templateChosen(s, templateDraft(t, template, s.draft, names, newStepId)));
@@ -1387,13 +1395,28 @@ function AddPanel({
     if (now && lacks(missingTypes(now.links))) return toast(t("auto.notHere"));
     onChoose(e);
   };
-  // An empty canvas lists the triggers alone, and asks the server for nothing (AU-61).
+  // An empty canvas lists the triggers alone: of the server it asks only for the templates of his packages (AU-61).
   useEffect(() => {
     if (!empty) void loadPageLinks();
   }, [empty]);
-  const list = panelList(showing, without);
-  const found = q.trim() ? searchPanel(q, showing, (e) => entryNames(t, e), without) : null;
+  // Those of his packages too (AU-145), read when an empty canvas opens; the server is not told of the automation.
+  const packages = useStore((s) => s.packages);
+  useEffect(() => {
+    if (empty) void loadPackages();
+  }, [empty]);
+  const packed = empty && packages ? packedEntries(packages, without) : [];
+  const list = panelList(showing, without, packed);
+  const found = q.trim() ? searchPanel(q, showing, (e) => entryNames(t, e), without, packed) : null;
   const say = (e: PanelEntry) => {
+    if (e.packed)
+      return (
+        <span className="auto-start-template">
+          {e.packed.doc.name}
+          <small>
+            {e.packed.from} · {packedSteps(t, e.packed)}
+          </small>
+        </span>
+      );
     const template = templateOf(e);
     if (template)
       return (
@@ -1500,6 +1523,12 @@ function AddPanel({
             <section className="auto-panel-section">
               <h2>{t("auto.templates")}</h2>
               <ul className="auto-panel-list">{list.templates.map(row)}</ul>
+            </section>
+          )}
+          {list.packed && (
+            <section className="auto-panel-section">
+              <h2>{t("auto.pack.templates")}</h2>
+              <ul className="auto-panel-list">{list.packed.map(row)}</ul>
             </section>
           )}
         </>

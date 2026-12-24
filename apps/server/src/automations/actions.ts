@@ -29,6 +29,14 @@ import {
   undecline,
   unpause,
 } from "./learning.ts";
+import { exportPackage } from "./packageExport.ts";
+import {
+  installPackage,
+  packagesView,
+  previewPackage,
+  removePackage,
+  restorePackage,
+} from "./packages.ts";
 import { pagesAndAutomations } from "./pages.ts";
 import { publish, publishView, setEnabled, versionOf, versionsOf } from "./publish.ts";
 import { dropInstructions, pendingSuggestion, takeInstructions } from "./review.ts";
@@ -36,6 +44,7 @@ import {
   AUTOMATION_ACTIONS,
   CONVERSION_ACTIONS,
   FUNCTION_ACTIONS,
+  PACKAGE_ACTIONS,
   PUBLISH_ACTIONS,
   RUN_ACTIONS,
 } from "./routes.ts";
@@ -134,7 +143,8 @@ const undoOf = (name: string) => ({
       PUBLISH_ACTIONS[name] ??
       RUN_ACTIONS[name] ??
       CONVERSION_ACTIONS[name] ??
-      FUNCTION_ACTIONS[name]
+      FUNCTION_ACTIONS[name] ??
+      PACKAGE_ACTIONS[name]
     )?.undo ?? "",
 });
 /** A version's number, given as text in a query or as a number in a body; absent is undefined. */
@@ -157,13 +167,13 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.read"),
     title: "Abrir automatización",
     describe:
-      "Open one of the owner's automations in its editor: its draft, where its boxes are and its last tests; with part rows, a page of a step's last test (step, side in or out, name of the input or output, offset); with part sample, what a step's expressions preview with (step); with part preview, what one expression is worth with one row of its last test (step, param, row, and expr: the text being typed); with part publish, what «Publicar» shows for the draft or, with version, for that version's document; with part versions, its versions without their documents; with part version, one version (version); with part runs, a page of its runs, 50 at a time, the newest first (filter all, failed or tests; before, the last run of the page before); with part run, one run (run); with part runRows, a page of one of a run's steps' rows (run, step, side, name, offset); with part asked, a page of what a run asked, as its card in the inbox shows it (run, offset); with part learning, the cells of its published version with their counts, pauses and suggestions; with part conversion (any id), every flow the conversion reached with «Lo que cambia», its runs since and how many failed, and whether the band was closed; with part pages (any id), the automations a page's button may start and the buttons of his pages that name each; with part functions (any id), his saved functions and the automations that call each",
+      "Open one of the owner's automations in its editor: its draft, where its boxes are and its last tests; with part rows, a page of a step's last test (step, side in or out, name of the input or output, offset); with part sample, what a step's expressions preview with (step); with part preview, what one expression is worth with one row of its last test (step, param, row, and expr: the text being typed); with part publish, what «Publicar» shows for the draft or, with version, for that version's document; with part versions, its versions without their documents; with part version, one version (version); with part runs, a page of its runs, 50 at a time, the newest first (filter all, failed or tests; before, the last run of the page before); with part run, one run (run); with part runRows, a page of one of a run's steps' rows (run, step, side, name, offset); with part asked, a page of what a run asked, as its card in the inbox shows it (run, offset); with part learning, the cells of its published version with their counts, pauses and suggestions; with part conversion (any id), every flow the conversion reached with «Lo que cambia», its runs since and how many failed, and whether the band was closed; with part pages (any id), the automations a page's button may start and the buttons of his pages that name each; with part functions (any id), his saved functions and the automations that call each; with part packages (any id), the packages installed",
     args: {
       id,
       part: {
         role: "option",
         describe:
-          "view (the default), rows, sample, preview, publish, versions, version, runs, run, runRows, asked, learning, conversion, pages or functions",
+          "view (the default), rows, sample, preview, publish, versions, version, runs, run, runRows, asked, learning, conversion, pages, functions or packages",
       },
       run: { role: "option", describe: "run, runRows and asked: the run's id" },
       filter: { role: "option", describe: "runs: all (the default), failed or tests" },
@@ -184,6 +194,7 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       // What connects his pages and the automations (pages.ts, F17): the ones a button may start, the buttons of each.
       if (part === "pages") return leaf(pagesAndAutomations(s.store) as never, code);
       if (part === "functions") return leaf(functionsView(s.store) as never, code);
+      if (part === "packages") return leaf(packagesView(s.store) as never, code);
       if (part === "conversion") return leaf(conversionList(s.store) as never, code);
       if (part === "view") return leaf(answer(automationView(s.store, automation)) as never, code);
       if (part === "publish")
@@ -577,6 +588,80 @@ export function withFunctionActions(r: ToolRegistry): ToolRegistry {
         answer(setFunctionDeleted(s.store, idOf(a.id), what === "delete", h)) as never,
         code,
       );
+    },
+  });
+  return r;
+}
+
+/** A list of an action's argument, each read by `one`; anything else in it is a bad argument. */
+function listOf<X>(v: Val | undefined, one: (x: unknown) => X | null): X[] {
+  const x = v ? plain(v) : [];
+  if (!Array.isArray(x)) throw new ToolError("bad-argument");
+  return x.map((y) => {
+    const made = one(y);
+    if (made === null) throw new ToolError("bad-argument");
+    return made;
+  });
+}
+const wordOf = (x: unknown) => (typeof x === "string" ? x : null);
+
+/** «Paquetes» (AU-145; packages.ts, packageExport.ts): the owner's touch, from a personal device only. */
+export function withPackageActions(r: ToolRegistry): ToolRegistry {
+  r.register({
+    name: "automations.package",
+    icon: "Package",
+    effect: "touch",
+    area: "flows",
+    service: "automations",
+    undo: undoOf("automations.package"),
+    title: "Crear, instalar o quitar paquete de automatización",
+    describe:
+      "Make a file of the owner's automations and pages with what they need, look at one, install it, take an installed one away or bring it back",
+    args: {
+      do: { role: "option", required: true, describe: "file, preview, install, remove or restore" },
+      id: { role: "option", describe: "remove and restore: the package's id" },
+      name: { role: "definition", describe: "file: its name" },
+      about: { role: "definition", describe: "file: what it is for" },
+      automations: { role: "definition", describe: "file: [{ id, template? }]" },
+      pages: { role: "definition", describe: "file: the pages' ids" },
+      text: { role: "definition", describe: "preview and install: the file's text" },
+      choose: {
+        role: "definition",
+        describe:
+          "preview and install: the ids of its collections he wants new although his would do",
+      },
+      seen: { role: "option", describe: "install: what the preview was signed with" },
+    },
+    run(c, a) {
+      const s = handOf(c.service);
+      const h = runHand(s);
+      const what = textOf(a.do);
+      const out = <R>(r: R | ServiceError) => leaf(answer(r) as never, code);
+      if (what === "file")
+        return out(
+          exportPackage(
+            s.store,
+            {
+              name: textOf(a.name) ?? "",
+              about: textOf(a.about) ?? "",
+              automations: listOf(a.automations, (x) => {
+                const o = x as { id?: unknown; template?: unknown } | null;
+                return typeof o?.id === "string"
+                  ? { id: o.id, template: o.template === true }
+                  : null;
+              }),
+              pages: listOf(a.pages, wordOf),
+            },
+            h,
+          ),
+        );
+      const file = { text: textOf(a.text), choose: listOf(a.choose, wordOf) };
+      if (what === "preview") return out(previewPackage(s.store, file, h));
+      if (what === "install")
+        return out(installPackage(s.store, { ...file, seen: textOf(a.seen) }, h));
+      if (what === "remove") return out(removePackage(s.store, idOf(a.id), h));
+      if (what === "restore") return out(restorePackage(s.store, idOf(a.id), h));
+      throw new ToolError("bad-argument");
     },
   });
   return r;

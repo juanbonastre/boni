@@ -2331,7 +2331,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   | `automations_propose` del MCP (AU-144; F16) | Baja | las mismas; su caso, con la F16 |
   | «Pedir a Boni», «Escribir con IA» (F19) | Baja, y también el del paso que reescriben | las mismas y `consent.test.ts` («AU-188 · a «Sí» of a step whose code…»); su caso, con la F19 |
   | Una plantilla (AU-146; F19) | Baja: la hace la app con `templateDoc`, que pasa por `lowerYes` | `templates.test.ts` («AU-146 · D-14 · none names a collection, and AU-188…») |
-  | Un paquete, importar (AU-145; F19) | Baja | las mismas; su caso, con la F19 |
+  | Un paquete, importar (AU-145; F19), también lo que trae como plantilla | Baja | `packages.test.ts` del servidor («AU-145 · D-91 · installing a package publishes nothing…») |
   | Un flujo de antes convertido (F16) | Baja | las mismas; su caso, con la F16 |
   | El cuerpo de una petición, la respuesta de la caja, un borrador, un modelo | No cuenta: el servidor lee lo publicado | `publish.test.ts` («AU-188 · the «Sí» a run obeys…») |
   | Cambiar el nombre de una colección, o crear otra con el nombre de una eliminada (AU-192) | El «Sí» es de la colección por su clave: sigue a la misma y nunca pasa a otra | `runs.test.ts` («AU-188 AU-192 · a «Sí» belongs to its collection by key…») |
@@ -3821,9 +3821,52 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   leen sus cifras (AU-137), y la prueba de que un turno de la conversación con el asistente no inicia ninguna
   ejecución, no sale en la lista de automatizaciones ni tiene «Ejecuciones» («AU-231 · …» en
   `apps/server/src/automations/page.test.ts`).
-- **AU-145** (F19, pendiente) · Un paquete (`docs/sistema.md`, F13; tarea 89) lleva automatizaciones además de
+- **AU-145** (F19, hecho) · Un paquete (`docs/sistema.md`, F13; tarea 89) lleva automatizaciones además de
   colecciones, páginas y funciones. Al instalarlo llegan sin publicar: el dueño abre cada una, ve «Lo que podrá hacer»
   (AU-96) y la publica o no. En la lista, su columna «De» dice el paquete.
+  Hecho en la tarea 89 (2026-12-24). Un paquete es un archivo (JSON con forma cerrada, `packages/automations/src/packages.ts`).
+  **Crear** (`packageExport.ts`): el dueño elige automatizaciones y páginas, cada automatización como tal o como plantilla
+  (AU-146), y el archivo se lleva lo que necesitan: las que llaman, las páginas donde muestran algo, las colecciones que
+  nombran con sus columnas y opciones, y sus funciones. Se lleva el borrador, como «Duplicar». Nunca una fila, una
+  ejecución, una prueba ni un dato fijado; el identificador de una fila escrito en un paso o en un bloque se quita. Lo
+  escrito en los pasos sí va, y la pantalla lo dice. Antes de guardar el archivo se ve su contenido, lo que no se incluye y
+  lo que cambia.
+  **Instalar** (`apps/server/src/automations/packages.ts`): primero se mira, y nada se hace. Se ve cada automatización con lo que podrá hacer,
+  cada colección, página y función. Una colección suya con ese nombre se usa si tiene las columnas y opciones que el
+  paquete usa, y no se le añade ni cambia nada; si no las tiene, o si él lo prefiere, se crea otra al lado con un nombre
+  libre. Una función que hace lo mismo es la suya; otra del mismo nombre llega con otro. Lo que las cita se reescribe a
+  los nombres e identificadores de aquí. Lo que vio va firmado (`seen`): si algo cambió entretanto no se instala y vuelve a
+  mirarlo, así que una respuesta perdida no instala dos veces. Se instala entero o nada, cada «Sí» llega bajado (AU-188) y
+  ninguna página que trae inicia una automatización sin su palabra (AU-116). Los textos del paquete llevan la etiqueta
+  de fuera, y una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
+  **Quitar** se lleva lo que trajo: las automatizaciones a «Eliminadas» y las páginas a la papelera, con lo que él les
+  cambió (el aviso dice dónde están), las funciones que no cambió y las colecciones vacías. No se lleva nada que use algo
+  suyo o de otro paquete: una automatización que otra suya llama, una colección que su página enseña. Eso se queda, con lo
+  que necesita, y se dice por qué. «Deshacer» lo devuelve; las automatizaciones que estaban encendidas vuelven apagadas
+  (AU-191), y se dice, y una pregunta que esperaba su respuesta queda cancelada (AU-203). **La
+  pantalla** es «Paquetes», en el «⋯» de la lista (`docs/design-guide.md`); ahí está también lo que era Ajustes →
+  Extensiones. En el Mapa, lo que vino junto se agrupa con el nombre del paquete. Crear, instalar y quitar piden un
+  dispositivo personal, y el asistente y el MCP no pueden.
+  Fuera, a propósito: versiones de un paquete instalado (instalarlo otra vez hace otra copia, y se avisa), las vistas
+  guardadas de una colección, ajustes propios de un paquete en Ajustes, que una colección siga dentro de otra (va suelta, con las columnas que tenía de ella) y
+  proponer un paquete por el MCP. Las pruebas: `packages/automations/src/packages.test.ts`,
+  `packages/store/src/automationPackages.test.ts`, `apps/server/src/automations/packages.test.ts` y
+  `automations-packages.spec.ts` (`e2e-boni` y, con el servidor de verdad y el archivo guardado por la app,
+  `e2e-boni-desktop`).
+  Cuando falla (AU-145):
+  - **Límites**: 3.000.000 de caracteres el archivo, 50 automatizaciones, 50 colecciones de 200 columnas y 500 opciones,
+    50 funciones y 20 páginas (`PACKAGE_LIMITS`). Uno mayor se rechaza con el límite que pasa, y no se crea uno que no se
+    podría instalar. Con «Funciones» llena (200) no se instala nada.
+  - **Errores**: un archivo que no es un paquete, de una versión más nueva o dañado lo dice y ofrece elegir otro. Sin red o
+    con el servidor caído, lo elegido sigue en la ventana y «Reintentar» vuelve a mirarlo. Con un servidor de antes,
+    «Paquetes» enseña lo de Boni y dice que lo demás necesita uno más nuevo.
+  - **Conflicto**: si sus datos cambian mientras mira el paquete, «Instalar» no hace nada: lo dice y enseña lo de ahora.
+    Al quitar, lo que otra cosa usa, una colección con filas y una función que él cambió se quedan. Al deshacer, si
+    otra función tomó ya ese nombre, se queda la suya.
+  - **Vacío**: sin ninguno instalado, la pantalla enseña los dos botones y lo de Boni. Un paquete sin nombre o sin nada
+    elegido no se crea y dice qué falta.
+  - **Móvil**: se ve lo instalado y se enciende o apaga lo de Boni, como antes en Ajustes. Crear, instalar y quitar no se
+    ofrecen: allí las automatizaciones se miran y no se cambian (AU-74).
 - **AU-146** (F19, hecho) · Una plantilla es una automatización de ejemplo que trae Boni o un paquete. «Nueva»
   las ofrece junto al lienzo vacío, y elegir una copia sus pasos a un borrador del dueño. No nombra colecciones suyas:
   las deja por elegir, y la validación dice cuáles faltan (D-14).
@@ -3833,7 +3876,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   quita entera); el nombre es el de la plantilla, salvo que el dueño ya hubiera escrito otro, y lo que falta queda
   marcado desde el principio. La copia la hace la app y llega al servidor como cualquier primer paso (AU-61), con cada
   «Sí» bajado (AU-188), así que no pide un servidor nuevo; una con un paso que el servidor no tiene no se añade y lo
-  dice. Falta: las que traiga un paquete, que llegan con los paquetes (AU-145). Las pruebas:
+  dice. Las de un paquete instalado (AU-145) salen debajo, con el nombre del paquete, mientras siga instalado. Estas sí
+  nombran sus colecciones: las que el dueño aceptó al instalarlo. Las pruebas:
   `packages/automations/src/templates.test.ts`, `apps/boni-web/src/automations/templates.test.ts` y
   `automations-functions.spec.ts` (con el servidor de verdad, la de `e2e-boni-desktop`).
 - **AU-147** (F19, hecho) · Funciones guardadas: la colección «Funciones» de hoy (tarea 93) guarda código con
@@ -6450,7 +6494,7 @@ un punto «hecho» o «en parte» sin una prueba que corra con su número en el 
 | **F16** Lo de antes | Sus flujos y los de Boni convertidos; el chat de página como automatización; el editor y el motor viejos, fuera; el MCP | «Leer correo» abre en el lienzo nuevo con sus piezas y sigue leyendo el correo igual; no queda ningún «formato anterior». Desde su diseño (tarea 130): cada cosa del lenguaje de planes tiene su paso (AU-223) y convertida hace lo mismo (AU-224); la conversión pasa una vez, se ve en un aviso con «Lo que cambia» y se vuelve atrás por automatización mientras el motor de antes existe (AU-225); lo que escribía un flujo nace en «Preguntar» (AU-230, decisión 13); las cuatro de Boni son automatizaciones «De: Boni» con sus piezas como pasos (AU-127, AU-221); el correo se rehace como una automatización que se lee y se cambia paso a paso (§5.17, AU-249 a AU-255); el turno corre en el motor nuevo con las mismas decisiones (AU-143); el motor y el editor de antes se quitan los últimos (AU-228, AU-152); y el revisor que necesita un modelo entra aquí (AU-211). Revisión de la fase (2026-12-03, tarea 130; `docs/agents/conformance.md`): el criterio aún no se cumple. Hay 8 de 27 puntos hechos; AU-137 volvió a «en parte» (su prueba en la app era `test.fixme`) y AU-254 pasa a «hecho». Queda, en la cola: AU-152, el motor y el editor de antes, cuando el dueño diga que las convertidas valen, y con él «ningún formato anterior»; los planes de turno que siguen en el motor de antes (AU-143, tarea 184); la tarjeta en la conversación del asistente (AU-222, hecha con AU-142 el 2026-12-24); un ejemplo o filas para un «Agente» (AU-211, lo único suyo que falta desde el 2026-12-24, cuando AU-127, AU-137 y AU-227 pasan a «hecho»); la versión nueva de Boni para las dibujadas (AU-221, hecha después en el PR del correo de la tarea 187); `trustedAuthserv`, sin el que «Solo conocidos» nunca es cierto (AU-250, hecho después en ese PR: «Autenticación» en Ajustes › Correo); la diferencial entera (AU-224); `zip` y la lista cerrada de lo que no tiene paso (AU-223); `flow_drafts` (AU-225); y lo que dice cada punto en su «Revisión de la fase». Desde el diseño de la tarea 184 (2026-12-04, §5.18): lo que falta para que todo turno corra en el motor nuevo son AU-256 a AU-266, en seis PR, y AU-152 no empieza hasta que se cumple AU-266. Desde AU-267 (2026-12-24) solo el ensayo corre en el motor de antes (AU-261), y el mismo día, después, ninguno: el ensayo, el rechazo de `checkPlan` (AU-262) y los resultados fijos (AU-265) están hechos, y quedan las condiciones de AU-266. El dueño decide qué vale entre AU-150 y AU-225/AU-228 para lo que no se puede convertir | en curso |
 | **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página. Desde el primer PR (tarea 87, 2026-12-24) el criterio se cumple. Desde el segundo PR (2026-12-24), un control que cambia o la página que se abre también la inician (AU-131), y «Leer valores» y «Poner valor» trabajan con los controles (AU-134). Desde el tercero (2026-12-24): «Abrir página» y las páginas en el Mapa (AU-134), el nombre de un bloque puesto a mano (AU-130), los bloques con datos de una automatización (AU-135) y el menú de una fila (AU-138). `$page` se deja fuera, con su porqué (AU-132), y el registro único lo leen ya las pantallas (AU-139); el asistente y el MCP, desde la F18 | en main |
 | **F18** Más maneras | «Cuando cambia una colección» con sus topes, «Al subir un archivo», «Falla una automatización», «Llamar automatización», «Esperar», «Por tandas» | Los dos ejemplos de la tarea 88: el aviso por un movimiento grande llega una vez, y marcar hecha una tarea que se repite crea la siguiente con Deshacer; un ciclo no se puede publicar. Desde el primer PR (tarea 88, 2026-12-24): «Llamar automatización» y «Devolver», «Falla una automatización», «Esperar» y «Por tandas» (AU-112, AU-116, AU-118, AU-119), así que un ciclo ya no se puede publicar. Desde el segundo PR (2026-12-24), el asistente ejecuta las que lo permiten (AU-142) y él y el MCP leen la lista única de lo que las inicia (AU-139). Desde el tercero (2026-12-24): «Cuando cambia una colección» (AU-113) y «Al subir un archivo» (AU-117), así que los dos ejemplos de la tarea 88 se cumplen | en main |
-| **F19** Lo demás | Paquetes (tarea 89), «Pedir a Boni», «Escribir con IA», plantillas, funciones guardadas | Pide en el editor «añade un aviso si se pasa del presupuesto» y acepta el cambio marcado paso a paso. Desde el primer PR (tarea 89, 2026-12-24): plantillas y funciones guardadas (AU-146, AU-147). Quedan los paquetes (AU-145), y «Pedir a Boni» y «Escribir con IA» (AU-141, AU-39), que esperan una evaluación con un modelo de verdad | en curso |
+| **F19** Lo demás | Paquetes (tarea 89), «Pedir a Boni», «Escribir con IA», plantillas, funciones guardadas | Pide en el editor «añade un aviso si se pasa del presupuesto» y acepta el cambio marcado paso a paso. Desde el primer PR (tarea 89, 2026-12-24): plantillas y funciones guardadas (AU-146, AU-147). Desde el segundo PR (2026-12-24): los paquetes (AU-145), y Ajustes → Extensiones ya no está. Quedan «Pedir a Boni» y «Escribir con IA» (AU-141, AU-39), que esperan una evaluación con un modelo de verdad, y la conciliación como paquete, que espera su comprobación sobre una copia de los datos del dueño | en curso |
 | **FM** Modelos | «Modelos» sin usos (§5.16): una lista de modelos cargados, etiquetas, «De la cuenta», una evaluación por modelo, el «Modelo» de un paso con un modelo o una etiqueta, y el cambio desde los cuatro usos sin perder nada | En Ajustes → Modelos ve sus modelos de hoy en una lista, sin usos; pone «Barato» a dos, la elige en un «Clasificar» y «Lo que hizo» dice cuál contestó; su chat y sus automatizaciones siguen con el mismo modelo que antes. Revisión de la fase (2026-12-04, tarea 154; `docs/agents/conformance.md`): todo su código está; 12 de 14 puntos hechos. Salvo, de otras fases: que las propuestas de «Pedir a Boni» pasen por `keepOwnModels` (AU-243, con AU-141 en la F19) y que la conversión escriba el modelo de la «Revisora» con `modelRefOf` (AU-245, en la F16) | en main |
 
 El lienzo (F14b) se enseña al dueño en cuanto se puede tocar, antes de seguir: si la forma no le vale, se cambia ahí y
@@ -7099,7 +7143,7 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
 | Un bloque tiene nombre único en su página (AU-130) | Dos bloques no pueden llamarse igual; renombrar no rompe lo enlazado | F17 |
 | Un fallo no hace una cadena (AU-118) | Una automatización iniciada por «Falla una automatización» que falla no inicia otra | F18 |
 | Un cambio de sus datos inicia una automatización una vez, sin bucles ni avalanchas (AU-113, AU-117) | Dos que se escriben la una a la otra dan una vuelta; la cuarta de una cadena no empieza; 200 filas a la vez, diez por minuto y una línea con las que se quedaron fuera; el servidor parado en cada momento, un inicio por fila | F18 |
-| Instalar un paquete no publica nada (AU-145) | Tras instalarlo, todas sus automatizaciones están sin publicar | F19 |
+| Instalar un paquete no publica nada (AU-145; D-91) | Tras instalarlo, todas sus automatizaciones están sin publicar | F19 |
 | Cambiar una función guardada no cambia lo que ya corre (AU-147; D-87) | Cambiarla y ejecutar la versión publicada: calcula lo de antes | F19 |
 | Cada cosa del lenguaje de planes tiene su paso (AU-223) | La prueba recorre operaciones, lectores, controles, componentes, funciones, disparadores y acciones: a ninguna le falta su fila | F16 |
 | Un flujo convertido hace lo mismo (AU-150, AU-224) | Con las mismas entradas y las mismas respuestas de modelo: las mismas llamadas a lectores, las mismas lecturas y las mismas escrituras pedidas a la política, en el mismo orden y con las mismas etiquetas (lo que corre; la diferencial entera no se hace, tarea 187) | F16 |
