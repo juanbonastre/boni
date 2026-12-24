@@ -20,6 +20,7 @@ import {
   Trash2,
   WifiOff,
   X,
+  Zap,
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AuditView } from "./components/Audit.tsx";
@@ -38,6 +39,7 @@ import { MobilePages } from "./components/MobilePages.tsx";
 import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/MobileParts.tsx";
 import { MovePage } from "./components/MovePage.tsx";
 import { useMenuKeys } from "./components/menuKeys.ts";
+import { OpeningPanel, useOpens } from "./components/PageEventPanel.tsx";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { Unsent } from "./components/Rejected.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
@@ -79,6 +81,7 @@ import {
   markPanelEdited,
   newConversation,
   openEditor,
+  openPageOpening,
   openShortcutEditor,
   optionList,
   pinToHome,
@@ -315,6 +318,7 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
       ? s.dataTypes?.find((x) => x.id === (s.view as { type: string }).type)
       : undefined,
   );
+  const opens = useOpens();
   if (view.kind !== "row" && view.kind !== "page") return null;
   const title =
     view.kind === "row"
@@ -363,6 +367,15 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
               icon: <FolderInput size={20} strokeWidth={1.8} />,
               run: () => askMovePage(view.id),
             },
+            ...(opens
+              ? [
+                  {
+                    label: t("page.start.open"),
+                    icon: <Zap size={20} strokeWidth={1.8} />,
+                    run: openPageOpening,
+                  },
+                ]
+              : []),
             {
               label: t("more.delete"),
               icon: <Trash2 size={20} strokeWidth={1.8} />,
@@ -619,7 +632,18 @@ function Sheet() {
     );
   } else if (panel.kind === "block") {
     title = t("block.menuTitle");
-    body = <BlockPanel key={panel.id} id={panel.id} />;
+    body = (
+      <div className="m-sheet-body">
+        <BlockPanel key={panel.id} id={panel.id} />
+      </div>
+    );
+  } else if (panel.kind === "opening") {
+    title = t("page.start.open");
+    body = (
+      <div className="m-sheet-body">
+        <OpeningPanel />
+      </div>
+    );
   } else if (panel.kind === "rows") {
     title = t("rows.title");
     body = <RowsPanel key={panel.id} id={panel.id} drill={panel.drill} label={panel.label} />;

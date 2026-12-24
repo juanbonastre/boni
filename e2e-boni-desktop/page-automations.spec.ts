@@ -285,10 +285,133 @@ test("AU-131 · AU-132 · AU-134 · AU-136 · F17's criterion: «Calcular» take
   await ask(w, "POST", "api/agent/press", { page, block: "b_calcular" });
   await expect(drawn.locator(".card-total-value")).toHaveText("25", { timeout: 30_000 });
 
-  // «Botones que la inician» in the list: the button of the page, computed.
+  // «Se inicia» in the list: the button of the page, computed.
   await w
     .locator(".sidebar")
     .getByRole("button", { name: "Automatizaciones", exact: true })
     .click();
   await expect(w.locator(".db-table")).toContainText("Botón «Calcular» de «Mis gastos»");
+});
+
+test("AU-116 · AU-134 · a control he changes and the page he opens start their automation, which reads the page's controls, shows a number and puts it in another control; it never starts itself, and one with an «Agente» waits for his word", async () => {
+  test.setTimeout(180_000);
+  const w = await (app as ElectronApplication).firstWindow();
+  const page = (await ask(w, "POST", "api/pages", { title: "Mi mes" })).page.id as string;
+  const spec = (change: Record<string, unknown>, open?: Record<string, unknown>) => ({
+    version: 1,
+    ...(open ? { onOpen: open } : {}),
+    blocks: [
+      {
+        id: "b_mes",
+        type: "control",
+        name: "Mes",
+        kind: "month",
+        value: "2026-11",
+        onChange: change,
+      },
+      {
+        id: "b_cat",
+        type: "control",
+        name: "Categoría",
+        kind: "option",
+        collection: "t_gasto",
+        field: "f_categoria",
+        value: "o_cafes",
+      },
+      { id: "b_gastado", type: "control", name: "Gastado", kind: "number", onChange: change },
+      {
+        id: "b_total",
+        type: "number",
+        title: "Total del mes",
+        collection: "t_gasto",
+        measure: "count",
+        period: "all",
+      },
+      { id: "b_dicho", type: "text", text: "Dicho:" },
+    ],
+  });
+  await ask(w, "PUT", `api/pages/${page}`, { spec: spec({ flow: "a_nada" }) });
+  const total = await published(w, "Total del mes", [
+    { id: "s_01kxleer0000", name: "Leer", type: "pageRead", params: { page } },
+    {
+      id: "s_01kxsuma1000",
+      name: "Sumar",
+      type: "collection",
+      params: {
+        collection: "gasto",
+        action: "aggregate",
+        measure: "sum",
+        field: "importe",
+        where: [
+          { field: "dia", op: "is", value: cite("$('Leer').first().b_mes") },
+          { field: "categoria", op: "is", value: cite("$('Leer').first().b_cat") },
+        ],
+      },
+    },
+    {
+      id: "s_01kxnumero00",
+      name: "Mostrar",
+      type: "pageShow",
+      params: { page, block: "b_total", as: "number" },
+    },
+    {
+      id: "s_01kxponer000",
+      name: "Poner",
+      type: "pageSet",
+      params: { page, control: "b_gastado", value: cite("$('Sumar').first().sum_importe") },
+    },
+  ]);
+  const tell = await published(w, "Contar el mes", [
+    { id: "s_01kxagente1", name: "Agente", type: "agent", params: { instructions: "Di algo" } },
+    {
+      id: "s_01kxtexto10",
+      name: "Decir",
+      type: "pageShow",
+      params: { page, block: "b_dicho", as: "text", text: cite("$('Agente').first().texto") },
+    },
+  ]);
+  const runs = async (id: string) =>
+    ((await ask(w, "GET", `api/agent/automations/${id}/runs`)).runs as unknown[]).length;
+  const goTo = (name: string) =>
+    w.locator(".sidebar").getByRole("button", { name, exact: true }).first().click();
+  const rounds = sent.length;
+  await ask(w, "PUT", `api/pages/${page}`, { spec: spec({ flow: total }, { flow: tell }) });
+  await w.reload();
+  await goTo("Mi mes");
+  // One that uses the AI does not start because the page was opened: it says what is missing.
+  await expect(w.locator(".toast")).toContainText("No se inicia sola", { timeout: 15_000 });
+
+  const mes = w.getByLabel("Mes", { exact: true });
+  const spent = w.getByLabel("Gastado", { exact: true });
+  await mes.fill("2026-12");
+  await mes.fill("2026-10");
+  await expect(spent).toHaveValue("9", { timeout: 30_000 });
+  await expect(w.locator('.blk[data-block="b_total"] .blk-shown')).toContainText("9");
+  // The control it changed starts it too, when he is the one who changes it: this time nobody did.
+  await w.waitForTimeout(2_000);
+  expect(await runs(total)).toBe(1);
+  // His hand on it does; and what it puts then is over what he wrote before it started.
+  await spent.fill("7");
+  await spent.press("Enter");
+  await expect.poll(() => runs(total), { timeout: 15_000 }).toBe(2);
+  await expect(spent).toHaveValue("9", { timeout: 30_000 });
+
+  // Opened, with his word for the one that uses the AI; and only once for each time he comes.
+  expect(await runs(tell)).toBe(0);
+  expect(sent.length).toBe(rounds);
+  saying = "Un mes tranquilo";
+  const now = (await ask(w, "GET", `api/pages/${page}`)).page.spec;
+  await ask(w, "PUT", `api/pages/${page}`, {
+    spec: { ...now, onOpen: { flow: tell, acts: true } },
+  });
+  await goTo("Mis gastos");
+  await goTo("Mi mes");
+  await expect(w.locator('.blk[data-block="b_dicho"] .blk-shown-text')).toHaveText(
+    "Un mes tranquilo",
+    { timeout: 30_000 },
+  );
+  expect(await runs(tell)).toBe(1);
+  await goTo("Automatizaciones");
+  await expect(w.locator(".db-table")).toContainText("Al abrir «Mi mes»");
+  await expect(w.locator(".db-table")).toContainText("Control «Mes» de «Mi mes» y 1 más");
 });

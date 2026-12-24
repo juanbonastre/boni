@@ -581,7 +581,12 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
     (b.pinned === undefined || typeof b.pinned === "boolean") &&
     (b.flow === undefined || b.flow === ""),
   "POST chats": (b) => str(b.page, 80),
-  "POST press": (b) => BUTTON.test(String(b.page ?? "")) && BUTTON.test(String(b.block ?? "")),
+  // A button, or with `event` a control he changed or the page he opened, which has no block (AU-116).
+  "POST press": (b) =>
+    BUTTON.test(String(b.page ?? "")) &&
+    (b.event === undefined || b.event === "change"
+      ? BUTTON.test(String(b.block ?? ""))
+      : b.event === "open" && b.block === undefined),
   "PUT extensions/:id": (b) => typeof b.enabled === "boolean",
   "PUT models/order": (b) => Array.isArray(b.ids),
   "PUT models/tagged": (b) => Array.isArray(b.tags),

@@ -7,6 +7,7 @@ import {
   PanelLeft,
   Trash2,
   WifiOff,
+  Zap,
 } from "lucide-react";
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from "react";
 import { AllPagesView } from "./components/AllPages.tsx";
@@ -22,6 +23,7 @@ import { FlowsView } from "./components/Later.tsx";
 import { MemoryView } from "./components/MemoryView.tsx";
 import { MovePage } from "./components/MovePage.tsx";
 import { useEnterFlip } from "./components/motion.ts";
+import { useOpens } from "./components/PageEventPanel.tsx";
 import { PageView, Welcome } from "./components/PageView.tsx";
 import { MenuRow, MenuSep, PopButton } from "./components/Popover.tsx";
 import { useStepUndo } from "./components/pageUndo.ts";
@@ -70,6 +72,7 @@ import {
   openCollection,
   openFind,
   openPage,
+  openPageOpening,
   openSettings,
   pressToast,
   sameMadePage,
@@ -398,6 +401,7 @@ function TopBar() {
   const ready = configured(settings) && !settings.sessionEnded;
   const offline = useStore(isOffline) && ready;
   const onPage = view.kind === "page" && page?.id === view.id;
+  const opens = useOpens();
   const onRow = useStore((s) => s.view.kind === "row" && s.row?.id === s.view.id);
   return (
     <header className="topbar">
@@ -539,6 +543,16 @@ function TopBar() {
                   askMovePage(page.id);
                 }}
               />
+              {opens && (
+                <MenuRow
+                  icon={<Zap {...I} />}
+                  label={t("page.start.open")}
+                  onClick={() => {
+                    close();
+                    openPageOpening();
+                  }}
+                />
+              )}
               <MenuSep />
               <MenuRow
                 icon={<Trash2 {...I} />}

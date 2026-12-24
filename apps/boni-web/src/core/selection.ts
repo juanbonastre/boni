@@ -3,7 +3,7 @@
  * what is done to them (copy, cut, delete, duplicate, move, indent, paste) made here on the page's list of blocks, by
  * code with no screen, so it is tested alone. The editor (PageView.tsx) draws it and turns keys into these.
  */
-import { blockKey, TEXT_BLOCKS } from "@boni/views";
+import { blockKey, blockWithoutWord, TEXT_BLOCKS } from "@boni/views";
 import type { Page } from "./agent.ts";
 import { compact, moveTo, newRowId } from "./grid.ts";
 import { tableOf } from "./mdTable.ts";
@@ -110,7 +110,7 @@ function ownRows(made: readonly Block[], page: readonly Block[]): Block[] {
   });
 }
 
-/** Copies of these blocks right after the last of them, each with an id of its own. */
+/** Copies of these blocks right after the last of them, each with an id of its own (and without the word to start by itself). */
 export function duplicated(
   blocks: readonly Block[],
   ids: readonly string[],
@@ -118,7 +118,7 @@ export function duplicated(
 ): { blocks: Block[]; ids: string[] } {
   const chosen = new Set(ids);
   const from = blocks.filter((b) => chosen.has(b.id));
-  const made = from.map((b) => ({ ...b, id: newId() }) as Block);
+  const made = from.map((b) => ({ ...blockWithoutWord(b), id: newId() }) as Block);
   // Copies of one column's blocks stay in it, under them; of more than that, together after the last.
   const column = from[0]?.at;
   const inColumn = column && from.every((b) => b.at?.row === column.row && b.at.col === column.col);

@@ -228,12 +228,17 @@ function pageOption(store: UserStore, page: string, pages: Map<string, SelectOpt
   if (!pages.has(id)) pages.set(id, opt(id, `Página «${getPage(store, page)?.title || "—"}»`));
   return id;
 }
-/** «Botón «Calcular» de «Gastos»», and how many more start it; undefined with none. */
+/** «Botón «Calcular» de «Gastos»», «Control «Mes» de …» or «Al abrir «Gastos»», and how many more; undefined with none. */
 function buttonWords(buttons: readonly PageButton[] | undefined): string | undefined {
   const first = buttons?.[0];
   if (!first) return undefined;
   const more = (buttons?.length ?? 0) - 1;
-  return `Botón «${first.button}» de «${first.title || "—"}»${more ? ` y ${more} más` : ""}`;
+  const page = `«${first.title || "—"}»`;
+  const what =
+    first.event === "open"
+      ? `Al abrir ${page}`
+      : `${first.event === "change" ? "Control" : "Botón"} «${first.button}» de ${page}`;
+  return `${what}${more ? ` y ${more} más` : ""}`;
 }
 
 /** Boni's collections with «Flujos» among them: made only when asked for, then kept for the request. */

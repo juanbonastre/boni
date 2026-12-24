@@ -79,6 +79,7 @@ import {
   readCode,
   type Span,
 } from "./javascript.ts";
+import { CONTROL_PARAMS } from "./pageControls.ts";
 import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
 import type { Cell } from "./rows.ts";
@@ -124,6 +125,7 @@ export const PROBLEMS = [
   // His pages (AU-134)
   "page.unknown", // the page is not there, or is in the trash
   "block.unknown", // the page has no such block, or it shows something else now than when it was chosen
+  "control.unknown", // the page has no such control
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
@@ -169,6 +171,8 @@ export interface ValidationContext {
    * a result; undefined when there is no such page, null while it is not known yet (the editor is still asking).
    */
   pages?(page: string): readonly PageTarget[] | undefined | null;
+  /** The ids of a page's controls, known as `pages` is; without it a control is not checked (a server of before). */
+  controls?(page: string): readonly string[] | undefined | null;
   /**
    * Boni's code can be reached (`RunDeps.boni`, F16): «Acción de Boni», «Lector de Boni», «Llega un correo» and
    * «Mensaje de chat» are step types, and in Boni's automation `automation` (as the server knows it from where the
@@ -230,7 +234,7 @@ export function validate(
     byName.set(s.name, [...(byName.get(s.name) ?? []), s]);
   }
   const down = downstream(automation);
-  const arriving = arrivingFields(automation, (key) => context.collection(key));
+  const arriving = arrivingFields(automation, (key) => context.collection(key), context.controls);
   const reached = new Set<string>();
   for (const s of byId.values())
     if (isTrigger(s)) for (const id of [s.id, ...(down.get(s.id) ?? [])]) reached.add(id);
@@ -616,14 +620,14 @@ const isLost = (p: Pick<Problem, "code" | "detail">): boolean =>
  */
 export function lostFields(
   automation: Automation,
-  context: Pick<ValidationContext, "collection">,
+  context: Pick<ValidationContext, "collection" | "controls">,
 ): Problem[] {
   const out: Problem[] = [];
   const add: Add = (code, at) => {
     const p: Problem = { code, severity: "error", ...at };
     if (isLost(p)) out.push(p);
   };
-  const arriving = arrivingFields(automation, (key) => context.collection(key));
+  const arriving = arrivingFields(automation, (key) => context.collection(key), context.controls);
   const none = new Map();
   for (const step of automation.steps)
     new StepCheck(step, context, none, none, none, add, arriving, true).run();
@@ -775,6 +779,11 @@ class StepCheck {
         else if (p.of === "page" && this.context.pages?.(v) === undefined)
           this.problem("page.unknown", path);
         else if (p.of === "block") this.block(v, path);
+        else if (p.of === "control") {
+          const page = this.step.params[CONTROL_PARAMS.page];
+          const all = typeof page === "string" ? this.context.controls?.(page) : undefined;
+          if (all && !all.includes(v)) this.problem("control.unknown", path);
+        }
         return;
       case "list":
         this.list(p, v, path);

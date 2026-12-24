@@ -49,6 +49,8 @@ export interface AutoTestSpec {
   notices?: Record<string, unknown>;
   /** What a «Mostrar en un bloque» would show (AU-134), in his page's words. */
   shown?: Record<string, unknown>;
+  /** What a «Poner valor» would put in its test (AU-134), as the server keeps it with the step. */
+  pageSet?: Record<string, unknown>;
 }
 
 /**
@@ -93,8 +95,10 @@ export interface FakeRun {
   advancing?: boolean;
   /** What its «Mostrar en un bloque» steps show in the page of its button, once it is done (AU-134), by block. */
   shows?: { block: string; content: Record<string, unknown> }[];
-  /** The page's button that started it (AU-111). */
-  page?: { page: string; title: string; block: string; button: string };
+  /** What its «Poner valor» puts in the controls of that page as it ends (AU-134), by control; `kept`, his stayed. */
+  sets?: { block: string; value: string | number; kept?: true }[];
+  /** The page's button that started it (AU-111), or with `event` its control or its opening (AU-116). */
+  page?: { page: string; title: string; block: string; button: string; event?: string };
   /** What the page's controls held when it was pressed, by control. */
   values?: Record<string, unknown>;
   /** A run that waits for an answer (AU-203): until when. */
@@ -252,6 +256,8 @@ export interface Options {
   conversionClosed?: number;
   /** A server from before phase F17 (up to 0.8.136): it knows nothing of pages that start automations. */
   beforePages?: boolean;
+  /** A server that has the pages' buttons and not what a page starts by itself (AU-116). */
+  beforeEvents?: boolean;
   /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
   sharedDevice?: boolean;
   /** A server of before task 129's «Deshacer» (up to 0.8.133): it says no `undo` of «No» nor of «Quitar pausa». */
@@ -361,7 +367,12 @@ export interface FakePage {
   parent?: string | null;
   position?: number;
   template?: "uso-ia" | "actividad" | "registro";
-  spec: { version: 1; full?: boolean; blocks: Record<string, unknown>[] };
+  spec: {
+    version: 1;
+    full?: boolean;
+    onOpen?: Record<string, unknown>;
+    blocks: Record<string, unknown>[];
+  };
 }
 
 /** A template page as the server seeds it (apps/server/src/pages.ts `seedTemplates`). */
@@ -1517,6 +1528,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(spec.ask ? { ask: spec.ask } : {}),
         ...(spec.notices ? { notices: spec.notices } : {}),
         ...(spec.shown ? { shown: spec.shown } : {}),
+        ...(spec.pageSet ? { pageSet: spec.pageSet } : {}),
         stale: false,
       });
       const stepsBefore = (a: AutoHere, step: string) => {
@@ -1681,11 +1693,39 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         return doc && from ? { doc, from } : null;
       };
       const buttonsOf = (id: string) =>
-        pageList.flatMap((p) =>
-          ((p.spec as { blocks?: Record<string, unknown>[] } | undefined)?.blocks ?? [])
-            .filter((b) => b.type === "action" && b.does === "flow" && b.flow === id)
-            .map((b) => ({ page: p.id, title: p.title, block: b.id, button: b.label })),
-        );
+        pageList.flatMap((p) => {
+          const spec = p.spec as
+            | { onOpen?: { flow: string }; blocks?: Record<string, unknown>[] }
+            | undefined;
+          const at = { page: p.id, title: p.title };
+          return [
+            ...(spec?.onOpen?.flow === id ? [{ ...at, block: "", button: "", event: "open" }] : []),
+            ...(spec?.blocks ?? []).flatMap((b) =>
+              b.type === "action" && b.does === "flow" && b.flow === id
+                ? [{ ...at, block: b.id, button: b.label }]
+                : (b.onChange as { flow?: string } | undefined)?.flow === id
+                  ? [{ ...at, block: b.id, button: b.name, event: "change" }]
+                  : [],
+            ),
+          ];
+        });
+      /** What an automation does that wants his word (`doesAlone`): told here from the types of its steps. */
+      const doesAlone = (steps: { type: string }[]) => {
+        const is = (...types: string[]) => steps.some((s) => types.includes(s.type));
+        return [
+          ...(steps.some(
+            (s) =>
+              s.type === "collection" &&
+              ["create", "update", "delete"].includes(
+                String((s as { params?: { action?: string } }).params?.action),
+              ),
+          )
+            ? ["writes"]
+            : []),
+          ...(is("agent", "extract", "classify", "summarize", "write") ? ["ai"] : []),
+          ...(is("notify", "ask") ? ["tells"] : []),
+        ];
+      };
       const pagesAndAutomations = () => ({
         startable: autos.flatMap((a) => {
           const open = openToPages(a);
@@ -1704,17 +1744,39 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 const { page, block } = (s as { params?: Record<string, unknown> }).params ?? {};
                 return s.type === "pageShow" && page && block ? [{ page, block }] : [];
               }),
+              ...(opts.beforeEvents
+                ? {}
+                : {
+                    sets: open.doc.steps.flatMap((s) => {
+                      const { page, control } =
+                        (s as { params?: Record<string, unknown> }).params ?? {};
+                      return s.type === "pageSet" && control ? [{ page, block: control }] : [];
+                    }),
+                    does: doesAlone(open.doc.steps),
+                  }),
             },
           ];
         }),
         buttons: Object.fromEntries(autos.map((a) => [a.id, buttonsOf(a.id)])),
+        ...(opts.beforeEvents ? {} : { events: true }),
       });
-      /** A button of a page that names an automation, pressed (buttons.ts); null when it runs something of before. */
+      /**
+       * A button of a page that names an automation, pressed (buttons.ts), or with `event` what the page starts by itself
+       * (apps/server/src/automations/pageEvents.ts); null when it runs something of before.
+       */
       const pressedAutomation = (body: unknown): [number, string] | null => {
-        const b = (body ?? {}) as { page?: string; block?: string };
+        const b = (body ?? {}) as { page?: string; block?: string; event?: "change" | "open" };
         const at = pageList.find((x) => x.id === b.page);
-        const blocks = (at?.spec as { blocks?: Record<string, unknown>[] } | undefined)?.blocks;
-        const button = blocks?.find((x) => x.id === b.block);
+        const spec = at?.spec as
+          | { onOpen?: Record<string, unknown>; blocks?: Record<string, unknown>[] }
+          | undefined;
+        const blocks = spec?.blocks;
+        const own = blocks?.find((x) => x.id === b.block);
+        const set = b.event === "open" ? spec?.onOpen : own?.onChange;
+        if (b.event && at && !set) return [200, '{"automation":null}'];
+        const button: Record<string, unknown> | undefined = b.event
+          ? { id: "", label: own?.name, ...own, ...(set as Record<string, unknown>), does: "flow" }
+          : own;
         const a = button?.does === "flow" ? autos.find((x) => x.id === button.flow) : undefined;
         if (!at || !blocks || !button || !a || opts.beforePages) return null;
         const no = (error: string, more = {}): [number, string] => [
@@ -1726,6 +1788,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return no(a.deleted ? "no-flow" : a.versions.length ? "not-for-pages" : "unpublished");
         if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
         if (!a.enabled) return no("off");
+        const does = b.event ? doesAlone(open.doc.steps) : [];
+        if (does.length && button.acts !== true)
+          return no("needs-word", { automation: a.id, does });
         const passed = Object.values((button.inputs ?? {}) as Record<string, unknown>);
         const values = Object.fromEntries(
           blocks
@@ -1760,13 +1825,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             page: at.id as string,
             title: String(at.title ?? ""),
             block: button.id as string,
-            button: String(button.label ?? ""),
+            button: String((b.event ? own?.name : button.label) ?? ""),
+            ...(b.event ? { event: b.event } : {}),
           },
           values,
           ...a.run?.gives,
         });
         if ("refused" in run) return no("running", { automation: a.id, run: run.run });
-        record("__pressed", JSON.stringify({ button: b.block, fields }));
+        record(
+          "__pressed",
+          JSON.stringify({ ...(b.event ? { event: b.event } : {}), button: b.block, fields }),
+        );
         const started = { id: a.id, name: open.doc.name, run: run.id, state: "queued" };
         return [200, JSON.stringify({ automation: started })];
       };
@@ -1814,8 +1883,32 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const left = all.filter((x) => !putAway.has(x));
         return left.length ? { shown: left.join(" ") } : {};
       };
+      /** The runs whose `sets` are in the page already. */
+      const putIn = new Set<string>();
       const runViewOf = (a: AutoHere, r: AutoHere["runs"][number]) => {
         const now = runState(a, r);
+        // Ended, its «Poner valor» has put what it puts: the page is another version (AU-134).
+        const page = now.done && r.sets ? pageList.find((p) => p.id === r.page?.page) : undefined;
+        for (const s of (page && r.sets) || []) {
+          const spec = page?.spec as { blocks: Record<string, unknown>[] };
+          const step = a.doc.steps.find((x) => x.type === "pageSet")?.id ?? "";
+          const pageSet = {
+            page: page?.id,
+            control: s.block,
+            held: s.value,
+            said: s.value,
+            ...(s.kept ? { set: false, kept: true } : { set: true }),
+          };
+          now.steps[step] = { ...now.steps[step], pageSet };
+          if (putIn.has(r.id) || s.kept) continue;
+          (page as { spec: unknown }).spec = {
+            ...spec,
+            blocks: spec.blocks.map((x) => (x.id === s.block ? { ...x, value: s.value } : x)),
+          };
+          (page as { version?: number }).version =
+            ((page as { version?: number }).version ?? 1) + 1;
+        }
+        if (page) putIn.add(r.id);
         const doc = r.test
           ? a.doc
           : (a.versions.find((v) => v.n === (r.version ?? a.versions.at(-1)?.n))?.doc ?? a.doc);

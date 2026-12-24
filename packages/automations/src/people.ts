@@ -343,6 +343,11 @@ export const PEOPLE_FAILURES = [
   "show.noBlock", // the page or the block went while the run ran. `param` is `block`
   "show.noNumber", // a number or a chart with no number in the rows that reach it. `param` is `value`; detail: field
   "show.noLabel", // a chart with nothing to name its points by. `param` is `label`
+  // «Leer valores» and «Poner valor» (pageControls.ts, AU-134)
+  "values.noPage", // the page went while the run ran. `param` is `page`
+  "set.noControl", // the control went. `param` is `control`
+  "set.value", // the value is none of the control's kind. `param` is `value`
+  "set.outside", // a text from outside, for a control of text. `param` is `value`
 ] as const;
 export type PeopleFailureCode = (typeof PEOPLE_FAILURES)[number];
 export interface PeopleFailure {

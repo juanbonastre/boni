@@ -613,7 +613,15 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "agent/flows")("a flow's name over its limit", { name: x(81) }, no("bad-request"));
   add("PUT", "agent/learning")("learning, neither on nor off", { on: 1 }, no("bad-request"));
 
-  add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"));
+  add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"))(
+    "a control changed that says no control",
+    { page: "p_nada", event: "change" },
+    no("bad-request"),
+  )("a page opened with a block", { page: "p_nada", block: "b", event: "open" }, no("bad-request"))(
+    "an event there is not",
+    { page: "p_nada", block: "b", event: "close" },
+    no("bad-request"),
+  );
   add("PUT", "agent/chats/c_nada")("a chat changed with no version", {}, no("bad-request"));
   add("PUT", "agent/flows/f_nada")("a flow with no plan", { base: 1 }, no("bad-request"));
 

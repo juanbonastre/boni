@@ -162,6 +162,19 @@ import {
   pageAbilitiesOf,
 } from "./page.ts";
 import {
+  CONTROL_PARAMS,
+  type ControlSetRecord,
+  type ControlsPort,
+  type ControlsReadRecord,
+  type HeldValue,
+  PAGE_READ_TYPE,
+  PAGE_SET_TYPE,
+  pageOfStep,
+  readControls,
+  setControl,
+} from "./pageControls.ts";
+import {
+  type BlockShow,
   PAGE_SHOW_TYPE,
   type PagesPort,
   SHOW_PARAMS,
@@ -339,6 +352,10 @@ export interface StepRecord {
   notices?: NoticeRecord;
   /** What a «Mostrar en un bloque» showed or, in a test, would show (AU-134). */
   shown?: ShowRecord;
+  /** What a «Leer valores» read of its page's controls (AU-134). */
+  pageRead?: ControlsReadRecord;
+  /** What a «Poner valor» put in a control or, in a test, would put (AU-134). */
+  pageSet?: ControlSetRecord;
 }
 
 export interface Execution {
@@ -503,6 +520,9 @@ export function validationOf(deps: RunDeps): ValidationContext | CodeContext {
     ...(deps.ai ? { ai: true } : {}),
     ...(deps.people ? { people: true } : {}),
     ...(deps.pages ? { pages: (page: string) => deps.pages?.blocks(page) } : {}),
+    ...(deps.pages?.controls
+      ? { controls: (page: string) => deps.pages?.controls?.ids(page) }
+      : {}),
     ...(deps.boni
       ? { boni: deps.boni.automation ? { automation: deps.boni.automation } : {} }
       : {}),
@@ -1356,9 +1376,65 @@ class Run {
     if (!target || !as || as !== step.params[SHOW_PARAMS.as]) throw gone();
     const own = path ? join(this.deps.own, path) : this.deps.own;
     const { content, label } = shownOf(step, as, rows, text, own);
-    const of = { ...target, content, label: path ? join(label, path) : label };
+    const of = {
+      ...target,
+      content,
+      label: path ? join(label, path) : label,
+      ...this.heldOf(target.page),
+    };
     if (!this.input.test && !(await port.show({ step: step.id, ...of }))) throw gone();
     record.shown = { ...of, shown: !this.input.test };
+  }
+
+  /** What this run read in a page's controls, and what it put in them, as it left them. */
+  private heldOf(page: string): Pick<BlockShow, "held" | "put"> {
+    const held: Record<string, HeldValue> = {};
+    const put: Record<string, HeldValue> = {};
+    for (const id of this.order) {
+      const r = this.records[id];
+      if (r?.pageRead?.page === page) Object.assign(held, r.pageRead.held);
+      if (r?.pageSet?.page !== page || r.pageSet.kept) continue;
+      const { control, held: now } = r.pageSet;
+      put[control] = now;
+      if (control in held) held[control] = now;
+    }
+    return {
+      ...(Object.keys(held).length ? { held } : {}),
+      ...(Object.keys(put).length ? { put } : {}),
+    };
+  }
+
+  /** What a page's controls hold now (AU-134), as the row a «Leer valores» gives. */
+  readPage(step: Step, record: StepRecord): RowOut {
+    const { page, held, json, label, fields } = readControls(this.controls(), step);
+    record.pageRead = { page, held };
+    return { json, label: join(this.deps.own, label), fields };
+  }
+
+  /** Puts a value in a control (AU-134), with the label of all it was made of and of what brought it here. */
+  setPage(step: Step, record: StepRecord, value: Labeled<Cell>, path: Label | null): void {
+    const page = pageOfStep(step);
+    const control = step.params[CONTROL_PARAMS.control];
+    const before = this.order.flatMap((id) => {
+      const s = this.records[id]?.pageSet;
+      return s && s.page === page && s.control === control && !s.kept ? [s.held] : [];
+    });
+    const mine = before.at(-1);
+    const read = this.order
+      .flatMap((id) => this.records[id]?.pageRead ?? [])
+      .find((r) => r.page === page)?.held[String(control)];
+    const label = join(this.deps.own, value.label, ...(path ? [path] : []));
+    record.pageSet = setControl(this.controls(), step, value, label, {
+      test: this.input.test,
+      ...(mine !== undefined ? { mine } : {}),
+      ...(read !== undefined ? { read } : {}),
+    });
+  }
+
+  private controls(): ControlsPort {
+    const port = this.deps.pages?.controls;
+    if (!port) throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    return port;
   }
 
   /**
@@ -1555,13 +1631,17 @@ class Run {
               ? NOTIFY_EXECUTORS[action.mode]
               : step.type === PAGE_SHOW_TYPE
                 ? SHOW_EXECUTOR
-                : step.type === REPLY_TYPE
-                  ? REPLY_EXECUTORS[action.mode]
-                  : step.type === CREATE_CHOSEN
-                    ? CHOSEN_EXECUTORS[action.mode]
-                    : isBoniType(step.type)
-                      ? BONI_EXECUTORS[action.mode]
-                      : EXECUTORS[executorKey(step.type, action.key)]
+                : step.type === PAGE_READ_TYPE
+                  ? PAGE_READ_EXECUTOR
+                  : step.type === PAGE_SET_TYPE
+                    ? PAGE_SET_EXECUTOR
+                    : step.type === REPLY_TYPE
+                      ? REPLY_EXECUTORS[action.mode]
+                      : step.type === CREATE_CHOSEN
+                        ? CHOSEN_EXECUTORS[action.mode]
+                        : isBoniType(step.type)
+                          ? BONI_EXECUTORS[action.mode]
+                          : EXECUTORS[executorKey(step.type, action.key)]
       : undefined;
     const tries = 1 + Math.max(0, settings.retry.times);
     let stop: StepError | undefined;
@@ -1752,6 +1832,9 @@ class Run {
           if (step.type === NOTIFY_TYPE) ctx.notify = (t) => this.notify(step, record, t);
           if (step.type === PAGE_SHOW_TYPE)
             ctx.show = (rows, text) => this.show(step, record, rows, text, path);
+          if (step.type === PAGE_READ_TYPE) ctx.readPage = () => this.readPage(step, record);
+          if (step.type === PAGE_SET_TYPE)
+            ctx.setPage = (value) => this.setPage(step, record, value, path);
           if (isBoniType(step.type) && this.deps.boni) {
             const port = this.deps.boni;
             const reads = boniPiece(step.type)?.reads;
@@ -3050,6 +3133,10 @@ export interface StepContext {
   notify?(text: Labeled<Cell>): Promise<void>;
   /** A «Mostrar en un bloque» only (AU-134): shows the rows, or `text` in a block of text; in a test, keeps what it would. */
   show?(rows: readonly Row[], text: Labeled<Cell> | null): Promise<void>;
+  /** A «Leer valores» only (AU-134): its row, with what the page's controls hold now. */
+  readPage?(): RowOut;
+  /** A «Poner valor» only (AU-134): puts it in its control; in a test, keeps what it would put. */
+  setPage?(value: Labeled<Cell>): void;
   /**
    * A «Responder» only (AU-202): sets the run's answer, plain text with the label of what it cites; in a run that
    * started in a chat, painted as «Se ve como» says with the rows that came in (AU-222). False: «Número» with no
@@ -3184,6 +3271,23 @@ const SHOW_EXECUTOR: Executor = {
         ? ctx.value(ctx.step.params[SHOW_PARAMS.text] ?? "")
         : null;
     await ctx.show(Object.values(input).flat(), text);
+    return { [OUT.main]: passOn(input) };
+  },
+};
+const PAGE_READ_EXECUTOR: Executor = {
+  mode: "all",
+  run: async (ctx) => {
+    if (!ctx.readPage)
+      throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    return { [OUT.main]: [ctx.readPage()] };
+  },
+};
+const PAGE_SET_EXECUTOR: Executor = {
+  mode: "all",
+  run: async (ctx, input) => {
+    if (!ctx.setPage)
+      throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    ctx.setPage(ctx.value(ctx.step.params[CONTROL_PARAMS.value] ?? null));
     return { [OUT.main]: passOn(input) };
   },
 };

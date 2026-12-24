@@ -7,41 +7,38 @@
  *
  * A button that names an automation starts its published version, if its «Disparado por el usuario» is open to pages
  * (docs/automatizaciones.md AU-111, AU-131, phase F17): the same «Ejecutar» as his hand's (automations/runs.ts), with
- * «Campos que pide» filled from the button. It answers as soon as it started; the app follows the run.
+ * «Campos que pide» filled from the button. It answers as soon as it started; the app follows the run. What a page starts
+ * by itself, as a control changes or as it opens (AU-116), comes by the same way with its `event` (automations/pageEvents.ts).
  */
 import { conversation, fieldName, leaf, rec, runnableNames, typeName, type Val } from "@boni/agent";
 import type { Cell, FieldLabel } from "@boni/automations";
-import { atLeast, type FieldDef, join, type Label, label, type TypeDef } from "@boni/entities";
+import { type FieldDef, join, type Label, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   BUTTON_ACTIONS,
   type ButtonArg,
+  type ButtonArgs,
   type ButtonBlock,
   buttonDoes,
   buttonValues,
   type ControlBlock,
   controlsOf,
   heldValue,
+  type PageEventKind,
   RECORD_ACTIONS,
   VALUE_ACTIONS,
 } from "@boni/views";
 import type { AgentHost } from "./agent.ts";
-import { startableOf, titled } from "./automations/pages.ts";
+import { heldNow, heldWords, passLabel } from "./automations/controls.ts";
+import { startEvent } from "./automations/pageEvents.ts";
+import { startableOf } from "./automations/pages.ts";
 import { type RunHand, startRun } from "./automations/runs.ts";
 import { getPage, type Page } from "./pages.ts";
 
 type Who = { account: number; device: string; trust: "personal" | "shared" | "ambient" };
-type Out = { status: number; body: unknown };
+export type Out = { status: number; body: unknown };
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const LIVE = /^[A-Za-z0-9-]{8,80}$/;
-
-/** The label of what a page passes: the user's when he (or Boni's code) wrote the page last, else its writer's. */
-function passLabel(store: UserStore, page: string): Label {
-  const l = store.get(page)?.labels.f_spec;
-  return l && atLeast(l, "own")
-    ? label("user", "personal", [{ kind: "user-edit", id: `page:${page}` }])
-    : (l ?? label("model", "personal", [{ kind: "code", id: "pages" }]));
-}
 
 /** A record's title, as a flow's form takes it (the text a person would type). */
 function titleOf(store: UserStore, id: string): string | null {
@@ -91,6 +88,11 @@ function asField(f: FieldDef, v: ButtonArg): unknown {
 
 export async function pressButton(host: AgentHost, who: Who, raw: unknown): Promise<Out> {
   const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const hand = { device: who.device, now: Date.now(), trust: who.trust, zone: host.tz };
+  if (b.event !== undefined) {
+    if (!host.hasData) return { status: 503, body: { error: "no-store" } };
+    return startEvent(host.store(who.account), b, hand);
+  }
   if (
     typeof b.page !== "string" ||
     !ID.test(b.page) ||
@@ -109,12 +111,9 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
   const controls = controlsOf(page.spec.blocks);
   const said = passLabel(store, page.id);
   if (does === "flow" && button.flow) {
-    const started = await startAutomation(store, page, button, controls, said, {
-      device: who.device,
-      now: Date.now(),
-      trust: who.trust,
-      zone: host.tz,
-    });
+    const from = { block: button.id, button: button.label };
+    const what = { flow: button.flow, inputs: button.inputs };
+    const started = await startAutomation(store, page, what, from, hand);
     if (started) return started;
   }
   // The rest is a turn of the agent's: not with the models off.
@@ -140,18 +139,19 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
 }
 
 /**
- * The automation a button names, started as its form asks; null when it names a flow of before, which goes on as it did
- * (a converted flow keeps its id: its button starts the automation once it is open to pages, and until then its flow).
+ * The automation a button or an event of the page names, started as its form asks; null when it names a flow of before,
+ * which a button runs as it did (a converted flow keeps its id: its button starts the automation once it is open to pages,
+ * and until then its flow).
  */
-async function startAutomation(
+export async function startAutomation(
   store: UserStore,
   page: Page,
-  button: ButtonBlock,
-  controls: readonly ControlBlock[],
-  said: Label,
+  { flow: id, inputs }: { flow: string; inputs?: ButtonArgs },
+  by: { block: string; button: string; event?: PageEventKind; acts?: true },
   hand: RunHand,
 ): Promise<Out | null> {
-  const id = button.flow as string;
+  const controls = controlsOf(page.spec.blocks);
+  const said = passLabel(store, page.id);
   const a = startableOf(store, id);
   if (!a) {
     const row = store.journal.automation(id);
@@ -163,13 +163,19 @@ async function startAutomation(
         : "not-for-pages";
     return { status: 409, body: { error } };
   }
-  const { values, from } = buttonValues(button.inputs, controls);
+  const { values, from } = buttonValues(inputs, controls);
   const fields: Record<string, Cell> = {};
   const labels: Record<string, FieldLabel> = {};
   for (const input of a.inputs) {
     const v = values[input.key] ?? null;
     const c = controls.find((x) => x.id === from[input.key]);
-    const cell = v === null || v === "" ? null : asInput(store, input.type, v, c);
+    // An event may name a control that went since: said, never passed as if it held nothing.
+    const gone = from[input.key] !== undefined && !c;
+    const cell = gone
+      ? undefined
+      : v === null || v === ""
+        ? null
+        : asInput(store, input.type, v, c);
     if (cell === undefined)
       return { status: 409, body: { error: "bad-value", key: input.key, name: input.name } };
     if (cell) {
@@ -190,9 +196,9 @@ async function startAutomation(
     page: {
       page: page.id,
       title: page.title,
-      block: button.id,
-      button: button.label,
+      ...by,
       held,
+      now: heldNow(controls),
       label: said,
       ...(Object.keys(labels).length ? { fields: labels } : {}),
     },
@@ -207,6 +213,7 @@ async function startAutomation(
         ...("run" in r ? { automation: id, run: r.run } : {}),
         // What of it no longer holds (its block went), for the app to say it.
         ...("problems" in r ? { automation: id, problems: r.problems } : {}),
+        ...("does" in r ? { automation: id, does: r.does } : {}),
       },
     };
   return {
@@ -220,8 +227,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * What a button passes as a field of the trigger takes it, by its type; undefined when it cannot be one. An option goes
- * by its name and a record by its title, as a person would type them (what a model reads, what a search finds them by:
- * collections.ts `byWord`); a title two records of the collection share, by the record's id.
+ * by its name and a record by its title, as a person would type them (`heldWords`).
  */
 function asInput(
   store: UserStore,
@@ -244,19 +250,9 @@ function asInput(
     const ms = typeof v === "number" ? v : Date.parse(String(v));
     return Number.isFinite(ms) ? { value: ms } : undefined;
   }
-  if (typeof v === "string" && c?.kind === "option") {
-    const types = store.schema().types;
-    const t = titled(store, types, v);
-    if (t) {
-      const of = store.get(v)?.entity.type as string;
-      const key = types[of]?.titleField as string;
-      const same = store
-        .list(of, { body: false })
-        .filter((e) => e.entity.values[key] === t.text).length;
-      return { value: t.text && same === 1 ? t.text : v, ...(t.label ? { label: t.label } : {}) };
-    }
-  }
-  return { value: (asText(store, v, c) ?? "").slice(0, 2000) };
+  if (typeof v === "boolean") return { value: String(v) };
+  const said = heldWords(store, c, v);
+  return { value: String(said.value).slice(0, 2000), ...(said.label ? { label: said.label } : {}) };
 }
 
 /** A flow by hand, as «Ejecutar» runs it (agent.ts), its form filled with what the button passes. */

@@ -588,22 +588,25 @@ export function setParam(
 }
 
 /**
- * The page of a «Mostrar en un bloque» (AU-134), or its page and block with as what that block takes a result: they are
- * written together, so another page leaves no block of the one before, and another kind of block none of its fields.
+ * The page of a step that works with one (AU-134), or its page with its block and as what that block takes a result, or
+ * with its control: they are written together, so another page leaves no block or control of the one before, another kind
+ * of block none of its fields, and another control no fixed value of the last one.
  */
 export function showIn(
   draft: Automation,
   step: string,
-  at: { page: string; block?: string; as?: ShownAs },
+  at: { page: string; block?: string; as?: ShownAs; control?: string },
 ): Automation {
   const before = draft.steps.find((s) => s.id === step);
   if (!before) return draft;
-  const { page: _p, block: _b, as: _a, ...rest } = before.params;
+  const { page: _p, block: _b, as: _a, control, ...rest } = before.params;
+  if (control !== undefined && control !== at.control && !isExpr(rest.value)) delete rest.value;
   const after = withoutLeftovers({
     ...before,
     params: {
       page: at.page,
       ...(at.block && at.as ? { block: at.block, as: at.as } : {}),
+      ...(at.control ? { control: at.control } : {}),
       ...rest,
     },
   });

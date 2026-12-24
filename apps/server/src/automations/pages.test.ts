@@ -5,7 +5,15 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakePlanner } from "@boni/agent";
-import { ACTION, type Automation, FORMAT, PAGE_SHOW_TYPE, START_FROM } from "@boni/automations";
+import {
+  ACTION,
+  type Automation,
+  FORMAT,
+  PAGE_READ_TYPE,
+  PAGE_SET_TYPE,
+  PAGE_SHOW_TYPE,
+  START_FROM,
+} from "@boni/automations";
 import { label } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { SYS } from "@boni/views";
@@ -17,8 +25,11 @@ import { Feeds } from "../feeds.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
-import { createPage, getPage, updatePage } from "../pages.ts";
+import { copyPage, createPage, getPage, updatePage } from "../pages.ts";
+import { controlsPort, passLabel } from "./controls.ts";
+import { EVENT_STARTS, startEvent } from "./pageEvents.ts";
 import { pageButtons, pagesAndAutomations, shownOn } from "./pages.ts";
+import { publish } from "./publish.ts";
 import { settled } from "./runs.ts";
 
 /**
@@ -444,7 +455,10 @@ describe("a page's button starts an automation, and its result shows in the page
         { page, block: "b_grafica" },
         { page, block: "b_texto" },
       ],
+      sets: [],
+      does: [],
     });
+    expect(got.events).toBe(true);
     expect(got.startable.some((a: { id: string }) => a.id === closed.id)).toBe(false);
     expect(got.buttons[id]).toEqual([
       { page, title: "Gastos", block: "b_calcular", button: "Calcular" },
@@ -473,4 +487,371 @@ describe("a page's button starts an automation, and its result shows in the page
       expect(pageButtons(store())).toBe(pageButtons(store()));
     },
   );
+});
+
+/** A page's automation of these steps, one after another, open to pages, published. */
+async function made(
+  page: string,
+  steps: [name: string, type: string, params: Record<string, unknown>][],
+  enabled = true,
+): Promise<string> {
+  const ids = steps.map((_, i) => `s_paso${i}`);
+  const r = await call("POST", "/api/agent/automations", {
+    automation: {
+      format: FORMAT,
+      name: "Sola",
+      version: 0,
+      settings: {},
+      steps: [
+        {
+          id: "s_inicio",
+          name: "Inicio",
+          type: "manual",
+          params: {
+            fields: [{ key: "mes", name: "Mes", type: "text" }],
+            [START_FROM]: ["page"],
+          },
+        },
+        ...steps.map(([name, type, params], i) => ({ id: ids[i], name, type, params })),
+      ],
+      arrows: ids.map((id, i) => ({
+        from: { step: i ? ids[i - 1] : "s_inicio", output: "main" },
+        to: { step: id, input: "main" },
+      })),
+    },
+    page,
+  });
+  const p = await call("POST", `/api/agent/automations/${r.body.id}/publish`, { rev: r.body.rev });
+  expect(p.body).toMatchObject({ version: 1 });
+  if (!enabled)
+    await call("PUT", `/api/agent/automations/${r.body.id}/enabled`, { enabled: false });
+  return r.body.id;
+}
+/** The page with an automation on «Mes», or as it opens; what it passes is the month. */
+const eventful = (page: string, over: Record<string, unknown>, month = "2026-11") => {
+  const spec = specOf("a_nada", CAFE, month) as { blocks: Record<string, unknown>[] };
+  const { onChange, ...rest } = over;
+  if (onChange) (spec.blocks[0] as Record<string, unknown>).onChange = onChange;
+  return updatePage(store(), page, { spec: { ...spec, ...rest } }, "movil-ejemplo");
+};
+const INPUTS = { mes: "$b_mes" };
+const event = (page: string, block?: string, device = "movil") =>
+  call(
+    "POST",
+    "/api/agent/press",
+    { page, event: block ? "change" : "open", ...(block ? { block } : {}) },
+    device,
+  );
+const runsOf = async (id: string) =>
+  (await call("GET", `/api/agent/automations/${id}/runs`)).body.runs as {
+    id: string;
+    page?: Record<string, unknown>;
+  }[];
+const held = (page: string, id: string) =>
+  (getPage(store(), page)?.spec.blocks.find((b) => b.id === id) as { value?: unknown } | undefined)
+    ?.value;
+const fresh = () => {
+  const { id } = createPage(store(), { title: "Gastos" }, "movil-ejemplo");
+  updatePage(store(), id, { spec: specOf("a_nada") }, "movil-ejemplo");
+  return id;
+};
+const SAY = (page: string): [string, string, Record<string, unknown>] => [
+  "Decir",
+  PAGE_SHOW_TYPE,
+  { page, block: "b_texto", as: "text", text: cite("$('Inicio').first().mes") },
+];
+const CREATES = {
+  type: "collection",
+  params: { collection: "categoria", [ACTION]: "create", permission: "yes", fields: [] },
+};
+
+describe("a control that changes, or a page that opens, starts an automation (F17)", () => {
+  it("AU-116, AU-131 · a control's change starts its automation with the values the page holds then, and the run says what started it", async () => {
+    const page = fresh();
+    const id = await made(page, [SAY(page)]);
+    eventful(page, { onChange: { flow: id, inputs: INPUTS } });
+    expect(await event(page, "b_mes")).toMatchObject({ status: 200, body: { automation: { id } } });
+    await settled(store());
+    expect((await shown(page)).shown).toMatchObject([
+      { block: "b_texto", content: { text: "2026-11" }, values: { b_mes: "2026-11" } },
+    ]);
+    const [run] = await runsOf(id);
+    expect(run?.page).toEqual({
+      page,
+      title: "Gastos",
+      block: "b_mes",
+      button: "Mes",
+      event: "change",
+    });
+    const got = (await call("GET", "/api/agent/automations/pages")).body;
+    expect(got.buttons[id]).toEqual([run?.page]);
+    const list = flowsCollection(store());
+    expect(list.type.fields.flatMap((f) => (f.options ?? []).map((o) => o.name))).toContain(
+      "Control «Mes» de «Gastos»",
+    );
+  });
+
+  it("AU-116 · a page that opens starts its automation once: with nothing changed, opening it again does not", async () => {
+    const page = fresh();
+    const id = await made(page, [SAY(page)]);
+    eventful(page, { onOpen: { flow: id, inputs: INPUTS } });
+    expect((await event(page)).body.automation).toMatchObject({ id });
+    await settled(store());
+    expect(await event(page)).toEqual({ status: 200, body: { automation: null } });
+    // Another month is another page to its eyes, and so is a row written since.
+    eventful(page, { onOpen: { flow: id, inputs: INPUTS } }, "2026-10");
+    expect((await event(page)).body.automation).toMatchObject({ id });
+    await settled(store());
+    store().create(CAT, { f_cat_nombre: { value: "Otra", label: own } }, { actor: "user" });
+    expect((await event(page)).body.automation).toMatchObject({ id });
+    await settled(store());
+    expect(await runsOf(id)).toHaveLength(3);
+    expect((await runsOf(id))[0]?.page).toMatchObject({ event: "open", block: "" });
+    const list = flowsCollection(store());
+    expect(list.type.fields.flatMap((f) => (f.options ?? []).map((o) => o.name))).toContain(
+      "Al abrir «Gastos»",
+    );
+  });
+
+  it("AU-116 · D-79 · one that writes his data starts by itself only with his word; without it nothing runs and the answer says what it does", async () => {
+    const page = fresh();
+    const id = await made(page, [["Crear", CREATES.type, CREATES.params]]);
+    const before = store().list(CAT).length;
+    for (const over of [
+      { onChange: { flow: id, inputs: INPUTS } },
+      { onOpen: { flow: id, inputs: INPUTS } },
+    ]) {
+      eventful(page, over);
+      expect(await event(page, "onChange" in over ? "b_mes" : undefined)).toEqual({
+        status: 409,
+        body: { error: "needs-word", automation: id, does: ["writes"] },
+      });
+    }
+    expect(await runsOf(id)).toEqual([]);
+    expect(store().list(CAT)).toHaveLength(before);
+    eventful(page, { onOpen: { flow: id, inputs: INPUTS, acts: true } });
+    expect((await event(page)).status).toBe(200);
+    await settled(store());
+    expect(await runsOf(id)).toHaveLength(1);
+    // Its own row is a change of the data, and no reason to write another.
+    expect(await event(page)).toEqual({ status: 200, body: { automation: null } });
+    expect(await runsOf(id)).toHaveLength(1);
+    // On another's device nothing is said of what he would have to tick.
+    eventful(page, { onOpen: { flow: id, inputs: INPUTS } });
+    expect(await event(page, undefined, "salon")).toEqual({
+      status: 409,
+      body: { error: "not-personal" },
+    });
+  });
+
+  it("AU-116 · D-79 · a version that begins to write while its start waits its turn does not run without his word; his own press of it does", async () => {
+    const busy = fresh();
+    eventful(busy, { onOpen: { flow: await made(busy, [SAY(busy)]) } });
+    const page = fresh();
+    const id = await made(page, [SAY(page)]);
+    eventful(page, { onOpen: { flow: id, inputs: INPUTS } });
+    const now = (await call("GET", `/api/agent/automations/${id}`)).body;
+    now.automation.steps.push({ id: "s_crear", name: "Crear", ...CREATES });
+    now.automation.arrows.push({
+      from: { step: "s_paso0", output: "main" },
+      to: { step: "s_crear", input: "main" },
+    });
+    const draft = await call("PUT", `/api/agent/automations/${id}/draft`, now);
+    const before = store().list(CAT).length;
+    const hand = {
+      device: "movil-ejemplo",
+      now: Date.now(),
+      trust: "personal" as const,
+      zone: "Europe/Madrid",
+    };
+    // Behind another run; published before its turn.
+    const starts = [busy, page].map((of) => startEvent(store(), { page: of, event: "open" }, hand));
+    expect(publish(store(), id, { rev: draft.body.rev }, hand)).toMatchObject({ version: 2 });
+    await Promise.all(starts);
+    await settled(store());
+    const [run] = await runsOf(id);
+    expect(run).toMatchObject({ state: "failed" });
+    expect(store().list(CAT)).toHaveLength(before);
+    expect((await event(page)).body.error).toBe("needs-word");
+    const again = await call("POST", `/api/agent/automations/${id}/runs/${run?.id}/retry`, {});
+    expect(again.status).toBe(200);
+    await settled(store());
+    expect(store().list(CAT)).toHaveLength(before + 1);
+  });
+
+  it("AU-116 · D-79 · a copy of a page keeps what it starts, without the word he gave for the other", async () => {
+    const page = fresh();
+    const start = { flow: await made(page, [SAY(page)]), inputs: INPUTS };
+    eventful(page, { onOpen: { ...start, acts: true }, onChange: { ...start, acts: true } });
+    const copy = getPage(store(), copyPage(store(), page, "movil-ejemplo")[0] as string);
+    expect(copy?.spec.onOpen).toEqual(start);
+    expect(copy?.spec.blocks[0]).toMatchObject({ name: "Mes", onChange: start });
+    expect(copy?.spec.blocks[0]).not.toHaveProperty("onChange.acts");
+    expect(getPage(store(), page)?.spec.onOpen?.acts).toBe(true);
+  });
+
+  it("AU-116 · D-79 · nothing starts from another device, with the automation off, for an event nobody set or that is none; past 30 in a minute it stops", async () => {
+    const page = fresh();
+    const id = await made(page, [SAY(page)]);
+    eventful(page, { onChange: { flow: id, inputs: INPUTS } });
+    expect(await event(page, "b_mes", "salon")).toMatchObject({ body: { error: "not-personal" } });
+    // Nothing set in this control, nor as the page opens: nothing to do, and nothing to say.
+    for (const block of ["b_cat", undefined])
+      expect(await event(page, block)).toEqual({ status: 200, body: { automation: null } });
+    for (const body of [
+      { page, event: "press", block: "b_mes" },
+      { page, event: "change" },
+      { page, event: "open", block: "b_mes" },
+    ])
+      expect((await call("POST", "/api/agent/press", body)).status).toBe(400);
+    expect((await event("e_nada", "b_mes")).status).toBe(404);
+    // A field filled from a control that went is said, never passed as nothing.
+    eventful(page, { onChange: { flow: id, inputs: { mes: "$b_ido" } } });
+    expect(await event(page, "b_mes")).toMatchObject({
+      status: 409,
+      body: { error: "bad-value", name: "Mes" },
+    });
+    eventful(page, { onChange: { flow: id, inputs: INPUTS } });
+    await call("PUT", `/api/agent/automations/${id}/enabled`, { enabled: false });
+    expect(await event(page, "b_mes")).toEqual({ status: 409, body: { error: "off" } });
+    await call("PUT", `/api/agent/automations/${id}/enabled`, { enabled: true });
+    expect(await runsOf(id)).toEqual([]);
+    for (let i = 0; i < EVENT_STARTS; i++) {
+      expect((await event(page, "b_mes")).status).toBe(200);
+      await settled(store());
+    }
+    expect(await event(page, "b_mes")).toEqual({ status: 429, body: { error: "too-often" } });
+  });
+});
+
+describe("«Leer valores» and «Poner valor» over his pages (F17)", () => {
+  const set = (page: string, control: string, value: unknown) =>
+    ["Poner", PAGE_SET_TYPE, { page, control, value }] as [string, string, Record<string, unknown>];
+
+  it("AU-134 · «Leer valores» gives each control as he reads it, and what it shows is of what it read", async () => {
+    const page = fresh();
+    const id = await made(page, [
+      ["Leer", PAGE_READ_TYPE, { page }],
+      [
+        "Decir",
+        PAGE_SHOW_TYPE,
+        {
+          page,
+          block: "b_texto",
+          as: "text",
+          text: { expr: "{{ $('Leer').first().b_cat }} en {{ $('Leer').first().b_mes }}" },
+        },
+      ],
+    ]);
+    eventful(page, { onChange: { flow: id } });
+    await event(page, "b_mes");
+    await settled(store());
+    expect((await shown(page)).shown).toMatchObject([
+      { content: { text: "Cafés en 2026-11" }, values: { b_mes: "2026-11", b_cat: CAFE } },
+    ]);
+  });
+
+  it("AU-134 · D-79 · «Poner valor» changes the control that started it and nothing starts again; the result is of the value it put", async () => {
+    const page = fresh();
+    const id = await made(page, [set(page, "b_mes", "2026-12"), SAY(page)]);
+    eventful(page, { onChange: { flow: id, inputs: INPUTS } });
+    await event(page, "b_mes");
+    await settled(store());
+    expect(held(page, "b_mes")).toBe("2026-12");
+    expect(await runsOf(id)).toHaveLength(1);
+    // What the page holds is what the result is of: it is not «Con otros valores».
+    expect((await shown(page)).shown[0].values).toEqual({ b_mes: "2026-12" });
+    // The setting stays in the control, and so does all the rest of the page.
+    expect(getPage(store(), page)?.spec.blocks[0]).toMatchObject({ onChange: { flow: id } });
+    const got = (await call("GET", "/api/agent/automations/pages")).body;
+    expect(got.startable.find((a: { id: string }) => a.id === id).sets).toEqual([
+      { page, block: "b_mes" },
+    ]);
+  });
+
+  it("AU-134 · a control takes only what is of its kind, by the name he reads it; nothing empties it, and in «Probar» it stays", async () => {
+    const page = fresh();
+    eventful(page, {});
+    const port = controlsPort(store(), null, "movil-ejemplo");
+    const put = (control: string, value: unknown, l = own, o = {}) =>
+      port.set({ page, control, value: value as never }, l, { test: false, ...o });
+    expect(put("b_cat", "supermercado")).toEqual({ held: SUPER, said: "Supermercado" });
+    expect(held(page, "b_cat")).toBe(SUPER);
+    expect(put("b_mes", "noviembre")).toEqual({ refused: "value" });
+    expect(put("b_mes", ["2026-10"])).toEqual({ refused: "value" });
+    expect(put("b_cat", "Nada así")).toEqual({ refused: "value" });
+    expect(put("b_texto", "2026-10")).toEqual({ refused: "noControl" });
+    expect(put("b_mes", "2026-10", own, { test: true })).toEqual({
+      held: "2026-10",
+      said: "2026-10",
+    });
+    expect(held(page, "b_mes")).toBe("2026-11");
+    expect(put("b_mes", null)).toEqual({ held: "", said: "" });
+    expect(held(page, "b_mes")).toBeUndefined();
+    // The page says where what it holds came from, so a button that passes it does too.
+    put("b_mes", "2026-09", outside);
+    expect(store().get(page)?.labels.f_spec?.integrity).toBe("external");
+  });
+
+  it("AU-134 · a text from outside goes into no control of text", () => {
+    const page = fresh();
+    const spec = {
+      version: 1,
+      blocks: [{ id: "b_t", type: "control", name: "Busca", kind: "text" }],
+    };
+    updatePage(store(), page, { spec }, "movil-ejemplo");
+    const port = controlsPort(store(), null, null);
+    const put = (l: typeof own) =>
+      port.set({ page, control: "b_t", value: "café" }, l, { test: false });
+    expect(put(outside)).toEqual({ refused: "outside" });
+    expect(put(own)).toEqual({ held: "café", said: "café" });
+  });
+
+  it("AU-134 · what he changed after the run began stays as he left it; what the run itself put does not count as his", () => {
+    const page = fresh();
+    eventful(page, {}, "2026-10");
+    const port = controlsPort(store(), { page, now: { b_mes: "2026-11" } }, null);
+    const put = (value: string, o = {}) =>
+      port.set({ page, control: "b_mes", value }, own, { test: false, ...o });
+    expect(put("2026-12")).toEqual({ held: "2026-10", said: "2026-10", kept: true });
+    expect(held(page, "b_mes")).toBe("2026-10");
+    expect(put("2026-12", { mine: "2026-10" })).toEqual({ held: "2026-12", said: "2026-12" });
+    expect(held(page, "b_mes")).toBe("2026-12");
+    // In a page that did not start it, what counts is what the run read there.
+    const elsewhere = controlsPort(store(), { page: "e_otra", now: {} }, null);
+    const set = (o: object) =>
+      elsewhere.set({ page, control: "b_mes", value: "2026-09" }, own, { test: false, ...o });
+    expect(set({ read: "2026-10" })).toMatchObject({ held: "2026-12", kept: true });
+    expect(set({ read: "2026-12" })).toEqual({ held: "2026-09", said: "2026-09" });
+  });
+
+  it("AU-134 · setting one control does not make his own what another holds from outside", () => {
+    const page = fresh();
+    const spec = getPage(store(), page)?.spec;
+    updatePage(store(), page, { spec }, { meta: { actor: "agent" }, label: outside });
+    const port = controlsPort(store(), null, null);
+    port.set({ page, control: "b_mes", value: "2026-09" }, own, { test: false });
+    expect(held(page, "b_mes")).toBe("2026-09");
+    expect(passLabel(store(), page).integrity).toBe("external");
+  });
+
+  it("AU-134 · «Deshacer lo que hizo» takes its rows back and leaves the control as it is", async () => {
+    const page = fresh();
+    const id = await made(page, [
+      ["Crear", CREATES.type, CREATES.params],
+      set(page, "b_mes", "2026-12"),
+    ]);
+    const before = store().list(CAT).length;
+    await call("POST", `/api/agent/automations/${id}/run`, {
+      trigger: "s_inicio",
+      fields: { mes: null },
+    });
+    await settled(store());
+    expect(store().list(CAT)).toHaveLength(before + 1);
+    const [run] = await runsOf(id);
+    const r = await call("POST", `/api/agent/automations/${id}/runs/${run?.id}/undo`, {});
+    expect(r.status).toBe(200);
+    expect(store().list(CAT)).toHaveLength(before);
+    expect(held(page, "b_mes")).toBe("2026-12");
+  });
 });

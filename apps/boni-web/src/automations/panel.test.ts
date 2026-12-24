@@ -21,6 +21,7 @@ import type { StepTest } from "./client.ts";
 import {
   cannotTest,
   conditionFields,
+  controlFieldsOf,
   fieldsOut,
   knownFields,
   labelsOf,
@@ -28,6 +29,7 @@ import {
   missingOf,
   optionsLeft,
   outputSays,
+  PAGE_FIELDS,
   rowsOf,
   SETTINGS_ROWS,
   settingsChanged,
@@ -345,6 +347,23 @@ describe("«Parámetros»", () => {
     expect(out("classify", {}).map((f) => f.key)).toEqual(["nota", "clase"]);
     expect(out("summarize", {}).map((f) => f.key)).toEqual(["nota", "resumen"]);
     expect(out("write", {}).map((f) => f.key)).toEqual(["nota", "texto"]);
+  });
+  it("AU-134 · «Leer valores» gives a field per control of its page, by the control's name", () => {
+    const draft = {
+      steps: [{ id: "s_leer", name: "x", type: "pageRead", params: { page: "p_1" } }],
+      arrows: [],
+    } as unknown as Automation;
+    const controls = controlFieldsOf([
+      { type: "control", id: "c_mes", name: "Mes", kind: "month" },
+      { type: "control", id: "c_tope", name: "Tope", kind: "number" },
+    ] as never);
+    const of = (key: string) => (key === `${PAGE_FIELDS}p_1` ? controls : undefined);
+    expect(fieldsOut(draft, "s_leer", of)).toEqual([
+      { key: "c_mes", name: "Mes", type: "text" },
+      { key: "c_tope", name: "Tope", type: "number" },
+    ]);
+    // A page the app has not read yet: none known, never a failure.
+    expect(fieldsOut(draft, "s_leer", () => undefined)).toEqual([]);
   });
   it("AU-80 · each control of the catalogue is painted by one component, chosen by the parameter's control alone: no component of the step's view is chosen by a step's type", () => {
     const view = readFileSync(

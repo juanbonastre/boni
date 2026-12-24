@@ -48,6 +48,17 @@ describe("problem 138 · Boni's own names", () => {
     expect(ownName(en, "Botón «Calcular» de «Mis gastos» y 2 más", "start")).toBe(
       "Button «Calcular» of «Mis gastos» and 2 more",
     );
+    // A control he changes, and a page that opens (AU-116).
+    expect(ownName(en, "Control «Mes» de «Mis gastos»", "start")).toBe(
+      "Control «Mes» of «Mis gastos»",
+    );
+    expect(ownName(en, "Control «Mes» de «Mis gastos» y 2 más", "start")).toBe(
+      "Control «Mes» of «Mis gastos» and 2 more",
+    );
+    expect(ownName(en, "Al abrir «Mis gastos»", "start")).toBe("On opening «Mis gastos»");
+    expect(ownName(en, "Al abrir «Mis gastos» y 2 más", "start")).toBe(
+      "On opening «Mis gastos» and 2 more",
+    );
     const row = {
       id: "a",
       values: {

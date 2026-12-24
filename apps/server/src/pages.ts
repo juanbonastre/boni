@@ -9,6 +9,7 @@ import {
   type PageSpec,
   type PageTemplate,
   pageErrors,
+  pageWithoutWord,
   resolveTemplateLinks,
   SYS,
   templatePage,
@@ -252,7 +253,8 @@ function copyName(name: string, taken: ReadonlySet<string>): string {
 
 /**
  * A copy of a page and of all the pages under it, right below it (task 221, problem 145): whole or not at all. What
- * the pages say of each other (a subpage's row, a link, a button) says it of their copies. The ids made, the copy's
+ * the pages say of each other (a subpage's row, a link, a button) says it of their copies. What a page starts by itself is
+ * copied without his word for it (AU-116), given for that page alone. The ids made, the copy's
  * first and each page's after the one above it.
  */
 export function copyPage(store: UserStore, id: string, device?: string): string[] {
@@ -271,7 +273,7 @@ export function copyPage(store: UserStore, id: string, device?: string): string[
     const made = new Map(from.map((x) => [x, createPage(store, {}, device).id]));
     for (const [old, copy] of made) {
       const p = getPage(store, old) as Page;
-      let spec = JSON.stringify(p.spec);
+      let spec = JSON.stringify(pageWithoutWord(p.spec));
       for (const [a, b] of made) spec = spec.replaceAll(`"${a}"`, () => `"${b}"`);
       store.update(
         copy,

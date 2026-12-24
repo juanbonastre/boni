@@ -34,7 +34,9 @@ import {
   Scale,
   ScanText,
   Signpost,
+  SlidersHorizontal,
   Split,
+  SquarePen,
   Tags,
   TextCursorInput,
   TextSearch,
@@ -68,6 +70,8 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   notify: Bell,
   reply: Reply,
   pageShow: PanelTop,
+  pageRead: SlidersHorizontal,
+  pageSet: SquarePen,
   // «Leer correo»'s and «Traer correo»'s (AU-249); Boni's other steps take the default.
   "boni.mail": Mail,
   "boni.mailbox": Inbox,

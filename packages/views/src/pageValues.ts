@@ -1,5 +1,6 @@
 import { spanOf } from "./dates.ts";
 import type { DatabaseFilter, FilterItem, PageBlock } from "./page.ts";
+import type { PageEvent } from "./pageEvents.ts";
 
 /**
  * A page's values (docs/sistema.md §4.6, F11; D-59), as a Grafana dashboard's variables: each «Control» block of a
@@ -30,6 +31,8 @@ export interface ControlBlock {
    * none, everything.
    */
   value?: string | number;
+  /** The automation started when the owner changes it by hand (pageEvents.ts, phase F17). */
+  onChange?: PageEvent;
 }
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;

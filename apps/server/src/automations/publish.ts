@@ -36,7 +36,9 @@ import {
   type CodeContext,
   type CodeProblem,
   chatStart,
+  type DoesAlone,
   diffAutomations,
+  doesAlone,
   type Execution,
   type GivenAnswer,
   isReaderType,
@@ -55,7 +57,9 @@ import {
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import type { AutomationVersionInfo, UserStore } from "@boni/store";
+import { controlsOf } from "@boni/views";
 import { handLabel } from "../actions.ts";
+import { getPage } from "../pages.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
@@ -96,6 +100,8 @@ export type Refusal =
   | { refused: "unpublished" }
   /** Off (AU-194): no run starts for real. */
   | { refused: "off" }
+  /** A page starts it by itself, and it does something that wants his word, which is not given (AU-116, D-79). */
+  | { refused: "needs-word"; automation: string; does: DoesAlone[] }
   /**
    * A converted flow sent back to the old engine (decision 21, «Volver al formato anterior»): the flow runs, so its
    * automation is neither published nor turned on until «Convertir otra vez» (AU-228: one id, one engine).
@@ -137,6 +143,10 @@ export function contextOf(store: UserStore, id: string, kept: KeptNames): CodeCo
     // waits.ts `peoplePort`), with or without models.
     people: true,
     pages: (page) => pageTargets(store, page),
+    controls: (page) => {
+      const p = getPage(store, page);
+      return p ? controlsOf(p.spec.blocks).map((c) => c.id) : undefined;
+    },
     // Boni's steps validate where a run would reach Boni's code (boni.ts).
     ...boniContextFor(store, id),
   };
@@ -434,6 +444,11 @@ export async function runPublished(
   const chatRun = chatTriggered(automation, request.trigger);
   // Started by a page's button (AU-111): what it passed carries the page writer's label, never the hand's that pressed.
   const button = pageStartOf(store, run);
+  // Nobody pressed anything (AU-116): judged by the version that runs now, which may be newer than when it was queued.
+  if (button?.event && !button.acts) {
+    const does = doesAlone(automation, { collectionNamed: collectionNamed(store) });
+    if (does.length) return { refused: "needs-word", automation: id, does };
+  }
   const chat = chatRun
     ? chatStart(automation, message ?? typedChat(request.fields, handLabel(hand.device)))
     : null;

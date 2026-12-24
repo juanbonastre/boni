@@ -227,6 +227,9 @@ export function ruleWords(t: T, rule: Readonly<Record<string, ParamValue>>): str
   return t("flows.on.day", { at });
 }
 
+/** A page's things as he calls them, by their ids: undefined for one not known (yet). */
+export type Places = (of: "page" | "block" | "control" | "value", id: string) => string | undefined;
+
 /**
  * How the card's summary says each value of `step` (AU-63, `summaryOf` of panel.ts): a choice by its word, a
  * collection by its name, a citation by its field's name (`fieldNames`; its key where the draft does not know it), a text
@@ -241,8 +244,8 @@ export function summaryWords(
   /** A citation's field's name, where the draft knows it (`paint` of cite.ts). */
   cited?: (cite: Citation) => string | undefined,
   lang: "es" | "en" = "es",
-  /** The name of the step's page, or of its block, by its id; undefined until the app knows it. */
-  places?: (of: "page" | "block", id: string) => string | undefined,
+  /** The name of the step's page, its block or its control, or of a control's value; undefined until the app knows it. */
+  places?: Places,
 ): (param: ParamSpec, value: ParamValue) => string {
   const name = (p: ParamSpec) => t(KEY.param(step.type, p.key));
   return (p, v) => {
@@ -266,7 +269,8 @@ export function summaryWords(
       case "picker":
         if (typeof v !== "string") return String(v);
         // A page and its block (AU-134) by their names once the app knows them; an id says nothing to him.
-        if (p.of === "page" || p.of === "block") return places?.(p.of, v) ?? "";
+        if (p.of === "page" || p.of === "block" || p.of === "control")
+          return places?.(p.of, v) ?? "";
         return p.of === "collection" ? (collections[v] ?? v) : v;
       case "choice":
         // «Por dónde» (AU-246): each one chosen by its word, in the list's order («Notificación, Bandeja»).
@@ -299,7 +303,7 @@ export function summaryWords(
           : typeof v === "string"
             ? p.control === "value" && p.of === "date"
               ? dayWords(lang, v)
-              : v
+              : ((p.control === "value" && p.of === "any" ? places?.("value", v) : undefined) ?? v)
             : "";
     }
   };

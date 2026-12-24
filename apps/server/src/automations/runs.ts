@@ -59,6 +59,7 @@ import {
   StoreError,
   type UserStore,
 } from "@boni/store";
+import { controlsOf } from "@boni/views";
 import { handLabel } from "../actions.ts";
 import { isFileRow } from "../fileActions.ts";
 import { getPage } from "../pages.ts";
@@ -67,11 +68,12 @@ import { boniTestRow } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import { chatRunEnded } from "./chatTurn.ts";
 import { closeKept } from "./closed.ts";
+import { heldNow } from "./controls.ts";
 import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
 import { type Held, heldOf, notFailures } from "./mailAgain.ts";
 import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
-import { type PageStart, type PageStartView, pageStartOf, startView } from "./pages.ts";
+import { inHisWords, type PageStart, type PageStartView, pageStartOf, startView } from "./pages.ts";
 import { type AskedView, askedOf, proposeRun } from "./proposal.ts";
 import {
   type BoniStart,
@@ -1346,8 +1348,9 @@ export async function retryRun(
   const started = await startRun(store, id, request, hand, {
     retryOf: r.id,
     ...(row ? { boni: { row } } : {}),
-    // What a page's button passed is passed again as it was, with its label (AU-111).
-    ...(button ? { page: button } : {}),
+    // What a page's button passed is passed again as it was, with its label (AU-111); what he changed is counted from now,
+    // and it is his press, whatever started that one.
+    ...(button ? { page: { ...button, acts: true, ...nowOn(store, button.page) } } : {}),
     // It runs with that run's trigger data, so a branch over how it started goes the same way (AU-195).
     startedBy: r.startedBy === "schedule" ? "schedule" : "user",
     ...(box ? { box } : {}),
@@ -1359,6 +1362,12 @@ export async function retryRun(
     was: r.version,
   };
 }
+
+/** What the controls of a page hold now, for a run it starts again; nothing when the page went. */
+const nowOn = (store: UserStore, page: string): Pick<PageStart, "now"> => {
+  const p = getPage(store, page);
+  return p ? { now: heldNow(controlsOf(p.spec.blocks)) } : {};
+};
 
 /** A page of an automation's runs (AU-99): 50, the newest first, by the index; no step and no row is read. */
 export function runsOf(
@@ -1426,12 +1435,21 @@ export function runView(
   const ended = r.state !== "queued" && r.state !== "running";
   const undoable = !r.test && ended && r.undone === null && store.runUndoable(r.id);
   const reply = replyKept(store, r.id);
+  const doc = docOf(store, r);
+  // What it showed in a block, as his page says it (AU-134), as the test's.
+  const steps = stepsOf(store, run);
+  for (const s of steps.values())
+    if (s.shown)
+      s.shown = {
+        ...s.shown,
+        content: inHisWords(store, doc ?? undefined, s.shown.content).content,
+      };
   return {
     run: summaryOf(r, heldOf(store, [r])),
-    automation: docOf(store, r),
+    automation: doc,
     trigger: r.trigger,
     fields: JSON.parse(r.fields) as Record<string, Cell>,
-    steps: Object.fromEntries(stepsOf(store, run)),
+    steps: Object.fromEntries(steps),
     undoable,
     wrote: !r.test && store.runOps(r.id).length > 0,
     published: store.journal.automation(id)?.published ?? null,

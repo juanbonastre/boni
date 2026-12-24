@@ -150,6 +150,9 @@ export interface StepTestView {
   notices?: KeptRecord["notices"];
   /** What a «Mostrar en un bloque» would show (AU-134): a test shows nothing. */
   shown?: KeptRecord["shown"];
+  /** What a «Leer valores» read in the controls of a page, and what a «Poner valor» would put, or put, in one. */
+  pageRead?: KeptRecord["pageRead"];
+  pageSet?: KeptRecord["pageSet"];
 }
 
 /**
@@ -434,6 +437,8 @@ function views(
       ...(k.ask ? { ask: k.ask } : {}),
       ...(k.notices ? { notices: k.notices } : {}),
       ...(k.shown ? { shown: { ...k.shown, content: said(k.shown.content) } } : {}),
+      ...(k.pageRead ? { pageRead: k.pageRead } : {}),
+      ...(k.pageSet ? { pageSet: k.pageSet } : {}),
       stale: prints[step] !== undefined && prints[step] !== t.print,
     };
   }
@@ -742,7 +747,7 @@ export function runDeps(
     // «Avisar» and «Preguntar» (AU-201, AU-203): a test's never notifies, and its waits are not counted.
     people: peoplePort(store, id, own, run ?? null),
     // «Mostrar en un bloque» (AU-134): a test's shows nothing.
-    pages: pagesPort(store, id, run ?? null, doc),
+    pages: pagesPort(store, id, run ?? null, doc, hand.device),
     collections: storeCollections(store, {
       actor: "user",
       device: hand.device,

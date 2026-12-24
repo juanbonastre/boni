@@ -8,6 +8,7 @@
 import { actionOf, IN, paramsOf, paramValue, resultName } from "./catalogue.ts";
 import type { CollectionShape, FieldShape } from "./effects.ts";
 import { type Automation, isExpr, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
+import { CONTROL_PARAMS, PAGE_READ_TYPE } from "./pageControls.ts";
 
 /** The fields by key; null for one whose type the draft does not say (a value a step writes). */
 export type ArrivingFields = ReadonlyMap<string, FieldShape | null>;
@@ -16,6 +17,8 @@ export type ArrivingFields = ReadonlyMap<string, FieldShape | null>;
 export function arrivingFields(
   automation: Automation,
   collection: (key: string) => CollectionShape | undefined,
+  /** The controls of a page (`ValidationContext.controls`): the fields of a «Leer valores». */
+  controls?: (page: string) => readonly string[] | undefined | null,
 ): (step: string, input: string) => ArrivingFields | undefined {
   const byId = new Map(automation.steps.map((s) => [s.id, s]));
   const arrows = new Map<string, Automation["arrows"]>();
@@ -53,6 +56,10 @@ export function arrivingFields(
         return written(column(raw("fields") ?? [], "key"));
       case "schedule":
         return written(["date"]);
+      case PAGE_READ_TYPE: {
+        const page = raw(CONTROL_PARAMS.page);
+        return written((typeof page === "string" && controls?.(page)) || undefined);
+      }
       case "collection": {
         const key = step.params.collection;
         const action = actionOf(step)?.key;

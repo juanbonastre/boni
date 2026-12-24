@@ -1,23 +1,37 @@
 /**
- * What the editor of an automation shows of his pages (docs/automatizaciones.md §5.11, phase F17): the pickers «Página» and
- * «Bloque» of «Mostrar en un bloque» with each block by its name (AU-130, AU-134), the names a card's summary says them
- * by, what the step would show in a test or showed in a run, and the buttons that start it, read from the pages (AU-116).
+ * What the editor of an automation shows of his pages (docs/automatizaciones.md §5.11, phase F17): the pickers «Página»,
+ * «Bloque» and «Control» with each by its name (AU-130, AU-134), the fixed value of a control as the page sets it, the
+ * names a card's summary says them by, what the step would show or put in a test, or did in a run, and what starts it from
+ * a page (AU-116).
  */
 import {
   type Automation,
-  PAGE_SHOW_TYPE,
+  CONTROL_PARAMS,
   type ParamSpec,
+  type ParamValue,
+  paramsOf,
   SHOW_PARAMS,
   type Step,
 } from "@boni/automations";
-import { type PageBlock, type ShownAs, shownAs } from "@boni/views";
+import {
+  type ControlBlock,
+  controlsOf,
+  controlValueOk,
+  type PageBlock,
+  type ShownAs,
+  shownAs,
+} from "@boni/views";
 import { useCallback, useEffect, useMemo } from "react";
 import type { StepTest } from "../automations/client.ts";
 import { cellWords, fieldWords, numbersOf } from "../automations/pageWords.ts";
+import { type ConditionField, controlFieldsOf, PAGE_FIELDS } from "../automations/panel.ts";
+import { startedByWords } from "../automations/runWords.ts";
+import type { Places } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { deviceZone } from "../core/clock.ts";
 import { agentApi, loadPages, openPage, useStore } from "../store.ts";
 import { namesOfBlocks } from "./blockNaming.ts";
+import { ControlInput } from "./ControlView.tsx";
 
 /** A page's blocks, asked again: what was known stays while they come. */
 async function loadBlocks(page: string) {
@@ -31,17 +45,22 @@ async function loadBlocks(page: string) {
 }
 
 const textOf = (v: unknown): string => (typeof v === "string" ? v : "");
-export const isPlace = (p: ParamSpec): boolean =>
-  p.key === SHOW_PARAMS.page || p.key === SHOW_PARAMS.block;
+type Of = "page" | "block" | "control";
+/** What of a page a parameter picks, or null when it picks none. */
+export const placeOf = (p: ParamSpec): Of | null =>
+  p.control === "picker" && (p.of === "page" || p.of === "block" || p.of === "control")
+    ? p.of
+    : null;
 
-/** What choosing `value` in one of the two pickers writes: another page takes its block away. */
+/** What choosing `value` in one of the pickers writes: another page takes its block or its control away. */
 export function placeChosen(
   step: Step,
   key: string,
   value: string,
-): { page: string; block?: string; as?: ShownAs } {
+): { page: string; block?: string; as?: ShownAs; control?: string } {
   if (key === SHOW_PARAMS.page) return { page: value };
   const page = textOf(step.params.page);
+  if (key === CONTROL_PARAMS.control) return { page, control: value };
   const b = useStore.getState().pageBlocksOf[page]?.find((x) => x.id === value);
   const as = b && shownAs(b);
   return as ? { page, block: value, as } : { page };
@@ -55,7 +74,7 @@ export function PlacePicker({
   label,
   marked,
 }: {
-  of: "page" | "block";
+  of: Of;
   step: Step;
   value: string;
   set: (v: string) => void;
@@ -69,7 +88,7 @@ export function PlacePicker({
   const blocks = useStore((s) => (page ? s.pageBlocksOf[page] : undefined));
   useEffect(() => {
     if (!pages) void loadPages();
-    if (of === "block" && page) void loadBlocks(page);
+    if (of !== "page" && page) void loadBlocks(page);
   }, [of, page]);
   const names = useMemo(() => namesOfBlocks(t, types, blocks ?? []), [t, types, blocks]);
   const known = of === "page" ? pages !== null : blocks !== undefined;
@@ -77,17 +96,21 @@ export function PlacePicker({
     of === "page"
       ? (pages ?? []).map((p) => ({ id: p.id, name: p.title || t("page.untitled") }))
       : (blocks ?? [])
-          .filter((b) => shownAs(b) !== null)
+          .filter((b) => (of === "control" ? b.type === "control" : shownAs(b) !== null))
           .map((b) => ({ id: b.id, name: names[b.id] ?? "" }));
   const lost = known && !!value && !choices.some((c) => c.id === value);
-  if (of === "block" && blocks && !choices.length && !value)
-    return <p className="muted small">{t("auto.page.noBlocks")}</p>;
+  if (of !== "page" && blocks && !choices.length && !value)
+    return (
+      <p className="muted small">
+        {t(of === "control" ? "auto.page.noControls" : "auto.page.noBlocks")}
+      </p>
+    );
   return (
     <select
       className="input"
       aria-label={label}
       aria-invalid={marked || lost || undefined}
-      disabled={of === "block" && !page}
+      disabled={of !== "page" && !page}
       value={value}
       onChange={(e) => set(e.target.value)}
     >
@@ -104,15 +127,64 @@ export function PlacePicker({
   );
 }
 
-/** How a card says the page and the block its step shows in, once the app knows them. */
+const NO_BLOCKS: readonly PageBlock[] = [];
+/** The control a step puts a value in, once the app knows its page; null for any other step. */
+export function useControlOf(step: Step): ControlBlock | null {
+  const id = textOf(step.params[CONTROL_PARAMS.control]);
+  const blocks = useStore((s) => (id ? s.pageBlocksOf[textOf(step.params.page)] : undefined));
+  return controlsOf(blocks ?? NO_BLOCKS).find((c) => c.id === id) ?? null;
+}
+
+/** The fixed value of a «Poner valor» (AU-134), set as the page sets its control: with nothing, it leaves it empty. */
+export function FixedHeld({
+  control,
+  value,
+  set,
+  label,
+}: {
+  control: ControlBlock;
+  value: unknown;
+  set: (v: ParamValue) => void;
+  label: string;
+}) {
+  const { value: _v, onChange: _c, ...bare } = control;
+  const held = controlValueOk(control.kind, value) ? { value: value as string | number } : {};
+  return (
+    <ControlInput
+      id={`held-${control.id}`}
+      block={{ ...bare, ...held }}
+      label={label}
+      onValue={(v) => set(v ?? "")}
+    />
+  );
+}
+
+/** The fields of each collection by key, and of each page's controls (`PAGE_FIELDS`), once the app knows them. */
+export function usePageFields(
+  collection: (key: string) => readonly ConditionField[] | undefined,
+): (key: string) => readonly ConditionField[] | undefined {
+  const pages = useStore((s) => s.pageBlocksOf);
+  return useCallback(
+    (key) =>
+      key.startsWith(PAGE_FIELDS)
+        ? controlFieldsOf(controlsOf(pages[key.slice(PAGE_FIELDS.length)] ?? NO_BLOCKS))
+        : collection(key),
+    [pages, collection],
+  );
+}
+
+/** How a card says the page, and the block or the control of it, its step works with, once the app knows them. */
 export function usePlaces(draft: Automation) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
   const pages = useStore((s) => s.pages);
   const blocks = useStore((s) => s.pageBlocksOf);
+  const rows = useStore((s) => s.rows);
   const named = [
     ...new Set(
-      draft.steps.flatMap((s) => (s.type === PAGE_SHOW_TYPE ? textOf(s.params.page) || [] : [])),
+      draft.steps.flatMap((s) =>
+        paramsOf(s).some((p) => placeOf(p) === "page") ? textOf(s.params.page) || [] : [],
+      ),
     ),
   ].join(" ");
   useEffect(() => {
@@ -122,16 +194,29 @@ export function usePlaces(draft: Automation) {
       if (useStore.getState().pageBlocksOf[p] === undefined) void loadBlocks(p);
   }, [named]);
   return useCallback(
-    (step: Step) => (of: "page" | "block", id: string) => {
-      if (of === "page") return pages?.find((p) => p.id === id)?.title;
-      const here = blocks[textOf(step.params.page)];
-      return here ? namesOfBlocks(t, types, here)[id] : undefined;
-    },
-    [t, types, pages, blocks],
+    (step: Step): Places =>
+      (of, id) => {
+        if (of === "page") return pages?.find((p) => p.id === id)?.title;
+        const here = blocks[textOf(step.params.page)];
+        if (!here) return undefined;
+        if (of !== "value") return namesOfBlocks(t, types, here)[id];
+        const c = controlsOf(here).find((x) => x.id === step.params[CONTROL_PARAMS.control]);
+        if (c?.kind !== "option") return undefined;
+        const field = types
+          ?.find((d) => d.id === c.collection)
+          ?.fields.find((f) => f.id === c.field);
+        const target = field?.relation?.target;
+        if (!target) return field?.options?.find((o) => o.id === id)?.name ?? "";
+        // A record by its title once its collection has been read (the step's view reads it), never by its id.
+        const title = types?.find((d) => d.id === target)?.titleField ?? "";
+        const said = rows[target]?.rows.find((r) => r.id === id)?.values[title];
+        return typeof said === "string" ? said : "";
+      },
+    [t, types, pages, blocks, rows],
   );
 }
 
-/** «Botones que la inician» (AU-116): each opens its page. Nothing while there is none. */
+/** «Desde tus páginas» (AU-116): the buttons, controls and openings that start it, each opens its page. */
 export function StartedByButtons({ id }: { id: string | null }) {
   const t = useStore((s) => s.t);
   const buttons = useStore((s) => (id ? s.pageLinks?.buttons[id] : undefined));
@@ -141,17 +226,33 @@ export function StartedByButtons({ id }: { id: string | null }) {
       <span className="muted small">{t("auto.page.startedBy")}</span>
       <ul>
         {buttons.map((b) => (
-          <li key={`${b.page}/${b.block}`}>
+          <li key={`${b.page}/${b.event ?? ""}/${b.block}`}>
             <button type="button" className="link-btn" onClick={() => void openPage(b.page)}>
-              {t("auto.page.button", {
-                button: b.button,
-                page: b.title || t("page.untitled"),
-              })}
+              {startedByWords(t, b)}
             </button>
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+/** What a «Poner valor» would put in its control in a test, or put in its run: plain text (A-01). */
+export function PutOut({ step, test }: { step: Step; test: StepTest | undefined }) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const put = test?.pageSet;
+  const blocks = useStore((s) => (put ? s.pageBlocksOf[put.page] : undefined));
+  if (!put) return null;
+  const control = namesOfBlocks(t, types, blocks ?? [])[put.control] ?? "…";
+  const title = t(put.kept ? "auto.page.kept" : put.set ? "auto.page.put" : "auto.page.wouldPut", {
+    control,
+  });
+  return (
+    <section className="auto-did auto-people" aria-label={title}>
+      <h4 className="auto-did-title">{title}</h4>
+      <p className="auto-did-head auto-people-reply">{put.said || t("auto.page.nothing")}</p>
+    </section>
   );
 }
 

@@ -1,5 +1,6 @@
 import type { FieldType } from "@boni/entities";
 import { buttonArgsOk, RECORD_ACTIONS, VALUE_ACTIONS } from "./buttons.ts";
+import { EVENT_KEYS, pageEventOk } from "./pageEvents.ts";
 import {
   type ControlKind,
   controlValueOk,
@@ -761,6 +762,12 @@ export function catalogueErrors(block: unknown, data?: CatalogueData): BlockProb
   if (!kind) return [{ block: id, key: "type", code: "bad", value: block.type }];
   const out: BlockProblem[] = [];
   const known = new Set(["id", "type", "at", ...kind.settings.map((s) => s.key)]);
+  // «Al cambiar» of a control (pageEvents.ts) is no setting of the catalogue: only the owner sets it, never an AI.
+  if (kind.type === "control" && block[EVENT_KEYS.change] !== undefined) {
+    known.add(EVENT_KEYS.change);
+    if (!pageEventOk(block[EVENT_KEYS.change]))
+      out.push({ block: id, key: EVENT_KEYS.change, code: "bad" });
+  }
   for (const k of Object.keys(block))
     if (!known.has(k)) out.push({ block: id, key: k, code: "not-allowed" });
   for (const s of kind.settings) {

@@ -903,10 +903,21 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it has none behind it. A notice «Calcular: …» with «Ver» comes only when the run wrote, replied, failed or waits
   for an answer, or did not start («Automatización apagada»): what is seen in the page is not said again. Back in front, the page
   asks for its results again only when the one question the window asks says that some result changed (A-15). In the editor,
-  «Disparado por el usuario» has «La pueden iniciar» («Páginas») with «Botones que la inician» under it, each a link to
+  «Disparado por el usuario» has «La pueden iniciar» («Páginas») with «La inician desde tus páginas» under it, each a link to
   its page; «Mostrar en un bloque» (`PanelTop`, in «Actuar en una página») has «Página», «Bloque» and only what that
   block takes, its card says «Gastos · Gasto por tipo», and a test says «Mostraría en «…»». On the phone the buttons
   and the results are the same, one column wide; the step is looked at only (I-42).
+  **What a page starts by itself** (second part, AU-131, D-79; `components/PageEventPanel.tsx`): a control's panel has a
+  section «Al cambiar» after «Aspecto», and the page's «⋯» (on the phone, «Más») has «Al abrir» (`Zap`), which opens the side
+  panel with that title. Both are the same rows: «Iniciar una automatización» («Ninguna» first), «Valores», «Abrir» and «Nueva
+  automatización», and «Actúa sobre», with the page's dashed outlines over blocks and controls. Only when what is chosen
+  changes his data, uses the AI, or tells or asks, a switch «Iniciarla sin que yo pulse nada» comes under it, off, with
+  one muted line that says why («Esta automatización cambia tus datos y usa la IA. Sin marcarlo, no se inicia.»). While it
+  runs, a small spinner beside the control's name; the control is never disabled. A notice comes only when it wrote,
+  replied, failed or did not start, never for opening a page with no connection. In the editor, «Leer valores»
+  (`SlidersHorizontal`) has «Página», and «Poner valor» (`SquarePen`) «Página», «Control» and «Valor», set with the control's
+  own input or «{ }»; its card says «Gastos · Mes · 2026-12», its test «Pondría en «Mes»», its run «Puesto en «Mes»» or «Mes»
+  se quedó como lo cambiaste.
 - **A page's chat** (task 87, F11, D-61; `components/PageChatBlock.tsx`, `components/Chat.tsx` `ChatMode`;
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
   wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it
