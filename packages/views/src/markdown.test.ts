@@ -454,6 +454,41 @@ describe("what a note's Markdown says of a toggle, a callout and a line's first 
     ]);
   });
 
+  it("an item of a list keeps its other lines in it, and the list goes on counting (task 248)", () => {
+    round([
+      { type: "numbered", text: "Pedir cita\n  con el horario de tarde" },
+      { type: "numbered", text: "Ir" },
+      { type: "bullet", text: "Uno\n2. no es otro\n  más adentro", indent: 1 },
+      { type: "todo", text: "Llamar\n- a la una", done: true },
+      { type: "text", text: "Fin" },
+    ]);
+    // Written elsewhere: Markdown's own way is read, and its bytes stay while the item is not edited.
+    const md =
+      "* uno\n  sigue\n\n10. diez\n    sigue\n- tres\nno es suya\n- tabla\n  | a | b |\n  |---|---|\n";
+    const { blocks, source } = readMarkdown(md);
+    expect(blocks.map((b) => [b.type, "text" in b && b.text])).toEqual([
+      ["bullet", "uno\nsigue"],
+      ["numbered", "diez\nsigue"],
+      ["bullet", "tres"],
+      ["text", "no es suya"],
+      ["bullet", "tabla"],
+      ["text", "  | a | b |\n  |---|---|"],
+    ]);
+    expect(writeMarkdown(blocks, source)).toBe(md);
+    const more = blocks.map((b, i) =>
+      i === 2 ? { ...b, text: "tres\ny más" } : b,
+    ) as typeof blocks;
+    expect(writeMarkdown(more, source)).toBe(md.replace("\n- tres\n", "\n- tres\n  y más\n"));
+    // Its marker and its depth stay as they were written.
+    const list = readMarkdown("1. a\n\nTexto.\n\n10. b\n    detalle\n11. c\n* d\n  e\n");
+    const edited = list.blocks.map((b, i) =>
+      i === 2 || i === 4 ? { ...b, text: "nuevo\n  más adentro" } : b,
+    ) as typeof blocks;
+    expect(writeMarkdown(edited, list.source)).toBe(
+      "1. a\n\nTexto.\n\n10. nuevo\n      más adentro\n11. c\n* nuevo\n    más adentro\n",
+    );
+  });
+
   it("any blocks come back the same, whatever their words and depths", () => {
     let seed = 7;
     const pick = <T>(of: readonly T[]): T => {
@@ -479,14 +514,21 @@ describe("what a note's Markdown says of a toggle, a callout and a line's first 
       for (let i = 0; i < 6; i++) {
         const indent = pick([0, 1, 2, 3].slice(0, deepest + 1));
         inToggle = inToggle.filter((x) => x < indent);
-        const type = pick(["text", "bullet", "todo", "toggle", "quote", "callout", "heading"]);
+        const type = pick([
+          "text",
+          "bullet",
+          "numbered",
+          "todo",
+          "toggle",
+          "quote",
+          "callout",
+          "heading",
+        ]);
         const held = indent === 0 || inToggle.length > 0 || !/text|quote|heading/.test(type);
         const at = held ? indent : 0;
         if (!held) inToggle = [];
-        // A list's item and a heading have one line in Markdown.
-        const text = pick(
-          TEXTS.filter((x) => !/bullet|todo|heading/.test(type) || !x.includes("\n")),
-        );
+        // A heading has one line in Markdown.
+        const text = pick(TEXTS.filter((x) => type !== "heading" || !x.includes("\n")));
         blocks.push({
           type,
           text,

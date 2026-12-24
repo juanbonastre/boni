@@ -1,7 +1,7 @@
 // Two places writing the same note at once (task 245): what each one's text says is in the joined one.
 import { readMarkdown, writeMarkdown } from "@boni/views";
 import { describe, expect, it } from "vitest";
-import { mergeNote, sameBlocks } from "./noteMerge.ts";
+import { blocksSent, mergeNote, sameBlocks } from "./noteMerge.ts";
 
 let n = 0;
 const newId = () => `n${++n}`;
@@ -55,6 +55,26 @@ describe("a note's text joined with the one the server has", () => {
     expect(joined("* con asterisco", "* con asterisco", odd).said).toBe(odd);
     const mine = `${LIST}\n\nMío.`;
     expect(joined(LIST, mine, LIST)).toMatchObject({ said: mine, merged: false });
+  });
+
+  it("lines alike, or the same, written in two places of the note stay each in its place (task 248)", () => {
+    const base = "- Uno\n- Dos\n\n- ▾ Otros\n\n  Dentro.\n\nFinal.";
+    const list = "- Uno\n- Comprar pan";
+    const inside = "  Dentro.\n\n  Comprar pilas";
+    const mine = base.replace("- Uno", () => list);
+    const alike = joined(
+      base,
+      mine,
+      base.replace("  Dentro.", () => inside),
+    );
+    expect(alike.said).toBe(mine.replace("  Dentro.", () => inside));
+    // The very same words: one for each place.
+    const twice = joined(
+      "Uno.\n\nDos.\n\nTres.",
+      "Uno.\n\nTotal:\n\nDos.\n\nTres.",
+      "Uno.\n\nDos.\n\nTotal:\n\nTres.",
+    );
+    expect(twice.said).toBe("Uno.\n\nTotal:\n\nDos.\n\nTotal:\n\nTres.");
   });
 
   it("a note that was empty, and one emptied there", () => {
@@ -118,6 +138,68 @@ describe("a note's text joined with the one the server has", () => {
       both.blocks.filter((b) => "text" in b && b.text === "Línea 2000 de una nota larga."),
     ).toHaveLength(1);
     expect(both.blocks.length).toBeLessThan(4010);
+  });
+
+  it("what this window had sent is its own, not written elsewhere: gone on with, or taken out (task 248)", () => {
+    let n = 0;
+    const join = (base: string, sent: string, now: string, theirs: string) =>
+      mergeNote(
+        base,
+        readMarkdown(now).blocks.map((b) => ({ ...b, id: `w${++n}` })),
+        theirs,
+        () => `n${++n}`,
+        blocksSent(base, sent),
+      ).text;
+    // The save arrived and its answer did not; another device wrote after it.
+    const went = "Uno.\n\nComprar pan.";
+    const there = "Uno.\n\nComprar pan.\n\nLlamar al taller.";
+    expect(join("Uno.", went, "Uno.\n\nComprar pan y leche.", there)).toBe(
+      "Uno.\n\nComprar pan y leche.\n\nLlamar al taller.",
+    );
+    // Taken out here: whether the save arrived is not known, and those words may be the other device's. They stay.
+    expect(join("Uno.", went, "Uno.", there)).toBe(there);
+    expect(join("- [ ] Pan", "- [x] Pan", "- [ ] Pan", "- [x] Pan\n- Sal")).toBe(
+      "- [x] Pan\n- Sal",
+    );
+    // A deletion that arrived and was undone here.
+    expect(join(went, "Uno.", went, "Uno.\n\nLlamar al taller.").trimEnd()).toBe(
+      "Uno.\n\nLlamar al taller.\n\nComprar pan.",
+    );
+    expect(join(went, "Uno.\n\nComprar", went, "Uno.\n\nComprar\n\nLlamar al taller.")).toBe(there);
+    // Inside a toggle.
+    const toggle = "- ▾ Casa\n\n  Dentro.";
+    const more = `${toggle}\n\n  Comprar pan`;
+    expect(join(toggle, more, `${more} y leche.`, `${more}\n\nAllí.`)).toBe(
+      `${more} y leche.\n\nAllí.`,
+    );
+    // A paragraph that was there, changed twice here.
+    expect(join("Uno.", "Uno, dos.", "Uno, dos y tres.", "Uno, dos.\n\nAllí.")).toBe(
+      "Uno, dos y tres.\n\nAllí.",
+    );
+    // Changed there since: both stay, as ever.
+    const both = join("Uno.", went, "Uno.\n\nComprar pan y leche.", "Uno.\n\nComprar pan, hoy.");
+    expect(both).toContain("Comprar pan y leche.");
+    expect(both).toContain("Comprar pan, hoy.");
+    // The same words that this window has in another place may be the other device's.
+    expect(join("Uno.", "Ok.\n\nUno.", "Ok.\n\nUno.", "Ok.\n\nUno.\n\nOk.")).toBe(
+      "Ok.\n\nUno.\n\nOk.",
+    );
+  });
+
+  it("the paragraphs a save takes are those that changed, in a code block too, in a moment", () => {
+    const mark = (x: string) => blocksSent("", x)[0];
+    const long = Array.from({ length: 4000 }, (_, i) => `Línea ${i} de una nota larga.`);
+    const changed = long.with(2000, "Cambiada.").join("\n\n");
+    expect(blocksSent(long.join("\n\n"), changed)).toEqual([
+      mark("Cambiada."),
+      `-${mark("Línea 2000 de una nota larga.")}`,
+    ]);
+    const code = (x: string) => `Uno.\n\n\`\`\`\na\n\n${x}\n\nc\n\`\`\`\n\nDos.`;
+    expect(blocksSent(code("b"), code("bb"))).toEqual([
+      mark("```\na\n\nbb\n\nc\n```"),
+      `-${mark("```\na\n\nb\n\nc\n```")}`,
+    ]);
+    expect(blocksSent("Uno.", "Uno.")).toEqual([]);
   });
 
   it("two images added in the same place at once are two, and one changed in its width is one", () => {

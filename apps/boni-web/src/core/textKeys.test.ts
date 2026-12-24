@@ -30,6 +30,14 @@ describe("Enter", () => {
     expect(e?.blocks[0]).toEqual({ id: "t", type: "toggle", text: "más", open: true });
     expect(e?.blocks[1]).toMatchObject({ type: "text", text: "", indent: 1 });
   });
+  it("in the middle of a toggle takes what follows inside it (task 248)", () => {
+    const blocks: Block[] = [{ id: "t", type: "toggle", text: "Compra del lunes" }];
+    const e = enterIn(blocks, 0, 6, newId);
+    expect(e?.blocks).toEqual([
+      { id: "t", type: "toggle", text: "Compra", open: true },
+      { id: e?.focus?.block, type: "text", text: " del lunes", indent: 1 },
+    ]);
+  });
   it("in code keeps the code whole and adds text after it", () => {
     const blocks: Block[] = [{ id: "c", type: "code", text: "a()\nb()" }];
     const e = enterIn(blocks, 0, 2, newId);

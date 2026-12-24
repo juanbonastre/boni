@@ -71,7 +71,7 @@ const TOGGLE = /^(\s*)- ([▸▾])(?: (.*))?$/;
 const CALLOUT = /^(\s*)> \[!callout(?:\|([^\]\n<>&]{1,40}))?\](?: (.*))?$/;
 /** A bullet's own words that start as a toggle or a to-do does. */
 const bulletEscaped = (text: string): string =>
-  text.replace(/^\\*(?=[▸▾](?: |$)|\[[ xX]\])/, "$&\\");
+  text.replace(/^\\*(?=[▸▾](?:[ \n]|$)|\[[ xX]\])/, "$&\\");
 const bulletSaid = (text: string): string =>
   text.replace(/^(\\*)\\(?=[▸▾](?: |$)|\[[ xX]\])/, "$1");
 
@@ -221,6 +221,21 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
     if (taken.has(b.id)) return { ...b, id: id() };
     return b;
   };
+  /** More lines of the words of the list item that starts at line `i` (Mayús+Intro), right under it and as deep. */
+  const itemLines = (i: number, marker: string): string[] => {
+    const more: string[] = [];
+    const wide = columns(marker);
+    const least = columns((/^\s*/.exec(marker) as RegExpExecArray)[0]) + 2;
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j] as string;
+      const words = next.trimStart();
+      // A table or an image under an item is painted apart, as it always was.
+      if (!words || STARTED.test(next) || /^(?:\||!\[)/.test(words)) break;
+      if (columns(next.slice(0, next.length - words.length)) < least) break;
+      more.push(lineSaid(withoutColumns(next, wide)));
+    }
+    return more;
+  };
   for (let i = 0; i < lines.length; record(i), i++) {
     at = i;
     before = out.length;
@@ -335,10 +350,12 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
     if (todo) {
       flush();
       const ind = indentOf(todo[1] as string);
+      const more = itemLines(i, `${todo[1]}- `);
+      i += more.length;
       out.push({
         id: id(),
         type: "todo",
-        text: todo[3] as string,
+        text: [todo[3], ...more].join("\n"),
         ...(todo[2] !== " " ? { done: true } : {}),
         ...(ind ? { indent: ind } : {}),
       });
@@ -348,22 +365,26 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
     if (bullet) {
       flush();
       const ind = indentOf(bullet[1] as string);
+      const more = itemLines(i, `${bullet[1]}- `);
+      i += more.length;
       out.push({
         id: id(),
         type: "bullet",
-        text: bulletSaid(bullet[2] as string),
+        text: [bulletSaid(bullet[2] as string), ...more].join("\n"),
         ...(ind ? { indent: ind } : {}),
       });
       continue;
     }
-    const num = /^(\s*)\d+[.)]\s+(?!\s)(.*)$/.exec(lines[i] as string);
+    const num = /^(\s*)(\d+[.)])\s+(?!\s)(.*)$/.exec(lines[i] as string);
     if (num) {
       flush();
       const ind = indentOf(num[1] as string);
+      const more = itemLines(i, `${num[1]}${num[2]} `);
+      i += more.length;
       out.push({
         id: id(),
         type: "numbered",
-        text: num[2] as string,
+        text: [num[3], ...more].join("\n"),
         ...(ind ? { indent: ind } : {}),
       });
       continue;
@@ -419,13 +440,26 @@ const NESTS = new Set(["text", "heading", "quote"]);
 /** A line that starts a block of its own, whatever its depth. */
 const STARTED = /^\s*(?:[-*+]\s|\d+[.)]\s|>|#{1,3}\s|`{3}|~{3}|(?:-{3,}|\*{3,}|_{3,})\s*$)/;
 const deep = (n: number | undefined): { indent?: Indent } => (n ? { indent: n as Indent } : {});
-/** A line without the spaces of its depth (two each; a tab, as `indentOf` counts it, is four). */
-function unpadded(line: string, depth: number): string {
+/** A line without the spaces of its depth, two each. */
+const unpadded = (line: string, depth: number): string => withoutColumns(line, depth * 2);
+/** How wide a line's spaces and marker are; a tab, as `indentOf` counts it, is four. */
+const columns = (s: string): number => s.replace(/\t/g, "    ").length;
+/** A line without its first spaces, up to `wide` columns of them. */
+function withoutColumns(line: string, wide: number): string {
   let at = 0;
-  for (let n = 0; n < depth * 2 && (line[at] === " " || line[at] === "\t"); at++)
+  for (let n = 0; n < wide && (line[at] === " " || line[at] === "\t"); at++)
     n += line[at] === "\t" ? 4 : 1;
   return line.slice(at);
 }
+/** The words of a list item written: after its marker, and its other lines under it, as deep as where they start. */
+const itemWritten = (marker: string, text: string, after = ""): string => {
+  const [head = "", ...more] = text.split("\n");
+  // A to-do's box is part of its words, not of how deep they are.
+  const deep = " ".repeat(
+    columns((/^\s*(?:[-*+]|\d+[.)])/.exec(marker) as RegExpExecArray)[0]) + 1,
+  );
+  return [marker + head + after, ...more.map((l) => deep + linesEscaped(l))].join("\n");
+};
 const quoted = (text: string): string =>
   text
     .split("\n")
@@ -522,17 +556,17 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
         text = inside(headingLine(b.level ?? 1, b.text));
         break;
       case "bullet":
-        text = `${pad}- ${bulletEscaped(b.text)}`;
+        text = itemWritten(`${pad}- `, bulletEscaped(b.text));
         break;
       case "todo":
-        text = `${pad}- [${b.done ? "x" : " "}] ${b.text}`;
+        text = itemWritten(`${pad}- [${b.done ? "x" : " "}] `, b.text);
         break;
       case "numbered": {
         // Numbers go on while the list does (items nested deeper do not break it).
         const goesOn = prev !== null && LIST.has(prev.type) && counters[ind] !== undefined;
         counters.length = ind + 1;
         counters[ind] = goesOn ? (counters[ind] as number) + 1 : 1;
-        text = `${pad}${counters[ind]}. ${b.text}`;
+        text = itemWritten(`${pad}${counters[ind]}. `, b.text);
         break;
       }
       case "quote":
@@ -633,17 +667,19 @@ function textEdited(written: string, key: string, b: Block): string | null {
   if (blockKey({ ...was, text: b.text } as Block) !== blockKey(b)) return null;
   const marker = b.type === "text" ? "" : (MARKER.exec(written)?.[0] ?? "");
   if (b.type !== "text" && !marker) return null;
+  if (LIST.has(b.type)) {
+    // Its other lines go under it, whether or not it had them.
+    const [head = ""] = was.text.split("\n");
+    const [line = ""] = written.split("\n");
+    const after = line.slice(marker.length + head.length);
+    if (!line.startsWith(head, marker.length) || !/^[ \t]*$/.test(after)) return null;
+    return itemWritten(marker, b.type === "bullet" ? bulletEscaped(b.text) : b.text, after);
+  }
   if (!written.startsWith(was.text, marker.length)) return null;
   const after = written.slice(marker.length + was.text.length);
   if (!/^[ \t#]*$/.test(after)) return null;
   const text =
-    b.type === "heading"
-      ? headingText(b.text)
-      : b.type === "text"
-        ? linesEscaped(b.text)
-        : b.type === "bullet"
-          ? bulletEscaped(b.text)
-          : b.text;
+    b.type === "heading" ? headingText(b.text) : b.type === "text" ? linesEscaped(b.text) : b.text;
   return `${marker}${text}${after}`;
 }
 

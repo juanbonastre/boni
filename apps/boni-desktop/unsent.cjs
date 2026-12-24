@@ -109,8 +109,12 @@ const madeOf = (a, b) => {
   if (b.body === undefined) return a.bodyMade;
   if (a.body === undefined) return b.bodyMade;
   if (!Array.isArray(a.bodyMade?.was) || !Array.isArray(b.bodyMade?.was)) return undefined;
-  const was = [...new Set([...a.bodyMade.was, ...b.bodyMade.was])].slice(-20);
-  return { base: a.bodyMade.base, was };
+  const both = (k, most) =>
+    [...new Set([a, b].flatMap((w) => (Array.isArray(w.bodyMade[k]) ? w.bodyMade[k] : [])))].slice(
+      -most,
+    );
+  const own = both("own", 200);
+  return { base: a.bodyMade.base, was: both("was", 20), ...(own.length ? { own } : {}) };
 };
 
 /**

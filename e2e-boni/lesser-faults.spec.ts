@@ -213,6 +213,69 @@ test("task 245 · a save whose answer was lost is no change of another window's:
   await expect(page.locator(".toast", { hasText: "combinado" })).toHaveCount(0);
 });
 
+for (const size of ["computer", "phone"] as const) {
+  test(`task 248 · a paragraph whose save lost its answer, gone on with after another window wrote, is there once, on a ${size}`, async ({
+    page: wide,
+    browser,
+  }) => {
+    const page = await openNote(size, wide, browser);
+    await fault(page, { on: "PUT api/data/rows/r1", cutAfter: 50 });
+    await typeIn(page, "Tercero.", "");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Comprar pan");
+    await expect(page.locator(".toast")).toBeVisible();
+    // The server had taken it, and another window wrote after it.
+    await writeElsewhere(page, `${THREE}\nComprar pan\n\nCuarto, allí.\n`);
+    await fault(page, null);
+    await page.keyboard.type(" y leche");
+    const both = "Primero.\n\nSegundo.\n\nTercero.\n\nComprar pan y leche\n\nCuarto, allí.";
+    await expect.poll(() => noteText(page), { timeout: 30_000 }).toBe(both);
+    await expect(paragraphs(page).filter({ hasText: "Comprar pan" })).toHaveCount(1);
+    if (size === "phone") await page.context().close();
+  });
+
+  test(`task 248 · Enter in the middle of a toggle keeps the words after the caret, inside it, on a ${size}`, async ({
+    page: wide,
+    browser,
+  }) => {
+    const page = await openNote(size, wide, browser);
+    await typeIn(page, "Tercero.", "");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("> Ideas para el viaje");
+    for (let i = 0; i < "para el viaje".length; i++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => noteText(page)).toMatch(/▾ Ideas ?\n\n {2}para el viaje$/);
+    await expect(paragraphs(page).filter({ hasText: "para el viaje" })).toBeVisible();
+    if (size === "phone") await page.context().close();
+  });
+}
+
+test("task 248 · a list item with a second line keeps it when the note is opened again, and the list goes on counting", async ({
+  page: wide,
+  browser,
+}) => {
+  const page = await openNote("computer", wide, browser);
+  await typeIn(page, "Tercero.", "");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1. Llamar al taller");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("por la mañana");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Pagar");
+  await expect
+    .poll(() => noteText(page))
+    .toContain("1. Llamar al taller\n   por la mañana\n2. Pagar");
+  await page.locator(".side-panel").getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(paragraphs(page)).toHaveCount(0);
+  await page
+    .locator(".db-table tbody tr", { hasText: "Rayuela" })
+    .locator(".db-title-open")
+    .click();
+  const item = paragraphs(page).filter({ hasText: "Llamar al taller" });
+  await expect(item).toContainText("por la mañana");
+  await expect(paragraphs(page).filter({ hasText: "por la mañana" })).toHaveCount(1);
+});
+
 test("task 245 · another window changes a cell too: it stays, with both texts", async ({
   page: wide,
   browser,
