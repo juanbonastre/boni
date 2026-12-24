@@ -736,6 +736,11 @@ interface RunState {
    * (rule 3a) calls no model for what has not changed (AU-261).
    */
   rehearsed?: Map<string, Val>;
+  /**
+   * An answer to its card is being checked (rule 3a): the dry pass borrows this state and may wait on a model, so
+   * another answer waits until it ends. It never rejects.
+   */
+  checking?: Promise<void>;
   /** The turn runs step by step on the new engine: its port, where a rehearsal runs the rest of the plan dry. */
   engine?: TurnEngine;
   /** The run is a flow's (by hand, on its trigger, tried, or started by `flows.run`): it starts no flow. */
@@ -2732,14 +2737,66 @@ export class Agent {
 
   /**
    * Whether a reader ran in the rehearsal's dry pass: it gives what it gave then (one model call, and what the owner
-   * saw is done).
+   * saw is done), under the labels it would have if it were read now (`labelsNow`).
    */
   private readInRehearsal(st: RunState, step: Step): boolean {
-    const was = step.op === "read" && !st.dry ? st.reused?.get(step.id) : undefined;
+    if (step.op !== "read" || st.dry) return false;
+    const was = st.reused?.get(step.id);
     if (!was) return false;
     st.reused?.delete(step.id);
-    st.env.set(step.id, was);
+    const now = this.labelsNow(st, step);
+    const under = (v: Val, of: Label[]) => of.reduce(taint, v);
+    st.env.set(
+      step.id,
+      was.t === "list" && step.each
+        ? {
+            ...was,
+            label: now.control.reduce((a, b) => join(a, b), was.label),
+            // The list may be another by now: then no answer has an item of its own, and each takes them all.
+            items: was.items.map((v, i) =>
+              under(v, [
+                ...now.control,
+                ...(was.items.length === now.words.length
+                  ? (now.words[i] ?? [])
+                  : now.words.flat()),
+              ]),
+            ),
+          }
+        : under(was, [...now.control, ...now.words.flat()]),
+    );
     return true;
+  }
+
+  /**
+   * The labels a reader's step would give its answer now: what decides that it runs (its condition and which items
+   * there are) and, item by item, what it would read. In the dry pass what the plan writes gave nothing, so there the
+   * answer could not say that something from outside decided it or reached it, and what is written with it must (P4,
+   * P15). A path that is no longer there counts by the value it is looked for in.
+   */
+  private labelsNow(
+    st: RunState,
+    step: Extract<Step, { op: "read" }>,
+  ): { control: Label[]; words: Label[][] } {
+    const read = () =>
+      [step.input, ...Object.values(step.params ?? {})].map((e) =>
+        deepLabel(this.evalExpr(st, e, true)),
+      );
+    const control = st.control ? [st.control] : [];
+    if (!step.each) return { control, words: [read()] };
+    const each = this.evalAtom(st, step.each, true);
+    const zip = step.zip ? this.evalAtom(st, step.zip, true) : null;
+    const words = (each.t === "list" ? each.items : []).map((item, i) => {
+      st.env.set("item", item);
+      if (zip)
+        st.env.set("zip", (zip.t === "list" && zip.items[i]) || leaf(null, deepLabel(zip), true));
+      return read();
+    });
+    st.env.delete("item");
+    st.env.delete("zip");
+    return {
+      control: [...control, decidedBy(each.t === "list" ? each.label : deepLabel(each))],
+      words,
+    };
   }
 
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
@@ -4321,9 +4378,13 @@ export class Agent {
       // A later question ends the pass there; a piece that ends the run ends it. Anything else stops the run.
       if (!(e instanceof EndRun) && !(e instanceof Stop && e.code === "dry-ask")) failed = e;
     }
+    // A reader's answer is a record or a list: the null of one skipped is no answer. Its condition may cite a row the
+    // plan makes, so after «Guardar» it is asked again whether it runs.
     const reused = new Map<string, Val>();
-    for (const s of st.plan.steps.slice(was.pc + 1))
-      if (s.op === "read" && st.env.has(s.id)) reused.set(s.id, st.env.get(s.id) as Val);
+    for (const s of st.plan.steps.slice(was.pc + 1)) {
+      const gave = s.op === "read" ? st.env.get(s.id) : undefined;
+      if (gave && gave.t !== "v") reused.set(s.id, gave);
+    }
     const would = [...(st.would?.values() ?? [])]
       .flat()
       .flatMap((w) =>
@@ -4559,7 +4620,10 @@ export class Agent {
    * write, through the store's log), on a choice among rows or a property's options. Answered, the question stays in
    * the turn as text, with its answer (rule 3). An old card is checked first (rule 3a): when what it read changed
    * since (`seen`, the card the answer was given on, or the one the run keeps), nothing is answered: the run keeps
-   * waiting with the card made again, "changed".
+   * waiting with the card made again, "changed". When it can no longer be made (a rehearsal's row deleted since), the
+   * turn stops there, as it would have in the rehearsal (a model that fails while it is checked is thrown, and the card
+   * stays). One answer is checked at a time; another waits for it, and
+   * finds the card as that one left it.
    */
   async answer(
     run: string,
@@ -4574,6 +4638,11 @@ export class Agent {
     let st: RunState;
     try {
       st = this.waitingRun(run, "ask", ask);
+      if (st.pending?.view?.kind === "ask") seen ??= st.pending.view.seen;
+      while (st.checking) {
+        await st.checking;
+        st = this.waitingRun(run, "ask", ask);
+      }
     } catch (e) {
       return {
         run,
@@ -4595,7 +4664,25 @@ export class Agent {
     const control = step.control;
     if (!background && st.pending?.view?.kind === "ask" && st.pending.view.seen) {
       const was = st.pending.view.seen;
-      await this.recheck(st);
+      const check = this.recheck(st).then(
+        () => null,
+        (e: unknown) => ({ e }),
+      );
+      // Meanwhile the turn is one that works: «Parar» stops it, and it cannot be taken back.
+      st.checking = check.then(() => {});
+      this.active.set(st.id, st);
+      const failed = await check;
+      // Let go only here: from now until the answer is taken nothing waits, so who waited finds it taken.
+      delete st.checking;
+      this.active.delete(st.id);
+      if (st.stopRequested) return this.finish(st, "stopped", "stopped-by-owner");
+      if (failed) {
+        if ("save" in a && a.save === false) return this.finish(st, "stopped", "not-saved");
+        // A model that did not answer, or not as it must, may the next time: the card stays, for him to try again.
+        if (failed.e instanceof Stop && /^(model-|reader-failed:)/.test(failed.e.code))
+          throw failed.e;
+        return this.endedBy(st, failed.e);
+      }
       const now = (st.pending?.view as AskView | undefined)?.seen;
       if (now !== was) this.record(st, "waiting", null);
       if (now !== was || (seen !== undefined && seen !== now))
@@ -4893,7 +4980,8 @@ export class Agent {
   /** The owner says no: the run stops there. */
   decline(run: string, confirmation: string): TurnResult {
     const st = this.runs.get(run);
-    if (!st || st.pending?.id !== confirmation)
+    // Only a confirmation: a question is answered (`answer`), which may be checking its card right now.
+    if (st?.pending?.kind !== "confirm" || st.pending.id !== confirmation)
       return {
         run,
         status: "stopped",
