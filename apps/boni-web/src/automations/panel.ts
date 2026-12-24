@@ -12,9 +12,12 @@ import {
   ASK_TYPE,
   type Automation,
   actionOf,
+  BATCH_TYPE,
   BONI_PARAMS,
   boniPiece,
   type CodeFailure,
+  FAILURE_ROW,
+  FAILURE_TYPE,
   type FieldsOf,
   isExpr,
   isTrigger,
@@ -28,12 +31,14 @@ import {
   paramValue,
   READER_PARAMS,
   READER_TYPES,
+  RETURN_TYPE,
   ROW_FIELD,
   resultName,
   SETTINGS_DEFAULTS,
   type Step,
   type StepFailure,
   type StepSettings,
+  WAIT_TYPE,
 } from "@boni/automations";
 import type { ControlBlock } from "@boni/views";
 import type { DataField } from "../core/agent.ts";
@@ -324,6 +329,16 @@ export const controlFieldsOf = (controls: readonly ControlBlock[]): ConditionFie
     type: c.kind === "number" ? "number" : "text",
   }));
 
+/** The name the fields of «Falla una automatización» are asked by (AU-118): their words are the app's (`FAILURE_ROW`). */
+export const FAILURE_FIELDS = "failure:";
+const FAILURE_TYPES: Readonly<Record<string, string>> = { [FAILURE_ROW.date]: "datetime" };
+export const failureFields = (t: (key: string) => string): ConditionField[] =>
+  Object.values(FAILURE_ROW).map((key) => ({
+    key,
+    name: t(`auto.failed.${key}`),
+    type: FAILURE_TYPES[key] ?? "text",
+  }));
+
 /**
  * The conditions control (AU-81) is the views' filter editor (components/DatabaseHead.tsx), not a new one: the
  * builder gives that editor a slot for the control of a value, so a value is «Fijo» or «Expresión» (AU-20), and
@@ -473,6 +488,12 @@ function fieldWalk(
         const by = typeof p.groupBy === "string" ? fields.filter((f) => f.key === p.groupBy) : [];
         return [...by, resultField(measure, of, fields)];
       }
+      case FAILURE_TYPE:
+        return [...(collection(FAILURE_FIELDS) ?? [])];
+      // They let the rows pass as they are; what «Llamar automatización» gives is known from its last test.
+      case WAIT_TYPE:
+      case BATCH_TYPE:
+      case RETURN_TYPE:
       case "filter":
       case "sort":
       case "limit":

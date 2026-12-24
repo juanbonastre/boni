@@ -9,6 +9,7 @@
  * their types, parameters and outputs, and imports no app (A-02). The specs themselves are in catalogue.ts.
  */
 import type { Label, Labeled } from "@boni/entities";
+import type { StartedBy } from "./engine.ts";
 import type { Cell, Row } from "./rows.ts";
 
 /** The steps of this file, under one group of their own. Not in `CATEGORIES`: no panel offers them in F16. */
@@ -260,7 +261,7 @@ export interface BoniCall {
    * How the run started (AU-195, AU-253): `user` when his hand started it («Proponer tarea», «Otra vez», a run by
    * hand), so «Regla del remitente» does not skip it; `schedule` when Boni's code did, for a mail that arrived.
    */
-  startedBy: "user" | "schedule";
+  startedBy: StartedBy;
   /**
    * What decided that this unit runs (AU-164): the label of its path, as a write's gate gets it; null when nothing
    * decided it. A turn's Boni code gives it to its acts as the old engine gives a step's control (AU-143).

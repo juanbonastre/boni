@@ -88,6 +88,13 @@ export const AUTOMATION_ENDED_BY_SQL = `SELECT id, at, fields FROM automation_ru
 /** Why a «Preguntar» ended a run, in its `error`; null for any other end. */
 const PEOPLE_CODE = "json_extract(error, '$.people.code')";
 
+/**
+ * A run and every run it called (AU-112): theirs are its id, a dot and their number, so they are a range of the primary
+ * key (`.` comes just before `/`). `whole` gives its three parameters.
+ */
+const WHOLE_RUN = "(SELECT ? UNION ALL SELECT id FROM automation_runs WHERE id > ? AND id < ?)";
+const whole = (run: string): [string, string, string] => [run, `${run}.`, `${run}/`];
+
 /** How a run ends (AU-99, AU-190): it is `queued` and `running` before. */
 export type AutomationRunState =
   | "queued"
@@ -122,7 +129,7 @@ export interface AutomationRunRow {
   /** The trigger it started in, and the fields it was started with (JSON): what «Reintentar» starts again with. */
   trigger: string;
   fields: string;
-  /** What started it (AU-195): `user` (by hand) or `schedule` (a «Programada» at its hour). */
+  /** What started it (AU-195): `user`, `schedule`, `automation` (another one called it) or `failure` (of another). */
   startedBy: string;
   /**
    * A scheduled run's hour, the one that was due (AU-114), also of a «No corrió»; null for every other run. No two
@@ -155,7 +162,10 @@ export interface AutomationRunRow {
   notice: string | null;
   /** When its steps and rows were let go (AU-103); its row stays. Null while it is whole. */
   pruned: number | null;
-  /** JSON of the page's button that started it (AU-111, pageShown.ts); null for any other start. */
+  /**
+   * JSON of what started it, when that is not his hand on it: a page's button (AU-111), the automation that called it
+   * (`{ call }`, AU-112) or the one that failed (`{ failed }`, AU-118); null for any other start.
+   */
   page: string | null;
 }
 
@@ -261,6 +271,8 @@ export interface AutomationRunsJournal {
     end: Pick<AutomationRunRow, "state" | "ended" | "ms" | "step" | "error" | "line">,
   ): void;
   automationRun(id: string): AutomationRunRow | null;
+  /** The runs a run called, and theirs, in the order they were asked (AU-112): their ids are its own, a dot and a number. */
+  automationRunsInside(run: string): AutomationRunRow[];
   /** What a run told when it ended (AU-102, AU-167), as JSON. */
   setAutomationRunNotice(id: string, notice: string): void;
   /**
@@ -361,7 +373,7 @@ export interface AutomationRunsJournal {
   setAutomationRunUndone(id: string, at: number): void;
   /** Removes a run that never started, with what it kept: the route refused it before its first step. */
   dropAutomationRun(id: string): void;
-  /** What a run saved in the collections, from the operation log (its operations not undone). */
+  /** What a run and the ones it called saved in the collections, from the operation log (operations not undone). */
   automationRunWrites(run: string): AutomationRunWrites;
   /** The pinned outputs of an automation's steps (AU-93). */
   automationPins(id: string): AutomationPinRow[];
@@ -615,7 +627,7 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
         .prepare(
           `SELECT state, version, notice FROM automation_runs
            WHERE automation = ? AND (at < ? OR (at = ? AND rowid < ?)) AND test = 0
-             AND (state = 'done' OR (started_by = 'schedule' AND retry_of IS NULL
+             AND (state = 'done' OR (started_by IN ('schedule', 'failure') AND retry_of IS NULL
                                       AND state IN ('failed', 'interrupted', 'missed')
                                       ${without ? `AND ${PEOPLE_CODE} IS NOT ?` : ""}))
            ORDER BY at DESC, id DESC LIMIT 1`,
@@ -678,6 +690,9 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
                AND (automation_runs.proposal IS NULL OR NOT EXISTS (SELECT 1 FROM proposals p
                                                     JOIN proposals q ON q.run = p.run
                                                     WHERE p.id = automation_runs.proposal AND q.status = 'pending'))
+               -- One another run called and still waits on: what it gave back is read from it.
+               AND (instr(id, '.') = 0 OR NOT EXISTS (SELECT 1 FROM automation_run_waits w
+                                                    WHERE automation_runs.id > w.run || '.' AND automation_runs.id < w.run || '/'))
              LIMIT ?`,
           )
           .all(
@@ -728,6 +743,12 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
         | undefined;
       return r ? runOf(r) : null;
     },
+    automationRunsInside: (run) =>
+      (
+        db
+          .prepare("SELECT * FROM automation_runs WHERE id > ? AND id < ? ORDER BY at, rowid")
+          .all(...whole(run).slice(1)) as Record<string, unknown>[]
+      ).map(runOf),
     waitAutomationRun: (id, w) =>
       atomic(() => {
         db.prepare(
@@ -895,11 +916,11 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
           .prepare(
             `SELECT e.type AS type, o.kind AS kind, count(DISTINCT o.target) AS n
              FROM ops o JOIN entities e ON e.id = o.target
-             WHERE o.run = ? AND o.undoes IS NULL AND o.kind IN ('create', 'update', 'delete')
+             WHERE o.run IN ${WHOLE_RUN} AND o.undoes IS NULL AND o.kind IN ('create', 'update', 'delete')
                AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq)
              GROUP BY e.type, o.kind ORDER BY min(o.seq)`,
           )
-          .all(run) as { type: string; kind: "create" | "update" | "delete"; n: number }[]
+          .all(...whole(run)) as { type: string; kind: "create" | "update" | "delete"; n: number }[]
       ).map((r) => ({ type: r.type, kind: r.kind, n: Number(r.n) }));
       // The labels the run's own operations left on the fields they wrote (`field_prov.op`), not the row's others.
       const outside =
@@ -908,10 +929,10 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
             db
               .prepare(
                 `SELECT EXISTS (SELECT 1 FROM ops o JOIN field_prov p ON p.entity = o.target AND p.op = o.seq
-                   WHERE o.run = ? AND o.undoes IS NULL
+                   WHERE o.run IN ${WHOLE_RUN} AND o.undoes IS NULL
                      AND json_extract(p.label, '$.integrity') IN ${OUTSIDE_INTEGRITY}) AS found`,
               )
-              .get(run) as { found: number }
+              .get(...whole(run)) as { found: number }
           ).found,
         ) === 1;
       return { counts, outside };

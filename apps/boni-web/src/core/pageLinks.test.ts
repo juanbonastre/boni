@@ -47,6 +47,28 @@ describe("the pages and the automations", () => {
     expect(actsOn(links, "a_other", "p_1")).toEqual([]);
     expect(actsOn(null, "a_calc", "p_1")).toEqual([]);
   });
+  it("AU-112 AU-116 · which automations may be called, with their fields and what each calls; none known from a server that does not say it", () => {
+    const b = {
+      id: "a_b",
+      name: "Guardar",
+      enabled: false,
+      open: true,
+      waits: true,
+      fields: [{ key: "n", type: "number" }, 3],
+      calls: ["a_c", 4],
+    };
+    expect(pageLinksOf({ callable: [b, { name: "sin id" }] }).callable).toEqual([
+      {
+        id: "a_b",
+        name: "Guardar",
+        enabled: false,
+        open: true,
+        fields: [{ key: "n", name: "n", type: "number" }],
+        calls: ["a_c"],
+      },
+    ]);
+    expect(pageLinksOf({ startable: [] }).callable).toBeNull();
+  });
   it("AU-138 · a row starts the automations that ask for one of its collection, by that field, with a server that knows it", () => {
     const row = { key: "gasto", name: "Gasto", type: "row", collection: "gastos" };
     const a = { ...calc, trigger: "s_1", inputs: [...calc.inputs, row] };
@@ -83,6 +105,7 @@ describe("the pages and the automations", () => {
       startable: [],
       buttons: {},
       events: false,
+      callable: null,
       knows: [],
       feeds: {},
     });

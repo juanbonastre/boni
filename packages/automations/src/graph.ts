@@ -4,6 +4,7 @@
  * the steps' ids and the arrows and nothing else, so two automations that differ only in where their boxes are
  * drawn, or in the order their steps and arrows were saved, give the same answers (AU-12).
  */
+import { BATCH_TYPE } from "./calls.ts";
 import { actionOf, isTrigger, outputsOf } from "./catalogue.ts";
 import type { Arrow, Automation } from "./format.ts";
 
@@ -54,6 +55,7 @@ export function downstream(automation: Automation): Map<string, Set<string>> {
  * The steps that hang from a trigger (the trigger first), in the order a run decides them:
  * a step comes after every step an arrow reaches it from, and among the steps that are ready at once the one whose id
  * sorts first (by code unit, never by locale) goes first. Steps run one at a time, in this order.
+ * What hangs from a «Por tandas» goes after everything that does not (`batchesLast`).
  * A step no arrow path joins to this trigger is not in the list: for this run it has finished with no rows (AU-06,
  * AU-10). Throws when the automation has a cycle or the trigger is not one of its steps.
  */
@@ -78,7 +80,37 @@ export function executionOrder(automation: Automation, trigger: string): string[
   }
   if (order.length < reached.size) throw new Error("the automation has a cycle");
   if (order[0] !== trigger) throw new Error(`${trigger} has an arrow into it`);
-  return order;
+  return batchesLast(automation, order);
+}
+
+/**
+ * The same order with each «Por tandas» and what hangs from it together and after everything else (AU-119): its steps
+ * run once per group, one group after another, so what they take from outside must be done by then. One inside another
+ * goes the same way within it. With none, the order as it was.
+ */
+function batchesLast(automation: Automation, order: string[]): string[] {
+  const batches = new Set(
+    automation.steps.filter((s) => s.type === BATCH_TYPE && !s.settings?.off).map((s) => s.id),
+  );
+  if (!order.some((id) => batches.has(id))) return order;
+  const down = downstream(automation);
+  const arrange = (ids: readonly string[]): string[] => {
+    const inside = new Set(
+      ids.filter((id) => batches.has(id)).flatMap((b) => [...(down.get(b) ?? [])]),
+    );
+    const tops = ids.filter((id) => batches.has(id) && !inside.has(id));
+    if (!tops.length) return [...ids];
+    const out = ids.filter((id) => !inside.has(id) && !tops.includes(id));
+    const taken = new Set(out);
+    for (const top of tops) {
+      out.push(top);
+      const mine = ids.filter((id) => down.get(top)?.has(id) && !taken.has(id));
+      for (const id of mine) taken.add(id);
+      out.push(...arrange(mine));
+    }
+    return out;
+  };
+  return arrange(order);
 }
 
 /**

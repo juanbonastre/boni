@@ -142,6 +142,12 @@ export function reachStore(store: UserStore, zone: string): ReachStore {
   };
 }
 
+/** Whether `id` is a row of the collection with that key, out of the trash. */
+export function isRowOf(store: UserStore, id: string, collection: string | undefined): boolean {
+  const e = store.get(id)?.entity;
+  return !!e && e.deleted === undefined && store.schema().types[e.type]?.key === collection;
+}
+
 /**
  * A collection's key by its name as the owner sees it now: what `$col('…')` cites (javascript.ts). Only a collection an
  * automation may reach (`shape` gives it); none when the name is not one, or when two have it.

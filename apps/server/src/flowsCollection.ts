@@ -19,6 +19,7 @@ import {
 import { type FlowRow, languageOf, type UserStore } from "@boni/store";
 import { automationRowTarget, flowRowTarget, SYS } from "@boni/views";
 import { BONI_AUTHOR, boniOf } from "./automations/boni.ts";
+import { callersOf } from "./automations/calls.ts";
 import { boniWaiting } from "./automations/convert.ts";
 import { type PageButton, pageButtons } from "./automations/pages.ts";
 import { cancelWaits } from "./automations/runs.ts";
@@ -72,6 +73,8 @@ const AUTOMATION_TRIGGERS: Readonly<Record<string, string>> = {
   manual: "Disparado por el usuario",
   // F14d (AU-114): «Programada» until it is published; then its hours (`schedule`).
   schedule: "Programada",
+  // F18 (AU-118).
+  failure: "Falla una automatización",
 };
 export const NO_TRIGGER = "—";
 /**
@@ -157,6 +160,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
   // «Ejecuciones» and «Última ejecución» (AU-61, AU-103): a table the store keeps as each run is kept, never a count.
   const counted = store.journal.automationRunCounts();
   const pressed = pageButtons(store);
+  const called = callersOf(store);
   const autos: Entity[] = store.journal.automations().map((a, i) => {
     const runs = counted.get(a.id);
     return {
@@ -166,7 +170,8 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
         [F.title]: a.name,
         // AU-133: the button of the page that starts it, which says more than «Disparado por el usuario».
         [F.trigger]: triggerOption(
-          (a.trigger === "manual" && buttonWords(pressed.get(a.id))) ||
+          (a.trigger === "manual" &&
+            (buttonWords(pressed.get(a.id)) ?? callerWords(called.get(a.id)))) ||
             automationTriggerWords(a.trigger, a.schedule),
         ),
         // AU-194: «Sin publicar» until its first version; then the switch says it.
@@ -239,6 +244,13 @@ function buttonWords(buttons: readonly PageButton[] | undefined): string | undef
       ? `Al abrir ${page}`
       : `${first.event === "change" ? "Control" : "Botón"} «${first.button}» de ${page}`;
   return `${what}${more ? ` y ${more} más` : ""}`;
+}
+
+/** «La llama «Cerrar el mes»» (AU-116): the automations that call it, when no page starts it. */
+function callerWords(names: readonly string[] | undefined): string | undefined {
+  if (!names?.length) return undefined;
+  const more = names.length - 1;
+  return `La llama «${names[0] || "—"}»${more ? ` y ${more} más` : ""}`;
 }
 
 /** Boni's collections with «Flujos» among them: made only when asked for, then kept for the request. */

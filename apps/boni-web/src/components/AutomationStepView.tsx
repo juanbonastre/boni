@@ -17,10 +17,13 @@ import {
   BONI_PARAMS,
   BONI_TRIGGERS,
   boniPiece,
+  CALL_PARAMS,
   CODE_PARAMS,
   type Control,
   CREATE_CHOSEN,
   callKindOf,
+  FAILURE_TYPE,
+  FROM_AUTOMATIONS,
   isExpr,
   isPeopleType,
   isReaderType,
@@ -54,6 +57,7 @@ import {
 } from "../automations/connections.ts";
 import {
   allowAction,
+  callOther,
   changeAction,
   connectCollection,
   disconnectCollection,
@@ -99,6 +103,7 @@ import {
   KEY,
   labelWord,
   type Namer,
+  type Places,
   said,
   stepName,
   summaryWords,
@@ -108,6 +113,15 @@ import { deviceZone, fromLocalInput, localInput } from "../core/clock.ts";
 import { modelOptions } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, loadModelChoices, toast, useStore } from "../store.ts";
+import {
+  AutomationPicker,
+  asksOther,
+  CalledBy,
+  CalledOut,
+  CallFields,
+  useCallable,
+  WaitMost,
+} from "./AutomationCalls.tsx";
 import { CodeConsole, CodeParams, CodeWould, SourceBox } from "./AutomationCode.tsx";
 import { type AgentConnections, ConnectionsTable } from "./AutomationConnections.tsx";
 import { CiteContext, type CiteView, citeNames, ValueBox } from "./AutomationExpr.tsx";
@@ -165,6 +179,10 @@ interface View {
   lost: readonly Problem[];
   /** A run of typing in one field, entered once: one step of Deshacer (AU-68). */
   typing: (path: string, entered: number) => string;
+  /** How his pages and his automations are called. */
+  places: Places;
+  /** This automation's id; null until its first step makes it. */
+  self: string | null;
 }
 const ViewContext = createContext<View | null>(null);
 const useView = () => useContext(ViewContext) as View;
@@ -459,6 +477,14 @@ function ManyControl({
   );
 }
 
+/** A closed list without one of its options, unless it is chosen. */
+const without = (param: ParamSpec, option: string, value: ParamValue | undefined): ParamSpec =>
+  param.control === "choice" &&
+  Array.isArray(param.options) &&
+  !(Array.isArray(value) && value.includes(option))
+    ? { ...param, options: param.options.filter((o) => o !== option) }
+    : param;
+
 /** Yes or no. */
 function ToggleControl({ param, value, set, label }: ControlProps) {
   return (
@@ -504,7 +530,7 @@ function ListControl({ param, value, set, path, label }: ControlProps) {
   // A column with `when` is asked only while its row holds one of those values (a «Programada»'s day, AU-114).
   const shown = (r: Record<string, ParamValue>) =>
     columns.filter((c) => !c.when || c.when.in.includes(String(r[c.when.param])));
-  const line = (r: Record<string, ParamValue>) => entryWords(v.t, v.step, shown(r), r);
+  const line = (r: Record<string, ParamValue>) => entryWords(v.t, v.step, shown(r), r, v.places);
   const put = (i: number, key: string, x: ParamValue, typing?: string) =>
     set(
       rows.map((r, j) => (j === i ? { ...r, [key]: x } : r)),
@@ -1026,6 +1052,17 @@ function PickerControl({ param, value, set, label, marked }: ControlProps) {
       <RecordValue target={of?.id ?? ""} value={now || undefined} onChange={(x) => set(x ?? "")} />
     );
   }
+  if (param.of === "automation")
+    return (
+      <AutomationPicker
+        self={v.self}
+        step={v.step}
+        value={now}
+        set={set}
+        label={label}
+        marked={marked}
+      />
+    );
   const place = placeOf(param);
   if (place)
     return (
@@ -1204,6 +1241,7 @@ export function AutomationStepView({
   const kept = useContext(KeptContext);
   const boniOwn = useContext(BoniOwnContext);
   const linked = useStore((s) => s.pageLinks !== null);
+  const callable = useCallable();
   const places = usePlaces(state.draft);
   const pageFields = usePageFields(NO_FIELDS);
   /** Whether the step says who may start the automation (AU-131). */
@@ -1243,6 +1281,8 @@ export function AutomationStepView({
         }),
       }),
     typing: (path, n) => `${step.id}.${path}#${n}`,
+    places: places(step),
+    self: state.id,
   };
   const seen = sample?.step === step.id ? sample.sample : null;
   const cite: CiteView = {
@@ -1449,12 +1489,16 @@ export function AutomationStepView({
       {trigger ? (
         <div className="auto-test-data">
           <h4>{t("auto.view.testData")}</h4>
-          <TrialFields
-            t={t}
-            fields={fieldsOut(state.draft, step.id, fieldsOf)}
-            values={trialOf(state, step.id)}
-            set={(key, value) => apply(setTrial(step.id, key, value))}
-          />
+          {step.type === FAILURE_TYPE ? (
+            <p className="muted small">{t("auto.failed.test")}</p>
+          ) : (
+            <TrialFields
+              t={t}
+              fields={fieldsOut(state.draft, step.id, fieldsOf)}
+              values={trialOf(state, step.id)}
+              set={(key, value) => apply(setTrial(step.id, key, value))}
+            />
+          )}
         </div>
       ) : (
         <StepInput
@@ -1503,6 +1547,7 @@ export function AutomationStepView({
       )}
       <ShownOut step={step} test={state.tests[step.id]} />
       <PutOut step={step} test={state.tests[step.id]} />
+      <CalledOut test={state.tests[step.id]} />
       <OpenOut test={state.tests[step.id]} />
       <StepOutput
         key={step.id}
@@ -1622,11 +1667,20 @@ export function AutomationStepView({
           const setValue = (value: ParamValue, typing?: string) =>
             param.key === ACTION && typeof value === "string"
               ? setAction(value)
-              : typeof value === "string" && placeOf(param)
-                ? edit((d) => showIn(d, step.id, placeChosen(step, param.key, value)))
-                : param.key === START_FROM && Array.isArray(value) && !value.length
-                  ? edit((d) => removeOption(d, step.id, START_FROM))
-                  : edit((d) => setParam(d, step.id, param.key, value, names), typing);
+              : typeof value === "string" && param.key === CALL_PARAMS.automation
+                ? edit((d) =>
+                    callOther(
+                      d,
+                      step.id,
+                      value,
+                      callable?.find((a) => a.id === value)?.fields ?? [],
+                    ),
+                  )
+                : typeof value === "string" && placeOf(param)
+                  ? edit((d) => showIn(d, step.id, placeChosen(step, param.key, value)))
+                  : param.key === START_FROM && Array.isArray(value) && !value.length
+                    ? edit((d) => removeOption(d, step.id, START_FROM))
+                    : edit((d) => setParam(d, step.id, param.key, value, names), typing);
           // «Leer correo»'s own panels (AU-249): called, not drawn as a component, so each keeps its own type.
           const mail = piece
             ? {
@@ -1689,9 +1743,32 @@ export function AutomationStepView({
                   />
                 ) : code && param.key === AGENT_PARAMS.tools ? (
                   <AgentTools {...code} step={step} label={name} set={setValue} />
+                ) : asksOther(step, param) ? (
+                  <CallFields
+                    step={step}
+                    value={row.value}
+                    set={setValue}
+                    path={param.key}
+                    label={name}
+                    field={(p) => (
+                      <FieldValue
+                        field={p.field}
+                        value={p.value}
+                        set={p.set}
+                        label={p.field.name}
+                        param={p.path}
+                        typing={(n) => view.typing(`${param.key}.${p.field.key}`, n)}
+                      />
+                    )}
+                  />
                 ) : (
                   <Painted
-                    param={param}
+                    // «Otras automatizaciones» (AU-112) only with a server that has it: another would not publish it.
+                    param={
+                      param.key === START_FROM && !callable
+                        ? without(param, FROM_AUTOMATIONS, row.value)
+                        : param
+                    }
                     value={row.value}
                     path={param.key}
                     label={name}
@@ -1707,6 +1784,8 @@ export function AutomationStepView({
                   </p>
                 ))}
                 {param.key === START_FROM && <StartedByButtons id={state.id} />}
+                {param.key === START_FROM && <CalledBy id={state.id} />}
+                <WaitMost param={param} />
                 {param.key === PERMISSION &&
                   permissionWords(t, step, counts).map((words) => (
                     <p key={words} className="auto-param-cost" data-learned="">

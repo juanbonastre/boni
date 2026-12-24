@@ -13,7 +13,8 @@
  * it is under way, it waits for the next tick. What a run writes is decided as for any run of a version (AU-195).
  *
  * Each tick also goes on with the runs whose wait for an answer passed its limit (AU-203: «sin respuesta»), in the
- * account's lane: a restart loses none, since the limit is kept with the wait in the store.
+ * account's lane: a restart loses none, since the limit is kept with the wait in the store. An «Esperar» (AU-119) ends the
+ * same way, at its hour; and the first tick starts what hears the runs a restart cut (AU-118, `readyFor`).
  *
  * And once a day for each account, the look at the operation log of what Boni learns (learning.ts, AU-207): what his
  * hand corrected of what the runs saved, and what stayed 7 days.
@@ -23,7 +24,7 @@ import { type Automation, type Box, SCHEDULE_DAYS, SCHEDULE_EVERY } from "@boni/
 import type { UserStore } from "@boni/store";
 import { graceOf, lastSlot, type Schedule } from "../flowScheduler.ts";
 import { judgeCells, judgeDue } from "./learning.ts";
-import { expireWaits, missRun, startScheduledRun, tellLearned } from "./runs.ts";
+import { expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";
 
 /** One schedule trigger of a version and its rules, as the column keeps them. */
 export interface ScheduleEntry {
@@ -139,6 +140,7 @@ export class AutomationScheduler {
       if (!this.o.hasStore(account)) continue;
       const store = this.o.store(account);
       const tz = this.o.zone(account);
+      readyFor(store, { zone: tz, ...(this.o.box ? { box: this.o.box } : {}) });
       for (const going of expireWaits(store, {
         now,
         zone: tz,

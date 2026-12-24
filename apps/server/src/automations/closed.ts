@@ -8,6 +8,8 @@ import {
   type Automation,
   arrowAncestors,
   BONI_TRIGGERS,
+  CALL_TYPE,
+  callTrigger,
   PAGE_READ_TYPE,
   parseAutomation,
   permissions,
@@ -100,6 +102,23 @@ const boniTriggers = (a: Automation) => {
   return new Set(a.steps.filter((s) => types.has(s.type)).map((s) => s.id));
 };
 
+/** Whether the owner closed anything to the models from `when` on. */
+export const closedSince = (store: UserStore, when: number): boolean =>
+  Math.max(0, ...store.aiClosedAt().values()) >= when;
+
+/**
+ * The steps of `a` whose rows came from the run of another automation (AU-112): «Llamar automatización», and the trigger
+ * another one started it by. Nothing kept here says what that one read, so they go by anything closed since.
+ */
+const fromOthers = (a: Automation, records: Record<string, Pick<StepRecord, "out">>) => {
+  const trigger = callTrigger(a)?.id;
+  const given = Object.values((trigger && records[trigger]?.out) || {}).flat();
+  const called = given.some((r) => r.label.sources.some((s) => s.id.startsWith("automation:")));
+  return a.steps
+    .filter((s) => s.type === CALL_TYPE || (called && s.id === trigger))
+    .map((s) => s.id);
+};
+
 /**
  * The records of steps that ran before, for a run that takes them as they were kept, with what the owner has closed to
  * the models since marked so. `ran`: when each step ran; what it read from then on is labelled as it was then.
@@ -120,7 +139,10 @@ export function closeKept<R extends Pick<StepRecord, "out">>(
   const latest = Math.max(0, ...store.aiClosedAt().values());
   const boni = boniTriggers(a);
   const pages = pageSteps(a);
-  const chats = new Set(a.steps.filter((s) => s.type === BONI_TRIGGERS.chat).map((s) => s.id));
+  const chats = new Set([
+    ...a.steps.filter((s) => s.type === BONI_TRIGGERS.chat).map((s) => s.id),
+    ...fromOthers(a, records),
+  ]);
   const related = new Set(a.steps.filter((s) => s.params.related === true).map((s) => s.id));
   /** The steps with a row kept open whose record is closed now, whenever it was closed. */
   const stale = new Set<string>();
@@ -137,7 +159,10 @@ export function closeKept<R extends Pick<StepRecord, "out">>(
     });
     if (pages.has(step) && closed.any(rows.flatMap(heldIn))) stale.add(step);
   }
-  /** Whether `step` had something closed after `when`: a chat's message brings the answers before it, of anything. */
+  /**
+   * Whether `step` had something closed after `when`: a chat's message brings the answers before it, and another
+   * automation what it read, of anything.
+   */
   const tainted = (step: string, when: number) =>
     stale.has(step) || (chats.has(step) ? latest : (at.get(step) ?? 0)) >= when;
   const before = new Map(Object.keys(records).map((s) => [s, arrowAncestors(a, s)]));
@@ -173,9 +198,14 @@ export function closeKept<R extends Pick<StepRecord, "out">>(
 
 /**
  * Whether a run that ended worked with something the owner has closed to the models since: what it answered, and what
- * its steps read and proposed, goes to no model from then on. False for a run that is no automation's.
+ * its steps read and proposed, goes to no model from then on: nor what the ones it called did. False for a run that is no
+ * automation's.
  */
 export function runReadClosed(store: UserStore, run: string): boolean {
+  const inside = store.journal.automationRunsInside(run).map((r) => r.id);
+  return [run, ...inside].some((r) => oneReadClosed(store, r));
+}
+function oneReadClosed(store: UserStore, run: string): boolean {
   const closed = closedNow(store);
   if (!closed.some) return false;
   const j = store.journal;

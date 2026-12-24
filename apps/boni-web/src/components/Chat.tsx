@@ -1341,6 +1341,10 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           />
         )}
         {r?.pending?.kind === "confirm" && <ConfirmCard entryId={entry.id} view={r.pending.view} />}
+        {/* It waits, and for no answer of his: an hour or another automation (AU-112, AU-119). Its answer comes here. */}
+        {r?.status === "waiting" && !r.pending && (
+          <p className="turn-stopped">{t("chat.runWaits")}</p>
+        )}
         {r && <Notices t={t} result={r} />}
         {r?.status === "stopped" &&
           r.error &&

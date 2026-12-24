@@ -30,9 +30,10 @@ import {
   VALUE_ACTIONS,
 } from "@boni/views";
 import type { AgentHost } from "./agent.ts";
+import { isRowOf } from "./automations/collections.ts";
 import { heldNow, heldWords, passLabel } from "./automations/controls.ts";
 import { startEvent } from "./automations/pageEvents.ts";
-import { isRowOf, type Startable, startableOf } from "./automations/pages.ts";
+import { type Startable, startableOf } from "./automations/pages.ts";
 import { type RunHand, startRun } from "./automations/runs.ts";
 import { getPage, type Page } from "./pages.ts";
 import { withTouched } from "./runInfo.ts";

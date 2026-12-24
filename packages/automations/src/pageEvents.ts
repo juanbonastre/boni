@@ -4,7 +4,8 @@
  * AI, or tells or asks people something starts only if he said so where he set it (`PageEvent.acts`). Read from the version
  * that runs, each time: a later version that begins to write is held to it too. It says yes for any step it does not know.
  */
-import { actionOf, readerStep, stepType } from "./catalogue.ts";
+import { CALL_TYPE } from "./calls.ts";
+import { actionOf, flowStep, readerStep, stepType } from "./catalogue.ts";
 import { AGENT_TYPE, CODE_TYPE } from "./code.ts";
 import type { Automation, Step } from "./format.ts";
 import { PAGE_ACTS } from "./pageActs.ts";
@@ -23,6 +24,9 @@ function ofStep(
   if (step.type === AGENT_TYPE || readerStep(step.type)) return writes ? ["writes", "ai"] : ["ai"];
   if (step.type === CODE_TYPE) return writes ? ["writes"] : [];
   if (step.type === NOTIFY_TYPE || step.type === ASK_TYPE) return ["tells"];
+  // What the other one does is not in this document: its word is asked as if it did all.
+  if (step.type === CALL_TYPE) return DOES_ALONE;
+  if (flowStep(step.type)) return [];
   // A step that acts on a page changes what is on the screen, never his data.
   if (Object.hasOwn(PAGE_ACTS, step.type) || step.type === REPLY_TYPE) return [];
   if (!stepType(step.type)) return ["writes", "ai"];

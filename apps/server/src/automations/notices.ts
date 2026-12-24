@@ -1,7 +1,7 @@
 /**
  * What a run tells when it ends (docs/automatizaciones.md AU-102, AU-167; decision 12 of §10). Only a real run that
- * started alone (`startedBy` `schedule` and not a retry: a retry is the owner's touch) tells anything; one his hand started
- * says it on its screen.
+ * started alone (`startedBy` `schedule` or `failure`, and not a retry: a retry is the owner's touch) tells anything; one his
+ * hand started says it on its screen, and one another automation called is told by that one's (AU-112).
  *
  * - **A failure** (failed, interrupted, or an hour that did not run) tells once per streak: it tells when the run
  *   before it that marks the streak (store's `streakMark`) ended well, ran another version, or there is none. It goes
@@ -67,6 +67,19 @@ export const NOTICE_REASONS: Record<StepFailureCode | CodeFailureCode, string> =
   stopped: "lo paró «Parar con error»",
   "run.limit": "llegó a un límite de la ejecución",
   other: "el paso falló",
+  "call.gone": "la automatización que llama ya no está",
+  "call.off": "la automatización que llama está apagada",
+  "call.closed": "la automatización que llama ya no deja que la inicien otras",
+  "call.chain": "las llamadas de una a otra se pasan de tres o vuelven al principio",
+  "call.fields": "la automatización que llama pide otros campos",
+  "call.many": "llamaría a otra demasiadas veces",
+  "call.failed": "la automatización que llama falló",
+  "call.cancelled": "la automatización que llama se canceló mientras esperaba",
+  "call.asks": "la automatización que llama se para a esperar, y una prueba no espera",
+  "wait.value": "no se sabe hasta cuándo esperar",
+  "wait.long": "esperaría más de 30 días",
+  "batch.size": "el tamaño de las tandas no vale",
+  "batch.waits": "algo esperaría dentro de «Por tandas»",
   "code.threw": "el código falló",
   "code.limit": "el código se pasó de un tope",
   "code.result": "el código no devuelve lo que el paso toma",
@@ -87,7 +100,8 @@ const FAILED = new Set(["failed", "interrupted", "missed"]);
 const NO_ROOM_OF: Readonly<Record<string, string | undefined>> = { [MAIL_FLOW]: NO_ROOM };
 
 /** A run that started alone, real and not a retry: the only one that tells (AU-102, AU-167). */
-const alone = (r: AutomationRunRow) => !r.test && r.startedBy === "schedule" && r.retryOf === null;
+const alone = (r: AutomationRunRow) =>
+  !r.test && (r.startedBy === "schedule" || r.startedBy === "failure") && r.retryOf === null;
 
 /** The automation's name as the list says it (its draft's), or its version's. */
 function nameOf(store: UserStore, r: AutomationRunRow, doc: { name: string } | null): string {
@@ -123,21 +137,34 @@ function said(c: RunCount): string {
 const listed = (parts: string[]) =>
   parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} y ${parts.at(-1)}`;
 
-/** The words of a failure (AU-102). */
-function failureText(store: UserStore, r: AutomationRunRow): string {
+/** Which automation failed, in which step and why, in the code's words: what «Falla una automatización» gives (AU-118). */
+export function failureOf(
+  store: UserStore,
+  r: AutomationRunRow,
+): { name: string; step: string | null; reason: string } {
   const doc = docOf(store, r);
   const name = nameOf(store, r, doc);
-  if (r.state === "missed") return `${name} no corrió a su hora: Boni estaba apagado.`;
-  const step = r.step ? doc?.steps.find((s) => s.id === r.step)?.name : undefined;
-  const at = step ? ` en «${step}»` : "";
-  if (r.state === "interrupted") return `${name} se cortó${at}: Boni se apagó mientras corría.`;
+  if (r.state === "missed")
+    return { name, step: null, reason: "no corrió a su hora: Boni estaba apagado" };
+  const step = (r.step && doc?.steps.find((s) => s.id === r.step)?.name) || null;
+  if (r.state === "interrupted")
+    return { name, step, reason: "se cortó: Boni se apagó mientras corría" };
   let error: (StepError & { refused?: unknown }) | null = null;
   try {
     error = r.error ? JSON.parse(r.error) : null;
   } catch {
     error = null;
   }
-  return `${name} falló${at}: ${reasonOf(error)}.`;
+  return { name, step, reason: reasonOf(error) };
+}
+
+/** The words of a failure (AU-102). */
+function failureText(store: UserStore, r: AutomationRunRow): string {
+  const { name, step, reason } = failureOf(store, r);
+  if (r.state === "missed") return `${name} ${reason}.`;
+  const at = step ? ` en «${step}»` : "";
+  if (r.state === "interrupted") return `${name} se cortó${at}: Boni se apagó mientras corría.`;
+  return `${name} falló${at}: ${reason}.`;
 }
 
 /** What a run that ended tells, if anything: read from what the store kept of it. */
