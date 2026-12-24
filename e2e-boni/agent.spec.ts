@@ -1173,7 +1173,12 @@ test("a mail of a reply opens in a window of its own in the desktop app, and pro
     agent: {
       "POST api/agent/turn": [TEXT_REPLY],
       "GET api/agent/proposals": [PROPOSALS],
-      "POST api/mail/propose": [{ proposals: 2 }, { proposals: 0, already: 2 }, { proposals: 1 }],
+      "POST api/mail/propose": [
+        { proposals: 2 },
+        { proposals: 0, already: 2 },
+        { proposals: 1 },
+        { proposals: 0, already: 0, decided: 0, asks: 1 },
+      ],
     },
     mail: true,
     peek: true,
@@ -1199,6 +1204,9 @@ test("a mail of a reply opens in a window of its own in the desktop app, and pro
     'POST api/mail/propose {"id":"m1"}',
     'POST api/mail/propose {"id":"m1","again":true}',
   ]);
+  // A doubt about where it goes is a question of the inbox: never said as nothing found (task 253).
+  await list.getByRole("button", { name: "Proponer tarea" }).click();
+  await expect(page.locator(".toast")).toContainText("Una pregunta en la Bandeja");
 });
 
 test("a turn in the owner's words: each step says what it does, on what and what it found; numbers to compare are a chart", async ({

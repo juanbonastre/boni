@@ -119,7 +119,7 @@ export interface HealthHost {
   listening(account: number): boolean;
   emit(account: number, event: string, data: unknown): void;
   /** The account's phones; false when there are some and none could be reached now. */
-  readonly pushNotice: ((account: number, text: string) => unknown) | null;
+  readonly pushNotice: ((account: number, text: string, more?: { again?: true }) => unknown) | null;
 }
 
 const AT = "health";
@@ -408,7 +408,7 @@ export class Health {
         this.host.emit(account, "notify", { text, integrity: "own" });
       }
       if (!o.phone || o.next > now) continue;
-      const sent = this.host.pushNotice?.(account, text);
+      const sent = this.host.pushNotice?.(account, text, { again: true });
       if (!(sent instanceof Promise)) {
         o.phone = false;
         heard("phone");
