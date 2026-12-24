@@ -20,6 +20,18 @@ class LauncherTest {
     }
 
     @Test
+    fun aNoticeOpensItsRunWhichIsNeverALaunchersEntry() {
+        val run = About("a_01jx8p3k5m", "7a2cb856-3581").screen
+        assertEquals("run:a_01jx8p3k5m:7a2cb856-3581", run)
+        assertTrue(Launcher.opens(run))
+        assertFalse(Launcher.valid(run))
+        assertTrue(Launcher.opens("chart:monthly-spending"))
+        assertFalse(Launcher.opens("run:a_1"))
+        assertFalse(Launcher.opens("run:<b>x</b>:r_1"))
+        assertFalse(Launcher.opens("settings"))
+    }
+
+    @Test
     fun idsRoundTrip() {
         assertEquals("boni:chart:eating-out", Launcher.idOf("chart:eating-out"))
         assertEquals("chart:eating-out", Launcher.targetOf("boni:chart:eating-out"))

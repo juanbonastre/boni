@@ -194,11 +194,11 @@ class MainActivity : ComponentActivity() {
 
     fun takeLaunch(): String? = pendingLaunch.also { pendingLaunch = null }
 
-    /** A home-screen shortcut's target, or a link's (Boni Calendar's «Abrir en Boni»: `boni://note?id=`). */
+    /** A home-screen shortcut's target, a notice's run, or a link's (Boni Calendar's «Abrir en Boni»: `boni://note?id=`). */
     private fun Intent.launchTarget(): String? =
-        getStringExtra(Launcher.EXTRA_TARGET)?.takeIf { Launcher.valid(it) } ?: Links.target(dataString)
+        getStringExtra(Launcher.EXTRA_TARGET)?.takeIf { Launcher.opens(it) } ?: Links.target(dataString)
 
-    /** A home-screen shortcut tapped, or a link followed, while the app was running: the page opens it. */
+    /** A home-screen shortcut or a notice tapped, or a link followed, while the app was running: the page opens it. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val target = intent.launchTarget() ?: return

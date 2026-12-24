@@ -8,6 +8,18 @@
     <string name="widget_pick_title">Elige una gráfica</string>
     <string name="widget_no_charts">Abre Boni y entra con tu usuario: aquí saldrán tus gráficas.</string>
     <string name="notices_channel">Avisos</string>
+    <!-- A question answered from its notice (task 148). -->
+    <string name="notice_outside">Viene de fuera</string>
+    <string name="answer_yes">Sí</string>
+    <string name="answer_no">No</string>
+    <string name="answer_sending">Enviando «%1$s»…</string>
+    <string name="answer_sent">Respondido: «%1$s»</string>
+    <string name="answer_gone">Pregunta cerrada</string>
+    <string name="answer_personal">Solo desde un dispositivo personal</string>
+    <string name="answer_signed_out">Sin enviar: toca para entrar en Boni</string>
+    <string name="answer_unreached">Boni no contesta: vuelve a tocar tu respuesta</string>
+    <string name="answer_refused">No se pudo responder: toca para abrirla</string>
+    <string name="answer_locked">Desbloquea el móvil para responder</string>
     <string name="sending_channel">Envíos</string>
     <string name="sending">Enviando lo guardado…</string>
     <string name="chat_widget_label">Conversación</string>

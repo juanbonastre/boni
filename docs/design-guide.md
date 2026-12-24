@@ -667,7 +667,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   for notifies, at most ten an hour (the server stops there), and NN/g's warning that interruptions cost attention.
   - **Android:** channel «Avisos» (high importance, it shows over the screen), the bell as its small icon, no title
     (the system's header already says «Boni»), the text as it came on one line and whole when expanded, its time; a
-    tap opens Boni. The permission is asked once (Android 13 and later), the first time the app opens with a session.
+    tap opens the run it is about, over whatever was open (a form half typed asks before it goes; Back returns), or
+    Boni. **A question** (AU-247, task 148) has the automation that asks as its title and, when one line holds their
+    words whole, a button per answer: «Sí» and «No», or up to three options. The system asks to unlock the phone before
+    a button counts. Touched, the buttons go and a line under the question says «Enviando «Sí»…», then «Respondido:
+    «Sí»», and the notice leaves by itself; if Boni does not answer, it sounds again, says so and has its buttons back;
+    one closed meanwhile says «Pregunta cerrada». With more options, a text or several questions there are no buttons:
+    a tap opens the run to answer there. «Viene de fuera» in its header when something of it did. The permission is asked once (Android 13 and later), the first time the app opens with a session.
   - **Desktop:** while Boni runs, its window open or only in the tray, «Boni» as the title and the text; a click opens
     the main window. Nothing inside the app: a notice is not a toast.
   - **The text is text:** at most 500 characters (the server cuts it), never bold or a link (on Linux its markup shows
@@ -1940,7 +1946,7 @@ AU-222). Who answers it or puts it away is what the server
   A run that asked (F14d P3b, AU-193) says where its proposal is in its bar, muted: «Pendiente en la Bandeja · Ver en
   la Bandeja» (which opens the proposal), «Propuesta aceptada», «Propuesta rechazada», or «Caducada · Ejecutar otra
   vez» (which runs it again, from a personal device). A notice of a run that failed alone opens that run here when
-  pressed: in the app by the screen `run:<automation>:<run>`, on the desktop by the system notification (AU-102); a
+  pressed: in the app by the screen `run:<automation>:<run>`, on the desktop and the phone by the system notification (AU-102); a
   run that is not there opens nothing.
 - **The proposal of a run** (F14d P3b, `RunProposalCard.tsx`, from `InboxCards.tsx`; AU-193, AU-170). In the
   Bandeja, the same card as every proposal, painted by code from the server's `view.run`, every value as plain text
@@ -2168,7 +2174,7 @@ AU-222). Who answers it or puts it away is what the server
   laid in the flow (no shadow, no higher than a third of the screen, scrolling inside): each step's name with «hasta
   …», each question with its control, «Enviar» and «Sin respuesta»; an answered one says «Respondida» in `--muted`;
   a run this device may not answer shows the questions with «Solo desde un dispositivo personal» and no buttons. One
-  answered elsewhere says «Pregunta cerrada» in a toast. The desktop's notification of a question opens that run.
+  answered elsewhere says «Pregunta cerrada» in a toast. The notification of a question opens that run, and on the phone it can be answered there (task 148); a form half typed stays beside it on the desktop.
 - **What Boni learns of a cell, on screen** (F15 P2 part B, `LearningCard.tsx`, `connections.ts` `learnedWords`;
   AU-208 to AU-210): under a published cell of an «Agente»'s connections table, after «lo usa», its count from 5
   decisions on, in the same 12 px `--muted`: «18 de 20 aceptadas» with «Preguntar», «12 de 12 sin deshacer» with

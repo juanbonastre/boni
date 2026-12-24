@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { fakePlanner, type ModelProvider, type ModelRequest, ProviderError } from "@boni/agent";
 import {
+  type AskRecord,
   type Automation,
   type Box,
   type Cell,
@@ -77,6 +78,7 @@ import {
   mayAnswer,
   mayDismissNotice,
   NOTICE_CARD_DAYS,
+  noticeAsk,
   noticeCardId,
   noticePlace,
 } from "./waits.ts";
@@ -1520,7 +1522,11 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
     });
     try {
       const pushed: string[] = [];
-      host.pushNotice = (_account, text) => pushed.push(text);
+      const mores: unknown[] = [];
+      host.pushNotice = (_account, text, more) => {
+        pushed.push(text);
+        mores.push(more);
+      };
       const events: { event: string; data: unknown }[] = [];
       host.subscribe(1, (event, data) => events.push({ event, data }));
       const s = host.store(1);
@@ -1557,6 +1563,10 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
       );
       // «Dónde» of the question's notification: «Otra» goes to the app only.
       expect(pushed).toEqual(["¿Una?"]);
+      // The phone's opens the run and can be answered there: the step, the question's place and who asks (task 148).
+      expect(mores).toEqual([
+        { about, ask: { step: a.step("Una"), i: 0, from: expect.stringMatching(/./) } },
+      ]);
       // A card only for the one with «Bandeja» in its «Por dónde».
       expect(s.journal.request(askCardId(w.id, a.step("Una"), 0))).toBeFalsy();
       const card = askCardId(w.id, a.step("Otra"), 0);
@@ -1609,6 +1619,54 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
     } finally {
       host.close();
     }
+  });
+
+  it("AU-247 · the phone's notice of a question has buttons only for «Sí o no» or up to three options, whole and told apart, of one question said whole; anything else only opens its run (task 148)", () => {
+    const own = label("own", "personal", []);
+    const outer = label("external", "personal", []);
+    const opt = (value: string, text?: string, l = own) => ({
+      value,
+      label: l,
+      ...(text ? { text } : {}),
+    });
+    const of = (more: Partial<AskRecord>, options?: ReturnType<typeof opt>[], text = "¿Cuál?") =>
+      noticeAsk(
+        "s_1",
+        {
+          answer: "one",
+          mode: "all",
+          until: 1,
+          questions: [{ text, label: own, ...(options ? { options } : {}) }],
+          ...more,
+        },
+        "Revisar facturas",
+      );
+    const base = { step: "s_1", i: 0, from: "Revisar facturas" };
+    expect(of({ answer: "yesNo" })).toEqual(base);
+    expect(of({ answer: "yesNo", personal: true })).toEqual({ ...base, personal: true });
+    expect(of({}, [opt("Casa"), opt("Trabajo"), opt("Otra")])).toEqual({
+      ...base,
+      options: ["Casa", "Trabajo", "Otra"],
+    });
+    // «Una fila de…»: its title, never its id. What came from outside says so.
+    expect(of({ answer: "row" }, [opt("e_1", "Rayuela"), opt("e_2", "Ficciones", outer)])).toEqual({
+      ...base,
+      options: ["Rayuela", "Ficciones"],
+      outside: true,
+    });
+    const none = [
+      of({}, []),
+      of({}, [opt("1"), opt("2"), opt("3"), opt("4")]),
+      // Cut on a button, or the same words twice: he would not know what he answers.
+      of({}, [opt("Pagarlo con la cuenta de casa"), opt("Dejarlo para mañana")]),
+      of({ answer: "row" }, [opt("e_1", "Rayuela"), opt("e_2", "Rayuela")]),
+      of({}, [opt("Sí\nNo"), opt("No")]),
+      of({ answer: "yesNo" }, undefined, "x".repeat(301)),
+      of({ answer: "several" }, [opt("Casa")]),
+      of({ answer: "text" }),
+      of({ answer: "yesNo", questions: [1, 2].map(() => ({ text: "¿Sí?", label: own })) }),
+    ];
+    expect(none).toEqual(none.map(() => null));
   });
 
   it("AU-203 AU-201 AU-202 · «Probar» that reaches a «Preguntar» waits in its own panel, never in the Bandeja: its question comes with the step's test, its answer goes on from what waited, and «Avisaría…» and the reply come with the test", async () => {

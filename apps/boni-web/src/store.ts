@@ -1403,25 +1403,37 @@ export function navigate(screen: string) {
     const spec = get().chartSpecs.find((c) => c.id === screen.slice(5));
     if (spec) openEditor(spec);
   } else if (RUN_SCREEN.test(screen)) {
-    // The notice of a run (AU-102): that run, open in its automation's «Ejecuciones».
+    // The notice of a run (AU-102): that run, open in its automation's «Ejecuciones», on the phone in «Páginas».
     const [, automation, run] = screen.split(":");
-    set({ panel: null });
-    showAutomation(automation as string, { run });
+    clearForOutside();
+    closeTrash();
+    // A form with something typed in it stays, asking on the phone (`clearForOutside`).
+    const open = () => set({ view: automationView(automation as string, { run }) });
+    if (onPhone()) void inPages(open);
+    else open();
   } else showStart();
 }
-/** `run:<automation>:<run>`: what the desktop's notice of a run asks to show (notices.cjs, AU-102). */
+/** `run:<automation>:<run>`: what a notice of a run asks to show (notices.cjs, Notices.kt; AU-102, AU-247). */
 const RUN_SCREEN = /^run:[A-Za-z0-9_-]{1,80}:[A-Za-z0-9_-]{1,80}$/;
 
 /**
- * Boni's circle and widget on the phone (task 115, F9): the conversation, the last one, over whatever was open, as the
- * desktop's circle opens it over the screen. What was typed is never dropped: a record's text is sent first, and a
- * panel with something typed in it asks before it goes.
+ * What is over the screen goes, for something asked from outside the app to be seen. What was typed is never dropped: a
+ * record's text is sent first, and a panel with something typed in it asks before it goes on the phone, where it covers
+ * the screen; on the computer it stays, beside what was asked for.
  */
-function openChatFromOutside() {
+function clearForOutside() {
   void flushRowBody();
   openSettings(false);
   set({ chatList: false, findOpen: false });
-  if (get().panel) dismissPanel();
+  if (get().panel && (onPhone() || !get().panelEdited)) dismissPanel();
+}
+
+/**
+ * Boni's circle and widget on the phone (task 115, F9): the conversation, the last one, over whatever was open, as the
+ * desktop's circle opens it over the screen.
+ */
+function openChatFromOutside() {
+  clearForOutside();
   showTab("boni");
 }
 
@@ -6086,24 +6098,23 @@ export const showAllPages = () => {
 export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
 /** One flow on a page of its own, in its editor. */
 export const showFlow = (id: string) => set({ view: { kind: "flows", flow: id }, panel: null });
-/** An automation of the new format in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
 let runStarts = 0;
+/** An automation's screen, on its «Ejecuciones» with `runs`. */
+const automationView = (id: string | null, runs?: { run?: string; start?: boolean }): View => ({
+  kind: "flows",
+  automation: id,
+  ...(runs
+    ? {
+        runs: {
+          ...(runs.run ? { run: runs.run } : {}),
+          ...(runs.start ? { start: ++runStarts } : {}),
+        },
+      }
+    : {}),
+});
+/** An automation of the new format in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
 export const showAutomation = (id: string | null, runs?: { run?: string; start?: boolean }) =>
-  set({
-    view: {
-      kind: "flows",
-      automation: id,
-      ...(runs
-        ? {
-            runs: {
-              ...(runs.run ? { run: runs.run } : {}),
-              ...(runs.start ? { start: ++runStarts } : {}),
-            },
-          }
-        : {}),
-    },
-    panel: null,
-  });
+  set({ view: automationView(id, runs), panel: null });
 let mapAsks = 0;
 /**
  * «Ver en el mapa» of a row: a flow's row its flow, a row of «Mis datos» what it is (Boni's own records are on no

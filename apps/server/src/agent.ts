@@ -72,6 +72,7 @@ import {
   askPlace,
   mayAnswer,
   mayDismissNotice,
+  type NoticeMore,
   noticePlace,
   noticeText,
   onPeople,
@@ -383,7 +384,11 @@ export class AgentHost {
             integrity: n.label.integrity,
             ...(about ? { about } : {}),
           });
-        if (n.where !== "desktop") this.pushNotice?.(account, text);
+        if (n.where !== "desktop")
+          this.pushNotice?.(account, text, {
+            ...(about ? { about } : {}),
+            ...(about && e.ask ? { ask: e.ask } : {}),
+          });
       });
       // A run of an automation still marked as running when its store is first opened was cut by a restart: it is
       // closed as interrupted and never run again (AU-190, decision 12). No run of this process can be in it yet.
@@ -781,10 +786,11 @@ export class AgentHost {
   }
 
   /**
-   * How a notice reaches the account's devices that are not connected now (UnifiedPush, reminders.ts; task 62). A
-   * promise of false when it has some and none took it.
+   * How a notice reaches the account's devices that are not connected now (UnifiedPush, reminders.ts; task 62), with
+   * the run it opens there and the question it can answer (`NoticeMore`). A promise of false when it has some and none
+   * took it.
    */
-  pushNotice: ((account: number, text: string) => unknown) | null = null;
+  pushNotice: ((account: number, text: string, more?: NoticeMore) => unknown) | null = null;
   /** What of Boni's own stopped working, told once, and its return (health.ts, task 208). */
   readonly health = new Health(this);
   /**
@@ -796,11 +802,11 @@ export class AgentHost {
     account: number,
     text: string,
     integrity: string,
-    /** The run it is about, so the app opens it (AU-102); the phone gets the text. */
+    /** The run it is about, so the app and the phone open it (AU-102). */
     about?: { automation: string; run: string },
   ): void {
     this.emit(account, "notify", { text, integrity, ...(about ? { about } : {}) });
-    this.pushNotice?.(account, text);
+    this.pushNotice?.(account, text, about && { about });
   }
 
   /** A turn about to run, watched from the device that gave `id`: what it does goes here as it happens. */

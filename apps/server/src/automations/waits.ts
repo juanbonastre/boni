@@ -27,6 +27,7 @@ import {
   askNotice,
   DAY_MS,
   type Execution,
+  NOTIFY_LIMITS,
   type Notice,
   type PeoplePort,
   StepFault,
@@ -41,7 +42,14 @@ import { noticeDecision } from "./policy.ts";
  * that the Bandeja has new cards (`asked`: questions or notices).
  */
 export type PeopleEvent =
-  | { kind: "notice"; automation: string; run: string | null; notice: Notice }
+  | {
+      kind: "notice";
+      automation: string;
+      run: string | null;
+      notice: Notice;
+      /** A question the phone's notice can answer with buttons (`noticeAsk`). */
+      ask?: NoticeAsk;
+    }
   | { kind: "asked"; automation: string; run: string };
 
 const channels = new WeakMap<UserStore, EventEmitter>();
@@ -109,10 +117,67 @@ export const noticeText = (n: Notice): string =>
       ? `y ${n.more} más`
       : n.text;
 
+/** What a run's notice says besides its text: the run it opens, and the question its buttons answer (AU-102, AU-247). */
+export interface NoticeMore {
+  about?: { automation: string; run: string };
+  ask?: NoticeAsk;
+}
+
+/** A question answered with buttons on the phone's notice itself (AU-247, task 148): what they say and where it points. */
+export interface NoticeAsk {
+  step: string;
+  i: number;
+  /** The options' words, in their order: an answer is one's place. Absent, «Sí o no» (the phone's own words). */
+  options?: string[];
+  /** The automation that asks, as its card says it. */
+  from: string;
+  /** Something of the question or its options came from outside: the notice says so, as the card's mark does. */
+  outside?: true;
+  /** «Solo desde un dispositivo personal» (decision 26 of §10): a device its step does not let answer gets no buttons. */
+  personal?: true;
+}
+
+/** An Android notice has room for three buttons, side by side: their words fit in one line together, or there are none. */
+export const NOTICE_BUTTONS = { options: 3, chars: 36, from: 80 } as const;
+
+/**
+ * The buttons of a «Preguntar»'s notice on the phone, or null, and then it only opens its run: for one question said
+ * whole, of «Sí o no» or with up to three options he can tell apart and read whole. Nothing is answered on words that
+ * the notice cuts.
+ */
+export function noticeAsk(step: string, ask: AskRecord, from: string): NoticeAsk | null {
+  const q = ask.questions[0];
+  if (!q || ask.questions.length > 1 || q.text.length > NOTIFY_LIMITS.chars) return null;
+  let options: string[] | undefined;
+  if (ask.answer === "one" || ask.answer === "row") {
+    options = (q.options ?? []).map((o) => (o.text ?? o.value).trim());
+    if (
+      !options.length ||
+      options.length > NOTICE_BUTTONS.options ||
+      new Set(options).size < options.length ||
+      options.some((o) => !o || /\p{C}/u.test(o)) ||
+      Array.from(options.join("")).length > NOTICE_BUTTONS.chars
+    )
+      return null;
+  } else if (ask.answer !== "yesNo") return null;
+  const outside = [q.label, ...(q.options ?? []).map((o) => o.label)].some(
+    (l) => l.integrity === "external",
+  );
+  return {
+    step,
+    i: 0,
+    ...(options ? { options } : {}),
+    from: Array.from(from).slice(0, NOTICE_BUTTONS.from).join(""),
+    ...(outside ? { outside: true as const } : {}),
+    ...(ask.personal ? { personal: true as const } : {}),
+  };
+}
+
 /**
  * A waiting run's notification of its questions (AU-247): one per run of each «Preguntar» with «Notificación» in its
- * «Por dónde», never again for the same step however often the run waits, and it opens the run. Marks each ask it
- * looked at (`notified`) in `e`, which the caller keeps after. Gives how many it told.
+ * «Por dónde», never again for the same step however often the run waits, and it opens the run; on the phone it can be
+ * answered there when its words fit (`noticeAsk`). `from`: the automation's name in the version that runs. Marks each
+ * ask it looked at (`notified`) in `e`, which the caller keeps after. Gives how many it told.
  */
 export function notifyAsks(
   store: UserStore,
@@ -120,6 +185,7 @@ export function notifyAsks(
   run: string,
   e: Execution,
   own: Label,
+  from: string,
 ): number {
   let n = 0;
   for (const [step, ask] of waitingAsks(e)) {
@@ -128,7 +194,14 @@ export function notifyAsks(
     const notice = askNotice(id, step, ask, own);
     // As a notice, it passes through the policy as a call with no recipient; refused, nothing is told.
     if (!notice || noticeDecision(notice, own).kind !== "allow") continue;
-    tellPeople(store, { kind: "notice", automation: id, run, notice });
+    const buttons = noticeAsk(step, ask, from);
+    tellPeople(store, {
+      kind: "notice",
+      automation: id,
+      run,
+      notice,
+      ...(buttons ? { ask: buttons } : {}),
+    });
     n++;
   }
   return n;

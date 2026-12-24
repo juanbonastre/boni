@@ -2,7 +2,7 @@ import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
 import { ALL_DONE, arrow, step, TESTED, testOf, withRuns } from "./automation-data.ts";
-import { openApp, recorded } from "./fixtures.ts";
+import { emit, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The AI steps in the editor (docs/automatizaciones.md §5.5, §5.6, §5.10 and §5.15, phase F15): the «Agente» view
@@ -1568,6 +1568,131 @@ test.describe("a «Responder» on the phone (AU-222)", () => {
       expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390);
     }
   });
+});
+
+/** An automation that waits for a yes or no, asked in its run `r_01jespera`. */
+const NOTICED = "a_01jx8x0t2v4x6z8b0d2f4h6p01";
+function asking(answered = false) {
+  const now = Date.now();
+  return {
+    ...archiving(NOTICED, { steps: {} }),
+    published: { versions: 1 },
+    runs: [
+      {
+        id: "r_01jespera",
+        at: now - HOUR / 2,
+        version: 1,
+        state: "waiting",
+        until: now + 20 * HOUR,
+        steps: {
+          s_inicio: { state: "done", in: {}, out: { main: 1 }, ms: 5 },
+          [ASK_ID]: { state: "waiting", in: { main: 1 }, out: {}, ms: 10 },
+        },
+        asks: [
+          {
+            step: ASK_ID,
+            answer: "yesNo",
+            until: now + 20 * HOUR,
+            mayAnswer: true,
+            questions: [{ text: "¿Archivo los leídos?", options: [], answered }],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+test.describe("a question's notice touched on the phone (AU-247, task 148)", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("AU-102 · AU-247 · it opens its run, to be answered there, from wherever the app was: from Inicio, over the settings, and under a form half typed, which asks before it goes", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const a = asking();
+    await openApp(page, "/?still", { automations: [a as never], agent: BEFORE() });
+    const inicio = page.locator(".m-large h1");
+    await expect(inicio).toHaveText("Inicio");
+    // What the notice's touch asks the page for (Notices.kt, MainActivity.kt).
+    const touched = () => emit(page, { type: "navigate", screen: `run:${NOTICED}:r_01jespera` });
+    const question = page.locator(".auto-run-asks .auto-ask-question");
+    const back = page.locator(".m-top").getByRole("button", { name: "Atrás" });
+    await touched();
+    await expect(question.locator(".auto-ask-text")).toHaveText("¿Archivo los leídos?");
+    await expect(question.locator(".auto-ask-text")).toBeInViewport();
+    await expect(question.getByRole("button", { name: "Sí", exact: true })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    // Back is where he was.
+    await back.tap();
+    await expect(inicio).toHaveText("Inicio");
+
+    await emit(page, { type: "navigate", screen: "settings" });
+    const settings = page.getByRole("dialog", { name: "Ajustes" });
+    await expect(settings).toBeVisible();
+    await touched();
+    await expect(settings).toHaveCount(0);
+    await expect(question).toBeVisible();
+    await back.tap();
+
+    await page.locator(".m-fab").tap();
+    await page.locator(".m-capture").tap();
+    const amount = page.locator(".m-sheet .form input").first();
+    await amount.pressSequentially("12", { delay: 60 });
+    await touched();
+    await expect(page.getByText("¿Descartar lo que has escrito?")).toBeVisible();
+    await page.getByRole("button", { name: "Seguir editando" }).tap();
+    await expect(amount).toHaveValue("12");
+    await touched();
+    await page.getByRole("menuitem", { name: "Descartar" }).tap();
+    await expect(amount).toHaveCount(0);
+    await question.getByRole("button", { name: "Sí", exact: true }).tap();
+    await question.getByRole("button", { name: "Enviar" }).tap();
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { __autoAnswer?: string[] }).__autoAnswer ?? []),
+      )
+      .toEqual([JSON.stringify({ run: "r_01jespera", step: ASK_ID, i: 0, answer: { yes: true } })]);
+  });
+
+  test("AU-247 · with no connection it says so and its run comes when Boni is back; one answered elsewhere meanwhile has nothing left to press", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", { automations: [asking(true) as never], agent: BEFORE() });
+    await expect(page.locator(".m-large h1")).toHaveText("Inicio");
+    const offline = (v: boolean) =>
+      page.evaluate((x) => {
+        (window as unknown as { __offline: boolean }).__offline = x;
+      }, v);
+    await offline(true);
+    await emit(page, { type: "navigate", screen: `run:${NOTICED}:r_01jespera` });
+    await expect(page.locator(".m-tab.on .m-tab-label")).toHaveText("Páginas");
+    await expect(page.getByText("Sin conexión").first()).toBeVisible();
+    await offline(false);
+    const asks = page.locator(".auto-run-asks");
+    await expect(asks.locator(".auto-ask-text")).toHaveText("¿Archivo los leídos?");
+    await expect(asks.getByRole("button", { name: "Sí", exact: true })).toHaveCount(0);
+    await expect(asks.getByRole("button", { name: "Enviar" })).toHaveCount(0);
+  });
+});
+
+test("AU-102 · the notice of a run pressed on the computer keeps a form half typed beside it (task 148)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { automations: [asking() as never], agent: BEFORE() });
+  const press = () => emit(page, { type: "navigate", screen: `run:${NOTICED}:r_01jespera` });
+  const question = page.locator(".auto-run-asks .auto-ask-text");
+  await page.locator(".doc-actions").getByRole("button", { name: "Apuntar gasto" }).click();
+  const amount = page.locator(".side-panel").getByLabel("Importe");
+  await amount.pressSequentially("12", { delay: 60 });
+  await press();
+  await expect(question).toHaveText("¿Archivo los leídos?");
+  await expect(amount).toHaveValue("12");
+  // Its own close button still closes it at once, as ever on the computer.
+  await page.locator(".side-panel").getByRole("button", { name: "Cerrar" }).click();
+  await expect(amount).toHaveCount(0);
+  await expect(question).toBeVisible();
 });
 
 test.describe("the AI steps of an automation (F15, P2)", () => {

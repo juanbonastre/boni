@@ -2039,7 +2039,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   ejecución; y un «Código» que escribió en su «Consola» la enseña entera dentro de su línea (las mismas líneas que
   la vista del paso, con «línea 3 · fila 2» y «y 340 líneas más»), como texto. Lo prueban `box.test.ts` (las
   lecturas de la prueba son las que guardó la ejecución), `runs.test.ts` y `automations-code.spec.ts` (AU-101).
-- **AU-102** (F14d, en parte) · Una ejecución que falla en segundo plano avisa una vez, con el paso y el motivo en
+- **AU-102** (F14d, hecho) · Una ejecución que falla en segundo plano avisa una vez, con el paso y el motivo en
   palabras, y el aviso lleva a ella.
   En la F14d: «en segundo plano» es la que empezó sola (AU-195); una que inició su mano falla en su pantalla, sin
   aviso. El aviso («Tarea de la mañana falló en «Crear una fila»: falta «Título»») lo escribe el código con el
@@ -2063,14 +2063,17 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   que acabó bien o falló sola (`streakMark` del almacén). El motivo es una frase sin parámetros por código de las
   listas cerradas (`NOTICE_REASONS`: «el código falló»), más corta que el ejemplo de arriba para que nada de una
   fila pase al aviso. Un fallo va por `AgentHost.notify` con la ejecución que lo dio (`about`): a la app (el
-  evento `notify`, que la app de escritorio enseña como aviso del sistema) y al móvil (`pushNotice`, solo el texto).
+  evento `notify`, que la app de escritorio enseña como aviso del sistema) y al móvil (`pushNotice`).
   Un reintento no avisa (`retryOf`).
   Hecho en P3b: tocar el aviso abre la ejecución en «Ejecuciones». En la app de escritorio, el aviso del sistema
   del evento `notify` lleva su `about` y abre `run:<automatización>:<ejecución>` (`notices.cjs`, `main.cjs`,
   `notices.test.cjs`); en la app, esa pantalla abre la automatización con esa ejecución elegida, y una que no está
-  no abre nada (`automations-publish.spec.ts`, AU-102). Lo que guardó sola no salta (decisión 17 del §10). Falta:
-  que tocarlo en el móvil abra la ejecución: el `pushNotice` del servidor lleva solo el texto; le falta llevar
-  `about`, que `NoticeRules` de Android lo lea y que `Notices.show` abra `run:<a>:<r>` con su `Launcher`.
+  no abre nada (`automations-publish.spec.ts`, AU-102). Lo que guardó sola no salta (decisión 17 del §10).
+  Hecho en la tarea 148: en el móvil también. El aviso que va cifrado al teléfono lleva su `about` (`Push.notice`),
+  la app lo lee y tocarlo abre `run:<automatización>:<ejecución>`, esté cerrada o abierta en otra pantalla, y Atrás
+  vuelve a donde estaba. El de un servidor de antes, sin `about`, abre Boni. La prueba: `scheduler.test.ts` («AU-102 ·
+  a run that started alone and failed notifies once…»), `NoticesTest.kt` y `LauncherTest.kt` de la app de Android,
+  `e2e-boni/android.spec.ts` y `e2e-boni/automations-ai.spec.ts` («AU-102 · AU-247 · it opens its run…»).
 - **AU-103** (F14d, hecho) · Se guardan enteras las últimas 100 ejecuciones o 30 días de cada automatización; de
   las anteriores, solo el resumen (A-29).
   En la F14d: la «o» de la regla se lee como lo que antes acabe, para que lo guardado entero tenga tope por
@@ -2710,10 +2713,29 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   `apps/server/src/automations/ai.test.ts` («AU-247 · a «Preguntar»'s question lives in its run…»),
   `apps/boni-web/src/automations/client.test.ts` («AU-247 · a waiting run's question is answered by its own path…»)
   y `e2e-boni/automations-ai.spec.ts` («AU-247 · A-15 · a waiting run's questions are answered from its run…»).
-  Falta: en el móvil, tocar la notificación abre la app pero no la ejecución (el aviso del móvil no lleva todavía su
-  `about`; hace falta leerlo en `Notices.kt` y un `PendingIntent` que abra la ejecución). En el escritorio el aviso lleva su `about`; que tocarlo abra la ejecución
-  no tiene todavía una prueba con la app (AU-203).
-  No se construye: abrir un chat desde la notificación ni botones de respuesta en la del móvil (tarea 148).
+  Hecho en la tarea 148, en el móvil: tocar la notificación abre la ejecución (AU-102), y una pregunta se contesta
+  **con botones en la propia notificación**. Los lleva una sola pregunta, dicha entera, de «Sí o no» o con hasta tres
+  opciones («Una opción» o «Una fila de…») distintas y que caben enteras en los botones (36 caracteres entre todas);
+  cualquier otra solo abre su ejecución, porque nada se contesta con palabras cortadas (`noticeAsk`, `waits.ts`). Dice
+  qué automatización pregunta y, si algo vino de fuera, «Viene de fuera», como su tarjeta. Para contestar el móvil
+  tiene que estar desbloqueado: desde Android 12 lo pide el sistema al tocar el botón; en uno anterior lo mira la app.
+  Contesta por la misma ruta y con la sesión de la app, así que las reglas son las de siempre; un dispositivo al que su
+  paso no deja contestar recibe el aviso sin botones. «Avisar» sigue sin respuesta.
+  Cuando falla:
+  - **Límites**: tres opciones y 36 caracteres; con más, sin botones. Diez avisos por hora (A-17).
+  - **Errores**: si Boni no contesta, el aviso suena otra vez, lo dice y vuelve a tener sus botones; la respuesta no se
+    guarda para después, cuando quizá ya contestó en otro sitio. Sin sesión lo dice, y tocarlo abre la app para entrar.
+  - **Conflicto**: contestada en otro sitio, caducada, cancelada o con su automatización eliminada, el aviso dice «Pregunta cerrada» y no cambia nada; un
+    segundo toque mientras se envía no manda otra.
+  - **Vacío**: una pregunta sin opciones no lleva botones.
+  - **Móvil**: es solo del móvil. Con un servidor de antes el aviso no trae la pregunta y abre Boni.
+  La prueba: `apps/server/src/reminders.test.ts` («AU-247 · a «Preguntar»'s notice carries the run it opens…»),
+  `ai.test.ts` («AU-247 · the phone's notice of a question has buttons only…»), `NoticesTest.kt` y
+  `e2e-boni/automations-ai.spec.ts` («AU-102 · AU-247 · it opens its run…»).
+  Falta: en el escritorio el aviso lleva su `about`; que tocarlo abra la ejecución no tiene todavía una prueba con la
+  app (AU-203). Y nada pinta todavía el aviso del móvil en una prueba: sus botones y que el sistema pida desbloquear se
+  sostienen en las reglas de `NoticesTest.kt`, sin verlos en un móvil. No se construye: abrir un chat desde la
+  notificación.
 - **AU-248** (F15, hecho) · «Avisar» y «Preguntar» son un paso con **Acción**, como «Colección» (decisión 29 del
   §10). «Avisar» cuenta y la ejecución sigue; «Preguntar» cuenta y espera, con «respuesta» y «sin respuesta». La
   primera vista enseña solo «Acción», el texto, «Por dónde» y, de «Preguntar», su respuesta (con sus opciones) y
@@ -5604,7 +5626,7 @@ un punto «hecho» o «en parte» sin una prueba que corra con su número en el 
 | **F14a** El motor | El formato, la validación, el motor de filas, las citas sencillas, el disparador «Disparado por el usuario» y los pasos de Datos, Transformar y Lógica, con sus pruebas. Sin pantalla | Nada en la app. Una automatización con solo esos pasos («Disparado por el usuario» → «Buscar gastos» → «Agrupar» por categoría → «Si» → «Crear una fila») corre en una prueba con 3.000 filas, dos veces igual, con sus tiempos medidos | en main |
 | **F14b** El lienzo | La sección «Automatizaciones», el lienzo, añadir un paso, la vista del paso, citar un campo arrastrándolo, «Probar» y «Probar paso», el borrador que se guarda solo, el sitio de las cajas | Crea «Buscar gastos» → «Filtrar» → «Si» arrastrando, abre cada paso, ve lo que entra y sale, y ningún paso le enseña más de siete cosas. Aún no se publica nada: sus flujos de hoy siguen corriendo como están | en main |
 | **F14c** JavaScript | JavaScript en las expresiones, «Código», conexiones con sus límites, «Consola»; el código que guarda por su conexión, con su análisis (decidido el 2026-11-16) | Escribe el código del §5.4, lo prueba y ve su `console.log`; citar una colección sin conectar le dice cómo arreglarlo; un código que guarda lo dice en su tarjeta y en su conexión, «Probar» enseña lo que guardaría, y sin permiso le dice cómo arreglarlo | en main |
-| **F14d** Publicar | Publicar y versiones, encender y «Ejecutar», «Ejecuciones», «Fijar», «Programada», los ajustes y topes de la automatización, la regla de segundo plano para lo que no es de modelo | Publica una programada que crea una fila cada mañana, la ve en «Ejecuciones» y la deshace desde ahí. Desde la F14c: «Publicar» dice lo que cada «Código» puede cambiar antes de que corra solo, y lo que pide con «Preguntar» llega a la Bandeja como una propuesta (AU-174, AU-182). Desde el 2026-11-16: lo que no pregunta (AU-186, que cambia la fila P5 para una automatización), «Eliminar filas» con «Sí» (AU-187), un «Sí» solo de su mano (AU-188) y «sin preguntar» en «Lo que podrá hacer» (AU-189). Desde su diseño (tarea 128): quién inicia una ejecución y con qué origen (AU-195), la propuesta de una ejecución (AU-193), el interruptor (AU-194), una eliminada se recupera (AU-191), una interrumpida no se repite sola (AU-190) y cambiar el nombre de una colección no rompe lo publicado (AU-192). Desde la decisión 11 (2026-11-16): quién la inicia no cambia lo que guarda, y con «Sí» guarda también lo que viene de fuera, con su etiqueta (AU-186, AU-167, AU-195, AU-170) Salvo, en la cola (la revisión de la fase, P3b-2): con el límite subido, 3.000 filas en una transacción y su deshacer (AU-17, AU-18, tarea 137); que el aviso del teléfono abra su ejecución (AU-102) | en main |
+| **F14d** Publicar | Publicar y versiones, encender y «Ejecutar», «Ejecuciones», «Fijar», «Programada», los ajustes y topes de la automatización, la regla de segundo plano para lo que no es de modelo | Publica una programada que crea una fila cada mañana, la ve en «Ejecuciones» y la deshace desde ahí. Desde la F14c: «Publicar» dice lo que cada «Código» puede cambiar antes de que corra solo, y lo que pide con «Preguntar» llega a la Bandeja como una propuesta (AU-174, AU-182). Desde el 2026-11-16: lo que no pregunta (AU-186, que cambia la fila P5 para una automatización), «Eliminar filas» con «Sí» (AU-187), un «Sí» solo de su mano (AU-188) y «sin preguntar» en «Lo que podrá hacer» (AU-189). Desde su diseño (tarea 128): quién inicia una ejecución y con qué origen (AU-195), la propuesta de una ejecución (AU-193), el interruptor (AU-194), una eliminada se recupera (AU-191), una interrumpida no se repite sola (AU-190) y cambiar el nombre de una colección no rompe lo publicado (AU-192). Desde la decisión 11 (2026-11-16): quién la inicia no cambia lo que guarda, y con «Sí» guarda también lo que viene de fuera, con su etiqueta (AU-186, AU-167, AU-195, AU-170) Salvo, en la cola (la revisión de la fase, P3b-2): con el límite subido, 3.000 filas en una transacción y su deshacer (AU-17, AU-18, tarea 137) | en main |
 | **F15** La IA | «Agente» con conexiones y límites, los otros pasos de IA, «Preguntar», «Avisar», «Responder» | Monta el «Analista» del ejemplo: lee Gastos y Categorías, propone una nota; quitarle «Leer» de Gastos hace que diga que no puede; ve cada lectura en el registro. Desde la F14c: el código dentro de un paso de IA («Las hace este código», «Herramientas de código»: AU-51, AU-58) tiene los mismos permisos y el mismo análisis que un «Código» (AU-176, AU-183); los límites de cada acción (AU-48) valen para los dos. Desde el 2026-11-16: la tabla del «Agente» es la de «Código», y eliminar también puede ser «Sí» (AU-41, AU-186); el dueño lo limita con las celdas, los límites de la conexión y los de cada acción. La F15 abre con el diseño de lo que Boni aprende de sus respuestas, fuera de las automatizaciones (decisión 10 del §10). Desde su diseño (tarea 129): lo que guarda un paso de IA es la tabla de AU-204, y un «Agente» con «Sí» guarda también lo que modifica o elimina con algo de fuera, dentro de su conexión y de «Como mucho» (decisión 16); la conexión de un paso de IA la comprueba también la política (AU-205), con la prueba de la tarea 144; las llamadas a modelos se cuentan (AU-206); un «Preguntar» espera en la Bandeja sin parar las ejecuciones siguientes (AU-203); y lo que Boni aprende es el §5.15: cuenta, sugiere y vuelve a preguntar, y nunca pone un «Sí». Revisión de la fase (2026-12-04, tarea 129; `docs/agents/conformance.md`): lo que le falta a cada regla «en parte» lo dice su punto; el criterio espera la prueba del «Analista» en la app de escritorio | en curso |
 | **F16** Lo de antes | Sus flujos y los de Boni convertidos; el chat de página como automatización; el editor y el motor viejos, fuera; el MCP | «Leer correo» abre en el lienzo nuevo con sus piezas y sigue leyendo el correo igual; no queda ningún «formato anterior». Desde su diseño (tarea 130): cada cosa del lenguaje de planes tiene su paso (AU-223) y convertida hace lo mismo (AU-224); la conversión pasa una vez, se ve en un aviso con «Lo que cambia» y se vuelve atrás por automatización mientras el motor de antes existe (AU-225); lo que escribía un flujo nace en «Preguntar» (AU-230, decisión 13); las cuatro de Boni son automatizaciones «De: Boni» con sus piezas como pasos (AU-127, AU-221); el correo se rehace como una automatización que se lee y se cambia paso a paso (§5.17, AU-249 a AU-255); el turno corre en el motor nuevo con las mismas decisiones (AU-143); el motor y el editor de antes se quitan los últimos (AU-228, AU-152); y el revisor que necesita un modelo entra aquí (AU-211). Revisión de la fase (2026-12-03, tarea 130; `docs/agents/conformance.md`): el criterio aún no se cumple. Hay 8 de 27 puntos hechos; AU-137 vuelve a «en parte» (su prueba en la app es `test.fixme`) y AU-254 pasa a «hecho». Queda, en la cola: AU-152, el motor y el editor de antes, cuando el dueño diga que las convertidas valen, y con él «ningún formato anterior»; los planes de turno que siguen en el motor de antes (AU-143, tarea 184); la tarjeta en la conversación del asistente (AU-222, con AU-142); un ejemplo o filas para un «Agente» (AU-211); la versión nueva de Boni para las dibujadas (AU-221, hecha después en el PR del correo de la tarea 187); `trustedAuthserv`, sin el que «Solo conocidos» nunca es cierto (AU-250, hecho después en ese PR: «Autenticación» en Ajustes › Correo); la diferencial entera (AU-224); `zip`, `chooses` y `checkFlow` (AU-223); `flow_drafts` (AU-225); y lo que dice cada punto en su «Revisión de la fase». Desde el diseño de la tarea 184 (2026-12-04, §5.18): lo que falta para que todo turno corra en el motor nuevo son AU-256 a AU-266, en seis PR, y AU-152 no empieza hasta que se cumple AU-266. El dueño decide qué vale entre AU-150 y AU-225/AU-228 para lo que no se puede convertir | en curso |
 | **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página | pendiente |
@@ -6153,8 +6175,8 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
       `mayAnswer`), desde su tarjeta si «Por dónde» tiene «Bandeja», o desde la notificación, que abre la
       ejecución. La notificación de una pregunta es una por ejecución del paso: la pregunta, o cuántas son si son
       varias, en texto plano, recortada y con su etiqueta (AU-247). Quién contesta sigue la decisión 26.
-    - No se construye todavía: abrir un chat desde la notificación, ni botones de respuesta en la notificación del
-      móvil (tarea 148).
+    - No se construye todavía: abrir un chat desde la notificación. Los botones de respuesta en la del móvil se
+      hicieron en la tarea 148 (AU-247).
 
 30. **«Leer correo» deja de aceptar por su cuenta: lo decide el «Permiso» de «Crear en la elegida».** El diseño
     del correo de la F16 (tarea 130, §5.17) preguntó: «¿«Leer correo» deja de aceptar por su cuenta con «Aceptar
