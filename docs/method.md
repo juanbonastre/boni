@@ -76,6 +76,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-24 · project · docs/agents/calendar.md · a rule kept in another time zone says how many days apart the two are, and an hour October says twice is the first of the two (task 245)
 - 2026-12-24 · project · docs/agents/calendar.md · each window of Boni Calendar keeps a queue of its own on the device, and one that is gone leaves it to another (task 246, D-77)
 - 2026-12-24 · project · docs/agents/calendar.md · how a series goes on after a change made midway or without a connection (task 254)
+- 2026-12-24 · project · AGENTS.md · the map of the designs says that the first two phases of `docs/datos.md` are built (task 255)
 
 ## Last audit
 

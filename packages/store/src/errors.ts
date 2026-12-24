@@ -1,7 +1,7 @@
 // The store's one error, with a code the server turns into an HTTP status (its own module so files.ts and store.ts share it).
 
 export class StoreError extends Error {
-  code: "invalid" | "not-found" | "conflict" | "undo" | "locked" | "too-big";
+  code: "invalid" | "not-found" | "conflict" | "undo" | "locked" | "too-big" | "broken";
   /** A conflict's record: the one that changed since (an undo's, so the app can name it). */
   target?: string;
   constructor(code: StoreError["code"], message: string, target?: string) {

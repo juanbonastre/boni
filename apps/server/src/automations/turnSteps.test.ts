@@ -1157,9 +1157,15 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     same(by("tool")));
   it("AU-267 · AU-261 · a question by a property, by a file or with computed or repeated options leaves the same on both engines, labels and all", () =>
     same(by("op", (c) => !c.unsure)));
-  it("AU-261 · a rehearsal on the new engine runs the rest dry there, writes nothing, shows what it would do and calls no reader twice: the same as on the old one, labels and all", async () => {
-    await same(CASES.filter(rehearses));
-    // Said here too, whatever both engines do: at its card only what was before it is done, and what is read is read once.
+  // In two halves: each lives every case on both engines, and all of them at once is near a test's limit.
+  it.each(["one half", "the other"])(
+    "AU-261 · a rehearsal on the new engine runs the rest dry there, writes nothing, shows what it would do and calls no reader twice: the same as on the old one, labels and all (%s)",
+    async (half) => {
+      await same(CASES.filter(rehearses).filter((_, i) => (i % 2 === 0) === (half === "one half")));
+    },
+  );
+  it("AU-261 · at a rehearsal's card only what was before it is done, and what is read is read once, on both engines", async () => {
+    // Said by itself: the comparison above holds too if both engines did it wrong.
     const c = CASES.find((x) => x.name.startsWith("a rehearsal of writes")) as Case;
     for (const on of [false, true]) {
       const { all, reads } = await lived(c, on);

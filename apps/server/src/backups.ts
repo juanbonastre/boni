@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { wrappedKeysIn } from "@boni/identity";
 import { pruneBackupFiles, type UserStore, wrappedKeyProvider } from "@boni/store";
 import type { Db } from "./db.ts";
+import { beforeCopies } from "./fileMoves.ts";
 import { timed } from "./perf.ts";
 
 /**
@@ -54,7 +55,7 @@ export interface StoreBackups {
  * the account's own data key (AES-256-GCM, `restoreBackup` / `cli.ts restore` open them). Names:
  * user-<id>-<day>.db.sealed (the mirror-<id>-… copies of the retired Markdown mirror are no longer made). Its files on
  * disk go sealed into user-<id>-files/, each once: a copy adds only those the folder lacks, lists the ones it needs in
- * user-<id>-<day>.db.sealed.files, and a file no kept copy lists goes with the last copy that did (DT-04).
+ * user-<id>-<day>.db.sealed.files, and a file no kept copy lists, these or those made before a move (`fileMoves.ts`), goes with the last that did (DT-04).
  */
 export function backupStoresNow(
   db: Db,
@@ -78,7 +79,7 @@ export function backupStoresNow(
         `${file} (files: ${f.files}, ${f.added} new${f.missing ? `, ${f.missing} missing` : ""})`,
       );
     }
-    pruneBackupFiles(files, prune(dir, `user-${a}`, keep));
+    pruneBackupFiles(files, [...prune(dir, `user-${a}`, keep), ...beforeCopies(dir, a)]);
   }
   return made;
 }

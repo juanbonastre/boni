@@ -1,7 +1,7 @@
 # Datos: cómo guarda Boni lo que sabe
 
-**Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Nada construido: las fases D1 a D7
-están todas pendientes**, y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+**Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros) y D2
+(historial); D3 a D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
 medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
 guardar las observaciones»).
 
@@ -133,35 +133,53 @@ borrar su base y su carpeta.
 El estado actual se queda como está, entero, en `entities`. Cambia cómo se guarda lo que pasó:
 
 ```sql
-CREATE TABLE changes (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, run TEXT,
-                      device TEXT, undoes INTEGER);                    -- una cabecera por escritura
+-- la cabecera de cada escritura: `ops`, la de siempre (nº, cuándo, quién, ejecución, dispositivo, qué fue, qué deshace)
+CREATE TABLE changes (seq INTEGER PRIMARY KEY, version INTEGER, label INTEGER, gone INTEGER NOT NULL,
+                      digest TEXT, hash TEXT);                         -- lo que la cabecera no decía, y la cadena
 CREATE TABLE facts   (record TEXT NOT NULL, field TEXT NOT NULL, change INTEGER NOT NULL, kind INTEGER NOT NULL,
-                      value, label INTEGER NOT NULL,                   -- label: número en un diccionario
+                      label INTEGER, value TEXT,                       -- label: número en `fact_labels`; vacía en su colección
                       PRIMARY KEY (record, field, change)) WITHOUT ROWID;
+CREATE TABLE facts_base (record, field, change, label, value);         -- lo de antes que ningún hecho anterior dice
+CREATE TABLE prov    (entity, field, change, label);                   -- la última escritura de cada campo
+CREATE VIEW  field_prov AS …;                                          -- lo que todo el código lee, sobre `prov`
 ```
 
-`kind`: valor nuevo; empalmes de un texto; texto entero; alta, borrado o vuelta de un registro; cambio de esquema.
-El valor anterior de un campo es el de su hecho anterior (una búsqueda por la clave).
+`kind`: valor nuevo; texto entero; empalmes de un texto; solo cambió la etiqueta; lo encontrado al migrar (§6.2). El
+valor anterior de un campo es el de su hecho anterior (una búsqueda por la clave).
 
-- **DT-08** (D2, pendiente) · Cada escritura es una cabecera (número de orden, cuándo, quién, ejecución, dispositivo)
+**Dónde se aparta de lo que se propuso** (tarea 255): la cabecera es `ops`, que ya lo era, y no una tabla nueva: por
+ella buscan Deshacer, la actividad, los avisos y las ejecuciones, y rehacerlo todo no ahorraba un byte. Lo que se
+vacía son sus valores de antes y de después. El alta, el borrado y la vuelta de un registro se quedan como lo que son,
+el `kind` de su cabecera. Los cambios de una colección (sus columnas) y las notas de «Borrar para siempre» siguen
+enteros en `ops`: son pocos y pequeños. Las etiquetas de un registro se leen de una vista con el nombre de siempre.
+
+- **DT-08** (D2, hecho) · Cada escritura es una cabecera (número de orden, cuándo, quién, ejecución, dispositivo)
   y un hecho por cada campo que cambia de verdad. Un campo escrito con el valor que ya tenía no deja hecho.
-- **DT-09** (D2, pendiente) · Un cambio en un texto largo se guarda como empalmes (dónde, lo quitado, lo puesto): se
+- **DT-09** (D2, hecho) · Un cambio en un texto largo se guarda como empalmes (dónde, lo quitado, lo puesto): se
   puede aplicar hacia delante y hacia atrás sin leer nada más. Cada tantos empalmes, o cuando suman más que el texto,
   se guarda el texto entero. Cada hecho de texto lleva la huella del resultado. Las posiciones cuentan como cuenta
-  JavaScript y nunca parten un carácter (un emoji).
-- **DT-10** (D2, pendiente) · Leer un registro no recorre hechos: el estado actual está entero en `entities`. Rehacer
+  JavaScript y nunca parten un carácter (un emoji). Largo es desde 256 caracteres, y «tantos» son 24.
+- **DT-10** (D2, hecho) · Leer un registro no recorre hechos: el estado actual está entero en `entities`. Rehacer
   cualquier registro desde sus hechos da exactamente lo que hay en `entities`; lo comprueba una prueba y, con los
   datos reales, `diagnose`.
-- **DT-11** (D2, pendiente) · La etiqueta de procedencia va en el hecho. `field_prov` deja de ser otra copia: es «el
-  último hecho de cada campo» (registro, campo, cambio).
-- **DT-12** (D2, pendiente) · Deshacer escribe hechos nuevos que devuelven el valor anterior; la historia no se
+- **DT-11** (D2, hecho) · La etiqueta de procedencia va en el hecho. `field_prov` deja de ser otra copia: es «el
+  último hecho de cada campo» (registro, campo, cambio). El cambio de una columna no escribe etiquetas, así que no la
+  mueve; escribir en un campo lo que ya tenía sí, aunque no deje un hecho.
+- **DT-12** (D2, hecho) · Deshacer escribe hechos nuevos que devuelven el valor anterior; la historia no se
   reescribe. Deshacer una ejecución hace lo mismo que hoy, también con las ejecuciones anteriores a la migración.
-- **DT-13** (D2, pendiente) · La migración del historial sigue los pasos del §6.2: copia antes, conversión por
+- **DT-13** (D2, hecho) · La migración del historial sigue los pasos del §6.2: copia antes, conversión por
   tramos, comprobación registro a registro, las dos formas escritas a la vez durante un plazo y vuelta atrás probada.
-- **DT-14** (D2, pendiente) · La historia de un registro se lee por su índice, nunca recorriendo la tabla (A-47), y
+- **DT-14** (D2, hecho) · La historia de un registro se lee por su índice, nunca recorriendo la tabla (A-47), y
   se mide con el volumen del dueño antes de publicarse (A-15).
 
-Con sus números (tarea 176): 235 MB de hoy serían unos 21 MB, y `field_prov`, de 35 a unos 5 (estimado).
+**De dónde sale la forma de los textos.** Es la de los programas que guardan versiones (un texto entero y, detrás, una
+cadena de diferencias con tope): Mercurial midió que limitar la cadena a 15 cuesta un 6 % más de sitio y a 10 un 15 %,
+a cambio de que leer una versión tenga un coste fijo. La trampa es una cadena sin tope o sin huella: un eslabón malo
+estropea en silencio todo lo que viene detrás. Aquí cada eslabón dice la huella de su resultado, y el que no la da no
+se lee.
+
+Con los números de la tarea 176, 235 MB serían unos 21 MB, y `field_prov`, de 35 a unos 5 (estimado). Con un almacén
+inventado de su tamaño, 238 MB quedan en 17,5 (§6.2, «Medido»).
 
 ### 4.4 Varios escritores: mezcla, Deshacer y «los cambios desde N»
 
@@ -362,7 +380,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | Fase | Qué | Criterio de hecho (lo que verá el dueño) | Estado |
 |---|---|---|---|
 | **D1** Ficheros | Los ficheros, fuera de la base de datos; la copia diaria, solo lo nuevo; los topes calculados | Su almacén pasa de 787 a unos 375 MB; «Mis datos» dice lo que pesan sus ficheros; la copia diaria y la exportación tardan menos; sus adjuntos abren como siempre | en main |
-| **D2** Historial | El historial como hechos, el texto como diferencias, la procedencia dentro | Su almacén queda en unos 120–150 MB; editar una nota larga ya no lo engorda; el historial de un registro dice qué campo cambió, quién y cuándo; Deshacer hace lo mismo que hoy | pendiente |
+| **D2** Historial | El historial como hechos, el texto como diferencias, la procedencia dentro | Su almacén queda en unos 120–150 MB; editar una nota larga ya no lo engorda; el historial de un registro dice qué campo cambió, quién y cuándo; Deshacer hace lo mismo que hoy | en main |
 | **D3** Varios escritores | Mezcla por campo, Deshacer por actor y por campo, «los cambios desde N», las lecturas largas fuera del hilo del servidor | Cambia el título de una tarea mientras una automatización le cambia la fecha: quedan los dos. «Deshacer lo que hizo este asistente desde ayer» | pendiente |
 | **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | pendiente |
 | **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | pendiente |
@@ -410,9 +428,9 @@ de los registros de un mismo instante (A-48) es el mismo antes, después de comp
 **Para desplegarlo**: nada que hacer a mano. La imagen arranca Node con el montón que da `heap.ts` (la mitad del límite
 del contenedor) y el log dice `memory: limit … heap … sqlite cache …`; la primera hora hace la copia y saca los
 ficheros (`files 1: …` en el log, una línea por paso con lo que tardó); el siguiente reinicio compacta
-(`files 1: compacted … MB -> … MB`). Si falta disco para dos veces el almacén, no empieza y lo dice; si la
+(`store 1: compacted … MB -> … MB`). Si falta disco para dos veces el almacén, no empieza y lo dice; si la
 compactación falla (disco, una copia que no se comprueba), el servidor arranca igual con el almacén sin compactar,
-lo dice (`files 1: not compacted …`) y lo intenta en el siguiente arranque. Volver atrás: `BONI_FILES=db` y reiniciar.
+lo dice (`store 1: not compacted …`) y lo intenta en el siguiente arranque. Volver atrás: `BONI_FILES=db` y reiniciar.
 
 **Lo que falta** (revisión de conformidad de la tarea 180): `getFile` y `fileInline` (adjuntos que se leen para un
 modelo o se ven en línea) aún leen el fichero entero, hasta 50 MB, como antes de D1, frente al «nunca entero» de DT-02;
@@ -428,13 +446,83 @@ días); ni la copia diaria ni la exportación se han cronometrado («tardan meno
    que cambió; los textos, sus empalmes. La medida 176, que hizo un trabajo parecido, tardó 134 s en su servidor.
 3. **Comprobar**: rehacer cada registro desde sus hechos tiene que dar su fila de `entities`. Al que no (su alta es
    anterior al registro, o vino de una importación) se le pone un hecho «estado al migrar» y se cuenta cuántos son.
-4. **Plazo**: durante unos días se escriben las dos formas y se lee de los hechos. Una ejecución anterior a la
+4. **Plazo**: durante 7 días se escriben las dos formas y se lee de los hechos. Una ejecución anterior a la
    migración se tiene que poder deshacer: es una prueba y una comprobación con sus datos.
-5. **Vaciar**: se borra `ops`, `field_prov` pasa a su forma nueva y se compacta.
+5. **Vaciar**: se quitan de `ops` los valores de antes y de después, `field_prov` pasa a su forma nueva y se compacta.
 
 **Vuelta atrás**: hasta el paso 5, un ajuste (`ops` sigue completo). Después, la copia marcada, perdiendo lo escrito
 desde entonces: por eso el plazo. El paso 5 se da cuando el plazo acaba con todo comprobado, sin esperar a que el dueño
 lo diga, y la copia marcada se guarda 30 días (decisión 2).
+
+**Cómo quedó (tarea 255).** Es el camino conocido de una migración sin parada: escribir las dos formas, rellenar lo de
+antes, comprobar, cambiar la lectura y solo entonces quitar la vieja. Sus trampas son leer de la nueva antes de
+compararla y dejar de escribir la vieja mientras aún puede hacer falta volver; por eso cada paso tiene su estado y su
+prueba. El estado es una fila de la base (`history_store`: `ops`, `converting`, `checking`, `both`, `emptying`,
+`compact`, `facts`), y un almacén nuevo empieza en el último. Lo hace solo el mismo bucle que movió los ficheros
+(`apps/server/src/fileMoves.ts`; el almacén, en `packages/store/src/history.ts`), en tramos de 25 ms:
+
+- el paso 1 deja `user-<id>-before-d2-<día>.db.sealed`, y otra igual justo antes del paso 5, con lo escrito en los
+  7 días; las dos se borran a los 30 días de su fecha. Se hacen como las diarias (`backupTo`): con la base van los
+  ficheros del disco, sellados en `user-<id>-files` y nombrados en `<copia>.files`, y no se borra de ahí lo que una de
+  ellas nombra. Cada vez que el paso 5 empieza o sigue, la última se abre y se cuenta: si no está o no abre se hace
+  otra, y sin ella no se vacía nada;
+- el paso 2 compara además **cada cambio** con lo que `ops` dice de él, campo a campo, y el paso 5 lo compara otra vez
+  justo antes de vaciarlo. Lo que no cuadra para la migración donde está sin perder nada (ese cambio, y los que le
+  siguen, conservan su forma antigua): lo dicen el log, `diagnose` y `server_measures`, y se mira otra vez en el
+  siguiente arranque, o a la hora si aún estaba comparando;
+- mientras se convierte, lo que se escribe va solo a `ops` y entra en su turno; desde `checking`, a las dos formas en
+  la misma transacción;
+- si un servidor anterior escribió entre medias, al abrir se nota (hay cambios sin su fila en `changes`) y se
+  convierten esos antes de seguir. Lo que él borró para siempre pierde también sus hechos; mientras `field_prov` es una tabla manda ella, así que una etiqueta que él
+  quitó no vuelve;
+- lo que `ops` ya no dice se lee siempre de los hechos, también si un servidor anterior escribió con parte vaciada y la
+  migración vuelve a convertir;
+- el paso 5 empieza entre las 2 y las 6 de la madrugada (o a cualquier hora, si lleva dos días de retraso), porque la
+  copia de antes para el servidor unos segundos;
+- la cadena de hashes de `ops` no se rehace: la de un cambio vaciado se da por buena si su cadena nueva (`changes`:
+  la cabecera, su hash de antes y el resumen de sus hechos) se comprueba.
+
+**Medido** (`packages/store/src/history.volume.test.ts`, en CI: 25.000 cambios inventados con la forma de los suyos,
+4.000 de ellos en notas de 18 a 95 KB; cada paso en su proceso con el montón a 256 MB, como el contenedor):
+
+| | antes | con las dos | al acabar |
+|---|---|---|---|
+| La base | 246 MB | 260 MB | 24 MB |
+| El historial | 238 MB | 252 MB | 17,5 MB |
+| El historial de una fila | 0,2 ms | 0,6 ms | 0,6 ms |
+| El de una nota de 95 KB con 400 ediciones | 450 ms | 130 ms | 130 ms |
+
+Convertir y comprobar, unos 25 s (con un corte a medias con SIGKILL, y sigue donde iba); vaciar, 5 s; compactar,
+0,2 s. Ningún tramo retuvo el bucle más de 50 ms ni pasó de 370 MB de memoria. Una escritura cuesta unos 0,3 ms más que
+antes: un guardado suelto sigue por debajo de su cota (`store.test.ts`, A-15).
+
+**Para desplegarlo**: nada que hacer a mano. El log lo cuenta (`history 1: …`, una línea por paso con lo que tardó). El
+almacén crece un poco los 7 días y adelgaza en el primer reinicio después de vaciar (`store 1: compacted …`). Volver
+atrás antes de vaciar: `BONI_HISTORY=ops` y reiniciar (lee la forma de antes y no mueve nada), o un servidor anterior,
+que encuentra `ops` y `field_prov` como los dejó. Después de vaciar, un servidor anterior no puede escribir en ese
+almacén (sí borrar y restaurar, y al volver este servidor lo convierte) ni deshacer un cambio vaciado: solo queda la copia de antes de vaciar,
+perdiendo lo escrito desde entonces. Una cuenta que se crea ya con
+este servidor nace con la forma nueva y no tiene esa vuelta atrás.
+
+**Cuando falla (D2):**
+
+- **Límites**: la historia no tiene tope (decisión 3). Entre dos textos enteros hay como mucho 24 diferencias, así que
+  leer cualquier versión aplica 24. Sin disco libre para dos veces el almacén no empieza, ni vacía: lo dice el log y
+  lo intenta cada hora.
+- **Errores**: un corte a medias sigue donde iba, porque cada tramo es una transacción. Lo que no cuadra para la
+  migración sin borrar nada (arriba); mientras tanto el historial se lee de la forma de antes. Un texto cuyas
+  diferencias no dan su huella no se enseña como si fuera bueno: se lee de `ops` si aún está, y si no, ese historial
+  da error; el registro se sigue leyendo y editando, porque no depende de sus hechos.
+- **Conflicto**: lo que se escribe durante la migración entra en ella (arriba), también «Borrar para siempre», que
+  quita los hechos de lo borrado en cualquier paso (D-73).
+- **Vacío**: un almacén sin cambios nace en la forma nueva, sin nada que migrar. Un registro sin historia que contar
+  (anterior a él) se completa con lo que tiene, no aparece ningún cambio que nadie hizo, y se cuenta.
+- **Móvil**: no cambia ninguna pantalla; «Recuperar» y Deshacer hacen lo mismo que antes, y el historial de una fila
+  también, salvo que ya no nombra un campo que se escribió con lo que ya tenía.
+
+**Lo que falta**: medirlo con sus datos y en su servidor (§8), y comprobar allí que Deshacer una ejecución antigua hace lo
+mismo (aquí, con datos inventados: vidas al azar en CI, y más de 300 comparadas a mano con el código de antes); la copia de los pasos 1 y 5 sigue siendo síncrona, como la
+de D1; y el espacio que ocupan los índices de `ops` no se ha tocado.
 
 ## 7. Lo que se queda como está, y por qué
 
@@ -460,8 +548,9 @@ lo diga, y la copia marcada se guarda 30 días (decisión 2).
 - Cuántos sitios del código escriben SQL fuera de la capa del almacén (lo que costaría cambiar de motor).
 - D1: el disco libre de su servidor y servir ficheros desde su disco (lo demás, medido con su tamaño en otra máquina:
   §6.1).
-- D2: el tamaño real de las diferencias (los 20 MB son una cota alta de una estimación); cuánto tarda la conversión;
-  cuántos registros no se rehacen desde su historial.
+- D2, con sus datos y en su servidor (lo demás, medido con su tamaño en otra máquina: §6.2): lo que pesan sus
+  diferencias, cuánto tarda la conversión y cuántos registros hubo que completar. Lo dicen `diagnose` y
+  `server_measures` en cuanto acabe.
 - D5: DuckDB en el procesador y el disco de su servidor, y si tiene binario para su imagen; el servidor real y DuckDB
   a la vez; buscar texto y cercanía con índices; días civiles en su zona (se midió con días UTC).
 - Vectores (memoria y disco), audio (volumen real, dónde se transcribe), el tamaño de una copia local en el móvil.
@@ -481,7 +570,8 @@ La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo q
    *No se tomó*: Boni como servicio que el dueño aloja para muchos equipos, con Postgres como centro (su equipo serían
    filas junto a las de todos, y entregarle sus datos, una exportación). Se reabre si Boni pasa a ser eso (§4.9).
 2. **Cuándo se vacía lo viejo tras una migración** (D1 y D2). **Decidido: la recomendada.** Se vacía en cuanto todo
-   está comprobado, y la copia de antes se guarda 30 días. *Cuándo*: una vez por migración. Ejemplo, D1: esa noche su
+   está comprobado, y la copia de antes se guarda 30 días. Para D2 se volvió a preguntar antes de construirla
+   (2026-12-24): solo, a los 7 días de tener las dos formas, con una copia hecha justo antes. *Cuándo*: una vez por migración. Ejemplo, D1: esa noche su
    almacén pasa de 787 a 375 MB, y en disco hay además una copia de 787 MB durante un mes.
    *No se tomó*: vaciar solo cuando él lo diga. Se reabre si una comprobación deja dudas: entonces se le pregunta.
 3. **Cuánto historial se guarda** (D2). **Decidido: la recomendada.** Todo, para siempre. Ejemplo, el plan de Boni,

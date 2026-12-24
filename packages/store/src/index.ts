@@ -61,6 +61,13 @@ export {
   UNCITED_KEEP_MS,
 } from "./files.ts";
 export type {
+  HistoryMode,
+  HistoryPhase,
+  HistoryProgress,
+  HistoryStore,
+  Remade,
+} from "./history.ts";
+export type {
   ConfirmationRow,
   DecisionRow,
   FlowDraftRow,

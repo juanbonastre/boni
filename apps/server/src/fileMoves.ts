@@ -1,5 +1,16 @@
-// The move of each account's files out of its store onto disk while the server runs (docs/datos.md §6.1, DT-05), its way back, the compaction at a start, and the daily sweep of files no record cites (DT-03).
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+// The moves of each account's store while the server runs (docs/datos.md §6): its files out onto disk (§6.1, DT-05) and their way back, its history to facts (§6.2, DT-13), the copy before each, the compaction at a start, and the daily sweep of files no record cites (DT-03).
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -7,15 +18,17 @@ import {
   type FilesPhase,
   type FilesProgress,
   freeBytes,
+  type HistoryPhase,
+  type HistoryProgress,
   openFile,
-  removeStoreCopy,
-  sealFile,
   type UserStore,
 } from "@boni/store";
 
 const DAY = 86_400_000;
 /** How long the copy made before the move is kept (decided 2026-12-01: 30 days), apart from the daily ones. */
 export const BEFORE_KEEP_DAYS = 30;
+/** How long a history is kept in both forms before the old one goes (decided 2026-12-24: seven days). */
+const KEEP_BOTH_DAYS = 7;
 const MB = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
 
 export interface FileMoves {
@@ -32,15 +45,19 @@ export interface FileMoves {
   now?: () => number;
   /** Bytes a step moves, checks or empties before it gives the loop back (A-47); the store's own by default. */
   budget?: number;
+  /** The hours when nobody waits: the copy before the emptying holds the loop. Any hour by default, or two days late. */
+  quiet?: (now: number) => boolean;
   /** Free bytes where the copy goes (a test's disk); the file system's by default. */
   free?: (dir: string) => number;
 }
 
-/** What a database holds, counted to tell that a copy of it is whole. */
-function counts(path: string): string {
+/** What a database holds, counted to tell that a copy of it is whole (`check`: its pages looked at too). */
+function counts(path: string, check = false): string {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    const ok = (db.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
+    const ok = check
+      ? (db.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check
+      : "ok";
     if (ok !== "ok") throw new Error(`the copy does not check: ${ok}`);
     const n = (sql: string) => Number((db.prepare(sql).get() as { n: number }).n);
     return [
@@ -55,11 +72,43 @@ function counts(path: string): string {
 }
 
 /**
- * Step 1 of §6.1: with free disk for twice the store, a whole copy of it (`VACUUM INTO`), opened and counted, sealed
- * with the account's key under a name the daily rotation does not touch (`user-<id>-before-d1-<day>.db.sealed`), and
- * opened again from the sealed file and counted the same. Gives its path, or null when the disk is short.
+ * What a sealed copy holds, opened; it throws when it does not open, or when more of the files it lists are not beside
+ * it than those the store itself had lost.
  */
-export function copyBefore(o: FileMoves, account: number, now = Date.now()): string | null {
+function opened(o: FileMoves, account: number, sealed: string, lost = 0): string {
+  const check = join(o.backupsDir, `user-${account}-before.check.db`);
+  rmSync(check, { force: true });
+  try {
+    openFile(o.keyOf(account), sealed, check, "boni-backup");
+    const is = counts(check, true);
+    const lacks = readFileSync(`${sealed}.files`, "utf8")
+      .split("\n")
+      .filter((n) => n && !existsSync(join(filesOf(o, account), n))).length;
+    if (lacks > lost) throw new Error(`${lacks} files of the copy are not beside it`);
+    return is;
+  } finally {
+    rmSync(check, { force: true });
+  }
+}
+/** Where the copies' files are sealed, the daily ones' and these (DT-04). */
+const filesOf = (o: FileMoves, account: number) => join(o.backupsDir, `user-${account}-files`);
+
+/** Which move a copy is made before: its name in the copy's and what the log calls it. */
+const MOVES = { d1: "files", d2: "history" } as const;
+
+/**
+ * Step 1 of §6.1 and §6.2: with free disk for twice the store, a whole copy of it as the daily ones (`backupTo`: sealed
+ * with the account's key, its files on disk sealed beside it and listed in `<copy>.files`, DT-04), under a name the daily
+ * rotation does not touch (`user-<id>-before-<move>-<day>.db.sealed`), opened again and counted the same as the store.
+ * Gives its path, or null when the disk is short.
+ */
+export function copyBefore(
+  o: FileMoves,
+  account: number,
+  now = Date.now(),
+  move: keyof typeof MOVES = "d1",
+): string | null {
+  const what = MOVES[move];
   const db = join(o.usersDir, `${account}.db`);
   const wal = `${db}-wal`;
   const size = statSync(db).size + (existsSync(wal) ? statSync(wal).size : 0);
@@ -67,54 +116,83 @@ export function copyBefore(o: FileMoves, account: number, now = Date.now()): str
   const free = (o.free ?? freeBytes)(o.backupsDir);
   if (free < 2 * size) {
     o.log(
-      `files ${account}: not moved yet: ${MB(free)} free, the copy before needs ${MB(2 * size)}`,
+      `${what} ${account}: not moved yet: ${MB(free)} free, the copy before needs ${MB(2 * size)}`,
     );
     return null;
   }
   const day = new Date(now).toISOString().slice(0, 10);
-  const sealed = join(o.backupsDir, `user-${account}-before-d1-${day}.db.sealed`);
-  const plain = join(o.backupsDir, `user-${account}-before-d1.tmp.db`);
-  const check = join(o.backupsDir, `user-${account}-before-d1.check.db`);
-  for (const f of [plain, check, `${sealed}.partial`]) rmSync(f, { force: true });
+  const sealed = join(o.backupsDir, `user-${account}-before-${move}-${day}.db.sealed`);
+  const partial = `${sealed}.partial`;
   // The copy holds the loop (a few seconds a gigabyte): said before it starts, so a server that does not answer right
   // after its start line is explained by its log (task 166). The size is the files', from stat.
   o.log(
-    `files ${account}: copying the store before the move (${MB(size)}); the server answers when it ends`,
+    `${what} ${account}: copying the store before the move (${MB(size)}); the server answers when it ends`,
   );
   try {
-    o.store(account).copyTo(plain);
-    const was = counts(plain);
-    sealFile(o.keyOf(account), plain, `${sealed}.partial`, "boni-backup");
-    renameSync(`${sealed}.partial`, sealed);
-    // At most two copies on disk at once (the free disk asked for): the plain one goes before the check's.
-    removeStoreCopy(plain);
-    openFile(o.keyOf(account), sealed, check, "boni-backup");
-    const is = counts(check);
+    const { missing } = o.store(account).backupTo(partial, o.keyOf(account), filesOf(o, account));
+    const was = counts(db);
+    const is = opened(o, account, partial, missing);
     if (is !== was) throw new Error(`the sealed copy does not count the same: ${is} / ${was}`);
-    o.log(`files ${account}: copy before the move ${sealed} (${MB(statSync(sealed).size)}; ${is})`);
+    // On the disk before anything is taken to be copied; its list first, so no copy is there without it.
+    for (const f of [`${partial}.files`, partial]) {
+      const fd = openSync(f, "r+");
+      fsyncSync(fd);
+      closeSync(fd);
+    }
+    renameSync(`${partial}.files`, `${sealed}.files`);
+    renameSync(partial, sealed);
+    o.log(
+      `${what} ${account}: copy before the move ${sealed} (${MB(statSync(sealed).size)}; ${is}${missing ? `; ${missing} files were missing already` : ""})`,
+    );
     return sealed;
   } finally {
-    removeStoreCopy(plain);
-    rmSync(check, { force: true });
+    for (const f of [partial, `${partial}.files`]) rmSync(f, { force: true });
   }
 }
 
-/** The copies of before older than 30 days go (their day is in their name). */
+const BEFORE = /^user-(\d+)-before-(d\d)-(\d{4}-\d{2}-\d{2})\.db\.sealed$/;
+/** An account's copies made before a move, oldest first. */
+export const beforeCopies = (dir: string, account: number, move?: keyof typeof MOVES): string[] =>
+  readdirSync(dir)
+    .filter((n) => {
+      const m = BEFORE.exec(n);
+      return m?.[1] === String(account) && (!move || m[2] === move);
+    })
+    .sort()
+    .map((n) => join(dir, n));
+
+/** Whether the last copy before the emptying is there and opens, at this moment: without it nothing is emptied. */
+function copyHolds(o: FileMoves, account: number): boolean {
+  const last = existsSync(o.backupsDir) ? beforeCopies(o.backupsDir, account, "d2").at(-1) : null;
+  if (!last) {
+    o.log(`history ${account}: the copy before the emptying is not there`);
+    return false;
+  }
+  try {
+    opened(o, account, last);
+    return true;
+  } catch (e) {
+    o.log(`history ${account}: ${last} does not open: ${e instanceof Error ? e.message : e}`);
+    return false;
+  }
+}
+
+/** The copies of before older than 30 days go, each with its list (their day is in their name). */
 export function pruneBefore(dir: string, now = Date.now()): string[] {
   if (!existsSync(dir)) return [];
   const gone: string[] = [];
   for (const n of readdirSync(dir)) {
-    const m = /^user-\d+-before-d1-(\d{4}-\d{2}-\d{2})\.db\.sealed$/.exec(n);
-    if (!m || Date.parse(`${m[1]}T00:00:00Z`) > now - BEFORE_KEEP_DAYS * DAY) continue;
-    rmSync(join(dir, n), { force: true });
+    const m = BEFORE.exec(n);
+    if (!m || Date.parse(`${m[3]}T00:00:00Z`) > now - BEFORE_KEEP_DAYS * DAY) continue;
+    for (const f of [n, `${n}.files`]) rmSync(join(dir, f), { force: true });
     gone.push(n);
   }
   return gone;
 }
 
 /**
- * The compaction of step 4 at a start, before any store is opened (main.ts): each store whose files were emptied is
- * copied without the space they left. Logs what each took.
+ * The compaction at a start, before any store is opened (main.ts; §6.1 step 4, §6.2 step 5): each store whose files or
+ * whose old history were emptied is copied without the space they left. Logs what each took.
  */
 export function compactStores(usersDir: string, accounts: number[], log: (l: string) => void) {
   for (const a of accounts) {
@@ -125,11 +203,11 @@ export function compactStores(usersDir: string, accounts: number[], log: (l: str
       const done = compactStore(path);
       if (done)
         log(
-          `files ${a}: compacted ${MB(done.before)} -> ${MB(done.after)} in ${(done.ms / 1000).toFixed(1)} s`,
+          `store ${a}: compacted ${MB(done.before)} -> ${MB(done.after)} in ${(done.ms / 1000).toFixed(1)} s`,
         );
     } catch (e) {
       log(
-        `files ${a}: not compacted (${e instanceof Error ? e.message : e}); served as it is, tried again at the next start`,
+        `store ${a}: not compacted (${e instanceof Error ? e.message : e}); served as it is, tried again at the next start`,
       );
     }
   }
@@ -190,6 +268,66 @@ export async function moveFiles(
   return phase;
 }
 
+const sayHistory = (p: HistoryProgress) =>
+  `${p.last} changes: ${p.converted} are facts, ${p.emptied} emptied; ${p.found} records completed with what was found`;
+
+/**
+ * One account's history moved to facts as far as it goes now (§6.2, DT-13), with the loop given back between steps
+ * (A-47): the copy before, the conversion and the check; and, once both forms have been kept their seven days, one more
+ * copy and the emptying of the old one (decided 2026-12-01, and again 2026-12-24 before building it). What does not
+ * agree stops it with nothing lost: it is said, and looked at again at the next start (`again`), or at the next hour while
+ * it only compares, since a record written meanwhile may be all it lacked.
+ */
+export async function moveHistory(
+  o: FileMoves,
+  account: number,
+  stopped: () => boolean = () => false,
+  again = false,
+): Promise<HistoryPhase> {
+  const { history } = o.store(account);
+  const now = (o.now ?? Date.now)();
+  let phase = history.phase();
+  let copied = false;
+  if (history.mode !== "facts") return phase;
+  if (phase === "ops") {
+    if (!copyBefore(o, account, now, "d2")) return phase;
+    history.begin();
+  } else if (
+    history.emptyingDue(now, (KEEP_BOTH_DAYS + ((o.quiet?.(now) ?? true) ? 0 : 2)) * DAY)
+  ) {
+    if (!copyBefore(o, account, now, "d2")) return phase;
+    copied = true;
+    history.beginEmptying();
+  } else if ((again || phase === "checking") && history.status().stopped) history.begin();
+  const moving = () => phase === "converting" || phase === "checking" || phase === "emptying";
+  phase = history.phase();
+  let p = history.status();
+  if (!moving() || p.stopped) return phase;
+  // Each time it goes on, not only when it was made: a copy lost or damaged since is made again, or nothing is emptied.
+  if (phase === "emptying" && !copied && !copyHolds(o, account))
+    if (!copyBefore(o, account, now, "d2")) return phase;
+  o.log(`history ${account}: ${phase}; ${sayHistory(p)}`);
+  let t0 = performance.now();
+  while (moving() && !p.stopped && !stopped()) {
+    p = history.step();
+    if (p.phase !== phase) {
+      o.log(
+        `history ${account}: ${phase} done in ${((performance.now() - t0) / 1000).toFixed(1)} s; now ${p.phase}; ${sayHistory(p)}`,
+      );
+      phase = p.phase;
+      t0 = performance.now();
+    }
+    await new Promise((r) => setImmediate(r));
+  }
+  if (p.stopped)
+    o.log(
+      `history ${account}: stopped while ${phase}, nothing is lost: ${p.bad.length} do not agree: ${p.bad.slice(0, 5).join("; ")}`,
+    );
+  if (phase === "compact")
+    o.log(`history ${account}: emptied; the database is compacted at the next start`);
+  return phase;
+}
+
 /**
  * The moves now and every hour, and each store's sweep once a day; returns the function that stops them. Nothing
  * runs twice at once: a pass still going when the next is due lets it go.
@@ -198,6 +336,8 @@ export function startFileMoves(o: FileMoves): () => void {
   let stopped = false;
   let running = false;
   const swept = new Map<number, number>();
+  /** The accounts this start already looked at. */
+  const seen = new Set<number>();
   const now = o.now ?? Date.now;
   const run = async () => {
     if (running || stopped) return;
@@ -207,6 +347,12 @@ export function startFileMoves(o: FileMoves): () => void {
         if (stopped) break;
         if (!existsSync(join(o.usersDir, `${a}.db`))) continue;
         const phase = await moveFiles(o, a, () => stopped);
+        // One account's history never stops the others' moves, nor its own sweep.
+        if (!stopped)
+          await moveHistory(o, a, () => stopped, !seen.has(a)).catch((e) =>
+            o.log(`history ${a}: move stopped: ${e instanceof Error ? e.message : e}`),
+          );
+        seen.add(a);
         if (phase !== "disk" || stopped) continue;
         const t = now();
         if ((swept.get(a) ?? 0) > t - DAY) continue;
@@ -217,9 +363,9 @@ export function startFileMoves(o: FileMoves): () => void {
             `files ${a}: swept: ${s.uncited} not cited, ${s.removed} removed after 30 days, ${s.orphans} without a record removed`,
           );
       }
-      for (const n of pruneBefore(o.backupsDir, now())) o.log(`files: copy before removed ${n}`);
+      for (const n of pruneBefore(o.backupsDir, now())) o.log(`copy before a move removed ${n}`);
     } catch (e) {
-      o.log(`files: move stopped: ${e instanceof Error ? e.message : e}`);
+      o.log(`moves stopped: ${e instanceof Error ? e.message : e}`);
     } finally {
       running = false;
     }

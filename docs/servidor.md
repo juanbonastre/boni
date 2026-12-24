@@ -354,6 +354,8 @@ minute» del registro, que siguen donde estaban.
 - **Espacio**: cada colección con su historial, los ficheros, los textos de los modelos, la auditoría, los planes de los
   turnos (`runs`) y lo demás, donde van las ejecuciones de las automatizaciones;
   suman el almacén (DT-06).
+- **Historial**: en qué paso va su cambio a hechos y si algo no cuadra (`docs/datos.md` §6.2): cuentas, nunca lo que dice un cambio. Lo
+  dan `server_measures`, `diagnose` y la ruta de la app, que aún no lo enseña.
 - **Turnos**: los de 90 días, por el motor que les tocaría hoy y por qué (AU-256).
 - **Sin parar a nadie**: el almacén lo lee otro hilo (`measureWorker.ts`) con una conexión abierta solo para leer
   (`openUserStore` con `readOnly`, la primera de DT-36). Una lectura a la vez por cuenta, y la misma respuesta durante un

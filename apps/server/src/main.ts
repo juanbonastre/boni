@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path";
 import { AnthropicProvider, JevProvider, OpenAIProvider } from "@boni/agent";
+import { toLocal } from "@boni/calendar";
 import { devicesOf, wrappedKeysIn } from "@boni/identity";
 import { startCheckpoints, wrappedKeyProvider } from "@boni/store";
 import { readAccount } from "./account.ts";
@@ -58,6 +59,8 @@ import { ServerUpdate } from "./update.ts";
  *                    default: a turn's plan runs on the new engine when it does there what it did (automations/turn.ts)
  *   BONI_FILES  "db": the accounts' files go back into their stores (docs/datos.md §6.1, the way back of D1)
  *                    default: on disk, users/<id>/files, moved out of the stores while the server runs
+ *   BONI_HISTORY  "ops": the history is read as before D2 and its move stands still (docs/datos.md §6.2, the way back)
+ *                    default: kept as facts; the old form goes after seven days with both, once everything is checked
  *   BONI_UPDATE  the folder shared with the piece that installs a release from outside (updater/boni-update.py): `in/`
  *                    is written here, `out/` only read   optional: without it the app says this server is updated by hand
  * Memory: no cap is set here; Node's heap and SQLite's cache come from the limit the process sees (memory.ts, DT-07).
@@ -70,7 +73,7 @@ const mem = memory();
 console.log(memoryLine(mem));
 const onDisk = dbPath !== ":memory:";
 const usersDir = join(dirname(dbPath), "users");
-// Step 4 of the files' move (§6.1): a store whose files were emptied out is compacted now, before it is opened.
+// The last step of each move (§6): a store whose files or old history were emptied is compacted now, before it is opened.
 if (onDisk)
   compactStores(
     usersDir,
@@ -112,6 +115,7 @@ const agent = new AgentHost({
   storeOptions: {
     ...(onDisk ? { autoCheckpoint: false } : {}),
     files: process.env.BONI_FILES === "db" ? "db" : "disk",
+    history: process.env.BONI_HISTORY === "ops" ? "ops" : "facts",
     cacheBytes: mem.cache,
     onSlowCommit: (ms, walBytes) => {
       note("commit", ms, 250);
@@ -165,7 +169,8 @@ const stopBackups =
           }),
       )
     : () => {};
-// The accounts' files out of their stores onto disk, a step at a time while the server answers, and their sweep.
+// The accounts' files out of their stores onto disk and their history to facts, a step at a time while the server
+// answers, and the files' sweep.
 const keys = wrappedKeyProvider(key, wrappedKeysIn(db));
 const stopFileMoves =
   onDisk && agent.hasData
@@ -176,6 +181,10 @@ const stopFileMoves =
         store: (a) => agent.store(a),
         keyOf: (a) => keys.dataKey(String(a)),
         log: (l) => console.log(l),
+        quiet: (t) => {
+          const { minute } = toLocal(t, tz);
+          return minute >= 2 * 60 && minute < 6 * 60;
+        },
       })
     : () => {};
 // «Modelos»: each account may choose its own model per role and its own keys; what it chose nothing for runs as

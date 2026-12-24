@@ -13,7 +13,7 @@ read, tested and improved), `docs/preferencias.md` (what Boni knows and learns o
 `docs/sistema.md` (Boni as a system of flows: the map, one list of actions for the app, the AI and the MCP, extensions
 as packages, pages with values, Boni over the screen; F7–F13), `docs/automatizaciones.md` (decided 2026-11-15, built by
 phases: flows remade as «Automatizaciones», a graph of steps that pass rows, with expressions, code and connections to
-collections, in the editor and inside pages; F14–F19), `docs/datos.md` (decided 2026-12-01, nothing built: how Boni
+collections, in the editor and inside pages; F14–F19), `docs/datos.md` (decided 2026-12-01, D1 and D2 built: how Boni
 keeps its data; D1–D7), `docs/design-guide.md` (every UI). Code, comments, commits and AI-facing text are in English.
 
 ## Where things are

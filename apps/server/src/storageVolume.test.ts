@@ -119,9 +119,13 @@ function fill(path: string) {
         json_object('f_titulo', 'Nota de ejemplo ' || i, 'f_x', printf('%.300c', 'x')),
         CASE WHEN i % 5 = 0 THEN printf('%.4000c', 'y') END, 1, 1, 1 FROM n;
     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 80000)
-    INSERT INTO ops (at, actor, device, by, kind, target, before, after, hash)
+    INSERT INTO ops (at, actor, device, by, kind, target, hash)
       SELECT ${NOW - YEAR} + i * ${Math.floor(YEAR / 80_000)}, 'user', 'portatil', 'user:portatil', 'update',
-        printf('e_01m7vol%06d', (i * 7919) % 3000), printf('%.300c', 'b'), printf('%.300c', 'a'), 'h' FROM n;
+        printf('e_01m7vol%06d', (i * 7919) % 3000), 'h' FROM n;
+    INSERT INTO changes (seq, version, digest, hash)
+      SELECT seq, 2, 'd', 'h' FROM ops WHERE target LIKE 'e_01m7vol%';
+    INSERT INTO facts (record, field, change, kind, value)
+      SELECT target, 'f_x', seq, 1, json_quote(printf('%.300c', 'a')) FROM ops WHERE target LIKE 'e_01m7vol%';
     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 15000)
     INSERT INTO actions (seq, at, by, run, tool, target, decision, hash)
       SELECT ${a0} + i, ${NOW - YEAR} + i * ${Math.floor(YEAR / 15_000)}, 'model:reader:fake', 'r' || i,
@@ -156,8 +160,11 @@ function whole(path: string) {
     const t0 = clock();
     const history = sql
       .prepare(
-        `SELECT x.type AS type, sum(coalesce(octet_length(o.before), 0) + coalesce(octet_length(o.after), 0)) AS b
-         FROM ops o JOIN entities x ON x.id = o.target GROUP BY x.type`,
+        `SELECT x.type AS type, sum(h.b) AS b FROM (
+           SELECT target AS id, coalesce(octet_length(before), 0) + coalesce(octet_length(after), 0) AS b FROM ops
+           UNION ALL
+           SELECT record, coalesce(octet_length(value), 0) + octet_length(record) + octet_length(field) FROM facts
+         ) h JOIN entities x ON x.id = h.id GROUP BY x.type`,
       )
       .all();
     const mc = sql
@@ -336,9 +343,11 @@ describe("the activity of the last thirty days with the owner's volume (task 108
         SELECT ${a0} + i / 20 + 1, printf('e_01m7vol%06d', (i * 41) % 3000), 't_' || ((i * 41) % 3000 % 10), 1,
           '["f_titulo"]', '[]', NULL, '[]' FROM n;
       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 220)
-      INSERT INTO ops (at, actor, device, by, kind, target, before, after, hash)
+      INSERT INTO ops (at, actor, device, by, kind, target, hash)
         SELECT ${NOW - DAY} + i * 390000, 'user', 'movil', 'user:movil', 'update',
-          printf('e_01m7vol%06d', (i * 13) % 3000), 'b', 'a', 'h' FROM n;
+          printf('e_01m7vol%06d', (i * 13) % 3000), 'h' FROM n;
+      INSERT INTO changes (seq, version, digest, hash)
+        SELECT seq, 3, 'd', 'h' FROM ops WHERE seq > (SELECT max(seq) FROM changes);
       COMMIT;`);
     sql.close();
     const from = NOW - 30 * DAY;
@@ -389,7 +398,17 @@ describe("the activity of the last thirty days with the owner's volume (task 108
 });
 
 /** The tables that grow with every day of use: one read whole, on a slow disk, is seconds (task 168). */
-const GROWING = ["runs", "run_steps", "model_calls", "actions", "access", "ops", "proposals"];
+const GROWING = [
+  "runs",
+  "run_steps",
+  "model_calls",
+  "actions",
+  "access",
+  "ops",
+  "changes",
+  "facts",
+  "proposals",
+];
 
 /** The growing tables a statement reads, and the aliases it gives them: SQLite's plan names a table by its alias. */
 function namesOf(sql: string, tables: readonly string[] = GROWING): string[] {
@@ -572,8 +591,7 @@ describe("what the app asks on opening, on a page and in «Mis datos» with the 
  * Task 173 (A-49): the reads that held the owner's server seconds, each with texts the size of his (mails of tens of KB,
  * calendar notes, money movements; invented). A record's text is never read where its values are enough, and a long
  * text cannot slow a read of the values next to it: SQLite reads a row's columns in order and walks a long value's
- * overflow pages to reach a column after it, so the texts (`entities.body`, `ops.before`/`after`) are the rows' last
- * columns. What is left of a long row in its page (SQLite keeps up to about 4 KB of it there) is still read: a read of
+ * overflow pages to reach a column after it, so the texts (`entities.body`, `facts.value`) are the rows' last columns. What is left of a long row in its page (SQLite keeps up to about 4 KB of it there) is still read: a read of
  * the values costs at most that much per record, whatever its text's length.
  */
 const MAILS = 1000;
@@ -632,8 +650,8 @@ function grow(store: UserStore, path: string) {
     (types[t]?.fields.find((f) => f.key === key)?.id ?? "") as string;
   const sql = new DatabaseSync(path);
   const labels = sql.prepare(
-    `INSERT INTO field_prov (entity, field, label, op)
-       SELECT x.id, p.field, p.label, p.op FROM entities x, field_prov p
+    `INSERT INTO prov (entity, field, label, change)
+       SELECT x.id, p.field, p.label, p.change FROM entities x, prov p
        WHERE x.id LIKE ? || '%' AND p.entity = ?`,
   );
   /**
@@ -725,10 +743,17 @@ function grow(store: UserStore, path: string) {
       FROM entities WHERE id LIKE 'e_01m8correo%';
     INSERT INTO fts_rows (entity, rid)
       SELECT entity, rowid FROM entities_fts WHERE entity LIKE 'e_01m8correo%';
-    INSERT INTO ops (at, actor, device, run, by, kind, target, before, after, hash)
-      SELECT ${NOW} - 1000 * rowid, 'agent', NULL, 'run_correo_' || id, 'agent', 'create', id, NULL,
-        json_object('values', json(vals), 'body', body), 'h'
+    INSERT INTO ops (at, actor, device, run, by, kind, target, hash)
+      SELECT ${NOW} - 1000 * rowid, 'agent', NULL, 'run_correo_' || id, 'agent', 'create', id, 'h'
       FROM entities WHERE id LIKE 'e_01m8correo%';
+    INSERT INTO changes (seq, version, digest, hash)
+      SELECT seq, 1, 'd', 'h' FROM ops WHERE run LIKE 'run_correo_%';
+    INSERT INTO facts (record, field, change, kind, value)
+      SELECT e.id, '$body', o.seq, 2, printf('%.16c', '0') || e.body
+      FROM ops o JOIN entities e ON e.id = o.target WHERE o.run LIKE 'run_correo_%';
+    INSERT INTO facts (record, field, change, kind, value)
+      SELECT e.id, v.key, o.seq, 1, json_quote(v.value)
+      FROM ops o JOIN entities e ON e.id = o.target, json_each(e.vals) v WHERE o.run LIKE 'run_correo_%';
     COMMIT;`);
   sql.close();
 }

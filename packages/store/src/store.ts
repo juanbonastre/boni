@@ -60,13 +60,14 @@ import {
   type StoredFile,
   UNCITED_KEEP_MS,
 } from "./files.ts";
+import { type Content, type HistoryMode, type HistoryStore, openHistory } from "./history.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealFile } from "./keys.ts";
 import { migrate, migrated } from "./migrations.ts";
 
 /**
  * One user's store (docs/nucleo.md, 5): entities, their schema and links, the label of every field,
- * and an operation log with the before and after of every change. Undo applies the inverse of an
+ * and an operation log with the before and after of every change, kept as facts (history.ts). Undo applies the inverse of an
  * operation as a new operation, so the history is never rewritten; a whole run (one request to the
  * agent) can be undone at once. Every method is one transaction. node:sqlite is synchronous, so the
  * calls of one process never interleave.
@@ -181,8 +182,6 @@ interface OpRow {
   kind: OpKind;
   target: string;
   run: string | null;
-  before: string | null;
-  after: string | null;
   undoes: number | null;
 }
 
@@ -216,7 +215,8 @@ const touches = (op: SchemaOp, field: string): boolean =>
       : "field" in op && op.field === field;
 
 /** Tables the read-only query API may read (views compile to SELECTs over them). */
-const READABLE = new Set(["entities", "links", "types", "entities_fts", "field_prov"]);
+/** Not `field_prov`: it is a view (DT-11), and what reads through it could be called that by a query's own `WITH`. */
+const READABLE = new Set(["entities", "links", "types", "entities_fts"]);
 
 export interface UserStore {
   /**
@@ -405,6 +405,8 @@ export interface UserStore {
   copyTo(path: string): void;
   /** Its files: where they are kept, the move of §6.1 and the sweep (files.ts). */
   files: FileStore;
+  /** Its history: the facts what happened is kept as, and the move to them of §6.2 (history.ts). */
+  history: HistoryStore;
   /** The agent's runs, proposals and confirmations, in this same database. */
   journal: Journal;
   /** Who did and saw what (audit.ts): never readable by `readQuery` nor by any tool of a model. */
@@ -434,18 +436,10 @@ const opHead = (r: Record<string, unknown>): RecentOp => ({
   undoes: r.undoes === null ? null : Number(r.undoes),
   by: (r.by as string | null) ?? byOf(r.actor as string, r.device as string | null),
 });
-const parseJson = (x: unknown) => (typeof x === "string" ? JSON.parse(x) : null);
 /** An operation's row with what it changed (keys in the order an export has always written them). */
-const logRow = (r: Record<string, unknown>): LogRow => {
-  const { undoes, by, ...head } = opHead(r);
-  return {
-    ...head,
-    before: parseJson(r.before),
-    after: parseJson(r.after),
-    label: parseJson(r.label),
-    undoes,
-    by,
-  };
+const logRow = ({ row, content }: { row: Record<string, unknown>; content: Content }): LogRow => {
+  const { undoes, by, ...head } = opHead(row);
+  return { ...head, ...content, undoes, by };
 };
 
 export interface StoreOptions {
@@ -462,6 +456,8 @@ export interface StoreOptions {
   slowCommitMs?: number;
   /** Where its files go (`disk` by default; `db` takes them back into SQLite: docs/datos.md §6.1, DT-05). */
   files?: FilesMode;
+  /** How its history is kept (`facts` by default; `ops`, the way back of docs/datos.md §6.2, DT-13). */
+  history?: HistoryMode;
   /** Its files' folder; `filesDirOf(path)` by default, a temporary one for a store in memory. */
   filesDir?: string;
   /**
@@ -580,6 +576,9 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     }
   }
 
+  const history = openHistory(db, { now, tx, mode: opts.history, readOnly });
+
+  /** `left`: for a collection's change, the values it left in its records (`before` says those they had). */
   function logOp(
     kind: OpKind,
     target: string,
@@ -588,7 +587,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     after: unknown,
     l: Label | null,
     undoes?: number,
+    left?: Record<string, Record<string, Value>>,
   ): number {
+    // A record's values are its facts; a collection's own changes, few and small, stay whole here (DT-08).
+    const here = kind === "schema" || kind === "purge" || history.keepsOps();
     const r = db
       .prepare(
         "INSERT INTO ops (at, actor, device, run, by, action, kind, target, before, after, label, undoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -602,13 +604,14 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         meta.action ?? null,
         kind,
         target,
-        before === null ? null : JSON.stringify(before),
-        after === null ? null : JSON.stringify(after),
-        l ? JSON.stringify(l) : null,
+        !here || before === null ? null : JSON.stringify(before),
+        !here || after === null ? null : JSON.stringify(after),
+        here && l ? JSON.stringify(l) : null,
         undoes ?? null,
       );
     const seq = Number(r.lastInsertRowid);
     audited.op(seq, kind, target, meta.by ?? byOf(meta.actor, meta.device));
+    history.write(seq, before, after, l, left);
     return seq;
   }
 
@@ -836,14 +839,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   }
 
   function writeLabels(id: EntityId, labels: Record<string, Label | null>, seq: number): void {
-    for (const [field, l] of Object.entries(labels)) {
-      if (l === null)
-        db.prepare("DELETE FROM field_prov WHERE entity = ? AND field = ?").run(id, field);
-      else
-        db.prepare(
-          "INSERT INTO field_prov (entity, field, label, op) VALUES (?, ?, ?, ?) ON CONFLICT(entity, field) DO UPDATE SET label = excluded.label, op = excluded.op",
-        ).run(id, field, JSON.stringify(l), seq);
-    }
+    for (const [field, l] of Object.entries(labels)) history.label(id, field, l, seq);
   }
 
   const labelOf = (labels: Record<string, Label>): Label | null => {
@@ -988,6 +984,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const r = applySchemaOp(schema, op, { system: meta.actor === "system" });
     if (!r.ok) throw new StoreError("invalid", r.error);
     const changed: Record<string, Record<string, Value>> = {}; // values as they were, for undo
+    const left: Record<string, Record<string, Value>> = {}; // and as it left them
     const typeId = op.op === "create_type" ? op.type.id : op.type;
     if (op.op === "remove_type") {
       const n = (
@@ -1032,6 +1029,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           next = c.ok ? c.value : null;
         } else continue;
         changed[row.id] = { [fid]: old ?? null };
+        left[row.id] = { [fid]: next };
         writeRow({
           ...e.entity,
           values: { ...e.entity.values, [fid]: next },
@@ -1041,7 +1039,16 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         });
       }
     }
-    return logOp("schema", typeId, meta, { op: r.inverse, values: changed }, { op }, null, undoes);
+    return logOp(
+      "schema",
+      typeId,
+      meta,
+      { op: r.inverse, values: changed },
+      { op },
+      null,
+      undoes,
+      left,
+    );
   }
 
   // ------------------------------------------------------------ undo
@@ -1216,20 +1223,23 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     return out;
   }
 
+  const opRow = (seq: number) =>
+    db.prepare("SELECT seq, kind, target, run, undoes FROM ops WHERE seq = ?").get(seq) as
+      | OpRow
+      | undefined;
+
   function undoOne(seq: number, meta: OpMeta): number {
-    const op = db
-      .prepare("SELECT seq, kind, target, run, before, after, undoes FROM ops WHERE seq = ?")
-      .get(seq) as OpRow | undefined;
+    const op = opRow(seq);
     if (!op) throw new StoreError("not-found", `no operation ${seq}`);
     if (db.prepare("SELECT 1 FROM ops WHERE undoes = ?").get(seq))
       throw new StoreError("undo", `operation ${seq} is already undone`);
-    const before = op.before ? JSON.parse(op.before) : null;
-    const back = op.kind === "schema" ? (before as SchemaBefore).op : null;
+    const before = history.read("WHERE seq = ?", [seq])[0]?.content.before ?? null;
+    const back = op.kind === "schema" ? (before as unknown as SchemaBefore).op : null;
     const kindOf =
       back?.op === "change_field_type" || back?.op === "set_options" ? back.field : null;
     const changed = laterInEffect(op, kindOf)
       ? op.target
-      : kindOf !== null && writtenSince(op, before as SchemaBefore);
+      : kindOf !== null && writtenSince(op, before as unknown as SchemaBefore);
     if (changed)
       throw new StoreError("conflict", `"${changed}" changed since operation ${seq}`, changed);
     switch (op.kind) {
@@ -1239,14 +1249,19 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       case "restore":
         return doDelete(op.target, meta, op.kind === "restore", seq);
       case "update": {
-        const state = before as FieldState;
+        const state = before as unknown as FieldState;
         const type = state.type ?? readEntity(op.target)?.entity.type;
         const values = type ? asColumnsAre(seq, type, state.values) : state.values;
         doUpdate(op.target, { ...state, values }, meta, undefined, seq, true);
         return version();
       }
       case "schema":
-        return doSchema(before.op as SchemaOp, meta, seq, before.values);
+        return doSchema(
+          (before as unknown as SchemaBefore).op,
+          meta,
+          seq,
+          (before as unknown as SchemaBefore).values,
+        );
       case "purge":
         throw new StoreError("undo", `"${op.target}" was deleted for good`, op.target);
     }
@@ -1262,6 +1277,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const gone = new Set(going.map((e) => e.id));
     // What a change of a collection kept of their values, to take it back with.
     const edited = emptySchemaOps(gone);
+    const facts = history.purge([...gone]);
     const earlier = db.prepare("SELECT * FROM ops WHERE target = ? ORDER BY seq");
     const empty = db.prepare(
       // One brought back by an import and deleted again: that it was before stays said.
@@ -1270,7 +1286,6 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const drop = [
       "DELETE FROM entities WHERE id = ?",
       "DELETE FROM links WHERE src = ?",
-      "DELETE FROM field_prov WHERE entity = ?",
       "DELETE FROM storage_history WHERE target = ?",
       // What automations showed in a page goes with it (AU-134).
       "DELETE FROM page_shown WHERE page = ?",
@@ -1280,6 +1295,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       empty.run(e.id);
       const kept = earlier.all(e.id) as Record<string, unknown>[];
       for (const q of drop) q.run(e.id);
+      history.unlabel(e.id);
       logOp(
         "purge",
         e.id,
@@ -1289,6 +1305,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           type: e.type,
           gone: purgedDigest(kept),
           ...(i === 0 && Object.keys(edited).length ? { edited } : {}),
+          ...(i === 0 && Object.keys(facts).length ? { facts } : {}),
         } satisfies PurgeNote,
         null,
       );
@@ -1345,14 +1362,15 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       .prepare("SELECT vals, body FROM entities WHERE deleted IS NOT NULL")
       .iterate() as Iterable<{ vals: string; body: string | null }>)
       for (const sha of named(r.vals, r.body)) shas.delete(sha);
-    for (const r of db
-      .prepare("SELECT before, after FROM ops WHERE at >= ?")
-      .iterate(now() - UNCITED_KEEP_MS) as Iterable<{
-      before: string | null;
-      after: string | null;
-    }>) {
-      if (!shas.size) return;
-      for (const sha of named(r.before ?? "", r.after)) shas.delete(sha);
+    try {
+      for (const said of history.saidSince(now() - UNCITED_KEEP_MS)) {
+        if (!shas.size) return;
+        for (const sha of named(said, null)) shas.delete(sha);
+      }
+    } catch (e) {
+      // A text whose history does not hold may have named them: they wait as any other file nothing cites.
+      if (e instanceof StoreError && e.code === "broken") return;
+      throw e;
     }
     const now0 = db.prepare("UPDATE files SET unref = 0 WHERE sha256 = ?");
     for (const sha of shas) now0.run(sha);
@@ -1551,9 +1569,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     // its own changes and the undos it made of another run's (task 120: a correction's, whose undo brings that run
     // back). Each is looked at when its turn comes, as undoing a newer one may put an older one back in place.
     changedSince(seq) {
-      const op = db
-        .prepare("SELECT seq, kind, target, run, before, after, undoes FROM ops WHERE seq = ?")
-        .get(seq) as OpRow | undefined;
+      const op = opRow(seq);
       return op !== undefined && laterInEffect(op, null);
     },
     undoRun: (run, meta) =>
@@ -1732,6 +1748,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     fileChunks: (sha256) => files.chunks(sha256),
     fileInfo: (sha256) => files.info(sha256),
     files,
+    history,
     setting(key) {
       const r = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as
         | { value: string }
@@ -1760,23 +1777,23 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       ).run(type, level, now(), by);
     },
     log(q = {}) {
-      const rows =
+      const [where, value] =
         q.target !== undefined
-          ? db.prepare("SELECT * FROM ops WHERE target = ? ORDER BY seq").all(q.target)
+          ? ["target = ?", q.target]
           : q.run !== undefined
-            ? db.prepare("SELECT * FROM ops WHERE run = ? ORDER BY seq").all(q.run)
+            ? ["run = ?", q.run]
             : q.action !== undefined
-              ? db.prepare("SELECT * FROM ops WHERE action = ? ORDER BY seq").all(q.action)
-              : db.prepare("SELECT * FROM ops ORDER BY seq").all();
-      return rows.map(logRow);
+              ? ["action = ?", q.action]
+              : ["seq > ?", 0];
+      return history.read(`WHERE ${where} ORDER BY seq`, [value]).map(logRow);
     },
     handOpsOnRun(run, from, to) {
-      return db
-        .prepare(
-          `SELECT * FROM ops WHERE target IN (SELECT target FROM ops WHERE run = ?)
+      return history
+        .read(
+          `WHERE target IN (SELECT target FROM ops WHERE run = ?)
              AND run IS NULL AND actor = 'user' AND at > ? AND at <= ? ORDER BY seq`,
+          [run, from, to],
         )
-        .all(run, from, to)
         .map(logRow);
     },
     handOps({ before, type, by, byPrefix, run, records, limit }) {
@@ -1790,10 +1807,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const hand = `(o.run IS NULL
         AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%')) OR ${paged}))`;
       // What a record deleted for good had done to it says nothing any more: only that it was.
-      const where = [
-        "o.seq < ?",
-        "(o.kind IN ('schema', 'purge') OR o.after IS NOT NULL OR o.before IS NOT NULL)",
-      ];
+      const where = ["o.seq < ?", `NOT ${history.goneSql}`];
       const args: (string | number)[] = [before ?? Number.MAX_SAFE_INTEGER];
       const add = (sql: string, ...v: (string | number)[]) => {
         where.push(sql);
@@ -1820,7 +1834,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       if (run) add("o.run = ?", run);
       const rows = db
         .prepare(
-          `SELECT o.*, ${hand} AS hand, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
+          `SELECT o.seq, o.at, o.actor, o.device, o.run, o.by, o.kind, o.target, o.undoes,
+             CASE WHEN o.kind = 'schema' THEN json_extract(o.after, '$.op.op') END AS schema, ${hand} AS hand, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
              (SELECT min(l.seq) FROM ops l WHERE l.target = o.target AND l.seq > o.seq) AS next
            FROM ops o LEFT JOIN entities e ON e.id = o.target
            WHERE ${where.join(" AND ")}
@@ -1828,20 +1843,12 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         )
         .all(...args, Math.max(1, Math.min(1000, Math.floor(limit)))) as Record<string, unknown>[];
       return rows.map((r) => {
-        const after = (parseJson(r.after) ?? {}) as {
-          values?: Record<string, unknown>;
-          entity?: { values?: Record<string, unknown>; body?: unknown };
-          body?: unknown;
-          op?: { op: string };
-        };
         return {
           ...opHead(r),
-          ...(r.kind === "schema" && after.op ? { schema: after.op.op } : {}),
+          ...(r.schema ? { schema: r.schema as string } : {}),
           hand: !!r.hand,
           by: r.hand && r.actor === "system" ? byOf("user", r.device as string) : opHead(r).by,
-          fields:
-            r.kind === "schema" ? [] : Object.keys(after.values ?? after.entity?.values ?? {}),
-          body: "body" in after,
+          ...history.fieldsOf(r),
           undone: !!r.undone,
           next: r.next === null ? null : Number(r.next),
         };
@@ -1859,9 +1866,11 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       return new Map(rows.map((r) => [r.id as EntityId, r.type as TypeId]));
     },
     logPage(afterSeq, limit) {
-      return db
-        .prepare("SELECT * FROM ops WHERE seq > ? ORDER BY seq LIMIT ?")
-        .all(afterSeq, Math.max(1, Math.min(10_000, Math.floor(limit))))
+      return history
+        .read("WHERE seq > ? ORDER BY seq LIMIT ?", [
+          afterSeq,
+          Math.max(1, Math.min(10_000, Math.floor(limit))),
+        ])
         .map(logRow);
     },
     recentOps(limit) {
@@ -1933,36 +1942,17 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
       return out;
     },
-    bodyVersions: (id) => {
-      const out: BlameVersion[] = [];
-      for (const r of db
-        .prepare(
-          "SELECT seq, at, actor, device, by, kind, after FROM ops WHERE target = ? AND kind IN ('create', 'update') ORDER BY seq",
-        )
-        .all(id) as {
-        seq: number;
-        at: number;
-        actor: string;
-        device: string | null;
-        by: string | null;
-        kind: string;
-        after: string | null;
-      }[]) {
-        const after = r.after ? (JSON.parse(r.after) as Record<string, unknown>) : {};
-        const text =
-          r.kind === "create" ? (after.entity as { body?: string } | undefined)?.body : after.body;
-        if (text === undefined) continue;
-        out.push({
-          text: (text as string | null) ?? null,
-          by: r.by ?? byOf(r.actor, r.device),
-          at: r.at,
-          seq: r.seq,
-        });
-      }
-      return out;
-    },
+    bodyVersions: (id) =>
+      history
+        .read("WHERE target = ? AND kind IN ('create', 'update') ORDER BY seq", [id])
+        .flatMap(({ row, content: { after } }) => {
+          const said = (after?.entity ?? after ?? {}) as { body?: string | null };
+          if (said.body === undefined) return [];
+          const { by, at, seq } = opHead(row);
+          return [{ text: said.body, by, at, seq }];
+        }),
     journal: openJournal(db),
-    audit: openAudit(db, tx, readOnly),
+    audit: openAudit(db, tx, history, readOnly),
     onClose: (fn) => {
       if (closing) return () => false;
       closers.add(fn);

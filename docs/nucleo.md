@@ -281,8 +281,8 @@ interface Label {
   la sensibilidad más alta, y une las fuentes. Un resumen de un correo sigue siendo `external`. Una tarea que el dueño crea a
   mano tomando el título de un correo es `external` en ese campo, aunque la entidad la haya creado él.
 - **Orden de integridad:** `user > own > imported > ambient > model > external`.
-- **Procedencia por campo:** la tabla `field_prov (entity, field, integrity, sensitivity, third_party, sources,
-  op_id)` guarda la etiqueta del último valor escrito en cada campo. La etiqueta de la entidad es la combinación de las
+- **Procedencia por campo:** `field_prov (entity, field, label, op)`, el último hecho de cada campo (`docs/datos.md`
+  DT-11), guarda la etiqueta del último valor escrito en cada campo. La etiqueta de la entidad es la combinación de las
   de sus campos y su cuerpo.
 - **Aceptar una propuesta no lava la etiqueta.** El valor que viene de un correo sigue siendo `external` después de que
   el dueño pulse "Aceptar". Lo que cambia es que la acción queda autorizada. El dueño sí puede **reescribir** un campo a mano, y
@@ -345,11 +345,9 @@ CREATE TABLE types    (id TEXT PRIMARY KEY, def TEXT NOT NULL, updated INTEGER N
 CREATE TABLE entities (id TEXT PRIMARY KEY, type TEXT NOT NULL, vals TEXT NOT NULL, body TEXT,
                        created INTEGER NOT NULL, updated INTEGER NOT NULL, version INTEGER NOT NULL, deleted INTEGER);
 CREATE TABLE links    (src TEXT NOT NULL, field TEXT, dst TEXT NOT NULL, pos INTEGER, kind TEXT NOT NULL);
-CREATE TABLE field_prov (entity TEXT NOT NULL, field TEXT NOT NULL, label TEXT NOT NULL, op INTEGER NOT NULL,
-                       PRIMARY KEY (entity, field));
 CREATE TABLE ops      (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, run TEXT, device TEXT,
-                       kind TEXT NOT NULL, target TEXT NOT NULL, before TEXT, after TEXT, label TEXT NOT NULL,
-                       undoes INTEGER);
+                       kind TEXT NOT NULL, target TEXT NOT NULL, undoes INTEGER, …);  -- la cabecera de cada cambio
+-- lo que cambió, un hecho por campo: `changes`, `facts`, y `field_prov`, el último de cada uno (docs/datos.md §4.3)
 CREATE VIRTUAL TABLE entities_fts USING fts5(entity UNINDEXED, title, text);
 CREATE TABLE fts_rows (entity TEXT PRIMARY KEY, rid INTEGER NOT NULL) WITHOUT ROWID;  -- su entrada en el índice
 -- y además: views, pages, shortcuts, runs, run_steps, proposals, jobs, connector_state, files, vault_map
@@ -735,7 +733,8 @@ PR del servidor de la fase (S1).
 
 ### 7.7 Registro y deshacer
 - **Toda mutación es una operación** en `ops`: actor (el dueño, agente, importación, conector), dispositivo, ejecución y
-  paso del plan, el antes y el después por campo, y la etiqueta.
+  paso del plan. Lo que cambió son hechos, uno por campo, con su valor y su etiqueta; el de antes es el del hecho
+  anterior, y un texto largo se guarda como diferencias (`docs/datos.md` §4.3, desde la tarea 255).
 - **Deshacer aplica la operación inversa como una operación nueva**, así que la historia nunca se reescribe. Se puede
   deshacer una operación o **toda una ejecución** ("deshacer lo que hizo esta petición"). Lo que sale fuera (un correo
   enviado) no se puede deshacer: por eso P5 pide confirmación.

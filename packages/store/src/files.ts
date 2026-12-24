@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { StoreError } from "./errors.ts";
+import { historyWaits } from "./history.ts";
 
 /** A file's name: its sha256 in lowercase hex. */
 export const SHA256 = /^[0-9a-f]{64}$/;
@@ -853,7 +854,8 @@ export function compactStore(path: string): { before: number; after: number; ms:
             | undefined
         )?.v
       : undefined;
-    if (phase !== "compact") return null;
+    // Its files or its history (§6.2) were emptied out of it.
+    if (phase !== "compact" && !historyWaits(db)) return null;
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     before = statSync(path).size;
     const pages = (sql: string) => Number(Object.values(db.prepare(sql).get() ?? {})[0] ?? 0);
@@ -873,7 +875,8 @@ export function compactStore(path: string): { before: number; after: number; ms:
   try {
     const ok = (copy.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
     if (ok !== "ok") throw new Error(`compaction: the copy does not check (${ok})`);
-    copy.exec("UPDATE file_store SET v = 'disk' WHERE k = 'phase'");
+    copy.exec("UPDATE file_store SET v = 'disk' WHERE k = 'phase' AND v = 'compact'");
+    if (historyWaits(copy)) copy.exec("UPDATE history_store SET v = 'facts' WHERE k = 'phase'");
   } catch (e) {
     copy.close();
     rmSync(tmp, { force: true });

@@ -9,7 +9,7 @@ import {
   turnRoute,
 } from "@boni/agent";
 import { MS_DAY } from "@boni/calendar";
-import type { Storage, UserStore } from "@boni/store";
+import type { HistoryPhase, Storage, UserStore } from "@boni/store";
 import { serverRegistry } from "./actions.ts";
 import type { SlowView } from "./slowDays.ts";
 
@@ -24,9 +24,40 @@ export interface StoreMeasures {
   /** The runs' plans (in `storage.other`, DT-06). */
   plans: { runs: number; bytes: number };
   turns: TurnEngines;
+  /** The history's move to facts (docs/datos.md §6.2). */
+  history: HistoryMeasure;
   /** How long each part took to read, in ms: the cost of asking, on this machine. */
   took: { storage: number; turns: number };
 }
+
+/** Where the history's move is, and what it found: counts only, none of them of what a change says. */
+export interface HistoryMeasure {
+  phase: HistoryPhase;
+  /** Changes in the log, how many are facts and how many have no old form any more. */
+  changes: number;
+  converted: number;
+  emptied: number;
+  /** Since when both forms are kept (epoch ms). */
+  since: number | null;
+  /** Records completed with what was found, and what does not agree (it stops the move). */
+  found: number;
+  bad: number;
+  stopped: boolean;
+}
+
+const historyMeasure = (store: UserStore): HistoryMeasure => {
+  const { phase, last, converted, emptied, since, found, bad, stopped } = store.history.status();
+  return {
+    phase,
+    changes: last,
+    converted,
+    emptied,
+    since,
+    found,
+    bad: bad.length,
+    stopped,
+  };
+};
 
 export function measureStore(store: UserStore, now: number): StoreMeasures {
   const t0 = performance.now();
@@ -40,6 +71,7 @@ export function measureStore(store: UserStore, now: number): StoreMeasures {
     storage,
     plans,
     turns,
+    history: historyMeasure(store),
     took: { storage: Math.round(t1 - t0), turns: Math.round(t2 - t1) },
   };
 }
@@ -61,6 +93,7 @@ export interface MeasuresView {
     rest: number;
   };
   turns: TurnEngines & { days: number };
+  history: HistoryMeasure;
   /** What was slow on the last days; null where it is not kept. */
   slow: SlowView | null;
 }
@@ -101,6 +134,7 @@ export function measuresView(
       rest: s.total - known,
     },
     turns: { days: TURN_MEASURE_DAYS, ...m.turns },
+    history: m.history,
     slow,
   };
 }
