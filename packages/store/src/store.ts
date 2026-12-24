@@ -300,9 +300,9 @@ export interface UserStore {
   undo(seq: number, meta: OpMeta): number;
   /** Whether a later change of the same record is still in effect, by the rule `undo` refuses with (a redo counts). */
   changedSince(seq: number): boolean;
-  undoRun(run: string, meta: OpMeta): number[];
+  undoRun(run: string | readonly string[], meta: OpMeta): number[];
   /** Whether `undoRun` has something left to undo: a change of the run (its schema's too) not undone since. */
-  runUndoable(run: string): boolean;
+  runUndoable(run: string | readonly string[]): boolean;
   /** What a run changed, oldest first (schema changes left out), and whether each was undone since (the Registro). */
   runOps(
     run: string,
@@ -1575,9 +1575,11 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     undoRun: (run, meta) =>
       tx(() => {
         const seqs = (
-          db.prepare("SELECT seq FROM ops WHERE run = ? ORDER BY seq DESC").all(run) as {
-            seq: number;
-          }[]
+          db
+            .prepare(
+              "SELECT seq FROM ops WHERE run IN (SELECT value FROM json_each(?)) ORDER BY seq DESC",
+            )
+            .all(JSON.stringify([run].flat())) as { seq: number }[]
         ).map((r) => Number(r.seq));
         const done: number[] = [];
         for (const s of seqs) {
@@ -1585,24 +1587,28 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           // Any conflict rolls all of it back. A record deleted for good is not one: the rest is undone without it.
           if (tip !== null && !onPurged(tip)) done.push(undoOne(tip, meta));
         }
-        if (!done.length) throw new StoreError("undo", `nothing to undo in run "${run}"`);
+        if (!done.length)
+          throw new StoreError("undo", `nothing to undo in run "${[run].flat()[0]}"`);
         return done;
       }),
     // One that nothing undid, by one query; else one undone and brought back (rare: a redo, task 120).
-    runUndoable: (run) =>
-      db
-        .prepare(
-          `SELECT 1 FROM ops o WHERE o.run = ? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq)
+    runUndoable: (runs) =>
+      [runs].flat().some(
+        (run) =>
+          db
+            .prepare(
+              `SELECT 1 FROM ops o WHERE o.run = ? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq)
            AND (o.kind = 'schema' OR EXISTS (SELECT 1 FROM entities e WHERE e.id = o.target)) LIMIT 1`,
-        )
-        .get(run) !== undefined ||
-      (
-        db
-          .prepare(
-            "SELECT o.seq FROM ops o JOIN ops u ON u.undoes = o.seq JOIN ops r ON r.undoes = u.seq WHERE o.run = ?",
-          )
-          .all(run) as { seq: number }[]
-      ).some((r) => active(Number(r.seq)) && !onPurged(Number(r.seq))),
+            )
+            .get(run) !== undefined ||
+          (
+            db
+              .prepare(
+                "SELECT o.seq FROM ops o JOIN ops u ON u.undoes = o.seq JOIN ops r ON r.undoes = u.seq WHERE o.run = ?",
+              )
+              .all(run) as { seq: number }[]
+          ).some((r) => active(Number(r.seq)) && !onPurged(Number(r.seq))),
+      ),
     // Prepared once: Boni's «Ejecuciones» asks it for every run of the year (thousands; task 35).
     runOps: (run) => {
       if (!runOpsStatement)

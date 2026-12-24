@@ -21,7 +21,7 @@ import {
   view,
 } from "./automations-agent-kit.ts";
 import { saved, serverDown } from "./automations-kit.ts";
-import { fault, openApp } from "./fixtures.ts";
+import { elsewhere, fault, openApp } from "./fixtures.ts";
 
 /**
  * What an «Agente» holds beside its texts and its closed choices (docs/automatizaciones.md §5.5 and §5.6, phase F15):
@@ -614,6 +614,76 @@ test.describe("his answers in the Bandeja (F15)", () => {
       });
       expect(cut).toBe(false);
     });
+  });
+
+  test("accepted by telling Boni (task 256), its card says which automation asks and what it changes, and the Bandeja no longer counts it", async ({
+    page,
+  }) => {
+    const asks = {
+      name: "Ordenar tareas",
+      counts: [{ collection: "tareas", name: "Tareas", action: "update", n: 4 }],
+      rows: ["Regar las plantas", "Medir la mesa"],
+    };
+    const turn = {
+      run: "r_accept",
+      replies: [],
+      pending: null,
+      proposals: [],
+      notices: [],
+      error: null,
+      changed: false,
+    };
+    await openApp(page, "/?still", {
+      agent: {
+        ...AGENT(),
+        "GET api/agent/proposals": [{ proposals: [proposal("p_01jorden", {})] }],
+        "GET api/agent/requests": [{ requests: [], learning: [] }],
+        "POST api/agent/turn": [
+          {
+            ...turn,
+            status: "waiting",
+            pending: {
+              kind: "confirm",
+              id: "c_accept",
+              view: {
+                tool: "inbox.accept",
+                title: "Aceptar",
+                rows: [
+                  {
+                    arg: "proposals.0",
+                    role: "proposal",
+                    value: "Ordenar tareas (modificar 4 en Tareas)",
+                    integrity: "external",
+                    sources: ["model"],
+                    marks: [],
+                    asks,
+                  },
+                ],
+              },
+            },
+          },
+        ],
+        "POST api/agent/confirm": [{ ...turn, status: "stopped", error: "tool-proposal-stale" }],
+      },
+    });
+    const top = page.locator(".topbar").getByRole("button", { name: /^Bandeja/ });
+    await expect(top).toHaveText("Bandeja (1)");
+    await page.keyboard.press("Control+e");
+    const win = page.getByRole("dialog", { name: "Boni" });
+    const box = win.getByRole("textbox", { name: "Escribe a Boni…" });
+    await box.fill("pulsa Aceptar");
+    await box.press("Enter");
+    const row = win.locator(".confirm-card .confirm-row");
+    await expect(row.locator("dt")).toHaveText("Propuesta");
+    await expect(row.locator("dd")).toContainText(
+      "Ordenar tareas: modificar 4 filas en Tareas · «Regar las plantas», «Medir la mesa» y 2 más",
+    );
+    await page.screenshot({ path: "e2e-boni/screenshots/inbox-accept-card.png" });
+    // His yes, and by then a row had changed: Boni says it, and the Bandeja is read again.
+    await elsewhere(page, "POST", "api/agent/proposals/p_01jorden/reject", {});
+    await win.getByRole("button", { name: "Sí, aceptar" }).click();
+    await expect(win).toContainText("Esa propuesta había caducado");
+    await expect(top).not.toContainText("(1)");
   });
 });
 

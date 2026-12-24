@@ -266,6 +266,9 @@ describe("what a page may not start by itself without his word (F17)", () => {
     expect(does(["Agente", "agent", {}])).toEqual(["ai"]);
     expect(does(["Avisar", "notify", {}], create)).toEqual(["writes", "tells"]);
     expect(does(["Preguntar", "ask", {}])).toEqual(["tells"]);
+    // What the other one does is its own: calling one always needs his word.
+    expect(does(["Llamar", "call", {}])).toEqual(["writes", "ai", "tells"]);
+    expect(does(["Esperar", "wait", {}], ["Tandas", "batch", {}])).toEqual([]);
     // One it does not know may do anything.
     expect(does(["Nuevo", "loQueVenga", {}])).toEqual(["writes", "ai"]);
   });

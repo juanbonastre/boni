@@ -1,7 +1,9 @@
 import {
+  AppWindow,
   Copy,
   FilePlus,
   FolderInput,
+  Maximize2,
   MoreHorizontal,
   MoveHorizontal,
   PanelLeft,
@@ -59,6 +61,7 @@ import { usePhoneLayout } from "./layoutSwitch.ts";
 import { MobileApp } from "./MobileApp.tsx";
 import {
   askMovePage,
+  backToMain,
   closeProposal,
   configured,
   deletePage,
@@ -66,16 +69,20 @@ import {
   foldSidebar,
   goBack,
   historyOpen,
+  inOwnWindow,
   isOffline,
   leaveRun,
   newPage,
   openCollection,
   openFind,
+  openInWindow,
   openPage,
   openPageOpening,
   openSettings,
+  opensWindows,
   pressToast,
   sameMadePage,
+  screenShown,
   setChartDrill,
   setPageFull,
   showAllPages,
@@ -92,7 +99,9 @@ import { useTheme } from "./theme.ts";
 
 /**
  * The main window, laid out as Boni Calendar: the sidebar, the main area (a page of the user's, the
- * conversation, or one chart on its own) and the side panel (capture, chart editor) next to it.
+ * conversation, or one chart on its own) and the side panel (capture, chart editor) next to it. A page or a
+ * collection in a window of its own (task 170) is the same without what only the main one has: the sidebar, the
+ * Bandeja, Ajustes and the conversation, which come up there when they are asked for here (`toMain`, store.ts).
  */
 export function App() {
   useTheme();
@@ -175,10 +184,10 @@ export function App() {
         </div>
       )}
       {/* Under a mail seen from a card it stays as it was (its cards, what was unfolded), back when that closes. */}
-      <InboxPanel under={panelOpen || past} />
+      {!inOwnWindow() && <InboxPanel under={panelOpen || past} />}
       {/* Boni over the screen (F9): the circle, and the conversation over what is open or docked to the right. */}
-      <BoniWindow />
-      <BoniCircle />
+      {!inOwnWindow() && <BoniWindow />}
+      {!inOwnWindow() && <BoniCircle />}
       {settingsOpen && <SettingsModal />}
       {findOpen && <QuickFind />}
       {trashOpen && <TrashDialog />}
@@ -365,7 +374,7 @@ function useShortcuts(mobile: boolean) {
       if (typing || e.ctrlKey || e.metaKey || e.altKey || s.settingsOpen) return;
       if (e.key === "[") {
         e.preventDefault();
-        pressSidebar();
+        if (!inOwnWindow()) pressSidebar();
       } else if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
@@ -374,10 +383,13 @@ function useShortcuts(mobile: boolean) {
         // (task 222, problem 121). Once the proposal opened from it is closed.
         (s.view.kind === "proposal" || !s.inboxOpen) &&
         s.view.kind !== "home" &&
-        s.view.kind !== "page"
+        s.view.kind !== "page" &&
+        // A window of its own was opened for that collection: nothing is behind it.
+        !(inOwnWindow() && s.view.kind === "collection")
       ) {
         e.preventDefault();
         if (s.view.kind === "proposal") closeProposal();
+        else if (s.view.kind === "chat" && inOwnWindow() && s.page) void openPage(s.page.id);
         else if (s.view.kind === "chart" && s.view.drill) setChartDrill(null);
         else if (s.view.kind === "inbox" || s.view.kind === "memory") showChat();
         // A run's «Recorrido» goes back to where it was asked from (task 222, problem 238).
@@ -401,6 +413,39 @@ function useShortcuts(mobile: boolean) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [mobile]);
+}
+
+/**
+ * The page or the collection shown, to a window of its own; and from that window, back to the main one (task 170). Only
+ * on the desktop.
+ */
+function WindowButton() {
+  const t = useStore((s) => s.t);
+  const kind = useStore((s) => s.view.kind);
+  if (inOwnWindow())
+    return (
+      <button
+        type="button"
+        className="btn ghost small"
+        title={t("window.openHelp")}
+        onClick={() => void backToMain()}
+      >
+        <Maximize2 size={13} strokeWidth={1.8} />
+        {t("peek.open")}
+      </button>
+    );
+  if (!opensWindows() || (kind !== "page" && kind !== "collection")) return null;
+  return (
+    <button
+      type="button"
+      className="icon-btn"
+      onClick={() => void openInWindow(screenShown())}
+      title={t("window.open")}
+      aria-label={t("window.open")}
+    >
+      <AppWindow size={16} strokeWidth={1.8} />
+    </button>
+  );
 }
 
 /** A menu row's icon. */
@@ -443,7 +488,7 @@ function TopBar() {
     <header className="topbar">
       <WaitLine />
       <SlowNotice />
-      {!sidebarShown && (
+      {!sidebarShown && !inOwnWindow() && (
         <button
           type="button"
           className="icon-btn sidebar-show"
@@ -455,7 +500,16 @@ function TopBar() {
         </button>
       )}
       <h1 className={`title${below ? " below" : ""}`}>
-        {view.kind === "chat" ? (
+        {view.kind === "chat" && inOwnWindow() && page ? (
+          // Only there after an answer that failed: its page is one step back.
+          <>
+            <button type="button" className="title-crumb" onClick={() => void openPage(page.id)}>
+              {page.title || t("page.untitled")}
+            </button>
+            <span className="title-sep">/</span>
+            <span className="title-name">{t("nav.chat")}</span>
+          </>
+        ) : view.kind === "chat" ? (
           t("nav.chat")
         ) : view.kind === "log" ? (
           t("activity.title")
@@ -525,7 +579,7 @@ function TopBar() {
       </h1>
       <span className="spacer" />
       <Unsent className="status" />
-      {ready && <InboxButton />}
+      {ready && !inOwnWindow() && <InboxButton />}
       {offline && (
         <span className="status" title={t("top.offlineHelp")}>
           <WifiOff size={14} strokeWidth={1.8} />
@@ -537,6 +591,7 @@ function TopBar() {
           {t("account.legacy")}
         </button>
       )}
+      {ready && <WindowButton />}
       {onPage && page && (
         <PopButton
           className="icon-btn"

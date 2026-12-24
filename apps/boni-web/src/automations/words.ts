@@ -227,8 +227,11 @@ export function ruleWords(t: T, rule: Readonly<Record<string, ParamValue>>): str
   return t("flows.on.day", { at });
 }
 
-/** A page's things as he calls them, by their ids: undefined for one not known (yet). */
-export type Places = (of: "page" | "block" | "control" | "value", id: string) => string | undefined;
+/** A page's things and his automations as he calls them, by their ids: undefined for one not known (yet). */
+export type Places = (
+  of: "page" | "block" | "control" | "value" | "automation",
+  id: string,
+) => string | undefined;
 
 /**
  * How the card's summary says each value of `step` (AU-63, `summaryOf` of panel.ts): a choice by its word, a
@@ -269,7 +272,7 @@ export function summaryWords(
       case "picker":
         if (typeof v !== "string") return String(v);
         // A page and its block (AU-134) by their names once the app knows them; an id says nothing to him.
-        if (p.of === "page" || p.of === "block" || p.of === "control")
+        if (p.of === "page" || p.of === "block" || p.of === "control" || p.of === "automation")
           return places?.(p.of, v) ?? "";
         return p.of === "collection" ? (collections[v] ?? v) : v;
       case "choice":
@@ -332,9 +335,10 @@ export function entryWords(
   step: Step,
   columns: readonly ParamSpec[],
   row: Readonly<Record<string, ParamValue>>,
+  places?: Places,
 ): string {
   if (step.type === "schedule") return ruleWords(t, row);
-  const say = summaryWords(t, {}, step);
+  const say = summaryWords(t, {}, step, undefined, "es", places);
   return columns
     .map((c) => {
       const x = row[c.key];

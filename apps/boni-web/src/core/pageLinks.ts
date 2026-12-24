@@ -42,12 +42,26 @@ export interface PageButton {
   button: string;
   event?: PageEventKind;
 }
+/** A published automation, as another may call it (AU-112, AU-116; apps/server/src/automations/calls.ts). */
+export interface Callable {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Its «La pueden iniciar» lets other automations. */
+  open: boolean;
+  /** «Campos que pide». */
+  fields: { key: string; name: string; type: string; collection?: string }[];
+  /** The automations it calls, by id. */
+  calls: string[];
+}
 export interface PageLinks {
   startable: Startable[];
   /** By the automation's id. */
   buttons: Record<string, PageButton[]>;
   /** Whether the server knows what a page starts by itself, and the steps that work with its controls. */
   events: boolean;
+  /** Every automation that runs; null from a server that has none of the steps of calls.ts (F18). */
+  callable: Callable[] | null;
   /** What else the server knows, by its key (`rows`, `feeds`, `open`, `names`): nothing of the rest is offered. */
   knows: readonly string[];
   /** The blocks that take their data from each automation, by its id (AU-135). */
@@ -90,6 +104,20 @@ const blocksOf = (x: unknown) =>
       : [],
   );
 
+const askedOf = (x: unknown) =>
+  list(x).flatMap((i) =>
+    typeof i.key === "string"
+      ? [
+          {
+            key: i.key,
+            name: text(i.name) || i.key,
+            type: text(i.type) || "text",
+            ...(typeof i.collection === "string" ? { collection: i.collection } : {}),
+          },
+        ]
+      : [],
+  );
+
 /** What `GET automations/pages` answers. */
 export function pageLinksOf(x: unknown): PageLinks {
   const o = isObj(x) ? x : {};
@@ -101,18 +129,7 @@ export function pageLinksOf(x: unknown): PageLinks {
               id: a.id,
               name: text(a.name),
               enabled: a.enabled !== false,
-              inputs: list(a.inputs).flatMap((i) =>
-                typeof i.key === "string"
-                  ? [
-                      {
-                        key: i.key,
-                        name: text(i.name) || i.key,
-                        type: text(i.type) || "text",
-                        ...(typeof i.collection === "string" ? { collection: i.collection } : {}),
-                      },
-                    ]
-                  : [],
-              ),
+              inputs: askedOf(a.inputs),
               shows: blocksOf(a.shows),
               sets: blocksOf(a.sets),
               does: words(a.does),
@@ -129,6 +146,24 @@ export function pageLinksOf(x: unknown): PageLinks {
       ]),
     ),
     events: o.events === true,
+    callable: Array.isArray(o.callable)
+      ? list(o.callable).flatMap((a) =>
+          typeof a.id === "string"
+            ? [
+                {
+                  id: a.id,
+                  name: text(a.name),
+                  enabled: a.enabled !== false,
+                  open: a.open === true,
+                  fields: askedOf(a.fields),
+                  calls: (Array.isArray(a.calls) ? a.calls : []).filter(
+                    (c) => typeof c === "string",
+                  ),
+                },
+              ]
+            : [],
+        )
+      : null,
     knows: words(o.knows),
     feeds: Object.fromEntries(
       Object.entries(isObj(o.feeds) ? o.feeds : {}).map(([id, at]) => [

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
 import {
   addStep,
+  callOther,
   changeAction,
   connect,
   copySteps,
@@ -667,5 +668,39 @@ describe("a page and its automation (AU-133, AU-134)", () => {
       control: "c_2",
       value: cited,
     });
+  });
+  it("AU-112 · another automation keeps only what it asks for by the same key: nothing hidden stops the publishing", () => {
+    const calls = step("s_llamar", "call", "Llamar automatización", {
+      automation: "a_1",
+      fields: [
+        { key: "mes", value: "2026-11" },
+        { key: "tope", value: 5 },
+      ],
+      mode: "perRow",
+    });
+    const of = (keys: string[]) =>
+      callOther(
+        automation([trigger, calls]),
+        "s_llamar",
+        "a_2",
+        keys.map((key) => ({ key })),
+      ).steps[1]?.params;
+    expect(of(["mes", "otro"])).toEqual({
+      automation: "a_2",
+      fields: [{ key: "mes", value: "2026-11" }],
+      mode: "perRow",
+    });
+    expect(of([])).toEqual({ automation: "a_2", mode: "perRow" });
+  });
+  it("AU-118, AU-119 · what a choice no longer asks for goes with it: the time of «Esperar», the list of «Falla una automatización»", () => {
+    const of = (s: Step, key: string, value: ParamValue) =>
+      setParam(automation([trigger, s]), s.id, key, value, names).steps[1]?.params;
+    const waits = step("s_esperar", "wait", "Esperar", { how: "for", amount: 2, unit: "hours" });
+    expect(of(waits, "how", "until")).toEqual({ how: "until" });
+    const fails = step("s_falla", "failure", "Falla una automatización", {
+      which: "some",
+      automations: [{ automation: "a_1" }],
+    });
+    expect(of(fails, "which", "all")).toEqual({ which: "all" });
   });
 });

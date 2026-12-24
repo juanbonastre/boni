@@ -112,6 +112,8 @@ import {
   type ToolRegistry,
   typeByKey,
   typeName,
+  type Undecided,
+  undecidedBy,
 } from "./tools.ts";
 import { type RunDetail, smallJson, traceOf } from "./trace.ts";
 import { newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";
@@ -3543,6 +3545,7 @@ export class Agent {
           ...(def && trusted(def.label) ? { name: def.name } : {}),
           // Its day and time, as its card in the Bandeja says them: the app words the day.
           ...(p.day ? { when: { day: p.day, ...(p.start ? { start: p.start } : {}) } } : {}),
+          ...(p.asks ? { asks: p.asks } : {}),
         };
       });
     });
@@ -3555,12 +3558,20 @@ export class Agent {
     return {
       accept: async (id) => {
         const r = await this.acceptProposal(id, "personal");
-        return leaf({ proposal: id, run: r.run || null, error: r.error ?? null }, code);
+        // It asks for one more yes (a deletion), and this turn cannot show a second card for it: it waits again in the
+        // Bandeja, where its own «Aceptar» asks it, instead of being lost as accepted.
+        if (r.pending) {
+          this.decline(r.run, r.pending.id);
+          this.o.store.journal.reopenProposal(id);
+        }
+        const error = r.pending ? "by-hand" : r.error ? undecidedBy(r.error) : null;
+        return leaf({ proposal: id, run: r.run || null, error }, code);
       },
       reject: (id) => {
         const was = this.o.store.journal.proposal(id)?.status;
         this.rejectProposal(id);
-        return leaf({ proposal: id, error: was === "pending" ? null : "no-such-proposal" }, code);
+        const error: Undecided | null = was === "pending" ? null : "gone";
+        return leaf({ proposal: id, error }, code);
       },
     };
   }

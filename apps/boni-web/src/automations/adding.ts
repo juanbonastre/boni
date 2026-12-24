@@ -6,9 +6,12 @@
 import {
   AGENT_TYPE,
   AI_CATEGORY,
+  BATCH_TYPE,
+  CALL_TYPE,
   CATALOGUE,
   type Category,
   CODE_TYPE,
+  FAILURE_TYPE,
   PAGE_ACTS,
   PAGE_CATEGORY,
   PAGE_OPEN_TYPE,
@@ -16,8 +19,10 @@ import {
   PEOPLE_CATEGORY,
   PEOPLE_TYPES,
   READER_TYPES,
+  RETURN_TYPE,
   type StepTypeSpec,
   specOf,
+  WAIT_TYPE,
 } from "@boni/automations";
 import type { PageLinks } from "../core/pageLinks.ts";
 
@@ -75,12 +80,13 @@ export function panelList(
   /** The types the server does not have (`missingTypes`): a step of them could not be published. */
   without: readonly string[] = [],
 ): PanelList {
-  if (showing !== "steps") return { kind: "triggers", entries: entriesOf("trigger") };
+  const has = (e: PanelEntry) => !without.includes(e.type);
+  if (showing !== "steps") return { kind: "triggers", entries: entriesOf("trigger").filter(has) };
   return {
     kind: "steps",
     sections: PANEL_CATEGORIES.map((category) => ({
       category,
-      entries: entriesOf(category).filter((e) => !without.includes(e.type)),
+      entries: entriesOf(category).filter(has),
     })).filter((s) => s.entries.length > 0),
     anotherTrigger: true,
   };
@@ -90,7 +96,8 @@ export function panelList(
  * The types the engine runs that are not in `CATALOGUE` yet (code.ts says why), each at the end of its category:
  * «Código» under «Transformar» (AU-30), the «Agente» (AU-50) and the four that read a text (AU-57) under «Usar IA»,
  * the three that talk to the owner under
- * «Preguntar o avisar» (AU-69), and the ones that work with a page (AU-134, AU-139).
+ * «Preguntar o avisar» (AU-69), the ones that work with a page (AU-134, AU-139), the four of calls.ts under «Decidir el
+ * camino» (AU-112, AU-119) and the trigger «Falla una automatización» (AU-118).
  */
 export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   CODE_TYPE,
@@ -98,6 +105,11 @@ export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   ...Object.keys(READER_TYPES),
   ...PEOPLE_TYPES,
   ...Object.keys(PAGE_ACTS),
+  WAIT_TYPE,
+  BATCH_TYPE,
+  CALL_TYPE,
+  RETURN_TYPE,
+  FAILURE_TYPE,
 ].map((type) => specOf(type) as StepTypeSpec);
 
 const entriesOf = (category: (typeof PANEL_CATEGORIES)[number] | "trigger"): PanelEntry[] =>
@@ -107,15 +119,22 @@ const entriesOfType = (spec: StepTypeSpec): PanelEntry[] =>
     ? spec.actions.map((a) => ({ type: spec.type, action: a.key }))
     : [{ type: spec.type }];
 
-/** The steps that work with a page (F17) the server does not have: each came with a version of it. */
-export const missingTypes = (links: PageLinks | null): readonly string[] =>
-  Object.keys(PAGE_ACTS).filter((type) =>
+/** The types of calls.ts (F18): a server has all of them or none. */
+const CALLS: readonly string[] = [WAIT_TYPE, BATCH_TYPE, CALL_TYPE, RETURN_TYPE, FAILURE_TYPE];
+/**
+ * The steps that work with a page (F17) or with other automations (F18) that the server does not have: each came with a
+ * version of it.
+ */
+export const missingTypes = (links: PageLinks | null): readonly string[] => [
+  ...Object.keys(PAGE_ACTS).filter((type) =>
     type === PAGE_SHOW_TYPE
       ? !links
       : type === PAGE_OPEN_TYPE
         ? !links?.knows.includes("open")
         : !links?.events,
-  );
+  ),
+  ...(links?.callable ? [] : CALLS),
+];
 
 /** A word as the search compares it: lower case, with no accents. */
 export const folded = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();

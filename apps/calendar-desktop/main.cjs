@@ -22,6 +22,7 @@ const {
   boniOrigin,
   loadPrefs,
   savePrefs,
+  serverOrigin,
   setAutostart,
 } = require("./desktop-prefs.cjs");
 
@@ -56,8 +57,10 @@ let tray = null;
 let quitting = false;
 let trayLabels = { open: "Abrir Boni Calendar", quit: "Salir" };
 
+/** The calendar's window; the peek is another one, its child. */
+let mainWin = null;
 function showWindow() {
-  const [win] = BrowserWindow.getAllWindows();
+  const win = mainWin;
   if (!win) return createWindow(false);
   if (win.isMinimized()) win.restore();
   win.show();
@@ -149,11 +152,17 @@ function createWindow(hidden = false) {
       sandbox: true,
     },
   });
+  mainWin = win;
+  // The peek goes with it: hidden on its own it would keep the app running with no window.
+  win.on("closed", () => {
+    mainWin = null;
+    dropPeek();
+  });
   if (saved.maximized) win.maximize();
   win.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not zoom the page: Ctrl+wheel zooms the hours
-  // A click in the calendar puts Boni's peek away (it stays while the owner works in other apps).
+  // A click in the calendar puts the peek away (it stays while the owner works in other apps).
   win.webContents.on("input-event", (_e, input) => {
-    if (input.type === "mouseDown") peekClick();
+    if (input.type === "mouseDown") hidePeek();
   });
   win.loadFile(UI, { search: process.env.BONI_START_QUERY ?? "" });
   if (process.env.BONI_SCREENSHOT) {
@@ -171,6 +180,7 @@ function createWindow(hidden = false) {
       // In the background the window only hides: the calendar keeps running for its reminders.
       if (prefs.background && !quitting) {
         e.preventDefault();
+        hidePeek();
         win.hide();
       }
     });
@@ -263,20 +273,14 @@ ipcMain.on("notify:schedule", (e, list) => {
   }
 });
 
-handle("notes:open-note", (rowId, peek) => {
+handle("notes:open-note", async (rowId, peek, server) => {
   // The notes live in Boni (decided 2026-10-22). Ctrl+click and "Abrir en Boni": Boni's desktop app opens the record
-  // (boni://note?id=<its id>: a row's id is its record's). A double click: the calendar's own peek, a small window
-  // with Boni's note page from Boni's server (Settings → Desktop gives its address); without one, Boni's peek
-  // (`&peek=1`). Links are built here from a checked id, never by the UI.
+  // (boni://note?id=<its id>: a row's id is its record's). A double click: the calendar's own peek, always (task 170,
+  // I-48), a small window with Boni's note page from Boni's server. Links are built here from a checked id, never by
+  // the UI.
   const note = recordId(rowId);
-  const link = `boni://note?id=${encodeURIComponent(note)}`;
-  if (peek === true && prefs.boniUrl) {
-    void showPeek("peek:note", note);
-    return null;
-  }
-  clearTimeout(peekHideTimer);
-  if (peek === true) boniPeekOpen = true;
-  void shell.openExternal(peek === true ? `${link}&peek=1` : link);
+  if (peek === true) await showPeek("peek:note", note, server);
+  else void shell.openExternal(`boni://note?id=${encodeURIComponent(note)}`);
   return null;
 });
 
@@ -293,31 +297,33 @@ handle("links:open", (url) => {
   return null;
 });
 
-handle("notes:open-proposal", (id) => {
+handle("notes:open-proposal", async (id, server) => {
   // A proposal waiting in Boni's inbox, drawn dashed in the calendar (plan b2): a click shows its page in the peek,
-  // where it is accepted or rejected. Its id is checked here; the link is built here.
+  // where it is accepted or rejected. Its id is checked here.
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(id))
     throw new NoteError("bad-path", "Bad proposal");
-  if (prefs.boniUrl) {
-    void showPeek("peek:proposal", id);
-    return null;
-  }
-  clearTimeout(peekHideTimer);
-  boniPeekOpen = true;
-  void shell.openExternal(`boni://proposal?id=${encodeURIComponent(id)}&peek=1`);
+  await showPeek("peek:proposal", id, server);
   return null;
 });
 
 // ---------- the note peek (decided 2026-10-22: a window of Boni Calendar) ----------
-// Made ahead and hidden; it loads `<Boni's address>/boni/?peek=1` (Boni's page, logged in once with its own session,
-// kept in its own partition) and is sent the note to show. Only that origin is ever loaded in it; its preload gives
+// Made when it is first asked for; it loads `<Boni's address>/boni/?peek=1` (Boni's page, logged in once with its own
+// session, kept in its own partition) and is sent the note to show. The address is the one of Settings → Desktop, or
+// with none the server the calendar itself uses, which is Boni's (task 170: before, Boni's own peek opened then). Only that origin is ever loaded in it; its preload gives
 // the page three calls (ready, hide, open in Boni) and the notes. It is the calendar window's child (above it, not
 // above other apps) and stays while the owner works in other apps; a click in the calendar, Esc or its × put it away.
 let peekWin = null;
 let peekReady = null;
-function makePeek() {
-  if (peekWin && !peekWin.isDestroyed()) return peekReady;
-  const origin = prefs.boniUrl;
+let peekOrigin = "";
+/** How long its page may take to load and say that it listens. */
+const PEEK_MS = 12_000;
+/** The peek, loading from `origin`: whether its page listens (false: it could not be loaded). */
+function makePeek(origin) {
+  if (peekWin && !peekWin.isDestroyed()) {
+    if (peekOrigin === origin) return peekReady;
+    dropPeek();
+  }
+  peekOrigin = origin;
   peekWin = new BrowserWindow({
     width: 760,
     height: 640,
@@ -345,19 +351,30 @@ function makePeek() {
     } catch {}
     if (!ok) e.preventDefault();
   });
-  peekWin.on("closed", () => {
+  const win = peekWin;
+  win.on("closed", () => {
+    if (peekWin !== win) return;
     peekWin = null;
     peekReady = null;
   });
   peekReady = new Promise((resolve) => {
-    const ready = (e) => {
-      if (e.sender !== contents) return;
+    const done = (listens) => {
+      clearTimeout(late);
       ipcMain.removeListener("peek:ready", ready);
-      resolve();
+      resolve(listens);
     };
+    const ready = (e) => {
+      if (e.sender === contents) done(true);
+    };
+    const late = setTimeout(() => done(false), PEEK_MS);
     ipcMain.on("peek:ready", ready);
+    win.on("closed", () => done(false));
+    // The server answered, but not with Boni's page (one without it, a proxy's error).
+    contents.on("did-navigate", (_e, _url, status) => {
+      if (status >= 400) done(false);
+    });
+    win.loadURL(`${origin}/boni/?peek=1`).catch(() => done(false));
   });
-  void peekWin.loadURL(`${origin}/boni/?peek=1`);
   return peekReady;
 }
 function dropPeek() {
@@ -365,20 +382,26 @@ function dropPeek() {
   peekWin = null;
   peekReady = null;
 }
-/** Shows the peek on a note (`peek:note`, its record's id) or a proposal (`peek:proposal`, its id). */
-async function showPeek(channel, value) {
-  await makePeek();
+/**
+ * Shows the peek on a note (`peek:note`, its record's id) or a proposal (`peek:proposal`, its id). `server`: the
+ * calendar's own, as its page has it. Its page not loaded, the next time tries again.
+ */
+async function showPeek(channel, value, server) {
+  const origin = prefs.boniUrl || serverOrigin(server);
+  if (!origin) throw new NoteError("no-address", "No address of Boni's");
+  const ready = makePeek(origin);
+  if (!(await ready)) {
+    if (peekReady === ready) dropPeek();
+    throw new NoteError("offline", "Boni's page did not load");
+  }
   const win = peekWin;
-  if (!win) return;
+  if (!win || win.isDestroyed()) return;
   // Centred on the display where the pointer is (where the double click was).
   const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const [w, h] = win.getSize();
   win.setPosition(Math.round(a.x + (a.width - w) / 2), Math.round(a.y + (a.height - h) / 3));
   // Above the calendar's window only (decided 2026-10-22: not over other apps' windows): its child.
-  const owner = BrowserWindow.getAllWindows().find(
-    (x) => x !== win && x.webContents.getURL().startsWith("file:"),
-  );
-  if (owner && win.getParentWindow() !== owner) win.setParentWindow(owner);
+  if (mainWin && win.getParentWindow() !== mainWin) win.setParentWindow(mainWin);
   win.webContents.send(channel, value);
   win.show();
   win.focus();
@@ -399,19 +422,6 @@ ipcMain.on("peek:open-in-boni", (e, id) => {
   }
 });
 
-// A click in the calendar puts a peek away: its own at once; Boni's (no address set) by boni://peek?hide=1, a
-// moment later so that the click which opens another note (it reaches notes:open-note just after) does not hide it.
-let boniPeekOpen = false;
-let peekHideTimer = null;
-function peekClick() {
-  hidePeek();
-  if (!boniPeekOpen) return;
-  clearTimeout(peekHideTimer);
-  peekHideTimer = setTimeout(() => {
-    boniPeekOpen = false;
-    void shell.openExternal("boni://peek?hide=1");
-  }, 250);
-}
 /**
  * Boni has just installed a new version of this app (A-52): it starts again, in the tray if it was there. An event being
  * written (a field with the cursor, a new one with no title yet), or a question open, is not cut: it waits until that is
@@ -470,7 +480,7 @@ if (
     }
     // Started with the session: in the tray, the window comes when asked for.
     createWindow(!bench && process.argv.includes("--hidden") && prefs.background);
-    app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
+    app.on("activate", () => !mainWin && createWindow());
   });
   app.on("window-all-closed", () => {
     if (!prefs.background || quitting) app.quit();

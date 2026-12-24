@@ -35,6 +35,21 @@ export const STEP_FAILURES = [
   "value.type",
   /** «Parar con error» stopped it: `detail.message` is what the owner wrote there, plain text. */
   "stopped",
+  // «Llamar automatización» (calls.ts, AU-112). `param` is `automation`
+  "call.gone", // the one it calls was deleted or was never published
+  "call.off", // it is off
+  "call.closed", // it no longer lets other automations start it
+  "call.chain", // it would come back to one of the chain, or pass its depth
+  "call.fields", // it no longer asks for a field it is given, or takes another type in it
+  "call.many", // «Una vez por fila» with more rows than `CALL_LIMITS.calls`. `detail.got`, `detail.max`
+  "call.failed", // it failed: its own run (`detail.run`, but in a test) says where and why
+  "call.cancelled", // it waited and was cancelled
+  "call.asks", // in «Probar», it stopped to ask or to wait
+  // «Esperar» and «Por tandas» (calls.ts, AU-119)
+  "wait.value", // the time it was given is no amount, no hour or no day
+  "wait.long", // it would wait more than `WAIT_LIMITS.days`. `detail.max`
+  "batch.size", // the size it was given is no whole number of rows
+  "batch.waits", // something inside a «Por tandas» would wait
   /**
    * One of the run's limits stopped it (AU-17), whatever «Si falla» says. `detail.limit`: its key in
    * `AUTOMATION_LIMITS`; `detail.max`, the limit; `detail.got`, what the run reached or was about to reach.

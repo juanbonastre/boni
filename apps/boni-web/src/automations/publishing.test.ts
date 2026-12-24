@@ -215,6 +215,10 @@ describe("«Ajustes»: the limits", () => {
     expect(shownLimits(READING, named)).toEqual(["ms"]);
     expect(shownLimits(WRITING, named)).toEqual(["ms", "rowsWritten"]);
   });
+  it("AU-119 · «Pasos» when a «Por tandas» runs some once per group", () => {
+    const batch = { id: "s_t", name: "Por tandas", type: "batch", params: { size: 10 } };
+    expect(shownLimits(draft([trigger, batch as Step]), named)).toEqual(["ms", "steps"]);
+  });
   it("AU-206 · «Llamadas a modelos» when a step calls a model, an «Agente» or a reader, with its default and its ceiling; never for one that does not", () => {
     const analista: Step = {
       id: "s_01janalista",

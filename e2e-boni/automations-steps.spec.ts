@@ -82,6 +82,7 @@ test.describe("adding a step", () => {
     await expect(p.locator(".auto-start-row")).toHaveText([
       "Disparado por el usuario",
       "Programada",
+      "Falla una automatización",
     ]);
     await expect(
       p.locator("> *").first().getByRole("textbox", { name: "Buscar un paso" }),
@@ -126,6 +127,7 @@ test.describe("adding a step", () => {
     await expect(p.locator(".auto-start-row")).toHaveText([
       "Disparado por el usuario",
       "Programada",
+      "Falla una automatización",
     ]);
   });
   test("AU-69 · the search looks in every category at once by a step's name and its actions', and with nothing found says «Nada con «…»»; under 1100 px the panel goes over the canvas", async ({

@@ -3,7 +3,13 @@
  * it ended, who started it and with which version, what it did in one line, and the words of a refused touch. All in
  * words of `i18n.ts`, from the run's summary (never its rows); a step is said by its name in the version that ran.
  */
-import { type Automation, BONI_TRIGGER_OWNER, isTrigger, type Step } from "@boni/automations";
+import {
+  type Automation,
+  BONI_TRIGGER_OWNER,
+  FAILURE_TYPE,
+  isTrigger,
+  type Step,
+} from "@boni/automations";
 import { civilFromDays, todayIn } from "@boni/calendar";
 import type { PageButton } from "../core/pageLinks.ts";
 import type { Refused, RunCount, RunSummary } from "./client.ts";
@@ -87,6 +93,12 @@ export function howWords(
     case "missed":
       return t("auto.run.how.missed");
     case "waiting":
+      // It waits for the one it called (AU-112), or for an hour (AU-119): for no answer of his.
+      if (r.line?.waits === "automation") return t("auto.run.how.waitingOther");
+      if (r.line?.waits === "time")
+        return r.until != null && zone
+          ? t("auto.run.how.waitingTime", { when: fullWhen(lang, zone, r.until) })
+          : t("auto.run.how.held.waiting");
       // Until when it waits for an answer (AU-203), in the device's zone; without it, only that it waits.
       return r.until != null && zone
         ? t("auto.run.how.waitingUntil", { when: fullWhen(lang, zone, r.until) })
@@ -110,14 +122,19 @@ export const startedByWords = (t: T, b: PageButton): string =>
     { button: b.button, page: b.title || t("page.untitled") },
   );
 
+/** What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), its hour, or his hand. */
+function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from">): string {
+  if (r.from && (r.startedBy === "automation" || r.startedBy === "failure"))
+    return t(`auto.run.by.${r.startedBy}`, { name: r.from.name || t("auto.call.gone") });
+  return t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user");
+}
+
 /** Who started it and which version ran (the list's third line): «Manual · versión 3 · reintento». */
 export function whoWords(t: T, r: RunSummary): string {
   if (r.test) return t("auto.run.by.test");
   const parts = [
     // A page's button (AU-111), control or opening (AU-116), as they were called when it started.
-    r.page
-      ? startedByWords(t, r.page)
-      : t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user"),
+    r.page ? startedByWords(t, r.page) : byWords(t, r),
   ];
   if (r.version !== null) parts.push(t("auto.run.by.version", { n: r.version }));
   if (r.retryOf) parts.push(t("auto.run.by.retry"));
@@ -186,10 +203,10 @@ export function failureWords(
 
 /**
  * The triggers «Ejecutar» may start from (AU-97): every one but those only Boni's code fires, which the server refuses
- * by hand (AU-220). None: nothing offers «Ejecutar» (task 222).
+ * by hand (AU-220), and a failure, which only a failure gives (AU-118). None: nothing offers «Ejecutar» (task 222).
  */
 export const handTriggers = (doc: Automation): Step[] =>
-  doc.steps.filter((s) => isTrigger(s) && !BONI_TRIGGER_OWNER[s.type]);
+  doc.steps.filter((s) => isTrigger(s) && !BONI_TRIGGER_OWNER[s.type] && s.type !== FAILURE_TYPE);
 
 /** The words of a refused touch of a run (S2's `RunRefusal`): «No se pudo deshacer: «Comprar pan» cambió después». */
 export function runRefusedWords(t: T, r: Refused): string {

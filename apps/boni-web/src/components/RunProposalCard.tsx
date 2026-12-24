@@ -33,7 +33,7 @@ const client = automationsClient(agentApi);
 export function wantsWords(
   t: T,
   lang: "es" | "en",
-  r: RunProposal,
+  r: Pick<RunProposal, "name" | "counts">,
   names: (key: string) => string | undefined,
 ): string {
   const parts = r.counts.map((c) =>
@@ -146,7 +146,13 @@ export function RunProposalCard({ p, asked }: { p: Proposal; asked: RunProposal 
       <p className="inbox-what muted run-proposal-line">
         {[
           asked.version !== null ? t("auto.run.by.version", { n: asked.version }) : null,
-          t(asked.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user"),
+          t(
+            asked.startedBy === "schedule"
+              ? "auto.run.by.schedule"
+              : asked.startedBy === "automation" || asked.startedBy === "failure"
+                ? `auto.run.by.${asked.startedBy}.some`
+                : "auto.run.by.user",
+          ),
           stale ? t("inbox.run.stale") : t("inbox.run.pending"),
         ]
           .filter(Boolean)

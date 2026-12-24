@@ -676,6 +676,35 @@ describe("what the box is sent and what comes back", () => {
   });
 });
 
+describe("chance inside a «Por tandas» (AU-119)", () => {
+  it("AU-119 · each group draws its own: the first row of one is not given what the first of another was", async () => {
+    const s = withSearch((x) =>
+      x
+        .step("Tandas", "batch", { size: 1 })
+        .step("Tabla", "edit", {
+          fields: [{ field: "azar", value: { expr: "{{ Math.random() }}" } }],
+        })
+        .arrow("Inicio", "Buscar")
+        .arrow("Buscar", "Tandas")
+        .arrow("Tandas", "Tabla"),
+    );
+    const box = () => fakeBox({ "Math.random()": chance });
+    const drawn = async () => {
+      const e = await go(
+        s.build(),
+        s.id("Inicio"),
+        { box: box(), collections: db(3) },
+        { seed: 41 },
+      );
+      return e.steps[s.id("Tabla")]?.out.main?.map((r) => r.json.azar);
+    };
+    const first = await drawn();
+    expect(new Set(first).size).toBe(3);
+    // The same run again draws the same.
+    expect(await drawn()).toEqual(first);
+  });
+});
+
 describe("what a test keeps and the line under an expression", () => {
   /** A table of expressions with the instant and chance, tested whole from its trigger; what it keeps by step. */
   async function tested(box: Box, seed = 41) {

@@ -43,7 +43,10 @@ export function StaleNotice() {
   return (
     <div className="stale-notices">
       {held.map((h) => (
-        <Line key={h.kind === "cell" ? `${h.path} ${h.field}` : h.path} held={h} />
+        <Line
+          key={h.kind === "cell" ? `${h.path} ${h.field} ${JSON.stringify(h.typed)}` : h.path}
+          held={h}
+        />
       ))}
     </div>
   );

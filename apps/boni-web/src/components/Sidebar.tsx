@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   CalendarCheck,
   ChevronRight,
   Copy,
@@ -34,9 +35,11 @@ import {
   newPage,
   openCollection,
   openFind,
+  openInWindow,
   openPage,
   openRow,
   openSettings,
+  opensWindows,
   type Recent,
   renamePage,
   showAllPages,
@@ -368,6 +371,16 @@ export function PageTree({
                 void duplicatePage(p.id);
               }}
             />
+            {opensWindows() && (
+              <MenuRow
+                icon={<AppWindow {...I} />}
+                label={t("window.open")}
+                onClick={() => {
+                  close();
+                  void openInWindow(`page:${p.id}`);
+                }}
+              />
+            )}
             <MenuRow
               icon={<MapIcon {...I} />}
               label={t("map.show")}

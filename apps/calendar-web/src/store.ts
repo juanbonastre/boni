@@ -1775,7 +1775,8 @@ export const useApp = create<AppState>((set, get) => {
 
     openNote: async (id, opts) => {
       const record = get().noteOfEvent(id);
-      const r = record ? await notesBridge()?.openNote?.(record, opts) : null;
+      const server = opts?.peek ? get().settings.server?.url : undefined;
+      const r = record ? await notesBridge()?.openNote?.(record, { ...opts, server }) : null;
       if (r && !r.ok) get().showToast("vault.openFailed");
     },
 
@@ -1797,7 +1798,7 @@ export const useApp = create<AppState>((set, get) => {
       if (!pid || !open) return false;
       clearTimeout(detailTimer);
       get().select(id, false);
-      void open(pid).then((r) => {
+      void open(pid, get().settings.server?.url).then((r) => {
         if (!r.ok) get().showToast("vault.openFailed");
       });
       return true;

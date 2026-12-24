@@ -14,9 +14,10 @@
  */
 
 import type { Automation } from "@boni/automations";
-import { BONI_TRIGGERS, MAIL_CAP } from "@boni/automations";
+import { BONI_TRIGGERS, MAIL_CAP, parseAutomation } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { mailHooksOf } from "./boni.ts";
+import { firstOf } from "./calls.ts";
 import { senderOf } from "./mailPieces.ts";
 
 /** In the core, so the trigger's panel says the same numbers (AU-253). */
@@ -65,7 +66,8 @@ export function mailSender(store: UserStore, id: unknown): string | null {
 
 /**
  * The cap of one real run (`run`) of `doc`, when it started with «Llega un correo»: asked before every model call,
- * it counts the call it allows and refuses one past the cap. Null for any other run.
+ * it counts the call it allows and refuses one past the cap. One another automation called goes by the run its chain
+ * started with (AU-112), so calling another does not get round the cap. Null for any other run.
  */
 export function mailCapOf(
   store: UserStore,
@@ -76,6 +78,15 @@ export function mailCapOf(
 ): (() => boolean) | null {
   const r = store.journal.automationRun(run);
   if (!r) return null;
+  const first = firstOf(run);
+  if (first !== run) {
+    const top = store.journal.automationRun(first);
+    const v =
+      top?.version == null ? null : store.journal.automationVersion(top.automation, top.version);
+    return top && v
+      ? mailCapOf(store, top.automation, first, parseAutomation(JSON.parse(v.doc)), zone)
+      : null;
+  }
   const trigger = doc.steps.find((s) => s.id === r.trigger);
   if (trigger?.type !== BONI_TRIGGERS.mail) return null;
   let sender: string | null = null;

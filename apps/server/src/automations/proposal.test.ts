@@ -8,13 +8,14 @@ import { appendFileSync, mkdtempSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { fakePlanner } from "@boni/agent";
+import { fakePlanner, type TurnResult } from "@boni/agent";
 import { type Cell, newConnection } from "@boni/automations";
 import { label, SYSTEM_TYPES } from "@boni/entities";
 import { clock, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { AgentHost, serveAgent } from "../agent.ts";
+import { pendingFacts } from "../origin.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { collectionNamed } from "./collections.ts";
 import { CELL_AREA } from "./learning.ts";
@@ -105,9 +106,9 @@ async function atItsHour(
 }
 
 /** A real server's agent over account 1, its store seeded as his. */
-function server() {
+function server(plans: unknown[] = []) {
   const home = mkdtempSync(join(files.dir, "host-"));
-  const planner = fakePlanner([]);
+  const planner = fakePlanner(plans);
   const host = new AgentHost({ dataDir: home, providers: { planner, reader: planner } });
   const s = host.store(1);
   seeded(s);
@@ -1213,6 +1214,144 @@ describe("accepting a proposal at the user's volume (task 137)", () => {
       ok(undoAutomationRun(s, id, r.id, OWNER));
       expect(count(9)).toBe(0);
       expect(count(0)).toBe(3_000);
+    } finally {
+      host.close();
+    }
+  });
+});
+
+describe("a run's proposal accepted by telling Boni (task 256)", () => {
+  /** «pulsa Aceptar», and a reply written before anyone knows whether it could be. */
+  const accepting = (id: string, tool = "inbox.accept") => ({
+    version: 1,
+    steps: [
+      { id: "a", op: "call", tool, args: { proposals: { lit: id } } },
+      { id: "r", op: "reply", component: "text", data: { template: { lit: "Hecho" } } },
+    ],
+  });
+  const MODIFY: StepSpec = [
+    "Modificar",
+    "collection",
+    {
+      collection: "pedido",
+      action: "update",
+      target: "matching",
+      where: [{ field: "nota", op: "is", value: "primero" }],
+      fields: [{ field: "nota", value: "de la automatización" }],
+      permission: "ask",
+    },
+  ];
+  async function proposed(tool?: string) {
+    const plans: unknown[] = [];
+    const x = server(plans);
+    const a = made(x.s, [SCHEDULE(), MODIFY]);
+    ok(a.publish());
+    const r = await atItsHour(x.s, a.id);
+    const id = r.proposal as string;
+    plans.push(accepting(id, tool));
+    const post = async (route: string, body: unknown) =>
+      (await routed(x.host, `POST /api/agent/${route}`, "", body)).json as unknown as TurnResult;
+    return { ...x, id, post };
+  }
+  const yes = (t: TurnResult) => ({ run: t.run, confirmation: t.pending?.id });
+  const rowsOf = (t: TurnResult) => (t.pending?.kind === "confirm" ? t.pending.view.rows : []);
+
+  it("the card says which automation asks and what it would change, never only that an automation proposed something", async () => {
+    const { host, s, id, post } = await proposed();
+    try {
+      const turn = await post("turn", { text: "pulsa Aceptar" });
+      const first = s
+        .list(PEDIDO)
+        .find((e) => e.entity.values[fieldOf(s, PEDIDO, "nota")] === "primero")?.entity;
+      const def = s.schema().types[PEDIDO];
+      expect(rowsOf(turn)).toEqual([
+        expect.objectContaining({
+          value: "Revisar pedidos (modificar 1 en Pedido)",
+          asks: {
+            name: "Revisar pedidos",
+            counts: [{ collection: "pedido", name: "Pedido", action: "update", n: 1 }],
+            rows: [first?.values[def?.titleField ?? ""]],
+          },
+        }),
+      ]);
+      expect((await post("confirm", yes(turn))).status).toBe("done");
+      expect(s.journal.proposal(id)?.status).toBe("accepted");
+      expect(notes(s)).toContain("de la automatización");
+    } finally {
+      host.close();
+    }
+  });
+
+  it("no model reads the names in it when it changes a collection closed to them", async () => {
+    const { host, s, id } = await proposed();
+    try {
+      const facts = () => pendingFacts(s, { mailAccount: null }).find((p) => p.id === id);
+      expect(facts()?.closed).toBeUndefined();
+      s.setAiAccess(PEDIDO, "private", "d_portatil");
+      expect(facts()?.closed).toBe(true);
+    } finally {
+      host.close();
+    }
+  });
+
+  it("one whose row changed since stops the turn saying so: nothing is saved, and the reply that says it is done never comes out", async () => {
+    const { host, s, id, post } = await proposed();
+    try {
+      const turn = await post("turn", { text: "pulsa Aceptar" });
+      const row = s
+        .list(PEDIDO)
+        .find((e) => e.entity.values[fieldOf(s, PEDIDO, "nota")] === "primero")?.entity.id;
+      s.update(
+        row as string,
+        { [fieldOf(s, PEDIDO, "importe")]: { value: 99, label: OUTSIDE } },
+        { actor: "user", device: "d_portatil" },
+      );
+      const end = await post("confirm", yes(turn));
+      expect(end).toMatchObject({
+        status: "stopped",
+        error: "tool-proposal-stale",
+        replies: [],
+      });
+      expect(notes(s)).not.toContain("de la automatización");
+      expect(s.journal.proposal(id)?.status).toBe("stale");
+    } finally {
+      host.close();
+    }
+  });
+
+  it("one already decided when he says yes is said, accepting and rejecting", async () => {
+    for (const tool of ["inbox.accept", "inbox.reject"]) {
+      const { host, s, id, agent, post } = await proposed(tool);
+      try {
+        const turn = await post("turn", { text: "esta" });
+        agent.rejectProposal(id);
+        const end = await post("confirm", yes(turn));
+        expect(end.error).toBe("tool-proposal-gone");
+        expect(s.journal.proposal(id)?.status).toBe("rejected");
+      } finally {
+        host.close();
+      }
+    }
+  });
+
+  it("a deletion, which asks one more yes on its own card, stays in the Bandeja instead of being lost as accepted", async () => {
+    const plans: unknown[] = [];
+    const { host, s, agent } = server(plans);
+    try {
+      const row = s.list(PEDIDO)[0]?.entity.id as string;
+      const [id] = (
+        await agent.background({
+          version: 1,
+          steps: [{ id: "d", op: "call", tool: "entities.delete", args: { id: { lit: row } } }],
+        })
+      ).proposals;
+      plans.push(accepting(id as string));
+      const post = async (route: string, body: unknown) =>
+        (await routed(host, `POST /api/agent/${route}`, "", body)).json as unknown as TurnResult;
+      const end = await post("confirm", yes(await post("turn", { text: "pulsa Aceptar" })));
+      expect(end).toMatchObject({ status: "stopped", error: "tool-proposal-by-hand" });
+      expect(s.journal.proposal(id as string)?.status).toBe("pending");
+      expect(s.get(row)?.entity.deleted).toBeUndefined();
     } finally {
       host.close();
     }

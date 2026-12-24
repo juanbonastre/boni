@@ -47,6 +47,11 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   },
   peekHide: () => ipcRenderer.send("shell:peek-hide"),
   openPeek: (screen) => ipcRenderer.send("shell:open-peek", screen),
+  // A page or a collection in a window of its own (task 170).
+  openWindow: (screen) => ipcRenderer.send("shell:open-window", screen),
+  closeWindow: () => ipcRenderer.send("shell:window-close"),
+  windowShows: (screen) => ipcRenderer.send("shell:window-shows", screen),
+  tookUnsent: (done) => ipcRenderer.send("unsent:took", done),
   pageReady: () => ipcRenderer.send("shell:page-ready"),
   takeLaunch: () => ipcRenderer.invoke("shell:take-launch"),
   // The desktop apps' versions here and their update (A-52): the page only names two versions.

@@ -4,7 +4,7 @@
  */
 import { useEffect } from "react";
 import { automationsClient, type ConversionList } from "../automations/client.ts";
-import { agentApi, showFlows, toast, useStore } from "../store.ts";
+import { agentApi, inOwnWindow, showFlows, toast, useStore } from "../store.ts";
 
 const client = automationsClient(agentApi);
 
@@ -29,7 +29,8 @@ const readNoticed = () => {
 export function useConversionNotice() {
   const t = useStore((s) => s.t);
   useEffect(() => {
-    if (readNoticed()) return;
+    // The main window gives it: one of its own shows only its page (task 170).
+    if (inOwnWindow() || readNoticed()) return;
     let gone = false;
     client.conversion().then(
       (l) => {

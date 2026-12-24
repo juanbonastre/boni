@@ -831,6 +831,7 @@ select.input {
 }
 /* However long the page's name, the path is what gives way (102). */
 .topbar > .inbox-btn,
+.topbar > .btn,
 .topbar > .icon-btn {
   flex: none;
 }
@@ -4589,6 +4590,29 @@ th.row-tools .add-col:hover {
   margin: 2px 0 0;
   padding: 0;
   list-style: none;
+}
+/* The automation a step names (AU-112) and «Abrir» beside it, as wide as the column; the fields it asks for, under. */
+.auto-call-pick {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.auto-call-pick > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.auto-call-pick > .link-btn {
+  flex: none;
+}
+.auto-call-fields > .auto-entry-field {
+  align-self: stretch;
+}
+/* In the list of «Falla una automatización» its name goes over it: side by side neither could be read. */
+.auto-entry-field:has(.auto-call-pick) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
 }
 /* A page's value (D-59, docs/sistema.md §4.6): its name over its control, as wide as its column. */
 .control-field {
@@ -15624,7 +15648,8 @@ button.auto-log-line {
   color: var(--muted);
 }
 /* On the phone a parameter's name goes above its control, which takes the whole width: two selects of a condition fit. */
-.auto-view.phone .auto-param {
+.auto-view.phone .auto-param,
+.auto-view.phone .auto-entry-field {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 8px;
 }

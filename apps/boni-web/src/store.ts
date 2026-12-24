@@ -1261,18 +1261,20 @@ async function countQueue() {
 
 /**
  * Starts the page: settings, what the device kept, shell events. Widget pages load less; a peek (a note opened from
- * another app, in a small window that closes when it loses the focus) loads as little as a widget.
+ * another app, in a small window that closes when it loses the focus) loads as little as a widget. `own`: a page or a
+ * collection in a window of its own (task 170), which is a main one but for what only that has (`ownWindow`).
  */
-export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHost) {
-  const role = kind === "peek" ? "widget" : kind;
+export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = defaultHost) {
+  const role = kind === "peek" ? "widget" : kind === "own" ? "main" : kind;
   pageRole = role;
   hostRef = h;
-  mainWindow = kind === "main";
+  mainWindow = role === "main";
+  ownWindow = kind === "own";
   wasPhone = onPhone();
   applySettings(await h.getSettings());
   // Signed out, or its session over, as the window opens: the device's copies of it go unseen.
   away = mainWindow && signedOut(get().settings);
-  if (away) await nobodyIn(get().settings.user);
+  if (away && !ownWindow) await nobodyIn(get().settings.user);
   if (kind !== "widget") window.addEventListener("keydown", zoomKeys);
   account = get().settings.user;
   const [widgets, specs, catalog, home, screens, shortcuts, pages, last, kept, launch, cells] =
@@ -1288,18 +1290,21 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
       h.store.read(UNSENT_FILE).catch(() => null),
       // A boni:// link that made the window (Boni Calendar's «Abrir en Boni»): taken before anything is painted.
       role === "main" ? (h.desktop?.takeLaunch?.() ?? addressLaunch(h)) : null,
-      role === "main" ? heldKept() : [],
+      kind === "main" ? heldKept() : [],
     ]);
+  // Its page or its collection has the whole window (task 170).
+  if (ownWindow) set({ sidebarOpen: false });
   // Two of the same page (two tabs of a browser closed with it unsaved) are joined, and kept as one.
   const left = fromDevice(kept);
   takeUnsent(left);
   unsentKept = left.length > 0;
+  takeLeft(kept);
   // One past a limit waits for its change, and one in the trash for «Restaurar», not for the server.
   unreachable = unsent.some((w) => !w.gone && !pageOver(w).length);
   if (unsent.length + leftNotes.length < left.length) keepUnsent();
   showGone();
   // Before anything kept is sent: what arrives takes its cell out of the notice (`notHeld`).
-  if (kind !== "widget") keepHeld(role === "main", cells);
+  if (kind !== "widget") keepHeld(kind === "main", cells);
   void readJson<{ items?: unknown }>(h.store, FILES.recent).then((r) => {
     const ok = (x: unknown): x is Recent => {
       const o = x as Partial<Record<string, unknown>> | null;
@@ -1362,12 +1367,15 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     ready: true,
   });
   h.onEvent((e) => {
-    if (e.type === "tick") void onTick(e.minute, role);
-    else if (e.type === "changed") void onChanged(e.what, role);
+    if (e.type === "tick") void onTick(e.minute, role, e.queue !== false);
+    else if (e.type === "elsewhere") {
+      if (role === "main") void (e.left ? leftElsewhere() : Promise.resolve()).then(catchUp);
+    } else if (e.type === "changed") void onChanged(e.what, role);
     else if (e.type === "refresh") void onChanged("all", role);
     else if (e.type === "navigate") navigate(e.screen);
     else if (e.type === "settings") onSettingsChanged(e.settings);
-    else if (e.type === "apps" && role === "main") onAppsState(e.state);
+    // The update of the apps is the main window's to say, and to start Boni again for.
+    else if (e.type === "apps" && role === "main" && !ownWindow) onAppsState(e.state);
   });
   // The network came or went, or the window shows again after being left without it.
   window.addEventListener("offline", reach.check);
@@ -1403,12 +1411,14 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     document.addEventListener("visibilitychange", () => void catchUp());
     window.addEventListener("focus", () => void catchUp());
     void sendUnsent();
-    void restoreBoniWindow();
+    if (!ownWindow) void restoreBoniWindow();
     void countQueue();
     void reloadAll();
     // Boni may have been in the tray while its server was updated, or the window closed while the apps were.
-    void lookApps().catch(() => undefined);
-    void readAppsState().catch(() => undefined);
+    if (!ownWindow) {
+      void lookApps().catch(() => undefined);
+      void readAppsState().catch(() => undefined);
+    }
     if (place) void readPlace(place.view);
     if (!h.embed)
       useStore.subscribe((s, prev) => {
@@ -1416,6 +1426,11 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
           if (away) forgetPlace();
           else keepPlace(s, onPhone());
       });
+    if (ownWindow) {
+      const say = () => h.desktop?.windowShows?.(screenShown());
+      say();
+      useStore.subscribe((s, prev) => s.view !== prev.view && say());
+    }
     void h.phone?.takeLaunch().then((target) => target && navigate(target));
     if (launch) navigate(launch);
     // A note asked for while the window was opening (a boni:// link) comes now that the page listens.
@@ -1462,6 +1477,9 @@ function launchView(screen: string): View | null {
     return { kind: "row", type: "", id: screen.slice(5) };
   if (/^proposal:[A-Za-z0-9_-]{1,100}$/.test(screen))
     return { kind: "proposal", id: screen.slice(9), back: { kind: "home" } };
+  if (/^page:[A-Za-z0-9_-]{1,100}$/.test(screen)) return { kind: "page", id: screen.slice(5) };
+  if (/^collection:[A-Za-z0-9_-]{1,100}$/.test(screen))
+    return { kind: "collection", type: screen.slice(11) };
   return null;
 }
 
@@ -1473,9 +1491,26 @@ export function navigate(screen: string) {
     // The peek was hidden: its next note starts empty, never showing the last one for a moment.
     void flushRowBody();
     set({ row: null, rowDoc: null, view: { kind: "home" } });
-  } else if (screen === "settings") openSettings();
+  } else if (screen.startsWith("page:")) {
+    fromOutside();
+    void openPage(screen.slice(5));
+  } else if (screen.startsWith("collection:")) {
+    fromOutside();
+    openCollection(screen.slice(11));
+  } else if (screen === "settings" || screen.startsWith("settings:"))
+    openSettings(true, screen.slice(9) || null);
   else if (screen === "chat") openChatFromOutside();
-  else if (screen === "capture") openScreen(CAPTURE_SCREEN);
+  else if (screen === "talk") {
+    // Asked for in a window of its own (task 170): over what this one shows, which stays.
+    fromOutside();
+    openBoniWindow();
+  } else if (screen.startsWith("conversation:")) {
+    fromOutside();
+    void openConversation(screen.slice(13), true);
+  } else if (screen === "inbox") {
+    fromOutside();
+    showInbox();
+  } else if (screen === "capture") openScreen(CAPTURE_SCREEN);
   else if (screen.startsWith("shortcut:")) {
     const sc = get().shortcuts.find((x) => x.id === screen.slice(9));
     set({ panel: null });
@@ -1492,8 +1527,7 @@ export function navigate(screen: string) {
   } else if (RUN_SCREEN.test(screen)) {
     // The notice of a run (AU-102): that run, open in its automation's «Ejecuciones», on the phone in «Páginas».
     const [, automation, run] = screen.split(":");
-    clearForOutside();
-    closeTrash();
+    fromOutside();
     // A form with something typed in it stays, asking on the phone (`clearForOutside`).
     const open = () => set({ view: automationView(automation as string, { run }) });
     if (onPhone()) void inPages(open);
@@ -1513,6 +1547,12 @@ function clearForOutside() {
   openSettings(false);
   set({ chatList: false, findOpen: false });
   if (get().panel && (onPhone() || !get().panelEdited)) dismissPanel();
+}
+
+/** The same, with the trash put away too. */
+function fromOutside() {
+  clearForOutside();
+  closeTrash();
 }
 
 /**
@@ -1551,6 +1591,61 @@ function onSettingsChanged(s: ClientSettings) {
 // ---------- the account that leaves (core/account.ts) ----------
 /** This is the app's own window: a widget and the peek keep what they show. */
 let mainWindow = false;
+/**
+ * A page or a collection in a window of its own on the desktop (task 170, I-47). It is a main window to read and write
+ * in; the conversation, the Bandeja, Ajustes and what the device remembers of the main window are that one's (`toMain`,
+ * `keep`), so two windows never write them over each other.
+ */
+let ownWindow = false;
+export const inOwnWindow = () => ownWindow;
+/** What only the main window has (`navigate`): asked for in a window of its own, that one comes up on it. */
+function toMain(screen: string): boolean {
+  if (!ownWindow) return false;
+  hostRef.desktop?.openMain(screen);
+  return true;
+}
+/** The open screen as the shell names it, for the ones another window can open; "" for the rest. */
+export function screenShown(): string {
+  const { view, conversationId } = get();
+  if (view.kind === "page") return `page:${view.id}`;
+  if (view.kind === "chat") return conversationId ? `conversation:${conversationId}` : "talk";
+  if (view.kind === "collection") return `collection:${view.type}`;
+  return view.kind === "row" ? `note:${view.id}` : "";
+}
+/** Whether a page or a collection can be taken to a window of its own here: the desktop app's main window. */
+export const opensWindows = () => !ownWindow && !!hostRef.desktop?.openWindow;
+/** How long a window waits for what was just typed to reach the server, to open with it. */
+const WINDOW_WAIT_MS = 1500;
+/** A page or a collection in a window of its own (`page:<id>`, `collection:<id>`), what was being written sent first. */
+export async function openInWindow(screen: string) {
+  const page = screen.startsWith("page:") ? screen.slice(5) : "";
+  flushPage();
+  const sent = Promise.all([flushRowBody(), page ? pageStored(page) : true]);
+  await Promise.race([sent, new Promise((done) => setTimeout(done, WINDOW_WAIT_MS))]);
+  // Made here and not on the server yet: another window would find no page.
+  if (page && creating(unsent, page)) return toast(get().t("window.notYet"));
+  hostRef.desktop?.openWindow?.(screen);
+}
+/** A window of its own closed: what it could not send, and the cells it left undecided, are this one's. */
+async function leftElsewhere() {
+  if (holdsCells) addHeld(await heldKept());
+  await sendUnsent();
+}
+/**
+ * What this window shows, in the main one, and this one closed. Not while something here is saved nowhere, which would
+ * go with it: a text over its limit, a form being filled in, a message that did not arrive or is not sent.
+ */
+export async function backToMain() {
+  flushPage();
+  await Promise.race([flushRowBody(), new Promise((done) => setTimeout(done, WINDOW_WAIT_MS))]);
+  const s = get();
+  const talking =
+    s.view.kind === "chat" &&
+    (s.chatBusy || !!s.chat.at(-1)?.error || !!draftIn(s.chatDrafts, s.conversationId).text);
+  if (onlyHere() || (s.panel && s.panelEdited) || talking) return toast(s.t("window.holds"));
+  hostRef.desktop?.openMain(screenShown() || undefined);
+  hostRef.desktop?.closeWindow?.();
+}
 /** Nobody is in, after an account was: nothing of one is shown nor kept. */
 let away = false;
 /** What was on the screen and cannot be kept on the device, for the same account to find it again. */
@@ -1586,6 +1681,13 @@ function leaveAccount(user: string) {
     ...(panelAway ? {} : { panel: null, ...FRESH_PANEL }),
   });
   refresh();
+  if (ownWindow) {
+    // The rest of the device's files are the main window's to put away; this one's texts go after them.
+    const { longNotes } = typed;
+    if (Object.keys(longNotes).length)
+      setTimeout(() => void putAside(store, user, { drafts: {}, longNotes, queue: [] }), 500);
+    return;
+  }
   void asides
     .run(async () => {
       await putAside(store, user, { ...typed, queue: [] });
@@ -1605,18 +1707,20 @@ function comeBack(user: string) {
   if (get().panelAway) set({ panelAway: false, ...(mine ? {} : { panel: null, ...FRESH_PANEL }) });
   showGone();
   if (holdsCells) void heldKept().then((cells) => account === user && addHeld(cells));
-  void asides
-    .run(async () => {
-      const kept = await takeAside(store, user);
-      if (!kept) return;
-      set((s) => ({
-        chatDrafts: { ...kept.drafts, ...s.chatDrafts },
-        longNotes: { ...kept.longNotes, ...s.longNotes },
-      }));
-      await queue.putBack(kept.queue);
-      await countQueue();
-    })
-    .catch(() => undefined);
+  // What was put aside is the main window's again.
+  if (!ownWindow)
+    void asides
+      .run(async () => {
+        const kept = await takeAside(store, user);
+        if (!kept) return;
+        set((s) => ({
+          chatDrafts: { ...kept.drafts, ...s.chatDrafts },
+          longNotes: { ...kept.longNotes, ...s.longNotes },
+        }));
+        await queue.putBack(kept.queue);
+        await countQueue();
+      })
+      .catch(() => undefined);
   // Where it was, unless a page it wrote in is no more.
   if (mine && mine.at.view.kind !== "home") returnTo(mine.at, [], []);
   else if (mine) set({ tab: mine.at.tab });
@@ -1682,7 +1786,7 @@ async function lookApps() {
 
 /**
  * How the update of the desktop apps goes (A-52). Once installed, Boni starts again at once, unless something typed here is
- * saved nowhere: then he says when. What Ajustes would say is said in a notice while its row is not on the screen.
+ * saved nowhere or a page is open in a window of its own: then he says when. What Ajustes would say is said in a notice while its row is not on the screen.
  */
 function onAppsState(state: AppsState) {
   const was = get().apps;
@@ -1690,7 +1794,7 @@ function onAppsState(state: AppsState) {
   const t = get().t;
   const restart = () => hostRef.desktop?.apps?.restart();
   if (state.phase === "restart") {
-    if (!onlyHere() && !(get().panel && get().panelEdited)) restart();
+    if (!state.windows && !onlyHere() && !(get().panel && get().panelEdited)) restart();
     else if (!appsRow.shown)
       toast(t("apps.phase.restart"), { label: t("apps.restart"), run: restart });
   } else if (state.error && was?.phase && !appsRow.shown) toast(t(`apps.error.${state.error}`));
@@ -1731,12 +1835,13 @@ async function onChanged(what: string, role: "main" | "widget") {
  * The coordinator's minute (one page gets ticks): the offline queue; and, only while there is no live connection,
  * everything again every 15 minutes (with it, changes arrive by themselves).
  */
-async function onTick(minute: number, role: "main" | "widget") {
+async function onTick(minute: number, role: "main" | "widget", withQueue = true) {
   if (away) return;
-  await sync().catch(() => 0);
+  // Every window sends what was typed in it; the queue of captures, which they share, only one.
+  if (withQueue) await sync().catch(() => 0);
   if (role === "main") await sendUnsent();
   // The inbox, every minute in the main window: new proposals open its panel.
-  if (role === "main" && configured(get().settings)) void loadInbox();
+  if (role === "main" && !ownWindow && configured(get().settings)) void loadInbox();
   if (!get().settings.live && minute % RELOAD_EVERY_MINUTES === 0) {
     await onChanged("all", role);
     if (role === "widget") await loadWidgets().catch(() => undefined);
@@ -2081,8 +2186,11 @@ export const setEditPreview = (p: State["editPreview"]) => set({ editPreview: p 
 /** The editor's draft as it is typed: the card being edited shows its title and colour at once. */
 export const setEditDraft = (spec: ChartSpec) =>
   set((s) => (s.panel?.kind === "edit" ? { panel: { ...s.panel, spec } } : {}));
-export const openSettings = (open = true, section: string | null = null) =>
+export const openSettings = (open = true, section: string | null = null) => {
+  // Signed out, a window of its own has nothing to go on with: its session is the main one's.
+  if (open && toMain(section ? `settings:${section}` : "settings")) return;
   set({ settingsOpen: open, settingsSection: open ? section : null });
+};
 
 /**
  * The phone's Back (Esc): closes the top thing, one at a time: settings, the panel (asking first when something was
@@ -2149,6 +2257,7 @@ export function androidBack(): boolean {
   return e.defaultPrevented;
 }
 export const toggleSidebar = () => {
+  if (ownWindow) return;
   foldedForRoom = false;
   set((s) => ({ sidebarOpen: !s.sidebarOpen }));
 };
@@ -2165,7 +2274,10 @@ export function foldSidebar(tight: boolean) {
 }
 
 // ---------- the server's screens and lists ----------
+/** What the device remembers of the main window: where it was, its sidebar and its conversation. */
+const OF_MAIN: readonly string[] = [FILES.lastPage, FILES.recent, FILES.sidebar, FILES.boniWindow];
 async function keep(file: string, value: unknown) {
+  if (ownWindow && OF_MAIN.includes(file)) return;
   // Nobody is in: nothing of an account is written, but what waits for it.
   if (away && file !== HELD_FILE) return;
   await store.write(file, JSON.stringify(value)).catch(() => undefined);
@@ -2829,9 +2941,10 @@ export const suggestedDevice = () => hostRef.suggestedDevice();
 export const todayIso = () => today();
 
 // ---------- the agent ----------
-export const showChat = () => set({ view: { kind: "chat" } });
+export const showChat = () => void (toMain("talk") || set({ view: { kind: "chat" } }));
 /** The Bandeja over the main area («Ampliar» of its panel, which closes); it loads its proposals when it opens. */
-export const showInbox = () => set({ view: { kind: "inbox" }, inboxOpen: false });
+export const showInbox = () =>
+  void (toMain("inbox") || set({ view: { kind: "inbox" }, inboxOpen: false }));
 export const showLog = () => {
   set({ view: { kind: "log" } });
   void loadRuns();
@@ -2858,6 +2971,14 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
   if (code === "tool-corrected") return t("agent.error.turnCorrected");
+  // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
+  const undecided = /^tool-proposal-(stale|gone|by-hand|failed)$/.exec(code)?.[1];
+  if (undecided) return t(`agent.error.proposal.${undecided}`);
+  const some = /^tool-proposal-some-(\d+)$/.exec(code)?.[1];
+  if (some)
+    return t(some === "1" ? "agent.error.proposal.some.one" : "agent.error.proposal.some", {
+      n: some,
+    });
   // A column's change of kind that would empty values (task 209): how many, as the column's menu says it.
   const empties = /^tool-would-empty-(\d+)$/.exec(code)?.[1];
   if (empties)
@@ -3003,6 +3124,11 @@ async function agentCall(
       if (!running || (await pull())) break;
     }
   })();
+  /** A card waits on his yes to accept or reject proposals: this call may be his answer, by its buttons or in words. */
+  const onInbox = get().chat.some(
+    ({ result }) =>
+      result?.pending?.kind === "confirm" && result.pending.view.tool.startsWith("inbox."),
+  );
   try {
     const r = await call(liveId);
     running = false;
@@ -3023,8 +3149,9 @@ async function agentCall(
     // edited message's does, and what its Undo took back leaves the pages, the log and the Bandeja.
     if (r.corrects && r.corrects !== entry?.result?.corrects) correctedRun(r.corrects);
     // A turn that changed something may have made or changed a page, or decided cards of the Bandeja (F10).
-    if (r.proposals.length || r.changed) void loadInbox();
-    if (r.changed) {
+    // Accepting is a run of its own, not a change of this turn: also when a card about the Bandeja was answered.
+    if (r.proposals.length || r.changed || onInbox) void loadInbox();
+    if (r.changed || onInbox) {
       void pagesAfterRun();
       rowsChanged();
       // The open tables too, without waiting for their next look: what it wrote is there to be lit (task 104).
@@ -3134,8 +3261,14 @@ export function pointAt(more: readonly Pointed[]) {
  */
 export function setPointing(on: boolean) {
   const s = get();
+  // Pointing is for the conversation, which a window of its own has not (task 170).
   const may =
-    !phoneLayout() && s.view.kind !== "chat" && !s.settingsOpen && !s.findOpen && s.trash == null;
+    !ownWindow &&
+    !phoneLayout() &&
+    s.view.kind !== "chat" &&
+    !s.settingsOpen &&
+    !s.findOpen &&
+    s.trash == null;
   set({ pointing: on && may });
 }
 export const togglePointing = () => setPointing(!get().pointing);
@@ -3645,7 +3778,9 @@ export const setChosenRows = (table: string, ids: readonly string[]) =>
  * (the Bandeja back, a record) floats it beside until it closes.
  */
 export function openBoniWindow(mode: "float" | "right" = "float") {
-  if (get().view.kind === "chat") return;
+  const { view, conversationId } = get();
+  if (view.kind === "chat") return;
+  if (toMain(conversationId ? `conversation:${conversationId}` : "talk")) return;
   set({ boniWindow: mode, ...(mode === "right" ? { inboxOpen: false } : {}) });
 }
 export const closeBoniWindow = () => set({ boniWindow: "closed" });
@@ -3735,7 +3870,15 @@ async function pressed(page: string, block: string, name: string, as?: string) {
   }
   // Another conversation opened meanwhile: the answer was said there (`sayAnswered`), and that one stays.
   if (conversation && get().conversationId !== conversation) return;
-  openBoniWindow("float");
+  showAnswered();
+}
+/**
+ * The open conversation's answer, in Boni's window. From a window of its own (task 170) the main one opens it; one that
+ * failed is nowhere but here, and here it stays, with its «Reintentar».
+ */
+function showAnswered() {
+  if (ownWindow && get().chat.at(-1)?.error) set({ view: { kind: "chat" } });
+  else openBoniWindow("float");
 }
 /**
  * The server's page is not what he was looking at as he pressed: nothing ran. Said why, and the page read again: a change
@@ -3919,9 +4062,9 @@ export async function reloadModelChoices() {
     (Object.keys(get().modelChoices) as ModelKind[]).map((kind) => loadModelChoices(kind)),
   );
 }
-/** A conversation of the list, its turns as the server keeps them. */
-export async function openConversation(id: string) {
-  if (!canLeaveChat()) return;
+/** A conversation of the list, its turns as the server keeps them. `over`: in Boni's window, over what is open. */
+export async function openConversation(id: string, over = false) {
+  if (toMain(`conversation:${id}`) || !canLeaveChat()) return;
   // Left while Boni answered in it: as it goes on, or as it failed; done, the server has it.
   const away = get().chatsAway[id];
   set((s) => ({
@@ -3929,7 +4072,9 @@ export async function openConversation(id: string) {
     conversationId: id,
     chat: away ?? (id === s.conversationId && s.chatBusy ? s.chat : []),
     pointing: false,
-    view: { kind: "chat" },
+    ...(over && s.view.kind !== "chat"
+      ? { boniWindow: s.boniWindow === "right" ? ("right" as const) : ("float" as const) }
+      : { view: { kind: "chat" } as const }),
   }));
   const s = get();
   const going = s.chatBusy && (s.live?.conversation ?? id) === id;
@@ -4129,7 +4274,7 @@ export async function loadInbox() {
       requests: [...keptAsked, ...requests],
       cellNotices,
       instructionNotices,
-      ...(fresh ? { inboxOpen: true } : {}),
+      ...(fresh && !ownWindow ? { inboxOpen: true } : {}),
     });
     sayLoaded("inbox", null);
   } catch (e) {
@@ -4155,6 +4300,7 @@ export const dropLearning = (c: { automation: string } & CellName) =>
 export const dropInstructions = (id: string) =>
   set({ instructionNotices: get().instructionNotices.filter((x) => x.id !== id) });
 export const toggleInbox = (open = !get().inboxOpen) => {
+  if (open && toMain("inbox")) return;
   // One panel at a time: asked for, it takes the place of a record's History.
   set({
     inboxOpen: open,
@@ -5357,12 +5503,11 @@ export function pageBackTo({ blocks, redo }: PutSlash): boolean {
 export function setPageFull(full: boolean) {
   const page = get().page;
   if (!page || page.unreadable) return;
-  const { blocks, onOpen } = page.spec;
+  // Only the width changes: what else the page keeps (what it starts on opening, the template it came from) stays.
+  const { full: _was, ...rest } = page.spec;
   const spec: PageSpec = {
-    version: 1,
-    blocks,
+    ...rest,
     ...(full ? { full: true } : {}),
-    ...(onOpen ? { onOpen } : {}),
   };
   set({ page: { ...page, spec } });
   savePage(page.id, { spec });
@@ -5848,8 +5993,11 @@ export async function sendInPageChat(flow: string, text: string) {
     chat: [],
     pointing: false,
   }));
-  if (get().view.kind !== "chat") openBoniWindow();
+  // From a window of its own (task 170) the turn runs here, and the main window opens its conversation as it ends.
+  if (ownWindow) toast(get().t("window.asked"));
+  else if (get().view.kind !== "chat") openBoniWindow();
   await turnOf(request, []);
+  if (ownWindow) showAnswered();
 }
 /** Out of a page's chat's mode («×» on its label): the conversation goes on as an ordinary one. */
 export async function leavePageChat(id: string) {
@@ -8624,12 +8772,83 @@ let others: KeptWrite[] = [];
  */
 let leftNotes: RowWrite[] = [];
 
-/** The device's list: this account's, the others' put apart. */
+/** The device's list: this account's, the others' put apart; but for what is still in a gone window's file (`leftIn`). */
 function fromDevice(text: string | null): UnsentWrite[] {
-  const list = ofAccount(parseUnsent(text), account);
+  const list = ofAccount(
+    parseUnsent(text).filter((w) => !("left" in w)),
+    account,
+  );
   others = list.others;
   return list.mine;
 }
+
+// What windows of their own that have gone left (task 170, D-83; `give` in apps/boni-desktop/unsent.cjs), each window's
+// in its file: one thing written in two windows is there twice, and never joined on the device. The main window takes a
+// write when nothing of its own waits for the same page or note, and one at a time, so each goes to the server as its
+// window would have sent it, and what both wrote is joined, or said, by the rules for two devices.
+type LeftWrite = UnsentWrite & { left: string };
+/** Those of this account; another's wait in their files until it signs in. */
+const leftIn = (text: string | null) =>
+  ofAccount(
+    parseUnsent(text).filter((w) => "left" in w && typeof w.left === "string"),
+    account,
+  ).mine as LeftWrite[];
+const waitsHere = (path: string) => [...unsent, ...leftNotes].some((x) => x.path === path);
+/** Or a value of its is in the notice, not decided yet: a second one of the same column would take its place there. */
+const waitsItsTurn = (w: UnsentWrite) =>
+  waitsHere(w.path) ||
+  (w.kind === "row" && cellsOf(get().held).some((h) => h.path === w.path && h.field in w.values));
+/** The texts of notes open here, sent apart (`sendLeft`), with their file, where they stay until the server has them. */
+let leftTexts: { file: string; w: RowWrite }[] = [];
+const tookLeft = (file: string, { path }: UnsentWrite, but?: "body") =>
+  hostRef.desktop?.tookUnsent?.({ file, path, ...(but ? { but } : {}) });
+
+/** What can be this window's now is: kept in its list first, then out of the file. */
+function takeLeft(text: string | null) {
+  leftTexts = [];
+  for (const { left: file, ...rest } of leftIn(text)) {
+    let w = rest as UnsentWrite;
+    if (waitsItsTurn(w) || leftTexts.some((x) => x.w.path === w.path)) continue;
+    let but: "body" | undefined;
+    if (w.kind === "row" && w.body !== undefined && w.bodyMade && !w.gone && openNote(w.id)) {
+      leftTexts.push({ file, w: rowWrite(w.id, {}, w.body, w.at, undefined, w.bodyMade) });
+      if (!Object.keys(w.values).length) continue;
+      w = rowWrite(w.id, w.values, undefined, w.at, w.was);
+      but = "body";
+    }
+    takeUnsent([w]);
+    keepUnsent();
+    tookLeft(file, w, but);
+  }
+}
+
+/** The texts apart go; the paths of those that did not. */
+async function sendLeftTexts(): Promise<Set<string>> {
+  const not = new Set<string>();
+  for (const { file, w } of leftTexts) {
+    // Written here meanwhile: this window's goes first.
+    if (unsent.some((x) => x.path === w.path && x.kind === "row" && x.body !== undefined)) continue;
+    let sent = false;
+    try {
+      // The main process takes it out of its file as the server answers, also with this window gone meanwhile.
+      sent = await sendLeft(w, (body) =>
+        hostRef.desktop?.tookUnsent?.({ file, path: w.path, sent: body }),
+      );
+    } catch (e) {
+      // Refused for good (the note is in the trash): as a write of this window, which says so.
+      if (!unreached(e) && !waitsHere(w.path)) {
+        unsent = merged(unsent, w);
+        keepUnsent();
+        tookLeft(file, w);
+      }
+    }
+    if (sent) void catchUp();
+    else not.add(w.path);
+  }
+  leftTexts = [];
+  return not;
+}
+
 /** The whole list, each write with its account. */
 const forDevice = (): KeptWrite[] => [
   // The desktop's main process has what other windows left already, and joins what it is given by its path.
@@ -8650,6 +8869,7 @@ function accountIs(user: string) {
   const list = ofAccount(all, account);
   unsent = [];
   leftNotes = [];
+  leftTexts = [];
   takeUnsent(list.mine);
   others = list.others;
   failing.clear();
@@ -8691,11 +8911,13 @@ function takeUnsent(list: readonly UnsentWrite[]) {
   }
 }
 
+const saidLong = new Set<string>();
 /** A text another window left, sent as that window would: joined with what the server has if it changed since. */
-async function sendLeft(w: RowWrite): Promise<boolean> {
+async function sendLeft(w: RowWrite, sending?: (body: string) => void): Promise<boolean> {
   let { body = "", bodyMade: made } = w;
   for (let i = 0; made && i < JOIN_TRIES && body.length <= MAX_LONGTEXT; i++)
     try {
+      sending?.(body);
       await agent.updateRow(w.id, {}, body, undefined, made.was);
       return true;
     } catch (e) {
@@ -8704,6 +8926,12 @@ async function sendLeft(w: RowWrite): Promise<boolean> {
       body = mergeNote(made.base, readMarkdown(body).blocks, theirs, blockId, made.own).text;
       made = { base: theirs, was: [textMark(theirs)] };
     }
+  // It waits on the device, tried every minute: said once.
+  if (body.length > MAX_LONGTEXT && !saidLong.has(w.path)) {
+    saidLong.add(w.path);
+    const { t } = get();
+    toast(t("note.tooLong", { n: countText(body.length), max: countText(MAX_LONGTEXT) }));
+  }
   return false;
 }
 
@@ -9491,7 +9719,12 @@ const cellsOf = (held: readonly Held[]) => held.filter((h): h is HeldCell => h.k
 /** A cell as the device keeps it: `by`, the account it was typed in, the only one it is shown to. */
 type KeptCell = HeldCell & { by?: string };
 const cellOf = (k: KeptCell, user: string) => !k.by || k.by === user;
-const sameCell = (a: HeldCell, b: HeldCell) => a.path === b.path && a.field === b.field;
+/** Two windows may each have another value of one column there: both are asked about. */
+const sameCell = (a: HeldCell, b: HeldCell) =>
+  a.path === b.path && a.field === b.field && JSON.stringify(a.typed) === JSON.stringify(b.typed);
+/** One window at a time, where the page can say so: read, changed and written back, two at once would lose a cell. */
+const oneAtATime = (job: () => Promise<void>): Promise<void> =>
+  (navigator as Partial<Navigator>).locks?.request(HELD_FILE, job) ?? job();
 /** This window shows what others left undecided (the main one; the peek shows only its own). */
 let holdsCells = false;
 /** The device has every cell the notice has had. */
@@ -9531,12 +9764,14 @@ function keepHeld(show: boolean, cells: readonly KeptCell[]) {
     const [now, was] = [cellsOf(s.held), cellsOf(before.held)];
     if (JSON.stringify(now) === JSON.stringify(was)) return;
     const by = account;
-    heldSaved = heldSaved.then(async () => {
-      const left = (await heldKept()).filter(
-        (k) => !cellOf(k, by) || ![...now, ...was].some((h) => sameCell(h, k)),
-      );
-      await keep(HELD_FILE, [...left, ...now.map((h) => (by ? { ...h, by } : h))]);
-    });
+    heldSaved = heldSaved.then(() =>
+      oneAtATime(async () => {
+        const left = (await heldKept()).filter(
+          (k) => !cellOf(k, by) || ![...now, ...was].some((h) => sameCell(h, k)),
+        );
+        await keep(HELD_FILE, [...left, ...now.map((h) => (by ? { ...h, by } : h))]);
+      }),
+    );
   });
 }
 
@@ -9969,17 +10204,18 @@ async function sendUnsent() {
   if (resending || away || !configured(get().settings)) return;
   resending = true;
   let no: { w: UnsentWrite; e: unknown } | null = null;
+  let more = false;
   try {
     // Another window of the app (the note's peek, a browser's tab that closed) may have left some too. Not while this
     // one's own do not get through: two windows with no connection would each join the other's every minute.
+    const text = await store.read(UNSENT_FILE).catch(() => null);
     if (!unreachable || !unsent.length) {
-      const left = fromDevice(await store.read(UNSENT_FILE).catch(() => null)).filter(
-        (w) => !seen.has(keyOf(w)),
-      );
+      const left = fromDevice(text).filter((w) => !seen.has(keyOf(w)));
       takeUnsent(left);
       if (left.length) keepUnsent();
       showGone();
     }
+    takeLeft(text);
     // The pages made here first: what was typed in them goes once they are.
     const paths = [
       ...unsent.filter((w) => w.kind === "new-page"),
@@ -9987,6 +10223,7 @@ async function sendUnsent() {
     ].map((w) => w.path);
     // After the list is made: what is typed meanwhile sends itself.
     if (leftNotes.length) await sendLeftNotes();
+    const waits = await sendLeftTexts();
     for (const path of paths) {
       const w = unsent.find((x) => x.path === path);
       if (!w || w.gone || (failing.get(path)?.next ?? 0) > Date.now()) continue;
@@ -10004,9 +10241,16 @@ async function sendUnsent() {
     }
     // Said once, however many were refused.
     if (no) sayRefused(no.w, no.e);
+    // What another window left of something that waited here, or a second one of the same: now it can go.
+    const now =
+      mainWindow && !ownWindow && hostRef.desktop
+        ? await store.read(UNSENT_FILE).catch(() => null)
+        : null;
+    more = !unreachable && leftIn(now).some((w) => !waitsItsTurn(w) && !waits.has(w.path));
   } finally {
     resending = false;
   }
+  if (more) await sendUnsent();
 }
 
 /** The phone's list of conversations, opened and closed from its top bar (Back closes it too). */

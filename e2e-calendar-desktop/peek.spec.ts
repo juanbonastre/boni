@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clock, under } from "@boni/pace";
@@ -14,8 +16,8 @@ import {
 import { proposeEntries, seedAccount } from "../e2e/server-data.ts";
 
 /**
- * The note peek as a window of Boni Calendar (decided 2026-10-22): with Boni's address in Settings → Desktop, a
- * double click on an event shows its note in the calendar's own small window (Boni's page from Boni's server,
+ * The note peek as a window of Boni Calendar (decided 2026-10-22), always (task 170, I-48): with Boni's address in
+ * Settings → Desktop, or with none from the calendar's own server, a double click on an event shows its note in the calendar's own small window (Boni's page from Boni's server,
  * logged in once), and a click in the calendar puts it away at once. A proposal of Boni's inbox drawn in the
  * calendar opens there too, to accept or reject (plan b2). An invented account, its calendar in its collections.
  */
@@ -120,8 +122,8 @@ const peekVisible = () =>
 /** The shell's preload bridges, as the calendar's page calls them (a type only: it is erased in the page). */
 type Bridges = {
   boniNotes: {
-    openNote(path: string, opts?: { peek?: boolean }): Promise<unknown>;
-    openProposal(id: string): Promise<unknown>;
+    openNote(path: string, opts?: { peek?: boolean; server?: string }): Promise<unknown>;
+    openProposal(id: string, server?: string): Promise<unknown>;
   };
   boniDesktop: { setPrefs(patch: Record<string, unknown>): Promise<unknown> };
 };
@@ -130,6 +132,54 @@ const doubleClick = () =>
     (id) => (window as unknown as Bridges).boniNotes.openNote(id, { peek: true }),
     noteId,
   );
+
+test("I-48 · with no address set, a double click opens the calendar's own window, from its server; Boni's is never asked for", async () => {
+  const run = app as ElectronApplication;
+  // What the system would be asked to open (Boni's desktop app, by a boni:// link).
+  await run.evaluate(({ shell }) => {
+    const g = globalThis as unknown as { asked: string[] };
+    g.asked = [];
+    shell.openExternal = async (url) => void g.asked.push(url);
+  });
+  const asked = () => run.evaluate(() => (globalThis as unknown as { asked: string[] }).asked);
+  const open = (server?: string) =>
+    main.evaluate(
+      ([id, server]) =>
+        (window as unknown as Bridges).boniNotes.openNote(id as string, { peek: true, server }),
+      [noteId, server],
+    );
+  // No server to ask, one that is not there, or one with no page of Boni's: said, and nothing opens.
+  expect(await open()).toMatchObject({ ok: false, code: "no-address" });
+  expect(await open("http://127.0.0.1:1")).toMatchObject({ ok: false, code: "offline" });
+  const failing = createServer((_q, a) => void a.writeHead(502).end("<h1>502</h1>"));
+  await new Promise<void>((ok) => failing.listen(0, "127.0.0.1", ok));
+  const { port } = failing.address() as AddressInfo;
+  expect(await open(`http://127.0.0.1:${port}`)).toMatchObject({ ok: false, code: "offline" });
+  failing.close();
+  expect(await peekVisible()).toBe(false);
+  expect(await open(`${BONI}/api`)).toMatchObject({ ok: true });
+  await expect.poll(peekVisible).toBe(true);
+  await expect((await peekPage()).getByText("Inicia sesión una vez")).toBeVisible();
+  // The calendar put away in the tray takes it with it.
+  await run.evaluate(({ BrowserWindow }) => {
+    for (const w of BrowserWindow.getAllWindows())
+      if (w.webContents.getURL().startsWith("file:")) w.close();
+  });
+  await expect.poll(peekVisible).toBe(false);
+  // Opened again, it is the calendar that comes, not its peek.
+  await run.evaluate(({ app }) => void app.emit("second-instance", {}, ["boni-calendar"], "/"));
+  const shown = () =>
+    run.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .filter((w) => w.isVisible())
+        .map((w) => new URL(w.webContents.getURL()).protocol),
+    );
+  await expect.poll(shown).toEqual(["file:"]);
+  expect(await asked()).toEqual([]);
+  // «Abrir en Boni» is still Boni's main window.
+  await main.evaluate((id) => (window as unknown as Bridges).boniNotes.openNote(id), noteId);
+  expect(await asked()).toEqual([`boni://note?id=${noteId}`]);
+});
 
 test("Boni's address in Settings → Desktop; a bad one is refused", async () => {
   const bad = await main.evaluate(() =>
