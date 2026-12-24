@@ -18,6 +18,7 @@ export interface PageShownRow {
   page: string;
   block: string;
   automation: string;
+  /** "" when no run gave it: an automation the block takes its data from (AU-135). */
   run: string;
   /** Epoch ms. */
   at: number;
@@ -36,7 +37,10 @@ export interface PageShownJournal {
   pageShown(page: string): PageShownRow[];
   /** Puts a block's result away. False when it had none. */
   dropPageShown(page: string, block: string): boolean;
-  /** Changes when any page's results do, which `version()` does not say; null with none. One row per block: it is small. */
+  /**
+   * Changes when any page's results do, which `version()` does not say; null with none. One row per block: it is small.
+   * What an automation fed a block (`run` "") is not one of them: each window asks for it as it needs it.
+   */
   pageShownMark(): string | null;
 }
 
@@ -70,7 +74,9 @@ export function pageShownJournal(db: DatabaseSync): PageShownJournal {
         db.prepare("DELETE FROM page_shown WHERE page = ? AND block = ?").run(page, block).changes,
       ) > 0,
     pageShownMark: () => {
-      const { n, at } = db.prepare("SELECT COUNT(*) AS n, MAX(at) AS at FROM page_shown").get() as {
+      const { n, at } = db
+        .prepare("SELECT COUNT(*) AS n, MAX(at) AS at FROM page_shown WHERE run <> ''")
+        .get() as {
         n: number;
         at: number | null;
       };

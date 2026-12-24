@@ -191,6 +191,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   // What automations showed in its blocks (F17), and putting one away.
   "GET /api/pages/:id/shown": "tailnet",
   "DELETE /api/pages/:id/shown/:block": "tailnet",
+  "POST /api/pages/:id/feed": "tailnet",
   "GET /api/pages-trash": "tailnet",
   "GET /api/pages-trash/all": "tailnet",
   "DELETE /api/pages-trash": "tailnet",

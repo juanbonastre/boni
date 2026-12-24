@@ -31,6 +31,7 @@ export function testOfRun(step: RunStep, at: number): StepTest {
     ...(step.notices ? { notices: step.notices } : {}),
     ...(step.shown ? { shown: step.shown } : {}),
     ...(step.pageSet ? { pageSet: step.pageSet } : {}),
+    ...(step.pageOpen ? { pageOpen: step.pageOpen } : {}),
   };
 }
 

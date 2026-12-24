@@ -4,6 +4,7 @@
  */
 import type { ShownCell, ShownField } from "@boni/views";
 import * as M from "../core/chartMath.ts";
+import type { FeedProblem } from "../core/pageLinks.ts";
 import { fullWhen } from "./runWords.ts";
 import { localeOf } from "./words.ts";
 
@@ -71,3 +72,21 @@ export function notStartedWords(t: T, code: string, body: unknown): string | nul
   const field = typeof name === "string" ? name : "";
   return t(`button.start.${code}`, { field });
 }
+
+/** Why a block got no data from its automation (AU-135; the server's pageFeed.ts, or the app's own), in his words. */
+export function unfedWords(t: T, p: FeedProblem): string {
+  const of = p.detail ?? "";
+  if (p.error === "bad-value") return t("feed.bad-value", { field: of });
+  if (NOT_STARTED.includes(p.error)) return t(`button.start.${p.error}`);
+  if (p.error.startsWith("show.")) return t(`auto.failure.${p.error}`);
+  if (p.error === "failed" && of) return t("feed.failed.step", { step: of });
+  return t(FEED_WORDS.includes(p.error) ? `feed.${p.error}` : "feed.failed", { n: of });
+}
+const FEED_WORDS: readonly string[] = [
+  "not-reads",
+  "many",
+  "late",
+  "offline",
+  "personal",
+  "unsaved",
+];

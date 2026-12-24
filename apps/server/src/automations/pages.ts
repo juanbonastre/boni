@@ -7,35 +7,37 @@
  * - **What a step shows in a block** (AU-134): the engine's port over the saved pages (`pagesPort`), which keeps the last
  *   result of each block beside its page (`store.journal.showInPage`) with its values said as he sees them: an
  *   option's name, a record's title, a field's name and type.
- * - **Which buttons of which pages start each automation** (AU-116, AU-133): `pageButtons`, read from the pages and never
- *   written down, once per version of the store.
+ * - **Which buttons of which pages start each automation** (AU-116, AU-133), and which blocks take their data from it
+ *   (AU-135): `pageButtons` and `fedBlocks`, read from the pages and never written down, once per version of the store.
  */
 import {
   type Automation,
   type BlockShow,
   type Cell,
-  CONTROL_PARAMS,
   type DoesAlone,
   doesAlone,
   type FieldLabel,
   type HeldValue,
-  PAGE_SET_TYPE,
+  onlyReads,
+  type PageDoes,
   type PagesPort,
   type PageTarget,
+  pageActsOf,
   pageTrigger,
-  targetOf,
+  ROW_FIELD,
 } from "@boni/automations";
 import { type FieldDef, join, type Label, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   type BlockShown,
-  buttonDoes,
+  feedOf,
   type PageEventKind,
-  pageEventsOf,
+  pageUsesOf,
   type ShownCell,
   type ShownContent,
   type ShownField,
   shownAs,
+  takesResult,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
 import { collectionNamed } from "./collections.ts";
@@ -87,10 +89,13 @@ export function startView(text: string | null): PageStartView | null {
 
 // ---------------------------------------------------------------- what a step shows
 
-/** The blocks of a page that take a result, as it is now; undefined when it is not there (or is in the trash). */
+/**
+ * The blocks of a page that take a result, as it is now; undefined when it is not there (or is in the trash). One that takes
+ * its data from an automation takes none from a step (AU-135).
+ */
 export const pageTargets = (store: UserStore, page: string): PageTarget[] | undefined =>
   getPage(store, page)?.spec.blocks.flatMap((b) => {
-    const as = shownAs(b);
+    const as = takesResult(b);
     return as ? [{ id: b.id, as }] : [];
   });
 
@@ -230,16 +235,22 @@ export function titled(
   return f && typeof v === "string" ? { text: v, label: e.labels[f] } : null;
 }
 
+/** The run of a result that came from none: what an automation fed a block (pageFeed.ts, AU-135). */
+export const FED = "";
+
 /** A page's results, for the app to paint over its blocks, with the names of the automations that gave them. */
 export function shownOn(
   store: UserStore,
   page: string,
 ): { shown: BlockShown[]; names: Record<string, string> } {
-  const blocks = new Map((pageTargets(store, page) ?? []).map((b) => [b.id, b.as]));
+  const blocks = new Map((getPage(store, page)?.spec.blocks ?? []).map((b) => [b.id, b]));
   const rows = store.journal.pageShown(page).flatMap((r) => {
     const content = JSON.parse(r.content) as ShownContent;
-    // One whose block went, or shows something else now, is not painted.
-    return blocks.get(r.block) === content.as ? [{ r, content }] : [];
+    const b = blocks.get(r.block);
+    // One whose block went, or shows something else now, is not painted; nor what a step showed in a block that takes its
+    // data from an automation since, or what another automation, or that one before it was let go, fed it.
+    const mine = b && (r.run === FED ? feedOf(b)?.flow === r.automation : !feedOf(b));
+    return mine && shownAs(b) === content.as ? [{ r, content }] : [];
   });
   const names: Record<string, string> = {};
   for (const { r } of rows) {
@@ -268,13 +279,17 @@ export interface Startable {
   name: string;
   enabled: boolean;
   /** «Campos que pide»: what the button fills. */
-  inputs: { key: string; name: string; type: string }[];
+  inputs: { key: string; name: string; type: string; collection?: string }[];
   /** «Actúa sobre»: the blocks its published version shows something in (AU-132). */
   shows: { page: string; block: string }[];
   /** The controls it puts a value in. */
   sets: { page: string; block: string }[];
   /** What it does that a page starts by itself only with his word (`doesAlone`). */
   does: DoesAlone[];
+  /** The pages it opens. */
+  opens: string[];
+  /** It only reads: a block may take its data from it (AU-135). */
+  feeds: boolean;
 }
 /** A page's button that names an automation, or one of its events (AU-116). */
 export type PageButton = PageStartView;
@@ -291,54 +306,92 @@ export function startableOf(
   const doc = publishedOf(store, id)?.automation;
   const trigger = doc && pageTrigger(doc);
   if (!doc || !trigger) return null;
+  const acts = pageActsOf(doc);
+  const at = (does: PageDoes) =>
+    acts.flatMap(({ does: d, page, block }) => (d === does && block ? [{ page, block }] : []));
   return {
     id,
     name: doc.name,
     enabled: row.enabled,
     trigger: trigger.id,
     inputs: inputsOf(trigger.params.fields as Cell | undefined),
-    shows: doc.steps.flatMap((s) => (s.settings?.off ? [] : (targetOf(s) ?? []))),
-    sets: doc.steps.flatMap((s) => {
-      const { [CONTROL_PARAMS.page]: page, [CONTROL_PARAMS.control]: block } = s.params;
-      return s.type === PAGE_SET_TYPE &&
-        !s.settings?.off &&
-        typeof page === "string" &&
-        typeof block === "string"
-        ? [{ page, block }]
-        : [];
-    }),
+    shows: at("shows"),
+    sets: at("sets"),
     does: doesAlone(doc, { collectionNamed: collectionNamed(store) }),
+    opens: [...new Set(acts.flatMap((a) => (a.does === "opens" ? [a.page] : [])))],
+    feeds: onlyReads(doc, { collectionNamed: collectionNamed(store) }),
   };
 }
-const inputsOf = (v: Cell | undefined): Startable["inputs"] =>
+/** «Campos que pide» of a «Disparado por el usuario». */
+export const inputsOf = (v: Cell | undefined): Startable["inputs"] =>
   (Array.isArray(v) ? v : []).flatMap((f) => {
     const o = f as Record<string, unknown>;
     return typeof o.key === "string"
-      ? [{ key: o.key, name: String(o.name ?? ""), type: String(o.type ?? "text") }]
+      ? [
+          {
+            key: o.key,
+            name: String(o.name ?? ""),
+            type: String(o.type ?? "text"),
+            ...(o.type === ROW_FIELD ? { collection: String(o.collection ?? "") } : {}),
+          },
+        ]
       : [];
   });
 
-const buttons = new WeakMap<UserStore, { version: number; of: Map<string, PageButton[]> }>();
-/** What of his pages starts each automation, by its id: read once per version of the store (A-15). */
-export function pageButtons(store: UserStore): ReadonlyMap<string, PageButton[]> {
+/** Whether `id` is a row of the collection with that key, out of the trash. */
+export function isRowOf(store: UserStore, id: string, collection: string | undefined): boolean {
+  const e = store.get(id)?.entity;
+  return !!e && e.deleted === undefined && store.schema().types[e.type]?.key === collection;
+}
+
+/** A block that takes its data from an automation (AU-135). */
+export type FedBlock = Pick<PageStartView, "page" | "title" | "block">;
+interface Uses {
+  buttons: Map<string, PageButton[]>;
+  feeds: Map<string, FedBlock[]>;
+}
+const uses = new WeakMap<UserStore, Uses & { version: number }>();
+/** What of his pages uses each automation, by its id: read once per version of the store (A-15). */
+function pageUses(store: UserStore): Uses {
   const version = store.version();
-  const had = buttons.get(store);
-  if (had?.version === version) return had.of;
+  const had = uses.get(store);
+  if (had?.version === version) return had;
   const of = new Map<string, PageButton[]>();
+  const feeds = new Map<string, FedBlock[]>();
   for (const { id } of listPages(store)) {
     const p = getPage(store, id);
     if (!p) continue;
-    const add = (flow: string, b: Omit<PageButton, "page" | "title">) =>
-      of.set(flow, [...(of.get(flow) ?? []), { page: id, title: p.title, ...b }]);
-    for (const b of p.spec.blocks)
-      if (b.type === "action" && buttonDoes(b) === "flow" && b.flow)
-        add(b.flow, { block: b.id, button: b.label });
-    for (const { event, control, start } of pageEventsOf(p.spec))
-      add(start.flow, { block: control?.id ?? "", button: control?.name ?? "", event });
+    for (const { how, flow, block: b } of pageUsesOf(p.spec)) {
+      const at = { page: id, title: p.title, block: b?.id ?? "" };
+      if (how === "feed") feeds.set(flow, [...(feeds.get(flow) ?? []), at]);
+      // Its chat says itself where the automation is: the page it names (AU-137).
+      else if (how !== "chat")
+        of.set(flow, [
+          ...(of.get(flow) ?? []),
+          {
+            ...at,
+            button: b?.type === "action" ? b.label : b?.type === "control" ? b.name : "",
+            ...(how === "button" ? {} : { event: how }),
+          },
+        ]);
+    }
   }
-  buttons.set(store, { version, of });
-  return of;
+  const now = { version, buttons: of, feeds };
+  uses.set(store, now);
+  return now;
 }
+/** What of his pages starts each automation, by its id. */
+export const pageButtons = (store: UserStore): ReadonlyMap<string, PageButton[]> =>
+  pageUses(store).buttons;
+/** The blocks of his pages that take their data from each automation, by its id. */
+export const fedBlocks = (store: UserStore): ReadonlyMap<string, FedBlock[]> =>
+  pageUses(store).feeds;
+
+/**
+ * What this server knows of pages and automations beside the first of it: an app offers each only when it is here, so it
+ * goes on working with the server of before (F17's third part).
+ */
+export const KNOWS = ["rows", "feeds", "open", "names"] as const;
 
 /** What the app needs to connect a page and the automations: those a button may start, and the buttons of each. */
 export function pagesAndAutomations(store: UserStore): {
@@ -346,17 +399,17 @@ export function pagesAndAutomations(store: UserStore): {
   buttons: Record<string, PageButton[]>;
   /** This server starts automations as a control changes and as a page opens: an app offers it only then. */
   events: true;
+  knows: readonly string[];
+  /** The blocks that take their data from each automation. */
+  feeds: Record<string, FedBlock[]>;
 } {
   return {
     events: true,
+    knows: KNOWS,
+    feeds: Object.fromEntries(fedBlocks(store)),
     startable: store.journal
       .automations()
-      .flatMap((a) => {
-        const s = startableOf(store, a.id);
-        if (!s) return [];
-        const { trigger: _t, ...rest } = s;
-        return [rest];
-      })
+      .flatMap((a) => startableOf(store, a.id) ?? [])
       .sort((a, b) => a.name.localeCompare(b.name, "es")),
     buttons: Object.fromEntries(pageButtons(store)),
   };

@@ -525,12 +525,12 @@ interface Arrow { from: { step: string; output: string }; to: { step: string; in
   escribir (la prueba «AU-23 · AU-74 · on the phone…» de `e2e-boni/automations-code.spec.ts`).
 - **AU-24** (F14c, hecho) · Lo que se puede citar, igual en expresiones y en «Código»: `$json` (la fila actual),
   `$input` (`.all()`, `.first()`, `.last()`, `.item`), `$('Nombre de un paso')`, `$now` y `$today`, `$run` (si es
-  prueba, quién la inició), `$page` (los valores de la página que la inició: F17) y las ayudas de fechas, texto y
+  prueba, quién la inició), `$page` (vacío: AU-132) y las ayudas de fechas, texto y
   listas.
   Los nombres son los de n8n donde la cosa es la misma (decisión menor del §10).
   En la F14c: la lista es `CODE_GLOBALS` (`javascript.ts`): los de arriba, `$date(valor)` y `console`. `$json` y
   `.item` no existen en un «Código» que corre una vez con todas las filas. `$run` dice si es una prueba y qué la
-  inició (`"user"`), nunca un nombre ni un id. `$page` es `null` hasta la F17. Las ayudas de texto y de listas son las
+  inició (`"user"`), nunca un nombre ni un id. `$page` es `null`: la F17 lo dejó así (AU-132). Las ayudas de texto y de listas son las
   de JavaScript (`String`, `Array`, `Object`, `Math`, `JSON`), sin métodos añadidos a sus prototipos: los que n8n
   añade a los valores no se prometen. Un `$nombre` que no está en la lista no pasa la validación.
   Hecho en E1: en la caja, todo lo de la lista con su sentido, `$json` y `.item` fallan con todas las filas, un paso
@@ -1796,7 +1796,7 @@ que un paso espere al dueño.
   Hecho en D: los siete controles de la F14b, uno por tipo de `ParamSpec`, y la vista no pinta otros.
 - **AU-81** (F14b, hecho) · Las condiciones son siempre el filtro de las vistas: «todas» por defecto, grupos «y»
   u «o» de un nivel, operadores según el tipo del campo, y el valor, fijo o una expresión (AU-20); el de un control
-  de la página se cita como cualquier otro (`$page.mes`, F17). Modificar y eliminar piden al menos una condición (lo
+  de la página se cita como cualquier otro (`$('Inicio').first().mes`). Modificar y eliminar piden al menos una condición (lo
   comprueba la validación: AU-121).
   Hecho en D: en los cinco pasos que tienen condiciones, el editor del filtro de las vistas con «todas», un nivel de
   grupos («Filtro avanzado»), los operadores por el tipo del campo y el valor fijo o una expresión, que se escribe como
@@ -2946,13 +2946,25 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
 
 ### 5.11 Páginas y toda la app
 
-- **AU-130** (F17, en parte) · Cada bloque de una página tiene un identificador fijo por debajo (ya lo tiene) y un
+- **AU-130** (F17, hecho) · Cada bloque de una página tiene un identificador fijo por debajo (ya lo tiene) y un
   nombre único en su página, que se ve y se cambia en la cabecera de su panel: «Gráfica de categorías», «Calcular».
   Hoy solo los controles tienen nombre.
   En la F17: el nombre se calcula de lo que el bloque enseña (su título, su etiqueta, las primeras palabras de un texto;
   si no, su clase), y dos iguales se distinguen con un número (`blockNames`, `packages/views/src/pageShown.ts`). No se
-  guarda nada nuevo en la página, y lo enlazado va por el identificador: cambiar el nombre no lo rompe. Falta: verlo y
-  cambiarlo en la cabecera del panel de todo bloque.
+  guarda nada nuevo en la página, y lo enlazado va por el identificador: cambiar el nombre no lo rompe.
+  En el tercer PR de la F17 (2026-12-24): «Nombre» encabeza el panel de los bloques con panel y cambia lo que el bloque ya
+  enseña (el título de una gráfica o una cifra, la etiqueta de un botón, el nombre de un control). Una tabla
+  gana el suyo (`name`), que sale en su cabecera; vacío, vuelve a llamarse como su colección. Con otro bloque del mismo
+  nombre, el panel dice cómo sale en las listas («En las listas se llama «Total 2»»). Un texto se sigue llamando por sus
+  primeras palabras, y un chat, una imagen o un archivo por lo que son: no enseñan ningún nombre que cambiar. Cuando falla:
+  - **Límites**: el nombre de una tabla admite 80 caracteres, y su campo no deja escribir más.
+  - **Errores**: si la página no se guarda, lo dice como cualquier otro cambio y el nombre sigue escrito.
+  - **Conflicto**: el de la página, bloque a bloque; vale el último guardado.
+  - **Vacío**: sin nombre, el calculado. Un botón y un control no pueden estar sin él: al vaciar el campo, la página conserva el
+    que tenía hasta que se escribe otro.
+  - **Móvil**: igual, en su hoja. Con un servidor de antes una tabla no ofrece nombre.
+
+  La prueba: `packages/views/src/pageFeeds.test.ts`, `e2e-boni/page-feeds.spec.ts` y `page-feeds-more.spec.ts` («AU-130 · …»).
 - **AU-131** (F17, hecho) · Un bloque dice en su panel qué pasa con sus eventos: un botón «Al pulsar», un control
   «Al cambiar», la página «Al abrir». Una de las cosas que puede pasar es «Ejecutar automatización» (pantalla 9).
   En la F17, el botón: «Hace: Automatización» lista primero las que se abren a páginas y después los flujos de antes. Al
@@ -2998,20 +3010,23 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   `apps/server/src/automations/pages.test.ts`, `apps/boni-web/src/automations/pageEvents.test.ts`,
   `e2e-boni/page-events.spec.ts` y, con la app de escritorio y el servidor de verdad,
   `e2e-boni-desktop/page-automations.spec.ts` («AU-116 · …», «AU-131 · …»).
-- **AU-132** (F17, en parte) · Al elegir una automatización, el panel enseña sus «Campos que pide» y de dónde sale
-  cada uno: un control de la página, por su nombre, o un valor. Todos los valores de la página llegan además en
-  `$page`. Debajo, «Actúa sobre» lista los bloques que esa automatización toca (calculado, AU-134), y con el botón
+- **AU-132** (F17, hecho) · Al elegir una automatización, el panel enseña sus «Campos que pide» y de dónde sale
+  cada uno: un control de la página, por su nombre, o un valor. Debajo, «Actúa sobre» lista los bloques que esa automatización toca (calculado, AU-134), y con el botón
   seleccionado la página los marca con una línea discontinua.
   En la F17: los campos que se llaman como un control de la página salen ya rellenos con él. «Actúa sobre» y la línea
-  discontinua salen de los «Mostrar en un bloque» y los «Poner valor» de la versión publicada. Falta: `$page` (hasta
-  entonces, «Leer valores» da los de una página).
+  discontinua salen de los «Mostrar en un bloque» y los «Poner valor» de la versión publicada.
+  Decidido (tercer PR, 2026-12-24): los valores no llegan además todos a la vez en `$page`, como decía esta regla; se queda en
+  `null`. No hace falta y sería peor:
+  «Leer valores» ya da los de una página, elegida por su nombre, y los «Campos que pide» los que uno necesita; en
+  cambio `$page` estaría vacío al iniciarla de otra manera («Ejecutar», una hora) y al publicar no se podría comprobar
+  qué controles tiene. Es fácil de añadir si un día se echa en falta.
 - **AU-133** (F17, hecho) · «Nueva automatización de esta página» la crea ya enlazada al bloque, con «La pueden
   iniciar: páginas» marcado (AU-111), y la abre en el editor. En la lista, su columna «De» dice «Página «Gastos»» y
   «Se inicia» nombra el bloque («Botón «Calcular» de «Gastos»»; si son varios, cuántos).
   En la F17: nace con un campo por cada control de la página; hasta publicarla, el botón dice «Calcular · sin publicar».
   Sin ninguna automatización que elegir, el botón se queda a medias en su panel (una página no guarda un botón que no
   nombra ninguna) hasta que se elige o se crea una.
-- **AU-134** (F17, en parte) · Los pasos de «Página» actúan sobre bloques por su nombre: «Leer valores», «Poner
+- **AU-134** (F17, hecho) · Los pasos de «Página» actúan sobre bloques por su nombre: «Leer valores», «Poner
   valor» (en un control), «Mostrar en un bloque» (una gráfica, una cifra, una tabla o un texto reciben las filas) y
   «Abrir página». El bloque es un literal: el mapa sabe qué automatización toca qué bloque. Es la manera de que algo
   cambie porque el dueño hizo algo: pulsa «Calcular» y la gráfica cambia; pulsa «Explicar» y la respuesta de un «Agente»
@@ -3063,14 +3078,55 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **Móvil**: los dos pasos se ven y no se cambian (AU-74).
 
   La prueba: `packages/automations/src/pageControls.test.ts`, `apps/server/src/automations/pages.test.ts`,
-  `e2e-boni/page-events.spec.ts` y `e2e-boni-desktop/page-automations.spec.ts`. Falta: «Abrir página», y que el Mapa pinte
-  qué automatización toca qué bloque.
-- **AU-135** (F17, pendiente) · Un bloque de datos puede tomar sus datos «De una automatización» en vez de «De una
+  `e2e-boni/page-events.spec.ts` y `e2e-boni-desktop/page-automations.spec.ts`.
+
+  «Abrir página» (`pageOpen`), en el tercer PR de la F17 (2026-12-24), pide solo la página, por su nombre y fija. La abre la app
+  que sigue la ejecución, al terminar: la del botón, el control, la página o la fila que la inició. Para llegar con un valor
+  puesto, un «Poner valor» sobre esa página va antes. Abierta así no inicia lo suyo de «Al abrir» (D-79). Cuando falla:
+  - **Límites**: con varios pasos «Abrir página», se abre la del último que corrió.
+  - **Errores**: una página que ya no está es un problema al publicar, y un fallo del paso si se quita después.
+  - **Conflicto**: si mientras tanto él se fue a otro sitio, o está escribiendo, no se le quita de delante: un aviso dice
+    «Página preparada: «Detalle»», con «Abrir». Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre
+    nada, y su paso dice qué página era, con un enlace.
+  - **Vacío**: sin filas el paso no corre y no abre nada, como todo paso.
+  - **«Probar»** no abre nada: el paso dice «Abriría «Detalle»».
+  - **Móvil**: abre igual; el paso se ve y no se cambia (AU-74).
+
+  El Mapa pinta las páginas con el filtro «Con páginas», o al poner en el centro una página o un bloque («Ver en el mapa»):
+  qué bloque inicia una automatización, a cuál da datos, y qué bloque enseña, pone o abre cada una.
+  La prueba: `packages/automations/src/pageFeed.test.ts` y `apps/server/src/automations/pages.test.ts` («AU-134 · …»,
+  «AU-134 · AU-139 · …»), `e2e-boni/page-feeds.spec.ts`, `page-feeds-more.spec.ts` y `e2e-boni-desktop/page-automations.spec.ts`.
+- **AU-135** (F17, hecho) · Un bloque de datos puede tomar sus datos «De una automatización» en vez de «De una
   colección»: la ejecuta solo para leer con los valores de la página, al abrirla y al cambiar un control, sin pulsar
   nada. Es la manera de que un bloque esté siempre al día, y solo valen para ella las automatizaciones que ni
   escriben ni llaman a un modelo: lo demás pasa cuando el dueño pulsa algo (AU-134). Un bloque usa una de las dos
   maneras: el que toma sus datos de una automatización no se ofrece en «Mostrar en un bloque». En las dos guarda lo
   último que recibió y dice de cuándo es. Medido con el volumen del dueño antes de salir (A-15).
+  En la F17 (tercer PR, 2026-12-24): el panel de una gráfica, unas barras, una cifra o una tabla dice «De dónde salen los
+  datos»: «Una colección» o «Una automatización», con sus «Valores» como un botón. Se guarda en el bloque (`feed`), y lo que
+  tenía de su colección se queda debajo: al volver, está como estaba. Se ofrecen las abiertas a páginas que solo leen:
+  ni escriben, ni usan la IA, ni avisan ni preguntan, ni actúan sobre una página (`onlyReads`); el servidor lo mira otra vez, con
+  la versión publicada, cuando le toca a cada ejecución (D-80). El bloque enseña las filas con las que acaba la ejecución. La app pide los
+  datos al abrir la página, 0,25 segundos después de cambiar un control y cuando cambian sus datos; una página sin estos
+  bloques no pide nada. No es una ejecución de «Ejecuciones» ni escribe nada en sus datos: el resultado se guarda junto a la
+  página (D-78). Lo mismo pedido dos veces, sin nada cambiado, se calcula una vez por minuto. Con 3.000 movimientos y 12
+  bloques, todos a la vez, 0,4 segundos de procesador (la prueba no deja pasar de 1,5). Cuando falla:
+  - **Límites**: 12 bloques así por página; los demás dicen «Máximo 12 bloques por página con datos de automatizaciones». Una
+    página espera 25 segundos: lo que no llega dice «Tiempo de espera agotado: sin datos nuevos» y sale la próxima vez.
+  - **Errores**: el bloque se queda con lo último que recibió, con su hora, y dice debajo qué pasa: apagada, sin publicar, que ya
+    no existe, que ya no solo lee, o en qué paso falló. Sin conexión, lo mismo.
+  - **Conflicto**: un cambio mientras se calcula se pide después, y vale el último. Lo que un botón enseña en otro bloque
+    se pinta sin esperar a estos datos. Un paso «Mostrar en un bloque» que ya
+    apuntaba a ese bloque deja de poder publicarse o iniciarse, y el panel lo avisa antes («Calcular ya no podrá mostrar
+    nada en este bloque»); lo que ese paso hubiera enseñado se pierde.
+  - **Vacío**: sin filas, el bloque vacío, y no lo de antes. Un control vacío es «todo».
+  - **Móvil**: igual. Un dispositivo que no es personal ve lo que ya puede ver y «Solo se actualiza en tus equipos
+    personales». Con un servidor de antes no se ofrece. Una app o un servidor de antes no entienden una página con un bloque
+    así, ni con una tabla con nombre: antes de volver atrás se elige «Una colección» y se vacía el nombre.
+
+  La prueba: `packages/views/src/pageFeeds.test.ts`, `packages/automations/src/pageFeed.test.ts`,
+  `apps/server/src/automations/pages.test.ts` («AU-135 · …», y los tiempos en «A-15 · AU-135 · …»),
+  `e2e-boni/page-feeds.spec.ts`, `page-feeds-more.spec.ts` y `e2e-boni-desktop/page-automations.spec.ts`.
 - **AU-136** (F17, hecho) · El «formulario» del ejemplo del dueño son controles de una página y un botón. No hay
   otro constructor de formularios.
   La prueba: `e2e-boni-desktop/page-automations.spec.ts` («AU-136 · …»).
@@ -3231,22 +3287,43 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   `e2e-boni/automations-ai.spec.ts` y `e2e-boni/agent.spec.ts` («AU-222 · …»).
   Falta: la tarjeta en la conversación del asistente cuando él ejecuta una automatización (va con AU-142: hoy su
   «Preguntar» sale en la Bandeja).
-- **AU-138** (F17, pendiente) · En una tabla, el menú de una fila ofrece «Ejecutar automatización con esta fila»
+- **AU-138** (F17, hecho) · En una tabla, el menú de una fila ofrece «Ejecutar automatización con esta fila»
   para las que piden una fila de esa colección y se dejan iniciar desde páginas (AU-111).
-- **AU-139** (F17, pendiente) · Qué puede iniciar una automatización y sobre qué puede actuar sale de un solo
+  En la F17 (tercer PR, 2026-12-24): un «Campo que pide» puede ser «Fila de una colección», y su valor es la fila misma, no su
+  título: el paso «Leer» de «Colección» la abre. En el menú de una fila, «Ejecutar automatización…» lista las que piden una
+  de su colección, y «Nueva automatización» hace una que ya la pide y la lee. Si pide algo más, se escribe allí mismo antes de
+  «Ejecutar». Vale en toda tabla de sus colecciones, dentro o fuera de una página, y un botón también puede pasar la fila
+  que tiene un control. Cuando falla:
+  - **Límites**: de una en una; con varias filas marcadas el menú es el de siempre.
+  - **Errores**: los de un botón (apagada, sin conexión), y «La fila ya no existe» si se fue o es de otra colección.
+  - **Conflicto**: en marcha ya, «Ya está en ejecución», y no empieza otra.
+  - **Vacío**: sin ninguna, solo «Nueva automatización».
+  - **Móvil**: en la hoja que sale al mantener pulsada la fila, si hay alguna que ejecutar; allí no se crean (AU-74). Con un
+    servidor de antes no sale.
+
+  La prueba: `apps/server/src/automations/pages.test.ts` («AU-138 · …»), `apps/boni-web/src/core/pageLinks.test.ts`,
+  `e2e-boni/page-feeds.spec.ts`, `page-feeds-more.spec.ts` y `e2e-boni-desktop/page-automations.spec.ts`.
+- **AU-139** (F17, en parte) · Qué puede iniciar una automatización y sobre qué puede actuar sale de un solo
   registro de la app, del que leen el editor, el mapa, el asistente y el MCP. Un elemento nuevo de la app se apunta
   ahí y ya se puede automatizar: así el concepto llega a todo.
+  En la F17 (tercer PR, 2026-12-24), lo de las páginas sale de dos listas: qué usa una automatización en una página
+  (`pageUsesOf`, `packages/views/src/pageUses.ts`) y qué hace una automatización en ellas (`pageActsOf`,
+  `packages/automations/src/pageActs.ts`). De ellas leen «Se inicia», «La inician desde tus páginas», «Actúa sobre», el Mapa y
+  la app que sigue una ejecución, y una prueba compara la segunda con el catálogo de pasos. Falta: que las lean el asistente y
+  el MCP, y lo que no es de páginas (F18, con sus disparadores).
+  La prueba: `packages/views/src/pageFeeds.test.ts`, `packages/automations/src/pageFeed.test.ts` y
+  `apps/server/src/automations/pages.test.ts` («AU-139 · …»).
 
 Lo que entra en ese registro con estas fases, y lo que no:
 
 | Elemento de la app | Inicia una automatización | Le da valores | Una automatización actúa sobre él | Fase |
 |---|---|---|---|---|
 | Botón de una página | «Al pulsar» | Los «Campos que pide», de los controles | — | F17 |
-| Control de una página (el «formulario») | «Al cambiar» | Su valor; todos, en `$page` | «Leer valores», «Poner valor» | F17 |
-| Página | «Al abrir» | `$page` | «Abrir página» | F17 |
+| Control de una página (el «formulario») | «Al cambiar» | Su valor; todos, con «Leer valores» | «Leer valores», «Poner valor» | F17 |
+| Página | «Al abrir» | Los «Campos que pide», de los controles | «Abrir página» | F17 |
 | Gráfica, cifra, tabla o texto de una página | — | — | «Mostrar en un bloque»; o toma sus datos «De una automatización» | F17 |
 | Fila de una tabla | «Ejecutar automatización con esta fila» | La fila | Los pasos «Colección» | F17 |
-| Chat de una página | «Mensaje de chat» | El mensaje y `$page` | «Responder» | F16 |
+| Chat de una página | «Mensaje de chat» | El mensaje y los valores de la página | «Responder» | F16 |
 | Colección (también lo que sale en el calendario: sus tareas y eventos son filas) | «Cuando cambia una colección», «Al subir un archivo» | La fila, con su antes y su después | Los pasos «Colección» y las conexiones | F14a; los disparadores, F18 |
 | La conversación | El asistente ejecuta las que lo permiten | Los «Campos que pide» | «Responder»; un plan se guarda como automatización | F16, F18 |
 | La Bandeja y los avisos | — | — | «Preguntar», «Avisar» y las propuestas de una conexión | F15 |
@@ -6006,7 +6083,7 @@ un punto «hecho» o «en parte» sin una prueba que corra con su número en el 
 | **F14d** Publicar | Publicar y versiones, encender y «Ejecutar», «Ejecuciones», «Fijar», «Programada», los ajustes y topes de la automatización, la regla de segundo plano para lo que no es de modelo | Publica una programada que crea una fila cada mañana, la ve en «Ejecuciones» y la deshace desde ahí. Desde la F14c: «Publicar» dice lo que cada «Código» puede cambiar antes de que corra solo, y lo que pide con «Preguntar» llega a la Bandeja como una propuesta (AU-174, AU-182). Desde el 2026-11-16: lo que no pregunta (AU-186, que cambia la fila P5 para una automatización), «Eliminar filas» con «Sí» (AU-187), un «Sí» solo de su mano (AU-188) y «sin preguntar» en «Lo que podrá hacer» (AU-189). Desde su diseño (tarea 128): quién inicia una ejecución y con qué origen (AU-195), la propuesta de una ejecución (AU-193), el interruptor (AU-194), una eliminada se recupera (AU-191), una interrumpida no se repite sola (AU-190) y cambiar el nombre de una colección no rompe lo publicado (AU-192). Desde la decisión 11 (2026-11-16): quién la inicia no cambia lo que guarda, y con «Sí» guarda también lo que viene de fuera, con su etiqueta (AU-186, AU-167, AU-195, AU-170) Salvo, en la cola (la revisión de la fase, P3b-2): con el límite subido, 3.000 filas en una transacción y su deshacer (AU-17, AU-18, tarea 137) | en main |
 | **F15** La IA | «Agente» con conexiones y límites, los otros pasos de IA, «Preguntar», «Avisar», «Responder» | Monta el «Analista» del ejemplo: lee Gastos y Categorías, propone una nota; quitarle «Leer» de Gastos hace que diga que no puede; ve cada lectura en el registro. Desde la F14c: el código dentro de un paso de IA («Las hace este código», «Herramientas de código»: AU-51, AU-58) tiene los mismos permisos y el mismo análisis que un «Código» (AU-176, AU-183); los límites de cada acción (AU-48) valen para los dos. Desde el 2026-11-16: la tabla del «Agente» es la de «Código», y eliminar también puede ser «Sí» (AU-41, AU-186); el dueño lo limita con las celdas, los límites de la conexión y los de cada acción. La F15 abre con el diseño de lo que Boni aprende de sus respuestas, fuera de las automatizaciones (decisión 10 del §10). Desde su diseño (tarea 129): lo que guarda un paso de IA es la tabla de AU-204, y un «Agente» con «Sí» guarda también lo que modifica o elimina con algo de fuera, dentro de su conexión y de «Como mucho» (decisión 16); la conexión de un paso de IA la comprueba también la política (AU-205), con la prueba de la tarea 144; las llamadas a modelos se cuentan (AU-206); un «Preguntar» espera en la Bandeja sin parar las ejecuciones siguientes (AU-203); y lo que Boni aprende es el §5.15: cuenta, sugiere y vuelve a preguntar, y nunca pone un «Sí». Revisión de la fase (2026-12-04, tarea 129; `docs/agents/conformance.md`): lo que le falta a cada regla «en parte» lo dice su punto. Desde el 2026-12-24, la prueba del «Analista» corre en la app de escritorio con un modelo de guion (AU-198), y de la fase quedan dos cosas: el tiempo de un modelo de verdad por lote, que se mide a mano (AU-57), y ver el aviso del móvil en una prueba (AU-247) | en curso |
 | **F16** Lo de antes | Sus flujos y los de Boni convertidos; el chat de página como automatización; el editor y el motor viejos, fuera; el MCP | «Leer correo» abre en el lienzo nuevo con sus piezas y sigue leyendo el correo igual; no queda ningún «formato anterior». Desde su diseño (tarea 130): cada cosa del lenguaje de planes tiene su paso (AU-223) y convertida hace lo mismo (AU-224); la conversión pasa una vez, se ve en un aviso con «Lo que cambia» y se vuelve atrás por automatización mientras el motor de antes existe (AU-225); lo que escribía un flujo nace en «Preguntar» (AU-230, decisión 13); las cuatro de Boni son automatizaciones «De: Boni» con sus piezas como pasos (AU-127, AU-221); el correo se rehace como una automatización que se lee y se cambia paso a paso (§5.17, AU-249 a AU-255); el turno corre en el motor nuevo con las mismas decisiones (AU-143); el motor y el editor de antes se quitan los últimos (AU-228, AU-152); y el revisor que necesita un modelo entra aquí (AU-211). Revisión de la fase (2026-12-03, tarea 130; `docs/agents/conformance.md`): el criterio aún no se cumple. Hay 8 de 27 puntos hechos; AU-137 vuelve a «en parte» (su prueba en la app es `test.fixme`) y AU-254 pasa a «hecho». Queda, en la cola: AU-152, el motor y el editor de antes, cuando el dueño diga que las convertidas valen, y con él «ningún formato anterior»; los planes de turno que siguen en el motor de antes (AU-143, tarea 184); la tarjeta en la conversación del asistente (AU-222, con AU-142); un ejemplo o filas para un «Agente» (AU-211); la versión nueva de Boni para las dibujadas (AU-221, hecha después en el PR del correo de la tarea 187); `trustedAuthserv`, sin el que «Solo conocidos» nunca es cierto (AU-250, hecho después en ese PR: «Autenticación» en Ajustes › Correo); la diferencial entera (AU-224); `zip`, `chooses` y `checkFlow` (AU-223); `flow_drafts` (AU-225); y lo que dice cada punto en su «Revisión de la fase». Desde el diseño de la tarea 184 (2026-12-04, §5.18): lo que falta para que todo turno corra en el motor nuevo son AU-256 a AU-266, en seis PR, y AU-152 no empieza hasta que se cumple AU-266. Desde AU-267 (2026-12-24) solo el ensayo corre en el motor de antes (AU-261), y el mismo día, después, ninguno: el ensayo, el rechazo de `checkPlan` (AU-262) y los resultados fijos (AU-265) están hechos, y quedan las condiciones de AU-266. El dueño decide qué vale entre AU-150 y AU-225/AU-228 para lo que no se puede convertir | en curso |
-| **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página. Desde el primer PR (tarea 87, 2026-12-24) el criterio se cumple. Desde el segundo PR (2026-12-24), un control que cambia o la página que se abre también la inician (AU-131), y «Leer valores» y «Poner valor» trabajan con los controles (AU-134). Queda en la cola: «Abrir página» y las páginas en el Mapa (AU-134), `$page` (AU-132), el nombre de un bloque puesto a mano (AU-130), los bloques con datos de una automatización (AU-135), el menú de una fila (AU-138) y el registro único (AU-139) | en curso |
+| **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página. Desde el primer PR (tarea 87, 2026-12-24) el criterio se cumple. Desde el segundo PR (2026-12-24), un control que cambia o la página que se abre también la inician (AU-131), y «Leer valores» y «Poner valor» trabajan con los controles (AU-134). Desde el tercero (2026-12-24): «Abrir página» y las páginas en el Mapa (AU-134), el nombre de un bloque puesto a mano (AU-130), los bloques con datos de una automatización (AU-135) y el menú de una fila (AU-138). `$page` se deja fuera, con su porqué (AU-132), y el registro único lo leen ya las pantallas (AU-139); que lo lean el asistente y el MCP va con la F18 | en main |
 | **F18** Más maneras | «Cuando cambia una colección» con sus topes, «Al subir un archivo», «Falla una automatización», «Llamar automatización», «Esperar», «Por tandas» | Los dos ejemplos de la tarea 88: el aviso por un movimiento grande llega una vez, y marcar hecha una tarea que se repite crea la siguiente con Deshacer; un ciclo no se puede publicar | pendiente |
 | **F19** Lo demás | Paquetes (tarea 89), «Pedir a Boni», «Escribir con IA», plantillas, funciones guardadas | Pide en el editor «añade un aviso si se pasa del presupuesto» y acepta el cambio marcado paso a paso | pendiente |
 | **FM** Modelos | «Modelos» sin usos (§5.16): una lista de modelos cargados, etiquetas, «De la cuenta», una evaluación por modelo, el «Modelo» de un paso con un modelo o una etiqueta, y el cambio desde los cuatro usos sin perder nada | En Ajustes → Modelos ve sus modelos de hoy en una lista, sin usos; pone «Barato» a dos, la elige en un «Clasificar» y «Lo que hizo» dice cuál contestó; su chat y sus automatizaciones siguen con el mismo modelo que antes. Revisión de la fase (2026-12-04, tarea 154; `docs/agents/conformance.md`): todo su código está; 12 de 14 puntos hechos. Salvo, de otras fases: que las propuestas de «Pedir a Boni» pasen por `keepOwnModels` (AU-243, con AU-141 en la F19) y que la conversión escriba el modelo de la «Revisora» con `modelRefOf` (AU-245, en la F16) | en main |

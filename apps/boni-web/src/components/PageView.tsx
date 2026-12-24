@@ -6,9 +6,11 @@ import {
   kindOf as catalogueKind,
   controlsOf,
   controlsOfBlock,
+  feedOf,
   markdownSaid,
   newBlock,
   PAGE_LIMITS,
+  pageUsesOf,
   partsOf,
   passedValues,
 } from "@boni/views";
@@ -138,7 +140,7 @@ import {
 } from "../store.ts";
 import { BlockIcon } from "./BlockIcon.tsx";
 import { kindName } from "./BlockPanel.tsx";
-import { BlockShownView, usePageShown } from "./BlockShown.tsx";
+import { BlockShownView, UnfedView, usePageShown } from "./BlockShown.tsx";
 import { LinkBlock } from "./BoniBlocks.tsx";
 import { useBeside } from "./beside.ts";
 import { namesOfBlocks } from "./blockNaming.ts";
@@ -607,16 +609,18 @@ export function Blocks({ page }: { page: Page }) {
   const blocks = page.spec.blocks;
   const { hidden, numbers } = useMemo(() => layoutOf(blocks), [blocks]);
   const visible = blocks.filter((b) => !hidden.has(b.id));
-  const dataBlocks = useMemo(() => blocks.filter(isDataBlock), [blocks]);
+  // One that takes its data from an automation computes none of its collection (AU-135).
+  const dataBlocks = useMemo(() => blocks.filter(isDataBlock).filter((b) => !feedOf(b)), [blocks]);
   const controls = useMemo(() => controlsOf(blocks), [blocks]);
   const { results, failureOf, pending } = useBlockResults(dataBlocks, controls);
   // What the automations showed in its blocks (AU-134), over their own data.
   const given = usePageShown(page.id, blocks);
   const types = useStore((s) => s.dataTypes);
   const names = useMemo(
-    () => (given.of.size ? namesOfBlocks(t, types, blocks) : {}),
+    () => (given.of.size || blocks.some(feedOf) ? namesOfBlocks(t, types, blocks) : {}),
     [given.of, t, types, blocks],
   );
+  const isFed = (b: Block) => !isNote(page.id) && feedOf(b) !== undefined;
   const givenView = (b: Block) => {
     const shown = given.of.get(b.id);
     return shown ? (
@@ -627,8 +631,11 @@ export function Blocks({ page }: { page: Page }) {
         results={given}
         blocks={blocks}
       />
+    ) : isFed(b) ? (
+      <UnfedView block={b.id} title={names[b.id] ?? ""} results={given} />
     ) : null;
   };
+
   // With the panel of what starts an automation open, the blocks it shows something in or changes are outlined (AU-132, «Actúa sobre»).
   const acted = useStore((s) => {
     const open = s.panel?.kind === "block" ? s.panel.id : null;
@@ -725,7 +732,9 @@ export function Blocks({ page }: { page: Page }) {
         selectBlocks(to, to);
       }
     } else if (k === "Enter") {
-      const edit = blocks.find((b) => chosen.includes(b.id) && (isText(b) || modifiable(b)));
+      const edit = blocks.find(
+        (b) => chosen.includes(b.id) && (isText(b) || modifiable(b, page.id)),
+      );
       clearBlockSel();
       if (edit && isText(edit)) setPageFocus({ block: edit.id, at: "end" });
       else if (edit) openBlockPanel(edit.id);
@@ -856,11 +865,15 @@ export function Blocks({ page }: { page: Page }) {
       }
       onDrop={drop}
       onDragEnd={() => setDrag(null)}
-      busy={pending && isDataBlock(b) && !given.of.has(b.id) && results[b.id] !== undefined}
-      given={given.of.has(b.id)}
+      busy={
+        isFed(b)
+          ? given.feeding && given.of.has(b.id)
+          : pending && isDataBlock(b) && !given.of.has(b.id) && results[b.id] !== undefined
+      }
+      given={given.of.has(b.id) || isFed(b)}
       acted={actedOn.has(b.id)}
     >
-      {given.of.has(b.id) ? (
+      {given.of.has(b.id) || isFed(b) ? (
         givenView(b)
       ) : isDataBlock(b) ? (
         <DataBlockView
@@ -894,6 +907,7 @@ export function Blocks({ page }: { page: Page }) {
         <DatabaseBlock
           key={b.source}
           source={b.source}
+          name={b.name}
           view={b.view}
           controls={controls}
           table={`${page.id}/${b.id}`}
@@ -1358,7 +1372,8 @@ function BlockRow({
         openRowsPanel(block.id);
       }}
       onContextMenu={(e) => {
-        if (isText(block)) return;
+        // What is inside it and has a menu of its own there (a table's row, a column) has shown it.
+        if (isText(block) || e.defaultPrevented) return;
         openAt(e);
       }}
       onDragOver={(e) => {
@@ -1466,8 +1481,12 @@ const TURN_INTO: TextKind[] = [
 ];
 
 /** Whether a block has a panel of its own («Modificar…»): what the catalogue draws, and what has a width on the grid. */
-const modifiable = (b: Block): boolean =>
-  !isText(b) && (catalogueKind(b.type) !== undefined || b.at !== undefined);
+const modifiable = (b: Block, page: string): boolean =>
+  !isText(b) &&
+  (catalogueKind(b.type) !== undefined ||
+    b.at !== undefined ||
+    // A page's table: its name, and where its data comes from.
+    (b.type === "database" && !isNote(page)));
 
 /** The handle's menu: turn into (text blocks), the button's text, duplicate, move, delete. */
 /** The collection a block shows (a number, a chart, a table): «Ver en el mapa» puts it in the centre. */
@@ -1491,6 +1510,8 @@ const blockCollection = (block: Block): string | null => {
 const mapCentre = (block: Block, blocks: readonly Block[], page: string): string | null => {
   const col = blockCollection(block);
   const painted = block.type === "number" || block.type === "bars" || block.type === "graph";
+  // What starts an automation, or takes its data from one, is on the map with it (docs/automatizaciones.md §5.11).
+  if (pageUsesOf({ blocks: [block] }).length) return `block:${page}:${block.id}`;
   const read =
     block.type === "control" && blocks.some((b) => controlsOfBlock(b, blocks).includes(block.id));
   if (col && (painted || block.type === "database")) return `block:${page}:${block.id}`;
@@ -1576,7 +1597,7 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
       {(block.type === "file" || block.type === "files") && (
         <ImageMenu block={block} blocks={blocks} close={close} />
       )}
-      {modifiable(block) && (
+      {modifiable(block, page.id) && (
         <MenuRow
           icon={<SlidersHorizontal {...menuIcon} />}
           label={t("block.modify")}

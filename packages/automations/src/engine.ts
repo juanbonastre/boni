@@ -99,6 +99,7 @@ import {
   type ParamSpec,
   paramsOf,
   paramValue,
+  ROW_FIELD,
 } from "./catalogue.ts";
 import { CHAT_ROW, chatRunOf, memoryOf, remembered } from "./chat.ts";
 import {
@@ -173,6 +174,7 @@ import {
   readControls,
   setControl,
 } from "./pageControls.ts";
+import { OPEN_PARAMS, openedBy, PAGE_OPEN_TYPE, type PageOpenRecord } from "./pageOpen.ts";
 import {
   type BlockShow,
   PAGE_SHOW_TYPE,
@@ -356,6 +358,8 @@ export interface StepRecord {
   pageRead?: ControlsReadRecord;
   /** What a «Poner valor» put in a control or, in a test, would put (AU-134). */
   pageSet?: ControlSetRecord;
+  /** Which page an «Abrir página» opens or, in a test, would open (AU-134). */
+  pageOpen?: PageOpenRecord;
 }
 
 export interface Execution {
@@ -403,6 +407,12 @@ export type StartedBy = "user" | "schedule";
 export const startedByOf = (input: Pick<RunInput, "startedBy">): StartedBy =>
   input.startedBy === "user" ? "user" : "schedule";
 
+/** What `$run` says to its JavaScript (AU-34). */
+const runOf = (input: Pick<RunInput, "test" | "feed" | "startedBy">) => ({
+  test: input.test && !input.feed,
+  startedBy: startedByOf(input),
+});
+
 export interface RunInput {
   automation: Automation;
   /** The id of the trigger step this run starts in. */
@@ -415,6 +425,11 @@ export interface RunInput {
   fields: Pick<Row, "json" | "label" | "fields">;
   /** Runs everything and writes nothing (`PolicyCall.test`). */
   test: boolean;
+  /**
+   * It runs only to read, for a block of a page (pageFeed.ts, AU-135): as a test it writes nothing and leaves nothing, and
+   * its code is told that it is none (`$run.test`).
+   */
+  feed?: true;
   /**
    * How it started, as `$run.startedBy` gives it (AU-195): `user` (by hand) or `schedule` (a «Programada» at its
    * hour, or Boni's code on its own). Not given, it is `schedule`, the restrictive side (`startedByOf`): only a
@@ -658,6 +673,8 @@ const TRIGGER_TYPES: Record<string, (v: Cell) => boolean> = {
   checkbox: (v) => typeof v === "boolean",
   date: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
   datetime: (v) => typeof v === "number" && Number.isFinite(v),
+  // The row's id (AU-138): whether it is there, and of that collection, is seen where the run starts.
+  [ROW_FIELD]: (v) => typeof v === "string" && v !== "",
 };
 
 /** The trigger's row (AU-110): every field it asks for, null where none was given; another field is refused. */
@@ -1431,6 +1448,19 @@ class Run {
     });
   }
 
+  /** Says which page the app that follows the run opens as it ends (AU-134); a page that went fails the step. */
+  openPage(step: Step, record: StepRecord): void {
+    const page = openedBy(step);
+    if (!this.deps.pages)
+      throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    if (!page || !this.deps.pages.blocks(page))
+      throw new PeopleFault("the page is not there", {
+        code: "values.noPage",
+        param: OPEN_PARAMS.page,
+      });
+    record.pageOpen = { page, open: !this.input.test };
+  }
+
   private controls(): ControlsPort {
     const port = this.deps.pages?.controls;
     if (!port) throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
@@ -1635,13 +1665,15 @@ class Run {
                   ? PAGE_READ_EXECUTOR
                   : step.type === PAGE_SET_TYPE
                     ? PAGE_SET_EXECUTOR
-                    : step.type === REPLY_TYPE
-                      ? REPLY_EXECUTORS[action.mode]
-                      : step.type === CREATE_CHOSEN
-                        ? CHOSEN_EXECUTORS[action.mode]
-                        : isBoniType(step.type)
-                          ? BONI_EXECUTORS[action.mode]
-                          : EXECUTORS[executorKey(step.type, action.key)]
+                    : step.type === PAGE_OPEN_TYPE
+                      ? PAGE_OPEN_EXECUTOR
+                      : step.type === REPLY_TYPE
+                        ? REPLY_EXECUTORS[action.mode]
+                        : step.type === CREATE_CHOSEN
+                          ? CHOSEN_EXECUTORS[action.mode]
+                          : isBoniType(step.type)
+                            ? BONI_EXECUTORS[action.mode]
+                            : EXECUTORS[executorKey(step.type, action.key)]
       : undefined;
     const tries = 1 + Math.max(0, settings.retry.times);
     let stop: StepError | undefined;
@@ -1835,6 +1867,7 @@ class Run {
           if (step.type === PAGE_READ_TYPE) ctx.readPage = () => this.readPage(step, record);
           if (step.type === PAGE_SET_TYPE)
             ctx.setPage = (value) => this.setPage(step, record, value, path);
+          if (step.type === PAGE_OPEN_TYPE) ctx.openPage = () => this.openPage(step, record);
           if (isBoniType(step.type) && this.deps.boni) {
             const port = this.deps.boni;
             const reads = boniPiece(step.type)?.reads;
@@ -2224,7 +2257,7 @@ class Run {
         locale,
         today: dates.day(this.started, clock.zone),
         seed: seedOf(this.seed, step.id),
-        run: { test: this.input.test, startedBy: startedByOf(this.input) },
+        run: runOf(this.input),
       },
       box,
       gate,
@@ -2832,7 +2865,7 @@ class Run {
         locale,
         today: dates.day(this.started, clock.zone),
         seed: seedOf(this.seed, step.id),
-        run: { test: this.input.test, startedBy: startedByOf(this.input) },
+        run: runOf(this.input),
         reader: state.reader,
       },
       box,
@@ -3137,6 +3170,8 @@ export interface StepContext {
   readPage?(): RowOut;
   /** A «Poner valor» only (AU-134): puts it in its control; in a test, keeps what it would put. */
   setPage?(value: Labeled<Cell>): void;
+  /** An «Abrir página» only (AU-134): says which page opens as the run ends. */
+  openPage?(): void;
   /**
    * A «Responder» only (AU-202): sets the run's answer, plain text with the label of what it cites; in a run that
    * started in a chat, painted as «Se ve como» says with the rows that came in (AU-222). False: «Número» with no
@@ -3288,6 +3323,16 @@ const PAGE_SET_EXECUTOR: Executor = {
     if (!ctx.setPage)
       throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
     ctx.setPage(ctx.value(ctx.step.params[CONTROL_PARAMS.value] ?? null));
+    return { [OUT.main]: passOn(input) };
+  },
+};
+/** «Abrir página» (AU-134): once with all the rows, which pass on. */
+const PAGE_OPEN_EXECUTOR: Executor = {
+  mode: "all",
+  run: async (ctx, input) => {
+    if (!ctx.openPage)
+      throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    ctx.openPage();
     return { [OUT.main]: passOn(input) };
   },
 };

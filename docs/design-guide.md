@@ -918,6 +918,23 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (`SlidersHorizontal`) has «Página», and «Poner valor» (`SquarePen`) «Página», «Control» and «Valor», set with the control's
   own input or «{ }»; its card says «Gastos · Mes · 2026-12», its test «Pondría en «Mes»», its run «Puesto en «Mes»» or «Mes»
   se quedó como lo cambiaste.
+  **A block that takes its data from an automation** (third part, AU-135, D-80; `components/BlockFeed.tsx`,
+  `components/BlockShown.tsx` `usePageFeeds`). The panel of a chart, bars, a figure or a table has a choice of two,
+  «Una colección · Una automatización». With the second, the settings of the collection go and in their place come the
+  automation (only those that fit; with none, one muted line says what one needs), its «Valores», «Abrir» and «Nueva
+  automatización»; the first brings the settings back as they were. The block looks as with a result, with the same foot, but
+  has no «×»: its data is the automation's. What stops it is one muted line under the last data, «Automatización apagada»
+  with «Modifícalo», which opens the panel; there is no notice, and nothing moves while it is asked.
+  **A block's name** (AU-130): «Nombre» is the first field of the panel of a block that shows one, over the sections, and the
+  panel does not put the focus in it. It is the title, the label or the name the block already shows; a table's shows
+  in its head, in the place of its collection's. Another block called the same: a muted line under it, «En las listas se llama «Total 2»: …».
+  **From a table's row** (AU-138; `components/RowStart.tsx`): «Ejecutar automatización…» (`Workflow`) after «Mover a…» in a row's menu
+  changes the menu for the list of those that take a row of that collection and, last, «Nueva automatización»; one that asks for
+  more shows its fields there, as wide as the menu, with «Ejecutar». On the phone it is one more row of the sheet of a record held
+  down, only with something to run. The links are asked for as the menu opens, never by the table.
+  **«Abrir página»** (AU-134) opens the page as a click on it would. If he went elsewhere or is writing, a notice «Página
+  preparada: «Detalle»» with «Abrir» instead: a page never goes from under his hands. Its card says the page's name, a test
+  «Abriría «Detalle»», a run «Abrió «Detalle»», both links. In the map its arrow says «abre».
 - **A page's chat** (task 87, F11, D-61; `components/PageChatBlock.tsx`, `components/Chat.tsx` `ChatMode`;
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
   wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it

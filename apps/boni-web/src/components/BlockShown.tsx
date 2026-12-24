@@ -7,6 +7,8 @@ import {
   type BlockShown,
   type ControlBlock,
   controlsOf,
+  feedOf,
+  feedsOf,
   heldValue,
   type PageBlock,
   SHOWN_LIMITS,
@@ -15,14 +17,24 @@ import {
 } from "@boni/views";
 import { Workflow, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { cellWords, fieldWords, numbersOf, unitOf } from "../automations/pageWords.ts";
+import { cellWords, fieldWords, numbersOf, unfedWords, unitOf } from "../automations/pageWords.ts";
 import { whenWords } from "../automations/runWords.ts";
+import { ApiError, OfflineError, TimeoutError } from "../core/api.ts";
 import type { DataBlock } from "../core/blocks.ts";
 import { deviceZone } from "../core/clock.ts";
-import type { PageShown } from "../core/pageLinks.ts";
+import type { FeedProblem, PageShown } from "../core/pageLinks.ts";
 import { PALETTE } from "../core/palette.ts";
 import { host } from "../host.ts";
-import { agentApi, errorText, isNote, showAutomation, toast, useStore } from "../store.ts";
+import {
+  agentApi,
+  errorText,
+  isNote,
+  openBlockPanel,
+  pageStored,
+  showAutomation,
+  toast,
+  useStore,
+} from "../store.ts";
 import { ChartCardContent } from "./ChartCard.tsx";
 import { BarList, Kpi } from "./Dash.tsx";
 import { HEIGHTS } from "./DataBlockView.tsx";
@@ -35,21 +47,32 @@ const SETTLE_MS = 250;
 export interface PageResults {
   of: ReadonlyMap<string, BlockShown>;
   names: Readonly<Record<string, string>>;
+  /** Why each block that takes its data from an automation got none now (AU-135), by its id. */
+  problems: ReadonlyMap<string, FeedProblem>;
+  /** What feeds its blocks is being asked. */
+  feeding: boolean;
   drop: (shown: BlockShown) => void;
 }
 
 /**
  * What the automations showed in this page: asked when it opens, after one of its buttons, when a run ends (the
  * computer's app hears of it) and when the window comes back and the one question it asks says that some result changed
- * (`catchUp`, A-15). Without the server the page shows its own data.
+ * (`catchUp`, A-15). Without the server the page shows its own data. With a block that takes its data from an automation
+ * (AU-135), what feeds it is run too, only to read, then and as a control or the data changes: a page with none asks
+ * nothing of that.
  */
 export function usePageShown(page: string, blocks: readonly PageBlock[]): PageResults {
   const tick = useStore((s) => s.shownTick);
   const takes = !isNote(page) && blocks.some((b) => shownAs(b) !== null);
   const [got, setGot] = useState<{ page: string } & PageShown>({ page, ...NOTHING });
   const asked = useRef(0);
+  const { problems, feeding } = usePageFeeds(page, blocks, (r) => {
+    asked.current++;
+    setGot({ page, ...r });
+  });
   useEffect(() => {
     if (!takes) return;
+    // Also with fed blocks: what a step showed is painted without waiting for what feeds the others, which may take long.
     const n = ++asked.current;
     agentApi
       .pageShown(page)
@@ -90,16 +113,93 @@ export function usePageShown(page: string, blocks: readonly PageBlock[]): PageRe
   );
   return useMemo(() => {
     const here = got.page === page ? got : NOTHING;
-    const as = new Map(blocks.map((b) => [b.id, shownAs(b)]));
+    const by = new Map(blocks.map((b) => [b.id, b]));
+    // One of a block that shows something else since, or takes its data from another place, waits for the new one.
+    const its = (s: BlockShown) => {
+      const b = by.get(s.block);
+      const from = b && feedOf(b)?.flow;
+      return !!b && shownAs(b) === s.content.as && (s.run ? !from : from === s.automation);
+    };
     return {
-      of: new Map(
-        here.shown.filter((s) => as.get(s.block) === s.content.as).map((s) => [s.block, s]),
-      ),
+      of: new Map(here.shown.filter(its).map((s) => [s.block, s])),
       names: here.names,
+      problems,
+      feeding,
       drop,
     };
-  }, [got, page, blocks, drop]);
+  }, [got, page, blocks, problems, feeding, drop]);
 }
+
+const NO_PROBLEMS: ReadonlyMap<string, FeedProblem> = new Map();
+/** Changes that come together (a number being typed) are one request. */
+const FEED_MS = 250;
+/**
+ * What feeds the page's blocks, asked as the page opens, and again when a control, the data or the block's own choice
+ * changes. The server reads the page as it has it, so what he changed is stored first; one is asked at a time.
+ */
+function usePageFeeds(
+  page: string,
+  blocks: readonly PageBlock[],
+  put: (r: PageShown) => void,
+): { problems: ReadonlyMap<string, FeedProblem>; feeding: boolean } {
+  const key = useMemo(() => {
+    const fed = isNote(page) ? [] : feedsOf(blocks);
+    if (!fed.length) return "";
+    const passed = fed.map(({ block, feed }) => [block.id, block.type, feed]);
+    return JSON.stringify([page, passed, heldNow(controlsOf(blocks))]);
+  }, [page, blocks]);
+  const feeds = key !== "";
+  const ticks = useStore((s) =>
+    feeds ? Object.values(s.rowTicks).reduce((n, x) => n + x, s.refreshTick + s.shownTick) : 0,
+  );
+  const [state, setState] = useState({ problems: NO_PROBLEMS, feeding: false });
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const opened = useRef("");
+  useEffect(() => {
+    if (!key) return setState({ problems: NO_PROBLEMS, feeding: false });
+    let live = true;
+    const ids = feedsOf(blocks).map((f) => f.block.id);
+    const ask = async () => {
+      if (!live) return;
+      let problems: FeedProblem[];
+      try {
+        const stored = await pageStored(page);
+        // Not kept by the server: offline says so itself, and one refused would be fed by what it held before.
+        const r = stored ? await agentApi.feedPage(page) : await agentApi.pageShown(page);
+        if (!live) return;
+        put(r);
+        problems =
+          "problems" in r
+            ? (r.problems as FeedProblem[])
+            : ids.map((block) => ({ block, error: "unsaved" }));
+      } catch (e) {
+        problems = ids.map((block) => ({ block, error: whyUnfed(e) }));
+      }
+      if (live) setState({ problems: new Map(problems.map((p) => [p.block, p])), feeding: false });
+    };
+    setState((s) => ({ ...s, feeding: true }));
+    const timer = setTimeout(
+      () => {
+        last.current = last.current.then(ask);
+      },
+      opened.current === page ? FEED_MS : 0,
+    );
+    opened.current = page;
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [key, ticks]);
+  return state;
+}
+const whyUnfed = (e: unknown): string =>
+  e instanceof TimeoutError
+    ? "late"
+    : e instanceof OfflineError
+      ? "offline"
+      : e instanceof ApiError && e.status === 403
+        ? "personal"
+        : "failed";
 
 /** What the page's controls hold now, by control. */
 const heldNow = (controls: readonly ControlBlock[]): Record<string, string | number> =>
@@ -109,6 +209,48 @@ const heldNow = (controls: readonly ControlBlock[]): Record<string, string | num
       return v === undefined ? [] : [[c.id, v] as const];
     }),
   );
+
+/** Why a block got no data from its automation now, in the reader's words. */
+function UnfedNote({ block, problem }: { block: string; problem: FeedProblem }) {
+  const t = useStore((s) => s.t);
+  const open = useStore((s) => s.panel?.kind === "block" && s.panel.id === block);
+  // What a choice of the block's panel puts right; the rest comes back by itself.
+  const his = !["late", "offline", "personal", "unsaved", "failed", "many"].includes(problem.error);
+  return (
+    <p className="blk-unfed small" role="note">
+      <span>{unfedWords(t, problem)}</span>
+      {his && !open && (
+        <button type="button" className="link-btn" onClick={() => openBlockPanel(block)}>
+          {t("block.problem.fix")}
+        </button>
+      )}
+    </p>
+  );
+}
+
+/** A block that takes its data from an automation and has none to show yet: what it is, and why it has none. */
+export function UnfedView({
+  block,
+  title,
+  results,
+}: {
+  block: string;
+  title: string;
+  results: PageResults;
+}) {
+  const t = useStore((s) => s.t);
+  const problem = results.problems.get(block);
+  return (
+    <div className="blk-shown">
+      <h2 className="dash-h2">{title}</h2>
+      {problem && !results.feeding ? (
+        <UnfedNote block={block} problem={problem} />
+      ) : (
+        <p className="muted small">{t("chart.loading")}</p>
+      )}
+    </div>
+  );
+}
 
 /** One result over its block: what it holds, and under it who gave it, when, and «Quitar». */
 export function BlockShownView({
@@ -128,7 +270,10 @@ export function BlockShownView({
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language) === "en" ? "en" : "es";
   const zone = useMemo(deviceZone, []);
-  const old = shownIsOld(shown, heldNow(controlsOf(blocks)));
+  // One its automation feeds is asked again by itself: with other values only while that fails, which is said.
+  const fed = !shown.run;
+  const problem = fed && !results.feeding ? results.problems.get(block.id) : undefined;
+  const old = (!fed || !!problem) && shownIsOld(shown, heldNow(controlsOf(blocks)));
   const name = results.names[shown.automation];
   const came = "came" in shown.content ? shown.content.came : undefined;
   const root = useRef<HTMLDivElement>(null);
@@ -147,7 +292,7 @@ export function BlockShownView({
             type="button"
             className="link-btn"
             title={t("button.start.see")}
-            onClick={() => showAutomation(shown.automation, { run: shown.run })}
+            onClick={() => showAutomation(shown.automation, fed ? {} : { run: shown.run })}
           >
             {name}
           </button>
@@ -161,26 +306,29 @@ export function BlockShownView({
           </span>
         )}
         {old && <span className="blk-shown-more old">{t("shown.old")}</span>}
-        <button
-          type="button"
-          className="icon-btn tiny"
-          title={t("shown.drop")}
-          aria-label={`${t("shown.drop")}: ${title}`}
-          onClick={() => {
-            // The button goes with the result: the focus stays in its block.
-            const blk = root.current?.closest(".blk");
-            results.drop(shown);
-            requestAnimationFrame(() =>
-              (
-                blk?.querySelector<HTMLElement>(".blk-input") ??
-                blk?.querySelector<HTMLElement>(".blk-handle button")
-              )?.focus(),
-            );
-          }}
-        >
-          <X size={13} strokeWidth={1.8} />
-        </button>
+        {!fed && (
+          <button
+            type="button"
+            className="icon-btn tiny"
+            title={t("shown.drop")}
+            aria-label={`${t("shown.drop")}: ${title}`}
+            onClick={() => {
+              // The button goes with the result: the focus stays in its block.
+              const blk = root.current?.closest(".blk");
+              results.drop(shown);
+              requestAnimationFrame(() =>
+                (
+                  blk?.querySelector<HTMLElement>(".blk-input") ??
+                  blk?.querySelector<HTMLElement>(".blk-handle button")
+                )?.focus(),
+              );
+            }}
+          >
+            <X size={13} strokeWidth={1.8} />
+          </button>
+        )}
       </p>
+      {problem && <UnfedNote block={block.id} problem={problem} />}
     </div>
   );
 }

@@ -9,27 +9,30 @@ import {
   ACTION,
   type Automation,
   FORMAT,
+  PAGE_OPEN_TYPE,
   PAGE_READ_TYPE,
   PAGE_SET_TYPE,
   PAGE_SHOW_TYPE,
   START_FROM,
 } from "@boni/automations";
 import { label } from "@boni/entities";
-import { measure, TIMED, under } from "@boni/pace";
-import { SYS } from "@boni/views";
+import { measure, measureAsync, TIMED, under } from "@boni/pace";
+import { MAX_FEEDS, SYS } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
 import { type Db, openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
+import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { copyPage, createPage, getPage, updatePage } from "../pages.ts";
 import { controlsPort, passLabel } from "./controls.ts";
 import { EVENT_STARTS, startEvent } from "./pageEvents.ts";
+import { feedPage } from "./pageFeed.ts";
 import { pageButtons, pagesAndAutomations, shownOn } from "./pages.ts";
-import { publish } from "./publish.ts";
+import { publish, setEnabled } from "./publish.ts";
 import { settled } from "./runs.ts";
 
 /**
@@ -456,7 +459,10 @@ describe("a page's button starts an automation, and its result shows in the page
         { page, block: "b_texto" },
       ],
       sets: [],
+      opens: [],
+      feeds: false,
       does: [],
+      trigger: "s_inicio",
     });
     expect(got.events).toBe(true);
     expect(got.startable.some((a: { id: string }) => a.id === closed.id)).toBe(false);
@@ -494,6 +500,7 @@ async function made(
   page: string,
   steps: [name: string, type: string, params: Record<string, unknown>][],
   enabled = true,
+  fields: Record<string, unknown>[] = [{ key: "mes", name: "Mes", type: "text" }],
 ): Promise<string> {
   const ids = steps.map((_, i) => `s_paso${i}`);
   const r = await call("POST", "/api/agent/automations", {
@@ -508,7 +515,7 @@ async function made(
           name: "Inicio",
           type: "manual",
           params: {
-            fields: [{ key: "mes", name: "Mes", type: "text" }],
+            fields,
             [START_FROM]: ["page"],
           },
         },
@@ -854,4 +861,420 @@ describe("«Leer valores» and «Poner valor» over his pages (F17)", () => {
     expect(store().list(CAT)).toHaveLength(before);
     expect(held(page, "b_mes")).toBe("2026-12");
   });
+});
+
+/** A movement of the user's, by the menu of whose row an automation starts (AU-138). */
+const ROW = [{ key: "gasto", name: "Gasto", type: "row", collection: "movimiento" }];
+const TICKS: [string, string, Record<string, unknown>][] = [
+  [
+    "Leer",
+    "collection",
+    { collection: "movimiento", [ACTION]: "get", row: cite("$('Inicio').first().gasto") },
+  ],
+  [
+    "Marcar",
+    "collection",
+    {
+      collection: "movimiento",
+      [ACTION]: "update",
+      target: "incoming",
+      permission: "yes",
+      fields: [{ field: "kind", value: "o_01kfijo" }],
+    },
+  ],
+];
+
+describe("an automation started with a table's row (F17)", () => {
+  const movement = () =>
+    store().create(
+      MOV,
+      {
+        f_mov_concepto: { value: "Pan", label: own },
+        f_mov_tipo: { value: "o_01kvario", label: own },
+      },
+      { actor: "user" },
+    ).entity.id;
+  const run = (id: string, gasto: unknown) =>
+    call("POST", `/api/agent/automations/${id}/run`, { trigger: "s_inicio", fields: { gasto } });
+
+  it("AU-138 · it is offered with the collection its field asks for, and its steps read and change that row and no other", async () => {
+    const id = await made(fresh(), TICKS, true, ROW);
+    const links = (await call("GET", "/api/agent/automations/pages")).body;
+    expect(links.knows).toContain("rows");
+    expect(links.startable.find((a: { id: string }) => a.id === id).inputs).toEqual(ROW);
+    const [mine, other] = [movement(), movement()];
+    expect((await run(id, mine)).status).toBe(200);
+    await settled(store());
+    expect(await runsOf(id)).toMatchObject([{ state: "done" }]);
+    expect(store().get(mine)?.entity.values.f_mov_tipo).toBe("o_01kfijo");
+    expect(store().get(other)?.entity.values.f_mov_tipo).toBe("o_01kvario");
+  });
+
+  it("AU-138 · a row of another collection, or one that went to the trash since, starts nothing and says why", async () => {
+    const id = await made(fresh(), TICKS, true, ROW);
+    const gone = movement();
+    store().remove(gone, { actor: "user" });
+    for (const row of [CAFE, gone, "e_nada"])
+      expect(await run(id, row)).toMatchObject({ body: { refused: "no-row" } });
+    expect(await runsOf(id)).toEqual([]);
+  });
+
+  it("AU-138 · a control that holds a row of that collection passes it to the field, by itself and not by its title", async () => {
+    const page = fresh();
+    const field = { key: "cual", name: "Cuál", type: "row", collection: "categoria" };
+    const id = await made(
+      page,
+      [
+        [
+          "Leer",
+          "collection",
+          { collection: "categoria", [ACTION]: "get", row: cite("$('Inicio').first().cual") },
+        ],
+        [
+          "Decir",
+          PAGE_SHOW_TYPE,
+          { page, block: "b_texto", as: "text", text: cite("$('Leer').first().title") },
+        ],
+      ],
+      true,
+      [field],
+    );
+    const wired = (from: string) => {
+      const spec = specOf(id) as { blocks: Record<string, unknown>[] };
+      Object.assign(spec.blocks[2] as object, { inputs: { cual: from } });
+      updatePage(store(), page, { spec }, "movil-ejemplo");
+    };
+    wired("$b_cat");
+    expect((await press(page)).status).toBe(200);
+    await settled(store());
+    expect((await shown(page)).shown).toMatchObject([{ content: { text: "Cafés" } }]);
+    // A month is no row: said by the field's name, and nothing starts.
+    wired("$b_mes");
+    expect((await press(page)).body).toMatchObject({ error: "bad-value", name: "Cuál" });
+  });
+});
+
+/** What is spent by kind in the month it is given. */
+const BY_KIND: [string, string, Record<string, unknown>] = [
+  "Sumar",
+  "collection",
+  {
+    collection: "movimiento",
+    [ACTION]: "aggregate",
+    measure: "sum",
+    field: "amount",
+    groupBy: "kind",
+    where: [{ field: "day", op: "is", value: cite("$json.mes") }],
+  },
+];
+
+describe("a block takes its data from an automation (F17)", () => {
+  /** The page with its chart fed by `flow` with the month. */
+  const fed = (page: string, flow: string, month = "2026-11", block = "b_grafica") => {
+    const spec = specOf("a_nada", CAFE, month) as { blocks: Record<string, unknown>[] };
+    const b = spec.blocks.find((x) => x.id === block) as object;
+    Object.assign(b, { feed: { flow, inputs: INPUTS } });
+    return updatePage(store(), page, { spec }, "movil-ejemplo");
+  };
+  const ask = async (page: string, device = "movil") =>
+    call("POST", `/api/pages/${page}/feed`, {}, device);
+  const pointsOf = (body: { shown: { content: { points: { value: number }[] } }[] }) =>
+    body.shown[0]?.content.points.map((p) => p.value).sort((a, b) => a - b);
+
+  it("AU-135 · D-80 · it is always up to date: with what the page holds, with the data of now, and with no run, no write and no word of his", async () => {
+    const page = fresh();
+    const id = await made(page, [BY_KIND]);
+    fed(page, id);
+    const before = store().version();
+    const got = await ask(page);
+    expect(got.status).toBe(200);
+    expect(got.body.problems).toEqual([]);
+    expect(got.body.names).toEqual({ [id]: "Sola" });
+    expect(got.body.shown).toMatchObject([
+      { block: "b_grafica", automation: id, run: "", values: { b_mes: "2026-11" } },
+    ]);
+    expect(got.body.shown[0].content.label).toMatchObject({ name: "Tipo" });
+    const november = pointsOf(got.body);
+    expect(november).toHaveLength(2);
+    // It wrote nothing and is no run; what it gave is kept beside the page, with its hour (D-78).
+    expect(store().version()).toBe(before);
+    expect(await runsOf(id)).toEqual([]);
+    expect((await shown(page)).shown).toEqual(got.body.shown);
+    // The same with nothing changed is not computed again.
+    expect((await ask(page)).body.shown[0].at).toBe(got.body.shown[0].at);
+    // Another month, and then another movement in it.
+    fed(page, id, "2026-10");
+    expect(pointsOf((await ask(page)).body)).toEqual([9]);
+    store().create(
+      MOV,
+      {
+        f_mov_concepto: { value: "Té", label: own },
+        f_mov_importe: { value: { amount: 1, currency: "EUR" }, label: own },
+        f_mov_dia: { value: "2026-10-21", label: own },
+        f_mov_tipo: { value: "o_01kvario", label: own },
+      },
+      { actor: "user" },
+    );
+    expect(pointsOf((await ask(page)).body)).toEqual([10]);
+  });
+
+  it("AU-135 · D-80 · only one that reads: with a step that writes, that tells, or that acts on a page it is not offered, and feeds nothing", async () => {
+    const page = fresh();
+    const reads = await made(page, [BY_KIND]);
+    const others = [
+      await made(page, [["Crear", CREATES.type, CREATES.params]]),
+      await made(page, [["Avisar", "notify", { text: "Hola" }]]),
+      await made(page, [["Poner", PAGE_SET_TYPE, { page, control: "b_mes", value: "2026-12" }]]),
+      await made(page, [["Abrir", PAGE_OPEN_TYPE, { page }]]),
+      await made(page, [SAY(page)]),
+    ];
+    const offered = (await call("GET", "/api/agent/automations/pages")).body.startable as {
+      id: string;
+      feeds: boolean;
+    }[];
+    const feeds = (id: string) => offered.find((a) => a.id === id)?.feeds;
+    expect(feeds(reads)).toBe(true);
+    expect(others.map(feeds)).toEqual(others.map(() => false));
+    const rows = store().list(CAT).length;
+    for (const id of others) {
+      fed(page, id);
+      expect((await ask(page)).body).toMatchObject({
+        shown: [],
+        problems: [{ block: "b_grafica", error: "not-reads" }],
+      });
+    }
+    expect(store().list(CAT)).toHaveLength(rows);
+    expect(held(page, "b_mes")).toBe("2026-11");
+  });
+
+  it("AU-135 · one that is off, went, fails or gives no number says so, and what it gave before stays", async () => {
+    const page = fresh();
+    const id = await made(page, [BY_KIND]);
+    fed(page, id);
+    const was = (await ask(page)).body.shown;
+    const why = async () => (await ask(page)).body.problems;
+    await call("PUT", `/api/agent/automations/${id}/enabled`, { enabled: false });
+    expect(await why()).toEqual([{ block: "b_grafica", error: "off" }]);
+    expect((await shown(page)).shown).toEqual(was);
+    fed(page, "a_nada");
+    expect(await why()).toEqual([{ block: "b_grafica", error: "no-flow" }]);
+    // What another automation gave is not shown as this one's.
+    expect((await shown(page)).shown).toEqual([]);
+    const noNumber = await made(page, [
+      ["Buscar", "collection", { collection: "categoria", [ACTION]: "find", where: [], limit: 5 }],
+    ]);
+    fed(page, noNumber);
+    expect(await why()).toEqual([{ block: "b_grafica", error: "show.noNumber" }]);
+    const fails = await made(page, [
+      ["Leer", "collection", { collection: "movimiento", [ACTION]: "get", row: cite("$json.mes") }],
+    ]);
+    fed(page, fails);
+    expect(await why()).toEqual([{ block: "b_grafica", error: "failed", detail: "Leer" }]);
+  });
+
+  it("AU-135 · a block is fed one way: a step cannot show anything in it, and what it had been shown goes from sight", async () => {
+    const { page, id } = await connected();
+    await press(page);
+    await settled(store());
+    expect((await shown(page)).shown.map((s: { block: string }) => s.block)).toContain("b_grafica");
+    const spec = getPage(store(), page)?.spec as { version: 1; blocks: never[] };
+    const feeds = await made(page, [BY_KIND]);
+    const blocks = spec.blocks.map((b: { id: string }) =>
+      b.id === "b_grafica" ? { ...b, feed: { flow: feeds } } : b,
+    );
+    updatePage(store(), page, { spec: { ...spec, blocks } }, "movil-ejemplo");
+    expect((await shown(page)).shown.map((s: { block: string }) => s.block)).toEqual(["b_texto"]);
+    expect((await press(page)).body).toMatchObject({
+      error: "invalid",
+      problems: [{ code: "block.unknown", step: "s_grafica" }],
+    });
+    // Without the feed it takes them again.
+    updatePage(store(), page, { spec: specOf(id) }, "movil-ejemplo");
+    expect((await press(page)).status).toBe(200);
+    await settled(store());
+  });
+
+  it("AU-135 · one that takes too long is said late without holding the page, and what it gives is there for the next that asks", async () => {
+    const page = fresh();
+    fed(page, await made(page, [BY_KIND]));
+    const now = Date.now();
+    const hand = { device: "movil-ejemplo", now, trust: "personal", zone: host.tz } as const;
+    expect(await feedPage(store(), page, hand, Promise.resolve(null))).toMatchObject({
+      shown: [],
+      problems: [{ block: "b_grafica", error: "late" }],
+    });
+    const { body } = await ask(page);
+    expect(body.problems).toEqual([]);
+    expect(body.shown).toMatchObject([{ block: "b_grafica" }]);
+  });
+
+  it("AU-135 · past the most fed blocks of a page, the rest say so and the first go on", async () => {
+    const page = fresh();
+    const flow = await made(page, [BY_KIND]);
+    const graph = specOf("a_nada").blocks.find((b) => b.id === "b_grafica");
+    const blocks = Array.from({ length: MAX_FEEDS + 1 }, (_, i) => ({
+      ...graph,
+      id: `b_grafica${i}`,
+      feed: { flow, inputs: { mes: "2026-11" } },
+    }));
+    updatePage(store(), page, { spec: { version: 1, blocks } as never }, "movil-ejemplo");
+    const { body } = await ask(page);
+    expect(body.shown).toHaveLength(MAX_FEEDS);
+    expect(body.problems).toEqual([
+      { block: `b_grafica${MAX_FEEDS}`, error: "many", detail: String(MAX_FEEDS) },
+    ]);
+  });
+
+  it("AU-135 · D-80 · one that waits its turn behind another is looked at again when it comes: turned off meanwhile, it does not run", async () => {
+    const [first, second] = [fresh(), fresh()];
+    fed(first, await made(first, [BY_KIND]));
+    const id = await made(second, [BY_KIND]);
+    fed(second, id);
+    const hand = { device: "movil-ejemplo", now: Date.now(), trust: "personal", zone: host.tz };
+    const asked = [first, second].map((p) => feedPage(store(), p, hand as never));
+    setEnabled(store(), id, false, hand as never);
+    const [one, other] = await Promise.all(asked);
+    expect(one?.problems).toEqual([]);
+    expect(other?.problems).toEqual([{ block: "b_grafica", error: "off" }]);
+    // That it was off is not remembered: on again, it gives its data.
+    setEnabled(store(), id, true, hand as never);
+    expect((await ask(second)).body.problems).toEqual([]);
+  });
+
+  it("AU-135 · another's device gets nothing, and a page that is not there says so", async () => {
+    const page = fresh();
+    fed(page, await made(page, [BY_KIND]));
+    expect((await ask(page, "salon")).status).toBe(403);
+    expect((await ask("e_nada")).status).toBe(404);
+  });
+});
+
+describe("«Abrir página», and the pages in the map (F17)", () => {
+  it("AU-134 · «Abrir página» says which page the app opens; in «Probar», which it would; one that went is a problem", async () => {
+    const page = fresh();
+    const to = fresh();
+    const id = await made(page, [["Abrir", PAGE_OPEN_TYPE, { page: to }]]);
+    const links = (await call("GET", "/api/agent/automations/pages")).body;
+    expect(links.startable.find((a: { id: string }) => a.id === id).opens).toEqual([to]);
+    const start = () =>
+      call("POST", `/api/agent/automations/${id}/run`, {
+        trigger: "s_inicio",
+        fields: { mes: null },
+      });
+    const r = await start();
+    await settled(store());
+    const view = await call("GET", `/api/agent/automations/${id}/runs/${r.body.run.id}`);
+    expect(view.body.steps.s_paso0.pageOpen).toEqual({ page: to, open: true });
+    const tested = await call("POST", `/api/agent/automations/${id}/test`, {
+      trigger: "s_inicio",
+      fields: { mes: null },
+    });
+    expect(tested.body.tests.s_paso0.pageOpen).toEqual({ page: to, open: false });
+    store().remove(to, { actor: "user" });
+    expect((await start()).body).toMatchObject({
+      refused: "invalid",
+      problems: [{ code: "page.unknown", step: "s_paso0" }],
+    });
+  });
+
+  it("AU-134 · AU-139 · the map draws what in a page starts an automation, what feeds a block, and what each does in which block", async () => {
+    const page = fresh();
+    const to = fresh();
+    const acts = await made(page, [
+      ["Poner", PAGE_SET_TYPE, { page, control: "b_mes", value: "2026-12" }],
+      SAY(page),
+      ["Abrir", PAGE_OPEN_TYPE, { page: to }],
+    ]);
+    const feeds = await made(page, [BY_KIND]);
+    const spec = specOf(acts) as { blocks: Record<string, unknown>[] };
+    Object.assign(spec.blocks[0] as object, { onChange: { flow: acts } });
+    Object.assign(spec.blocks[3] as object, { feed: { flow: feeds } });
+    updatePage(store(), page, { spec: { ...spec, onOpen: { flow: acts } } }, "movil-ejemplo");
+    const map = flowMap(store(), {
+      now: Date.now(),
+      days: 7,
+      tz: "Europe/Madrid",
+      mailType: null,
+      mailAccount: null,
+    });
+    const said = map.edges
+      .filter((e) => [e.from, e.to].some((x) => x === `auto:${acts}` || x === `auto:${feeds}`))
+      .filter((e) => ![e.from, e.to].some((x) => x.startsWith("col:")))
+      .map((e) => `${e.from} ${e.kind} ${e.to}`)
+      .sort();
+    const [A, F, P] = [`auto:${acts}`, `auto:${feeds}`, `page:${page}`];
+    const B = (b: string) => `block:${page}:${b}`;
+    expect(said).toEqual(
+      [
+        `${P} starts ${A}`,
+        `${B("b_calcular")} starts ${A}`,
+        `${B("b_mes")} starts ${A}`,
+        `${A} controls ${P}`,
+        `${A} controls ${B("b_mes")}`,
+        `${A} shows ${P}`,
+        `${A} shows ${B("b_texto")}`,
+        `${A} opens page:${to}`,
+        `${F} shows ${P}`,
+        `${F} shows ${B("b_grafica")}`,
+      ].sort(),
+    );
+    expect(map.nodes.find((n) => n.id === B("b_calcular"))).toMatchObject({
+      kind: "block",
+      code: "action",
+      name: "Calcular",
+      page: P,
+    });
+    // Its data is the automation's: nothing of its collection is drawn into it.
+    expect(map.edges.some((e) => e.to === B("b_grafica") && e.from.startsWith("col:"))).toBe(false);
+  });
+});
+
+// The last of the file: it leaves thousands of movements behind it.
+describe("a page fed over a year of his data (F17)", () => {
+  it(
+    "A-15 · AU-135 · with thousands of movements and as many fed blocks as fit, a page has them soon, and asked again at once",
+    TIMED,
+    async () => {
+      for (let i = 0; i < 3000; i++)
+        store().create(
+          MOV,
+          {
+            f_mov_concepto: { value: `Movimiento ${i}`, label: own },
+            f_mov_importe: { value: { amount: 1 + (i % 90), currency: "EUR" }, label: own },
+            f_mov_dia: {
+              value: `2025-${String(1 + (i % 12)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`,
+              label: own,
+            },
+            f_mov_tipo: { value: i % 3 ? "o_01kfijo" : "o_01kvario", label: own },
+          },
+          { actor: "user" },
+        );
+      const page = fresh();
+      const blocks = [];
+      for (let i = 0; i < MAX_FEEDS; i++) {
+        const [name, type, params] = BY_KIND;
+        const flow = await made(page, [[name, type, { ...params, where: [] }]]);
+        const graph = specOf("a_nada").blocks.find((b) => b.id === "b_grafica");
+        blocks.push({ ...graph, id: `b_grafica${i}`, feed: { flow } });
+      }
+      updatePage(store(), page, { spec: { version: 1, blocks } as never }, "movil-ejemplo");
+      const ask = () =>
+        feedPage(store(), page, {
+          device: "movil-ejemplo",
+          now: Date.now(),
+          trust: "personal",
+          zone: host.tz,
+        });
+      const got = await ask();
+      expect(got?.problems).toEqual([]);
+      expect(got?.shown).toHaveLength(MAX_FEEDS);
+      under(await measureAsync(ask, { on: "cpu" }), 60, "asked again with nothing changed");
+      const again = async () => {
+        // Any change of his makes them all run again.
+        store().create(CAT, { f_cat_nombre: { value: "Otra", label: own } }, { actor: "user" });
+        return ask();
+      };
+      under(await measureAsync(again, { on: "cpu" }), 1500, "all of them run");
+    },
+  );
 });

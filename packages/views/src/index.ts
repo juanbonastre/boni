@@ -81,7 +81,9 @@ export {
   withoutRetired,
 } from "./page.ts";
 export * from "./pageEvents.ts";
+export * from "./pageFeeds.ts";
 export * from "./pageShown.ts";
+export * from "./pageUses.ts";
 export * from "./pageValues.ts";
 export { pyRound, pySum } from "./pyround.ts";
 export * from "./recordSays.ts";

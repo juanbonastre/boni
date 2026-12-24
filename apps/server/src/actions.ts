@@ -532,6 +532,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/agent/live/:id/stop": "the conversation: «Parar» a turn",
   "POST /api/agent/requests/:id/answer": "a flow's question, answered",
   "POST /api/agent/requests/:id/dismiss": "a flow's question, set aside",
+  "POST /api/pages/:id/feed":
+    "what a page's blocks take from automations, computed as it opens (AU-135): each runs only to read, changes nothing",
   "POST /api/agent/flows/check": "checks a flow, changes nothing",
   "POST /api/agent/flows/:id/test": "«Probar» a flow (flows.test): it runs dry, changes nothing",
   // A flow's draft (task 80): what the owner changes in his editor, kept as he changes it; «Guardar» is `flows.save`. No

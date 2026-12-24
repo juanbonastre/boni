@@ -858,7 +858,13 @@ class StepCheck {
         this.problem("param.value", at);
         continue;
       }
-      for (const c of p.columns) this.param(c, row[c.key], `${at}.${c.key}`);
+      // A column whose `when` does not hold is not asked for, and what was left in it says nothing.
+      const asked = (when: ParamSpec["when"]) => {
+        if (!when) return true;
+        const on = row[when.param] ?? p.columns.find((c) => c.key === when.param)?.default;
+        return typeof on === "string" && when.in.includes(on);
+      };
+      for (const c of p.columns) if (asked(c.when)) this.param(c, row[c.key], `${at}.${c.key}`);
       for (const k of Object.keys(row).sort(byCodeUnit))
         if (!p.columns.some((c) => c.key === k)) this.problem("param.unknown", `${at}.${k}`);
       for (const k of ids) {

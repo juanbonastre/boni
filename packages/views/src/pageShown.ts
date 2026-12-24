@@ -5,6 +5,7 @@
  * when the result is put away.
  */
 import type { PageBlock } from "./page.ts";
+import { feedOf } from "./pageFeeds.ts";
 
 /** As what a block takes a result: a chart (a bar list too), one number, a table or a text. */
 export const SHOWN_AS = ["chart", "number", "table", "text"] as const;
@@ -20,6 +21,8 @@ const AS: Readonly<Partial<Record<PageBlock["type"], ShownAs>>> = {
 };
 /** As what this block takes a result, or null: a button, a control, a heading and the rest take none. */
 export const shownAs = (b: Pick<PageBlock, "type">): ShownAs | null => AS[b.type] ?? null;
+/** As what a step may show something in it: none in one that takes its data from an automation (AU-135). */
+export const takesResult = (b: PageBlock): ShownAs | null => (feedOf(b) ? null : shownAs(b));
 
 /** What a result is held to: the rows of a chart or a table, a table's columns, a text's and a cell's characters. */
 export const SHOWN_LIMITS = { rows: 200, columns: 12, text: 5000, cell: 500 } as const;

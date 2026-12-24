@@ -11,7 +11,7 @@
  * by itself, as a control changes or as it opens (AU-116), comes by the same way with its `event` (automations/pageEvents.ts).
  */
 import { conversation, fieldName, leaf, rec, runnableNames, typeName, type Val } from "@boni/agent";
-import type { Cell, FieldLabel } from "@boni/automations";
+import { type Cell, type FieldLabel, ROW_FIELD } from "@boni/automations";
 import { type FieldDef, join, type Label, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
@@ -31,7 +31,7 @@ import {
 import type { AgentHost } from "./agent.ts";
 import { heldNow, heldWords, passLabel } from "./automations/controls.ts";
 import { startEvent } from "./automations/pageEvents.ts";
-import { startableOf } from "./automations/pages.ts";
+import { isRowOf, type Startable, startableOf } from "./automations/pages.ts";
 import { type RunHand, startRun } from "./automations/runs.ts";
 import { getPage, type Page } from "./pages.ts";
 
@@ -163,35 +163,13 @@ export async function startAutomation(
         : "not-for-pages";
     return { status: 409, body: { error } };
   }
-  const { values, from } = buttonValues(inputs, controls);
-  const fields: Record<string, Cell> = {};
-  const labels: Record<string, FieldLabel> = {};
-  for (const input of a.inputs) {
-    const v = values[input.key] ?? null;
-    const c = controls.find((x) => x.id === from[input.key]);
-    // An event may name a control that went since: said, never passed as if it held nothing.
-    const gone = from[input.key] !== undefined && !c;
-    const cell = gone
-      ? undefined
-      : v === null || v === ""
-        ? null
-        : asInput(store, input.type, v, c);
-    if (cell === undefined)
-      return { status: 409, body: { error: "bad-value", key: input.key, name: input.name } };
-    if (cell) {
-      fields[input.key] = cell.value;
-      // A record's title is said with where it came from, whoever wrote the page.
-      if (cell.label) labels[input.key] = { label: join(said, cell.label), derived: false };
-    } else {
-      fields[input.key] = null;
-      // A control that holds nothing is everything, as in the page's own tables.
-      if (c) labels[input.key] = { label: said, derived: false, any: true };
-    }
-  }
-  // What the controls it passes held: another control of the page does not make its result old.
-  const passed = new Set(Object.values(from));
-  const held: Record<string, string | number> = {};
-  for (const c of controls) if (passed.has(c.id)) held[c.id] = heldValue(c) ?? "";
+  const passed = passedTo(store, a.inputs, inputs, controls, said);
+  if ("bad" in passed)
+    return {
+      status: 409,
+      body: { error: "bad-value", key: passed.bad.key, name: passed.bad.name },
+    };
+  const { fields, labels, held } = passed;
   const r = await startRun(store, id, { trigger: a.trigger, fields }, hand, {
     page: {
       page: page.id,
@@ -222,6 +200,49 @@ export async function startAutomation(
   };
 }
 
+/** What a page passes to an automation, as its trigger's fields take it. */
+export interface Passed {
+  fields: Record<string, Cell>;
+  /** The fields with another label than the page's: a record's title, a control that holds nothing. */
+  labels: Record<string, FieldLabel>;
+  /** What the controls it passes held: another control of the page does not make its result old. */
+  held: Record<string, string | number>;
+}
+
+/** What `inputs` pass now of the page's controls (`said`, the page's label); `bad`: the first that cannot be its field's. */
+export function passedTo(
+  store: UserStore,
+  asks: Startable["inputs"],
+  inputs: ButtonArgs | undefined,
+  controls: readonly ControlBlock[],
+  said: Label,
+): Passed | { bad: Startable["inputs"][number] } {
+  const { values, from } = buttonValues(inputs, controls);
+  const fields: Record<string, Cell> = {};
+  const labels: Record<string, FieldLabel> = {};
+  for (const input of asks) {
+    const v = values[input.key] ?? null;
+    const c = controls.find((x) => x.id === from[input.key]);
+    // An event may name a control that went since: said, never passed as if it held nothing.
+    const gone = from[input.key] !== undefined && !c;
+    const cell = gone ? undefined : v === null || v === "" ? null : asInput(store, input, v, c);
+    if (cell === undefined) return { bad: input };
+    if (cell) {
+      fields[input.key] = cell.value;
+      // A record's title is said with where it came from, whoever wrote the page.
+      if (cell.label) labels[input.key] = { label: join(said, cell.label), derived: false };
+    } else {
+      fields[input.key] = null;
+      // A control that holds nothing is everything, as in the page's own tables.
+      if (c) labels[input.key] = { label: said, derived: false, any: true };
+    }
+  }
+  const passed = new Set(Object.values(from));
+  const held: Record<string, string | number> = {};
+  for (const c of controls) if (passed.has(c.id)) held[c.id] = heldValue(c) ?? "";
+  return { fields, labels, held };
+}
+
 /** A civil day, and an instant with its offset or its zone. */
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -231,10 +252,13 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  */
 function asInput(
   store: UserStore,
-  type: string,
+  { type, collection }: Startable["inputs"][number],
   v: ButtonArg,
   c: ControlBlock | undefined,
 ): { value: Cell; label?: Label } | undefined {
+  // A row goes by its id (AU-138): a control over a relation to that collection holds one.
+  if (type === ROW_FIELD)
+    return typeof v === "string" && isRowOf(store, v, collection) ? { value: v } : undefined;
   if (type === "number") {
     const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
     return Number.isFinite(n) ? { value: n } : undefined;
