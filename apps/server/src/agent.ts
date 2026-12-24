@@ -74,6 +74,7 @@ import {
   learnAnswer,
   learnedCells,
   learningNotices,
+  unlearnAnswer,
 } from "./automations/learning.ts";
 import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
@@ -2079,7 +2080,10 @@ async function answerAgent(
         params.id ?? "",
         typeof b.run === "string" ? b.run : undefined,
       );
-      if (r === "ok") return send(res, 200, {});
+      if (r === "ok") {
+        unlearnAnswer(host.store(who.account), params.id ?? "");
+        return send(res, 200, {});
+      }
       return send(res, r === "no-such-proposal" ? 404 : 409, { error: r });
     }
     case "GET /api/agent/decisions":

@@ -42,6 +42,7 @@ import {
   AGENT_PARAMS,
   AGENT_TYPE,
   type Automation,
+  BONI_PARAMS,
   type Connection,
   chatPageOf,
   chatStarted,
@@ -242,12 +243,33 @@ export function consentIn(doc: Automation | undefined): (call: PolicyCall) => bo
   return (call) => {
     if (!doc || chat || call.effect !== "write") return false;
     if (call.automation.id !== doc.id || call.automation.version !== doc.version) return false;
-    const step = doc.steps.find((s) => s.id === call.step);
-    if (!step) return false;
-    const act = actOf(call);
-    return act in WRITES
-      ? consentOf(step, call.collection, WRITES[act as keyof typeof WRITES]) === "yes"
-      : false;
+    return saysYes(doc, call);
+  };
+}
+
+/** Whether the cell of `doc` a write goes by is in «Sí». */
+function saysYes(doc: Automation, call: PolicyCall): boolean {
+  const step = doc.steps.find((s) => s.id === call.step);
+  const act = actOf(call);
+  return step && act in WRITES
+    ? consentOf(step, call.collection, WRITES[act as keyof typeof WRITES]) === "yes"
+    : false;
+}
+
+/**
+ * Whether the «Sí» of a run under way still stands, asked before each of its writes: a run goes on with the version it
+ * started with, and he may have put the cell in «Preguntar» or turned the automation off meanwhile (a mail is read for
+ * a while before anything of it is saved). What is left then asks, and so with «Solo conocidos» ticked meanwhile: who is
+ * known was not looked at. It only lowers, as after a wait (AU-125). `now`: the version published now, or null while
+ * the automation is off or gone; `began`: the one the run started with.
+ */
+export function stillYes(now: () => Automation | null, began: Automation | undefined) {
+  const narrow = (doc: Automation | undefined, step: string) =>
+    doc?.steps.find((s) => s.id === step)?.params[BONI_PARAMS.onlyKnown] === true;
+  return (call: PolicyCall): boolean => {
+    const doc = now();
+    if (!doc || !saysYes(doc, call)) return false;
+    return !narrow(doc, call.step) || narrow(began, call.step);
   };
 }
 
@@ -582,13 +604,14 @@ export function automationPolicy(
   from?: ReachStore,
   page?: PageScope,
   allowed: (collection: string) => Level = () => "admin",
+  still: (call: PolicyCall) => boolean = () => true,
 ): Policy & { count: RunCount } {
   const yes = consentIn(doc);
   const policy = runPolicy(
     AUTOMATION,
     own,
     // Where the owner lets it only propose, its «Sí» asks (DT-21: the less of what it declares and what it may).
-    (call) => yes(call) && reaches(allowed(call.collection), "write"),
+    (call) => yes(call) && still(call) && reaches(allowed(call.collection), "write"),
     from ? reachIn(doc, from) : undefined,
     (call) => pageRequest(doc, page, call, own),
   );

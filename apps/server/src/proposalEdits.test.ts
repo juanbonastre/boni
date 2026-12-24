@@ -2,7 +2,8 @@ import { leaf, rec } from "@boni/agent";
 import { label } from "@boni/entities";
 import { openUserStore, type ProposalRow } from "@boni/store";
 import { describe, expect, it } from "vitest";
-import { intoOf, linkOf, mergeInto } from "./proposalEdits.ts";
+import { TIME_AREA } from "./inboxCard.ts";
+import { corrected, intoOf, linkOf, mergeInto } from "./proposalEdits.ts";
 import { seed } from "./seed.test-util.ts";
 
 describe("a proposal accepted linked to an external event (task 51)", () => {
@@ -17,6 +18,65 @@ describe("a proposal accepted linked to an external event (task 51)", () => {
     expect(linkOf({ link: "ext:campus:" })).toEqual({ error: "bad-link" });
     expect(linkOf({ link: 7 })).toEqual({ error: "bad-link" });
     expect(linkOf({ link: "ext:a b:c" })).toEqual({ error: "bad-link" });
+  });
+});
+
+describe("what counts as correcting a proposal (docs/fiabilidad.md §3.3)", () => {
+  it("a value or the collection changed does; the time Boni suggested, «Ya lo hice» and «Enlazar» do not", () => {
+    const store = openUserStore(":memory:");
+    seed(
+      store,
+      [
+        {
+          key: "tarea",
+          name: "Tareas",
+          folder: "tareas/",
+          fields: { dia: "date", hecha: "checkbox" },
+        },
+      ],
+      {},
+    );
+    const hecha = store.schema().types.t_tarea?.fields.find((f) => f.key === "hecha")?.id as string;
+    store.applySchema(
+      { op: "set_roles", type: "t_tarea", roles: { done: hecha } },
+      { actor: "user" },
+    );
+    store.journal.addDecision({
+      id: "d1",
+      run: "r1",
+      area: TIME_AREA,
+      cost: "A",
+      p: 1,
+      outcome: "do",
+      detail: { proposal: "p1", start: "10:00", end: "11:00", startKey: "hora", endKey: "fin" },
+      at: 1,
+    });
+    const was = (edits: ProposalRow["edits"]) =>
+      corrected(store, {
+        id: "p1",
+        run: "r1",
+        view: { rows: [{ arg: "type", value: "tarea" }] },
+        edits,
+      } as ProposalRow);
+    const value = (key: string, from: unknown, to: unknown) =>
+      was({ values: { [key]: { from, to } } });
+    expect(was(null)).toBe(false);
+    expect(was({ values: {} })).toBe(false);
+    expect(
+      was({ values: { hora: { from: null, to: "10:00" }, fin: { from: null, to: "11:00" } } }),
+    ).toBe(false);
+    expect(value("hecha", null, true)).toBe(false);
+    expect(value("enlace", null, "ext:campus:u1")).toBe(false);
+    expect(value("hora", null, "12:30")).toBe(true);
+    expect(value("dia", "2026-11-21", "2026-11-22")).toBe(true);
+    expect(value("dia", "2026-11-21", null)).toBe(true);
+    expect(value("title", "Revisar el acta", "Revisar el acta del martes")).toBe(true);
+    // One of them beside a real correction does not hide it.
+    expect(
+      was({ values: { hecha: { from: null, to: true }, dia: { from: "2026-11-21", to: null } } }),
+    ).toBe(true);
+    expect(was({ type: { from: "tarea", to: "evento" } })).toBe(true);
+    expect(was({ into: "e_01abcdef" })).toBe(true);
   });
 });
 

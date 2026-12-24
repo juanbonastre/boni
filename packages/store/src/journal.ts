@@ -337,6 +337,8 @@ export interface Journal
    * undone or corrected is one decision, wrong). Only `right` to `wrong`, or a first result: never back to `right`.
    */
   reviseDecision(id: string, result: "wrong", at: number): void;
+  /** A decision waits for its result again: the owner took back what he answered. */
+  unjudgeDecision(id: string): void;
   /** The decisions of the areas that start with `prefix`, taken from `since` on, oldest first (by `decisions_at`). */
   decisionsSince(prefix: string, since: number): DecisionRow[];
   /** A run's decisions, oldest first (to link what the owner decided of its proposal). */
@@ -565,6 +567,8 @@ export function openJournal(db: DatabaseSync): Journal {
           "UPDATE decisions SET result = ?, result_at = ? WHERE id = ? AND (result IS NULL OR result = 'right')",
         )
         .run(result, at, id),
+    unjudgeDecision: (id) =>
+      void db.prepare("UPDATE decisions SET result = NULL, result_at = NULL WHERE id = ?").run(id),
     decisionsSince: (prefix, since) =>
       (
         db

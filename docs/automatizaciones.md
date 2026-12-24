@@ -2237,6 +2237,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   Hecho en P1: la ruta del interruptor (`PUT …/:id/enabled`, acción `automations.enable`, tailnet) con su control en
   la cabecera, «Encendida» o «Apagada», que solo sale publicada y no en el teléfono, y la columna «Estado» de la
   lista con las tres palabras (`flowsCollection.ts`).
+  Apagada con una ejecución a medias (tarea 281): lo que le quede por guardar pregunta, y lo mismo si su mano pasó esa
+  celda de «Sí» a otra cosa, o marcó «Solo conocidos», mientras corría. El «Sí» se lee otra vez antes de cada escritura (`stillYes`, `policy.ts`)
+  y solo baja, como tras una espera (AU-125). La prueba: `mail.test.ts` («AU-250 · a «Sí» he takes back…»).
 - **AU-181** (F14c, en parte) · Probar nunca guarda lo que pide un código. «Probar» y «Probar paso» lo hacen
   pasar por todo lo de una ejecución (el análisis, la conexión y sus límites, la política, como prueba: AU-168) y no
   aplican nada; SALIDA enseña «Haría esto», como en un paso «Colección» (AU-72): una fila por fila que cambiaría, con
@@ -4378,6 +4381,11 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   papelera, sacando de ella lo que la ejecución mandó o deshaciendo una de sus operaciones. El ámbito es la celda con
   la huella del paso sin los modos (`cellPrint`): pasar de «Preguntar» a «Sí» sigue la misma cuenta. Una ejecución
   cancelada mientras esperaba no llega a terminar y lo que guardó con «Sí» no cuenta.
+  Desde la tarea 281: cada tarjeta de una fila (AU-251) guarda la fila que creó, y corregir otra de la misma ejecución
+  no la cuenta como fallo; «Deshacer» de un «Rechazar» retira ese «No», y cuenta lo que conteste después
+  (`unlearnAnswer`), aunque la pausa que causara sigue hasta que él la quite (AU-210); y no son una corrección la hora que propuso Boni, «Ya lo hice» ni «Enlazar» (`corrected`,
+  `proposalEdits.ts`). Las pruebas: `mail.test.ts` («AU-207 · each card counts by its own row…») y
+  `proposalEdits.test.ts`.
 - **AU-208** (F15, hecho) · La cuenta está a la vista y la pinta el código. Bajo la celda, en la tabla de
   conexiones (donde «lo usa», AU-179) y junto al «Permiso» de un «Colección»: «18 de 20 aceptadas» con «Preguntar»,
   «12 de 12 sin deshacer» con «Sí»; nada hasta que hay 5 decisiones. En la tarjeta de la propuesta de una ejecución,
@@ -4544,6 +4552,7 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   dispositivo, y deshacer desde `undoAutomationRun`, que pide un dispositivo personal (también por la acción
   `automations.undo_run`, que la política confirma con él, P21); y nada de S3 llama a un modelo ni pasa una cuenta
   a un paso.
+  Con «Aprender» apagado, una sugerencia que ya esperaba en la Bandeja tampoco sale; al encenderlo vuelve (tarea 281).
 
 **Cuando falla (AU-209 y AU-210, tarea 129).** Lo que se ve de la sugerencia, la pausa y sus «Deshacer»:
 
@@ -5106,6 +5115,21 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   correo cuentan para «conocido» y para la cuenta de la celda de su colección. Ningún modelo lee ni cambia una
   celda. La prueba: `apps/server/src/automations/mail.test.ts` («AU-250 · …») y
   `packages/agent/test/automation-origin.test.ts`. Hecho (primer PR): el motor crea por la celda de la colección elegida («Preguntar» propone, «Sí» va a P28, «No» nada), nace sin celdas, «Solo conocidos» solo estrecha un «Sí», `lowerYes` baja su «Sí», y el servidor lee ese «Sí» de la versión guardada. Hecho (S2b, PR 2a): `known` en el puerto del servidor solo desde sus decisiones (`knownSender`: `decisionHistory` y `wouldAccept` por remitente y colección; el remitente es el del correo guardado, nunca su nombre, su Reply-To, su texto ni un campo de la fila) y la conversión con sus celdas en «Preguntar». Hecho (E2, primer PR): la tabla del paso en el editor, una fila por colección de la «Decisora» con la celda «Crear» («No» sin celda, nunca «Sí»; «No» quita la celda; «Sí» solo desde el select de su mano), la cuenta de sus respuestas bajo la celda publicada, «Solo conocidos» dicho bajo un «Sí», y en el teléfono solo para leer (`apps/boni-web/src/automations/mail.test.ts` y `e2e-boni/automations-mail-panels.spec.ts`, «AU-250 · …»). Hecho (S2b, PR 2b): «conocido» descansa también en la autenticación de su proveedor (`MailSettings.trustedAuthserv`: el `authserv-id` que el servidor de su buzón pone en `Authentication-Results`; sin él nadie es conocido), las decisiones sobre las filas de una ejecución (AU-251) cuentan para «conocido» con la misma clave que las de antes (`likeKey`), y la cuenta bajo cada celda «Crear» de «Crear en la elegida» suma sus decisiones de antes sobre las propuestas del correo (`mailDecisionsOf`). Hecho (tarea 187, PR del correo; se eligió la opción A): Ajustes › Correo tiene «Autenticación», un select con los servidores del `Authentication-Results` de más arriba de sus últimos 200 correos, cada uno con su cuenta («mx.ejemplo.net · 187»), y «Ninguno» por omisión; él elige uno, una vez (`GET`/`PUT /api/mail/authserv`, una ruta solo suya: ni el asistente ni el MCP la llaman). Solo cuenta el valor que guardó el conector, etiquetado desde ese correo; los ids son texto plano, de 253 caracteres como mucho, diez como mucho, y solo se puede elegir uno de la lista. Hasta que elige, todo se pregunta como antes; si el que eligió deja de aparecer en sus últimos 200 correos, la pantalla lo dice, y un correo sin cabecera de ese servidor no está autenticado, así que «Solo conocidos» vuelve a preguntar. Para decidir solo cuenta la cabecera de más arriba, la que pone el servidor que recibe el correo (decidido el 2026-12-04, la recomendada de esta opción): `authenticated` (`packages/mail/src/auth.ts`) y `authenticatedMail` leen solo esa, y solo si lleva el id elegido. Una cabecera con su id más abajo, que el correo pudo traer de fuera, no se lee nunca, ni siquiera cuando arriba no hay ninguna de su proveedor; con un filtro suyo encima, la lista ofrece el servidor del filtro y él lo elige. La lista cuenta los servidores del mismo modo, por la cabecera de más arriba. Prueba: `packages/mail/src/mail.test.ts` («AU-250 · …»), `apps/server/src/mail.test.ts` («AU-250 · «Autenticación» …») y `apps/server/src/automations/mail.test.ts` («AU-250 · «Autenticación» …» y «AU-250 · A-15 · …», el escaneo con un año de correo). Falta: que el interruptor «Solo» y el ámbito `mail.accept` se vayan con el motor de antes (AU-152).
+  Desde la tarea 281, lo que un «Sí» guarda y lo que cuenta para «conocido»:
+  - «Plegar hilo» mira también lo que las ejecuciones guardaron solas, en el hilo y del mismo correo leído otra vez
+    («Volver a leer», una lectura cortada): lo mismo no se guarda dos veces, tampoco si él lo borró o lo deshizo; lo
+    que cambia algo ya propuesto o guardado sale como tarjeta aunque la celda diga «Sí» (`CHOSEN.before`); y lo que su
+    mano vuelve a pedir («Proponer tarea»), también, salvo que ya espere una tarjeta de lo mismo.
+  - Lo que solo se parece no se pierde en silencio: dentro de un correo, y frente a lo guardado solo, lo mismo es el
+    mismo título («Enviar contrato» y «Enviar contrato firmado» son dos cosas, y la segunda pregunta); y un día que se
+    movió y vuelve al de antes es un cambio, no una repetición (`repeated`, `thread.ts`).
+  - Una tarjeta aceptada cuenta como «tal cual» solo si no corrigió ningún valor, y deja de contar si después la
+    deshizo, la corrigió o la borró. De lo guardado con «Sí» solo cuenta lo que deshizo, corrigió o
+    borró: lo que dejó estar no lo decidió él, y no hace conocido a nadie.
+  - Con «Ejemplos» en el panel, cada remitente sigue teniendo su cuenta (`sourceKey`).
+  - Con el correo en el motor nuevo, Ajustes › Decisiones no enseña el interruptor «Solo», que no decide nada.
+  La prueba: `apps/server/src/automations/mail.test.ts` («AU-250 · with «Sí», what a mail's thread…», «· what is
+  only alike…», «· what he undid…» y «AU-250 AU-255 · …»).
 - **AU-251** (F16, hecho) · Una tarjeta por cosa. La propuesta de una ejecución sigue siendo una en el registro
   (AU-193). Cuando lo único que pide es crear filas, y son cinco o menos, la Bandeja la pinta como una tarjeta por
   fila, con la tarjeta de siempre: el título y los valores, la marca de fuera, de dónde viene cuando la ejecución
@@ -5263,6 +5287,8 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   fuera de las marcas a dentro), así que se mide otra vez con la evaluación a mano antes del despliegue
   (`docs/correo.md` §4.5). La prueba: `apps/server/src/automations/mail.test.ts` («AU-255 · …») y
   `packages/automations/src/boni-steps.test.ts`. Hecho (primer PR): el puerto de los modelos (`pieceRead`) cuenta cada llamada, solo da a leer textos de fuera sin `noModel` (una fila suya falla con `ai.private`), toma del panel solo lo fijado en el paso, comprueba las opciones de la «Decisora» contra su panel y la colección de la «Rellenadora», lleva los «Ejemplos» como de fuera y etiqueta la respuesta con todo lo que leyó. Hecho (S2b, PR 2a): las peticiones de `serverAi.piece`: el correo entre marcas, lo ya propuesto del remitente (hasta 20 de 200, solo pendientes de ese remitente y sin corregir) entre las suyas, los «Ejemplos» entre las suyas, la «Decisora» por el modelo de decisión y los campos de la «Rellenadora» de la definición de la colección. Falta: medir otra vez a mano el texto de la «Lectora» con la evaluación antes del despliegue (`docs/correo.md` §4.5). Revisión de la fase (2026-12-03, tarea 130): falta solo la evaluación a mano del texto de la «Lectora» antes del despliegue (`docs/correo.md` §4.5), que no es código.
+  Desde la tarea 281, lo ya propuesto del remitente llega de verdad al lector: toda tarjeta de una fila lleva entre sus
+  fuentes la propia automatización, y por eso ninguna contaba como «solo de ese remitente».
 
 **Las preguntas, contestadas.** **Decidido el 2026-11-18: las recomendadas**, en las cuatro: son las decisiones
 30 a 33 del §10. Se quedan aquí como se le hicieron, con cuándo pasa cada una, qué ve y las salidas sobre un
