@@ -110,7 +110,14 @@ export async function propose(
   store: UserStore,
   m: unknown,
   by: string,
-  opts: { data?: Record<string, unknown>; run?: Runner; now?: () => number; zone?: string } = {},
+  opts: {
+    data?: Record<string, unknown>;
+    run?: Runner;
+    now?: () => number;
+    zone?: string;
+    /** Who reads what the tries answer: its functions are given no more than it may read (DT-21). */
+    callers?: readonly string[];
+  } = {},
 ): Promise<{ ok: boolean; errors: string[]; report?: ProposalReport; kept: boolean }> {
   const errors = proposalErrors(store, m);
   if (errors.length) return { ok: false, errors, kept: false };
@@ -128,6 +135,7 @@ export async function propose(
     const r = await callFunction(seen, manifest, f.name, {
       run,
       day,
+      ...(opts.callers ? { callers: opts.callers } : {}),
       ...(data !== undefined ? { data: { value: data, label: fromModel } } : {}),
     });
     if (!r.ok) {

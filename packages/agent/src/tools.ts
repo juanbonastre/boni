@@ -393,6 +393,9 @@ export class ToolError extends Error {
   }
 }
 
+/** The owner does not let those a step is for (an automation, an assistant) do it in that collection (DT-21). */
+export const NOT_LET = "not-let";
+
 export class ToolRegistry {
   private tools = new Map<string, ToolDef>();
   private frozen = false;
@@ -1230,21 +1233,46 @@ export function coreTools(): ToolRegistry {
 
 // ---------------------------------------------------------------- capabilities
 
+/** The tags that hold nothing: one is whole where it closes. */
+const VOID_TAG = /^<(?:img|embed|link|source|meta|base)\b(?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>/i;
+
 /**
  * Remote resources in text that a model or the outside wrote become plain text before it is stored
- * where another program paints it (P17: Obsidian loads `![](https://…)` by itself).
+ * where another program paints it (P17: Obsidian loads `![](https://…)` by itself). `had`: the text it takes the place
+ * of; an image in a line that is there again word for word is not the model's, and stays as it was. By whole lines, since
+ * less than that lets a model go on with an address, or with what a tag holds, from where the old one is cut.
  */
-export function neutralize(text: string): string {
+export function neutralize(text: string, had = ""): string {
+  const lines = new Set(had ? had.split("\n") : []);
+  const kept = (whole: string, at: number, length: number) => {
+    if (!lines.size) return false;
+    const from = whole.lastIndexOf("\n", at - 1) + 1;
+    const next = whole.indexOf("\n", at);
+    const to = next < 0 ? whole.length : next;
+    return at + length <= to && lines.has(whole.slice(at === 0 ? 0 : from, to));
+  };
   return text
     .replace(
       // One left open is taken to where it stops and given back: another inside it would stop there too.
       /!\[([^\]]*)(?:\]\(([^)]*)(\))?)?/g,
-      (m, alt: string, url: string | undefined, end: string | undefined) =>
-        end && url !== undefined ? `${alt} (${url.replace(/:\/\//g, ":⁄⁄")})` : m,
+      (
+        m,
+        alt: string,
+        url: string | undefined,
+        end: string | undefined,
+        at: number,
+        whole: string,
+      ) =>
+        end && url !== undefined && !kept(whole, at, m.length)
+          ? `${alt} (${url.replace(/:\/\//g, ":⁄⁄")})`
+          : m,
     )
     .replace(
       /<(\/?)(img|iframe|video|audio|embed|object|link|script|source|style|svg|meta|base|form)\b/gi,
-      "&lt;$1$2",
+      (m, slash: string, tag: string, at: number, whole: string) => {
+        const own = lines.size ? VOID_TAG.exec(whole.slice(at))?.[0] : undefined;
+        return own && kept(whole, at, own.length) ? m : `&lt;${slash}${tag}`;
+      },
     );
 }
 
@@ -1292,6 +1320,8 @@ const lowIntegrity = (l: Label) => l.integrity === "model" || l.integrity === "e
 interface Access {
   levels: Record<string, AiLevel>;
   rules: ReturnType<UserStore["aiRules"]>;
+  /** What no rule opens: the levels of the assistant the store is for (`access.as`). */
+  floor: Record<string, AiLevel>;
   types: Record<string, TypeDef>;
   today: string;
   zone: string;
@@ -1299,13 +1329,19 @@ interface Access {
 const accessNow = (store: UserStore, now: () => number = Date.now, zone = store.zone): Access => ({
   levels: store.aiAccess(),
   rules: store.aiRules(),
+  floor: store.aiFloor(),
   types: store.schema().types,
   today: wallClock(new Date(now()).toISOString(), zone).day,
   zone,
 });
 
-/** A record's level: its collection's, or the most closed of the rules it matches (`readStore`). */
+/** A record's level: its collection's, or the most closed of the rules it matches (`readStore`), never over the floor. */
 function levelOf(s: StoredEntity, v: Access): AiLevel {
+  const open = openedTo(s, v);
+  const floor = v.floor[s.entity.type];
+  return floor && levelRank(floor) > levelRank(open) ? floor : open;
+}
+function openedTo(s: StoredEntity, v: Access): AiLevel {
   const typeLevel = v.levels[s.entity.type] ?? "visible";
   if (!v.rules.length) return typeLevel;
   const line = [s.entity.type, ...ancestors({ types: v.types }, s.entity.type)];
@@ -1435,7 +1471,11 @@ export function readStore(
   };
   /** A collection is there unless it and every rule of it are closed. */
   const typeShown = (type: string, v: Snap) =>
-    !closedToAi(v.levels[type]) || v.rules.some((r) => r.type === type && !closedToAi(r.level));
+    !closedToAi(v.floor[type]) &&
+    (!closedToAi(v.levels[type]) || v.rules.some((r) => r.type === type && !closedToAi(r.level)));
+  /** What an actor given «sabe que existe» finds: nothing, since even which records a filter keeps would tell (DT-22). */
+  const found = (s: StoredEntity | null, v: Snap) =>
+    s && v.floor[s.entity.type] === "opaque" ? null : asSeen(s, v);
   return {
     schema: () => {
       const v = snapshot();
@@ -1452,14 +1492,14 @@ export function readStore(
       const v = snapshot();
       if (!typeShown(type, v) && !o?.deep) return [];
       return store.list(type, { deep: !!o?.deep, body: o?.body }).flatMap((s) => {
-        const seen = asSeen(s, v);
+        const seen = found(s, v);
         return seen ? [seen] : [];
       });
     },
     search: (text, o) => {
       const v = snapshot();
       if (o?.type && !typeShown(o.type, v)) return [];
-      return searchOnly(store, text, o, (s) => asSeen(s, v) !== null);
+      return searchOnly(store, text, o, (s) => found(s, v) !== null);
     },
   };
 }
@@ -1510,8 +1550,8 @@ export function readWhole(
     const seen = moment();
     return found.filter((x) => seen(store.get(x.id, { body: false })) !== null);
   };
-  return {
-    ...store,
+  // Over the store it is given, whatever it is (`access.as` gives one that inherits the account's).
+  const only: Partial<UserStore> = {
     get: (id, o) => moment()(store.get(id, o)),
     list: (type, o) => {
       const seen = moment();
@@ -1529,6 +1569,7 @@ export function readWhole(
     findByValue: (field, value) => known(store.findByValue(field, value)),
     findByTitle: (title) => known(store.findByTitle(title)),
   };
+  return Object.assign(Object.create(store) as UserStore, only);
 }
 
 export function makeCaps(c: CapsContext): Caps {
@@ -1539,14 +1580,16 @@ export function makeCaps(c: CapsContext): Caps {
     ...(c.device ? { device: c.device } : {}),
     ...(c.action !== undefined ? { action: c.action } : {}),
   };
-  const toWrites = (def: TypeDef, values: Val, extra: Label) => {
+  const toWrites = (def: TypeDef, values: Val, extra: Label, had?: string) => {
     if (values.t !== "rec") throw new ToolError("values-not-a-record");
     const writes: Record<string, { value: unknown; label: Label }> = {};
     for (const [k, v] of Object.entries(values.fields)) {
       const l = join(deepLabel(v), extra);
       let value: unknown = plain(v);
-      if (typeof value === "string" && lowIntegrity(l)) value = neutralize(value);
-      if (k === "body" || k === "$body") {
+      const text = k === "body" || k === "$body";
+      if (typeof value === "string" && lowIntegrity(l))
+        value = neutralize(value, text ? had : undefined);
+      if (text) {
         writes[BODY] = { value, label: l };
         continue;
       }
@@ -1582,7 +1625,7 @@ export function makeCaps(c: CapsContext): Caps {
       // The version the next step of the plan writes over: with something others wrote there, still the one read.
       let seen: number | undefined;
       const changed = wrap(() => {
-        const writes = toWrites(def, values, extra);
+        const writes = toWrites(def, values, extra, s.entity.body);
         if (read === undefined) return c.store.update(id, writes, meta);
         const { clashed } = c;
         return c.store.batch(() => {

@@ -35,6 +35,7 @@ import type { InstalledPackage } from "./automations/packages.ts";
 import { said } from "./automations/words.ts";
 import { ASIDE_FILE, inAccount, nobody, putAside, signedOut, takeAside } from "./core/account.ts";
 import {
+  type AccessLevel,
   AgentApi,
   type AiLevel,
   type AreaAccuracy,
@@ -4925,6 +4926,22 @@ export async function changeVisibility(id: string, level: AiLevel): Promise<bool
   const t = useStore.getState().t;
   try {
     await agent.setVisibility(id, level);
+    return true;
+  } catch (e) {
+    toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
+    return false;
+  }
+}
+
+/** The same for one of those who reach it: null is everything it does by itself. */
+export async function changeAccess(
+  id: string,
+  actor: string,
+  level: AccessLevel | null,
+): Promise<boolean> {
+  const t = useStore.getState().t;
+  try {
+    await agent.setAccess(id, actor, level);
     return true;
   } catch (e) {
     toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));

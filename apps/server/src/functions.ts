@@ -27,7 +27,7 @@ import {
   type FunctionSpec,
 } from "@boni/extensions";
 import type { RunRequest, RunResponse } from "@boni/sandbox";
-import { BODY, levelRank, type UserStore, type Writes } from "@boni/store";
+import { BODY, kindOf, levelRank, reaches, type UserStore, type Writes } from "@boni/store";
 import { codeHash, runInSandbox } from "./sandbox.ts";
 
 /** Calls the box: the server's client, or a stand-in in a test. */
@@ -71,6 +71,9 @@ function kept(f: FieldDef | null, v: unknown): { ok: true; value: unknown } | { 
 /** Nothing comes in when a function reads nothing: Boni's own code is its source. */
 const NOTHING = label("own", "public", [{ kind: "code", id: "extensions" }]);
 
+/** An extension among the actors (DT-19). */
+export const extensionActor = (id: string): string => `extension:${id}`;
+
 /**
  * What a function gets: its declared fields of its declared collections, as the models may see them, each row with
  * its id and version; and the label of all it got (with the flow's data, when there is some).
@@ -79,6 +82,8 @@ export function inputFor(
   store: UserStore,
   fn: FunctionSpec,
   data?: { value: unknown; label: Label },
+  /** The extension, and who calls it: what the owner keeps from any of them is not given (DT-21). */
+  actors: readonly string[] = [],
 ): { ok: true; input: FunctionInput; label: Label; read: Read } | Failure {
   const view = readStore(store);
   const visible = view.schema().types;
@@ -89,8 +94,12 @@ export function inputFor(
     const t = typeByKey(store, r.collection);
     if (!t)
       return { ok: false, error: "missing", message: `no hay ninguna colección «${r.collection}»` };
+    // To an assistant that does not know of it, as one that is not there (DT-22).
+    const asks = actors.filter((a) => kindOf(a) === "assistant");
+    if (asks.length && store.access.level(asks, t.id) === "none")
+      return { ok: false, error: "missing", message: `no hay ninguna colección «${r.collection}»` };
     // Restricted and private collections are not given to a function (only with the owner's permission, E5).
-    if (!visible[t.id])
+    if (!visible[t.id] || !reaches(store.access.granted(actors, t.id), "read"))
       return { ok: false, error: "closed", message: `«${t.name}» está cerrada a las extensiones` };
     const fields: [string, Slot][] = [];
     for (const k of r.fields) {
@@ -142,6 +151,8 @@ export async function callFunction(
     day: string;
     seed?: number;
     run?: Runner;
+    /** Who calls it, besides the owner: an assistant (`mcp:<device>`). */
+    callers?: readonly string[];
   },
 ): Promise<{ ok: true; changeSet: ChangeSet; label: Label; read: Read } | Failure> {
   const fn = ext.functions?.find((f) => f.name === name);
@@ -149,7 +160,7 @@ export async function callFunction(
     return { ok: false, error: "missing", message: `«${ext.name}» no tiene la función ${name}` };
   if (codeHash(fn.code) !== fn.hash)
     return { ok: false, error: "invalid", message: "el código no es el de su huella" };
-  const got = inputFor(store, fn, opts.data);
+  const got = inputFor(store, fn, opts.data, [extensionActor(ext.id), ...(opts.callers ?? [])]);
   if (!got.ok) return got;
   const res = await (opts.run ?? runInSandbox)({
     id: `${ext.id}.${fn.name}.${randomUUID().slice(0, 8)}`,
@@ -237,7 +248,7 @@ export function applyChangeSet(
   cs: ChangeSet,
   made: Label,
   read: Read,
-  meta: { device?: string } = {},
+  { callers = [], ...meta }: { device?: string; callers?: readonly string[] } = {},
 ): { ok: true; run: string; created: string[]; updated: string[]; asks: string[] } | Failure {
   const fn = ext.functions?.find((f) => f.name === name);
   if (!fn)
@@ -260,6 +271,12 @@ export function applyChangeSet(
     const key = c.op === "create" ? c.collection : (read.get(c.id)?.collection ?? "");
     const t = typeByKey(store, key);
     if (!t) return { ok: false, error: "missing", message: `no hay ninguna colección «${key}»` };
+    if (!reaches(store.access.granted([extensionActor(ext.id), ...callers], t.id), "write"))
+      return {
+        ok: false,
+        error: "closed",
+        message: `«${t.name}» no se deja escribir (Ajustes → Privacidad)`,
+      };
     // What no model may read (an opaque collection's) never lands where a model could read it.
     if (made.noModel && levelRank(levels[t.id]) < levelRank("opaque"))
       return {

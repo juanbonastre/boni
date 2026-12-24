@@ -147,6 +147,29 @@ describe("the reconciliation in Boni (MCP finanzas_import / finanzas_close)", ()
     }
   });
 
+  it("DT-20: an assistant goes through it only with all it reads and writes, and what it makes is its own", async () => {
+    const e = env();
+    for (const [type, level] of [
+      ["t_categoria", "know"],
+      ["t_regla", "none"],
+      ["t_archivo", "know"],
+      ["t_movimiento", "read"],
+      ["t_deuda", "propose"],
+    ] as const) {
+      e.store.access.setGrant("mcp:portatil", type, level, "user:portatil");
+      const r = await call(e, "finanzas_import", { dry_run: false });
+      expect([type, r.isError, movements(e.store).length]).toEqual([type, true, 1]);
+      // Reading is enough to say what it would do.
+      const dry = await call(e, "finanzas_close", { month: "2026-09" });
+      expect([type, dry.isError]).toEqual([type, level === "know" || level === "none"]);
+      e.store.access.setGrant("mcp:portatil", type, null, "user:portatil");
+    }
+    const done = await call(e, "finanzas_import", { dry_run: false });
+    expect(done.isError, done.text).toBe(false);
+    const { seq } = e.store.log().at(-1) as { seq: number };
+    expect(e.store.access.actorsOf([seq]).get(seq)).toBe("mcp:portatil");
+  });
+
   it("dry run first, then the movements made in Boni, the app's joined; the month closed; all undone whole", async () => {
     const e = env();
     const dry = await call(e, "finanzas_import", {});

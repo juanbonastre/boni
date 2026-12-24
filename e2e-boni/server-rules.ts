@@ -435,6 +435,8 @@ function changedRowUi(id: string, b: Rec, held: Held): Answer | null {
 }
 
 const LEVELS: readonly unknown[] = ["visible", "opaque", "restricted", "private"];
+/** What somebody may be let do in a collection (`LEVELS` of packages/store/src/access.ts, which no browser can load). */
+const ACCESS_LEVELS: readonly unknown[] = ["none", "know", "read", "propose", "write", "admin"];
 
 /** A file pasted or dropped into a page (`addFile`): its name and its bytes, as base64 in the request. */
 const MAX_PASTED_BYTES = 5 * 1024 * 1024;
@@ -944,6 +946,8 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (method === "PUT" && /^chats\/[^/]+$/.test(rest)) return changedChat(b);
   if (method === "PUT" && /^visibility\/[^/]+$/.test(rest))
     return LEVELS.includes(b.level) ? null : bad("bad-level");
+  if (method === "PUT" && /^access\/[^/]+$/.test(rest))
+    return b.level === null || ACCESS_LEVELS.includes(b.level) ? null : bad("bad-level");
   const answered = /^requests\/([^/]+)\/answer$/.exec(rest);
   if (answered && method === "POST") {
     const whose = held.asks(answered[1] as string);

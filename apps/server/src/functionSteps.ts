@@ -15,16 +15,27 @@
  * counting each row (P11). What no model may read never lands where a model could read it.
  */
 import { createHash } from "node:crypto";
-import { deepLabel, leaf, plain, rec, ToolError, type ToolRegistry, type Val } from "@boni/agent";
+import {
+  deepLabel,
+  leaf,
+  NOT_LET,
+  plain,
+  rec,
+  ToolError,
+  type ToolRegistry,
+  type Val,
+} from "@boni/agent";
 import { join, label } from "@boni/entities";
 import type { ChangeSet, ExtensionManifest, FunctionSpec } from "@boni/extensions";
-import { levelRank, type UserStore } from "@boni/store";
+import { levelRank, reaches, type UserStore } from "@boni/store";
 import { installed } from "./extensions.ts";
-import { callFunction, dryRun, type Runner } from "./functions.ts";
+import { callFunction, dryRun, extensionActor, type Runner } from "./functions.ts";
 
 /** What the server gives these steps for one account (AgentHost): its store, and the box (a stand-in in tests). */
 export interface FunctionsHost {
   store(): UserStore;
+  /** Who runs it besides the owner, an automation or an assistant: it gives nothing it may not read or propose (DT-21). */
+  callers?: readonly string[];
   /** The owner's civil day (YYYY-MM-DD), the function's «hoy». */
   today(): string;
   run?: Runner;
@@ -109,10 +120,20 @@ async function runIt(
   const r = await callFunction(h.store(), found.manifest, found.fn.name, {
     ...(datos ? { data: { value: plain(datos), label: deepLabel(datos) } } : {}),
     ...(h.run ? { run: h.run } : {}),
+    ...(h.callers ? { callers: h.callers } : {}),
     day,
     seed,
   });
   if (!r.ok) throw new ToolError(`function-${r.error}`);
+  const callers = h.callers ?? [];
+  if (h.store().access.limited(callers))
+    for (const c of r.changeSet.changes) {
+      const key =
+        c.op === "create" ? c.collection : c.op === "update" ? r.read.get(c.id)?.collection : null;
+      const t = Object.values(h.store().schema().types).find((x) => x.key === key);
+      if (t && !reaches(h.store().access.granted(callers, t.id), "propose"))
+        throw new ToolError(NOT_LET);
+    }
   return { ...r, day, seed };
 }
 
@@ -224,6 +245,9 @@ export function withFunctionSteps(r: ToolRegistry): ToolRegistry {
           const key = ch.op === "create" ? ch.collection : (got.read.get(ch.id)?.collection ?? "");
           const def = types.find((t) => t.key === key && !t.system && !t.archived);
           if (!def) throw new ToolError("no-such-collection");
+          // What the owner lets the extension do is the floor, whatever it declared (DT-21).
+          if (!reaches(store.access.granted([extensionActor(found.manifest.id)], def.id), "write"))
+            throw new ToolError("function-closed");
           // What no model may read never lands where a model could read it (A-09: nothing more open to the AI).
           if (made.noModel && levelRank(levels[def.id]) < levelRank("opaque"))
             throw new ToolError("function-more-open");

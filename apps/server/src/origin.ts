@@ -18,7 +18,7 @@ import type { RunProposalView } from "./automations/proposal.ts";
 import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
 import { MAIL_FLOW } from "./flows.ts";
-import { whenOf } from "./inboxCard.ts";
+import { ASSISTANT_RUN, whenOf } from "./inboxCard.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { whatOf } from "./runInfo.ts";
 
@@ -106,11 +106,13 @@ function ranBy(
 ): { by: Origin["by"]; flow: string | null; input: string | null } {
   const by: Origin["by"] = run.flow
     ? "flow"
-    : run.turn || run.origin === "turn"
-      ? "chat"
-      : whatOf(store, run, mailAccount).kind === "mail"
-        ? "flow"
-        : "boni";
+    : run.origin === ASSISTANT_RUN
+      ? "assistant"
+      : run.turn || run.origin === "turn"
+        ? "chat"
+        : whatOf(store, run, mailAccount).kind === "mail"
+          ? "flow"
+          : "boni";
   const flow = run.flow ?? (by === "flow" ? MAIL_FLOW : null);
   const input = run.input ?? (by === "flow" ? mailOfRun(store, run.id) : null);
   return { by, flow, input };
@@ -159,7 +161,11 @@ export function recordOrigin(
     by: who,
     at: made.at,
     device:
-      who === "assistant" ? made.by.slice("mcp:".length, 40) : who === "user" ? made.device : null,
+      who === "assistant"
+        ? (run?.device ?? made.by.slice("mcp:".length, 40))
+        : who === "user"
+          ? made.device
+          : null,
     run: run
       ? {
           id: run.id,

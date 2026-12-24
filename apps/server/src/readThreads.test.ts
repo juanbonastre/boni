@@ -342,6 +342,7 @@ describe("DT-36 · long reads beside the server", () => {
         args: { collection: "Nota" },
         now: 0,
         tz: "UTC",
+        device: "lector",
       });
       const failed = expect(first).rejects.toBeInstanceOf(TooHeavy);
       const full = Object.assign(new Error("out of memory"), { code: "ERR_WORKER_OUT_OF_MEMORY" });
@@ -353,7 +354,9 @@ describe("DT-36 · long reads beside the server", () => {
       expect((await rows(l.at, t)).status).toBe(500);
       expect(reading()).toBe(0);
       expect((await mcp(l.at, "query", { collection: "Nota" })).isError).toBe(false);
-      (own as unknown as { heavy: Set<string> }).heavy.add(JSON.stringify([1, "query", "Nota"]));
+      (own as unknown as { heavy: Set<string> }).heavy.add(
+        JSON.stringify([1, "query", "Nota", "portatil"]),
+      );
       expect(await mcp(l.at, "query", { collection: "Nota" })).toMatchObject({
         isError: true,
         content: [{ text: expect.stringMatching(/too large/) }],

@@ -13,8 +13,9 @@ import { bornParams, FORMAT, newConnection } from "@boni/automations";
 import { label } from "@boni/entities";
 import { issueSession } from "@boni/identity";
 import { startBox } from "@boni/sandbox-runner/src/server.ts";
-import type { UserStore } from "@boni/store";
+import type { Level, UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { accessList } from "../accessList.ts";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
 import { type Db, openDb } from "../db.ts";
@@ -24,8 +25,10 @@ import { LoginGuard } from "../limits.ts";
 import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { wireBoni } from "./boni.ts";
+import { publish } from "./publish.ts";
 import { ok } from "./run.test-util.ts";
-import { createAutomation, open, tryDocument } from "./service.ts";
+import { runView, settled, startRun } from "./runs.ts";
+import { automationView, createAutomation, open, tryDocument } from "./service.ts";
 
 const HIS = label("user", "personal", [{ kind: "user-edit", id: "device:portatil" }]);
 const PLAN = typeId("plan");
@@ -98,6 +101,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 afterEach(() => {
+  for (const g of store.access.grants()) store.access.setGrant(g.actor, g.type, null, "t");
   for (const r of store.aiRules()) store.removeAiRule(r.id, "portatil", { unlock: true });
   store.setAiAccess(PLAN, "visible", "portatil", { unlock: true });
 });
@@ -315,6 +319,145 @@ describe("a note only known to exist is not found by what it holds (task 266)", 
     const said = await point("huerto");
     expect(said.error).toBe(true);
     expect(said.text).toBe((await point("nada")).text.replace("nada", "huerto"));
+  });
+});
+
+describe("«Acción de Boni» does no more than the owner lets those it is for (DT-21, D-92)", () => {
+  const hand = () => ({ device: "portatil", now: Date.now() });
+  const his = (automation: unknown) => {
+    const { id } = ok(createAutomation(store, automation as never, hand()));
+    const { rev } = ok(automationView(store, id));
+    ok(publish(store, id, { rev }, { ...hand(), trust: "personal" }));
+    return id;
+  };
+  /** Runs it for real: how it ended, why, and how many rows its last step gave. */
+  const ran = async (id: string) => {
+    const who = { ...hand(), trust: "personal" as const, zone: "Europe/Madrid" };
+    const { run } = ok(await startRun(store, id, { trigger: "s_0aaaaaaa", fields: {} }, who));
+    await settled(store);
+    const v = ok(runView(store, id, run.id));
+    const code = (v.run.error as { failure?: { code: string } } | null)?.failure?.code;
+    return [v.run.state, code ?? null];
+  };
+  const lets = (actor: string, level: Level | null, type = PLAN) =>
+    store.access.setGrant(actor, type, level, "user:portatil");
+
+  it("an assistant at any level below «lee» learns nothing by it, and at «nada» not even that the collection is there", async () => {
+    for (const way of ["«Acción de Boni», a total", "«Acción de Boni», a query"]) {
+      const ask = WAYS[way] as (h: number) => unknown;
+      for (const level of ["none", "know"] as const) {
+        lets("mcp:lector", level);
+        expect(await told(ask(3))).toEqual(await told(ask(99)));
+        expect((await told(ask(3))).state).toBe("failed");
+      }
+      lets("mcp:lector", "read");
+      expect([(await told(ask(3))).out, (await told(ask(99))).out]).toEqual([1, 0]);
+    }
+    lets("mcp:lector", "none");
+    const total = (type: string) =>
+      tool("automations_test", {
+        automation: doc(START, action("entities.aggregate", { type, op: "count" })),
+      });
+    expect(await total("plan")).toEqual(await total("nohay"));
+  });
+
+  it("a real run of an automation he limited is refused, saying it is his permission, and by itself does what it did", async () => {
+    const reads = his(doc(START, action("entities.query", { type: "plan" })));
+    const row = store.list(PLAN)[0]?.entity.id as string;
+    const byId = his(doc(START, action("entities.get", { id: row })));
+    const writes = his(
+      doc(START, action("entities.create", { type: "plan", values: { title: "Nuevo" } })),
+    );
+    const waiting = () => store.journal.proposals("pending").length;
+    for (const id of [reads, byId, writes]) expect(await ran(id)).toEqual(["done", null]);
+    const asked = waiting();
+    for (const level of ["none", "know"] as const)
+      for (const id of [reads, byId, writes]) {
+        lets(`automation:${id}`, level);
+        expect([level, await ran(id)]).toEqual([level, ["failed", "permission.denied"]]);
+      }
+    lets(`automation:${writes}`, "read");
+    expect(await ran(writes)).toEqual(["failed", "permission.denied"]);
+    expect(waiting()).toBe(asked);
+    lets(`automation:${writes}`, "propose");
+    expect(await ran(writes)).toEqual(["done", null]);
+    expect(waiting()).toBe(asked + 1);
+  });
+
+  it("limited in one collection, a search in all finds nothing of it, and goes on finding the rest", async () => {
+    const search = his(doc(START, action("entities.search", { text: "huerto" })));
+    const names = async () => {
+      expect((await ran(search))[0]).toBe("done");
+      const run = store.journal.automationRuns(search, { filter: "all", limit: 1 })[0]?.id ?? "";
+      const [row] = store.journal.automationRunRows(run, "s_1aaaaaaa", "main", 0, 1);
+      return JSON.stringify(row);
+    };
+    const t = store.schema().types[PASO]?.titleField as string;
+    store.create(PASO, { [t]: { value: "Abonar el huerto", label: HIS } }, { actor: "user" });
+    expect(await names()).toContain("tomates");
+    lets(`automation:${search}`, "none");
+    const after = await names();
+    expect(after).toContain("Abonar el huerto");
+    expect(after).not.toContain("tomates");
+  });
+
+  it("what is of every collection (the Bandeja, his flows' runs) is not for one he limited", async () => {
+    for (const all of ["inbox.pending", "flows.runs"]) {
+      const id = his(doc(START, action(all, {})));
+      expect([all, await ran(id)]).toEqual([all, ["done", null]]);
+      lets(`automation:${id}`, "none");
+      expect([all, (await ran(id))[0]]).toEqual([all, "failed"]);
+    }
+  });
+
+  it("DT-20: Privacidad lists what it reaches, whichever way its step names it", () => {
+    const row = store.list(PLAN)[0]?.entity.id as string;
+    const most = (...steps: Step[]) => {
+      const { id } = ok(createAutomation(store, doc(START, ...steps) as never, hand()));
+      return Object.fromEntries(
+        accessList(store, { devices: null, mailType: null }).flatMap((t) =>
+          t.actors.filter((a) => a.actor === `automation:${id}`).map((a) => [t.id, a.most]),
+        ),
+      );
+    };
+    expect(most(action("entities.query", { type: "plan" }))).toEqual({ [PLAN]: "read" });
+    expect(most(action("entities.create", { type: "plan" }))).toEqual({ [PLAN]: "propose" });
+    expect(most(action("entities.update", { id: row }))).toEqual({ [PLAN]: "propose" });
+    // One only known as it runs, or a search in no collection, may be any of his.
+    const every = (level: string) => ({ [PLAN]: level, [PASO]: level });
+    expect(most(action("entities.get", { id: { expr: "{{ $json.x }}" } }))).toEqual(every("read"));
+    expect(most(action("entities.search", { text: "x" }))).toEqual(every("read"));
+  });
+});
+
+describe("a collection at «nada» is told as one that does not exist (DT-22)", () => {
+  it("by the actions on a collection and by the automations that name it", async () => {
+    store.access.setGrant("mcp:lector", PLAN, "none", "user:portatil");
+    const page = JSON.parse((await tool("pages_create", { title: "Una" })).text).id as string;
+    const asks: [string, (key: string) => Record<string, unknown>][] = [
+      ["rename_collection", (type) => ({ type, name: "Otro" })],
+      ["move_collection", (type) => ({ type, parent: null })],
+      ["move_note", (type) => ({ id: store.list(PASO)[0]?.entity.id, type })],
+      ["calendars_add", (type) => ({ type })],
+      ["notes_in_tree", (type) => ({ type, on: "true" })],
+      [
+        "pages_add_block",
+        (collection) => ({ page, block: { type: "number", collection, measure: "count" } }),
+      ],
+      ["automations_test", (collection) => ({ automation: find(collection) })],
+      ["automations_propose", (collection) => ({ automation: find(collection) })],
+    ];
+    const find = (collection: string) =>
+      doc(START, [
+        "collection",
+        { collection, action: "find", where: [{ field: "horas", op: "is", value: 3 }] },
+      ]);
+    for (const [name, args] of asks) {
+      const [there, nowhere] = [await tool(name, args("plan")), await tool(name, args("nohay"))];
+      expect([name, there]).toEqual([name, nowhere]);
+      expect(there.text).not.toContain("Planes");
+    }
+    expect(store.schema().types[PLAN]?.name).toBe("Planes");
   });
 });
 

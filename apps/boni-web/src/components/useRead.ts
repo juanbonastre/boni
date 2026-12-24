@@ -36,3 +36,9 @@ export const offIsNull = <V>(asked: Promise<V>): Promise<V | null> =>
     if (e instanceof ApiError && e.code === "agent-off") return null;
     throw e;
   });
+/** `null` from a server that does not know it yet, or with its agent off: the section goes without it. */
+export const beforeIsNull = <V>(asked: Promise<V>): Promise<V | null> =>
+  asked.catch((e: unknown) => {
+    if (e instanceof ApiError && (e.status === 404 || e.code === "agent-off")) return null;
+    throw e;
+  });

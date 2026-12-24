@@ -37,8 +37,10 @@ import { gmailThreadUrl, ImapError, ImapReader, type Message } from "@boni/mail"
 import {
   type AutomationRunRow,
   BODY,
+  CONNECTION,
   type FlowRow,
   open,
+  reaches,
   seal,
   type UserStore,
   wrappedKeyProvider,
@@ -2451,18 +2453,24 @@ export class Mails {
     const fetchOn = onNewEngine(store, FETCH_FLOW)
       ? boniEnabled(store, FETCH_FLOW)
       : !!fetching?.enabled;
-    const idle = !fetching
-      ? null
-      : !fetchOn
-        ? "fetch-off"
-        : st.fetchStopped === fetching.version
-          ? "fetch-stopped"
-          : null;
+    // The owner does not let the mail write in its collection (Ajustes → Privacidad, DT-20): asked before the mailbox is
+    // looked at, so no mail is passed over. Allowed again, it goes on from where it was.
+    const closed = !!st.type && !reaches(store.access.granted([CONNECTION], st.type), "write");
+    const idle = closed
+      ? "fetch-closed"
+      : !fetching
+        ? null
+        : !fetchOn
+          ? "fetch-off"
+          : st.fetchStopped === fetching.version
+            ? "fetch-stopped"
+            : null;
     if (idle) {
       st.lastError = idle;
       this.saveState(account, st);
       // Off by his hand is no failure; stopped, it is told (once) however it got there.
-      if (idle === "fetch-off") this.o.host.health.drop(account, MAILBOX.key);
+      if (idle === "fetch-off" || idle === "fetch-closed")
+        this.o.host.health.drop(account, MAILBOX.key);
       else this.o.host.health.failed(account, MAILBOX, idle);
       await this.propose(account, s, st);
       return st;

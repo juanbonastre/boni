@@ -9,11 +9,14 @@ import { useStore } from "../store.ts";
  */
 export function Disclosure({
   title,
+  label,
   summary,
   defaultOpen = false,
   children,
 }: {
   title: string;
+  /** Its name for a screen reader, where several have the same title. */
+  label?: string;
   summary?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
@@ -25,6 +28,7 @@ export function Disclosure({
         type="button"
         className="disclosure-head"
         aria-expanded={open}
+        aria-label={label}
         onClick={() => setOpen((o) => !o)}
       >
         <ChevronRight className="disclosure-chevron" size={14} strokeWidth={2} />

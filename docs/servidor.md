@@ -337,7 +337,10 @@ Una copia se abre con la versión que la hizo o con una más nueva, que pone el 
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
 las colecciones con su nivel; `PUT /api/agent/visibility/<tipo> { level }` lo cambia, solo desde un dispositivo personal (403
-si no). En la web de Boni: Ajustes → Lo que ve la IA. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
+si no). En la web de Boni: Ajustes → Privacidad. Quién más llega a cada una (asistentes conectados, automatizaciones,
+extensiones, el correo) y con qué nivel: `GET /api/agent/access`, y `PUT /api/agent/access/<tipo> { actor, level }`, también
+solo desde un dispositivo personal; `level: null` lo deja como al principio (`docs/datos.md` §6.4). Las cuatro rutas
+contestan también con los modelos apagados. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 
 

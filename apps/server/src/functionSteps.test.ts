@@ -334,6 +334,29 @@ describe("the step «Función» (task 93)", () => {
     expect(rows).toEqual([1, 0]);
   });
 
+  it("DT-21: run for one the owner limited, a function reads and proposes no more than that one may", async () => {
+    const { host, store } = await setUp();
+    const given: (number | undefined)[] = [];
+    host.sandboxRun = (req) => {
+      given.push((req.input as FunctionInput).rows.movimiento?.length);
+      return box(req);
+    };
+    const type = typeOf(store, "movimiento").id;
+    store.create(type, {}, { actor: "user", device: "portatil" });
+    const actor = "automation:a_ejemplo";
+    const extracto = leaf({ lineas: ["cena"] }, codeLabel("prueba"));
+    const run = async (level: "read" | "know" | null) => {
+      store.access.setGrant(actor, type, level, "user:portatil");
+      const plan = { version: 1, steps: PLAN.steps.slice(0, 1) };
+      return (await host.agent(1).boniCall(plan, { extracto }, false, false, [actor])).error;
+    };
+    expect(await run(null)).toBeNull();
+    expect(await run("read")).toBe("tool-not-let");
+    expect(await run("know")).not.toBeNull();
+    // It is not even given what that one may not read.
+    expect(given.map((n) => n ?? 0)).toEqual([1, 1, 0].slice(0, given.length));
+  });
+
   it("what no model may read never lands where a model could read it, and nothing of the set is made (A-09)", async () => {
     const { host, store } = await setUp();
     store.setAiAccess(typeOf(store, "privado").id, "opaque", "portatil");
@@ -370,6 +393,18 @@ describe("the step «Función» (task 93)", () => {
     if (said?.t !== "rec") throw new Error("no record");
     for (const k of ["nombre", "resumen", "nuevas", "cambiadas", "huella"])
       expect(deepLabel(said.fields[k] as Val).noModel).toBe(true);
+  });
+
+  it("DT-21: what the owner does not let the extension write is not made, whatever it declared", async () => {
+    const { host, store } = await setUp();
+    const type = typeOf(store, "movimiento").id;
+    const before = store.list(type).length;
+    store.access.setGrant("extension:banco", type, "read", "user:portatil");
+    expect(JSON.stringify(await byHand(host, ["cena"]))).toContain("function-closed");
+    expect(store.list(type)).toHaveLength(before);
+    store.access.setGrant("extension:banco", type, null, "user:portatil");
+    expect((await byHand(host, ["cena"])).status).toBe("done");
+    expect(store.list(type)).toHaveLength(before + 1);
   });
 
   it("just past midnight, the day a function is given is the owner's, not UTC's", async () => {

@@ -77,10 +77,12 @@ import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import {
+  actorOfAutomation,
   type CallStart,
   calledShape,
   callStartOf,
   changeStartOf,
+  mayRead,
   runningOnes,
   turnStartOf,
 } from "./calls.ts";
@@ -124,7 +126,10 @@ export type Refusal =
   | { refused: "unpublished" }
   /** Off (AU-194): no run starts for real. */
   | { refused: "off" }
-  /** The row it was to start with is not there: in the trash, of another collection (AU-138), deleted for good (AU-113). */
+  /**
+   * The row it was to start with is not there: in the trash, of another collection (AU-138), deleted for good (AU-113);
+   * or no longer there for it, what the owner lets it lowered since (DT-21).
+   */
   | { refused: "no-row" }
   /** A page starts it by itself, and it does something that wants his word, which is not given (AU-116, D-79). */
   | { refused: "needs-word"; automation: string; does: DoesAlone[] }
@@ -152,17 +157,23 @@ function schemaKeys(store: UserStore) {
 }
 
 /** What validating a document for publishing reads: today's collections and names, and the names a version kept. */
-export function contextOf(store: UserStore, id: string, kept: KeptNames): CodeContext {
-  const cols = storeCollections(store, {
+export function contextOf(
+  store: UserStore,
+  id: string,
+  kept: KeptNames,
+  /** The store as whoever writes the document knows it (`knownBy`): what is not there for it is not found. */
+  known = store,
+): CodeContext {
+  const cols = storeCollections(known, {
     actor: "user",
     device: null,
     zone: "UTC",
     own: automationLabel(id),
   });
-  const keys = schemaKeys(store);
+  const keys = schemaKeys(known);
   return {
     collection: (key) => cols.shape(key),
-    collectionNamed: collectionNamed(store),
+    collectionNamed: collectionNamed(known),
     collectionName: (key) => keys.nameOf(key),
     keptKey: (step, name) => kept[step]?.[name],
     // The AI steps are step types where a model can be called (AU-57, AU-199): a server with «Modelos».
@@ -618,6 +629,10 @@ export async function runPublished(
   const heard = automation.steps.find((s) => s.id === request.trigger);
   const changed = change && heard ? changedRow(store, heard, change, hand.zone) : null;
   if (change && !changed) return { refused: "no-row" };
+  // It may have been allowed that row when it was queued, or the first time (DT-21): it is given none it may not read.
+  const about = change?.row ?? (heard?.type === BONI_TRIGGERS.mail ? start?.row.json.id : null);
+  if (typeof about === "string" && !mayRead(store, [actorOfAutomation(id)], about))
+    return { refused: "no-row" };
   if (isChangeType(heard?.type) && !changed) return { refused: "invalid", problems: [] };
   // The assistant started it (AU-142): the same, by the trigger that lets it. One he repeats himself (no turn) is his.
   const turn = turnStartOf(store.journal.automationRun(run));

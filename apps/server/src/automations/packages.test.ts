@@ -12,6 +12,7 @@ import { label } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
 import { type PageSpec, SYS } from "@boni/views";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { accessList } from "../accessList.ts";
 import { runAction, serverRegistry } from "../actions.ts";
 import { createCollection, createRow, userTypes } from "../data.ts";
 import { flowMap } from "../flowMap.ts";
@@ -828,5 +829,39 @@ describe("AU-145: what is installed", () => {
     expect(await act({ do: "restore", id: p.out.id })).toMatchObject({ out: { name: "Uno" } });
     expect(await act({ do: "file", automations: "todas" })).toEqual({ error: "bad-argument" });
     expect(await act({ do: "nada" })).toEqual({ error: "bad-argument" });
+  });
+});
+
+describe("an installed package and who reaches what (docs/datos.md §6.4)", () => {
+  it("DT-21: what a package's automation does is held to its level as any other's, listed before it is published, and kept when it is taken away and brought back", async () => {
+    const make: StepSpec = [
+      "Crear",
+      "collection",
+      {
+        collection: "pedido",
+        action: "create",
+        fields: [{ field: "nota", value: "del paquete" }],
+        permission: "yes",
+      },
+    ];
+    const one = made(a, [["Inicio", "manual", { fields: [] }], make]);
+    const b = receiver("all");
+    const pack = installed(b, packed(a, { automations: [{ id: one.id }] }).text);
+    const id = b.journal.automations()[0]?.id as string;
+    const listed = () =>
+      accessList(b, { devices: null, mailType: null })
+        .find((t) => t.id === "t_p7")
+        ?.actors.find((x) => x.actor === `automation:${id}`);
+    expect(listed()).toMatchObject({ most: "propose", set: null, options: ["none", "read"] });
+    ok(publish(b, id, { rev: ok(automationView(b, id)).rev }, OWNER));
+    const start = docIn(b, id).steps.find((s) => s.type === "manual")?.id as string;
+    expect((await ran(b, id, start)).proposal).not.toBeNull();
+    b.access.setGrant(`automation:${id}`, "t_p7", "read", "user:d_portatil");
+    const stopped = await ran(b, id, start);
+    expect(stopped).toMatchObject({ state: "failed", proposal: null });
+    expect(JSON.stringify(stopped.error)).toContain("permission.denied");
+    ok(removePackage(b, pack.id, OWNER));
+    ok(restorePackage(b, pack.id, OWNER));
+    expect(listed()).toMatchObject({ set: "read", level: "read" });
   });
 });

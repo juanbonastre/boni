@@ -1920,7 +1920,12 @@ AU-222). Who answers it or puts it away is what the server
   focus, which goes to «Abrir» when nothing is left to undo; none on a shared device) and «Abrir», which closes Settings on that cell. **Modelos**: below.
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
-  **Privacidad** (what the AI sees): one row per collection with a select, whose tooltip says what its level means.
+  **Privacidad**: one row per collection with a select for what the AI sees, whose tooltip says what its level means. Under it,
+  with no line between, a closed disclosure «Quién llega» (docs/datos.md §6.4, D-92) whose summary names who else reaches
+  it, with «1 con menos ·» before the names when the owner lowered someone; none when nobody does. Inside, one row for each: its
+  name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does
+  there to «Nada». The first choice is how everyone starts. What it can do now, when something above holds it back, is said
+  in its second line («Ahora: Nada, por lo que ve la IA de esta colección»). On a phone the disclosure's line is 44 px high.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
   tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until

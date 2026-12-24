@@ -1206,6 +1206,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
         <Inbox size={12} strokeWidth={1.8} aria-hidden="true" />
         {t("inbox.kind.proposal")}
         {p.runRow && <ByAgent asked={p.runRow} />}
+        {p.card?.by && <span> · {t("inbox.by", { name: p.card.by })}</span>}
       </p>
       <header className="inbox-card-head">
         <h3>{now?.title || where}</h3>

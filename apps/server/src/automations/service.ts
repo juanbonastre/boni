@@ -21,7 +21,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readWhole, TRIGGER_NAMES, type Trust } from "@boni/agent";
+import { type ReadStore, readWhole, TRIGGER_NAMES, type Trust } from "@boni/agent";
 import {
   type AskAnswer,
   type AskRecord,
@@ -93,7 +93,7 @@ import { getPage } from "../pages.ts";
 import { aiFor } from "./ai.ts";
 import { boniOf, boniPortFor, boniTestRow, stepErrorCode } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
-import { calledNow, calledShape } from "./calls.ts";
+import { actorOfAutomation, calledNow, calledShape, callersOfRun, mayRead } from "./calls.ts";
 import { changeTestRow } from "./changedRow.ts";
 import { closeKept } from "./closed.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
@@ -119,6 +119,8 @@ export const ROWS_PAGE = 50;
 export interface Hand {
   device: string;
   now: number;
+  /** Who else a test is for: an assistant that tries it, the automations that call it. It does no more than they may (DT-21). */
+  as?: readonly string[];
   /** A test a model asked for (`tryOnly`): its steps read only the records the models read whole (`readWhole`). */
   whole?: true;
 }
@@ -592,6 +594,10 @@ export function duplicateAutomation(
   const made = createAutomation(store, { ...doc, name: copyName.trim() }, hand);
   if (isError(made)) return made;
   store.journal.placeAutomationSteps(made.id, store.journal.automationLayout(id));
+  // Held to what the owner let the one it is a copy of: a copy is no way round a level (DT-21, D-92).
+  for (const g of store.access.grants())
+    if (g.actor === actorOfAutomation(id))
+      store.access.setGrant(actorOfAutomation(made.id), g.type, g.level, `user:${hand.device}`);
   return automationView(store, made.id);
 }
 
@@ -608,6 +614,20 @@ export function setDeleted(
   // What waited for an answer is cancelled, and stays so if it comes back (AU-203).
   if (deleted) cancelWaits(store, id);
   return { ok: true };
+}
+
+/** The row a test starts with, when it is a record's (a mail) and those it is for may read it, else none (DT-21). */
+function readable<T extends { json: Record<string, Cell> }>(
+  store: UserStore,
+  id: string,
+  as: readonly string[] = [],
+  row: T | null,
+  /** For a model: only the records it reads whole. */
+  seen: Pick<ReadStore, "get"> = store,
+): T | null {
+  const about = row?.json.id;
+  if (typeof about !== "string") return row;
+  return mayRead(store, [actorOfAutomation(id), ...as], about) && seen.get(about) ? row : null;
 }
 
 export interface TestRequest {
@@ -776,31 +796,37 @@ export function runDeps(
   // A real run that started with a mail holds to the day's cap of its automation and sender (AU-253, mailCap.ts).
   const cap = run && doc ? mailCapOf(store, id, run, doc, hand.zone) : null;
   const ai = aiFor(store, run ?? `test:${id}`, !run, cap ?? undefined);
-  // Boni's steps (AU-127, AU-223): today's code through the account's agent, when the host wired it.
-  const boni = boniPortFor(store, id, doc, hand.whole);
   // What a test for a model finds of his data: no row kept from the models, whose number would say what it holds.
   const seen = hand.whole ? readWhole(store, undefined, hand.zone) : store;
   // «Esta página» (AU-137): the page the version's «Mensaje de chat» names, for its port and for the policy's P26.
+  // It does no more than the owner lets it, nor than he lets any that called it.
+  const actors = [actorOfAutomation(id), ...(run ? callersOfRun(store, run) : (hand.as ?? []))];
+  const typeIds = new Map(Object.values(store.schema().types).map((t) => [t.key, t.id]));
+  const allowed = (key: string) => store.access.granted(actors, typeIds.get(key) ?? "");
+  // Boni's steps (AU-127, AU-223): today's code through the account's agent, when the host wired it.
+  const boni = boniPortFor(store, id, doc, hand.whole, actors);
   const paged = pageOfRun(
     seen,
     doc,
     { actor: "user", device: hand.device, ...(run ? { run } : {}) },
     hand.zone,
+    actors,
   );
   return {
-    policy: automationPolicy(doc, own, reachStore(store, hand.zone), paged?.scope),
+    policy: automationPolicy(doc, own, reachStore(store, hand.zone), paged?.scope, allowed),
     ...(paged ? { page: paged.port } : {}),
     ...(ai ? { ai } : {}),
     ...(boni ? { boni } : {}),
     // «Avisar» and «Preguntar» (AU-201, AU-203): a test's never notifies, and its waits are not counted.
     people: peoplePort(store, id, own, run ?? null),
     // «Mostrar en un bloque» (AU-134): a test's shows nothing.
-    pages: pagesPort(seen, id, run ?? null, doc, hand.device),
+    pages: pagesPort(seen, id, run ?? null, doc, hand.device, actors),
     collections: storeCollections(seen, {
       actor: "user",
       device: hand.device,
       zone: hand.zone,
       own,
+      actors,
       ...(run ? { run } : {}),
     }),
     clock: {
@@ -850,9 +876,9 @@ export async function testAutomation(
   // «Cuando cambia una colección» and «Al subir un archivo» (AU-113, AU-117): the row whose id the screen gave, else the
   // latest it would have heard.
   const boniRow: TestInput["fields"] | null =
-    boniTestRow(store, id, triggerType, request.fields) ??
+    readable(store, id, hand.as, boniTestRow(store, id, triggerType, request.fields)) ??
     failureTestRow(store, a, request.trigger, hand.now) ??
-    changeTestRow(store, a, request.trigger, request.fields, hand.zone);
+    changeTestRow(store, a, request.trigger, request.fields, hand);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : scheduled && request.fields.date === undefined
@@ -977,10 +1003,13 @@ export async function tryOnly(
   if (typeof trigger !== "string" || !a.steps.some((s) => s.id === trigger && isTrigger(s)))
     return BAD;
   const triggerType = a.steps.find((s) => s.id === trigger)?.type;
+  const seen = readWhole(store, undefined, hand.zone);
   const boniRow: TestInput["fields"] | null =
-    (unsaved ? null : boniTestRow(store, id, triggerType, given)) ??
+    (unsaved
+      ? null
+      : readable(store, id, hand.as, boniTestRow(store, id, triggerType, given), seen)) ??
     failureTestRow(store, a, trigger, hand.now) ??
-    changeTestRow(readWhole(store, undefined, hand.zone), a, trigger, given, hand.zone);
+    changeTestRow(seen, a, trigger, given, hand);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : triggerType === "schedule" && given.date === undefined
@@ -1101,7 +1130,9 @@ function testCalls(
       const to = c.automation;
       const { automation } = version;
       const tried = { id: to, automation, names: version.names };
-      const own = runDeps(store, tried, hand, box);
+      const callers = [...chain.map(actorOfAutomation), ...(hand.as ?? [])];
+      const caller = { ...hand, as: callers };
+      const own = runDeps(store, tried, caller, box);
       let e: Execution;
       try {
         e = await runAutomation(

@@ -24,10 +24,16 @@
  */
 import { type Box, CHANGE_LIMITS, mayFollow, UPLOAD_TYPE, type Watch } from "@boni/automations";
 import type { TypeDef } from "@boni/entities";
-import { type Change, SERVER_DEVICE, type StoredEntity, type UserStore } from "@boni/store";
+import {
+  type Change,
+  reaches,
+  SERVER_DEVICE,
+  type StoredEntity,
+  type UserStore,
+} from "@boni/store";
 import type { FilterItem } from "@boni/views";
 import { isUndoBy } from "../undoBy.ts";
-import { type ChangeStart, chainOfRun, watchesOf } from "./calls.ts";
+import { actorOfAutomation, type ChangeStart, chainOfRun, watchesOf } from "./calls.ts";
 import { fileIn, filterFields, heldBefore, liveFields, readsFor, typeOfKey } from "./changedRow.ts";
 import { atTurn, isBusy, keepMissed, queueKept, startByChange } from "./runs.ts";
 
@@ -232,7 +238,10 @@ export function lookAtChanges(store: UserStore, o: Look): Promise<unknown>[] {
   const all = watchesOf(store);
   const watches = all.flatMap((w) => {
     const type = typeOfKey(store, w.watch.collection);
-    return type ? [{ ...w, type }] : [];
+    // One that may not read it does not hear it (DT-21); allowed again, it goes on from then.
+    const hears =
+      type && reaches(store.access.granted([actorOfAutomation(w.automation)], type.id), "read");
+    return hears ? [{ ...w, type }] : [];
   });
   const before = mem ? mem.kept : read(store);
   if (!all.length) {

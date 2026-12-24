@@ -294,6 +294,7 @@ export {
   levelsNow,
   makeCaps,
   type Net,
+  NOT_LET,
   neutralize,
   type OriginReader,
   type PendingProposal,

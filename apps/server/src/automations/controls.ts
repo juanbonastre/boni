@@ -38,12 +38,15 @@ export function heldWords(
   store: UserStore,
   c: ControlBlock | undefined,
   v: HeldValue,
+  /** Whether whoever asks may read a collection (DT-22): a record of one it may not stays as its id. */
+  mayRead: (type: string) => boolean = () => true,
 ): { value: HeldValue; label?: Label; record?: string } {
   if (typeof v !== "string" || c?.kind !== "option") return { value: v };
   const types = store.schema().types;
   const t = titled(store, types, v);
   if (t) {
     const of = store.get(v)?.entity.type as string;
+    if (!mayRead(of)) return { value: v };
     const key = types[of]?.titleField as string;
     const same = store
       .list(of, { body: false })
@@ -99,6 +102,7 @@ export function controlsPort(
   store: UserStore,
   start: { page: string; now?: Record<string, HeldValue> } | null,
   device: string | null,
+  mayRead: (type: string) => boolean = () => true,
 ): ControlsPort {
   const of = (page: string) => {
     const p = getPage(store, page);
@@ -120,7 +124,7 @@ export function controlsPort(
           fields[c.id] = { label: said, derived: false, any: true };
           continue;
         }
-        const words = heldWords(store, c, v);
+        const words = heldWords(store, c, v, mayRead);
         json[c.id] = words.value;
         if (words.label) fields[c.id] = { label: join(said, words.label), derived: false };
       }
@@ -139,7 +143,7 @@ export function controlsPort(
       if (l.noModel && held !== "" && !titled(store, store.schema().types, String(held)))
         return { refused: "closed" };
       const now = heldValue(c) ?? "";
-      const words = (v: HeldValue) => String(heldWords(store, c, v).value);
+      const words = (v: HeldValue) => String(heldWords(store, c, v, mayRead).value);
       const was = mine ?? (start?.page === page ? start.now?.[control] : undefined) ?? read;
       if (was !== undefined && now !== was && now !== held)
         return { held: now, said: words(now), kept: true };

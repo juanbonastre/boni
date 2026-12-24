@@ -352,9 +352,15 @@ describe("the export comes back", () => {
     expect(dry).toMatchObject({ applied: false, created: 5, existing: [], failed: [] });
     expect(b.list("t_persona")).toHaveLength(0);
     a.setAiAccess("t_persona", "opaque", "portatil");
+    a.access.setGrant("mcp:lector", "t_persona", "read", "user:portatil");
+    a.access.nameActor("mcp:lector", "lector");
     const withChoice = new Map(exportFiles(a, { now: NOW }).map((e) => [e.path, entryData(e)]));
     const r = importExport(withChoice, b, { apply: true, trustLabels: true });
     expect(b.aiAccess()).toEqual({ t_persona: "opaque" });
+    // DT-20: with what each assistant and automation may do.
+    expect(b.access.grants().map((g) => [g.actor, g.type, g.level])).toEqual([
+      ["mcp:lector", "t_persona", "read"],
+    ]);
     expect(r).toMatchObject({ applied: true, created: 5, failed: [] });
     const first2 = exportFiles(a, { now: NOW });
     const second = exportFiles(b, { now: NOW });
@@ -377,6 +383,10 @@ describe("the export comes back", () => {
       );
     // Again: nothing twice.
     expect(importExport(files, b, { apply: true }).existing).toHaveLength(5);
+    // DT-20: nor over a level chosen here since.
+    b.access.setGrant("mcp:lector", "t_persona", "none", "user:portatil");
+    importExport(withChoice, b, { apply: true });
+    expect(b.access.grants().map((g) => g.level)).toEqual(["none"]);
   });
 
   it("carries a zone's attachments and keeps the zone when re-imported", () => {
