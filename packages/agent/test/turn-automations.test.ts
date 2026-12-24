@@ -47,7 +47,14 @@ const ENDED: AutomationRan = {
 };
 
 /** A port that keeps what it is asked, over one automation of the user's. */
-function port(o: { ran?: Partial<AutomationRan>; check?: () => string | null } = {}) {
+function port(
+  o: {
+    ran?: Partial<AutomationRan>;
+    check?: () => string | null;
+    version?: () => string;
+    hold?: Promise<void>;
+  } = {},
+) {
   const started: { id: unknown; fields: unknown; val: Val | undefined; control: unknown }[] = [];
   const automations: TurnAutomations = {
     list: () => [
@@ -56,7 +63,7 @@ function port(o: { ran?: Partial<AutomationRan>; check?: () => string | null } =
     ],
     check: (args) => {
       const error = o.check?.();
-      return error ? { error } : { args: { ...args } };
+      return error ? { error } : { args: { ...args }, shown: o.version?.() ?? "1" };
     },
     card: () => ({ id: { detail: "Cerrar el mes" }, "fields.mes": { name: "Mes" } }),
     start: async (args, by) => {
@@ -66,6 +73,8 @@ function port(o: { ran?: Partial<AutomationRan>; check?: () => string | null } =
         val: args.fields,
         control: by.control,
       });
+      // Only the first one is held.
+      if (started.length === 1) await o.hold;
       return { ...ENDED, ...o.ran };
     },
     readClosed: () => false,
@@ -157,6 +166,33 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect(started).toEqual([]);
   });
 
+  it("AU-142 · AU-190 · a yes sent again is told how it went, also when it took longer than a card waits and he said another yes meanwhile", async () => {
+    let now = Date.UTC(2026, 9, 20, 10);
+    env = makeEnv();
+    let free = () => {};
+    const { automations, started } = port({ hold: new Promise<void>((r) => (free = r)) });
+    const agent = env.agent(fakePlanner([plan(), plan(), plan()]), undefined, {
+      automations,
+      registry: registry(),
+      now: () => now,
+    });
+    const long = await agent.turn(ASK);
+    const first = agent.confirm(long.run, idOf(long), "personal");
+    now += 10 * 60_000;
+    const other = await agent.turn(ASK);
+    expect((await agent.confirm(other.run, idOf(other), "personal")).status).toBe("done");
+    const again = agent.confirm(long.run, idOf(long), "personal");
+    free();
+    expect(await again).toEqual(await first);
+    expect(await first).toMatchObject({ status: "done", error: null });
+    expect(started).toHaveLength(2);
+    // Once it ended, it is kept for as long as a card waits, and no more.
+    now += 6 * 60_000;
+    const last = await agent.turn(ASK);
+    await agent.confirm(last.run, idOf(last), "personal");
+    expect(agent.givenTo(long.run, idOf(long), "personal")).toBeNull();
+  });
+
   it("AU-142 · D-89 · one that does not let it is refused before any card, and one closed meanwhile as he says yes", async () => {
     env = makeEnv();
     let why: string | null = "automation-closed";
@@ -208,6 +244,24 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     const own = await agent.turn(ASK);
     await agent.confirm(own.run, idOf(own), "personal");
     expect(deepLabel(started[0]?.val as Val).integrity).toBe("model");
+  });
+
+  it("AU-142 · D-89 · his yes is to the version the card was about: with another one since, the same values ask him again", async () => {
+    env = makeEnv();
+    let version = "1";
+    const { automations, started } = port({ version: () => version });
+    const agent = env.agent(fakePlanner([plan()]), undefined, {
+      automations,
+      registry: registry(),
+    });
+    const first = await agent.turn(ASK);
+    version = "2";
+    const again = await agent.confirm(first.run, idOf(first), "personal");
+    expect(again).toMatchObject({ status: "waiting", pending: { kind: "confirm" } });
+    expect(idOf(again)).not.toBe(idOf(first));
+    expect(started).toEqual([]);
+    expect((await agent.confirm(again.run, idOf(again), "personal")).status).toBe("done");
+    expect(started).toHaveLength(1);
   });
 
   it("AU-142 · one that stops at a question leaves the turn waiting with that card, and the turn's own run is over", async () => {

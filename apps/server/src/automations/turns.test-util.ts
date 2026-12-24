@@ -89,6 +89,8 @@ export async function turnServer(name: string) {
     },
     yes: (t: TurnSaid) =>
       said("/api/agent/confirm", { run: t.run, confirmation: t.pending?.id ?? "" }),
+    no: (t: TurnSaid) =>
+      said("/api/agent/decline", { run: t.run, confirmation: t.pending?.id ?? "" }),
     answer: (t: TurnSaid, a: Record<string, unknown>) =>
       said("/api/agent/answer", { run: t.run, ask: t.pending?.id ?? "", ...a }),
     /** The conversation as another device reads it, its last turn. */

@@ -207,6 +207,39 @@ test("AU-142 · AU-222 · his yes on a card that names it and each field, its qu
   await expect(last(again)).toContainText("Cerrado con 12 movimientos.");
 });
 
+test("AU-142 · its card says a day, a moment and a box in words, never the number or the «true» the automation takes", async ({
+  page,
+}) => {
+  const row = (key: string, name: string, value: string, more: object) => ({
+    arg: `fields.${key}`,
+    role: "content",
+    name,
+    value,
+    integrity: "model",
+    sources: ["model"],
+    marks: [],
+    ...more,
+  });
+  const rows = [
+    CARD.view.rows[0],
+    row("hora", "Hora", "1794909600000", { when: { day: "2026-11-17", start: "10:00" } }),
+    row("dia", "Día", "2027-01-08", { when: { day: "2027-01-08" } }),
+    row("ok", "Conforme", "true", { box: true }),
+    row("copia", "Con copia", "false", { box: true }),
+  ];
+  const pending = { ...CARD, view: { ...CARD.view, rows } };
+  await openApp(page, "/?still", {
+    agent: { ...BEFORE(), "POST api/agent/turn": [turn({ status: "waiting", pending })] },
+  });
+  await ask(page);
+  const value = (i: number) => page.locator(".confirm-card .confirm-row .confirm-value").nth(i);
+  await expect(value(1)).toHaveText("mar, 17 nov 2026, 10:00");
+  await expect(value(2)).toHaveText("vie, 8 ene 2027");
+  await expect(value(3)).toHaveText("Sí");
+  await expect(value(4)).toHaveText("No");
+  await page.screenshot({ path: `${SHOTS}/asistente-tarjeta-fechas.png` });
+});
+
 test("AU-142 · why one was not run, or did not end, is said in words, never as a code; with no connection his yes is not lost", async ({
   page,
 }) => {
@@ -225,6 +258,9 @@ test("AU-142 · why one was not run, or did not end, is said in words, never as 
         stopped("automation-failed"),
         stopped("automation-failed:model-no-credit"),
         stopped("automation-cancelled"),
+        stopped("tool-automation-changed"),
+        stopped("nothing-pending"),
+        stopped("run-expired"),
         turn({ status: "waiting", pending: CARD }),
       ],
       "POST api/agent/confirm": [turn({ replies: [text("Cerrado.")] })],
@@ -241,10 +277,13 @@ test("AU-142 · why one was not run, or did not end, is said in words, never as 
     "En sus ejecuciones se ve por qué",
     "La automatización no ha terminado.",
     "Has cancelado la automatización",
+    "Se publicó otra versión de esa automatización",
+    "Esa pregunta ya no espera respuesta: ya se contestó",
+    "Esa pregunta ya no espera respuesta: ya se contestó",
   ]) {
     await ask(page);
     await expect(last(page).locator(".turn-error")).toContainText(words);
-    await expect(last(page)).not.toContainText(/automation|flow-|model-/);
+    await expect(last(page)).not.toContainText(/automation|flow-|model-|pending|expired/);
   }
   await ask(page);
   await fault(page, { on: "POST api/agent/confirm" });

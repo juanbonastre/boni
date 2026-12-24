@@ -131,6 +131,8 @@ export type Refusal =
   | { refused: "reverted" }
   /** «Convertir otra vez» (conversion.ts): the flow got a version while it ran as before, which the automation lacks. */
   | { refused: "changed" }
+  /** The assistant's (AU-142): another version was published after his yes, while the run waited its turn. */
+  | { refused: "other-version" }
   /** The run did not start: the trigger, or a field of it, is not the version's (`CannotRun`). */
   | { refused: "invalid"; problems: Problem[] };
 
@@ -587,6 +589,9 @@ export async function runPublished(
   const turn = turnStartOf(store.journal.automationRun(run));
   if (turn?.run && assistantTrigger(automation)?.id !== request.trigger)
     return { refused: "invalid", problems: [] };
+  // His yes was to the version of his card, and the run may have waited behind others since.
+  if (turn?.run && turn.version !== undefined && turn.version !== version.n)
+    return { refused: "other-version" };
   const given = call ?? turn;
   const chat = chatRun
     ? chatStart(automation, message ?? typedChat(request.fields, handLabel(hand.device)))

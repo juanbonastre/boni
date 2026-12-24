@@ -270,9 +270,11 @@ export function confirmHash(
   tool: ToolDef,
   args: Readonly<Record<string, Val>>,
   origins: readonly From[],
+  /** What else the card showed that the values do not say (the version of the automation it runs, AU-142). */
+  shown?: string,
 ): string {
   const values = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, plain(v)]));
   return createHash("sha256")
-    .update(canonical({ tool: tool.name, values, origins }))
+    .update(canonical({ tool: tool.name, values, origins, ...(shown ? { shown } : {}) }))
     .digest("hex");
 }

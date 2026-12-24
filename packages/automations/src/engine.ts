@@ -1528,7 +1528,9 @@ class Run {
         const { key, value } = f as { key: string; value?: ParamValue };
         if (value === undefined) continue;
         const v = resolve(value, scope);
-        json[key] = asAsked(asks.get(key) ?? "", v.value);
+        json[key] = asAsked(asks.get(key) ?? "", v.value, (day, time) =>
+          this.deps.dates.at(day, time, this.deps.clock.zone),
+        );
         fields[key] = { label: v.label, derived: v.derived };
       }
       record.called.times++;

@@ -1745,6 +1745,8 @@ async function answerAgent(
         });
         return t ? send(res, 200, told(t, from)) : send(res, 404, { error: "not-found" });
       }
+      // A «No» after a yes whose answer was lost: how that one went, which a «No» no longer stops.
+      const given = agent.givenTo(run, c, who.trust);
       const live = liveId(b.live);
       return send(
         res,
@@ -1759,7 +1761,9 @@ async function answerAgent(
               ),
               from,
             )
-          : agent.decline(run, c),
+          : given
+            ? told(await given, from)
+            : agent.decline(run, c),
       );
     }
     // Each action's icon, from its definition (docs/sistema.md §4.1): what «Buscar» shows beside its name.

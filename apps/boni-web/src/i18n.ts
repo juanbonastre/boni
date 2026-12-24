@@ -4579,6 +4579,8 @@ const es = {
   "log.quiet.one": "1 lectura sin nada que hacer",
   "agent.error.off": "El agente está apagado en el servidor.",
   "agent.error.declined": "Cancelado.",
+  "agent.error.cardGone":
+    "Esa pregunta ya no espera respuesta: ya se contestó, pasó demasiado tiempo o Boni se reinició. Antes de repetirlo, mira si llegó a hacerse.",
   "agent.error.planInvalid": "Boni no ha sabido cómo hacerlo. Prueba a decirlo de otra forma.",
   "agent.error.model": "El modelo no ha respondido. Inténtalo otra vez en un momento.",
   "agent.error.rule": "Boni no lo ha hecho: una regla de seguridad lo impide ({rule}).",
@@ -4622,6 +4624,8 @@ const es = {
     "Boni no puede ejecutar esa automatización. Para permitirlo, marca «El asistente» en «La pueden iniciar» de su primer paso y publícala.",
   "agent.error.automation.running":
     "Esa automatización ya está en marcha. Espera a que termine y vuelve a pedirlo.",
+  "agent.error.automation.changed":
+    "Se publicó otra versión de esa automatización antes de que le llegara el turno, y no ha empezado. Vuelve a pedirlo.",
   "agent.error.automation.fields":
     "A esa automatización no le vale uno de los datos. Di el valor de cada campo y vuelve a pedirlo.",
   "agent.error.automation.failed":
@@ -9387,6 +9391,8 @@ const en: Record<Key, string> = {
   "log.quiet.one": "1 reading with nothing to do",
   "agent.error.off": "The agent is off on the server.",
   "agent.error.declined": "Cancelled.",
+  "agent.error.cardGone":
+    "That question is no longer waiting: it was answered, it took too long, or Boni was restarted. Before asking again, see whether it was done.",
   "agent.error.planInvalid": "Boni didn't know how to do it. Try saying it another way.",
   "agent.error.model": "The model didn't answer. Try again in a moment.",
   "agent.error.rule": "Boni didn't do it: a safety rule prevents it ({rule}).",
@@ -9428,6 +9434,8 @@ const en: Record<Key, string> = {
     "Boni can't run that automation. To allow it, tick «The assistant» in «Can be started from» of its first step and publish it.",
   "agent.error.automation.running":
     "That automation is already running. Wait until it ends and ask again.",
+  "agent.error.automation.changed":
+    "Another version of that automation was published before its turn came, and it did not start. Ask again.",
   "agent.error.automation.fields":
     "That automation can't take one of the values. Say the value of each field and ask again.",
   "agent.error.automation.failed": "The automation did not finish. Its runs say why.",

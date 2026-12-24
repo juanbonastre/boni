@@ -4,7 +4,8 @@
  *
  * - **Which ones** (`list`, `checked`): those with a version that runs, by the one list of what starts each (starts.ts,
  *   AU-139); only one open to it («El asistente» in «La pueden iniciar», AU-111) is run, looked at before his card and
- *   again as he says yes. That he confirms it (P8) and that nothing from outside starts it (P16) is the policy's, before.
+ *   again as he says yes, which is a yes to the version his card was about and to no other. That he confirms it (P8) and
+ *   that nothing from outside starts it (P16) is the policy's, before.
  * - **As what it is**: a run as any other, with its version's «Sí» and limits. What the assistant gives it carries the
  *   labels it had, and what decided the call goes on deciding in it (`TurnStart`): a yes on a card never makes them his.
  * - **What comes back**: its answer goes to the turn, and so does the question it stops at, as that conversation's card
@@ -49,6 +50,7 @@ import { type Callable, namedFields, published, turnStartOf } from "./calls.ts";
 import { askCard, askedOf, painted, replyOf, waitingOf } from "./chatTurn.ts";
 import { runReadClosed } from "./closed.ts";
 import { isRowOf } from "./collections.ts";
+import { serverDates, timeIn } from "./dates.ts";
 import { titled } from "./pages.ts";
 import {
   answerRunGoing,
@@ -96,11 +98,14 @@ export type NotRun =
   /** «La pueden iniciar» of its first step does not say «El asistente». */
   | "automation-closed"
   | "automation-running"
+  /** Another version was published while it waited its turn, after his yes. */
+  | "automation-changed"
   /** A field it does not ask for, or a value that is not of its type. */
   | "automation-fields";
 
 interface Checked {
   id: string;
+  version: number;
   trigger: string;
   fields: Record<string, Val>;
 }
@@ -109,6 +114,7 @@ interface Checked {
 function checked(
   store: UserStore,
   args: Readonly<Record<string, Val>>,
+  zone: string,
 ): Checked | { error: NotRun } {
   const id = args.id ? plain(args.id) : null;
   const row = typeof id === "string" ? store.journal.automation(id) : null;
@@ -127,22 +133,29 @@ function checked(
   const fields: Record<string, Val> = {};
   for (const [key, val] of Object.entries(given?.t === "rec" ? given.fields : {})) {
     const f = asks.get(key);
-    const value = f ? fieldValue(store, f, val) : undefined;
+    const value = f ? fieldValue(store, f, val, zone) : undefined;
     if (value === undefined) return { error: "automation-fields" };
     fields[key] = value;
   }
   // Last, so that he is told first what would refuse it at any other moment too.
   if (store.journal.openAutomationRun(id)) return { error: "automation-running" };
-  return { id, trigger: trigger.id, fields };
+  return { id, version: v.n, trigger: trigger.id, fields };
 }
 
 /** A value as a field takes it (`asAsked`), with its label; a record by its id. Undefined when it does not fit. */
-function fieldValue(store: UserStore, f: Callable["fields"][number], val: Val): Val | undefined {
+function fieldValue(
+  store: UserStore,
+  f: Callable["fields"][number],
+  val: Val,
+  zone: string,
+): Val | undefined {
   // Nothing under it lost: a record read from several places keeps the lowest of its labels.
   const l = deepLabel(val);
   const id = f.type === ROW_FIELD && val.t === "rec" ? val.fields.id : undefined;
   const raw = id ? plain(id) : plain(val);
-  const v = asAsked(f.type, (typeof raw === "string" ? raw.trim() : raw) as Cell);
+  const v = asAsked(f.type, (typeof raw === "string" ? raw.trim() : raw) as Cell, (day, time) =>
+    serverDates.at(day, time, zone),
+  );
   if (!fieldFits(f.type, v)) return undefined;
   if (f.type === ROW_FIELD && typeof v === "string" && !isRowOf(store, v, f.collection))
     return undefined;
@@ -151,11 +164,12 @@ function fieldValue(store: UserStore, f: Callable["fields"][number], val: Val): 
 
 /**
  * What his card calls each row: the automation by its name, each field by its own, a row chosen by its title, and what it
- * asks for and got no value, as that.
+ * asks for and got no value, as that. A day, and a moment by its day and hour in his zone, for the app to word it.
  */
 function cardRows(
   store: UserStore,
   args: Readonly<Record<string, Val>>,
+  zone: string,
 ): Record<string, Partial<ConfirmRow>> {
   const id = args.id ? plain(args.id) : null;
   const v = typeof id === "string" ? published(store).get(id) : undefined;
@@ -177,6 +191,10 @@ function cardRows(
       name: f.name || f.key,
       ...(row?.label && trusted(row.label) ? { detail: row.text || "—" } : {}),
       ...(typeof value === "boolean" ? { box: true as const } : {}),
+      ...(f.type === "date" && typeof value === "string" ? { when: { day: value } } : {}),
+      ...(f.type === "datetime" && typeof value === "number"
+        ? { when: { day: serverDates.day(value, zone), start: timeIn(value, zone) } }
+        : {}),
     };
   }
   return out;
@@ -238,7 +256,15 @@ const refusalOf = (r: RunRefusal | { error: string }): NotRun =>
         ? "automation-off"
         : r.refused === "unpublished"
           ? "automation-unpublished"
-          : "automation-fields";
+          : r.refused === "other-version"
+            ? "automation-changed"
+            : "automation-fields";
+/** Why a run that waited its turn did not begin when it came; null for one that did. */
+function notBegun(store: UserStore, run: string): NotRun | null {
+  const error = store.journal.automationRun(run)?.error;
+  const why = error ? (JSON.parse(error) as { refused?: RunRefusal | { error: string } }) : null;
+  return why?.refused ? refusalOf(why.refused) : null;
+}
 
 /** The core's port over an account's store (`AgentOptions.automations`). */
 export function turnAutomations(o: {
@@ -278,9 +304,10 @@ export function turnAutomations(o: {
         .map((x) => x.said);
     },
     check(args) {
-      const c = checked(o.store(), args);
+      const c = checked(o.store(), args, o.zone);
       if ("error" in c) return c;
       return {
+        shown: String(c.version),
         args: {
           id: args.id as Val,
           ...(Object.keys(c.fields).length
@@ -289,11 +316,11 @@ export function turnAutomations(o: {
         },
       };
     },
-    card: (args) => cardRows(o.store(), args),
+    card: (args) => cardRows(o.store(), args, o.zone),
     async start(args, by): Promise<AutomationRan> {
       const store = o.store();
       const none = { run: null, replies: [], proposals: [], ask: null };
-      const c = checked(store, args);
+      const c = checked(store, args, o.zone);
       if ("error" in c) return { ...none, state: "refused", error: c.error };
       const labels: Record<string, FieldLabel> = Object.fromEntries(
         Object.entries(c.fields).map(([k, v]) => [
@@ -331,6 +358,7 @@ export function turnAutomations(o: {
             label: join(own, ...Object.values(labels).map((f) => f.label)),
             fields: labels,
             path: by.control,
+            version: c.version,
           },
           seen: (e) => {
             execution = e;
@@ -342,6 +370,8 @@ export function turnAutomations(o: {
       await over;
       const e = execution as Execution | null;
       const run = r.run.id;
+      const not = e ? null : notBegun(store, run);
+      if (not) return { ...none, state: "refused", error: not };
       const state =
         e?.state === "waiting" ? "waiting" : e && e.state !== "failed" ? "done" : "failed";
       return {

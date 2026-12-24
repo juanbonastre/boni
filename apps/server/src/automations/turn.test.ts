@@ -3449,9 +3449,11 @@ describe("every turn on the new engine (F16, task 184)", () => {
       expect([yes.status, yes.error]).toEqual(["done", null]);
       // Deleted, it is archived (Undo brings it back), as on the old engine.
       expect(vacia()?.archived).toBe(true);
-      // His «Sí» counts once: the same card does not delete twice.
+      // His «Sí» counts once: the same card does nothing more, and is told how the first one went (D-89).
+      const version = t.store.version();
       const again = await t.host.agent(1).confirm(t.r.run, card.id, "personal");
-      expect(again.status).toBe("stopped");
+      expect(again).toEqual(yes);
+      expect(t.store.version()).toBe(version);
       ends.push({
         on: t.lines
           .filter((l) => / turn \S+ on /.test(l))

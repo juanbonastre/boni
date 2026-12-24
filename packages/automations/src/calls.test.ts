@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { cite, sketch } from "./automation.test-util.ts";
 import {
-  asAsked,
+  asAsked as asAskedIn,
   BATCH_TYPE,
   CALL_LIMITS,
   CALL_TYPE,
@@ -177,6 +177,21 @@ describe("«Llamar automatización» (AU-112)", () => {
   });
 
   it("AU-112 · a value goes in as its field takes it: an amount by its number, an instant kept as text by its moment; one that is not of the type goes as it is", () => {
+    // A day and an hour with no zone are the owner's: read by who knows his zone, never by the machine's.
+    const at = (day: string, time: string) => Date.parse(`${day}T${time}:00+01:00`);
+    const asAsked = (type: string, v: Cell) => asAskedIn(type, v, at);
+    for (const said of ["2026-11-17T10:00", "2026-11-17 10:00", "2026-11-17T10:00:00"])
+      expect(asAsked("datetime", said)).toBe(Date.UTC(2026, 10, 17, 9));
+    expect(asAsked("datetime", "2026-11-17T10:00+03:00")).toBe(Date.UTC(2026, 10, 17, 7));
+    expect(asAsked("datetime", "2026-11-17T10:00:30")).toBe(Date.UTC(2026, 10, 17, 9, 0, 30));
+    for (const none of [
+      "2026-02-30T10:00",
+      "2026-02-30T10:00:30Z",
+      "2026-11-17T24:00",
+      "2026-11-17T25:00",
+      "17/11/2026 10:00",
+    ])
+      expect(asAsked("datetime", none)).toBe(none);
     expect(asAsked("number", { amount: 12.5, currency: "EUR" })).toBe(12.5);
     expect(asAsked("number", "7")).toBe(7);
     expect(asAsked("text", 7)).toBe("7");
