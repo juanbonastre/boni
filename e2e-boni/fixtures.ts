@@ -377,6 +377,8 @@ export interface Options {
    * «Restaurar», and a relation that names it takes no change.
    */
   purgeUnsaid?: boolean;
+  /** By conversation, the questions (as `GET agent/requests` lists them) an automation waits on in it (task 267). */
+  chatAsks?: Record<string, { id: string }[]>;
   /** How long a dropped file takes to go up (ms; default 600), in six steps. */
   uploadMs?: number;
   /** The account's collection of files in the sidebar («Archivos», task 213); "notes": it keeps a note beside them. */
@@ -1555,6 +1557,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         f.deleted = !back;
         return [200, '{"ok":true}'];
       };
+      /** The functions a document calls, by name, each with its print (`publish.ts`): what runs of it, as text. */
+      const printsOf = (doc: unknown): Record<string, string> => {
+        const text = JSON.stringify(doc);
+        return Object.fromEntries(
+          functions
+            .filter((f) => !f.deleted && text.includes(`$fn('${f.fn.name}'`))
+            .map((f) => {
+              const { about: _a, tests: _t, ...runs } = f.fn as Record<string, unknown>;
+              return [f.fn.name, JSON.stringify(runs)];
+            }),
+        );
+      };
       const packages = (opts.packages?.installed ?? []).map((p) => ({ deleted: false, ...p }));
       /** «Paquetes» (apps/server/src/automations/packages.ts); a file that is none was refused before (T-28). */
       const packageAnswer = (
@@ -2414,6 +2428,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               looks: [],
               abilities: [],
               outside: [],
+              ...(old ? {} : { functions: printsOf(a.doc) }),
               ...(running
                 ? {
                     diff: {
@@ -2434,7 +2449,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // `window.__autoStale` naming it: another device saves its draft as it is published. `window.__autoBlocks`:
         // what the server finds that stops it from then on (S1 validates again when it publishes).
         if (rest === "/publish" && method === "POST") {
-          const req = (body ?? {}) as { rev?: unknown; version?: unknown };
+          const req = (body ?? {}) as {
+            rev?: unknown;
+            version?: unknown;
+            functions?: Record<string, string>;
+          };
           record("__autoPublish", JSON.stringify(req));
           // «Volver a esta» (AU-98): that version's document again, as a new one; the draft untouched.
           if (typeof req.version === "number") {
@@ -2451,6 +2470,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             a.rev++;
           }
           if (req.rev !== a.rev) return [200, JSON.stringify({ refused: "stale", rev: a.rev })];
+          const now = printsOf(a.doc);
+          const seen = req.functions ?? now;
+          const names = [...new Set([...Object.keys(now), ...Object.keys(seen)])].filter(
+            (n) => now[n] !== seen[n],
+          );
+          if (names.length)
+            return [200, JSON.stringify({ refused: "function-changed", names: names.sort() })];
           const blocks = (w.__autoBlocks ?? a.publish?.blocks) as unknown[] | undefined;
           if (blocks?.length)
             return [200, JSON.stringify({ refused: "blocked", problems: blocks })];
@@ -4021,7 +4047,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (target[1] === "agent/conversations") {
             if (back) goneChats.delete(id);
             else goneChats.add(id);
-            return [200, "{}"];
+            // What an automation asked in it goes to the Bandeja (`deletedChats.ts`).
+            const asks = opts.chatAsks?.[id] ?? [];
+            if (!back && asks.length) asked = [...(asked ?? []), ...asks];
+            return [200, back ? "{}" : JSON.stringify({ asks: asks.length })];
           }
           if (
             target[1] === "data/rows" &&

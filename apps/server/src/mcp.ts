@@ -6,6 +6,7 @@ import {
   plain,
   proposeFlow,
   readStore,
+  readWhole,
   rec,
   type ToolDef,
   ToolError,
@@ -224,6 +225,8 @@ const optStr = (v: unknown, name: string, max = MAX_TEXT): string | undefined =>
 
 function view(c: Ctx) {
   const ro = readStore(c.store, c.now, c.tz);
+  /** Only the notes a model reads whole: what a call that names their contents looks in. */
+  const whole = readWhole(c.store, c.now, c.tz);
   // The entries a call names again and again (a query's every note points to one of a few projects): each read once
   // in the call (task 43: a query of 2,805 tasks read their project 2,805 times, 1.9 s with the NAS held).
   const got = new Map<string, StoredEntity | null>();
@@ -349,7 +352,7 @@ function view(c: Ctx) {
       const t = typeNamed(String(ref.collection));
       const want = title.trim().toLowerCase();
       // Their values alone: only the one found is read with its text (A-49).
-      const hits = ro.list(t.id, { deep: true, body: false }).filter(
+      const hits = whole.list(t.id, { deep: true, body: false }).filter(
         (x) =>
           String(x.entity.values[t.titleField] ?? "")
             .trim()
@@ -359,7 +362,9 @@ function view(c: Ctx) {
         throw new ToolFail(`${hits.length} notes of ${t.name} have that title: use the id`);
       s = hits[0] ? ro.get(hits[0].entity.id) : null;
     } else throw new ToolFail("give the id, or the collection and the title");
-    if (!s || s.entity.deleted !== undefined) throw new ToolFail("not found (or not for a model)");
+    // Nor one of a collection he lets this assistant know only that exists (DT-22).
+    if (!s || s.entity.deleted !== undefined || c.store.aiFloor()[s.entity.type])
+      throw new ToolFail("not found (or not for a model)");
     return s;
   };
   /** What goes in a collection, as its description says (none yet: undefined). */
@@ -367,7 +372,20 @@ function view(c: Ctx) {
   /** The name of the collection a collection is inside (its mother), when the model may see her. */
   const mother = (t: TypeDef) =>
     t.parent ? types().find((m) => m.id === t.parent)?.name : undefined;
-  return { ro, types, level, typeNamed, fields, shown, asNote, asNamed, find, description, mother };
+  return {
+    ro,
+    whole,
+    types,
+    level,
+    typeNamed,
+    fields,
+    shown,
+    asNote,
+    asNamed,
+    find,
+    description,
+    mother,
+  };
 }
 
 /**
@@ -606,9 +624,8 @@ function writer(c: Ctx) {
     );
     return id;
   };
-  // A relation names a note of its target's branch by id or title; never one of a collection kept from the models.
-  const levels = c.store.aiAccess();
-  const seen = (type: string) => !closedToAi(levels[type]) && levels[type] !== "opaque";
+  // A relation names a note of its target's branch by id or title; never one kept from the models.
+  const open = readWhole(c.store, c.now, c.tz);
   /** Properties by their names into the type's fields (an unknown name is an error, never a new field). */
   const writes = (t: TypeDef, props: Args): Writes => {
     const out: Writes = {};
@@ -627,7 +644,7 @@ function writer(c: Ctx) {
             v = (Array.isArray(raw) ? raw : [raw]).map((x) => option(t.id, f, String(x)));
             break;
           case "relation": {
-            const targets = relationTargets(c.store, f.relation?.target ?? "", seen);
+            const targets = relationTargets(open, f.relation?.target ?? "");
             const ids = (Array.isArray(raw) ? raw : [raw]).map((x) => {
               const id = relationId(targets, x);
               if (!id) throw new ToolFail(`${name}: no "${x}" to point to`);
@@ -917,10 +934,13 @@ export function mcpDecision(
 /**
  * Whether what an action's arguments name is wholly open to the models (its level «visible»), as every write of this
  * server: a collection, a calendar (its collection's, F10), a note. The policy judges labels; the levels are the
- * store's, so this stays here, keyed on the action's own argument roles.
+ * store's, so this stays here, keyed on the action's own argument roles. The arguments back, with one that is not there
+ * for this assistant named as nothing is: the action answers as for any other that does not exist (DT-22).
  */
-function openToModels(c: Ctx, def: ToolDef, a: Args): void {
+const NOWHERE = "not-there";
+function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
   const v = view(c);
+  const out = { ...a };
   const changes = def.effect !== "read";
   for (const [k, x] of Object.entries(def.args)) {
     const given = a[k];
@@ -929,6 +949,10 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): void {
       const t = Object.values(c.store.schema().types).find(
         (d) => d.key === given || d.id === given,
       );
+      if (t && closedToAi(v.level(t.id))) {
+        out[k] = NOWHERE;
+        continue;
+      }
       if (t && v.level(t.id) !== "visible")
         throw new ToolFail(`${t.name} is not writable for a model`);
       if (t && changes) mustDo(c, t, def.name === "entities.move" ? "write" : "admin");
@@ -937,6 +961,10 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): void {
       const p = calendarDefs(c.store).find(
         (d) => d.def.id === given || d.path?.some((n) => n.id === given),
       );
+      if (p && closedToAi(v.level(p.type))) {
+        out[k] = NOWHERE;
+        continue;
+      }
       if (p && v.level(p.type) !== "visible")
         throw new ToolFail("that calendar is not writable for a model");
       const t = p && c.store.schema().types[p.type];
@@ -953,6 +981,7 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): void {
       if (t && changes && !t.system) mustDo(c, t);
     }
   }
+  return out;
 }
 
 function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
@@ -982,9 +1011,8 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
     actions: [t.action],
     argsOf,
     async call(c, a) {
-      openToModels(c, def, a);
       const said = saidBy(c);
-      const args = argsOf(c, a);
+      const args = argsOf(c, openToModels(c, def, a));
       const meta = { actor: "agent" as const, run: c.run, device: c.device, by: `mcp:${c.device}` };
       try {
         const out = await def.run(
@@ -1182,7 +1210,8 @@ const TOOLS: Tool[] = [
         .filter(Boolean)
         .map((w) => `"${w.replace(/"/g, "")}"`)
         .join(" ");
-      return v.ro
+      // One the models only know to exist is not found by its words: which words find it says what it holds.
+      return v.whole
         .search(q, { ...(type ? { type } : {}), limit })
         .map((id) => v.ro.get(id))
         .filter((s): s is StoredEntity => !!s)
@@ -1257,7 +1286,9 @@ const TOOLS: Tool[] = [
         (x): FilterItem =>
           isFilterGroup(x) ? { ...x, rules: x.rules.map(seenRule) } : seenRule(x),
       );
-      return v.ro
+      // Without a filter, the ones the models only know to exist are listed too, as that; a filter does not find them,
+      // since which one finds a note says what it holds.
+      return (items.length ? v.whole : v.ro)
         .list(t.id, { deep: true, body: false })
         .filter((s) => matchesFilters(seen(s.entity.values), typeOf, asSeen, on))
         .sort((x, y) => y.entity.updated - x.entity.updated || (x.entity.id < y.entity.id ? -1 : 1))
@@ -1575,7 +1606,8 @@ const TOOLS: Tool[] = [
       const told = (r: RecentOp) => {
         if (r.kind === "schema") return [];
         const s = v.ro.get(r.target);
-        if (!s) return [];
+        // Nor that there is one, where he lets this assistant know only of the collection (DT-22).
+        if (!s || c.store.aiFloor()[s.entity.type]) return [];
         return [
           {
             change: r.seq,
@@ -1912,14 +1944,19 @@ const TOOLS: Tool[] = [
       const name = str(a.function, "function", 64);
       // What an assistant passes may come from anywhere: it counts as external (P4 makes it wait for the owner).
       const outside = label("external", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
-      const r = await callFunction(c.store, ext.manifest, name, {
+      // Tried, on what the models read whole; applied, on all that the owner's extension reads, and then what it says of
+      // the rest stays in Boni: its texts and counts may tell what those rows hold (A-04, task 266).
+      const apply = a.apply === true;
+      const on = apply ? c.store : readWhole(c.store, c.now, c.tz);
+      const r = await callFunction(on, ext.manifest, name, {
         callers: [whoOf(c)],
         day: dayToIso(todayIn(c.tz, c.now())),
         ...(a.data !== undefined ? { data: { value: a.data, label: outside } } : {}),
       });
-      if (!r.ok) throw new ToolFail(r.message);
-      const plan = dryRun(c.store, r.changeSet, r.read);
-      if (a.apply !== true) return { summary: r.changeSet.summary ?? "", dryRun: plan };
+      const shut = r.label?.noModel === true;
+      if (!r.ok) throw new ToolFail(shut ? `the function failed (${r.error})` : r.message);
+      const plan = shut ? null : dryRun(c.store, r.changeSet, r.read);
+      if (!apply) return { summary: r.changeSet.summary ?? "", dryRun: plan };
       const d = decideApply(r.changeSet, r.label, {
         kind: "turn",
         trust: "personal",
@@ -1936,7 +1973,7 @@ const TOOLS: Tool[] = [
         run: done.run,
         created: done.created.length,
         updated: done.updated.length,
-        asks: done.asks,
+        asks: shut ? done.asks.length : done.asks,
       };
     },
   },

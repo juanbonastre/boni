@@ -78,6 +78,7 @@ async function open(o: {
   } as unknown as ClientSettings;
   const nothing = new Proxy({}, { get: () => () => undefined });
   const server = { write: o.write ?? (() => null) };
+  const device = { room: true, listen: (_e: unknown): void => undefined };
   const host = {
     transport: {
       request: async (method: string, path: string, body?: unknown) => {
@@ -101,9 +102,11 @@ async function open(o: {
       remove: async (n: string) => void files.delete(n),
     },
     keepUnsent: (text: string) => {
+      if (!device.room) return false;
       if (shell) shell.keep(text);
       else if (text === "[]") files.delete("unsent.json");
       else files.set("unsent.json", text);
+      return true;
     },
     getSettings: async () => settings,
     login: async (form: { user: string }) => {
@@ -114,7 +117,10 @@ async function open(o: {
       settings = { ...settings, user: "", hasToken: false };
       return settings;
     },
-    onEvent: () => () => undefined,
+    onEvent: (listen: (e: unknown) => void) => {
+      device.listen = listen;
+      return () => undefined;
+    },
     desktop: shell ? nothing : null,
     phone: null,
     live: true,
@@ -123,6 +129,8 @@ async function open(o: {
   return {
     asked,
     server,
+    /** What the device does: whether it has room, and what it tells the page. */
+    device: device,
     kept: () => JSON.parse(read("unsent.json") ?? "[]") as KeptWrite[],
     cells: () => JSON.parse(files.get("held-cells.json") ?? "[]") as { typed: unknown }[],
   };
@@ -406,6 +414,10 @@ describe("a note's text with answers late or lost (task 248)", () => {
         await new Promise((ok) => setTimeout(ok));
         return got;
       },
+      changes: async (): Promise<Answer> => ({
+        status: 200,
+        body: { version: now.version, types: {} },
+      }),
     };
     const elsewhere = (text: string) => {
       now.text = text;
@@ -415,8 +427,7 @@ describe("a note's text with answers late or lost (task 248)", () => {
       write: take,
       other: (w) => {
         if (w.path === "api/data/rows/r_01") return read.row();
-        if (w.path.startsWith("api/data/changes"))
-          return { status: 200, body: { version: now.version, types: {} } };
+        if (w.path.startsWith("api/data/changes")) return read.changes();
         return undefined;
       },
     });
@@ -484,6 +495,78 @@ describe("a note's text with answers late or lost (task 248)", () => {
     expect(row).toHaveBeenCalledTimes(1);
     late(null);
     await vi.waitFor(() => expect(texts()).toEqual(["Uno, aquí.", "De fuera."]));
+  });
+
+  it("what is typed while the same note is opened again stays, there and on the screen (task 267)", async () => {
+    const { app, has, take } = await note("Uno.");
+    let answer: () => void = () => undefined;
+    app.server.write = (w) => new Promise<Answer>((ok) => (answer = () => ok(take(w))));
+    void type("Uno.", "Dos.");
+    const again = boni.openRow(LIBRO, "r_01");
+    app.server.write = take;
+    // Its text is still on its way: the note is there, and he goes on.
+    boni.setPageBlocks([
+      ...(state().rowDoc?.spec.blocks ?? []),
+      { id: "nuevo9", type: "text" as const, text: "Tres." },
+    ]);
+    answer();
+    await again;
+    expect(texts()).toEqual(["Uno.", "Dos.", "Tres."]);
+    await type("Uno.", "Dos.", "Tres.", "Cuatro.");
+    expect(has()).toEqual(["Uno.", "Dos.", "Tres.", "Cuatro."]);
+  });
+
+  it("the open note is read again once the connection is back (task 267)", async () => {
+    const { app, elsewhere } = await note("Uno.");
+    elsewhere("Uno.\n\nDe fuera.");
+    app.device.listen({ type: "changed", what: "all" });
+    await vi.waitFor(() => expect(texts()).toEqual(["Uno.", "De fuera."]));
+  });
+
+  it("a change made between the lists read and their version said is asked for the next time (task 267)", async () => {
+    const { app, read, elsewhere } = await note("Uno.");
+    const { changes } = read;
+    let answer: () => void = () => undefined;
+    read.changes = () => new Promise<Answer>((ok) => (answer = () => ok(changes())));
+    const row = vi.spyOn(read, "row");
+    app.device.listen({ type: "changed", what: "all" });
+    await vi.waitFor(() => expect(row).toHaveBeenCalled());
+    await new Promise((ok) => setTimeout(ok, 20));
+    elsewhere("Uno.\n\nDe fuera.");
+    read.changes = changes;
+    answer();
+    await new Promise((ok) => setTimeout(ok));
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(texts()).toEqual(["Uno.", "De fuera."]));
+  });
+
+  it("a server that takes a text and does not answer: it is on the device before the app can be killed (task 267)", async () => {
+    const { app } = await note("Uno.");
+    vi.useFakeTimers();
+    app.server.write = () => new Promise<Answer>(() => undefined);
+    void type("Uno.", "Dos.");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(app.kept()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(app.kept()).toMatchObject([{ path: ROW, body: "Uno.\n\nDos.\n" }]);
+  });
+
+  it("a browser with no room for what waits says so, once, and never that it is kept (task 267)", async () => {
+    const { app } = await note("Uno.");
+    app.server.write = () => null;
+    app.device.room = false;
+    await type("Uno.", "Dos.");
+    expect(toast()).toBe(state().t("save.noRoom"));
+    boni.useStore.setState({ toast: null });
+    await type("Uno.", "Dos.", "Tres.");
+    expect(toast()).toBeNull();
+    // A server that is there and fails, and one that answers late, with the list empty since.
+    app.server.write = () => ({ status: 500, body: { error: "x" } });
+    await type("Uno.", "Dos.", "Tres.", "¿Qué?");
+    expect(toast()).toBeNull();
+    app.device.room = true;
+    await type("Uno.", "Dos.", "Tres.", "Cuatro.");
+    expect(app.kept()).toMatchObject([{ body: "Uno.\n\nDos.\n\nTres.\n\nCuatro.\n" }]);
   });
 
   it("a refusal that comes after a newer text was taken joins nothing", async () => {

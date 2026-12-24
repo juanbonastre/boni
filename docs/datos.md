@@ -683,14 +683,24 @@ extensión. Para un asistente conectado, lo que ven los modelos es el suyo.
 - En Privacidad sale todo lo que una automatización alcanza: sus pasos, lo que la inicia (un cambio, un correo), lo que
   trae «Incluir relacionadas» y las cifras de la página en la que contesta.
 - La automatización de un paquete instalado (AU-145) es una más: sale en la lista desde que se instala, aún sin publicar, y
-  conserva su nivel si el paquete se quita y se trae de vuelta. Instalado de nuevo, es otra, sin nivel puesto.
+  conserva su nivel si el paquete se quita y se trae de vuelta. Instalado de nuevo, es otra, sin nivel puesto. La copia que
+  hace «Duplicar» nace con los niveles de la original: no es un modo de saltárselos.
+- «Acción de Boni» y «Función» llegan a lo que llega su automatización, y a lo que llegan quienes la llaman o la prueban. Lo
+  que es de todas las colecciones a la vez (la Bandeja, las ejecuciones, de dónde viene un registro) no lo hace quien tiene
+  algún nivel puesto: nada dice de cuál es cada parte. En la lista de Privacidad, una acción que solo sabe su registro al
+  ejecutarse, o una búsqueda sin colección, sale en todas.
+- Volver a ejecutar una automatización que inició un cambio o un correo, o probarla con uno, no le da esa fila si ya no puede
+  leerla: contesta que ya no está.
 - Un asistente deshace lo que hizo solo mientras su nivel le dejaría hacerlo.
 - La lista contesta aunque los modelos de Boni estén apagados: un asistente conectado no los usa.
 - Lo que cambia para quien no tiene ningún nivel puesto, y cierra algo: la Bandeja que ve un asistente ya no lleva las
   propuestas sobre un registro que una regla cierra a los modelos. Y al reescribir un texto, un modelo ya no estropea
   las imágenes de las líneas que deja igual; las que añade o cambia siguen quedando en texto (P17).
-- Sin cambiar, porque cada modelo ve lo mismo que veía: en una colección que **los modelos** solo saben que existe, una
-  búsqueda o un filtro aún dicen qué registros casan, sin su contenido. Está en la cola.
+- Una colección que no existe para un asistente («nada», o «No la ve» para los modelos) se le contesta como una que no hay, en
+  todas las herramientas, y las que cuentan qué automatizaciones y extensiones hay no la nombran. Queda una excepción: el
+  nombre de una colección se usa una vez, así que renombrar otra con el suyo contesta que está cogido.
+- Sin cambiar: en una colección que **los modelos** solo saben que existe, una búsqueda o un filtro del asistente de Boni aún
+  dicen qué registros casan, sin su contenido. Está en la cola. A un asistente conectado ya no se le dice.
 - La exportación lleva los niveles, y al volver a importarla no cambian uno ya elegido.
 
 **Cuando falla (D4):**

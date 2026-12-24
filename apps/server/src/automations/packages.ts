@@ -10,6 +10,8 @@
  * - **His collections are used, not changed.** A collection of the package is his own when he has one with that name
  *   and the columns and options the package uses, unless he prefers a new one; else a new one is made, with a free
  *   name. No column of his is added, renamed or removed. What cites it is rewritten to the names and ids it has here.
+ * - **It reaches only what it says.** A file whose parts name a collection or an automation that is not in it is refused
+ *   (`parsePackage`): with a name or an id he has, it would work on his without a word.
  * - **What he saw is what is made.** The preview says what it will do and signs it (`seen`): if his data changed since, or
  *   the package was installed meanwhile by an answer that was lost, installing is refused as `stale` and he looks again.
  * - **What it brings came from outside.** The texts of its pages and its collections' descriptions are labelled so and
@@ -22,12 +24,14 @@ import {
   type Automation,
   type AutomationPackage,
   abilities,
+  BONI_ACTION_TYPE,
   type CollectionThere,
   canonical,
   FUNCTION_LIMITS,
   type FunctionDoc,
   functionNamesIn,
   functionProblems,
+  functionsThere,
   lowerYes,
   type PackageCollection,
   type PackageField,
@@ -50,7 +54,7 @@ import {
   type TypeDef,
 } from "@boni/entities";
 import type { AutomationPackageRow, OpMeta, UserStore } from "@boni/store";
-import type { PageSpec } from "@boni/views";
+import { buttonDoes, type PageSpec } from "@boni/views";
 import { deleteCollection, restoreCollection, userTypes } from "../data.ts";
 import {
   createPage,
@@ -103,6 +107,14 @@ export interface AutomationPlan {
   steps: number;
   /** What it could do once he publishes it, by the names his collections will have. */
   can: (Omit<Ability, "steps"> & { name: string })[];
+  /** It has an «Acción de Boni», which `can` does not read. */
+  boni?: true;
+}
+export interface PagePlan {
+  title: string;
+  icon: string;
+  /** What its buttons change when he presses them, which nothing asks him to publish. */
+  can: { collection: string; name: string; action: "create" | "update" | "remove" }[];
 }
 export interface PackagePlan {
   name: string;
@@ -110,7 +122,7 @@ export interface PackagePlan {
   collections: CollectionPlan[];
   /** `same`: his is the same one, and it is the one called; else a new one, called `as`. */
   functions: { name: string; as: string; same: boolean }[];
-  pages: { title: string; icon: string }[];
+  pages: PagePlan[];
   automations: AutomationPlan[];
   /** When this very package was installed before and is still here (the last time): installing makes it all again. */
   before: number | null;
@@ -192,6 +204,13 @@ function mineFor(
   return { type, ids, lacks };
 }
 
+/** What a button of a page may do to a collection's rows (`BUTTON_ACTIONS`), as `Ability` says it. */
+const BUTTON_CAN = [
+  ["entities.create", "create"],
+  ["entities.update", "update"],
+  ["entities.delete", "remove"],
+] as const;
+
 /** Everything installing would do, decided and not done. */
 interface Resolved {
   plan: PackagePlan;
@@ -247,8 +266,7 @@ function resolve(
   }
   const keyOf = new Map([...collections.values()].map((c) => [c.name, c.key]));
   const nameOf = new Map([...collections.values()].map((c) => [c.key, c.name]));
-  const others = new Map(userTypes(store).map((t) => [t.name, t.key]));
-  const collectionNamed = (name: string) => keyOf.get(name) ?? others.get(name);
+  const collectionNamed = (name: string) => keyOf.get(name);
 
   // Its functions as they would be here; his of the same name is called when it does the same, else its own has another.
   const library = libraryOf(store);
@@ -260,7 +278,7 @@ function resolve(
   const functions = new Map<string, string>();
   const keep: string[] = [];
   const does = (f: FunctionDoc) => canonical({ inputs: f.inputs, code: f.code });
-  for (const f of rewritten(pkg, { collections, functions, ids }).functions) {
+  for (const f of functionsThere(pkg, { collections, functions })) {
     const his = library.find((x) => x.name === f.name);
     if (his && does(his) === does(f)) {
       functions.set(f.name, f.name);
@@ -311,7 +329,22 @@ function resolve(
       const as = functions.get(f.name) ?? f.name;
       return { name: f.name, as, same: !keep.includes(as) };
     }),
-    pages: pkg.pages.map(({ title, icon }) => ({ title, icon })),
+    pages: here.pages.map((p): PagePlan => {
+      const can = [...collections.values()].flatMap(({ id, key, name }) =>
+        BUTTON_CAN.flatMap(([does, action]) =>
+          p.spec.blocks.some(
+            (b) =>
+              b.type === "action" &&
+              buttonDoes(b) === "action" &&
+              b.action === does &&
+              b.collection === id,
+          )
+            ? [{ collection: key, name, action }]
+            : [],
+        ),
+      );
+      return { title: p.title, icon: p.icon, can };
+    }),
     automations: here.automations.map((a): AutomationPlan => {
       const whole = withFunctions(a.doc, [...here.functions, ...library]);
       return {
@@ -323,6 +356,7 @@ function resolve(
           ...can,
           name: nameOf.get(can.collection) ?? can.collection,
         })),
+        ...(a.doc.steps.some((s) => s.type === BONI_ACTION_TYPE) ? { boni: true as const } : {}),
       };
     }),
     before: before[0] ?? null,
@@ -729,7 +763,12 @@ export function removePackage(
     const used = release(empty, (t) => named.has(t.id) || tiedTo(t));
     for (const t of full) stays.push({ what: "collection", name: t.name, why: "rows" });
     for (const t of used) stays.push({ what: "collection", name: t.name, why: "used" });
-    for (const t of empty) {
+    // One he put inside another goes before it, and comes back after it (`restorePackage`).
+    const deep = (t: TypeDef): number => {
+      const mother = types.find((x) => x.id === t.parent);
+      return mother ? 1 + deep(mother) : 0;
+    };
+    for (const t of [...empty].sort((x, y) => deep(y) - deep(x))) {
       deleteCollection(store, t.id, device);
       took.collections.push(t.id);
     }
@@ -751,7 +790,7 @@ export function restorePackage(
   const { took, ...rest } = kept;
   const device = hand.device ?? undefined;
   store.batch(() => {
-    for (const t of took.collections)
+    for (const t of [...took.collections].reverse())
       if (store.schema().types[t]?.archived) restoreCollection(store, t, device);
     const names = new Set(store.journal.savedFunctions().map((f) => f.name));
     for (const f of took.functions) {

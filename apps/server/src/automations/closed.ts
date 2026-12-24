@@ -5,6 +5,7 @@
  */
 import { closedNow, levelsNow } from "@boni/agent";
 import {
+  type AskRecord,
   type Automation,
   arrowAncestors,
   assistantTrigger,
@@ -131,9 +132,10 @@ const fromOthers = (a: Automation, records: Record<string, Pick<StepRecord, "out
  *
  * A row that is a record goes by that record. One a step made, and what a step added to a row on its way, say no record:
  * all the rows after a step that read something closed since are closed whole, and so are those of a step that adds
- * related rows, since nothing kept says which part of a row came from where.
+ * related rows, since nothing kept says which part of a row came from where. What a «Preguntar» offers goes the same way:
+ * the option he chooses is a value of the rows that follow, with its label.
  */
-export function closeKept<R extends Pick<StepRecord, "out">>(
+export function closeKept<R extends Pick<StepRecord, "out" | "ask">>(
   store: UserStore,
   a: Automation,
   records: Record<string, R>,
@@ -197,10 +199,22 @@ export function closeKept<R extends Pick<StepRecord, "out">>(
           rows.map((x) => (all || shut.get(x) || !x.origin ? close(x) : x)),
         ]),
       );
-      return [step, { ...r, out }];
+      return [step, { ...r, out, ...(r.ask ? { ask: closedAsk(r.ask) } : {}) }];
     }),
   );
 }
+
+/** A question that waits, with what it says and offers closed. */
+const closedAsk = (a: AskRecord): AskRecord => ({
+  ...a,
+  questions: a.questions.map((q) => ({
+    ...q,
+    label: closedLabel(q.label),
+    ...(q.options
+      ? { options: q.options.map((o) => ({ ...o, label: closedLabel(o.label) })) }
+      : {}),
+  })),
+});
 
 /**
  * Whether a run that ended worked with something the owner has closed to the models since: what it answered, and what

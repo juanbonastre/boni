@@ -7,6 +7,8 @@ import {
   AGENT_PARAMS,
   type Automation,
   abilities,
+  BONI_ACTION_TYPE,
+  BONI_PARAMS,
   BONI_TRIGGERS,
   chatPageOf,
   pageAbilitiesOf,
@@ -57,6 +59,59 @@ const CHOICES: Partial<Record<ActorKind, readonly Level[]>> = {
 const optionsOf = (kind: ActorKind, most: Level): Level[] =>
   (CHOICES[kind] ?? []).filter((l) => l !== most && reaches(most, l));
 
+/** The actions that change nothing, of those that name a collection or a record. */
+const READS: ReadonlySet<string> = new Set([
+  "entities.query",
+  "entities.get",
+  "entities.origin",
+  "entities.aggregate",
+  "entities.search",
+  "schema.describe",
+  "pages.figures",
+  "files.read",
+]);
+/** Which argument of an action says what it reaches: a collection, a record, a page or a function. */
+const NAMES: ReadonlySet<string> = new Set(["type", "parent", "id", "page", "funcion", "row"]);
+
+/**
+ * What an «Acción de Boni» reaches: the collections its arguments name, by themselves, by a record, by a page's figures or
+ * by what a function declares. One that comes from an expression may be any, and so may a search in no collection.
+ */
+function ofAction(store: UserStore, params: Record<string, unknown>): [string, Level][] {
+  const action = String(params[BONI_PARAMS.action] ?? "");
+  const rows = params[BONI_PARAMS.args];
+  const args = new Map(
+    (Array.isArray(rows) ? rows : []).map((r) => [String(r?.key), r?.value as unknown]),
+  );
+  const level: Level = READS.has(action) || action === "function.run" ? "read" : "propose";
+  const types = Object.values(store.schema().types).filter(listed);
+  const all = () => types.map((t): [string, Level] => [t.id, level]);
+  if (action === "entities.search" && !args.has("type")) return all();
+  return [...args].flatMap(([key, value]): [string, Level][] => {
+    if (!NAMES.has(key)) return [];
+    if (typeof value !== "string") return value === null || value === undefined ? [] : all();
+    if (key === "type" || key === "parent")
+      return types.filter((t) => t.key === value || t.id === value).map((t) => [t.id, level]);
+    if (key === "page")
+      return pageTypes(store, getPage(store, value)?.spec.blocks ?? []).map((id) => [id, "read"]);
+    if (key === "funcion") {
+      const [ext, name] = value.split("/");
+      const fn = installed(store)
+        .find((i) => i.manifest.id === ext)
+        ?.manifest.functions?.find((f) => f.name === name);
+      const idOf = (k: string) => types.filter((t) => t.key === k).map((t) => t.id);
+      return [
+        ...(fn?.reads ?? []).flatMap((r) => idOf(r.collection).map((id) => [id, "read"] as const)),
+        ...(fn?.writes ?? []).flatMap((w) =>
+          idOf(w.collection).map((id) => [id, "propose"] as const),
+        ),
+      ].map(([id, l]): [string, Level] => [id, l]);
+    }
+    const type = store.get(value, { body: false })?.entity.type;
+    return type ? [[type, level]] : [];
+  });
+}
+
 /**
  * The most an automation does in each collection, by its id, as its document says: what its steps read and write, what
  * starts it, what «Incluir relacionadas» brings and what the page it answers in shows it in figures.
@@ -80,6 +135,9 @@ export function declared(store: UserStore, a: Automation, mailType: string | nul
       for (const f of byKey.get(s.params.collection)?.fields ?? [])
         if (f.type === "relation" && !f.archived) put(f.relation?.target ?? null, "read");
   }
+  for (const s of a.steps)
+    if (s.type === BONI_ACTION_TYPE)
+      for (const [id, level] of ofAction(store, s.params)) put(id, level);
   const page = chatPageOf(a);
   if (
     page &&

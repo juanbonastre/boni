@@ -1502,7 +1502,7 @@ describe("two processes on one store", () => {
     const db = new DatabaseSync(path);
     db.exec("PRAGMA user_version = 1");
     db.close();
-    expect(() => openUserStore(path, { readOnly: true })).toThrow(/another version/);
+    expect(() => openUserStore(path, { readOnly: true })).toThrow(/earlier version/);
   });
 
   it("DT-36 · what a thread reads one thing after another is the store at one moment, its schema too, and the next time it is the store as it is then", () => {

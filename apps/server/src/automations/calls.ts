@@ -42,7 +42,7 @@ import {
   watchOf,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
-import type { AutomationRunRow, UserStore } from "@boni/store";
+import { type AutomationRunRow, reaches, type UserStore } from "@boni/store";
 import { takenFrom } from "../clashes.ts";
 import { isRowOf } from "./collections.ts";
 import { publishedOf } from "./published.ts";
@@ -59,6 +59,11 @@ export const firstOf = (run: string): string => run.split(".")[0] as string;
 
 /** An automation among the actors (DT-19). */
 export const actorOfAutomation = (id: string): string => `automation:${id}`;
+/** Whether these may read the record `id`, by what the owner lets them in its collection (DT-21); one not there, yes. */
+export function mayRead(store: UserStore, actors: readonly string[], id: string): boolean {
+  const type = store.typesOf([id]).get(id);
+  return !type || reaches(store.access.granted(actors, type), "read");
+}
 /** Those that called a run, the nearest first: it does no more than the least of them may (DT-21). */
 export function callersOfRun(store: UserStore, run: string): string[] {
   const out: string[] = [];

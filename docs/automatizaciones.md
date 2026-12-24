@@ -3417,7 +3417,19 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   por la ruta de siempre de las preguntas del chat, la ejecución sigue y el turno añade la pregunta con su respuesta
   y lo que la ejecución dijo después; una respuesta tardía es `run-expired`. Si la pregunta se contesta lejos de su tarjeta (en «Ejecuciones»), o la
   ejecución se cancela o caduca, el turno del chat deja de esperar y dice cómo acabó, con lo que la ejecución
-  respondió. Es del chat la ejecución que empezó en su «Mensaje de chat», no otra de la misma automatización: la que
+  respondió. **Eliminar la conversación** (tarea 267, 2026-12-24; `deletedChats.ts`) no cancela la ejecución, porque
+  borrar lo dicho no deshace nada: lo que preguntaba allí pasa a la Bandeja, y el aviso lo dice. Pasa sin notificación y
+  también si su «Por dónde» no tiene la Bandeja, porque no queda otro sitio donde se vea; lo que pregunte después va por su
+  «Por dónde», como fuera de un chat. «Un archivo» se sigue contestando solo en la conversación, y su tarjeta lo dice.
+  Restaurada, cada turno que esperaba sale como está su ejecución en ese momento; lo que contestó mientras tanto está en
+  «Ejecuciones». Si la pregunta sigue sin respuesta está en los dos sitios, y contestarla en uno la quita del otro.
+  Cuando falla (eliminar una conversación con una pregunta):
+  - **Límites**: ninguno nuevo; la pregunta espera hasta el día que ya tenía.
+  - **Errores**: si el servidor no la elimina, la conversación sigue en su sitio y nada pasa a la Bandeja.
+  - **Conflicto**: contestada antes en otro dispositivo, no pasa nada a la Bandeja; eliminada dos veces, hay una sola tarjeta.
+  - **Vacío**: sin ninguna pregunta, el aviso es el de siempre.
+  - **Móvil**: igual, con el aviso en varias líneas y «Deshacer» a la vista.
+  Es del chat la ejecución que empezó en su «Mensaje de chat», no otra de la misma automatización: la que
   se lanza a mano responde como fuera de un chat. Si el dispositivo no puede contestarla
   (una pregunta personal en uno compartido) no sale la tarjeta. «Preguntar» gana «Un número» y «Una fecha», también
   en la Bandeja, en «Ejecuciones» y en el panel de «Probar». «Se ve como» (Texto, Número, Lista, Tabla, Gráfica) lo
@@ -3590,6 +3602,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     Bandeja (AU-222); lo que propone, que espera en la Bandeja y el turno lo dice; o por qué no terminó. Si no contesta nada, el turno dice «Hecho.». Si
     espera una hora o a otra, dice «En espera: la respuesta saldrá aquí.», y al seguir sola la conversación abierta se lee
     otra vez. Lo que pregunta después de haber seguido sola sale también en la Bandeja, porque él puede no estar delante.
+    Eliminar la conversación no la cancela: su pregunta pasa a la Bandeja (AU-222).
   - **«Deshacer»** del turno, y corregir su mensaje, deshacen también lo que hizo la automatización, todo o nada (AU-18), y
     solo desde un dispositivo personal. Un
     plan no puede deshacerlo (`turns.undo` se niega si guardó, propone o espera): eso es de su mano.
@@ -3829,14 +3842,19 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   (AU-146), y el archivo se lleva lo que necesitan: las que llaman, las páginas donde muestran algo, las colecciones que
   nombran con sus columnas y opciones, y sus funciones. Se lleva el borrador, como «Duplicar». Nunca una fila, una
   ejecución, una prueba ni un dato fijado; el identificador de una fila escrito en un paso o en un bloque se quita. Lo
-  escrito en los pasos sí va, y la pantalla lo dice. Antes de guardar el archivo se ve su contenido, lo que no se incluye y
+  escrito en los pasos sí va, y la pantalla lo dice. Las pruebas de una función, y los remitentes y los correos de ejemplo
+  de una copia de «Leer correo», se quedan fuera y se nombran (tarea 268). Antes de guardar el archivo se ve su contenido, lo que no se incluye y
   lo que cambia.
   **Instalar** (`apps/server/src/automations/packages.ts`): primero se mira, y nada se hace. Se ve cada automatización con lo que podrá hacer,
   cada colección, página y función. Una colección suya con ese nombre se usa si tiene las columnas y opciones que el
   paquete usa, y no se le añade ni cambia nada; si no las tiene, o si él lo prefiere, se crea otra al lado con un nombre
   libre. Una función que hace lo mismo es la suya; otra del mismo nombre llega con otro. Lo que las cita se reescribe a
   los nombres e identificadores de aquí. Lo que vio va firmado (`seen`): si algo cambió entretanto no se instala y vuelve a
-  mirarlo, así que una respuesta perdida no instala dos veces. Se instala entero o nada, cada «Sí» llega bajado (AU-188) y
+  mirarlo, así que una respuesta perdida no instala dos veces. Un archivo solo llega a lo que dice (tarea 268): si un paso,
+  una función o una página suya nombra una colección o una automatización que no trae, se rechaza como dañado, porque ese
+  nombre podría ser el de una del dueño; las de los registros de Boni, que están en toda cuenta, sí las enseña una
+  página. Tampoco vale con nombres que esconden caracteres de control o dan la vuelta al texto, ni con listas anidadas sin fin. Antes
+  de aceptar se ve también qué cambian los botones de cada página y si una automatización usa una «Acción de Boni». Se instala entero o nada, cada «Sí» llega bajado (AU-188) y
   ninguna página que trae inicia una automatización sin su palabra (AU-116). Los textos del paquete llevan la etiqueta
   de fuera, y una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
   **Quitar** se lleva lo que trajo: las automatizaciones a «Eliminadas» y las páginas a la papelera, con lo que él les
@@ -3854,7 +3872,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   `automations-packages.spec.ts` (`e2e-boni` y, con el servidor de verdad y el archivo guardado por la app,
   `e2e-boni-desktop`).
   Cuando falla (AU-145):
-  - **Límites**: 3.000.000 de caracteres el archivo, 50 automatizaciones, 50 colecciones de 200 columnas y 500 opciones,
+  - **Límites**: 1.000.000 de caracteres el archivo (su código se lee varias veces mientras espera), 50 automatizaciones, 50 colecciones de 200 columnas y 500 opciones,
     50 funciones y 20 páginas (`PACKAGE_LIMITS`). Uno mayor se rechaza con el límite que pasa, y no se crea uno que no se
     podría instalar. Con «Funciones» llena (200) no se instala nada.
   - **Errores**: un archivo que no es un paquete, de una versión más nueva o dañado lo dice y ofrece elegir otro. Sin red o
@@ -3916,7 +3934,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     o con otro nombre, lo publicado sigue con su copia, y los borradores que la llaman o la tienen de herramienta quedan
     marcados y no se publican. «Eliminar» y «Descartar cambios» se deshacen, también lo escrito y sin guardar.
   - **Conflicto**: si cambió en otra ventana no se pisa: «Recargar» o «Sobrescribir». Un nombre que ya tiene otra se
-    rechaza. Lo que se publica mientras tanto lleva la función guardada en ese momento, y la pantalla dice cuál va atrás.
+    rechaza. Si una cambia, o se elimina, con «Publicar» abierto, no se publica: se dice cuál y la pantalla sale otra vez,
+    con lo que cambia (tarea 267; la app devuelve la huella de cada función que se le enseñó, como el `rev` del borrador).
   - **Vacío**: sin ninguna función, la pantalla dice «Sin funciones», con «Nueva función». Un valor vacío en una prueba es «nada». En «Buscar» del
     lienzo, una plantilla que no aparece dice «Nada con «…»», como un paso.
   - **Móvil**: ninguna de las dos se ofrece: allí las automatizaciones se miran y no se cambian (AU-74).

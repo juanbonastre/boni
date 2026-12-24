@@ -7,6 +7,8 @@
  *
  * What a package can never do is here too: `rewritten` lowers every «Sí» of its automations (AU-188) and takes its pages
  * the owner's word for what they start alone (AU-116). That nothing arrives published is the server's (packages.ts there).
+ * And a file is only what it says: `parsePackage` refuses one whose steps, functions or pages name a collection or an
+ * automation that is not in it, since that name could be one the owner has.
  *
  * Two kinds of id are told apart. One made by `newId` is the only one of its kind anywhere, so it is changed wherever it
  * is written; a column's or an option's may be a plain word («f_estado», «o_si») that two collections share, so it is
@@ -16,20 +18,28 @@ import {
   FIELD_TYPES,
   type FieldType,
   MAX_DESCRIPTION,
+  plainName,
   ROLES,
   type Roles,
   SENSITIVITY_ORDER,
   type Sensitivity,
-  sameName,
 } from "@boni/entities";
-import { type PageBlock, type PageSpec, pageErrors, pageWithoutWord } from "@boni/views";
+import {
+  type PageBlock,
+  type PageSpec,
+  pageErrors,
+  pageUsesOf,
+  pageWithoutWord,
+  SYS,
+} from "@boni/views";
 import { AGENT_PARAMS, agentSources, SAVED_TOOL } from "./agent.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { codeParts } from "./expression.ts";
 import { type Automation, DRAFT_MAX, FORMAT, parseAutomation, type Step } from "./format.ts";
-import { readCode, renameCollectionInCode, renameFunctionInCode } from "./javascript.ts";
+import { citedAs, readCode } from "./javascript.ts";
 import {
   type FunctionDoc,
+  functionReads,
   functionsNamed,
   parseFunctionDoc,
   withoutFunctions,
@@ -42,8 +52,8 @@ export const PACKAGE_FORMAT = 1;
 export const PACKAGE_MARK = "package";
 
 export const PACKAGE_LIMITS = {
-  /** Characters of the file. */
-  chars: 3_000_000,
+  /** Characters of the file: its code is read several times while he waits, and the server does nothing else. */
+  chars: 1_000_000,
   name: 80,
   about: 500,
   automations: 50,
@@ -53,6 +63,8 @@ export const PACKAGE_LIMITS = {
   options: 500,
   functions: 50,
   pages: 20,
+  /** Lists and objects one inside another: whatever reads a deeper one could run out of stack. */
+  depth: 100,
 } as const;
 
 export interface PackageField {
@@ -107,7 +119,7 @@ export interface AutomationPackage {
  */
 export type PackageProblem =
   | { why: "not" | "newer" }
-  | { why: "over"; limit: keyof typeof PACKAGE_LIMITS; max: number }
+  | { why: "over"; limit: Exclude<keyof typeof PACKAGE_LIMITS, "depth">; max: number }
   | { why: "broken"; where: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -115,11 +127,18 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const only = (v: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(v).every((k) => keys.includes(k));
 const isText = (v: unknown, max: number, empty = false): v is string =>
-  typeof v === "string" && v.length <= max && (empty || !!v.trim());
+  typeof v === "string" && v.length <= max && (empty || !!v.trim()) && !HIDDEN.test(v);
+/** What a name shown before he says yes cannot hold: controls, and what turns a text around so it reads as another. */
+const HIDDEN = /[^\P{Cc}\t\n\r]|[\u202a-\u202e\u2066-\u2069]/u;
 
 /** As packages/entities' ids and keys of a collection and of a column. */
 const ID = /^[a-z][a-z0-9_]{1,63}$/;
 const KEY = /^[a-z][a-z0-9_-]{0,39}$/;
+/** An id that every object of JavaScript has as a name («constructor», «__proto__») would find that, not what it names. */
+const isId = (v: unknown, shape: RegExp): v is string =>
+  typeof v === "string" && shape.test(v) && !(v in {});
+/** Boni's own records (`SYS`): a page may show them, and no collection of a file may pass for one. */
+const BONI_OWN = /^t_sys_/;
 /** An option's id: made by `newId`, or a word of a preset. */
 const OPTION = /^[\p{L}\p{N}_-]{1,80}$/u;
 const MADE = "[0-9a-hjkmnp-tv-z]{26}";
@@ -130,7 +149,7 @@ const MADE_IDS = new RegExp(`(?<![\\w-])[ae]_${MADE}(?![\\w-])`, "g");
 
 /** Whether no two names are the same for a person (`sameName`). */
 const distinctNames = (list: readonly { name: string }[]) =>
-  list.every((x, i) => !list.slice(0, i).some((y) => sameName(x.name, y.name)));
+  distinct(list.map((x) => plainName(x.name)));
 const distinct = (list: readonly string[]) => new Set(list).size === list.length;
 
 function fieldOf(v: unknown): PackageField | null {
@@ -139,8 +158,7 @@ function fieldOf(v: unknown): PackageField | null {
   const { id, key, name, type, options, relation, sensitivity } = v;
   const chooses = type === "select" || type === "multiselect";
   if (
-    typeof id !== "string" ||
-    !ID.test(id) ||
+    !isId(id, ID) ||
     typeof key !== "string" ||
     !KEY.test(key) ||
     !isText(name, 80) ||
@@ -157,7 +175,7 @@ function fieldOf(v: unknown): PackageField | null {
     out.options = [];
     for (const o of options as unknown[]) {
       if (!isObj(o) || !only(o, ["id", "name", "color"])) return null;
-      if (typeof o.id !== "string" || !OPTION.test(o.id) || !isText(o.name, 200)) return null;
+      if (!isId(o.id, OPTION) || !isText(o.name, 200)) return null;
       if (o.color !== undefined && !isText(o.color, 40)) return null;
       out.options.push({
         id: o.id,
@@ -181,8 +199,8 @@ function collectionOf(v: unknown): PackageCollection | null {
   if (!only(v, keys)) return null;
   const { id, key, name, icon, about, titleField, sensitivity, roles } = v;
   if (
-    typeof id !== "string" ||
-    !ID.test(id) ||
+    !isId(id, ID) ||
+    BONI_OWN.test(id) ||
     typeof key !== "string" ||
     !KEY.test(key) ||
     !isText(name, 80) ||
@@ -235,7 +253,9 @@ function automationOf(v: unknown): PackageAutomation | null {
     return null;
   }
   if (!AUTOMATION_ID.test(doc.id) || JSON.stringify(doc).length > DRAFT_MAX) return null;
+  if (doc.name && !isText(doc.name, doc.name.length, true)) return null;
   const steps = new Set(doc.steps.map((s) => s.id));
+  if (steps.size !== doc.steps.length) return null;
   if (!Array.isArray(v.places)) return null;
   const places: PackageAutomation["places"] = [];
   for (const p of v.places as unknown[]) {
@@ -253,7 +273,59 @@ function pageOf(v: unknown): PackagePage | null {
   const { id, title, icon, spec } = v;
   if (typeof id !== "string" || !PAGE_ID.test(id)) return null;
   if (!isText(title, 120, true) || !isText(icon, 40, true) || pageErrors(spec).length) return null;
+  // Only Boni's template pages say they are one.
+  if ((spec as PageSpec).template !== undefined) return null;
   return { id, title, icon, spec: spec as PageSpec };
+}
+
+/** Whether a value holds lists or objects deeper than `max`, looked at without going down into it. */
+function deeper(v: unknown, max: number): boolean {
+  let level: unknown[] = [v];
+  for (let n = 0; level.length; n++) {
+    if (n > max) return true;
+    const next: unknown[] = [];
+    for (const x of level)
+      if (typeof x === "object" && x !== null)
+        for (const y of Object.values(x)) if (typeof y === "object" && y !== null) next.push(y);
+    level = next;
+  }
+  return false;
+}
+
+/** The ids of the collections a block of a page shows or works on. */
+export function collectionIdsIn(b: PageBlock): string[] {
+  const { source, collection, view } = b as {
+    source?: string;
+    collection?: string;
+    view?: { also?: string[] };
+  };
+  return [source, collection, ...(view?.also ?? [])].filter((x) => x !== undefined);
+}
+/** Whether a page may show it although it is not in the file: Boni's own records, which every account has. */
+export const isBoniOwn = (collection: string): boolean =>
+  Object.values(SYS).some((x) => x.id === collection);
+
+/** Where a part names a collection or an automation that is not in the package; undefined when all it names is. */
+function strange(pkg: Omit<AutomationPackage, "boni" | "format">): string | undefined {
+  const keys = new Set(pkg.collections.map((c) => c.key));
+  const names = new Set(pkg.collections.map((c) => c.name));
+  const types = new Set(pkg.collections.map((c) => c.id));
+  const flows = new Set(pkg.automations.map((a) => a.doc.id));
+  const all = (list: Iterable<string>, has: (x: string) => boolean) => [...list].every(has);
+  const a = pkg.automations.findIndex(
+    ({ doc }) =>
+      !all(heldUnder(doc.steps, "automation"), (x) => flows.has(x)) ||
+      !doc.steps.every((s) => all(collectionKeysIn(s), (x) => keys.has(x))),
+  );
+  if (a >= 0) return `automations.${a}`;
+  const f = pkg.functions.findIndex((x) => !all(functionReads(x), (name) => names.has(name)));
+  if (f >= 0) return `functions.${f}`;
+  const p = pkg.pages.findIndex(
+    ({ spec }) =>
+      !pageUsesOf(spec).every((u) => flows.has(u.flow)) ||
+      !spec.blocks.every((b) => all(collectionIdsIn(b), (x) => types.has(x) || isBoniOwn(x))),
+  );
+  return p >= 0 ? `pages.${p}` : undefined;
 }
 
 /** A file's text as a package, or why it is not one. It judges no automation: its draft is read as any other. */
@@ -268,6 +340,7 @@ export function parsePackage(text: string): { pkg: AutomationPackage } | Package
   }
   if (!isObj(v) || v.boni !== PACKAGE_MARK || typeof v.format !== "number") return { why: "not" };
   if (v.format > PACKAGE_FORMAT) return { why: "newer" };
+  if (deeper(v, PACKAGE_LIMITS.depth)) return { why: "broken", where: "package" };
   const lists = ["automations", "collections", "functions", "pages"] as const;
   const broken = (where: string): PackageProblem => ({ why: "broken", where });
   if (!only(v, ["boni", "format", "name", "about", ...lists])) return broken("package");
@@ -322,18 +395,17 @@ export function parsePackage(text: string): { pkg: AutomationPackage } | Package
   if (!distinct(functions.map((f) => f.name))) return broken("functions");
   if (!distinct(pages.map((p) => p.id))) return broken("pages");
   if (!distinct(automations.map((a) => a.doc.id))) return broken("automations");
-  return {
-    pkg: {
-      boni: PACKAGE_MARK,
-      format: PACKAGE_FORMAT,
-      name: v.name.trim(),
-      about: v.about.trim(),
-      automations,
-      collections,
-      functions,
-      pages,
-    },
+  const parts = {
+    name: v.name.trim(),
+    about: v.about.trim(),
+    automations,
+    collections,
+    functions,
+    pages,
   };
+  const where = strange(parts);
+  if (where) return broken(where);
+  return { pkg: { boni: PACKAGE_MARK, format: PACKAGE_FORMAT, ...parts } };
 }
 
 // ---------------------------------------------------------------- what a part names
@@ -491,18 +563,40 @@ export function changedUnder<V>(v: V, key: string, to: (held: string) => string)
   return walk(v) as V;
 }
 
-/** Several names changed at once: through one nobody writes, so «A» made «B» is not made what «B» is made. */
-function renamedAll(
-  source: string,
-  names: readonly (readonly [from: string, to: string])[],
-  rename: (source: string, from: string, to: string) => string,
-): string {
-  const changed = names.filter(([from, to]) => from !== to);
-  const between = (i: number) => `\u0001${i}`;
-  let out = source;
-  for (const [i, [from]] of changed.entries()) out = rename(out, from, between(i));
-  for (const [i, [, to]] of changed.entries()) out = rename(out, between(i), to);
-  return out;
+/** The collections of a package that go somewhere, by the key they have in it. */
+const byKeyOf = (pkg: AutomationPackage, there: Pick<PackageThere, "collections">) =>
+  new Map(
+    pkg.collections.flatMap((c) => {
+      const to = there.collections.get(c.id);
+      return to ? [[c.key, { from: c, to }] as const] : [];
+    }),
+  );
+/** Code with the collections and the saved functions it cites by their names there. */
+function codeThere(
+  byKey: ReturnType<typeof byKeyOf>,
+  functions: PackageThere["functions"],
+): (source: string) => string {
+  const names = {
+    $col: new Map([...byKey.values()].map(({ from, to }) => [from.name, to.name])),
+    $fn: functions,
+  };
+  // A name may be written with an escape («$\u0063ol»), which only reading the code sees.
+  return (source) => (/\$col|\$fn|\\u/.test(source) ? citedAs(source, names) : source);
+}
+
+/** Its functions alone, as `rewritten` writes them: what says which of them the account has already. */
+export function functionsThere(
+  pkg: AutomationPackage,
+  there: Pick<PackageThere, "collections" | "functions">,
+): FunctionDoc[] {
+  const byKey = byKeyOf(pkg, there);
+  const inCode = codeThere(byKey, there.functions);
+  const ids = idsOf([...byKey.values()].map((x) => x.to));
+  return pkg.functions.map((f) => ({
+    ...f,
+    name: there.functions.get(f.name) ?? f.name,
+    code: swapped(inCode(f.code), ids),
+  }));
 }
 
 /** The package written for another account: what it names, by the names and ids there. Each «Sí» arrives as «Preguntar». */
@@ -510,26 +604,10 @@ export function rewritten(
   pkg: AutomationPackage,
   there: PackageThere,
 ): Pick<AutomationPackage, "automations" | "functions" | "pages"> {
-  const byKey = new Map(
-    pkg.collections.flatMap((c) => {
-      const to = there.collections.get(c.id);
-      return to ? [[c.key, { from: c, to }] as const] : [];
-    }),
-  );
+  const byKey = byKeyOf(pkg, there);
   const keys = new Map([...byKey].map(([key, { to }]) => [key, to.key]));
-  const names = [...byKey.values()].map(({ from, to }) => [from.name, to.name] as const);
-  /** Code with the collections and the saved functions it cites by their names there. */
-  const inCode = (source: string): string => {
-    let out = source;
-    if (out.includes("$col")) out = renamedAll(out, names, renameCollectionInCode);
-    if (out.includes("$fn")) out = renamedAll(out, [...there.functions], renameFunctionInCode);
-    return out;
-  };
-  const functions = pkg.functions.map((f) => ({
-    ...f,
-    name: there.functions.get(f.name) ?? f.name,
-    code: swapped(inCode(f.code), idsOf([...byKey.values()].map((x) => x.to))),
-  }));
+  const inCode = codeThere(byKey, there.functions);
+  const functions = functionsThere(pkg, there);
 
   const stepOf = (s: Step): Step => {
     const named = [...collectionKeysIn(s)].flatMap((k) => byKey.get(k)?.to ?? []);

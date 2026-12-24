@@ -50,7 +50,7 @@ const PLAN = {
         { collection: "pedido", name: "Pedidos", action: "update", how: "asks" },
       ],
     },
-    { name: "Avisar de uno", template: true, trigger: "manual", steps: 2, can: [] },
+    { name: "Avisar de uno", template: true, trigger: "manual", steps: 2, can: [], boni: true },
   ],
   collections: [
     {
@@ -74,7 +74,13 @@ const PLAN = {
     { name: "iva", as: "iva", same: true },
     { name: "suma", as: "suma2", same: false },
   ],
-  pages: [{ title: "Cierre", icon: "📦" }],
+  pages: [
+    {
+      title: "Cierre",
+      icon: "📦",
+      can: [{ collection: "pedido", name: "Pedidos", action: "create" }],
+    },
+  ],
 };
 /** «Avisar de uno», as an installed package keeps its template. */
 const TEMPLATE = {
@@ -160,6 +166,8 @@ test.describe("«Paquetes» (AU-145)", () => {
     await expect(row("Cerrar pedidos")).toContainText("Modifica filas en Pedidos · pregunta");
     // A template is no automation of his: said apart, without a word of publishing it.
     await expect(row("Avisar de uno")).toContainText("Disparado por el usuario · 2 pasos");
+    await expect(row("Avisar de uno")).toContainText("Usa una «Acción de Boni»");
+    await expect(row("📦 Cierre")).toContainText("Con un botón: Crea filas en Pedidos");
     await expect(w.locator("h4")).toHaveText([
       "Automatizaciones",
       "Plantillas",
@@ -261,6 +269,8 @@ test.describe("«Paquetes» (AU-145)", () => {
         { what: "rows", n: 2 },
         { what: "boni", name: "Leer correo" },
         { what: "column", name: "Autor", of: "Libros" },
+        { what: "tests", name: "iva" },
+        { what: "mail", name: "Leer correo (copia)" },
         { what: "template", name: "Libros por leer" },
       ],
     };
@@ -280,6 +290,10 @@ test.describe("«Paquetes» (AU-145)", () => {
     await expect(w).toContainText("2 filas tuyas elegidas");
     await expect(w).toContainText("«Leer correo»: viene con Boni");
     await expect(w).toContainText("La columna «Autor» de «Libros»");
+    await expect(w).toContainText("Las pruebas de «iva»");
+    await expect(w).toContainText(
+      "Los remitentes y los correos de ejemplo de «Leer correo (copia)»",
+    );
     await expect(w.locator("h4")).toHaveText(["No se incluye", "Cambios"]);
     await expect(w).toContainText("El archivo no lleva filas tuyas");
     await page.screenshot({ path: `${SHOTS}/paquetes-lleva.png`, animations: "disabled" });

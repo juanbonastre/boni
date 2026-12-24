@@ -5,7 +5,8 @@
  *
  * What stays behind is never silent (`left`): a row fixed in a step or a block, a block that shows one of his files, a
  * link to a page that does not go, Boni's own automations, a relation whose collection nothing else needs, and that a
- * collection was inside another. No row of his goes, nor a run, a test, a pinned output or a key; what is written in the
+ * collection was inside another, a function's tests, the senders and the mails of a copy of «Leer correo». No row of his
+ * goes, nor a run, a test, a pinned output or a key; what is written in the
  * steps does go (a text, an address), and the screen says so.
  */
 
@@ -13,13 +14,17 @@ import type { Trust } from "@boni/agent";
 import {
   type Automation,
   type AutomationPackage,
+  BONI_PARAMS,
   changedUnder,
+  collectionIdsIn,
   collectionKeysIn,
   collectionNamesIn,
   type FunctionDoc,
   functionNamesIn,
   functionReads,
   heldUnder,
+  isBoniOwn,
+  isBoniType,
   namedOf,
   PACKAGE_FORMAT,
   PACKAGE_MARK,
@@ -30,6 +35,7 @@ import {
   type PackageProblem,
   parseAutomation,
   parsePackage,
+  type Step,
   withoutIds,
 } from "@boni/automations";
 import { rolesOf, type TypeDef } from "@boni/entities";
@@ -63,6 +69,10 @@ export type LeftBehind =
   | { what: "column"; name: string; of: string }
   /** It was inside another collection: it goes on its own, with the columns it had from it. */
   | { what: "inside"; name: string; of: string }
+  /** The tests of a function: what he wrote in them may be his data. */
+  | { what: "tests"; name: string }
+  /** The senders of «Regla del remitente» and the mails of «Ejemplos», in a copy of «Leer correo». */
+  | { what: "mail"; name: string }
   /** Another one calls it, so it goes as an automation and not as a template. */
   | { what: "template"; name: string };
 
@@ -98,6 +108,20 @@ export function packable(store: UserStore): {
 const written = (text: string, word: string) =>
   new RegExp(`(?<![\\w-])${word.replace(/[^\w-]/g, "\\$&")}(?![\\w-])`).test(text);
 
+/** A step without a collection that is no more, whose name another account may have, nor what it holds of his mail. */
+function stepGoing(s: Step, live: ReadonlySet<string>): { step: Step; mail: boolean } {
+  const held = (k: string) =>
+    isBoniType(s.type) && (k === BONI_PARAMS.rules || k === BONI_PARAMS.examples);
+  const all = Object.entries(s.params);
+  const params = Object.fromEntries(all.filter(([k]) => !held(k)));
+  const step: Step = {
+    ...s,
+    params: changedUnder(params, "collection", (k) => (live.has(k) ? k : "")),
+    ...(s.connections ? { connections: s.connections.filter((c) => live.has(c.collection)) } : {}),
+  };
+  return { step, mail: all.some(([k, v]) => held(k) && Array.isArray(v) && v.length > 0) };
+}
+
 /** A block without what starts or feeds it from an automation that does not go; null when that is all it does. */
 function withoutFlows(b: PageBlock, goes: (flow: string) => boolean): PageBlock | null {
   const { onChange, feed, ...rest } = b as PageBlock & {
@@ -120,6 +144,7 @@ function pageGoing(
   spec: PageSpec,
   flows: ReadonlyMap<string, string>,
   kept: ReadonlySet<string>,
+  live: (type: string) => boolean,
 ): { spec: PageSpec; rows: number; blocks: number } {
   const goes = (flow: string) => flows.has(flow);
   /** With the automations it names by the ids they have in the file. */
@@ -128,7 +153,11 @@ function pageGoing(
   const blocks: PageBlock[] = [];
   for (const b of spec.blocks) {
     const own =
-      b.type === "chart" || (b.type === "action" && b.shortcut) ? null : withoutFlows(b, goes);
+      b.type === "chart" ||
+      (b.type === "action" && b.shortcut) ||
+      !collectionIdsIn(b).every((x) => live(x) || isBoniOwn(x))
+        ? null
+        : withoutFlows(b, goes);
     const { value, gone: n } = own ? withoutIds(renamed(own), kept) : { value: null, gone: 0 };
     // One that no longer makes sense without what it named (a file, a link to a page) stays behind whole.
     if (!value || (n > 0 && fits(value) > fits(own as PageBlock))) gone++;
@@ -277,6 +306,8 @@ export function exportPackage(
   const ids = new Map([...docs.keys()].map((id) => [id, automationId()]));
   const kept = new Set([...ids.values(), ...pages.keys()]);
   const templates = new Set(chosen.automations.flatMap((a) => (a.template ? [a.id] : [])));
+  const mine = userTypes(store);
+  const [liveKeys, liveIds] = [new Set(mine.map((t) => t.key)), new Set(mine.map((t) => t.id))];
   let gone = 0;
   const automations = [...docs].map(([id, doc]): PackageAutomation => {
     const steps = changedUnder(doc.steps, "automation", (x) => {
@@ -284,7 +315,12 @@ export function exportPackage(
       gone++;
       return "";
     });
-    const clean = withoutIds(steps, kept);
+    const made = steps.map((s) => stepGoing(s, liveKeys));
+    if (made.some((x) => x.mail)) left.push({ what: "mail", name: doc.name });
+    const clean = withoutIds(
+      made.map((x) => x.step),
+      kept,
+    );
     gone += clean.gone;
     const asTemplate = templates.has(id) && !called.has(id);
     if (templates.has(id) && !asTemplate) left.push({ what: "template", name: doc.name });
@@ -299,7 +335,7 @@ export function exportPackage(
     };
   });
   const goingPages = [...pages.values()].map((p): PackagePage => {
-    const made = pageGoing(p.spec, ids, kept);
+    const made = pageGoing(p.spec, ids, kept, (x) => liveIds.has(x));
     gone += made.rows;
     if (made.blocks) left.push({ what: "blocks", name: p.title, n: made.blocks });
     return { id: p.id, title: p.title, icon: p.icon, spec: made.spec };
@@ -308,8 +344,12 @@ export function exportPackage(
 
   // The functions their code calls, and the collections all of them name.
   const names = new Set(automations.flatMap((a) => [...functionNamesIn(a.doc)]));
-  const functions: FunctionDoc[] = libraryOf(store).filter((f) => names.has(f.name));
-  const types = new Map(userTypes(store).map((t) => [t.id, t]));
+  const functions = libraryOf(store).flatMap((f): FunctionDoc[] => {
+    if (!names.has(f.name)) return [];
+    if (f.tests.length) left.push({ what: "tests", name: f.name });
+    return [{ ...f, tests: [] }];
+  });
+  const types = new Map(mine.map((t) => [t.id, t]));
   const going = collectionsNamed(store, {
     automations: automations.map((a) => a.doc),
     functions,

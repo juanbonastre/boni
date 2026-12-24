@@ -124,6 +124,29 @@ describe("AU-147: «Funciones»", () => {
     expect(await runs(a)).toEqual({ total: 50 });
   });
 
+  it("AU-147 · AU-95 · one that changed, or was deleted, since «Publicar» was opened stops it and says which; looked at again, it is published", () => {
+    const kept = ok(keepFunction(store, { fn: vat() }, OWNER));
+    const a = made(CALL);
+    const shown = ok(publishView(store, a.id));
+    expect(Object.keys(shown.functions)).toEqual(["iva"]);
+    // What does not run of it (what it is for, its tests) is no change.
+    ok(keepFunction(store, { id: kept.id, rev: 1, fn: { ...vat(), about: "Otra" } }, OWNER));
+    expect(publishView(store, a.id)).toMatchObject({ functions: shown.functions });
+    ok(keepFunction(store, { id: kept.id, rev: 2, fn: vat("return 0;") }, OWNER));
+    const asked = { rev: shown.rev, functions: shown.functions };
+    const no = { refused: "function-changed", names: ["iva"] };
+    expect(publish(store, a.id, asked, OWNER)).toEqual(no);
+    ok(setFunctionDeleted(store, kept.id, true, OWNER));
+    expect(publish(store, a.id, asked, OWNER)).toEqual(no);
+    ok(setFunctionDeleted(store, kept.id, false, OWNER));
+    expect(versionOf(store, a.id, 1)).toEqual({ error: "not-found" });
+
+    const now = ok(publishView(store, a.id));
+    ok(publish(store, a.id, { rev: now.rev, functions: now.functions }, OWNER));
+    // An old version keeps its own, whatever «Funciones» has now.
+    expect(ok(publishView(store, a.id, 1)).functions).toEqual(now.functions);
+  });
+
   it("AU-147: the draft never holds a copy, whoever sends one, and changing a function makes its callers' tests old", async () => {
     const kept = ok(keepFunction(store, { fn: vat() }, OWNER));
     const a = made(CALL);

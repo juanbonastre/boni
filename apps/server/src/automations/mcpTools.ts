@@ -20,14 +20,14 @@ import { summaryOf } from "./runs.ts";
 import { isError, publishedOf, tryOnly } from "./service.ts";
 import { linksOf } from "./starts.ts";
 
-/** The collections that do not exist for who asks («nada»): what names one is not said (DT-22). */
+/** The collections that do not exist for who asks («nada», or «No la ve» for the models): what names one is not said (DT-22). */
 export function hidden(
   c: McpAutomationsCtx,
   /** The least that lets it be named. */
   need: Level = "know",
 ): { ids: ReadonlySet<string>; keys: ReadonlySet<string> } {
   const shut = Object.values(c.store.schema().types).filter(
-    (t) => !reaches(c.store.access.granted(c.as, t.id), need),
+    (t) => !reaches(c.store.access.level(c.as, t.id), need),
   );
   return { ids: new Set(shut.map((t) => t.id)), keys: new Set(shut.map((t) => t.key)) };
 }
@@ -168,10 +168,15 @@ export async function testForMcp(
 ) {
   const none = { ran: [], steps: [], asked: 0 };
   if (input.automation !== undefined) {
-    const p = proposalDoc(c.store, c.registry, {
-      automation: input.automation,
-      ...(input.id ? { id: input.id } : {}),
-    });
+    const p = proposalDoc(
+      c.store,
+      c.registry,
+      {
+        automation: input.automation,
+        ...(input.id ? { id: input.id } : {}),
+      },
+      c.as,
+    );
     if (!p.ok) return { state: "invalid", problems: p.problems, ...none };
     const r = await tryOnly(
       c.store,

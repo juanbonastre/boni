@@ -24,6 +24,7 @@ import type {
   Seen,
   UserStore,
 } from "@boni/store";
+import { kindOf, reaches } from "@boni/store";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
 import { closedSinceRead, historyNow } from "./closedSince.ts";
 import {
@@ -110,11 +111,13 @@ import {
   type InboxDecider,
   makeCaps,
   type Net,
+  NOT_LET,
   neutralize,
   type OriginReader,
   type ProposalWord,
   queryLabel,
   readStore,
+  readWhole,
   type StepWords,
   stepWords,
   type ToolDef,
@@ -601,8 +604,8 @@ export interface AgentOptions {
     origin: Origin;
     decision: Decision;
   }) => void;
-  /** What the steps that run an extension's function get (the server's, task 93). */
-  functions?: () => unknown;
+  /** What the steps that run an extension's function get (the server's, task 93), over the store the run reads. */
+  functions?: (store: UserStore, callers: readonly string[]) => unknown;
   /**
    * An automation's proposal as the server keeps it (AU-140, docs/automatizaciones.md): for a `flow_save` action
    * other than `flows.save`, the arguments to store (the document made, checked, its «Sí» lowered) or why it is
@@ -634,6 +637,10 @@ export interface AgentOptions {
       inFlow?: boolean;
       /** The conversation the run is a turn of (`turns.undo` takes back a turn of that one only). */
       conversation?: string;
+      /** The store as those the run is for have it, when it is not the owner's whole one. */
+      over?: UserStore;
+      /** The owner limited them: a service that cannot keep to `over` does not run. */
+      limited?: boolean;
     },
   ) => unknown;
   /**
@@ -822,6 +829,10 @@ interface RunState {
    * write, a notice, a proposal or a confirmation is kept in `would` instead of done, a question ends the run.
    */
   dry?: boolean;
+  /** A test a model asked for: it reads only the records the models read whole (`readWhole`). */
+  whole?: boolean;
+  /** The actors a step of an automation is for: it does no more than the owner lets every one of them (DT-21). */
+  as?: readonly string[];
   would?: Map<string, Would[]>;
   /** A rehearsal's dry pass (§3.4): each call it would make also keeps its card's rows (`Would.view`). */
   rehearsing?: boolean;
@@ -2242,6 +2253,7 @@ export class Agent {
     bind: Record<string, Val>,
     origin: Origin,
     flow: { id: string; version: number; by: string; input?: string } | null,
+    o: { whole?: boolean; as?: readonly string[] } = {},
   ): Promise<{ r: TurnResult; st: RunState }> {
     const run = randomUUID();
     this.o.store.journal.startRun({
@@ -2254,6 +2266,8 @@ export class Agent {
     });
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
     st.dry = true;
+    if (o.whole) st.whole = true;
+    if (o.as) st.as = o.as;
     st.would = new Map();
     st.flowRun = true;
     if (flow?.by === "user") st.litLabel = flowLabel(flow.id);
@@ -2348,6 +2362,7 @@ export class Agent {
     budget: Budget | undefined,
     flow: { id: string; version: number; input?: string; by?: string } | undefined,
     inFlow: boolean,
+    as?: readonly string[],
   ): Promise<{ r: TurnResult; st: RunState }> {
     const origin: Origin = { kind: "background", trust: "personal" };
     const run = randomUUID();
@@ -2362,6 +2377,7 @@ export class Agent {
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
     if (flow?.by === "user") st.litLabel = flowLabel(flow.id);
     if (inFlow) st.flowRun = true;
+    if (as) st.as = as;
     const v = validatePlan(plan, this.catalogView(origin, inFlow), "", Object.keys(bind));
     if (!v.ok) return { r: this.finish(st, "stopped", "plan-invalid"), st };
     for (const [k, val] of Object.entries(bind)) st.env.set(k, val);
@@ -2378,12 +2394,16 @@ export class Agent {
    * not started from it). With `test` («Probar», A-19, D-43) it runs dry: nothing changes, and what it would do is
    * its `would`. `bind` gives each argument by its name with its label; the answer is the step's value with the
    * label the tool or the reader gave it, or null when it stopped (`error`, a fixed code). Kept in the journal as
-   * any background run, with no flow: it is no run of a flow of before.
+   * any background run, with no flow: it is no run of a flow of before. `whole`: a test a model asked for, which reads
+   * only the records the models read whole (`readWhole`). `as`: the actors it is for, the automation, those that called
+   * it and the assistant that tries it: it reaches no more than the owner lets every one of them (DT-21).
    */
   async boniCall(
     plan: unknown,
     bind: Record<string, Val>,
     test: boolean,
+    whole = false,
+    as: readonly string[] = [],
   ): Promise<{
     status: TurnResult["status"];
     error: string | null;
@@ -2392,7 +2412,8 @@ export class Agent {
     would: Would[];
   }> {
     if (test) {
-      const d = await this.runDry(plan, bind, { kind: "background", trust: "personal" }, null);
+      const origin: Origin = { kind: "background", trust: "personal" };
+      const d = await this.runDry(plan, bind, origin, null, { whole, as });
       return {
         status: d.r.status,
         error: d.r.error,
@@ -2401,7 +2422,7 @@ export class Agent {
         would: d.st.would?.get("a") ?? [],
       };
     }
-    const { r, st } = await this.runBackground(plan, bind, undefined, undefined, true);
+    const { r, st } = await this.runBackground(plan, bind, undefined, undefined, true, as);
     return {
       status: r.status,
       error: r.error,
@@ -3241,6 +3262,10 @@ export class Agent {
     const d: Decision = decide(request, st.origin, st.counters, this.limits);
     this.o.onDecide?.({ run: st.id, step: step.id, request, origin: st.origin, decision: d });
     if (!tool) throw new Stop("P0-unregistered-tool");
+    if (!this.allowed(st, tool, args)) {
+      this.log(st, step, "call", "deny", null, { tool: tool.name, reason: NOT_LET });
+      throw new ToolError(NOT_LET);
+    }
     if (tool.effect === "flow_save" && d.kind !== "deny" && tool.name !== "flows.save") {
       // An automation is proposed only as the server makes it (AU-140): checked as «Publicar» checks it, every «Sí»
       // lowered, its models kept; what is stored is the server's document, never the model's words as they came.
@@ -3386,6 +3411,32 @@ export class Agent {
     }
   }
 
+  /**
+   * Whether the owner lets the actors a step is for (`st.as`) do this to the collections it names, by itself or by one
+   * of its records (DT-21): read them, or propose a change. One that is not there is the tool's to say.
+   */
+  private allowed(st: RunState, tool: ToolDef, args: Record<string, Val>): boolean {
+    const { access } = this.o.store;
+    const as = st.as ?? [];
+    if (!access.limited(as)) return true;
+    const need = tool.effect === "read" ? "read" : "propose";
+    const types = Object.values(this.o.store.schema().types);
+    const named = Object.entries(args).flatMap(([k, v]): string[] => {
+      const role = tool.args[k]?.role;
+      const x = plain(v);
+      const at = role === "definition" && x && typeof x === "object" && !Array.isArray(x);
+      const word = at ? x.collection : x;
+      if (typeof word !== "string") return [];
+      if (role === "entity") return [this.o.store.get(word)?.entity.type ?? []].flat();
+      if (role !== "type" && !at) return [];
+      return types.filter((t) => [t.id, t.key, typeName(t)].includes(word)).map((t) => t.id);
+    });
+    // One that does not exist for an assistant is not refused: the tool finds none, and saying no would tell it is there.
+    const unknown = (type: string) =>
+      as.some((a) => kindOf(a) === "assistant" && access.granted([a], type) === "none");
+    return named.every((type) => unknown(type) || reaches(access.granted(as, type), need));
+  }
+
   /** What a turn asks to run, checked: a flow of before runs as it did, unless it is an automation now. */
   private mayRun(
     tool: ToolDef,
@@ -3491,8 +3542,19 @@ export class Agent {
     const action = writes
       ? this.audit(st, { by: "agent", tool: tool.name, decision: "allow", result: null })
       : null;
+    const lent = this.o.store.access.as(st.as ?? []);
+    const store = st.whole ? readWhole(lent, this.now, this.o.tz) : lent;
+    // What waits in the Bandeja and where a record comes from are of every collection: not for one he limited, and
+    // nothing closed to the models for one that tries.
+    const facts = this.o.origin;
+    const limited = this.o.store.access.limited(st.as ?? []);
+    const origin = limited
+      ? undefined
+      : facts && st.whole
+        ? { ...facts, pending: () => facts.pending().filter((p) => !p.closed) }
+        : facts;
     const caps = makeCaps({
-      store: this.o.store,
+      store,
       run: st.id,
       ...(action !== null ? { action } : {}),
       ...(st.origin.device ? { device: st.origin.device } : {}),
@@ -3516,12 +3578,13 @@ export class Agent {
             dry: !!st.dry,
           }
         : {}),
-      ...(tool.functions ? { functions: this.o.functions?.() ?? null } : {}),
+      ...(tool.functions ? { functions: this.o.functions?.(store, st.as ?? []) ?? null } : {}),
       ...(tool.service
         ? {
             service:
               this.o.services?.(tool.service, {
                 run: st.id,
+                ...(store !== this.o.store ? { over: store, limited } : {}),
                 ...(action !== null ? { action } : {}),
                 ...(st.origin.device ? { device: st.origin.device } : {}),
                 // A flow's run or its «Probar» (trying a flow from inside one is refused: no loop).
@@ -3532,7 +3595,7 @@ export class Agent {
               }) ?? null,
           }
         : {}),
-      ...(tool.effect === "read" && this.o.origin ? { origin: this.o.origin } : {}),
+      ...(tool.effect === "read" && origin ? { origin } : {}),
       ...(tool.effect === "touch" ? { inbox: this.inboxDecider() } : {}),
     });
     const capFor = caps[tool.effect] as Caps[typeof tool.effect];

@@ -54,13 +54,20 @@ export interface PackagePlan {
     lacks?: string[];
   }[];
   functions: { name: string; as: string; same: boolean }[];
-  pages: { title: string; icon: string }[];
+  pages: {
+    title: string;
+    icon: string;
+    /** What its buttons change; a server of before does not say it. */
+    can?: { collection: string; name: string; action: "create" | "update" | "remove" }[];
+  }[];
   automations: {
     name: string;
     template: boolean;
     trigger: string | null;
     steps: number;
     can: (Omit<Ability, "steps"> & { name: string })[];
+    /** It has an «Acción de Boni». */
+    boni?: true;
   }[];
   /** When this very file was installed and is still here. */
   before: number | null;
@@ -71,7 +78,7 @@ export interface PackagePlan {
 export type LeftBehind =
   | { what: "rows"; n: number }
   | { what: "blocks"; name: string; n: number }
-  | { what: "boni" | "template"; name: string }
+  | { what: "boni" | "template" | "tests" | "mail"; name: string }
   | { what: "column" | "inside"; name: string; of: string };
 export interface PackageMade {
   text: string;

@@ -9,7 +9,6 @@ import {
   conversation,
   conversationByKey,
   createConversation,
-  deleteConversation,
   ensureSystemTypes,
   KIND_OF_ROLE,
   type LiveEvent,
@@ -17,10 +16,10 @@ import {
   listConversations,
   type ModelProvider,
   markCorrected,
+  NOT_LET,
   plain,
   ROLES,
   type Role,
-  restoreConversation,
   runnableNames,
   ToolError,
   type ToolRegistry,
@@ -68,6 +67,7 @@ import {
   chatTurn,
 } from "./automations/chatTurn.ts";
 import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
+import { deleteChat, restoreChat } from "./automations/deletedChats.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
 import {
   acceptedReader,
@@ -539,8 +539,9 @@ export class AgentHost {
           box: () => this.turnBox,
         }),
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
-        functions: () => ({
-          store: () => this.store(account),
+        functions: (store, callers) => ({
+          store: () => store,
+          callers,
           today: () => this.today(),
           ...(this.sandboxRun ? { run: this.sandboxRun } : {}),
         }),
@@ -630,9 +631,15 @@ export class AgentHost {
       device?: string;
       inFlow?: boolean;
       conversation?: string;
+      over?: UserStore;
+      limited?: boolean;
     },
   ): unknown {
-    const store = this.store(account);
+    // What reads the data goes over the store as those it is for have it; the rest works on the whole account, so it
+    // is not for one the owner limited (DT-21).
+    const reads = name === "pages" || name === "data" || name === "files";
+    if (run.limited && !reads) throw new ToolError(NOT_LET);
+    const store = (reads && run.over) || this.store(account);
     if (name === "pages" || name === "data")
       return {
         store,
@@ -1521,11 +1528,13 @@ async function serveConversations(
         return send(res, 404, { error: "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     }
-    case "DELETE /api/agent/conversations/:id":
-      if (!deleteConversation(store, id, who.device)) return send(res, 404, { error: "not-found" });
-      return send(res, 200, {});
+    case "DELETE /api/agent/conversations/:id": {
+      // What an automation asked in it goes to the Bandeja, and the app says so (`asks`).
+      const gone = deleteChat(store, id, who.device, Date.now());
+      return gone ? send(res, 200, gone) : send(res, 404, { error: "not-found" });
+    }
     case "POST /api/agent/conversations/:id/restore":
-      if (!restoreConversation(store, id, who.device))
+      if (!restoreChat(store, id, who.device, Date.now()))
         return send(res, 404, { error: purged(store, id) ? "purged" : "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     case "GET /api/agent/live/:id": {

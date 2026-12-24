@@ -45,6 +45,8 @@ const es = {
   "submit.queuedServer": "Pendiente de guardar",
   "submit.queuedOffline": "Sin conexión: se enviará al volver",
   "save.offline": "Sin conexión: lo escrito queda en este equipo y se guardará al volver la red",
+  "save.noRoom":
+    "Lo escrito no cabe en este navegador: no cierres esta pestaña hasta que se guarde",
   "limit.message": "{n} de {max} caracteres",
   "note.tooLong": "Sin guardar: {n} de {max} caracteres",
   "limit.cut": "Texto cortado: aquí caben {max} caracteres",
@@ -1795,6 +1797,7 @@ const es = {
   "auto.can.outside": "con datos de fuera",
   "auto.pub.done": "Publicada la versión {n}",
   "auto.pub.stale": "El borrador cambió en otro dispositivo",
+  "auto.pub.functionChanged": "Sin publicar: cambió en «Funciones» {names}",
   "auto.pub.blocked": "Publicación bloqueada: problemas marcados",
   "auto.run.off": "Apagada",
   "auto.run.byBoni": "La pone en marcha Boni: no se ejecuta a mano",
@@ -1892,6 +1895,10 @@ const es = {
   "auto.pack.left.blocks": "{n} bloques de «{name}»",
   "auto.pack.left.blocks.one": "1 bloque de «{name}»",
   "auto.pack.left.boni": "«{name}»: viene con Boni",
+  "auto.pack.left.tests": "Las pruebas de «{name}»",
+  "auto.pack.left.mail": "Los remitentes y los correos de ejemplo de «{name}»",
+  "auto.pack.button": "Con un botón: {does}",
+  "auto.pack.boniAction": "Usa una «Acción de Boni»: su paso dice cuál",
   "auto.pack.left.column":
     "La columna «{name}» de «{of}»: enlaza con una colección que no se incluye",
   "auto.pack.left.inside": "«{name}» deja de estar dentro de «{of}»",
@@ -4268,6 +4275,8 @@ const es = {
   "chats.unpin": "Dejar de fijar",
   "chats.pinned": "Fijadas",
   "chats.deleted": "Conversación en la papelera",
+  "chats.deletedAsks":
+    "Conversación en la papelera · Lo que pregunta su automatización está en la Bandeja",
   "chats.restored": "Conversación restaurada",
   "chats.when.today": "Hoy",
   "chats.when.yesterday": "Ayer",
@@ -4970,6 +4979,8 @@ const en: Record<Key, string> = {
   "submit.queuedOffline": "Offline: it will be sent once back",
   "save.offline":
     "Offline: what you write stays on this computer and is saved when the network is back",
+  "save.noRoom":
+    "What you write does not fit in this browser: keep this tab open until it is saved",
   "limit.message": "{n} of {max} characters",
   "note.tooLong": "Not saved: {n} of {max} characters",
   "limit.cut": "Text cut: {max} characters fit here",
@@ -6720,6 +6731,7 @@ const en: Record<Key, string> = {
   "auto.can.outside": "with outside data",
   "auto.pub.done": "Version {n} published",
   "auto.pub.stale": "The draft changed on another device",
+  "auto.pub.functionChanged": "Not published: {names} changed in «Functions»",
   "auto.pub.blocked": "Publishing blocked: problems marked",
   "auto.run.off": "Off",
   "auto.run.byBoni": "Boni starts it: it can't be run by hand",
@@ -6815,6 +6827,10 @@ const en: Record<Key, string> = {
   "auto.pack.left.blocks": "{n} blocks of “{name}”",
   "auto.pack.left.blocks.one": "1 block of “{name}”",
   "auto.pack.left.boni": "“{name}”: it comes with Boni",
+  "auto.pack.left.tests": "The tests of “{name}”",
+  "auto.pack.left.mail": "The senders and the sample mails of “{name}”",
+  "auto.pack.button": "With a button: {does}",
+  "auto.pack.boniAction": "Uses a “Boni action”: its step says which one",
   "auto.pack.left.column":
     "The column “{name}” of “{of}”: it links to a collection that is not included",
   "auto.pack.left.inside": "“{name}” is no longer inside “{of}”",
@@ -9190,6 +9206,7 @@ const en: Record<Key, string> = {
   "chats.unpin": "Unpin",
   "chats.pinned": "Pinned",
   "chats.deleted": "Conversation moved to the trash",
+  "chats.deletedAsks": "Conversation moved to the trash · What its automation asks is in the Inbox",
   "chats.restored": "Conversation restored",
   "chats.when.today": "Today",
   "chats.when.yesterday": "Yesterday",

@@ -78,6 +78,15 @@ export type Proposed =
   | { ok: true; automation: Automation; id: string | null; rev: number | null }
   | { ok: false; problems: string[] };
 
+/** The store with only the collections these actors know of: neither one closed to the models nor one at «nada». */
+const knownBy = (store: UserStore, as: readonly string[]): UserStore =>
+  Object.assign(Object.create(store) as UserStore, {
+    schema: () => ({
+      ...store.schema(),
+      types: readStore(store.access.as(as)).schema().types,
+    }),
+  });
+
 /**
  * A proposal's document, as it would be kept (AU-140, AU-144): made, its models kept, every «Sí» lowered and checked
  * as «Publicar» checks it. Nothing is written. A change starts from the owner's draft of now, whose `rev` it remembers.
@@ -86,7 +95,10 @@ export function proposalDoc(
   store: UserStore,
   registry: ToolRegistry,
   input: ProposalInput,
+  /** The assistant that writes it: a collection that is not there for it is told as one that does not exist (DT-22). */
+  as: readonly string[] = [],
 ): Proposed {
+  const known = as.length ? knownBy(store, as) : store;
   const id = typeof input.id === "string" && input.id ? input.id : null;
   const base = id ? open(store, id) : null;
   if (id && !base) return { ok: false, problems: ["automation:not-found"] };
@@ -137,14 +149,14 @@ export function proposalDoc(
   if (!a.name.trim() || a.name.length > NAME_MAX) return { ok: false, problems: ["name:bad-name"] };
   const safe = kept(a, base?.automation);
   const problems = [
-    ...publishChecks(safe, contextOf(store, safe.id, {})).blocks,
+    ...publishChecks(safe, contextOf(store, safe.id, {}, known)).blocks,
     ...blocking(safe, aiProblems(store, safe)),
   ].map((p) => `${p.step ?? "automation"}:${p.code}`);
   // A model names only the collections it may see (as `flows_propose` did, D-18): one kept from the models, or one
   // that does not exist, is not proposed.
-  const visible = new Set(Object.values(readStore(store).schema().types).map((t) => t.key));
-  const all = new Set(Object.values(store.schema().types).map((t) => t.key));
-  for (const x of abilities(safe, { collectionNamed: collectionNamed(store), outside: new Set() }))
+  const visible = new Set(Object.values(readStore(known).schema().types).map((t) => t.key));
+  const all = new Set(Object.values(known.schema().types).map((t) => t.key));
+  for (const x of abilities(safe, { collectionNamed: collectionNamed(known), outside: new Set() }))
     if (!visible.has(x.collection))
       problems.push(
         `${x.steps[0] ?? "automation"}:${all.has(x.collection) ? "closed-collection" : "unknown-collection"}`,
@@ -259,7 +271,7 @@ export async function proposeAutomation(
   input: ProposalInput,
   o: { run: string; now: number; label: Label; id: string; dry: DryHand },
 ): Promise<{ proposal: string; tried: Tried } | { problems: string[] }> {
-  const p = proposalDoc(store, registry, input);
+  const p = proposalDoc(store, registry, input, o.dry.as);
   if (!p.ok) return { problems: p.problems };
   const tool = registry.get(p.id ? "automations.edit" : "automations.create");
   if (!tool) return { problems: ["automations:not-available"] };

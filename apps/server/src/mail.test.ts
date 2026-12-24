@@ -5585,7 +5585,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       const seen = runView(a.store, MAIL_FLOW, first?.id ?? "");
       expect("run" in seen && seen.run.held).toBe("waiting");
       expect(
-        runsForMcp({ store: a.store } as never, { id: MAIL_FLOW })?.runs.map((r) => r.held),
+        runsForMcp({ store: a.store, as: [] } as never, { id: MAIL_FLOW })?.runs.map((r) => r.held),
       ).toEqual(["waiting", "waiting"]);
 
       // He answers one: the two are read, and what they were says that it is over.

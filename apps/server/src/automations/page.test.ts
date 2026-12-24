@@ -1128,6 +1128,68 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     expect(getPage(t.s, c.page.id)?.spec).toEqual(before);
   });
 
+  it("AU-222 · a page's chat deleted while its run waits: the question goes to the Bandeja and so does what it asks next; brought back, its turn says how the run ended", async () => {
+    const t = server();
+    const c = converted(t);
+    const doc = publishedOf(t.s, c.flow)?.automation as Automation;
+    const trigger = chatStep(doc);
+    const asks = ["¿Sigo?", "¿Seguro?"].map((question) => ({
+      id: newId("o").replace(/^o_/, "s_"),
+      name: question,
+      type: "ask",
+      params: { question, answer: "yesNo" },
+    }));
+    const [one, two] = asks as [(typeof asks)[number], (typeof asks)[number]];
+    const first = {
+      id: newId("o").replace(/^o_/, "s_"),
+      name: "Responder antes",
+      type: "reply",
+      params: { as: "text", text: "Voy a ello" },
+    };
+    const arrow = (from: string, to: string) => ({
+      from: { step: from, output: "main" },
+      to: { step: to, input: "main" },
+    });
+    republish(t, c.flow, {
+      ...doc,
+      steps: [...doc.steps, first, ...asks],
+      arrows: [
+        arrow(trigger.id, first.id),
+        arrow(first.id, one.id),
+        arrow(one.id, two.id),
+        ...doc.arrows.map((a) =>
+          a.from.step === trigger.id ? { from: { step: two.id, output: "main" }, to: a.to } : a,
+        ),
+      ],
+    } as Automation);
+    t.answers.plan = say("Visto", "2026-12");
+    const id = c.conversation;
+    const sent = await serve(t.host, "POST /api/agent/turn", {
+      body: { text: "va", conversation: id },
+    });
+    const run = turnOf(sent).run as string;
+    expect(turnOf(sent).status).toBe("waiting");
+    const card = (step: string) => t.s.journal.request(askCardId(run, step, 0));
+    expect(card(one.id)).toBeNull();
+    const gone = await serve(t.host, "DELETE /api/agent/conversations/:id", { id });
+    expect(gone.json).toEqual({ asks: 1 });
+    expect(card(one.id)?.status).toBe("pending");
+    answerAsk(t.s, askCardId(run, one.id, 0), { yes: true }, OWNER);
+    await settled(t.s);
+    expect(card(two.id)?.status).toBe("pending");
+    answerAsk(t.s, askCardId(run, two.id, 0), { yes: true }, OWNER);
+    await settled(t.s);
+    expect(t.s.journal.automationRun(run)?.state).toBe("done");
+    await serve(t.host, "POST /api/agent/conversations/:id/restore", { id, body: {} });
+    const got = await serve(t.host, "GET /api/agent/conversations/:id", { id });
+    expect((got.json.turns as TurnResult[]).find((x) => x.run === run)).toMatchObject({
+      status: "done",
+      error: null,
+      // What it had said before it waited is not lost.
+      replies: [{ data: { a: { value: "Voy a ello" } } }],
+    });
+  });
+
   it("AU-222 · a chat's run that waited and ended away from its card leaves its turn as it ended: answered in «Ejecuciones», what it answered; cancelled, stopped; past its limit, no longer waiting", async () => {
     const t = server();
     const c = converted(t);

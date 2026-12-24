@@ -5,9 +5,10 @@
  * lines, with what a block editor adds:
  * - a block changed on one side takes that side; added or removed on one side follows that side;
  * - changed on one side and removed on the other stays, changed (an edit is never lost to a deletion);
- * - its text changed on both: both texts stay, this window's in place and the server's as a new block right after
- *   (nothing is chosen for the owner); its settings (a to-do's box, a level, an indent, a place in a row) merge key by
- *   key, and on a key changed on both this window's wins;
+ * - its text changed on both: joined when they changed other lines of it (`joinedLines`); on the same ones both texts
+ *   stay, this window's in place and the server's as a new block right after (nothing is chosen for the owner); its
+ *   settings (a to-do's box, a level, an indent, a place in a row) merge key by key, and on a key changed on both this
+ *   window's wins;
  * - the order is this window's, unless only the server moved blocks; a block only one side has goes after the block
  *   it follows there. Blocks are a flat list (an indent is a setting), so there is no tree to reconcile;
  * - two pages the server takes make one it takes (it would refuse the merge for ever, and no block could say why): a
@@ -24,6 +25,7 @@ import {
   pageErrors,
   refOf,
   refTo,
+  textLimit,
 } from "@boni/views";
 
 export interface PageSide {
@@ -56,6 +58,49 @@ function mergeKeys<T extends Record<string, unknown>>(base: T, local: T, server:
     if (v !== undefined) out[k] = v;
   }
   return out as T;
+}
+
+/**
+ * A text changed on both sides, joined by its lines: null when they changed the same ones. What the assistant adds at
+ * the end of a note is one more line of its last paragraph, and with that paragraph being written here it stayed twice
+ * (task 267). Lines both added at the same place are this window's and then the server's, those they share once.
+ */
+export function joinedLines(base: string, local: string, server: string): string | null {
+  const from = base.split("\n");
+  /** The lines of the base a side changed, `[start, end)`, and what it has there. */
+  const change = (text: string) => {
+    const now = text.split("\n");
+    const most = Math.min(from.length, now.length);
+    let s = 0;
+    while (s < most && from[s] === now[s]) s++;
+    let e = 0;
+    while (e < most - s && from[from.length - 1 - e] === now[now.length - 1 - e]) e++;
+    return { start: s, end: from.length - e, lines: now.slice(s, now.length - e) };
+  };
+  const [l, s] = [change(local), change(server)];
+  if (l.start < s.end && s.start < l.end) return null;
+  const inside = (x: typeof l, y: typeof l) => y.start < x.start && x.start < y.end;
+  if (inside(l, s) || inside(s, l)) return null;
+  if (l.start === s.start && l.end === s.end) {
+    // Added by both in the same place: the lines they start and end with alike are there once.
+    const [a, b] = [l.lines, s.lines];
+    const most = Math.min(a.length, b.length);
+    let p = 0;
+    while (p < most && a[p] === b[p]) p++;
+    let q = 0;
+    while (q < most - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+    l.lines = a.slice(0, a.length - q);
+    s.lines = b.slice(p);
+  }
+  const last = l.start > s.start || (l.start === s.start && l.end > s.end) ? l : s;
+  const first = last === l ? s : l;
+  return [
+    ...from.slice(0, first.start),
+    ...first.lines,
+    ...from.slice(first.end, last.start),
+    ...last.lines,
+    ...from.slice(last.end),
+  ].join("\n");
 }
 
 /** Whether the blocks both sides kept are in another order than the base's. */
@@ -172,10 +217,17 @@ export function mergePages(
       else if (same(l, ref)) kept.set(id, s);
       else {
         const joined = mergeKeys(ref, l, s);
-        const mine = fits(joined, named) ? joined : l;
+        const lines =
+          typeof ref.text === "string" && typeof l.text === "string" && typeof s.text === "string"
+            ? joinedLines(ref.text, l.text, s.text)
+            : null;
+        // Too long for one block, the page would not be saved: both texts stay, each in its own.
+        const text = lines && lines.length > (textLimit(joined.type) ?? Infinity) ? null : lines;
+        const mine = fits(joined, named) ? { ...joined, ...(text === null ? {} : { text }) } : l;
         kept.set(id, mine);
         // Written there too, and not in the block as it stays.
-        if (typeof s.text === "string" && s.text !== ref.text && s.text !== mine.text)
+        const written = typeof s.text === "string" && s.text !== ref.text && s.text !== mine.text;
+        if (written && (mine === l || text === null))
           copies.set(id, { ...noPlace(s), id: newId() });
       }
     } else if (l) {
@@ -258,15 +310,33 @@ function hash(s: string): string {
 const fieldMark = (k: (typeof CARRIED)[number], v: unknown) =>
   `${k}:${hash(canon(typeof v === "string" ? v.trim() : v))}`;
 
+/** A block's mark in a save: what it held there. One the save no longer had: its id after a «-». */
+const blockMark = (b: PageBlock) => `b:${b.id}:${hash(canon(b))}`;
+const cutMark = (id: string) => `-:${id}`;
+/** The most blocks a save's mark names: a page changed whole is known by its field's mark alone. */
+const BLOCKS_MARKED = 200;
+
 /**
- * The mark of a save that left (task 209): each field it carried with a hash of its value. Kept with the page's
- * write until an answer says what became of it, so a refusal for being stale can tell what this window wrote and
- * the server took (its answer lost) from a change made elsewhere (`landed`).
+ * The mark of a save that left (task 209): each field it carried with a hash of its value and, made on `from`, each
+ * block it changed there (task 267). Kept with the page's write until an answer says what became of it, so a refusal
+ * for being stale can tell what this window wrote and the server took (its answer lost) from a change made elsewhere
+ * (`landed`).
  */
-export const pageMark = (patch: Carried): string =>
-  CARRIED.filter((k) => patch[k] !== undefined)
-    .map((k) => fieldMark(k, patch[k]))
-    .join(" ");
+export function pageMark(patch: Carried, from?: PageSpec): string {
+  const marks: string[] = CARRIED.filter((k) => patch[k] !== undefined).map((k) =>
+    fieldMark(k, patch[k]),
+  );
+  if (patch.spec && from) {
+    const had = new Map(from.blocks.map((b) => [b.id, b]));
+    const has = new Set(patch.spec.blocks.map((b) => b.id));
+    const blocks = [
+      ...patch.spec.blocks.filter((b) => !same(b, had.get(b.id))).map(blockMark),
+      ...from.blocks.filter((b) => !has.has(b.id)).map((b) => cutMark(b.id)),
+    ];
+    if (blocks.length <= BLOCKS_MARKED) marks.push(...blocks);
+  }
+  return marks.join(" ");
+}
 
 /**
  * What both sides started from, when the server's page `now` holds saves of this window whose answer was lost to a
@@ -274,11 +344,27 @@ export const pageMark = (patch: Carried): string =>
  * server has them, the rest as in `base`. Merged against `base` alone, that text would be there twice, as this
  * window's and as «the server's»; taken as a whole page of its own, what another device changed in the other fields
  * would be written over. The same as an HTTP client resending after a lost answer under `If-Match`: it asks whether
- * the current state is its own write before treating it as someone else's. A text of this window taken and then
- * changed elsewhere too is not told apart: that merge may show it twice, never loses one.
+ * the current state is its own write before treating it as someone else's. Of a page that another device changed
+ * since too, the same block by block (task 267): one that `now` has as it was sent is this window's, and one the save
+ * no longer had and is not there is no longer what both started from, so bringing it back here (Undo) keeps it.
  */
 export function landed(base: PageSide, now: PageSide, sent: readonly string[]): PageSide {
   const marks = new Set(sent.flatMap((m) => m.split(" ")));
   const took = CARRIED.filter((k) => marks.has(fieldMark(k, now[k])));
-  return { ...side(base), ...Object.fromEntries(took.map((k) => [k, now[k]])) };
+  const out = { ...side(base), ...Object.fromEntries(took.map((k) => [k, now[k]])) };
+  if (took.includes("spec") || !marks.size) return out;
+  const there = new Map(now.spec.blocks.map((b) => [b.id, b]));
+  const had = new Set(base.spec.blocks.map((b) => b.id));
+  const mine = (b: PageBlock | undefined): b is PageBlock => !!b && marks.has(blockMark(b));
+  const blocks = base.spec.blocks.flatMap((b) => {
+    const s = there.get(b.id);
+    if (!s) return marks.has(cutMark(b.id)) ? [] : [b];
+    return [mine(s) ? s : b];
+  });
+  now.spec.blocks.forEach((b, i) => {
+    if (had.has(b.id) || !mine(b)) return;
+    const before = now.spec.blocks.slice(0, i).findLast((x) => blocks.some((y) => y.id === x.id));
+    blocks.splice(before ? blocks.findIndex((x) => x.id === before.id) + 1 : 0, 0, b);
+  });
+  return { ...out, spec: { ...out.spec, blocks } };
 }

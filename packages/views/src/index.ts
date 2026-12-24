@@ -76,6 +76,7 @@ export {
   sortFrom,
   sortsOf,
   TEXT_BLOCKS,
+  textLimit,
   WIDTH_MAX,
   WIDTH_MIN,
   withoutRetired,

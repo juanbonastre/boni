@@ -4253,13 +4253,14 @@ export async function pinConversation(id: string, pinned: boolean) {
 export async function removeConversation(id: string) {
   const t = get().t;
   try {
-    await agent.deleteConversation(id);
+    const asks = await agent.deleteConversation(id);
+    if (asks) void loadInbox();
     set((s) => ({ conversations: (s.conversations ?? []).filter((x) => x.id !== id) }));
     // What waited to be sent to it is not sent to the trash: it is its draft again.
     unqueueOf(id);
     const open = get().conversationId === id;
     if (open) newConversation();
-    toast(t("chats.deleted"), {
+    toast(t(asks ? "chats.deletedAsks" : "chats.deleted"), {
       label: t("toast.undo"),
       run: () =>
         void broughtBack(agent.restoreConversation(id))
@@ -5029,12 +5030,20 @@ export async function loadPages(): Promise<PageInfo[] | null> {
  */
 async function startPages() {
   tellLanguage();
-  void learnVersion();
+  let read = false;
+  // Said after the lists came, it may count a change they do not have: they are read again the next time (task 267).
+  void learnVersion().then(() => {
+    if (read) listsMissed = true;
+  });
   void loadTree();
   void loadDataTypes();
   const before = get().view;
   const pages = await loadPages();
-  const v = get().view;
+  read = true;
+  // A row open since before the connection went, as it is now (task 267): nothing else asks for it.
+  const { view: v, side, row } = get();
+  if (v.kind === "row" && v.type && row?.id === v.id) void rowAgain(v.type, v.id);
+  if (side?.row) void rowAgain(side.type, side.id);
   if (v !== before) {
     // Asked again now that his page may be in: the list asked before it lacks it.
     void loadPages();
@@ -8482,8 +8491,12 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
   rowReads.set(id, n);
   const late = () => rowReads.get(id) !== n;
   try {
-    // What was typed in it a moment ago is on its way: read after it, never the text of before.
-    if (!known) await bodySends.get(id);
+    // What was typed in it a moment ago is on its way: read after it, never the text of before. Also what was typed
+    // while that was waited for (task 267): shown without it, the next change was made on it and took it out.
+    if (!known) {
+      if (bodiesPending.has(id)) void flushRowBody();
+      await bodySends.get(id);
+    }
     const got = known ?? (await agent.dataRow(id));
     if (late()) return;
     const long = get().longNotes[id];
@@ -9022,13 +9035,17 @@ function accountIs(user: string) {
   if (holdsCells) void heldKept().then((cells) => account === user && addHeld(cells));
 }
 
+/** The last list did not fit on the device (a browser with no room left, task 267), and whether that is said. */
+let noRoom = false;
+let noRoomSaid = false;
 /** The list on the device: at once where the host can (the desktop's main process, a browser's localStorage). */
 function keepUnsent() {
   if (!unsent.length && !others.length && !unsentKept) return;
   const list = forDevice();
   const text = JSON.stringify(list);
-  if (hostRef.keepUnsent) hostRef.keepUnsent(text);
-  else if (list.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
+  if (hostRef.keepUnsent) {
+    noRoom = hostRef.keepUnsent(text) === false;
+  } else if (list.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
   else void store.remove(UNSENT_FILE).catch(() => undefined);
   unsentKept = unsent.length + leftNotes.length > 0;
   keptAt = Date.now();
@@ -9165,11 +9182,15 @@ function keptLater(w: UnsentWrite, e: unknown, fresh: boolean) {
   keepUnsent();
   if (noSession(e)) return;
   // Without a connection it goes by itself once the server is there; one that failed can be asked again now.
-  if (!unreachable) {
+  if (noRoom) {
+    // Never «queda en este equipo»: closing the browser would lose it.
+    if (!unreachable || !noRoomSaid) toast(get().t("save.noRoom"));
+  } else if (!unreachable) {
     const there = e instanceof ApiError || e instanceof TimeoutError;
     if (there) saidNotSaved(get().t("save.offline"), w);
     else toast(get().t("save.offline"));
   }
+  noRoomSaid = noRoom;
   unreachable = true;
   if (e instanceof ApiError && !fresh) serverFailed(w);
 }
@@ -9350,6 +9371,8 @@ const put = (w: UnsentWrite): Promise<unknown> =>
     ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was)
     : Promise.resolve(null);
 
+/** With no answer after this long (ms), what was typed is on the device too, whatever becomes of the app. */
+const KEPT_AFTER = 2_000;
 /**
  * Sends a write of what was typed, kept in `unsent` until the server answers it. What goes is the page's or row's
  * whole kept write, `w` merged in: its answer takes the entry out, so a field kept from before goes with it. Without
@@ -9359,6 +9382,12 @@ const put = (w: UnsentWrite): Promise<unknown> =>
  */
 function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown> {
   const sending = sendNow(w, fresh, merge);
+  // A server that takes the request and does not answer: the app may be killed before it is given up (task 267).
+  const late = setTimeout(() => {
+    if (unsent.some((x) => x.path === w.path)) keepUnsent();
+  }, KEPT_AFTER);
+  const answered = () => clearTimeout(late);
+  void sending.then(answered, answered);
   if (w.kind === "row") {
     const all = rowSaves.get(w.id) ?? new Set();
     rowSaves.set(w.id, all);
@@ -10273,7 +10302,7 @@ async function rowAgain(type: string, id: string) {
   if (!open() || !got || !row) return;
   // Restored elsewhere: what was typed while it was in the trash goes, as when it is opened again.
   void backAgain(id);
-  if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id, got);
+  if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id);
   if (got.updated === row.updated || typingInCell()) return;
   const writing = bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
   // Read before a text of here got there: it is not what the server has now (task 248: the words just typed left the
@@ -10338,6 +10367,7 @@ function serverFailed(w: UnsentWrite) {
   failing.set(w.path, f);
   if (!say) return;
   const s = get();
+  if (noRoom) return saidNotSaved(s.t("save.noRoom"), w);
   const title =
     w.kind !== "row"
       ? s.pages?.find((p) => p.id === w.id)?.title ||

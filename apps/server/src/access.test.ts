@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Reached } from "./accessList.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { made, ok, START } from "./automations/run.test-util.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -204,6 +205,35 @@ describe("a connected assistant, at each level", () => {
     expect((await planes("otro")).notes).toBeGreaterThan(1);
     give("read");
     expect(await answers("lector")).toContain("Regar los lunes");
+  });
+
+  it("DT-22: at «sabe que existe» none of its records is told, by its id nor among the latest changes", async () => {
+    const e = plan();
+    expect((await mcp("recent_changes", {})).text).toContain(e.id);
+    give("know");
+    expect((await mcp("recent_changes", {})).text).not.toContain(e.id);
+    // As one that never was.
+    for (const tool of ["read", "origin"])
+      expect(await mcp(tool, { id: e.id })).toEqual(await mcp(tool, { id: "e_nadie" }));
+  });
+
+  it("DT-22: what the models do not see is not named by what lists automations and extensions either", async () => {
+    const find = { collection: "plan", action: "find" };
+    const uses = made(store, [START, ["Buscar", "collection", find]], { at: Date.now() });
+    ok(uses.publish(Date.now()));
+    const said = async () =>
+      (await mcp("automations_describe", {})).text + (await mcp("flows_describe", {})).text;
+    expect(await said()).toContain('"collection": "plan"');
+    for (const close of [
+      () => give("none"),
+      () => store.setAiAccess(PLAN, "restricted", "portatil"),
+    ]) {
+      close();
+      const all = await said();
+      expect(all).toContain(uses.id);
+      expect(all).not.toContain('"collection": "plan"');
+      give(null);
+    }
   });
 
   it("DT-20: with «lee» it changes nothing, and is told what it may do", async () => {

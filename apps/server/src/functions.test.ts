@@ -144,7 +144,7 @@ describe("what the owner lets an extension do", () => {
     expect((await called()).ok).toBe(true);
     let_("none", "movimiento", "mcp:lector");
     const by = { day: DAY, run: importa, callers: ["mcp:lector"] };
-    expect(await callFunction(store, ext(), "importar", by)).toMatchObject({ error: "closed" });
+    expect(await callFunction(store, ext(), "importar", by)).toMatchObject({ error: "missing" });
   });
 
   it("DT-21: what it gives back is not applied where it may only read, and nothing of it is written", async () => {

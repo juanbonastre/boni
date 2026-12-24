@@ -36,8 +36,8 @@ import {
   TRASH,
   ZONE,
 } from "./run.test-util.ts";
-import { runsOf, runView, settled, startRun } from "./runs.ts";
-import { testAutomation } from "./service.ts";
+import { retryRun, runsOf, runView, settled, startRun } from "./runs.ts";
+import { duplicateAutomation, testAutomation } from "./service.ts";
 
 const files = folder("permissions");
 afterAll(() => files.done());
@@ -267,6 +267,57 @@ describe("the less of what an automation declares and what the owner lets it", (
 });
 
 describe("the automations in Privacidad", () => {
+  it("DT-21: a run started again, or a mail tried, gives it no row of a collection he has closed to it since", async () => {
+    const s = store();
+    const a = on(
+      s,
+      ["Cambia", "change", { collection: "pedido", on: ["created"] }],
+      [
+        "Guardar",
+        "collection",
+        {
+          collection: "cliente",
+          action: "create",
+          fields: [{ field: "nombre", value: cite("$json.nota") }],
+          permission: "yes",
+        },
+      ],
+    );
+    const nota = s.schema().types[PEDIDO]?.fields.find((f) => f.key === "nota")?.id as string;
+    const look = async () => {
+      vi.setSystemTime(Date.now() + 1_000);
+      for (const going of lookAtChanges(s, { now: Date.now(), zone: ZONE })) await going;
+      await settled(s);
+    };
+    await look();
+    s.create(
+      PEDIDO,
+      { [nota]: { value: "secreto", label: HIS } },
+      { actor: "user", device: "d_portatil" },
+    );
+    for (let i = 0; i < 15; i++) await look();
+    expect(names(s)).toEqual(["Ana Ejemplo", "secreto"]);
+    const first = ok(runsOf(s, a.id, {})).runs[0]?.id as string;
+    let_(s, a.id, "know");
+    const hand = { device: "d_portatil", now: Date.now(), trust: "personal" as const, zone: ZONE };
+    expect(await retryRun(s, a.id, first, {}, hand)).toEqual({ refused: "no-row" });
+    expect(names(s)).toHaveLength(2);
+    let_(s, a.id, "read");
+    expect(await retryRun(s, a.id, first, {}, hand)).toMatchObject({ was: 1 });
+    await settled(s);
+    expect(names(s)).toHaveLength(3);
+  });
+
+  it("DT-21: a copy of one he limited is held to the same", async () => {
+    const s = store();
+    const a = on(s, START, CREATE("nuevo"));
+    let_(s, a.id, "read");
+    const hand = { device: "d_portatil", now: Date.now() };
+    const copy = ok(duplicateAutomation(s, a.id, "Otra", hand)).id;
+    expect(s.access.granted([`automation:${copy}`], PEDIDO)).toBe("read");
+    expect(s.access.granted([`automation:${copy}`], CLIENTE)).toBe("admin");
+  });
+
   it("DT-20: what starts it by a mail, what «Incluir relacionadas» brings and what its page shows are in the list too", () => {
     const s = openUserStore(join(files.dir, "declared.db"), { now: () => Date.now() });
     const fields = { nota: "text", dia: { type: "relation", to: "diario" } } as const;

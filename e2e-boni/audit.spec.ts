@@ -8,7 +8,7 @@ import {
   RUNS,
   RUNS_EXPLAINED,
 } from "./agent-scenarios.ts";
-import { openApp, openInTree, openLog, recorded, TEMPLATE } from "./fixtures.ts";
+import { fault, openApp, openInTree, openLog, recorded, TEMPLATE } from "./fixtures.ts";
 
 /** The run pages and the read-only audit, whose rows open what reached each actor and what it wrote. */
 const SHOTS = "e2e-boni/screenshots";
@@ -95,6 +95,21 @@ test("Auditoría: who did what on what; a row opens what reached it and what it 
   // Kinds of actor.
   await page.getByRole("radio", { name: "Modelos" }).click();
   expect((await requests(page, "GET api/data/audit/actions")).at(-1)).toContain("who=model%3A");
+});
+
+test("«Comprobar registro» that fails says so, and can be pressed again", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", { agent: AUDIT });
+  await toAudit(page);
+  await fault(page, { on: "GET api/data/audit/verify", status: 500, error: "disk" });
+  const check = page.getByRole("button", { name: "Comprobar registro" });
+  await check.click();
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(page.locator(".audit-chain")).toHaveCount(0);
+  await expect(check).toBeEnabled();
+  await fault(page, null);
+  await check.click();
+  await expect(page.locator(".audit-chain.ok")).toHaveText("Registro intacto");
 });
 
 test("Registro does not require audit access: the runs, as before", async ({ page }) => {

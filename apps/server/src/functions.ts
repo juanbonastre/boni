@@ -27,7 +27,7 @@ import {
   type FunctionSpec,
 } from "@boni/extensions";
 import type { RunRequest, RunResponse } from "@boni/sandbox";
-import { BODY, levelRank, reaches, type UserStore, type Writes } from "@boni/store";
+import { BODY, kindOf, levelRank, reaches, type UserStore, type Writes } from "@boni/store";
 import { codeHash, runInSandbox } from "./sandbox.ts";
 
 /** Calls the box: the server's client, or a stand-in in a test. */
@@ -36,7 +36,8 @@ export type Runner = (req: RunRequest) => Promise<RunResponse>;
 /** The rows a function read: id → its collection (key) and the version it was given. */
 export type Read = Map<string, { collection: string; version: number }>;
 
-type Failure = { ok: false; error: string; message: string };
+/** `label`: what the function had read when it failed, since its message may say it. */
+type Failure = { ok: false; error: string; message: string; label?: Label };
 
 const typeByKey = (store: UserStore, key: string): TypeDef | undefined =>
   Object.values(store.schema().types).find((t) => t.key === key && !t.archived && !t.system);
@@ -92,6 +93,10 @@ export function inputFor(
   for (const r of fn.reads) {
     const t = typeByKey(store, r.collection);
     if (!t)
+      return { ok: false, error: "missing", message: `no hay ninguna colección «${r.collection}»` };
+    // To an assistant that does not know of it, as one that is not there (DT-22).
+    const asks = actors.filter((a) => kindOf(a) === "assistant");
+    if (asks.length && store.access.level(asks, t.id) === "none")
       return { ok: false, error: "missing", message: `no hay ninguna colección «${r.collection}»` };
     // Restricted and private collections are not given to a function (only with the owner's permission, E5).
     if (!visible[t.id] || !reaches(store.access.granted(actors, t.id), "read"))
@@ -168,18 +173,20 @@ export async function callFunction(
     ...(fn.limits ? { limits: fn.limits } : {}),
     output: CHANGE_SET_SCHEMA,
   });
-  if (!res.ok) return { ok: false, error: res.error, message: res.message };
+  const from = derivedLabel(got.label, ext.id, fn.name);
+  if (!res.ok) return { ok: false, error: res.error, message: res.message, label: from };
   const errs = changeSetErrors(res.output, fn, got.read);
   if (errs.length)
     return {
       ok: false,
       error: "scope",
       message: `ha devuelto lo que no declaró: ${errs.slice(0, 5).join("; ")}`,
+      label: from,
     };
   return {
     ok: true,
     changeSet: res.output as ChangeSet,
-    label: derivedLabel(got.label, ext.id, fn.name),
+    label: from,
     read: got.read,
   };
 }

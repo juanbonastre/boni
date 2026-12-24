@@ -4181,8 +4181,11 @@ export class AgentApi {
     const b = await this.call("PUT", `chats/${encodeURIComponent(flow)}`, edit);
     return isObj(b) ? parsePageChat(b.chat) : null;
   }
-  deleteConversation = async (id: string) =>
-    void (await this.call("DELETE", `conversations/${encodeURIComponent(id)}`));
+  /** To the trash. How many questions of an automation that waits in it went to the Bandeja (AU-222). */
+  deleteConversation = async (id: string): Promise<number> => {
+    const b = await this.call("DELETE", `conversations/${encodeURIComponent(id)}`);
+    return isObj(b) && typeof b.asks === "number" ? b.asks : 0;
+  };
   /** Back from the trash, with its turns. */
   restoreConversation = async (id: string) =>
     void (await this.call("POST", `conversations/${encodeURIComponent(id)}/restore`, {}));

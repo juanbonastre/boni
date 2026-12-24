@@ -94,10 +94,10 @@ it("task 246 · with the device full, what a closed tab left stays where it is u
       throw new DOMException("full", "QuotaExceededError");
     },
   });
-  h.keepUnsent?.(left);
+  expect(h.keepUnsent?.(left)).toBe(false);
   expect(localStorage.getItem("boni:unsent:cerrada")).toBe(left);
   vi.unstubAllGlobals();
-  h.keepUnsent?.(left);
+  expect(h.keepUnsent?.(left)).toBe(true);
   expect(localStorage.getItem("boni:unsent:cerrada")).toBeNull();
   localStorage.clear();
 });

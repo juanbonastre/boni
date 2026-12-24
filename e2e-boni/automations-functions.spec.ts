@@ -369,6 +369,36 @@ test.describe("a saved function where it is called", () => {
     await expect(head(page)).toContainText("Con cambios");
   });
 
+  test("AU-147 · AU-96 · one saved elsewhere while «Publicar» is open is not published without a word: it says which, the screen is asked again, and then it goes", async ({
+    page,
+  }) => {
+    await open(page);
+    const other = (rev: number, code: string) =>
+      elsewhere(page, "PUT", "api/agent/automations/functions/n_01jiva", {
+        rev,
+        fn: { ...IVA, code },
+      });
+    await other(1, "return $json.importe * 0.1;");
+    await openCanvas(page, CALLS.name, 2);
+    await head(page).getByRole("button", { name: "Publicar", exact: true }).click();
+    const screen = page.getByRole("dialog", { name: "Publicar «Sumar el IVA»" });
+    const go = screen.getByRole("button", { name: "Publicar versión 2" });
+    await expect(go).toBeEnabled();
+    await other(2, "return 0;");
+    await go.click();
+    await expect(page.locator(".toast")).toContainText("Sin publicar: cambió en «Funciones» «iva»");
+    await expect(go).toBeEnabled();
+    await go.click();
+    await expect(page.locator(".toast")).toContainText("Publicada la versión 2");
+    const asked = (await sent(page, `POST api/agent/automations/${CALLS.id}/publish `)) as {
+      functions: Record<string, string>;
+    }[];
+    expect(asked.map((x) => JSON.parse(x.functions.iva ?? "{}").code)).toEqual([
+      "return $json.importe * 0.1;",
+      "return 0;",
+    ]);
+  });
+
   test("AU-58 AU-147 · an «Agente» takes one as a code tool, as it is and changed only in «Funciones»", async ({
     page,
   }) => {
