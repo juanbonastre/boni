@@ -657,7 +657,7 @@ palabras; el motor de políticas, que sigue juzgando lo que el permiso deja pasa
 escritura de un actor sin permiso venga de donde venga (`forbidden`). Para leer, el asistente recibe el almacén con sus
 niveles (`access.as`), y todo lo que ya preguntaba «¿puede verlo un modelo?» contesta por él: la búsqueda, una lista, el
 título de una fila relacionada, una suma. Una regla que abre una parte a los modelos no se la abre a quien él ha cerrado la
-colección.
+colección; a los demás asistentes esa colección les existe, aunque el resto de ella siga cerrado.
 
 **Varios a la vez.** Vale el menor (la regla de la intersección, la que recomiendan quienes han estudiado la delegación en
 agentes: [NHI Mgmt Group](https://nhimg.org/articles/delegated-access-for-ai-agents-why-the-intersection-rule-matters/),
