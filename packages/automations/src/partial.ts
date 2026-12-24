@@ -20,6 +20,7 @@
  */
 import { actionOf, inputsOf, isTrigger } from "./catalogue.ts";
 import { CODE_PARAMS, CODE_TYPE } from "./code.ts";
+import { agentFixed } from "./connections.ts";
 import {
   CannotRun,
   checkTriggerRow,
@@ -133,7 +134,9 @@ export function stepPrints(
             ? { ...(byIds(s.params, idOf) as object), [CODE_PARAMS.source]: sourceById(s, idOf) }
             : byIds(s.params, idOf),
         // Only when it has some: the print of every step kept before F14c stays the same.
-        ...(s.connections?.length ? { connections: s.connections } : {}),
+        ...(s.connections?.length
+          ? { connections: byIds(s.connections as unknown as ParamValue, idOf) }
+          : {}),
         settings,
         arrows,
         cited,
@@ -165,7 +168,8 @@ function topological(
 /** The names of the steps a step cites: in its simple citations and in its JavaScript (AU-163). */
 export function citedBy(step: Step): string[] {
   const names = new Set<string>();
-  for (const c of citationsIn(step.params)) if (c.step !== null) names.add(c.step);
+  for (const c of citationsIn([step.params, ...agentFixed(step).map(([, v]) => v)]))
+    if (c.step !== null) names.add(c.step);
   const js = javascriptOf(step);
   for (const source of js?.sources ?? [])
     for (const c of readCode(source, js?.kind === "code" ? "code" : "expression").steps)

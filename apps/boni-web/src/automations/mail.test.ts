@@ -73,10 +73,12 @@ const stepOf = (a: Automation, id: string) => a.steps.find((s) => s.id === id) a
 
 describe("«Leer correo»'s panels", () => {
   it("AU-253 · the trigger's panel says the cap the code holds, never a parameter to change", () => {
-    const words = capWords(t);
+    const words = capWords(t, true);
     for (const n of [MAIL_CAP.perDay, MAIL_CAP.perSender, MAIL_CAP.queue])
       expect(words).toContain(String(n));
     expect(words).toBe("150 llamadas al día · 20 por remitente · 500 en cola");
+    // Past the cap of one of his own, a mail does not wait: its panel says no queue.
+    expect(capWords(t, false)).toBe("150 llamadas al día · 20 por remitente");
   });
 
   it("AU-249 · a rule is born «No leer», «No leer» names no collection, and one row changed leaves the others the same objects", () => {

@@ -4,8 +4,8 @@
  * writing «No», «Preguntar» or «Sí» each on its own. In a «Código» «Leer» is always «Sí», with whether the code uses
  * each cell and what it uses without permission in red, with «Permitir» (which sets «Preguntar», never «Sí»). In an
  * «Agente» «Leer» is «No» or «Sí», a collection is connected from «Conectar» (never one no model may read, AU-166), and
- * each action not at «No» opens its own limits: «Solo estas filas», the fields (each «No lo escribe», «Lo decide la
- * IA» or «Fijo») and «Como mucho». The words come from automations/connections.ts and nothing here decides what the
+ * each action not at «No» opens its own limits: «Solo estas filas», the fields (each «No lo escribe», «Decidido por un
+ * modelo» with a line that says what it is for, «Expresión» or «Fijo») and «Como mucho». The words come from automations/connections.ts and nothing here decides what the
  * step may do.
  */
 import type {
@@ -42,7 +42,9 @@ export const cellValue = (c: WriteCell) => (c === false ? "no" : c);
 /** «No», «Preguntar», «Sí»: the last two are the words of «Colección»'s «Permiso», by its keys (AU-85, AU-187). */
 export const modeWord = (t: T, c: WriteCell) =>
   c === false ? t("auto.conn.mode.no") : t(`auto.choice.collection.permission.${c}`);
-const FILLS: readonly FieldFill[] = ["none", "ai", "fixed"];
+const FILLS: readonly FieldFill[] = ["none", "ai", "expr", "fixed"];
+/** What a field is for goes to the model in its schema: a line, not a text. */
+const LINE_MAX = 200;
 
 type FilterEditor = (
   fields: readonly ConditionField[],
@@ -64,7 +66,16 @@ export interface AgentConnections {
     field: string,
     fill: FieldFill,
   ) => void;
-  /** A field's fixed value, painted by its type as «los campos de una fila» paints one (AU-52, AU-80). */
+  /** What a field the AI decides is for (AU-52); empty, it has no line. */
+  setFieldLine: (
+    collection: string,
+    action: "create" | "update",
+    field: string,
+    line: string,
+  ) => void;
+  /** Its reads are its code's («Las hace este código», AU-51): the sentence says who reads. */
+  readsByCode: boolean;
+  /** A field's fixed value or expression, painted as «los campos de una fila» paints one (AU-52, AU-80). */
   fixedValue: (
     collection: string,
     action: "create" | "update",
@@ -309,7 +320,10 @@ export function ConnectionsTable({
         )}
         {rows.length > 0 && (
           <p className="auto-conn-sentence">
-            {connectionsSentence(t, connections, nameOf, step.type, locale)}
+            {connectionsSentence(t, connections, nameOf, step.type, locale, {
+              code: agent?.readsByCode ?? false,
+              fieldName: (key, field) => fieldsOf(key)?.find((f) => f.key === field)?.name ?? field,
+            })}
           </p>
         )}
       </div>
@@ -438,6 +452,7 @@ function RowsLimit({
       <span className="auto-param-name">{name}</span>
       <input
         type="number"
+        className="input"
         min={1}
         max={max}
         step={1}
@@ -481,7 +496,7 @@ function AgentLimits({
   const said = [
     ...limitsOf(t, connection, locale),
     ...(["create", "update", "remove"] as const).flatMap((a) =>
-      writeLimitsOf(t, connection, a, locale).map((w) => `${columnWord(t, a)} ${w}`),
+      writeLimitsOf(t, connection, a, locale, true).map((w) => `${columnWord(t, a)} ${w}`),
     ),
   ];
   const keys = fields.map((f) => f.key);
@@ -529,6 +544,7 @@ function AgentLimits({
                     <div key={f.key} className="auto-conn-write-field" data-field={f.key}>
                       <span className="auto-conn-write-field-name">{f.name}</span>
                       <select
+                        className="input"
                         aria-label={`${columnWord(t, a)} · ${f.name}`}
                         value={fills[f.key]}
                         data-boni-action="automations.edit"
@@ -542,7 +558,18 @@ function AgentLimits({
                           </option>
                         ))}
                       </select>
-                      {fills[f.key] === "fixed" &&
+                      {fills[f.key] === "ai" && (
+                        <input
+                          className="input auto-input auto-conn-line"
+                          aria-label={`${t("auto.conn.field.line")} · ${columnWord(t, a)} · ${f.name}`}
+                          placeholder={t("auto.conn.field.line")}
+                          maxLength={LINE_MAX}
+                          value={writeCell.lines?.[f.key] ?? ""}
+                          data-boni-action="automations.edit"
+                          onChange={(e) => agent.setFieldLine(key, a, f.key, e.target.value)}
+                        />
+                      )}
+                      {(fills[f.key] === "fixed" || fills[f.key] === "expr") &&
                         agent.fixedValue(key, a, f, writeCell.fixed?.[f.key])}
                     </div>
                   ));

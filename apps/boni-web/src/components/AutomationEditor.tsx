@@ -76,6 +76,7 @@ import { convertStep } from "./AutomationConversion.tsx";
 import { PublishScreen, RunScreen, SettingsScreen } from "./AutomationPublish.tsx";
 import { RunsPane, touchError } from "./AutomationRuns.tsx";
 import {
+  BoniOwnContext,
   type CellAim,
   CellAimContext,
   KeptContext,
@@ -857,47 +858,49 @@ export function AutomationPage({
           onToBoni={origin.boniLast !== null ? () => void toBoni() : null}
           tab={id ? tab : null}
         />
-        {error && typeof error !== "string" ? (
-          <LoadFailed failed={error} again={() => setAttempt((n) => n + 1)} />
-        ) : error ? (
-          <p className="form-error">{error}</p>
-        ) : !state ? (
-          <div className="page-loading" role="status" aria-busy="true" />
-        ) : tab === "runs" && state.id ? (
-          <RunsPane
-            id={state.id}
-            run={runs?.run}
-            places={state.places}
-            names={(step) => stepIn(t, state.draft, step)}
-            onEditor={(f) => {
-              apply(f);
-              showAutomation(state.id);
-            }}
-          />
-        ) : versions && state.id && !phone ? (
-          <VersionsPane
-            key={versions.shown}
-            id={state.id}
-            places={state.places}
-            onBack={() => setVersions(null)}
-            onRestore={(n, doc) => void openRestore(n, doc)}
-          />
-        ) : (
-          <section
-            className="auto-canvas"
-            aria-label={origin.boni ? ownName(t, state.draft.name, "auto") : state.draft.name}
-          >
-            <PhoneContext.Provider value={phone}>
-              <TesterContext.Provider value={tester}>
-                <KeptContext.Provider value={published?.names ?? null}>
-                  <CellAimContext.Provider value={aim}>
-                    <AutomationCanvas state={state} apply={apply} />
-                  </CellAimContext.Provider>
-                </KeptContext.Provider>
-              </TesterContext.Provider>
-            </PhoneContext.Provider>
-          </section>
-        )}
+        <BoniOwnContext.Provider value={origin.boni}>
+          {error && typeof error !== "string" ? (
+            <LoadFailed failed={error} again={() => setAttempt((n) => n + 1)} />
+          ) : error ? (
+            <p className="form-error">{error}</p>
+          ) : !state ? (
+            <div className="page-loading" role="status" aria-busy="true" />
+          ) : tab === "runs" && state.id ? (
+            <RunsPane
+              id={state.id}
+              run={runs?.run}
+              places={state.places}
+              names={(step) => stepIn(t, state.draft, step)}
+              onEditor={(f) => {
+                apply(f);
+                showAutomation(state.id);
+              }}
+            />
+          ) : versions && state.id && !phone ? (
+            <VersionsPane
+              key={versions.shown}
+              id={state.id}
+              places={state.places}
+              onBack={() => setVersions(null)}
+              onRestore={(n, doc) => void openRestore(n, doc)}
+            />
+          ) : (
+            <section
+              className="auto-canvas"
+              aria-label={origin.boni ? ownName(t, state.draft.name, "auto") : state.draft.name}
+            >
+              <PhoneContext.Provider value={phone}>
+                <TesterContext.Provider value={tester}>
+                  <KeptContext.Provider value={published?.names ?? null}>
+                    <CellAimContext.Provider value={aim}>
+                      <AutomationCanvas state={state} apply={apply} />
+                    </CellAimContext.Provider>
+                  </KeptContext.Provider>
+                </TesterContext.Provider>
+              </PhoneContext.Provider>
+            </section>
+          )}
+        </BoniOwnContext.Provider>
         {state && publishing && (
           <PublishScreen
             view={publishing.view}

@@ -1,7 +1,7 @@
 /**
  * The parts of a «Código» step's view (docs/automatizaciones.md AU-30, AU-31, AU-33, AU-35, AU-36): «Se ejecuta» with
- * its two modes, the editor (CodeEditor.tsx, loaded only when a «Código» opens), the notice that connects a
- * collection the code cites, what is wrong with the source as a whole, and «Consola» under the step's output. What
+ * its two modes, the editor (CodeEditor.tsx, loaded only when a «Código» or an «Agente»'s own code opens: AU-51,
+ * AU-58), the notice that connects a collection the code cites, what is wrong with the source as a whole, and «Consola» under the step's output. What
  * is marked and completed comes from the core (automations/code.ts, `completions`); nothing here decides it. The
  * code's own text (its console, an error's message) is painted as plain text (A-01).
  */
@@ -21,7 +21,7 @@ import { ChevronRight } from "lucide-react";
 import { lazy, Suspense, useMemo } from "react";
 import { codeCitation } from "../automations/cite.ts";
 import type { StepTest } from "../automations/client.ts";
-import { consoleOf, modeOf, sourceOf, sourceProblems } from "../automations/code.ts";
+import { codeSource, consoleOf, modeOf, type Source, sourceProblems } from "../automations/code.ts";
 import { wouldLines } from "../automations/connections.ts";
 import { DO, KEY, type SaidNames, said } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
@@ -33,47 +33,13 @@ const CodeEditor = lazy(() => import("./CodeEditor.tsx"));
 export function CodeParams({
   t,
   step,
-  draft,
-  context,
-  locale,
-  names,
-  readOnly,
   setMode,
-  setSource,
-  connect,
-  failure,
-}: {
-  t: T;
+  ...rest
+}: SourceBoxProps & {
   step: Step;
-  draft: Automation;
-  context: CodeContext;
-  locale: string;
-  names: SaidNames;
-  readOnly: boolean;
   setMode: (mode: (typeof CODE_MODES)[number]) => void;
-  setSource: (source: string) => void;
-  connect: (collection: string) => void;
-  /** How its last test failed in its code (AU-33): its line is marked, with the message as it is. */
-  failure?: CodeFailure;
 }) {
-  const source = sourceOf(step);
   const mode = modeOf(step);
-  const found = useMemo(() => sourceProblems(step, draft, context), [step, draft, context]);
-  const marks: CodeMark[] = useMemo(() => {
-    const out: CodeMark[] = found.marks.map((p) => ({
-      from: p.from,
-      to: p.to,
-      severity: p.severity,
-      message: said(t, "problem", p, locale, names),
-    }));
-    const line = failure?.detail?.line;
-    if (failure && typeof line === "number") {
-      const at = lineSpan(source, line);
-      if (at)
-        out.push({ ...at, severity: "error", message: said(t, "failure", failure, locale, names) });
-    }
-    return out;
-  }, [found, t, locale, names, failure, source]);
   const modeName = t(KEY.param(step.type, CODE_PARAMS.mode));
   const sourceName = t(KEY.param(step.type, CODE_PARAMS.source));
   return (
@@ -102,83 +68,129 @@ export function CodeParams({
       <div className="auto-param auto-param-code" data-param={CODE_PARAMS.source}>
         <span className="auto-param-name">{sourceName}</span>
         <div className="auto-param-control">
-          <Suspense fallback={<div className="auto-code-editor loading" aria-busy="true" />}>
-            <CodeEditor
-              value={source}
-              label={sourceName}
-              readOnly={readOnly}
-              hint={t("auto.code.hint")}
-              marks={marks}
-              onChange={setSource}
-              // A field of ENTRADA let go on it is written there by its key (AU-25), as this mode cites it.
-              drop={(e, before, peek) => {
-                if (!carriesField(e)) return null;
-                if (peek) return "";
-                const field = draggedOf(e);
-                return field
-                  ? codeCitation(draft, step.id, field.from, field.path, mode, before)
-                  : "";
-              }}
-              complete={(text, at) =>
-                completions(
-                  text,
-                  at,
-                  "code",
-                  { ...step, params: { ...step.params, [CODE_PARAMS.source]: text } },
-                  draft,
-                  context,
-                )
-              }
-            />
-          </Suspense>
-          <p className="auto-code-size" aria-live="polite">
-            {t("auto.code.size", {
-              got: source.length.toLocaleString(locale),
-              max: CODE_LIMITS.sourceChars.toLocaleString(locale),
-            })}
-          </p>
-          {found.whole.map((p) => (
-            <p
-              key={`${p.code}-${p.from}`}
-              className={`auto-code-problem ${p.severity}`}
-              role="alert"
-            >
-              {said(t, "problem", p, locale, names)}
-            </p>
-          ))}
-          {/* AU-192: a collection cited by its name of before; the button rewrites only its `$col('…')`, by his hand. */}
-          {found.renamed.map((r) => (
-            <div key={r.name} className="auto-view-notice auto-code-renamed" role="status">
-              <span>{t("auto.code.renamed", r)}</span>
-              {!readOnly && (
-                <button
-                  type="button"
-                  className="btn small"
-                  data-boni-action="automations.edit"
-                  onClick={() => setSource(renameCollectionInCode(source, r.name, r.now))}
-                >
-                  {t(DO.renameCited, { now: r.now })}
-                </button>
-              )}
-            </div>
-          ))}
-          {found.notConnected.map((key) => (
-            <div key={key} className="auto-view-notice auto-code-connect" role="status">
-              <span>{t("auto.code.connect", { name: context.collectionName?.(key) ?? key })}</span>
-              {!readOnly && (
-                <button
-                  type="button"
-                  className="btn small"
-                  data-boni-action="automations.edit"
-                  onClick={() => connect(key)}
-                >
-                  {t(DO.connect)}
-                </button>
-              )}
-            </div>
-          ))}
+          <SourceBox {...rest} t={t} source={codeSource(step)} label={sourceName} />
         </div>
       </div>
+    </>
+  );
+}
+
+/** What a code editor of the step's view needs beside its own piece. */
+export interface SourceBoxProps {
+  t: T;
+  draft: Automation;
+  context: CodeContext;
+  locale: string;
+  names: SaidNames;
+  readOnly: boolean;
+  setSource: (source: string) => void;
+  connect: (collection: string) => void;
+  /** How its last test failed in its code (AU-33): its line is marked, with the message as it is. */
+  failure?: CodeFailure;
+}
+
+/**
+ * The code editor of one piece of a step (AU-36), with its size, what is wrong with it as a whole and the buttons that
+ * mend it: a «Código»'s source, an «Agente»'s «Las hace este código» (AU-51) and each of its code tools (AU-58).
+ */
+export function SourceBox({
+  t,
+  source: piece,
+  label,
+  draft,
+  context,
+  locale,
+  names,
+  readOnly,
+  setSource,
+  connect,
+  failure,
+}: SourceBoxProps & { source: Source; label: string }) {
+  const { step, param, text: source } = piece;
+  // The step of a tool is made anew on each render: what its problems depend on is its text and its connections.
+  const found = useMemo(
+    () => sourceProblems(piece, draft, context),
+    [param, source, draft, context],
+  );
+  const marks: CodeMark[] = useMemo(() => {
+    const out: CodeMark[] = found.marks.map((p) => ({
+      from: p.from,
+      to: p.to,
+      severity: p.severity,
+      message: said(t, "problem", p, locale, names),
+    }));
+    const line = failure?.detail?.line;
+    if (failure && typeof line === "number") {
+      const at = lineSpan(source, line);
+      if (at)
+        out.push({ ...at, severity: "error", message: said(t, "failure", failure, locale, names) });
+    }
+    return out;
+  }, [found, t, locale, names, failure, source]);
+  return (
+    <>
+      <Suspense fallback={<div className="auto-code-editor loading" aria-busy="true" />}>
+        <CodeEditor
+          value={source}
+          label={label}
+          readOnly={readOnly}
+          hint={t("auto.code.hint")}
+          marks={marks}
+          onChange={setSource}
+          // A field of ENTRADA let go on it is written there by its key (AU-25), as this mode cites it.
+          drop={(e, before, peek) => {
+            if (!carriesField(e)) return null;
+            if (peek) return "";
+            const field = draggedOf(e);
+            return field
+              ? codeCitation(draft, step.id, field.from, field.path, piece.mode, before)
+              : "";
+          }}
+          complete={(text, at) => completions(text, at, "code", step, draft, context, piece.inputs)}
+        />
+      </Suspense>
+      <p className="auto-code-size" aria-live="polite">
+        {t("auto.code.size", {
+          got: source.length.toLocaleString(locale),
+          max: CODE_LIMITS.sourceChars.toLocaleString(locale),
+        })}
+      </p>
+      {found.whole.map((p) => (
+        <p key={`${p.code}-${p.from}`} className={`auto-code-problem ${p.severity}`} role="alert">
+          {said(t, "problem", p, locale, names)}
+        </p>
+      ))}
+      {/* AU-192: a collection cited by its name of before; the button rewrites only its `$col('…')`, by his hand. */}
+      {found.renamed.map((r) => (
+        <div key={r.name} className="auto-view-notice auto-code-renamed" role="status">
+          <span>{t("auto.code.renamed", r)}</span>
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn small"
+              data-boni-action="automations.edit"
+              onClick={() => setSource(renameCollectionInCode(source, r.name, r.now))}
+            >
+              {t(DO.renameCited, { now: r.now })}
+            </button>
+          )}
+        </div>
+      ))}
+      {found.notConnected.map((key) => (
+        <div key={key} className="auto-view-notice auto-code-connect" role="status">
+          <span>{t("auto.code.connect", { name: context.collectionName?.(key) ?? key })}</span>
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn small"
+              data-boni-action="automations.edit"
+              onClick={() => connect(key)}
+            >
+              {t(DO.connect)}
+            </button>
+          )}
+        </div>
+      ))}
     </>
   );
 }

@@ -1058,7 +1058,7 @@ const BRANCH_END_STEP: StepTypeSpec = {
 
 /**
  * The four reader steps (AU-57, F15 E2): «Extraer datos», «Clasificar», «Resumir» and «Escribir texto». Like «Código»,
- * reachable by their types but not in `CATALOGUE` until the editor offers them (P2), and validation refuses them
+ * reachable by their types but not in `CATALOGUE` (the editor offers them beside it), and validation refuses them
  * (`step.unknownType`) unless its context says a model can be called (`ValidationContext.ai`). Each works row by row
  * and keeps its rows paired; none has an effect on the saved data and none takes a connection (AU-46). What each
  * does is in ai.ts: the engine reads all the rows first, in batches, through `RunDeps.ai`.
@@ -1138,7 +1138,13 @@ const READER_STEPS: Readonly<Record<ReaderType, StepTypeSpec>> = {
         { key: "key", control: "value", of: "text", place: "shown", required: true },
         { key: "type", control: "choice", options: EXTRACT_TYPES, place: "shown", required: true },
         { key: "line", control: "value", of: "text", place: "shown" },
-        { key: "options", control: "value", of: "any", place: "shown" },
+        {
+          key: "options",
+          control: "value",
+          of: "any",
+          place: "shown",
+          when: { param: "type", in: ["options"] },
+        },
       ],
     },
     MODEL,
@@ -1232,7 +1238,13 @@ const AGENT_STEP: StepTypeSpec = {
               required: true,
             },
             { key: "line", control: "value", of: "text", place: "shown" },
-            { key: "options", control: "value", of: "any", place: "shown" },
+            {
+              key: "options",
+              control: "value",
+              of: "any",
+              place: "shown",
+              when: { param: "type", in: ["options"] },
+            },
           ],
         },
         {

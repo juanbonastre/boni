@@ -52,6 +52,7 @@ export function runEditor(view: RunView, places: EditorState["places"]): EditorS
     places: kept,
     tests,
     tested: { [view.trigger]: view.fields },
+    ...(view.reply ? { reply: view.reply } : {}),
   };
 }
 

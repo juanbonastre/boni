@@ -5,6 +5,8 @@
  * the last test kept it, checked before it is painted, since it is the code's text (A-01).
  */
 import {
+  AGENT_PARAMS,
+  AGENT_TOOLS,
   type Automation,
   CODE_MODES,
   CODE_PARAMS,
@@ -89,13 +91,92 @@ export interface SourceProblem {
 }
 
 /**
- * What is wrong with a «Código»'s source, as validation says it (`codeProblems`, the server's own function): the ones
+ * One piece of JavaScript of a step that the code editor writes: a «Código»'s source, an «Agente»'s «Las hace este
+ * código» (AU-51) or one of its code tools (AU-58). `step` is the step validation reads it in, `param` its place there.
+ */
+export interface Source {
+  step: Step;
+  param: string;
+  text: string;
+  /** How a field let go on it is cited (AU-25): of a current row, of the first, or by its step's name (a tool). */
+  mode: CodeMode | "step";
+  /** A code tool's inputs, what its `$json` holds; absent for the others. */
+  inputs?: { key: string }[];
+}
+
+export const codeSource = (step: Step): Source => ({
+  step,
+  param: CODE_PARAMS.source,
+  text: sourceOf(step),
+  mode: modeOf(step),
+});
+
+const textIn = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** «Las hace este código»: it runs once over all the rows of a unit, so it has no current row (AU-51). */
+export const readsSource = (step: Step): Source => ({
+  step,
+  param: AGENT_PARAMS.code,
+  text: textIn(step.params[AGENT_PARAMS.code]),
+  mode: "all",
+});
+
+/** An «Agente»'s code tools as its step keeps them while they are being written: any of its parts may be missing. */
+export interface ToolDraft {
+  name: string;
+  inputs: { name: string; type: string }[];
+  code: string;
+}
+export const toolDrafts = (step: Step): ToolDraft[] => {
+  const list = step.params[AGENT_PARAMS.tools];
+  return (Array.isArray(list) ? list : []).map((x) => {
+    const o = (typeof x === "object" && x !== null ? x : {}) as Record<string, unknown>;
+    return {
+      name: textIn(o.name),
+      inputs: (Array.isArray(o.inputs) ? o.inputs : []).map((i) => {
+        const n = (typeof i === "object" && i !== null ? i : {}) as Record<string, unknown>;
+        return { name: textIn(n.name), type: textIn(n.type) || AGENT_TOOLS.types[0] };
+      }),
+      code: textIn(o.code),
+    };
+  });
+};
+
+/**
+ * A code tool's source (AU-58): validation reads it as the only one of its step, so what is missing in another (a
+ * name not written yet) hides none of its marks.
+ */
+export const toolSource = (step: Step, tool: ToolDraft): Source => ({
+  step: {
+    ...step,
+    params: { [AGENT_PARAMS.tools]: [{ name: "herramienta", inputs: [], code: tool.code }] },
+  },
+  param: `${AGENT_PARAMS.tools}.0.code`,
+  text: tool.code,
+  mode: "step",
+  inputs: tool.inputs.filter((i) => i.name).map((i) => ({ key: i.name })),
+});
+
+/** What is wrong with a name of a code tool or of one of its inputs (AU-58), as validation takes them, or null. */
+export function toolNameProblem(
+  name: string,
+  others: readonly string[],
+  tool: boolean,
+): "empty" | "shape" | "taken" | "repeated" | null {
+  if (!name) return "empty";
+  if (!AGENT_TOOLS.name.test(name)) return "shape";
+  if (tool && (AGENT_TOOLS.taken as readonly string[]).includes(name)) return "taken";
+  return others.includes(name) ? "repeated" : null;
+}
+
+/**
+ * What is wrong with a piece of code, as validation says it (`codeProblems`, the server's own function): the ones
  * with a place are marks in the editor; the rest (too long, a limit) are said under it. `notConnected`, the
  * collections it cites and is not connected to; `renamed`, each name of before it cites a collection by, with the
  * name of today (AU-192): what their buttons do.
  */
 export function sourceProblems(
-  step: Step,
+  source: Source,
   draft: Automation,
   context: CodeContext,
 ): {
@@ -108,9 +189,9 @@ export function sourceProblems(
   const whole: SourceProblem[] = [];
   const notConnected: string[] = [];
   const renamed: { name: string; now: string }[] = [];
-  const length = sourceOf(step).length;
-  for (const p of codeProblems(step, draft, context)) {
-    if (p.param !== CODE_PARAMS.source) continue;
+  const length = source.text.length;
+  for (const p of codeProblems(source.step, draft, context)) {
+    if (p.param !== source.param) continue;
     const detail = (p.detail ?? {}) as Record<string, string | number>;
     const placed = typeof detail.from === "number" && typeof detail.to === "number";
     const one: SourceProblem = {
@@ -135,17 +216,26 @@ export function sourceProblems(
 }
 
 /**
- * Why «Probar paso» waits (AU-31, AU-36): an empty source, or an error of validation in it. A warning (a field the
- * last test did not give) never stops it.
+ * Why «Probar paso» waits (AU-31, AU-36): an empty source, or an error of validation in it, in a «Código» or in any
+ * code of an «Agente» (AU-51, AU-58). A warning (a field the last test did not give) never stops it.
  */
 export function codeBlocked(
   step: Step,
   draft: Automation,
   context: CodeContext,
 ): "empty" | "errors" | null {
-  if (!sourceOf(step).trim()) return "empty";
-  const { marks, whole } = sourceProblems(step, draft, context);
-  return [...marks, ...whole].some((p) => p.severity === "error") ? "errors" : null;
+  const sources = isCode(step)
+    ? [codeSource(step)]
+    : [
+        ...(step.params[AGENT_PARAMS.reads] === "code" ? [readsSource(step)] : []),
+        ...toolDrafts(step).map((x) => toolSource(step, x)),
+      ];
+  if (sources.some((s) => !s.text.trim())) return "empty";
+  const wrong = sources.some((s) => {
+    const { marks, whole } = sourceProblems(s, draft, context);
+    return [...marks, ...whole].some((p) => p.severity === "error");
+  });
+  return wrong ? "errors" : null;
 }
 
 /** «Consola» as the last test kept it, each line checked: anything else is left out, never painted (A-01). */

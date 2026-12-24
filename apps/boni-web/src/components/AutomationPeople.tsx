@@ -387,7 +387,7 @@ export function PeopleOut({
   lang: Lang;
   step: Step;
   test: StepTest | undefined;
-  reply: RunReply | undefined;
+  reply: Pick<RunReply, "step" | "text"> | undefined;
   locale: string;
 }) {
   const zone = useMemo(deviceZone, []);

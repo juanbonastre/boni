@@ -6,12 +6,14 @@
  * nothing here decides what a step may do, only how it is said.
  */
 import {
+  AGENT_PARAMS,
   AGENT_TYPE,
   type AgentLine,
   type AgentRecord,
   type AiRecord,
   type CodeContext,
   type Connection,
+  cellsOfStep,
   connectionUses,
   readWrites,
   type Step,
@@ -20,10 +22,11 @@ import {
   type WriteAction,
   type WriteMode,
 } from "@boni/automations";
+import type { AcceptedLine } from "../core/agent.ts";
 import { calledModel, standInNames } from "../core/modelChoices.ts";
 import { insteadText } from "../core/runText.ts";
 import type { T } from "../i18n.ts";
-import type { CodeWould, StepTest } from "./client.ts";
+import type { CellCount, CodeWould, StepTest } from "./client.ts";
 import { isCode, sourceOf } from "./code.ts";
 import { DO } from "./words.ts";
 
@@ -73,7 +76,7 @@ export function connectionRows(
       return {
         action,
         cell,
-        limits: writeLimitsOf(t, c, action, locale),
+        limits: writeLimitsOf(t, c, action, locale, step.type === AGENT_TYPE),
         used,
         missing: used && cell === false,
       };
@@ -99,17 +102,28 @@ export function limitsOf(t: T, c: Connection, locale: string): string[] {
 
 /**
  * A write action's own limits said short, as its cell says them (AU-48, AU-196): «con filtro» (`where`), «2 campos»
- * (`fields`), «hasta 20» («Como mucho»). Empty for «No» or no limits.
+ * (`fields`), «hasta 20» («Como mucho»). Empty for «No» or no limits. `agent`: an «Agente» writes only the fields marked
+ * for it (AU-52), so a cell with none marked nor fixed says «ningún campo», which nothing it asks gets past.
  */
-export function writeLimitsOf(t: T, c: Connection, action: WriteAction, locale: string): string[] {
+export function writeLimitsOf(
+  t: T,
+  c: Connection,
+  action: WriteAction,
+  locale: string,
+  agent = false,
+): string[] {
   const cell = c[action];
   if (cell === false) return [];
   const out: string[] = [];
   if ("where" in cell && cell.where && cell.where.length > 0) out.push(t("auto.conn.filtered"));
-  if ("fields" in cell && cell.fields)
+  const fields = "fields" in cell ? cell.fields : undefined;
+  const fixed = "fixed" in cell ? Object.keys(cell.fixed ?? {}).length : 0;
+  if (agent && action !== "remove" && !fields?.length && !fixed)
+    out.push(t("auto.conn.someFields.none"));
+  else if (fields)
     out.push(
-      t(cell.fields.length === 1 ? "auto.conn.someFields.one" : "auto.conn.someFields", {
-        n: cell.fields.length,
+      t(fields.length === 1 ? "auto.conn.someFields.one" : "auto.conn.someFields", {
+        n: fields.length,
       }),
     );
   if (cell.limit !== undefined)
@@ -176,7 +190,8 @@ export function chipWords(t: T, c: Connection, locale: string, type?: string): s
 /**
  * The sentence under the table (AU-44, AU-178): «Puede leer Categorías, y leer y modificar Gastos (con filtro). No
  * puede crear ni eliminar nada.» Connections that may do the same are said together. Empty with no connections. An
- * «Agente» that may write says it as AU-200 does (`agentSentence`).
+ * «Agente» says it as AU-200 does (`agentSentence`), with who reads (`code`: «Las hace este código», AU-51) and the
+ * fields it does not choose (`fieldName` names them, AU-48).
  */
 export function connectionsSentence(
   t: T,
@@ -184,11 +199,10 @@ export function connectionsSentence(
   nameOf: (key: string) => string,
   type?: string,
   locale = "es",
+  agent: AgentSays = {},
 ): string {
   if (connections.length === 0) return "";
-  const agent = type === AGENT_TYPE;
-  if (agent && connections.some((c) => WRITE_ACTIONS.some((a) => c[a] !== false)))
-    return agentSentence(t, connections, nameOf, locale);
+  if (type === AGENT_TYPE) return agentSentence(t, connections, nameOf, locale, agent);
   const groups: { actions: string; names: string[] }[] = [];
   for (const c of connections) {
     const writes = WRITE_ACTIONS.filter((a) => c[a] !== false);
@@ -214,28 +228,55 @@ export function connectionsSentence(
   const first = t("auto.conn.can", {
     what: `${can.slice(0, can.length > 1 ? -1 : 1).join(", ")}${last}`,
   });
+  return [first, ...neverSaid(t, connections)].join(" ");
+}
+
+/** What the sentence of an «Agente» says beside its connections. */
+export interface AgentSays {
+  /** Its reads are made by its code («Las hace este código», AU-51), not decided by the model. */
+  code?: boolean;
+  /** A field's name, to say the ones the owner fixed (AU-48). */
+  fieldName?: (collection: string, field: string) => string;
+}
+
+/** «No puede modificar ni eliminar nada.», or nothing when some connection lets each. */
+function neverSaid(t: T, connections: readonly Connection[]): string[] {
   const never = WRITE_ACTIONS.filter((a) => connections.every((c) => c[a] === false));
-  if (never.length === 0) return first;
-  return `${first} ${t("auto.conn.cannot", {
-    what: listed(
-      t,
-      never.map((a) => actionWord(t, a)),
-      true,
-    ),
-  })}`;
+  if (never.length === 0) return [];
+  const verbs = never.map((a) => actionWord(t, a));
+  return [t("auto.conn.cannot", { what: listed(t, verbs, true) })];
+}
+
+/** «Valor fijo en Tareas: Estado y Prioridad.», one per collection: what neither the model nor its code chooses. */
+function fixedSaid(
+  t: T,
+  connections: readonly Connection[],
+  nameOf: (key: string) => string,
+  fieldName: AgentSays["fieldName"],
+): string[] {
+  return connections.flatMap((c) => {
+    const fields = new Set(
+      [c.create, c.update].flatMap((cell) => (cell ? Object.keys(cell.fixed ?? {}) : [])),
+    );
+    if (!fields.size) return [];
+    const names = [...fields].map((f) => fieldName?.(c.collection, f) ?? f);
+    return [t("auto.conn.agent.fixed", { name: nameOf(c.collection), fields: listed(t, names) })];
+  });
 }
 
 /**
- * The sentence of an «Agente» that may write (AU-200): what it reads, then what it proposes and what it does by its
+ * The sentence of an «Agente» (AU-200): what it reads, then what it proposes and what it does by its
  * cells, each collection with its «Como mucho», and who chooses: «Puede leer Gastos (con filtro) y Categorías, y
  * proponer filas nuevas en Notas (como mucho 20), lo que decida la IA. No puede modificar ni eliminar nada.» A cell in
- * «Sí» says the verb itself: «…y crear y modificar filas en Tareas (como mucho 20)…».
+ * «Sí» says the verb itself: «…y crear y modificar filas en Tareas (como mucho 20)…». One that only reads, or whose code
+ * reads, says who decides it (AU-51): «Lee lo que hace su código en Gastos y Categorías.» Last, the owner's fixed fields.
  */
 function agentSentence(
   t: T,
   connections: readonly Connection[],
   nameOf: (key: string) => string,
   locale: string,
+  { code = false, fieldName }: AgentSays,
 ): string {
   const reads: string[] = [];
   const writes = new Map<string, string[]>();
@@ -280,23 +321,21 @@ function agentSentence(
       writes.set(phrase, [...(writes.get(phrase) ?? []), name]);
     }
   }
+  const apart = reads.length > 0 && (code || writes.size === 0);
   const can = [
-    ...(reads.length > 0 ? [`${actionWord(t, "read")} ${listed(t, reads)}`] : []),
+    ...(reads.length > 0 && !apart ? [`${actionWord(t, "read")} ${listed(t, reads)}`] : []),
     ...[...writes].map(([phrase, names]) => `${phrase} ${listed(t, names)}`),
   ];
   const last = can.length > 1 ? `, ${t("auto.list.and")} ${can[can.length - 1]}` : "";
-  const first = t("auto.conn.canAgent", {
-    what: `${can.slice(0, can.length > 1 ? -1 : 1).join(", ")}${last}`,
-  });
-  const never = WRITE_ACTIONS.filter((a) => connections.every((c) => c[a] === false));
-  if (never.length === 0) return first;
-  return `${first} ${t("auto.conn.cannot", {
-    what: listed(
-      t,
-      never.map((a) => actionWord(t, a)),
-      true,
-    ),
-  })}`;
+  const what = `${can.slice(0, can.length > 1 ? -1 : 1).join(", ")}${last}`;
+  return [
+    ...(apart
+      ? [t(`auto.conn.agent.reads.${code ? "code" : "ai"}`, { names: listed(t, reads) })]
+      : []),
+    ...(can.length > 0 ? [t("auto.conn.canAgent", { what })] : []),
+    ...neverSaid(t, connections),
+    ...fixedSaid(t, connections, nameOf, fieldName),
+  ].join(" ");
 }
 
 /**
@@ -531,7 +570,12 @@ export function didLines(
         return t(counted("auto.did.planned", n), vars);
       }
       case "refused": {
-        const why = t(`auto.did.why.${DID_WHY.includes(l.why) ? l.why : "other"}`);
+        // A read refused because its connection's «Leer» is «No» says that; with «Las hace este código», that it does
+        // not read on its own (AU-198, AU-51): the engine has one key for both.
+        const off = l.why === "read-off" && step.params[AGENT_PARAMS.reads] !== "code";
+        const why = t(
+          `auto.did.why.${off ? "action-off" : DID_WHY.includes(l.why) ? l.why : "other"}`,
+        );
         const verb = verbOf(l.tool);
         if (verb === null) return t("auto.did.refused.tool", { tool: l.tool, why });
         return l.collection
@@ -610,4 +654,43 @@ export function learnedWords(
       }),
     );
   return out;
+}
+
+/**
+ * What «Permiso» of a «Colección» says of his answers (AU-208): as a cell of the table does, and by its action when the
+ * step has two («Crear o modificar»: «Crear: 18 de 20 aceptadas»).
+ */
+export function permissionWords(t: T, step: Step, counts: readonly CellCount[]): string[] {
+  const cells = cellsOfStep(step);
+  return cells.flatMap((c) =>
+    learnedWords(
+      t,
+      c.mode,
+      counts.find(
+        (x) => x.step === c.step && x.collection === c.collection && x.action === c.action,
+      ),
+    ).map((words) => (cells.length > 1 ? `${columnWord(t, c.action)}: ${words}` : words)),
+  );
+}
+
+/**
+ * What the card of a run's proposal says of his answers (AU-208): «Has aceptado 18 de las últimas 20 de «Analista» en
+ * Notas», a line a step, from `COUNT_FROM` on. A step that asks for two things in one collection says which.
+ */
+export function acceptedWords(t: T, lines: readonly AcceptedLine[]): string[] {
+  const same = (a: AcceptedLine, b: AcceptedLine) =>
+    a.step === b.step && a.collection === b.collection;
+  return lines
+    .filter((x) => x.decided >= COUNT_FROM)
+    .map((x) => {
+      const words = t("inbox.run.answers", {
+        right: x.right,
+        n: x.decided,
+        step: x.stepName || t("auto.value.empty"),
+        collection: x.collectionName,
+      });
+      return lines.filter((y) => same(x, y)).length > 1
+        ? `${words} · ${columnWord(t, x.action)}`
+        : words;
+    });
 }

@@ -723,7 +723,10 @@ function upstream(automation: Automation, id: string): Set<string> {
   return out;
 }
 
-/** The completions at offset `at` of the source of a step, as the editor offers them (AU-36). */
+/**
+ * The completions at offset `at` of the source of a step, as the editor offers them (AU-36). `inputs`: the names its
+ * `$json` holds when they are not the step's input, a code tool's own (AU-58).
+ */
 export function completions(
   source: string,
   at: number,
@@ -731,6 +734,7 @@ export function completions(
   step: Step,
   automation: Automation,
   context: CodeContext,
+  inputs?: readonly { key: string; name?: string }[],
 ): Completion[] {
   // What is being written is near the place: the regexes below read only that much, so a keystroke at the end of a
   // long «Código» costs the same as one at its start.
@@ -767,7 +771,7 @@ export function completions(
   }
   m = INPUT_ROW.exec(before);
   if (m)
-    return (inputFields(step, automation, context)?.fields ?? [])
+    return (inputs ?? inputFields(step, automation, context)?.fields ?? [])
       .map(field)
       .filter(starts(m[1] ?? ""));
   m = ROWS_OF.exec(before);

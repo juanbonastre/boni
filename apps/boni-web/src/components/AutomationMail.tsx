@@ -41,14 +41,14 @@ export interface MailControlProps {
   typing: (path: string, entered: number) => string;
 }
 
-/** «Tope» of «Llega un correo» (AU-253): said, never changed. */
-export function MailCap({ t }: { t: T }) {
+/** «Tope» of «Llega un correo» (AU-253): said, never changed. `own`: the automation is Boni's «Leer correo». */
+export function MailCap({ t, own }: { t: T; own: boolean }) {
   const name = t("auto.boni.cap");
   return (
     <div className="auto-param" data-param="cap">
       <span className="auto-param-name">{name}</span>
       <div className="auto-param-control">
-        <p className="auto-boni-said">{capWords(t)}</p>
+        <p className="auto-boni-said">{capWords(t, own)}</p>
       </div>
     </div>
   );

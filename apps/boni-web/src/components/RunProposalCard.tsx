@@ -9,6 +9,7 @@
 import { Inbox } from "lucide-react";
 import { useState } from "react";
 import { automationsClient, isRefused } from "../automations/client.ts";
+import { acceptedWords } from "../automations/connections.ts";
 import { runRefusedWords } from "../automations/runWords.ts";
 import { rowsWords } from "../automations/words.ts";
 import type { AskedRow, Proposal, RunProposal } from "../core/agent.ts";
@@ -66,6 +67,16 @@ const pageValues = (r: AskedRow) =>
 
 /** One value as the card says it: its text, never markup; a list or a row by how many it holds. */
 const valueText = (t: T, v: unknown) => cellText(t, v as Parameters<typeof cellText>[1]);
+
+/** How often he accepts what each step of a proposal asks (AU-208): a number to decide with, never a decision. */
+export function AcceptedLines({ asked }: { asked: RunProposal }) {
+  const t = useStore((s) => s.t);
+  return acceptedWords(t, asked.accepted).map((line) => (
+    <p className="inbox-accepted muted" key={line}>
+      {line}
+    </p>
+  ));
+}
 
 export function RunProposalCard({ p, asked }: { p: Proposal; asked: RunProposal }) {
   const t = useStore((s) => s.t);
@@ -195,6 +206,7 @@ export function RunProposalCard({ p, asked }: { p: Proposal; asked: RunProposal 
           {t("inbox.run.all", { n: asked.count.toLocaleString(lang === "en" ? "en-GB" : "es-ES") })}
         </button>
       )}
+      <AcceptedLines asked={asked} />
       <div className="inbox-actions">
         {stale ? (
           <>

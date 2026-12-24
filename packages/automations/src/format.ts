@@ -96,6 +96,18 @@ export const isExpr = (v: unknown): v is Expr =>
   Object.keys(v).length === 1 &&
   typeof (v as { expr?: unknown }).expr === "string";
 
+/** A create or modify cell with each of its fixed values passed through `rewrite`. */
+const withFixed = <C extends { fixed?: Record<string, ParamValue> }>(
+  cell: C,
+  rewrite: (v: ParamValue) => ParamValue,
+): C =>
+  cell.fixed
+    ? {
+        ...cell,
+        fixed: Object.fromEntries(Object.entries(cell.fixed).map(([k, v]) => [k, rewrite(v)])),
+      }
+    : cell;
+
 /**
  * Conditions are the views' filter (`FilterItem` of @boni/views: «todas» by default, groups «y» or «o» one level
  * deep, the same operators), with one difference: a value may be an expression. Once its values are resolved
@@ -413,6 +425,16 @@ export function renameStep(automation: Automation, step: string, name: string): 
       ...s,
       ...(s.id === step ? { name } : {}),
       params: Object.fromEntries(Object.entries(s.params).map(([k, v]) => [k, param(s, k, v)])),
+      // An «Agente»'s fixed values cite steps as its parameters do (AU-52).
+      ...(s.type === AGENT_TYPE && s.connections
+        ? {
+            connections: s.connections.map((c) => ({
+              ...c,
+              create: c.create && withFixed(c.create, rewrite),
+              update: c.update && withFixed(c.update, rewrite),
+            })),
+          }
+        : {}),
     })),
   };
 }

@@ -110,18 +110,41 @@ export function keepStep(
   });
 }
 
-/** The step under which a run keeps what it asked and waits for the owner (S3's proposal reads it): no step has this id. */
+/** The step under which a run keeps what it asked for the owner to accept, and its whole reply: no step has this id. */
 export const ASKED_STEP = "";
 
-/** Keeps what a run asked (the engine's `asked`, in order), for the proposal S3 makes of it (AU-193). */
-export function keepAsked(store: UserStore, run: string, asked: readonly AnyAsked[]): void {
-  if (!asked.length) return;
+/** A run's reply as its view gives it (AU-202): the «Responder» that gave it and its text, whole and plain. */
+export interface KeptReply {
+  step: string;
+  text: string;
+}
+
+/**
+ * Keeps what a run asked (the engine's `asked`, in order), for the proposal S3 makes of it (AU-193), and its reply
+ * whole (AU-202): its line carries only the first characters. Both go when the run's steps do (AU-103).
+ */
+export function keepAsked(
+  store: UserStore,
+  run: string,
+  asked: readonly AnyAsked[],
+  reply?: KeptReply,
+): void {
+  if (!asked.length && !reply) return;
   store.journal.keepAutomationRunStep(run, {
     step: ASKED_STEP,
     n: -1,
-    record: JSON.stringify({ asked: asked.length }),
-    rows: { asked: asked.map((a) => JSON.stringify(a)) },
+    record: JSON.stringify({
+      asked: asked.length,
+      ...(reply ? { reply: { step: reply.step, text: reply.text } } : {}),
+    }),
+    rows: asked.length ? { asked: asked.map((a) => JSON.stringify(a)) } : {},
   });
+}
+
+/** The reply a run kept whole (AU-202), or null: it gave none, its steps are gone, or a server of before ran it. */
+export function replyKept(store: UserStore, run: string): KeptReply | null {
+  const kept = store.journal.automationRunSteps(run).find((s) => s.step === ASKED_STEP);
+  return kept ? ((JSON.parse(kept.record) as { reply?: KeptReply }).reply ?? null) : null;
 }
 
 /**
@@ -156,6 +179,7 @@ export function keepTestRun(
     const record = e.steps[step];
     if (record) keepStep(store, run, n, step, record);
   });
+  keepAsked(store, run, [], e.reply);
   store.journal.endAutomationRun(run, {
     state: e.state,
     ended: e.started + e.ms,

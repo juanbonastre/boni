@@ -234,7 +234,8 @@ export default function CodeEditor(props: CodeEditorProps) {
               return true;
             },
           }),
-          EditorView.contentAttributes.of({ "aria-label": props.label }),
+          // Read on every update: an «Agente»'s tool is named while its code is open.
+          EditorView.contentAttributes.of(() => ({ "aria-label": latest.current.label })),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) latest.current.onChange?.(u.state.doc.toString());
           }),
@@ -269,6 +270,10 @@ export default function CodeEditor(props: CodeEditorProps) {
       ]),
     });
   }, [props.readOnly]);
+
+  useEffect(() => {
+    view.current?.dispatch({});
+  }, [props.label]);
 
   // The marks of validation, each at its place, said on hover and in the panel of Ctrl+Shift+M.
   useEffect(() => {

@@ -90,7 +90,7 @@ import { LearningCard } from "./LearningCard.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { GmailMark, KeptMail } from "./MailIcons.tsx";
 import { MenuRow, PointMenu } from "./Popover.tsx";
-import { RunProposalCard } from "./RunProposalCard.tsx";
+import { AcceptedLines, RunProposalCard } from "./RunProposalCard.tsx";
 
 /**
  * The inbox (decided 2026-10-22): a panel on the right that comes out when something new arrives, and the same cards
@@ -913,6 +913,14 @@ function AutomationProposalCard({ p, auto }: { p: Proposal; auto: AutomationProp
   );
 }
 
+/** A row's own card says too that an «Agente» chose it (AU-42), as the line of a run's one card does. */
+const ByAgent = ({ asked }: { asked: RunProposal }) => {
+  const t = useStore((s) => s.t);
+  return asked.first[0]?.byAgent ? (
+    <span className="run-asked-agent"> · {t("auto.conn.byAgent")}</span>
+  ) : null;
+};
+
 function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }) {
   const t = useStore((s) => s.t);
   const c = p.card;
@@ -1099,6 +1107,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
       <p className="inbox-kind">
         <Inbox size={12} strokeWidth={1.8} aria-hidden="true" />
         {t("inbox.kind.proposal")}
+        {p.runRow && <ByAgent asked={p.runRow} />}
       </p>
       <header className="inbox-card-head">
         <h3>{now?.title || where}</h3>
@@ -1141,6 +1150,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
         <ChevronDown size={13} strokeWidth={1.8} />
       </button>
       {fix.form}
+      {more && p.runRow && <AcceptedLines asked={p.runRow} />}
       <div className="inbox-actions">
         <DecideButtons
           id={p.id}
@@ -1867,7 +1877,10 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
       <header className="pp-head">
         <p className="pp-kind">
           <span className="ghost-tag">{t("ghost.proposed")}</span>
-          <span className="muted">{headline(t, p, c)}</span>
+          <span className="muted">
+            {headline(t, p, c)}
+            {p.runRow && <ByAgent asked={p.runRow} />}
+          </span>
           {c?.wouldAccept && <WouldAccept />}
         </p>
         <div className="pp-title-row">
@@ -1943,6 +1956,7 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
         </section>
       )}
       {fix.form}
+      {p.runRow && <AcceptedLines asked={p.runRow} />}
       <div className="inbox-actions">
         <DecideButtons
           id={id}

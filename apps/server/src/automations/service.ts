@@ -27,6 +27,7 @@ import {
   type AskRecord,
   type Automation,
   actionOf,
+  agentFixed,
   answerFits,
   arrowAncestors,
   arrowsInto,
@@ -37,6 +38,7 @@ import {
   type Cell,
   CODE_LIMITS,
   type Collections,
+  type Connection,
   DRAFT_MAX,
   type Execution,
   executionOrder,
@@ -1401,12 +1403,11 @@ export interface PreviewRequest {
  */
 export const PREVIEW_CHARS = CODE_LIMITS.expressionChars;
 
-/** The parameters with the value at `path` (as `Problem.param` writes one) replaced; undefined if it has none. */
-function withValue(
-  params: Step["params"],
-  path: string,
-  value: ParamValue,
-): Step["params"] | undefined {
+/**
+ * The step with the value at `path` (as `Problem.param` writes one: of its parameters, or a fixed value of an
+ * «Agente»'s connection, `agentFixed`) replaced; undefined if it has none.
+ */
+function withValue(step: Step, path: string, value: ParamValue): Step | undefined {
   const put = (v: ParamValue, keys: string[]): ParamValue | undefined => {
     const [k, ...rest] = keys;
     if (k === undefined) return value;
@@ -1420,7 +1421,14 @@ function withValue(
     const inner = put((v as Record<string, ParamValue>)[k] as ParamValue, rest);
     return inner === undefined ? undefined : { ...(v as Record<string, ParamValue>), [k]: inner };
   };
-  return put(params as ParamValue, path.split(".")) as Step["params"] | undefined;
+  if (agentFixed(step).some(([at]) => at === path)) {
+    const connections = put(step.connections as unknown as ParamValue, path.split(".").slice(1));
+    return connections
+      ? { ...step, connections: connections as unknown as Connection[] }
+      : undefined;
+  }
+  const params = put(step.params as ParamValue, path.split(".")) as Step["params"] | undefined;
+  return params && { ...step, params };
 }
 
 /**
@@ -1459,9 +1467,9 @@ export async function previewExpression(
         steps.push(s);
         continue;
       }
-      const params = withValue(s.params, request.param, { expr: text });
-      if (!params) return BAD;
-      steps.push({ ...s, params });
+      const next = withValue(s, request.param, { expr: text });
+      if (!next) return BAD;
+      steps.push(next);
     }
     draft = { ...a, steps };
   }

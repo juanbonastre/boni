@@ -111,7 +111,7 @@ import {
   type CodeMode,
 } from "./code.ts";
 import { COLLECTION } from "./collection.ts";
-import type { Connection } from "./connections.ts";
+import { agentFixed, type Connection } from "./connections.ts";
 import {
   type Asked,
   type Change,
@@ -785,7 +785,7 @@ function citedIn(step: Step, cite: Citation): string | undefined {
     const found = v === undefined ? undefined : walk(v, p.key);
     if (found) return found;
   }
-  for (const [k, v] of Object.entries(step.params)) {
+  for (const [k, v] of [...Object.entries(step.params), ...agentFixed(step)]) {
     const found = walk(v, k);
     if (found) return found;
   }
@@ -801,8 +801,8 @@ export interface Javascript {
 }
 
 /**
- * The JavaScript of a step: a «Código»'s source, or every `{{ }}` of its parameters that is not a simple citation,
- * each source once. None: the step has no JavaScript and never reaches the box.
+ * The JavaScript of a step: a «Código»'s source, or every `{{ }}` of its parameters (and of an «Agente»'s fixed values,
+ * AU-52) that is not a simple citation, each source once. None: the step has no JavaScript and never reaches the box.
  */
 export function javascriptOf(step: Step): Javascript | undefined {
   if (step.type === CODE_TYPE) {
@@ -826,7 +826,7 @@ export function javascriptOf(step: Step): Javascript | undefined {
     else if (typeof v === "object" && v !== null)
       for (const [k, x] of Object.entries(v)) walk(x, `${at}.${k}`);
   };
-  for (const [k, v] of Object.entries(step.params)) walk(v, k);
+  for (const [k, v] of [...Object.entries(step.params), ...agentFixed(step)]) walk(v, k);
   return sources.length ? { kind: "expressions", sources, params } : undefined;
 }
 

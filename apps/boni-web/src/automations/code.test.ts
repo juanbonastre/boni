@@ -1,8 +1,10 @@
 // What the editor of a «Código» step reads from the core (docs/automatizaciones.md §5.4), each test with its rule's
 // id in its name (`make check` reads them).
 import {
+  AGENT_TOOLS,
   type Automation,
   CODE_LIMITS,
+  completions,
   FORMAT,
   renameCollectionInCode,
   type Step,
@@ -11,8 +13,19 @@ import {
 import { describe, expect, it } from "vitest";
 import { lineSpan } from "../components/AutomationCode.tsx";
 import type { DataType } from "../core/agent.ts";
+import { codeCitation } from "./cite.ts";
 import type { StepTest } from "./client.ts";
-import { codeBlocked, codeContextOf, consoleOf, sourceProblems } from "./code.ts";
+import {
+  codeBlocked,
+  codeContextOf,
+  codeSource,
+  consoleOf,
+  readsSource,
+  sourceProblems,
+  toolDrafts,
+  toolNameProblem,
+  toolSource,
+} from "./code.ts";
 import { connectCollection } from "./edit.ts";
 
 const libros = {
@@ -68,7 +81,7 @@ describe("the editor of «Código»", () => {
     const source =
       "const x = $('Nadie').first();\nreturn [{ n: $('Buscar filas en Libros').first().nada }];";
     const a = withCode(source);
-    const { marks, whole } = sourceProblems(code(a), a, contextOf(a));
+    const { marks, whole } = sourceProblems(codeSource(code(a)), a, contextOf(a));
     expect(whole).toEqual([]);
     expect(marks.map((m) => [m.code, m.severity, source.slice(m.from, m.to)])).toEqual([
       ["expr.unknownStep", "error", "$('Nadie')"],
@@ -78,7 +91,9 @@ describe("the editor of «Código»", () => {
     const warned = withCode("return [{ n: $('Buscar filas en Libros').first().nada }];");
     expect(codeBlocked(code(warned), warned, contextOf(warned))).toBeNull();
     // The step before not tested: nothing to compare its fields with.
-    expect(sourceProblems(code(warned), warned, contextOf(warned, {})).marks).toEqual([]);
+    expect(sourceProblems(codeSource(code(warned)), warned, contextOf(warned, {})).marks).toEqual(
+      [],
+    );
     expect(codeBlocked(code(withCode("  \n")), withCode("  \n"), contextOf(withCode("")))).toBe(
       "empty",
     );
@@ -104,7 +119,7 @@ describe("the editor of «Código»", () => {
           const d = p.detail as { from: number; to: number };
           return [p.code, p.severity, d.from, d.to];
         });
-      const marked = sourceProblems(code(a), a, ctx).marks.map((m) => [
+      const marked = sourceProblems(codeSource(code(a)), a, ctx).marks.map((m) => [
         m.code,
         m.severity,
         m.from,
@@ -114,14 +129,16 @@ describe("the editor of «Código»", () => {
     }
     // Not a vacuous table: most of its sources are marked.
     const marked = sources.filter(
-      (s) => sourceProblems(code(withCode(s)), withCode(s), contextOf(withCode(s))).marks.length,
+      (s) =>
+        sourceProblems(codeSource(code(withCode(s))), withCode(s), contextOf(withCode(s))).marks
+          .length,
     );
     expect(marked.length).toBeGreaterThanOrEqual(4);
   });
 
   it("AU-35 · a source over its limit is said whole, not marked, and stops «Probar paso»", () => {
     const a = withCode(`return [];\n${"//".repeat(CODE_LIMITS.sourceChars)}`);
-    const { marks, whole } = sourceProblems(code(a), a, contextOf(a));
+    const { marks, whole } = sourceProblems(codeSource(code(a)), a, contextOf(a));
     expect(marks).toEqual([]);
     expect(whole).toMatchObject([
       {
@@ -141,7 +158,7 @@ describe("the editor of «Código»", () => {
         ],
       },
     );
-    const before = sourceProblems(code(a), a, contextOf(a));
+    const before = sourceProblems(codeSource(code(a)), a, contextOf(a));
     expect(before.notConnected).toEqual(["tareas"]);
     expect(before.marks.filter((m) => m.code === "code.notConnected")).toHaveLength(1);
     const after = connectCollection(a, "s_codigo", "tareas");
@@ -149,7 +166,9 @@ describe("the editor of «Código»", () => {
       { collection: "libros", read: {}, create: false, update: false, remove: false },
       { collection: "tareas", read: {}, create: false, update: false, remove: false },
     ]);
-    expect(sourceProblems(code(after), after, contextOf(after)).notConnected).toEqual([]);
+    expect(sourceProblems(codeSource(code(after)), after, contextOf(after)).notConnected).toEqual(
+      [],
+    );
     expect(codeBlocked(code(after), after, contextOf(after))).toBeNull();
     // Connected already: the draft as it was.
     expect(connectCollection(after, "s_codigo", "libros")).toBe(after);
@@ -163,18 +182,18 @@ describe("the editor of «Código»", () => {
     });
     const kept = { s_codigo: { Lecturas: "libros" } };
     const ctx = codeContextOf([libros, tareas], a, { s_buscar: done }, () => fields, kept);
-    const found = sourceProblems(code(a), a, ctx);
+    const found = sourceProblems(codeSource(code(a)), a, ctx);
     expect(found.renamed).toEqual([{ name: "Lecturas", now: "Libros" }]);
     // The validation marks a name once, at its first citation; the button rewrites them all.
     expect(found.marks.filter((m) => m.code === "code.collectionRenamed")).toHaveLength(1);
     const source = renameCollectionInCode(String(code(a).params.source), "Lecturas", "Libros");
     expect(source).toBe("return [$col('Libros').count(), $col('Libros').count()];");
     const fixed = withCode(source, { connections: code(a).connections ?? [] });
-    const again = sourceProblems(code(fixed), fixed, ctx);
+    const again = sourceProblems(codeSource(code(fixed)), fixed, ctx);
     expect(again.renamed).toEqual([]);
     expect(again.marks).toEqual([]);
     // With no kept names (never published, a server before them), the old name is a collection that is not.
-    const none = sourceProblems(code(a), a, contextOf(a));
+    const none = sourceProblems(codeSource(code(a)), a, contextOf(a));
     expect(none.renamed).toEqual([]);
     expect(none.marks.map((m) => m.code)).toContain("code.unknownCollection");
   });
@@ -235,5 +254,104 @@ describe("the editor of «Código»", () => {
     const failed = { ...done, state: "failed" } as StepTest;
     const none = codeContextOf([libros], a, { s_buscar: failed }, () => fields);
     expect(none.testedFields?.("Buscar filas en Libros")).toBeUndefined();
+  });
+});
+
+describe("the code of an «Agente»", () => {
+  /** «Calcular con código» with an «Agente» in place of its «Código», connected to «Libros». */
+  const withAgent = (params: Step["params"]): Automation =>
+    withCode("", {
+      type: "agent",
+      params: { instructions: "Ordena los libros", ...params },
+      connections: [
+        { collection: "libros", read: {}, create: false, update: false, remove: false },
+      ],
+    });
+  const tool = (more: Record<string, unknown> = {}) => ({
+    name: "paginas_leidas",
+    inputs: [{ name: "titulo", type: "text" }],
+    code: "return $col('Libros').count();",
+    ...more,
+  });
+
+  it("AU-51 · AU-36 · «Las hace este código» is marked as a «Código»'s source is, with the button that connects what it cites; empty or wrong, «Probar paso» waits, and with «Decididas por un modelo» its code, kept, stops nothing", () => {
+    const wrong = "const a = $('Nada').first();\nreturn $col('Tareas').find({});";
+    const a = withAgent({ reads: "code", code: wrong });
+    const found = sourceProblems(readsSource(code(a)), a, contextOf(a));
+    expect(found.marks.map((m) => [m.code, wrong.slice(m.from, m.to)])).toContainEqual([
+      "expr.unknownStep",
+      "$('Nada')",
+    ]);
+    expect(found.notConnected).toEqual(["tareas"]);
+    expect(codeBlocked(code(a), a, contextOf(a))).toBe("errors");
+    const empty = withAgent({ reads: "code", code: "  " });
+    expect(codeBlocked(code(empty), empty, contextOf(empty))).toBe("empty");
+    const kept = withAgent({ reads: "ai", code: wrong });
+    expect(codeBlocked(code(kept), kept, contextOf(kept))).toBeNull();
+    const right = withAgent({ reads: "code", code: "return $col('Libros').find({});" });
+    expect(codeBlocked(code(right), right, contextOf(right))).toBeNull();
+  });
+  it("AU-58 · a code tool's marks are its own: another one half written hides none, an empty one or one with an error stops «Probar paso», and what is kept in another shape is read as empty, never thrown", () => {
+    const bad = tool({ code: "return $('Nada').first();" });
+    const a = withAgent({ tools: [{ name: "", inputs: [], code: "" }, bad] as never });
+    const [first, second] = toolDrafts(code(a));
+    if (!first || !second) throw new Error("tools");
+    const marks = sourceProblems(toolSource(code(a), second), a, contextOf(a)).marks;
+    expect(marks.map((m) => m.code)).toEqual(["expr.unknownStep"]);
+    expect(sourceProblems(toolSource(code(a), first), a, contextOf(a)).marks).toEqual([]);
+    expect(codeBlocked(code(a), a, contextOf(a))).toBe("empty");
+    const one = withAgent({ tools: [bad] as never });
+    expect(codeBlocked(code(one), one, contextOf(one))).toBe("errors");
+    const good = withAgent({ tools: [tool()] as never });
+    expect(codeBlocked(code(good), good, contextOf(good))).toBeNull();
+    const odd = withAgent({ tools: [null, 3, { name: 4, inputs: ["x"] }] as never });
+    expect(toolDrafts(code(odd))).toEqual([
+      { name: "", inputs: [], code: "" },
+      { name: "", inputs: [], code: "" },
+      { name: "", inputs: [{ name: "", type: AGENT_TOOLS.types[0] }], code: "" },
+    ]);
+  });
+  it("AU-58 · a tool's name and its inputs' are said wrong as validation says them: none, a shape it does not take, one of Boni's own (a tool only) and one repeated", () => {
+    expect(toolNameProblem("", [], true)).toBe("empty");
+    expect(toolNameProblem("Páginas leídas", [], true)).toBe("shape");
+    const taken = AGENT_TOOLS.taken[0] as string;
+    expect(toolNameProblem(taken, [], true)).toBe("taken");
+    expect(toolNameProblem(taken, [], false)).toBeNull();
+    expect(toolNameProblem("titulo", ["titulo"], false)).toBe("repeated");
+    expect(toolNameProblem("paginas_leidas", ["otra"], true)).toBeNull();
+    // Validation refuses the same names and takes the good one.
+    const refused = (name: string) => {
+      const a = withAgent({ tools: [tool({ name })] as never });
+      const problems = validate(a, { ...contextOf(a), ai: true } as never);
+      return problems.some((p) => p.param === "tools");
+    };
+    expect(["", "Páginas leídas", taken, "paginas_leidas"].map(refused)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+  it("AU-58 · AU-25 · inside a tool `$json.` completes its own inputs, and a field let go there is cited by its step's name, since its `$input` is not the step's", () => {
+    const a = withAgent({ tools: [tool({ code: "return $json." })] as never });
+    const [draft] = toolDrafts(code(a));
+    if (!draft) throw new Error("tool");
+    const source = toolSource(code(a), draft);
+    const offered = completions(
+      source.text,
+      source.text.length,
+      "code",
+      source.step,
+      a,
+      contextOf(a),
+      source.inputs,
+    );
+    expect(offered.map((o) => o.insert)).toEqual(["titulo"]);
+    expect(codeCitation(a, "s_codigo", "s_buscar", ["titulo"], source.mode)).toBe(
+      "$('Buscar filas en Libros').first().titulo",
+    );
+    expect(codeCitation(a, "s_codigo", "s_buscar", ["titulo"], "all")).toBe(
+      "$input.first().titulo",
+    );
   });
 });

@@ -156,12 +156,22 @@ export function decisionHistory(store: UserStore): Map<string, boolean[]> {
 /**
  * His decisions on the mail's proposals of the engine of before that create in the collection `key`, oldest first,
  * each right when accepted as proposed: they count under the cell «Crear» of that collection of «Crear en la
- * elegida» (AU-250). One row of a run's proposal is not among them: its cell judged it already (AU-251).
+ * elegida» (AU-250). One row of a run's proposal is not among them: its cell judged it already (AU-251). They are
+ * read once, the first time one is asked for, however many collections a list counts (A-15).
  */
-export function mailDecisionsOf(store: UserStore, key: string): boolean[] {
-  return decided(store)
-    .filter(({ p }) => p.tool === "entities.create" && likeKey(p).split("\u0000")[2] === key)
-    .map(({ right }) => right);
+export function mailDecisions(store: UserStore): (key: string) => boolean[] {
+  let all: Map<string, boolean[]> | null = null;
+  return (key) => {
+    if (!all) {
+      all = new Map();
+      for (const { p, right } of decided(store)) {
+        if (p.tool !== "entities.create") continue;
+        const k = likeKey(p).split("\u0000")[2] ?? "";
+        all.set(k, [...(all.get(k) ?? []), right]);
+      }
+    }
+    return all.get(key) ?? [];
+  };
 }
 
 /**

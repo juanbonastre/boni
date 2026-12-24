@@ -8202,6 +8202,12 @@ button.ghost-open:hover {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+/* What a run's proposal says of his answers, beside its buttons (AU-208). */
+.inbox-accepted {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .inbox-title {
   font-weight: 500;
 }
@@ -14905,6 +14911,12 @@ tr[data-boni-pointed] > td {
   gap: 6px;
   min-width: 0;
 }
+fieldset.auto-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 .auto-list.marked,
 .auto-conditions.marked {
   border: 1px solid var(--bad);
@@ -15631,11 +15643,15 @@ button.auto-log-line {
   padding: 0;
   border: 0;
 }
+/* The field and who fills it in a line; its value, expression or line under them, with the whole width. */
 .auto-conn-write-field {
   display: grid;
-  grid-template-columns: minmax(6em, 1fr) auto minmax(0, 2fr);
+  grid-template-columns: minmax(6em, 1fr) minmax(0, 2fr);
   align-items: center;
   gap: 6px;
+}
+.auto-conn-write-field > :nth-child(3) {
+  grid-column: 1 / -1;
 }
 .auto-conn-write-field-name {
   min-width: 0;
@@ -15643,18 +15659,21 @@ button.auto-log-line {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
-  .auto-conn-write-field {
-    grid-template-columns: 1fr auto;
-  }
-  .auto-conn-write-field > :nth-child(3) {
-    grid-column: 1 / -1;
-  }
+/* A code tool of an «Agente» (AU-58): each input its name and its type in a line, and its code with the whole width. */
+.auto-tool-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 9em) auto;
+  gap: 6px;
+  align-items: center;
+  align-self: stretch;
 }
-.auto-agent-code {
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 12px;
-  min-height: 8em;
+.auto-tool-input > .auto-param-lost {
+  grid-column: 1 / -1;
+}
+.auto-tool-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 /* A field or an option that is no longer there, by its name (AU-83). */
 .auto-param-lost {
@@ -16180,6 +16199,9 @@ button.auto-log-line {
   color: var(--bad);
 }
 .auto-run-reply {
+  /* Whole, and it scrolls: a long one leaves the run's steps in sight. */
+  max-height: 30vh;
+  overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

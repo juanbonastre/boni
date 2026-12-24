@@ -41,6 +41,7 @@ import {
   type PageAsked,
   parseAutomation,
   StepFault,
+  type WriteAction,
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import { StoreError, type UserStore } from "@boni/store";
@@ -82,6 +83,13 @@ export interface AskedView {
   page?: { id: string; title: string; change: "value" | "block"; control?: string };
 }
 
+/** A cell a run's proposal asks for (AU-207). */
+export interface AskedCell {
+  step: string;
+  collection: string;
+  action: WriteAction;
+}
+
 /** What the proposal of a run says, beside the inbox's `ConfirmView`. */
 export interface RunProposalView extends ConfirmView {
   run: {
@@ -94,6 +102,8 @@ export interface RunProposalView extends ConfirmView {
     count: number;
     counts: { collection: string; name: string | null; action: AskedView["action"]; n: number }[];
     first: AskedView[];
+    /** Its cells, each once: what its card counts his answers of (AU-208). None on one kept before 2026-12-24. */
+    cells?: AskedCell[];
     /** The proposal is one card of one row (AU-251): that row's index in what the run asked. */
     row?: number;
   };
@@ -227,13 +237,14 @@ export function askedCells(
   run: string,
   /** Only the cell of this row of it (one row's card, AU-251). */
   row?: number,
-): { step: string; collection: string; action: "create" | "update" | "remove" }[] {
-  const seen = new Map<
-    string,
-    { step: string; collection: string; action: "create" | "update" | "remove" }
-  >();
+): AskedCell[] {
   const all = askedRows(store, run);
-  for (const a of row === undefined ? all : all.slice(row, row + 1)) {
+  return cellsIn(store, row === undefined ? all : all.slice(row, row + 1));
+}
+
+function cellsIn(store: UserStore, asked: readonly AnyAsked[]): AskedCell[] {
+  const seen = new Map<string, AskedCell>();
+  for (const a of asked) {
     // A change of the chat's page is no cell of a connection (AU-137): it asks every time.
     if (isPageAsked(a)) continue;
     const collection = collectionOf(store, a);
@@ -440,6 +451,7 @@ export function proposeRun(
         count: rows.length,
         counts: countsOf(rows),
         first: rows.slice(0, PROPOSAL_FIRST).map((a) => viewOf(store, a, agents)),
+        cells: cellsIn(store, rows),
         ...(row === null ? {} : { row }),
       },
     };

@@ -936,7 +936,7 @@ interface Connection {
   Hecho en P1 de la F15: la misma tabla en la vista del «Agente»: «Leer» es «No» o «Sí», cada celda dice sus límites
   («Preguntar · hasta 20», «Sí · 1 campo · hasta 5»), y una colección se conecta con «Conectar», que solo ofrece las
   que un modelo puede leer (AU-166); conectada, solo lee (`connections.test.ts`, `automations-ai.spec.ts`).
-- **AU-42** (F15, en parte) · «Preguntar» es una propuesta: en una conversación, una tarjeta para aceptar o no; en
+- **AU-42** (F15, hecho) · «Preguntar» es una propuesta: en una conversación, una tarjeta para aceptar o no; en
   segundo plano, espera en la Bandeja. La ejecución no se queda esperando: termina, y en «Ejecuciones» dice «1
   propuesta sin responder». «Sí» escribe con Deshacer.
   En la F15: lo que un paso de IA quiere escribir con «Preguntar» entra en la propuesta de la ejecución, la de AU-193
@@ -951,6 +951,9 @@ interface Connection {
   una ejecución en la Bandeja y la línea de la ejecución dicen «decidido por un modelo», el término de AU-200, en lo
   que decidió un «Agente» (`RunProposalCard`, `didWords`; la línea en `runs.test.ts`). Falta: una prueba en pantalla
   de la marca en la tarjeta (P3).
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): la marca «decidido por un modelo» de la tarjeta
+  tiene su prueba en pantalla, en la de resumen y en la de una fila (`e2e-boni/automations-agent.spec.ts`, «AU-42 ·
+  AU-208 · …»).
 - **AU-43** (F14c, hecho) · Leer puede llevar «Solo estas filas» (el filtro de las vistas), «Solo estos campos»
   y un límite. El filtro se suma a todo lo que el paso busque: puede estrechar, nunca ensanchar.
   En la F14c: el filtro vale para `find`, `get`, `count` y `sum`. Con «Solo estos campos» la fila llega con esos
@@ -968,7 +971,7 @@ interface Connection {
   Hecho en S1: sobre el almacén real con 3.000 filas y con el filtro en la conexión, `find`, `get`, `count` y `sum` no
   dan ni cuentan una fila de fuera, un `get` de una fila de fuera da `null` como el de una que no existe, y una
   relación llega como el id de la fila relacionada.
-- **AU-48** (F15, en parte) · Cada acción de escribir lleva los suyos: modificar y eliminar, «Solo estas filas»;
+- **AU-48** (F15, hecho) · Cada acción de escribir lleva los suyos: modificar y eliminar, «Solo estas filas»;
   crear y modificar, «Solo estos campos». Por ejemplo, modificar solo la «Categoría» de los gastos que no la tienen.
   Crear puede llevar valores fijos que la IA no elige, y modificar también (decisión 18 del §10).
   En la F15: se guardan en la conexión, en cada acción, donde el formato ya los tiene: `update.where` y
@@ -1006,6 +1009,10 @@ interface Connection {
   está guardado (`fixedOf` de `engine.ts`), nunca de una petición, del modelo ni de la caja. Falta: el control bajo
   «Modificar» (P2), que la frase del paso diga los fijos (AU-44, P2: hoy no los dice ni para crear) y que el servidor
   lleve los de modificar en la celda de P29 (S1).
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): una expresión en los fijos, bajo «Crear» y bajo
+  «Modificar» (AU-52); la frase del paso dice los que tienen valor fijo, una vez y por su nombre («Valor fijo en
+  Tareas: Día y Hecha.», `connections.test.ts`), y la celda de un «Agente» sin ningún campo dice «ningún campo». Un
+  campo con fijo sale en la frase una sola vez aunque lo tengan las dos acciones.
 - **AU-196** (F15, hecho) · «Como mucho N filas». Cada acción de escribir de una conexión puede llevar un tope
   de filas por ejecución (`limit`, como el de leer, de 1 a 5.000). Cuenta las filas que el paso pide crear,
   modificar o mandar a la papelera con esa acción, se guarden o se propongan, por paso y ejecución, sumando sus
@@ -1033,6 +1040,8 @@ interface Connection {
   Hecho en P1 de la F15: la celda «Preguntar · hasta 20» de un «Agente» (nace con 20 cuando la mano la saca de «No»;
   un «Código», sin tope), «Como mucho» en la fila abierta, y las palabras «Quiso eliminar 240 filas en Tareas · como
   mucho 20» en los dos idiomas (`connections.test.ts`, `words.test.ts`, `automations-ai.spec.ts`).
+  Desde la tarea 129 (2026-12-24) la celda de un «Agente» dice antes cuántos campos escribe: «5 campos · hasta 20», o
+  «ningún campo · hasta 20».
 - **AU-44** (F14c, hecho) · Una frase calculada resume todas las conexiones de un paso, debajo de su tabla:
   «Puede leer Gastos (solo los de este año) y Categorías, y proponer filas nuevas en Notas. No puede modificar ni
   eliminar nada.» En la F14c dice lo que lee y lo que el código puede guardar (AU-178). Al
@@ -1163,7 +1172,7 @@ que un paso espere al dueño.
 | Los límites de la ejecución | AU-17, `AUTOMATION_LIMITS` | Las llamadas a modelos se cuentan (AU-206) |
 | Las decisiones y la autonomía ganada | `docs/fiabilidad.md`, `packages/agent/src/decisions.ts` | Lo que Boni aprende de sus respuestas (§5.15) |
 
-- **AU-50** (F15, en parte) · «Agente» enseña seis cosas: **Instrucciones** (texto, con expresiones), **Modelo**
+- **AU-50** (F15, hecho) · «Agente» enseña seis cosas: **Instrucciones** (texto, con expresiones), **Modelo**
   («El de la cuenta» o un modelo evaluado para su uso: AU-199), **Conexiones** (§5.5), **Lecturas**, **Respuesta** y
   **Se ejecuta** (AU-55). El tipo de paso fija el uso de «Modelos» que gasta: un «Agente», el uso «Agente». En un
   paso no hay claves, ni temperatura, ni tokens (decidido el 2026-11-15; hasta entonces «Modelo» era «uno de los papeles de
@@ -1185,7 +1194,9 @@ que un paso espere al dueño.
   Desde la tarea 154 (§5.16): «Modelos» deja de tener usos. Donde este punto dice «el uso «Agente»» será
   la clase de llamada «Agente», la evaluación es la del modelo (AU-234, AU-235) y «Modelo» admite también una
   etiqueta (AU-238).
-- **AU-51** (F15, en parte) · «Lecturas» tiene dos modos. «Decididas por un modelo» (por defecto): busca en sus conexiones
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): el código de «Las hace este código» se escribe en
+  el editor de un «Código» (AU-51).
+- **AU-51** (F15, hecho) · «Lecturas» tiene dos modos. «Decididas por un modelo» (por defecto): busca en sus conexiones
   lo que necesite. «Las hace este código»: un editor como el de «Código» que lee, cruza colecciones y devuelve lo
   que la IA recibe; entonces la IA no busca por su cuenta.
   En la F15: con «Decididas por un modelo», el plan del modelo pide `find`, `get`, `count` y `sum` a sus conexiones, y cada
@@ -1211,7 +1222,12 @@ que un paso espere al dueño.
   del código (P2), y que renombrar un paso cambie su nombre dentro de este código, como en un «Código» (P2). Hecho
   en el cierre (2026-12-04, tarea 129): `renameStep` lo cambia en el código del «Agente», en los dos modos
   (`format.test.ts`). Falta: la frase y el editor del código.
-- **AU-52** (F15, en parte) · En cada permiso de escribir, los campos se rellenan con el control de «los campos de
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): el código de las lecturas se escribe en el editor
+  de un «Código»: colores, lo que completa, los errores subrayados con «Ln», y el botón que conecta la colección que
+  cita; vacío o con un error, «Probar paso» espera (`codeProblems`, `code.test.ts`). La frase del paso dice quién lee:
+  «Lee lo que decida la IA en Tareas.» o «Lee lo que hace su código en Tareas.» (`connections.test.ts`,
+  `e2e-boni/automations-agent.spec.ts`, «AU-51 · AU-50 · …»).
+- **AU-52** (F15, hecho) · En cada permiso de escribir, los campos se rellenan con el control de «los campos de
   una fila» (AU-80), que aquí, y solo aquí, tiene un tercer estado: cada campo es «Fijo», «Expresión» o «Lo decide la
   IA», con una línea que le dice para qué es. Las opciones salen del propio campo: una IA no puede inventar una
   opción que el campo no tiene.
@@ -1235,7 +1251,17 @@ que un paso espere al dueño.
   por un modelo» o «Fijo» con su valor, pintado por su tipo como en «los campos de una fila»: los de la IA son
   `fields` (todos, sin lista), los fijos `fixed`, nunca los dos, y un campo que deja de ser de la IA pierde su línea
   (`setWriteField`, `connections.test.ts`). Falta: «Expresión» y la línea de cada campo (P3).
-- **AU-53** (F15, en parte) · «Respuesta» es «Texto» o «Campos» (una lista de campos con su tipo). Sale como una
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): cada campo es «No lo escribe», «Decidido por un
+  modelo» con una línea «Para qué es» (`lines`), «Expresión» o «Fijo»; lo escrito se conserva al pasar de «Fijo» a
+  «Expresión». El valor de una expresión se ve bajo ella con la fila de la última prueba, también con JavaScript, que
+  el motor evalúa por unidad de trabajo en la caja (`agentFixed`; `action-limits.test.ts`,
+  `apps/server/src/automations/box.test.ts`); un servidor de antes solo admite ahí una cita: con JavaScript no enseña
+  su valor y, al ejecutar, el paso falla sin guardar nada. Corrige lo de P1: `fields` nunca va «sin lista». Sin ella
+  el motor no deja escribir ningún campo a un «Agente», y uno hecho en el editor nacía así aunque la pantalla decía
+  «Decidido por un modelo» en todos: ahora una acción que sale de «No» nace con la lista de los campos de la
+  colección, y una guardada sin lista dice «ningún campo» y «No lo escribe», que es lo que hace
+  (`connections.test.ts`).
+- **AU-53** (F15, hecho) · «Respuesta» es «Texto» o «Campos» (una lista de campos con su tipo). Sale como una
   fila que los pasos siguientes citan como cualquier otra.
   En la F15: «Texto» da una fila con el campo `texto`; «Campos», hasta 12 campos, cada uno con su nombre, su tipo
   (texto, número, fecha, sí o no, opciones) y una línea. La respuesta del modelo se comprueba contra esa forma como la
@@ -1247,7 +1273,11 @@ que un paso espere al dueño.
   datos»), cada valor derivado, con la etiqueta del modelo y la de lo que cita; una respuesta que no vale se pide otra
   vez en la ronda y luego hace fallar el paso (`agent.reply`). Con «Una vez por fila» sale la fila de entrada con la
   respuesta. Falta: el paso en el editor (P2).
-- **AU-54** (F15, en parte) · La salida enseña «Lo que hizo» encima de la «Respuesta», y el registro lo mismo: en
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): «Campos» pide de cada uno «Nombre», «Tipo» y «Para
+  qué es», y «Opciones», una por línea, solo con el tipo «Opciones» (con 12 campos ya no hay «Añadir»; antes era un
+  cuadro que guardaba un texto y nunca valía); el paso siguiente los ofrece por su nombre antes de probar
+  (`panel.test.ts`, `e2e-boni/automations-agent.spec.ts`, «AU-53 · …»).
+- **AU-54** (F15, hecho) · La salida enseña «Lo que hizo» encima de la «Respuesta», y el registro lo mismo: en
   orden, con su coste y con el modelo que respondió («2 rondas · 3 llamadas al modelo · el nombre del modelo ·
   3,6 s»; decidido el 2026-11-15). «Buscó 41 filas en Gastos», con el filtro que usó y el límite de la conexión; «Propuso 1
   fila nueva en Notas · pendiente». En una prueba dice «Propondría…» y enseña la fila: no propone nada.
@@ -1278,6 +1308,11 @@ que un paso espere al dueño.
   («1 reintento», `retried`) (`runs.test.ts`). Falta: la fila que propondría (P3). Hecho en el cierre de la F15
   (2026-12-04, tarea 129): un lector dice «Lo que hizo» en una línea, con «recortó 2 textos» cuando recortó
   (`readerDid`, `connections.test.ts`).
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): la fila que propondría sale en «Haría esto», bajo
+  «Lo que hizo», en texto plano y con «Al ejecutarse, preguntaría antes de guardar»
+  (`e2e-boni/automations-agent.spec.ts`, «AU-54 · …»). Una lectura en una colección con «Leer» en «No» se dice «Quiso
+  buscar en Gastos · su conexión no lo deja», como aquí y en AU-198; «no lee por su cuenta» queda para «Las hace este
+  código».
 - **AU-55** (F15, hecho) · «Se ejecuta» tiene dos modos, a la vista como en «Código» (AU-30): «Una vez con todas
   las filas» (por defecto) y «Una vez por fila». Es un parámetro suyo y no un ajuste: «Ajustes» es igual en todos los
   pasos (AU-78). Junto a él se ve lo que cuesta: cuántas filas llegaron en la última prueba y el tope de llamadas a
@@ -1311,7 +1346,6 @@ que un paso espere al dueño.
   Los cuatro gastan el uso «Lector» de «Modelos», y su «Modelo» se elige como el del «Agente» (AU-199; decidido el
   2026-11-15).
   En la F15: lo que enseña cada uno, sin conexiones (AU-46) y sin nada más:
-
   | Paso | Enseña | Sale | Lector de hoy |
   |---|---|---|---|
   | «Extraer datos» | Texto, Campos (la lista de AU-53), Modelo | La fila de entrada con esos campos | `fill` |
@@ -1351,7 +1385,11 @@ que un paso espere al dueño.
   (`readerDid`); y el de un «Agente» dice también lo que recortó (`automations-ai.spec.ts`).
   Desde la tarea 154 (§5.16): donde este punto dice «el uso «Lector»» será la clase de llamada «Lectura», con la
   evaluación del modelo (AU-234, AU-235); su «Modelo» admite también una etiqueta (AU-238).
-- **AU-58** (F15, en parte) · Detrás de «Añadir opción»: «Pasos máximos», «Memoria» (en un chat) y «Herramientas
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): los cuatro se añaden en el editor, bajo «Usar IA»,
+  con solo lo suyo («Largo» y «Reintentar si el modelo falla», detrás de «Añadir opción»), sin conexiones, y lo que
+  dan se ofrece a los pasos siguientes (`adding.test.ts`, `panel.test.ts`, `e2e-boni/automations-agent.spec.ts`,
+  «AU-57 · AU-46 · …»): hasta entonces solo los tenía el motor. Falta solo el tiempo de un modelo de verdad por lote.
+- **AU-58** (F15, hecho) · Detrás de «Añadir opción»: «Pasos máximos», «Memoria» (en un chat) y «Herramientas
   de código»: funciones con nombre y entradas declaradas que la IA puede llamar, y que corren en la caja.
   En la F15: «Rondas máximas» (nace en 5, hasta 10) es el nombre de «Pasos máximos»: un paso es ya una caja del
   lienzo, y una ronda es lo que «Lo que hizo» cuenta. «Herramientas de código»: hasta 8, cada una con su nombre, sus
@@ -1372,6 +1410,10 @@ que un paso espere al dueño.
   problemas al validar. Falta: «Añadir opción» y el editor de cada herramienta (P2), y el nombre de un paso
   renombrado dentro de su código (P2). Hecho en el cierre (2026-12-04, tarea 129): `renameStep` lo cambia también
   en el código de cada herramienta (`format.test.ts`). Falta: el editor de cada herramienta.
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): «Herramientas de código» en «Añadir opción»: cada
+  una se abre con su nombre, sus entradas (nombre y tipo) y su código en el editor de un «Código», donde `$json.`
+  completa sus entradas; un nombre que la validación no admite dice por qué debajo, y una vacía o con un error para
+  «Probar paso» (`code.test.ts`, `e2e-boni/automations-agent.spec.ts`, «AU-58 · …»). En el móvil se abren para leer.
 - **AU-59** (Antes, hecho) · Tarea 124, en el motor de hoy (`docs/nucleo.md` §7.4). Un lector cuya salida no vale se reintenta una vez acortando la entrada y, si vuelve
   a fallar, el paso falla diciendo qué lector y por qué; no para la automatización con un código (hoy:
   `R2-reader-output-invalid`, el fallo del resumen de la mañana). Se arregla ya en el motor de hoy (decisión 7 del
@@ -1400,7 +1442,7 @@ que un paso espere al dueño.
   «Las hace este código» el esquema va sin lecturas (`reads: false`) y las filas son lo que devolvió el código.
   Hecho en S1: el servidor da el nombre y la descripción de cada colección y el nombre de cada opción, como los ve
   el planificador (lo que no puede ver no va).
-- **AU-198** (F15, en parte) · Las rondas tienen fin y una sola forma. En cada ronda el modelo escribe un plan, en
+- **AU-198** (F15, hecho) · Las rondas tienen fin y una sola forma. En cada ronda el modelo escribe un plan, en
   el lenguaje de planes de hoy sin preguntar (`ask`), sin memoria y sin nada que salga fuera. El código lo valida
   (`validatePlan`, `checkPlan`), pasa cada llamada por la política y lo ejecuta. Un plan sin respuesta abre otra ronda
   con lo que devolvió; un plan con respuesta termina el paso. Agotar «Rondas máximas» (AU-58) sin respuesta hace
@@ -1442,6 +1484,9 @@ que un paso espere al dueño.
   rondas y sus llamadas; y tras una respuesta que no vale, las escrituras del segundo plan se suman a las del primero,
   que el modelo ya recibió como pedidas («Creará…»), y se deciden todas juntas. Hecho en S1: el servidor pone
   `reach` y `byAgent` en la llamada desde la versión guardada (AU-205).
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): la prueba de la app de escritorio, con el servidor
+  de verdad y un modelo de guion: lee dos colecciones y propone una nota; con «Leer» de una en «No» contesta que no
+  puede, y cada lectura se ve en su ejecución (`e2e-boni-desktop/automations-ai.spec.ts`, «AU-198 · …»).
 - **AU-199** (F15, hecho) · «Modelo» es una lista corta y cerrada: «El de la cuenta» (por defecto: el modelo
   que «Modelos» tiene puesto para el uso del paso) y, debajo, cada modelo evaluado hace poco para ese uso y con su
   clave puesta («hace poco» es lo que `evaluated` de `models.ts` ya exige, sin otro plazo). Es la puerta de
@@ -2558,7 +2603,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   por lo que diga «Por dónde» (nace con «Notificación» y «Bandeja», AU-246), y la pregunta vive en su ejecución, que
   se contesta también desde «Ejecuciones» y desde la notificación (AU-247). La tarjeta de la Bandeja solo existe con
   «Bandeja» en «Por dónde».
-- **AU-201** (F15, en parte) · «Avisar» enseña **Texto** (con expresiones) y, desde la decisión 29, **Por dónde**
+- **AU-201** (F15, hecho) · «Avisar» enseña **Texto** (con expresiones) y, desde la decisión 29, **Por dónde**
   (AU-246). Manda un aviso al dueño, por el
   `notify` de siempre: no tiene destinatario, así que nada de fuera ni ningún modelo elige a quién (P2, P14). Detrás
   de «Añadir opción», **Dónde**: «Ordenador y móvil» (nace así), «Solo ordenador» o «Solo móvil» (confirmadas
@@ -2587,7 +2632,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   contestar. «Dónde» es de la notificación. Sigue sin destinatario: «Por dónde» y «Dónde» son listas cerradas de
   lo suyo, fijas en el paso. En SALIDA, cada aviso dice también por dónde iría («Archivados 3 · ordenador ·
   Bandeja»).
-- **AU-202** (F15, en parte) · «Responder» enseña una cosa: **Respuesta** (texto, con expresiones). Pone la
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): en la app de escritorio, tocar el aviso abre su
+  ejecución (`e2e-boni-desktop/automations-ai.spec.ts`, «AU-201 · AU-247 · AU-102 · …»).
+- **AU-202** (F15, hecho) · «Responder» enseña una cosa: **Respuesta** (texto, con expresiones). Pone la
   respuesta de la ejecución, que se ve donde se inició: en la F15, en el panel de «Ejecutar» y de «Probar» y en la
   línea de la ejecución (sus primeros 200 caracteres); con el disparador de chat será el mensaje (F16), y en una
   página, lo que enseña su bloque (F17). Una ejecución tiene una respuesta: la del último «Responder» que corrió. Se
@@ -2605,7 +2652,12 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   «Responder» diga una respuesta por fila (`perRow`), como el turno decía una por elemento de una lista; con ninguna
   fila no dice nada. El editor no lo enseña; lo pone el traductor (AU-143). La prueba:
   `packages/automations/src/people.test.ts` («AU-202 · AU-143 · a turn's reply said once per item…»).
-- **AU-203** (F15, en parte) · Una ejecución que pregunta espera sin estorbar y nunca para siempre. Al llegar a un
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): la ejecución abierta en «Ejecuciones» (donde lleva
+  «Ejecutar») enseña la respuesta entera, en texto plano, en su cabecera y en la SALIDA del «Responder» que la dio. El
+  servidor la guarda con los pasos de la ejecución (`keepAsked`, `replyKept`) y se va con ellos (AU-103); la línea
+  sigue llevando 200 caracteres (`REPLY_LINE`), que es lo que se ve con un servidor de antes o cuando los pasos ya no
+  están (`runs.test.ts` en `apps/server` y en `boni-web`, `e2e-boni/automations-agent.spec.ts`, «AU-202 · …»).
+- **AU-203** (F15, hecho) · Una ejecución que pregunta espera sin estorbar y nunca para siempre. Al llegar a un
   «Preguntar», el motor termina lo que no depende de la respuesta y la ejecución queda «Esperando» («Esperando tu
   respuesta · hasta mañana a las 9:40»), con su pregunta en la ejecución y por donde diga su «Por dónde» (AU-246,
   AU-247: una notificación, una tarjeta en la Bandeja o las dos). Mientras espera:
@@ -2692,6 +2744,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   Cambiado en la parte C de P2 (decisión 29): la Bandeja es una de las vías, no la única, y la pregunta se contesta
   también desde su ejecución (AU-247), con las mismas reglas de quién contesta (decisión 26) y los mismos límites:
   20 ejecuciones esperando, 2 MB y los días de espera.
+  Revisado en la tarea 129 (2026-12-24): la prueba propia de la pausa al seguir está en `learning.test.ts` («AU-210
+  AU-203 · a run that waits for an answer reads the pause when it goes on…»).
 - **AU-246** (F15, hecho) · **Por dónde** de «Avisar» y de «Preguntar» (decisión 29 del §10): «Notificación» y
   «Bandeja», una o las dos, en la primera vista del paso. Es una lista cerrada de las vías del dueño, fija en el paso
   y nunca una expresión: ni algo de fuera ni un modelo la elige, ni elige un destinatario (P2, P14). «Avisar» nace
@@ -2742,6 +2796,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   app (AU-203). Y nada pinta todavía el aviso del móvil en una prueba: sus botones y que el sistema pida desbloquear se
   sostienen en las reglas de `NoticesTest.kt`, sin verlos en un móvil. No se construye: abrir un chat desde la
   notificación.
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): en la app de escritorio, tocar el aviso de una
+  pregunta abre su ejecución, y se contesta allí (`e2e-boni-desktop/automations-ai.spec.ts`, «AU-201 · AU-247 · AU-102
+  · …»). Falta: pintar en una prueba el aviso del móvil con sus botones; no hay otra cosa pendiente.
 - **AU-248** (F15, hecho) · «Avisar» y «Preguntar» son un paso con **Acción**, como «Colección» (decisión 29 del
   §10). «Avisar» cuenta y la ejecución sigue; «Preguntar» cuenta y espera, con «respuesta» y «sin respuesta». La
   primera vista enseña solo «Acción», el texto, «Por dónde» y, de «Preguntar», su respuesta (con sus opciones) y
@@ -3715,7 +3772,7 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   papelera, sacando de ella lo que la ejecución mandó o deshaciendo una de sus operaciones. El ámbito es la celda con
   la huella del paso sin los modos (`cellPrint`): pasar de «Preguntar» a «Sí» sigue la misma cuenta. Una ejecución
   cancelada mientras esperaba no llega a terminar y lo que guardó con «Sí» no cuenta.
-- **AU-208** (F15, en parte) · La cuenta está a la vista y la pinta el código. Bajo la celda, en la tabla de
+- **AU-208** (F15, hecho) · La cuenta está a la vista y la pinta el código. Bajo la celda, en la tabla de
   conexiones (donde «lo usa», AU-179) y junto al «Permiso» de un «Colección»: «18 de 20 aceptadas» con «Preguntar»,
   «12 de 12 sin deshacer» con «Sí»; nada hasta que hay 5 decisiones. En la tarjeta de la propuesta de una ejecución,
   una línea por paso: «Has aceptado 18 de las últimas 20 de «Analista» en Notas». Es un número, no una ayuda. La
@@ -3725,7 +3782,13 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   pinta bajo la celda desde 5 decisiones: «18 de 20 aceptadas», «12 de 12 sin deshacer», y «Sí · en pausa» en
   pausa; nada si el borrador cambió el modo de la celda, porque la cuenta es de la publicada. Falta: la línea en la
   tarjeta de la propuesta y junto al «Permiso» de un «Colección» (P3).
-- **AU-209** (F15, en parte) · Con 20 decisiones y el 95 % aceptadas en una celda con «Preguntar», Boni lo sugiere
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): junto al «Permiso» de un «Colección» publicado
+  («18 de 20 aceptadas»; con «Crear o modificar», cada acción la suya) y en la tarjeta de la propuesta, una línea por
+  paso: «Has aceptado 18 de las últimas 20 de «Analista» en Notas», de la versión que corrió. La da `GET
+  /api/agent/proposals` (`accepted`, `acceptedReader`); un servidor de antes no la da y no se pinta nada. Las pruebas:
+  `learning.test.ts`, `connections.test.ts` y `e2e-boni/automations-agent.spec.ts` («AU-42 · AU-208 · …», «AU-208 ·
+  …»).
+- **AU-209** (F15, hecho) · Con 20 decisiones y el 95 % aceptadas en una celda con «Preguntar», Boni lo sugiere
   una vez, con la forma de una sugerencia de siempre: «Has aceptado 20 de 20 propuestas de «Analista» en Notas.
   ¿Quieres que guarde sin preguntar?» [Abrir] [No]. «Abrir» lleva a esa celda en el editor: ponerla en «Sí» es un
   toque suyo y publicar otro (decisión 13). Boni nunca pone un «Sí», ni en el borrador. Un «No» no se repite mientras
@@ -3758,6 +3821,8 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   el ajuste, y el registro es el de «Auditoría»; la otra, filas con su operación en el registro de cambios, pedía mudar
   lo ya contestado. Falta: el texto de la tarjeta de arriba, con la pregunta; hoy dice
   la celda y «19 de 20 aceptadas».
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): la tarjeta de arriba dice «Has aceptado 19 de 20
+  propuestas de «Analista» en Notas. ¿Quieres que guarde sin preguntar?» (`e2e-boni/automations-ai.spec.ts`).
 - **AU-210** (F15, hecho) · Cuando un «Sí» falla, Boni vuelve a preguntar. Con tres fallos seguidos, o uno de
   cada cinco en las últimas 20 decisiones (la regla de `docs/fiabilidad.md`), esa celda queda en pausa: las
   ejecuciones la tratan como «Preguntar». La versión publicada no cambia (decisión 10): la pausa se guarda aparte, el
@@ -3879,6 +3944,21 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   deja el lienzo; si tiene el paso y no ese permiso, abre el paso y lo dice.
 - **Vacío**: sin ninguna celda que pintar no hay apartado «Automatizaciones».
 - **Móvil**: la lista cabe a su ancho; «Abrir» lleva a «Páginas», al paso y a su celda, que allí solo se lee (AU-74).
+
+**Cuando falla (lo que quedaba de la F15, tarea 129, 2026-12-24).** Los valores fijos con expresión, el código y las
+herramientas de un «Agente», los cuatro lectores en el editor, la respuesta de una ejecución y la cuenta en la tarjeta:
+
+- **Límites**: los del motor, dichos por sus puntos: con 8 herramientas (AU-58) o 12 campos (AU-53) ya no sale el botón
+  de añadir; un nombre de herramienta no pasa de 40 letras; las filas por ejecución, las de «Como mucho» (AU-196). La respuesta entera de una ejecución se desplaza dentro de su cabecera.
+- **Errores**: con un código vacío o con un error, «Probar paso» espera y lo dice donde está. Una expresión que falla dice
+  por qué bajo ella; al ejecutar hace fallar el paso, por su «Si falla», sin guardar esa fila. Un servidor de antes no
+  evalúa JavaScript en un fijo (no enseña su valor y el paso falla al ejecutar, sin guardar nada), ni da la cuenta de la
+  tarjeta ni la respuesta entera: no se pinta la cuenta, y de la respuesta salen sus primeros 200 caracteres.
+- **Conflicto**: el borrador cambiado en otra pestaña se trata como cualquier otro cambio del editor: se dice, y lo
+  escrito aquí se queda. La cuenta de la tarjeta es la de la versión que corrió, aunque después se publique otra.
+- **Vacío**: sin una prueba, una expresión no enseña valor; con menos de 5 decisiones no hay cuenta (AU-208); un
+  «Agente» que no escribe ningún campo de una acción lo dice en su celda («ningún campo»).
+- **Móvil**: el código y las herramientas se abren para leer, a su ancho, sin nada que escribir, añadir ni quitar (AU-74).
 
 ### 5.16 Modelos sin usos
 
@@ -4443,7 +4523,7 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   y lo prueban AU-125 y AU-203, no el correo: `packages/automations/src/people.test.ts` («AU-125 · it asks once with
   all the rows; …»: la siguiente falla con `ask.waiting`) y `apps/server/src/automations/ai.test.ts` («AU-203 · the
   21st waiting run of an automation fails at its question; …»). Hecho (primer PR): la «Decisora» tiene la salida «Duda» y sus filas van por su flecha. Hecho (S2b, PR 2a): la «Decisora» del servidor lee dos veces con las opciones en los dos órdenes, calibrada y segura desde 0,6 como `decideChoice`; sin modelo de decisión duda; el «Preguntar» del catálogo detrás, con su pregunta, sus opciones, solo «Bandeja», 7 días y «Una vez por fila», en la de Boni y en la conversión; la «Rellenadora» toma la respuesta solo entre las colecciones de la «Decisora», y «Ninguna» o caducada no crea nada. Hecho (S2b, PR 2b): la pregunta de la Bandeja dice el correo de la ejecución (`triggerMail`, `mailWhat`) y se contesta desde ella.
-- **AU-253** (F16, en parte) · El tope del día, el registro y volver a leer. Toda automatización que empieza con
+- **AU-253** (F16, hecho) · El tope del día, el registro y volver a leer. Toda automatización que empieza con
   «Llega un correo» tiene un tope al día en el código, no en un parámetro: 150 llamadas a modelos y 20 por
   remitente, los números de hoy (`extensions.ts`, `RUN_LIMITS`), contadas antes de hacerlas como las de una
   ejecución (AU-206); una llamada cuenta en cuanto el tope la deja pasar, también si después se rechaza (sin
@@ -4485,6 +4565,9 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   es un fallo como antes. Una app con un servidor de antes la enseña como la enseñaba. Lo sostienen `mail.test.ts`
   («AU-253 AU-102 · …») y `e2e-boni/tables-pages.spec.ts`. La prueba:
   `apps/server/src/automations/mail.test.ts` («AU-253 · …»). Hecho (S2b, PR 2a): el tope de 150 y 20 por remitente contado antes de cada llamada (`mailCap.ts`), el correo que espera en la cola al pasarlo con un aviso por racha, «Proponer tarea» y «Otra vez» como ejecuciones de su mano, «Volver a leer» que retira las tarjetas pendientes y pone los correos a la cola, `logRead` solo en el camino de antes, y lo que cada correo pide al registro medido con un año de propuestas. Hecho (S2b, PR 2b): «Volver a leer» sobre ejecuciones, y empezar la siguiente, listar y recortar con 11.000 ejecuciones medidos con `@boni/pace` («AU-253 AU-220 · …»: listar 40 ms y recortar 200 ms de CPU, empezar 500 ms). Hecho (E2, primer PR): el panel de «Llega un correo» dice el tope («Tope»: «150 llamadas al día · 20 por remitente · 500 en cola», de `MAIL_CAP` en el núcleo, que el servidor usa), sin nada que cambiar («AU-253 · …» en `apps/boni-web/src/automations/mail.test.ts` y `e2e-boni/automations-mail-panels.spec.ts`). Hecho (tarea 187, PR de lo decidido): pasado el tope de una del dueño, el correo no pasa por ella, no queda en ninguna cola, y el primer vistazo al buzón de un día siguiente da un aviso por automatización con la cuenta del día (`mailRuns.ts` `skippedNotice`; `apps/server/src/mail.test.ts`, «AU-253 · past his automation's day cap…»). Falta: que el panel de «Llega un correo» de una del dueño no diga «500 en cola», que solo vale para «Leer correo».
+  Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): «500 en cola» solo se dice en «Leer correo», la de
+  Boni; en una del dueño el panel dice «150 llamadas al día · 20 por remitente»
+  (`e2e-boni/automations-mail-panels.spec.ts`, `mail.test.ts`).
 - **AU-254** (F16, hecho) · La conversión del correo: nada se pierde, nada se manda, nada entra solo. Una vez,
   en la transacción de AU-226, «Traer correo» y «Leer correo» a la vez:
 
@@ -5678,7 +5761,7 @@ un punto «hecho» o «en parte» sin una prueba que corra con su número en el 
 | **F14b** El lienzo | La sección «Automatizaciones», el lienzo, añadir un paso, la vista del paso, citar un campo arrastrándolo, «Probar» y «Probar paso», el borrador que se guarda solo, el sitio de las cajas | Crea «Buscar gastos» → «Filtrar» → «Si» arrastrando, abre cada paso, ve lo que entra y sale, y ningún paso le enseña más de siete cosas. Aún no se publica nada: sus flujos de hoy siguen corriendo como están | en main |
 | **F14c** JavaScript | JavaScript en las expresiones, «Código», conexiones con sus límites, «Consola»; el código que guarda por su conexión, con su análisis (decidido el 2026-11-16) | Escribe el código del §5.4, lo prueba y ve su `console.log`; citar una colección sin conectar le dice cómo arreglarlo; un código que guarda lo dice en su tarjeta y en su conexión, «Probar» enseña lo que guardaría, y sin permiso le dice cómo arreglarlo | en main |
 | **F14d** Publicar | Publicar y versiones, encender y «Ejecutar», «Ejecuciones», «Fijar», «Programada», los ajustes y topes de la automatización, la regla de segundo plano para lo que no es de modelo | Publica una programada que crea una fila cada mañana, la ve en «Ejecuciones» y la deshace desde ahí. Desde la F14c: «Publicar» dice lo que cada «Código» puede cambiar antes de que corra solo, y lo que pide con «Preguntar» llega a la Bandeja como una propuesta (AU-174, AU-182). Desde el 2026-11-16: lo que no pregunta (AU-186, que cambia la fila P5 para una automatización), «Eliminar filas» con «Sí» (AU-187), un «Sí» solo de su mano (AU-188) y «sin preguntar» en «Lo que podrá hacer» (AU-189). Desde su diseño (tarea 128): quién inicia una ejecución y con qué origen (AU-195), la propuesta de una ejecución (AU-193), el interruptor (AU-194), una eliminada se recupera (AU-191), una interrumpida no se repite sola (AU-190) y cambiar el nombre de una colección no rompe lo publicado (AU-192). Desde la decisión 11 (2026-11-16): quién la inicia no cambia lo que guarda, y con «Sí» guarda también lo que viene de fuera, con su etiqueta (AU-186, AU-167, AU-195, AU-170) Salvo, en la cola (la revisión de la fase, P3b-2): con el límite subido, 3.000 filas en una transacción y su deshacer (AU-17, AU-18, tarea 137) | en main |
-| **F15** La IA | «Agente» con conexiones y límites, los otros pasos de IA, «Preguntar», «Avisar», «Responder» | Monta el «Analista» del ejemplo: lee Gastos y Categorías, propone una nota; quitarle «Leer» de Gastos hace que diga que no puede; ve cada lectura en el registro. Desde la F14c: el código dentro de un paso de IA («Las hace este código», «Herramientas de código»: AU-51, AU-58) tiene los mismos permisos y el mismo análisis que un «Código» (AU-176, AU-183); los límites de cada acción (AU-48) valen para los dos. Desde el 2026-11-16: la tabla del «Agente» es la de «Código», y eliminar también puede ser «Sí» (AU-41, AU-186); el dueño lo limita con las celdas, los límites de la conexión y los de cada acción. La F15 abre con el diseño de lo que Boni aprende de sus respuestas, fuera de las automatizaciones (decisión 10 del §10). Desde su diseño (tarea 129): lo que guarda un paso de IA es la tabla de AU-204, y un «Agente» con «Sí» guarda también lo que modifica o elimina con algo de fuera, dentro de su conexión y de «Como mucho» (decisión 16); la conexión de un paso de IA la comprueba también la política (AU-205), con la prueba de la tarea 144; las llamadas a modelos se cuentan (AU-206); un «Preguntar» espera en la Bandeja sin parar las ejecuciones siguientes (AU-203); y lo que Boni aprende es el §5.15: cuenta, sugiere y vuelve a preguntar, y nunca pone un «Sí». Revisión de la fase (2026-12-04, tarea 129; `docs/agents/conformance.md`): lo que le falta a cada regla «en parte» lo dice su punto; el criterio espera la prueba del «Analista» en la app de escritorio | en curso |
+| **F15** La IA | «Agente» con conexiones y límites, los otros pasos de IA, «Preguntar», «Avisar», «Responder» | Monta el «Analista» del ejemplo: lee Gastos y Categorías, propone una nota; quitarle «Leer» de Gastos hace que diga que no puede; ve cada lectura en el registro. Desde la F14c: el código dentro de un paso de IA («Las hace este código», «Herramientas de código»: AU-51, AU-58) tiene los mismos permisos y el mismo análisis que un «Código» (AU-176, AU-183); los límites de cada acción (AU-48) valen para los dos. Desde el 2026-11-16: la tabla del «Agente» es la de «Código», y eliminar también puede ser «Sí» (AU-41, AU-186); el dueño lo limita con las celdas, los límites de la conexión y los de cada acción. La F15 abre con el diseño de lo que Boni aprende de sus respuestas, fuera de las automatizaciones (decisión 10 del §10). Desde su diseño (tarea 129): lo que guarda un paso de IA es la tabla de AU-204, y un «Agente» con «Sí» guarda también lo que modifica o elimina con algo de fuera, dentro de su conexión y de «Como mucho» (decisión 16); la conexión de un paso de IA la comprueba también la política (AU-205), con la prueba de la tarea 144; las llamadas a modelos se cuentan (AU-206); un «Preguntar» espera en la Bandeja sin parar las ejecuciones siguientes (AU-203); y lo que Boni aprende es el §5.15: cuenta, sugiere y vuelve a preguntar, y nunca pone un «Sí». Revisión de la fase (2026-12-04, tarea 129; `docs/agents/conformance.md`): lo que le falta a cada regla «en parte» lo dice su punto. Desde el 2026-12-24, la prueba del «Analista» corre en la app de escritorio con un modelo de guion (AU-198), y de la fase quedan dos cosas: el tiempo de un modelo de verdad por lote, que se mide a mano (AU-57), y ver el aviso del móvil en una prueba (AU-247) | en curso |
 | **F16** Lo de antes | Sus flujos y los de Boni convertidos; el chat de página como automatización; el editor y el motor viejos, fuera; el MCP | «Leer correo» abre en el lienzo nuevo con sus piezas y sigue leyendo el correo igual; no queda ningún «formato anterior». Desde su diseño (tarea 130): cada cosa del lenguaje de planes tiene su paso (AU-223) y convertida hace lo mismo (AU-224); la conversión pasa una vez, se ve en un aviso con «Lo que cambia» y se vuelve atrás por automatización mientras el motor de antes existe (AU-225); lo que escribía un flujo nace en «Preguntar» (AU-230, decisión 13); las cuatro de Boni son automatizaciones «De: Boni» con sus piezas como pasos (AU-127, AU-221); el correo se rehace como una automatización que se lee y se cambia paso a paso (§5.17, AU-249 a AU-255); el turno corre en el motor nuevo con las mismas decisiones (AU-143); el motor y el editor de antes se quitan los últimos (AU-228, AU-152); y el revisor que necesita un modelo entra aquí (AU-211). Revisión de la fase (2026-12-03, tarea 130; `docs/agents/conformance.md`): el criterio aún no se cumple. Hay 8 de 27 puntos hechos; AU-137 vuelve a «en parte» (su prueba en la app es `test.fixme`) y AU-254 pasa a «hecho». Queda, en la cola: AU-152, el motor y el editor de antes, cuando el dueño diga que las convertidas valen, y con él «ningún formato anterior»; los planes de turno que siguen en el motor de antes (AU-143, tarea 184); la tarjeta en la conversación del asistente (AU-222, con AU-142); un ejemplo o filas para un «Agente» (AU-211); la versión nueva de Boni para las dibujadas (AU-221, hecha después en el PR del correo de la tarea 187); `trustedAuthserv`, sin el que «Solo conocidos» nunca es cierto (AU-250, hecho después en ese PR: «Autenticación» en Ajustes › Correo); la diferencial entera (AU-224); `zip`, `chooses` y `checkFlow` (AU-223); `flow_drafts` (AU-225); y lo que dice cada punto en su «Revisión de la fase». Desde el diseño de la tarea 184 (2026-12-04, §5.18): lo que falta para que todo turno corra en el motor nuevo son AU-256 a AU-266, en seis PR, y AU-152 no empieza hasta que se cumple AU-266. El dueño decide qué vale entre AU-150 y AU-225/AU-228 para lo que no se puede convertir | en curso |
 | **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página | pendiente |
 | **F18** Más maneras | «Cuando cambia una colección» con sus topes, «Al subir un archivo», «Falla una automatización», «Llamar automatización», «Esperar», «Por tandas» | Los dos ejemplos de la tarea 88: el aviso por un movimiento grande llega una vez, y marcar hecha una tarea que se repite crea la siguiente con Deshacer; un ciclo no se puede publicar | pendiente |

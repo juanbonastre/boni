@@ -9,7 +9,7 @@ import type { Label } from "@boni/entities";
 import { label } from "@boni/entities";
 import { clock as now, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
-import { analyst, answer, call, lit, obj, plan, scripted } from "./agent.test-util.ts";
+import { analyst, answer, call, codeBox, lit, obj, plan, scripted } from "./agent.test-util.ts";
 import { collection, ids, knowing, sketch } from "./automation.test-util.ts";
 import type { Box, BoxJob, Evaluated } from "./box.ts";
 import { AGENT_TYPE, CODE_TYPE, CodeFault, type WriteAction } from "./code.ts";
@@ -28,7 +28,9 @@ import {
 } from "./connections.ts";
 import { type GateUnit, guard } from "./effects.ts";
 import { run, type StepRecord } from "./engine.ts";
-import type { Step } from "./format.ts";
+import { renameStep, type Step } from "./format.ts";
+import { citedBy, keep, runTest, stepPrints, type TestExecution } from "./partial.ts";
+import { preview } from "./preview.ts";
 import type { Cell } from "./rows.ts";
 import {
   deps,
@@ -39,6 +41,7 @@ import {
   policy,
   store,
 } from "./run.test-util.ts";
+import { validate } from "./validate.ts";
 import {
   applyWrites,
   grantsOf,
@@ -433,6 +436,88 @@ describe("the limits of a write action (F15)", () => {
     const asked = JSON.stringify(ai.asked[0]?.connections);
     expect(ai.asked[0]?.connections).toMatchObject([{ update: { fixed: [note] } }]);
     expect(asked).not.toContain("$json");
+  });
+
+  it("AU-52 · a fixed value with JavaScript is one more expression of its step: the run evaluates it for each row with the box, the line under it gives that same value, one that cites a step that is not there is refused, and it follows a step that is renamed", async () => {
+    const creating = (expr: string) =>
+      conn({ create: { mode: "yes", limit: 20, fields: [note], fixed: { [amount]: { expr } } } });
+    const AT = "connections.0.create.fixed." + amount;
+    const source = `$json.${amount} * 2`;
+    const { automation, id } = analyst(
+      { mode: "perRow" },
+      [creating(`{{ ${source} }}`)],
+      tasks.key,
+    );
+    const box = codeBox({
+      [source]: (_, row) => ({ value: (row?.[amount] as number) * 2 }),
+    });
+    const st = store([tasks], { [tasks.key]: ROWS(3) }, ids(135));
+    const creates = () =>
+      scripted(() =>
+        plan(
+          call("s1", "create", {
+            collection: lit(tasks.key),
+            fields: obj(lit(note), lit("nueva")),
+          }),
+          answer("s2"),
+        ),
+      );
+    const d = deps({ collections: st, ai: creates().port, box });
+    const prints = stepPrints(automation, {}, (x) => x);
+    const trigger = automation.steps[0]?.id as string;
+    const e = (await runTest(
+      { automation, trigger, fields: { json: {}, label: OWN }, prints },
+      d,
+    )) as TestExecution;
+    expect(e.state, JSON.stringify(e.steps[id]?.error)).toBe("done");
+    const writes = e.steps[id]?.writes;
+    const would = writes?.records.map((r) => r.after?.[amount]);
+    expect([writes?.kind, would]).toEqual(["tested", [0, 2, 4]]);
+    // One that throws fails the step with where it is, and nothing of it is written.
+    const broken = codeBox({
+      [source]: () => ({ fails: { code: "code.threw", detail: { message: "no" } } }),
+    });
+    const bad = (await runTest(
+      { automation, trigger, fields: { json: {}, label: OWN }, prints },
+      { ...d, ai: creates().port, box: broken },
+    )) as TestExecution;
+    expect(bad.steps[id]).toMatchObject({
+      state: "failed",
+      error: { row: 0, why: { code: "code.threw", param: AT } },
+    });
+    expect(bad.steps[id]?.writes).toBeUndefined();
+    const kept = Object.fromEntries(
+      e.ran.flatMap((x) => {
+        const k = keep(e, x, prints[x] as string);
+        return k ? [[x, k]] : [];
+      }),
+    );
+    const clock = kept[id]?.clock as { now: number; seed: number };
+    const seen = { step: id, param: AT, row: 2, kept, prints, zone: "Europe/Madrid", locale: "es" };
+    expect(await preview({ automation, ...seen, ...clock }, box)).toMatchObject({
+      state: "value",
+      value: 4,
+    });
+    // What it cites counts as what a parameter cites: for the test of one step, the validation and a rename.
+    const names = { collections: [{ key: tasks.key, name: NAME }], collectionNamed: named };
+    const cited = (expr: string) => analyst({ mode: "perRow" }, [creating(expr)], tasks.key);
+    for (const more of ["", " * 2"]) {
+      const it = cited(`{{ $('Buscar').item.json.${amount}${more} }}`);
+      const agent = it.automation.steps.find((s) => s.id === it.id) as Step;
+      expect(citedBy(agent)).toEqual(["Buscar"]);
+      const search = it.automation.steps.find((s) => s.name === "Buscar")?.id as string;
+      const after = renameStep(it.automation, search, "Leer").steps.find((s) => s.id === it.id);
+      expect(after?.connections?.[0]?.create).toMatchObject({
+        fixed: { [amount]: { expr: `{{ $('Leer').item.json.${amount}${more} }}` } },
+      });
+    }
+    for (const cites of ["$('Nadie').first().json.x", "$('Nadie').first().json.x + 1"]) {
+      expect(
+        validate(cited(`{{ ${cites} }}`).automation, { ...knowing(tasks), ai: true, ...names })
+          .filter((x) => x.code === "expr.unknownStep")
+          .map((x) => x.param),
+      ).toEqual([AT]);
+    }
   });
 
   it("AU-52 · an option the field does not have, or a related row the step did not read in this run, is refused", async () => {

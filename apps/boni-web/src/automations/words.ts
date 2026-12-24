@@ -24,6 +24,7 @@ import {
   HARD_LIMITS,
   isBoniType,
   isExpr,
+  isReaderType,
   OUT,
   type ParamSpec,
   type ParamValue,
@@ -48,9 +49,10 @@ import type { LogLine } from "./state.ts";
 
 /**
  * Whose words a parameter is said with: its type's; the Boni steps (F16, E2) share one set, since a parameter of
- * theirs means the same in each («Modelo», «Se ejecuta», «Colección»).
+ * theirs means the same in each («Modelo», «Se ejecuta», «Colección»), and so do the four that read a text (AU-57).
  */
-const paramScope = (type: string) => (isBoniType(type) ? BONI_CATEGORY : type);
+const paramScope = (type: string) =>
+  isBoniType(type) ? BONI_CATEGORY : isReaderType(type) ? "reader" : type;
 
 /** The key that says each thing of the catalogue. */
 export const KEY = {
@@ -154,7 +156,7 @@ export function catalogueKeys(): string[] {
     }
   };
   const measures = new Set<string>();
-  // «Código», «Agente» and the three that talk to the owner (AU-30, AU-50, AU-69): in the panel beside the catalogue
+  // «Código», the five of «Usar IA» and the three that talk to the owner (AU-30, AU-50, AU-57, AU-69): in the panel beside the catalogue
   // (adding.ts), worded the same. Boni's steps (AU-127, AU-249): only in Boni's automations, worded all the same.
   const boni = BONI_TYPES.flatMap((type) => boniSpec(type) ?? []);
   for (const spec of [...CATALOGUE, ...BESIDE_CATALOGUE, ...boni]) {
