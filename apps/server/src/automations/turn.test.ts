@@ -31,7 +31,8 @@ import {
   rowCollectionIn,
   ScriptedProvider,
   TURN_BEFORE,
-  type TurnBefore,
+  TURN_STEPS,
+  type TurnSteps,
   turnDetail,
   turnFieldIn,
   turnLimits,
@@ -402,7 +403,7 @@ const READER_PLANS = [
     ),
   },
   {
-    name: "a reader under a condition on a value from outside, and the write a field of its answer fills: if the reader did not run, the old engine stops at that field, so it keeps the old engine (`condition`)",
+    name: "a reader under a condition on a value from outside, and the write a field of its answer fills: if the reader did not run, the old engine stops at that field, so it runs step by step (`condition`)",
     text: "Si es urgente, resume esto y apúntalo: Llamar al proveedor de sillas",
     prepare: urgentFromOutside,
     plan: plan(
@@ -422,7 +423,7 @@ const READER_PLANS = [
         args: { type: lit("pedido"), values: fn("obj", lit("title"), ref("$s.text")) },
       },
     ),
-    keeps: "condition" as const,
+    steps: "condition" as const,
     proposes: true as const,
   },
   {
@@ -904,9 +905,9 @@ const WALK_PLANS = [
     }),
   },
   {
-    name: "a list zipped with another keeps the old engine (`flow`: no step walks two lists along)",
+    name: "a list zipped with another runs step by step (`flow`: no step of the translator's walks two lists along)",
     text: "Copia cada pedido con su número",
-    keeps: "flow" as const,
+    steps: "flow" as const,
     plan: plan(ALL, {
       id: "c",
       op: "call",
@@ -917,9 +918,9 @@ const WALK_PLANS = [
     }),
   },
   {
-    name: "a list a search found keeps the old engine (`flow`: a list made of ids gives each the label of all)",
+    name: "a list a search found runs step by step (`flow`: the translator's list made of ids would give each the label of all)",
     text: "Busca los pedidos y copia cada uno",
-    keeps: "flow" as const,
+    steps: "flow" as const,
     plan: plan(
       {
         id: "s",
@@ -937,9 +938,9 @@ const WALK_PLANS = [
     ),
   },
   {
-    name: "a query that may find more than the old engine walked keeps it (`flow`: past 50 items it stops the turn)",
+    name: "a query that may find more than a turn walks runs step by step (`flow`: past 50 items it stops the turn)",
     text: "Copia hasta cien pedidos",
-    keeps: "flow" as const,
+    steps: "flow" as const,
     plan: plan(
       { ...ALL, args: { type: lit("pedido"), limit: lit(100) } },
       {
@@ -952,9 +953,9 @@ const WALK_PLANS = [
     ),
   },
   {
-    name: "a step that walks the rows but not just after their query keeps the old engine (`flow`)",
+    name: "a step that walks the rows but not just after their query runs step by step (`flow`)",
     text: "Copia cada pedido después de apuntar uno",
-    keeps: "flow" as const,
+    steps: "flow" as const,
     plan: plan(
       ALL,
       {
@@ -982,8 +983,8 @@ const PLANS: {
   prepare?: (s: UserStore) => void;
   /** Whether `decide` proposes one of its acts (P4), on both engines. */
   proposes?: true;
-  /** Why the new engine leaves this plan to the old one (`TURN_BEFORE`): then both give the same door by one engine. */
-  keeps?: TurnBefore;
+  /** Why the new engine runs this plan step by step (`TURN_STEPS`, AU-267), and not as the translator says it. */
+  steps?: TurnSteps;
   /** The reason its proposals show (their `why`), on both engines. */
   why?: (string | null)[];
 }[] = [
@@ -1538,7 +1539,7 @@ const PLANS: {
     proposes: true,
   },
   {
-    name: "a write under a condition on a count the store made: the new engine decides it as a query and labels the count with every row, so it keeps the old engine (`tool`)",
+    name: "a write under a condition on a count the store made: the translator's would be decided as a query and labelled with every row, so it runs step by step (`tool`)",
     text: "Si hay pedidos, apunta uno nuevo",
     prepare: urgentFromOutside,
     plan: plan(
@@ -1556,7 +1557,7 @@ const PLANS: {
         args: { type: lit("pedido"), values: fn("obj", lit("title"), lit("Nuevo")) },
       },
     ),
-    keeps: "tool" as const,
+    steps: "tool" as const,
   },
   {
     name: "a write under a condition on a field of the first item of the rows found, taken by a function: the whole list decides it, on both engines (AU-258)",
@@ -1634,7 +1635,7 @@ describe("a turn on the new engine (F16)", () => {
     it(`AU-230 · the same turn plan on both engines gets the same answer from \`decide\` for every act, and the origin is never \`automation\`: ${c.name}`, async () => {
       const { before, after, ra, rb } = await both(c.plan, c.text, c.prepare);
       expect(after.took, JSON.stringify([after.took, ra.status, ra.error, rb.error])).toEqual([
-        c.keeps ? ["before", c.keeps] : ["new", null],
+        ["new", c.steps ?? null],
       ]);
       expect(before.decided.length).toBeGreaterThan(0);
       expect(after.decided, JSON.stringify([ra.status, ra.error, rb.status, rb.error])).toEqual(
@@ -1708,11 +1709,11 @@ describe("a turn on the new engine (F16)", () => {
         const d = x.data as { template?: { value?: unknown }; a?: { value?: unknown } };
         return String(d.template?.value ?? "").replace("{a}", () => String(d.a?.value ?? ""));
       });
-    // A reader under a condition after a query runs here too (AU-258); one whose answer's field is cited after it keeps
-    // the old engine (`condition`).
-    for (const c of READER_PLANS.filter((r) => !("keeps" in r))) {
+    // A reader under a condition after a query runs here too (AU-258); one whose answer's field is cited after it, step by
+    // step (`condition`, AU-267).
+    for (const c of READER_PLANS) {
       const { before, after, ra, rb } = await both(c.plan, c.text, c.prepare);
-      expect(after.took, c.name).toEqual([["new", null]]);
+      expect(after.took, c.name).toEqual([["new", "steps" in c ? c.steps : null]]);
       expect(before.reads.length, c.name).toBeGreaterThan(0);
       expect(after.reads, c.name).toEqual(before.reads);
       expect(models(after.store, rb.run), c.name).toEqual(models(before.store, ra.run));
@@ -2165,10 +2166,10 @@ describe("a turn on the new engine (F16)", () => {
     expect(said(rb)).toEqual(said(ra));
   });
 
-  it("AU-230 · a plan the new engine does not do as the old one did keeps the old engine, and says why from a closed list", async () => {
+  it("AU-230 · AU-267 · a plan the translator does not say as the old engine did it runs step by step, and says why from a closed list; a rehearsal and a question of background work keep the old engine", async () => {
     const cases: [Plan, string][] = [
-      // A question the engine does not ask as the old one did: a property's options, a rehearsal, a file, options
-      // the plan computes, or a yes or no with options.
+      // A question the translator does not say as the old engine asked it: a property's options, a file, options the
+      // plan computes, or a yes or no with options.
       [
         plan({
           id: "k",
@@ -2179,7 +2180,6 @@ describe("a turn on the new engine (F16)", () => {
         }),
         "op",
       ],
-      [plan({ id: "k", op: "ask", control: "rehearsal", prompt: lit("¿Lo guardo?") }), "op"],
       [plan({ id: "k", op: "ask", control: "file", prompt: lit("¿Qué archivo?") }), "op"],
       [
         plan(
@@ -2366,9 +2366,16 @@ describe("a turn on the new engine (F16)", () => {
     for (const [p, why] of cases) {
       const after = engine(true, files.store(), [p]);
       const r = await after.agent.turn({ text: "Hazlo", origin: TURN });
-      expect(TURN_BEFORE).toContain(why);
-      expect(after.took, `${why} ${r.status} ${r.error}`).toEqual([["before", why]]);
+      expect(TURN_STEPS).toContain(why);
+      expect(after.took, `${why} ${r.status} ${r.error}`).toEqual([["new", why]]);
     }
+    // What a rehearsal shows is the rest of the plan run dry, which only the old engine does (AU-261).
+    expect(TURN_BEFORE).toEqual(["op", "invalid"]);
+    const rehearsal = engine(true, files.store(), [
+      plan({ id: "k", op: "ask", control: "rehearsal", prompt: lit("¿Lo guardo?") }),
+    ]);
+    await rehearsal.agent.turn({ text: "Hazlo", origin: TURN });
+    expect(rehearsal.took).toEqual([["before", "op"]]);
     // A question of background work waits in the journal for days, as only the old engine keeps a run.
     const background = engine(true, files.store(), [
       plan({ id: "k", op: "ask", control: "text", prompt: lit("¿Qué título?") }),
@@ -2488,7 +2495,7 @@ describe("a turn on the new engine (F16)", () => {
     expect(back.r.status).toBe("done");
   });
 
-  it("AU-143 · a plan the translator cannot say whole keeps the old engine for that turn, and the server's log says why, as a code", async () => {
+  it("AU-143 · AU-267 · a plan the translator cannot say whole runs step by step, and the server's log says why, as a code", async () => {
     const p = plan(
       { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
       {
@@ -2501,7 +2508,7 @@ describe("a turn on the new engine (F16)", () => {
     const t = await hostTurn(undefined, p, "¿Cuántos pedidos hay?");
     expect(t.r.status).toBe("done");
     expect(t.lines.filter((l) => / turn \S+ on /.test(l))).toEqual([
-      `agent 1: turn ${t.r.run} on before (translation)`,
+      `agent 1: turn ${t.r.run} on new (translation)`,
     ]);
   });
 
@@ -2556,7 +2563,7 @@ describe("a turn on the new engine (F16)", () => {
     expect(
       after.decided.filter((x) => x.effect === "read").map((x) => [x.tool, x.decision]),
     ).toEqual([["entities.get", "allow"]]);
-    // An id typed that is no longer there: the old engine, which says it is not found, as before.
+    // An id typed that is no longer there: step by step, which says it is not found, as before.
     const c = files.store();
     const gone = engine(true, c, [
       plan({
@@ -2566,8 +2573,9 @@ describe("a turn on the new engine (F16)", () => {
         args: { id: lit("e_ya_no_esta"), values: fn("obj", lit("nota"), lit("x")) },
       }),
     ]);
-    await gone.agent.turn({ text: "Marca uno que no está", origin: TURN });
-    expect(gone.took).toEqual([["before", "translation"]]);
+    const none = await gone.agent.turn({ text: "Marca uno que no está", origin: TURN });
+    expect(gone.took).toEqual([["new", "translation"]]);
+    expect(none.error).toBe("tool-not-found");
   });
 
   it(
@@ -2762,7 +2770,8 @@ describe("every turn on the new engine (F16, task 184)", () => {
       const each = Math.floor(turns / (shapes.length + 1));
       expect(year.buttons).toBeGreaterThanOrEqual(each);
       expect(year.onNew).toBeGreaterThanOrEqual(each);
-      expect(Object.keys(year.before).sort()).toEqual(["condition", "op", "translation"].sort());
+      expect(Object.keys(year.before)).toEqual(["op"]);
+      expect(Object.keys(year.bySteps).sort()).toEqual(["condition", "op", "translation"].sort());
       expect(year.detail["op ask:field"]).toBeGreaterThanOrEqual(each);
       expect(year.detail["op ask:rehearsal"]).toBeGreaterThanOrEqual(each);
       expect(year.detail["translation tool:entities.query.field"]).toBeGreaterThanOrEqual(each);
@@ -2779,10 +2788,11 @@ describe("every turn on the new engine (F16, task 184)", () => {
       const line = lines.find((l) => l.startsWith(`turnos de ${TURN_MEASURE_DAYS} días: `)) ?? "";
       expect(line).toMatch(
         new RegExp(
-          `^turnos de 90 días: ${TURN_MEASURE_DAYS * perDay + 1} con plan; motor nuevo \\d+; motor de antes \\d+ \\(.*\\); botones \\d+ \\(aparte\\); ilegibles 0; en \\d+ ms$`,
+          `^turnos de 90 días: ${TURN_MEASURE_DAYS * perDay + 1} con plan; motor nuevo \\d+ \\(paso a paso: .*\\); motor de antes \\d+ \\(.*\\); botones \\d+ \\(aparte\\); ilegibles 0; en \\d+ ms$`,
         ),
       );
-      const detail = lines.find((l) => l.startsWith("  motor de antes, por cosa: ")) ?? "";
+      const detail =
+        lines.find((l) => l.startsWith("  paso a paso y motor de antes, por cosa: ")) ?? "";
       expect(detail).toContain("op ask:field");
       for (const text of [line, detail])
         for (const secret of ["taller", "Ana", "pedido", "Pedido", "importe", "nota", "urgente"])
@@ -3138,7 +3148,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
       expect(sameLeft(left(b, rb), left(a, ra)), rule).toEqual([]);
     }
   });
-  it("AU-263 · a button whose value is cited by parts stays on the old engine, and an action the list does not have is an invalid plan", async () => {
+  it("AU-263 · AU-267 · a button whose value is cited by parts runs step by step, and an action the list does not have is refused where the plan reaches it", async () => {
     const his = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
     const [a, b] = [files.store(), files.store()] as const;
     const pressed = (s: UserStore) => ({
@@ -3163,7 +3173,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
     const after = engine(true, b, []);
     const ra = await before.agent.turn({ text: "«Hecha»", origin: TURN, button: pressed(a) });
     const rb = await after.agent.turn({ text: "«Hecha»", origin: TURN, button: pressed(b) });
-    expect(after.took.map(([e]) => e)).toEqual(["before"]);
+    expect(after.took).toEqual([["new", "translation"]]);
     expect([rb.status, rb.error]).toEqual([ra.status, ra.error]);
     const titles = (s: UserStore) =>
       s
@@ -3173,7 +3183,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
     expect(titles(b)).toEqual(titles(a));
     expect(titles(b)).toContain("Hecha");
 
-    // `checkPlan` refuses an unknown action first; were one to reach the router, it is invalid, never the old engine.
+    // `checkPlan` refuses an unknown action first; were one to reach the router, the policy refuses it (P0) at its step.
     const unknown = { version: 1, steps: [{ id: "s", op: "call", tool: "no.existe", args: {} }] };
     expect(
       turnRoute(
@@ -3184,9 +3194,9 @@ describe("every turn on the new engine (F16, task 184)", () => {
         rowCollectionIn(a),
         turnFieldIn(a),
       ),
-    ).toMatchObject({ engine: "before", reason: "invalid" });
+    ).toMatchObject({ engine: "new", by: "steps", reason: "tool", detail: ["tool:unknown"] });
   });
-  it("AU-264 · a walk over the plan language: every action, reader, question, answer and function is refused by `checkPlan` for a turn or runs on the new engine, but for a closed list of shapes, each with the rule that moves it", async () => {
+  it("AU-264 · a walk over the plan language: every action, reader, question, answer and function is refused by `checkPlan` for a turn or runs on the new engine, but for a rehearsal; what the translator does not say is a closed list of shapes, which run step by step", async () => {
     const store = files.store();
     const registry = serverRegistry();
     const uno = firstOf(store, "Uno").entity.id;
@@ -3294,6 +3304,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
       ]);
 
     const before: string[] = [];
+    const steps: string[] = [];
     let onNew = 0;
     for (const [name, p] of cases) {
       const c = checkPlan(p, registry, TURN, []);
@@ -3306,33 +3317,35 @@ describe("every turn on the new engine (F16, task 184)", () => {
         rowCollectionIn(store),
         turnFieldIn(store),
       );
-      if (r.engine === "new") onNew++;
-      else before.push(`${name}: ${r.reason}`);
+      if (r.engine === "before") before.push(`${name}: ${r.reason}`);
+      else if (r.by === "steps") steps.push(`${name}: ${r.reason}`);
+      else onNew++;
     }
-    // What is left, by the rule that moves it: when the list is empty, `TURN_BEFORE` has no `translation` nor `op`.
-    expect(before.sort()).toEqual(
+    // The only thing left on the old engine: its dry run is the rehearsal (AU-261).
+    expect(before).toEqual(["ask rehearsal: op"]);
+    // What the translator does not say as «Colección», «Responder» and «Preguntar» steps, and runs step by step.
+    expect(steps.sort()).toEqual(
       [
-        // AU-261: a question by a property, by a file, and the rehearsal.
+        // AU-261: a question by a property and by a file.
         "ask field: op",
         "ask file: op",
-        "ask rehearsal: op",
         // AU-262: not a turn's; `checkPlan` refuses them in a turn once the old engine goes, if the measure says none.
         "read read_message: op",
         "read review_reading: op",
         // AU-264: an answer in a list or a chart with no caption has no step yet.
         "reply chart without caption: translation",
         "reply list without caption: translation",
-        // AU-264: what has no shape is for `checkPlan` to refuse.
+        // AU-264: what has no shape; its tool refuses it, as before.
         "tool entities.update with values not an object: translation",
         // AU-260: an action whose values must say where they came from (a file on his screen, P23), and a count that
-        // the new engine decides as a query and labels with every row it counted.
+        // the translator's step decides as a query and labels with every row it counted.
         "tool entities.aggregate: tool",
         "tool files.read: tool",
       ].sort(),
     );
     // Every other action of the list a turn may call runs there (AU-260): none is left for a reason of its own.
     expect(
-      before.filter(
+      steps.filter(
         (b) => b.startsWith("tool ") && !b.includes(" not an object") && !b.endsWith(": tool"),
       ),
     ).toEqual([]);
@@ -3384,7 +3397,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
       rowCollectionIn(store),
       turnFieldIn(store),
     );
-    if (route.engine !== "new") throw new Error(route.reason);
+    if (route.engine !== "new" || route.by !== "translation") throw new Error(route.reason);
     const doc = route.automation;
     const end = doc.steps.find((x) => x.type === BRANCH_END_TYPE);
     expect(end?.id).toBe("p-t-end");
@@ -3431,13 +3444,10 @@ describe("every turn on the new engine (F16, task 184)", () => {
     expect(saved.automation.steps.some((x) => x.type === BRANCH_END_TYPE)).toBe(false);
   });
   it.todo(
-    "AU-259 · a list in a turn is rows, each with its own label: a step walks a query's rows anywhere, an action's results and a reader's answer, asks and confirms per item, and stops with the old codes over 50 items or with two lengths",
+    "AU-261 · a rehearsal on the new engine runs the rest dry, writes nothing, shows the rows it would change and calls no reader twice",
   );
   it.todo(
-    "AU-261 · the questions left are «Preguntar»: a property's options, options that are rows with their labels, a file, and the rehearsal, which runs the rest dry, writes nothing and calls no reader twice",
-  );
-  it.todo(
-    "AU-262 · a classify that may ask is its reader and a «Preguntar» for its doubt, and one that chooses a collection gets their names from the turn's port; the readers only code binds are refused in a turn",
+    "AU-262 · `checkPlan` refuses in a turn the readers only code binds (fill, read_message, review_reading)",
   );
   it.todo(
     "AU-265 · the differential has a plan for every kind of turn and one with the owner's volume, its tolerated differences are a closed list of less trusted and never more, and it compares against fixed results of the old engine",

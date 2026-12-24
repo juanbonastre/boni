@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   type AskQuestion,
   type AskRecord,
+  type BoniAnswer,
+  type BoniCall,
   type BoniPort,
   CannotRun,
   type Cell,
@@ -115,14 +117,18 @@ import { type RunDetail, smallJson, traceOf } from "./trace.ts";
 import { newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";
 import {
   rowCollectionIn,
+  stepsRoute,
   type TurnBefore,
   type TurnEngine,
   type TurnOnNew,
+  type TurnRoute,
+  type TurnSteps,
   turnBound,
   turnFieldIn,
   turnRoute,
 } from "./turnEngine.ts";
 import { withOrigins } from "./turnRows.ts";
+import { TURN_ITEM, TURN_PART } from "./turnSteps.ts";
 import {
   asKey,
   at,
@@ -510,8 +516,15 @@ export interface AgentOptions {
    * the way back (the server leaves it out with `BONI_TURN_ENGINE=before`).
    */
   turnEngine?: TurnEngine;
-  /** Which engine ran a turn and, for this one, why (a fixed code of `TURN_BEFORE`): for the server's log. */
-  onTurnEngine?: (run: string, engine: "new" | "before", reason: TurnBefore | null) => void;
+  /**
+   * Which engine ran a turn and why, for the server's log: a fixed code of `TURN_BEFORE` for this one and of
+   * `TURN_STEPS` for a turn run step by step on the new one; null for one run as the translator says it.
+   */
+  onTurnEngine?: (
+    run: string,
+    engine: "new" | "before",
+    reason: TurnBefore | TurnSteps | null,
+  ) => void;
   /**
    * Every call of the policy a turn makes, in either engine, with its answer (AU-230): watched, never changed. The
    * differential test compares them; nothing in the server sets it.
@@ -1308,15 +1321,12 @@ export class Agent {
       // AU-263: a button goes through `turnRoute` as any turn, with what it binds written into its plan.
       const engine = this.o.turnEngine;
       if (engine) {
-        const written = turnBound(st.plan, req.button.bind, req.button.lit);
-        if (written) {
-          const was = st.plan;
-          st.plan = written;
-          const r = await this.runOnNew(st, engine);
-          if ("status" in r) return r;
-          st.plan = was;
-          this.o.onTurnEngine?.(run, "before", r.before);
-        } else this.o.onTurnEngine?.(run, "before", "translation");
+        const r = await this.onNewEngine(
+          st,
+          engine,
+          turnBound(st.plan, req.button.bind, req.button.lit),
+        );
+        if (r) return r;
       }
       return this.advance(st);
     }
@@ -1328,19 +1338,60 @@ export class Agent {
     } catch (e) {
       return this.finish(st, "stopped", e instanceof Stop ? e.code : "planner-failed");
     }
-    // AU-143: a planner's plan runs on the new engine when it does there what it does here (`turnRoute`); a page's
-    // chat (P26's scope) and a turn with no port stay here.
+    // AU-143: a planner's plan runs on the new engine (`turnRoute`); a page's chat (P26's scope) and a turn with no
+    // port stay here.
     const engine = this.o.turnEngine;
     if (engine && !st.chat) {
-      const r = await this.runOnNew(st, engine);
-      if ("status" in r) return r;
-      this.o.onTurnEngine?.(run, "before", r.before);
+      const r = await this.onNewEngine(st, engine, st.plan);
+      if (r) return r;
     }
     return this.advance(st);
   }
 
   /**
-   * A turn's plan on the new engine (AU-143, turnEngine.ts), or why it stays on this one, before anything ran. It runs
+   * A turn on the new engine, as `turnRoute` says: with the translator's document, or step by step when that would not
+   * do the same or the engine refuses it. `as`: its plan as the translator gets it (a button's with what it binds
+   * written into it, `turnBound`); null, nothing it could say. Null: the turn is this engine's, and nothing ran.
+   */
+  private async onNewEngine(
+    st: RunState,
+    engine: TurnEngine,
+    as: Plan | null,
+  ): Promise<TurnResult | null> {
+    const id = `turno-${st.id}`;
+    const keeps = (reason: TurnBefore): null => {
+      this.o.onTurnEngine?.(st.id, "before", reason);
+      return null;
+    };
+    // A question of background work waits in the journal (days, a restart), as only this engine keeps a run.
+    if (st.origin.kind === "background" && st.plan.steps.some((s) => s.op === "ask"))
+      return keeps("op");
+    let route = as
+      ? turnRoute(
+          as,
+          this.o.registry,
+          this.limits,
+          id,
+          rowCollectionIn(this.o.store),
+          turnFieldIn(this.o.store),
+        )
+      : stepsRoute(st.plan, this.limits, id, "translation");
+    if (route.engine === "before") return keeps(route.reason);
+    if (route.by === "translation") {
+      const plan = st.plan;
+      st.plan = as ?? plan;
+      const r = await this.runOnNew(st, engine, route);
+      if (r !== "refused") return r;
+      st.plan = plan;
+      route = stepsRoute(plan, this.limits, id, "invalid");
+    } else if (as !== st.plan) route = stepsRoute(st.plan, this.limits, id, route.reason);
+    const r = await this.runBySteps(st, engine, route);
+    return r === "refused" ? keeps("invalid") : r;
+  }
+
+  /**
+   * A turn's plan on the new engine as the translator says it (AU-143, turnEngine.ts), or `refused` before anything
+   * ran. It runs
    * as a turn: the origin is the turn's (never `automation`), every act is decided by `decide` with the turn's counters
    * and limits and written in the turn's journal (`run_steps`) as this engine writes it; what it writes is the turn's
    * (its operations carry the run, so its Undo takes them back); what the policy proposes is a proposal of the turn in
@@ -1351,19 +1402,8 @@ export class Agent {
   private async runOnNew(
     st: RunState,
     engine: TurnEngine,
-  ): Promise<TurnResult | { before: TurnBefore }> {
-    const route = turnRoute(
-      st.plan,
-      this.o.registry,
-      this.limits,
-      `turno-${st.id}`,
-      rowCollectionIn(this.o.store),
-      turnFieldIn(this.o.store),
-    );
-    if (route.engine === "before") return { before: route.reason };
-    // A question of background work waits in the journal (days, a restart), as only this engine keeps a run.
-    if (st.origin.kind === "background" && st.plan.steps.some((s) => s.op === "ask"))
-      return { before: "op" };
+    route: Extract<TurnRoute, { by: "translation" }>,
+  ): Promise<TurnResult | "refused"> {
     const his = this.quoteLabel(st);
     const own = st.litLabel ?? modelLabel(st.id);
     const quotes = Object.entries(route.quotes);
@@ -1442,12 +1482,25 @@ export class Agent {
     // Each record the turn's rows came from, with the version read (`TurnOnNew.read`): a reader's input is told
     // which of them it is, field by field (`withOrigins`, AU-257).
     const readRows = new Map<string, number>();
+    // He pressed «Parar»: no step after the one going on acts, reads or answers, as here (`runSteps`).
+    let going: Step | null = null;
+    // After he answered, the step that waited looks again: he may have stopped it meanwhile.
+    let answered = false;
+    const goesOn = (s: Step | null) => {
+      if (s && s === going && !answered) return;
+      answered = false;
+      going = s;
+      if (!st.stopRequested) return;
+      stopped ??= "stopped-by-owner";
+      throw new Stop("stopped-by-owner");
+    };
     const boni: BoniPort = {
       run: async (call) => {
         const s = stepOf(call.step);
         const reader = s?.op === "read" && call.name === turnReaderAction(s.reader);
         if (!s || (!reader && (s.op !== "call" || s.tool !== call.name)))
           throw new Stop("turn-not-the-step");
+        goesOn(s);
         // A reader gets the turn's rows as the records they are, so its audit names the notes and fields it read, as
         // here; any other value, and a call's arguments, as one value with the label the engine gave it.
         const args = Object.fromEntries(
@@ -1507,6 +1560,7 @@ export class Agent {
       limits: this.limits,
       decided: ({ step, request, decision }) => {
         const s = stepOf(step);
+        goesOn(s);
         this.o.onDecide?.({
           run: st.id,
           step: s?.id ?? step,
@@ -1615,6 +1669,7 @@ export class Agent {
         },
       },
       replied: (r, rows) => {
+        goesOn(stepOf(r.step));
         // Outside a chat the engine gives each reply as text (AU-202); its plan step says what it was: a number goes back
         // as one, as this engine gives it, and a list, a table or a chart is painted from the rows that reached it
         // (`rowsReplied`, AU-257). Given as the engine reaches it, so several reach the conversation in the plan's
@@ -1654,21 +1709,18 @@ export class Agent {
     let made = 0;
     const taken = new Set<number>();
     // The turn's run on the engine, from the start or, after the owner answered its question, from where it waited.
-    const go = async (
-      resumed?: TurnOnNew["resume"],
-    ): Promise<TurnResult | { before: TurnBefore }> => {
+    const go = async (resumed?: TurnOnNew["resume"]): Promise<TurnResult | "refused"> => {
       let exec: Execution;
+      answered = !!resumed;
       st.held = [];
       try {
         exec = await engine(resumed ? { ...input, resume: resumed } : input);
       } catch (e) {
         release();
-        // Refused before anything ran: the turn is this engine's, as it would have been. An answer is checked before
-        // it is given (`answer`), so one refused here ends the turn.
+        // Refused before anything ran: the turn goes step by step. An answer is checked before it is given
+        // (`answer`), so one refused here ends the turn.
         if (e instanceof CannotRun)
-          return resumed
-            ? this.finish(st, "stopped", "turn-answer-refused")
-            : { before: "invalid" };
+          return resumed ? this.finish(st, "stopped", "turn-answer-refused") : "refused";
         throw e;
       }
       if (!resumed) this.o.onTurnEngine?.(st.id, "new", null);
@@ -1779,13 +1831,21 @@ export class Agent {
         made = exec.asked.length;
         release();
       }
+      // He pressed «Parar» and the step after it was one the engine does by itself: a question, or one its condition
+      // skipped. A card is of the step that was going on, and is his to answer, as here.
+      const next = st.plan.steps[going ? st.plan.steps.indexOf(going) + 1 : 0];
+      const asks = Object.values(exec.steps).some((x) => x.state === "waiting" && x.ask);
+      if (st.stopRequested && next && (exec.state === "done" || asks)) {
+        st.pc = st.plan.steps.indexOf(next);
+        return this.endedBy(st, new Stop("stopped-by-owner"));
+      }
       if (exec.state === "done") return this.finish(st, "done", null);
       // His «Sí» (`confirm`) sets what he saw as granted, and the step runs again: `execCall` lets it through, once.
       if (boniCard && st.pending?.kind === "confirm") {
         const kept = structuredClone(exec);
         st.onNew = async () => {
           const r = await go({ kept, answers: {} });
-          return "status" in r ? r : this.finish(st, "stopped", "turn-answer-refused");
+          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
         };
         return this.waiting(st);
       }
@@ -1802,7 +1862,7 @@ export class Agent {
         st.onNew = async () => {
           grantFor = step;
           const r = await go({ kept, answers: {} });
-          return "status" in r ? r : this.finish(st, "stopped", "turn-answer-refused");
+          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
         };
         return this.waiting(st);
       }
@@ -1811,13 +1871,14 @@ export class Agent {
         exec.state === "waiting"
           ? Object.entries(exec.steps).find(([, r]) => r.state === "waiting" && r.ask)
           : undefined;
-      const asks = waits ? stepOf(waits[0]) : null;
-      if (waits && asks?.op === "ask" && waits[1].ask?.questions.length === 1) {
+      const question = waits ? stepOf(waits[0]) : null;
+      if (waits && question?.op === "ask" && waits[1].ask?.questions.length === 1) {
         const [id, record] = waits;
+        going = question;
         const kept = structuredClone(exec);
-        return this.askOnNew(st, asks, record.ask as AskRecord, async (answer) => {
+        return this.askOnNew(st, question, record.ask as AskRecord, async (answer) => {
           const r = await go({ kept, answers: { [id]: [answer] } });
-          return "status" in r ? r : this.finish(st, "stopped", "turn-answer-refused");
+          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
         });
       }
       const code =
@@ -1828,6 +1889,131 @@ export class Agent {
       const at = exec.error ? stepOf(exec.error.step) : null;
       if (at) this.log(st, at, "error", "stopped", null, { code });
       return this.finish(st, "stopped", code);
+    };
+    return go();
+  }
+
+  /**
+   * A turn's plan on the new engine step by step (AU-267, turnSteps.ts), or `refused` before anything ran. The engine
+   * keeps the order, runs what each condition lets run, goes through a list item by item and waits in the step that
+   * asked the owner; each thing it asks for is done here with this engine's own pieces: the condition (`lets`), the
+   * list (`walkOf`) and the step (`execStep`), over the values the steps before left (`st.env`). So the policy is
+   * asked, the journal and the audit written and the card painted as this engine does, and no label goes through the
+   * engine's rows.
+   */
+  private async runBySteps(
+    st: RunState,
+    engine: TurnEngine,
+    route: Extract<TurnRoute, { by: "steps" }>,
+  ): Promise<TurnResult | "refused"> {
+    const own = st.litLabel ?? modelLabel(st.id);
+    // The list being walked: the engine works a step's items one after another.
+    let walk: ReturnType<Agent["walkOf"]> | null = null;
+    // The step goes on after the owner answered: it runs again, as this engine runs it again.
+    let again = false;
+    let threw: { e: unknown } | null = null;
+    const part = async (call: BoniCall): Promise<BoniAnswer> => {
+      const p = route.part(call.step);
+      const step = p ? st.plan.steps[p.at] : undefined;
+      if (!p || !step || call.name !== p.part) throw new Stop("turn-not-the-step");
+      const code = codeLabel("turn");
+      const goesOn = again;
+      again = false;
+      if (p.at !== st.pc) {
+        st.pc = p.at;
+        st.iter = 0;
+        st.partial = [];
+        st.control = null;
+      }
+      const item = p.part === TURN_PART.run && step.each ? Number(call.row?.json[TURN_ITEM]) : 0;
+      if ((item === 0 || goesOn) && st.stopRequested) throw new Stop("stopped-by-owner");
+      if (p.part === TURN_PART.when) return { value: this.lets(st, step), label: code };
+      if (p.part === TURN_PART.items) {
+        this.stepStarts(st, step);
+        walk = this.walkOf(st, step, step.each as NonNullable<Step["each"]>);
+        if (!walk.items.length) this.stepGave(st, step, list([], walk.control, true));
+        return { rows: walk.items.map((_, i) => ({ json: { [TURN_ITEM]: i } })), label: code };
+      }
+      if (!step.each) {
+        this.stepStarts(st, step);
+        const r = await this.execStep(st, step, st.control);
+        if (r === BLOCKED) return { waits: true, label: code };
+        this.stepGave(st, step, r);
+        return { value: true, label: code };
+      }
+      // Each item once and in the list's order, whatever the engine says.
+      if (!walk || item !== st.partial.length || !walk.items[item])
+        throw new Stop("turn-not-the-step");
+      if (goesOn && item === 0) this.stepStarts(st, step);
+      this.atItem(st, walk, item);
+      const r = await this.execStep(st, step, walk.control);
+      if (r === BLOCKED) return { waits: true, label: code };
+      st.partial.push(r);
+      if (st.partial.length === walk.items.length) {
+        st.env.delete("item");
+        st.env.delete("zip");
+        this.stepGave(st, step, list(st.partial, walk.control, true));
+      }
+      return { value: true, label: code };
+    };
+    // Its document has no «Colección», «Responder» nor «Preguntar»: nothing of the turn reaches the policy, a
+    // collection or the conversation but through `part`.
+    const never = (): never => {
+      throw new Stop("turn-not-the-step");
+    };
+    const input: TurnOnNew = {
+      automation: route.automation,
+      fields: { json: {}, label: own, fields: {} },
+      run: st.id,
+      origin: st.origin,
+      own,
+      counters: st.counters,
+      limits: this.limits,
+      decided: never,
+      read: never,
+      write: never,
+      replied: never,
+      walked: () => null,
+      planStep: () => null,
+      confirms: { waitMs: this.limits.confirmTtlMs, granted: () => false },
+      boni: {
+        run: async (call) => {
+          try {
+            return await part(call);
+          } catch (e) {
+            threw ??= { e };
+            throw e;
+          }
+        },
+      },
+    };
+    const go = async (resumed?: TurnOnNew["resume"]): Promise<TurnResult | "refused"> => {
+      let exec: Execution;
+      try {
+        exec = await engine(resumed ? { ...input, resume: resumed } : input);
+      } catch (e) {
+        if (e instanceof CannotRun)
+          return resumed ? this.finish(st, "stopped", "turn-answer-refused") : "refused";
+        throw e;
+      }
+      if (!resumed) this.o.onTurnEngine?.(st.id, "new", route.reason);
+      if (threw) return this.endedBy(st, threw.e);
+      if (exec.state === "done") return this.finish(st, "done", null);
+      if (exec.state === "waiting" && st.pending) {
+        const kept = structuredClone(exec);
+        // His answer (`answer` keeps it in `st.answers`) or his «Sí» (`st.granted`): the step runs again and takes it.
+        st.onNew = async () => {
+          again = true;
+          const r = await go({ kept, answers: {} });
+          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
+        };
+        return this.waiting(st);
+      }
+      // The engine stopped it by itself (its time).
+      return this.endedBy(
+        st,
+        new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`),
+      );
     };
     return go();
   }
@@ -2479,20 +2665,95 @@ export class Agent {
       if ((await this.runSteps(st)) === BLOCKED) return this.waiting(st);
       return this.finish(st, "done", null);
     } catch (e) {
-      // A piece of Boni said there is nothing more to do (docs/sistema.md §4.2): the run is done here, and its log
-      // says where and why.
-      if (e instanceof EndRun) {
-        const step = st.plan.steps[st.pc];
-        if (step) this.log(st, step, "end", "end", "P20", { code: e.code });
-        return this.finish(st, "done", null);
-      }
-      const code = e instanceof Stop ? e.code : e instanceof ToolError ? `tool-${e.code}` : null;
-      if (code === null) throw e;
-      // The log says at which step it stopped (the owner's Registro shows it).
-      const step = st.plan.steps[st.pc];
-      if (step) this.log(st, step, "error", "stopped", null, { code });
-      return this.finish(st, "stopped", code);
+      return this.endedBy(st, e);
     }
+  }
+
+  /** How a run ends when the step it is at threw `e`; anything that is no stop of the run is thrown again. */
+  private endedBy(st: RunState, e: unknown): TurnResult {
+    const step = st.plan.steps[st.pc];
+    // A piece of Boni said there is nothing more to do (docs/sistema.md §4.2): the run is done here, and its log
+    // says where and why.
+    if (e instanceof EndRun) {
+      if (step) this.log(st, step, "end", "end", "P20", { code: e.code });
+      return this.finish(st, "done", null);
+    }
+    const code = e instanceof Stop ? e.code : e instanceof ToolError ? `tool-${e.code}` : null;
+    if (code === null) throw e;
+    // The log says at which step it stopped (the owner's Registro shows it).
+    if (step) this.log(st, step, "error", "stopped", null, { code });
+    return this.finish(st, "stopped", code);
+  }
+
+  /**
+   * Whether a step's condition lets it run. What it cites decided it (`st.control`, P15): it goes with what the step
+   * does and gives, also with the null it leaves when it does not run.
+   */
+  private lets(st: RunState, step: Step): boolean {
+    st.control = null;
+    if (!step.when) return true;
+    const w = this.evalExpr(st, step.when, true);
+    st.control = decidedBy(deepLabel(w));
+    if (truthy(w)) return true;
+    st.env.set(step.id, leaf(null, st.control, true));
+    this.log(st, step, "skip", "skip", null);
+    return false;
+  }
+
+  /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
+  private walkOf(
+    st: RunState,
+    step: Step,
+    each: NonNullable<Step["each"]>,
+  ): { items: Val[]; zip: Val[] | null; control: Label } {
+    const items = this.evalAtom(st, each);
+    if (items.t !== "list") throw new Stop("each-not-a-list");
+    if (items.items.length > MAX_EACH) throw new Stop("too-many-items");
+    // A second list walked along (`zip`): the same length, or the step stops.
+    const zip = step.zip ? this.evalAtom(st, step.zip) : null;
+    if (zip && (zip.t !== "list" || zip.items.length !== items.items.length))
+      throw new Stop("zip-length");
+    // Which items there are decides that each iteration runs: that is control (P15).
+    const control = st.control ? join(st.control, decidedBy(items.label)) : decidedBy(items.label);
+    return { items: items.items, zip: zip?.t === "list" ? zip.items : null, control };
+  }
+
+  /** Puts an item of the list (and the one beside it) where the step's expressions name it. */
+  private atItem(st: RunState, walk: { items: Val[]; zip: Val[] | null }, i: number): void {
+    st.iter = i;
+    st.env.set("item", walk.items[i] as Val);
+    if (walk.zip) st.env.set("zip", walk.zip[i] as Val);
+  }
+
+  /** Tells who watches the turn live that a step starts. */
+  private stepStarts(st: RunState, step: Step): void {
+    if (step.op !== "reply")
+      this.emit(st, {
+        type: "step",
+        id: step.id,
+        op: step.op,
+        what: this.what(step),
+        state: "start",
+        ...this.wordsOf(st, step),
+      });
+  }
+
+  /** What a step gave, for the steps after it, and told to who watches the turn live. */
+  private stepGave(st: RunState, step: Step, result: Val): void {
+    st.env.set(step.id, result);
+    if (step.op !== "reply")
+      this.emit(st, {
+        type: "step",
+        id: step.id,
+        op: step.op,
+        what: this.what(step),
+        state: "done",
+        ...(result.t === "list"
+          ? { n: result.items.length }
+          : result.t === "v" && typeof result.value === "number"
+            ? { value: result.value }
+            : {}),
+      });
   }
 
   /** The plan's steps from where it is, until it ends or a step waits for the owner (BLOCKED). */
@@ -2501,16 +2762,9 @@ export class Agent {
       if (st.stopRequested) throw new Stop("stopped-by-owner");
       const step = st.plan.steps[st.pc] as Step;
       if (!st.controlDone) {
-        st.control = null;
-        if (step.when) {
-          const w = this.evalExpr(st, step.when, true);
-          st.control = decidedBy(deepLabel(w));
-          if (!truthy(w)) {
-            st.env.set(step.id, leaf(null, st.control, true));
-            this.log(st, step, "skip", "skip", null);
-            st.pc++;
-            continue;
-          }
+        if (!this.lets(st, step)) {
+          st.pc++;
+          continue;
         }
         st.controlDone = true;
       }
@@ -2526,57 +2780,24 @@ export class Agent {
         st.controlDone = false;
         continue;
       }
-      const shown = step.op !== "reply" && st.iter === 0 && !st.partial.length;
-      if (shown)
-        this.emit(st, {
-          type: "step",
-          id: step.id,
-          op: step.op,
-          what: this.what(step),
-          state: "start",
-          ...this.wordsOf(st, step),
-        });
+      if (st.iter === 0 && !st.partial.length) this.stepStarts(st, step);
       if (step.each) {
-        const items = this.evalAtom(st, step.each);
-        if (items.t !== "list") throw new Stop("each-not-a-list");
-        if (items.items.length > MAX_EACH) throw new Stop("too-many-items");
-        // A second list walked along (`zip`): the same length, or the step stops.
-        const zip = step.zip ? this.evalAtom(st, step.zip) : null;
-        if (zip && (zip.t !== "list" || zip.items.length !== items.items.length))
-          throw new Stop("zip-length");
-        // Which items there are decides that each iteration runs: that is control (P15).
-        const control = st.control
-          ? join(st.control, decidedBy(items.label))
-          : decidedBy(items.label);
+        const walk = this.walkOf(st, step, step.each);
         result = BLOCKED;
-        for (; st.iter < items.items.length; st.iter++) {
-          st.env.set("item", items.items[st.iter] as Val);
-          if (zip?.t === "list") st.env.set("zip", zip.items[st.iter] as Val);
-          const r = await this.execStep(st, step, control);
+        for (; st.iter < walk.items.length; st.iter++) {
+          this.atItem(st, walk, st.iter);
+          const r = await this.execStep(st, step, walk.control);
           if (r === BLOCKED) return BLOCKED;
           st.partial.push(r);
         }
         st.env.delete("item");
         st.env.delete("zip");
-        result = list(st.partial, control, true);
+        result = list(st.partial, walk.control, true);
       } else {
         result = await this.execStep(st, step, st.control);
         if (result === BLOCKED) return BLOCKED;
       }
-      st.env.set(step.id, result);
-      if (step.op !== "reply")
-        this.emit(st, {
-          type: "step",
-          id: step.id,
-          op: step.op,
-          what: this.what(step),
-          state: "done",
-          ...(result.t === "list"
-            ? { n: result.items.length }
-            : result.t === "v" && typeof result.value === "number"
-              ? { value: result.value }
-              : {}),
-        });
+      this.stepGave(st, step, result);
       st.pc++;
       st.iter = 0;
       st.partial = [];
@@ -4370,13 +4591,13 @@ export class Agent {
     if (live) st.live = live;
     // A turn on the new engine goes on there, with his answer as the engine takes it (AU-203): its value, and the
     // label of the hand that gave it (the engine keeps an option's own and «Sí o no»'s).
+    st.answers.set(step.id, v);
     const onNew = st.onNew;
     if (onNew) {
       delete st.onNew;
       this.active.set(st.id, st);
       return onNew({ value: plain(v) as Cell, by: deepLabel(v) });
     }
-    st.answers.set(step.id, v);
     if (background) this.o.store.journal.setRequest(ask, "answered", this.now(), a);
     return this.advance(st);
   }
