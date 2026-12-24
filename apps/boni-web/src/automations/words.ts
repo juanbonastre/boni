@@ -127,6 +127,8 @@ export const DO = {
   /** F14d P2, in a run of «Ejecuciones» (AU-100, AU-18) and SALIDA's head (AU-93). «Reintentar» is `retrySave`'s. */
   undoRun: "auto.do.undoRun",
   undoRetry: "auto.do.undoRetry",
+  /** A run that waits and saved nothing: there is nothing to undo, and it is stopped (AU-119, AU-203). */
+  stopWaiting: "auto.do.stopWaiting",
   openWithData: "auto.do.openWithData",
   pin: "auto.do.pin",
   unpin: "auto.do.unpin",

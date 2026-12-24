@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { label, type TypeDef, type Value } from "@boni/entities";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { compactStore } from "./files.ts";
 import type { HistoryMode, HistoryPhase } from "./history.ts";
 import { BODY, type LogRow, type OpMeta, openUserStore, type UserStore } from "./store.ts";
@@ -422,10 +422,12 @@ describe("the move of a store of before", () => {
     expect(saidAll(s)).toEqual(kept);
     expect(s.audit.verify()).toMatchObject({ ok: true });
 
-    // The old form goes only after its time, and not before.
+    // How long both have been kept: what passes between two looks, up to a most, whatever the clock does.
     const since = s.history.status().since as number;
-    expect(s.history.emptyingDue(since + 9999, 10_000)).toBe(false);
-    expect(s.history.emptyingDue(since + 10_000, 10_000)).toBe(true);
+    expect(s.history.keptBoth(since + 9999, 50_000)).toBe(9999);
+    expect(s.history.keptBoth(since + 9_000_000, 50_000)).toBe(59_999);
+    expect(s.history.keptBoth(since + 70_000, 50_000)).toBe(59_999);
+    expect(s.history.keptBoth(since + 70_001, 50_000)).toBe(60_000);
     // Each field's source as it is now, in both.
     const labels = "SELECT entity, field, label, op FROM field_prov ORDER BY entity, field";
     const before = rows(path, labels);
@@ -487,6 +489,7 @@ describe("the move of a store of before", () => {
     shut(s);
     let log: unknown[] = [];
     let labels: unknown[] = [];
+    let hand: unknown[] = [];
     // Each record's labels, as anybody reads them.
     const labelsOf = (x: UserStore) =>
       [...x.list("t_nota", { includeDeleted: true }), ...x.list("t_idea", { includeDeleted: true })]
@@ -500,9 +503,11 @@ describe("the move of a store of before", () => {
       life(x, 22, 40);
       log = saidAll(x);
       labels = labelsOf(x);
+      hand = x.handOps({ limit: 500 });
     });
     s = at(path);
     expect(s.history.phase()).toBe("converting");
+    expect(s.handOps({ limit: 500 })).toEqual(hand);
     // Before the move gets there it is said as it is, too.
     expect(saidAll(s)).toEqual(log);
     expect(s.audit.verify()).toMatchObject({ ok: true });
@@ -578,6 +583,189 @@ describe("the move of a store of before", () => {
     expect(s.audit.verify()).toMatchObject({ ok: false, broken: `ops:${n}` });
     s.purge([other], me);
     expect(s.audit.verify()).toMatchObject({ ok: false, broken: `ops:${n}` });
+  });
+
+  it.each<[string, (s: UserStore, id: string) => void]>([
+    ["writes", () => {}],
+    ["reads, then writes", (s) => void s.schema()],
+    [
+      "has a write refused, then writes",
+      (s, id) => expect(() => s.update(id, { f_nada: w("x") }, me)).toThrow(),
+    ],
+  ])(
+    "DT-13 · an earlier server that writes while this one is open, and this one %s: what it did is converted, and what it deleted for good goes from the facts",
+    (_, first) => {
+      const { s: old, path } = fresh("ops");
+      const id = old.create("t_nota", { f_titulo: w("Uno") }, me).entity.id;
+      const gone = old.create("t_nota", { f_titulo: w("Secreto") }, me).entity.id;
+      shut(old);
+      const s = at(path);
+      s.history.begin();
+      until(s, "both", 50);
+      byEarlierServer(path, (x) => {
+        x.update(id, { f_titulo: w("Dos") }, me);
+        x.remove(gone, me);
+        x.purge([gone], me);
+      });
+      // Its next write, still open, comes after those.
+      first(s, id);
+      s.update(id, { f_titulo: w("Tres") }, me);
+      expect(s.history.phase()).toBe("converting");
+      until(s, "both", 50);
+      expect(s.history.status()).toMatchObject({ bad: [], found: 0, converted: s.version() });
+      expectRemade(s);
+      expect(s.audit.verify()).toMatchObject({ ok: true });
+      expect(rows(path, "SELECT * FROM facts WHERE record = ?", gone)).toEqual([]);
+      s.undo(s.version(), me);
+      expect(s.get(id)?.entity.values.f_titulo).toBe("Dos");
+    },
+  );
+
+  it("DT-13 · a record made with an empty text moves as any other", () => {
+    const { s: old, path } = fresh("ops");
+    const id = old.create("t_nota", { f_titulo: w("Uno"), [BODY]: w(null, MAIL) }, me).entity.id;
+    old.update(id, { [BODY]: w("Ya con texto") }, me);
+    const log = saidAll(old);
+    shut(old);
+    const s = at(path);
+    s.history.begin();
+    until(s, "both", 50);
+    s.history.beginEmptying();
+    until(s, "compact", 50);
+    expect(saidAll(s)).toEqual(log);
+  });
+
+  it.each([
+    ["says something no fact keeps (nota)", `json_set(after, '$.nota', 'algo privado')`],
+    ["cannot be read", `'{"values": algo privado'`],
+  ])(
+    "DT-13 · a change that %s stops the move, said by its number, and stays whole",
+    (why, after) => {
+      const { s: old, path } = fresh("ops");
+      const id = old.create("t_nota", { f_titulo: w("Uno") }, me).entity.id;
+      old.update(id, { f_titulo: w("Dos") }, me);
+      const n = old.version();
+      old.update(id, { f_titulo: w("Tres") }, me);
+      shut(old);
+      const db = new DatabaseSync(path);
+      db.exec(`UPDATE ops SET after = ${after} WHERE seq = ${n}`);
+      db.close();
+      const s = at(path);
+      s.history.begin();
+      for (let i = 0; i < 50 && !s.history.status().stopped; i++) s.history.step(0);
+      expect(s.history.status()).toMatchObject({ stopped: true, bad: [`change ${n} ${why}`] });
+      expect(s.history.phase()).not.toBe("both");
+      expect(
+        rows<{ after: string }>(path, `SELECT after FROM ops WHERE seq = ${n}`)[0]?.after,
+      ).toMatch(/algo privado/);
+      // The rest goes on as ever meanwhile.
+      s.update(id, { f_titulo: w("Cuatro") }, me);
+      expect(s.get(id)?.entity.values.f_titulo).toBe("Cuatro");
+    },
+  );
+
+  it("DT-13 · a record that cannot be read stops the move, said by its last change's number, and put right it goes on", () => {
+    const { s: old, path } = fresh("ops");
+    const id = old.create("t_nota", { f_titulo: w("Uno") }, me).entity.id;
+    const n = old.version();
+    shut(old);
+    const vals = (v: string) => {
+      const db = new DatabaseSync(path);
+      db.prepare("UPDATE entities SET vals = ? WHERE id = ?").run(v, id);
+      db.close();
+    };
+    const [was] = rows<{ vals: string }>(path, "SELECT vals FROM entities WHERE id = ?", id);
+    const s = at(path);
+    vals("algo privado");
+    s.history.begin();
+    for (let i = 0; i < 20 && !s.history.status().stopped; i++) s.history.step(20);
+    expect(s.history.status()).toMatchObject({
+      phase: "checking",
+      bad: [`change ${n} left a record that cannot be read`],
+    });
+    vals(was?.vals as string);
+    s.history.begin();
+    until(s, "both", 20);
+    expect(s.history.status()).toMatchObject({ bad: [], found: 0 });
+  });
+
+  it("DT-13 · a damaged fact stops the emptying and is said by its change's number, never by what it holds", () => {
+    const { s: old, path } = fresh("ops");
+    old.create("t_nota", { f_titulo: w("Uno") }, me);
+    const n = old.version();
+    shut(old);
+    const s = at(path);
+    s.history.begin();
+    until(s, "both", 50);
+    const db = new DatabaseSync(path);
+    db.exec(`UPDATE facts SET value = 'algo privado' WHERE change = ${n}`);
+    db.close();
+    s.history.beginEmptying();
+    expect(s.history.step(50)).toMatchObject({
+      stopped: true,
+      bad: [`change ${n} cannot be read`],
+    });
+  });
+
+  it("DT-13 · a change altered by hand before the emptying is still found after it", () => {
+    const { s: old, path } = fresh("ops");
+    const id = old.create("t_nota", { f_titulo: w("Uno") }, me).entity.id;
+    old.update(id, { f_titulo: w("Dos") }, me);
+    const n = old.version();
+    old.update(id, { f_titulo: w("Tres") }, me);
+    shut(old);
+    const db = new DatabaseSync(path);
+    db.exec(`UPDATE ops SET after = replace(after, 'Dos', 'Falso') WHERE seq = ${n}`);
+    db.close();
+    const s = at(path);
+    s.history.begin();
+    until(s, "both", 50);
+    expect(s.audit.verify()).toMatchObject({ ok: false, broken: `ops:${n}` });
+    s.history.beginEmptying();
+    until(s, "compact", 50);
+    expect(s.audit.verify()).toMatchObject({ ok: false, broken: `ops:${n}` });
+  });
+
+  it("DT-13 · a full disk leaves the move, and any write, where it was, and both go on when there is room", () => {
+    const { s: old, path } = fresh("ops");
+    life(old, 51, 60);
+    const log = saidAll(old);
+    shut(old);
+    const exec = vi.spyOn(DatabaseSync.prototype, "exec");
+    const s = at(path);
+    const db = exec.mock.contexts[0] as DatabaseSync;
+    exec.mockRestore();
+    const room = (pages: number) => {
+      const { page_count: n } = db.prepare("PRAGMA page_count").get() as { page_count: number };
+      db.exec(`PRAGMA max_page_count = ${n + pages}`);
+    };
+    s.history.begin();
+    let full = 0;
+    let pages = 0;
+    for (let i = 0; i < 5000 && s.history.phase() !== "compact"; i++) {
+      if (s.history.phase() === "both") s.history.beginEmptying();
+      // Full at each step that needs a page more, with a little more room at each try.
+      room(pages);
+      try {
+        s.history.step(0);
+        pages = 0;
+      } catch (e) {
+        full++;
+        pages++;
+        expect((e as Error).message).toBe("database or disk is full");
+      }
+    }
+    expect(full).toBeGreaterThan(2);
+    room(0);
+    const wide = type("t_larga", "Larga");
+    for (let i = 0; i < 300; i++)
+      wide.fields.push({ id: `f_${i}`, key: `c${i}`, name: `C ${i}`, type: "text", label: OWNER });
+    expect(() => s.applySchema({ op: "create_type", type: wide }, me)).toThrow(/disk is full/);
+    expect(s.schema().types.t_larga).toBeUndefined();
+    room(1000);
+    expect(s.history.status()).toMatchObject({ phase: "compact", bad: [], found: 0 });
+    expect(saidAll(s)).toEqual(log);
+    expect(s.audit.verify()).toMatchObject({ ok: true });
   });
 
   it("DT-13 · a change that did not agree is compared again although an earlier server wrote since", () => {

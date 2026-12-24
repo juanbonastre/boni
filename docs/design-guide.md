@@ -900,7 +900,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   its fields, by their names, each with «{ }»; one it no longer asks for says so with «Borrar». A limit is a muted line
   under its field («Como mucho, 30 días»). SALIDA says what was called, how many times and a link to each run; the run
   called says who called it on its third line, with «Ver esa ejecución» in its bar. A run that waits says for what:
-  «Esperando · hasta …», «Esperando a otra automatización». A server from before offers none of these steps.
+  «Esperando · hasta …», «Esperando a otra automatización». One that saved nothing has «Cancelar la espera» in its bar,
+  where another has «Deshacer lo que hizo»; its notice is «Espera cancelada», or «Ya no esperaba» when it went on meanwhile
+  (task 261). A server from before offers none of these steps.
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
   «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con
@@ -2837,10 +2839,12 @@ AU-222). Who answers it or puts it away is what the server
   «Actualizando a la …» and the step in words; the seconds without an answer are part of it, not an error. At the end one
   sentence stays (`.server-ended`): updated, muted, or in `--bad` back to the one before and why. Without the piece beside
   the server, one muted sentence says it is updated by hand. On the phone, the same rows in one column. Last, closed,
-  **«Medidas»** (2026-12-24, task 247, A-56; only when the server says it has them): asked when it is opened, three short
+  **«Medidas»** (2026-12-24, task 247, A-56; only when the server says it has them): asked when it is opened, four short
   lists. «Lentitud · 14 días»: «Servidor parado» and «Tardó de más», one line per thing whatever the day, the worst first,
   its name (a route or a function of the code in monospace, a word for the few that have one: «Guardar», «Copia diaria»)
-  and muted «12 veces · hasta 1,7 s · 4 mar, 11:00»; with none, «Nada lento desde: …». «Espacio · 412 MB»: the eight that
+  and muted «12 veces · hasta 1,7 s · 4 mar, 11:00»; with none, «Nada lento desde: …». «Copias · 14» (task 259, A-58):
+  one line for each that would not come back, its day and in `--bad` «Faltan 3 archivos» or «No se puede abrir»; the rest
+  in one muted line, «Se recuperan enteras: 13 · la última, 24 dic 2026», and «Por comprobar: 2» while they are opened. «Espacio · 412 MB»: the eight that
   take most as the bars of «Mis datos», the rest in «Otras». «Planes de los turnos» is the assistant's; the automations'
   runs are in «Índices, búsqueda y ejecuciones» (task 249). «Turnos · 90 días»: by engine, the old one by its reason's code.
 - **Ajustes → Modelos** (again its place, 2026-11-06: the tab «Modelos» of «Flujos», task 59b, is gone with its declared

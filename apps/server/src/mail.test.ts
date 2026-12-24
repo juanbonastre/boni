@@ -6069,6 +6069,31 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
         interruptRuns(a.store, NOW + HOUR);
         expect(a.states()[0]).toBe(state);
       }
+
+      // One that had called another automation since it went on is not gone on with: it would call it again (AU-112).
+      a.arrive("La tercera", "Y el del martes.");
+      await a.checkAt(NOW + 2 * HOUR);
+      const third = j.automationRun(a.runs()[0]?.id as string);
+      if (!third) throw new Error("no run");
+      j.setAutomationWaitAnswers(third.id, JSON.stringify({ "p-ask": { 0: given } }), true);
+      j.resumeAutomationRun(third.id);
+      j.createAutomationRun({
+        id: `${third.id}.1`,
+        automation: "a_otra",
+        version: third.version,
+        test: false,
+        state: "queued",
+        trigger: "t",
+        fields: "{}",
+        startedBy: "automation",
+        device: null,
+        retryOf: null,
+        at: NOW + 2 * HOUR,
+        started: NOW + 2 * HOUR,
+        doc: null,
+      });
+      interruptRuns(a.store, NOW + 2 * HOUR);
+      expect(j.automationRun(third.id)?.state).toBe("interrupted");
     } finally {
       a.done();
     }

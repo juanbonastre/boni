@@ -1,6 +1,6 @@
 // The server measured by itself (task 247, A-56): what it says, to whom, and that asking neither writes nor stops it.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { clock, TIMED, under } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { CopiesSeen } from "./backups.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
@@ -98,7 +99,12 @@ beforeAll(async () => {
     work: [{ name: "commit", count: 3, max: 731.4 }],
     held: { ms: 9400, by: "store.ts backupTo ← backups.ts backupStoresNow" },
   });
-  const l = await listen({ agent: host, measures: new ServerMeasures(host, days) });
+  mkdirSync(join(dir, "backups"));
+  for (const n of ["1-2026-12-23", "1-2026-12-22", "2-2026-12-23"])
+    writeFileSync(join(dir, "backups", `user-${n}.db.sealed`), "");
+  const seen = new CopiesSeen(join(dir, "backups"));
+  seen.put("user-1-2026-12-22.db.sealed", "incomplete", 7);
+  const l = await listen({ agent: host, measures: new ServerMeasures(host, days, seen) });
   server = l.s;
   base = l.at;
   token = issueSession(db, "ana", "portatil", { listener: "tailnet" })?.token as string;
@@ -147,6 +153,11 @@ describe("A-56 · the server says its own measures", () => {
         held: [{ name: "store.ts backupTo ← backups.ts backupStoresNow", count: 1, max: 9400 }],
       },
     ]);
+    // The account's copies and whether each would come back (A-58).
+    expect(v.copies).toEqual([
+      { day: "2026-12-23", before: false, state: null, lost: 0 },
+      { day: "2026-12-22", before: false, state: "incomplete", lost: 7 },
+    ]);
     expect(s.files).toEqual({ count: 1, bytes: here.storage.files.bytes });
     expect(s.files.bytes).toBeGreaterThan(123_000);
     // The thread read what the server's own connection reads.
@@ -177,6 +188,11 @@ describe("A-56 · the server says its own measures", () => {
     expect(v.size.rest).toBeGreaterThan(400_000 + 123_457);
     // Where the history's move is (docs/datos.md §6.2), in counts.
     expect(v.history).toMatchObject({ phase: "facts", found: 0, bad: 0, stopped: false });
+    // The copies, but not how many files one lacks.
+    expect(v.copies).toEqual([
+      { day: "2026-12-23", before: false, state: null },
+      { day: "2026-12-22", before: false, state: "incomplete" },
+    ]);
     expect(v.slow).toMatchObject({
       since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       days: [{ work: [{ name: "commit", last: expect.stringMatching(/Z$/) }] }],

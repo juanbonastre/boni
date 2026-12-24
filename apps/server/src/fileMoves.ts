@@ -10,8 +10,9 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   beforePath,
@@ -115,6 +116,11 @@ export function copyBefore(
   const wal = `${db}-wal`;
   const size = statSync(db).size + (existsSync(wal) ? statSync(wal).size : 0);
   mkdirSync(o.backupsDir, { recursive: true });
+  // What a stop cut in two left, of today or of another day: nothing else would take it away, and an earlier server
+  // left the one it was checking here, not sealed.
+  const cut = new RegExp(`^user-${account}-before(-.*\\.partial(\\..*)?|\\.check\\.db.*)$`);
+  for (const n of readdirSync(o.backupsDir))
+    if (cut.test(n)) rmSync(join(o.backupsDir, n), { force: true });
   const free = (o.free ?? freeBytes)(o.backupsDir);
   if (free < 2 * size) {
     o.log(
@@ -143,6 +149,9 @@ export function copyBefore(
     }
     renameSync(`${partial}.files`, `${sealed}.files`);
     renameSync(partial, sealed);
+    const ages = agesOf(o.backupsDir);
+    ages.kept[basename(sealed)] = 0;
+    keepAges(o.backupsDir, ages);
     o.log(
       `${what} ${account}: copy before the move ${sealed} (${MB(statSync(sealed).size)}; ${is}${missing ? `; ${missing} files were missing already` : ""})`,
     );
@@ -179,16 +188,53 @@ function copyHolds(o: FileMoves, account: number): boolean {
   }
 }
 
-/** The copies of before older than 30 days go, each with its list (their day is in their name). */
+/** How long each copy of before has been kept, in ms, and when that was last looked at. */
+interface Ages {
+  looked: number | null;
+  kept: Record<string, number>;
+}
+const AGES = "before-copies.json";
+function agesOf(dir: string): Ages {
+  try {
+    const a = JSON.parse(readFileSync(join(dir, AGES), "utf8")) as Partial<Ages> | null;
+    return { looked: Number.isFinite(a?.looked) ? Number(a?.looked) : null, kept: { ...a?.kept } };
+  } catch {
+    return { looked: null, kept: {} };
+  }
+}
+function keepAges(dir: string, ages: Ages): void {
+  writeFileSync(join(dir, `${AGES}.partial`), JSON.stringify(ages), { flush: true });
+  renameSync(join(dir, `${AGES}.partial`), join(dir, AGES));
+}
+
+/**
+ * The copies of before kept for 30 days go, each with its list. Their time is what went by between looks, a day at most
+ * each (as the history's seven, `keptBoth`): a clock that is wrong, or is put right, never removes the only way back.
+ * One from before this was counted starts with the age its name says, and a day left at least.
+ */
 export function pruneBefore(dir: string, now = Date.now()): string[] {
   if (!existsSync(dir)) return [];
+  const copies = readdirSync(dir).flatMap((n) => {
+    const day = BEFORE.exec(n)?.[3];
+    return day ? [{ n, day }] : [];
+  });
+  const was = agesOf(dir);
+  if (!copies.length && !Object.keys(was.kept).length) return [];
+  const went = was.looked === null ? 0 : Math.min(Math.max(now - was.looked, 0), DAY);
+  const kept: Record<string, number> = {};
   const gone: string[] = [];
-  for (const n of readdirSync(dir)) {
-    const m = BEFORE.exec(n);
-    if (!m || Date.parse(`${m[3]}T00:00:00Z`) > now - BEFORE_KEEP_DAYS * DAY) continue;
+  for (const { n, day } of copies) {
+    const named = Math.max(now - Date.parse(`${day}T00:00:00Z`), 0);
+    const known = Number.isFinite(was.kept[n]) ? was.kept[n] : undefined;
+    const age = known === undefined ? Math.min(named, (BEFORE_KEEP_DAYS - 1) * DAY) : known + went;
+    if (age < BEFORE_KEEP_DAYS * DAY) {
+      kept[n] = age;
+      continue;
+    }
     for (const f of [n, `${n}.files`]) rmSync(join(dir, f), { force: true });
     gone.push(n);
   }
+  keepAges(dir, { looked: now, kept });
   return gone;
 }
 
@@ -295,7 +341,8 @@ export async function moveHistory(
     if (!copyBefore(o, account, now, "d2")) return phase;
     history.begin();
   } else if (
-    history.emptyingDue(now, (KEEP_BOTH_DAYS + ((o.quiet?.(now) ?? true) ? 0 : 2)) * DAY)
+    history.keptBoth(now, DAY) >= (KEEP_BOTH_DAYS + ((o.quiet?.(now) ?? true) ? 0 : 2)) * DAY &&
+    history.phase() === "both"
   ) {
     if (!copyBefore(o, account, now, "d2")) return phase;
     copied = true;

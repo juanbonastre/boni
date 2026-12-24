@@ -84,6 +84,7 @@ import {
   calledShape,
   callerOf,
   callStartOf,
+  didSomething,
   type FailedStart,
   failedStartOf,
   startedByFailure,
@@ -902,6 +903,7 @@ function callPort(store: UserStore, id: string, run: string, hand: RunHand, box:
     shape: (to) => calledShape(store, id, to),
     call: (c) => callInside(store, id, run, c, hand, box),
     answer: (called) => answerOf(store, called, Date.now()),
+    did: (called) => didSomething(store, called),
   };
 }
 
@@ -925,6 +927,9 @@ async function callInside(
     .automationRunsInside(caller)
     .filter((r) => callerOf(r.id) === caller).length;
   const run = `${caller}.${direct + 1}`;
+  const by = store.journal.automationRun(caller);
+  const inChat =
+    !!callStartOf(by)?.chat || (!!by && startedInChat(store, caller, { trigger: by.trigger }));
   const start: CallStart = {
     automation: id,
     name: publishedOf(store, id)?.automation.name ?? "",
@@ -933,6 +938,7 @@ async function callInside(
     label: c.fields.label,
     fields: c.fields.fields,
     path: c.path,
+    ...(inChat ? { chat: true as const } : {}),
   };
   const request = { trigger, fields: c.fields.json };
   store.journal.createAutomationRun({
@@ -985,6 +991,18 @@ function wait(
   });
   if (!inChat) addAskCards(store, id, run, e, now);
   told(store, { automation: id, run, state: "waiting" });
+  // One it called was cancelled while this one still ran its other steps: nothing else would wake it (AU-112).
+  const over = Object.values(e.steps).some((s) => {
+    const called = s.state === "waiting" ? s.called?.pending?.run : undefined;
+    const state = called && store.journal.automationRun(called)?.state;
+    return called && state !== "waiting" && state !== "running" && state !== "queued";
+  });
+  const going = laneOf(store).with;
+  if (over && going) {
+    const { answers } = store.journal.automationWait(run) ?? { answers: "{}" };
+    store.journal.setAutomationWaitAnswers(run, answers, true);
+    void goOn(store, run, going);
+  }
 }
 
 /** Whether a run started in its automation's «Mensaje de chat» (AU-222): its trigger, in the version it runs. */
@@ -1483,8 +1501,16 @@ const CUTS = 3;
 function mailWaitsAgain(store: UserStore): void {
   const r = store.journal.openAutomationRun(MAIL_FLOW);
   const w = r?.state === "running" ? store.journal.automationWait(r.id) : null;
-  if (!r || !w || r.proposal || store.runUndoable(r.id)) return;
+  if (!r || !w || r.proposal || undoable(store, r.id)) return;
   const e = JSON.parse(w.execution) as Execution & { cuts?: number };
+  // One it called since would be called again (AU-112).
+  const known = new Set(Object.values(e.steps).flatMap((s) => s.called?.runs ?? []));
+  if (
+    store.journal
+      .automationRunsInside(r.id)
+      .some((x) => callerOf(x.id) === r.id && !known.has(x.id))
+  )
+    return;
   const cuts = (e.cuts ?? 0) + 1;
   if (cuts <= CUTS) store.journal.waitAutomationRunAgain(r.id, JSON.stringify({ ...e, cuts }));
 }
@@ -1552,13 +1578,21 @@ const wholeOf = (store: UserStore, run: string): string[] => [
 export const undoable = (store: UserStore, run: string): boolean =>
   store.runUndoable(wholeOf(store, run));
 
+/** The run of these that goes on now, as one called does while its caller waits: what it saves next would stay. */
+const goingIn = (store: UserStore, whole: readonly string[]): string | undefined =>
+  whole.find((x) => {
+    const state = store.journal.automationRun(x)?.state;
+    return state === "queued" || state === "running";
+  });
+
 /** Undoes all a run saved, with all the runs it called saved, or nothing: the refusal says why (AU-18). */
 function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal | null {
   if (r.test) return { refused: "nothing" };
-  if (r.state === "queued" || r.state === "running") return { refused: "running", run: r.id };
+  const whole = wholeOf(store, r.id);
+  const going = goingIn(store, whole);
+  if (going) return { refused: "running", run: going };
   // Undoing one that waits cancels its wait (AU-203), whether or not it saved anything yet.
   const waiting = r.state === "waiting";
-  const whole = wholeOf(store, r.id);
   if (r.undone !== null || !store.runUndoable(whole)) {
     if (!waiting) return { refused: "nothing" };
     cancelWait(store, r, hand.now);
@@ -1615,9 +1649,10 @@ export function undoAutomationRun(
 /**
  * «Reintentar» and «Deshacer y reintentar» (AU-100): a new run by hand with that run's trigger and fields and the
  * version published now (`version`; `was`, the one it ran). A test is not retried. With `undo`, the run is undone
- * first, all or nothing. What refuses a start before anything (off, unpublished, a run in progress, a shared device)
- * is checked before the undo, so it undoes nothing; a refusal found only when the new run starts (its trigger's fields
- * no longer valid, say) comes after the undo, which stays.
+ * first, all or nothing. One that waits is cancelled once the new one started, or both would do what is left. What
+ * refuses a start before anything (off, unpublished, a run in progress, a shared device) is checked before the undo, so
+ * it undoes nothing; a refusal found only when the new run starts (its trigger's fields no longer valid, say) comes
+ * after the undo, which stays.
  */
 export async function retryRun(
   store: UserStore,
@@ -1630,7 +1665,12 @@ export async function retryRun(
   const r = runOf(store, id, run);
   if (!r) return NOT_FOUND;
   if (r.test) return { refused: "test" };
-  if (r.state === "queued" || r.state === "running") return { refused: "running", run: r.id };
+  const going = goingIn(store, wholeOf(store, r.id));
+  if (going) return { refused: "running", run: going };
+  // One that waits is run by the one that called it, which goes on with what it gives: run apart it would fail that one.
+  const caller = r.state === "waiting" ? callerOf(r.id) : null;
+  if (caller && store.journal.automationRun(caller)?.state === "waiting")
+    return { refused: "running", run: caller };
   const no = cannotStart(store, id, hand);
   if (no) return no;
   const request = { trigger: r.trigger, fields: JSON.parse(r.fields) as Record<string, Cell> };
@@ -1663,6 +1703,8 @@ export async function retryRun(
     ...(box ? { box } : {}),
   });
   if ("refused" in started || isError(started)) return started;
+  const was = store.journal.automationRun(r.id);
+  if (was?.state === "waiting") cancelWait(store, was, hand.now);
   return {
     run: started.run,
     version: started.run.version ?? 0,

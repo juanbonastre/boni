@@ -2041,6 +2041,9 @@ button.refused {
   font-size: 13.5px;
   overflow-wrap: anywhere;
 }
+.measures-slow .measures-bad {
+  color: var(--bad);
+}
 .measures-slow code {
   font-family: var(--mono, monospace);
 }

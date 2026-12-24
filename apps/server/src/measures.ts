@@ -11,6 +11,7 @@ import {
 import { MS_DAY } from "@boni/calendar";
 import type { HistoryPhase, Storage, UserStore } from "@boni/store";
 import { serverRegistry } from "./actions.ts";
+import type { KeptCopy } from "./backups.ts";
 import type { SlowView } from "./slowDays.ts";
 
 /** How far back the engines' count reads the turns (AU-256). */
@@ -96,6 +97,8 @@ export interface MeasuresView {
   history: HistoryMeasure;
   /** What was slow on the last days; null where it is not kept. */
   slow: SlowView | null;
+  /** The copies kept and whether each would come back whole (A-58), the newest first; null where none is made. */
+  copies: KeptCopy[] | null;
 }
 
 /**
@@ -105,6 +108,7 @@ export interface MeasuresView {
 export function measuresView(
   m: StoreMeasures,
   slow: SlowView | null,
+  copies: KeptCopy[] | null,
   nameOf: (type: string) => string | null,
 ): MeasuresView {
   const s = m.storage;
@@ -136,27 +140,34 @@ export function measuresView(
     turns: { days: TURN_MEASURE_DAYS, ...m.turns },
     history: m.history,
     slow,
+    copies,
   };
 }
 
 /** The measures as a model is told them. */
-export type ModelMeasures = Omit<MeasuresView, "size"> & {
+export type ModelMeasures = Omit<MeasuresView, "size" | "copies"> & {
   size: Omit<MeasuresView["size"], "files" | "database">;
+  copies: Omit<KeptCopy, "lost">[] | null;
 };
 
 /**
  * `measuresView` for a model. `nameOf` gives only the names it may see whole. The files and the database are never
  * told apart from the rest: how many files there are, or their size, would say something of a closed collection's
- * attachments, and leaving them out only when there is one would say that there is one.
+ * attachments, and leaving them out only when there is one would say that there is one. Nor how many a copy lacks.
  */
 export function modelMeasures(
   m: StoreMeasures,
   slow: SlowView | null,
+  copies: KeptCopy[] | null,
   nameOf: (type: string) => string | null,
 ): ModelMeasures {
-  const { size, ...v } = measuresView(m, slow, nameOf);
+  const { size, ...v } = measuresView(m, slow, copies, nameOf);
   const { files, database: _, ...said } = size;
-  return { ...v, size: { ...said, rest: size.rest + files.bytes } };
+  return {
+    ...v,
+    size: { ...said, rest: size.rest + files.bytes },
+    copies: copies && copies.map(({ lost: _lost, ...c }) => c),
+  };
 }
 
 /** What `turnEngines` counts: the conversation's turns of a period, by the engine `turnRoute` gives each today. */

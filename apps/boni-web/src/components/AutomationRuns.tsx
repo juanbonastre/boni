@@ -413,13 +413,24 @@ function RunDetail({
     if (otherVersion || view.wrote) setRetrying(true);
     else void retry(false);
   };
+  // One that waits having saved nothing has nothing to undo: the same undo stops it (AU-119, AU-203).
+  const onlyWaits = r.state === "waiting" && !r.test && !view.undoable;
   /** «Deshacer lo que hizo» (AU-18): all of it or nothing; a later run that stands refuses it (`changed`). */
   const undo = async () => {
     setBusy(true);
     try {
+      // Its wait ended while he looked: what it did since is not undone by a button that does not say so.
+      if (onlyWaits) {
+        const now = await client.runView(id, runId);
+        if (now.run.state !== "waiting" || now.undoable) {
+          void load();
+          onChanged();
+          return toast(t("auto.undo.notWaiting"));
+        }
+      }
       const answer = await client.undoRun(id, runId);
       if (isRefused(answer)) return toast(runRefusedWords(t, answer));
-      toast(t("auto.undo.done"));
+      toast(t(onlyWaits ? "auto.undo.stopped" : "auto.undo.done"));
       void load();
       onChanged();
     } catch (e) {
@@ -547,6 +558,17 @@ function RunDetail({
               onClick={() => void undo()}
             >
               {t(DO.undoRun)}
+            </button>
+          )}
+          {onlyWaits && (
+            <button
+              type="button"
+              className="btn small"
+              data-boni-action="automations.undo_run"
+              disabled={busy}
+              onClick={() => void undo()}
+            >
+              {t(DO.stopWaiting)}
             </button>
           )}
           {canRetry && (
