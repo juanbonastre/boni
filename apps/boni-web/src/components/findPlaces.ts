@@ -1,5 +1,6 @@
 /** Boni's own screens, as «Buscar» finds and opens them (task 221, 278), each by the name it has everywhere. */
 import {
+  CalendarCheck,
   Library,
   ListChecks,
   type LucideIcon,
@@ -19,6 +20,7 @@ import {
   showFlows,
   showLog,
   showTab,
+  showToday,
   type Tab,
 } from "../store.ts";
 
@@ -37,6 +39,7 @@ export const FIND_PLACES: readonly {
   icon: LucideIcon;
   run: () => void;
 }[] = [
+  { name: "home.today", icon: CalendarCheck, run: on("home", undefined, showToday) },
   { name: "nav.chat", icon: MessageSquare, run: on("boni", undefined, showChat) },
   {
     name: "nav.notes",

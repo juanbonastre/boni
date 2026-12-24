@@ -1,8 +1,21 @@
+import { branch, type FieldDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import type { CategoryKind, Debt, Movement } from "@boni/views";
-import { type MoneyReads, storeNotes, titleOf } from "../money/book.ts";
+import { CATEGORIES, type MoneyReads, storeNotes, titleOf } from "../money/book.ts";
 import { categoryRows } from "../money/collections.ts";
 import { type Person, parseDebt, parseMovement } from "./finanzas.ts";
+
+/**
+ * A relation the owner gave his movements beyond the money's own (a project, a trip): «Apuntar gasto» asks for it and
+ * the charts filter by it (task 236, problem 307). Nothing here names one: they are what the collection has.
+ */
+export interface MoneyLink {
+  /** The field's id. */
+  id: string;
+  /** The field's name, as the owner sees it. */
+  name: string;
+  many: boolean;
+}
 
 /** What the API v1 reads of an account's money (`StoreMoney`). */
 export interface MoneySource {
@@ -12,11 +25,20 @@ export interface MoneySource {
   /** What each category is (spending, income, neither), when the account keeps it (Categorías). */
   categoryKinds?(): Map<string, CategoryKind>;
   people(): Person[];
+  /** The other relations of a movement, in the collection's order; and the records one of them may name. */
+  links?(): MoneyLink[];
+  linked?(field: string): Person[];
   fingerprint(): string;
 }
 
 const MOVEMENTS = "t_movimiento";
 const DEBTS = "t_deuda";
+/** What the money itself keeps of a movement by name: the form has its own control for each, or none on purpose. */
+const OWN_LINKS = new Set(
+  "people invited settles category account merchant concept date time amount currency my_share status source created".split(
+    " ",
+  ),
+);
 /** By date and time, then title and id: lists that keep the first seen match read them always in this order. */
 const byDate = <T extends { title: string; id: string; fm: Record<string, unknown> }>(l: T[]) => {
   const key = (n: T) => `${String(n.fm.date ?? "")} ${String(n.fm.time ?? "")}`;
@@ -63,7 +85,54 @@ export class StoreMoney implements MoneySource {
       .map((x) => titleOf(this.store, x) || oldLink(x));
   }
 
+  /** The movements' relations to the owner's other collections; files are kept with a movement, not chosen in a form. */
+  private linkFields(): FieldDef[] {
+    const { types } = this.store.schema();
+    return (types[MOVEMENTS]?.fields ?? []).filter((f) => {
+      const to = f.type === "relation" ? types[f.relation?.target ?? ""] : undefined;
+      return (
+        !!to &&
+        !f.archived &&
+        !f.hidden &&
+        !to.archived &&
+        !to.system &&
+        ![MOVEMENTS, DEBTS, CATEGORIES].includes(to.id) &&
+        !OWN_LINKS.has(f.name) &&
+        !OWN_LINKS.has(f.key) &&
+        !to.fields.some((x) => x.type === "file" && !x.archived)
+      );
+    });
+  }
+
+  links(): MoneyLink[] {
+    return this.linkFields().map((f) => ({
+      id: f.id,
+      name: f.name,
+      many: f.relation?.many === true,
+    }));
+  }
+
+  /** The records a movement's relation may name: its collection's and those of the collections inside it. */
+  linked(field: string): Person[] {
+    const target = this.linkFields().find((f) => f.id === field)?.relation?.target;
+    if (!target) return [];
+    const schema = this.store.schema();
+    return branch(schema, target)
+      .flatMap((type) => {
+        const def = schema.types[type];
+        if (!def) return [];
+        return this.store.entities(type).map((e) => ({
+          id: e.id,
+          label: String(e.values[def.titleField] ?? "").trim(),
+          hint: null,
+        }));
+      })
+      .filter((x) => x.label)
+      .sort((a, b) => a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
+  }
+
   movements(): Movement[] {
+    const links = this.linkFields().filter((f) => f.name !== "related");
     return byDate(storeNotes(this.store)(MOVEMENTS))
       .map((n) =>
         parseMovement({
@@ -71,7 +140,11 @@ export class StoreMoney implements MoneySource {
           id: n.id,
           people: this.named(n.fm.people),
           invited: this.named(n.fm.invited),
-          related: this.named(n.fm.related),
+          related: [
+            ...new Set(
+              [n.fm.related, ...links.map((f) => n.fm[f.name])].flatMap((v) => this.named(v)),
+            ),
+          ],
         }),
       )
       .filter((m): m is Movement => m !== null);

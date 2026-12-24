@@ -36,7 +36,9 @@ import {
   type AgentApi,
   type AskedRow,
   type CellName,
+  type CellUndo,
   cellNameOf,
+  cellUndoOf,
   type OffReason,
   offOf,
   parseAskedRow,
@@ -600,8 +602,15 @@ export interface AutomationsClient {
   ): Promise<{ run: string } | { gone: true } | Refused>;
   /** `GET automations/:id/learning` (AU-208): the published cells with their counts. */
   learning(id: string): Promise<CellCount[]>;
-  /** `POST automations/:id/learning` (AU-209, AU-210): «Quitar pausa» or «No» to a suggestion; never a «Sí». */
-  learn(id: string, what: "unpause" | "decline", cell: CellName): Promise<{ done: true } | Refused>;
+  /**
+   * `POST automations/:id/learning` (AU-209, AU-210): «Quitar pausa», «No» to a suggestion or the «Deshacer» of either;
+   * never a «Sí». `undo`: what takes it back, null when nothing does (a server up to 0.8.133).
+   */
+  learn(
+    id: string,
+    what: "unpause" | "decline" | CellUndo,
+    cell: CellName,
+  ): Promise<{ done: true; undo: CellUndo | null } | Refused>;
   /**
    * `POST automations/:id/learning` (AU-211): «Aceptar» puts what «Revisar instrucciones» suggests into the draft of
    * `id`, for his «Publicar»; «No» turns it down for a week. Never a «Sí».
@@ -953,7 +962,7 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
     },
     learn: async (id, what, cell) => {
       const r = await api.automations("POST", path(id, "/learning"), { do: what, ...cell });
-      return isRefused(r) ? r : { done: true };
+      return isRefused(r) ? r : { done: true, undo: isObj(r) ? cellUndoOf(r.undo) : null };
     },
     instructions: async (id, what, suggestion) => {
       const r = await api.automations("POST", path(id, "/learning"), { do: what, suggestion });

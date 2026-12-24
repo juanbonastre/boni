@@ -87,7 +87,9 @@ export function useEventKeys({ rootRef, index, range, reveal }: Args) {
         return w?.kind === "allday" && w.startDay <= day && day <= w.endDay;
       })
       .sort((a, b) => top(a) - top(b));
-    const timed = cell.querySelectorAll<HTMLElement>(".ev[data-id], .mchip[data-id]");
+    const timed = cell.querySelectorAll<HTMLElement>(
+      ".ev[data-id], .mchip[data-id], .wl-ev[data-id]",
+    );
     const segs = index.timed.get(day);
     return [...bars, ...timed].map((el) => {
       const id = el.dataset.id ?? "";

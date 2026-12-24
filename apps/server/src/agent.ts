@@ -22,6 +22,7 @@ import {
   runnableNames,
   ToolError,
   type ToolRegistry,
+  type Trust,
   turnByRun,
   turnOfRun,
   turnViews,
@@ -54,7 +55,7 @@ import {
 } from "./automations/chatTurn.ts";
 import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
-import { learnAnswer, learningNotices } from "./automations/learning.ts";
+import { learnAnswer, learnedCells, learningNotices } from "./automations/learning.ts";
 import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
 import {
@@ -141,6 +142,7 @@ import {
   screenOf,
   screenRefs,
 } from "./screen.ts";
+import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
 
 /**
@@ -170,8 +172,9 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/proposals/:id/reject
  *   POST /api/agent/proposals/:id/restore    { run? } a decision taken back («Deshacer»): the proposal waits again;
  *                                               an accepted one once its run is undone (a personal device)
- *   GET  /api/agent/decisions                -> { areas } how right Boni's decisions are, per area and level of confidence,
- *                                               and whether each area acts alone («Solo») and has earned it
+ *   GET  /api/agent/decisions                -> { areas, learning, cells, mayDecide } how right Boni's decisions are, per area and
+ *                                               level of confidence, and whether each area acts alone («Solo») and has
+ *                                               earned it; and the automations' cells with their counts (AU-209)
  *   PUT  /api/agent/decisions/:area          { auto } «Solo» on or off for an area (a personal device; on only when earned)
  *   GET  /api/agent/runs                     -> { runs } the latest, for the log, each with what it was and
  *                                               what came of it (runInfo.ts), and `autoAccept`: how often
@@ -1373,7 +1376,7 @@ async function serveConversations(
       return send(res, 200, {});
     case "POST /api/agent/conversations/:id/restore":
       if (!restoreConversation(store, id, who.device))
-        return send(res, 404, { error: "not-found" });
+        return send(res, 404, { error: purged(store, id) ? "purged" : "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     case "GET /api/agent/live/:id": {
       const after = Number(new URL(req.url ?? "", "http://x").searchParams.get("after") ?? 0) || 0;
@@ -1855,7 +1858,7 @@ async function answerAgent(
       return send(res, r === "no-such-proposal" ? 404 : 409, { error: r });
     }
     case "GET /api/agent/decisions":
-      return send(res, 200, decisionsView(host.store(who.account)));
+      return send(res, 200, decisionsView(host.store(who.account), who.trust));
     case "PUT /api/agent/decisions/:area": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const store = host.store(who.account);
@@ -1864,7 +1867,7 @@ async function answerAgent(
       if (typeof b.auto !== "boolean" || !areasView(store, Date.now()).some((a) => a.area === area))
         return send(res, 400, { error: "bad-request" });
       const r = setAuto(store, area, b.auto, Date.now());
-      if (r === "ok") return send(res, 200, decisionsView(store));
+      if (r === "ok") return send(res, 200, decisionsView(store, who.trust));
       return send(res, r === "not-earned" ? 409 : 400, { error: r });
     }
     // «Aprender» (docs/preferencias.md §5): off, no learner suggests anything on its own. A personal device only.
@@ -1874,7 +1877,7 @@ async function answerAgent(
       const b = await bodyOf(req);
       if (typeof b.on !== "boolean") return send(res, 400, { error: "bad-request" });
       setLearning(store, b.on);
-      return send(res, 200, decisionsView(store));
+      return send(res, 200, decisionsView(store, who.trust));
     }
     case "GET /api/agent/runs": {
       const store = host.store(who.account);
@@ -2057,13 +2060,20 @@ async function answerAgent(
 }
 
 /**
- * What Settings «Decisiones» shows: every area with its accuracy and «Solo», and whether Boni learns at all. It
+ * What Settings «Decisiones» shows: every area with its accuracy and «Solo», the automations' cells with their counts,
+ * and whether Boni learns at all. It
  * judges and replays the owner's decisions each time (accuracy.ts); slow on his data, it says so in the log (2 ms with
  * 400 decisions here; the owner saw the pane wait, 2026-11-03).
  */
-function decisionsView(store: UserStore) {
+function decisionsView(store: UserStore, trust: Trust) {
   const t0 = performance.now();
-  const view = { areas: areasView(store, Date.now()), learning: learningOn(store) };
+  const view = {
+    areas: areasView(store, Date.now()),
+    learning: learningOn(store),
+    // The automations' cells (AU-209), and whether this device may answer them (decision 13).
+    cells: learnedCells(store),
+    mayDecide: trust === "personal",
+  };
   const ms = Math.round(performance.now() - t0);
   if (ms > 500) console.warn(`decisions view took ${ms} ms`);
   return view;

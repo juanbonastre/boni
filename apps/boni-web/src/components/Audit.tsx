@@ -289,7 +289,10 @@ function ChangeRow({
       <span className="audit-change-on">
         <span className="audit-ellipsis muted">
           {names.types[c.type] && !schema ? `${names.types[c.type]} · ` : ""}
-          {c.type && c.kind !== "delete" && (!schema || names.types[c.type]) ? (
+          {c.type &&
+          c.kind !== "delete" &&
+          c.kind !== "purge" &&
+          (!schema || names.types[c.type]) ? (
             <button
               type="button"
               className="link-btn"
@@ -352,6 +355,7 @@ export function actionTitle(t: T, a: AuditAction): string {
 /** What it was on: the collections and how many records it saw (with the text or not), and what it changed. */
 export function actionOn(t: T, a: AuditAction, names: AuditNames): string {
   if (a.tool === "net.fetch" && a.target?.url) return a.target.url;
+  if (a.on) return a.on;
   const parts: string[] = [];
   const byType = new Map<string, AuditSeen[]>();
   for (const s of a.seen) byType.set(s.type, [...(byType.get(s.type) ?? []), s]);
@@ -417,6 +421,7 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
           <>
             <p className="muted small">{moment(a.at, localeOf(lang))}</p>
             <p className="audit-title">{actionTitle(t, a)}</p>
+            {a.on && <p className="small">{a.on}</p>}
             <h3 className="models-sub">{t("audit.saw")}</h3>
             {a.seen.length === 0 ? (
               <p className="small">{t("audit.noData")}</p>

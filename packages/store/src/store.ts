@@ -32,7 +32,16 @@ import {
   type TypeId,
   type Value,
 } from "@boni/entities";
-import { type Audit, auditWriter, type By, byOf, openAudit } from "./audit.ts";
+import {
+  type Audit,
+  auditWriter,
+  type By,
+  byOf,
+  editedDigest,
+  openAudit,
+  type PurgeNote,
+  purgedDigest,
+} from "./audit.ts";
 import type { BlameVersion } from "./blame.ts";
 import { walBytes } from "./checkpoint.ts";
 import { StoreError } from "./errors.ts";
@@ -46,7 +55,9 @@ import {
   MAX_FILE_BYTES,
   MAX_UPLOAD_BYTES,
   openFiles,
+  SHA_IN_TEXT,
   type StoredFile,
+  UNCITED_KEEP_MS,
 } from "./files.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealFile } from "./keys.ts";
@@ -153,7 +164,8 @@ export interface StoredEntity {
   labels: Record<string, Label>;
 }
 
-type OpKind = "schema" | "create" | "update" | "delete" | "restore";
+/** `purge`: a record in the trash deleted for good (`purge`): what it held is gone from its earlier operations too. */
+type OpKind = "schema" | "create" | "update" | "delete" | "restore" | "purge";
 
 interface FieldState {
   values: Record<string, Value>;
@@ -217,6 +229,12 @@ export interface UserStore {
   update(id: EntityId, writes: Writes, meta: OpMeta, expectedVersion?: number): StoredEntity;
   remove(id: EntityId, meta: OpMeta): void;
   restore(id: EntityId, meta: OpMeta): void;
+  /**
+   * Records in the trash deleted for good, with no Undo (task 238, D-73): the record, its links and labels, and what
+   * every earlier operation says it held; the log keeps that each operation happened, when and by whom, and its chain
+   * goes on (`audit.verify`). One that is not in the trash is left alone. Gives the ids that went.
+   */
+  purge(ids: readonly EntityId[], meta: OpMeta): EntityId[];
   /** `body: false`: without its text, which is not read (a caller that only needs its values; task 173, A-49). */
   get(id: EntityId, opts?: { body?: boolean }): StoredEntity | null;
   /**
@@ -278,7 +296,9 @@ export interface UserStore {
   /** Whether `undoRun` has something left to undo: a change of the run (its schema's too) not undone since. */
   runUndoable(run: string): boolean;
   /** What a run changed, oldest first (schema changes left out), and whether each was undone since (the Registro). */
-  runOps(run: string): { kind: Exclude<OpKind, "schema">; target: EntityId; undone: boolean }[];
+  runOps(
+    run: string,
+  ): { kind: Exclude<OpKind, "schema" | "purge">; target: EntityId; undone: boolean }[];
   /** The runs with an operation somebody undid, once or more (`runOps` says which are undone now). */
   runsTouched(): string[];
   /** Every version of an entity's text with who wrote it, oldest first (for `blame`). */
@@ -1126,7 +1146,113 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
       case "schema":
         return doSchema(before.op as SchemaOp, meta, seq, before.values);
+      case "purge":
+        throw new StoreError("undo", `"${op.target}" was deleted for good`, op.target);
     }
+  }
+
+  /** Records in the trash deleted for good: see `UserStore.purge`. */
+  function doPurge(ids: readonly EntityId[], meta: OpMeta): EntityId[] {
+    const going = [...new Set(ids)].flatMap((id) => {
+      const e = readEntity(id);
+      return e && e.entity.deleted !== undefined ? [e.entity] : [];
+    });
+    if (!going.length) return [];
+    const gone = new Set(going.map((e) => e.id));
+    // What a change of a collection kept of their values, to take it back with.
+    const edited = emptySchemaOps(gone);
+    const earlier = db.prepare("SELECT * FROM ops WHERE target = ? ORDER BY seq");
+    const empty = db.prepare(
+      // One brought back by an import and deleted again: that it was before stays said.
+      "UPDATE ops SET before = NULL, after = NULL, label = NULL WHERE target = ? AND kind <> 'purge'",
+    );
+    const drop = [
+      "DELETE FROM entities WHERE id = ?",
+      "DELETE FROM links WHERE src = ?",
+      "DELETE FROM field_prov WHERE entity = ?",
+      "DELETE FROM storage_history WHERE target = ?",
+    ].map((sql) => db.prepare(sql));
+    const dropMeta = db.prepare("DELETE FROM entity_meta WHERE entity = ?");
+    for (const [i, e] of going.entries()) {
+      empty.run(e.id);
+      const kept = earlier.all(e.id) as Record<string, unknown>[];
+      for (const q of drop) q.run(e.id);
+      logOp(
+        "purge",
+        e.id,
+        meta,
+        null,
+        {
+          type: e.type,
+          gone: purgedDigest(kept),
+          ...(i === 0 && Object.keys(edited).length ? { edited } : {}),
+        } satisfies PurgeNote,
+        null,
+      );
+      dropMeta.run(e.id);
+    }
+    letGoOfFiles(going);
+    return going.map((e) => e.id);
+  }
+  /** The last operation the storage figures counted (migration 23): what is emptied up to it leaves its sum (A-28). */
+  const historyCounted = () =>
+    Number(
+      (
+        db.prepare("SELECT upto FROM storage_sums WHERE part = 'ops'").get() as
+          | { upto: number }
+          | undefined
+      )?.upto ?? 0,
+    );
+  /** Their values out of the operations on collections, each with what it says now (`PurgeNote.edited`). */
+  function emptySchemaOps(gone: ReadonlySet<EntityId>): Record<string, string> {
+    const edited: Record<string, string> = {};
+    const set = db.prepare("UPDATE ops SET before = ? WHERE seq = ?");
+    const less = db.prepare("UPDATE storage_history SET bytes = bytes - ? WHERE target = ?");
+    const upto = historyCounted();
+    const rows = db
+      .prepare(`SELECT * FROM ops WHERE kind = 'schema' AND before LIKE '%"values":{"%'`)
+      .all() as Record<string, unknown>[];
+    for (const r of rows) {
+      const before = JSON.parse(r.before as string) as SchemaBefore;
+      const left = Object.entries(before.values).filter(([id]) => !gone.has(id));
+      if (left.length === Object.keys(before.values).length) continue;
+      const text = JSON.stringify({ ...before, values: Object.fromEntries(left) });
+      set.run(text, r.seq as number);
+      if (Number(r.seq) <= upto) {
+        const freed = Buffer.byteLength(r.before as string) - Buffer.byteLength(text);
+        less.run(freed, r.target as string);
+      }
+      edited[String(r.seq)] = editedDigest({ ...r, before: text });
+    }
+    return edited;
+  }
+  /**
+   * The files they named go at the next sweep (`files.sweep`, which spares what a live record cites), not after the
+   * days the trash gives; but for those another record in the trash names too, or a change of those days that can be
+   * undone (DT-03).
+   */
+  function letGoOfFiles(going: readonly Entity[]): void {
+    const named = (vals: string, body: string | null | undefined) =>
+      new Set(
+        [...vals.matchAll(SHA_IN_TEXT), ...(body ?? "").matchAll(SHA_IN_TEXT)].map((m) => m[0]),
+      );
+    const shas = new Set(going.flatMap((e) => [...named(JSON.stringify(e.values), e.body)]));
+    if (!shas.size) return;
+    for (const r of db
+      .prepare("SELECT vals, body FROM entities WHERE deleted IS NOT NULL")
+      .iterate() as Iterable<{ vals: string; body: string | null }>)
+      for (const sha of named(r.vals, r.body)) shas.delete(sha);
+    for (const r of db
+      .prepare("SELECT before, after FROM ops WHERE at >= ?")
+      .iterate(now() - UNCITED_KEEP_MS) as Iterable<{
+      before: string | null;
+      after: string | null;
+    }>) {
+      if (!shas.size) return;
+      for (const sha of named(r.before ?? "", r.after)) shas.delete(sha);
+    }
+    const now0 = db.prepare("UPDATE files SET unref = 0 WHERE sha256 = ?");
+    for (const sha of shas) now0.run(sha);
   }
 
   let runOpsStatement: ReturnType<typeof db.prepare> | null = null;
@@ -1156,6 +1282,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }),
     remove: (id, meta) => void tx(() => doDelete(id, meta, true)),
     restore: (id, meta) => void tx(() => doDelete(id, meta, false)),
+    purge: (ids, meta) => tx(() => doPurge(ids, meta)),
     get: (id, o = {}) => readEntity(id, o.body !== false),
     list: (type, o = {}) =>
       (o.deep ? branch(schema, type) : [type]).flatMap((t) =>
@@ -1282,11 +1409,27 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         kind: OpKind;
         target: string;
       }[];
+      // One deleted for good is told as one in the trash: whoever kept it (a calendar, a table) lets go of it.
+      const purged = db.prepare(
+        "SELECT at, after FROM ops WHERE target = ? AND kind = 'purge' AND after IS NOT NULL ORDER BY seq DESC LIMIT 1",
+      );
+      const trashed = (id: EntityId): StoredEntity | null => {
+        const p = purged.get(id) as { at: number; after: string } | undefined;
+        if (!p) return null;
+        const { type } = JSON.parse(p.after) as PurgeNote;
+        const at = Number(p.at);
+        return {
+          entity: { id, type, values: {}, created: at, updated: at, version: 0, deleted: at },
+          labels: {},
+        };
+      };
       const ids = [...new Set(ops.filter((o) => o.kind !== "schema").map((o) => o.target))];
       return {
         version: version(),
         schemaChanged: ops.some((o) => o.kind === "schema"),
-        entities: ids.map((id) => readEntity(id)).filter((e): e is StoredEntity => e !== null),
+        entities: ids
+          .map((id) => readEntity(id) ?? trashed(id))
+          .filter((e): e is StoredEntity => e !== null),
       };
     },
     undo: (seq, meta) => tx(() => undoOne(seq, meta)),
@@ -1328,12 +1471,12 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         runOpsStatement = db.prepare(
           `SELECT o.seq, o.kind, o.target, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
              EXISTS (SELECT 1 FROM ops u JOIN ops r ON r.undoes = u.seq WHERE u.undoes = o.seq) AS redone
-           FROM ops o WHERE o.run = ? AND o.undoes IS NULL AND o.kind <> 'schema' ORDER BY o.seq`,
+           FROM ops o WHERE o.run = ? AND o.undoes IS NULL AND o.kind NOT IN ('schema', 'purge') ORDER BY o.seq`,
         );
       return (
         runOpsStatement.all(run) as {
           seq: number;
-          kind: Exclude<OpKind, "schema">;
+          kind: Exclude<OpKind, "schema" | "purge">;
           target: string;
           undone: number;
           redone: number;
@@ -1504,7 +1647,11 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         ELSE coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END) END`;
       const hand = `(o.run IS NULL
         AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%')) OR ${paged}))`;
-      const where = ["o.seq < ?"];
+      // What a record deleted for good had done to it says nothing any more: only that it was.
+      const where = [
+        "o.seq < ?",
+        "(o.kind IN ('schema', 'purge') OR o.after IS NOT NULL OR o.before IS NOT NULL)",
+      ];
       const args: (string | number)[] = [before ?? Number.MAX_SAFE_INTEGER];
       const add = (sql: string, ...v: (string | number)[]) => {
         where.push(sql);
@@ -1520,7 +1667,12 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         );
       else add(hand);
       if (type !== undefined)
-        add("(e.type = ? OR (o.kind = 'schema' AND o.target = ?))", type, type);
+        add(
+          "(e.type = ? OR (o.kind = 'schema' AND o.target = ?) OR (o.kind = 'purge' AND json_extract(o.after, '$.type') = ?))",
+          type,
+          type,
+          type,
+        );
       if (by) add(`${who} = ?`, by);
       if (byPrefix) add(`substr(${who}, 1, ?) = ?`, byPrefix.length, byPrefix);
       if (run) add("o.run = ?", run);
@@ -1554,8 +1706,13 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       });
     },
     typesOf(ids) {
+      // One deleted for good was of the collection its last operation says.
       const rows = db
-        .prepare("SELECT id, type FROM entities WHERE id IN (SELECT value FROM json_each(?))")
+        .prepare(
+          `SELECT id, type FROM entities WHERE id IN (SELECT value FROM json_each(?1))
+           UNION ALL SELECT target, json_extract(after, '$.type') FROM ops
+             WHERE target IN (SELECT value FROM json_each(?1)) AND kind = 'purge'`,
+        )
         .all(JSON.stringify(ids)) as { id: string; type: string }[];
       return new Map(rows.map((r) => [r.id as EntityId, r.type as TypeId]));
     },

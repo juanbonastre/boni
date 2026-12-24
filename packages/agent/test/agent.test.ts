@@ -431,6 +431,65 @@ describe("the agent, with a planner that behaves", () => {
     expect(JSON.stringify(planner.requests[1]?.input)).toContain("mi hermana se llama Ana");
   });
 
+  describe("a memory taken from what the owner keeps from the models (A-11)", () => {
+    const NAME = "Ana Ejemplo";
+    /** A turn that asks to remember a contact's name, and what the planner of a turn after it is given. */
+    const asked = async () => {
+      const planner = fakePlanner([
+        {
+          version: 1,
+          steps: [
+            { id: "a", op: "call", tool: "entities.get", args: { id: lit("e_ana") } },
+            { id: "m", op: "call", tool: "memory.save", args: { text: ref("$a.nombre") } },
+          ],
+        },
+      ]);
+      const agent = env.agent(planner);
+      const res = await agent.turn({ text: "recuerda ese contacto", origin: PERSONAL });
+      expect([res.status, res.error]).toEqual(["done", null]);
+      const told = async () => {
+        await agent.turn({ text: "¿qué sabes?", origin: PERSONAL });
+        return (planner.requests.at(-1)?.input as { memories: unknown[] } | undefined)?.memories;
+      };
+      return { agent, id: res.proposals[0] as string, told };
+    };
+    const kept = () => env.store.list("memory").map((s) => s.entity.values.f_text);
+    const level = (to: "opaque" | "restricted" | "visible") =>
+      env.store.setAiAccess("t_contacto", to, "portatil");
+
+    it.each([undefined, `${NAME}, mi hermana`])(
+      "is kept with his «Sí», as it was or as he corrects it (%s), and never reaches the planner",
+      async (text) => {
+        env = makeEnv();
+        level("opaque");
+        const { agent, id, told } = await asked();
+        const yes = await agent.acceptProposal(id, "personal", text ? { values: { text } } : {});
+        expect(yes.error).toBeNull();
+        expect(kept()).toEqual([text ?? NAME]);
+        expect(await told()).toEqual([]);
+        // Opened again, what was read closed stays closed: its label says it.
+        level("visible");
+        expect(await told()).toEqual([]);
+      },
+    );
+
+    it("stops reaching the planner once its collection is closed, and does again when it is opened", async () => {
+      env = makeEnv();
+      const { agent, id, told } = await asked();
+      expect((await agent.acceptProposal(id, "personal")).error).toBeNull();
+      expect(await told()).toEqual([NAME]);
+      for (const closed of ["opaque", "restricted"] as const) {
+        level(closed);
+        expect(await told(), closed).toEqual([]);
+      }
+      level("visible");
+      expect(await told()).toEqual([NAME]);
+      // A record thrown away is not a closed one.
+      env.store.remove("e_ana", { actor: "user" });
+      expect(await told()).toEqual([NAME]);
+    });
+  });
+
   it("changes the schema at the owner's request and says so", async () => {
     env = makeEnv();
     const planner = fakePlanner([

@@ -200,6 +200,17 @@ describe("A-03 · the server's two entries", () => {
     expect(await (await fetch(`${tailnet}/`)).text()).toContain("<title>Boni</title>");
   });
 
+  it("problem 425 · serves the calendar's web app at /calendar/ too, where the root is Boni's", async () => {
+    for (const base of [tailnet, pub]) {
+      const page = await fetch(`${base}/calendar/`);
+      expect([page.status, page.headers.get("cache-control")], base).toEqual([200, "no-cache"]);
+      expect(await page.text()).toContain("Boni Calendar");
+      const bare = await fetch(`${base}/calendar`, { redirect: "manual" });
+      expect(bare.headers.get("location")).toBe("/calendar/");
+      expect((await fetch(`${base}/calendar/..%2f..%2fdb.sqlite`)).status).toBe(404);
+    }
+  });
+
   it("answers 404 on the public entry for a route off the list, before asking who you are", async () => {
     const { token } = (await (await login(tailnet)).json()) as { token: string };
     const me = await fetch(`${pubWithPrivateMe}/api/me`, {

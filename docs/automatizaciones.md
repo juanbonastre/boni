@@ -3740,12 +3740,20 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   A-15). Ese límite falló cuatro de cinco veces en CI (65.2, 64.6, 60.8 y
   65.5 ms contra 50) y estuvo en cuarentena: la lista tarda de 10 a 12 ms, y una recolección de 42 ms de lo que dejó
   la preparación de la prueba caía dentro. Vuelve con `measure` de `@boni/pace`, que recoge antes de medir y lee el
-  tiempo de CPU del hilo (tarea 182). «Abrir» abre la
-  automatización, todavía no la celda. Falta: [Abrir] en la celda y las
-  celdas en Ajustes › Decisiones (P3: hasta entonces `accuracy()` deja fuera esos ámbitos, que la app pintaría
-  como texto crudo); y el «No» y la pausa se guardan en un ajuste del almacén (`automations/learning`), sin registro
-  ni Deshacer (decidido de noche, para que el dueño lo confirme; la otra, filas con su operación en el registro).
-- **AU-210** (F15, en parte) · Cuando un «Sí» falla, Boni vuelve a preguntar. Con tres fallos seguidos, o uno de
+  tiempo de CPU del hilo (tarea 182).
+  Hecho en la tarea 129 (2026-12-24): «Abrir» abre el paso en esa celda, a la vista, señalada un momento y con el foco
+  en ella (en el móvil, para leerla; si el borrador ya no tiene el paso, lo dice y deja el lienzo). Ajustes › Decisiones
+  lista bajo «Automatizaciones» cada celda publicada con su cuenta desde 5 decisiones, su pausa o su última respuesta
+  (`cells` de `GET /api/agent/decisions`, `learnedCells`; `accuracy()` sigue dando solo los ámbitos de Boni). El «No»
+  y «Quitar pausa» tienen «Deshacer», en su aviso, con Ctrl+Z y en esa lista: `automations.learn` admite también
+  `undecline` y `repause`, que devuelven la sugerencia con su día o la pausa como estaba. El estado de cada celda sigue
+  en el ajuste `automations/learning`, sin migrar nada, y cada acto (la pausa de Boni, sus dos respuestas y el deshacer
+  de cada una) es además una línea de «Auditoría», con los ids de la celda y sus nombres al leerla. Un «No» guardado
+  antes también se deshace; una pausa quitada antes no, porque no se guardó cómo era. Decidido con la recomendada (2026-12-24): lo que se guarda sigue siendo
+  el ajuste, y el registro es el de «Auditoría»; la otra, filas con su operación en el registro de cambios, pedía mudar
+  lo ya contestado. Falta: el texto de la tarjeta de arriba, con la pregunta; hoy dice
+  la celda y «19 de 20 aceptadas».
+- **AU-210** (F15, hecho) · Cuando un «Sí» falla, Boni vuelve a preguntar. Con tres fallos seguidos, o uno de
   cada cinco en las últimas 20 decisiones (la regla de `docs/fiabilidad.md`), esa celda queda en pausa: las
   ejecuciones la tratan como «Preguntar». La versión publicada no cambia (decisión 10): la pausa se guarda aparte, el
   servidor la lee junto al «Sí» (AU-188) y solo puede bajar, nunca subir (como `lowerYes`). La celda dice «Sí · en
@@ -3761,7 +3769,8 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   (AU-208) y la tarjeta «En pausa» de la Bandeja, «3 seguidas deshechas, rechazadas o corregidas», con [Quitar
   pausa] por `automations.learn`, solo desde un dispositivo personal (`learning.test.ts`,
   `automations-ai.spec.ts`). Una ejecución que esperaba y sigue lee la pausa puesta mientras tanto (prueba del
-  cierre, 2026-12-04, en `learning.test.ts`). Falta: el registro y el Deshacer de AU-209.
+  cierre, 2026-12-04, en `learning.test.ts`). Hecho en la tarea 129: su registro y su «Deshacer», los de AU-209;
+  deshecho, la celda vuelve a la pausa que tenía, salvo que Boni la haya pausado otra vez o ya no esté en «Sí».
 - **AU-211** (F16, en parte) · Lo que necesita un modelo para aprender: un revisor que mira lo que el dueño corrigió y
   propone
   un cambio en las «Instrucciones» de un «Agente», un ejemplo, o filas en una colección que el paso lee. Lo propone
@@ -3852,6 +3861,19 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   dispositivo, y deshacer desde `undoAutomationRun`, que pide un dispositivo personal (también por la acción
   `automations.undo_run`, que la política confirma con él, P21); y nada de S3 llama a un modelo ni pasa una cuenta
   a un paso.
+
+**Cuando falla (AU-209 y AU-210, tarea 129).** Lo que se ve de la sugerencia, la pausa y sus «Deshacer»:
+
+- **Límites**: Ajustes › Decisiones pinta una celda desde 5 decisiones (como AU-208), o con una pausa o una respuesta
+  que deshacer; la cuenta mira las últimas 20. La lista no tiene tope: con 200 automatizaciones se mide (A-15).
+- **Errores**: si el servidor no contesta o falla, la tarjeta o la fila se queda como estaba y lo dice, con su
+  botón para volver a intentarlo; un «Deshacer» desde el aviso que no llegó, con Ctrl+Z en la Bandeja. Un servidor de antes (hasta el 0.8.133) contesta sin decir qué lo
+  deshace, y la app no ofrece «Deshacer» ni la lista.
+- **Conflicto**: contestada en otro dispositivo, o con otra versión publicada, «Deshacer» dice que ya no se puede y lee
+  la lista otra vez; una pausa que Boni puso de nuevo no se pisa. Si el borrador ya no tiene el paso, «Abrir» lo dice y
+  deja el lienzo; si tiene el paso y no ese permiso, abre el paso y lo dice.
+- **Vacío**: sin ninguna celda que pintar no hay apartado «Automatizaciones».
+- **Móvil**: la lista cabe a su ancho; «Abrir» lleva a «Páginas», al paso y a su celda, que allí solo se lee (AU-74).
 
 ### 5.16 Modelos sin usos
 

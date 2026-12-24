@@ -35,6 +35,7 @@ import {
   type AreaAccuracy,
   type AskAnswer,
   type AutoAccept,
+  type CellName,
   type ConversationSummary,
   changedIn,
   columnHome,
@@ -42,10 +43,12 @@ import {
   type DataType,
   type DataUsage,
   type DataValue,
+  type DecisionsView,
   fieldEditable,
   type InboxRequest,
   type InstructionsCard,
   isGone,
+  type LearnedCell,
   type LearningCard,
   type LiveEvent,
   type MailAuthserv,
@@ -61,6 +64,7 @@ import {
   type PageInfo,
   type Painted,
   type Proposal,
+  parseDecisions,
   type Rejection,
   type Related,
   type Reply,
@@ -299,9 +303,11 @@ export type View =
   | { kind: "page"; id: string }
   /** A row of a collection opened as a page (its properties and its text), as Notion's. */
   /** What it was opened from inside of, to go back there (none: the sidebar, a search, a link: back to its collection). */
-  | { kind: "row"; type: string; id: string; from?: "collection" | "allPages" | "page" }
+  | { kind: "row"; type: string; id: string; from?: "collection" | "allPages" | "page" | "today" }
   /** «Todas las páginas» (decided 2026-10-28): the whole tree, to manage (filter, protection, the eye, move). */
   | { kind: "allPages" }
+  /** «Hoy» on the computer (task 236): what the calendars hold today, as Inicio says it on the phone. */
+  | { kind: "today" }
   /**
    * «Flujos» (docs/sistema.md §4.4, F8): Boni's collection of flows with its views («Tabla», «Mapa»); `flow`: one flow
    * on a page of its own, in its editor; `automation`: an automation of the new format in its editor (F14b,
@@ -317,6 +323,8 @@ export type View =
        * («Ejecutar» in the list's row, AU-97).
        */
       runs?: { run?: string; start?: number };
+      /** The cell of one of its steps it was opened on («Abrir» of a suggestion or a pause, AU-209): a new one each time. */
+      cell?: CellName;
       map?: {
         center: string | null;
         pages?: boolean;
@@ -646,6 +654,8 @@ export interface State {
   /** What is in the trash, as far as it was read, while its list is open; `trashNext`: where the rest starts. */
   trash: TrashItem[] | null;
   trashNext: string | null;
+  /** Whether what is in the trash can be deleted for good from here: the server does it, and this device may. */
+  trashPurge: boolean;
   /** The pages in the trash, once a link to one of them is on the screen. */
   trashedPages: PageInfo[] | null;
   /** The deleted columns, while the trash is open (null until they come). */
@@ -698,6 +708,9 @@ export interface State {
   accuracy: AreaAccuracy[];
   /** «Aprender» (docs/preferencias.md §5): whether Boni's learners may suggest anything on their own. */
   learning: boolean;
+  /** The automations' cells of Settings › Decisiones (AU-209), null until read; whether this device answers them. */
+  learnedCells: LearnedCell[] | null;
+  mayAnswerCells: boolean;
   /** How often Boni would have accepted alone, and been right (shown on top of the Registro). */
   autoAccept: AutoAccept | null;
   /** Flips with every confirmation, so its button is never where the last one was. */
@@ -892,6 +905,7 @@ export const useStore = create<State>(() => ({
   findOpen: false,
   trash: null,
   trashNext: null,
+  trashPurge: false,
   trashedPages: null,
   fileUse: null,
   trashColumns: null,
@@ -933,6 +947,8 @@ export const useStore = create<State>(() => ({
   refusals: [],
   accuracy: [],
   learning: true,
+  learnedCells: null,
+  mayAnswerCells: false,
   autoAccept: null,
   confirmFlip: false,
 }));
@@ -1060,7 +1076,7 @@ export function undoStep(redo = false): boolean {
   return runStep(stepPlaces(), redo);
 }
 /** Where a decision of the Bandeja is kept for Ctrl+Z: it lies over any screen (task 225, problem 355). */
-const INBOX = "inbox";
+export const INBOX = "inbox";
 /** The last notice of one: while it is on the screen Ctrl+Z is its «Deshacer», wherever the inbox was closed to. */
 let inboxNotice = 0;
 /** The places whose last change Ctrl+Z takes back now: the screen, and the inbox while it is in sight. */
@@ -2954,23 +2970,30 @@ export const canAttach = () => !!hostRef.uploadFile || !!hostRef.chooseFiles;
 /** Whether «Adjuntar» opens the host's own picker (the phone) instead of the page's file input. */
 export const hostPicks = () => !!hostRef.chooseFiles;
 let uploadKeys = 0;
-/** A file about to go up: its name and size, and how its host sends it (`place`: to a collection, `uploadPlace`). */
+/**
+ * A file about to go up: its name and size, and how its host sends it (`place`: to a collection, `uploadPlace`;
+ * `name`: the one it goes with).
+ */
 export interface Outgoing {
   name: string;
   size: number;
-  send(progress: (sent: number, size: number) => void, place?: string): Promise<UploadAnswer>;
+  send(
+    progress: (sent: number, size: number) => void,
+    place?: string,
+    name?: string,
+  ): Promise<UploadAnswer>;
 }
+/** The name a file goes up with, everywhere the same: one the server would refuse is adapted (task 238). */
+const nameToSend = (file: Outgoing): string => acceptedName(file.name, get().t("db.file"));
 /**
  * Files dropped on Boni's window, or chosen with «Adjuntar» (docs/sistema.md §4.7, A-24): each goes up now, to his
  * files, whether or not the message is sent; once there it is a chip of this conversation's draft, as anything
  * pointed at.
  */
 export function dropFiles(files: readonly File[]) {
-  const up = hostRef.uploadFile;
-  if (!up) return;
   sendFiles(
     get().conversationId,
-    files.map((f) => ({ name: f.name, size: f.size, send: (progress) => up(f, progress) })),
+    files.flatMap((f) => outgoing(f) ?? []),
   );
 }
 /** «Adjuntar» on the phone (task 114): its own picker, and each file chosen goes up as a dropped one does. */
@@ -2993,13 +3016,17 @@ function sendFiles(conversation: string | null, files: readonly Outgoing[]) {
     if (u.state !== "uploading") continue;
     let shown = 0;
     void file
-      .send((sent) => {
-        // A redraw a few times a second is enough for a bar.
-        const now = Date.now();
-        if (now - shown < 120) return;
-        shown = now;
-        change(u.key, (x) => ({ ...x, sent }));
-      })
+      .send(
+        (sent) => {
+          // A redraw a few times a second is enough for a bar.
+          const now = Date.now();
+          if (now - shown < 120) return;
+          shown = now;
+          change(u.key, (x) => ({ ...x, sent }));
+        },
+        "",
+        nameToSend(file),
+      )
       .then((answer) => {
         const end = uploadEnd(answer);
         if ("state" in end) return change(u.key, (x) => ({ ...x, state: end.state }));
@@ -3255,7 +3282,8 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   const focus = dom ? focusRef() : null;
   const panel = panelRef(s.panel, s.page?.id ?? null);
   return {
-    open: { kind: v.kind, id, ...(view ? { view } : {}) },
+    // «Hoy» is Inicio's list: said as Inicio, which every server knows (0.8.133 refuses a kind it does not).
+    open: { kind: v.kind === "today" ? "home" : v.kind, id, ...(view ? { view } : {}) },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
       s.inboxOpen || v.kind === "inbox"
@@ -3577,7 +3605,7 @@ export function outgoing(file: File): Outgoing | null {
     ? {
         name: file.name,
         size: file.size,
-        send: (progress, place) => up(file, progress, place),
+        send: (progress, place, name) => up(file, progress, place, name),
       }
     : null;
 }
@@ -3599,7 +3627,7 @@ export async function answerWithFile(
   const first = dropped(`a${++uploadKeys}`, file);
   if (first.state === "failed") return "failed";
   if (first.state === "too-big") return "too-big";
-  const end = uploadEnd(await file.send(progress));
+  const end = uploadEnd(await file.send(progress, "", nameToSend(file)));
   if ("state" in end) return end.state;
   const ref = end.chip.ref;
   if (ref.kind !== "row") return "failed";
@@ -3890,7 +3918,7 @@ export async function loadInbox() {
 }
 let inboxSeen: Set<string> | null = null;
 /** A pause lifted or a suggestion answered (AU-209, AU-210): its card goes. */
-export const dropLearning = (c: LearningCard) =>
+export const dropLearning = (c: { automation: string } & CellName) =>
   set({
     cellNotices: get().cellNotices.filter(
       (x) =>
@@ -4201,9 +4229,10 @@ export function rejectProposal(id: string) {
 }
 
 /** A decision's notice: its «Deshacer», or Ctrl+Z with the inbox in sight. */
-function decidedToast(text: string, undo: () => unknown) {
-  toastUndo(text, undo, INBOX);
+export function decidedToast(text: string, undo: () => unknown): () => void {
+  const forget = toastUndo(text, undo, INBOX);
   inboxNotice = toastSeq;
+  return forget;
 }
 
 /** What he wrote in a «¿Lo recuerdo?» as it is decided: «Deshacer» brings it back with the question (task 157). */
@@ -4234,14 +4263,13 @@ export async function loadRuns() {
     const [runs, d] = await Promise.all([
       agent.runs(),
       // A server without it: no «Acierto».
-      agent.decisions().catch(() => ({ areas: [] as AreaAccuracy[], learning: true })),
+      agent.decisions().catch(() => parseDecisions(null)),
     ]);
     set({
       runs: runs.runs,
       refusals: runs.rejected,
       autoAccept: runs.autoAccept,
-      accuracy: d.areas,
-      learning: d.learning,
+      ...decisionsRead(d),
     });
     sayLoaded("runs", null);
   } catch (e) {
@@ -4457,10 +4485,16 @@ export async function changeVisibility(id: string, level: AiLevel): Promise<bool
   }
 }
 
+const decisionsRead = (d: DecisionsView) => ({
+  accuracy: d.areas,
+  learning: d.learning,
+  learnedCells: d.cells,
+  mayAnswerCells: d.mayDecide,
+});
 /** The areas Boni decides in, for Settings «Decisiones»; what it cannot read, it throws. */
 export async function loadDecisions() {
   const d = await agent.decisions();
-  set({ accuracy: d.areas, learning: d.learning });
+  set(decisionsRead(d));
 }
 
 /** The owner turns «Aprender» (docs/preferencias.md §5): it flips at once and goes back if the server says no. */
@@ -4469,7 +4503,7 @@ export async function setLearning(on: boolean): Promise<boolean> {
   set({ learning: on });
   try {
     const d = await agent.setLearning(on);
-    set({ accuracy: d.areas, learning: d.learning });
+    set(decisionsRead(d));
     return true;
   } catch (e) {
     set({ learning });
@@ -4487,7 +4521,7 @@ export async function setDecisionAuto(area: string, auto: boolean): Promise<bool
   set({ accuracy: accuracy.map((a) => (a.area === area ? { ...a, auto } : a)) });
   try {
     const d = await agent.setDecisionAuto(area, auto);
-    set({ accuracy: d.areas, learning: d.learning });
+    set(decisionsRead(d));
     return true;
   } catch (e) {
     set({ accuracy });
@@ -5321,7 +5355,7 @@ export const askMovePage = (movingPage: string | null) => set({ movingPage });
 export async function loadTrash() {
   try {
     const r = await agent.trash();
-    set({ trash: r.items, trashNext: r.next });
+    set({ trash: r.items, trashNext: r.next, trashPurge: r.purge });
   } catch {
     toast(orOffline("page.loadError"));
   }
@@ -5384,6 +5418,43 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
   } catch (e) {
     toast(whyNot(e, item.kind === "page" ? "page" : "row"));
   }
+}
+
+/** Why nothing was deleted for good; with no answer or a server that failed, that trying again may work. */
+const purgeError = (e: unknown) =>
+  isOffline(get()) || (e instanceof ApiError && e.status < 500)
+    ? whyNot(e, "row")
+    : get().t("trash.failed");
+/** «Borrar para siempre», pressed twice: gone with its history, and no «Deshacer» (D-73). */
+export async function purgeFromTrash(item: Pick<TrashItem, "kind" | "id">) {
+  const t = get().t;
+  try {
+    // Gone already, from another tab: it is what was asked.
+    await broughtBack(agent.purge(item.id));
+    set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
+    toast(t("trash.purgedNow"));
+    if (item.kind === "page" && get().trashedPages) void loadTrashedPages();
+  } catch (e) {
+    // Restored meanwhile: the list as it is now.
+    if (e instanceof ApiError && e.status === 409) {
+      toast(t("trash.back"));
+      if (get().trash) await loadTrash();
+    } else toast(purgeError(e));
+  }
+}
+/** «Vaciar», pressed twice: all that was there when the list was read, also what it has not shown yet. */
+export async function emptyTrash() {
+  const latest = get().trash?.[0];
+  if (!latest) return;
+  try {
+    await agent.emptyTrash(latest.deleted);
+    toast(get().t("trash.emptied"));
+    if (get().trashedPages) void loadTrashedPages();
+  } catch (e) {
+    toast(purgeError(e));
+  }
+  // What went in it since, or what is left of it.
+  if (get().trash) await loadTrash();
 }
 
 /** A collection's rows read again wherever they are shown now: in its own table and in its mothers'. */
@@ -6094,13 +6165,19 @@ export const showAllPages = () => {
   void loadDataTypes();
   void loadTree();
 };
+/** «Hoy»: it asks for its list by itself (TodayView.tsx). */
+export const showToday = () => set({ view: { kind: "today" }, panel: null });
 /** «Flujos»: its views, as last left on this device. */
 export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
 /** One flow on a page of its own, in its editor. */
 export const showFlow = (id: string) => set({ view: { kind: "flows", flow: id }, panel: null });
 let runStarts = 0;
-/** An automation's screen, on its «Ejecuciones» with `runs`. */
-const automationView = (id: string | null, runs?: { run?: string; start?: boolean }): View => ({
+/** An automation's screen, on its «Ejecuciones» with `runs`, or on the cell `cell`. */
+const automationView = (
+  id: string | null,
+  runs?: { run?: string; start?: boolean },
+  cell?: CellName,
+): View => ({
   kind: "flows",
   automation: id,
   ...(runs
@@ -6111,10 +6188,20 @@ const automationView = (id: string | null, runs?: { run?: string; start?: boolea
         },
       }
     : {}),
+  ...(cell ? { cell } : {}),
 });
 /** An automation of the new format in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
-export const showAutomation = (id: string | null, runs?: { run?: string; start?: boolean }) =>
-  set({ view: automationView(id, runs), panel: null });
+export const showAutomation = (
+  id: string | null,
+  runs?: { run?: string; start?: boolean },
+  cell?: CellName,
+) =>
+  set({
+    // On the phone it is seen in «Páginas», whichever tab it was opened from.
+    ...(phoneLayout() ? { tab: "pages" as const } : {}),
+    view: automationView(id, runs, cell),
+    panel: null,
+  });
 let mapAsks = 0;
 /**
  * «Ver en el mapa» of a row: a flow's row its flow, a row of «Mis datos» what it is (Boni's own records are on no
@@ -7334,12 +7421,16 @@ export async function addFilesTo(
     let shown = 0;
     const end = addedEnd(
       await file
-        .send((sent) => {
-          const now = Date.now();
-          if (now - shown < 120) return;
-          shown = now;
-          put(u.key, { sent });
-        }, place)
+        .send(
+          (sent) => {
+            const now = Date.now();
+            if (now - shown < 120) return;
+            shown = now;
+            put(u.key, { sent });
+          },
+          place,
+          nameToSend(file),
+        )
         .catch(() => ({ error: "offline" as const })),
     );
     if ("why" in end) {
@@ -7588,6 +7679,7 @@ function leaveRow(v: Extract<View, { kind: "row" }>) {
   const page = get().page;
   if (v.from === "page" && page) void openPage(page.id);
   else if (v.from === "allPages") showAllPages();
+  else if (v.from === "today") showToday();
   else if (v.type) openCollection(v.type);
   else showStart();
 }
@@ -7674,6 +7766,12 @@ export async function openMention(title: string): Promise<MentionFound> {
 export const openTitled = (r: Titled, inside = false) =>
   r.type === "page" ? openPage(r.id) : openRecord(r.type, r.id, inside);
 
+/** The screens a row's way back returns to, when it is opened from inside one. */
+const openedIn = (kind: View["kind"]) =>
+  kind === "collection" || kind === "allPages" || kind === "page" || kind === "today"
+    ? kind
+    : undefined;
+
 /** A row opened from a table or a list of the screen that is on (problem 104). */
 export const openRowHere = (type: string, id: string, known?: DataRow) =>
   openRow(type, id, known, true);
@@ -7714,12 +7812,7 @@ export async function openRow(
   const kind = now.kind;
   // From a link, where the owner was when it came (the note was loading in its place).
   // Of the one on the screen (a link's, one come back to), where it was opened from.
-  const from =
-    now.kind === "row" && now.id === id
-      ? now.from
-      : inside && (kind === "collection" || kind === "allPages" || kind === "page")
-        ? kind
-        : undefined;
+  const from = now.kind === "row" && now.id === id ? now.from : inside ? openedIn(kind) : undefined;
   set({
     view: { kind: "row", type, id, ...(from ? { from } : {}) },
     row: null,
@@ -7783,7 +7876,7 @@ export function sideWhole(history = false): Partial<State> | null {
   if (!side) return null;
   void flushRowBody();
   const { kind } = view;
-  const from = kind === "collection" || kind === "allPages" || kind === "page" ? kind : undefined;
+  const from = openedIn(kind);
   const { type, id } = side;
   return {
     view: { kind: "row", type, id, ...(from ? { from } : {}) },
@@ -8939,6 +9032,32 @@ export function watchRows(type: string): () => void {
   };
 }
 
+/**
+ * «Hoy» is on the screen: any change of the account's data asks for its list again (`changed`), since a day's items are
+ * of many collections. What is asked every few seconds is the version alone, which reads nothing (A-15); a server from
+ * before says none. The answer is how to stop.
+ */
+export function watchDay(changed: () => unknown): () => void {
+  let at: number | null = null;
+  let asking = false;
+  let on = true;
+  const ask = async () => {
+    if (asking || document.visibilityState === "hidden" || !configured(get().settings)) return;
+    asking = true;
+    const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
+    asking = false;
+    if (!on || !got) return;
+    if (at !== null && at !== got.version) changed();
+    at = got.version;
+  };
+  void ask();
+  const timer = setInterval(ask, CHANGES_EVERY_MS);
+  return () => {
+    on = false;
+    clearInterval(timer);
+  };
+}
+
 /** A cell is being written in: nothing moves under it, what changed comes once it is left. */
 const typingInCell = () => document.activeElement?.matches(".db-input") ?? false;
 
@@ -9063,6 +9182,7 @@ async function catchUp() {
     if (v.kind === "page") await pageAgain(v);
     else if (v.kind === "row" && v.type) await rowAgain(v.type, v.id);
     else if (v.kind === "allPages") await loadRows(MY_DATA);
+    else if (v.kind === "today") await loadToday();
     else if (v.kind === "collection" && get().dataTypes?.every((d) => d.id !== v.type))
       showAllPages();
     const { side } = get();
@@ -9269,16 +9389,21 @@ async function sendUnsent() {
 /** The phone's list of conversations, opened and closed from its top bar (Back closes it too). */
 export const toggleChatList = (open = !get().chatList) => set({ chatList: open });
 
-/** Inicio's «Hoy»: what the calendars hold today in this device's timezone; offline it keeps what it had of the day. */
-export async function loadToday() {
-  if (!configured(get().settings)) return;
+/**
+ * «Hoy», Inicio's and the computer's: what the calendars hold today in this device's timezone; offline it keeps what it
+ * had of the day. Why it could not be read, or null.
+ */
+export async function loadToday(): Promise<NotLoaded | null> {
+  if (!configured(get().settings)) return null;
   const day = today();
   try {
     const items = await agent.today(deviceZone());
     // Asked before midnight and answered after: that list is yesterday's, and another is on its way.
     if (day === today()) set({ today: items, todayDay: day });
-  } catch {
+    return null;
+  } catch (e) {
     // Offline or a server that failed: the last list stays.
+    return failedOf(e);
   }
 }
 

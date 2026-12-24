@@ -230,6 +230,8 @@ export interface Options {
   conversionClosed?: number;
   /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
   sharedDevice?: boolean;
+  /** A server of before task 129's «Deshacer» (up to 0.8.133): it says no `undo` of «No» nor of «Quitar pausa». */
+  learnsNoUndo?: boolean;
   /** Answers of the agent's API (and the mailbox's, "GET api/mail"), in order, by "METHOD path" ("POST
    * api/agent/turn"); the last one repeats. */
   agent?: Record<string, unknown[]>;
@@ -282,6 +284,8 @@ export interface Options {
   images?: { count: number; width?: number; height?: number; png?: string; bytes?: string[] };
   /** With `images`: «Archivos», the collection that keeps them, is in the sidebar's tree too, to open and delete. */
   filesInTree?: boolean;
+  /** A server of before task 238: its trash deletes nothing for good, and does not say that it could. */
+  noPurge?: boolean;
   /** How long a dropped file takes to go up (ms; default 600), in six steps. */
   uploadMs?: number;
   /** The account's collection of files in the sidebar («Archivos», task 213); "notes": it keeps a note beside them. */
@@ -451,6 +455,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             }
           | undefined
       )?.learning;
+      /** Those his hand took out, which «Deshacer» puts back (task 129), by the word that does. */
+      const answeredCells = new Map<string, NonNullable<typeof learned>[number]>();
       // What «Revisar instrucciones» suggests (AU-211): «Aceptar» or «No» takes it out.
       let suggested = (
         opts.agent?.["GET api/agent/requests"]?.[0] as
@@ -1809,16 +1815,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             suggested = suggested?.filter((x) => x.id !== req.suggestion);
             return [200, '{"done":true}'];
           }
-          learned = learned?.filter(
+          const at = (undo: unknown) => [undo, id, req.step, req.collection, req.action].join(" ");
+          const taken = learned?.find(
             (x) =>
-              !(
-                x.automation === id &&
-                x.step === req.step &&
-                x.collection === req.collection &&
-                x.action === req.action
-              ),
+              x.automation === id &&
+              x.step === req.step &&
+              x.collection === req.collection &&
+              x.action === req.action,
           );
-          return [200, '{"done":true}'];
+          if (req.do === "undecline" || req.do === "repause") {
+            if (opts.learnsNoUndo) return bad;
+            const back = answeredCells.get(at(req.do));
+            if (!back) return [200, '{"refused":"nothing"}'];
+            answeredCells.delete(at(req.do));
+            learned = [back, ...(learned ?? [])];
+            return [200, '{"done":true,"undo":null}'];
+          }
+          const undo = req.do === "decline" ? "undecline" : "repause";
+          if (taken) answeredCells.set(at(undo), taken);
+          learned = learned?.filter((x) => x !== taken);
+          return [200, JSON.stringify({ done: true, ...(opts.learnsNoUndo ? {} : { undo }) })];
         }
         if (rest === "/enabled" && method === "PUT") {
           const req = (body ?? {}) as { enabled?: unknown };
@@ -2601,7 +2617,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 JSON.stringify({
                   day: today,
                   items:
-                    (new Date().getDate() === dayAtStart ? null : opts.nextDay) ?? opts.today ?? [],
+                    (w.__today as unknown[] | undefined) ??
+                    (new Date().getDate() === dayAtStart ? null : opts.nextDay) ??
+                    opts.today ??
+                    [],
                 }),
               ];
         if (p === "api/data/types")
@@ -3238,6 +3257,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (i >= 0) to.push(...from.splice(i, 1));
         return i >= 0;
       };
+      /** Deleted for good. */
+      const purged = new Set<string>();
       const trashAnswer = (
         method: string,
         p: string,
@@ -3249,6 +3270,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         );
         if (target && (method === "DELETE" || target[3])) {
           const id = target[2]!;
+          if (target[3] && purged.has(id)) return [404, '{"error":"purged"}'];
           const back = !!target[3];
           if (!back) deletedAt[id] = Date.now() + Object.keys(deletedAt).length;
           if (target[1] === "agent/conversations") {
@@ -3267,10 +3289,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
           return null;
         }
-        if (p === "api/agent/conversations" && method === "GET" && goneChats.size)
+        if (p === "api/agent/conversations" && method === "GET" && goneChats.size + purged.size)
           return [
             200,
-            JSON.stringify({ conversations: chats().filter((c) => !goneChats.has(c.id)) }),
+            JSON.stringify({
+              conversations: chats().filter((c) => !goneChats.has(c.id) && !purged.has(c.id)),
+            }),
           ];
         // A file pasted or dropped into a page (`addFile`, apps/server/src/data.ts): the account has one place for them.
         if (method === "POST" && p === "api/data/files") {
@@ -3301,7 +3325,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               columns: {},
             }),
           ];
-        if (p !== "api/pages-trash/all") return null;
+        const one = /^api\/pages-trash\/([^/]+)$/.exec(p)?.[1];
+        const purging = method === "DELETE" && (one || p === "api/pages-trash");
+        if (p !== "api/pages-trash/all" && !purging) return null;
+        if (purging && opts.noPurge) return [404, '{"error":"not-found"}'];
         const row = (id: string, title: unknown, type: string, collection: string, icon = "") => ({
           kind: "row",
           id,
@@ -3323,10 +3350,32 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ]
           .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
           .sort((a, b) => b.deleted - a.deleted);
+        if (purging) {
+          const until = Number(new URLSearchParams(path.split("?")[1] ?? "").get("until"));
+          const going = items.filter((x) => (one ? x.id === one : x.deleted <= until));
+          if (one && !going.length)
+            return purged.has(one) ? [404, '{"error":"not-found"}'] : [409, '{"error":"conflict"}'];
+          for (const { id } of going) {
+            purged.add(id);
+            goneChats.delete(id);
+            for (const list of [trash, gone, goneNotes, goneFiles] as { id?: unknown }[][]) {
+              const i = list.findIndex((x) => String(x.id) === id);
+              if (i >= 0) list.splice(i, 1);
+            }
+          }
+          return [200, JSON.stringify({ purged: going.length })];
+        }
         // Fifty at a time (`TRASH_PAGE`); here the cursor is only how many were given.
         const from = Number(new URLSearchParams(path.split("?")[1] ?? "").get("before") ?? 0);
         const next = items.length > from + 50 ? String(from + 50) : null;
-        return [200, JSON.stringify({ items: items.slice(from, from + 50), next })];
+        return [
+          200,
+          JSON.stringify({
+            items: items.slice(from, from + 50),
+            next,
+            ...(opts.noPurge ? {} : { purge: true }),
+          }),
+        ];
       };
       const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
         const p = path.split("?")[0]!;
@@ -3879,40 +3928,41 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           file: File,
           progress: (sent: number, size: number) => void,
           place?: string,
+          name = file.name,
         ) {
-          record("__calls", `upload ${file.name} ${file.size}${place ? ` ${place}` : ""}`);
+          record("__calls", `upload ${name} ${file.size}${place ? ` ${place}` : ""}`);
           const steps = 6;
           for (let i = 1; i < steps; i++) {
             await new Promise((r) => setTimeout(r, (opts.uploadMs ?? 600) / steps));
             progress(Math.floor((file.size * i) / steps), file.size);
           }
-          const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+          const ext = name.split(".").pop()?.toLowerCase() ?? "";
           const state = ["pdf", "csv", "txt", "xlsx"].includes(ext)
             ? "text"
             : ["jpg", "jpeg", "png"].includes(ext)
               ? "image"
               : "unreadable";
-          const refused = opts.uploadAnswers?.[file.name];
+          const refused = opts.uploadAnswers?.[name];
           if (refused) return refused;
           uploads += 1;
           if (place) {
             const given = JSON.parse(new URLSearchParams(place).get("values") ?? "{}");
             const row = {
               id: `e_01drop${uploads}`,
-              values: { ...given, f_title: file.name, f_boni_file: `sha-${uploads}` },
+              values: { ...given, f_title: name, f_boni_file: `sha-${uploads}` },
               updated: Date.now(),
             };
             fileRows.unshift(row);
             return {
               status: 200,
-              body: JSON.stringify({ ...row, name: file.name, type: "t_archivo", state }),
+              body: JSON.stringify({ ...row, name, type: "t_archivo", state }),
             };
           }
           return {
             status: 200,
             body: JSON.stringify({
               id: `e_01drop${uploads}`,
-              name: file.name,
+              name,
               type: "t_01archivos",
               mime: file.type,
               size: file.size,

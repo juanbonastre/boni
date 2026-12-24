@@ -149,6 +149,7 @@ import {
   caretAboveBar,
   caretInText,
   type Drag,
+  filesPasted,
   OWN_BLOCKS,
   type RunContext,
   type RunMenus,
@@ -743,7 +744,7 @@ export function Blocks({ page }: { page: Page }) {
     const s = selectedBlocks(beside);
     if (!s || e.target !== box.current) return;
     const chosen = rangeIds(blocks, s.anchor, s.focus);
-    const files = [...e.clipboardData.files];
+    const files = filesPasted(e.clipboardData);
     e.preventDefault();
     if (files.length) {
       void addFilesToPage(files, chosen[chosen.length - 1] ?? null);

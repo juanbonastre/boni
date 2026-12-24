@@ -525,7 +525,7 @@ export function linkHref(typed: string): string | null {
 }
 
 /** A link's address as Markdown writes it: in `<…>` when it has spaces or parentheses that do not match. */
-const destText = (href: string) => {
+export const destText = (href: string) => {
   const open = href.match(/\(/g)?.length ?? 0;
   const shut = href.match(/\)/g)?.length ?? 0;
   return /[\s<>]/.test(href) || open !== shut ? `<${href.replace(/[<>]/g, "")}>` : href;

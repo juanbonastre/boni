@@ -208,6 +208,8 @@ error. Solo en la entrada tailnet (como el servidor de Boni, que nunca fue publi
   `private/` ni `restricted/`).
 - "Apuntar gasto" escribe la nota del movimiento con el mismo formato que antes, sin pisar nunca otra (`-2`, `-3`...), una
   sola vez por `client_id`; si el vault no responde queda en cola y se escribe al minuto. Necesita `BONI_WRITE=1`.
+  El formulario pide ademas cada relacion que la coleccion de movimientos tenga con otra (las que no son ya del dinero), y
+  el filtro `related` de las graficas las lee (tarea 236).
 - Graficas, atajos, widgets (por dispositivo), preferencias y capturas viven en `system.db`, por cuenta.
 - `BONI_TZ` (por defecto `Europe/Madrid`): el "hoy" de las graficas, de las reglas que cierran registros a la IA
   por su fecha y de la exportación, el mes del gasto en modelos y la hora de una captura.
@@ -234,7 +236,8 @@ compartido, ambiental) es el origen de cada turno, asi que una confirmacion solo
   modelo, para estimar el gasto; `--only=<texto>` y `--times=<n>` repiten un caso, y uno que falla imprime su plan).
 - La app web de Boni (`apps/boni-web`, compilada) se sirve en `/boni/` solo en la entrada tailnet (`BONI_BONI_WEB`; la
   imagen Docker la lleva). En el navegador habla con este mismo servidor: la API v1 (gráficas, atajos, apuntar gasto) y la
-  del agente (la conversación). El calendario sigue en `/`.
+  del agente (la conversación). El calendario sigue en `/`, y tambien en `/calendar/`, para enlazarlo desde Boni
+  en un navegador (tarea 236; en las dos entradas, como `/`).
 
 ## Espejo Markdown (2026-10-20; retirado 2026-10-28)
 Para los tipos en modo `core` el núcleo es la verdad y escribe sus notas en el vault de la cuenta (`src/mirror.ts` sobre

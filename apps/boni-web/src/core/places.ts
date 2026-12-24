@@ -63,14 +63,17 @@ const isPlace = ({ view, phone }: Place) =>
     ? phone
     : !(view.kind === "row" && !view.type) && !(view.kind === "flows" && view.automation === null);
 
-/** `trail` with `left` on it. Gone back to, an automation's page does not run it again. */
+/** An automation's page without what is done once on opening it: the run it starts, the cell it goes to. */
+export function shownOnce(view: Extract<View, { kind: "flows" }>): View {
+  const { cell: _cell, ...rest } = view;
+  return rest.runs?.start ? { ...rest, runs: rest.runs.run ? { run: rest.runs.run } : {} } : rest;
+}
+
+/** `trail` with `left` on it. Gone back to, an automation's page does not run it again, nor opens the cell again. */
 export function leftPlace(trail: readonly Place[], left: Place): readonly Place[] {
   if (!isPlace(left)) return trail;
   const { view } = left;
-  const kept =
-    view.kind === "flows" && view.runs?.start
-      ? { ...left, view: { ...view, runs: { ...(view.runs.run ? { run: view.runs.run } : {}) } } }
-      : left;
+  const kept = view.kind === "flows" ? { ...left, view: shownOnce(view) } : left;
   return [...trail, kept].slice(-MAX_PLACES);
 }
 

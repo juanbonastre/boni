@@ -1,10 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
-import { type Options, openApp, recorded } from "./fixtures.ts";
+import { elsewhere, fault, type Options, openApp, recorded } from "./fixtures.ts";
 
 /**
  * «Papelera» (task 211, problems 9 and 15): a row, a note, a file and a conversation deleted wait in it, with where
  * they were and when they went, and «Restaurar» puts each back; a file pages show is asked about before it goes; a
- * deleted conversation has its Undo, and what was being written to it comes back with it.
+ * deleted conversation has its Undo, and what was being written to it comes back with it. «Borrar para siempre» and
+ * «Vaciar» (task 238, D-73) are pressed twice and have no Undo; what the server makes of them: `trash.test.ts`.
  */
 const side = (page: Page) => page.locator(".sidebar");
 const treeRow = (page: Page, name: string) =>
@@ -184,4 +185,196 @@ test("problem 15 · a deleted conversation is in «Papelera» and «Restaurar» 
   await item.getByRole("button", { name: "Viaje a Lisboa" }).click();
   await expect(page.locator(".turn-request")).toContainText("¿qué llevo?");
   await expect(box).toHaveValue("y si llueve");
+});
+
+const PAGES = ["Obra", "Viaje", "Cocina"].map((title) => ({
+  id: title.toLowerCase(),
+  title,
+  spec: { version: 1, blocks: [] },
+}));
+/** Three pages and a book in «Papelera», the last deleted first: Ficciones, Cocina, Viaje and Obra. */
+async function filled(page: Page, opts: Options = {}, size = { width: 1440, height: 900 }) {
+  await page.setViewportSize(size);
+  await openApp(page, "/?still", { pages: PAGES, ...opts });
+  for (const p of PAGES) await elsewhere(page, "DELETE", `api/pages/${p.id}`);
+  await elsewhere(page, "DELETE", "api/data/rows/r2");
+}
+const names = (page: Page) => bin(page).locator(".find-row .find-name");
+const inBin = (page: Page, name: string) =>
+  bin(page)
+    .locator(".find-row")
+    .filter({ has: page.getByText(name, { exact: true }) });
+const forever = (page: Page, name: string) =>
+  inBin(page, name).getByRole("button", { name: "Borrar para siempre" });
+const sure = (page: Page) =>
+  bin(page).getByRole("button", { name: "¿Para siempre? Pulsa otra vez" });
+const purges = async (page: Page) =>
+  (await recorded(page)).requests.filter((r) => r.startsWith("DELETE api/pages-trash"));
+async function openBin(page: Page) {
+  await side(page).getByRole("button", { name: "Papelera" }).click();
+  await expect(names(page)).toHaveText(["Ficciones", "Cocina", "Viaje", "Obra"]);
+}
+
+test("D-73 · «Borrar para siempre» asks for a second press, and then the thing is gone with no «Deshacer»", async ({
+  page,
+}) => {
+  await filled(page);
+  await openBin(page);
+  await page.screenshot({ path: "e2e-boni/screenshots/trash.png" });
+  await forever(page, "Viaje").click();
+  await expect(sure(page)).toBeFocused();
+  // Nothing beside the question can be pressed by mistake, and a double click is one press.
+  await expect(inBin(page, "Viaje").getByRole("button")).toHaveCount(1);
+  await expect(sure(page)).toBeInViewport({ ratio: 1 });
+  // A press elsewhere takes it back.
+  await bin(page).getByRole("heading").click();
+  await expect(sure(page)).toHaveCount(0);
+  await forever(page, "Viaje").dblclick();
+  await expect(sure(page)).toBeVisible();
+  expect(await purges(page)).toEqual([]);
+  await sure(page).click();
+  await expect(names(page)).toHaveText(["Ficciones", "Cocina", "Obra"]);
+  await expect(page.locator(".toast")).toHaveText("Borrado para siempre");
+  expect(await purges(page)).toEqual(["DELETE api/pages-trash/viaje"]);
+  // What still had a «Restaurar» on another screen is told why it cannot.
+  expect(await elsewhere(page, "POST", "api/pages/viaje/restore")).toMatchObject({ status: 404 });
+});
+
+test("D-73 · by the keyboard: Tab takes the question back, Enter held down is one press, and Esc closes the trash with nothing gone", async ({
+  page,
+}) => {
+  await filled(page);
+  await openBin(page);
+  await forever(page, "Ficciones").focus();
+  await page.keyboard.press("Enter");
+  await expect(sure(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(sure(page)).toHaveCount(0);
+  await forever(page, "Ficciones").focus();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(sure(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bin(page)).toHaveCount(0);
+  expect(await purges(page)).toEqual([]);
+  // Gone by the keyboard, the trash keeps the focus: Esc still closes it.
+  await openBin(page);
+  await forever(page, "Ficciones").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(names(page)).toHaveText(["Cocina", "Viaje", "Obra"]);
+  await page.keyboard.press("Escape");
+  await expect(bin(page)).toHaveCount(0);
+});
+
+test("D-73 · «Vaciar» asks too, and takes what the list showed: what another tab deletes meanwhile stays", async ({
+  page,
+}) => {
+  await filled(page);
+  await openBin(page);
+  const empty = bin(page).getByRole("button", { name: "Vaciar", exact: true });
+  await empty.click();
+  expect(await purges(page)).toEqual([]);
+  await elsewhere(page, "DELETE", "api/data/rows/r1");
+  await bin(page).getByRole("button", { name: "¿Vaciar para siempre? Pulsa otra vez" }).click();
+  await expect(page.locator(".toast")).toHaveText("Papelera vaciada");
+  await expect(names(page)).toHaveText(["Rayuela"]);
+  await empty.click();
+  await bin(page).getByRole("button", { name: "¿Vaciar para siempre? Pulsa otra vez" }).click();
+  await expect(bin(page)).toContainText("La papelera está vacía.");
+  await expect(empty).toHaveCount(0);
+});
+
+test("D-73 · refused or with no connection, what was going to be deleted for good stays and it says why", async ({
+  page,
+}) => {
+  await filled(page);
+  await openBin(page);
+  const press = async () => {
+    await forever(page, "Viaje").click();
+    await sure(page).click();
+  };
+  await fault(page, { on: "DELETE api/pages-trash", status: 500 });
+  await press();
+  await expect(page.locator(".toast")).toHaveText("No se pudo borrar. Inténtalo de nuevo.");
+  await expect(names(page)).toHaveCount(4);
+  await expect(page.locator(".toast")).toHaveCount(0, { timeout: 15_000 });
+  await fault(page, { on: "DELETE api/pages-trash" });
+  await press();
+  await expect(page.locator(".toast")).toHaveText("No se pudo borrar. Inténtalo de nuevo.");
+  await expect(sure(page)).toHaveCount(0);
+  await expect(names(page)).toHaveCount(4);
+  await fault(page, null);
+  await press();
+  await expect(names(page)).toHaveText(["Ficciones", "Cocina", "Obra"]);
+});
+
+test("D-73 · restored or deleted for good in another tab: the first is told and stays, the second counts as done, and «Restaurar» says it is gone", async ({
+  page,
+}) => {
+  await filled(page);
+  await openBin(page);
+  await elsewhere(page, "POST", "api/pages/viaje/restore");
+  await elsewhere(page, "DELETE", "api/pages-trash/cocina");
+  await elsewhere(page, "DELETE", "api/pages-trash/obra");
+  await forever(page, "Cocina").click();
+  await sure(page).click();
+  await expect(page.locator(".toast")).toHaveText("Borrado para siempre");
+  await inBin(page, "Obra").getByRole("button", { name: "Restaurar" }).click();
+  await expect(page.locator(".toast")).toHaveText("Se borró para siempre: no se puede recuperar");
+  await forever(page, "Viaje").click();
+  await sure(page).click();
+  await expect(page.locator(".toast")).toHaveText("Ya no está en la papelera");
+  await expect(names(page)).toHaveText(["Ficciones"]);
+});
+
+test("D-73 · with a server of before, or on a shared device, the trash is as it was: only «Restaurar»", async ({
+  page,
+}) => {
+  await filled(page, { noPurge: true });
+  await openBin(page);
+  await expect(forever(page, "Viaje")).toHaveCount(0);
+  await expect(bin(page).getByRole("button", { name: "Vaciar" })).toHaveCount(0);
+  await inBin(page, "Viaje").getByRole("button", { name: "Restaurar" }).click();
+  await expect(page.locator(".toast")).toHaveText("Página restaurada");
+  await expect(names(page)).toHaveText(["Ficciones", "Cocina", "Obra"]);
+});
+
+test.describe("on a phone, in English", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("D-73 · «Delete forever» and «Empty» fit beside «Restore», big enough for a finger", async ({
+    page,
+  }) => {
+    await filled(page, { language: "en" }, { width: 390, height: 844 });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Trash" }).tap();
+    const box = page.getByRole("dialog", { name: "Trash" });
+    const row = box.locator(".find-row", { hasText: "Viaje" });
+    const one = row.getByRole("button", { name: "Delete forever" });
+    const [restore, gone] = [
+      await row.getByRole("button", { name: "Restore" }).boundingBox(),
+      await one.boundingBox(),
+    ];
+    expect(gone!.height).toBeGreaterThanOrEqual(44);
+    expect(gone!.width).toBeGreaterThanOrEqual(44);
+    expect(gone!.x).toBeGreaterThanOrEqual(restore!.x + restore!.width);
+    expect(gone!.x + gone!.width).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: "e2e-boni/screenshots/trash-phone.png" });
+    await one.tap();
+    const ask = box.getByRole("button", { name: "Forever? Press again" });
+    await expect(ask).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: "e2e-boni/screenshots/trash-phone-sure.png" });
+    await ask.tap();
+    await expect(page.locator(".toast")).toHaveText("Deleted forever");
+    await box.getByRole("button", { name: "Empty", exact: true }).tap();
+    await box.getByRole("button", { name: "Empty forever? Press again" }).tap();
+    await expect(page.locator(".toast")).toHaveText("Trash emptied");
+    await expect(box.locator(".find-row")).toHaveCount(0);
+  });
 });

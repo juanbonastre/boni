@@ -29,6 +29,7 @@ import {
   MAX_RETRIES,
   type ParamSpec,
   type ParamValue,
+  PERMISSION,
   type Problem,
   paramsOf,
   type Step,
@@ -98,7 +99,7 @@ import {
 import type { DataType as AppType, DataField, ModelChoices } from "../core/agent.ts";
 import { modelOptions } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
-import { agentApi, loadModelChoices, useStore } from "../store.ts";
+import { agentApi, loadModelChoices, toast, useStore } from "../store.ts";
 import { CodeConsole, CodeParams, CodeWould } from "./AutomationCode.tsx";
 import { type AgentConnections, ConnectionsTable } from "./AutomationConnections.tsx";
 import { CiteContext, type CiteView, citeNames, ValueBox } from "./AutomationExpr.tsx";
@@ -111,6 +112,7 @@ import {
 } from "./AutomationMail.tsx";
 import { PeopleOut } from "./AutomationPeople.tsx";
 import {
+  CellAimContext,
   KeptContext,
   StepInput,
   StepOutput,
@@ -1072,6 +1074,30 @@ export function AutomationStepView({
     setSide("input");
     setPane("params");
   }, [stepId]);
+  // Opened on a cell («Abrir» of a suggestion or a pause, AU-209): its collection and action in the table, or the
+  // «Permiso» of a step with one, in sight, outlined for a moment and with the focus in it. Once.
+  const aim = useContext(CellAimContext);
+  useEffect(() => {
+    if (!aim || aim.reached || aim.cell.step !== stepId) return;
+    setTab("params");
+    setPane("params");
+    const frame = requestAnimationFrame(() => {
+      aim.reached = true;
+      const { collection, action } = aim.cell;
+      const at =
+        box.current?.querySelector<HTMLElement>(
+          `[data-param="connections"] tr[data-collection="${CSS.escape(collection)}"] [data-action="${action}"]`,
+        ) ?? box.current?.querySelector<HTMLElement>(`[data-param="${PERMISSION}"]`);
+      if (!at) return toast(t("auto.cell.gone"));
+      at.setAttribute("data-boni-lit", "");
+      at.addEventListener("animationend", () => at.removeAttribute("data-boni-lit"), {
+        once: true,
+      });
+      at.scrollIntoView({ block: "center", inline: "nearest" });
+      at.querySelector<HTMLElement>("select, input, button")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [aim, stepId, t]);
   // The last test's first rows as this step sees them, asked once when it opens and again after a test of it or of a
   // step before it, never on a key (AU-20, A-15): what the preview of an expression reads.
   const tester = useTester();

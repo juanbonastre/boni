@@ -4,7 +4,7 @@
  * of it, and in one line what it does; what it read, wrote, proposed and decided, and its models with their cost. The
  * Registro, the map's run card and «Copiar» say it so. Text from a mail or a model stays text.
  */
-import type { MapNode, RunDetail, RunStep } from "./agent.ts";
+import { changeWords, type MapNode, type RunDetail, type RunStep } from "./agent.ts";
 import { deviceZone } from "./clock.ts";
 import { dayAndTime } from "./format.ts";
 import { standInNames } from "./modelChoices.ts";
@@ -161,8 +161,7 @@ export function runWords(t: T, d: RunDetail, money: (usd: number) => string): Ru
         `${r.collection}: ${r.titles.map((x) => `«${x}»`).join(", ")}${r.n > r.titles.length ? ` +${r.n - r.titles.length}` : ""}`,
     ),
     did: d.changes.map(
-      (c) =>
-        `${t(`log.change.${c.action}`, { title: c.title, collection: c.collection })}${c.undone ? ` ${t("log.change.undone")}` : ""}`,
+      (c) => `${changeWords(t, c)}${c.undone ? ` ${t("log.change.undone")}` : ""}`,
     ),
     proposed: d.proposals.map((p) => `«${p.title}» · ${t(`log.proposal.${p.status}`)}`),
     decided: d.decisions.map(

@@ -291,15 +291,15 @@ test("task 211 · «Papelera» and the file-in-use dialog: Tab stays inside, Esc
   await openBin(page);
   const close = bin(page).getByRole("button", { name: "Cerrar" });
   const restore = bin(page).getByRole("button", { name: "Restaurar" });
+  const empty = bin(page).getByRole("button", { name: "Vaciar" });
+  const forever = bin(page).getByRole("button", { name: "Borrar para siempre" });
   await focused(bin(page));
-  await page.keyboard.press("Tab");
-  await focused(close);
-  await page.keyboard.press("Tab");
-  await focused(restore);
-  await page.keyboard.press("Tab");
-  await focused(close);
+  for (const next of [empty, close, restore, forever, empty]) {
+    await page.keyboard.press("Tab");
+    await focused(next);
+  }
   await page.keyboard.press("Shift+Tab");
-  await focused(restore);
+  await focused(forever);
   await page.keyboard.press("Escape");
   await expect(bin(page)).toHaveCount(0);
   await focused(page.locator(".sidebar").getByRole("button", { name: "Papelera" }));

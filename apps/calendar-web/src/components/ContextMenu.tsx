@@ -69,10 +69,13 @@ export function useContextMenuTrigger() {
       const app = useApp.getState();
       let target: CtxTarget | null = null;
 
-      const ev = el.closest<HTMLElement>(".ev[data-id], .bar[data-id], .mchip[data-id]");
+      const ev = el.closest<HTMLElement>(
+        ".ev[data-id], .bar[data-id], .mchip[data-id], .wl-ev[data-id]",
+      );
       const cal = el.closest<HTMLElement>(".cal-row[data-cal]");
       const col = el.closest<HTMLElement>(".col[data-day]");
       const cell = el.closest<HTMLElement>(".mcell[data-day]");
+      const listed = el.closest<HTMLElement>(".wl-day[data-day]");
       if (ev?.dataset.id) {
         target = { kind: "event", id: ev.dataset.id };
         const keep = app.selectedIds.includes(ev.dataset.id) && app.selectedIds.length > 1;
@@ -87,6 +90,9 @@ export function useContextMenuTrigger() {
         target = { kind: "slot", day: Number(col.dataset.day), minute };
       } else if (cell?.dataset.day) {
         target = { kind: "slot", day: Number(cell.dataset.day), minute: null };
+      } else if (listed?.dataset.day) {
+        // The list has no hours to point at: the one an event gets that stops lasting the whole day.
+        target = { kind: "slot", day: Number(listed.dataset.day), minute: 9 * 60 };
       }
       let at = { x: e.clientX, y: e.clientY };
       // The menu key or Shift+F10, with an event selected and the focus elsewhere: that event's.
@@ -113,7 +119,7 @@ export function useContextMenuTrigger() {
 /** The first selected event painted, whichever view it is in. */
 function selectedOnScreen(ids: string[]): HTMLElement | null {
   for (const id of ids) {
-    const el = findInApp(`:is(.ev, .bar, .mchip)[data-id="${CSS.escape(id)}"]`);
+    const el = findInApp(`:is(.ev, .bar, .mchip, .wl-ev)[data-id="${CSS.escape(id)}"]`);
     if (el) return el;
   }
   return null;

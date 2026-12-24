@@ -250,6 +250,28 @@ export function opHashInput(prev: string, r: Record<string, unknown>): string {
     r.undoes ?? null,
   ])}`;
 }
+/**
+ * What the operation that deletes a record for good says (`UserStore.purge`): its collection, how many operations it
+ * emptied and what is left of them, and the operations on collections it took the record's values from. The chain of
+ * hashes still says what each of them was, and this, chained too, what each is now: neither can be changed unseen.
+ */
+export interface PurgeNote {
+  type: string;
+  gone: { n: number; digest: string };
+  /** By operation, what it says since. */
+  edited?: Record<string, string>;
+}
+/** An operation as it is now, whatever its hash was made of. */
+export const editedDigest = (r: Record<string, unknown>): string =>
+  sha(opHashInput(String(r.hash), r));
+/** A purged record's operations, as they were left. */
+export const purgedDigest = (rows: readonly Record<string, unknown>[]): PurgeNote["gone"] => ({
+  n: rows.length,
+  digest: sha(rows.map(editedDigest).join("\n")),
+});
+const emptied = (r: Record<string, unknown>) =>
+  r.before === null && r.after === null && r.label === null;
+
 const actionHashInput = (
   prev: string,
   r: Record<string, unknown>,
@@ -894,13 +916,37 @@ export function openAudit(db: DatabaseSync, tx: <T>(fn: () => T) => T): Audit {
     verify: () => {
       let prev = "";
       let ops = 0;
+      // What was deleted for good since (`UserStore.purge`): its operations and the collections' it emptied.
+      const purged = new Map<string, number>();
+      const edited = new Map<string, string>();
+      for (const r of db
+        .prepare("SELECT seq, target, after FROM ops WHERE kind = 'purge' ORDER BY seq")
+        .all() as { seq: number; target: string; after: string }[]) {
+        purged.set(r.target, r.seq);
+        for (const [seq, now] of Object.entries((p(r.after) as PurgeNote | null)?.edited ?? {}))
+          edited.set(seq, now);
+      }
+      const earlier = db.prepare("SELECT * FROM ops WHERE target = ? AND seq < ? ORDER BY seq");
+      const asLeft = (r: Record<string, unknown>) =>
+        r.kind === "schema"
+          ? edited.get(String(r.seq)) === editedDigest(r)
+          : emptied(r) && Number(r.seq) < (purged.get(r.target as string) ?? 0);
       // Operations from before the chain (migration 10 chained them all, so none is left without a hash).
       for (const r of db.prepare("SELECT * FROM ops ORDER BY seq").iterate() as Iterable<
         Record<string, unknown>
       >) {
         const h = sha(opHashInput(prev, r));
-        if (r.hash !== h) return { ok: false, ops, actions: 0, broken: `ops:${r.seq}` };
-        prev = h;
+        const gone = r.kind === "purge" ? (p(r.after) as PurgeNote | null)?.gone : null;
+        if (
+          (r.hash !== h && !asLeft(r)) ||
+          (gone &&
+            gone.digest !==
+              purgedDigest(
+                earlier.all(r.target as string, r.seq as number) as Record<string, unknown>[],
+              ).digest)
+        )
+          return { ok: false, ops, actions: 0, broken: `ops:${r.seq}` };
+        prev = r.hash as string;
         ops++;
       }
       prev = "";

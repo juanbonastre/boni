@@ -6,7 +6,8 @@
  * blocks opens and types without a component per block (A-15). Every change is the page's blocks (`setPageBlocks`,
  * the store's undo and saving); the store's blocks come back in (an undo, a block turned into another kind) as the
  * nodes that changed. The keys that act on blocks (Enter, Backspace at a start, Tab, Markdown shortcuts) are
- * core/textKeys.ts's; paste is always plain text, made blocks when it has several lines. The text is the Markdown a
+ * core/textKeys.ts's; what is pasted keeps its format as blocks and Markdown (core/pasteHtml.ts), or is its plain
+ * text, a block a line. The text is the Markdown a
  * person writes, painted formatted (runFormat.ts, task 2f): what is saved is what was typed.
  */
 import { blocksToMarkdown, markdownToBlocks, PAGE_LIMITS, type PageLimitPassed } from "@boni/views";
@@ -35,8 +36,9 @@ import {
 } from "../core/docModel.ts";
 import { fileName } from "../core/fileName.ts";
 import type { Where } from "../core/grid.ts";
-import { plainText } from "../core/inline.ts";
+import { inlineSpans, plainText } from "../core/inline.ts";
 import { tableOf } from "../core/mdTable.ts";
+import { blocksOfHtml } from "../core/pasteHtml.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { fresh, indented, linesApart, pastedInto } from "../core/selection.ts";
 import {
@@ -1046,14 +1048,17 @@ class RunCore {
     return true;
   }
 
-  /** Paste: files are kept and shown here; text is always plain, and several lines make blocks. */
+  /**
+   * Paste: files are kept and shown here; text comes in with its format as blocks and Markdown (task 238), or plain
+   * where there is none to keep: in code, inside a format, and with Ctrl+Mayús+V. Several lines make blocks.
+   */
   paste(e: ClipboardEvent): boolean {
     const data = e.clipboardData;
     if (!data) return false;
     this.readScreen();
     const view = this.view;
     const i = this.caret();
-    const files = [...data.files];
+    const files = filesPasted(data);
     if (files.length) {
       void addFilesToPage(files, i?.block.id ?? null);
       return true;
@@ -1065,12 +1070,25 @@ class RunCore {
     const web = text.trim();
     if (/^https?:\/\/\S+$/i.test(web) && formattable(view.state) && linkSelection(view, web))
       return true;
-    if (!text.includes("\n") && this.lineAfter(text)) return true;
-    if (i.block.type === "code" || !text.includes("\n")) {
+    let rich = i.block.type === "code" ? null : richPasted(data);
+    const only = rich?.length === 1 ? rich[0] : undefined;
+    const becomes = !!only && this.becomes(only);
+    // One line goes in where the caret is: of a list or a heading, its words, unless its block is still empty.
+    if (only && isText(only) && only.type !== "code" && !tableOf(only.text) && !becomes) {
+      // With the spaces it was copied with, which its Markdown leaves out.
+      const [, a = "", b = ""] = /^([ \t]*)[^\n]*?([ \t]*)$/.exec(text) ?? [];
+      const line = a + (this.lineHere(a + only.text + b) ? only.text : plainText(only.text)) + b;
+      if (this.lineAfter(line)) return true;
+      view.dispatch(view.state.tr.insertText(line).setMeta(PASTED, true).scrollIntoView());
+      return true;
+    }
+    if (only?.type === "code" && !becomes && !text.includes("\n")) rich = null;
+    if (!rich && !text.includes("\n") && this.lineAfter(text)) return true;
+    if (i.block.type === "code" || (!rich && !text.includes("\n"))) {
       view.dispatch(view.state.tr.insertText(text).setMeta(PASTED, true).scrollIntoView());
       return true;
     }
-    const incoming = blocksPasted(data);
+    const incoming = rich ?? blocksPasted(data);
     if (view.state.selection instanceof NodeSelection) {
       const full = blocksNow();
       const after = full.indexOf(i.block) + 1;
@@ -1092,6 +1110,30 @@ class RunCore {
     setPageBlocks(r.blocks);
     setPageFocus(r.focus);
     return true;
+  }
+
+  /** Whether the block the selection leaves empty turns into this one pasted (a paragraph's words never do). */
+  private becomes(b: Block): boolean {
+    const s = this.view.state.selection;
+    if (b.type === "text" || s instanceof NodeSelection) return b.type !== "text";
+    const here = this.caret()?.block;
+    const all = s.$from.parent === s.$to.parent && s.to - s.from === s.$from.parent.content.size;
+    return all && here?.type === "text";
+  }
+  /** Whether Markdown put where the caret is reads there as it did alone: not inside a format, nor stuck to a mark. */
+  private lineHere(md: string): boolean {
+    const { $from, $to } = this.view.state.selection;
+    if ($from.parent !== $to.parent) return true;
+    const text = $from.parent.textContent;
+    const before = text.slice(0, $from.parentOffset);
+    const after = text.slice($to.parentOffset);
+    const inside = inlineSpans(before + after).some(
+      (s) => s.from < before.length && before.length < s.to,
+    );
+    return (
+      !inside &&
+      plainText(before + md + after) === plainText(before) + plainText(md) + plainText(after)
+    );
   }
 
   /** A drop: a block being moved and files are the page's; text from outside goes in as plain text. */
@@ -1151,15 +1193,30 @@ const PASTED = "boni-pasted";
 
 /** On the clipboard beside the text: whole blocks copied here, whose Markdown comes back as it was. */
 export const OWN_BLOCKS = "text/x-boni-blocks";
+/** Whether what is on the clipboard was copied in Boni: its text is its Markdown. */
+const ownCopy = (data: DataTransfer) =>
+  data.types.includes(OWN_BLOCKS) || data.getData("text/html").includes("data-pm-slice");
+/** What was copied elsewhere with its format, as blocks, while the page takes them; null when it is only text. */
+function richPasted(data: DataTransfer): Block[] | null {
+  if (ownCopy(data)) return null;
+  const made = blocksOfHtml(data.getData("text/html"), blockId);
+  return made && blocksNow().length + made.length <= PAGE_LIMITS.blocks ? made : null;
+}
+/** The files a paste is of. A picture beside words with format is only how they looked (a table of a spreadsheet). */
+export function filesPasted(data: DataTransfer): File[] {
+  const files = [...data.files];
+  return files.every((f) => f.type.startsWith("image/")) && richPasted(data) ? [] : files;
+}
 /**
- * The blocks a paste of several lines makes: what was copied in Boni as it was, anything else a block a line, while a
- * page takes that many (`PAGE_LIMITS`); more lines stay in their paragraphs, which it may take.
+ * The blocks a paste of several lines makes: what was copied in Boni as it was, what has a format with it, and
+ * anything else a block a line, while a page takes that many (`PAGE_LIMITS`); more lines stay in their paragraphs,
+ * which it may take.
  */
 export function blocksPasted(data: DataTransfer): Block[] {
+  const rich = richPasted(data);
+  if (rich) return rich;
   const blocks = markdownToBlocks(data.getData("text/plain").replace(/\r\n?/g, "\n"));
-  const own =
-    data.types.includes(OWN_BLOCKS) || data.getData("text/html").includes("data-pm-slice");
-  if (own) return blocks;
+  if (ownCopy(data)) return blocks;
   const apart = linesApart(blocks, blockId);
   return blocksNow().length + apart.length <= PAGE_LIMITS.blocks ? apart : blocks;
 }

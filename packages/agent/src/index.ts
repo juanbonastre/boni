@@ -63,6 +63,7 @@ export {
   restoreConversation,
   type TurnChip,
   type TurnView,
+  trashedTurns,
   turnByRun,
   turnOfRun,
   turnViews,
@@ -121,6 +122,7 @@ export {
   readFields,
 } from "./filling.ts";
 export { callFn, FnError } from "./fns.ts";
+export { askedFor, closedToModels, type Memory, memoriesOf } from "./memories.ts";
 export {
   anthropicCost,
   CONNECTIONS,

@@ -201,7 +201,8 @@ test("problem 70 · lines pasted from outside are a block each, also hundreds of
   await expect(toast(page)).toHaveCount(0);
   await page.keyboard.press("Enter");
   await paste(page, "| a | b |\n| - | - |\n| 1 | 2 |");
-  await expect(blocks(page)).toHaveCount(301);
+  // With an empty line after the table, for the caret (task 238).
+  await expect(blocks(page)).toHaveCount(302);
 });
 
 test("problem 70 · more lines than a page takes blocks stay in their paragraph, and are saved", async ({

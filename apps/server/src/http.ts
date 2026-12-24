@@ -128,7 +128,7 @@ import type { SecretKey } from "./secret.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
-import { fileUses, trashOf } from "./trash.ts";
+import { emptyTrash, fileUses, purged, purgeOne, trashOf } from "./trash.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
 import { serveV1 } from "./v1/http.ts";
@@ -152,7 +152,7 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
  *   GET  /api/external?id=X[&fresh=1] -> { text, at }: that external calendar, downloaded by the server
- *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count }], undated: [{ type, name, icon }] }
+ *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks }] }
  *        (collections with a day and no calendar, and those with a field for one that is not chosen as their day)
  *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
  *   POST /api/collections/remove { id } -> { type } (with BONI_WRITE): the calendar's definition gone, its records kept;
@@ -1177,6 +1177,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, {});
         }
         if (route === "POST /api/data/rows/:id/restore") {
+          if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
           restoreRow(store, params.id ?? "", s.device);
           return send(res, 200, {});
         }
@@ -1275,7 +1276,12 @@ export function makeApp(opts: ServerOptions): App {
       if (route === "GET /api/pages-trash/all") {
         try {
           const before = url.searchParams.get("before");
-          return send(res, 200, trashOf(store, { rows: s.trust === "personal", before }));
+          const mine = s.trust === "personal";
+          // `purge`: this server deletes for good (D-73). The app offers it only where it is said.
+          return send(res, 200, {
+            ...trashOf(store, { rows: mine, before }),
+            ...(mine && !s.scope ? { purge: true } : {}),
+          });
         } catch (e) {
           if (e instanceof DataError) return send(res, 400, { error: e.code });
           throw e;
@@ -1286,6 +1292,22 @@ export function makeApp(opts: ServerOptions): App {
         return p ? send(res, 200, { page: p }) : send(res, 404, { error: "not-found" });
       }
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (route === "DELETE /api/pages-trash" || route === "DELETE /api/pages-trash/:id") {
+        // A token given to an assistant for some of its tools is no hand of the user's.
+        if (s.scope) return send(res, 403, { error: "personal-device-only" });
+        try {
+          if (route === "DELETE /api/pages-trash/:id") {
+            purgeOne(store, id, s.device);
+            return send(res, 200, { purged: 1 });
+          }
+          const until = url.searchParams.get("until");
+          return send(res, 200, { purged: await emptyTrash(store, until, s.device) });
+        } catch (e) {
+          if (!(e instanceof DataError)) throw e;
+          const status = e.code === "not-found" ? 404 : e.code === "conflict" ? 409 : 400;
+          return send(res, status, { error: e.code });
+        }
+      }
       try {
         if (route === "POST /api/pages") {
           const b = await bodyOf(req);
@@ -1295,6 +1317,8 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 410, { error: "deleted" });
         if (route === "PUT /api/pages/:id")
           return send(res, 200, { page: updatePage(store, id, await bodyOf(req), s.device) });
+        if (route === "POST /api/pages/:id/restore" && purged(store, id))
+          return send(res, 404, { error: "purged" });
         if (route === "POST /api/pages/:id/restore")
           return send(res, 200, { page: restorePage(store, id, s.device) });
         if (route === "POST /api/pages/:id/copy")
@@ -1773,8 +1797,10 @@ export function makeApp(opts: ServerOptions): App {
     pathname: string,
     listener: Listener,
   ): Promise<void> => {
-    // /boni/... is Boni's web app (tailnet only); everything else is the calendar's.
+    // /boni/... is Boni's web app (tailnet only); everything else is the calendar's, which also answers at /calendar/:
+    // on the tailnet's address the root is Boni's, so that is the calendar's own (task 236, problem 425).
     const boni = pathname === "/boni" || pathname.startsWith("/boni/");
+    const calendarPage = pathname === "/calendar" || pathname.startsWith("/calendar/");
     // The tailnet's address is Boni's (`boni.`, decided 2026-10-23): its root opens Boni, not the calendar's page
     // (which, logged out, shows invented data). The public entry (`calendar.`) keeps the calendar there.
     const home = pathname === "/" || pathname === "/index.html";
@@ -1782,18 +1808,16 @@ export function makeApp(opts: ServerOptions): App {
       res.writeHead(302, { ...SAFE, location: "/boni/" });
       return void res.end();
     }
-    if (boni && pathname === "/boni") {
-      res.writeHead(301, { ...SAFE, location: "/boni/" });
+    if (pathname === "/boni" || pathname === "/calendar") {
+      res.writeHead(301, { ...SAFE, location: `${pathname}/` });
       return void res.end();
     }
     const root = boni ? (listener === "tailnet" ? boniRoot : null) : webRoot;
     if (!root) return send(res, 404, { error: "not-found" });
     let rel: string;
     try {
-      rel = normalize(decodeURIComponent(boni ? pathname.slice("/boni".length) : pathname)).replace(
-        /^([/\\])+/,
-        "",
-      );
+      const own = boni ? "/boni" : calendarPage ? "/calendar" : "";
+      rel = normalize(decodeURIComponent(pathname.slice(own.length))).replace(/^([/\\])+/, "");
     } catch {
       return send(res, 404, { error: "not-found" });
     }

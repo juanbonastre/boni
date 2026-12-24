@@ -186,6 +186,7 @@ export function FlowsView() {
   // undefined: no automation open; null: «Nueva»'s empty canvas.
   const automation = useStore((s) => (s.view.kind === "flows" ? s.view.automation : undefined));
   const runs = useStore((s) => (s.view.kind === "flows" ? s.view.runs : undefined));
-  if (automation !== undefined) return <AutomationPage id={automation} runs={runs} />;
+  const cell = useStore((s) => (s.view.kind === "flows" ? s.view.cell : undefined));
+  if (automation !== undefined) return <AutomationPage id={automation} runs={runs} cell={cell} />;
   return flow ? <FlowPage id={flow} /> : <FlowsCollection />;
 }
