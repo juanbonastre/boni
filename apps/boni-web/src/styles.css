@@ -14462,6 +14462,9 @@ tr[data-boni-pointed] > td {
   max-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Over the end of the card's own line, never through its words. */
+  padding-left: 6px;
+  background: var(--surface-2, var(--surface));
 }
 .auto-out-add {
   position: absolute;
@@ -17352,4 +17355,189 @@ button.auto-log-line {
   font-size: 11px;
   background: var(--surface-2, var(--surface));
   color: var(--muted);
+}
+
+/* ---------- what a finger presses on the phone (docs/design-guide.md, «El móvil»: 48 px; task 273) ----------
+   The desktop's small controls, made for a pointer, at a finger's size wherever the phone shows them. */
+.m-app .btn.small {
+  height: auto;
+  min-height: 48px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+.m-app .settings-nav {
+  padding: 4px 12px;
+}
+.m-app .settings-nav button {
+  height: 48px;
+  font-size: 16px;
+}
+.m-app .auto-tab {
+  min-width: 48px;
+  min-height: 48px;
+  font-size: 15px;
+}
+.m-app .auto-test-go {
+  height: 48px;
+}
+.m-app .db-view-tab {
+  min-width: 48px;
+  justify-content: center;
+}
+.m-app :is(.db-filter-row .input, .input.auto-width) {
+  height: 48px;
+}
+.m-app .row-related-toggle {
+  min-height: 48px;
+  margin-top: 0;
+}
+.m-app .flows-page .db-list-row .db-title-open {
+  min-height: 48px;
+}
+/* A name to press in a line of its own. */
+.m-app :is(.clash-title, .auto-conv-name) {
+  min-height: 48px;
+}
+/* A switch is drawn as it was: around it the finger has 48 px. */
+.m-app .switch::before {
+  content: "";
+  position: absolute;
+  inset: -11px 0;
+}
+/* The options of a question while a run waits: each line whole, its circle larger. */
+.m-app .auto-ask-option-pick {
+  flex: 1 1 100%;
+  gap: 12px;
+  min-height: 48px;
+  font-size: 16px;
+}
+.m-app .auto-ask-option-pick input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+/* What one may choose is read whole: a finger has no pointer to rest on it for the rest of a cut text. */
+.m-app .ask-options .pill {
+  height: auto;
+  min-height: 48px;
+  padding-block: 8px;
+  border-radius: 24px;
+  text-align: start;
+}
+.m-app .ask-options .pill > *,
+.m-app .ask-options .pill :is(.val, .val-ext, .val-model) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A page's button says its whole name, in the lines it takes. */
+.m-app .doc-actions .btn {
+  height: auto;
+  min-height: 48px;
+  padding-block: 8px;
+  text-align: start;
+}
+.m-app .blk .decide-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A block's handle sits where the block before it is: after a tap it stayed there, over the button above or beside it,
+   and took the next one. Held down, the block opens the same menu. */
+.m-app :is(.doc-actions, .doc-charts, .grid-col) > .blk:not(:first-child) > .blk-gutter,
+.m-app .grid-col:not(:first-child) .blk > .blk-gutter,
+.m-app .doc-chart > .blk > .blk-gutter,
+.m-app .doc-actions > .blk > .blk-gutter {
+  display: none;
+}
+/* What is behind a row that slides is there only while it slides: its colours were seen at the row's edge. */
+.m-swipe-actions[aria-hidden="true"] {
+  visibility: hidden;
+}
+/* With no icon a page has nothing over its title: «Añadir icono» came up after any tap, and its place was empty. */
+.m-app .m-row .doc-head:not(.has-icon) {
+  display: none;
+}
+/* «Auditoría» and the pages like it have the phone's own margins, once. */
+.m-app .content.dash {
+  padding: 0 16px 24px;
+}
+.m-app .dash-head {
+  margin-top: 8px;
+}
+/* What scrolls inside a place reaches the tab bar: the room under its last line is its own, not a band over the bar. */
+.m-row:has(> .content),
+.m-flows:has(> .content:not(.auto-page)) {
+  padding-bottom: 0;
+}
+.m-row > .content {
+  padding-bottom: 24px;
+}
+/* The buttons of a sheet that asks stay at its foot, above the keyboard. */
+.m-app .modal-body.auto-run {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+.m-app .auto-run > .modal-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: var(--surface);
+}
+.m-app .auto-trial-box {
+  overflow-y: auto;
+  padding: 4px 0 calc(16px + env(safe-area-inset-bottom));
+}
+.m-app .auto-trial-box > .btn {
+  position: sticky;
+  bottom: 0;
+  justify-content: center;
+}
+/* A notice while a form is written sits over its buttons, not in the middle of its fields. */
+.m-app:has(.m-sheet .form-foot) .toast.over-tabs {
+  bottom: calc(84px + env(safe-area-inset-bottom));
+}
+/* A phone on its side with its keyboard up leaves some 170 px: the form's buttons scroll with it, so a field is seen. */
+@media (max-height: 260px) {
+  .m-app .form-foot {
+    position: static;
+  }
+}
+.m-flows .content.page-doc.flows-page .doc {
+  padding-top: 8px;
+}
+/* «Ejecutar» at the end of the name's line, whose words may take two: at its size it no longer fits beside the switch. */
+.auto-head.phone:has(.auto-run-phone) > .auto-name {
+  flex: 1 1 calc(100% - 120px);
+}
+.auto-head.phone .auto-name.look {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.auto-head.phone > .auto-head-actions > * {
+  order: 2;
+}
+.auto-head.phone > .auto-head-actions > .auto-run-phone {
+  order: 1;
+}
+/* The room its options, larger here, and their «Enviar» need. */
+.m-app .auto-ask.auto-run-asks {
+  max-height: 60vh;
+}
+/* «Menos» starts where the card's text does. */
+.m-app .inbox-more {
+  margin-left: -14px;
+}
+.m-app :is(.auto-expr-toggle, .auto-param .icon-btn) {
+  width: 48px;
+  height: 48px;
+}
+.m-app .auto-expr {
+  padding-block: 12px;
+}
+/* Every control of a value's line is that tall here: the trash is centred on it as it is. */
+.m-app .auto-field-row > .icon-btn,
+.m-app .auto-conditions .db-filter-row > .icon-btn {
+  margin-block: 0;
 }

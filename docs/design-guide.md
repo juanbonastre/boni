@@ -245,6 +245,10 @@ slate `#94a3b8`.
   scrolls, sideways goes to another week; a tap on the date opens that day with its hours; a long press on a day offers
   «Nuevo evento aquí», at 09:00. Nothing is dragged there: the day and the hour are changed in the detail. Turned wide it is
   the seven columns again, on the same week. The other views (day, N days, month) are as they were.
+- **In the hand** (task 273): the drawer, the search and a calendar's colours are for fingers too (48 px; a day of the small
+  month 40, a colour 36), and the search says no keys. Android's Back closes the thing on top, a menu and the drawer
+  included, and only with nothing open leaves the app (`back.ts`). Over the hours the zone's name is read whole
+  («GMT+5:30»), its «+» above it. On its side with the keyboard up, the detail being written stays in sight, over the bar.
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
@@ -684,7 +688,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     the account's language; one chart on the whole screen with period chips; a tap on a chart shows the value and a
     second tap opens the detail. Same tokens and card recipe; written deviation for the thumb: 16 px text (a row's second line and a label, 13 to 14), 48 px touch targets (what is drawn smaller, a box or a circle, takes
     the finger as far, a to-do in a page included: its line is 48 px too), 20 to
-    24 px icons. Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
+    24 px icons. A computer's small button, tab, filter or switch is that tall here too (task 273); an option to choose, an
+    automation's name and a page's button are read whole, in the lines they take, since no pointer rests on them; no block
+    shows its handle over a button (held down, it opens its menu); what a keyboard leaves of the screen holds the box
+    being written in, its list and its button («Probar» of an automation asks its fields in a sheet), and on its side,
+    with some 170 px left, a form's buttons scroll with its fields. Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
     left (its scroll, its filter), passing over what was deleted; one of the four places by its button starts afresh,
     with Inicio behind it (`core/places.ts`, task 221). A record Boni Calendar opened goes back to it.
     In a phone's browser its own Back does the same, by the same path («¿Descartar lo que has escrito?» included), and
@@ -2323,7 +2331,7 @@ AU-222). Who answers it or puts it away is what the server
   **On the phone** (under 640 px, the app's phone layout; F14b G, AU-74; `PhoneContext` in `AutomationTest.tsx`) an
   automation is looked at and tested, never changed. The header is its name as text (the app's own bar goes back; no
   «Guardado», no «⋯»); the canvas fills what is left above the tab bar and opens never smaller than 80 %, so its
-  names are read (task 222; its middle, the rest a finger away). One finger moves it, two zoom it, a finger on a step moves the canvas and not the
+  names are read (task 222; its middle, the rest a finger away). One finger moves it, two zoom it (two quick taps do not: task 273), a finger on a step moves the canvas and not the
   step, and a tap on a step opens its view. Nothing that changes is drawn: no «+», no step bar, no arrow's bar, no
   «Ordenar», no menus. At the bottom «Probar» and «Registro» take the whole width, the zoom's three buttons just above
   them on the left. The step's view covers the canvas, one column with three tabs, «Entrada | Parámetros | Salida»

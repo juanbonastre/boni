@@ -68,7 +68,7 @@ import {
 } from "react";
 import { dayText, stampText } from "../dateText.ts";
 import { useCalendarMap } from "../hooks.ts";
-import { appRect, appRoot, findInApp, openUrl } from "../host.ts";
+import { appRect, appRoot, findInApp, focusedInApp, openUrl } from "../host.ts";
 import { t } from "../i18n.ts";
 import { notesBridge } from "../notesBridge.ts";
 import { presetOf, type RecPreset, recurrenceLabel, ruleOf } from "../recurrence.ts";
@@ -142,6 +142,9 @@ export function EventDetail() {
   );
 }
 
+/** An app lower than this (px) has a keyboard over it: a phone on its side. */
+const LOW_HEIGHT = 300;
+
 function Popover({ ev }: { ev: CalEvent }) {
   const vp = useViewport();
   const compact = useApp((s) => s.compact);
@@ -179,7 +182,12 @@ function Popover({ ev }: { ev: CalEvent }) {
     if (offscreen && overLimitField()) return setHidden(false);
     const h = pop.offsetHeight;
     const maxBottom = (body?.bottom ?? box.bottom) - 8;
-    const minTop = (body?.top ?? box.top) + 8;
+    // A phone on its side with the keyboard up leaves the hours no room: the detail goes over the bar too, and while
+    // it is written in it stays, wherever its event is.
+    const low = box.bottom - box.top < LOW_HEIGHT;
+    const written =
+      low && pop.contains(focusedInApp()) && focusedInApp()?.matches("input, textarea");
+    const minTop = (low ? box.top : (body?.top ?? box.top)) + 8;
     let left = a.right + 10;
     if (left + DETAIL_W > box.right - 8) left = a.left - DETAIL_W - 10;
     if (left < box.left + 8)
@@ -189,7 +197,7 @@ function Popover({ ev }: { ev: CalEvent }) {
     top = Math.max(minTop, top);
     pop.style.left = `${Math.round(left - box.left)}px`;
     pop.style.top = `${Math.round(top - box.top)}px`;
-    setHidden(offscreen);
+    setHidden(offscreen && !written);
     placeMenus();
   }, [ev.id]);
 
