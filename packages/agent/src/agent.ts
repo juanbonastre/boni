@@ -815,7 +815,7 @@ interface RunState {
   granted: string | null;
   /**
    * What the card he said «Sí» to said of each proposal it names, by its id: accepting one checks it again (its title, its
-   * day, its word), as the Bandeja's own button does (task 258). From the card itself, which a restart keeps (A-61), and
+   * day, its word), as the Bandeja's own button does (task 258). From the card itself, which a restart keeps (A-62), and
    * the run's own, since two cards that wait may name one proposal (task 275).
    */
   proposalsSeen?: Record<string, string>;

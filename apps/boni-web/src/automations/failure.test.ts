@@ -126,7 +126,7 @@ describe("a step stopped by its model's provider says why, and whose key (task 1
     );
   });
 
-  it("A-61 · a card that no longer holds says so in words, in both languages, never its code", () => {
+  it("A-62 · a card that no longer holds says so in words, in both languages, never its code", () => {
     for (const t of [es, en]) {
       const words = [
         "card-stale",

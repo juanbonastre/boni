@@ -844,6 +844,7 @@ export const isOffline = (s: Pick<State, "settings" | "lost">): boolean =>
 /** The server is there again: what could not load asks by itself, and what was kept on the device goes. */
 function cameBack() {
   useStore.setState((s) => ({ back: s.back + 1 }));
+  if (hostRef.embed) void sendUnsent();
   if (pageRole !== "main") return;
   void sync().catch(() => 0);
   void sendUnsent();
@@ -1473,6 +1474,12 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     });
     h.desktop?.pageReady?.();
     h.embed?.ready();
+    // In Boni Calendar's peek no other window sends what was typed here without a connection (task 280).
+    if (h.embed) {
+      if (!unsentKept) h.embed.waits?.(false);
+      void sendUnsent();
+      setInterval(() => void sendUnsent(), 60_000);
+    }
   } else {
     void loadCharts().catch(() => undefined);
   }
@@ -9075,6 +9082,7 @@ function keepUnsent() {
   } else if (list.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
   else void store.remove(UNSENT_FILE).catch(() => undefined);
   unsentKept = unsent.length + leftNotes.length > 0;
+  hostRef.embed?.waits?.(unsentKept);
   keptAt = Date.now();
   keptThen = unsent;
   for (const w of unsent) seen.add(keyOf(w));

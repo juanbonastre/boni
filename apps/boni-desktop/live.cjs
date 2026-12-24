@@ -28,11 +28,29 @@ const OLD_SERVER_RETRY_MS = 10 * 60_000;
 /** Wait before reconnecting: 2 s, 4 s, 8 s ... up to a minute. */
 const backoff = (attempt) => Math.min(60_000, 2000 * 2 ** Math.min(attempt, 5));
 
+/** The server says something every 25 s at most (its `: ping`): with nothing in this long, nobody is there. */
+const SILENT_MS = 70_000;
+
+/**
+ * What a stream brings next, or an error once it has been silent for `ms`: a connection cut without a word (the server's
+ * machine off, the network changed) looked open for seven minutes (task 280).
+ */
+function nextOf(reader, ms = SILENT_MS) {
+  let timer;
+  const silent = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("silent"));
+      void reader.cancel().catch(() => undefined);
+    }, ms);
+  });
+  return Promise.race([reader.read(), silent]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Keeps the stream open while `target()` gives a server and a token. `onChange(what)` for each change,
  * `onState(live)` when the connection comes and goes. `fetch` is Electron's `net.fetch` (injectable in tests).
  */
-function createLive({ fetch, target, onChange, onState, log = () => {} }) {
+function createLive({ fetch, target, onChange, onState, log = () => {}, silentMs }) {
   let controller = null;
   let timer = null;
   let attempt = 0;
@@ -78,7 +96,7 @@ function createLive({ fetch, target, onChange, onState, log = () => {} }) {
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
-        const { value, done } = await reader.read();
+        const { value, done } = await nextOf(reader, silentMs);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const { events, rest } = parseSse(buffer);
@@ -125,4 +143,4 @@ function createLive({ fetch, target, onChange, onState, log = () => {} }) {
   };
 }
 
-module.exports = { parseSse, backoff, createLive };
+module.exports = { parseSse, backoff, nextOf, createLive };

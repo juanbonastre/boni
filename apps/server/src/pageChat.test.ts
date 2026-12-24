@@ -549,7 +549,7 @@ describe("a page's chat (D-61)", () => {
     updatePage(store, page, { spec: { version: 1, blocks: kept } });
   });
 
-  it("A-61 · a card of it that waited goes on by what the chat may do now, not by what it could when it asked", async () => {
+  it("A-62 · a card of it that waited goes on by what the chat may do now, not by what it could when it asked", async () => {
     const add = {
       version: 1,
       steps: [

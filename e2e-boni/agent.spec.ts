@@ -1373,7 +1373,7 @@ test("a confirmation shows the real values with their origin and warnings; its b
   await expect(page.locator(".turn-error").last()).toHaveText("Cancelado.");
 });
 
-test("A-61 · a confirmation asked again says why: its minutes passed, what it shows changed, or this device may not; each one waits for its own «Sí»", async ({
+test("A-62 · a confirmation asked again says why: its minutes passed, what it shows changed, or this device may not; each one waits for its own «Sí»", async ({
   page,
 }) => {
   const again = (id: string, error: string) => ({ ...confirmTurn(id), run: "run-c1", error });
@@ -1416,7 +1416,7 @@ test("A-61 · a confirmation asked again says why: its minutes passed, what it s
   );
 });
 
-test("A-61 · in English, on the phone: a confirmation the network cut, or read again after a reload, still waits and says why", async ({
+test("A-62 · in English, on the phone: a confirmation the network cut, or read again after a reload, still waits and says why", async ({
   page,
 }) => {
   const talk = { id: "k_1", title: "Invoice", updated: Date.now(), pinned: false, model: null };

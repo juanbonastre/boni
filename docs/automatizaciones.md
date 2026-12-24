@@ -3622,7 +3622,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     una con sus palabras y sin tarjeta; una que falla dice por qué, y lo que hizo hasta ahí se deshace desde el turno. Si el
     servidor se reinicia mientras corre, el turno deja de esperar y dice que no ha terminado (AU-190). Una tarjeta que ya no
     espera (ya contestada, o pasados siete días) lo dice, no hace nada y pide mirar si llegó a hacerse; con más de 5 minutos
-    su «Sí» no hace nada y sale otra vez para revisarla, también tras un reinicio (tarea 276, A-61).
+    su «Sí» no hace nada y sale otra vez para revisarla, también tras un reinicio (tarea 276, A-62).
   - **Sin conexión**: si se corta al decir «Sí», el mismo «Sí» repetido no la ejecuta otra vez: contesta cómo fue la primera, y un «No»
     después de ese «Sí» también (tarea 265).
   - **Conflicto**: si cambia entre la tarjeta y el «Sí», se vuelve a comprobar; contestada o cancelada en «Ejecuciones» o en otro
@@ -3708,7 +3708,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   palabras del dueño, literales, la respuesta de un lector o la de otra pregunta. El motor la hace con su «Preguntar» y
   espera dentro del turno; la tarjeta del chat es la de antes, pintada por el agente desde la pregunta en la que
   espera el motor (sus palabras y opciones con sus etiquetas, y lo que decidió que pregunte, `AskRecord.control`,
-  que marca lo de fuera como antes). Espera siete días, también tras un reinicio (tarea 276, A-61; antes, media hora en memoria), toma solo una
+  que marca lo de fuera como antes). Espera siete días, también tras un reinicio (tarea 276, A-62; antes, media hora en memoria), toma solo una
   respuesta de su tipo, «Otra…» la acaba como antes, y la respuesta sigue la ejecución del motor (`resume`, por el
   mismo puerto: `TurnOnNew.resume`). Un número y una fecha llevan la etiqueta de la mano que los escribe, como un
   texto (era la de la automatización: lo escrito es de su mano, como dice AU-125); «Sí o no» lleva la del turno
@@ -5697,7 +5697,7 @@ Flow» (1977).
   - Cuando falla, **Errores**: un error de un paso para el turno con su código de antes, y el de una acción deshace lo
     que el turno escribió, como antes; si el motor rechaza este documento, no corrió nada y el turno se para
     (`engine-invalid`, AU-264); si el servidor se reinicia con el turno a medias, el turno se pierde, como antes; esperando una
-    pregunta o una tarjeta, sigue al contestarla (tarea 276, A-61).
+    pregunta o una tarjeta, sigue al contestarla (tarea 276, A-62).
   - Cuando falla, **Conflicto**: una fila que cambió mientras esperaba su tarjeta no se escribe con el «Sí» de antes:
     el turno acaba y dice que no lo ha hecho (`card-stale`, tarea 276).
   - Cuando falla, **Vacío**: una lista sin elementos no corre su paso, que da una lista vacía, y el turno sigue.

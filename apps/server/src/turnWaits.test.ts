@@ -1,4 +1,4 @@
-// A turn of the conversation that waits for the owner goes on in a server started since (task 276, A-61): his question or his
+// A turn of the conversation that waits for the owner goes on in a server started since (task 276, A-62): his question or his
 // card is kept in the journal (`Agent.keep`), a «Sí» never does twice what it lets through, and a card is checked again
 // before anything is done. Each turn runs on both engines; `restart` is another agent over the same store, with nothing
 // in memory, as a server started again has. The differential tests hold every other plan to it (`automations/turn.test.ts`).
@@ -122,7 +122,7 @@ describe.each([
   ["the new engine", true],
   ["the engine of before", false],
 ])("a turn that waits, and a server started since, on %s", (_name, onNew) => {
-  it("A-61 · his answer two days and a restart later goes on with the turn, once", async () => {
+  it("A-62 · his answer two days and a restart later goes on with the turn, once", async () => {
     const a = account(TITLE, onNew);
     const r = await a.ask();
     expect(said(r)).toEqual(["waiting", null]);
@@ -151,7 +151,7 @@ describe.each([
     expect(a.titles()).toEqual(["Dos", "Uno"]);
   });
 
-  it("A-61 · an answer that does not fit leaves the card waiting, also for the server after", async () => {
+  it("A-62 · an answer that does not fit leaves the card waiting, also for the server after", async () => {
     const a = account(YES, onNew);
     const r = await a.ask();
     expect(said(await a.restart().answer(r.run, idOf(r), { text: "sí" }))).toEqual([
@@ -162,7 +162,7 @@ describe.each([
     expect(a.titles()).toEqual(["Dos", "Sillas", "Uno"]);
   });
 
-  it("A-61 · his «Sí» after a restart does what its card showed, once: said again to the same server or to another, nothing runs", async () => {
+  it("A-62 · his «Sí» after a restart does what its card showed, once: said again to the same server or to another, nothing runs", async () => {
     const a = account(DELETE, onNew);
     const r = await a.ask();
     a.restart();
@@ -181,7 +181,7 @@ describe.each([
     expect(a.titles()).toEqual(["Dos", "Uno"]);
   });
 
-  it("A-61 · a server that stopped in the middle of what he said «Sí» to leaves nothing to say «Sí» to: it is not done twice", async () => {
+  it("A-62 · a server that stopped in the middle of what he said «Sí» to leaves nothing to say «Sí» to: it is not done twice", async () => {
     const a = account(DELETE, onNew);
     const r = await a.ask();
     // The delete is done and the server stops before the turn goes on: the promise never settles.
@@ -218,7 +218,7 @@ describe.each([
     if (!onNew) expect(did).toBe(1);
   });
 
-  it("A-61 · a «Sí» past its minutes does nothing and says so: the card is made again, and its own «Sí» goes on", async () => {
+  it("A-62 · a «Sí» past its minutes does nothing and says so: the card is made again, and its own «Sí» goes on", async () => {
     const a = account(DELETE, onNew);
     const r = await a.ask();
     a.restart();
@@ -248,7 +248,7 @@ describe.each([
     expect(a.titles()).toEqual(["Dos"]);
   });
 
-  it("A-61 · a row that changed, went or was closed to the models while the server was off is not touched by the «Sí» of before: the turn ends saying so", async () => {
+  it("A-62 · a row that changed, went or was closed to the models while the server was off is not touched by the «Sí» of before: the turn ends saying so", async () => {
     for (const what of ["changed", "gone", "closed"] as const) {
       const a = account(DELETE, onNew);
       const r = await a.ask();
@@ -271,7 +271,7 @@ describe.each([
     }
   });
 
-  it("A-61 · one that changed while a question before the card waited is not asked about: the turn ends saying so; what the turn itself changed is no such change", async () => {
+  it("A-62 · one that changed while a question before the card waited is not asked about: the turn ends saying so; what the turn itself changed is no such change", async () => {
     const it_ = { id: ref("$item.id") };
     const del = { id: "d", op: "call", tool: "entities.delete", args: it_, each: ref("$q") };
     const a = account(
@@ -305,7 +305,7 @@ describe.each([
     expect(b.titles()).toEqual(["Dos"]);
   });
 
-  it("A-61 · one that changed after its card had expired is not touched either", async () => {
+  it("A-62 · one that changed after its card had expired is not touched either", async () => {
     const a = account(DELETE, onNew);
     const r = await a.ask();
     a.clock.now += HOUR;
@@ -316,7 +316,7 @@ describe.each([
     ]);
   });
 
-  it("A-61 · away from a personal device a «Sí» does nothing, and an answer goes on with no more than that device may do", async () => {
+  it("A-62 · away from a personal device a «Sí» does nothing, and an answer goes on with no more than that device may do", async () => {
     const a = account(DELETE, onNew);
     const r = await a.ask();
     expect(said(await a.restart().confirm(r.run, idOf(r), "shared"))).toEqual([
@@ -343,7 +343,7 @@ describe.each([
     expect(b.titles()).toEqual(["Dos", "Uno"]);
   });
 
-  it("A-61 · «No», «Parar» and taking the message back end a turn a server before this one left waiting", async () => {
+  it("A-62 · «No», «Parar» and taking the message back end a turn a server before this one left waiting", async () => {
     for (const end of ["no", "stop", "correct"] as const) {
       const a = account(DELETE, onNew);
       const r = await a.ask();
@@ -361,7 +361,7 @@ describe.each([
     }
   });
 
-  it("A-61 · past its seven days it is over and the conversation says so; what is kept of it goes", async () => {
+  it("A-62 · past its seven days it is over and the conversation says so; what is kept of it goes", async () => {
     const a = account(TITLE, onNew);
     const r = await a.ask();
     const forgotten = await a.ask();
@@ -387,7 +387,7 @@ describe.each([
     expect(a.shown()).toMatchObject({ status: "waiting", pending: { id: idOf(fresh) } });
   });
 
-  it("A-61 · a turn kept in a way this server does not know is said to be gone, and nothing of it runs", async () => {
+  it("A-62 · a turn kept in a way this server does not know is said to be gone, and nothing of it runs", async () => {
     const a = account(TITLE, onNew);
     const r = await a.ask();
     const kept = a.store.journal.runState(r.run) as object;
@@ -401,7 +401,7 @@ describe.each([
     expect(a.shown()).toMatchObject({ status: "stopped", error: "nothing-pending", pending: null });
   });
 
-  it("A-61 · a turn that cannot be kept still waits in this server, and its answer goes on", async () => {
+  it("A-62 · a turn that cannot be kept still waits in this server, and its answer goes on", async () => {
     const a = account(TITLE, onNew);
     const { journal } = a.store;
     const save = journal.saveRunState;
@@ -419,7 +419,7 @@ describe.each([
     }
   });
 
-  it("A-61 · a question whose rows changed while the server was off comes back made again, with nothing answered", async () => {
+  it("A-62 · a question whose rows changed while the server was off comes back made again, with nothing answered", async () => {
     const a = account(
       plan(
         { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
@@ -440,7 +440,7 @@ describe.each([
     expect(a.titles()).toEqual(["Dos", "Dos"]);
   });
 
-  it("A-61 · a conversation in the trash keeps its question, which goes on once it is back", async () => {
+  it("A-62 · a conversation in the trash keeps its question, which goes on once it is back", async () => {
     const a = account(TITLE, onNew);
     const r = await a.ask();
     a.store.remove(a.chat, { actor: "user" });
@@ -450,7 +450,7 @@ describe.each([
     expect(said(await a.agent.answer(r.run, idOf(r), { text: "Mesas" }))).toEqual(["done", null]);
   });
 
-  it("A-61 · two servers over one store: one of them goes on with the turn, and what one ended the other does not do", async () => {
+  it("A-62 · two servers over one store: one of them goes on with the turn, and what one ended the other does not do", async () => {
     // The one of before still has the turn in memory when the one after answers it.
     const two = async (p: Plan) => {
       const a = account(p, onNew);
@@ -489,7 +489,7 @@ describe.each([
     expect(a.titles()).toEqual(["Dos"]);
   });
 
-  it("A-61 · a «Sí» is to what its card said: a proposal it names that was corrected, or whose word is another now, is not accepted, and one that stays as it was is, after a restart too", async () => {
+  it("A-62 · a «Sí» is to what its card said: a proposal it names that was corrected, or whose word is another now, is not accepted, and one that stays as it was is, after a restart too", async () => {
     type Says = { title: string; word: "past" | null };
     const was: Says = { title: "Mesas", word: "past" };
     const cases: [string, Says, boolean][] = [
@@ -529,7 +529,7 @@ describe.each([
       }
   });
 
-  it("A-61 · a turn taken back by a release that did not keep what waits is over, though its state is still there", async () => {
+  it("A-62 · a turn taken back by a release that did not keep what waits is over, though its state is still there", async () => {
     for (const p of [DELETE, TITLE]) {
       const a = account(p, onNew);
       const r = await a.ask();

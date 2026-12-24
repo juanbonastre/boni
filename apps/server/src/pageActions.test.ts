@@ -309,7 +309,7 @@ describe("the list of actions in the conversation (docs/sistema.md §4.1, F10)",
     });
   });
 
-  it("A-61 · a card that names a page by its title no longer holds once the page is called something else: it is made again, and its own «Sí» deletes it", async () => {
+  it("A-62 · a card that names a page by its title no longer holds once the page is called something else: it is made again, and its own «Sí» deletes it", async () => {
     const token = await login();
     const store = host.store(1);
     const page = createPage(store, { title: "Borrador", spec: { version: 1, blocks: [] } });

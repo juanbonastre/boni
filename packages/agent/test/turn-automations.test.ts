@@ -247,7 +247,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect(deepLabel(started[0]?.val as Val).integrity).toBe("model");
   });
 
-  it("AU-142 · D-89 · his yes is to the version the card was about: with another one since, the same values ask him again, also after a restart (A-61)", async () => {
+  it("AU-142 · D-89 · his yes is to the version the card was about: with another one since, the same values ask him again, also after a restart (A-62)", async () => {
     env = makeEnv();
     let version = "1";
     const { automations, started } = port({ version: () => version });
@@ -255,7 +255,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
       env.agent(fakePlanner([plan()]), undefined, { automations, registry: registry() });
     const first = await server().turn(ASK);
     version = "2";
-    // Said to a server started since (A-61), as after an update: its card says that it changed.
+    // Said to a server started since (A-62), as after an update: its card says that it changed.
     const agent = server();
     const again = await agent.confirm(first.run, idOf(first), "personal");
     expect(again).toMatchObject({

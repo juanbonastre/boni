@@ -12,6 +12,7 @@ const {
   nativeImage,
   net,
   screen,
+  session,
   shell,
   Tray,
 } = require("electron");
@@ -59,9 +60,30 @@ let trayLabels = { open: "Abrir Boni Calendar", quit: "Salir" };
 
 /** The calendar's window; the peek is another one, its child. */
 let mainWin = null;
+/** A page that has just been loaded again and ends once more is left until its window is asked for. */
+const MEND_MS = 60_000;
+/**
+ * A page that ends by itself (no memory, a fault of Chromium's) leaves its window dead, and closing it only hides it: it
+ * is loaded again (task 280).
+ */
+function mend(win) {
+  let last = 0;
+  win.webContents.on("render-process-gone", (_e, { reason }) => {
+    if (reason === "clean-exit" || quitting || Date.now() - last < MEND_MS) return;
+    last = Date.now();
+    setImmediate(() => !win.isDestroyed() && win.webContents.reload());
+  });
+}
+/** Whether a window kept at `x`, `y` can be reached on the screens there are now (one may have been unplugged). */
+const onScreen = ({ x, y }) =>
+  screen.getAllDisplays().some(({ workArea: a }) => {
+    const [dx, dy] = [x - a.x, y - a.y];
+    return dx > -40 && dy > -20 && dx < a.width - 40 && dy < a.height - 20;
+  });
 function showWindow() {
   const win = mainWin;
   if (!win) return createWindow(false);
+  if (win.webContents.isCrashed()) win.webContents.reload();
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -112,7 +134,7 @@ ipcMain.handle("desktop:set-prefs", (_e, patch) => {
   if (patch?.boniUrl !== undefined) {
     const origin = boniOrigin(patch.boniUrl);
     if (origin === null) return { ok: false, code: "boni-url", message: "Bad address" };
-    if (origin !== next.boniUrl) dropPeek();
+    if (origin !== next.boniUrl) void dropPeek();
     next.boniUrl = origin;
   }
   try {
@@ -137,8 +159,9 @@ function createWindow(hidden = false) {
   const win = new BrowserWindow({
     width: Math.min(saved.width ?? 1440, area.width),
     height: Math.min(saved.height ?? 900, area.height),
-    x: saved.x,
-    y: saved.y,
+    ...(Number.isFinite(saved.x) && Number.isFinite(saved.y) && onScreen(saved)
+      ? { x: saved.x, y: saved.y }
+      : {}),
     minWidth: 900,
     minHeight: 600,
     title: "Boni Calendar",
@@ -153,10 +176,11 @@ function createWindow(hidden = false) {
     },
   });
   mainWin = win;
+  mend(win);
   // The peek goes with it: hidden on its own it would keep the app running with no window.
   win.on("closed", () => {
     mainWin = null;
-    dropPeek();
+    void dropPeek();
   });
   if (saved.maximized) win.maximize();
   win.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not zoom the page: Ctrl+wheel zooms the hours
@@ -182,6 +206,10 @@ function createWindow(hidden = false) {
         e.preventDefault();
         hidePeek();
         win.hide();
+      } else if (!quitting) {
+        // The app goes with its window: as «Salir», so what the peek or this page is sending has its moment too.
+        e.preventDefault();
+        app.quit();
       }
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -257,12 +285,7 @@ ipcMain.on("notify:schedule", (e, list) => {
             body: String(n.body ?? ""),
           });
           note.on("click", () => {
-            const win = BrowserWindow.fromWebContents(sender);
-            if (win) {
-              if (win.isMinimized()) win.restore();
-              win.show();
-              win.focus();
-            }
+            showWindow();
             if (!sender.isDestroyed()) sender.send("notify:open", String(n.eventId ?? ""));
           });
           note.show();
@@ -315,6 +338,7 @@ handle("notes:open-proposal", async (id, server) => {
 let peekWin = null;
 let peekReady = null;
 let peekOrigin = "";
+const PEEK_PARTITION = "persist:boni-peek";
 /** How long its page may take to load and say that it listens. */
 const PEEK_MS = 12_000;
 /** The peek, loading from `origin`: whether its page listens (false: it could not be loaded). */
@@ -324,6 +348,7 @@ function makePeek(origin) {
     dropPeek();
   }
   peekOrigin = origin;
+  remember("used", origin, true);
   peekWin = new BrowserWindow({
     width: 760,
     height: 640,
@@ -339,7 +364,7 @@ function makePeek(origin) {
       preload: path.join(__dirname, "peek-preload.cjs"),
       contextIsolation: true,
       sandbox: true,
-      partition: "persist:boni-peek",
+      partition: PEEK_PARTITION,
     },
   });
   const contents = peekWin.webContents;
@@ -352,6 +377,10 @@ function makePeek(origin) {
     if (!ok) e.preventDefault();
   });
   const win = peekWin;
+  // Its page ended by itself: another is made when it is asked for.
+  contents.on("render-process-gone", (_e, { reason }) => {
+    if (reason !== "clean-exit") setImmediate(() => !win.isDestroyed() && win.destroy());
+  });
   win.on("closed", () => {
     if (peekWin !== win) return;
     peekWin = null;
@@ -377,11 +406,169 @@ function makePeek(origin) {
   });
   return peekReady;
 }
+/** How long a page has to say goodbye (what was typed in it, kept) before its window goes without it. */
+const GOODBYE_MS = 2000;
+/** The peek goes, closed as a window is: its page keeps what was typed in it. Resolved once it has gone. */
 function dropPeek() {
-  if (peekWin && !peekWin.isDestroyed()) peekWin.destroy();
+  const win = peekWin;
   peekWin = null;
   peekReady = null;
+  if (!win || win.isDestroyed()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const late = setTimeout(() => !win.isDestroyed() && win.destroy(), GOODBYE_MS);
+    win.once("closed", () => {
+      clearTimeout(late);
+      resolve();
+    });
+    win.hide();
+    win.close();
+  });
 }
+
+// ---------- the peek without anyone looking (task 280) ----------
+// What was typed in it without a connection is kept by its page, in its partition: the page says so (`peek:waits`), and
+// the address stays written here, so it is loaded unseen, at the start and every minute, until all of it has gone.
+/**
+ * By address (more than one: Boni's in Settings was changed): where something waits, where the peek was opened, and where
+ * its session has yet to be closed (written before it is done: the calendar may be quit in the middle).
+ */
+const peekFile = () => path.join(app.getPath("userData"), "peek-origins.json");
+let peekOrigins = null;
+function originsOf(what) {
+  if (!peekOrigins) {
+    let kept = null;
+    try {
+      kept = JSON.parse(fs.readFileSync(peekFile(), "utf8"));
+    } catch {
+      // none yet
+    }
+    const list = (v) => (Array.isArray(v) ? v.map(serverOrigin).filter(Boolean) : []);
+    peekOrigins = { waits: list(kept?.waits), used: list(kept?.used), out: list(kept?.out) };
+  }
+  return peekOrigins[what];
+}
+function remember(what, origin, yes) {
+  const had = originsOf(what);
+  if (had.includes(origin) === yes) return;
+  peekOrigins[what] = yes ? [...had, origin] : had.filter((o) => o !== origin);
+  try {
+    fs.writeFileSync(peekFile(), JSON.stringify(peekOrigins));
+  } catch {
+    // known until the calendar is quit
+  }
+}
+ipcMain.on("peek:waits", (e, yes) => {
+  e.returnValue = null;
+  const origin = serverOrigin(e.sender.getURL());
+  if (origin) remember("waits", origin, yes === true);
+});
+let sentLast = "";
+async function sendWaiting() {
+  if (quitting) return;
+  if (originsOf("out").length > 0) return void closeSessions();
+  if (signingOut || (peekWin && !peekWin.isDestroyed() && peekWin.isVisible())) return;
+  // One address after another: one that cannot send (signed out) does not hold the rest.
+  const waits = originsOf("waits");
+  const origin = waits[(waits.indexOf(sentLast) + 1) % waits.length];
+  if (!origin) return;
+  sentLast = origin;
+  const ready = makePeek(origin);
+  if (!(await ready) && peekReady === ready) void dropPeek();
+}
+
+/** What Boni's page keeps of an account in a browser (apps/boni-web/src/host.ts), but for what was typed and waits. */
+const FORGET = `(() => {
+  const token = localStorage.getItem("boni:token");
+  const waits = ["unsent.json", "held-cells.json", "set-aside.json", "queue.json"].map((n) => "boni:store:" + n);
+  for (const k of Object.keys(localStorage))
+    if (k === "boni:token" || (k.startsWith("boni:store:") && !waits.includes(k))) localStorage.removeItem(k);
+  try {
+    const s = JSON.parse(localStorage.getItem("boni:settings") ?? "{}");
+    localStorage.setItem("boni:settings", JSON.stringify({ ...s, user: "" }));
+  } catch {}
+  return token;
+})()`;
+/** `work`, or a failure: what is asked of a page that ends is never answered. */
+const within = (ms, work) =>
+  Promise.race([
+    work,
+    new Promise((_, no) => setTimeout(() => no(new Error("no answer in time")), ms)),
+  ]);
+/** The sessions being closed, while they are. */
+let signingOut = null;
+/**
+ * The calendar's account is out, and the peek's session of its own with it: its last words sent, its window closed, its
+ * copies off this computer, and its session ended on the server. Done on an empty page of that address, given here, so
+ * it needs neither the server nor a Boni that knows of it. What was typed and not sent waits for its account.
+ */
+async function signPeekOut(origin) {
+  if (peekWin && !peekWin.isDestroyed()) {
+    const win = peekWin;
+    win.hide();
+    await within(1000, win.webContents.executeJavaScript("document.activeElement?.blur()")).catch(
+      () => undefined,
+    );
+    await new Promise((r) => setTimeout(r, 1500));
+    await dropPeek();
+  }
+  const ses = session.fromPartition(PEEK_PARTITION);
+  const scheme = new URL(origin).protocol.slice(0, -1);
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: { contextIsolation: true, sandbox: true, partition: PEEK_PARTITION },
+  });
+  let token = null;
+  ses.protocol.handle(
+    scheme,
+    () => new Response("<!doctype html>", { headers: { "content-type": "text/html" } }),
+  );
+  try {
+    await within(5000, win.loadURL(`${origin}/boni/`));
+    token = await within(5000, win.webContents.executeJavaScript(FORGET));
+  } finally {
+    ses.protocol.unhandle(scheme);
+    win.destroy();
+  }
+  ses.flushStorageData();
+  await ses.clearCache();
+  // Without a connection it ends by itself after 90 idle days, as Boni's.
+  if (typeof token === "string" && token)
+    await within(
+      2000,
+      net.fetch(`${origin}/api/v1/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+    ).catch(() => undefined);
+}
+/** Closes the sessions that have to be; one that could not be stays written, for the next minute or the next start. */
+function closeSessions() {
+  if (signingOut || originsOf("out").length === 0) return signingOut ?? Promise.resolve();
+  signingOut = (async () => {
+    const tried = new Set();
+    for (;;) {
+      const origin = originsOf("out").find((o) => !tried.has(o));
+      if (!origin) break;
+      tried.add(origin);
+      try {
+        await signPeekOut(origin);
+        remember("out", origin, false);
+        remember("used", origin, false);
+      } catch (e) {
+        console.error(`the peek's session is not closed yet: ${e.message}`);
+      }
+    }
+    signingOut = null;
+  })();
+  return signingOut;
+}
+handle("notes:signed-out", async (server) => {
+  for (const o of [...originsOf("used"), prefs.boniUrl, serverOrigin(server)])
+    if (o) remember("out", o, true);
+  await closeSessions();
+  return null;
+});
 /**
  * Shows the peek on a note (`peek:note`, its record's id) or a proposal (`peek:proposal`, its id). `server`: the
  * calendar's own, as its page has it. Its page not loaded, the next time tries again.
@@ -389,13 +576,17 @@ function dropPeek() {
 async function showPeek(channel, value, server) {
   const origin = prefs.boniUrl || serverOrigin(server);
   if (!origin) throw new NoteError("no-address", "No address of Boni's");
+  await closeSessions();
+  // Never the account before's note, nor a session that is still to be closed.
+  if (originsOf("out").includes(origin)) throw new NoteError("offline", "A session is not closed");
   const ready = makePeek(origin);
   if (!(await ready)) {
-    if (peekReady === ready) dropPeek();
+    if (peekReady === ready) void dropPeek();
     throw new NoteError("offline", "Boni's page did not load");
   }
   const win = peekWin;
-  if (!win || win.isDestroyed()) return;
+  // Signed out while it loaded: it is on its way out.
+  if (!win || win.isDestroyed() || signingOut) return;
   // Centred on the display where the pointer is (where the double click was).
   const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const [w, h] = win.getSize();
@@ -466,10 +657,16 @@ if (
   let graced = false;
   app.on("before-quit", (e) => {
     quitting = true;
-    if (graced || BrowserWindow.getAllWindows().length === 0) return;
+    if (graced || (BrowserWindow.getAllWindows().length === 0 && !signingOut)) return;
     graced = true;
     e.preventDefault();
-    setTimeout(() => app.quit(), 500);
+    // Put away, its page sends what was just typed in it.
+    hidePeek();
+    // A session of the peek's being closed ends first; if it does not, the next start does it.
+    const half = new Promise((r) => setTimeout(r, 500));
+    void Promise.all([half, within(6000, signingOut).catch(() => undefined)]).then(() =>
+      app.quit(),
+    );
   });
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
@@ -481,6 +678,11 @@ if (
     // Started with the session: in the tray, the window comes when asked for.
     createWindow(!bench && process.argv.includes("--hidden") && prefs.background);
     app.on("activate", () => !mainWin && createWindow());
+    if (!bench) {
+      void closeSessions();
+      setTimeout(() => void sendWaiting(), 4000);
+      setInterval(() => void sendWaiting(), 60_000);
+    }
   });
   app.on("window-all-closed", () => {
     if (!prefs.background || quitting) app.quit();

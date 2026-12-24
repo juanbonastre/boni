@@ -130,7 +130,11 @@ const live = createLive({
     }
     broadcast({ type: "changed", what });
   },
-  onState: () => broadcast({ type: "settings", settings: clientSettings() }),
+  onState: (on) => {
+    broadcast({ type: "settings", settings: clientSettings() });
+    // The server is back: what waited for it goes, also with only the tray.
+    if (on) setTimeout(sendWaiting, 2000);
+  },
   log,
 });
 
@@ -200,10 +204,34 @@ function saveWindowState(win) {
   }
 }
 
-function openMain(screenId) {
+/** A window whose page has just been loaded again and ends once more is left: it would go on for ever. */
+const MEND_MS = 60_000;
+/**
+ * A page that ends by itself (no memory, a fault of Chromium's) leaves its window dead, and Boni goes on in the tray
+ * with it: it is loaded again (task 280). `ready`: what the shell knew of the page that is gone.
+ */
+function mend(win, ready = () => {}) {
+  let last = 0;
+  win.webContents.on("render-process-gone", (_e, { reason }) => {
+    if (reason === "clean-exit" || quitting) return;
+    log(`a window's page ended by itself: ${reason}`);
+    if (Date.now() - last < MEND_MS) return;
+    last = Date.now();
+    setImmediate(() => {
+      if (win.isDestroyed()) return;
+      ready();
+      win.webContents.reload();
+    });
+  });
+}
+
+/** The main window is there only to send what waits (`sendWaiting`): nobody has asked for it. */
+let mainUnseen = false;
+function openMain(screenId, unseen = false) {
   if (quitting) return;
   if (!mainWindow || mainWindow.isDestroyed()) {
     const state = windowState();
+    mainUnseen = unseen;
     mainWindow = new BrowserWindow({
       width: state.width,
       height: state.height,
@@ -217,16 +245,23 @@ function openMain(screenId) {
       show: false,
       webPreferences: WEB,
     });
-    if (state.maximized) mainWindow.maximize();
+    // Maximizing shows it.
+    if (state.maximized && !unseen) mainWindow.maximize();
     mainWindow.loadFile(UI);
     mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     mainWindow.webContents.on("did-finish-load", applyZoom);
     const win = mainWindow;
-    win.on("close", () => saveWindowState(win));
-    mainWindow.once("ready-to-show", () => mainWindow?.show());
+    mend(win, () => {
+      mainListening = false;
+    });
+    win.on("close", () => mainWindow !== win || mainUnseen || saveWindowState(win));
+    mainWindow.once("ready-to-show", () => mainUnseen || mainWindow?.show());
     // Closing the window frees it; Boni goes on in the tray with its widgets.
     mainWindow.on("closed", () => {
-      mainWindow = null;
+      if (mainWindow === win) {
+        mainWindow = null;
+        mainUnseen = false;
+      }
       if (!windowsOpen()) startUpdated();
     });
     // What to show waits until the page listens (it says so after starting): sent when it has only loaded, a
@@ -245,6 +280,16 @@ function openMain(screenId) {
     }
     return;
   }
+  if (unseen) return;
+  if (mainUnseen) {
+    mainUnseen = false;
+    if (windowState().maximized) mainWindow.maximize();
+  }
+  // Its page ended again and again: asked for, it is tried once more.
+  if (mainWindow.webContents.isCrashed()) {
+    mainListening = false;
+    mainWindow.webContents.reload();
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -255,6 +300,43 @@ function openMain(screenId) {
 }
 let mainListening = false;
 let mainPending = null;
+
+// ---------- what waits for the server, with no window to send it (task 280) ----------
+// Written without a connection and the window closed, it stayed on this computer until the window was opened again,
+// also with Boni in the tray all day and the server back. The page alone knows how to send it (it joins what changed
+// elsewhere), so the main window is made without being shown, and goes once nothing waits.
+/** How long an unseen window has to send it, and how long until the same is tried again: the server does not take it. */
+const SENDING_MS = 60_000;
+const SAME_AGAIN_MS = 60 * 60_000;
+let triedWaiting = { what: "", at: 0 };
+/** What is kept on this computer for the server and can go: as text, "" for nothing. */
+function waitingText() {
+  const queued = readJson(path.join(P.store, "queue.json"));
+  const captures = Array.isArray(queued) ? queued.filter((q) => q && !q.error) : [];
+  return unsent.waiting(settings.user) + (captures.length ? JSON.stringify(captures) : "");
+}
+function sendWaiting() {
+  if (quitting || mainWindow || sessionEnded || !settings.token || !live.live) return;
+  const what = waitingText();
+  if (!what || (what === triedWaiting.what && Date.now() - triedWaiting.at < SAME_AGAIN_MS)) return;
+  triedWaiting = { what, at: Date.now() };
+  openMain(undefined, true);
+  const win = mainWindow;
+  const until = Date.now() + SENDING_MS;
+  const look = setInterval(() => {
+    if (win.isDestroyed() || !mainUnseen) return clearInterval(look);
+    const left = waitingText();
+    if (left && Date.now() < until) return;
+    clearInterval(look);
+    log(`what waited for the server: ${left ? "some still waits" : "sent"}`);
+    // What still waits may be another text now (joined with the server's): not at once again either.
+    if (left) triedWaiting = { what: left, at: Date.now() };
+    // Asked for while it goes, the main window is another one.
+    mainWindow = null;
+    mainUnseen = false;
+    win.close();
+  }, 1000);
+}
 // What a link asks of a window being made, taken by its page before it paints anything (task 169): the window opens
 // on that note, loading, never on the page the device kept from last time first.
 ipcMain.handle("shell:take-launch", (e) => {
@@ -284,7 +366,7 @@ ipcMain.on("shell:page-ready", (e) => {
 // last one it had, slot: its place among them }
 const ownWindows = new Map();
 /** A window the owner works in is open: Boni does not start again by itself (`startUpdated`). */
-const windowsOpen = () => Boolean(mainWindow) || ownWindows.size > 0;
+const windowsOpen = () => (Boolean(mainWindow) && !mainUnseen) || ownWindows.size > 0;
 const ownStateFile = () => path.join(P.config, "own-window.json");
 const OWN_MIN = { width: 640, height: 400 };
 /** How far each new one is from the one before, so none hides another. */
@@ -305,8 +387,13 @@ function ownPlace(slot) {
 
 function openOwn(screenId) {
   if (quitting || sessionEnded || !settings.serverUrl || !settings.token) return;
-  for (const { win, shows } of ownWindows.values())
-    if (shows === screenId) {
+  for (const own of ownWindows.values())
+    if (own.shows === screenId) {
+      const { win } = own;
+      if (win.webContents.isCrashed()) {
+        own.launch = screenId;
+        win.webContents.reload();
+      }
       if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
@@ -340,6 +427,9 @@ function openOwn(screenId) {
   ownLists.set(id, own.unsent);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("did-finish-load", applyZoom);
+  mend(win, () => {
+    own.launch = own.last;
+  });
   win.once("ready-to-show", () => win.show());
   win.on("close", () => {
     const { width, height } = win.getNormalBounds();
@@ -363,12 +453,29 @@ function openOwn(screenId) {
   });
   win.loadFile(UI, { query: { window: "1" } });
 }
-/** Their pages are the account's, which is out: they go, once each has kept what was typed in it. */
-function closeOwn() {
-  const all = [...ownWindows.values()];
+/**
+ * An account is out: every window with something of it goes, once each has kept what was typed in it. Those of their own,
+ * the peek (unseen at once) and the widgets, the notices still on the screen and the attachments opened (task 280).
+ */
+function accountOut() {
+  const all = [...ownWindows.values()].map(({ win }) => win);
+  if (peekWindow && !peekWindow.isDestroyed()) {
+    peekWindow.hide();
+    all.push(peekWindow);
+    // Whoever signs in meanwhile gets another.
+    peekWindow = null;
+    peekReady = null;
+  }
   setTimeout(() => {
-    for (const { win } of all) if (!win.isDestroyed()) win.close();
+    for (const win of all) if (!win.isDestroyed()) win.close();
   }, 1500);
+  widgetList = [];
+  reconcileWidgets();
+  for (const n of notifications) n.close();
+  notifications.clear();
+  dropFiles();
+  // The images kept for this session go with it (the server lets the device keep them, problem 165).
+  void session.defaultSession.clearCache();
 }
 ipcMain.on("shell:open-window", (_e, screenId) => {
   const ok = windowScreen(screenId);
@@ -423,9 +530,17 @@ function makePeek() {
   });
   peekWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   peekWindow.webContents.on("did-finish-load", applyZoom);
+  const made = peekWindow;
   peekWindow.on("closed", () => {
+    if (peekWindow !== made) return;
     peekWindow = null;
     peekReady = null;
+  });
+  // Its page ended by itself: another is made when it is asked for (it has no button to close a dead one).
+  peekWindow.webContents.on("render-process-gone", (_e, { reason }) => {
+    if (reason === "clean-exit") return;
+    log(`the peek's page ended by itself: ${reason}`);
+    setImmediate(() => !made.isDestroyed() && made.destroy());
   });
   // Ready when its page listens (it says so after starting), not when it has loaded: an event sent before
   // would be lost.
@@ -512,6 +627,7 @@ function createWidgetWindow(widget, place) {
     webPreferences: { ...WEB, backgroundThrottling: true },
   });
   win.loadFile(UI, widgetUrl(widget));
+  mend(win);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.once("ready-to-show", () => {
     win.setVisibleOnAllWorkspaces(true);
@@ -586,6 +702,7 @@ function tick() {
   for (const { win } of ownWindows.values())
     if (!win.isDestroyed() && win.webContents !== target)
       win.webContents.send("boni:event", { type: "tick", minute, queue: false });
+  sendWaiting();
   minute++;
 }
 
@@ -807,7 +924,7 @@ ipcMain.handle("account:login", async (_e, form) => {
   if (r.status !== 200 || typeof r.json?.token !== "string") return { ok: false, code: "server" };
   const old = settings.token && !settings.user ? settings.token : null;
   // Another account, after the session of the one before was over.
-  if (settings.user && settings.user !== r.json.user) closeOwn();
+  if (settings.user && settings.user !== r.json.user) accountOut();
   settings = {
     ...settings,
     serverUrl: url,
@@ -828,21 +945,20 @@ ipcMain.handle("account:login", async (_e, form) => {
 });
 
 ipcMain.handle("account:logout", async () => {
-  if (settings.token && settings.user && settings.serverUrl) {
-    try {
-      await postJson(new URL("api/v1/logout", `${settings.serverUrl}/`).href, {}, settings.token);
-    } catch {
-      // offline: the session ends by itself after 90 idle days
-    }
-  }
-  // The images kept for this session go with it (the server lets the device keep them, problem 165).
-  void session.defaultSession.clearCache();
+  // Told to the server, not waited for: one that does not answer held everything of the account on the screen.
+  // Offline, the session ends by itself after 90 idle days.
+  if (settings.token && settings.user && settings.serverUrl)
+    void postJson(
+      new URL("api/v1/logout", `${settings.serverUrl}/`).href,
+      {},
+      settings.token,
+    ).catch(() => undefined);
   settings = { ...settings, token: "", user: "" };
   save();
   live.stop();
   notices.stop();
   broadcast({ type: "settings", settings: clientSettings() });
-  closeOwn();
+  accountOut();
   return clientSettings();
 });
 
@@ -899,16 +1015,23 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
 
 // ---------- attachments (a row's file), opened with the system's app ----------
 let filesDir = null;
+function dropFiles() {
+  if (filesDir) fs.rmSync(filesDir, { recursive: true, force: true });
+  filesDir = null;
+}
 ipcMain.handle("file:open", async (_e, sha, name) => {
   if (!F.isSha(sha)) return "error";
-  if (!settings.serverUrl || !settings.token) return "error";
+  const { token } = settings;
+  if (!settings.serverUrl || !token) return "error";
   try {
     const r = await net.fetch(new URL(`api/data/files/${sha}`, `${settings.serverUrl}/`).href, {
-      headers: { Authorization: `Bearer ${settings.token}`, "X-Boni-Client": "boni-desktop" },
+      headers: { Authorization: `Bearer ${token}`, "X-Boni-Client": "boni-desktop" },
       signal: AbortSignal.timeout(120_000),
     });
     if (!r.ok) return "error";
     const data = Buffer.from(await r.arrayBuffer());
+    // Its account is out since it was asked for.
+    if (settings.token !== token) return "error";
     filesDir ??= fs.mkdtempSync(path.join(os.tmpdir(), "boni-files-"));
     fs.chmodSync(filesDir, 0o700);
     const dir = fs.mkdtempSync(path.join(filesDir, "f-"));
@@ -1035,7 +1158,8 @@ ipcMain.handle("apps:update", async (_e, wanted) => {
 function startUpdated() {
   if (updates.state().phase !== "restart" || quitting) return;
   const own = [...ownWindows.values()].map(({ last }) => `--window=${last}`);
-  app.relaunch({ args: [...(mainWindow ? [] : ["--background"]), ...own] });
+  const seen = mainWindow && !mainUnseen;
+  app.relaunch({ args: [...(seen ? [] : ["--background"]), ...own] });
   app.quit();
 }
 /** Boni Calendar is running: Chromium's lock of its one instance, a link named «computer-pid». */
@@ -1242,7 +1366,7 @@ if (!process.env.BONI_SCREENSHOT && !app.requestSingleInstanceLock()) {
     settled = true;
     e.preventDefault();
     void unsent.settle().then(() => {
-      if (filesDir) fs.rmSync(filesDir, { recursive: true, force: true });
+      dropFiles();
       app.exit(0);
     });
   });

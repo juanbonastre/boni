@@ -832,7 +832,7 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
     expect(words.replies.at(-1)?.component).toBe("asked");
   });
 
-  it("A-61 · over HTTP: a server started since shows the question and goes on with its answer, with no more than the device that gives it may do", async () => {
+  it("A-62 · over HTTP: a server started since shows the question and goes on with its answer, with no more than the device that gives it may do", async () => {
     const token = await login(base, "elena");
     const made = (await (await post(base, token, "/api/agent/conversations")).json()) as {
       conversation: { id: string };

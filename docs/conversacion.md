@@ -467,7 +467,7 @@ servidor la respuesta tenía que ser buena, con más texto y gráficas, y los pa
   comprobarlo (arriba, `history-only-turn`). Gasto, 1,40 $ de un tope de 2 €. Las pruebas del CI siguen siendo de
   escenario, con un planificador de guion.
 
-**Hecho, la tarea 276 (2026-12-24): lo que espera en una conversación sobrevive a un reinicio (A-61).**
+**Hecho, la tarea 276 (2026-12-24): lo que espera en una conversación sobrevive a un reinicio (A-62).**
 - **Qué se guarda.** Un turno que espera una pregunta o una confirmación se guarda entero en el registro del agente
   (`waiting_runs`, donde ya esperaban las preguntas de segundo plano): lo que leyó con sus etiquetas, por dónde iba en
   cualquiera de los dos motores y su tarjeta. Un servidor que arranca después la encuentra y el turno sigue. Se quita al

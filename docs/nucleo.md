@@ -714,7 +714,7 @@ PR del servidor de la fase (S1).
   la dirección del contacto, no "el contacto Ana". Si algo cambia entre que el dueño confirma y se ejecuta, por ejemplo
   porque otra escritura cambió el correo de Ana, se pide otra vez, o el turno acaba diciéndolo si
   ya no puede hacerse con lo que leyó. Caduca a los cinco minutos y sirve una sola vez: un «Sí» a una caducada no hace nada y
-  la saca de nuevo, también después de reiniciar el servidor (A-61).
+  la saca de nuevo, también después de reiniciar el servidor (A-62).
 - **Contra el engaño visual:**
   - se ven la dirección completa y su nombre visible por separado, y los dominios internacionales en punycode;
   - se marcan los caracteres invisibles y los de cambio de dirección del texto (RTL), y los homógrafos de un contacto
