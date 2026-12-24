@@ -1,12 +1,14 @@
 import { parseRule } from "./codec.ts";
-import type { CalEvent, When } from "./model.ts";
+import type { CalEvent, Recurrence, When } from "./model.ts";
 import { plainText } from "./plainText.ts";
-import { type CivilDay, daysFromCivil, fromLocal, MS_DAY, toLocal } from "./time.ts";
+import { shiftRule } from "./rule.ts";
+import { whenStartDay } from "./shift.ts";
+import { type CivilDay, civilFromDays, daysFromCivil, fromLocal, MS_DAY, toLocal } from "./time.ts";
 
 /**
  * Reads an iCalendar feed (RFC 5545, as Google Calendar and others publish it at an "iCal address")
  * into read-only calendar events. Supported: VEVENT with DTSTART / DTEND or DURATION (date, local time
- * with TZID, floating or UTC), SUMMARY, LOCATION, DESCRIPTION, RRULE (the subset `parseRule` knows),
+ * with TZID, floating or UTC), SUMMARY, LOCATION, DESCRIPTION, RRULE (the subset `ruleOf` follows),
  * EXDATE, RECURRENCE-ID (a changed occurrence becomes its own event) and STATUS:CANCELLED. A rule
  * outside the subset (e.g. "the second Tuesday") keeps only its first occurrence and is counted in
  * `unsupported`, so nothing is silently wrong. A feed comes from outside: reading one takes time and memory in
@@ -132,6 +134,72 @@ function stampDay(s: Stamp, tz: string): CivilDay {
   return s.kind === "date" ? s.day : toLocal(s.ms, tz).day;
 }
 
+/**
+ * A feed's rule as one `expandAll` repeats, or null when it cannot: a part left aside («the last weekday», «the 1st and
+ * the 15th») would put the event on days that are not its own, so a rule is taken only when every part is followed.
+ */
+function ruleOf(value: string, when: When, tz: string, utc: boolean): Recurrence | null {
+  const rule = parseRule(value);
+  if (!rule) return null;
+  const parts = new Map(
+    value.split(";").map((p) => {
+      const [name = "", v = ""] = p.split("=");
+      return [name.trim().toUpperCase(), v.trim()] as const;
+    }),
+  );
+  // Its parts are by the clock its start is written in: UTC's, where the event's own may be on another day.
+  const inTz = (zone: string) =>
+    when.kind === "timed" ? toLocal(when.start, zone) : { day: when.startDay, minute: undefined };
+  const start = inTz(utc ? "UTC" : tz);
+  const own = inTz(tz);
+  const { m, d } = civilFromDays(start.day);
+  // Said again as the event's own start says it («BYMONTH=10» of one that begins in October), a part adds nothing.
+  const says = (name: string, n: number | undefined) =>
+    !parts.has(name) ||
+    (n !== undefined && parts.get(name) !== "" && Number(parts.get(name)) === n);
+  const minute = start.minute;
+  if (
+    ["BYSETPOS", "BYYEARDAY", "BYWEEKNO", "BYSECOND"].some(
+      (p) => parts.has(p) && Number(parts.get(p)) !== 0,
+    )
+  )
+    return null;
+  if (
+    !says("BYHOUR", minute && Math.floor(minute / 60)) ||
+    !says("BYMINUTE", minute && minute % 60)
+  )
+    return null;
+  if (!says("BYMONTH", rule.freq === "yearly" ? m : undefined)) return null;
+  // The last day of each month is what the 31st becomes in the shorter ones.
+  const last = rule.freq === "monthly" && d === 31 && own.day === start.day;
+  const lastSaid = parts.get("BYMONTHDAY") === "-1";
+  if (
+    !says("BYMONTHDAY", rule.freq === "monthly" || rule.freq === "yearly" ? d : undefined) &&
+    !(last && lastSaid)
+  )
+    return null;
+  if (rule.freq === "yearly" && parts.has("BYMONTHDAY") && !parts.has("BYMONTH")) return null;
+  if (rule.byWeekday && rule.freq !== "weekly") {
+    // Every day of those weekdays is the weekly rule; «the Tuesdays of the month» is not one of ours.
+    if (rule.freq !== "daily" || rule.interval !== 1) return null;
+    rule.freq = "weekly";
+  }
+  // Told by a day the shorter months lack, those have none.
+  if (d > 28 && (rule.freq === "monthly" || rule.freq === "yearly") && !(last && lastSaid))
+    rule.skips = true;
+  const turned = own.day - start.day;
+  const out = shiftRule(rule, turned, turned);
+  // An end at an instant is the last day whose occurrence has begun by then, by the event's clock and not by UTC's.
+  const until = parts.get("UNTIL") ?? "";
+  if (out.until != null && when.kind === "timed" && until.includes("T")) {
+    const s = parseStamp(until, {}, tz, new Map());
+    if (s?.kind !== "time") return null;
+    const end = toLocal(s.ms, tz);
+    out.until = end.minute < (own.minute ?? 0) ? end.day - 1 : end.day;
+  }
+  return out;
+}
+
 interface RawEvent {
   props: Prop[];
 }
@@ -219,6 +287,8 @@ export function parseIcal(
 
   /** Each series by its UID: where it is in `events`, and the days taken out of it. */
   const masters = new Map<string, { at: number; out: Set<CivilDay> }>();
+  /** Those shown once, by their UID: where each is in `events`, and its day. */
+  const once = new Map<string, { at: number; day: CivilDay }>();
   const overrides: { uid: string; day: CivilDay | null; ev: CalEvent | null }[] = [];
   const events: CalEvent[] = [];
   let unsupported = 0;
@@ -258,7 +328,7 @@ export function parseIcal(
     if (cancelled) continue;
     const rrule = get(e, "RRULE");
     if (rrule) {
-      const rule = parseRule(rrule.value);
+      const rule = ruleOf(rrule.value, when, tz, /Z\s*$/.test(get(e, "DTSTART")?.value ?? ""));
       if (rule) {
         const exdates: CivilDay[] = [];
         for (const ex of e.props.filter((p) => p.name === "EXDATE")) {
@@ -272,18 +342,22 @@ export function parseIcal(
         continue;
       }
       unsupported++;
+      once.set(uid, { at: events.length, day: whenStartDay(when) });
     }
     events.push(base);
   }
 
   // A changed or cancelled occurrence takes its day out of the series; a changed one shows on its own.
+  const gone = new Set<number>();
   for (const o of overrides) {
     const master = masters.get(o.uid);
     if (master && o.day !== null && !master.out.has(o.day)) {
       master.out.add(o.day);
       events[master.at]?.exdates?.push(o.day);
     }
+    const single = once.get(o.uid);
+    if (single && single.day === o.day) gone.add(single.at);
     if (o.ev) events.push(o.ev);
   }
-  return { name, events, unsupported };
+  return { name, events: gone.size ? events.filter((_, i) => !gone.has(i)) : events, unsupported };
 }

@@ -49,17 +49,24 @@ const dayText = (d: CivilDay) => {
 export async function todayOf(
   store: UserStore,
   calendar: Pick<CalendarSource, "snapshot">,
-  opts: { tz: string; now: number; device: string },
+  opts: {
+    tz: string;
+    now: number;
+    device: string;
+    /** The events at the time of the outside ones they are linked to (`ExternalItems.linked`). */
+    linked?: (own: CalEvent[]) => CalEvent[];
+  },
 ): Promise<{ day: string; items: TodayItem[]; total: number }> {
   const day = todayIn(opts.tz, opts.now);
   const snap = await calendar.snapshot();
   const model = makeModel(snap.collections, snap.views, { defaultTz: opts.tz });
-  const events: CalEvent[] = [];
+  const own: CalEvent[] = [];
   for (const row of snap.rows) {
     if (isProposalId(row.id)) continue;
     const ev = rowToEvent(model, row);
-    if (ev) events.push(ev);
+    if (ev) own.push(ev);
   }
+  const events = opts.linked?.(own) ?? own;
   const types = store.schema().types;
   const items: (TodayItem & { at: number })[] = [];
   for (const e of expandAll(events, ...daysAround(day, day))) {

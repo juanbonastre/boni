@@ -51,6 +51,8 @@ function* seriesDays(
   const { y, m, d } = civilFromDays(start);
   /** The step to begin at: the last one sure not to leave out a day from `from` on. */
   const skipTo = (steps: number) => (steps > 0 ? Math.min(Math.floor(steps), MAX_STEPS) : 0);
+  /** Those skipped are not among its times: with a number of them, all are walked. */
+  const counts = !!r.skips && r.count != null;
   let emitted = 0;
   const ok = (day: CivilDay) =>
     (r.until == null || day <= r.until) && (r.count == null || emitted < r.count);
@@ -81,20 +83,22 @@ function* seriesDays(
     }
   } else if (r.freq === "monthly") {
     const f = Number.isFinite(from) ? civilFromDays(from) : null;
-    emitted = f ? skipTo((f.y * 12 + f.m - (y * 12 + m)) / interval) : 0;
+    emitted = f && !counts ? skipTo((f.y * 12 + f.m - (y * 12 + m)) / interval) : 0;
     for (let k = emitted; k < MAX_STEPS; k++) {
       const total = y * 12 + (m - 1) + k * interval;
       const ny = Math.floor(total / 12);
       const nm = (total % 12) + 1;
+      if (r.skips && d > daysInMonth(ny, nm)) continue;
       const day = daysFromCivil(ny, nm, Math.min(d, daysInMonth(ny, nm)));
       if (!ok(day)) return;
       emitted++;
       yield day;
     }
   } else {
-    emitted = Number.isFinite(from) ? skipTo((civilFromDays(from).y - y) / interval) : 0;
+    emitted = Number.isFinite(from) && !counts ? skipTo((civilFromDays(from).y - y) / interval) : 0;
     for (let k = emitted; k < MAX_STEPS; k++) {
       const ny = y + k * interval;
+      if (r.skips && d > daysInMonth(ny, m)) continue;
       const day = daysFromCivil(ny, m, Math.min(d, daysInMonth(ny, m)));
       if (!ok(day)) return;
       emitted++;

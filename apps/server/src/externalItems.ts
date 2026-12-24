@@ -9,7 +9,10 @@ import {
   type CalEvent,
   civilFromDays,
   expandAll,
+  externalCalendarOf,
+  isExternalId,
   isoToDay,
+  linkExternals,
   parseIcal,
   toLocal,
 } from "@boni/calendar";
@@ -53,7 +56,7 @@ export function itemOn(
   calendar: string,
 ): ExternalItem | null {
   if (e.when.kind === "allday") {
-    if (day < e.when.startDay || day >= Math.max(e.when.endDay, e.when.startDay + 1)) return null;
+    if (day < e.when.startDay || day > e.when.endDay) return null;
     return { title: e.title, start: null, end: null, external: e.id, calendar };
   }
   const s = toLocal(e.when.start, tz);
@@ -103,6 +106,24 @@ export class ExternalItems {
     return out.sort(
       (a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.title.localeCompare(b.title),
     );
+  }
+
+  /**
+   * `own` (the user's events) at the time of the outside events they are linked to, as Boni Calendar shows them
+   * (`linkExternals`), without the outside events. With no link among them nothing is read.
+   */
+  linked(account: number, calendars: readonly ExternalRef[], own: CalEvent[]): CalEvent[] {
+    const wanted = new Set(own.map((e) => e.external && externalCalendarOf(e.external)));
+    const here = new Set<string>();
+    const outside: CalEvent[] = [];
+    for (const c of calendars) {
+      const events = wanted.has(c.id) ? this.eventsOf(account, c) : null;
+      if (!events) continue;
+      here.add(c.id);
+      for (const e of events) outside.push(e);
+    }
+    if (!here.size) return own;
+    return linkExternals([...own, ...outside], here).filter((e) => !isExternalId(e.id));
   }
 
   /** The calendar's events from the copy the server has; none yet: asked for now, for the next time. */
