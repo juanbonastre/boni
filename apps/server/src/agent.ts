@@ -46,6 +46,16 @@ import {
   isAutomationProposal,
   saveTurnAsAutomation,
 } from "./automations/assistant.ts";
+import {
+  askedRun,
+  mayAnswerHere,
+  ranBy,
+  startedInTheWay,
+  startedUndoable,
+  turnAskAnswered,
+  turnAutomations,
+  undoStarted,
+} from "./automations/assistantRuns.ts";
 import { refusalCode } from "./automations/boni.ts";
 import { sandboxBox } from "./automations/box.ts";
 import {
@@ -86,6 +96,7 @@ import {
   onPeople,
 } from "./automations/waits.ts";
 import { pressButton } from "./buttons.ts";
+import { type ClashesService, offerClashes, onClash, TAKE_OTHER } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
 import { setProtection } from "./data.ts";
 import { ensurePresets, installed, setEnabled } from "./extensions.ts";
@@ -394,6 +405,8 @@ export class AgentHost {
         this.runTold(account, s as UserStore, e);
         if (e.waited) this.mails?.answered(account, e.run);
       });
+      // A value that did not stay (DT-16) waits in the Bandeja: its devices ask for it again.
+      onClash(s, () => this.emit(account, "proposals", {}));
       // A run's «Avisar» goes where its «Dónde» says, among his own devices (AU-201): the app's stream (the desktop
       // app and any app open), the phone, or both; a «Preguntar» refreshes the Bandeja (AU-203; automations/waits.ts).
       onPeople(s, (e) => {
@@ -512,6 +525,12 @@ export class AgentHost {
           if ("refused" in r) return { run: null, status: "refused", error: r.refused };
           return { run: r.run.id, status: r.run.state, error: null };
         },
+        // Those of his automations that let the assistant, when he asks for one (AU-142).
+        automations: turnAutomations({
+          store: () => this.store(account),
+          zone: this.tz,
+          box: () => this.turnBox,
+        }),
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
         functions: () => ({
           store: () => this.store(account),
@@ -546,6 +565,7 @@ export class AgentHost {
         // To this account's devices only: the recipient is the code's (7.9).
         notify: (text, l) => this.notify(account, text, l.integrity),
         onRequest: () => this.emit(account, "requests", {}),
+        clashed: (id, clashes, meta) => offerClashes(this.store(account), id, clashes, meta),
         // The services an action's area needs (F10): the pages' and the data's writer, with the run it belongs to
         // (its Undo); the flows' and the Bandeja's code, as their routes run it.
         services: (name, run) => this.service(account, name, run),
@@ -645,6 +665,16 @@ export class AgentHost {
     // Accepting a run's proposal (AU-193): it saves with that run's id, in the account's zone.
     if (name === "automation-runs")
       return { store, zone: this.tz, device: run.device ?? null } satisfies RunsService;
+    if (name === "clashes")
+      return {
+        store,
+        meta: {
+          actor: "agent",
+          run: run.run,
+          ...(run.device ? { device: run.device } : {}),
+          ...(run.action !== undefined ? { action: run.action } : {}),
+        },
+      } satisfies ClashesService;
     if (name === "turns") {
       // A turn of this run's own conversation only, in the owner's own turn (the policy asked him on a card, P21).
       const conversation = run.conversation;
@@ -694,9 +724,13 @@ export class AgentHost {
     } satisfies FlowsService;
   }
 
-  /** Whether a run changed something beside the log (a flow, a setting) that its Undo has not taken back yet. */
+  /**
+   * Whether a run changed something beside the log (a flow, a setting), or an automation it ran did (AU-142), that its
+   * Undo has not taken back yet.
+   */
   keptUndoable(account: number, run: string): boolean {
-    return undoable(this.store(account), run);
+    const store = this.store(account);
+    return undoable(store, run) || startedUndoable(store, run);
   }
 
   /**
@@ -752,11 +786,17 @@ export class AgentHost {
     // Corrected already (on another device): its words ran once; a second correction would run them again.
     if (old.corrected) return "corrected";
     if (this.keptInTheWay(account, run)) return "cannot-undo";
-    const back = this.agent(account).correct(run, by);
+    // What the automations it ran saved goes first and with it, all or nothing (AU-142); a plan never takes one back.
+    if (by !== undefined && startedInTheWay(store, run)) return "cannot-undo";
+    const agent = this.agent(account);
+    if (agent.busy(run)) return "busy";
+    const ran = by === undefined ? undoStarted(store, run, device) : 0;
+    if (typeof ran === "string") return ran;
+    const back = agent.correct(run, by);
     if (typeof back === "string") return back;
     const kept = this.undoKept(account, run, by);
     markCorrected(store, old.id, device, by);
-    return back + kept;
+    return ran + back + kept;
   }
 
   /**
@@ -1082,14 +1122,16 @@ export async function serveAgent(
 /**
  * The routes of the Bandeja served with the models off (F15 S2, decided overnight for the owner to confirm): a run of an
  * automation puts its proposal (`automations.accept_run`) and its «Preguntar» there by code, so they are listed,
- * accepted, rejected and answered with no model. Only those two kinds: a proposal a model wrote, or a question of
- * the agent's, still answers `agent-off`; accepting still passes through the policy and needs a personal device, and
- * so does answering. Beside them, only what starts an automation from a page (task 252). Nothing else of /api/agent opens.
+ * accepted, rejected and answered with no model. So is a value that did not stay (clashes.ts), which its «Deshacer»
+ * also takes back. Only those kinds: a proposal a model wrote, or a question of the agent's, still answers
+ * `agent-off`; accepting still passes through the policy and needs a personal device, and so does answering. Beside
+ * them, only what starts an automation from a page (task 252). Nothing else of /api/agent opens.
  */
 const OFF_ROUTES = new Set([
   "GET /api/agent/proposals",
   "POST /api/agent/proposals/:id/accept",
   "POST /api/agent/proposals/:id/reject",
+  "POST /api/agent/proposals/:id/restore",
   "GET /api/agent/requests",
   "POST /api/agent/requests/:id/answer",
   "POST /api/agent/requests/:id/dismiss",
@@ -1098,8 +1140,9 @@ const OFF_ROUTES = new Set([
   "POST /api/agent/press",
 ]);
 
-/** Whether a proposal is a run's of an automation, made by code (`OFF_ROUTES`): never one a model wrote. */
-const isRunProposal = (p: { tool: string } | null): boolean => p?.tool === ACCEPT_RUN;
+/** Whether code made a proposal, an automation's run or a clash (clashes.ts), and never a model (`OFF_ROUTES`). */
+const isRunProposal = (p: { tool: string } | null): boolean =>
+  p?.tool === ACCEPT_RUN || p?.tool === TAKE_OTHER;
 
 /** The flow routes that write a flow of the old engine: refused on a converted one (F16 S1, AU-228). */
 const FLOW_WRITES = new Set([
@@ -1394,7 +1437,11 @@ async function serveConversations(
       if (!c) return send(res, 404, { error: "not-found" });
       return send(res, 200, {
         conversation: c,
-        turns: turnViews(store, id, (run) => host.keptUndoable(who.account, run)),
+        turns: mayAnswerHere(
+          store,
+          turnViews(store, id, (run) => host.keptUndoable(who.account, run)),
+          who.trust,
+        ),
       });
     }
     case "PUT /api/agent/conversations/:id": {
@@ -1506,7 +1553,10 @@ async function answerAgent(
   const told = (
     r: { run: string; proposals: string[]; changed?: boolean },
     from?: RunMark,
-  ): object => withTouched(host.store(who.account), after(r), from);
+  ): object => {
+    const store = host.store(who.account);
+    return withTouched(store, after(r), from, ranBy(store, r.run));
+  };
   /** What Boni learns of his answer to a run's proposal (automations/learning.ts): his hand, by his device's trust. */
   const learned = (proposal: string) => {
     if (!host.hasData) return;
@@ -1590,6 +1640,9 @@ async function answerAgent(
       let corrects: string | undefined;
       if (b.corrects !== undefined) {
         const run = str(b.corrects, 80);
+        // What an automation did is undone from a personal device alone (AU-18), with its turn too.
+        if (run && who.trust !== "personal" && startedInTheWay(store, run))
+          return send(res, 409, { error: "cannot-undo" });
         const back = run ? host.correctTurn(who.account, c.id, run, who.device) : "not-found";
         if (back === "not-found") return send(res, 404, { error: "not-found" });
         if (typeof back === "string") return send(res, 409, { error: back });
@@ -1613,7 +1666,7 @@ async function answerAgent(
     case "POST /api/agent/answer": {
       const b = await bodyOf(req);
       const run = str(b.run, 80);
-      const ask = str(b.ask, 80);
+      const ask = str(b.ask, 200);
       if (!run || !ask) return bad();
       // A question of a page chat's run (AU-222): answered through the run, as the Bandeja answers it; the chat's turn
       // then says how the run stands.
@@ -1623,6 +1676,17 @@ async function answerAgent(
         const turn = turnByRun(store, run);
         if (!turn) return send(res, 404, { error: "not-found" });
         const r = await chatAskAnswered(store, turn.conversation, run, ask, b, {
+          device: who.device,
+          now: Date.now(),
+          trust: who.trust,
+          zone: host.tz,
+        });
+        return "result" in r ? send(res, 200, told(r.result, from)) : send(res, r.status, r.body);
+      }
+      // A question of an automation this turn ran (AU-142): the same, and the turn is the assistant's.
+      const on = askedRun(ask);
+      if (on) {
+        const r = await turnAskAnswered(store, run, on, b, {
           device: who.device,
           now: Date.now(),
           trust: who.trust,
@@ -1927,6 +1991,8 @@ async function answerAgent(
       return send(res, 200, {});
     case "POST /api/agent/proposals/:id/restore": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (off && host.store(who.account).journal.proposal(params.id ?? "")?.tool !== TAKE_OTHER)
+        return send(res, 503, { error: "agent-off" });
       const b = ((await bodyOf(req)) ?? {}) as { run?: unknown };
       const r = agent.restoreProposal(
         params.id ?? "",
@@ -2046,10 +2112,17 @@ async function answerAgent(
       // the owner's in the way stops both.
       const run = params.id ?? "";
       const store = host.store(who.account);
+      if (who.trust !== "personal" && startedInTheWay(store, run))
+        return send(res, 403, { error: "personal-device-only" });
       try {
-        const undone = store.runUndoable(run) ? agent.undoRun(run).length : 0;
+        const started = startedInTheWay(store, run);
+        // With what the automations it ran saved, first and together (AU-142).
+        const ran = undoStarted(store, run, who.device);
+        if (typeof ran === "string") return send(res, 409, { error: "cannot-undo" });
+        const undone = ran + (store.runUndoable(run) ? agent.undoRun(run).length : 0);
         const flows = host.undoKept(who.account, run);
-        return undone + flows
+        // A question or a proposal of its automation taken back counts as done, with nothing saved.
+        return undone + flows || started
           ? send(res, 200, { undone: undone + flows })
           : send(res, 409, { error: "cannot-undo" });
       } catch {

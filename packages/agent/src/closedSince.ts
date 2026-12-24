@@ -75,18 +75,26 @@ export function closedSinceRead(store: UserStore, run: string, vals: readonly Va
  * The last `n` turns of a conversation for a model (`history`), with what the owner closed to them since marked so. A
  * value read from a record goes by that record. One made in the turn from several (a sum, a joined text), and the words a
  * model wrote, say no record: they go by what the turn, or its models, saw then (the audit) and by the collections its
- * plan names, so a turn that answers from an earlier one's answer is closed with it.
+ * plan names, so a turn that answers from an earlier one's answer is closed with it. `ranClosed`: whether what a turn's
+ * run started (an automation, AU-142) read something closed since: nothing here says which of its answers that was.
  */
-export function historyNow(store: UserStore, id: string, n = 10): HistoryTurn[] {
+export function historyNow(
+  store: UserStore,
+  id: string,
+  n = 10,
+  ranClosed?: (run: string) => boolean,
+): HistoryTurn[] {
   const turns = history(store, id, n);
   const closed = closedNow(store);
   if (!closed.some) return turns;
   // A total closed since was in the history the turns after it were planned with, and nothing says who used it.
   let told = false;
   return turns.map((t) => {
-    const saw = t.run
-      ? sawClosed(store, t.run, closed)
-      : { any: false, model: false, unsaid: false };
+    const saw = !t.run
+      ? { any: false, model: false, unsaid: false }
+      : ranClosed?.(t.run)
+        ? { any: true, model: true, unsaid: true }
+        : sawClosed(store, t.run, closed);
     told ||= saw.unsaid;
     const isClosed = (v: Extract<Val, { t: "v" }>) => {
       const from = [...(v.from ? [v.from] : []), ...(v.refs ?? [])].map((f) => f.e);

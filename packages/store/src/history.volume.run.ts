@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { label, type TypeDef } from "@boni/entities";
+import { checkpointOnce } from "./checkpoint.ts";
 import { compactStore } from "./files.ts";
 import { BODY, type OpMeta, openUserStore, type UserStore } from "./store.ts";
 
@@ -53,7 +54,10 @@ const text = (bytes: number) => {
   return lines;
 };
 const w = (value: string, l = OWN) => ({ value, label: l });
-const open = (o: { history?: "ops" } = {}) => openUserStore(path, { cacheBytes, ...o });
+const open = (o: { history?: "ops"; autoCheckpoint?: false } = {}) =>
+  openUserStore(path, { cacheBytes, ...o });
+/** Steps between two checkpoints of the move: the server's worker makes them apart from its steps (checkpoint.ts). */
+const CHECKPOINT_EVERY = 25;
 /** The middle of five times of a reading, in ms. */
 const timed = (f: () => unknown) =>
   [0, 1, 2, 3, 4]
@@ -150,8 +154,10 @@ if (cmd === "seed") {
   s.close();
 } else if (cmd === "move") {
   // Steps 2 and 3 of the move, or its emptying (step 5); with a count, killed after that many steps (a cut).
+  // As the server opens it: a commit that pays the automatic checkpoint waits for the disk, which is no step's time.
   const cut = Number(arg);
-  const s = open();
+  const s = open({ autoCheckpoint: false });
+  const aside = new DatabaseSync(path);
   if (s.history.phase() === "both") s.history.beginEmptying();
   else s.history.begin();
   out.from = s.history.status();
@@ -165,6 +171,7 @@ if (cmd === "seed") {
     const p = s.history.step();
     longest = Math.max(longest, t() - t1);
     steps++;
+    if (steps % CHECKPOINT_EVERY === 0) checkpointOnce(path, aside);
     if (p.phase !== phase) {
       ms[phase] = Math.round(t() - t0);
       phase = p.phase;
@@ -178,6 +185,7 @@ if (cmd === "seed") {
     process.kill(process.pid, "SIGKILL");
   }
   Object.assign(out, { ms, steps, longestMs: Math.round(longest), to: s.history.status() });
+  aside.close();
   s.close();
   out.size = size();
 } else if (cmd === "compact") {

@@ -277,7 +277,7 @@ export interface AutomationRunsJournal {
   setAutomationRunNotice(id: string, notice: string): void;
   /**
    * The run before this one (by `at` and id) that marks the streak of failures (AU-102): a real one that ended `done`,
-   * or one that started alone (`schedule`, not a retry) and ended failed, interrupted or missed. A failure by hand or
+   * or one that started alone (`schedule`, `failure`, `change` or `upload`, not a retry) and ended failed, interrupted or missed. A failure by hand or
    * a retry's is seen on its screen and marks nothing. Null when there is none. `without`: nor does one that ended by
    * this code of a «Preguntar».
    */
@@ -367,9 +367,12 @@ export interface AutomationRunsJournal {
   ): unknown[];
   /**
    * At start-up (AU-190): every run still queued or running is closed as `interrupted`, at `now`, keeping the step
-   * it was in. Gives their ids. Nothing is run again.
+   * it was in. Gives their ids. Nothing is run again. One still queued that a start of `waiting` asked for (what a
+   * change starts, AU-113) had done nothing yet: it stays, to be put in its turn again (`queuedAutomationRuns`).
    */
-  interruptAutomationRuns(now: number): string[];
+  interruptAutomationRuns(now: number, waiting?: readonly string[]): string[];
+  /** The runs still queued, in the order they were asked. */
+  queuedAutomationRuns(): AutomationRunRow[];
   setAutomationRunUndone(id: string, at: number): void;
   /** Removes a run that never started, with what it kept: the route refused it before its first step. */
   dropAutomationRun(id: string): void;
@@ -627,7 +630,7 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
         .prepare(
           `SELECT state, version, notice FROM automation_runs
            WHERE automation = ? AND (at < ? OR (at = ? AND rowid < ?)) AND test = 0
-             AND (state = 'done' OR (started_by IN ('schedule', 'failure') AND retry_of IS NULL
+             AND (state = 'done' OR (started_by IN ('schedule', 'failure', 'change', 'upload') AND retry_of IS NULL
                                       AND state IN ('failed', 'interrupted', 'missed')
                                       ${without ? `AND ${PEOPLE_CODE} IS NOT ?` : ""}))
            ORDER BY at DESC, id DESC LIMIT 1`,
@@ -824,6 +827,15 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
           )
           .all(automation) as Record<string, unknown>[]
       ).map(runOf),
+    queuedAutomationRuns: () =>
+      (
+        db
+          .prepare(
+            `SELECT * FROM automation_runs WHERE state IN ('queued', 'running') AND state = 'queued'
+             ORDER BY at, rowid`,
+          )
+          .all() as Record<string, unknown>[]
+      ).map(runOf),
     openAutomationRun: (automation) => {
       const r = db
         .prepare(
@@ -887,16 +899,17 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
       ).map((r) => ({ step: r.step as string, n: Number(r.n), record: r.record as string })),
     automationRunRows: (run, step, output, offset, limit) =>
       readChunks(db, "automation_run_rows", "run", { owner: run, step, output, offset, limit }),
-    interruptAutomationRuns: (now) =>
+    interruptAutomationRuns: (now, waiting = []) =>
       atomic(() =>
         (
           db
             .prepare(
               `UPDATE automation_runs SET state = 'interrupted', ended = ?,
                  ms = CASE WHEN started IS NULL THEN NULL ELSE ? - started END
-               WHERE state IN ('queued', 'running') RETURNING id`,
+               WHERE state = 'running' OR (state = 'queued'
+                 AND started_by NOT IN (SELECT value FROM json_each(?))) RETURNING id`,
             )
-            .all(now, now) as { id: string }[]
+            .all(now, now, JSON.stringify(waiting)) as { id: string }[]
         ).map((r) => {
           // One cut while it went on after a wait: what it kept to go on goes with it (nothing runs again).
           db.prepare("DELETE FROM automation_run_waits WHERE run = ?").run(r.id);

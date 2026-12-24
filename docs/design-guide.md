@@ -904,6 +904,22 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Esperando · hasta …», «Esperando a otra automatización». Its bar has «Cancelar la espera», beside «Deshacer lo que
   hizo» when it saved something: that stays, to be undone or not; its notice is «Espera cancelada», or «Ya no esperaba» when
   it went on meanwhile (tasks 261 and 263). A server from before offers none of these steps.
+- **An automation the assistant runs** (task 88, F18, AU-142, D-89; `components/Chat.tsx`). «La pueden iniciar» has «El
+  asistente» as its third box. Its card in the conversation is the confirmation of always: «¿Ejecutar automatización?», the
+  first row «Automatización» with its name alone (never its id), then each field by its own name, a row by its title. The
+  automation's question is a card of the turn with only its own answers (no «Otra…»), and its answer is the turn's. A turn
+  that waits for an hour or for another automation says «En espera: la respuesta saldrá aquí.» and is read again by itself
+  (each minute, and as the run ends in the desktop app). One that ends with nothing to show says «Hecho.», muted: a turn is
+  never empty. Why one was not run is a sentence that says what to do («marca «El asistente» en «La pueden iniciar»…»),
+  never a code. In «Ejecuciones» its third line says «La ejecutó el asistente».
+- **Automations that a change starts** (task 88, F18, AU-113, AU-117, D-90; `components/AutomationStepView.tsx`,
+  `components/AutomationTest.tsx`). The trigger asks for its collection first, then when, and its conditions are the
+  table's filter («Solo estas filas») with fixed values only. What a field held before is dragged as «Importe (antes)»,
+  below the fields of now. ENTRADA has «Fila», a plain select of the collection's rows by their title, to try it with
+  one; with none chosen, the latest that would count. «Publicar» says in one muted line each automation that what this
+  one writes can start, and says it when it comes back to this one; it warns and never refuses. A run says what happened
+  on its third line («Fila nueva en Compras») and its bar has «Ver la fila»; rows left out by a flood are one line that
+  says how many, never one each.
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
   «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con
@@ -2181,6 +2197,13 @@ AU-222). Who answers it or puts it away is what the server
   «Sí», «No» and «Cambiarlo…» as the card has. «Cambiarlo…» turns it into a box with «Guardar» and «Cancelar»
   (Ctrl+Enter saves, `Esc` only leaves the box). Every change says so in a toast with «Deshacer», which is Ctrl+Z too, and
   leaves the focus on that memory, or on the one beside it once it is taken out. `Esc` goes back to the conversation.
+- **Two values at once** (task 262, `ClashCard` in `InboxCards.tsx`; docs/datos.md DT-16). What an automation or an
+  assistant wrote in a field the owner changed at the same time: his stays and the other waits here, the same card as
+  every proposal, every value as plain text painted by code. «Dos valores a la vez» as its kind, the record's title (a
+  link to it when it is a record of a table), who wrote it and that his stayed, and per field its name with two boxes one under the other, «Lo
+  tuyo» and «Lo suyo», a long text scrolling in its box and an empty one saying «Vacío» in `--muted`. «Poner lo suyo»
+  (primary) writes it, «Dejar lo mío» takes the card away; both have «Deshacer» in their toast. Changed again since, the refusal
+  under it says so and the card stays.
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a
@@ -2907,6 +2930,12 @@ AU-222). Who answers it or puts it away is what the server
   colección · Libros») are said whole, open their own place, and are undone there, not here. A proposal accepted says by whom («Creó,
   aceptado por ti», «aceptado por Boni solo»); an action that failed says it in its row in `--bad`, with why in words
   («Planificó: falló, el modelo no respondió»), never a code, nor a record's id for a title («Un registro»).
+  At the right of the filters, «Deshacer lo que hizo…» (a ghost button with the undo icon) opens a dialog (docs/datos.md
+  DT-17): «Desde» (the last hour, today, yesterday, seven days, or another moment, which shows a date and time) and «Quién» (who did something since, named as in the table,
+  with how many changes), then what it would do in words («Se deshacen 12 cambios en 5 registros.») and, under «Esto se
+  queda como está, porque se cambió después:», each record and field with who changed it. «Deshacer todo» is the
+  primary button, off while it asks or when there is nothing; done, the dialog says the same in the past, with «Deshacer» beside
+  «Cerrar». More than fits at once, or no network, is said there, never in a toast.
   Boni's pause of an automation's cell and his answers to it («Quitó una pausa», «Rechazó una sugerencia» and their
   «Deshacer») say the cell: «Ordenar tareas · Analista · Tareas» (task 129).
   Fifty at a time, «Cargar más». A row opens its panel: who and when, «Lo que le llegó» (each record's

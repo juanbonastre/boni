@@ -24,6 +24,7 @@ import { boniWaiting } from "./automations/convert.ts";
 import { type PageButton, pageButtons } from "./automations/pages.ts";
 import { cancelWaits } from "./automations/runs.ts";
 import { PAGE_BY } from "./automations/service.ts";
+import { openToAssistant } from "./automations/starts.ts";
 import { DataError } from "./data.ts";
 import { createFlow, type Problem, renamable, renameFlow } from "./flows.ts";
 import { triggerId } from "./flowTriggers.ts";
@@ -75,6 +76,9 @@ const AUTOMATION_TRIGGERS: Readonly<Record<string, string>> = {
   schedule: "Programada",
   // F18 (AU-118).
   failure: "Falla una automatización",
+  // F18 (AU-113, AU-117).
+  change: "Cuando cambia una colección",
+  upload: "Al subir un archivo",
 };
 export const NO_TRIGGER = "—";
 /**
@@ -161,6 +165,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
   const counted = store.journal.automationRunCounts();
   const pressed = pageButtons(store);
   const called = callersOf(store);
+  const asked = openToAssistant(store);
   const autos: Entity[] = store.journal.automations().map((a, i) => {
     const runs = counted.get(a.id);
     return {
@@ -171,7 +176,10 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
         // AU-133: the button of the page that starts it, which says more than «Disparado por el usuario».
         [F.trigger]: triggerOption(
           (a.trigger === "manual" &&
-            (buttonWords(pressed.get(a.id)) ?? callerWords(called.get(a.id)))) ||
+            (buttonWords(pressed.get(a.id)) ??
+              callerWords(called.get(a.id)) ??
+              // AU-142: open to the assistant, when nothing else of his starts it.
+              (asked.has(a.id) ? BY_ASSISTANT : undefined))) ||
             automationTriggerWords(a.trigger, a.schedule),
         ),
         // AU-194: «Sin publicar» until its first version; then the switch says it.
@@ -245,6 +253,9 @@ function buttonWords(buttons: readonly PageButton[] | undefined): string | undef
       : `${first.event === "change" ? "Control" : "Botón"} «${first.button}» de ${page}`;
   return `${what}${more ? ` y ${more} más` : ""}`;
 }
+
+/** One the assistant may run (AU-142), as «La inician» of its first step says it. */
+const BY_ASSISTANT = "El asistente, cuando se lo pides";
 
 /** «La llama «Cerrar el mes»» (AU-116): the automations that call it, when no page starts it. */
 function callerWords(names: readonly string[] | undefined): string | undefined {

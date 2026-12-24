@@ -22,8 +22,10 @@ import {
   CREATE_CHOSEN,
   callKindOf,
   FAILURE_TYPE,
+  FROM_ASSISTANT,
   FROM_AUTOMATIONS,
   isBoniTrigger,
+  isChangeType,
   isExpr,
   isPeopleType,
   isReaderType,
@@ -164,9 +166,11 @@ import {
   StepInput,
   StepOutput,
   setTrial,
+  setTrialRow,
   TestStepButton,
   TrialFields,
   trialOf,
+  trialRowOf,
   usePhone,
   useStill,
   useTester,
@@ -488,12 +492,19 @@ function ManyControl({
   );
 }
 
-/** A closed list without one of its options, unless it is chosen. */
-const without = (param: ParamSpec, option: string, value: ParamValue | undefined): ParamSpec =>
-  param.control === "choice" &&
-  Array.isArray(param.options) &&
-  !(Array.isArray(value) && value.includes(option))
-    ? { ...param, options: param.options.filter((o) => o !== option) }
+/** A closed list without some of its options, but for those chosen. */
+const without = (
+  param: ParamSpec,
+  gone: readonly string[],
+  value: ParamValue | undefined,
+): ParamSpec =>
+  param.control === "choice" && Array.isArray(param.options)
+    ? {
+        ...param,
+        options: param.options.filter(
+          (o) => !gone.includes(o) || (Array.isArray(value) && value.includes(o)),
+        ),
+      }
     : param;
 
 /** Yes or no. */
@@ -541,7 +552,20 @@ function ListControl({ param, value, set, path, label }: ControlProps) {
   // A column with `when` is asked only while its row holds one of those values (a «Programada»'s day, AU-114).
   const shown = (r: Record<string, ParamValue>) =>
     columns.filter((c) => !c.when || c.when.in.includes(String(r[c.when.param])));
-  const line = (r: Record<string, ParamValue>) => entryWords(v.t, v.step, shown(r), r, v.places);
+  /** A field a row names, by its name: its head never says a key. */
+  const byName = (r: Record<string, ParamValue>) =>
+    Object.fromEntries(
+      Object.entries(r).map(([key, x]) => {
+        const c = columns.find((y) => y.key === key);
+        const field =
+          c?.control === "choice" && !Array.isArray(c.options)
+            ? v.fieldsFor(c).find((f) => f.key === x)?.name
+            : undefined;
+        return [key, field ?? x];
+      }),
+    );
+  const line = (r: Record<string, ParamValue>) =>
+    entryWords(v.t, v.step, shown(r), byName(r), v.places);
   const put = (i: number, key: string, x: ParamValue, typing?: string) =>
     set(
       rows.map((r, j) => (j === i ? { ...r, [key]: x } : r)),
@@ -682,7 +706,8 @@ function ConditionsControl({ param, value, set, path, label, marked }: ControlPr
       <FilterItemsEditor
         type={asType(fields)}
         items={items}
-        valueSlot={exprValue(path)}
+        // Nothing comes before a trigger, so its conditions have only fixed values (AU-113).
+        {...(isTrigger(v.step) ? {} : { valueSlot: exprValue(path) })}
         bad={(place) => v.lost.some((p) => p.param?.startsWith(`${path}.${place}.`))}
         onChange={(next) => set(next as unknown as ParamValue, v.typing(path, run.current))}
       />
@@ -1256,6 +1281,8 @@ export function AutomationStepView({
   const whole = useMemo(() => wholeDraft(state.draft, library), [state.draft, library]);
   const linked = useStore((s) => s.pageLinks !== null);
   const callable = useCallable();
+  // «El asistente» of «La pueden iniciar» (AU-142), with a server that lets it run one.
+  const assisted = useStore((s) => s.pageLinks?.knows.includes(FROM_ASSISTANT) === true);
   const places = usePlaces(state.draft);
   const pageFields = usePageFields(NO_FIELDS);
   /** Whether the step says who may start the automation (AU-131). */
@@ -1352,6 +1379,7 @@ export function AutomationStepView({
   ).join(" · ");
   const Icon = iconOf(step.type);
   const trigger = isTrigger(step);
+  const trialRow = trialRowOf(state.draft, step.id);
   const dropped = state.dropped?.step === step.id ? state.dropped.params : null;
   const changed = settingsChanged(step);
   const rowsSaid = labelsOf(step).filter((l) => l.changesRows);
@@ -1515,6 +1543,25 @@ export function AutomationStepView({
           <h4>{t("auto.view.testData")}</h4>
           {step.type === FAILURE_TYPE ? (
             <p className="muted small">{t("auto.failed.test")}</p>
+          ) : isChangeType(step.type) ? (
+            trialRow && (
+              <>
+                <TrialFields
+                  t={t}
+                  fields={[
+                    {
+                      key: "id",
+                      name: t("auto.changed.row"),
+                      type: "relation",
+                      relation: { target: trialRow.collection, many: false },
+                    },
+                  ]}
+                  values={trialOf(state, step.id)}
+                  set={(_, id) => apply(setTrialRow(step.id, trialRow.collection, id))}
+                />
+                <p className="muted small">{t("auto.changed.test")}</p>
+              </>
+            )
           ) : (
             <TrialFields
               t={t}
@@ -1793,10 +1840,18 @@ export function AutomationStepView({
                   />
                 ) : (
                   <Painted
-                    // «Otras automatizaciones» (AU-112) only with a server that has it: another would not publish it.
+                    // «Otras automatizaciones» (AU-112) and «El asistente» (AU-142) only with a server that has them:
+                    // another would not publish it.
                     param={
-                      param.key === START_FROM && !callable
-                        ? without(param, FROM_AUTOMATIONS, row.value)
+                      param.key === START_FROM
+                        ? without(
+                            param,
+                            [
+                              ...(callable ? [] : [FROM_AUTOMATIONS]),
+                              ...(assisted ? [] : [FROM_ASSISTANT]),
+                            ],
+                            row.value,
+                          )
                         : param
                     }
                     value={row.value}

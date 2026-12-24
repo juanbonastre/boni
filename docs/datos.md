@@ -1,7 +1,7 @@
 # Datos: cómo guarda Boni lo que sabe
 
-**Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros) y D2
-(historial); D3 a D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+**Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
+(historial) y D3 (varios escritores); D4 a D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
 medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
 guardar las observaciones»).
 
@@ -183,20 +183,24 @@ inventado de su tamaño, 238 MB quedan en 17,5 (§6.2, «Medido»).
 
 ### 4.4 Varios escritores: mezcla, Deshacer y «los cambios desde N»
 
-Hoy cada registro tiene una `version`, y una escritura que no parte de la última se rechaza entera (así lo hace el
-`edit` del MCP). Con hechos, la pregunta se hace campo a campo.
+Hasta la D3 una escritura que no partía de la última `version` del registro se rechazaba entera. Con hechos, la
+pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacerlo, en §6.3.
 
-- **DT-15** (D3, pendiente) · Toda escritura dice el número de orden que vio de ese registro. El servidor la mezcla
+- **DT-15** (D3, hecho) · Toda escritura dice el número de orden que vio de ese registro. El servidor la mezcla
   por campo: si desde entonces otro cambió campos distintos, entran las dos. El orden es el del servidor, nunca el
   reloj de un dispositivo.
-- **DT-16** (D3, pendiente) · Si chocan en el mismo campo una persona y un actor que no lo es, se queda lo de la
-  persona y lo otro va a la Bandeja como propuesta (decisión 5). Entre dos personas gana la última y la otra queda en
-  la historia. En un texto, dos empalmes que no se pisan entran los dos.
-- **DT-17** (D3, pendiente) · Se deshace una ejecución, lo que hizo un actor desde un momento, o un campo. Un campo
-  que después cambió otro no se pisa: se dice cuál y se salta.
-- **DT-18** (D3, pendiente) · «Los cambios desde N» es una sola lista, filtrada por lo que puede leer quien la pide.
-  De ella leen las apps (el aviso de cambios de hoy), el índice de búsqueda y lo derivado, los disparadores («Cuando
-  cambia una colección», F18 de `docs/automatizaciones.md`) y la copia.
+- **DT-16** (D3, hecho) · Si chocan en el mismo campo una persona y un actor que no lo es, se queda lo de la
+  persona y lo otro va a la Bandeja como propuesta (decisión 5), llegue quien llegue primero. Entre dos personas el
+  almacén guarda la última y la otra queda en la historia; las apps preguntan antes, como hasta ahora (§6.3). En un
+  texto, dos empalmes que no se pisan entran los dos.
+- **DT-17** (D3, hecho) · Se deshace una ejecución, lo que hizo un actor desde un momento, o un campo. Un campo
+  que después cambió otro no se pisa: se dice cuál y se salta. Una ejecución sigue siendo todo o nada (A-40), y un
+  campo se deshace con «Recuperar», en el historial de su fila.
+- **DT-18** (D3, hecho) · «Los cambios desde N» es una sola lista, el registro de operaciones por su número, filtrada
+  por lo que puede leer quien la pide. De ella leen las apps (el aviso de cambios), el calendario y los asistentes
+  conectados (`recent_changes` con `since`). El índice de búsqueda no la necesita: se escribe en la misma transacción
+  que el registro. Los disparadores («Cuando cambia una colección», AU-113) la leen desde la F18
+  (`packages/store/src/changes.ts`), y la copia del dispositivo (DT-34), cuando se construya, en D7.
 - **DT-34** (D7, pendiente) · Un dispositivo guarda una copia de las colecciones que se elijan, pide «los cambios
   desde N» y manda sus escrituras pendientes con el número que vio; lo que contesta el servidor manda, y lo pendiente
   se rehace encima. La cola de capturas de hoy es su primera forma. Observaciones y ficheros no van por ahí: se piden
@@ -386,7 +390,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 |---|---|---|---|
 | **D1** Ficheros | Los ficheros, fuera de la base de datos; la copia diaria, solo lo nuevo; los topes calculados | Su almacén pasa de 787 a unos 375 MB; «Mis datos» dice lo que pesan sus ficheros; la copia diaria y la exportación tardan menos; sus adjuntos abren como siempre | en main |
 | **D2** Historial | El historial como hechos, el texto como diferencias, la procedencia dentro | Su almacén queda en unos 120–150 MB; editar una nota larga ya no lo engorda; el historial de un registro dice qué campo cambió, quién y cuándo; Deshacer hace lo mismo que hoy | en main |
-| **D3** Varios escritores | Mezcla por campo, Deshacer por actor y por campo, «los cambios desde N», las lecturas largas fuera del hilo del servidor | Cambia el título de una tarea mientras una automatización le cambia la fecha: quedan los dos. «Deshacer lo que hizo este asistente desde ayer» | pendiente |
+| **D3** Varios escritores | Mezcla por campo, Deshacer por actor y por campo, «los cambios desde N», las lecturas largas fuera del hilo del servidor (estas, en la tarea 174) | Cambia el título de una tarea mientras una automatización le cambia la fecha: quedan los dos. «Deshacer lo que hizo este asistente desde ayer» | en main |
 | **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | pendiente |
 | **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | pendiente |
 | **D6** Espacios | Espacios con miembros; compartir una colección | Crea un espacio, entra una segunda cuenta y los dos editan la misma colección; lo demás suyo no lo ve la otra | pendiente |
@@ -543,6 +547,85 @@ con medio emoji, que ahora conserva su autor. De lo borrado para siempre no qued
 **Lo que falta**: medirlo con sus datos y en su servidor (§8), y comprobar allí que Deshacer una ejecución antigua hace lo
 mismo; la copia de los pasos 1 y 5 sigue siendo síncrona, como la
 de D1; y el espacio que ocupan los índices de `ops` no se ha tocado.
+
+### 6.3 D3: cómo se mezcla y cómo se deshace
+
+**Mezclar** (`packages/store/src/merge.ts`). `store.merge` recibe lo que se escribe y lo que quien escribe había leído:
+la versión del registro o el número de la última operación. Mira en los hechos quién cambió cada campo desde entonces:
+
+| Desde que leyó | Entra | Lo otro |
+|---|---|---|
+| Nadie tocó ese campo, o lo dejó igual | Lo que escribe | — |
+| Lo cambió una persona, y escribe quien no lo es | Lo de la persona | A la Bandeja |
+| Lo cambió quien no es persona, y escribe una persona | Lo de la persona | A la Bandeja, lo que había |
+| Lo cambiaron dos personas | Lo último | En la historia |
+| Lo cambiaron dos que no son personas | Nada: se rechaza entera | Quien escribe lo dice, o vuelve a leer |
+| Un texto (la nota o un campo de texto largo), en sitios distintos | Los dos cambios | — |
+| Un texto donde hay algo de una persona y algo de quien no lo es | Lo de quien escribe, si es persona | A la Bandeja, lo que había |
+| La fila en la papelera o movida; la columna, de otro tipo o sin una opción que tenía | Nada: se rechaza entera | Se dice |
+
+«Persona» es la mano de alguien en su dispositivo: no un asistente, una automatización, una conexión, una importación ni
+Boni. Lo aceptado en la Bandeja cuenta como de quien lo propuso, porque nadie lo escribió a mano.
+
+**Quién escribe así:** las filas desde las apps (`updateRow`), las automatizaciones, los turnos del asistente, los
+asistentes conectados y el calendario. Un asistente conectado que no dice versión parte de la última que leyó ese
+dispositivo (haber visto solo el título no cuenta), y si algo no entró se lo dice la respuesta (`not_written`). Mientras
+quede algo de otros que no ha visto, su versión sigue siendo la que leyó, y lo mismo la de una fila entre dos pasos de una
+automatización: lo segundo que escribe tampoco pisa a la persona. Las apps dicen el valor que tenían, y el servidor busca en
+la historia quién escribió desde ese valor. Quien no dice qué leyó escribe sobre lo que hay, como antes: una app
+anterior, marcar algo en «Hoy» y un turno que nombra un registro sin haberlo leído en él. No escriben así, y siguen como estaban: una
+página, que ya se mezcla por bloques, y la propuesta de una ejecución, que se acepta entera o caduca; caduca solo si cambió
+un campo de los que toca, no la fila (AU-193).
+
+**Elegido al construirlo** (fácil de cambiar):
+
+- Entre dos personas, o dos dispositivos de la misma, las apps siguen avisando del choque en vez de quedarse con lo
+  último. La regla del almacén vale para quien no tiene a quién preguntar, como la copia sin red (D7).
+- Un campo de texto largo escrito desde una fila no se junta con lo de otro: queda entero lo de la persona y lo otro va a
+  la Bandeja. La nota de una fila sí se junta, por bloques, como desde la tarea 245.
+- En el calendario, dos ventanas que cambian propiedades distintas de un evento se juntan; la misma, o medio «cuándo» cada
+  una, sigue siendo un conflicto que se dice. Un evento nunca queda con el día de una y la hora de otra (D-75).
+
+**De qué copia es un cambio del calendario** (tarea 264). Una ventana manda el evento entero, así que el servidor tiene que
+saber qué había leído. No basta el número que dice: si cambia un evento dos veces antes de leer con qué se juntó lo primero,
+el segundo cambio está hecho sobre la copia de antes aunque su número sea nuevo, y tomarlo al pie de la letra deshacía en
+silencio lo de los demás. La ventana manda el número de la copia que enseña, sin juntar en un envío cambios de números
+distintos, y el servidor recuerda qué ventana sigue detrás en cada evento, también para las apps anteriores. Qué escribió
+cada ventana, y en qué valores coincidió con otro, se guarda (ajuste `calendar/joins`): tras un reinicio, volver atrás en lo
+suyo sigue siendo suyo. Una nota que entró junto a palabras de otro no se vuelve a decir con el siguiente cambio del evento. Lo que una persona escribió antes de que se guardara es un conflicto que se dice.
+
+**La tarjeta** (`clashes.ts`, «Dos valores a la vez»): quién escribió, y por campo lo que hay y lo que no entró. «Poner lo
+suyo» lo escribe, si nadie lo cambió desde que se ofreció y el valor aún cabe en su columna; «Dejar lo mío» la quita. La hace el código, nunca un modelo, y
+sale también con los modelos apagados; aceptarla desde la conversación pide el «Sí» de la persona, como las demás. Otra
+del mismo autor sobre los mismos campos ocupa el sitio de la que esperaba. Con varios campos se acepta entera o nada.
+
+**Deshacer lo que hizo alguien** (`packages/store/src/undoBy.ts`; en Auditoría, «Deshacer lo que hizo…»): desde cuándo y
+quién, entre los que hicieron algo desde entonces. Antes de tocar nada dice cuántos cambios y en cuántos registros, y qué se
+queda porque otro lo cambió después. Vuelve cada campo a lo que tenía antes de lo suyo, en una transacción que se deshace a
+su vez. Lo de una automatización es de ella, no del dispositivo donde se inició. Lo que hizo fuera del registro de cambios
+(guardar un ajuste, enviar un correo) no vuelve, salvo lo que ya sabe deshacer una ejecución, y solo si se deshace entera:
+no lo está si hizo algo antes de ese momento. Un registro que recuperó de la papelera y otro cambió después se queda, y un
+valor que ya no cabe en la colección a la que otro lo movió también; las dos cosas se dicen. También se queda, y se dice,
+una columna o una colección que hizo si otro puso algo en ella, aunque esté en la papelera, y las palabras suyas de un texto
+que otro siguió escribiendo (tarea 264). Lo que cambió antes en esa colección se queda debajo, y se dice.
+
+**Cuando falla (D3):**
+
+- **Límites**: «Deshacer lo que hizo…» llega a 2.000 cambios de una vez; con más se rechaza sin escribir nada y el diálogo
+  dice cuántos caben y que se elija un momento más cercano. `recent_changes` da 100 por llamada, y dice si hay más.
+- **Errores**: mezclar y ofrecer van en la misma transacción que la escritura: o entra todo, también la tarjeta, o nada.
+  Sin red, el diálogo lo dice; «Deshacer todo» se puede pulsar otra vez y nada queda a medias en los registros. Una app anterior enseña la tarjeta como una propuesta
+  cualquiera.
+- **Conflicto**: es la fase entera (arriba). Lo que se ofrece vale para lo que había al ofrecerlo: si el campo cambió
+  después, la tarjeta dice que ya no vale. Entre leer lo que se va a deshacer y pulsar, el servidor vuelve a mirar qué
+  cambió otro, y lo que contesta es lo que hizo.
+- **Vacío**: si nadie hizo nada desde ese momento, el diálogo lo dice y no hay nada que pulsar. Una escritura que no
+  cambia nada no choca. Un campo vaciado es un valor como otro: si chocó, la tarjeta dice «Vacío».
+- **Móvil**: la tarjeta está en la pestaña Bandeja, con los dos valores uno bajo otro; Auditoría y su diálogo, en el cajón
+  de conversaciones, con las listas del sistema.
+
+**Lo que falta**: de las lecturas largas (DT-36, tarea 174), las que se quedan en el hilo del servidor porque lo paran
+poco.
 
 ## 7. Lo que se queda como está, y por qué
 

@@ -31,9 +31,10 @@ export interface AutomationAction {
    * (P21): by his hand it runs (P25); in a turn it is his card; an assistant, a flow or work in the background is
    * refused. So nothing puts a step on a canvas but the owner (AU-87). `flow_save` (F16, AU-140): by his hand it runs as a
    * touch does; a turn and the MCP only propose it (P19), and only his «Abrir borrador» on a personal device keeps
-   * what was proposed, as a draft (assistant.ts).
+   * what was proposed, as a draft (assistant.ts). `flow` (F18, AU-142): by his hand it runs; in a turn it is his card, for
+   * one that lets the assistant; an assistant of the MCP, a flow or work in the background is refused (P8).
    */
-  effect: "read" | "touch" | "flow_save";
+  effect: "read" | "touch" | "flow_save" | "flow";
   /** How it is undone, in words: what the action's `undo` must say. */
   undo: string;
   /** Where its control is in the app: the element that carries `data-boni-action` with the action's name. */
@@ -110,7 +111,7 @@ export const PUBLISH_ACTIONS: Readonly<Record<string, AutomationAction>> = {
  */
 export const RUN_ACTIONS: Readonly<Record<string, AutomationAction>> = {
   "automations.run": {
-    effect: "touch",
+    effect: "flow",
     undo: "«Deshacer lo que hizo» in the run (automations.undo_run): all it saved, or nothing",
     control:
       "«Ejecutar» in the list's row, the header's «⋯» and the publish notice; «Reintentar» in a run",

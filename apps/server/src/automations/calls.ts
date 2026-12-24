@@ -7,6 +7,8 @@
  * - **What a called run keeps of its caller** (`CallStart`), so it goes on after a wait with the labels it was given. Its
  *   id is its caller's, a dot and its number: a run and all it called are one range of the store.
  * - **What the failure of one starts** (AU-118): `startedByFailure`, the «Falla una automatización» that hear a run.
+ * - **What each one hears of the collections** (AU-113, AU-117): `watchesOf`; and `chainOfRun`, the automations a change a
+ *   run made comes through, by what each start of the chain kept. Changes.ts starts them.
  */
 import {
   type Automation,
@@ -15,6 +17,7 @@ import {
   type Call,
   type CalledShape,
   type CallPort,
+  type ChangeOn,
   callFault,
   callsOf,
   callTrigger,
@@ -25,6 +28,8 @@ import {
   fieldFits,
   mayWait,
   openedBy,
+  type PageAct,
+  pageActsOf,
   parseAutomation,
   RETURN_TYPE,
   ROW_FIELD,
@@ -32,9 +37,13 @@ import {
   returnedRows,
   type Step,
   type StepRecord,
+  startersOf,
+  type Watch,
+  watchOf,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
+import { takenFrom } from "../clashes.ts";
 import { isRowOf } from "./collections.ts";
 import { publishedOf } from "./published.ts";
 
@@ -62,11 +71,41 @@ export interface CallStart {
   /** Its chain began with a message of a page's chat: everything it writes asks, as there (A-46). */
   chat?: true;
 }
+/**
+ * What a run the assistant started keeps of the turn that asked for it (`{ turn }`, AU-142): its run, for its answer and
+ * its questions to go there, and the labels of what it was given and of what decided it, which are never raised to his hand.
+ */
+export interface TurnStart {
+  run: string;
+  label: Label;
+  fields: Record<string, FieldLabel>;
+  path: Label | null;
+}
 /** What a run of «Falla una automatización» keeps of the one that failed (`{ failed }`). */
 export interface FailedStart {
   automation: string;
   name: string;
   run: string;
+}
+
+/**
+ * What a run started by a change keeps of it (`{ change }`): which row, what happened to it and the change each field was
+ * first changed in, so its row is read from the store as its turn comes and no value is kept here.
+ */
+export interface ChangeStart {
+  collection: string;
+  /** The collection's name as it started, for «Ejecuciones». */
+  name: string;
+  row: string;
+  what: ChangeOn | "file";
+  /** The first change of each field that counted, by the field's id: what it held before is read there. */
+  was: Record<string, number>;
+  /** The fields that decided that it starts, by id: their labels are its path's (AU-164). */
+  decided: string[];
+  /** The automations the change comes through, the first one first (D-04). */
+  chain: string[];
+  /** One of them was started by the failure of another: no failure of this one is heard (AU-118). */
+  afterFailure?: true;
 }
 
 const partOf = <T>(text: string | null | undefined, key: string): T | null => {
@@ -79,13 +118,44 @@ const partOf = <T>(text: string | null | undefined, key: string): T | null => {
 };
 export const callStartOf = (r: Pick<AutomationRunRow, "page"> | null): CallStart | null =>
   partOf<CallStart>(r?.page, "call");
+export const turnStartOf = (r: Pick<AutomationRunRow, "page"> | null): TurnStart | null =>
+  partOf<TurnStart>(r?.page, "turn");
 export const failedStartOf = (r: Pick<AutomationRunRow, "page"> | null): FailedStart | null =>
   partOf<FailedStart>(r?.page, "failed");
+export const changeStartOf = (r: Pick<AutomationRunRow, "page"> | null): ChangeStart | null =>
+  partOf<ChangeStart>(r?.page, "change");
+
+/** What a line of rows left out keeps of them (`{ left }`, runs.ts `keepMissed`): a failure heard goes on with it. */
+const leftOf = (r: AutomationRunRow) =>
+  partOf<Pick<ChangeStart, "chain" | "afterFailure">>(r.page, "left");
+
+/** The automations a change made by a run comes through, that run's last; none for one his hand made. */
+export function chainOfRun(
+  store: UserStore,
+  run: string | null,
+): Pick<ChangeStart, "chain" | "afterFailure"> {
+  const chain: string[] = [];
+  let afterFailure = false;
+  const through = (id: string | null) => {
+    const r = id === null ? null : store.journal.automationRun(id);
+    if (!r) return;
+    const change = changeStartOf(r) ?? leftOf(r);
+    const failed = failedStartOf(r);
+    if (change) chain.push(...change.chain);
+    if (change?.afterFailure || failed) afterFailure = true;
+    // Its caller is by its id; the run whose failure started it, by what it kept.
+    through(callerOf(r.id) ?? failed?.run ?? null);
+    chain.push(r.automation);
+  };
+  // Accepted in the Bandeja, a value of an automation that did not stay goes on being that one's (DT-16).
+  through(run && (takenFrom(store, run) ?? run));
+  return { chain: [...new Set(chain)], ...(afterFailure ? { afterFailure } : {}) };
+}
 
 // ---------------------------------------------------------------- what each one is to the others
 
 /** One published version, as the others see it. */
-interface Version {
+export interface Version {
   n: number;
   name: string;
   open: boolean;
@@ -94,6 +164,11 @@ interface Version {
   doc: Pick<Automation, "steps">;
   /** Its «Falla una automatización»: the trigger, and the ones it hears; null for any. */
   hears: { step: string; of: ReadonlySet<string> | null }[];
+  /** What it hears of the collections (AU-113, AU-117). */
+  watches: Watch[];
+  /** What may start it (AU-139) and what of his pages it acts on: read once a version, as the list is asked often (A-15). */
+  starters: ReturnType<typeof startersOf>;
+  acts: PageAct[];
 }
 const versions = new WeakMap<UserStore, Map<string, Version>>();
 
@@ -105,6 +180,14 @@ const namesOf = (trigger: Automation["steps"][number] | undefined) => {
       return [o.key, typeof o.name === "string" ? o.name : ""];
     }),
   );
+};
+
+/** «Campos que pide» of a trigger, each with the name he gave it. */
+export const namedFields = (
+  trigger: Automation["steps"][number] | undefined,
+): Callable["fields"] => {
+  const names = namesOf(trigger);
+  return askedFields(trigger).map((f) => ({ ...f, name: names.get(f.key) ?? "" }));
 };
 
 /** The automations a «Falla una automatización» hears, or null for any (AU-118). */
@@ -120,7 +203,7 @@ export function hearsOf(trigger: Step): ReadonlySet<string> | null {
 }
 
 /** The version that runs of every automation that has one, by id. */
-function published(store: UserStore): ReadonlyMap<string, Version> {
+export function published(store: UserStore): ReadonlyMap<string, Version> {
   const had = versions.get(store) ?? new Map<string, Version>();
   const now = new Map<string, Version>();
   for (const a of store.journal.automations()) {
@@ -133,21 +216,56 @@ function published(store: UserStore): ReadonlyMap<string, Version> {
     const doc = publishedOf(store, a.id)?.automation;
     if (!doc) continue;
     const trigger = callTrigger(doc);
-    const names = namesOf(trigger);
     now.set(a.id, {
       n: a.published,
       name: doc.name,
       open: !!trigger,
-      fields: askedFields(trigger).map((f) => ({ ...f, name: names.get(f.key) ?? "" })),
+      fields: namedFields(trigger),
       calls: callsOf(doc),
       doc: { steps: doc.steps },
       hears: doc.steps.flatMap((s) =>
         s.type === FAILURE_TYPE ? [{ step: s.id, of: hearsOf(s) }] : [],
       ),
+      watches: doc.steps.flatMap((s) => watchOf(s) ?? []),
+      starters: startersOf(doc),
+      acts: pageActsOf(doc),
     });
   }
   versions.set(store, now);
   return now;
+}
+
+/** Each published automation as the others see it: its steps, what it calls and hears, and whether it is on. */
+export function runningOnes(
+  store: UserStore,
+): Map<string, { name: string; on: boolean; steps: Step[]; calls: string[]; watches: Watch[] }> {
+  const all = published(store);
+  return new Map(
+    store.journal.automations().flatMap((a) => {
+      const v = all.get(a.id);
+      if (!v) return [];
+      const { name, calls, watches } = v;
+      return [[a.id, { name, on: a.enabled, steps: v.doc.steps, calls, watches }] as const];
+    }),
+  );
+}
+
+/** What the automations that are on hear of the collections, and since when (changes.ts). */
+export function watchesOf(
+  store: UserStore,
+): { automation: string; name: string; since: number; watch: Watch }[] {
+  const all = published(store);
+  return store.journal
+    .automations()
+    .filter((a) => a.enabled)
+    .flatMap((a) =>
+      (all.get(a.id)?.watches ?? []).map((watch) => ({
+        automation: a.id,
+        name: all.get(a.id)?.name ?? "",
+        since: a.since ?? 0,
+        watch,
+      })),
+    );
 }
 
 /** Whether a run of `id` may be left waiting, by its own steps or by one it calls. */
@@ -217,13 +335,19 @@ export function callables(store: UserStore): Callable[] {
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
-/** The names of the published automations that call each, by the called one's id and in their names' order (AU-116). */
-export function callersOf(store: UserStore): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+/** The published automations that call each, by the called one's id and in their names' order (AU-116). */
+function callersWith<T>(store: UserStore, of: (a: Callable) => T): Map<string, T[]> {
+  const out = new Map<string, T[]>();
   for (const a of callables(store))
-    for (const to of a.calls) out.set(to, [...(out.get(to) ?? []), a.name]);
+    for (const to of a.calls) out.set(to, [...(out.get(to) ?? []), of(a)]);
   return out;
 }
+/** Their names, as «Se inicia» says them. */
+export const callersOf = (store: UserStore): Map<string, string[]> =>
+  callersWith(store, (a) => a.name);
+/** Their ids (starts.ts, AU-139). */
+export const callersByAutomation = (store: UserStore): Map<string, string[]> =>
+  callersWith(store, (a) => a.id);
 
 // ---------------------------------------------------------------- a call
 
@@ -323,9 +447,9 @@ const returning = (doc: Pick<Automation, "steps">) =>
 
 /**
  * Whether the failure of `r` is one a «Falla una automatización» may hear (AU-118): `of`, its list, or null for any. None
- * hears a test, nor anything that comes from a run a failure started, repeated by his hand or
- * not: a failure makes no chain. A called run is heard by the ones whose list names its automation; «Todas» hears its
- * caller, if that fails with it, and so one failure is told once.
+ * hears a test, nor anything that comes from a run a failure started, repeated by his hand or not, nor by what it wrote
+ * (AU-113): a failure makes no chain. A called run is heard by the ones whose list names its automation; «Todas» hears
+ * its caller, if that fails with it, and so one failure is told once.
  */
 export function mayHear(
   store: UserStore,
@@ -334,9 +458,15 @@ export function mayHear(
 ): boolean {
   if (r.test || !(of ? of.has(r.automation) : callerOf(r.id) === null)) return false;
   for (let at: AutomationRunRow | null = r; at; ) {
-    if (at.startedBy === "failure") return false;
     const first: AutomationRunRow | null = store.journal.automationRun(firstOf(at.id));
-    if (first?.startedBy === "failure") return false;
+    if (
+      [at, first].some(
+        (x) =>
+          x &&
+          (x.startedBy === "failure" || (changeStartOf(x) ?? leftOf(x))?.afterFailure === true),
+      )
+    )
+      return false;
     const before: string | null = first?.retryOf ?? at.retryOf;
     at = before ? store.journal.automationRun(before) : null;
   }

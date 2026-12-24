@@ -1374,7 +1374,9 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   });
   h.onEvent((e) => {
     if (e.type === "tick") void onTick(e.minute, role, e.queue !== false);
-    else if (e.type === "elsewhere") {
+    else if (e.type === "run") {
+      if (role === "main" && e.state !== "running") void readWaiting(e.run);
+    } else if (e.type === "elsewhere") {
       if (role === "main") void (e.left ? leftElsewhere() : Promise.resolve()).then(catchUp);
     } else if (e.type === "changed") void onChanged(e.what, role);
     else if (e.type === "refresh") void onChanged("all", role);
@@ -1846,6 +1848,7 @@ async function onTick(minute: number, role: "main" | "widget", withQueue = true)
   // Every window sends what was typed in it; the queue of captures, which they share, only one.
   if (withQueue) await sync().catch(() => 0);
   if (role === "main") await sendUnsent();
+  if (role === "main" && configured(get().settings)) void readWaiting();
   // The inbox, every minute in the main window: new proposals open its panel.
   if (role === "main" && !ownWindow && configured(get().settings)) void loadInbox();
   if (!get().settings.live && minute % RELOAD_EVERY_MINUTES === 0) {
@@ -1863,7 +1866,7 @@ export function refresh() {
  * that count them are asked again. Its mothers count them too, and in a mother's table the row may be a daughter's, so
  * its whole line changed. Without `type` (a change whose rows are not known here), everything.
  */
-function rowsChanged(type?: string) {
+export function rowsChanged(type?: string) {
   if (!type) return refresh();
   const types = get().dataTypes ?? [];
   const line = new Set([type]);
@@ -2999,6 +3002,17 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.runFailedWhy", {
       why: said(t, "failure", refusalFailure(code.slice("run-failed:".length)), "es-ES"),
     });
+  // One of his automations he asked Boni to run (AU-142): why it did not start, or did not end well.
+  const kept = /^tool-automation-(gone|unpublished|off|closed|running|fields)$/.exec(code)?.[1];
+  if (kept) return t(`agent.error.automation.${kept}`);
+  // A flow of before that is an automation now, asked for by its flow: it is run as one, if it lets the assistant.
+  if (code === "tool-flow-converted") return t("agent.error.automation.closed");
+  if (code === "automation-failed") return t("agent.error.automation.failed");
+  if (code.startsWith("automation-failed:"))
+    return t("agent.error.automation.failedWhy", {
+      why: said(t, "failure", refusalFailure(code.slice("automation-failed:".length)), "es-ES"),
+    });
+  if (code === "automation-cancelled") return t("agent.error.automation.cancelled");
   if (code === "chat-is-automation") return t("agent.error.chatIsAutomation");
   if (
     code === "undo-after-writes" ||
@@ -4100,6 +4114,19 @@ function leftChat(s: State, next: string | null): Pick<State, "chatsAway"> {
       s.chatQueue.some((q) => q.conversation === id));
   return { chatsAway: going ? { ...away, [id]: s.chat } : away };
 }
+/** What came of a turn, as the server keeps it. */
+const resultOf = (x: Awaited<ReturnType<typeof agent.conversation>>["turns"][number]) => ({
+  run: x.run,
+  status: x.status,
+  replies: x.replies,
+  pending: x.pending,
+  proposals: x.proposals,
+  notices: x.notices,
+  ...(x.instead ? { instead: x.instead } : {}),
+  error: x.error,
+  // Whether its «Deshacer» has something left (a corrected turn's has not).
+  ...(x.changed !== undefined ? { changed: x.changed } : {}),
+});
 /**
  * A conversation's turns, as the server keeps them, into the one open now. `quiet`: the one the device remembered
  * (I-35), which may be gone: then a new one starts, with nothing said.
@@ -4121,18 +4148,7 @@ async function loadTurns(id: string, quiet = false) {
           request: x.request,
           ...(x.pointed.length ? { pointed: x.pointed } : {}),
           ...(x.corrected ? { corrected: true } : {}),
-          result: {
-            run: x.run,
-            status: x.status,
-            replies: x.replies,
-            pending: x.pending,
-            proposals: x.proposals,
-            notices: x.notices,
-            ...(x.instead ? { instead: x.instead } : {}),
-            error: x.error,
-            // Whether its «Deshacer» has something left (a corrected turn's has not).
-            ...(x.changed !== undefined ? { changed: x.changed } : {}),
-          },
+          result: resultOf(x),
           error: null,
         })),
         ...sentSince(s).filter((e) => !e.result || !kept.has(e.result.run)),
@@ -4147,6 +4163,37 @@ async function loadTurns(id: string, quiet = false) {
       set((s) => ({ conversationId: null, chat: [], chatDrafts: draftToNew(s.chatDrafts, id) }));
   }
 }
+/**
+ * The open conversation read again while a turn of it waits for no answer of his (an hour, another automation: AU-112,
+ * AU-119, AU-142): what the run says then comes there, as `chat.runWaits` promises. Nothing is asked with none waiting,
+ * nor while a turn goes on: the next minute reads it. `over`: a run that ended or stopped again, whose question may still
+ * be on a card here though it was answered elsewhere (its card's id starts with the run's). Only the turns that wait
+ * change, so what he is writing in another one stays; what fails is not said.
+ */
+async function readWaiting(over?: string) {
+  if (over) runsOver.add(over);
+  const { conversationId: id, chat, chatBusy } = get();
+  const stale = ({ result: r }: ChatEntry) =>
+    r?.status === "waiting" &&
+    (!r.pending || (r.pending.id.includes("/") && runsOver.has(r.pending.id.split("/")[0] ?? "")));
+  // A run whose card is not here is nobody's to wait for.
+  if (!chatBusy && !chat.some(stale)) runsOver.clear();
+  if (!id || chatBusy || !chat.some(stale)) return;
+  const read = await agent.conversation(id).catch(() => null);
+  if (!read) return;
+  const now = new Map(read.turns.map((x) => [x.run, resultOf(x)]));
+  set((s) => {
+    if (s.conversationId !== id || s.chatBusy) return {};
+    const mended = s.chat.map((e) => {
+      const result = stale(e) ? now.get(e.result?.run ?? "") : undefined;
+      return result ? { ...e, result } : e;
+    });
+    runsOver.clear();
+    return { chat: mended };
+  });
+}
+/** The runs heard to end whose turns are still to be read again. */
+const runsOver = new Set<string>();
 /** A new conversation: the chat starts empty; the conversation is made with its first message. */
 export function newConversation() {
   if (!canLeaveChat()) return;

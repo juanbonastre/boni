@@ -39,8 +39,11 @@ import {
   type Schema,
   type SchemaOp,
   type TypeDef,
+  type Value,
 } from "@boni/entities";
-import { BODY, StoreError, type UserStore, type Writes } from "@boni/store";
+import { BODY, SERVER_DEVICE, StoreError, type UserStore, type Writes } from "@boni/store";
+import { textMark } from "@boni/views";
+import { offerClashes } from "./clashes.ts";
 import { ghostRows } from "./data.ts";
 import { timed } from "./perf.ts";
 
@@ -217,10 +220,38 @@ function keptList<T>(store: UserStore, key: string): T[] {
     return [];
   }
 }
+/**
+ * What joining a window's change with another's goes by (docs/datos.md §6.3), of the last requests: a window may send
+ * again, or go back on, what it wrote before the server started again.
+ */
+interface Joins {
+  /** Everything a window wrote after this operation is in `wrote`. */
+  from: number;
+  /** Which operations each request wrote, and for which windows. */
+  wrote: { from: number; to: number; by: readonly string[] }[];
+  /** A window wrote what another had already put there: up to that operation, the field is as if it were its own. */
+  agreed: { id: string; field: string; seq: number; by: readonly string[] }[];
+  /** The mark of the note a window last sent, where another's words went in beside it: until it reads that, sent again it
+   * says nothing new. */
+  notes: { id: string; mark: string; seq: number; by: readonly string[] }[];
+}
+const JOINS = "calendar/joins";
+function keptJoins(store: UserStore): Joins {
+  try {
+    const v = JSON.parse(store.setting(JOINS) ?? "null") as Joins | null;
+    if (v && [v.wrote, v.agreed, v.notes].every(Array.isArray) && Number.isInteger(v.from))
+      return v;
+  } catch {
+    // Not one of these: from now on.
+  }
+  return { from: store.version(), wrote: [], agreed: [], notes: [] };
+}
 /** The setting with what the server already made of each series (`SeriesMade`). */
 const SERIES_MADE = "calendar/series";
 /** Who gives a series its next events, in the log: this server. */
-const TOPS_UP = "server";
+const TOPS_UP = SERVER_DEVICE;
+/** A change made on an older copy that the store cannot join with what is there now: the device is told. */
+class Unjoined extends Error {}
 function madeRows(store: UserStore): Map<string, string> {
   try {
     const v: unknown = JSON.parse(store.setting(MADE_FROM) ?? "[]");
@@ -1338,6 +1369,9 @@ export class StoreCalendar implements CalendarSource {
     this.store = store;
     this.writable = !!opts.write;
     this.madeFrom = madeRows(store);
+    this.joins = keptJoins(store);
+    // From when it is known who wrote what: kept at once, or each start would know less.
+    if (this.writable && !store.setting(JOINS)) store.setSetting(JOINS, JSON.stringify(this.joins));
     // The calendar never outlives its store (task 123): closing the store stops the poll first, whoever owns them
     // and in whatever order they are closed; a poll that found the database closed threw from its timer.
     this.offStoreClose = store.onClose(() => this.close());
@@ -1612,8 +1646,10 @@ export class StoreCalendar implements CalendarSource {
     if (first) return;
     // New definitions change every row but those; a schema change alone only the ones that came out different.
     for (const r of redefined ? this.rows.values() : upserts)
-      if (!asBefore.has(r.id))
+      if (!asBefore.has(r.id)) {
         this.changedAt.set(r.id, { version: this.version, by: [who.get(r.id) ?? []].flat() });
+        if (redefined) this.recastAt.set(r.id, this.version);
+      }
     for (const id of removes)
       if (!this.rows.has(id)) this.changedAt.set(id, { version: this.version, by: [] });
     this.log.push({ from, version: this.version, upserts, removes, full: redefined });
@@ -1641,6 +1677,12 @@ export class StoreCalendar implements CalendarSource {
     if (this.writable) this.store.setSetting(VERSIONS, JSON.stringify(this.anchors));
     return version;
   }
+
+  /** The version at which a row's calendar changed what its properties are: an older copy of it means something else. */
+  private recastAt = new Map<string, number>();
+  private joins: Joins;
+  /** A window's copy of a row it wrote beside another's change is still the one of `base`, until it reads `until`. */
+  private behind: { id: string; base: number; until: number; by: readonly string[] }[] = [];
 
   /** The store's last operation in `version`, of an earlier run; null when it is not known. */
   private seqAt(version: number): number | null {
@@ -2148,34 +2190,197 @@ export class StoreCalendar implements CalendarSource {
       return !e || e.deleted !== undefined;
     };
     const batch = [...last.values()].filter((c) => !gone(c));
-    const conflict = batch.map(idOf).filter((id) => this.changedSince(id, base, seen));
-    if (conflict.length > 0) return { ok: false, conflict: [...new Set(conflict)] };
+    // The version its copy of a row is of: one it changed again before it read what its last change was joined with
+    // still lacks that, whatever version it had by then.
+    const baseOf = (id: string) =>
+      Math.min(
+        base,
+        ...this.behind
+          .filter((x) => x.id === id && base < x.until && x.by.some((w) => seen.includes(w)))
+          .map((x) => x.base),
+      );
+    // A record another changed since: this device's own fields go in beside theirs (DT-15), or it is a conflict.
+    const late = new Set(batch.map(idOf).filter((id) => this.changedSince(id, baseOf(id), seen)));
+    const conflict = batch.filter(
+      (c) =>
+        late.has(idOf(c)) &&
+        ((this.recastAt.get(idOf(c)) ?? 0) > baseOf(idOf(c)) ||
+          !this.joinable(c, idOf(c), this.seqAt(baseOf(idOf(c))))),
+    );
+    if (conflict.length > 0) return { ok: false, conflict: conflict.map(idOf) };
     // All of the request or none of it: a value the store refuses (a title over its limit) takes back what was
     // written before it, and the device is told why (a client error, never a server failure).
     let touched: string[];
     const left: LeftOut[] = [];
     let made = this.madeFrom;
+    let joins = this.joins;
     try {
       touched = this.store.batch(() => {
         const since = this.store.version();
         this.dropToppedUp(batch, idOf, base);
-        const written = this.write(batch, idOf, aliases, device, left);
+        const unjoined: string[] = [];
+        const agreed: Joins["agreed"] = [];
+        for (const c of batch) {
+          const id = idOf(c);
+          if (!late.has(id)) continue;
+          const alike = this.join(c, id, this.seqAt(baseOf(id)) ?? 0, seen, device, left);
+          if (alike) agreed.push(...alike.map((x) => ({ ...x, id, by: makers })));
+          else unjoined.push(id);
+        }
+        if (unjoined.length) throw new Unjoined(JSON.stringify(unjoined));
+        const rest = batch.filter((c) => !late.has(idOf(c)));
+        const written = this.write(rest, idOf, aliases, device, left);
         made = this.keepMade(aliases);
         this.keepWriters(written, makers, since);
+        const upto = this.store.version();
+        const notes = batch.flatMap((c) => {
+          const mark = c.op === "upsert" && late.has(idOf(c)) ? textMark(c.row.body ?? "") : "";
+          return [{ id: idOf(c), mark, seq: upto, by: makers }];
+        });
+        const wrote = upto > since ? [{ from: since, to: upto, by: makers }] : [];
+        joins = this.keepJoins(wrote, agreed, notes);
         return written;
       });
     } catch (e) {
+      if (e instanceof Unjoined) return { ok: false, conflict: JSON.parse(e.message) as string[] };
       if (e instanceof StoreError && e.code === "invalid") return { ok: false, invalid: e.message };
       throw e;
     }
     this.madeFrom = made;
+    this.joins = joins;
+    const lacks = [...late].map((id) => ({ id, base: baseOf(id), by: makers }));
     const before = this.version;
     this.poll();
+    const again = (x: { id: string; by: readonly string[] }) =>
+      lacks.some((l) => l.id === x.id && l.by.join() === x.by.join());
+    this.behind = [
+      ...this.behind.filter((x) => !again(x)),
+      ...lacks.map((x) => ({ ...x, until: this.version })),
+    ].slice(-WRITERS_KEPT);
     // What this device just wrote is not a conflict for its next write: these rows, and any that its change changed.
+    // One it wrote beside another's change stays that one's too: until the device has read it, its copy lacks it.
     for (const [id, c] of this.changedAt)
-      if (c.version > before) c.by = makers;
+      if (late.has(id)) c.by = [];
+      else if (c.version > before) c.by = makers;
       else if (touched.includes(id)) c.by = [...new Set([...c.by, ...makers])];
     return { ok: true, version: this.version, aliases, ...(left.length ? { left } : {}) };
+  }
+
+  /** Keeps what a request wrote and agreed with (`Joins`), in its transaction. */
+  private keepJoins(wrote: Joins["wrote"], agreed: Joins["agreed"], sent: Joins["notes"]): Joins {
+    const was = this.joins;
+    if (!wrote.length && !agreed.length) return was;
+    const before = was.notes.filter(
+      (x) => !sent.some((n) => n.id === x.id && n.by.some((w) => x.by.includes(w))),
+    );
+    const all = [...was.wrote, ...wrote];
+    const kept = all.slice(-WRITERS_KEPT);
+    const joins = {
+      from: all[all.length - kept.length - 1]?.to ?? was.from,
+      wrote: kept,
+      agreed: [...was.agreed, ...agreed].slice(-WRITERS_KEPT),
+      notes: [...before, ...sent.filter((n) => n.mark)].slice(-WRITERS_KEPT),
+    };
+    this.store.setSetting(JOINS, JSON.stringify(joins));
+    return joins;
+  }
+
+  /** Whether a change over a record that another changed since may be joined with theirs: it stays where it was. */
+  private joinable(c: RowChange, id: string, seq: number | null): boolean {
+    if (c.op !== "upsert" || seq === null) return false;
+    const eid = this.entityOf.get(id);
+    const now = this.rows.get(id);
+    const p = this.placed.find((x) => x.def.id === c.row.collectionId);
+    if (!eid || !p || now?.collectionId !== c.row.collectionId) return false;
+    return !p.make || this.homeOf(p, c.row.values) === this.store.get(eid)?.entity.type;
+  }
+
+  /**
+   * Writes what a device changed of a record as it was at operation `seq`, the one it had, beside what others wrote in
+   * it since (docs/datos.md DT-15, DT-16). Over a field an automation or an assistant wrote, the device's stays and
+   * the other waits in the Bandeja. False, a conflict: another of the person's windows wrote the same field, or two
+   * wrote parts of when it is, which only make sense together. Else the fields it wrote as another had already.
+   */
+  private join(
+    c: RowChange,
+    id: string,
+    seq: number,
+    seen: readonly string[],
+    device: string,
+    left: LeftOut[],
+  ): { field: string; seq: number }[] | null {
+    const eid = this.entityOf.get(id);
+    const e = eid ? this.store.get(eid)?.entity : undefined;
+    const p = c.op === "upsert" && this.placed.find((x) => x.def.id === c.row.collectionId);
+    if (c.op !== "upsert" || !eid || !e || !p) return null;
+    const his = (by: readonly string[]) => by.some((x) => seen.includes(x));
+    const { from: known, wrote, agreed, notes } = this.joins;
+    const own = (w: { seq: number }, f: string) =>
+      wrote.some((r) => w.seq > r.from && w.seq <= r.to && his(r.by)) ||
+      agreed.some((a) => a.id === id && a.field === f && w.seq <= a.seq && his(a.by));
+    const held = this.store.heldAt(eid, seq);
+    // What others wrote over what this window had: what was read, or what it wrote there itself since.
+    const over = (f: string) => {
+      const l = held[f] ?? [];
+      const at = l.findIndex((w) => own(w.by, f));
+      return at < 0 ? l : l.slice(0, at);
+    };
+    const others = Object.keys(held).filter((f) => over(f).length);
+    // Written by his devices, by which window is not known any more: it may be this one's own.
+    if (others.some((f) => over(f).some((w) => w.by.person && w.by.seq <= known))) return null;
+    // Another window of his wrote it, also under what an automation wrote after.
+    const another = (f: string) => over(f).some((w) => w.by.person);
+    const row = this.wholeDays(p, c.row);
+    const dropped = new Set<string>();
+    // What the row changes of the record with these fields as they were.
+    const from = (was: (f: string) => Value) => {
+      const values = { ...e.values };
+      let body = e.body;
+      for (const f of others)
+        if (f === BODY) body = (was(f) as string | null) ?? undefined;
+        else values[f] = was(f);
+      const { body: _, ...rest } = e;
+      const had = this.rowOf({ ...rest, values, ...(body ? { body } : {}) }, p);
+      return this.writesFor(p, e.type, had, { ...row, id }, device, (prop) => dropped.add(prop));
+    };
+    // Over what this window wrote last: who wrote there after had that before him, and it is not said again.
+    const writes = from((f) => over(f).at(-1)?.was ?? null);
+    const said = from((f) => held[f]?.at(-1)?.was ?? null);
+    const note = notes.findLast((x) => x.id === id && seq < x.seq && his(x.by));
+    if (note && note.mark === textMark(c.row.body ?? "")) {
+      delete writes[BODY];
+      delete said[BODY];
+    }
+    for (const prop of dropped) if (isSet(c.row.values[prop])) left.push({ id: c.row.id, prop });
+    const now = (f: string) => (f === BODY ? e.body : e.values[f]) ?? null;
+    const w = p.def.mapping.when;
+    const parts = new Set(
+      this.fieldsOf(p, e.type)
+        .filter((x) => Object.values(w).includes(x.prop))
+        .map((x) => x.field.id),
+    );
+    const mine = Object.keys(writes);
+    if (mine.some((f) => parts.has(f)) && others.some((f) => parts.has(f) && !writes[f]))
+      return null;
+    if (others.some((f) => another(f) && said[f] && !same(said[f]?.value ?? null, now(f))))
+      return null;
+    if (others.some((f) => another(f) && writes[f] && !same(writes[f]?.value ?? null, now(f))))
+      return null;
+    if (!mine.length) return [];
+    const alike = others.flatMap((field) => {
+      const w = writes[field];
+      const seq = held[field]?.[0]?.by.seq;
+      return w && seq !== undefined && same(w.value ?? null, now(field)) ? [{ field, seq }] : [];
+    });
+    const meta = { actor: "user" as const, device };
+    try {
+      const done = this.store.merge(eid, writes, meta, { seq }, { own });
+      offerClashes(this.store, eid, done.clashes, meta);
+      return alike;
+    } catch (err) {
+      if (err instanceof StoreError && err.code === "conflict") return null;
+      throw err;
+    }
   }
 
   /**

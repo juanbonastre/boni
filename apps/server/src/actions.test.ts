@@ -90,8 +90,8 @@ describe("one list of actions (D-41, F10)", () => {
     expect([...controlled].filter((a) => a && !names.has(a))).toEqual([]);
     const lacking = registry
       .all()
-      // An action only an acceptance calls (P28, `acceptsRun`) has the Bandeja's «Aceptar» for control: inbox.accept.
-      .filter((t) => !flowOnly(t) && !t.acceptsRun && !controlled.has(t.name))
+      // An action only an acceptance calls (P28, `acceptsRun`, `acceptedOnly`) has the Bandeja's «Aceptar» for control: inbox.accept.
+      .filter((t) => !flowOnly(t) && !t.acceptsRun && !t.acceptedOnly && !controlled.has(t.name))
       .map((t) => t.name);
     expect(lacking).toEqual([]);
     expect(controlled.has("inbox.accept")).toBe(true);
@@ -117,7 +117,8 @@ describe("one list of actions (D-41, F10)", () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([
-      // «Automatizaciones» (automations/routes.ts): what changes one is his touch (AU-168).
+      // «Automatizaciones» (automations/routes.ts): what changes one is his touch (AU-168). Running one is of effect
+      // `flow`: his hand's, or his turn's with his card (AU-142).
       "automations.answer",
       "automations.arrange",
       "automations.convert",
@@ -129,7 +130,6 @@ describe("one list of actions (D-41, F10)", () => {
       "automations.pin",
       "automations.publish",
       "automations.restore",
-      "automations.run",
       "automations.undo_run",
       "connectors.mail",
       "connectors.mail_guide",

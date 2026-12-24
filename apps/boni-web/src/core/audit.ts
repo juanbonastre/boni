@@ -330,6 +330,56 @@ export function parseStorage(b: unknown): Storage {
   };
 }
 
+/** Who changed something since a moment, for «Deshacer lo que hizo…»: an automation comes with its name. */
+export interface AuditActor {
+  who: string;
+  name?: string;
+  changes: number;
+  records: number;
+  last: number;
+}
+/** What was taken back of one of them, or would be, and what stays because someone changed it after. */
+export interface UndoneBy {
+  changes: number;
+  records: number;
+  /** `field` null: the whole record; `$body`: its text. */
+  kept: { target: string; type: string; field: string | null; by: string | null }[];
+  keptAll: number;
+  names: AuditNames;
+  run: string | null;
+}
+export const parseActors = (b: unknown): AuditActor[] =>
+  arr(isObj(b) ? b.actors : null).flatMap((a) =>
+    typeof a.who === "string" && a.who
+      ? [
+          {
+            who: str(a.who, 200),
+            ...(typeof a.name === "string" && a.name ? { name: str(a.name, 200) } : {}),
+            changes: num(a.changes),
+            records: num(a.records),
+            last: num(a.last),
+          },
+        ]
+      : [],
+  );
+export function parseUndoneBy(b: unknown): UndoneBy {
+  const o = isObj(b) ? b : {};
+  const kept = arr(o.kept).map((k) => ({
+    target: str(k.target, 80),
+    type: str(k.type, 80),
+    field: typeof k.field === "string" ? k.field : null,
+    by: typeof k.by === "string" ? k.by : null,
+  }));
+  return {
+    changes: num(o.changes),
+    records: num(o.records),
+    kept,
+    keptAll: Math.max(num(o.keptAll), kept.length),
+    names: parseNames(o.names),
+    run: typeof o.run === "string" ? o.run : null,
+  };
+}
+
 /** What kind of actor a `by` is (for its colour and the filters). */
 export function actorKind(by: string): "model" | "mcp" | "user" | "boni" {
   if (by.startsWith("model:")) return "model";

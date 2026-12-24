@@ -15,7 +15,6 @@
 import {
   abilities,
   calledBy,
-  FAILURE_TYPE,
   isTrigger,
   NOTIFY_PARAMS,
   NOTIFY_TYPE,
@@ -23,7 +22,9 @@ import {
   type PageDoes,
   pageActsOf,
   parseAutomation,
+  startersOf,
   viaOf,
+  watchOf,
 } from "@boni/automations";
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
@@ -587,7 +588,7 @@ function makeMap(
   // which does not move the map until it is published; what it reads and writes by `abilities` (the function that
   // writes «Lo que podrá hacer»), and its real runs of the period counted by the index, tests and missed hours left out.
   const named = collectionNamed(store);
-  /** The automations one starts, drawn once every one has its node. */
+  /** What one starts, an automation or the conversation, drawn once every one has its node. */
   const joined: { from: string; to: string; step: string }[] = [];
   /** What the published versions do in his pages, by page. */
   const actsIn = new Map<string, (PageAct & { from: string })[]>();
@@ -634,27 +635,45 @@ function makeMap(
     for (const s of doc.steps) {
       const to = s.settings?.off ? undefined : calledBy(s);
       if (to) joined.push({ from: id, to: `auto:${to}`, step: s.id });
-      if (s.type === FAILURE_TYPE)
-        for (const of of hearsOf(s) ?? []) joined.push({ from: `auto:${of}`, to: id, step: s.id });
+    }
+    // By the one list of what starts it (AU-139): the failure it hears, and the conversation, when he asks (AU-142). Its
+    // hours, his mail and his pages are drawn with theirs.
+    for (const { by, step } of startersOf(doc)) {
+      const s = doc.steps.find((x) => x.id === step);
+      if (by === "assistant") joined.push({ from: "boni:chat", to: id, step });
+      else if (by === "failure" && s)
+        for (const of of hearsOf(s) ?? []) joined.push({ from: `auto:${of}`, to: id, step });
+    }
+    // What it hears of a collection (AU-113, AU-117) starts it: it is no arrow of reading.
+    const hearing = new Set<string>();
+    for (const s of doc.steps) {
+      const w = watchOf(s);
+      const t = w && byKey.get(w.collection);
+      if (!t) continue;
+      hearing.add(s.id);
+      edge({
+        from: colId(t),
+        to: id,
+        kind: "starts",
+        n: null,
+        steps: [s.id],
+        outside: t === mailCol,
+      });
     }
     for (const l of abilities(doc, { collectionNamed: named })) {
       const t = byKey.get(l.collection);
-      if (!t) continue;
       const read = l.action === "read";
+      if (!t || (read && l.steps.every((s) => hearing.has(s)))) continue;
       edge({
         from: read ? colId(t) : id,
         to: read ? id : colId(t),
         kind: read ? "reads" : "writes",
         n: null,
-        steps: l.steps,
+        steps: l.steps.filter((s) => !hearing.has(s)),
         outside: !!l.outside,
       });
     }
   }
-  for (const { from, to, step } of joined)
-    if (nodes.has(from) && nodes.has(to))
-      edge({ from, to, kind: "starts", n: null, steps: [step], outside: false });
-
   // Boni's own work that is not a flow yet (docs/sistema.md §4.2): the conversation and the guide's reviewer.
   const chat = proposed.get("boni:chat|");
   node({
@@ -667,6 +686,9 @@ function makeMap(
     proposals: chat?.made ?? 0,
     accepted: chat?.accepted ?? 0,
   });
+  for (const { from, to, step } of joined)
+    if (nodes.has(from) && nodes.has(to))
+      edge({ from, to, kind: "starts", n: null, steps: [step], outside: false });
   const chatInto = into.get("boni:chat") ?? new Set<string>();
   if (chat?.made)
     edge({

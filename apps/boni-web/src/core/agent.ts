@@ -18,11 +18,13 @@ import { translator } from "../i18n.ts";
 import { ApiError, NotConfiguredError, offlineError, type Transport } from "./api.ts";
 import {
   parseActions,
+  parseActors,
   parseColumns,
   parseDetail,
   parseHistory,
   parseStorage,
   parseSummary,
+  parseUndoneBy,
   type SystemColumns,
 } from "./audit.ts";
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
@@ -111,6 +113,8 @@ export interface ConfirmRow {
   detail?: string;
   /** The value is a box's, «true» or «false»: said as «Sí» or «No». */
   box?: true;
+  /** Asked for and given no value (a field of an automation, AU-142). */
+  empty?: true;
   /** When a proposal of the Bandeja would be (its day and time): the card words the day in the owner's language. */
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: said as its card in the Bandeja says it. */
@@ -313,7 +317,30 @@ export interface Proposal {
    * from something he keeps from the models, so it is kept and none of them has it. Missing from an older server.
    */
   memory?: { closed: boolean };
+  /** A value that did not stay, a person and an automation or an assistant having written the same field at once (DT-16). */
+  clash?: ClashProposal;
 }
+
+/** Who wrote what waits (as «Auditoría» names them, an automation with its name), and what each field holds. */
+export interface ClashProposal {
+  who: string;
+  name?: string;
+  kept: ConfirmRow[];
+}
+function parseClash(view: unknown): ClashProposal | null {
+  const c = isObj(view) ? view.clash : null;
+  if (!isObj(c)) return null;
+  const who = str(c.who, 200);
+  const kept = parseConfirmView({ tool: "clash", title: "clash", rows: c.kept });
+  if (!who || !kept) return null;
+  const name = str(c.name, 200);
+  return { who, ...(name ? { name } : {}), kept: kept.rows };
+}
+
+const clashCard = (view: unknown): Pick<Proposal, "clash"> => {
+  const clash = parseClash(view);
+  return clash ? { clash } : {};
+};
 
 /** The tool of a run's proposal (apps/server/src/automations/proposal.ts `ACCEPT_RUN`). */
 export const ACCEPT_RUN = "automations.accept_run";
@@ -2697,6 +2724,7 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
       marks: strs(r.marks),
       ...(str(r.name, 80) ? { name: str(r.name, 80) as string } : {}),
       ...(str(r.detail, 300) ? { detail: str(r.detail, 300) as string } : {}),
+      ...(r.empty === true ? { empty: true as const } : {}),
       ...(r.box === true && (value === "true" || value === "false") ? { box: true as const } : {}),
       ...(whenOf(r.when) ? { when: whenOf(r.when) as { day: string; start?: string } } : {}),
       ...(isObj(r.asks)
@@ -4166,6 +4194,7 @@ export class AgentApi {
             ? { automation: parseAutomationProposal(p.automation) }
             : {}),
           ...runCard(p.tool, p.view, p.accepted),
+          ...clashCard(p.view),
           ...(p.tool === "memory.save" && isObj(p.memory)
             ? { memory: { closed: p.memory.closed === true } }
             : {}),
@@ -4706,6 +4735,13 @@ export class AgentApi {
   /** A change of his made by hand, taken back: its operations (409 when it changed since). */
   undoHand = async (seqs: number[]) =>
     void (await this.call("POST", "undo", { seqs }, "api/data/audit/"));
+  /** Who changed something since a moment, and all one of them did since, taken back (DT-17); `dry`: only what it would do. */
+  undoByActors = async (since: number) =>
+    parseActors(await this.call("GET", `undo-by?since=${since}`, undefined, "api/data/audit/"));
+  undoBy = async (by: string, since: number, dry: boolean) =>
+    parseUndoneBy(await this.call("POST", "undo-by", { by, since, dry }, "api/data/audit/"));
+  undoByBack = async (run: string) =>
+    void (await this.call("POST", "undo-by", { back: run }, "api/data/audit/"));
   auditAction = async (seq: number) =>
     parseDetail(await this.call("GET", `actions/${seq}`, undefined, "api/data/audit/"));
   rowHistory = async (id: string) =>

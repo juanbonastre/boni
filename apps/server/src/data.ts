@@ -28,6 +28,7 @@ import {
   AI_LEVELS,
   type AiLevel,
   BODY,
+  type Clash,
   closedToAi,
   type OpMeta,
   StoreError,
@@ -46,6 +47,7 @@ import {
   savedViewsOf,
   textMark,
 } from "@boni/views";
+import { offerClashes } from "./clashes.ts";
 import { startsByBoni } from "./flowTriggers.ts";
 import { FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { isSystemCollection, type SystemCollections } from "./systemCollections.ts";
@@ -890,14 +892,14 @@ export function getRow(
 /**
  * The fields of a write whose value is neither one the app says it had (`was`: by field, every value it knows of,
  * the one it started from and those it wrote itself since) nor already the one it writes. A field with no `was` is
- * written as before.
+ * written as before. Each with how to tell a value the app knows.
  */
 function changedSince(
   def: TypeDef | undefined,
   now: Record<string, Value>,
   values: unknown,
   was: unknown,
-): string[] {
+): [field: string, known: (v: Value) => boolean][] {
   const isMap = (x: unknown): x is Record<string, unknown> =>
     typeof x === "object" && x !== null && !Array.isArray(x);
   if (!isMap(was) || !isMap(values)) return [];
@@ -914,8 +916,11 @@ function changedSince(
       now[fid] ?? null,
       ...(def && f.from && now[def.titleField] ? [now[def.titleField]] : []),
     ];
-    const same = [...known, value].map(kept).some((v) => has.some((h) => isDeepStrictEqual(v, h)));
-    return same ? [] : [fid];
+    const knows = known.map(kept);
+    const same = [...knows, kept(value)].some((v) => has.some((h) => isDeepStrictEqual(v, h)));
+    return same
+      ? []
+      : [[fid, (v: Value) => knows.some((k) => isDeepStrictEqual(k, kept(v)))] as const];
   });
 }
 
@@ -936,8 +941,13 @@ export function updateRow(
   try {
     const writes = writesOf(store, e.entity.type, values ?? {}, device);
     const changed = changedSince(store.schema().types[e.entity.type], e.entity.values, values, was);
-    if (changed.length)
-      throw new RowChanged(changed, {
+    // What an automation or an assistant wrote there meanwhile gives way and is offered in the Bandeja (DT-16); what
+    // another of the person's devices wrote is asked about, as he may not know of it (task 211), also when one of those
+    // wrote over it after.
+    const others = changed.map(([f, known]) => [f, store.writersSince(id, f, known)] as const);
+    const his = others.filter(([, l]) => !l.length || l.some((w) => w.person)).map(([f]) => f);
+    if (his.length)
+      throw new RowChanged(his, {
         id,
         values: e.entity.values,
         updated: e.entity.updated,
@@ -960,7 +970,18 @@ export function updateRow(
         ),
       };
     }
-    const u = store.update(id, writes, meta(device));
+    const u = store.batch(() => {
+      const done = store.update(id, writes, meta(device));
+      const clashes = others.flatMap(([field, [other]]): Clash[] => {
+        const kept = done.entity.values[field] ?? null;
+        const l = e.labels[field] ?? writes[field]?.label;
+        if (!other || !l || !Object.hasOwn(writes, field)) return [];
+        const left = e.entity.values[field] ?? null;
+        return [{ field, was: null, kept, left, label: l, mine: false, other }];
+      });
+      offerClashes(store, id, clashes, meta(device));
+      return done;
+    });
     return {
       id: u.entity.id,
       values: u.entity.values,

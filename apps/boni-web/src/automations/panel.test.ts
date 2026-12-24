@@ -19,7 +19,9 @@ import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
 import type { StepTest } from "./client.ts";
 import {
+  CHANGE_FIELDS,
   cannotTest,
+  changeFields,
   conditionFields,
   controlFieldsOf,
   FAILURE_FIELDS,
@@ -616,6 +618,48 @@ describe("«Parámetros»", () => {
     expect(given.every((f) => f.name && !f.name.startsWith("auto."))).toBe(true);
     const of = (name: string) => (name === FAILURE_FIELDS ? given : undefined);
     for (const id of ids) expect(fieldsOut(doc, id, of), id).toEqual(given);
+  });
+});
+
+describe("what a change of his data gives (AU-113, AU-117)", () => {
+  const fields = [
+    { key: "concepto", name: "Concepto", type: "text" },
+    { key: "importe", name: "Importe", type: "number" },
+  ];
+  const beside = changeFields(translator("es"));
+  const of = (name: string) =>
+    name === CHANGE_FIELDS ? beside : name === "gastos" ? fields : undefined;
+  const given = (type: string, params: Step["params"]) => {
+    const doc = {
+      format: FORMAT,
+      id: "a_1",
+      version: 0,
+      name: "Avisar",
+      steps: [{ id: "s_1", name: "Cambia", type, params }],
+      arrows: [],
+      settings: {},
+    } as Automation;
+    return fieldsOut(doc, "s_1", of).map((f) => [f.key, f.name]);
+  };
+  const row = fields.map((f) => [f.key, f.name]);
+  it("AU-113 · the row and what happened; with «Se modifica», what each field it looks at held before", () => {
+    expect(given("change", { collection: "gastos" })).toEqual([...row, ["_change", "Qué pasó"]]);
+    expect(given("change", { collection: "gastos", on: ["updated"] })).toEqual([
+      ...row,
+      ["_change", "Qué pasó"],
+      ["_before_concepto", "Concepto (antes)"],
+      ["_before_importe", "Importe (antes)"],
+    ]);
+    const one = { collection: "gastos", on: ["updated"], fields: [{ field: "importe" }] };
+    expect(given("change", one).slice(3)).toEqual([["_before_importe", "Importe (antes)"]]);
+    expect(given("change", {})).toEqual([]);
+  });
+  it("AU-117 · the row, the kind of its file and its text", () => {
+    expect(given("upload", { collection: "gastos" })).toEqual([
+      ...row,
+      ["_kind", "Tipo de archivo"],
+      ["_text", "Texto del archivo"],
+    ]);
   });
 });
 

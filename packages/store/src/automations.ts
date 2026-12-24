@@ -56,6 +56,8 @@ export interface AutomationRow {
   published: number | null;
   /** The switch (AU-194): the first publish turns it on, «Eliminar» turns it off. Off, no run starts for real. */
   enabled: boolean;
+  /** When the version that runs was published or the switch last turned on: what came before starts nothing. */
+  since: number | null;
 }
 
 /**
@@ -140,7 +142,7 @@ export interface AutomationsJournal {
   automation(id: string): AutomationRow | null;
   /** A new automation with its first draft (`rev` 1), in one transaction. */
   createAutomation(
-    a: Omit<AutomationRow, "deleted" | "published" | "enabled">,
+    a: Omit<AutomationRow, "deleted" | "published" | "enabled" | "since">,
     draft: Omit<AutomationDraftRow, "rev">,
   ): void;
   /** «Eliminar» and its «Deshacer» or «Recuperar» (AU-191): deleting turns it off, and bringing it back leaves it off. */
@@ -351,6 +353,7 @@ export function automationsJournal(db: DatabaseSync): AutomationsJournal {
     deleted: Number(r.deleted) === 1,
     published: r.published === null || r.published === undefined ? null : Number(r.published),
     enabled: Number(r.enabled) === 1,
+    since: r.since === null || r.since === undefined ? null : Number(r.since),
   });
   const info = (r: Record<string, unknown>): AutomationVersionInfo => ({
     id: r.id as string,
@@ -366,7 +369,7 @@ export function automationsJournal(db: DatabaseSync): AutomationsJournal {
       (
         db
           .prepare(
-            `SELECT a.id, a.by, a.created, a.deleted, a.published, a.enabled, a.schedule, d.name, d.trigger, d.rev,
+            `SELECT a.id, a.by, a.created, a.deleted, a.published, a.enabled, a.since, a.schedule, d.name, d.trigger, d.rev,
                     d.updated
              FROM automations a JOIN automation_drafts d ON d.id = a.id
              WHERE a.deleted = 0 ORDER BY a.created DESC, a.id DESC`,

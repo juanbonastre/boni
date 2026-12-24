@@ -1,4 +1,4 @@
-import { ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { ShieldAlert, ShieldCheck, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   type AuditAction,
@@ -25,6 +25,7 @@ import {
 } from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
 import { LargeHeading } from "./titleInView.tsx";
+import { UndoByDialog } from "./UndoBy.tsx";
 
 const WHO = [
   { key: "all", by: {} },
@@ -40,7 +41,8 @@ const PAGE = 50;
  * its colour), what, and on what (the collections and records it saw, what it changed). A row opens its detail on
  * the right: what reached the actor field by field (the note's text or not), what it wrote (a model's own answer
  * included), its arguments and whether it was allowed. What persons changed by hand is among them, by the record and
- * the fields, with «Deshacer» while nothing changed it since (task 222). The chains are verified on demand.
+ * the fields, with «Deshacer» while nothing changed it since (task 222). «Deshacer lo que hizo…» takes back all of one
+ * of them since a moment (UndoBy.tsx). The chains are verified on demand.
  */
 export function AuditView({ filter }: { filter: AuditFilter }) {
   const t = useStore((s) => s.t);
@@ -54,6 +56,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<number | null>(null);
   const [verified, setVerified] = useState<boolean | null | "checking">(null);
+  const [undoing, setUndoing] = useState(false);
   const load = async (older = false) => {
     setLoading(true);
     try {
@@ -202,6 +205,15 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
               <X size={12} strokeWidth={2} aria-hidden="true" />
             </button>
           )}
+          <button
+            type="button"
+            className="btn ghost small audit-undo-by"
+            aria-haspopup="dialog"
+            onClick={() => setUndoing(true)}
+          >
+            <Undo2 size={14} strokeWidth={1.8} aria-hidden="true" />
+            {t("audit.by.open")}
+          </button>
         </div>
         {error && (
           <p className="decide-error" role="alert">
@@ -240,6 +252,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
           </button>
         )}
       </div>
+      {undoing && <UndoByDialog onClose={() => setUndoing(false)} onDone={() => void load()} />}
       {open !== null && <ActionPanel t={t} seq={open} onClose={() => setOpen(null)} />}
     </div>
   );

@@ -41,7 +41,15 @@ import { deviceZone } from "../core/clock.ts";
 import { type NotLoaded, outOfReach } from "../core/notLoaded.ts";
 import { host, phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
-import { agentApi, errorText, openProposal, showAutomation, toast, useStore } from "../store.ts";
+import {
+  agentApi,
+  errorText,
+  openProposal,
+  openRow,
+  showAutomation,
+  toast,
+  useStore,
+} from "../store.ts";
 import { AutomationCanvas, useCollectionNames } from "./AutomationCanvas.tsx";
 import { Modal } from "./AutomationModal.tsx";
 import { RunQuestions } from "./AutomationPeople.tsx";
@@ -387,6 +395,7 @@ function RunDetail({
     return s && nameOfStep(t, s);
   };
   const did = didWords(t, lang, r, (key) => collections[key]);
+  const changedIn = r.change && types?.find((d) => d.key === r.change?.collection);
   const why = failureWords(t, lang, r, saidNames(types));
   const limit = look && bad(r) && r.state === "failed" ? stoppedByLimit(look) : null;
   const hasSteps = Object.keys(view.steps).length > 0;
@@ -512,6 +521,16 @@ function RunDetail({
               onClick={() => r.from && showAutomation(r.from.automation, { run: r.from.run })}
             >
               {t("auto.call.from")}
+            </button>
+          )}
+          {/* The row that started it (AU-113, AU-117), as it is now. */}
+          {changedIn && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => r.change && void openRow(changedIn.id, r.change.row)}
+            >
+              {t("auto.changed.open")}
             </button>
           )}
           {why && <span className={bad(r) ? "auto-run-why bad" : "auto-run-why"}>{why}</span>}

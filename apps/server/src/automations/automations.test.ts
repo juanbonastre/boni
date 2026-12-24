@@ -926,12 +926,18 @@ describe("where an automation lives", () => {
 
 // ---------------------------------------------------------------- the real Collections and the real Policy
 
-const collections = () =>
-  storeCollections(store, { actor: "user", device: HAND.device, zone: OWNER.zone, own: SEED });
+const collections = (run?: string) =>
+  storeCollections(store, {
+    actor: "user",
+    device: HAND.device,
+    zone: OWNER.zone,
+    own: SEED,
+    ...(run ? { run } : {}),
+  });
 
 describe("the real Collections and the real Policy", () => {
-  it("AU-04 · a row read from the store knows its record and the version it was read at, and a change to a row that changed since is refused whole", async () => {
-    const c = collections();
+  it("AU-04 · a row read from the store knows its record and the version it was read at, and a change to a field another one changed since is refused whole", async () => {
+    const c = collections("r_una");
     const [libro] = await c.find({
       collection: "gasto",
       where: [{ field: "importe", op: "gt", value: 10 }],
@@ -948,11 +954,11 @@ describe("the real Collections and the real Policy", () => {
     });
     expect(libro.json.concepto).toBe("libro");
 
-    // The owner changes it elsewhere; the automation's change, made from what it read, is refused and writes nothing.
+    // Another automation changes it; this one's change, made from what it read, is refused and writes nothing.
     store.update(
       libro.origin.id,
       { [fieldId("importe")]: { value: 20, label: SEED } },
-      { actor: "user", device: "d_telefono" },
+      { actor: "agent", run: "r_otra" },
     );
     const before = opLog();
     const change = {
@@ -996,7 +1002,7 @@ describe("the real Collections and the real Policy", () => {
   });
 
   it("AU-174 · a step's changes are written in one transaction: two on one row apply in order, and when the last is refused none of them was saved", async () => {
-    const c = collections();
+    const c = collections("r_una");
     const [one, two] = await c.find({
       collection: "gasto",
       where: [],
@@ -1008,8 +1014,8 @@ describe("the real Collections and the real Policy", () => {
     const count = store.list(GASTO).length;
     store.update(
       two.origin.id,
-      { [fieldId("importe")]: { value: 30, label: SEED } },
-      { actor: "user", device: "d_telefono" },
+      { [fieldId("concepto")]: { value: "de otra", label: SEED } },
+      { actor: "agent", run: "r_otra" },
     );
     const before = opLog();
     const changes = (last: NonNullable<typeof two.origin>): ChangeWith[] => [
