@@ -16,6 +16,7 @@ import { SelectionBar } from "./components/SelectionBar.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { TimeGrid } from "./components/TimeGrid.tsx";
 import { TopBar } from "./components/TopBar.tsx";
+import { WeekList } from "./components/WeekList.tsx";
 import { EXTERNAL_EVERY_MS, needsRefresh } from "./external.ts";
 import {
   appRoot,
@@ -29,7 +30,7 @@ import {
 } from "./host.ts";
 import { t } from "./i18n.ts";
 import { noticesFor } from "./notifications.ts";
-import { daysShown, SERVER_TOKEN_KEY, useApp, useVisible } from "./store.ts";
+import { daysShown, SERVER_TOKEN_KEY, useApp, useVisible, weekIsList } from "./store.ts";
 
 function useTheme() {
   const theme = useApp((s) => s.settings.theme);
@@ -100,7 +101,8 @@ function useClickAway() {
       if (heldByField(e)) return;
       const s = useApp.getState();
       if (!s.popoverId) return;
-      if (el?.closest(".popover, .menu, .ev, .bar, .mchip, .scrim, .toast, .detail-panel")) return;
+      if (el?.closest(".popover, .menu, .ev, .bar, .mchip, .wl-ev, .scrim, .toast, .detail-panel"))
+        return;
       s.set({ popoverId: null });
     };
     // What a press outside brings after it (its click, a double one, the menu) is held as the press is.
@@ -538,6 +540,7 @@ export function App() {
   useFocusOnPress();
   useContextMenuTrigger();
   const view = useApp((s) => s.view);
+  const listed = useApp(weekIsList);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const compact = useApp((s) => s.compact);
   const detailMode = useApp((s) => s.detailMode);
@@ -569,7 +572,7 @@ export function App() {
       <main className="main">
         <TopBar />
         <div className="stage">
-          {view === "month" ? <MonthView /> : <TimeGrid />}
+          {view === "month" ? <MonthView /> : listed ? <WeekList /> : <TimeGrid />}
           <ServerNotice />
         </div>
       </main>

@@ -1569,6 +1569,11 @@ export const useApp = create<AppState>((set, get) => {
       const folds = compact !== s.compact ? compact : narrow;
       const sidebarOpen = folds ? false : narrow ? s.sidebarOpen : wideSidebar;
       set({ compact, narrow, sidebarOpen });
+      // The phone's week is a list: it has room for its seven days, and goes where it is told and not where the grid
+      // was scrolled to.
+      if (compact && !s.compact && (s.view === "week" || s.view === "month"))
+        set({ room: Number.POSITIVE_INFINITY });
+      if (compact && !s.compact && s.view === "week") turnTo(useVisible.getState().heading, false);
     },
 
     toggleSidebar: () => {
@@ -2817,6 +2822,10 @@ export function alignForView(day: CivilDay, s: Shown & Pick<AppState, "settings"
   const first = startOfWeek(day, firstDay);
   return Math.min(day, first + 7 - visibleDays(s));
 }
+
+/** On a phone the week is a list of its days (`WeekList`), not seven columns. */
+export const weekIsList = (s: Pick<AppState, "view" | "compact">): boolean =>
+  s.view === "week" && s.compact;
 
 /** How many days the grid shows: the view's, or as many as fit. */
 export function visibleDays({ view, nDays, room }: Shown): number {

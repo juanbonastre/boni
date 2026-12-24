@@ -15,6 +15,8 @@ export interface TouchActions {
   pan: (dx: number, dy: number) => void;
   /** The finger left with this velocity (px/ms, only along the axis it was moving). */
   fling: (vx: number, vy: number) => void;
+  /** The pan ends with no fling: a second finger came, or the system took the touch. Without it, it flings. */
+  cancel?: () => void;
   /** Two fingers: spread by `factor`, around this point (client coordinates). */
   pinch?: (factor: number, x: number, y: number) => void;
 }
@@ -116,6 +118,7 @@ export function useTouchGestures(inner: PointerHandlers, actions: TouchActions):
     ) {
       clearTimer();
       const f = twoFingers();
+      if (s.mode !== "pending") actions.cancel?.();
       s.mode = "pinch";
       s.pinchDist = f?.dist ?? 0;
       s.pinchMid = f?.mid ?? { x: 0, y: 0 };
@@ -186,6 +189,8 @@ export function useTouchGestures(inner: PointerHandlers, actions: TouchActions):
     const s = st.current;
     if (e) s.pointers.delete(e.pointerId);
     if (s.mode === "pinch") {
+      // Taken by the system, no finger says that it left.
+      if (!e) s.pointers.clear();
       if (s.pointers.size === 0) s.mode = "idle";
       return;
     }
@@ -203,6 +208,8 @@ export function useTouchGestures(inner: PointerHandlers, actions: TouchActions):
       keepClickIn(start.el);
       inner.onPointerDown(fake(start));
       inner.onPointerUp(e);
+    } else if (!e && actions.cancel && (mode === "pan-x" || mode === "pan-y")) {
+      actions.cancel();
     } else if (mode === "pan-x" || mode === "pan-y") {
       const now = e?.timeStamp ?? s.samples[s.samples.length - 1]?.t ?? 0;
       const recent = s.samples.filter((p) => now - p.t < 90);
