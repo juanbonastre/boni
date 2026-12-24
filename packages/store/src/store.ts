@@ -1425,6 +1425,25 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     },
     update: (id, state, meta) => doUpdate(id, state, meta, undefined, undefined, true),
     trash: doDelete,
+    hides(seq) {
+      const [had] = history.read("WHERE seq = ?", [seq]);
+      if (!had) return [];
+      const { op } = had.content.before as unknown as SchemaBefore;
+      const r = applySchemaOp(schema, op, { system: true });
+      if (!r.ok) return [];
+      return Object.entries(schema.types).flatMap(([type, now]) => {
+        const next = r.schema.types[type];
+        if (now === next) return [];
+        if (!next || (next.archived && !now.archived)) return [{ type }];
+        const shown = new Set(next.fields.filter((f) => !f.archived).map((f) => f.id));
+        return now.fields
+          .filter((f) => !f.archived && !shown.has(f.id))
+          .map((f) => ({ type, field: f.id }));
+      });
+    },
+    records: (type) => readType(type, true, false),
+    isText: (type, field) =>
+      schema.types[type]?.fields.find((x) => x.id === field)?.type === "longtext",
   });
 
   let runOpsStatement: ReturnType<typeof db.prepare> | null = null;

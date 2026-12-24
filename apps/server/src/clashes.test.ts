@@ -12,7 +12,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { chainOfRun } from "./automations/calls.ts";
+import { lookAtChanges } from "./automations/changes.ts";
 import { storeCollections } from "./automations/collections.ts";
+import { made, ok, type StepSpec, ZONE } from "./automations/run.test-util.ts";
+import { runsOf, settled } from "./automations/runs.ts";
 import { offerClashes, TAKE_OTHER } from "./clashes.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
@@ -133,10 +136,10 @@ const task = () =>
 const put = (id: string, values: Record<string, unknown>, was?: Record<string, unknown[]>) =>
   call("PUT", `/api/data/rows/${id}`, { values, ...(was ? { was } : {}) });
 /** An automation's run as its steps write: over the rows it read. */
-const run = (id: string) => {
+const run = (id: string, automation = "a_ejemplo") => {
   store.journal.createAutomationRun({
     id,
-    automation: "a_ejemplo",
+    automation,
     version: 1,
     test: false,
     state: "running",
@@ -241,6 +244,53 @@ describe("two who change one record at once", () => {
     }
   });
 
+  it("DT-16 AU-113 · «Poner lo suyo» starts the others that hear that field, once, and never the one whose value it is", async () => {
+    const lugar = F.lugar as string;
+    const hears: StepSpec[] = [
+      ["Cambia", "change", { collection: "tarea", on: ["updated"], fields: [{ field: "lugar" }] }],
+      ["Avisar", "notify", { text: "Cambió", mode: "all" }],
+    ];
+    // Made before them: a change of a row just made would be one more of its making.
+    const e = task();
+    const [own, other] = [1, 2].map(() => {
+      const a = made(store, hears, { at: Date.now() });
+      ok(a.publish(Date.now()));
+      return a.id;
+    }) as [string, string];
+    // They hear what comes after the moment they were published.
+    await new Promise((r) => setTimeout(r, 5));
+    // Looked at when the row has been still for long enough, one start at a time.
+    let later = 0;
+    const started = async () => {
+      later += 70_000;
+      for (let i = 0; i < 4; i++) {
+        await Promise.all(lookAtChanges(store, { now: Date.now() + later + i, zone: ZONE }));
+        await settled(store);
+      }
+      return [own, other].map(
+        (a) => ok(runsOf(store, a, {})).runs.filter((r) => r.startedBy === "change").length,
+      );
+    };
+    const c = run("r_propio", own);
+    const read = await c.get("tarea", e.id);
+    if (!read?.origin) throw new Error("no row");
+    await put(e.id, { [lugar]: "Salón" });
+    await c.apply({ kind: "update", row: read.origin, fields: { lugar: "Patio" } }, {});
+    store.journal.endAutomationRun("r_propio", {
+      state: "done",
+      ended: Date.now(),
+      ms: 1,
+      step: null,
+      line: null,
+      error: null,
+    });
+    expect(await started()).toEqual([1, 1]);
+    const [q] = await waiting();
+    expect((await call("POST", `/api/agent/proposals/${q?.id}/accept`, {})).status).toBe(200);
+    expect(now(e.id, "lugar")).toBe("Patio");
+    expect(await started()).toEqual([1, 2]);
+  });
+
   it("DT-16 · what waits is of the moment it was offered: changed again since, accepting it writes nothing", async () => {
     const e = task();
     const lugar = F.lugar as string;
@@ -337,6 +387,39 @@ describe("two who change one record at once", () => {
       "Dos",
     ]);
     await call("POST", `/api/agent/proposals/${cards[0]?.id}/reject`, {});
+  });
+
+  it("DT-15 · a step that writes what it had read, over what a person changed, hands on the person's", async () => {
+    const e = task();
+    const c = run("r21");
+    const read = await c.get("tarea", e.id);
+    if (!read?.origin) throw new Error("no row");
+    await put(e.id, { [F.lugar as string]: "En casa" });
+    const one = await c.apply(
+      { kind: "update", row: read.origin, fields: { lugar: "Aula", horas: 3 } },
+      {},
+    );
+    expect([now(e.id, "lugar"), now(e.id, "horas")]).toEqual(["En casa", 3]);
+    expect(one.held).toEqual(["lugar"]);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("DT-16 · a value that did not stay because it emptied the field is said on the card, as the apps of before paint it", async () => {
+    const e = task();
+    const c = run("r22");
+    const read = await c.get("tarea", e.id);
+    if (!read?.origin) throw new Error("no row");
+    await put(e.id, { [F.lugar as string]: "En casa", [F.horas as string]: 9 });
+    const fields = { lugar: null, horas: 4 };
+    await c.apply({ kind: "update", row: read.origin, fields }, {});
+    const [p] = await waiting();
+    const said = p?.view.rows.filter((r) => r.arg.startsWith("values."));
+    expect(said?.map((r) => [r.arg, String(r.value)]).toSorted()).toEqual([
+      ["values.horas", "4"],
+      ["values.lugar", ""],
+    ]);
+    await call("POST", `/api/agent/proposals/${p?.id}/accept`, {});
+    expect([now(e.id, "lugar"), now(e.id, "horas")]).toEqual([null, 4]);
   });
 
   it("DT-15 · a first step on another field does not make the row read: the second gives way, and the trash is refused", async () => {
@@ -555,6 +638,15 @@ describe("what one did since a moment, taken back", () => {
     const late = await ask({ by: "mcp:asistente", since: from });
     expect(late.body).toMatchObject({ records: 2, keptAll: 2 });
     expect([now(a.id, "dia"), now(a.id, "lugar")]).toEqual(["2027-10-10", "Aula"]);
+    // What it did and took back itself leaves nothing to put back, and none is offered.
+    const c = task();
+    await new Promise((r) => setTimeout(r, 2));
+    const then = Date.now();
+    await mcp("trash", { id: c.id });
+    store.restore(c.id, { actor: "agent", device: "asistente", run: "mcp-x", by: "mcp:asistente" });
+    await put(c.id, { [F.horas as string]: 2 });
+    const none = await ask({ by: "mcp:asistente", since: then });
+    expect(none.body).toMatchObject({ kept: [], run: null });
     // Nothing else: Boni's own upkeep, a moment to come, a run that is not one of these.
     for (const bad of [
       { by: "system", since },

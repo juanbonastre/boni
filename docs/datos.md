@@ -586,6 +586,14 @@ un campo de los que toca, no la fila (AU-193).
 - En el calendario, dos ventanas que cambian propiedades distintas de un evento se juntan; la misma, o medio «cuándo» cada
   una, sigue siendo un conflicto que se dice. Un evento nunca queda con el día de una y la hora de otra (D-75).
 
+**De qué copia es un cambio del calendario** (tarea 264). Una ventana manda el evento entero, así que el servidor tiene que
+saber qué había leído. No basta el número que dice: si cambia un evento dos veces antes de leer con qué se juntó lo primero,
+el segundo cambio está hecho sobre la copia de antes aunque su número sea nuevo, y tomarlo al pie de la letra deshacía en
+silencio lo de los demás. La ventana manda el número de la copia que enseña, sin juntar en un envío cambios de números
+distintos, y el servidor recuerda qué ventana sigue detrás en cada evento, también para las apps anteriores. Qué escribió
+cada ventana, y en qué valores coincidió con otro, se guarda (ajuste `calendar/joins`): tras un reinicio, volver atrás en lo
+suyo sigue siendo suyo. Una nota que entró junto a palabras de otro no se vuelve a decir con el siguiente cambio del evento. Lo que una persona escribió antes de que se guardara es un conflicto que se dice.
+
 **La tarjeta** (`clashes.ts`, «Dos valores a la vez»): quién escribió, y por campo lo que hay y lo que no entró. «Poner lo
 suyo» lo escribe, si nadie lo cambió desde que se ofreció y el valor aún cabe en su columna; «Dejar lo mío» la quita. La hace el código, nunca un modelo, y
 sale también con los modelos apagados; aceptarla desde la conversación pide el «Sí» de la persona, como las demás. Otra
@@ -597,7 +605,9 @@ queda porque otro lo cambió después. Vuelve cada campo a lo que tenía antes d
 su vez. Lo de una automatización es de ella, no del dispositivo donde se inició. Lo que hizo fuera del registro de cambios
 (guardar un ajuste, enviar un correo) no vuelve, salvo lo que ya sabe deshacer una ejecución, y solo si se deshace entera:
 no lo está si hizo algo antes de ese momento. Un registro que recuperó de la papelera y otro cambió después se queda, y un
-valor que ya no cabe en la colección a la que otro lo movió también; las dos cosas se dicen.
+valor que ya no cabe en la colección a la que otro lo movió también; las dos cosas se dicen. También se queda, y se dice,
+una columna o una colección que hizo si otro puso algo en ella, aunque esté en la papelera, y las palabras suyas de un texto
+que otro siguió escribiendo (tarea 264). Lo que cambió antes en esa colección se queda debajo, y se dice.
 
 **Cuando falla (D3):**
 

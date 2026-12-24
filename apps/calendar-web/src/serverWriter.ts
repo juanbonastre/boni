@@ -79,7 +79,7 @@ export class ServerWriter implements CollectionProvider {
   /** What is still to be sent (from an earlier session too). */
   outbox: Outbox[];
   /** Sent and taken, but the server's stream has not brought that version yet: still shown on top. */
-  private taken: { version: number; changes: RowChange[]; by: readonly string[] }[] = [];
+  private taken: (Outbox & { version: number; windows: readonly string[] })[] = [];
   /**
    * New rows the server took but made no note of (no title yet): they live only on this device until
    * a later change gives them one (then the server says their path) or removes them.
@@ -103,14 +103,20 @@ export class ServerWriter implements CollectionProvider {
     if (changes.length === 0) return;
     this.letGo();
     // Changes of another window that are shown and `version` lacks (`adopt`).
-    const under = [...this.outbox.flatMap(windowsOf), ...this.taken.flatMap((t) => t.by)];
+    const under = [...this.outbox.flatMap(windowsOf), ...this.taken.flatMap((t) => t.windows)];
     const over = [...new Set(under)].filter((w) => w !== WINDOW);
-    this.outbox.push({
-      base: this.hooks.version(),
-      changes: [...changes],
-      by: WINDOW,
-      ...(over.length ? { over } : {}),
-    });
+    // A record with a change of this device still shown over it was changed on that copy, of that one's version, and not
+    // on what the stream brought under it since. The others of the same action are of now: a queue each.
+    const shown = [...this.taken, ...this.outbox];
+    const of = new Map<number, RowChange[]>();
+    for (const c of changes) {
+      const id = idOf(withPath(c));
+      const under = shown.filter((b) => b.changes.some((x) => idOf(withPath(x)) === id));
+      const base = Math.min(this.hooks.version(), ...under.map((b) => b.base));
+      of.set(base, [...(of.get(base) ?? []), c]);
+    }
+    for (const [base, list] of of)
+      this.outbox.push({ base, changes: list, by: WINDOW, ...(over.length ? { over } : {}) });
     // The request leaves at once and the queue is kept on the device meanwhile: a window closed right after a
     // change (2026-11-04: an event made and the app closed within seconds was gone) must have done one or the other.
     const kept = this.hooks.save(this.outbox);
@@ -232,12 +238,13 @@ export class ServerWriter implements CollectionProvider {
       // Never two windows' in one request: the server takes the last change of a record in it, so one's would go over
       // the other's without a word instead of being refused as a conflict (D-75).
       const [maker = "", ...over] = windowsOf(this.outbox[0] as Outbox);
-      const other = this.outbox.findIndex((b) => windowsOf(b).join() !== [maker, ...over].join());
+      // Nor two versions': of a change made on what this window had read by then, the server would think that it had not.
+      const { base } = this.outbox[0] as Outbox;
+      const other = this.outbox.findIndex(
+        (b) => b.base !== base || windowsOf(b).join() !== [maker, ...over].join(),
+      );
       const n = this.alone > 0 ? 1 : other < 0 ? this.outbox.length : other;
-      // The oldest version of the batches is the one that counts: newer ones are this device's own. It may not be the
-      // first one's (`staleSince`).
       const batches = this.outbox.slice(0, n);
-      const base = Math.min(...batches.map((b) => b.base));
       const changes = batches.flatMap((b) => b.changes.map(withPath));
       const ctrl = new AbortController();
       this.asked = ctrl;
@@ -247,7 +254,7 @@ export class ServerWriter implements CollectionProvider {
         const r = await remote.apply(base, changes, ctrl.signal, [maker], over);
         left = r.left ?? [];
         for (const [id, path] of Object.entries(r.aliases)) aliases.set(id, path);
-        this.taken.push({ version: r.version, changes, by: [maker, ...over] });
+        this.taken.push({ version: r.version, base, changes, windows: [maker, ...over] });
         for (const c of changes) {
           if (c.op === "remove") this.drafts.delete(c.id);
           else if (aliases.has(c.row.id) || this.serverIds.has(c.row.id))

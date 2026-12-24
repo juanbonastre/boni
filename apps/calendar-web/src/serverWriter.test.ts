@@ -76,6 +76,7 @@ describe("ServerWriter", () => {
       { base: 6, changes: change("De otra"), by: "otra" },
     ]);
     // Made with theirs on the screen: what those wrote is no conflict for it, also once it is sent and not back yet.
+    // Under them it lacks what they lacked, so it is of their version, the oldest one.
     await w.apply(change("De esta"));
     await w.flush();
     await w.apply(change("De esta, después"));
@@ -84,8 +85,8 @@ describe("ServerWriter", () => {
     expect(sent()).toEqual([
       [5, [""], []],
       [6, ["otra"], []],
-      [7, [WINDOW], ["", "otra"]],
-      [7, [WINDOW], ["", "otra"]],
+      [5, [WINDOW], ["", "otra"]],
+      [5, [WINDOW], ["", "otra"]],
     ]);
     // The server's stream brought it all: from here on it is this window's alone.
     w.over([], 8);
@@ -320,7 +321,7 @@ describe("ServerWriter", () => {
     online = true;
     const from = sent.length;
     await w.flush();
-    expect(sent.slice(from + 1).map((s) => [s.base, s.changes.length])).toEqual([
+    expect(sent.slice(from).map((s) => [s.base, s.changes.length])).toEqual([
       [7, 1],
       [9, 1],
       [7, 1],
@@ -340,7 +341,7 @@ describe("ServerWriter", () => {
     ).toBe(true);
   });
 
-  it("changes queued while the refused one was on its way go as old too, though they leave in one request with newer ones", async () => {
+  it("changes queued while the refused one was on its way go as old too, never in one request with newer ones", async () => {
     // «a» goes alone and is refused (another device changed it at 8); before that answer came, two more changes
     // were queued at 9, and only the second is of «a».
     let refuse = () => {};
@@ -374,12 +375,63 @@ describe("ServerWriter", () => {
     await w.flush();
     expect(sent).toEqual([
       { base: 7, ids: ["a.md"] },
-      { base: 7, ids: ["b.md", "a.md"] },
       { base: 9, ids: ["b.md"] },
       { base: 7, ids: ["a.md"] },
     ]);
     expect(rejected).toEqual(["conflict", "conflict"]);
     expect(w.over([], 9).map((r) => r.id)).toEqual(["b.md"]);
+  });
+
+  it("a change made on top of another still shown is of that one's version, and goes apart from one made on newer rows", async () => {
+    // What the stream brings under a change that is still shown is not in the copy the next one is made on.
+    let online = false;
+    let version = 10;
+    const { remote, sent } = fakeServer(() =>
+      online ? { version, aliases: {} } : new RemoteError("network", "Failed to fetch"),
+    );
+    const at = { version: 7 };
+    const { w } = writer(remote, 7, { version: () => at.version });
+    await w.apply([up(row("a.md", "Uno"))]);
+    at.version = 9;
+    await w.apply([up(row("a.md", "Dos"))]);
+    await w.apply([up(row("b.md", "Otra"))]);
+    online = true;
+    await w.flush();
+    const bases = () => sent.map((s) => [s.base, s.changes.length]);
+    expect(bases().slice(-2)).toEqual([
+      [7, 2],
+      [9, 1],
+    ]);
+    // Sent, and its answer read, but not brought by the stream yet: the same.
+    version = 11;
+    await w.apply([up(row("a.md", "Tres"))]);
+    await w.flush();
+    expect(bases().at(-1)).toEqual([7, 1]);
+    // Brought: from here on it is made on the server's own rows.
+    at.version = 11;
+    w.over([], 11);
+    await w.apply([up(row("a.md", "Cuatro"))]);
+    await w.flush();
+    expect(bases().at(-1)).toEqual([11, 1]);
+  });
+
+  it("one action on two events, one with a change still shown over it: each goes with the version of its own copy", async () => {
+    const { remote, sent } = fakeServer(() => ({ version: 12, aliases: {} }));
+    const at = { version: 7 };
+    const { w } = writer(remote, 7, { version: () => at.version });
+    await w.apply([up(row("a.md", "Uno"))]);
+    await w.flush();
+    // The stream brings another's change of «b», read here, and not this window's own of «a» yet.
+    at.version = 9;
+    await w.apply([up(row("a.md", "Dos")), up(row("b.md", "Otra"))]);
+    await w.flush();
+    expect(
+      sent.map((s) => [s.base, s.changes.map((c) => (c.op === "upsert" ? c.row.id : c.id))]),
+    ).toEqual([
+      [7, ["a.md"]],
+      [7, ["a.md"]],
+      [9, ["b.md"]],
+    ]);
   });
 
   it("a batch over a limit of the server is dropped alone and said as a failure", async () => {
