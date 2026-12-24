@@ -1,6 +1,8 @@
 import { type Entity, label, type TypeDef } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { blockDateField, blockRows, computeBlock } from "./blockData.ts";
+import { type ChartSpec, computeChart } from "./chart.ts";
+import { entityProfile } from "./entities.ts";
 import type { DataBlock } from "./page.ts";
 import { SYS } from "./templates.ts";
 
@@ -143,14 +145,16 @@ it("task 277 · a ring of values under zero goes by their size, and «Resto» ga
       n,
     ],
   };
-  const ring = (of: number[]) => {
-    const rows = rowsOn(...of.map(() => null)).map((e, i) => ({
+  const valued = (of: number[]) =>
+    rowsOn(...of.map(() => null)).map((e, i) => ({
       ...e,
       values: { ...e.values, f_estado: `o_${i}`, f_n: of[i] as number },
     }));
+  const drawn = (shape: "donut" | "hbar", of: number[]) => {
+    const rows = valued(of);
     const b = block({
       type: "graph",
-      shape: "donut",
+      shape,
       groupBy: "f_estado",
       measure: "sum",
       field: "f_n",
@@ -158,8 +162,31 @@ it("task 277 · a ring of values under zero goes by their size, and «Resto» ga
     const r = computeBlock(b, { [def.id]: def }, () => rows, o);
     return "data" in r ? r.data.series[0]?.points.map((p) => p.value) : r;
   };
+  const ring = (of: number[]) => drawn("donut", of);
   expect(ring([-1, -80, -3, -70, -50, -2, -60, -40])).toEqual([-80, -70, -60, -50, -40, -6]);
   expect(ring([1, 80, 3, 70, 50, 2, 60, 40])).toEqual([80, 70, 60, 50, 40, 6]);
+  // Bars too, the largest first (task 285); some over zero and some under, from the highest to the lowest, as ever.
+  expect(drawn("hbar", [-1, -80, -3])).toEqual([-80, -3, -1]);
+  expect(drawn("hbar", [-1, 80, -3])).toEqual([80, -1, -3]);
+  const top = (sort?: "value_asc") =>
+    computeChart(
+      entityProfile(def, { dateField: "", zone: "Europe/Madrid" }),
+      {
+        title: "Importe",
+        kind: "hbar",
+        measure: "sum:f_n",
+        x: { field: "f_estado" },
+        period: { kind: "all" },
+        top: 2,
+        ...(sort ? { sort } : {}),
+      } as ChartSpec,
+      valued([-1, -80, -3, -50]),
+      { today: o.today, monthsWithData: new Set() },
+    ).series[0]?.points.map((p) => p.value);
+  expect([top(), top("value_asc")]).toEqual([
+    [-80, -50, -4],
+    [-80, -50, -4],
+  ]);
 });
 
 it("problem 343 · a box ticked or not groups as «Sí» and «No» in the app's language; one never ticked is «No»", () => {
