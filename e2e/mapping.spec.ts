@@ -39,7 +39,9 @@ test("a calendar without a task column offers no Event / Task controls", async (
 
   await page.locator(".ev", { hasText: "Gestión de actas" }).first().click();
   await expect(page.locator(".popover")).toBeVisible();
-  await expect(page.locator(".popover").getByRole("radiogroup", { name: "Tipo" })).toHaveCount(0);
+  await expect(
+    page.locator(".popover").getByRole("radiogroup", { name: "Evento o tarea" }),
+  ).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.locator(".ev", { hasText: "Gestión de actas" }).first().click({ button: "right" });
   await expect(page.getByText("Convertir en tarea")).toHaveCount(0);

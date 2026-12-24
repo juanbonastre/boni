@@ -36,6 +36,7 @@ test("the sidebar: «Mis datos» by Buscar and Conversación, then «Recientes»
   const side = page.locator(".sidebar");
   await expect(side.locator(".sidebar-places > .nav-row")).toHaveText([
     /^Buscar/,
+    "Hoy",
     "Conversación",
     "Mis datos",
     "Automatizaciones",

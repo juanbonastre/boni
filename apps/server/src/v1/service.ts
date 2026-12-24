@@ -21,15 +21,15 @@ import { timed } from "../perf.ts";
 import {
   ACCOUNTS,
   ACTION,
-  CAPTURE_FIELDS,
   captureScreen,
+  LINK_SOURCE,
   SCREEN_ID,
   validateCapture,
 } from "./capture.ts";
 import { CATALOG, Invalid, PALETTE, type V1ChartSpec } from "./contract.ts";
 import { asciiText, movementRecord, saidMovement, slug } from "./movement.ts";
 import type { DeletedChart, Shortcut, V1Store, Widget } from "./store.ts";
-import type { MoneySource } from "./storeMoney.ts";
+import type { MoneyLink, MoneySource } from "./storeMoney.ts";
 
 /**
  * The Boni API v1's logic between HTTP and the account's money in Boni, ported from the first Boni's service.py:
@@ -215,7 +215,10 @@ export class V1Service {
   screen(c: Caller, id: string) {
     if (id === "home") return this.home(c);
     if (id === SCREEN_ID)
-      return captureScreen(this.store.pref(c.account, c.device, "last_account"));
+      return captureScreen(
+        this.store.pref(c.account, c.device, "last_account"),
+        this.moneyOf?.(c.account)?.links?.() ?? [],
+      );
     throw new NotFound(id);
   }
 
@@ -236,7 +239,12 @@ export class V1Service {
       opts = order.map((o) => opt(o.cat, o.cat));
     } else if (source === "people")
       opts = this.read(c, (f) => f.people()).map((p) => opt(p.id, p.label, p.hint));
-    else if (source === "groups")
+    else if (source.startsWith(LINK_SOURCE)) {
+      const field = source.slice(LINK_SOURCE.length);
+      const fin = this.read(c, (f) => f);
+      if (!fin.links?.().some((l) => l.id === field)) throw new NotFound(source);
+      opts = (fin.linked?.(field) ?? []).map((p) => opt(p.id, p.label, p.hint));
+    } else if (source === "groups")
       opts = [
         ...new Set(this.read(c, (f) => f.categories()).map((cat) => cat.split("/", 1)[0] ?? "")),
       ].map((g) => opt(g, nice(g)));
@@ -447,8 +455,9 @@ export class V1Service {
     }
     const form = screen.components.find((x) => (x as { type: string }).type === "form");
     if (!form) throw new Invalid(`La pantalla ${sc.screen} no tiene formulario`);
+    const has = new Set((form as { fields: { id: string }[] }).fields.map((f) => f.id));
     const unknown = Object.keys(sc.values)
-      .filter((k) => !CAPTURE_FIELDS.has(k))
+      .filter((k) => !has.has(k))
       .sort(byCodePoint);
     if (unknown.length)
       throw new Invalid(`Campos que el formulario no tiene: ${unknown.join(", ")}`);
@@ -551,6 +560,7 @@ export class V1Service {
     const today = createdAt ? createdAt.date : this.today();
     let cats: string[] | null = null;
     let people: Map<string, string> | null = null;
+    let links: (MoneyLink & { ids: Set<string> })[] | null = null;
     try {
       const fin = this.fin(c);
       cats = fin.categories();
@@ -560,12 +570,17 @@ export class V1Service {
           [p.id, p.id],
         ]),
       );
+      // Only those the capture fills: a list may be long, and most name none.
+      links = (fin.links?.() ?? [])
+        .filter((l) => l.id in req.values)
+        .map((l) => ({ ...l, ids: new Set(fin.linked?.(l.id).map((x) => x.id)) }));
     } catch {
-      cats = people = null;
+      cats = people = links = null;
     }
     const { draft, errors } = validateCapture(req.values, {
       categories: cats,
       people,
+      links,
       createdAt,
       today,
     });

@@ -276,6 +276,8 @@ interface UiPersist {
   nDays: number;
   sidebarOpen: boolean;
   hiddenCalendars: string[];
+  /** The collections of tasks the user said «Ahora no» to, or took out of the calendar: not offered again here. */
+  notOffered: string[];
 }
 
 export interface AppState {
@@ -452,7 +454,12 @@ export interface AppState {
    * 2026-11-02: everything dated is a candidate; he picks which show, from «+ Añadir calendario»). The server
    * answers with a new snapshot on its stream.
    */
-  calendarCandidates: () => Promise<CalendarCandidates>;
+  /** `quiet`: nobody asked (the sidebar's offer), so a failure says nothing. */
+  /** Null: they could not be read (`quiet`: and nothing says so). */
+  calendarCandidates: (quiet?: boolean) => Promise<CalendarCandidates | null>;
+  /** The collections of tasks not to be offered as a calendar on this device (task 236, problem 61). */
+  notOffered: string[];
+  stopOffering: (type: string) => void;
   addCalendar: (type: string) => Promise<void>;
   removeCalendar: (calendarId: string) => Promise<void>;
   /** «Separar por»: the definition split by a field or whole again; and a colour kept in the definition (D-24). */
@@ -833,6 +840,7 @@ export const useApp = create<AppState>((set, get) => {
       nDays: s.nDays,
       sidebarOpen: wideSidebar,
       hiddenCalendars: s.data.calendars.filter((c) => !c.visible).map((c) => c.id),
+      notOffered: s.notOffered,
     } satisfies UiPersist);
   };
 
@@ -1959,13 +1967,20 @@ export const useApp = create<AppState>((set, get) => {
       return get().views.find((v) => v.id === calendarId)?.reminders ?? NO_REMINDERS;
     },
 
-    calendarCandidates: async () => {
+    notOffered: ui.notOffered ?? [],
+    stopOffering: (type) => {
+      if (get().notOffered.includes(type)) return;
+      set({ notOffered: [...get().notOffered, type] });
+      persistUi();
+    },
+
+    calendarCandidates: async (quiet = false) => {
       if (get().source !== "server" || !server.remote) return { candidates: [] };
       try {
         return await server.remote.candidates();
       } catch (e) {
-        writeFailed(e);
-        return { candidates: [] };
+        if (!quiet) writeFailed(e);
+        return null;
       }
     },
 
@@ -1984,6 +1999,7 @@ export const useApp = create<AppState>((set, get) => {
         // It is kept to be brought back as it is: with the colour chosen just before.
         await lastEdit.catch(() => {});
         const { type } = await server.remote.removeCalendar(calendarId);
+        if (type) get().stopOffering(type);
         get().showToast("sidebar.calendarRemoved");
         const { toast } = get();
         // An older server does not say what brings it back.

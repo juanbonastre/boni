@@ -1,0 +1,129 @@
+/**
+ * «Hoy» on the computer (task 236, problem 303): what the owner's calendars hold today, one click from anywhere, as
+ * Inicio says it on the phone; in a browser, also the way to Boni Calendar's page (problem 425).
+ */
+import { CalendarDays } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import type { TodayItem } from "../core/agent.ts";
+import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
+import type { NotLoaded } from "../core/notLoaded.ts";
+import { host } from "../host.ts";
+import type { Lang } from "../i18n.ts";
+import { loadToday, openRowHere, tickToday, useStore, watchDay } from "../store.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
+import { LargeHeading } from "./titleInView.tsx";
+
+/**
+ * The day it is and its list. At midnight both change at once (problem 331), and a list of another day never shows as
+ * today's: `items` is null until the day's own has come. `failed`: why the last time it was asked for it did not come.
+ */
+export function useToday(): {
+  day: string;
+  items: TodayItem[] | null;
+  failed: NotLoaded | null;
+  again: () => Promise<void>;
+} {
+  const server = useStore((s) => s.settings.serverUrl);
+  const user = useStore((s) => s.settings.user);
+  const [day, setDay] = useState(() => deviceToday());
+  const [failed, setFailed] = useState<NotLoaded | null>(null);
+  const items = useStore((s) => (s.todayDay === day ? s.today : null));
+  const again = useCallback(async () => setFailed(await loadToday()), []);
+  useEffect(() => {
+    let midnight: ReturnType<typeof setTimeout>;
+    const look = () => {
+      setDay(deviceToday());
+      void again();
+      clearTimeout(midnight);
+      // Two seconds into the day: the server, whose clock says which it is, is in it too.
+      midnight = setTimeout(look, untilTomorrow() + 2000);
+    };
+    look();
+    // Back on the app after a while: today may be another day, and the calendars may have changed.
+    const back = () => document.visibilityState === "visible" && look();
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearTimeout(midnight);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [server, user, again]);
+  // What another device or Boni changes meanwhile shows by itself.
+  useEffect(() => watchDay(again), [server, user, again]);
+  return { day, items, failed, again };
+}
+
+/** «jueves, 24 de diciembre». */
+export const dayWords = (day: string, lang: Lang) =>
+  new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T12:00:00Z`));
+
+/** The way to Boni Calendar's page, where this server gives it (a browser); the installed apps have their own icon. */
+export function CalendarLink({ className }: { className: string }) {
+  if (!host.calendarPage) return null;
+  return (
+    <a className={className} href={host.calendarPage}>
+      <CalendarDays size={15} strokeWidth={1.8} />
+      Boni Calendar
+    </a>
+  );
+}
+
+export function TodayView() {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const { day, items, failed, again } = useToday();
+  return (
+    <div className="content page-doc today-page">
+      <div className="doc">
+        <div className="today-head">
+          <LargeHeading>{t("home.today")}</LargeHeading>
+          <CalendarLink className="btn" />
+        </div>
+        <p className="today-day">{dayWords(day, lang)}</p>
+        {items ? (
+          items.length ? (
+            <ul className="today-list" aria-label={t("home.today")}>
+              {items.map((x) => (
+                <li key={x.id} className="today-item">
+                  <span className="today-time">{x.start ?? t("home.allDay")}</span>
+                  <span className="today-box">
+                    {x.doneField && (
+                      <input
+                        type="checkbox"
+                        className="blk-check"
+                        checked={x.done}
+                        aria-label={`${t("list.done")}: ${x.title || t("page.untitled")}`}
+                        onChange={() => void tickToday(x)}
+                      />
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="today-main"
+                    data-boni-action="screen.open"
+                    onClick={() => void openRowHere(x.type, x.id)}
+                  >
+                    <span className={`today-title${x.done ? " done" : ""}`}>
+                      {x.title || t("page.untitled")}
+                    </span>
+                    <span className="today-of">{x.collection}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="today-none">{t("home.todayNone")}</p>
+          )
+        ) : failed ? (
+          <LoadFailed failed={failed} again={again} />
+        ) : (
+          <div className="find-loading" aria-hidden="true" />
+        )}
+      </div>
+    </div>
+  );
+}

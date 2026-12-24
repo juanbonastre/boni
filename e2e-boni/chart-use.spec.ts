@@ -340,15 +340,17 @@ test.describe("on the phone", () => {
   test("problems 250 and 251 · under a record's title, its day and hour as a person says them, and a tap calls, writes or opens the web", async ({
     page,
   }) => {
+    // Next year's, never today nor a day beside it, which are said by their names («Hoy, 09:30»).
+    const year = new Date().getFullYear() + 1;
     await book(page, [
-      ["Cita", "datetime", "2026-12-24T08:30:00.000Z"],
+      ["Cita", "datetime", `${year}-12-24T08:30:00.000Z`],
       ["Móvil", "phone", "+34 600 000 000"],
       ["Correo", "email", "ejemplo.ana@example.org"],
       ["Web", "url", "https://example.org/ana"],
     ]);
     const chips = page.locator(".m-row-chips");
-    await expect(chips).toContainText(/24 dic,? 09:30/);
-    await expect(chips).not.toContainText("2026-12-24T");
+    await expect(chips).toContainText(new RegExp(`24 dic ${year},? 09:30`));
+    await expect(chips).not.toContainText(`${year}-12-24T`);
     for (const name of [
       "Llamar: +34 600 000 000",
       "Escribir un correo: ejemplo.ana@example.org",
