@@ -121,6 +121,7 @@ export {
   readFields,
 } from "./filling.ts";
 export { callFn, FnError } from "./fns.ts";
+export { askedFor, closedToModels, type Memory, memoriesOf } from "./memories.ts";
 export {
   anthropicCost,
   CONNECTIONS,

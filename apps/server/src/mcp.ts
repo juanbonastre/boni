@@ -1085,32 +1085,35 @@ const TOOLS: Tool[] = [
       };
       // Each card checked again now, as the Bandeja shows it (task 73): its day and its state word.
       const ctx = c.inbox?.() ?? inboxContext(c.store, { now: c.now() });
-      return pendingFacts(c.store, { mailAccount: c.mailAccount })
-        .filter((p) => seen(p.type) && words.every((w) => fold(p.title).includes(w)))
-        .slice(0, limit)
-        .map((p) => {
-          const input = p.input ? v.ro.get(p.input) : null;
-          const row = c.store.journal.proposal(p.id);
-          let card: InboxCard | null = null;
-          try {
-            card = row ? inboxCard(c.store, row, { decide: false }, ctx) : null;
-          } catch {
-            // a proposal the card cannot read still shows
-          }
-          return {
-            id: p.id,
-            title: p.title,
-            collection: p.type ? (c.store.schema().types[p.type]?.name ?? null) : null,
-            day: card?.day ?? null,
-            state: card?.now.state ?? null,
-            proposed: iso(p.created),
-            by: p.by,
-            who: p.flow?.name ?? null,
-            run: p.run,
-            flow: p.flow,
-            input: input && input.entity.deleted === undefined ? v.asNote(input, false) : null,
-          };
-        });
+      return (
+        pendingFacts(c.store, { mailAccount: c.mailAccount })
+          // One that carries what the models may not have is not there, as one of an opaque collection.
+          .filter((p) => !p.closed && seen(p.type) && words.every((w) => fold(p.title).includes(w)))
+          .slice(0, limit)
+          .map((p) => {
+            const input = p.input ? v.ro.get(p.input) : null;
+            const row = c.store.journal.proposal(p.id);
+            let card: InboxCard | null = null;
+            try {
+              card = row ? inboxCard(c.store, row, { decide: false }, ctx) : null;
+            } catch {
+              // a proposal the card cannot read still shows
+            }
+            return {
+              id: p.id,
+              title: p.title,
+              collection: p.type ? (c.store.schema().types[p.type]?.name ?? null) : null,
+              day: card?.day ?? null,
+              state: card?.now.state ?? null,
+              proposed: iso(p.created),
+              by: p.by,
+              who: p.flow?.name ?? null,
+              run: p.run,
+              flow: p.flow,
+              input: input && input.entity.deleted === undefined ? v.asNote(input, false) : null,
+            };
+          })
+      );
     },
   },
   {
