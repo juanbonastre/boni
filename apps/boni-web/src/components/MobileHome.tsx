@@ -18,6 +18,7 @@ import { toneOf } from "../core/palette.ts";
 import {
   changeChart,
   configured,
+  inboxCount,
   inPages,
   loadInbox,
   openCollection,
@@ -54,9 +55,7 @@ const initials = (user: string) =>
 export function MobileHome() {
   const t = useStore((s) => s.t);
   const settings = useStore((s) => s.settings);
-  const waiting = useStore(
-    (s) => s.inbox.length + s.requests.length + s.cellNotices.length + s.instructionNotices.length,
-  );
+  const waiting = useStore(inboxCount);
   const recent = useStore((s) => s.recent);
   const rejected = useStore((s) => s.rejected.length > 0);
   // The day it is, for the date on top and for its list.

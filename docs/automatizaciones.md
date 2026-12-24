@@ -848,6 +848,11 @@ return [];
   Hecho en W2: la evaluación devuelve sus peticiones con la respuesta (`writes`), solo las de la última pasada; el
   motor las aplica en ese orden con `applyWrites` (`writes.ts`), que lee cada fila una vez antes y guarda con su
   versión.
+  Hecho en la tarea 249 (2026-12-24): un valor que su campo no admite falla el paso antes de guardar, de probar y de
+  preguntar al dueño, y dice el campo y la colección, nunca el valor («El campo «Horas» de «Tareas» no admite ese
+  valor»). Lo comprueba el almacén sin escribir (`Collections.fits`, `UserStore.misfit`). Antes se le proponía un
+  cambio que no podía aceptar, y la tarjeta decía que los datos habían cambiado. No se comprueba lo que propone «Crear
+  en la elegida» de «Leer correo», que el dueño corrige en su tarjeta.
 - **AU-174** (F14c, hecho) · Todo o nada. Lo que pide un paso es un solo cambio: se guarda entero o no se guarda
   nada. Si el código lanza un error, si el paso falla o si una sola petición no se puede guardar (no pasa la
   validación, su fila cambió, la política la niega, se sale de la conexión), no se guarda ninguna y el paso falla
@@ -1261,6 +1266,12 @@ que un paso espere al dueño.
   «Decidido por un modelo» en todos: ahora una acción que sale de «No» nace con la lista de los campos de la
   colección, y una guardada sin lista dice «ningún campo» y «No lo escribe», que es lo que hace
   (`connections.test.ts`).
+  Corregido en la tarea 249 (2026-12-24), tras usarlo: con todos los campos «Fijo» o «Expresión», el modelo pide la
+  fila sin dar ningún campo y el código los pone todos; antes su plan se rechazaba siempre y el paso no podía escribir.
+  Un valor que el campo no admite, si lo dio el modelo, se niega y se le dice (`bad-value`, AU-198), y puede dar otro;
+  si es un «Fijo», el paso falla con el campo y la colección (AU-173). Con algún campo para el modelo, pedir la fila
+  sin dar ninguno se niega (`bad-request`). La celda dice «2 campos fijos», no «0 campos»
+  (`fitted.test.ts`, `connections.test.ts`).
 - **AU-53** (F15, hecho) · «Respuesta» es «Texto» o «Campos» (una lista de campos con su tipo). Sale como una
   fila que los pasos siguientes citan como cualquier otra.
   En la F15: «Texto» da una fila con el campo `texto`; «Campos», hasta 12 campos, cada uno con su nombre, su tipo
@@ -1473,7 +1484,7 @@ que un paso espere al dueño.
   Hecho en E3: cada llamada del plan pasa por las herramientas del paso (`AgentTools`, `agent.ts`). Lo que su conexión
   o la colección no dejan se niega con una clave que el modelo lee en la ronda siguiente y que queda en «Lo que hizo»
   (`read-off`, `not-connected`, `action-off`, `outside-rows`, `outside-fields`, `over-limit`, `bad-option`,
-  `not-read`, `bad-query`, `bad-request`, `too-many`, y `code-failed` de una herramienta de código; cada una tiene su
+  `bad-value`, `not-read`, `bad-query`, `bad-request`, `too-many`, y `code-failed` de una herramienta de código; cada una tiene su
   prueba, y la de una fila que no existe y la de una que no puede tocar dicen lo mismo); el «no» de P29 a una llamada
   del plan igual, salvo una colección privada (`ai.private`); cualquier otra regla hace fallar la unidad, y también
   cualquier «no» a una lectura que pidió código («Las hace este código», una herramienta de código), P29 incluida,
@@ -2522,6 +2533,11 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   no es válida. «Las que cumplan…» alcanza a todas las filas que cumplen la condición; el tope lo ponen los límites
   de la ejecución (AU-17). «Crear o modificar» con más de una fila que coincide falla el paso y dice cuántas: no
   elige una.
+  Lo que se escribe se pone como lo guarda el campo (tarea 249, 2026-12-24; `fitted`, `rows.ts`), aquí y en los fijos
+  de un «Agente» (AU-52): un valor en blanco en un campo que no es de texto lo deja vacío, y al modificar la pantalla
+  lo dice («Deja «Día» vacío»); una sola opción, día o fila en un campo de varias es una lista de una; un número es un
+  importe en euros en uno de dinero (y «Crear o modificar» busca por el importe con su moneda), un instante en uno de fecha y hora y sus cifras en un texto. Todo lo demás lo
+  comprueba el almacén (AU-173). La prueba: `fitted.test.ts` y `apps/server/src/automations/proposal.test.ts`.
 - **AU-122** (F14a, hecho) · «Eliminar filas» manda a la papelera. Borrar del todo no existe en una
   automatización. El paso da las filas como estaban antes de ir a la papelera.
 - **AU-187** (F14d, hecho) · Las acciones de un paso «Colección» que escriben («Crear una fila», «Modificar

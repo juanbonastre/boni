@@ -338,6 +338,7 @@ export function storeCollections(
           key: f.key,
           type: f.type,
           ...(target ? { target } : {}),
+          ...(f.relation?.many ? { many: true as const } : {}),
           ...(f.options ? { options: f.options.map((o) => o.id) } : {}),
           ...(names.length
             ? { optionNames: Object.fromEntries(names.map((o) => [o.id, o.name])) }
@@ -433,6 +434,22 @@ export function storeCollections(
           label: intern(labels.length ? joinAll(labels) : none),
         };
       });
+    },
+    fits(change: Change) {
+      if (change.kind === "trash") return;
+      const t = typeByKey(change.kind === "create" ? change.collection : change.row.collection);
+      if (!t) return;
+      for (const f of live(t)) {
+        if (!Object.hasOwn(change.fields, f.key)) continue;
+        const id = change.kind === "update" ? change.row.id : undefined;
+        const why = store.misfit(t.id, f.id, change.fields[f.key], id);
+        // The store names the row a relation does not find, and what came there may be any text: never repeated.
+        if (why !== null)
+          throw new StepFault(`${f.key}: ${f.type === "relation" ? "no such row" : why}`, {
+            code: "value.type",
+            detail: { collection: t.key, field: f.key },
+          });
+      }
     },
     async apply(change: Change, values: Labelled = {}) {
       return store.batch(() => one(change, values));

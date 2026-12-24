@@ -351,7 +351,8 @@ minute» del registro, que siguen donde estaban.
   otro hilo y no para a nadie) y qué función tuvo parado al servidor más de medio segundo, con cuántas veces, lo peor y la
   última. Se guardan 14 días y sobreviven a un reinicio; `since` dice desde cuándo, así que un día que no está no tuvo
   nada lento. Son nombres del código y números.
-- **Espacio**: cada colección con su historial, los ficheros, los textos de los modelos, la auditoría, las ejecuciones y lo demás;
+- **Espacio**: cada colección con su historial, los ficheros, los textos de los modelos, la auditoría, los planes de los
+  turnos (`runs`) y lo demás, donde van las ejecuciones de las automatizaciones;
   suman el almacén (DT-06).
 - **Turnos**: los de 90 días, por el motor que les tocaría hoy y por qué (AU-256).
 - **Sin parar a nadie**: el almacén lo lee otro hilo (`measureWorker.ts`) con una conexión abierta solo para leer

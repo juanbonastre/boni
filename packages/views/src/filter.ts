@@ -151,6 +151,13 @@ const IN_SPAN: ReadonlySet<string> = new Set([
   "on_or_after",
 ]);
 
+/** Whether an amount of money is the one asked for: its figure alone, or with its currency («7 EUR»). */
+function isAmount(v: unknown, want: unknown): boolean {
+  if (!isObj(v) || typeof v.amount !== "number") return false;
+  const text = String(want).trim();
+  return text !== "" && (v.amount === Number(text) || text === `${v.amount} ${String(v.currency)}`);
+}
+
 function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayClock): boolean {
   const day = type === "date" || type === "datetime";
   const asked = day || r.value === "today" ? daysAsked(r.value, clock.today) : r.value;
@@ -191,8 +198,10 @@ function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayCl
     case "not_contains":
       return Array.isArray(v) ? !v.includes(String(want)) : !fold(v).includes(fold(want));
     case "is":
+      if (type === "money") return isAmount(v, want);
       return typeof v === "number" ? v === Number(want) : fold(v) === fold(want);
     case "is_not":
+      if (type === "money") return !isAmount(v, want);
       return typeof v === "number" ? v !== Number(want) : fold(v) !== fold(want);
     case "before":
       return typeof v === "string" && moment(v) < String(want);

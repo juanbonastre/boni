@@ -5,6 +5,7 @@ import { translator } from "../i18n.ts";
 import { agentErrorText } from "../store.ts";
 import type { RunSummary } from "./client.ts";
 import { stepFailure } from "./failure.ts";
+import { saidNames } from "./lost.ts";
 import { failureWords } from "./runWords.ts";
 import { said } from "./words.ts";
 
@@ -80,6 +81,24 @@ describe("a step stopped by its model's provider says why, and whose key (task 1
     // A failure of the step's own keeps its own words.
     expect(words(es, { message: "boni: budget", failure: { code: "row.many" } })).not.toMatch(
       /Presupuesto/,
+    );
+  });
+
+  it("task 249: a value the field of a collection does not take says which field, of which collection", () => {
+    const failure = {
+      code: "value.type" as const,
+      detail: { collection: "tarea", field: "horas-plan" },
+    };
+    // By their names, once the app has read the collections: a run's line says the same.
+    const names = saidNames([
+      { key: "tarea", name: "Tareas", fields: [{ key: "horas-plan", name: "Horas" }] },
+    ] as never);
+    const run = { state: "failed", error: { message: "horas-plan: expected a number", failure } };
+    expect(failureWords(es, "es", run as never, names)).toBe(
+      "El campo «Horas» de «Tareas» no admite ese valor",
+    );
+    expect(failureWords(en, "en", run as never, names)).toBe(
+      "The field «Horas» of «Tareas» does not take that value",
     );
   });
 

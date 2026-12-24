@@ -85,6 +85,34 @@ const TODAY = [
   },
 ];
 
+test("the Bandeja's tab counts what Inicio counts, also what it says of a step's answers (task 249)", async ({
+  page,
+}) => {
+  const suggested = {
+    kind: "suggested",
+    automation: "a_01jx8x0t2v4x6z8b0d2f4h6r09",
+    name: "Ordenar libros",
+    step: "s_01janalista",
+    stepName: "Analista",
+    collection: "libro",
+    collectionName: "Libros",
+    action: "create",
+    why: null,
+    decided: 20,
+    right: 19,
+    at: Date.now() - 3_600_000,
+    mayDecide: true,
+  };
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/proposals": [PROPOSALS],
+      "GET api/agent/requests": [{ requests: [], learning: [suggested] }],
+    },
+  });
+  await expect(page.locator(".m-banner")).toHaveText("3 esperan en la Bandeja");
+  await expect(page.locator(".m-tabs").getByRole("button", { name: "Bandeja (3)" })).toBeVisible();
+});
+
 test("the phone opens on Inicio: the day, what waits, today and the charts; four places and a + button", async ({
   page,
 }) => {

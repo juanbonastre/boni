@@ -300,6 +300,33 @@ describe("an «Agente»'s connections", () => {
     expect(writeLimitsOf(t, none, "create", "es-ES", true)).toEqual(["ningún campo", "hasta 20"]);
     expect(writeLimitsOf(t, none, "create", "es-ES")).toEqual(["hasta 20"]);
   });
+  it("AU-52 · a box made «Fijo» starts at «no», and another field left blank stays blank (task 249)", () => {
+    const keys = ["dia", "hecha"];
+    const born = conn("notas", { create: { mode: "ask", limit: 20, fields: keys } });
+    let d = draftWith([born]);
+    const fill = (field: string, how: "expr" | "fixed", value?: false) => {
+      d = setWriteField(d, "s_analista", "notas", "create", keys, field, how, value);
+    };
+    fill("dia", "expr");
+    fill("dia", "fixed");
+    expect(first(d)?.create).toMatchObject({ fixed: { dia: null } });
+    fill("hecha", "fixed", false);
+    expect(first(d)?.create).toEqual({
+      mode: "ask",
+      limit: 20,
+      fields: [],
+      fixed: { dia: "", hecha: false },
+    });
+  });
+  it("AU-52 · a cell with every field fixed says how many are, never «0 campos» (task 249)", () => {
+    const one = { mode: "ask" as const, limit: 20, fields: [], fixed: { titulo: "x" } };
+    const two = { ...one, fixed: { titulo: "x", hecha: false } };
+    const says = (create: typeof one, agent = true) =>
+      writeLimitsOf(t, conn("notas", { create }), "create", "es-ES", agent);
+    expect(says(one)).toEqual(["1 campo fijo", "hasta 20"]);
+    expect(says(two)).toEqual(["2 campos fijos", "hasta 20"]);
+    expect(says(two, false)).toEqual(["2 campos fijos", "hasta 20"]);
+  });
   it("AU-48 · each write action keeps its own limits: «Solo estas filas» for modify and remove, the fields for create and modify, «Como mucho» for the three; a key that is not the action's is not saved, nor an empty one; the cell says them («Preguntar · con filtro · hasta 20»)", () => {
     let d = draftWith([conn("gastos", { update: { mode: "ask", limit: 20 } })]);
     const where = [{ field: "categoria", op: "empty" }] as never;
@@ -578,6 +605,7 @@ describe("an «Agente»'s connections", () => {
       { op: "create", collection: "notas", state: "tested" },
       { op: "remove", collection: "notas", state: "tested" },
       { op: "refused", tool: "update", collection: "notas", why: "action-off" },
+      { op: "refused", tool: "create", collection: "notas", why: "bad-value" },
       { op: "refused", tool: "remove", collection: "notas", why: "over-limit" },
       { op: "refused", tool: "inventada", why: "<b>nuevo</b>" },
       { op: "hidden", field: "Asunto", from: "rows", integrity: "outside" },
@@ -603,6 +631,7 @@ describe("an «Agente»'s connections", () => {
           "Propondría 2 filas nuevas en Notas",
           "Eliminaría 1 fila en Notas",
           "Quiso modificar en Notas · su conexión no lo deja",
+          "Quiso crear en Notas · con un valor que el campo no admite",
           "Quiso eliminar en Notas · pasaba de su «como mucho»",
           "Quiso usar «inventada» · no se pudo",
           "No leyó «Asunto» · viene de fuera",

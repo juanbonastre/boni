@@ -2303,7 +2303,10 @@ class Run {
     const dry: WriteGate = {
       shape: (c) => collections.shape(c),
       get: (c, id) => collections.get(c, id),
-      decideAll: async () => "allow",
+      decideAll: async (changes) => {
+        for (const { change } of changes) collections.fits?.(change);
+        return "allow";
+      },
       writeAll: async (changes) =>
         changes.map((c) => ({
           kind: "tested" as const,

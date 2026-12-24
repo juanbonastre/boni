@@ -100,6 +100,7 @@ import {
   summaryWords,
 } from "../automations/words.ts";
 import type { DataType as AppType, DataField, ModelChoices } from "../core/agent.ts";
+import { deviceZone, fromLocalInput, localInput } from "../core/clock.ts";
 import { modelOptions } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, loadModelChoices, toast, useStore } from "../store.ts";
@@ -178,6 +179,12 @@ const INPUT_OF: Readonly<Record<string, string>> = {
 /** A field's value by the views' type of the field: a number, a box to tick, a date, an option, a row, or text. */
 const NUMERIC = new Set(["number", "money", "duration"]);
 const DATES = new Set(["date", "datetime"]);
+/** The browser's own field for a fixed day, an hour, and both. */
+const MOMENTS: Readonly<Record<string, string>> = {
+  date: "date",
+  time: "time",
+  datetime: "datetime-local",
+};
 const CHOICES = new Set(["select", "multiselect"]);
 
 /** Intro in a one-line field ends it, as anywhere in the app. */
@@ -626,6 +633,7 @@ function FieldValue({
   label,
   typing,
   param,
+  changes,
 }: {
   field: ConditionField | undefined;
   value: ParamValue | undefined;
@@ -634,7 +642,10 @@ function FieldValue({
   typing: (entered: number) => string;
   /** Where the value is in the step (`Problem.param`): what its line is asked for (AU-23). */
   param: string;
+  /** It changes rows that are there: a fixed value left blank empties the field, and the row says so. */
+  changes?: boolean;
 }) {
+  const v = useView();
   const run = useRef(0);
   const kind = field?.type ?? "text";
   return (
@@ -651,6 +662,11 @@ function FieldValue({
       }
       label={label}
       param={param}
+      note={
+        changes && field && (value === undefined || value === null || value === "")
+          ? v.t("auto.value.empties", { field: field.name })
+          : undefined
+      }
       onFocus={() => {
         run.current = ++entered;
       }}
@@ -759,6 +775,15 @@ function AgentDidBox({ t, did, locale }: { t: T; did: Did; locale: string }) {
 }
 
 /** The fixed value of a field by its type: a box to tick, an option, a row, a number, a date or text. */
+/** What a field just chosen starts with: nothing written, and a box not ticked is a «no», as it looks. */
+const blankOf = (kind: string | undefined): ParamValue => (kind === "checkbox" ? false : "");
+
+/** A fixed instant on this device's clock; a day alone, which a field of a day and its hour does not take, is no value. */
+function instantInput(value: ParamValue): string {
+  if (typeof value === "number") return localInput(new Date(value).toISOString(), deviceZone());
+  return typeof value === "string" && value[10] === "T" ? localInput(value, deviceZone()) : "";
+}
+
 function FixedFieldValue({
   field,
   value,
@@ -831,18 +856,29 @@ function FixedFieldValue({
       />
     );
   const numeric = NUMERIC.has(kind);
+  // A day and its hour, kept as the instant they are here: what the field holds (as a table's cell reads one).
+  const instant = kind === "datetime";
   return (
     <input
       className="input auto-input"
       aria-label={label}
-      type={numeric ? "number" : DATES.has(kind) ? "date" : "text"}
-      value={value === undefined || value === null ? "" : String(value)}
+      type={numeric ? "number" : (MOMENTS[kind] ?? "text")}
+      value={
+        value === undefined || value === null ? "" : instant ? instantInput(value) : String(value)
+      }
       onFocus={() => {
         run.current = ++entered;
       }}
       onChange={(e) => {
         const raw = e.target.value;
-        set(numeric && raw.trim() !== "" ? Number(raw) : raw, typing(run.current));
+        set(
+          numeric && raw.trim() !== ""
+            ? Number(raw)
+            : instant && raw
+              ? (fromLocalInput(raw, deviceZone()) ?? "")
+              : raw,
+          typing(run.current),
+        );
       }}
       onKeyDown={enterEnds}
     />
@@ -879,7 +915,10 @@ function FieldsControl({ param, value, set, path, label, marked }: ControlProps)
                 aria-label={fieldName}
                 aria-invalid={v.lost.some((p) => p.param === `${path}.${i}.field`) || undefined}
                 value={key}
-                onChange={(e) => put(i, { field: e.target.value, value: "" })}
+                onChange={(e) => {
+                  const chosen = fields.find((f) => f.key === e.target.value);
+                  put(i, { field: e.target.value, value: blankOf(chosen?.type) });
+                }}
               >
                 {!key && <option value="">{v.t("auto.view.choose")}</option>}
                 {key && !field && <option value={key}>{lostField(v.collections, key).name}</option>}
@@ -910,6 +949,7 @@ function FieldsControl({ param, value, set, path, label, marked }: ControlProps)
               set={(x, typing) => put(i, { value: x }, typing)}
               typing={(n) => v.typing(`${path}.${i}.value`, n)}
               param={`${path}.${i}.value`}
+              changes={v.step.params[ACTION] === "update" || v.step.params[ACTION] === "upsert"}
             />
             {/* The same trash as a condition's, so «{ }» closes every value's row in one column (AU-20). */}
             <button
@@ -1303,8 +1343,8 @@ export function AutomationStepView({
         setRead: (key, on) => edit((d) => setRead(d, step.id, key, on)),
         setWriteLimits: (key, action, limits) =>
           edit((d) => setWriteLimits(d, step.id, key, action, limits)),
-        setWriteField: (key, action, keys, field, fill) =>
-          edit((d) => setWriteField(d, step.id, key, action, keys, field, fill)),
+        setWriteField: (key, action, keys, field, fill, value) =>
+          edit((d) => setWriteField(d, step.id, key, action, keys, field, fill, value)),
         setFieldLine: (key, action, field, line) =>
           edit(
             (d) => setFieldLine(d, step.id, key, action, field, line),
@@ -1316,6 +1356,7 @@ export function AutomationStepView({
             field={field}
             value={value}
             label={field.name}
+            changes={action === "update"}
             // Its place in the step, as `agentFixed` gives it: what its line is asked for (AU-23).
             param={`connections.${(step.connections ?? []).findIndex((c) => c.collection === key)}.${action}.fixed.${field.key}`}
             typing={(n) => view.typing(`connections.${key}.${action}.${field.key}`, n)}

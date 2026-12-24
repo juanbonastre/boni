@@ -14,6 +14,22 @@ export interface Corrected {
   /** What an end is moved from: never one this card worked out, which may have been cut at midnight. */
   when?: WhenParts;
 }
+/** The kinds of field whose value is a text: any other's comes in a card as the text of its value (`ConfirmRow`). */
+const TEXTS = new Set(["text", "longtext", "select", "date", "time", "datetime", "url", "email"]);
+/**
+ * A value of a card as its field holds it: a card says every value as text («true», «7», «["o_casa"]»), and a box, a
+ * number or a list painted from that text would show another than the one proposed.
+ */
+export function proposedValue(type: string | undefined, v: DataValue): DataValue {
+  if (typeof v !== "string" || type === undefined || TEXTS.has(type)) return v;
+  // A phone and the id of one row are texts that may read as a number.
+  if (type === "phone" || (type === "relation" && !v.startsWith("["))) return v;
+  try {
+    return JSON.parse(v) as DataValue;
+  } catch {
+    return v;
+  }
+}
 /** A correction not taken: why, whether its field is open and says it itself, and whether it was the end's order. */
 export interface Refused {
   why: string;

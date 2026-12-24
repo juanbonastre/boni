@@ -9,6 +9,7 @@
  */
 import type { FieldType, Label, Labeled } from "@boni/entities";
 import type { FilterItem } from "@boni/views";
+import { CREATE_CHOSEN } from "./boni.ts";
 import { StepFault } from "./failures.ts";
 import type { PageChange } from "./page.ts";
 import type { Cell, FieldLabel, Row, RowOrigin } from "./rows.ts";
@@ -83,6 +84,8 @@ export interface FieldShape {
   type: FieldType;
   /** For a relation: the key of the collection it points to. */
   target?: string;
+  /** For a relation: it holds several rows, as a list of their ids. */
+  many?: true;
   /**
    * For an option (`select`, `multiselect`): the options it has, when the collections say them. An «Agente» writes
    * only one of these (AU-52); the server's collections give them (S1), and a field without them is not checked.
@@ -149,6 +152,13 @@ export interface Collections {
   find(query: FindQuery): Promise<StoredRow[]>;
   get(collection: string, id: string): Promise<StoredRow | undefined>;
   aggregate(query: AggregateQuery): Promise<AggregateResult[]>;
+  /**
+   * Throws `StepFault` `value.type`, with the collection and the field, when a value of this change is not one its field takes (a text in a
+   * date, an option that is not there, a relation to a row that is gone); writes nothing. The gate asks it before it
+   * writes, tests or asks the owner: a change he could never accept is not asked of him (AU-173). Absent, `apply` alone
+   * refuses it.
+   */
+  fits?(change: Change): void;
   /**
    * Does it and gives the row as saved (for `trash`, as it was). Throws `StepFault` with `row.changed` when the row
    * changed since `row.version`.
@@ -340,6 +350,10 @@ export function guard(policy: Policy, collections: Collections, unit: GateUnit):
     if (d.kind !== "allow")
       throw new Denied(d.rule, `a read cannot wait for the owner (${d.kind})`, true);
   };
+  // What «Crear en la elegida» asks is a card of one row, whose values the owner corrects before accepting (AU-251).
+  const fits = (change: Change) => {
+    if (unit.type !== CREATE_CHOSEN) collections.fits?.(change);
+  };
   return {
     // The fields of a collection are no data of the owner's: validation reads them too, with no policy.
     shape: (collection) => collections.shape(collection),
@@ -365,6 +379,7 @@ export function guard(policy: Policy, collections: Collections, unit: GateUnit):
         change.kind === "create" ? undefined : { target: change.row.id },
       );
       if (d.kind === "deny") throw new Denied(d.rule, d.reason);
+      fits(change);
       const confirmed = d.kind === "confirm" && !unit.test && unit.granted?.(change, values);
       if (d.kind !== "allow" && !confirmed)
         return {
@@ -393,6 +408,7 @@ export function guard(policy: Policy, collections: Collections, unit: GateUnit):
           ...(written === undefined ? {} : { written }),
         });
         if (d.kind === "deny") throw new Denied(d.rule, d.reason);
+        fits(change);
         if (d.kind !== "allow")
           asked.push({ step: unit.step, kind: d.kind, rule: d.rule, change, values });
       }

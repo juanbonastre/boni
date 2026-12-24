@@ -38,7 +38,7 @@ import type {
 } from "./effects.ts";
 import type { Automation, Step } from "./format.ts";
 import { type CodeContext, type CodeReading, readCode, type Span } from "./javascript.ts";
-import type { Cell } from "./rows.ts";
+import { type Cell, fitted } from "./rows.ts";
 import type { Problem } from "./validate.ts";
 
 // ---------------------------------------------------------------- what code may ask
@@ -687,13 +687,18 @@ export async function applyWrites(input: WriteInput, gate: WriteGate): Promise<S
     }
     const label = input.labels[i] as Label;
     const values: Labelled = {};
-    for (const [field, value] of Object.entries(fields))
+    const asGiven = Object.entries(fields);
+    if (asGiven.length) fields = { ...fields };
+    for (const [field, value] of asGiven) {
+      const kept = fitted(shape, field, { value, label, derived: true });
+      fields[field] = kept.value;
       Object.defineProperty(values, field, {
-        value: { value, label, derived: true },
+        value: kept,
         enumerable: true,
         writable: true,
         configurable: true,
       });
+    }
 
     // The fixed values of create and modify (AU-48, decision 18 of §10): the owner's, with the automation's own label, in
     // the row as it would be. This code writes them; a request that names one was refused above (`notAllowed`).
@@ -708,14 +713,15 @@ export async function applyWrites(input: WriteInput, gate: WriteGate): Promise<S
           ? { value: v, label: own, derived: false }
           : input.fixed?.[i]?.[field];
         if (!got) throw request("field", { field });
+        const kept = fitted(shape, field, got);
         Object.defineProperty(fields, field, {
-          value: got.value,
+          value: kept.value,
           enumerable: true,
           writable: true,
           configurable: true,
         });
         Object.defineProperty(values, field, {
-          value: got,
+          value: kept,
           enumerable: true,
           writable: true,
           configurable: true,

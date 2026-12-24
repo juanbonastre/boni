@@ -24,6 +24,18 @@ const row = {
 };
 
 describe("filters", () => {
+  it("an amount of money is the one asked for by its figure, and with a currency only in that one (task 249)", () => {
+    const m = (op: "is" | "is_not", value: string | number) =>
+      matchesFilters(row, typeOf, [{ field: "f_importe", op, value }], ON);
+    expect([m("is", -40), m("is", "-40"), m("is", "-40 EUR")]).toEqual([true, true, true]);
+    expect([m("is", 7), m("is", "-40 USD"), m("is", "[object Object]")]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect([m("is_not", -40), m("is_not", 7)]).toEqual([false, true]);
+  });
+
   it("match as Notion's: text without accents or case, options, money, dates, today", () => {
     const m = (rules: Parameters<typeof matchesFilters>[2]) =>
       matchesFilters(row, typeOf, rules, ON);

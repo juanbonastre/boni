@@ -1,6 +1,7 @@
 import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import {
+  appendMarkdown,
   blocksToMarkdown,
   findPart,
   leadingTitle,
@@ -610,5 +611,33 @@ describe("what is written in a note reads back the same (task 244)", () => {
     expect(blocksToMarkdown([{ id: "x", type: "text", text: "3.5 kg y 1. pan" }])).toBe(
       "3.5 kg y 1. pan\n",
     );
+  });
+});
+
+describe("text added at a note's end (task 249)", () => {
+  it("goes on a line of its own, and after a code block never closed it is not code", () => {
+    expect(appendMarkdown("", "nuevo")).toBe("nuevo");
+    expect(appendMarkdown("uno", "nuevo")).toBe("uno\nnuevo");
+    expect(appendMarkdown("uno\n", "nuevo")).toBe("uno\nnuevo");
+    const shut = "```js\nlet a;\n```\n";
+    expect(appendMarkdown(shut, "nuevo")).toBe(`${shut}nuevo`);
+    for (const [open, mark] of [
+      ["uno\n```js\nlet a;\n", "```"],
+      ["~~~~\n~~~\n```", "~~~~"],
+    ] as const) {
+      const md = appendMarkdown(open, "nuevo");
+      expect(md).toBe(`${open}${open.endsWith("\n") ? "" : "\n"}${mark}\nnuevo`);
+      expect(markdownToBlocks(md).at(-1)).toMatchObject({ type: "text", text: "nuevo" });
+      // What was there reads as it did.
+      const before = markdownToBlocks(open).map((b) => [
+        b.type,
+        "text" in b ? b.text.trimEnd() : "",
+      ]);
+      expect(
+        markdownToBlocks(md)
+          .slice(0, -1)
+          .map((b) => [b.type, "text" in b ? b.text : ""]),
+      ).toEqual(before);
+    }
   });
 });

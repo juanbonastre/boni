@@ -72,6 +72,7 @@ import {
   duplicateRow,
   errorText,
   goBack,
+  inboxCount,
   isOffline,
   keepEditing,
   loadScreen,
@@ -429,7 +430,7 @@ function FileChoiceSheet() {
 function TabBar() {
   const t = useStore((s) => s.t);
   const tab = useStore((s) => s.tab);
-  const waiting = useStore((s) => s.inbox.length + s.requests.length);
+  const waiting = useStore(inboxCount);
   const tabs = [
     { id: "home" as const, label: t("tab.home"), icon: <House size={22} strokeWidth={1.8} /> },
     { id: "pages" as const, label: t("tab.pages"), icon: <Library size={22} strokeWidth={1.8} /> },

@@ -15,7 +15,7 @@ import { clock, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { AgentHost, serveAgent } from "../agent.ts";
-import { typeId } from "../seed.test-util.ts";
+import { seed, typeId } from "../seed.test-util.ts";
 import { collectionNamed } from "./collections.ts";
 import { CELL_AREA } from "./learning.ts";
 import { ACCEPT_RUN, acceptRun, ROWS_AS_CARDS, type RunProposalView } from "./proposal.ts";
@@ -861,6 +861,131 @@ describe("the proposal of a run (F14d)", () => {
       expect(view?.run.row).toBeUndefined();
     } finally {
       host.close();
+    }
+  });
+
+  it("AU-121 · AU-251 · a row proposed with fixed values of every kind is accepted as the fields hold them, an empty one empty, and its card says an option by its name and an amount with its currency (task 249)", async () => {
+    const { host, s } = server();
+    try {
+      seed(
+        s,
+        [
+          {
+            key: "tarea",
+            name: "Tarea",
+            folder: "tareas/",
+            fields: {
+              nota: "text",
+              horas: "number",
+              dia: "date",
+              hora: "datetime",
+              precio: "money",
+              urgente: "checkbox",
+              etiquetas: { type: "multiselect", options: ["Casa", "Calle"] },
+              clientes: { type: "relation", to: "cliente", many: true },
+            },
+          },
+        ],
+        {},
+      );
+      const client = s.list(CLIENTE)[0]?.entity.id as string;
+      const instant = Date.UTC(2026, 10, 20, 8, 30);
+      const values = {
+        nota: "fija",
+        horas: "",
+        dia: "",
+        hora: instant,
+        precio: 7,
+        urgente: true,
+        etiquetas: "o_casa",
+        clientes: client,
+      };
+      const a = made(s, [
+        SCHEDULE(),
+        [
+          "Guardar",
+          "collection",
+          {
+            collection: "tarea",
+            action: "create",
+            fields: Object.entries(values).map(([field, value]) => ({ field, value })),
+            permission: "ask",
+          },
+        ],
+      ]);
+      ok(a.publish());
+      const r = await atItsHour(s, a.id);
+      expect(r.state, JSON.stringify(r.error)).toBe("done");
+      const { proposals } = (await routed(host, "GET /api/agent/proposals", "")).json as {
+        proposals: {
+          id: string;
+          view: { rows: { arg: string; value: string; detail?: string }[] };
+        }[];
+      };
+      const says = Object.fromEntries(
+        (proposals[0]?.view.rows ?? []).map((x) => [x.arg, x.detail ?? x.value]),
+      );
+      expect(says).toMatchObject({
+        "values.etiquetas": "Casa",
+        "values.precio": "7 EUR",
+        "values.clientes": "Ana",
+        "values.nota": "fija",
+      });
+      expect(says).not.toHaveProperty(["values.horas"]);
+      expect(proposals[0]?.view.rows.find((x) => x.arg === "values.urgente")).toMatchObject({
+        value: "true",
+        box: true,
+      });
+      expect(
+        (await routed(host, "POST /api/agent/proposals/:id/accept", r.proposal as string)).status,
+      ).toBe(200);
+      const TAREA = typeId("tarea");
+      const kept = s.list(TAREA)[0]?.entity.values ?? {};
+      const of = (key: string) => kept[fieldOf(s, TAREA, key)] ?? null;
+      expect(Object.fromEntries(Object.keys(values).map((k) => [k, of(k)]))).toEqual({
+        nota: "fija",
+        horas: null,
+        dia: null,
+        hora: new Date(instant).toISOString(),
+        precio: { amount: 7, currency: "EUR" },
+        urgente: true,
+        etiquetas: ["o_casa"],
+        clientes: [client],
+      });
+    } finally {
+      host.close();
+    }
+  });
+
+  it("AU-173 · a value the field does not take is not asked of the owner: the run fails with the field and its collection, never with the value (task 249)", async () => {
+    for (const permission of ["yes", "ask"]) {
+      const s = files.store();
+      const a = made(s, [
+        SCHEDULE(),
+        [
+          "Guardar",
+          "collection",
+          {
+            collection: "pedido",
+            action: "create",
+            fields: [
+              { field: "nota", value: "x" },
+              { field: "importe", value: "PALABRA" },
+            ],
+            permission,
+          },
+        ],
+      ]);
+      ok(a.publish());
+      const r = await atItsHour(s, a.id);
+      expect(r.state).toBe("failed");
+      expect(r.error?.failure).toMatchObject({
+        code: "value.type",
+        detail: { collection: "pedido", field: "importe" },
+      });
+      expect(JSON.stringify(r.error)).not.toContain("PALABRA");
+      expect(pending(s)).toEqual([]);
+      expect(notes(s)).not.toContain("x");
     }
   });
 

@@ -19,6 +19,7 @@ import {
   type RunView,
   type TestGiven,
 } from "../automations/client.ts";
+import { saidNames } from "../automations/lost.ts";
 import { stoppedByLimit } from "../automations/publishing.ts";
 import { mergeRuns, runEditor, seenRun, treeLines } from "../automations/runs.ts";
 import {
@@ -314,6 +315,7 @@ function RunDetail({
   const zone = useMemo(deviceZone, []);
   const collections = useCollectionNames();
   const collectionName = (key: string) => collections[key] ?? t("auto.run.did.gone");
+  const types = useStore((s) => s.dataTypes);
   const [view, setView] = useState<RunView | null>(null);
   const [error, setError] = useState<string | NotLoaded | null>(null);
   const [busy, setBusy] = useState(false);
@@ -384,7 +386,7 @@ function RunDetail({
     return s && nameOfStep(t, s);
   };
   const did = didWords(t, lang, r, (key) => collections[key]);
-  const why = failureWords(t, lang, r);
+  const why = failureWords(t, lang, r, saidNames(types));
   const limit = look && bad(r) && r.state === "failed" ? stoppedByLimit(look) : null;
   const hasSteps = Object.keys(view.steps).length > 0;
   const canRetry = !r.test && ended(r) && r.state !== "missed";

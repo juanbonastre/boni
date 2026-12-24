@@ -1844,6 +1844,13 @@ async function readPlace(v: View) {
       // Deleted meanwhile: what the window opens on otherwise.
       await openStart(v);
 }
+/**
+ * How many things wait in the Bandeja: what every count of it says (its button, the sidebar, Inicio and the phone's tab),
+ * so that none leaves out a card the others count.
+ */
+export const inboxCount = (s: State): number =>
+  s.inbox.length + s.requests.length + s.cellNotices.length + s.instructionNotices.length;
+
 /** On the computer, what is open over the screen, or a row beside its table, that Back closes first. */
 export const dialogsOpen = (s: State) =>
   +s.settingsOpen +

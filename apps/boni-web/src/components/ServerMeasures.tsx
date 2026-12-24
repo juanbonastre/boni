@@ -78,7 +78,7 @@ function Measures() {
     { key: "calls", label: t("cols.kpi.modelTexts"), n: size.calls.bytes },
     { key: "audit", label: t("measures.audit"), n: size.audit.bytes },
     { key: "runs", label: t("measures.runs"), n: size.runs.bytes },
-    { key: "rest", label: t("cols.other"), n: size.rest },
+    { key: "rest", label: t("measures.rest"), n: size.rest },
   ]
     .filter((r) => r.n > 0)
     .sort((a, b) => b.n - a.n);

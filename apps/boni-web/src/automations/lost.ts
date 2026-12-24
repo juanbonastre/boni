@@ -75,3 +75,11 @@ export const lostNames = (
   lost: (key, option) => lostField(types, key, option).name,
   option: (id) => optionName(types, id),
 });
+
+/** Every name `said` may use, from the collections the app has read: until then, a key stands for its name. */
+export const saidNames = (types: readonly DataType[] | null): SaidNames => ({
+  ...lostNames(types),
+  collection: (key) => types?.find((d) => d.key === key)?.name,
+  field: (collection, key) =>
+    types?.find((d) => d.key === collection)?.fields.find((f) => f.key === key)?.name,
+});

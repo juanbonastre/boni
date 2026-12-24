@@ -39,6 +39,7 @@ import {
   type Writes,
 } from "@boni/store";
 import {
+  appendMarkdown,
   type DatabaseFilter,
   type FilterItem,
   filterErrors,
@@ -1263,7 +1264,7 @@ const TOOLS: Tool[] = [
         throw new ToolFail("not writable for a model");
       const now = s.entity.body ?? "";
       const text = str(a.text, "text", MAX_TEXT);
-      const next = now && !now.endsWith("\n") ? `${now}\n${text}` : `${now}${text}`;
+      const next = appendMarkdown(now, text);
       const w = writer(c);
       c.store.update(s.entity.id, { [BODY]: { value: next, label: w.lbl(t.id, null) } }, w.meta);
       return { id: s.entity.id, run: w.run };

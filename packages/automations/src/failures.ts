@@ -29,7 +29,8 @@ export const STEP_FAILURES = [
   "row.matchUnwritten",
   /**
    * A value is not what the step needs. `detail.needs`: "number", "list", "whole", "sameCurrency", "rowId";
-   * `detail.field`, the field of the row that held it, when it is one.
+   * `detail.field`, the field of the row that held it, when it is one; with `detail.collection`, a value a step was
+   * to write in that field of that collection, which does not take it.
    */
   "value.type",
   /** «Parar con error» stopped it: `detail.message` is what the owner wrote there, plain text. */

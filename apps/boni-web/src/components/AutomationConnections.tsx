@@ -65,6 +65,8 @@ export interface AgentConnections {
     keys: readonly string[],
     field: string,
     fill: FieldFill,
+    /** What a field just made «Fijo» starts with. */
+    value?: ParamValue,
   ) => void;
   /** What a field the AI decides is for (AU-52); empty, it has no line. */
   setFieldLine: (
@@ -549,7 +551,15 @@ function AgentLimits({
                         value={fills[f.key]}
                         data-boni-action="automations.edit"
                         onChange={(e) =>
-                          agent.setWriteField(key, a, keys, f.key, e.target.value as FieldFill)
+                          agent.setWriteField(
+                            key,
+                            a,
+                            keys,
+                            f.key,
+                            e.target.value as FieldFill,
+                            // A box not ticked is a «no», as it looks.
+                            f.type === "checkbox" && e.target.value === "fixed" ? false : undefined,
+                          )
                         }
                       >
                         {FILLS.map((fill) => (

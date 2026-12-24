@@ -3002,6 +3002,55 @@ test("Corregir: the proposal's other properties, folded under «Propiedades», s
     ]);
 });
 
+test("Corregir: a box, a number and a list proposed show as they are, and only what he changes is sent (task 249)", async ({
+  page,
+}) => {
+  const said = (key: string, name: string, value: string, detail?: string) => ({
+    ...CARD_BOOK.view.rows[2],
+    arg: `values.${key}`,
+    name,
+    value,
+    detail,
+  });
+  const book = {
+    ...CARD_BOOK,
+    view: {
+      ...CARD_BOOK.view,
+      rows: [
+        ...CARD_BOOK.view.rows,
+        said("paginas", "Páginas", "320"),
+        { ...said("fav", "Favorito", "true"), box: true },
+      ],
+    },
+  };
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/proposals": [{ proposals: [book] }],
+      "POST api/agent/proposals/:id/accept": [DONE],
+    },
+  });
+  await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Bandeja/ })
+    .click();
+  const card = page.locator(".inbox-panel .inbox-card").first();
+  // Before correcting it, a box is said in words.
+  await card.locator(".inbox-more").click();
+  await expect(card).not.toContainText("true");
+  await card.getByRole("button", { name: "Corregir" }).click();
+  await card.getByRole("button", { name: "Propiedades" }).click();
+  const props = card.locator(".inbox-prop");
+  const box = props.nth(3).getByRole("checkbox", { name: "Favorito" });
+  await expect(props.nth(1)).toContainText("320");
+  await expect(box).toBeChecked();
+  await page.screenshot({ path: `${SHOTS}/inbox-correct-values.png` });
+  await box.uncheck();
+  await card.getByRole("button", { name: "Aceptar" }).click();
+  await expect
+    .poll(() => requests(page, "POST api/agent/proposals/c9/accept"))
+    .toEqual(['POST api/agent/proposals/c9/accept {"edits":{"values":{"fav":false}}}']);
+});
+
 test("a proposal the calendar already has says so, and «Enlazar» accepts it linked to the external event (task 51)", async ({
   page,
 }) => {

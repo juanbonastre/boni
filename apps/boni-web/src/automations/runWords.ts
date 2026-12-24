@@ -7,7 +7,7 @@ import { type Automation, BONI_TRIGGER_OWNER, isTrigger, type Step } from "@boni
 import { civilFromDays, todayIn } from "@boni/calendar";
 import type { Refused, RunCount, RunSummary } from "./client.ts";
 import { stepFailure } from "./failure.ts";
-import { localeOf, rowsWords, said, secsWords } from "./words.ts";
+import { localeOf, rowsWords, type SaidNames, said, secsWords } from "./words.ts";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type Lang = "es" | "en";
@@ -154,12 +154,17 @@ export function didWords(
  * reason (AU-59, task 189: a key the provider refused, and whose), not their general `other`. Of a mail's that waits
  * for room to ask (AU-253), what it waits for and that it is read alone.
  */
-export function failureWords(t: T, lang: Lang, r: RunSummary): string | null {
+export function failureWords(
+  t: T,
+  lang: Lang,
+  r: RunSummary,
+  names: SaidNames = {},
+): string | null {
   if (r.held)
     return t(`auto.run.held.${r.held}`, { max: Number(r.error?.people?.detail?.max ?? 20) });
   const f = stepFailure(r.error);
   if (!f || typeof f.code !== "string") return null;
-  return said(t, "failure", f as never, localeOf(lang));
+  return said(t, "failure", f as never, localeOf(lang), names);
 }
 
 /**
