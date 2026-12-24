@@ -1,6 +1,7 @@
 import { branch, type FieldDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { type CategoryKind, type Debt, fold, type Movement } from "@boni/views";
+import { madeOf } from "../data.ts";
 import { CATEGORIES, type MoneyReads, storeNotes } from "../money/book.ts";
 import { categoryKinds, categoryRows } from "../money/collections.ts";
 import { type Person, parseDebt, parseMovement } from "./finanzas.ts";
@@ -36,6 +37,8 @@ export interface MoneySource {
   /** The title of a record a movement names, by its id: null when there is none. */
   title?(id: string): string | null;
   fingerprint(): string;
+  /** What its charts are made of, and at which version, for the app to ask one again only when that changes. */
+  madeOf?(): { version: number; reads: string[] };
 }
 
 const MOVEMENTS = "t_movimiento";
@@ -334,5 +337,10 @@ export class StoreMoney implements MoneySource {
    */
   fingerprint(): string {
     return this.stamps([MOVEMENTS, DEBTS, CATEGORIES]);
+  }
+
+  /** The same three, as `fingerprint`: a person's or a project's own record is not the money's (task 279). */
+  madeOf() {
+    return madeOf(this.store as UserStore, [MOVEMENTS, DEBTS, CATEGORIES]);
   }
 }

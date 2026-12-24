@@ -497,7 +497,12 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     **Deleted for good** (task 244), it says «Página borrada para siempre» or «Fila borrada para siempre», with no
     «Restaurar»: «Guardar como página nueva», and of a row «Copiar lo escrito» (each property by its name, then its
     text). «Restaurar» in «Papelera» saves what was typed meanwhile too. An open table shows
-    what changes elsewhere within 4 s (and as the window comes back), never while a cell is being written in.
+    what changes elsewhere within 4 s (and as the window comes back), never while a cell is being written in. So do a
+    page's numbers, bars and charts, its blocks fed by an automation and the list of what one counts, open beside it
+    (task 279; `core/screenReads.ts`, `components/useOnScreen.ts`), with no sign that they are asked: no spinner, no
+    word, no movement but the new value's; when that fails they keep what they had, say nothing and ask again later, further apart
+    each time. The field being written in stays at the same height on the screen, with its caret, whatever grows or shrinks above it; with words
+    of a figure or a list selected, nothing changes until they are let go.
     **The rest is learnt as the window comes back to the front** (task 220): one question says whether anything changed
     since, and only then the names of pages and collections, what is new or deleted, «Recientes», «Papelera» and the
     open page or row are read again; never over what is being typed (an open page is joined by its blocks). What is
@@ -950,7 +955,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it has none behind it. A notice «Calcular: …» with «Ver» comes only when the run wrote, replied, failed or waits
   for an answer, or did not start («Automatización apagada», «la página había cambiado en otro sitio», «la página tiene
   cambios sin guardar»): what is seen in the page is not said again. Back in front, the page
-  asks for its results again only when the one question the window asks says that some result changed (A-15). In the editor,
+  asks for its results again only when the one question the window asks says that some result changed (A-15); with figures,
+  charts or fed blocks on it, also while it is open (task 279). In the editor,
   «Disparado por el usuario» has «La pueden iniciar» («Páginas») with «La inician desde tus páginas» under it, each a link to
   its page; «Mostrar en un bloque» (`PanelTop`, in «Actuar en una página») has «Página», «Bloque» and only what that
   block takes, its card says «Gastos · Gasto por tipo», and a test says «Mostraría en «…»». On the phone the buttons
@@ -1408,7 +1414,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Boni's address (Settings → Escritorio) or, with none, from the calendar's own server. It asks once for the user and
   password (no address field: it is the page's own) and hides at once on a click in the calendar, and with it; it sits
   above the calendar's window only, never over other apps. A page that does not load is said («No se pudo abrir la nota»). Signed out of the calendar's server, or
-  with another account in it, the peek asks for its user and password again (A-61). A single click waits 300 ms before the event's detail where a double click
+  with another account in it, the peek asks for its user and password again (A-63). A single click waits 300 ms before the event's detail where a double click
   opens the peek, so a double click never flashes the detail. It shows in a small frameless
   window, centred where the pointer is: a thin head (its collection, "Abrir en Boni" to take it to the main window,
   ×) that moves the window, and the row as a page below. Esc, × or a click in Boni Calendar put it away (it stays,

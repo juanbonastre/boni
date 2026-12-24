@@ -18,7 +18,7 @@ import {
   tableRows,
 } from "@boni/views";
 import { recordUserRead, systemColumns } from "./audit.ts";
-import { asShown, ghostRows, userTypes } from "./data.ts";
+import { asShown, ghostRows, madeOf, userTypes } from "./data.ts";
 import { isSystemCollection, type SystemCollections } from "./systemCollections.ts";
 
 /**
@@ -45,7 +45,10 @@ export class BlocksError extends Error {
 /** Boni's own records, made only when a block names one of them (two reads of the journal and the audit). */
 type Sys = () => SystemCollections;
 
-/** The user's types (with Boni's own records when `blocks` name them), the rows of either, and a row's title. */
+/**
+ * The user's types (with Boni's own records when `blocks` name them), the rows of either, and a row's title. `read`: the
+ * collections read since it was last emptied, for the app to know what each block is made of (`madeOf`).
+ */
 function sources(store: UserStore, blocks: readonly unknown[], getSys: Sys | undefined) {
   const named = blocks.some((b) =>
     isSystemCollection(String((b as { collection?: unknown } | null)?.collection ?? "")),
@@ -53,7 +56,9 @@ function sources(store: UserStore, blocks: readonly unknown[], getSys: Sys | und
   const sys = named ? getSys?.() : undefined;
   const types = { ...store.schema().types, ...(sys?.types ?? {}) };
   const cache = new Map<string, ReturnType<UserStore["entities"]>>();
+  const read = new Set<string>();
   const rowsOf = (type: string) => {
+    read.add(type);
     // A collection's numbers count her daughters' records too (docs/clases.md §2.3).
     if (!cache.has(type))
       cache.set(type, sys?.types[type] ? sys.rows(type) : store.entities(type, { deep: true }));
@@ -62,10 +67,11 @@ function sources(store: UserStore, blocks: readonly unknown[], getSys: Sys | und
   const titleOf = (id: string) => {
     const e = store.get(id)?.entity;
     if (!e) return null;
+    read.add(e.type);
     const def = types[e.type];
     return def ? String(e.values[def.titleField] ?? "") : "";
   };
-  return { types, rowsOf, titleOf };
+  return { types, rowsOf, titleOf, read };
 }
 
 /**
@@ -101,13 +107,20 @@ export function computeBlocks(
   store: UserStore,
   body: unknown,
   o: DayClock & { device: string; now: number; sys?: Sys },
-): { results: Record<string, BlockResult | { data: ChartData & { computed_at: string } }> } {
+): {
+  results: Record<string, BlockResult | { data: ChartData & { computed_at: string } }>;
+  /** The store's version they were computed at, and the collections each is made of (task 279). */
+  version: number;
+  reads: Record<string, string[]>;
+} {
   const blocks = (body as { blocks?: unknown } | null)?.blocks;
   if (!Array.isArray(blocks) || blocks.length > MAX_DATA_BLOCKS)
     throw new BlocksError("bad-blocks");
   const controls = controlsIn(body, "bad-blocks");
   const lang = chartLang((body as { lang?: unknown }).lang);
-  const { types, rowsOf, titleOf } = sources(store, blocks, o.sys);
+  const { types, rowsOf, titleOf, read } = sources(store, blocks, o.sys);
+  const version = store.version();
+  const reads: Record<string, string[]> = {};
   const results: Record<string, BlockResult | { data: ChartData & { computed_at: string } }> = {};
   const used = new Map<string, Set<string>>();
   for (const b of blocks) {
@@ -115,6 +128,7 @@ export function computeBlocks(
     if (!id || !(DATA_BLOCKS as readonly unknown[]).includes((b as { type?: unknown }).type))
       throw new BlocksError("bad-blocks");
     const block = b as DataBlock;
+    read.clear();
     // Boni's own types (pages, proposals…) are not collections the catalogue offers: such a block is refused.
     const out = computeBlock(block, types, rowsOf, {
       today: o.today,
@@ -126,6 +140,8 @@ export function computeBlocks(
     // When it was computed, as every chart the app shows says.
     results[id] =
       "data" in out ? { data: { ...out.data, computed_at: new Date(o.now).toISOString() } } : out;
+    // Also one that has nothing to say: a property of its collection that comes back is a change of that collection.
+    reads[id] = madeOf(store, [...read, block.collection ?? ""], version).reads;
     const def = block.collection ? types[block.collection] : undefined;
     if ("data" in out && def && !isSystemCollection(def.id)) {
       const fields = used.get(def.id) ?? new Set<string>();
@@ -144,7 +160,7 @@ export function computeBlocks(
       o.now,
       [...fields],
     );
-  return { results };
+  return { results, version, reads };
 }
 
 /**
@@ -171,7 +187,7 @@ export function blockRowsOf(
   )
     throw new BlocksError("bad-block");
   const controls = controlsIn(body, "bad-block");
-  const { types, rowsOf, titleOf } = sources(store, [block], o.sys);
+  const { types, rowsOf, titleOf, read } = sources(store, [block], o.sys);
   const out = blockRows(block, types, rowsOf, {
     today: o.today,
     zone: o.zone,
@@ -179,11 +195,15 @@ export function blockRowsOf(
     drill: drill ?? null,
     controls,
   });
-  if ("problems" in out) return { problems: out.problems };
+  const { reads } = madeOf(store, [...read, block.collection ?? ""]);
+  if ("problems" in out) return { problems: out.problems, reads };
   const def = types[block.collection ?? ""];
   if (!def) throw new BlocksError("bad-block");
   const latest = [...out.rows].sort((x, y) => y.updated - x.updated);
-  return listedRows(store, def, latest, fieldsUsed(block, def, types), o);
+  return {
+    ...listedRows(store, def, latest, fieldsUsed(block, def, types), o),
+    reads,
+  };
 }
 
 export type ListedRows = ReturnType<typeof listedRows>;

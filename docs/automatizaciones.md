@@ -3302,14 +3302,15 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   tenía de su colección se queda debajo: al volver, está como estaba. Se ofrecen las abiertas a páginas que solo leen:
   ni escriben, ni usan la IA, ni avisan ni preguntan, ni actúan sobre una página (`onlyReads`); el servidor lo mira otra vez, con
   la versión publicada, cuando le toca a cada ejecución (D-81). El bloque enseña las filas con las que acaba la ejecución. La app pide los
-  datos al abrir la página, 0,25 segundos después de cambiar un control y cuando cambian sus datos; una página sin estos
-  bloques no pide nada. No es una ejecución de «Ejecuciones» ni escribe nada en sus datos: el resultado se guarda junto a la
-  página (D-78). Lo mismo pedido dos veces, sin nada cambiado, se calcula una vez por minuto. Con 3.000 movimientos y 12
+  datos al abrir la página, 0,25 segundos después de cambiar un control y cuando cambian sus datos, también en otro sitio
+  (A-63: solo los de los bloques cuya automatización lee lo que cambió); una página sin estos bloques no pide nada. No es
+  una ejecución de «Ejecuciones» ni escribe nada en sus datos: el resultado se guarda junto a la página (D-78). Lo mismo pedido dos veces, sin nada cambiado, se calcula una vez por minuto. Con 3.000 movimientos y 12
   bloques, todos a la vez, 0,4 segundos de procesador (la prueba no deja pasar de 1,5). Cuando falla:
   - **Límites**: 12 bloques así por página; los demás dicen «Máximo 12 bloques por página con datos de automatizaciones». Una
     página espera 25 segundos: lo que no llega dice «Tiempo de espera agotado: sin datos nuevos» y sale la próxima vez.
   - **Errores**: el bloque se queda con lo último que recibió, con su hora, y dice debajo qué pasa: apagada, sin publicar, que ya
-    no existe, que ya no solo lee, o en qué paso falló. Sin conexión, lo mismo.
+    no existe, que ya no solo lee, o en qué paso falló. Sin conexión, lo mismo. Si lo que falla es pedirlos otra vez
+    por un cambio en otro sitio, no dice nada: se queda como estaba y se piden más tarde (A-63).
   - **Conflicto**: un cambio mientras se calcula se pide después, y vale el último. Lo que un botón enseña en otro bloque
     se pinta sin esperar a estos datos. Un paso «Mostrar en un bloque» que ya
     apuntaba a ese bloque deja de poder publicarse o iniciarse, y el panel lo avisa antes («Calcular ya no podrá mostrar

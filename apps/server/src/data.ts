@@ -534,6 +534,8 @@ const CHANGES_LIMIT = 2000;
  * What changed in some collections since the app last read them (task 211, problem 22): the rows made or changed, as
  * `listRows` gives them, and the ids of those that left (to the trash, to another collection). Only the operations
  * after `since` are read, never a collection. `full`: too many, or a collection itself changed: read them again.
+ * `touched`: every collection of the user's with a record changed since, and its last change, for what on the screen is
+ * made of several of them (a figure, a chart, a fed block; task 279), which is not sent here.
  */
 export function changedRows(
   store: UserStore,
@@ -543,6 +545,7 @@ export function changedRows(
   version: number;
   full?: true;
   types: Record<string, { rows: DataRow[]; titles: Record<string, string>; gone: string[] }>;
+  touched?: Record<string, number>;
 } {
   const version = store.version();
   if (since === version) return { version, types: {} };
@@ -561,8 +564,23 @@ export function changedRows(
     if (here.length || gone.length)
       out[def.id] = { ...asShown(store, def, here), gone: gone.map((e) => e.id) };
   }
-  return { version, types: out };
+  const touched = Object.entries(store.touchedSince(since)).filter(([type]) => !all[type]?.system);
+  return { version, types: out, touched: Object.fromEntries(touched) };
 }
+
+/**
+ * What an answer was made of, for the app to ask it again only when one of them changes (task 279): the store's
+ * version it was read at, and the user's collections it read, with those inside each.
+ */
+export const madeOf = (
+  store: UserStore,
+  read: Iterable<string>,
+  version = store.version(),
+): { version: number; reads: string[] } => {
+  const schema = store.schema();
+  const known = [...read].filter((t) => schema.types[t] && !schema.types[t]?.system);
+  return { version, reads: [...new Set(known.flatMap((t) => branch(schema, t)))].sort() };
+};
 
 /** A row of «Mis datos» as the app takes it: its values, and what of it stays as it is (`dataRowFixed`). */
 export function myDataRow(e: Entity): DataRow {
