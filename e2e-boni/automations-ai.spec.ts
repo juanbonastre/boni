@@ -1668,12 +1668,20 @@ test.describe("a question's notice touched on the phone (AU-247, task 148)", () 
     await offline(true);
     await emit(page, { type: "navigate", screen: `run:${NOTICED}:r_01jespera` });
     await expect(page.locator(".m-tab.on .m-tab-label")).toHaveText("Páginas");
-    await expect(page.getByText("Sin conexión").first()).toBeVisible();
+    const failed = page.locator(".load-failed");
+    await expect(failed.getByRole("button", { name: "Reintentar" })).toBeVisible();
     await offline(false);
     const asks = page.locator(".auto-run-asks");
     await expect(asks.locator(".auto-ask-text")).toHaveText("¿Archivo los leídos?");
     await expect(asks.getByRole("button", { name: "Sí", exact: true })).toHaveCount(0);
     await expect(asks.getByRole("button", { name: "Enviar" })).toHaveCount(0);
+    // Lost again with the run open, and the app looked at again: it says so, and the run is back by itself.
+    await offline(true);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(failed).toBeVisible();
+    await offline(false);
+    await expect(asks.locator(".auto-ask-text")).toHaveText("¿Archivo los leídos?");
+    await expect(failed).toHaveCount(0);
   });
 });
 

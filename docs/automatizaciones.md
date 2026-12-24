@@ -2725,6 +2725,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **Límites**: tres opciones y 36 caracteres; con más, sin botones. Diez avisos por hora (A-17).
   - **Errores**: si Boni no contesta, el aviso suena otra vez, lo dice y vuelve a tener sus botones; la respuesta no se
     guarda para después, cuando quizá ya contestó en otro sitio. Sin sesión lo dice, y tocarlo abre la app para entrar.
+    Una ejecución abierta sin conexión dice por qué, con «Reintentar», y aparece sola al volver la red.
   - **Conflicto**: contestada en otro sitio, caducada, cancelada o con su automatización eliminada, el aviso dice «Pregunta cerrada» y no cambia nada; un
     segundo toque mientras se envía no manda otra.
   - **Vacío**: una pregunta sin opciones no lleva botones.

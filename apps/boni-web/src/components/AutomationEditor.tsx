@@ -57,6 +57,7 @@ import { DO, localeOf, said, stepIn } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
+import { type NotLoaded, outOfReach } from "../core/notLoaded.ts";
 import { ownName } from "../core/ownNames.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
@@ -82,6 +83,7 @@ import {
   triggerFields,
 } from "./AutomationTest.tsx";
 import { VersionsPane } from "./AutomationVersions.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
 
 const client = automationsClient(agentApi);
@@ -147,7 +149,9 @@ export function AutomationPage({
   const [state, setState] = useState<EditorState | null>(() =>
     id === null ? emptyEditor(t("auto.newName")) : null,
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | NotLoaded | null>(null);
+  /** Asked again after it could not be read: another opening of the same one. */
+  const [attempt, setAttempt] = useState(0);
   /** The version that runs and the switch (AU-95, AU-194): asked when it opens, and kept after each publish. */
   const [published, setPublished] = useState<Published | null>(null);
   const publishedRef = useRef(published);
@@ -301,7 +305,8 @@ export function AutomationPage({
   useEffect(() => {
     if (id === null || latest.current?.id === id) return;
     let gone = false;
-    setError(null);
+    // Out of reach stays said, with its «Reintentar», until something is read.
+    setError((was) => (typeof was === "string" ? null : was));
     void keep()
       .then(() => {
         if (gone) return;
@@ -314,6 +319,7 @@ export function AutomationPage({
       .then(
         (o) => {
           if (gone || !o) return;
+          setError(null);
           const left = clashes.get(id);
           clashes.delete(id);
           latest.current = left ? { ...left, testing: null, theirs: o.rev } : openedEditor(o);
@@ -326,12 +332,16 @@ export function AutomationPage({
         },
         (e) =>
           !gone &&
-          setError(e instanceof ApiError && e.status === 404 ? t("flows.gone") : errorText(t, e)),
+          setError(
+            e instanceof ApiError && e.status === 404
+              ? t("flows.gone")
+              : (outOfReach(e) ?? errorText(t, e)),
+          ),
       );
     return () => {
       gone = true;
     };
-  }, [id, t, keep]);
+  }, [id, t, keep, attempt]);
 
   // A moment after each change.
   const draft = state?.draft;
@@ -824,7 +834,9 @@ export function AutomationPage({
           onToBoni={origin.boniLast !== null ? () => void toBoni() : null}
           tab={id ? tab : null}
         />
-        {error ? (
+        {error && typeof error !== "string" ? (
+          <LoadFailed failed={error} again={() => setAttempt((n) => n + 1)} />
+        ) : error ? (
           <p className="form-error">{error}</p>
         ) : !state ? (
           <div className="page-loading" role="status" aria-busy="true" />

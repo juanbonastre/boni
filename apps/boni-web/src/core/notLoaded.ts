@@ -11,3 +11,9 @@ export const failedOf = (e: unknown): NotLoaded =>
     : e instanceof OfflineError
       ? { why: "offline" }
       : { why: "error" };
+
+/** The same, for a screen that has its own words for what the server refused: null then. */
+export function outOfReach(e: unknown): NotLoaded | null {
+  const f = failedOf(e);
+  return f.why === "error" ? null : f;
+}
