@@ -53,4 +53,47 @@ describe("noticesFor", () => {
       ["Mañana", "Mañana, 09:00–09:30", at(DAY + 1, 8, 50)],
     ]);
   });
+
+  it("hands over what a host that was off did not show, while its event has not ended (task 278, D-96)", () => {
+    setLocale("es");
+    const list = noticesFor(
+      [
+        ev("Terminada", {
+          when: { kind: "timed", start: at(DAY, 8), end: at(DAY, 9), tz: TZ },
+        }),
+        ev("En curso", {}),
+        ev("Sin duración", {
+          when: { kind: "timed", start: at(DAY, 10, 20), end: at(DAY, 10, 20), tz: TZ },
+        }),
+        ev("Fiesta", { when: { kind: "allday", startDay: DAY, endDay: DAY } }),
+      ],
+      () => d,
+      { now: at(DAY, 10, 30), tz: TZ, h24: true, locale: "es" },
+    );
+    expect(list.map((n) => [n.title, n.at, n.until])).toEqual([
+      ["Fiesta", at(DAY - 1, 18), at(DAY + 1, 0)],
+      ["En curso", at(DAY, 9, 50), at(DAY, 11)],
+      ["Sin duración", at(DAY, 10, 10), at(DAY, 10, 35)],
+    ]);
+  });
+
+  it("an outside event with no title reminds too: it is no draft (task 278)", () => {
+    setLocale("es");
+    const list = noticesFor(
+      [ev("ext:c1/sin-titulo", { title: "" }), ev("e_borrador", { title: "" })],
+      () => d,
+      { now: at(DAY, 8), tz: TZ, h24: true, locale: "es" },
+    );
+    expect(list.map((n) => [n.eventId, n.title])).toEqual([["ext:c1/sin-titulo", "Sin título"]]);
+  });
+
+  it("of several reminders of one event that are past only the last is handed over, with those to come (task 278)", () => {
+    setLocale("es");
+    const list = noticesFor(
+      [ev("Junta", {})],
+      () => ({ timed: parseReminders("0m, 10m, 1h, 1d") ?? [], allDay: [] }),
+      { now: at(DAY, 9, 55), tz: TZ, h24: true, locale: "es" },
+    );
+    expect(list.map((n) => n.at)).toEqual([at(DAY, 9, 50), at(DAY, 10)]);
+  });
 });

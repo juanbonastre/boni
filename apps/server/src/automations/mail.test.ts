@@ -180,7 +180,8 @@ function hooksOf(
     trustedAuthserv: o.trusted === undefined ? TRUSTED : o.trusted,
     text: (v) => `De: ${v.f_de}\nAsunto: ${v.f_asunto}\n\n${v.f_texto ?? ""}`,
     userIn: () => "to",
-    inCalendar: async (uid) => o.calendar?.has(uid) ?? false,
+    noInvitation: async (mail) =>
+      o.calendar?.has(String(s.get(mail)?.entity.values.f_evento_uid)) ?? false,
     relations: () => ({}),
     target: (k) =>
       k === "tarea"
@@ -738,6 +739,65 @@ describe("mail as an automation (§5.17)", () => {
         rows: [{ json: { title: "Comprar el regalo" } }],
       });
       expect(s.journal.proposal("p_antes")?.status).toBe("pending");
+    } finally {
+      s.close();
+    }
+  });
+
+  it("«Plegar hilo» knows an invitation sent again under another title by its identifier (task 278, D-97)", async () => {
+    const s = mailStore();
+    try {
+      const invited = (uid: string, title: string) =>
+        mail(s, {
+          from: OTHER,
+          subject: title,
+          thread: "hilo-1",
+          invite: { uid, title, day: "2026-11-27" },
+        });
+      const first = invited("uid-a@example.com", "Reunión de curso");
+      const renamed = invited("uid-a@example.com", "Puesta en común");
+      const other = invited("uid-b@example.com", "Puesta en común");
+      const hooks: MailHooks = {
+        ...hooksOf(s),
+        mailOfProposal: (p) => (p.id === "p_antes" ? first : ""),
+      };
+      s.journal.startRun({
+        id: "r_antes",
+        turn: null,
+        origin: "background",
+        device: null,
+        started: NOW,
+      });
+      s.journal.addProposal({
+        id: "p_antes",
+        run: "r_antes",
+        tool: "entities.create",
+        args: { values: {}, origins: [] },
+        view: {
+          rows: [
+            { arg: "type", value: "evento" },
+            { arg: "values.title", value: "Reunión de curso" },
+            { arg: "values.due", value: "2026-11-27" },
+          ],
+        },
+        sources: [`mail:${OTHER}`],
+        created: NOW - 1000,
+      });
+      const fold = async (id: string) => {
+        const json = { kind: "events", title: "Puesta en común", due: "2026-11-28" };
+        const r = await runMailPiece(
+          s,
+          hooks,
+          piece("boni.fold", row({ id, invitation: true, ...json }, rowOf(s, id).label), {
+            values: { days: 60 },
+          }),
+          undefined,
+        );
+        return (r as { rows: { json: Record<string, unknown> }[] }).rows.map((x) => x.json.before);
+      };
+      expect(await fold(renamed)).toMatchObject([{ proposal: "p_antes" }]);
+      // Another invitation of the same thread is another event.
+      expect(await fold(other)).toEqual([undefined]);
     } finally {
       s.close();
     }

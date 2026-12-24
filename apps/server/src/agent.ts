@@ -299,6 +299,8 @@ export class AgentHost {
   savedChart: ((account: number, id: string) => SavedChart | null) | null = null;
   /** The account's external calendars' events on some days (externalItems.ts), for the inbox's cards (task 51). */
   externalItems: ((account: number, days: readonly string[]) => ExternalItem[]) | null = null;
+  /** Whether one of them has that event now (its id, `ext:…`), whatever its day. */
+  hasExternal: ((account: number, id: string) => boolean) | null = null;
   /** The field a record of a collection keeps its link to an external event in, made if missing («Enlazar», task 51). */
   linkField:
     | ((account: number, typeId: string, device: string) => Promise<{ key: string } | null>)
@@ -975,6 +977,7 @@ export class AgentHost {
   cardContext(account: number): InboxContext {
     return inboxContext(this.store(account), {
       external: (day) => this.externalItems?.(account, [day]) ?? [],
+      hasExternal: (id) => this.hasExternal?.(account, id) ?? false,
       now: this.now(),
       tz: this.tz,
     });

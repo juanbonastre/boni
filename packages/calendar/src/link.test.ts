@@ -73,6 +73,39 @@ describe("a record linked to an external calendar's event (task 50)", () => {
     expect(linked?.linked?.id).toBe(occurrenceId(master.id, day));
   });
 
+  it("follows its day when the calendar moves it on its own, and when it goes back to the series (task 278)", () => {
+    const day = toLocal(CLASS, TZ).day + 7;
+    const master = event("ext:campus:u3", "campus", "Clase semanal", CLASS, {
+      recurrence: { freq: "weekly", interval: 1 },
+      exdates: [day],
+    });
+    // A changed day of a feed's series (`ical.ts`): an event of its own, its day out of the series.
+    const moved = event(
+      `ext:campus:u3:${day}`,
+      "campus",
+      "Clase semanal",
+      CLASS + 7 * MS_DAY + 2 * HOUR,
+    );
+    const own = event("r2", "docencia", "Con nota", CLASS, {
+      external: occurrenceId(master.id, day),
+    });
+    const out = linkExternals([master, moved, own], campus);
+    expect(out.map((e) => e.id)).toEqual([master.id, "r2"]);
+    expect(out[1]?.when).toEqual(moved.when);
+    // Linked to the changed day, and the calendar puts it back.
+    const back = linkExternals(
+      [
+        { ...master, exdates: [] },
+        { ...own, external: moved.id },
+      ],
+      campus,
+    );
+    expect(back[1]).toMatchObject({
+      when: { start: CLASS + 7 * MS_DAY },
+      linked: { id: occurrenceId(master.id, day) },
+    });
+  });
+
   it("marks a link whose event is gone from a calendar that is here, and leaves one whose calendar is not", () => {
     const gone = event("r3", "docencia", "Clase", CLASS, { external: "ext:campus:u9" });
     const elsewhere = event("r4", "docencia", "Clase", CLASS, { external: "ext:otro:u1" });

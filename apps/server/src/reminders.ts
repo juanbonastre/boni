@@ -29,7 +29,14 @@ export async function noticesOfAccount(
   account: Account,
   feeds: Feeds,
   userId: number,
-  opts: { tz: string; hours: number; locale: "es" | "en"; h24: boolean; now?: number },
+  opts: {
+    tz: string;
+    hours: number;
+    locale: "es" | "en";
+    h24: boolean;
+    now?: number;
+    waitMs?: number;
+  },
 ): Promise<Notice[]> {
   const snap = await calendar.snapshot();
   // An outside event with no zone of its own is in the account's, as the app reads it.
@@ -45,24 +52,43 @@ export async function noticesOfAccount(
   // A record linked to an outside event is reminded at that event's time and once, as the app shows it.
   const linkedTo = new Set(events.map((e) => e.external && externalCalendarOf(e.external)));
   const here = new Set<string>();
-  for (const ext of account.externals) {
+  const reminding = account.externals.filter((ext) => {
     const d = parseReminderDefaults(ext.reminders);
     if (hasReminders(d)) defaults.set(ext.id, d);
-    else if (!linkedTo.has(ext.id)) continue;
-    try {
-      const copy = await feeds.get(userId, ext.id, ext.url);
-      // One by one: a calendar may hold more events than a call takes arguments.
-      for (const e of parseIcal(copy.text, { calendarId: ext.id, defaultTz: zone }).events)
-        events.push(e);
-      here.add(ext.id);
-    } catch {
-      // Not reachable now: its reminders wait for the next time the device asks.
-    }
+    return defaults.has(ext.id) || linkedTo.has(ext.id);
+  });
+  // The device's list is replaced by this one: a calendar that does not answer now keeps the reminders of its last
+  // copy, and all are asked at once, so that slow ones do not make the device give up (task 278, D-95).
+  const copies = await Promise.all(
+    reminding.map((ext) => feeds.latest(userId, ext.id, ext.url, opts.waitMs)),
+  );
+  for (const [i, ext] of reminding.entries()) {
+    const copy = copies[i];
+    if (!copy) continue;
+    // One by one: a calendar may hold more events than a call takes arguments.
+    for (const e of parseIcal(copy.text, { calendarId: ext.id, defaultTz: zone }).events)
+      events.push(e);
+    here.add(ext.id);
   }
   return noticesFor(linkExternals(events, here), (id) => defaults.get(id), {
     ...opts,
     now: opts.now ?? Date.now(),
   });
+}
+
+/**
+ * The account's calendars, downloaded again when their copies are old, for its phones: with no app open nobody else
+ * asks, and an outside event that moved went on reminding at its old hour until the phone's next look, hours later.
+ * What changed tells them (`Feeds.onChange`).
+ */
+export function renewCalendars(
+  push: Pick<Push, "reminds"> | undefined,
+  feeds: Pick<Feeds, "get">,
+  userId: number,
+  externals: readonly { id: string; url: string }[],
+): void {
+  if (!push?.reminds(userId)) return;
+  for (const c of externals) feeds.get(userId, c.id, c.url).catch(() => {});
 }
 
 /** What an address is for: Boni Calendar's reminders, or Boni's notices (task 62). */
@@ -227,7 +253,11 @@ export class Push {
   }
   /** Whether it has any the distributor posts to: Boni's, or Boni Calendar's for its reminders. */
   reaches(userId: number): boolean {
-    return this.shows(userId) || this.rows(userId, "reminders").length > 0;
+    return this.shows(userId) || this.reminds(userId);
+  }
+  /** Whether it has a phone that asks for its reminders when told to. */
+  reminds(userId: number): boolean {
+    return this.rows(userId, "reminders").length > 0;
   }
 
   /**

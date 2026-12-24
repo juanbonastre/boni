@@ -114,12 +114,23 @@ export interface Alert {
   allDay: boolean;
 }
 
-/** The reminders that apply to an event: its own, or its calendar's for its kind. */
-export function remindersOf(ev: CalEvent, defaults: ReminderDefaults | undefined): Reminder[] {
+/** What a calendar's reminders are looked up with. */
+export type DefaultsOf = (calendarId: string) => ReminderDefaults | undefined;
+
+/**
+ * What its calendar says of an event of this kind. A record linked to an external event, in a calendar that says
+ * nothing, keeps what the external calendar says: linking took its reminder away in silence (task 278, D-96).
+ */
+export function inheritedReminders(ev: CalEvent, defaultsOf: DefaultsOf): Reminder[] {
+  const kind = ev.when.kind === "timed" ? "timed" : "allDay";
+  const own = defaultsOf(ev.calendarId)?.[kind] ?? [];
+  return own.length || !ev.linked ? own : (defaultsOf(ev.linked.calendarId)?.[kind] ?? []);
+}
+
+/** The reminders that apply to an event: its own, or those of its calendar. */
+export function remindersOf(ev: CalEvent, defaultsOf: DefaultsOf): Reminder[] {
   const kind: Reminder["kind"] = ev.when.kind === "timed" ? "before" : "day";
-  const own = ev.reminders;
-  const list = own ?? (ev.when.kind === "timed" ? defaults?.timed : defaults?.allDay) ?? [];
-  return list.filter((r) => r.kind === kind);
+  return (ev.reminders ?? inheritedReminders(ev, defaultsOf)).filter((r) => r.kind === kind);
 }
 
 /**
@@ -128,7 +139,7 @@ export function remindersOf(ev: CalEvent, defaults: ReminderDefaults | undefined
  */
 export function upcomingAlerts(
   events: readonly CalEvent[],
-  defaultsOf: (calendarId: string) => ReminderDefaults | undefined,
+  defaultsOf: DefaultsOf,
   from: number,
   to: number,
   tz: string,
@@ -137,7 +148,7 @@ export function upcomingAlerts(
   for (const ev of events) {
     if (ev.isTask && ev.done) continue;
     if (ev.recurrence && ev.seriesId === undefined) continue; // a master is only its occurrences
-    const list = remindersOf(ev, defaultsOf(ev.calendarId));
+    const list = remindersOf(ev, defaultsOf);
     if (list.length === 0) continue;
     const start = ev.when.kind === "timed" ? ev.when.start : fromLocal(ev.when.startDay, 0, tz);
     if (start + 28 * 86_400_000 < from) continue;

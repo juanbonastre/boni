@@ -153,4 +153,25 @@ describe("reminders in the vault", () => {
     const plain = rowToEvent(model, { ...row, values: { ...row.values, avisos: null } });
     expect(plain?.reminders).toBeUndefined();
   });
+
+  it("a record linked to an external event keeps that calendar's reminder when its own says none (task 278, D-96)", () => {
+    const says = (text: string): ReminderDefaults => ({
+      timed: parseReminders(text) ?? [],
+      allDay: [],
+    });
+    const linked = { id: "ext:c1:u1", calendarId: "c1", title: "", location: "", description: "" };
+    const alerts = (own: string, patch: Partial<CalEvent> = {}) =>
+      upcomingAlerts(
+        [ev("Clase", { linked, ...patch })],
+        (id) => says(id === "c1" ? "10m" : own),
+        at(DAY, 0),
+        at(DAY + 1, 0),
+        TZ,
+      ).map((a) => a.at);
+    expect(alerts("none")).toEqual([at(DAY, 9, 50)]);
+    // Its own calendar's rule first, and once; its own «none» is respected.
+    expect(alerts("1h")).toEqual([at(DAY, 9)]);
+    expect(alerts("none", { reminders: [] })).toEqual([]);
+    expect(alerts("none", { linked: null })).toEqual([]);
+  });
 });

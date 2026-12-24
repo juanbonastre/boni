@@ -61,11 +61,11 @@ tests guard most of them.
     `editSeries`: the same scopes; «all» deletes only the rows from today on; the end deleted, it ends at the last row left.
 - **Reminders** (`reminders.ts`): a calendar's defaults (`CalendarView.reminders`) and an event's own list in a text
   column mapped as `reminders` («1h, 10m», «none»; empty = the calendar's). `upcomingAlerts` (core) and `noticesFor`
-  (web) make the notifications; the host shows them (`host.notify`).
+  (web, server) make the notifications, late ones too; each host remembers what it showed (`reminders.cjs`, D-96).
 - **External calendars** (`src/external.ts`): read-only iCal subscriptions. The address is a secret (device storage,
   or the account's, encrypted); the last copy is in IndexedDB. They are merged into `data` (`withExternal`) but are
   never rows: `reconcileRows` never sees them (`isExternalEvent`), so nothing of them reaches a provider. With a
-  server, the server downloads them (its copy serves for ten minutes unless asked `fresh`); the app asks fresh at
+  server, the server downloads them (its copy, on disk, serves for ten minutes unless asked `fresh`; D-95); the app asks fresh at
   start, every ten minutes and when its window comes back (`needsRefresh`, task 60), and `loadExternal(id)` is
   «Actualizar». The server logs each download (`external <id>: N KB in M ms`). They are an account's (task 209): the device
   records whose (`ACCOUNT_SYNCED_KEY`) in the same step as it shows them, before sending anything, so a sync that

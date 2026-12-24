@@ -1,0 +1,83 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ElectronApplication, _electron as electron, expect, test } from "@playwright/test";
+
+/**
+ * Reminders of Boni Calendar's desktop app across closing it (task 278, D-96): what came due with the app closed shows
+ * when it opens, once, and what it showed is never shown again. The rules alone are `reminders.test.cjs`'s; this is
+ * the real app, with a stand-in for the system's notifications.
+ */
+const SHELL = join(import.meta.dirname, "..", "apps", "calendar-desktop");
+let dir = "";
+let app: ElectronApplication | null = null;
+
+test.beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "boni-calendar-reminders-"));
+});
+test.afterEach(async () => {
+  await app?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+type Sent = { id: string; at: number; until: number; eventId: string; title: string; body: string };
+
+/** Opens the app: what hands it a list of reminders, and the titles it put on the screen since. */
+async function open() {
+  await app?.close();
+  const run = await electron.launch({
+    executablePath: createRequire(join(SHELL, "package.json"))("electron") as string,
+    args: [SHELL, `--user-data-dir=${join(dir, "electron")}`],
+    env: { ...process.env, XDG_CONFIG_HOME: join(dir, "config") },
+  });
+  app = run;
+  const page = await run.firstWindow();
+  await page.waitForLoadState("domcontentloaded");
+  await run.evaluate(({ Notification }) => {
+    const g = globalThis as unknown as { said: string[] };
+    g.said = [];
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function () {
+      g.said.push(this.title);
+    };
+  });
+  return {
+    // As the page hands over its own, which is empty: the sample's calendars remind of nothing.
+    schedule: (list: Sent[]) =>
+      page.evaluate((l) => {
+        const w = window as unknown as { boniNotify: { schedule(list: unknown): void } };
+        w.boniNotify.schedule(l);
+      }, list),
+    said: () => run.evaluate(() => (globalThis as unknown as { said: string[] }).said),
+  };
+}
+
+test("a reminder due while the app was closed shows on opening it, once", async () => {
+  const now = Date.now();
+  const notice = (title: string, at: number): Sent => ({
+    id: `${title}@${at}`,
+    at,
+    until: now + 3_600_000,
+    eventId: title,
+    title,
+    body: "",
+  });
+  const list = [notice("Primera", now + 1_000), notice("Segunda", now + 6_000)];
+  const first = await open();
+  // Handed over each time: the page's own list, empty, may come after.
+  const saidBy = (run: typeof first) => async () => {
+    await run.schedule(list);
+    return run.said();
+  };
+  await expect.poll(saidBy(first)).toContain("Primera");
+  const early = await first.said();
+  // Closed until the second one is due.
+  await app?.close();
+  await new Promise((r) => setTimeout(r, Math.max(0, now + 6_500 - Date.now())));
+  const second = await open();
+  await expect
+    .poll(async () => [...early, ...(await saidBy(second)())])
+    .toEqual(["Primera", "Segunda"]);
+  expect([...early, ...(await saidBy(second)())]).toEqual(["Primera", "Segunda"]);
+});
