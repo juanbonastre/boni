@@ -827,10 +827,13 @@ export class AgentHost {
     this.pushNotice?.(account, text, about && { about });
   }
 
-  /** A turn about to run, watched from the device that gave `id`: what it does goes here as it happens. */
-  liveStart(account: number, id: string): (e: LiveEvent) => void {
+  /**
+   * A turn about to run, watched from the device that gave `id`: what it does goes here as it happens. `run`, when it
+   * goes on after an answer or a «Sí»: it says no start, and «Parar» must find it (task 251).
+   */
+  liveStart(account: number, id: string, run: string | null = null): (e: LiveEvent) => void {
     this.liveSweep();
-    const live: Live = { account, events: [], run: null, done: false, at: Date.now() };
+    const live: Live = { account, events: [], run, done: false, at: Date.now() };
     this.lives.set(id, live);
     return (e) => {
       if (e.type === "start") live.run = e.run;
@@ -1592,7 +1595,7 @@ async function answerAgent(
             ask,
             answer,
             undefined,
-            live ? host.liveStart(who.account, live) : undefined,
+            live ? host.liveStart(who.account, live, run) : undefined,
             seen,
           ),
         ),
@@ -1628,6 +1631,7 @@ async function answerAgent(
         });
         return t ? send(res, 200, t) : send(res, 404, { error: "not-found" });
       }
+      const live = liveId(b.live);
       return send(
         res,
         200,
@@ -1637,7 +1641,7 @@ async function answerAgent(
                 run,
                 c,
                 who.trust,
-                liveId(b.live) ? host.liveStart(who.account, liveId(b.live) as string) : undefined,
+                live ? host.liveStart(who.account, live, run) : undefined,
               ),
             )
           : agent.decline(run, c),

@@ -168,7 +168,10 @@ export const AI_FAILURES = [
    * collection it was read from, when the row says it. Never the value.
    */
   "ai.private",
-  /** The reader's answer did not fit its shape twice (AU-59). `detail.reader`; `detail.why`: the rule, a key. */
+  /**
+   * The reader's answer did not fit its shape twice (AU-59). `detail.reader`; `detail.why`: the rule, a key (`link`: a
+   * text of it had a link or HTML).
+   */
   "ai.reply",
   /** The port did not answer the call: `detail.why` is its key (no key, no model, the budget). Not retried. */
   "ai.refused",
@@ -377,6 +380,9 @@ const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|d
 /** Plain text of at most `max` characters: no link, no HTML (painted as text anyway, never as HTML). */
 const plain = (v: unknown, max: number): v is string =>
   typeof v === "string" && [...v].length <= max && !LINK_OR_HTML.test(v);
+/** The rule a text that is not `plain` broke: `link` when that is what it has, or else `other`. */
+const notPlain = (v: unknown, other: string): string =>
+  typeof v === "string" && LINK_OR_HTML.test(v) ? "link" : other;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const fits = (f: ReaderField, v: unknown): boolean =>
   v === null ||
@@ -422,8 +428,8 @@ export function answerOf(
       if (items.length !== count) return { fault: "count" };
       const lines: Cell[] = [];
       for (const it of items) {
-        if (!isObj(it) || Object.keys(it).join() !== "line" || !plain(it.line, 200))
-          return { fault: "item" };
+        if (!isObj(it) || Object.keys(it).join() !== "line") return { fault: "item" };
+        if (!plain(it.line, 200)) return { fault: notPlain(it.line, "item") };
         lines.push(it.line);
       }
       return { values: lines };
@@ -432,7 +438,9 @@ export function answerOf(
     case "rewrite": {
       const max = call.reader === "rewrite" ? READER_TEXT_CHARS : 2000;
       if (keys !== "text") return { fault: "keys" };
-      return plain(answer.text, max) ? { values: [answer.text] } : { fault: "text" };
+      return plain(answer.text, max)
+        ? { values: [answer.text] }
+        : { fault: notPlain(answer.text, "text") };
     }
     case "fill": {
       const fields = call.fields ?? [];
@@ -444,7 +452,11 @@ export function answerOf(
           .join()
       )
         return { fault: "keys" };
-      for (const f of fields) if (!fits(f, answer[f.key])) return { fault: `field-${f.type}` };
+      for (const f of fields) {
+        const v = answer[f.key];
+        const other = `field-${f.type}`;
+        if (!fits(f, v)) return { fault: f.type === "text" ? notPlain(v, other) : other };
+      }
       return { values: [Object.fromEntries(fields.map((f) => [f.key, answer[f.key] as Cell]))] };
     }
   }

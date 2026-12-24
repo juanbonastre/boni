@@ -35,6 +35,36 @@ import { emit, fault, openApp, recorded } from "./fixtures.ts";
  * (`StepRecord.agent` and `ai`). No model is called: the step's test is the server's answer, given. AU-125 and AU-208
  * are P2's.
  */
+
+/** What of the «Conexiones» table is out of sight to the right: the table past its box, or a word past its cell. */
+const pastItsBox = (page: Page) =>
+  table(page)
+    .locator(".auto-table-wrap")
+    .evaluate((x) =>
+      [x, ...x.querySelectorAll("th, td")]
+        .filter((e) => e.scrollWidth > e.clientWidth)
+        .map((e) => e.textContent),
+    );
+/** Where each action's heading starts, and where each cell of the first collection does. */
+const lefts = (page: Page) =>
+  table(page).evaluate((x) => {
+    const at = (all: string) =>
+      [...x.querySelectorAll(all)]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width)
+        .map((r) => Math.round(r.left));
+    return {
+      heads: at("thead th:not(:first-child):not(:nth-child(6))"),
+      cells: at("tbody tr:first-child td:not(.auto-conn-row-do)"),
+    };
+  });
+/** Each cell is under its action, four of them. */
+const underItsHead = async (page: Page) => {
+  const { heads, cells } = await lefts(page);
+  expect(cells).toHaveLength(4);
+  expect(cells).toEqual(heads);
+};
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
@@ -168,6 +198,22 @@ test.describe("an «Agente»'s connections (F15)", () => {
     await expect(read.locator("option")).toHaveText(["No", "Sí"]);
     await read.selectOption("no");
     await expect.poll(async () => (await lastConnection(page, a.id, "eventos"))?.read).toBe(false);
+  });
+  test("AU-41 · the whole table fits in the step's view at 1440 px, with every cell saying its most: nothing of it is out of sight to its right (task 251)", async ({
+    page,
+  }) => {
+    const cell = { mode: "ask", limit: 20 };
+    const a = ordering("a_01jx8x0t2v4x6z8b0d2f4h6a05", [
+      TAREAS({ create: cell, update: cell, remove: cell }),
+    ]);
+    await openAgent(page, a);
+    await expect(table(page).getByRole("button", { name: "Desconectar" })).toBeVisible();
+    expect(await pastItsBox(page)).toEqual([]);
+    await underItsHead(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect(cellOf(page, "tareas", "remove")).toBeVisible();
+    expect(await pastItsBox(page)).toEqual([]);
+    await underItsHead(page);
   });
   test("AU-196 · AU-48 · AU-200 · a write cell taken out of «No» is born with «Como mucho 20» and says it («Preguntar · hasta 20»); its limits open under the row by action, each saved with the draft; the chip and the sentence say «decidido por un modelo»", async ({
     page,
@@ -437,6 +483,8 @@ test.describe("an «Agente» on the phone (F15)", () => {
     await expect(param(page, "model").getByRole("combobox")).toBeDisabled();
     await expect(table(page).locator("tbody tr")).toHaveCount(1);
     for (const c of await table(page).getByRole("combobox").all()) await expect(c).toBeDisabled();
+    expect(await pastItsBox(page)).toEqual([]);
+    await underItsHead(page);
     await expect(view(page).getByRole("button", { name: "Conectar", exact: true })).toHaveCount(0);
     await expect(view(page).getByRole("button", { name: "Desconectar" })).toHaveCount(0);
     await limitsOf(page, "tareas").locator("summary").tap();

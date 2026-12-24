@@ -730,12 +730,14 @@ interface RunState {
   /** A rehearsal's dry pass (§3.4): each call it would make also keeps its card's rows (`Would.view`). */
   rehearsing?: boolean;
   /** What the readers of a rehearsal's dry pass gave, by step: the run after «Guardar» does what it showed. */
-  reused?: Map<string, Val>;
+  reused?: Map<string, Reading>;
   /**
    * What each reading of a rehearsal gave, by what it read: the dry pass that checks the card again before «Guardar»
    * (rule 3a) calls no model for what has not changed (AU-261).
    */
-  rehearsed?: Map<string, Val>;
+  rehearsed?: Map<string, { gave: Val; texts?: Map<string, Json> | undefined }>;
+  /** Of a reader of many texts in one call (`BATCH_READERS`), by step: what the dry pass was answered of each text. */
+  textsRead?: Map<string, Map<string, Json>>;
   /**
    * An answer to its card is being checked (rule 3a): the dry pass borrows this state and may wait on a model, so
    * another answer waits until it ends. It never rejects.
@@ -752,6 +754,15 @@ interface RunState {
   chat?: { flow: string; instructions: string; scope: ChatScope };
   abort?: AbortController | undefined;
   expiresAt: number;
+}
+
+/** What a reader gave in a rehearsal's dry pass, and of what: after «Guardar» its list may have other things in it. */
+interface Reading {
+  gave: Val;
+  /** The items of the list it was asked of, one by one (`askedOf`); null when it read one thing. */
+  of: string[] | null;
+  /** A reader of many texts in one call: its answer to each, by the same names. */
+  texts?: Map<string, Json> | undefined;
 }
 
 /** What a dry run's step would have done (docs/flujos.md F3): the policy's decision and the call as code paints it. */
@@ -778,6 +789,17 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 /** JSON -> Val, every part with `l` (a reader's answer, all of it as trusted as its input). */
 /** What a reader over a list gets of each text: a record as its fields, one per line (not its id or type), cut short. */
 const READER_TEXT_MAX = 4000;
+
+/** The readers that read a list's texts in one call and answer each by its number. */
+const BATCH_READERS = new Set<string>(["summarize_each", "label_each"]);
+/** Which thing an item of a list is, to find it again in the list as it is later: a record by its id, else what it says. */
+const whichOf = (v: Val, beside?: Val): string => {
+  const id = v.t === "rec" ? v.fields.id : undefined;
+  const one = JSON.stringify(
+    id?.t === "v" && typeof id.value === "string" ? { id: id.value } : plain(v),
+  );
+  return beside ? `${one} ${whichOf(beside)}` : one;
+};
 
 /**
  * The readers that write prose about what they read for the user (task 67): each date in their input says where it
@@ -1997,7 +2019,7 @@ export class Agent {
         throw new Stop("turn-not-the-step");
       if (goesOn && item === 0) this.stepStarts(st, step);
       this.atItem(st, walk, item);
-      const r = await this.execStep(st, step, walk.control);
+      const r = await this.doItem(st, step, walk, item);
       if (r === BLOCKED) return { waits: true, label: code };
       st.partial.push(r);
       if (st.partial.length === walk.items.length) {
@@ -2737,66 +2759,68 @@ export class Agent {
 
   /**
    * Whether a reader ran in the rehearsal's dry pass: it gives what it gave then (one model call, and what the owner
-   * saw is done), under the labels it would have if it were read now (`labelsNow`).
+   * saw is done), under the labels it would have if it were read now. When the list it was asked of has other things in
+   * it by now (the plan wrote a row it finds), it runs again: each item keeps its answer (`doItem`, `execRead`), and
+   * only what the rehearsal did not have is read.
    */
   private readInRehearsal(st: RunState, step: Step): boolean {
     if (step.op !== "read" || st.dry) return false;
     const was = st.reused?.get(step.id);
     if (!was) return false;
+    const items = this.askedOf(st, step);
+    if (was.of && items && JSON.stringify(items.which) !== JSON.stringify(was.of)) return false;
     st.reused?.delete(step.id);
-    const now = this.labelsNow(st, step);
     const under = (v: Val, of: Label[]) => of.reduce(taint, v);
-    st.env.set(
-      step.id,
-      was.t === "list" && step.each
-        ? {
-            ...was,
-            label: now.control.reduce((a, b) => join(a, b), was.label),
-            // The list may be another by now: then no answer has an item of its own, and each takes them all.
-            items: was.items.map((v, i) =>
-              under(v, [
-                ...now.control,
-                ...(was.items.length === now.words.length
-                  ? (now.words[i] ?? [])
-                  : now.words.flat()),
-              ]),
-            ),
-          }
-        : under(was, [...now.control, ...now.words.flat()]),
-    );
+    const control = st.control ? [st.control] : [];
+    if (!step.each || was.gave.t !== "list") {
+      st.env.set(step.id, under(was.gave, [...control, ...this.wordsRead(st, step)]));
+      return true;
+    }
+    // Which items there are decided it, and each answer has what its own item says now.
+    if (items) control.push(decidedBy(items.label));
+    const zip = step.zip ? this.evalAtom(st, step.zip, true) : null;
+    const answers = was.gave.items.map((v, i) => {
+      st.env.set("item", items?.items[i] ?? leaf(null, codeLabel("rehearsal"), true));
+      if (zip)
+        st.env.set("zip", (zip.t === "list" && zip.items[i]) || leaf(null, deepLabel(zip), true));
+      return under(v, [...control, ...this.wordsRead(st, step)]);
+    });
+    st.env.delete("item");
+    st.env.delete("zip");
+    st.env.set(step.id, {
+      ...was.gave,
+      label: control.reduce((a, b) => join(a, b), was.gave.label),
+      items: answers,
+    });
     return true;
   }
 
   /**
-   * The labels a reader's step would give its answer now: what decides that it runs (its condition and which items
-   * there are) and, item by item, what it would read. In the dry pass what the plan writes gave nothing, so there the
-   * answer could not say that something from outside decided it or reached it, and what is written with it must (P4,
-   * P15). A path that is no longer there counts by the value it is looked for in.
+   * The list a reader is asked of, as it is now: the one it walks, or the texts it reads in one call; null when neither.
+   * `which` says which thing each item is (`whichOf`), with the one walked beside it: two that say the same may each go
+   * with a row of its own.
    */
-  private labelsNow(
+  private askedOf(
     st: RunState,
     step: Extract<Step, { op: "read" }>,
-  ): { control: Label[]; words: Label[][] } {
-    const read = () =>
-      [step.input, ...Object.values(step.params ?? {})].map((e) =>
-        deepLabel(this.evalExpr(st, e, true)),
-      );
-    const control = st.control ? [st.control] : [];
-    if (!step.each) return { control, words: [read()] };
-    const each = this.evalAtom(st, step.each, true);
-    const zip = step.zip ? this.evalAtom(st, step.zip, true) : null;
-    const words = (each.t === "list" ? each.items : []).map((item, i) => {
-      st.env.set("item", item);
-      if (zip)
-        st.env.set("zip", (zip.t === "list" && zip.items[i]) || leaf(null, deepLabel(zip), true));
-      return read();
-    });
-    st.env.delete("item");
-    st.env.delete("zip");
-    return {
-      control: [...control, decidedBy(each.t === "list" ? each.label : deepLabel(each))],
-      words,
-    };
+  ): (Extract<Val, { t: "list" }> & { which: string[] }) | null {
+    const of = step.each ?? (BATCH_READERS.has(step.reader) ? step.input : null);
+    const v = of ? this.evalExpr(st, of, true) : null;
+    if (v?.t !== "list") return null;
+    const zip = step.zip ? this.evalExpr(st, step.zip, true) : null;
+    const beside = zip?.t === "list" ? zip.items : [];
+    return { ...v, which: v.items.map((x, i) => whichOf(x, beside[i])) };
+  }
+
+  /**
+   * The labels of what a reader would read now. In the dry pass what the plan writes gave nothing, so there the answer
+   * could not say that something from outside decided it or reached it, and what is written with it must (P4, P15). A
+   * path that is no longer there counts by the value it is looked for in.
+   */
+  private wordsRead(st: RunState, step: Extract<Step, { op: "read" }>): Label[] {
+    return [step.input, ...Object.values(step.params ?? {})].map((e) =>
+      deepLabel(this.evalExpr(st, e, true)),
+    );
   }
 
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
@@ -2822,6 +2846,24 @@ export class Agent {
     st.iter = i;
     st.env.set("item", walk.items[i] as Val);
     if (walk.zip) st.env.set("zip", walk.zip[i] as Val);
+  }
+
+  /**
+   * One item of the list a step walks, at its place (`atItem`): done, or what the rehearsal's reader said of that same
+   * item when the list has others now (`readInRehearsal`).
+   */
+  private async doItem(
+    st: RunState,
+    step: Step,
+    walk: { items: Val[]; zip: Val[] | null; control: Label },
+    i: number,
+  ): Promise<Val | typeof BLOCKED> {
+    const was = step.op === "read" && !st.dry ? st.reused?.get(step.id) : undefined;
+    if (step.op === "read" && was?.of && was.gave.t === "list") {
+      const said = was.gave.items[was.of.indexOf(whichOf(walk.items[i] as Val, walk.zip?.[i]))];
+      if (said) return [walk.control, ...this.wordsRead(st, step)].reduce(taint, said);
+    }
+    return this.execStep(st, step, walk.control);
   }
 
   /** Tells who watches the turn live that a step starts. */
@@ -2881,7 +2923,7 @@ export class Agent {
         result = BLOCKED;
         for (; st.iter < walk.items.length; st.iter++) {
           this.atItem(st, walk, st.iter);
-          const r = await this.execStep(st, step, walk.control);
+          const r = await this.doItem(st, step, walk, st.iter);
           if (r === BLOCKED) return BLOCKED;
           st.partial.push(r);
         }
@@ -3595,10 +3637,13 @@ export class Agent {
     const guide = GUIDED.has(step.reader) ? (this.o.readingGuide?.() ?? null) : null;
     const what = JSON.stringify([step.id, control, this.evalExpr(st, step.input), params, guide]);
     const had = st.rehearsed?.get(what);
-    if (had) return had;
+    if (had) {
+      if (had.texts) st.textsRead?.set(step.id, had.texts);
+      return had.gave;
+    }
     const v = await this.execRead(st, step, control);
     st.rehearsed ??= new Map();
-    if (v !== BLOCKED) st.rehearsed.set(what, v);
+    if (v !== BLOCKED) st.rehearsed.set(what, { gave: v, texts: st.textsRead?.get(step.id) });
     return v;
   }
 
@@ -3658,9 +3703,27 @@ export class Agent {
     // input: taken out before anything reaches a model.
     const askPrompt = step.reader === "classify" ? params.ask : undefined;
     delete params.ask;
+    // A reader of many texts whose list has others since the rehearsal: only those are read (`readInRehearsal`).
+    const batch = BATCH_READERS.has(step.reader);
+    const many = batch && !step.each && input.t === "list" ? input : null;
+    const was = st.dry ? undefined : st.reused?.get(step.id);
+    const offered = params.options ? plain(params.options) : null;
+    const said =
+      many && was?.texts
+        ? many.items.map((x) => {
+            const one = was.texts?.get(whichOf(x));
+            // One of the options of then that is not offered now is no answer: that text is read again.
+            const pick = isObj(one) ? one.kind : one;
+            const gone = pick !== undefined && Array.isArray(offered) && !offered.includes(pick);
+            return gone ? undefined : one;
+          })
+        : null;
+    const asked =
+      many && said ? { ...many, items: many.items.filter((_, i) => said[i] === undefined) } : input;
+    const allSaid = !!said && !said.includes(undefined);
     // What of the owner's entities this reading sends to a model (the audit): everything it gets is in clear.
     const seen = exposure(
-      [input, ...Object.values(params)],
+      [asked, ...Object.values(params)],
       "clear",
       (e) => this.o.store.get(e)?.entity.type,
     );
@@ -3803,15 +3866,15 @@ export class Agent {
         spend = () => {};
       };
     }
-    const raw = plain(input);
+    const raw = plain(asked);
     // A prose reader is told where each date stands from today (task 67: a mail of yesterday saying «hoy»).
     const content = PROSE_READERS.has(String(step.reader))
       ? withDays(raw, this.today(), this.o.tz ?? "Europe/Madrid")
       : raw;
     // A reader over a list (summarize_each, label_each) reads every text in one call, each under its number.
-    const batch = step.reader === "summarize_each" || step.reader === "label_each";
     let texts = batch ? (Array.isArray(content) ? content : [content]).map(readerText) : null;
-    if (texts && (texts.length === 0 || texts.length > 50)) {
+    // None left to read is right after «Guardar»: the rehearsal read them all, or the plan emptied the list.
+    if (texts && ((texts.length === 0 && !allSaid) || texts.length > 50)) {
       this.log(st, step, "read", "deny", "R2", { reason: "reader-input-invalid", n: texts.length });
       throw new Stop("R2-reader-input-invalid");
     }
@@ -3921,7 +3984,8 @@ export class Agent {
         }),
       );
     };
-    if (step.reader === "fill")
+    if (allSaid) checked = {};
+    else if (step.reader === "fill")
       checked = await this.fill(st, fields, flat, read, readChecked, retried, seen, (r) => {
         relative = r;
       });
@@ -4000,6 +4064,20 @@ export class Agent {
         else fault = r.fault;
       }
     }
+    if (many && checked) {
+      // The answer to each text by its place, those of the rehearsal among them; the counts are of them all.
+      const key = step.reader === "label_each" ? "choices" : "items";
+      const fresh = [...(((checked as Record<string, unknown>)[key] as Json[]) ?? [])];
+      const all = many.items.map((_, i) => said?.[i] ?? (fresh.shift() as Json));
+      if (said) {
+        const whole = checkReader(step.reader, { [key]: all }, options, all.length);
+        checked = "ok" in whole ? whole.ok : null;
+      }
+      if (st.rehearsing) {
+        st.textsRead ??= new Map();
+        st.textsRead.set(step.id, new Map(many.items.map((x, i) => [whichOf(x), all[i] as Json])));
+      }
+    }
     if (!checked) {
       this.log(st, step, "read", "deny", "R2", {
         reason: "reader-output-invalid",
@@ -4013,9 +4091,11 @@ export class Agent {
     }
     const paramLabels = Object.values(params).map(deepLabel);
     // External in, external out; the owner's own text read by a model is the model's (never a destination).
-    const outLabel = external
+    const readLabel = external
       ? join(inLabel, ...paramLabels)
       : join(inLabel, modelLabel(st.id), ...paramLabels);
+    // What the rehearsal was answered keeps the label of what was read then, whatever its rows say by now (P4).
+    const outLabel = said && was ? join(readLabel, deepLabel(was.gave)) : readLabel;
     this.log(st, step, "read", "allow", "P1", {
       reader: step.reader,
       ...(relative ? { relativeDay: relative } : {}),
@@ -4380,10 +4460,12 @@ export class Agent {
     }
     // A reader's answer is a record or a list: the null of one skipped is no answer. Its condition may cite a row the
     // plan makes, so after «Guardar» it is asked again whether it runs.
-    const reused = new Map<string, Val>();
+    const reused = new Map<string, Reading>();
     for (const s of st.plan.steps.slice(was.pc + 1)) {
       const gave = s.op === "read" ? st.env.get(s.id) : undefined;
-      if (gave && gave.t !== "v") reused.set(s.id, gave);
+      if (s.op !== "read" || !gave || gave.t === "v") continue;
+      const of = this.askedOf(st, s)?.which ?? null;
+      reused.set(s.id, { gave, of, texts: st.textsRead?.get(s.id) });
     }
     const would = [...(st.would?.values() ?? [])]
       .flat()

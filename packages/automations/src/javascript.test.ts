@@ -554,6 +554,25 @@ describe("the editor's model", () => {
     ]);
     const untested = { testedFields: (n: string) => (n === "Buscar" ? undefined : [{ key: "x" }]) };
     expect(of(validate(own.a, ctx(untested)), own.id)).toEqual([]);
+    // A simple citation that looks inside `.json`, as other programs write it, would give nothing and say nothing.
+    for (const cite of ["$('Buscar').last().json.precio", "$json.json.precio"]) {
+      const inside = withExpression(`Son {{ ${cite} }}`);
+      const p = validate(inside.a, ctx(given));
+      expect(of(p, inside.id), cite).toMatchObject([
+        {
+          code: "code.fieldNotGiven",
+          severity: "warning",
+          detail: { name: "Buscar", field: "json", from: 7 },
+        },
+      ]);
+      expect(canRun(p), cite).toBe(true);
+      expect(of(validate(inside.a, ctx()), inside.id), cite).toEqual([]);
+      // A step whose rows do have a field called so.
+      const has = { testedFields: () => [{ key: "json" }] };
+      expect(of(validate(inside.a, ctx(has)), inside.id), cite).toEqual([]);
+    }
+    const nobody = withExpression("{{ $('Nadie').first().json.precio }}");
+    expect(codes(of(validate(nobody.a, ctx(given)), nobody.id))).toEqual(["expr.unknownStep"]);
     const missing = withCode("return [$('Nadie').first().precio]");
     const p2 = validate(missing.a, ctx(given));
     expect(of(p2, missing.id)).toMatchObject([{ code: "expr.unknownStep", severity: "error" }]);

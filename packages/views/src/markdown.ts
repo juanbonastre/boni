@@ -69,6 +69,21 @@ const lineSaid = (line: string): string => line.replace(ESCAPED, (m) => m.slice(
 
 const TOGGLE = /^(\s*)- ([▸▾])(?: (.*))?$/;
 const CALLOUT = /^(\s*)> \[!callout(?:\|([^\]\n<>&]{1,40}))?\](?: (.*))?$/;
+/**
+ * A line of a quote's own words that would be read as something else: the first, when it starts as an Obsidian callout
+ * does («[!note]», which is a paragraph), and any other, of a callout too, that starts as a callout of Boni's.
+ */
+const quoteLine = (first: boolean) =>
+  first ? String.raw`(?=\[!)` : String.raw`(?=\[!callout[\]|])`;
+const quoteEscaped = (text: string, firsts = true): string =>
+  text
+    .split("\n")
+    .map((l, i) => l.replace(new RegExp(`^\\s*\\\\*${quoteLine(firsts && !i)}`), "$&\\"))
+    .join("\n");
+const quoteSaid = (lines: string[], firsts = true): string =>
+  lines
+    .map((l, i) => l.replace(new RegExp(`^(\\s*\\\\*)\\\\${quoteLine(firsts && !i)}`), "$1"))
+    .join("\n");
 /** A bullet's own words that start as a toggle or a to-do does. */
 const bulletEscaped = (text: string): string =>
   text.replace(/^\\*(?=[▸▾](?:[ \n]|$)|\[[ xX]\])/, "$&\\");
@@ -113,6 +128,7 @@ export function markdownSaid(md: string): string {
       // A toggle is an item there and a callout a quote: without Boni's marks.
       return lineSaid(
         line
+          .replace(/^(\s*>\s*\\*)\\(?=\[!)/, "$1")
           .replace(TOGGLE, (_m, pad: string, _open, words = "") => `${pad}- ${lineSaid(words)}`)
           .replace(/^(\s*- )(.*)$/, (_m, dash: string, words: string) => dash + bulletSaid(words))
           .replace(
@@ -314,7 +330,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       out.push({
         id: id(),
         type: "callout",
-        text: text.join("\n"),
+        text: quoteSaid(text, false),
         ...(callout[2] ? { icon: callout[2] } : {}),
         ...deep(indentOf(callout[1] as string)),
       });
@@ -396,7 +412,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
         i++;
         q.push(next.replace(/^>\s?/, ""));
       }
-      out.push({ id: id(), type: "quote", text: q.join("\n"), ...deep(depth) });
+      out.push({ id: id(), type: "quote", text: quoteSaid(q), ...deep(depth) });
       continue;
     }
     // A file of the user's alone on its line (`![name|width|crop=x,y,w,h](boni:<id>)`): shown in place, as the
@@ -589,7 +605,7 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
         break;
       }
       case "quote":
-        text = inside(quoted(b.text));
+        text = inside(quoted(quoteEscaped(b.text)));
         break;
       case "code": {
         const lang = (b as { lang?: string }).lang ?? "";
@@ -615,7 +631,7 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
       }
       case "callout": {
         const icon = b.icon && !/[\]\n]/.test(b.icon) ? `|${b.icon}` : "";
-        text = quoted(`[!callout${icon}] ${b.text}`).replace(/^/gm, () => pad);
+        text = quoted(`[!callout${icon}] ${quoteEscaped(b.text, false)}`).replace(/^/gm, () => pad);
         break;
       }
       case "text":

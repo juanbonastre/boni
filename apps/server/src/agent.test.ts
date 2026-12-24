@@ -35,6 +35,7 @@ const servers: Server[] = [];
 let base: string;
 let pub: string;
 let offBase: string;
+/** What the model says next, in order; a promise, once it is let go. */
 const plans: unknown[] = [];
 /** What the planner was asked, turn by turn. */
 const asked: unknown[] = [];
@@ -67,7 +68,7 @@ beforeAll(async () => {
   planner.complete = async (req) => {
     asked.push(req);
     return {
-      json: plans.shift(),
+      json: await plans.shift(),
       usage: { input: 1, output: 1 },
       model: "fake",
     };
@@ -600,6 +601,65 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
       error: "stopped-by-owner",
     });
     expect((await post(base, token, "/api/agent/live/no-existe-0000/stop")).status).toBe(404);
+  });
+
+  it("«Parar» stops a turn that goes on after his answer or his «Sí» to a card (task 251)", async () => {
+    const token = await login(base, "elena");
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const title = { f_titulo: { value: "Tarea de sobra", label: own } };
+    host.store(1).create("t_tarea", title, { actor: "user" }, "e_sobra");
+    const rest = [
+      { id: "s", op: "read", reader: "summarize", input: lit("las sillas del comedor") },
+      {
+        id: "c",
+        op: "call",
+        tool: "entities.create",
+        args: {
+          type: lit("tarea"),
+          values: { fn: "obj", args: [lit("titulo"), lit("Nunca")] },
+        },
+      },
+    ];
+    const first = {
+      answer: { id: "q", op: "ask", control: "yesno", prompt: lit("¿Sigo?") },
+      confirm: { id: "d", op: "call", tool: "entities.delete", args: { id: lit("e_sobra") } },
+    };
+    for (const route of ["answer", "confirm"] as const) {
+      plans.push({ version: 1, steps: [first[route], ...rest] });
+      const turn = (await (
+        await post(base, token, "/api/agent/turn", { text: `sigue tras ${route}` })
+      ).json()) as { run: string; status: string; pending: { id: string } };
+      expect(turn.status, route).toBe("waiting");
+
+      // The reader does not answer until he has pressed «Parar».
+      let letGo = (_: unknown) => {};
+      plans.push(new Promise((r) => (letGo = r)));
+      const before = asked.length;
+      const live = `vivo-tras-${route}`;
+      const going = post(base, token, `/api/agent/${route}`, {
+        run: turn.run,
+        live,
+        ...(route === "answer"
+          ? { ask: turn.pending.id, yes: true }
+          : { confirmation: turn.pending.id }),
+      });
+      await expect.poll(() => asked.length).toBe(before + 1);
+      const other = await login(base, "otra");
+      expect((await post(base, other, `/api/agent/live/${live}/stop`)).status).toBe(404);
+      const stop = await post(base, token, `/api/agent/live/${live}/stop`);
+      letGo({ text: "Unas sillas." });
+      expect([stop.status, await stop.json()], route).toEqual([200, { stopping: true }]);
+      expect(await (await going).json(), route).toMatchObject({
+        run: turn.run,
+        status: "stopped",
+        error: "stopped-by-owner",
+      });
+    }
+    const titles = host
+      .store(1)
+      .list("t_tarea")
+      .map((e) => e.entity.values.f_titulo);
+    expect(titles).not.toContain("Nunca");
   });
 
   it("a pinned conversation stays on top; a message is corrected by editing it; a card takes the owner's own words (task 27)", async () => {

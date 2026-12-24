@@ -750,6 +750,8 @@ return categorias.map((c) => ({
   da nada; cada problema lleva su sitio (`line`, `column`, `from`, `to`), contado desde el principio del valor; y un
   campo que la última prueba no dio, del paso citado o de los que llegan, es `code.fieldNotGiven`, un aviso con el
   que `canRun` sigue. Falta: el editor que los pinta (pantallas).
+  Una cita simple que busca el campo dentro de `.json` (`{{ $('Paso').first().json.campo }}`, como en otros programas)
+  da ese mismo aviso, si la última prueba no dio un campo `json`: daba vacío sin decir nada (tarea 251).
   Hecho en P2: el editor (CodeMirror 6, cargado al abrir el primer «Código»; `CodeEditor.tsx`): completa con
   `completions`, marca cada problema en su sitio (los errores en `--bad`, los avisos en `--warn`), y un error deja
   «Probar paso» sin pulsar diciendo por qué; con los colores del tema de la app y con el teclado (Tab sangra, Escape
@@ -941,6 +943,8 @@ interface Connection {
   Hecho en P1 de la F15: la misma tabla en la vista del «Agente»: «Leer» es «No» o «Sí», cada celda dice sus límites
   («Preguntar · hasta 20», «Sí · 1 campo · hasta 5»), y una colección se conecta con «Conectar», que solo ofrece las
   que un modelo puede leer (AU-166); conectada, solo lee (`connections.test.ts`, `automations-ai.spec.ts`).
+  Donde la tabla entera no cabe, cada colección ocupa dos líneas (su nombre con «Desconectar», y sus cuatro celdas):
+  entre «Entrada» y «Salida» las de la derecha quedaban fuera de la vista (tarea 251; `automations-ai.spec.ts`).
 - **AU-42** (F15, hecho) · «Preguntar» es una propuesta: en una conversación, una tarjeta para aceptar o no; en
   segundo plano, espera en la Bandeja. La ejecución no se queda esperando: termina, y en «Ejecuciones» dice «1
   propuesta sin responder». «Sí» escribe con Deshacer.
@@ -1429,6 +1433,8 @@ que un paso espere al dueño.
   a fallar, el paso falla diciendo qué lector y por qué; no para la automatización con un código (hoy:
   `R2-reader-output-invalid`, el fallo del resumen de la mañana). Se arregla ya en el motor de hoy (decisión 7 del
   §10) y el motor nuevo lo hereda con los pasos de IA (F15).
+  Un texto con un enlace o HTML no vale (P9): en el motor nuevo el reintento se lo dice al modelo, y si vuelve a
+  traerlo, el paso dice «La respuesta del modelo traía un enlace o HTML» (tarea 251; `ai-steps.test.ts`).
 - **AU-197** (F15, hecho) · Lo que recibe el modelo de un «Agente» es una lista cerrada, y una prueba se rompe
   si entra otra cosa (como A-12 con el contexto del chat): sus «Instrucciones»; el esquema de sus conexiones (de cada
   colección conectada, su nombre, su descripción y sus campos, y solo las acciones que no están en «No», con sus
@@ -4988,7 +4994,11 @@ Flow» (1977).
   entonces (su condición, su lista y lo que lee): si algo de fuera lo decide o le llega ahora, lo que se escriba con
   ello se propone (P4, P15), aunque la tarjeta dijera que se haría. Un lector que el ensayo se saltó no dio nada: si su condición cita una fila que
   el plan crea, tras «Guardar» corre, y lo que se escriba con él no estaba en la tarjeta y lo decide la política como
-  cualquier escritura. La tarjeta se comprueba para una respuesta cada vez: otra que llega entretanto espera y se
+  cualquier escritura. Un lector de una lista que tras «Guardar» tiene otras filas (el plan creó, cambió o borró una)
+  no se para: cada fila que ya estaba conserva lo que dio, con la etiqueta de lo que se leyó entonces aunque ahora diga
+  otra cosa (P4), y solo se leen las nuevas o las que tenían una opción que ya no está (tarea 251; antes el turno se paraba con `zip-length`). Una lista que se
+  quedó vacía no lee nada y el turno sigue; los 50 textos de una llamada cuentan los que faltan por leer, y una lista que se
+  recorre fila por fila sigue parándose si pasa de 50 (`too-many-items`), como sin ensayo. La tarjeta se comprueba para una respuesta cada vez: otra que llega entretanto espera y se
   contesta con la tarjeta como quedó; mientras se comprueba, el turno se puede parar y no se puede corregir (tarea 250). Cuando falla: un paso que falla en seco para el turno en el ensayo, con su código, antes
   de enseñar nada; si los datos cambian entre el ensayo y «Guardar», la tarjeta vuelve como es ahora, y si con ellos
   ya no puede correr en seco (la fila se borró), «Guardar» para el turno con su código y sin hacer nada, y «Descartar»
