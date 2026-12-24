@@ -24,6 +24,8 @@ import {
   type FieldLabel,
   fieldFits,
   mayWait,
+  type PageAct,
+  pageActsOf,
   parseAutomation,
   RETURN_TYPE,
   ROW_FIELD,
@@ -31,6 +33,7 @@ import {
   returnedRows,
   type Step,
   type StepRecord,
+  startersOf,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
@@ -105,6 +108,9 @@ export interface Version {
   doc: Pick<Automation, "steps">;
   /** Its «Falla una automatización»: the trigger, and the ones it hears; null for any. */
   hears: { step: string; of: ReadonlySet<string> | null }[];
+  /** What may start it (AU-139) and what of his pages it acts on: read once a version, as the list is asked often (A-15). */
+  starters: ReturnType<typeof startersOf>;
+  acts: PageAct[];
 }
 const versions = new WeakMap<UserStore, Map<string, Version>>();
 
@@ -162,6 +168,8 @@ export function published(store: UserStore): ReadonlyMap<string, Version> {
       hears: doc.steps.flatMap((s) =>
         s.type === FAILURE_TYPE ? [{ step: s.id, of: hearsOf(s) }] : [],
       ),
+      starters: startersOf(doc),
+      acts: pageActsOf(doc),
     });
   }
   versions.set(store, now);

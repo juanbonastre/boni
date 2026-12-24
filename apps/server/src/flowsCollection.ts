@@ -24,7 +24,7 @@ import { boniWaiting } from "./automations/convert.ts";
 import { type PageButton, pageButtons } from "./automations/pages.ts";
 import { cancelWaits } from "./automations/runs.ts";
 import { PAGE_BY } from "./automations/service.ts";
-import { linksOf } from "./automations/starts.ts";
+import { openToAssistant } from "./automations/starts.ts";
 import { DataError } from "./data.ts";
 import { createFlow, type Problem, renamable, renameFlow } from "./flows.ts";
 import { triggerId } from "./flowTriggers.ts";
@@ -162,7 +162,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
   const counted = store.journal.automationRunCounts();
   const pressed = pageButtons(store);
   const called = callersOf(store);
-  const links = linksOf(store);
+  const asked = openToAssistant(store);
   const autos: Entity[] = store.journal.automations().map((a, i) => {
     const runs = counted.get(a.id);
     return {
@@ -176,9 +176,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
             (buttonWords(pressed.get(a.id)) ??
               callerWords(called.get(a.id)) ??
               // AU-142: open to the assistant, when nothing else of his starts it.
-              (links.get(a.id)?.starts.some((s) => s.by === "assistant")
-                ? BY_ASSISTANT
-                : undefined))) ||
+              (asked.has(a.id) ? BY_ASSISTANT : undefined))) ||
             automationTriggerWords(a.trigger, a.schedule),
         ),
         // AU-194: «Sin publicar» until its first version; then the switch says it.
