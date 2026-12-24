@@ -573,6 +573,25 @@ const ARG_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
 const ACTION_NAME = /^[a-z][A-Za-z0-9_]{0,40}(\.[a-z][A-Za-z0-9_]{0,40}){0,3}$/;
 
 /**
+ * The whole numbers of one of Boni's steps outside what its table allows (AU-127: «Cada cuántas decisiones» 10 to 500),
+ * with the range in the detail. Its own function, as the editor says them while he types, before publishing.
+ */
+export function boniOutOfRange(step: Step): Problem[] {
+  const piece = boniPiece(step.type)?.params;
+  const keys = [
+    ...(step.type === BONI_TRIGGERS.decisions ? (["every"] as const) : []),
+    ...(["days", "mails"] as const).filter((k) => piece?.includes(k)),
+  ];
+  return keys.flatMap((k): Problem[] => {
+    const v = step.params[BONI_PARAMS[k]];
+    const { min, max } = BONI_LIMITS[k];
+    if (typeof v !== "number" || (Number.isInteger(v) && v >= min && v <= max)) return [];
+    const at = { step: step.id, param: BONI_PARAMS[k] };
+    return [{ code: "param.value", severity: "error", ...at, detail: { min, max } }];
+  });
+}
+
+/**
  * What a Boni step takes beyond its controls (AU-127, AU-137): what a piece lets change within its bounds
  * (`BONI_LIMITS`), the «Decisora»'s collections each once, «Mensaje de chat»'s texts within the chat's lengths, and the
  * arguments of «Acción de Boni» and «Lector de Boni» each with a key of their own. The bounds are the piece's code's,
@@ -581,11 +600,6 @@ const ACTION_NAME = /^[a-z][A-Za-z0-9_]{0,40}(\.[a-z][A-Za-z0-9_]{0,40}){0,3}$/;
 function boniParams(step: Step, add: Add): void {
   const at = { step: step.id };
   const p = step.params;
-  const whole = (key: string, b: { min: number; max: number }) => {
-    const v = p[key];
-    if (typeof v === "number" && !(Number.isInteger(v) && v >= b.min && v <= b.max))
-      add("param.value", { ...at, param: key });
-  };
   const text = (v: unknown, max: number, param: string) => {
     if (typeof v === "string" && v.length > max) add("param.value", { ...at, param });
   };
@@ -595,9 +609,7 @@ function boniParams(step: Step, add: Add): void {
         ? (r as Record<string, unknown>)
         : {},
     );
-  if (step.type === BONI_TRIGGERS.decisions) whole(BONI_PARAMS.every, BONI_LIMITS.every);
-  if (boniPiece(step.type)?.params.includes("days")) whole(BONI_PARAMS.days, BONI_LIMITS.days);
-  if (boniPiece(step.type)?.params.includes("mails")) whole(BONI_PARAMS.mails, BONI_LIMITS.mails);
+  for (const r of boniOutOfRange(step)) add(r.code, { ...at, param: r.param, detail: r.detail });
   if (boniPiece(step.type)?.params.includes("collections")) {
     const keys = rows(p[BONI_PARAMS.collections]).map((r) => r.collection);
     if (new Set(keys).size !== keys.length)

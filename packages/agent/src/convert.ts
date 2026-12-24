@@ -34,7 +34,9 @@ import {
   type Arrow,
   ASK_LIMITS,
   ASK_TYPE,
+  AUTOMATION_LIMITS,
   type Automation,
+  type AutomationSettings,
   type Step as AutoStep,
   BONI_ACTION_TYPE,
   BONI_LIMITS,
@@ -62,6 +64,7 @@ import {
   READER_TYPES,
   REPLY_PARAMS,
   REPLY_TYPE,
+  type RunLimits,
   resultName,
   type StepSettings,
 } from "@boni/automations";
@@ -70,6 +73,7 @@ import {
   ASK_CONTROLS,
   type Expr,
   FNS,
+  MAX_EACH,
   type Plan,
   READERS,
   REPLY_COMPONENTS,
@@ -490,6 +494,9 @@ interface Made {
   also?: Arrow["from"][];
 }
 
+/** The calls that write a row of a collection, what «Filas escritas» counts (AU-17). */
+const ROW_WRITES: readonly string[] = ["entities.create", "entities.update", "entities.delete"];
+
 /**
  * A plan and its trigger as an automation (AU-143, AU-223). Pure: the same input gives the same document. It never
  * throws on a checked plan; anything it cannot translate is in `untranslated`, and the rest is still translated, so
@@ -590,7 +597,7 @@ class Translator {
       name: this.input.name,
       steps: this.steps,
       arrows: this.arrows,
-      settings: {},
+      settings: this.roomy(),
     });
     const changes = new Set<Change>();
     const manual = this.input.from === "flow" && isManual(this.input.trigger);
@@ -1273,6 +1280,29 @@ class Translator {
    * list in between, which would lose where each row is saved; its first row alone, or every row when it walked them.
    * A `when` keeps them (its «Si» copies each row whole).
    */
+  /**
+   * The limits of a run (AU-17) a converted plan needs raised so that what fitted before still fits (AU-223): one step
+   * of the plan is up to eight here; a flow's loops write up to `MAX_EACH` rows each, and it could call a model 40 times.
+   * Only what passes a default is said, and never over its ceiling.
+   */
+  private roomy(): AutomationSettings {
+    const steps = this.input.from === "flow" ? (this.input.plan.steps ?? []) : [];
+    const most = (is: (s: Step) => boolean) =>
+      steps
+        .filter((s): s is Step => !!s && s.op !== "agent" && is(s))
+        .reduce((n, s) => n + (s.each === undefined ? 1 : MAX_EACH), 0);
+    const needs = {
+      steps: this.steps.length,
+      rowsWritten: most((s) => s.op === "call" && ROW_WRITES.includes(s.tool)),
+      modelCalls: most((s) => s.op === "read"),
+    };
+    const limits: Partial<RunLimits> = {};
+    for (const k of ["steps", "rowsWritten", "modelCalls"] as const)
+      if (needs[k] > AUTOMATION_LIMITS[k].default)
+        limits[k] = Math.min(needs[k], AUTOMATION_LIMITS[k].ceiling);
+    return Object.keys(limits).length ? { limits } : {};
+  }
+
   /**
    * «Colección» and «Avisar» have no place for a why yet (a later piece of F16); Boni's steps keep it. And an
    * argument their step has no parameter for is said, never dropped.

@@ -1,5 +1,5 @@
 import { MessageCircle, Plus, Send, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CHAT_ACTIONS, type PageChat } from "../core/agent.ts";
 import { loadPageChat, savePageChat, sendInPageChat, showAutomation, useStore } from "../store.ts";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
@@ -100,12 +100,18 @@ export function PageChatSettings({ flow }: { flow: string }) {
   const t = useStore((s) => s.t);
   const chat = useStore((s) => s.pageChats[flow]);
   const [draft, setDraft] = useState<Draft | null>(chat ? draftOf(chat) : null);
+  /** The version the draft was made from: what a save goes over, never one read since that he has not seen. */
+  const base = useRef(chat?.version ?? 0);
+  const touched = useRef(false);
   const [state, setState] = useState<"" | "saving" | "saved" | string>("");
+  // Read again each time it opens: a chat made here becomes an automation with its first message (AU-137).
   useEffect(() => {
-    if (chat === undefined) void loadPageChat(flow);
+    void loadPageChat(flow);
   }, [flow]);
   useEffect(() => {
-    if (chat && !draft) setDraft(draftOf(chat));
+    if (!chat || touched.current) return;
+    base.current = chat.version;
+    setDraft(draftOf(chat));
   }, [chat]);
   if (chat === null) return <p className="muted">{t("pagechat.gone")}</p>;
   if (!chat || !draft) return <p className="muted">{t("pagechat.loading")}</p>;
@@ -120,6 +126,7 @@ export function PageChatSettings({ flow }: { flow: string }) {
       </div>
     );
   const change = (d: Partial<Draft>) => {
+    touched.current = true;
     setDraft({ ...draft, ...d });
     setState("");
   };
@@ -131,10 +138,14 @@ export function PageChatSettings({ flow }: { flow: string }) {
     draft.buttons.every((b) => b.label.trim() && b.text.trim());
   const save = async () => {
     setState("saving");
-    const error = await savePageChat(flow, { base: chat.version, ...draft });
+    const error = await savePageChat(flow, { base: base.current, ...draft });
     // What the server saved, as the panel's draft from now on (its version is the next save's base).
     const now = useStore.getState().pageChats[flow];
-    if (!error && now) setDraft(draftOf(now));
+    if (!error && now) {
+      touched.current = false;
+      base.current = now.version;
+      setDraft(draftOf(now));
+    }
     setState(error ? error : "saved");
   };
   return (

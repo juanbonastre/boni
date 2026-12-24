@@ -22,6 +22,7 @@ import {
   ASK_PARAMS,
   ASK_TYPE,
   type Automation,
+  BONI_PARAMS,
   BONI_TRIGGERS,
   cellPrint,
   newConnection,
@@ -2490,12 +2491,36 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
 
   /**
    * The scene with an automation of his, «Ordenar notas», whose «Agente» proposes into «Docencia» with «Preguntar»,
-   * run `n` times by hand: a newsletter's note on even runs, a minute's on odd ones. Each run's card, in order.
+   * run `n` times by hand: a newsletter's note on even runs, a minute's on odd ones. Each run's cards, in order.
+   * `plan`: how it plans, when not as `ordering`; `text`: its «Instrucciones»; `also`: a second collection it writes in.
    */
-  async function agentScene(n = 20) {
+  async function agentScene(
+    n = 20,
+    o: { plan?: (req: ModelRequest) => unknown; text?: unknown; also?: string } = {},
+  ) {
     const scene = await reviewScene();
     try {
-      scene.said.plan = ordering;
+      scene.said.plan = o.plan ?? ordering;
+      if (o.also) {
+        const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+        const id = `t_${o.also}`;
+        scene.store.applySchema(
+          {
+            op: "create_type",
+            type: {
+              id,
+              key: o.also,
+              name: "Gestiones",
+              fields: [{ id: `${id}_t`, key: "titulo", name: "Título", type: "text", label: own }],
+              titleField: `${id}_t`,
+              sensitivity: "personal",
+              schemaVersion: 1,
+              label: own,
+            },
+          },
+          { actor: "user" },
+        );
+      }
       // «Revisar instrucciones» kept as mail.ts keeps it once «Leer correo» is an automation: on.
       expect(scene.m.reviewOff(1)).toBe(false);
       expect(onNewEngine(scene.store, REVIEW_FLOW)).toBe(true);
@@ -2504,14 +2529,12 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
         [
           "Ordenar",
           "agent",
-          { instructions: HIS_AGENT },
+          { instructions: (o.text ?? HIS_AGENT) as string },
           {
-            connections: [
-              {
-                ...newConnection("docencia"),
-                create: { mode: "ask", limit: 20, fields: ["titulo"] },
-              },
-            ],
+            connections: ["docencia", ...(o.also ? [o.also] : [])].map((c) => ({
+              ...newConnection(c),
+              create: { mode: "ask" as const, limit: 20, fields: ["titulo"] },
+            })),
           },
         ],
       ]);
@@ -2525,7 +2548,10 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
             : `Acta ${i}: ¿revisas el acta?`,
         });
         expect(r.proposal).not.toBeNull();
-        cards.push({ id: r.proposal as string, newsletter });
+        // One card per row it asks (AU-251).
+        const first = scene.store.journal.proposal(r.proposal as string);
+        for (const p of scene.store.journal.proposals("pending").reverse())
+          if (p.run === first?.run) cards.push({ id: p.id, newsletter });
       }
       return { ...scene, a, cards };
     } catch (e) {
@@ -2535,7 +2561,12 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
   }
 
   /** His answer to a card of the Bandeja from his laptop, through the agent's route, whose hook learns from it. */
-  async function answered(h: AgentHost, id: string, how: "accept" | "reject") {
+  async function answered(
+    h: AgentHost,
+    id: string,
+    how: "accept" | "reject",
+    body: Record<string, unknown> = {},
+  ) {
     const got = { status: 0 };
     const res = {
       writeHead: (st: number) => {
@@ -2545,7 +2576,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       end: () => res,
       setHeader: () => res,
     } as unknown as ServerResponse;
-    const req = Object.assign(Readable.from([Buffer.from("{}")]), {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
       url: "/",
     }) as unknown as IncomingMessage;
     await serveAgent(
@@ -2719,13 +2750,161 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
     }
   });
 
+  /** «Cada cuántas decisiones» of «Revisar instrucciones» set to `n` and published by his hand; what publishing gave. */
+  function everySet(store: UserStore, n: number) {
+    const doc = openAutomation(store, REVIEW_FLOW)?.automation as Automation;
+    const steps = doc.steps.map((x) =>
+      x.type === BONI_TRIGGERS.decisions
+        ? { ...x, params: { ...x.params, [BONI_PARAMS.every]: n } }
+        : x,
+    );
+    const { rev } = ok(keepDraft(store, REVIEW_FLOW, { ...doc, steps }, OWNER));
+    return publish(store, REVIEW_FLOW, { rev }, OWNER);
+  }
+
+  it("AU-211 · part 2b: a task he corrects before accepting is a case to learn from, end to end: the «Revisora» reads what he changed it to, and the text is suggested because the repeated step writes what he left, no longer what it proposed", async () => {
+    const TOLD = `${HIS_AGENT} Di siempre de qué junta es el acta.`;
+    // It names the minutes' board only when its text says so.
+    const plan = (req: ModelRequest) => {
+      const told = JSON.stringify((req.input as { instructions?: unknown }).instructions ?? null);
+      const title = /de qué junta/.test(told) ? "Revisar el acta de la junta" : "Revisar el acta";
+      const fields = { fn: "obj", args: [lit("titulo"), lit(title)] };
+      return {
+        version: 1,
+        steps: [
+          callOf("s1", "create", { collection: lit("docencia"), fields }),
+          callOf("s2", "answer", { texto: lit("Hecho") }),
+        ],
+      };
+    };
+    const { h, store, said, a, cards, close } = await agentScene(20, { plan });
+    try {
+      said.reviewer = { rules: [], examples: [], instructions: TOLD };
+      for (const c of cards)
+        expect(
+          await answered(h, c.id, "accept", { edits: { title: "Revisar el acta de la junta" } }),
+        ).toBe(200);
+      await vi.waitFor(() => expect(pendingSuggestion(store)).not.toBeNull(), {
+        timeout: 10_000,
+        interval: 20,
+      });
+      // What he left is what was saved, and what the «Revisora» read of each case, between the markers.
+      expect(store.list("t_docencia").map((e) => e.entity.values.t_docencia_t)).toEqual(
+        Array(20).fill("Revisar el acta de la junta"),
+      );
+      expectBetweenMarkers(said.req, [
+        "proposed: titulo: Revisar el acta",
+        "accepted, corrected to: titulo: Revisar el acta de la junta",
+      ]);
+      // As published, no case is what he left; with the new text, all of them.
+      const s = pendingSuggestion(store);
+      expect([s?.before, s?.after, s?.total]).toEqual([0, 20, 20]);
+      expect(s?.text).toEqual({ step: a.step("Ordenar"), before: HIS_AGENT, after: TOLD });
+    } finally {
+      close();
+    }
+  });
+
+  it("AU-211 · part 2b: a step that writes in two collections gathers the decisions of both cells, and each run is a case of each; a text he changed in the draft after the measure stays his", async () => {
+    // A task for each note, and a paperwork for each: a newsletter's are both one too many.
+    const plan = (req: ModelRequest) => {
+      const one = ordering(req) as { version: number; steps: { tool: string }[] };
+      if (one.steps[0]?.tool !== "create") return one;
+      const fields = { fn: "obj", args: [lit("titulo"), lit("Archivar la nota")] };
+      const other = callOf("s3", "create", { collection: lit("gestiones"), fields });
+      return { ...one, steps: [one.steps[0], other, one.steps[1]] };
+    };
+    const { store, said, a, cards, close } = await agentScene(10, { plan, also: "gestiones" });
+    try {
+      // Ten runs, two cards each: 20 decisions, 10 in each cell.
+      expect(cards).toHaveLength(20);
+      said.reviewer = { rules: [], examples: [], instructions: BETTER_AGENT };
+      const now = Date.now();
+      const look = () =>
+        reviewAfterAnswer(store, cards[0]?.id as string, {
+          trust: "personal",
+          now,
+          zone: "Europe/Madrid",
+        });
+      answeredAt(store, cards.slice(0, 19), now);
+      const areas = new Set(store.journal.decisionsSince(CELL_AREA, 0).map((d) => d.area));
+      expect(areas.size).toBe(2);
+      expect(await look()).toEqual({ skip: "few" });
+      answeredAt(store, cards.slice(19), now);
+      const got = await look();
+      const s = "suggestion" in got ? got.suggestion : null;
+      // The newsletters' five runs were wrong in both cells: 10 of 20 right before, all after.
+      expect([s?.before, s?.after, s?.total]).toEqual([10, 20, 20]);
+      expectBetweenMarkers(said.req, ["Docencia | create", "Gestiones | create"]);
+
+      // He writes his own text in the draft before he looks at the suggestion: it is not shown over it nor written.
+      const mine = "Apunta solo lo que me pidan a mí.";
+      const doc = openAutomation(store, a.id)?.automation as Automation;
+      const steps = doc.steps.map((x) =>
+        x.type === "agent" ? { ...x, params: { ...x.params, instructions: mine } } : x,
+      );
+      ok(keepDraft(store, a.id, { ...doc, steps }, OWNER));
+      expect(instructionsNotices(store, REVIEW_FLOW)[0]?.text).toBeNull();
+      takeInstructions(store, s?.id ?? "", { trust: "personal", device: "d_portatil", now });
+      const kept = openAutomation(store, a.id)?.automation.steps.find((x) => x.type === "agent");
+      expect(kept?.params.instructions).toBe(mine);
+    } finally {
+      close();
+    }
+  });
+
+  it("AU-211 · part 2b: «Cada cuántas decisiones» is his, from 10 to 500, for an «Agente» too: under or over it is not published, and the step is looked at when it gathers the ones he set; a text with an expression is never reviewed", async () => {
+    const { store, said, cards, close } = await agentScene(12);
+    try {
+      said.reviewer = { rules: [], examples: [], instructions: BETTER_AGENT };
+      const now = Date.now();
+      const look = () =>
+        reviewAfterAnswer(store, cards[0]?.id as string, {
+          trust: "personal",
+          now,
+          zone: "Europe/Madrid",
+        });
+      for (const n of [9, 501]) expect(everySet(store, n), String(n)).toHaveProperty("problems");
+      ok(everySet(store, 500));
+      answeredAt(store, cards.slice(0, 9), now);
+      expect(await look()).toEqual({ skip: "few" });
+      ok(everySet(store, 10));
+      expect(await look()).toEqual({ skip: "few" });
+      answeredAt(store, cards.slice(9, 10), now);
+      ok(everySet(store, 500));
+      expect(await look()).toEqual({ skip: "few" });
+      expect(said.asked).toBe(0);
+      ok(everySet(store, 10));
+      const got = await look();
+      expect("suggestion" in got ? got.suggestion?.total : got).toBe(10);
+      expect(said.asked).toBe(1);
+    } finally {
+      close();
+    }
+    // An expression in its text: his to write. With as many answers as it needs, nobody reads it.
+    const text = { expr: `${HIS_AGENT} {{ $('Inicio').first().json.nota }}` };
+    const other = await agentScene(10, { text });
+    try {
+      ok(everySet(other.store, 10));
+      const now = Date.now();
+      answeredAt(other.store, other.cards, now);
+      const hand = { trust: "personal" as const, now, zone: "Europe/Madrid" };
+      const card = other.cards[0]?.id as string;
+      expect(await reviewAfterAnswer(other.store, card, hand)).toEqual({ skip: "not-his" });
+      expect(other.said.asked).toBe(0);
+    } finally {
+      other.close();
+    }
+  });
+
   it("AU-211 · part 2b: a case is right when the repeated step writes nothing where he rejected, and what he accepted with what he corrected; the measure takes up to half of its cases from those he turned down", () => {
     const base = { run: "r", collection: "docencia", action: "create" as const, proposed: {} };
-    const none: AgentCase = { ...base, want: "none", corrected: {}, wrong: true };
+    const none: AgentCase = { ...base, want: "none", corrected: {}, was: {}, wrong: true };
     const fixed: AgentCase = {
       ...base,
       want: "some",
       corrected: { titulo: "Revisar el acta de la junta" },
+      was: { titulo: "Revisar el acta" },
       wrong: true,
     };
     const w = (after: Record<string, unknown>) => ({
@@ -2739,11 +2918,39 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
     expect(rightFor(fixed, [])).toBe(false);
     expect(rightFor(fixed, [w({ titulo: "Revisar el acta de la junta" })])).toBe(true);
     expect(rightFor(fixed, [w({ titulo: "Inscribirse en la feria" })])).toBe(false);
+    // In other words, with what he put, it is his; what he corrected, written again, is not; nor what he took out.
+    expect(rightFor(fixed, [w({ titulo: "Revisar acta: junta" })])).toBe(true);
+    expect(rightFor(fixed, [w({ titulo: "Revisar el acta" })])).toBe(false);
+    const cut = { ...fixed, corrected: { titulo: "Revisar el acta" }, was: fixed.corrected };
+    expect(rightFor(cut, [w({ titulo: "Revisar acta" })])).toBe(true);
+    expect(rightFor(cut, [w({ titulo: "Revisar el acta de la junta" })])).toBe(false);
+    // A day, an hour or a figure is the same or it is not, corrected or accepted as it was.
+    const day = { ...fixed, corrected: { dia: "2026-10-24" }, was: { dia: "2026-10-23" } };
+    expect(rightFor(day, [w({ dia: "2026-10-24" })])).toBe(true);
+    expect(rightFor(day, [w({ dia: "2026-10-23" })])).toBe(false);
+    expect(
+      rightFor({ ...day, corrected: {}, was: {}, proposed: { dia: "2026-10-23" } }, [
+        w({ dia: "2026-10-25" }),
+      ]),
+    ).toBe(false);
+    for (const [want, other, same] of [
+      ["2026-10-24T10:00:00Z", "2026-10-27T18:30:00Z", "2026-10-24T12:00:00+02:00"],
+      ["10:00", "18:30", "10:00"],
+      ["312,40", "312,50", "312,40"],
+    ] as const) {
+      const kept = { ...day, corrected: {}, was: {}, proposed: { hora: want } };
+      expect(rightFor(kept, [w({ hora: other })]), want).toBe(false);
+      expect(rightFor(kept, [w({ hora: same })]), want).toBe(true);
+      expect(
+        rightFor({ ...day, corrected: { hora: want }, was: { hora: other } }, [w({ hora: other })]),
+      ).toBe(false);
+    }
     // Accepted as it was: right when the step writes what it proposed then, not anything at all.
     const right: AgentCase = {
       ...base,
       want: "some",
       corrected: {},
+      was: {},
       wrong: false,
       proposed: { titulo: "Revisar el acta" },
     };
@@ -4503,12 +4710,20 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
        * server's key in its environment, and `own`, the account's own key in «Modelos», when it has one.
        */
       router?: { server: string; own?: string; accepts: string };
+      /** What happens on the engine of before, its flow already kept, just before the conversion (AU-226). */
+      first?: (m: Mails, store: UserStore) => Promise<void>;
     } = {},
   ) {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-189-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
-    const fake = new ScriptedProvider("fake", () => ({ items: [] }));
+    /** What each call was given to read, in order, on either engine. */
+    const given: string[] = [];
+    // What the flow of before reads with: the mail asks for nothing.
+    const fake = new ScriptedProvider("fake", (req) => {
+      given.push(JSON.stringify(req.input));
+      return { items: [] };
+    });
     const h = new AgentHost({ dataDir: d, providers: { planner: fake, reader: fake } });
     const sent: string[] = [];
     /** Whose key each call to the stand-in went with: the test's names for them, never the key. */
@@ -4578,6 +4793,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
               privacy: "external-api",
               async complete(req) {
                 sent.push(req.role);
+                given.push(JSON.stringify(req.input));
                 if (o.fail) throw new Error("ejemplo: 404 model not found");
                 if (o.answers)
                   return {
@@ -4675,6 +4891,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     // Read by the flow of before (Boni's code not wired yet: kept as it was), then converted at start (main.ts):
     // the automations' models and Boni's code wired, and the account's mail flows kept current.
     if (!o.fresh) h.mailFlowCurrent?.(1);
+    await o.first?.(m, store);
     const before = store.journal.flowConversion(MAIL_FLOW)?.state ?? null;
     wireAutomationModels({ models, accountOf: (st) => h.accountOf(st) });
     wireBoni({
@@ -4700,6 +4917,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       store,
       m,
       sent,
+      given,
       keys,
       notices,
       said,
@@ -4724,6 +4942,67 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       },
     };
   }
+
+  it("AU-226 · changing engines reads no mail twice and skips none: «Traer correo» and «Leer correo» change together with mail waiting its turn, what the flow of before read is not read again, what waited its turn is read once by the automation, and back to the format of before it is the same", async () => {
+    const arrive = (n: number) => {
+      const subject = `Correo ${n}`;
+      box.mails.set(n, mail(n, subject, `Lo del correo ${n}: envíame el informe el viernes.`));
+    };
+    const state = (st: UserStore) =>
+      [FETCH_FLOW, MAIL_FLOW].map((id) => st.journal.flowConversion(id)?.state === "converted");
+    const a = await account({
+      first: async (m, st) => {
+        // One mail read by the flow of before; two more brought in while no collection was marked: they wait.
+        arrive(1);
+        await m.check(1);
+        await m.save(1, { collections: [] });
+        arrive(2);
+        arrive(3);
+        await m.check(1);
+        await m.save(1, { collections: ["t_agenda"] });
+        expect(state(st)).toEqual([false, false]);
+        expect(m.state(1).pending).toHaveLength(2);
+      },
+    });
+    try {
+      /** How many times a model was given each mail to read. */
+      const reads = () =>
+        [1, 2, 3, 4, 5].map((n) => a.given.filter((x) => x.includes(`Lo del correo ${n}:`)).length);
+      const brought = () => a.store.list(a.m.state(1).type as string).length;
+      // Both changed, in one go; the two mails still wait their turn.
+      expect(state(a.store)).toEqual([true, true]);
+      expect(reads()).toEqual([1, 0, 0, 0, 0]);
+      expect(a.pending()).toHaveLength(2);
+      const waited = [...a.pending()].sort();
+      for (let i = 0; i < 3; i++) await a.m.check(1);
+      expect(reads()).toEqual([1, 1, 1, 0, 0]);
+      expect(a.pending()).toEqual([]);
+      expect(brought()).toBe(3);
+      // The automation ran for the two that waited, once each, with a card of each (the scripted reader of the flow
+      // of before finds nothing to do in a mail).
+      expect(a.store.journal.proposals("pending")).toHaveLength(2);
+      expect(
+        a.store.journal
+          .automationRuns(MAIL_FLOW, { filter: "all", limit: 20 })
+          .filter((r) => !r.before)
+          .map((r) => (JSON.parse(r.fields) as { id: string }).id)
+          .sort(),
+      ).toEqual(waited);
+      // One more on the automation, and then back to the format of before: nothing is read again there either.
+      arrive(4);
+      await a.m.check(1);
+      expect(reads()).toEqual([1, 1, 1, 1, 0]);
+      expect(backToFlow(a.store, MAIL_FLOW, NOW + 60_000)).toBe(true);
+      arrive(5);
+      for (let i = 0; i < 3; i++) await a.m.check(1);
+      expect(reads()).toEqual([1, 1, 1, 1, 1]);
+      expect(a.pending()).toEqual([]);
+      expect(brought()).toBe(5);
+      expect(a.store.journal.proposals("pending")).toHaveLength(3);
+    } finally {
+      a.done();
+    }
+  });
 
   it("a new mail leaves a run and its card", async () => {
     const a = await account();

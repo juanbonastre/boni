@@ -364,3 +364,73 @@ export function readMail(id: string, rules: unknown[] = [], cells = ["tareas", "
     ],
   };
 }
+
+/** Steps in a row, each joined to the one before, as Boni draws its own automations. */
+const inRow = (
+  id: string,
+  name: string,
+  steps: { id: string; name: string; type: string; params: Record<string, unknown> }[],
+) => ({
+  id,
+  name,
+  updated: 1761990000000,
+  boni: true,
+  steps,
+  arrows: steps.slice(1).map((s, i) => ({
+    from: { step: steps[i]?.id, output: "main" },
+    to: { step: s.id, input: "main" },
+  })),
+  places: steps.map((s, i) => ({ step: s.id, x: i * 300, y: 0 })),
+});
+
+/** «Traer correo» as the server keeps it converted: the mailbox, and the piece that saves what it brought (AU-127). */
+export const fetchMail = (id: string) =>
+  inRow(id, "Traer correo", [
+    { id: "trigger", name: "Llega correo al buzón", type: "boni.mailbox", params: {} },
+    { id: "p-save", name: "Guardar en Correos", type: "boni.mailSave", params: {} },
+  ]);
+
+/** «Aviso del presupuesto» as the server keeps it converted: the month's figures, and the «Avisar» that says them. */
+export const budgetNotice = (id: string) =>
+  inRow(id, "Aviso del presupuesto", [
+    { id: "trigger", name: "El gasto llega al aviso", type: "boni.spending", params: {} },
+    {
+      id: "notify",
+      name: "Avisar",
+      type: "notify",
+      params: { text: { expr: "{{ $('El gasto llega al aviso').first().notice }}" } },
+    },
+  ]);
+
+/** «Revisar instrucciones» as the server draws it (apps/server's `drawReview`): what each piece passes to the next. */
+export const reviewInstructions = (id: string, every = 20, mails = 20) => {
+  const value = (name: string, path = "") => ({ expr: `{{ $('${name}').first().value${path} }}` });
+  return inRow(id, "Revisar instrucciones", [
+    {
+      id: "trigger",
+      name: "Cuando tus decisiones lo piden",
+      type: "boni.decisions",
+      params: { every },
+    },
+    { id: "p-decisions", name: "Tus decisiones", type: "boni.guideDecisions", params: {} },
+    {
+      id: "p-reviewer",
+      name: "Revisora",
+      type: "boni.guideReviewer",
+      params: {
+        model: "",
+        args: [
+          { key: "input", value: value("Tus decisiones", ".lines") },
+          { key: "options", value: value("Tus decisiones", ".options") },
+        ],
+      },
+    },
+    {
+      id: "p-measure",
+      name: "Medir repitiendo",
+      type: "boni.guideMeasure",
+      params: { mails, args: [{ key: "reading", value: value("Revisora") }] },
+    },
+    { id: "p-suggest", name: "Sugerencia", type: "boni.guideSuggest", params: {} },
+  ]);
+};

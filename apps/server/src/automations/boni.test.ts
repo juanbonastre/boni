@@ -6,7 +6,14 @@
 // name (`make check` reads them, T-10). They will run the real server with a store per test, invented mail and a
 // scripted model, and a year of mail for the times (A-15: 11,000 runs, their clock from `@boni/pace`).
 import { type Agent, leaf } from "@boni/agent";
-import type { BoniCall } from "@boni/automations";
+import {
+  type Automation,
+  type BoniCall,
+  type CodeContext,
+  MAIL_CAP,
+  REVIEW_CAP,
+  validate,
+} from "@boni/automations";
 import { afterEach, describe, expect, it } from "vitest";
 import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../flows.ts";
 import {
@@ -19,6 +26,8 @@ import {
   unitPlan,
   wireBoni,
 } from "./boni.ts";
+import { drawReadMail } from "./mailAutomation.ts";
+import { drawReview } from "./review.ts";
 import { folder, OUTSIDE } from "./run.test-util.ts";
 
 const f = folder("boni");
@@ -61,9 +70,44 @@ describe("Boni's own automations (F16)", () => {
   it.todo(
     "AU-220 · none of Boni's triggers starts a run through the old scheduler: `FlowScheduler` is gone (AU-152)",
   );
-  it.todo(
-    "AU-127 · the mail automation, converted, reads an invented mail and proposes what the old flow proposed, with the same cards; its caps cannot be changed from a step",
-  );
+  // What the mail's proposes, against the flow of before, runs in mail.test.ts («AU-224 AU-254 · …»).
+  it("AU-127 · the caps of Boni's automations are in the code: no step takes one, whatever name it is given", () => {
+    const CAPS = ["perDay", "perSender", "limit", "maxPerDay", "cap", "calls"];
+    const mail = drawReadMail({
+      id: MAIL_FLOW,
+      name: "Leer correo",
+      collections: [{ key: "pedido", name: "Pedidos" }],
+      rules: [],
+      instructions: "",
+      examples: [],
+      modules: ["tasks"],
+      days: 60,
+    }) as Automation;
+    const review = drawReview({ id: REVIEW_FLOW, every: 20, mails: 20 });
+    let pieces = 0;
+    for (const [doc, automation] of [
+      [mail, "readMail"],
+      [review, "reviewGuide"],
+    ] as const)
+      for (const step of doc.steps.filter((x) => x.type.startsWith("boni."))) {
+        pieces++;
+        const params = { ...step.params, ...Object.fromEntries(CAPS.map((k) => [k, 1_000])) };
+        const steps = doc.steps.map((x) => (x.id === step.id ? { ...x, params } : x));
+        const context: CodeContext = {
+          boni: { automation },
+          collection: () => undefined,
+          collectionNamed: () => undefined,
+        };
+        const refused = validate({ ...doc, steps }, context)
+          .filter((p) => p.step === step.id && p.code === "param.unknown")
+          .map((p) => p.param);
+        expect(refused.sort(), step.name).toEqual([...CAPS].sort());
+      }
+    expect(pieces).toBeGreaterThan(10);
+    // The numbers the panels say («Tope») are the ones the code holds to.
+    expect(MAIL_CAP).toEqual({ perDay: 150, perSender: 20, queue: 500 });
+    expect(REVIEW_CAP).toEqual({ perDay: 45 });
+  });
   // The reviewer of an «Agente» is not one of its own: it is «Revisar instrucciones» (decision 31), and its tests run
   // in mail.test.ts with the mail's (AU-211, part 2b). «With «Aprender» off, or its automation off…» runs in
   // review.test.ts and there too.

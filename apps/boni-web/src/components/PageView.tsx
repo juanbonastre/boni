@@ -1491,10 +1491,14 @@ const TURN_INTO: TextKind[] = [
   "code",
 ];
 
-/** Whether a block has a panel of its own («Modificar…»): what the catalogue draws, and what has a width on the grid. */
+/**
+ * Whether a block has a panel of its own («Modificar…»): what the catalogue draws, a page's chat (what it says and does,
+ * or its automation, AU-137), and what has a width on the grid.
+ */
 const modifiable = (b: Block, page: string): boolean =>
   !isText(b) &&
   (catalogueKind(b.type) !== undefined ||
+    b.type === "chat" ||
     b.at !== undefined ||
     // A page's table: its name, and where its data comes from.
     (b.type === "database" && !isNote(page)));

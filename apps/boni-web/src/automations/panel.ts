@@ -109,11 +109,7 @@ export function peopleAction(step: Step): ParamSpec | null {
 /** What «Añadir opción» lists (AU-76): the action's options not added yet; empty hides the button. */
 export function optionsLeft(step: Step): ParamSpec[] {
   return paramsOf(step).filter(
-    (p) =>
-      p.place === "option" &&
-      !(p.key in step.params) &&
-      !pieceHides(step, p) &&
-      !(boniPiece(step.type) && PIECE_KEPT.has(p.key)),
+    (p) => p.place === "option" && !(p.key in step.params) && !pieceHides(step, p),
   );
 }
 
@@ -122,12 +118,12 @@ const PIECE_KEPT = new Set<string>([BONI_PARAMS.args, BONI_PARAMS.why, BONI_PARA
 
 /**
  * A Boni piece's panel is what §5.17's table says (AU-249): its parameters, and its options behind «Añadir opción».
- * «Argumentos» and «Por qué» are a row only while they hold something (a plan of before passed them); «Se ejecuta» is
- * the drawing's («Una vez por fila») and never a row, so few options show at once. Every other step shows them all.
+ * «Argumentos» and «Por qué» (what one piece passes to the next) and «Se ejecuta» («Una vez por fila») are the
+ * drawing's: never a row, an option nor a label, and kept as they are when the step is saved. Every other step shows
+ * them all.
  */
 function pieceHides(step: Step, p: ParamSpec): boolean {
-  if (!boniPiece(step.type) || !PIECE_KEPT.has(p.key)) return false;
-  return p.key === BONI_PARAMS.mode || isEmpty(step.params[p.key]);
+  return boniPiece(step.type) !== undefined && PIECE_KEPT.has(p.key);
 }
 
 /** «Ajustes» (AU-78): the same six rows for every step, in this order. */
@@ -203,7 +199,8 @@ export function summaryOf(
   for (const p of all) {
     // The action is the step's name already (AU-86): the summary says what it works on. An option is a label of the
     // card, not of its summary, and so is what hangs from it.
-    if (p.place !== "shown" || p.key === ACTION || ofOption(p, all)) continue;
+    if (p.place !== "shown" || p.key === ACTION || ofOption(p, all) || pieceHides(step, p))
+      continue;
     const v = step.params[p.key];
     if (v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0)) continue;
     const part = say(p, v);

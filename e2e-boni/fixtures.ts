@@ -2794,10 +2794,23 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (rest === "/duplicate" && method === "POST") {
           if (typeof b.name !== "string" || !b.name.trim()) return bad;
           const made = `a_01jejemplo${String(autos.length + 1).padStart(4, "0")}`;
+          const doc = JSON.parse(JSON.stringify(a.doc)) as typeof a.doc;
+          // A trigger that exists only in one of Boni's is «Disparado por el usuario» in the copy, with its id (AU-220).
+          const own = ["boni.mailbox", "boni.decisions", "boni.spending"];
+          const steps = doc.steps.map((s) =>
+            own.includes(s.type)
+              ? {
+                  id: s.id,
+                  name: "Disparado por el usuario",
+                  type: "manual",
+                  params: { fields: [] },
+                }
+              : s,
+          );
           const copy = {
             id: made,
             rev: 1,
-            doc: { ...JSON.parse(JSON.stringify(a.doc)), id: made, name: b.name },
+            doc: { ...doc, steps, id: made, name: b.name },
             places: JSON.parse(JSON.stringify(a.places)),
             updated: Date.now(),
             deleted: false,

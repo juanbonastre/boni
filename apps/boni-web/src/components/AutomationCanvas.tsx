@@ -60,6 +60,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { missingTypes, type PanelEntry, panelList, searchPanel } from "../automations/adding.ts";
+import { boniProblems } from "../automations/boni.ts";
 import { changedUpTo, citedName, namesOnDemand } from "../automations/cite.ts";
 import { changeMark, chipWords } from "../automations/connections.ts";
 import {
@@ -113,7 +114,15 @@ import type { T } from "../i18n.ts";
 import { toast, useStore } from "../store.ts";
 import { usePageFields, usePlaces } from "./AutomationPages.tsx";
 import { AutomationStepView } from "./AutomationStepView.tsx";
-import { stateMark, TestBar, useLook, usePhone, useStill, useTester } from "./AutomationTest.tsx";
+import {
+  BoniOwnContext,
+  stateMark,
+  TestBar,
+  useLook,
+  usePhone,
+  useStill,
+  useTester,
+} from "./AutomationTest.tsx";
 import { iconOf } from "./automationIcons.ts";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 
@@ -560,9 +569,13 @@ function Canvas({
   const types = useStore((s) => s.dataTypes);
   const sayNames = { ...saidNames(types), collection: (key: string) => collections[key] };
   /** What the collections of today no longer give a step (AU-83), by step; a run's canvas is what was, never marked. */
+  const boniOwn = useContext(BoniOwnContext);
   const lost = useMemo(
-    () => (look ? null : lostOf(state.draft, types)),
-    [look, state.draft.steps, state.draft.arrows, types],
+    // A step of Boni's outside its automation is marked as what is lost is (AU-127): the rest of it is not looked at.
+    // A number of Boni's own out of its range is said as he types it.
+    () =>
+      look ? null : new Map([...lostOf(state.draft, types), ...boniProblems(state.draft, boniOwn)]),
+    [look, state.draft.steps, state.draft.arrows, types, boniOwn],
   );
   /** The problems of a step: what the last test or «Publicar» found, and what is lost now. */
   const problemsOf = (step: string) => {

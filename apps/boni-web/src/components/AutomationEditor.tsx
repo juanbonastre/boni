@@ -13,6 +13,7 @@ import { type Automation, type Cell, DRAFT_MAX } from "@boni/automations";
 import { SYS } from "@boni/views";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { copyLoses } from "../automations/boni.ts";
 import {
   automationsClient,
   type Conversion,
@@ -567,7 +568,13 @@ export function AutomationPage({
       const copy = await client.duplicate(s.id, t("auto.copyName", { name: s.draft.name }));
       latest.current = openedEditor(copy);
       setState(latest.current);
+      // Its own, never the original's: a copy is his, off and never published, and opening it reads nothing again.
+      setPublished(null);
+      setOrigin({ conversion: copy.conversion, boni: copy.boni, boniLast: null });
+      void readPublished(copy.id).then((p) => latest.current?.id === copy.id && setPublished(p));
       showAutomation(copy.id);
+      const loses = copyLoses(t, copy.automation);
+      if (loses) toast(loses);
     } catch (e) {
       toast(errorText(t, e));
     }

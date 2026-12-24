@@ -34,22 +34,6 @@
       "why": "It runs when the engine of before goes (AU-152), once the owner says the converted ones are good"
     },
     {
-      "file": "apps/server/src/automations/boni.test.ts",
-      "kind": "todo",
-      "title": "AU-127 · the mail automation, converted, reads an invented mail and proposes what the old flow proposed, with the same cards; its caps cannot be changed from a step",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/convert.test.ts",
-      "kind": "todo",
-      "title": "AU-227 · with a year of runs the conversion, the copy and the list of runs of the mail automation stay within their times",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
       "file": "apps/server/src/automations/convert.test.ts",
       "kind": "todo",
       "title": "AU-228 · no id has at once a flow that runs and an automation that is on, and the files already moved import nothing of the old engine",
@@ -82,14 +66,6 @@
       "why": "By hand only: the measurements of large runs (BONI_MEASURE), never in CI"
     },
     {
-      "file": "e2e-boni-desktop/automations-before.spec.ts",
-      "kind": "fixme",
-      "title": "AU-127 AU-150 · the mail automation opens in the new canvas with its pieces as steps; an invented mail that arrives is read and proposed as before, its run shows in «Ejecuciones», and nothing in the app says «Formato anterior»",
-      "task": 130,
-      "since": "2026-11-17",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
       "file": "e2e-boni-desktop/automations-publish.spec.ts",
       "kind": "fixme",
       "title": "AU-97 AU-17 · in the desktop app over the real server, «Ejecutar» on a published automation that modifies 3,000 rows stops at the default limit saying which; with the limit raised and published it saves them, the window answers meanwhile, and the run is undone from «Ejecuciones»",
@@ -119,14 +95,6 @@
       "title": "AU-151 · over the real server a flow of before is still in the list, opens the editor of before, and runs as it did; «Nueva» makes an automation of the new format beside it",
       "task": 126,
       "since": "2026-11-15",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "e2e-boni/automations-before.spec.ts",
-      "kind": "fixme",
-      "title": "AU-137 · the «Chat» block of a page opens its automation, and a message in that chat gets its answer as plain text and a run in «Ejecuciones»",
-      "task": 130,
-      "since": "2026-11-17",
       "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
     },
     {

@@ -9,14 +9,7 @@ import { BONI_LIMITS, type ParamValue, RULE_DOES } from "@boni/automations";
 import { memo, useCallback, useMemo, useRef } from "react";
 import type { CellCount } from "../automations/client.ts";
 import { learnedWords, type WriteCell } from "../automations/connections.ts";
-import {
-  type ChosenRow,
-  capWords,
-  newRule,
-  type RuleRow,
-  rulesOf,
-  setRule,
-} from "../automations/mail.ts";
+import { type ChosenRow, newRule, type RuleRow, rulesOf, setRule } from "../automations/mail.ts";
 import { DO, KEY } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
 import { CELLS, cellValue, modeWord } from "./AutomationConnections.tsx";
@@ -41,14 +34,14 @@ export interface MailControlProps {
   typing: (path: string, entered: number) => string;
 }
 
-/** «Tope» of «Llega un correo» (AU-253): said, never changed. `own`: the automation is Boni's «Leer correo». */
-export function MailCap({ t, own }: { t: T; own: boolean }) {
+/** «Tope» of a step of Boni's (AU-127, AU-253): in the code, so said and never changed. */
+export function BoniCap({ t, words }: { t: T; words: string }) {
   const name = t("auto.boni.cap");
   return (
     <div className="auto-param" data-param="cap">
       <span className="auto-param-name">{name}</span>
       <div className="auto-param-control">
-        <p className="auto-boni-said">{capWords(t, own)}</p>
+        <p className="auto-boni-said">{words}</p>
       </div>
     </div>
   );

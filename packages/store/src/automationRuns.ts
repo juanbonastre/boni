@@ -645,13 +645,16 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
     },
     pruneAutomationRuns: (automation, k) =>
       atomic(() => {
-        // The newest `n` of a kind, by the list's index: the edge of what stays whole. An hour that did not run is
-        // not one of the last 100 runs (it ran nothing), so it takes no place among them.
+        // The newest `n` of a kind: the edge of what stays whole. An hour that did not run is not one of the last 100
+        // runs (it ran nothing), and neither is a run the engine of before made (AU-227: its row came without steps,
+        // and a flow that went back a while can have newer ones than the automation's): both take no place. A run
+        // already let go is older than the edge, so only the whole ones are read, by their index.
         const edge = (test: 0 | 1, n: number) =>
           db
             .prepare(
-              `SELECT at, id FROM automation_runs WHERE automation = ? AND test = ?
-                 ${test === 0 ? "AND state <> 'missed'" : ""}
+              `SELECT at, id FROM automation_runs ${test === 0 ? "INDEXED BY automation_runs_whole" : ""}
+                 WHERE automation = ? AND test = ?
+                 ${test === 0 ? "AND pruned IS NULL AND state <> 'missed'" : ""}
                ORDER BY at DESC, id DESC LIMIT 1 OFFSET ?`,
             )
             .get(automation, test, n - 1) as { at: number; id: string } | undefined;

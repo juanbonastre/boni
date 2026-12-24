@@ -19,6 +19,7 @@ import {
   type CodeContext,
   lowerYes,
   NOTIFY_TYPE,
+  parseAutomation,
   REPLY_TYPE,
   run,
   validate,
@@ -33,6 +34,7 @@ import {
   policy,
   store,
 } from "../../automations/src/run.test-util.ts";
+import { RUN_LIMITS } from "../src/agent.ts";
 import {
   CHANGES,
   FN_JS,
@@ -43,7 +45,7 @@ import {
   UNTRANSLATED_REASONS,
 } from "../src/convert.ts";
 import { callFn } from "../src/fns.ts";
-import { type Plan, validatePlan } from "../src/plan.ts";
+import { MAX_EACH, MAX_STEPS, type Plan, validatePlan } from "../src/plan.ts";
 import { coreTools } from "../src/tools.ts";
 import { type Json, leaf, list, plain, rec, type Val } from "../src/values.ts";
 import {
@@ -449,6 +451,78 @@ describe("a plan translated to an automation (F16)", () => {
     expect(arrowsTo(z, "p-c-zip").sort()).toEqual(["p-c-split:main>a", "p-r:main>b"]);
     expect(JSON.stringify(z.steps.find((s) => s.id === "p-c")?.params)).toContain("$json.resumen");
     expect(validate(z, context())).toEqual([]);
+  });
+
+  it("AU-223 · what fitted in the plan language's limits fits converted: 40 steps, each with its condition, its loop of 50 rows and functions three deep", async () => {
+    // Three functions deep, the most the language allows (`MAX_NESTING`), and one query of 50 rows, the most a loop
+    // walks (`MAX_EACH`).
+    const values = fn(
+      "obj",
+      lit(NOTE_TITLE),
+      ref(`$item.${TASK_TITLE}`),
+      lit(NOTE_TEXT),
+      fn("concat", lit("Nota: "), fn("first", ref("$tema"), lit("Sin tema"))),
+    );
+    const steps = Array.from({ length: MAX_STEPS }, (_, i) =>
+      i === 0
+        ? {
+            id: "q",
+            op: "call",
+            tool: "entities.query",
+            args: { type: lit(TASKS.key), limit: lit(MAX_EACH) },
+          }
+        : {
+            id: `c${i}`,
+            op: "call",
+            tool: "entities.create",
+            when: fn("and", fn("gt", fn("count", ref("$q")), lit(0)), ref("$tema")),
+            each: ref("$q"),
+            args: {
+              type: lit(NOTES.key),
+              values,
+            },
+          },
+    );
+    const trigger = { manual: true, inputs: [{ name: "tema" }] };
+    const whole = plan(...steps);
+    const checked = validatePlan(whole, coreTools(), "", ["tema"]);
+    expect(checked.ok).toBe(true);
+    // One more step, or one more function, is past the language: nothing larger was ever saved.
+    const more = plan(...steps, { ...steps[1], id: "otro" });
+    expect(validatePlan(more, coreTools(), "", ["tema"]).ok).toBe(false);
+    const big = convert(whole, trigger);
+    expect(big.untranslated).toEqual([]);
+    expect(parseAutomation(JSON.parse(JSON.stringify(big.automation)))).toEqual(big.automation);
+    // Nothing that stops it: the last «Si» leads nowhere by «no», and that is a warning.
+    const errors = (a: Automation) =>
+      validate(a, context()).filter((p) => p.severity !== "warning");
+    expect(errors(big.automation)).toEqual([]);
+    // Run whole over 50 rows: every step's every row asked, each with its value worked out three functions deep.
+    const s = store(
+      [TASKS, NOTES],
+      {
+        [TASKS.key]: Array.from({ length: MAX_EACH }, (_, i) => ({
+          [TASK_TITLE]: `Tarea de ejemplo ${i + 1}`,
+        })),
+      },
+      next,
+    );
+    const e = await runOn(big.automation, s, undefined, { tema: "Ejemplo" });
+    expect(e.state, JSON.stringify(e.error ?? null)).toBe("done");
+    expect(e.asked).toHaveLength((MAX_STEPS - 1) * MAX_EACH);
+    expect(e.asked.at(-1)?.values[NOTE_TITLE]?.value).toBe(`Tarea de ejemplo ${MAX_EACH}`);
+    expect(e.asked.at(-1)?.values[NOTE_TEXT]?.value).toBe("Nota: Ejemplo");
+    // Only the limits it would pass are said: none for a plan of an ordinary size, and a reader for each row of a list
+    // keeps the 40 calls to a model a flow had.
+    expect(big.automation.settings.limits).toEqual({
+      steps: big.automation.steps.length,
+      rowsWritten: (MAX_STEPS - 1) * MAX_EACH,
+    });
+    expect(convert(plan(steps[0], steps[1]), trigger).automation.settings).toEqual({});
+    const read = { id: "r", op: "read", reader: "summarize", each: ref("$q"), input: ref("$item") };
+    expect(convert(plan(steps[0], read), trigger).automation.settings).toEqual({
+      limits: { modelCalls: RUN_LIMITS.maxModelCalls },
+    });
   });
 
   it("AU-224 · where the new step is tighter or behaves differently, the conversion says it as «Lo que cambia», from a closed list of sentences", () => {
