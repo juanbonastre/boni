@@ -2,7 +2,7 @@
  * What may start each automation, and what it acts on, as one list (docs/automatizaciones.md §5.11, AU-139, phase F18):
  * the kinds its published version has (`startersOf`, packages/automations), with what of his things uses each one: the
  * buttons, controls, tables and blocks of his pages (pages.ts), the automations that call it and the ones whose failure it
- * hears (calls.ts). Read from what is saved and never written down. «Se inicia», the map, the assistant
+ * hears, and the collections it hears (calls.ts). Read from what is saved and never written down. «Se inicia», the map, the assistant
  * (assistantRuns.ts) and the MCP (mcpTools.ts) read it, so what a new trigger brings reaches the four at once.
  *
  * It answers keys and ids only, never a title or a name: whoever reads it says them from his own list.
@@ -22,6 +22,8 @@ export interface StartedBy {
   on?: "change" | "open" | "feed";
   /** The one that calls it, or whose failure it hears (with none, any). */
   automation?: string;
+  /** The collection it hears (AU-113, AU-117), by its key. */
+  collection?: string;
 }
 /** What the version that runs of one automation is started by, and what of his pages it acts on. */
 export interface Links {
@@ -75,6 +77,10 @@ export function linksOf(store: UserStore): ReadonlyMap<string, Links> {
           by,
           automation,
         }));
+      if (by === "change" || by === "upload")
+        return v.watches.flatMap((w) =>
+          w.step === step ? [{ by, collection: w.collection }] : [],
+        );
       return [];
     };
     out.set(id, {

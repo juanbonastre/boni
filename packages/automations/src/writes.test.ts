@@ -1275,9 +1275,6 @@ describe("the analysis binds", () => {
     // What waits keeps where its values came from (AU-170): accepting it writes them as from outside.
     expect(e.asked[0]?.values[amount]?.label.integrity).toBe(OUTSIDE.integrity);
   });
-  it.todo(
-    "AU-185 · until F18 no automation starts on a change of a row, so a code's write starts nothing; F18's loop guard (AU-113) counts it as any write of a «Colección» step",
-  );
 });
 
 describe("removing without asking (decided 2026-11-16)", () => {

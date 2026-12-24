@@ -8,6 +8,7 @@
  */
 import { agentSources } from "./agent.ts";
 import { actionOf, isTrigger } from "./catalogue.ts";
+import { UPLOAD_TYPE } from "./changes.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { agentFixed, permissions } from "./connections.ts";
 import { citationsIn, codeParts } from "./expression.ts";
@@ -319,7 +320,7 @@ export interface AbilitiesContext {
  * The step types the catalogue marks as a source of outside values (a file uploaded, mail: F18; what comes from
  * outside: F20). None in F14d, so «con datos de fuera» comes only from a read of a collection that holds some.
  */
-export const OUTSIDE_SOURCES: ReadonlySet<string> = new Set<string>();
+export const OUTSIDE_SOURCES: ReadonlySet<string> = new Set<string>([UPLOAD_TYPE]);
 
 const ACTION_ORDER = ["read", ...WRITE_ACTIONS] as const;
 

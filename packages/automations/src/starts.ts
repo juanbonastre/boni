@@ -7,6 +7,7 @@
  */
 import { BONI_TRIGGERS } from "./boni.ts";
 import { FAILURE_TYPE, FROM_AUTOMATIONS } from "./calls.ts";
+import { CHANGE_TYPE, UPLOAD_TYPE } from "./changes.ts";
 import type { Automation, Step } from "./format.ts";
 import { START_FROM } from "./pageShow.ts";
 
@@ -29,6 +30,10 @@ export const STARTERS = {
   schedule: { trigger: "schedule", open: null },
   /** Another automation that failed. */
   failure: { trigger: FAILURE_TYPE, open: null },
+  /** A row of a collection made, changed or put in the trash (AU-113). */
+  change: { trigger: CHANGE_TYPE, open: null },
+  /** A file put in a collection (AU-117). */
+  upload: { trigger: UPLOAD_TYPE, open: null },
   /** A mail that arrives. */
   mail: { trigger: BONI_TRIGGERS.mail, open: null },
   /** A message in a page's chat. */

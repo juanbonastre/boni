@@ -17,6 +17,7 @@ import {
   outputsOf,
   type Step,
   stepChanges,
+  watchOf,
 } from "@boni/automations";
 import { ListTree, Pin, Play } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -145,8 +146,24 @@ export function trialOf(state: EditorState, trigger: string): Record<string, Cel
   const given = state.trial[trigger] ?? state.tested[trigger] ?? {};
   const out: Record<string, Cell> = {};
   for (const f of triggerFields(state.draft, trigger)) out[f.key] = given[f.key] ?? null;
+  // The row to try with (`setTrialRow`), while the trigger hears the collection it is of.
+  const row = trialRowOf(state.draft, trigger);
+  if (row && given.id && given.of === row.collection) return { ...out, id: given.id, of: given.of };
   return out;
 }
+
+/** What a trigger that hears a collection is tried with (AU-113, AU-117): a row of it. Null for any other. */
+export function trialRowOf(draft: Automation, trigger: string): { collection: string } | null {
+  const step = draft.steps.find((s) => s.id === trigger);
+  return (step && watchOf(step)) ?? null;
+}
+/** Chooses the row, with the collection it is of; none is the latest the trigger would hear, the server's to find. */
+export const setTrialRow =
+  (trigger: string, collection: string, id: Cell) =>
+  (s: EditorState): EditorState => ({
+    ...s,
+    trial: { ...s.trial, [trigger]: id ? { id, of: collection } : {} },
+  });
 
 /** Types a value of a trigger's field for the next test: never a change of the draft, never undone. */
 export const setTrial =

@@ -17,6 +17,8 @@ import { type AuditNames, names, seenAs } from "./audit.ts";
 
 /** The runs of these undos: only one of them is taken back by `back`. */
 const RUN = "undo-by-";
+/** Whether a change was made by one of these undos: in a record others changed too, the log's own mark does not say it. */
+export const isUndoBy = (run: string | null): boolean => !!run?.startsWith(RUN);
 /** What stays is told one by one up to here, and counted all. */
 const KEPT_TOLD = 100;
 /** Boni's own upkeep (a new version's collections, a series' next days) is nobody's to take back. */
@@ -60,7 +62,7 @@ export function undoBy(
   const b = (body ?? {}) as { by?: unknown; since?: unknown; dry?: unknown; back?: unknown };
   const meta = { actor: "user" as const, device };
   if (b.back !== undefined) {
-    if (typeof b.back !== "string" || !b.back.startsWith(RUN)) return { error: "bad-request" };
+    if (typeof b.back !== "string" || !isUndoBy(b.back)) return { error: "bad-request" };
     if (!store.runUndoable(b.back)) return { error: "cannot-undo" };
     try {
       const undone = store.undoRun(b.back, meta).length;

@@ -13,7 +13,9 @@ import {
   Combine,
   CopyMinus,
   Database,
+  DatabaseZap,
   FilePlus,
+  FileUp,
   FoldVertical,
   GitFork,
   Group,
@@ -84,6 +86,8 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   wait: Hourglass,
   batch: Layers,
   failure: TriangleAlert,
+  change: DatabaseZap,
+  upload: FileUp,
   // A template of «Nueva» (AU-146), which is no step.
   template: LayoutTemplate,
   pageOpen: SquareArrowOutUpRight,

@@ -204,8 +204,8 @@ export interface History extends HistoryStore {
   label(id: string, field: string, label: Label | null, seq: number): void;
   /** The changes a `WHERE` of `ops` gives, each with what it said. */
   read(where: string, args?: (string | number)[]): { row: Raw; content: Content }[];
-  /** The fields a change wrote, by id, and whether its text. */
-  fieldsOf(row: Raw): { fields: string[]; body: boolean };
+  /** The fields a change wrote, by id, whether its text, and whether it moved the record to another collection. */
+  fieldsOf(row: Raw): { fields: string[]; body: boolean; moved: boolean };
   /** SQL: whether what the change `o` said was deleted for good since (D-73). */
   readonly goneSql: string;
   /** Everything the facts say of these records goes (D-73): the digests of the collections' changes it was taken from. */
@@ -1215,7 +1215,8 @@ export function openHistory(
     },
     fieldsOf(row) {
       const seq = row.seq as number;
-      if (row.kind !== "create" && row.kind !== "update") return { fields: [], body: false };
+      if (row.kind !== "create" && row.kind !== "update")
+        return { fields: [], body: false, moved: false };
       const names = changeRow.get(seq)
         ? namesOf
             .all(seq)
@@ -1225,11 +1226,16 @@ export function openHistory(
               entity?: State;
             };
             const s = after.entity ?? after;
-            return [...Object.keys(s.values ?? {}), ...(s.body !== undefined ? [BODY] : [])];
+            return [
+              ...Object.keys(s.values ?? {}),
+              ...(s.body !== undefined ? [BODY] : []),
+              ...(s.type !== undefined ? [TYPE] : []),
+            ];
           })();
       return {
         fields: names.filter((f) => f !== BODY && f !== TYPE),
         body: names.includes(BODY),
+        moved: row.kind === "update" && names.includes(TYPE),
       };
     },
     // A purge an earlier server made is not in `changes` yet: looked for only where `ops` says nothing, and only among

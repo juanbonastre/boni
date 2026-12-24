@@ -413,7 +413,7 @@ test.describe("the templates of «Nueva»", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, more);
     await list(page);
-    await page.locator(".content").getByRole("button", { name: "Nueva", exact: true }).click();
+    await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
     await expect(panel(page)).toContainText("Plantillas");
   };
   const row = (page: Page, name: string) => panel(page).getByRole("button", { name });

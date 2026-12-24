@@ -18,6 +18,7 @@ import {
   limitField,
   limitUnit,
   shownLimits,
+  startsLine,
   withLimit,
 } from "../automations/publishing.ts";
 import { handTriggers } from "../automations/runWords.ts";
@@ -70,6 +71,7 @@ export function PublishScreen({
   const can = [
     ...view.abilities.map((a) => abilityLine(t, a, (k) => collections[k] ?? k, draft, locale)),
     ...calls.map((name) => t("auto.call.can", { name })),
+    ...view.starts.map((s) => startsLine(t, s, collections[s.collection] ?? s.collection)),
   ];
   const stepLink = (step: string | undefined) =>
     step && has(step) ? (

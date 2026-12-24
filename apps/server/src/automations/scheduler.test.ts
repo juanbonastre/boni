@@ -144,7 +144,8 @@ describe("«Programada» (F14d)", () => {
       zone: () => ZONE,
     });
     try {
-      sched.start();
+      // The looks at what changed, every second (AU-113), are not ticks.
+      sched.start(MINUTE, HOUR);
       vi.advanceTimersByTime(3 * MINUTE);
       // A little after the start, then 10:00:00, 10:01:00 and 10:02:00 to the millisecond.
       expect(ticks).toEqual([at(9, 59) + 52_000, at(10), at(10, 1), at(10, 2)]);

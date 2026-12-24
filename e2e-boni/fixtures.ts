@@ -107,6 +107,8 @@ export interface FakeRun {
   page?: { page: string; title: string; block: string; button: string; event?: string };
   /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
   from?: { automation: string; name: string; run: string };
+  /** The change of a row that started it (AU-113, AU-117). */
+  change?: { what: string; collection: string; name: string; row: string };
   /** What the page's controls held when it was pressed, by control. */
   values?: Record<string, unknown>;
   /** A run that waits for an answer (AU-203): until when. */
@@ -280,6 +282,8 @@ export interface Options {
   beforeEvents?: boolean;
   /** A server that has all of the pages and not the automations that call, wait or hear a failure (F18). */
   beforeCalls?: boolean;
+  /** A server that has all of that and starts nothing by a change of his data (AU-113, AU-117; up to 0.8.140). */
+  beforeChanges?: boolean;
   /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
   beforeFeeds?: boolean;
   /** A server of before the assistant could run an automation (AU-142): «La pueden iniciar» has no «El asistente». */
@@ -1757,6 +1761,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...(r.held ? { held: r.held } : {}),
           ...(r.page ? { page: r.page } : {}),
           ...(r.from ? { from: r.from } : {}),
+          ...(r.change ? { change: r.change } : {}),
         };
       };
       /**
@@ -1889,6 +1894,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 "open",
                 "names",
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
+                ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
               ],
             }),
       });

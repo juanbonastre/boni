@@ -6,6 +6,7 @@
  * «Ver todo» reads the rest a page at a time. Accepted, it has no «Deshacer» of its own: it is undone with its run,
  * which «Ver la ejecución» opens in «Ejecuciones». Expired, it says «Caducada» and runs it again.
  */
+import { isChangeType } from "@boni/automations";
 import { Inbox } from "lucide-react";
 import { useState } from "react";
 import { automationsClient, isRefused } from "../automations/client.ts";
@@ -151,7 +152,9 @@ export function RunProposalCard({ p, asked }: { p: Proposal; asked: RunProposal 
               ? "auto.run.by.schedule"
               : asked.startedBy === "automation" || asked.startedBy === "failure"
                 ? `auto.run.by.${asked.startedBy}.some`
-                : "auto.run.by.user",
+                : isChangeType(asked.startedBy)
+                  ? `auto.run.by.${asked.startedBy}`
+                  : "auto.run.by.user",
           ),
           stale ? t("inbox.run.stale") : t("inbox.run.pending"),
         ]

@@ -8,7 +8,7 @@ import {
 } from "@boni/automations";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
-import type { Opened } from "./client.ts";
+import { type Opened, publishViewOf } from "./client.ts";
 import {
   abilityLine,
   checkLines,
@@ -17,6 +17,7 @@ import {
   publishWord,
   refusedWords,
   shownLimits,
+  startsLine,
   stoppedByLimit,
   withLimit,
 } from "./publishing.ts";
@@ -121,6 +122,17 @@ describe("pantalla 10", () => {
       "sin probar",
       "Tiempo: 120 s (por defecto 60 s)",
     ]);
+  });
+  it("AU-113 · what its writes start is said by its name, a circle and itself too", () => {
+    const said = (x: { name: string | null; back?: true }) =>
+      startsLine(t, { collection: "gastos", ...x }, "Gastos");
+    expect(said({ name: "Avisar" })).toBe("Lo que escriba en Gastos puede iniciar «Avisar»");
+    expect(said({ name: "Avisar", back: true })).toContain("No hacen un bucle");
+    expect(said({ name: null, back: true })).toBe(
+      "Lo que escriba en Gastos no la inicia a ella misma",
+    );
+    expect(publishViewOf({ starts: [{ collection: "a", name: "b" }, 3] }).starts).toHaveLength(1);
+    expect(publishViewOf({}).starts).toEqual([]);
   });
   it("AU-182 · «Lo que podrá hacer»: one line per collection and action, with how it saves and «con datos de fuera», the collection by its name", () => {
     const name = (key: string) => NAMES[key] ?? key;

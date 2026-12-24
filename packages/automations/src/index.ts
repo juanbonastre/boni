@@ -6,6 +6,7 @@ export * from "./box.ts";
 export * from "./calls.ts";
 export * from "./catalogue.ts";
 export * from "./cells.ts";
+export * from "./changes.ts";
 export * from "./chat.ts";
 export * from "./code.ts";
 export * from "./connections.ts";

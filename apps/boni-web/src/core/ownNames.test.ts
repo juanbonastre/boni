@@ -64,6 +64,9 @@ describe("problem 138 · Boni's own names", () => {
     expect(ownName(en, "La llama «Cerrar el mes» y 2 más", "start")).toBe(
       "Called by «Cerrar el mes» and 2 more",
     );
+    // A change of his data (AU-113, AU-117).
+    expect(ownName(en, "Cuando cambia una colección", "start")).toBe("When a collection changes");
+    expect(ownName(en, "Al subir un archivo", "start")).toBe("When a file is uploaded");
     const row = {
       id: "a",
       values: {

@@ -14,10 +14,16 @@ import {
   actionOf,
   BATCH_TYPE,
   BONI_PARAMS,
+  beforeOf,
   boniPiece,
+  CHANGE_ON,
+  CHANGE_TYPE,
+  CHANGED,
   type CodeFailure,
   FAILURE_ROW,
   FAILURE_TYPE,
+  FILE_KINDS,
+  FILE_ROW,
   type FieldsOf,
   isExpr,
   isTrigger,
@@ -38,7 +44,9 @@ import {
   type Step,
   type StepFailure,
   type StepSettings,
+  UPLOAD_TYPE,
   WAIT_TYPE,
+  watchedFields,
 } from "@boni/automations";
 import type { ControlBlock } from "@boni/views";
 import type { DataField } from "../core/agent.ts";
@@ -337,6 +345,29 @@ export const failureFields = (t: (key: string) => string): ConditionField[] =>
   }));
 
 /**
+ * The name what a change gives beside the collection's fields is asked by (AU-113, AU-117): what happened, the kind of a
+ * file and its text; and, by the key of no field, how one is called that says what it held before.
+ */
+export const CHANGE_FIELDS = "change:";
+const BEFORE = beforeOf("");
+export const changeFields = (t: (key: string) => string): ConditionField[] => {
+  const chosen = (type: string, param: string, of: readonly string[]) => ({
+    type: "select",
+    options: of.map((id) => ({ id, name: t(`auto.choice.${type}.${param}.${id}`) })),
+  });
+  return [
+    { key: CHANGED, name: t("auto.changed.what"), ...chosen(CHANGE_TYPE, "on", CHANGE_ON) },
+    { key: BEFORE, name: t("auto.changed.before"), type: "text" },
+    {
+      key: FILE_ROW.kind,
+      name: t("auto.changed.kind"),
+      ...chosen(UPLOAD_TYPE, "kind", FILE_KINDS),
+    },
+    { key: FILE_ROW.text, name: t("auto.changed.text"), type: "text" },
+  ];
+};
+
+/**
  * The conditions control (AU-81) is the views' filter editor (components/DatabaseHead.tsx), not a new one: the
  * builder gives that editor a slot for the control of a value, so a value is «Fijo» or «Expresión» (AU-20), and
  * every parameter of control `conditions` is painted with it. What it edits is the format's `ConditionItem[]` (a
@@ -487,6 +518,22 @@ function fieldWalk(
       }
       case FAILURE_TYPE:
         return [...(collection(FAILURE_FIELDS) ?? [])];
+      case CHANGE_TYPE:
+      case UPLOAD_TYPE: {
+        // The row and what is said of its change (AU-113), or of its file (AU-117).
+        const fields = typeof p.collection === "string" ? (collection(p.collection) ?? []) : [];
+        const beside = collection(CHANGE_FIELDS) ?? [];
+        const keys: string[] = s.type === UPLOAD_TYPE ? Object.values(FILE_ROW) : [CHANGED];
+        const before = beside.find((f) => f.key === BEFORE)?.name;
+        const watched = before === undefined ? null : watchedFields(s);
+        return [
+          ...fields,
+          ...(fields.length ? beside.filter((f) => keys.includes(f.key)) : []),
+          ...fields
+            .filter((f) => watched && (!watched.length || watched.includes(f.key)))
+            .map((f) => ({ ...f, key: beforeOf(f.key), name: `${f.name} (${before})` })),
+        ];
+      }
       // They let the rows pass as they are; what «Llamar automatización» gives is known from its last test.
       case WAIT_TYPE:
       case BATCH_TYPE:

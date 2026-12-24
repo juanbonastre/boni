@@ -11,6 +11,7 @@ import type { UserStore } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { chainOfRun } from "./automations/calls.ts";
 import { storeCollections } from "./automations/collections.ts";
 import { offerClashes, TAKE_OTHER } from "./clashes.ts";
 import { type Db, openDb } from "./db.ts";
@@ -215,6 +216,29 @@ describe("two who change one record at once", () => {
     expect((await call("POST", `/api/agent/proposals/${q?.id}/accept`, {})).status).toBe(200);
     expect(now(other.id, "lugar")).toBe("Patio");
     expect(await waiting()).toEqual([]);
+  });
+
+  it("DT-16 AU-113 · an automation's value accepted in the Bandeja goes on being its own, whoever wrote first: it does not start it again", async () => {
+    const lugar = F.lugar as string;
+    const c = run("r_suyo");
+    const chain = () => {
+      const last = store.changes({ after: store.version() - 1, limit: 1 }).changes[0];
+      return chainOfRun(store, last?.run ?? null).chain;
+    };
+    for (const first of ["person", "automation"]) {
+      const e = task();
+      const read = await c.get("tarea", e.id);
+      if (!read?.origin) throw new Error("no row");
+      const change = { kind: "update", row: read.origin, fields: { lugar: "Patio" } } as const;
+      if (first === "automation") await c.apply(change, {});
+      await put(e.id, { [lugar]: "Salón" }, { [lugar]: ["Aula"] });
+      expect(chain()).toEqual([]);
+      if (first === "person") await c.apply(change, {});
+      const [q] = await waiting();
+      expect((await call("POST", `/api/agent/proposals/${q?.id}/accept`, {})).status).toBe(200);
+      expect(now(e.id, "lugar")).toBe("Patio");
+      expect(chain(), first).toEqual(["a_ejemplo"]);
+    }
   });
 
   it("DT-16 · what waits is of the moment it was offered: changed again since, accepting it writes nothing", async () => {

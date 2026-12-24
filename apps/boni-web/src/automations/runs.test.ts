@@ -269,6 +269,39 @@ describe("what «Ejecuciones» says of a run", () => {
     expect(said("automation")).toBe("Esperando a otra automatización");
     expect(said(undefined)).toMatch(/^Esperando respuesta/);
   });
+  it("AU-113 AU-117 · a run a change started says what happened and where; the rows left out are one line; nobody starts one by hand", () => {
+    const said = (startedBy: string, more: object = {}) =>
+      whoWords(
+        es,
+        runSummaryOf({ id: "r", automation: "a", at: 1, version: 2, startedBy, ...more }),
+      );
+    const change = (what: string) => ({
+      change: { what, collection: "gastos", name: "Gastos", row: "o_1" },
+    });
+    expect(said("change", change("created"))).toBe("Fila nueva en Gastos · versión 2");
+    expect(said("change", change("updated"))).toBe("Fila modificada en Gastos · versión 2");
+    expect(said("change", change("trashed"))).toBe("Fila eliminada en Gastos · versión 2");
+    expect(said("upload", change("file"))).toBe("Archivo nuevo en Gastos · versión 2");
+    // What a newer server may say of it, or nothing.
+    expect(said("change", change("otra"))).toBe("Cambió una colección · versión 2");
+    expect(said("upload")).toBe("Se subió un archivo · versión 2");
+    const left = (n: number) =>
+      runSummaryOf({
+        id: "r",
+        automation: "a",
+        at: 1,
+        state: "missed",
+        startedBy: "change",
+        error: { message: "changes.many", step: null, left: n },
+      });
+    expect(howWords(es, "es", left(40), () => undefined)).toBe(
+      "No corrió con 40 filas: cambiaron demasiadas a la vez",
+    );
+    expect(howWords(es, "es", left(1), () => undefined)).toContain("con 1 fila:");
+    expect(failureWords(es, "es", left(40))).toBeNull();
+    const at = (type: string) => ({ id: `s_${type}`, name: type, type, params: {} });
+    expect(handTriggers({ ...doc, steps: [at("change"), at("upload")] })).toEqual([]);
+  });
   it("AU-118 · nothing starts «Falla una automatización» by hand", () => {
     const at = { id: "s_f", name: "Falla", type: FAILURE_TYPE, params: {} };
     expect(handTriggers({ ...doc, steps: [at, ...doc.steps] }).map((s) => s.id)).toEqual([
@@ -426,6 +459,7 @@ describe("what «Ejecuciones» says of a run", () => {
     expect(runRefusedWords(es, { refused: "changed", title: "Comprar pan" })).toBe(
       "No se pudo deshacer: «Comprar pan» cambió después",
     );
+    expect(runRefusedWords(es, { refused: "no-row" })).toBe("La fila ya no existe");
     expect(runRefusedWords(es, { refused: "algo-nuevo" })).toBe(es("error.generic"));
   });
 });

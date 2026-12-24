@@ -32,10 +32,12 @@ import {
   blocking,
   CannotRun,
   type Cell,
+  CHANGE_LIMITS,
   CHAT_ROW,
   type ChatMessage,
   type CodeContext,
   type CodeProblem,
+  callsOf,
   callTrigger,
   chatStart,
   type DoesAlone,
@@ -44,6 +46,7 @@ import {
   type Execution,
   type FieldLabel,
   type GivenAnswer,
+  isChangeType,
   isReaderType,
   type KeptNames,
   keptNames,
@@ -57,7 +60,11 @@ import {
   resume,
   run as runAutomation,
   type StartedBy,
+  type Step,
   stepPrints,
+  UPLOAD_TYPE,
+  type Watch,
+  watchOf,
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import type { AutomationVersionInfo, UserStore } from "@boni/store";
@@ -67,7 +74,15 @@ import { getPage } from "../pages.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
-import { type CallStart, calledShape, callStartOf, turnStartOf } from "./calls.ts";
+import {
+  type CallStart,
+  calledShape,
+  callStartOf,
+  changeStartOf,
+  runningOnes,
+  turnStartOf,
+} from "./calls.ts";
+import { changedRow, typeOfKey } from "./changedRow.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { pausedDoc } from "./learning.ts";
 import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
@@ -105,6 +120,8 @@ export type Refusal =
   | { refused: "unpublished" }
   /** Off (AU-194): no run starts for real. */
   | { refused: "off" }
+  /** The row it was to start with is not there: in the trash, of another collection (AU-138), deleted for good (AU-113). */
+  | { refused: "no-row" }
   /** A page starts it by itself, and it does something that wants his word, which is not given (AU-116, D-79). */
   | { refused: "needs-word"; automation: string; does: DoesAlone[] }
   /**
@@ -232,7 +249,106 @@ export interface PublishView {
   abilities: Ability[];
   /** The keys of the collections it reads that hold a value from outside today. */
   outside: string[];
+  /** What it writes that starts automations (AU-113). */
+  starts: StartedByWriting[];
 }
+
+/** One automation that what another writes in a collection may start: `back`, itself, or one that writes what it hears. */
+export interface StartedByWriting {
+  collection: string;
+  /** Null: itself. */
+  name: string | null;
+  back?: true;
+}
+const HEARD_AS = { create: "created", update: "updated", remove: "trashed" } as const;
+
+/**
+ * The automations that are on and hear what `a` writes (AU-113), itself or by the ones it calls, so publishing says it. A
+ * circle, also one that comes back through a third, is said and not refused: a repeated task writes where it listens, and
+ * no chain passes twice through one (changes.ts).
+ */
+function startedByWriting(store: UserStore, id: string, a: Automation): StartedByWriting[] {
+  const collections = { collectionNamed: collectionNamed(store) };
+  const running = runningOnes(store);
+  const one = (x: string) =>
+    x === id
+      ? {
+          name: a.name,
+          on: true,
+          steps: a.steps,
+          calls: callsOf(a),
+          watches: a.steps.flatMap(heardBy),
+        }
+      : running.get(x);
+  /** What it writes and in which collection, and whether one of its steps may put a file there. */
+  const ownWrites = once((x: string): Wrote[] => {
+    const steps = one(x)?.steps ?? [];
+    return abilities({ ...a, steps: [...steps] }, collections).flatMap((l) => {
+      if (l.action === "read") return [];
+      const files = filesOf(store, l.collection);
+      const file = steps.some((s) => l.steps.includes(s.id) && writesFile(s, files));
+      return [
+        { collection: l.collection, as: HEARD_AS[l.action], file: l.action !== "remove" && file },
+      ];
+    });
+  });
+  const writesOf = (x: string) => {
+    const through = new Set([x]);
+    for (const y of through) for (const c of one(y)?.calls ?? []) through.add(c);
+    return [...through].flatMap(ownWrites);
+  };
+  const startsOf = once((x: string) => {
+    const wrote = writesOf(x);
+    return [id, ...running.keys()].flatMap((to, i) => {
+      const v = i > 0 && to === id ? undefined : one(to);
+      const heard = (w: Watch) =>
+        wrote.some(
+          (y) =>
+            y.collection === w.collection &&
+            (w.type === UPLOAD_TYPE ? y.file : w.on.includes(y.as)),
+        );
+      return v?.on ? v.watches.filter(heard).map((w) => ({ to, name: v.name, w })) : [];
+    });
+  });
+  /** Whether what `x` starts comes back to this one, within the links a chain may have. */
+  const comesBack = (x: string, links: number): boolean =>
+    links > 0 && startsOf(x).some((y) => y.to === id || comesBack(y.to, links - 1));
+  const out = new Map<string, StartedByWriting>();
+  for (const { to, name, w } of startsOf(id)) {
+    const { collection } = w;
+    const back = to === id || comesBack(to, CHANGE_LIMITS.links - 1);
+    out.set(`${to} ${collection}`, {
+      collection,
+      name: to === id ? null : name,
+      ...(back ? { back: true as const } : {}),
+    });
+  }
+  return [...out.values()];
+}
+/** `f`, worked out once for each id. */
+const once = <T>(f: (id: string) => T) => {
+  const had = new Map<string, T>();
+  return (id: string): T => {
+    if (!had.has(id)) had.set(id, f(id));
+    return had.get(id) as T;
+  };
+};
+type Wrote = { collection: string; as: (typeof HEARD_AS)[keyof typeof HEARD_AS]; file: boolean };
+const heardBy = (s: Step) => watchOf(s) ?? [];
+/** The keys of a collection's fields of files. */
+const filesOf = (store: UserStore, collection: string): ReadonlySet<string> =>
+  new Set(
+    typeOfKey(store, collection)?.fields.flatMap((f) =>
+      f.type === "file" && !f.archived ? [f.key] : [],
+    ),
+  );
+/** Whether a step may put a file in one of these fields: one that lists its fields, only if it names one. */
+const writesFile = (s: Step, files: ReadonlySet<string>): boolean => {
+  const { fields } = s.params;
+  return Array.isArray(fields)
+    ? fields.some((f) => files.has(String((f as { field?: unknown } | null)?.field)))
+    : files.size > 0;
+};
 
 /** The document a publish or its screen is about: the draft, or with `version` that version's document. */
 function subjectOf(
@@ -279,6 +395,7 @@ export function publishView(
     looks: checks.looks,
     abilities: abilities(a, { collectionNamed: collectionNamed(store), outside }),
     outside: [...outside].sort(),
+    starts: startedByWriting(store, id, a),
   };
 }
 
@@ -460,6 +577,12 @@ export async function runPublished(
   }
   if (call && callTrigger(automation)?.id !== request.trigger)
     return { refused: "invalid", problems: [] };
+  // A change of a row started it (AU-113, AU-117): that row, as it is now that its turn has come.
+  const change = changeStartOf(store.journal.automationRun(run));
+  const heard = automation.steps.find((s) => s.id === request.trigger);
+  const changed = change && heard ? changedRow(store, heard, change, hand.zone) : null;
+  if (change && !changed) return { refused: "no-row" };
+  if (isChangeType(heard?.type) && !changed) return { refused: "invalid", problems: [] };
   // The assistant started it (AU-142): the same, by the trigger that lets it. One he repeats himself (no turn) is his.
   const turn = turnStartOf(store.journal.automationRun(run));
   if (turn?.run && assistantTrigger(automation)?.id !== request.trigger)
@@ -478,14 +601,13 @@ export async function runPublished(
         // made it.
         fields: start
           ? start.row
-          : chat
-            ? chat.fields
-            : {
-                json: request.fields,
-                label: given?.label ?? button?.label ?? startLabel(startedBy, hand),
-                ...(button?.fields ? { fields: passedNow(store, button) } : {}),
-                ...(given ? { fields: given.fields, path: given.path } : {}),
-              },
+          : (changed ??
+            chat?.fields ?? {
+              json: request.fields,
+              label: given?.label ?? button?.label ?? startLabel(startedBy, hand),
+              ...(button?.fields ? { fields: passedNow(store, button) } : {}),
+              ...(given ? { fields: given.fields, path: given.path } : {}),
+            }),
         test: false,
         startedBy,
       },
@@ -505,7 +627,7 @@ const inChat = (a: Automation, call: CallStart | null) => (call?.chat ? lowerYes
 
 /** Whose the trigger's row is when nothing else says: the code's at its hour or for a failure, else his hand's. */
 const startLabel = (startedBy: StartedBy, hand: Hand): Label =>
-  startedBy === "schedule" || startedBy === "failure"
+  startedBy === "schedule" || startedBy === "failure" || isChangeType(startedBy)
     ? codeLabel(startedBy)
     : handLabel(hand.device);
 

@@ -10,6 +10,7 @@ import {
   CALL_TYPE,
   CATALOGUE,
   type Category,
+  CHANGE_TYPE,
   CODE_TYPE,
   FAILURE_TYPE,
   PAGE_ACTS,
@@ -23,6 +24,7 @@ import {
   type StepTypeSpec,
   specOf,
   templateTypes,
+  UPLOAD_TYPE,
   WAIT_TYPE,
 } from "@boni/automations";
 import type { PageLinks } from "../core/pageLinks.ts";
@@ -105,7 +107,8 @@ export function panelList(
  * «Código» under «Transformar» (AU-30), the «Agente» (AU-50) and the four that read a text (AU-57) under «Usar IA»,
  * the three that talk to the owner under
  * «Preguntar o avisar» (AU-69), the ones that work with a page (AU-134, AU-139), the four of calls.ts under «Decidir el
- * camino» (AU-112, AU-119) and the trigger «Falla una automatización» (AU-118).
+ * camino» (AU-112, AU-119) and the triggers «Falla una automatización» (AU-118), «Cuando cambia una colección» (AU-113)
+ * and «Al subir un archivo» (AU-117).
  */
 export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   CODE_TYPE,
@@ -117,6 +120,8 @@ export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   BATCH_TYPE,
   CALL_TYPE,
   RETURN_TYPE,
+  CHANGE_TYPE,
+  UPLOAD_TYPE,
   FAILURE_TYPE,
 ].map((type) => specOf(type) as StepTypeSpec);
 
@@ -142,6 +147,7 @@ export const missingTypes = (links: PageLinks | null): readonly string[] => [
         : !links?.events,
   ),
   ...(links?.callable ? [] : CALLS),
+  ...(links?.knows.includes("changes") ? [] : [CHANGE_TYPE, UPLOAD_TYPE]),
 ];
 
 /** Everything the panel lists, in its order: what the arrows go through and the search looks in. */

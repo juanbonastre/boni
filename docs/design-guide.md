@@ -911,6 +911,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (each minute, and as the run ends in the desktop app). One that ends with nothing to show says «Hecho.», muted: a turn is
   never empty. Why one was not run is a sentence that says what to do («marca «El asistente» en «La pueden iniciar»…»),
   never a code. In «Ejecuciones» its third line says «La ejecutó el asistente».
+- **Automations that a change starts** (task 88, F18, AU-113, AU-117, D-90; `components/AutomationStepView.tsx`,
+  `components/AutomationTest.tsx`). The trigger asks for its collection first, then when, and its conditions are the
+  table's filter («Solo estas filas») with fixed values only. What a field held before is dragged as «Importe (antes)»,
+  below the fields of now. ENTRADA has «Fila», a plain select of the collection's rows by their title, to try it with
+  one; with none chosen, the latest that would count. «Publicar» says in one muted line each automation that what this
+  one writes can start, and says it when it comes back to this one; it warns and never refuses. A run says what happened
+  on its third line («Fila nueva en Compras») and its bar has «Ver la fila»; rows left out by a flood are one line that
+  says how many, never one each.
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
   «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con

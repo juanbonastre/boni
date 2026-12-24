@@ -127,6 +127,7 @@ import {
   paramValue,
   TIME_OF_DAY,
 } from "./catalogue.ts";
+import { CHANGE_TYPE, isChangeType, UPLOAD_TYPE } from "./changes.ts";
 import { CHAT_ROW, chatRunOf, memoryOf, remembered } from "./chat.ts";
 import {
   AGENT_TYPE,
@@ -441,14 +442,23 @@ export interface Execution {
 
 /**
  * What `$run.startedBy` says (AU-195): by hand, a «Programada» at its hour, another automation that calls it (AU-112), or
- * the failure of another (AU-118).
+ * the failure of another (AU-118), a change in a collection (AU-113) or a file uploaded to one (AU-117).
  */
-export const STARTED_BY = ["user", "schedule", "automation", "failure"] as const;
+export const STARTED_BY = [
+  "user",
+  "schedule",
+  "automation",
+  "failure",
+  CHANGE_TYPE,
+  UPLOAD_TYPE,
+] as const;
 export type StartedBy = (typeof STARTED_BY)[number];
 
 /** What a test of a trigger says it was started by: what would start it, not the hand that tests it (AU-195). */
 export const startedInTest = (trigger: string | undefined): StartedBy =>
-  trigger === "schedule" ? "schedule" : trigger === FAILURE_TYPE ? "failure" : "user";
+  trigger === FAILURE_TYPE
+    ? "failure"
+    : (([CHANGE_TYPE, UPLOAD_TYPE, "schedule"] as const).find((x) => x === trigger) ?? "user");
 
 /** How a run started, missing taken as not a hand (`RunInput.startedBy`). */
 export const startedByOf = (input: Pick<RunInput, "startedBy">): StartedBy =>
@@ -468,9 +478,10 @@ export interface RunInput {
    * The row the trigger gives: for «Disparado por el usuario», the «Campos que pide» with what it was started with
    * and the label of who gave them (AU-110). A field the trigger declares and this lacks is null; one it does not
    * declare is refused before anything runs. The engine sets its `parent`. `path`: what decided, in the automation that
-   * calls this one, that it is called (AU-112); absent, nothing did.
+   * calls this one, that it is called (AU-112), or that the change of a row starts it (AU-113); absent, nothing did.
+   * `origin`: the saved row a change gives.
    */
-  fields: Pick<Row, "json" | "label" | "fields"> & { path?: Label | null };
+  fields: Pick<Row, "json" | "label" | "fields" | "origin"> & { path?: Label | null };
   /** Runs everything and writes nothing (`PolicyCall.test`). */
   test: boolean;
   /**
@@ -722,6 +733,7 @@ export class CannotRun extends Error {
 /** The trigger's row (AU-110): every field it asks for, null where none was given; another field is refused. */
 function triggerRow(step: Step, given: RunInput["fields"]): Row {
   if (isBoniTrigger(step.type)) return boniTriggerRow(step, given);
+  if (isChangeType(step.type)) return changedRow(given);
   const types = new Map<string, string>();
   // A «Programada» gives the hour that was due (AU-114); «Disparado por el usuario», the fields it asks for.
   if (step.type === "schedule") types.set("date", "datetime");
@@ -753,6 +765,19 @@ function triggerRow(step: Step, given: RunInput["fields"]): Row {
     parent: null,
   };
 }
+
+/**
+ * The row a change started it with (AU-113, AU-117): the saved one whole, as the server read it, and which it is, so a
+ * step after it changes that row (AU-04). Nobody types one: only the server starts these.
+ */
+const changedRow = (given: RunInput["fields"]): Row => ({
+  json: { ...given.json },
+  label: given.label,
+  ...(given.fields ? { fields: { ...given.fields } } : {}),
+  ...(given.origin ? { origin: given.origin } : {}),
+  path: given.path ?? null,
+  parent: null,
+});
 
 /**
  * The row a Boni trigger gives (AU-220, AU-137): what Boni's code started it with, whose keys are Boni's code's to

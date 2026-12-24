@@ -199,8 +199,8 @@ pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacer
 - **DT-18** (D3, hecho) · «Los cambios desde N» es una sola lista, el registro de operaciones por su número, filtrada
   por lo que puede leer quien la pide. De ella leen las apps (el aviso de cambios), el calendario y los asistentes
   conectados (`recent_changes` con `since`). El índice de búsqueda no la necesita: se escribe en la misma transacción
-  que el registro. Los disparadores («Cuando cambia una colección», AU-113) y la copia del dispositivo (DT-34) la leen
-  cuando se construyan, en F18 y en D7.
+  que el registro. Los disparadores («Cuando cambia una colección», AU-113) la leen desde la F18
+  (`packages/store/src/changes.ts`), y la copia del dispositivo (DT-34), cuando se construya, en D7.
 - **DT-34** (D7, pendiente) · Un dispositivo guarda una copia de las colecciones que se elijan, pide «los cambios
   desde N» y manda sus escrituras pendientes con el número que vio; lo que contesta el servidor manda, y lo pendiente
   se rehace encima. La cola de capturas de hoy es su primera forma. Observaciones y ficheros no van por ahí: se piden
@@ -625,7 +625,7 @@ que otro siguió escribiendo (tarea 264). Lo que cambió antes en esa colección
   de conversaciones, con las listas del sistema.
 
 **Lo que falta**: de las lecturas largas (DT-36, tarea 174), las que se quedan en el hilo del servidor porque lo paran
-poco; el disparador que lee la lista, en la 88.
+poco.
 
 ## 7. Lo que se queda como está, y por qué
 

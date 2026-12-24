@@ -218,6 +218,10 @@ export function storeCollections(
     changes: Parameters<Collections["applyAll"]>[0],
     then?: () => void,
   ): ReturnType<Collections["applyAll"]>;
+  /** A record already read, as the row a search would give, in the trash or not; undefined out of an automation's reach. */
+  rowOf(e: StoredEntity): StoredRow | undefined;
+  /** Whether each record of a collection meets these conditions, as a search would say (AU-113). */
+  meets(collection: string, where: readonly FilterItem[]): (e: StoredEntity) => boolean;
 } {
   // One object per distinct label, for every row this gives (AU-162: shared, never changed in place).
   const interned = new Map<string, Label>();
@@ -257,8 +261,8 @@ export function storeCollections(
     };
   };
 
-  /** The records that match the conditions (field keys turned into the store's ids), not yet in rows. */
-  const matching = (t: TypeDef, where: readonly FilterItem[]): StoredEntity[] => {
+  /** Whether a record matches the conditions (field keys turned into the store's ids). */
+  const matches = (t: TypeDef, where: readonly FilterItem[]): ((e: StoredEntity) => boolean) => {
     const idOf = new Map(live(t).map((f) => [f.key, f.id]));
     const typeOf = new Map(live(t).map((f) => [f.id, f.type as string]));
     // A condition on a key the collection lacks stays as it is: no id has it, so the views' code leaves it out.
@@ -276,14 +280,15 @@ export function storeCollections(
       month: "2-digit",
       day: "2-digit",
     }).format(Date.now());
-    // The values alone: a row is its fields, never its text, which is not read (task 173, A-49: a search of the mail
-    // read every mail's text and held the owner's server 27.5 s).
-    return store
-      .list(t.id, { body: false })
-      .filter((e) =>
-        matchesFilters(e.entity.values, (f) => typeOf.get(f), byIds, { today, zone: who.zone }),
-      );
+    return (e) =>
+      matchesFilters(e.entity.values, (f) => typeOf.get(f), byIds, { today, zone: who.zone });
   };
+  /**
+   * The records that match the conditions, not yet in rows. The values alone: a row is its fields, never its text, which
+   * is not read (task 173, A-49: a search of the mail read every mail's text and held the owner's server 27.5 s).
+   */
+  const matching = (t: TypeDef, where: readonly FilterItem[]): StoredEntity[] =>
+    store.list(t.id, { body: false }).filter(matches(t, where));
 
   /** «Incluir relacionadas»: each relation holds the row it points to (a list of rows, for one to many). */
   const withRelated = (
@@ -392,6 +397,14 @@ export function storeCollections(
   };
 
   return {
+    rowOf(e) {
+      const t = store.schema().types[e.entity.type];
+      return t && typeByKey(t.key) === t ? rowOf(t, e) : undefined;
+    },
+    meets(collection, where) {
+      const t = typeByKey(collection);
+      return t ? matches(t, where) : () => false;
+    },
     shape(key) {
       const t = typeByKey(key);
       if (!t) return undefined;

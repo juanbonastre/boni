@@ -37,8 +37,9 @@ export const TAKE_OTHER = "records.take_other";
 /** Who wrote the value that did not stay, as the store names who changed something (`actorsSince`). */
 export interface ClashView {
   who: string;
-  /** An automation's name as the version that ran says it. */
+  /** An automation's name as the version that ran says it, and its run. */
   name?: string;
+  run?: string;
   /** What each field holds, painted as the proposal's own rows. */
   kept: ConfirmView["rows"];
 }
@@ -66,6 +67,17 @@ export function takenTitle(p: { tool: string; view: unknown }): string | null {
   const rows = (p.view as { rows?: { arg: string; detail?: unknown }[] } | null)?.rows;
   const title = rows?.find((r) => r.arg === "id")?.detail;
   return typeof title === "string" ? title : "";
+}
+
+/**
+ * The automation's run whose value the acceptance `run` put in place, or null for any other run: the value goes on being
+ * that automation's, so it does not start it again (AU-113, `chainOfRun`).
+ */
+export function takenFrom(store: UserStore, run: string): string | null {
+  const id = store.journal.run(run)?.proposal;
+  const p = id ? store.journal.proposal(id) : null;
+  if (p?.tool !== TAKE_OTHER) return null;
+  return (p.view as { clash?: ClashView } | null)?.clash?.run ?? null;
 }
 
 const told = new WeakMap<UserStore, () => void>();
@@ -201,6 +213,7 @@ export function offerClashes(
     const clash: ClashView = {
       who,
       ...(name ? { name } : {}),
+      ...(ran && store.journal.automationRun(ran) ? { run: ran } : {}),
       kept: confirmView(
         TAKE_DEF,
         { type: values.type, values: rec(stays, code) },

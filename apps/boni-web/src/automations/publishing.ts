@@ -25,6 +25,7 @@ import {
   WRITE_ACTIONS,
 } from "@boni/automations";
 import type { T } from "../i18n.ts";
+import type { PublishView } from "./client.ts";
 import { comparable } from "./functions.ts";
 import { type EditorState, failedAt } from "./state.ts";
 import { amountOf, type SaidNames, said } from "./words.ts";
@@ -198,6 +199,16 @@ export function abilityLine(
   if (a.outside) parts.push(t("auto.can.outside"));
   return parts.join(" · ");
 }
+
+/** What its writes start (AU-113): another automation, one that comes back to this one, or itself, which none does. */
+export const startsLine = (
+  t: T,
+  { name, back }: PublishView["starts"][number],
+  collection: string,
+): string =>
+  name === null
+    ? t("auto.pub.starts.self", { collection })
+    : t(back ? "auto.pub.starts.back" : "auto.pub.starts", { collection, name });
 
 /** The «Como mucho» of a write ability over its steps (AU-196): their sum, or undefined if one of them has none. */
 function mostOf(draft: Automation, a: Ability): number | undefined {
