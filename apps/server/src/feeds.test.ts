@@ -9,7 +9,7 @@ import { Feeds, makeFetcher } from "./feeds.ts";
 import { noticesOfAccount, renewCalendars } from "./reminders.ts";
 
 /**
- * External calendars that fail, answer something else, take long or change (task 278, D-95), from a service of its own
+ * External calendars that fail, answer something else, take long or change (task 278, D-96), from a service of its own
  * on this computer: the server's copy and the reminders a phone gets of it. Everything is invented.
  */
 const HOUR = 3_600_000;
@@ -75,7 +75,7 @@ const reminders = async (feeds: Feeds, user: number, externals: External[], wait
     )
   ).map((n) => `${n.title} ${(n.at - soon) / 60_000}`);
 
-describe("an external calendar that does not answer well (task 278, D-95)", () => {
+describe("an external calendar that does not answer well (task 278, D-96)", () => {
   it("a page instead of the calendar, a cut one or a failure leave the copy there was, and its reminders", async () => {
     const c = cal("campus");
     const feeds = new Feeds(fetcher);
@@ -163,7 +163,7 @@ describe("an external calendar that does not answer well (task 278, D-95)", () =
   });
 });
 
-describe("an external calendar that changes with no app open (task 278, D-95)", () => {
+describe("an external calendar that changes with no app open (task 278, D-96)", () => {
   it("is asked for again for the phones, which are told only of a real change", async () => {
     const c = cal("equipo");
     says("/equipo", ical(event(soon)));

@@ -2513,7 +2513,10 @@ export const useApp = create<AppState>((set, get) => {
       const tried = get().source === "sample" && get().past.length > 0;
       // Nor do its undo steps reach the next account.
       const was = get().settings.server;
-      if (was && serverKey(was) !== serverKey(next)) set({ past: [], future: [] });
+      if (was && serverKey(was) !== serverKey(next)) {
+        set({ past: [], future: [] });
+        void notesBridge()?.signedOut?.(was.url);
+      }
       getHost().storage.set(SERVER_TOKEN_KEY, token);
       stopFollowing();
       get().setSettings({ server: next });
@@ -2554,6 +2557,7 @@ export const useApp = create<AppState>((set, get) => {
       set({ source: "sample" });
       get().resetData();
       if (lost) get().showToast("account.unsent");
+      if (cfg) void notesBridge()?.signedOut?.(cfg.url);
       // Its session on the server ends last: nothing here waits for it.
       if (cfg && token) await atMost(LOGOUT_WAIT_MS, new Remote(cfg.url, token).logout());
     },

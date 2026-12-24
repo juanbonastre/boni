@@ -38,5 +38,6 @@ contextBridge.exposeInMainWorld("boniNotes", {
   openNote: (path, opts) =>
     ipcRenderer.invoke("notes:open-note", path, opts?.peek === true, opts?.server),
   openProposal: (id, server) => ipcRenderer.invoke("notes:open-proposal", id, server),
+  signedOut: (server) => ipcRenderer.invoke("notes:signed-out", server),
   noteApp: "boni",
 });

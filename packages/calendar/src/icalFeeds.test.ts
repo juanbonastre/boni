@@ -4,7 +4,7 @@ import type { CalEvent } from "./model.ts";
 import { expandAll } from "./recurrence.ts";
 import { daysFromCivil, toLocal } from "./time.ts";
 
-/** Feeds as other services write them (task 278, D-94): no event missing, repeated or at the wrong hour. Invented. */
+/** Feeds as other services write them (task 278, D-95): no event missing, repeated or at the wrong hour. Invented. */
 const TZ = "Europe/Madrid";
 const day = daysFromCivil;
 const vevent = (...lines: string[]) => ["BEGIN:VEVENT", ...lines, "END:VEVENT"];
@@ -27,7 +27,7 @@ const seen = (events: readonly CalEvent[], from: number, to: number) =>
     });
 const OCTOBER = [day(2026, 10, 1), day(2026, 10, 31)] as const;
 
-describe("the zone a feed's hours are in (task 278, D-94)", () => {
+describe("the zone a feed's hours are in (task 278, D-95)", () => {
   const hour = (tzid: string, ...zone: string[]) =>
     seen(
       read(
@@ -138,7 +138,7 @@ describe("the zone a feed's hours are in (task 278, D-94)", () => {
   });
 });
 
-describe("an identifier said more than once (task 278, D-94)", () => {
+describe("an identifier said more than once (task 278, D-95)", () => {
   const one = (start: string, ...more: string[]) =>
     vevent(`DTSTART;TZID=${TZ}:${start}`, "UID:a@example.com", "SUMMARY:Tutoría", ...more);
 
@@ -197,7 +197,7 @@ describe("an identifier said more than once (task 278, D-94)", () => {
   });
 });
 
-describe("a changed day of a series (task 278, D-94)", () => {
+describe("a changed day of a series (task 278, D-95)", () => {
   it("is the series' own day, whatever zone the change is written in", () => {
     // Every day at half past midnight in Madrid; one moved to New York's evening, its day said in New York's clock.
     const { events } = read(

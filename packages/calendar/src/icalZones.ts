@@ -1,7 +1,7 @@
 /**
  * What clock a name of a feed is (`TZID`): an IANA zone's, Outlook's and Exchange's own («Romance Standard Time»), one
  * with a prefix, or one the feed describes itself (`VTIMEZONE`). Read as the calendar's own, a name not known put an
- * event hours away from its time (task 278, D-94).
+ * event hours away from its time (task 278, D-95).
  */
 import { daysFromCivil, MS_DAY, MS_HOUR, tzOffsetMs } from "./time.ts";
 

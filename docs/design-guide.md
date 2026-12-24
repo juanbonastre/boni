@@ -1400,7 +1400,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Boni", in the right-button menu and the detail, opens the note in Boni's main window instead). In Boni Calendar it is always the calendar's own window (I-48) with Boni's note page, from
   Boni's address (Settings → Escritorio) or, with none, from the calendar's own server. It asks once for the user and
   password (no address field: it is the page's own) and hides at once on a click in the calendar, and with it; it sits
-  above the calendar's window only, never over other apps. A page that does not load is said («No se pudo abrir la nota»). A single click waits 300 ms before the event's detail where a double click
+  above the calendar's window only, never over other apps. A page that does not load is said («No se pudo abrir la nota»). Signed out of the calendar's server, or
+  with another account in it, the peek asks for its user and password again (A-61). A single click waits 300 ms before the event's detail where a double click
   opens the peek, so a double click never flashes the detail. It shows in a small frameless
   window, centred where the pointer is: a thin head (its collection, "Abrir en Boni" to take it to the main window,
   ×) that moves the window, and the row as a page below. Esc, × or a click in Boni Calendar put it away (it stays,

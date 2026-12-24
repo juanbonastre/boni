@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type ElectronApplication, _electron as electron, expect, test } from "@playwright/test";
 
 /**
- * Reminders of Boni Calendar's desktop app across closing it (task 278, D-96): what came due with the app closed shows
+ * Reminders of Boni Calendar's desktop app across closing it (task 278, D-97): what came due with the app closed shows
  * when it opens, once, and what it showed is never shown again. The rules alone are `reminders.test.cjs`'s; this is
  * the real app, with a stand-in for the system's notifications.
  */

@@ -69,7 +69,7 @@ const hash = (text: string) => createHash("sha256").update(text).digest("base64u
 /**
  * The last good copy of each account's calendars, downloaded again when older than a few minutes. A download that
  * fails, or brings no calendar, leaves the copy there was: its events and their reminders are still the best known
- * (task 278, D-95). With `dir` each copy is kept on disk too, so a restart does not lose it.
+ * (task 278, D-96). With `dir` each copy is kept on disk too, so a restart does not lose it.
  */
 export class Feeds {
   private copies = new Map<string, FeedCopy & { url: string }>();

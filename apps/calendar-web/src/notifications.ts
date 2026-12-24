@@ -27,7 +27,7 @@ export interface Notice {
   body: string;
   /**
    * Until when it is still worth showing late: the event's end (its first day's, when it lasts whole days). A host that
-   * was off or asleep at `at` shows it then, if it already had it; one it never had is past (task 278, D-96).
+   * was off or asleep at `at` shows it then, if it already had it; one it never had is past (task 278, D-97).
    */
   until: number;
 }

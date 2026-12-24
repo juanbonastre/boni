@@ -1497,7 +1497,7 @@ describe("a calendar invitation (task 45)", () => {
   });
 });
 
-describe("an invitation sent again or called off (task 278, D-97)", () => {
+describe("an invitation sent again or called off (task 278, D-98)", () => {
   /** An account with an agenda, its mailbox, and what waits in its Bandeja. */
   async function agenda(
     run: (a: {

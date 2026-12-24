@@ -384,6 +384,15 @@ function createUnsentWindows(dir, now = Date.now) {
       if (typeof done.sent === "string") going.set(done.path, done);
       else out(done);
     },
+    /**
+     * What `user` wrote that no window is sending: the shared list and what windows that have gone left, as text; "" for
+     * nothing. What is in the trash waits for «Restaurar», not for the server.
+     */
+    waiting(user) {
+      const all = [FILE, ...left()].flatMap((name) => read(name));
+      const its = all.filter((w) => !w.gone && (w.by === undefined || w.by === user));
+      return its.length ? JSON.stringify(its) : "";
+    },
     /** Before quitting, every window's answers, `ms` at most. */
     settle: (ms = QUIT_WAIT_MS) =>
       Promise.all([shared, ...open.values(), ...closing.values()].map((l) => l.settle(ms))),

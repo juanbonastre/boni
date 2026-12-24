@@ -154,7 +154,7 @@ describe("reminders in the vault", () => {
     expect(plain?.reminders).toBeUndefined();
   });
 
-  it("a record linked to an external event keeps that calendar's reminder when its own says none (task 278, D-96)", () => {
+  it("a record linked to an external event keeps that calendar's reminder when its own says none (task 278, D-97)", () => {
     const says = (text: string): ReminderDefaults => ({
       timed: parseReminders(text) ?? [],
       allDay: [],

@@ -744,7 +744,7 @@ describe("mail as an automation (§5.17)", () => {
     }
   });
 
-  it("«Plegar hilo» knows an invitation sent again under another title by its identifier (task 278, D-97)", async () => {
+  it("«Plegar hilo» knows an invitation sent again under another title by its identifier (task 278, D-98)", async () => {
     const s = mailStore();
     try {
       const invited = (uid: string, title: string) =>

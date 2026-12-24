@@ -119,7 +119,7 @@ export type DefaultsOf = (calendarId: string) => ReminderDefaults | undefined;
 
 /**
  * What its calendar says of an event of this kind. A record linked to an external event, in a calendar that says
- * nothing, keeps what the external calendar says: linking took its reminder away in silence (task 278, D-96).
+ * nothing, keeps what the external calendar says: linking took its reminder away in silence (task 278, D-97).
  */
 export function inheritedReminders(ev: CalEvent, defaultsOf: DefaultsOf): Reminder[] {
   const kind = ev.when.kind === "timed" ? "timed" : "allDay";

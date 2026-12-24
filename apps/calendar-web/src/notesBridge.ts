@@ -18,6 +18,11 @@ export interface NotesBridge {
    * accepted or rejected (plan b2). Only where Boni opens notes (`noteApp: "boni"`).
    */
   openProposal?(id: string, server?: string): Promise<NotesResult<null>>;
+  /**
+   * The account of `server` is out of the calendar: the small window, which has a session of its own there, is signed
+   * out too (task 280). None: a desktop app from before 0.8.37, and where there is no small window.
+   */
+  signedOut?(server: string): Promise<NotesResult<null>>;
   /** Where `openNote` opens a note; Obsidian when not said. */
   noteApp?: "boni" | "obsidian";
   /** Whether a note can open in a peek (a double click; the desktop): not on a phone, where it opens in Boni. */

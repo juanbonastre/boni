@@ -1,7 +1,8 @@
 // The reminders the page hands over (`notify:schedule`), each shown at its time by the computer's own clock, and never
 // twice: a timer as long as the wait stops while the computer sleeps, and what was only in memory went with the app
-// (task 278, D-96). So the clock is looked at every little while, and which ones it had and which it showed are kept in
-// a file (their ids and times, never their words).
+// (task 278, D-97). So the clock is looked at every little while, and which ones it had and which it showed are kept in
+// a file (a mark of each one and its time, nothing that says which event it is).
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 
 /** How often the clock is looked at while something waits (ms). */
@@ -14,6 +15,9 @@ const AHEAD = 60 * HOUR;
 const MAX = 500;
 /** One handed over this late for the first time still shows: the app was busy, or it is asked for at this minute. */
 const JUST = 60_000;
+
+/** A reminder as the file knows it: not its id, which names an event of the account. */
+const markOf = (id) => createHash("sha256").update(id).digest("hex").slice(0, 24);
 
 function load(file) {
   const read = (v) =>
@@ -67,10 +71,10 @@ function createReminders({
       waiting.delete(n.id);
       // Its event ended while the computer slept.
       if (t >= n.until) continue;
-      shown.set(n.id, n.at);
+      shown.set(markOf(n.id), n.at);
     }
     if (due.length) save();
-    for (const n of last.values()) if (shown.has(n.id)) show(n);
+    for (const n of last.values()) if (shown.has(markOf(n.id))) show(n);
     let next = LOOK_EVERY;
     for (const n of waiting.values()) next = Math.min(next, n.at - t);
     if (waiting.size) timer = later(run, Math.max(0, next));
@@ -84,11 +88,12 @@ function createReminders({
     for (const n of Array.isArray(list) ? list.slice(0, MAX) : []) {
       const at = Number(n?.at);
       const id = String(n?.id ?? "");
-      if (!id || shown.has(id) || !Number.isFinite(at) || at > t + AHEAD) continue;
+      const mark = markOf(id);
+      if (!id || shown.has(mark) || !Number.isFinite(at) || at > t + AHEAD) continue;
       // Late only when it was handed over in time: an event written after its reminder's hour asks for none.
-      if (at < t - JUST && !had.has(id)) continue;
-      if (!had.has(id)) {
-        had.set(id, at);
+      if (at < t - JUST && !had.has(mark)) continue;
+      if (!had.has(mark)) {
+        had.set(mark, at);
         more = true;
       }
       const until = Number(n.until);

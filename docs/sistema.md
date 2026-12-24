@@ -1263,13 +1263,16 @@ previa (`?peek=1`) y las pestañas del navegador, que ya escriben la misma nota 
   del navegador guarda lo suyo. Lo que deja una que se cierra lo recoge y lo envía la principal cuando está abierta, y no
   sale del disco hasta que ella lo tiene o lo tiene el servidor. Si las dos escribieron lo mismo, va cada texto por su
   turno, como lo habría enviado su ventana: nunca se juntan en el equipo. Lo que se escribe en una ventana se ve en las demás en un segundo o dos.
+  Con Boni solo en la bandeja no hay ventana que lo envíe: al haber servidor, la principal se carga sin enseñarse, lo
+  envía y se va (D-94, tarea 280). Si no consigue enviar lo mismo, vuelve a intentarlo cada hora, no cada minuto.
 - **Tamaño y sitio.** Se abre con el tamaño de la última que se cerró, en la pantalla donde está el puntero, y cada una un
   poco desplazada de la anterior. No vuelven a abrirse al iniciar Boni; tras actualizar las apps sí, porque la
   actualización las cerró, y con alguna abierta Boni no se reinicia solo: la principal lo dice y espera (cerrada la
   principal, espera a que se cierren).
 - **La vista previa de Boni Calendar** (I-48) es siempre una ventana de Boni Calendar: carga la página de la dirección
   puesta en sus ajustes y, si no hay ninguna, la del servidor que usa el propio calendario. Se va con él. «Abrir en
-  Boni» sigue abriendo la nota en la ventana principal de Boni.
+  Boni» sigue abriendo la nota en la ventana principal de Boni. Lo escrito en ella sin conexión se envía al volver el
+  servidor o al iniciar otra vez el calendario (D-94). Tiene su propia sesión, que se cierra con la del calendario (A-61).
 
 **Cuando falla**
 
@@ -1278,13 +1281,15 @@ previa (`?peek=1`) y las pestañas del navegador, que ya escriben la misma nota 
   haya en ella algo que no está guardado en ningún otro sitio, y lo dice.
 - **Errores**: sin conexión, cada ventana guarda lo suyo y lo envía al volver. Una página que aún no se ha creado en el
   servidor no se abre aparte, y se dice. Una conversación pedida desde una ventana propia que falla se queda en ella, con
-  «Reintentar». Si la vista previa del calendario no carga (sin servidor, sin respuesta en 12 s), se dice «No se pudo abrir
+  «Reintentar». Una ventana cuya página se cae se carga otra vez sola, y una conexión que se corta sin decirlo (el equipo
+  suspendido, otra red) se da por cortada a los 70 s (I-49). Si la vista previa del calendario no carga (sin servidor, sin respuesta en 12 s), se dice «No se pudo abrir
   la nota» y el siguiente doble clic lo intenta de nuevo.
 - **Conflicto**: la misma página o nota escrita en dos ventanas se junta como entre dos pestañas (D-76): quedan los dos
   textos, también con las ventanas ya cerradas. Un mismo valor cambiado en las dos es un cambio hecho en otro sitio, y se dice; si ninguno de los dos se
   guardó, se pregunta por cada uno, nunca solo por el último.
 - **Vacío**: una página o una colección que ya no está se dice en su ventana como en la principal. Al cerrar la sesión, o al entrar otra cuenta, las
-  ventanas propias se cierran, y lo que esperaba en ellas espera a esa cuenta.
+  ventanas propias se cierran, y lo que esperaba en ellas espera a esa cuenta. Se van también la vista previa, los
+  widgets, los avisos y las copias de los adjuntos abiertos (A-61).
 - **Móvil**: no aplica: el teléfono y el navegador no tienen ventanas de Boni, y allí no sale ni el botón ni la fila del menú.
 
 ## 5. ¿Se puede hacer bien, y que aguante?

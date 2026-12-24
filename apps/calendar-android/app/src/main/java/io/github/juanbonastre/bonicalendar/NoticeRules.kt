@@ -7,7 +7,7 @@ object NoticeRules {
 
     /**
      * Whether a notice is set as an alarm: one still to come; or one whose time passed while the phone was off or
-     * dozing, if the phone already had it and its event has not ended (task 278, D-96). One it never had is past: an
+     * dozing, if the phone already had it and its event has not ended (task 278, D-97). One it never had is past: an
      * event written after its reminder's hour asks for none (a minute late it still shows: the list takes a while to come).
      */
     fun arms(at: Long, until: Long, now: Long, had: Boolean, shown: Boolean): Boolean =

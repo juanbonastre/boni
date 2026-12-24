@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The reminders of a phone that was off, dozing or without a connection (task 278, D-96). */
+/** The reminders of a phone that was off, dozing or without a connection (task 278, D-97). */
 class NoticeRulesTest {
     private val minute = 60_000L
     private val at = 1_000 * minute

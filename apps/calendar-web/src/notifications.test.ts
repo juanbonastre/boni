@@ -54,7 +54,7 @@ describe("noticesFor", () => {
     ]);
   });
 
-  it("hands over what a host that was off did not show, while its event has not ended (task 278, D-96)", () => {
+  it("hands over what a host that was off did not show, while its event has not ended (task 278, D-97)", () => {
     setLocale("es");
     const list = noticesFor(
       [

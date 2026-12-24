@@ -58,7 +58,7 @@ export async function noticesOfAccount(
     return defaults.has(ext.id) || linkedTo.has(ext.id);
   });
   // The device's list is replaced by this one: a calendar that does not answer now keeps the reminders of its last
-  // copy, and all are asked at once, so that slow ones do not make the device give up (task 278, D-95).
+  // copy, and all are asked at once, so that slow ones do not make the device give up (task 278, D-96).
   const copies = await Promise.all(
     reminding.map((ext) => feeds.latest(userId, ext.id, ext.url, opts.waitMs)),
   );
