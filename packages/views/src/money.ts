@@ -1,4 +1,5 @@
 import { fold, type Profile } from "./chart.ts";
+import { currencyCode, EURO } from "./currency.ts";
 import type { Day } from "./dates.ts";
 import { pySum } from "./pyround.ts";
 
@@ -73,7 +74,6 @@ export interface MoneyRec {
   ids: Record<string, string[]>;
 }
 
-const EUROS = new Set(["", "eur", "euro", "euros", "\u20ac"]);
 const NOT_SPENDING = ["ingreso/", "inversion", "transferencia/"];
 const FORGIVEN = new Set(["perdonada", "invitacion"]);
 
@@ -114,7 +114,7 @@ const rec = (m: Movement, spending: number, income: number, counted: boolean): M
   income,
   counted,
   amount: m.amount,
-  foreign: !EUROS.has(fold(m.currency ?? "")),
+  foreign: currencyCode(m.currency) !== EURO,
   category: m.category,
   account: m.account ?? "",
   merchant: m.merchant ?? "",

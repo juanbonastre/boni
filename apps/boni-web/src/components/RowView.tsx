@@ -268,7 +268,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                             <RowChip
                               type={type}
                               field={f}
-                              value={row.values[f.id]}
+                              values={row.values}
                               text={text}
                               lang={locale.slice(0, 2)}
                             />

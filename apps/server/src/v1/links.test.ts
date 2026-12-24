@@ -461,6 +461,70 @@ describe("D-86 · what the money counts does not change with a name or a deletio
     expect(of()?.values.category).toBe("ocio/cine");
   });
 
+  it("a chart of a group follows it once every category of it is called by its new name (task 277)", () => {
+    const meta = { actor: "user" as const, device: "prueba" };
+    const spend = (name: string, amount: number) => {
+      const id = createByName(
+        store,
+        "t_categoria",
+        { title: name, values: { nombre: name } },
+        "prueba",
+      );
+      createByName(
+        store,
+        "t_movimiento",
+        { title: name, values: { date: "2026-10-09", amount: -amount, category: id } },
+        "prueba",
+      );
+      return id;
+    };
+    const rename = (id: string, name: string) =>
+      store.update(id, { f_nombre: { value: name, label: LABEL } }, meta);
+    const base = v1.store.charts(CALLER.account)[0] as object;
+    const chart = (op: string, value: string) =>
+      v1.createChart(CALLER, {
+        ...base,
+        id: "",
+        kind: "number",
+        x: null,
+        split: null,
+        measure: "spending",
+        period: { kind: "this_month" },
+        filters: [{ field: "category", op, values: [value] }],
+      } as never).id;
+    const [cafe, cena, old] = [
+      spend("comida/cafe", 1),
+      spend("comida/cena", 20),
+      spend("comida/vieja", 300),
+    ];
+    const [of, not] = [chart("prefix", "comida"), chart("not_prefix", "comida")];
+    const said = (id: string) => {
+      v1.followCategories(CALLER);
+      return [
+        v1.store.charts(CALLER.account).find((s) => s.id === id)?.filters?.[0]?.values,
+        v1.chartData(CALLER, id, null).total,
+      ];
+    };
+    store.remove(old, meta);
+    expect(said(of)).toEqual([["comida"], 321]);
+    // Half of it renamed: it is still the group it was.
+    rename(cafe, "alimentación/cafe");
+    expect(said(of)).toEqual([["comida"], 320]);
+    rename(cena, "alimentación/cenas fuera");
+    // The one in the trash is still called by the old name, and its movements count as they did (D-86).
+    expect(said(of)).toEqual([["alimentación", "comida"], 321]);
+    expect(said(not)).toEqual([["alimentación", "comida"], 357.5]);
+    rename(cafe, "comida/cafe");
+    rename(cena, "comida/cena");
+    expect(said(of)).toEqual([["comida"], 321]);
+    // Its categories gone to two groups: neither is the one it was.
+    store.restore(old, meta);
+    rename(old, "varios/vieja");
+    rename(cafe, "varios/cafe");
+    rename(cena, "ocio/cena");
+    expect(said(of)[0]).toEqual(["comida"]);
+  });
+
   it("a category deleted or taken into a group: what names it follows its own rename, never another's", () => {
     const meta = { actor: "user" as const, device: "prueba" };
     const old = ids.get("registros/finanzas/categorias/ocio.md") as string;

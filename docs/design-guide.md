@@ -831,7 +831,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   has no place for these, says how many they are after its period («Desde siempre · 3 sin fecha»). A period is written
   one way everywhere, the whole of it, as it is counted: «diciembre 2026», «2026», «22 nov 2026 - 21 dic 2026»; only
   beside what it is compared with does it add « - hasta hoy», since there both stop at the same day; and the money's charts,
-  when some movement of it is in another currency, « - sin contar 2 en otra moneda» (task 257). A number is always
+  when some movement of it is in another currency, « - sin contar 2 en otra moneda» (task 257); a page's
+  number or chart is in the currency most of its rows are in, and says the same of the rest (task 277). A number is always
   read whole: in a narrow column it is written smaller, never cut, and a bar list puts each label over its bar (task
   223). «Fecha que cuenta»
   shows the field in use, never «—» when there is one. A page computes 50 of them: the ones after say «Máximo 50
@@ -1044,7 +1045,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   chip (the order's says its columns; a filter's says itself, «Estado es Leído»). Ordenar shows it with
   the order's chip open: each column it sorts by, in the order they count, with Ascendente or Descendente and its
   cross, and «Ordenar también por» for one more, which breaks the ties of those before (task 219); a list sorts by its
-  values' own order; Filtro with «+ Filtro» open (the
+  values' own order. While its rows are being used they stay where they were seen, so one edited in a column of the order
+  does not leave from under the next click: they are put in order on pressing anywhere else (its head and its bar
+  too; task 277). Filtro with «+ Filtro» open (the
   properties): a property chosen adds its rule and opens its chip for the condition and the value; a rule without
   its value yet filters nothing. Under the properties, after a line, **«Filtro avanzado»** (Notion's «Add advanced
   filter»; task 75): a filter of several rules in one chip, «2 reglas» (its rules in words on hover and for a screen
@@ -1494,7 +1497,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   highest; `core/chartLabels.ts`, task 223), what is negative drawn from the zero line down (to the left in horizontal
   bars, with its value at the line's right; stacked under it in a stack, whose value is all it adds up to; task 245), a band behind
   the column under the pointer (no dimming of the rest), a 1.75 px line with a soft gradient under it, a thin donut
-  ring with the total big in its centre. Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
+  ring with the total big in its centre (what is negative has no slice, unless nothing is over zero: then each has its own,
+  by its size; task 277). Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
   only when it differs from the defaults): height S/M/L/XL (240/340/440/560 px), grid lines (horizontal, vertical,
   both, none), axis names, data labels, colour (one from the palette, painted by its name's token, `--tone-amber`: the
   light theme has darker tones, 3 to 1 at least, and the picker shows them; or "Colorido", one per bar), running total

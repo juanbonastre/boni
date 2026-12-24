@@ -70,6 +70,26 @@ test("«Desde siempre» counts every row and a chart over time says how many hav
   );
 });
 
+for (const [size, language, note] of [
+  ["a computer", "es", "Desde siempre · sin contar 2 en otra moneda"],
+  ["a phone", "en", "All time · 2 in another currency not counted"],
+] as const)
+  test.describe(`on ${size}`, () => {
+    if (size === "a phone")
+      test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    test(`task 277 · a number says the currency most of its rows are in, and how many it leaves out for being in another, on ${size}`, async ({
+      page,
+    }) => {
+      const dollars = (n: number) => ({ [F.amount]: -n, [F.currency]: "USD" });
+      const moneyEdits: MoneyEdits = { [MOVEMENT(0)]: dollars(10), [MOVEMENT(1)]: dollars(20) };
+      const pages = [pageOf("p", "P", { ...total, period: "all" })];
+      await openApp(page, "/?still", { money: true, moneyEdits, language, pages });
+      if (size === "a phone") await page.getByText("P", { exact: true }).first().tap();
+      await expect(kpi(page, "b_total")).toContainText("€");
+      await expect(page.locator('[data-block="b_total"] .kpi-note')).toHaveText(note);
+    });
+  });
+
 test("task 228 · a number says its name and its value, and opens the rows it counts with the keyboard alone, as with a click", async ({
   page,
 }) => {

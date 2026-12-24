@@ -1260,7 +1260,7 @@ ${preview.join("\n")}`
       created
     };
     const movement = {
-      title: `${merchant} ${euro2(ln.amount)} EUR`,
+      title: `${merchant} ${euro2(ln.amount)} ${ln.currency}`,
       values,
       body: ln.body.join("\n")
     };

@@ -11,7 +11,7 @@ const say = (type: string, v: string | number | boolean | null, more = {}) =>
 describe("what an automation showed, in the reader's words", () => {
   it("AU-134 · amounts carry their currency, a count carries none, a day and a moment are said in the reader's zone, and what is no day stays as it is", () => {
     expect(say("money", 25.5, { unit: "EUR" })).toBe("25,50 €");
-    expect(say("money", 25.5, { unit: "USD" })).toContain("USD");
+    expect(say("money", 25.5, { unit: "USD" })).toBe("25,50 US$");
     expect(numbersOf([3], { key: "n", type: "money", unit: "", measure: "count" })(3)).toBe("3");
     expect(say("date", "2026-11-03")).toBe("3 nov 2026");
     expect(say("date", "mañana")).toBe("mañana");

@@ -14,14 +14,12 @@ type T = (key: string, vars?: Record<string, string | number>) => string;
 export const unitOf = (f: ShownField | undefined): string =>
   f?.unit ?? (f?.measure === "count" ? "" : f?.type === "duration" ? "min" : "");
 
-/** Numbers of one field shown together, alike; an amount in another currency than the euro says its code. */
+/** Numbers of one field shown together, alike. */
 export function numbersOf(
   values: readonly number[],
   f: ShownField | undefined,
 ): (v: number) => string {
-  const unit = unitOf(f);
-  const write = M.alike(values, unit, { digits: 2 });
-  return unit && unit !== "EUR" && unit !== "min" ? (v) => `${write(v)} ${unit}` : write;
+  return M.alike(values, unitOf(f), { digits: 2 });
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

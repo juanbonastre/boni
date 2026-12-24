@@ -455,7 +455,7 @@ type Missing = "closed" | "gone";
 
 /** What a chart's numbers are, to tell whether two of them say the same. */
 const numbersOf = (d: ChartData) =>
-  JSON.stringify([d.total, d.series.map((x) => x.points.map((p) => [p.key, p.value]))]);
+  JSON.stringify([d.unit, d.total, d.series.map((x) => x.points.map((p) => [p.key, p.value]))]);
 
 /** The label of everything read, joined a few at a time: a collection has thousands of rows. */
 function joined(first: Label, rest: readonly Label[]): Label {
