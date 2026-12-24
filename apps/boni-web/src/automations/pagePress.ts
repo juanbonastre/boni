@@ -5,6 +5,7 @@
  * before is a turn of the conversation, as it was (`pressButton`). What a page starts by itself (AU-116) goes the same way
  * once `pageEvents.ts` lets it through, and says less: nobody pressed anything.
  */
+import type { Cell } from "@boni/automations";
 import {
   type ButtonArgs,
   type ControlBlock,
@@ -17,14 +18,16 @@ import {
 import type { Page } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { impossibleYear } from "../core/chartProblems.ts";
-import { actsOn } from "../core/pageLinks.ts";
-import { host } from "../host.ts";
+import { actsOn, type Startable } from "../core/pageLinks.ts";
+import { host, phoneLayout } from "../host.ts";
 import {
   agentApi,
   editingDoc,
   errorText,
+  inPages,
   isNote,
   openBlockPanel,
+  openPage,
   openPageOpening,
   pageChanged,
   pageSaved,
@@ -37,10 +40,11 @@ import {
   useStore,
 } from "../store.ts";
 import { automationsClient, type RunView } from "./client.ts";
-import { draftFromPage } from "./edit.ts";
+import { draftFromPage, draftFromRow } from "./edit.ts";
 import { lostNames } from "./lost.ts";
 import { type Ask, eventQueue } from "./pageEvents.ts";
 import { notStartedWords } from "./pageWords.ts";
+import { refusedWords } from "./publishing.ts";
 import { bad, didWords, ended, failureWords, howWords } from "./runWords.ts";
 import { localeOf, namer, said } from "./words.ts";
 
@@ -94,10 +98,11 @@ export async function pressPageButton(page: string, b: Button): Promise<void> {
 async function start(page: string, b: Button, as?: string) {
   try {
     await pageSaved(page);
+    const from = placeNow();
     const made = await agentApi.startAutomation(page, b.id, as);
     if (!made) return;
     const view = await seen(page, made.id, made.run);
-    if (view) say(b.label, page, made.id, view);
+    if (view && !opens(view, from)) say(b.label, page, made.id, view);
   } catch (e) {
     if (e instanceof ApiError && e.code === "page-changed") return pressedOther(page);
     notStarted(e, b.flow as string);
@@ -106,6 +111,56 @@ async function start(page: string, b: Button, as?: string) {
     const at = runningOf(e);
     if (at) await seen(page, at.automation, at.run).catch(() => {});
   }
+}
+
+/** Where he is, to know whether he is still there when a run ends. */
+const placeNow = (): string => JSON.stringify([get().tab, get().view, get().panel]);
+const writing = () =>
+  document.activeElement?.matches(
+    "textarea, [contenteditable='true'], input:not([type='checkbox'], [type='radio'])",
+  ) === true;
+
+/** The page an automation opened last: starting nothing as it opens (D-79), until he comes to it by himself. */
+let openedByRun: string | null = null;
+/**
+ * «Abrir página» of a run he started (AU-134): its last one, in front of him if he is still where he started it and is
+ * not writing; anywhere else, offered. One that failed after it opens nothing. False when it has none.
+ */
+function opens(view: RunView, from: string): boolean {
+  const done = Object.values(view.steps).flatMap((s) =>
+    s.pageOpen?.open ? [s.pageOpen.page] : [],
+  );
+  const page = done.at(-1);
+  if (!page || view.run.state !== "done") return false;
+  const { t, pages } = get();
+  const go = () => {
+    // The page it was started from, and stays on, opens nothing.
+    if (editingDoc()?.id === page && get().view.kind === "page") return;
+    openedByRun = page;
+    // One that did not load, and was left, does start what it starts when he comes to it by himself.
+    let there = false;
+    const off = useStore.subscribe(({ view }) => {
+      const here = view.kind === "page" && view.id === page;
+      if (here) there = true;
+      else if (there) {
+        off();
+        if (openedByRun === page) openedByRun = null;
+      }
+    });
+    void (phoneLayout() ? inPages(() => openPage(page)) : openPage(page));
+  };
+  if (placeNow() === from && document.visibilityState === "visible" && !writing()) go();
+  else
+    toast(
+      t("auto.page.ready", {
+        page: pages?.find((p) => p.id === page)?.title || t("page.untitled"),
+      }),
+      {
+        label: t("button.flow.open"),
+        run: go,
+      },
+    );
+  return true;
 }
 
 /** Why it did not start, said where he is. */
@@ -169,7 +224,9 @@ export function controlChanged(page: Page, c: ControlBlock, value: string | numb
 /** A page opened in front of him; its answer takes the start back, when he leaves before it. */
 export function pageOpened(page: Page): () => void {
   const { onOpen } = page.spec;
-  if (!onOpen || isNote(page.id)) return () => {};
+  const byRun = openedByRun === page.id;
+  openedByRun = null;
+  if (!onOpen || byRun || isNote(page.id)) return () => {};
   const ask = {
     page: page.id,
     block: null,
@@ -207,9 +264,10 @@ async function startEvent(a: Ask): Promise<void> {
     }
     for (let turn = 1; ; turn++) {
       try {
+        const from = placeNow();
         const made = await agentApi.startByPage(a.page, a.block);
         const view = made && (await seen(a.page, made.id, made.run));
-        if (view) say(a.label, a.page, made.id, view, true);
+        if (view && !opens(view, from)) say(a.label, a.page, made.id, view, true);
         return;
       } catch (e) {
         const at = runningOf(e);
@@ -352,3 +410,51 @@ export const buttonStarting = (
       };
     }),
   );
+
+// ---------------------------------------------------------------- what the menu of a table's row starts (AU-138)
+
+/** An automation started with a row, and what else it asks for; what it did is said as a button's. */
+export async function startWithRow(a: Startable, fields: Record<string, Cell>): Promise<void> {
+  const key = `row:${a.id}`;
+  if (get().starting[key]) return;
+  set((s) => ({ starting: { ...s.starting, [key]: true } }));
+  const { t } = get();
+  try {
+    const from = placeNow();
+    const r = await client.run(a.id, { trigger: a.trigger, fields });
+    if ("refused" in r) {
+      const code = String(r.refused);
+      toast(
+        code === "no-row"
+          ? t("row.start.gone")
+          : (notStartedWords(t, code, r) ?? refusedWords(t, code)),
+      );
+      // One of before still runs: what it does is seen as it ends.
+      if (code === "running" && r.run) await seen("", a.id, r.run).catch(() => {});
+      return;
+    }
+    const view = await seen("", a.id, r.run.id);
+    if (view && !opens(view, from)) say(a.name, "", a.id, view);
+  } catch (e) {
+    notStarted(e, a.id);
+  } finally {
+    set((s) => {
+      const { [key]: _done, ...starting } = s.starting;
+      return { starting };
+    });
+  }
+}
+
+/** «Nueva automatización» of a row's menu: open to pages, asking for a row of that collection, which its first step reads. */
+export async function newFromRow(collection: { key: string; name: string }): Promise<void> {
+  const { t, dataTypes } = get();
+  const collections = Object.fromEntries((dataTypes ?? []).map((d) => [d.key, d.name]));
+  try {
+    const made = await client.create(
+      draftFromRow(t("auto.new.name"), collection, namer(t, collections)),
+    );
+    showAutomation(made.id);
+  } catch (e) {
+    toast(errorText(t, e));
+  }
+}

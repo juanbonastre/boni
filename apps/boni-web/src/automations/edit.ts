@@ -26,6 +26,7 @@ import {
   inputsOf,
   isExpr,
   isTrigger,
+  MAIN,
   NO_ANSWER,
   NOTIFY_PARAMS,
   newConnection,
@@ -35,6 +36,7 @@ import {
   PERMISSION,
   paramsOf,
   type ReadLimits,
+  ROW_FIELD,
   renameStep,
   SETTINGS_DEFAULTS,
   START_FROM,
@@ -148,6 +150,45 @@ export function draftFromPage(
   return {
     draft: { ...made.draft, steps: made.draft.steps.map((s) => ({ ...s, params })) },
     inputs: Object.fromEntries(fields.map((f, i) => [f.key, (controls[i] as { id: string }).id])),
+  };
+}
+
+/**
+ * An automation made from the menu of a table's row (AU-138): «Disparado por el usuario», open to the pages, asking for a
+ * row of that collection, and the step that reads it, so what comes next has its fields.
+ */
+export function draftFromRow(
+  name: string,
+  collection: { key: string; name: string },
+  names: Namer,
+): Automation {
+  const key = `key_1_${Math.random().toString(36).slice(2, 8)}`;
+  const { draft } = draftFromPage(name, [], names);
+  const fields = [{ key, name: collection.name, type: ROW_FIELD, collection: collection.key }];
+  const [start] = draft.steps as [Step];
+  const asks = { ...draft, steps: [{ ...start, params: { ...start.params, fields } }] };
+  const read = addStep(
+    asks,
+    "collection",
+    "get",
+    { from: "output", step: start.id, output: MAIN },
+    names,
+    newStepId,
+  );
+  return {
+    ...read.draft,
+    steps: read.draft.steps.map((s) =>
+      s.id === read.step
+        ? {
+            ...s,
+            params: {
+              ...s.params,
+              collection: collection.key,
+              row: { expr: `{{ $json.${key} }}` },
+            },
+          }
+        : s,
+    ),
   };
 }
 

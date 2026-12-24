@@ -107,19 +107,21 @@ test.afterAll(async () => {
 
 const cite = (c: string) => ({ expr: `{{ ${c} }}` });
 /** A chain that asks for a month and a category, open to pages; made and published by the server's door. */
-async function published(w: Page, name: string, steps: Record<string, unknown>[]) {
+async function published(
+  w: Page,
+  name: string,
+  steps: Record<string, unknown>[],
+  fields: Record<string, unknown>[] = [
+    { key: "mes", name: "Mes", type: "text" },
+    { key: "categoria", name: "Categoría", type: "text" },
+  ],
+) {
   const all = [
     {
       id: "s_01kxinicio000",
       name: "Inicio",
       type: "manual",
-      params: {
-        fields: [
-          { key: "mes", name: "Mes", type: "text" },
-          { key: "categoria", name: "Categoría", type: "text" },
-        ],
-        startFrom: ["page"],
-      },
+      params: { fields, startFrom: ["page"] },
     },
     ...steps,
   ];
@@ -414,4 +416,110 @@ test("AU-116 · AU-134 · a control he changes and the page he opens start their
   await goTo("Automatizaciones");
   await expect(w.locator(".db-table")).toContainText("Al abrir «Mi mes»");
   await expect(w.locator(".db-table")).toContainText("Control «Mes» de «Mi mes» y 1 más");
+});
+
+test("AU-130 · AU-134 · AU-135 · AU-138 · AU-139 · a number takes its data from an automation and is always up to date, a row's menu starts another with it, a third opens a page; and the map draws them", async () => {
+  test.setTimeout(180_000);
+  const w = await (app as ElectronApplication).firstWindow();
+  const make = async (title: string, blocks: Record<string, unknown>[]) => {
+    const id = (await ask(w, "POST", "api/pages", { title })).page.id as string;
+    await ask(w, "PUT", `api/pages/${id}`, { spec: { version: 1, blocks } });
+    return id;
+  };
+  const detail = await make("El detalle", [{ id: "b_t", type: "text", text: "Lo que hay detrás" }]);
+  const month = [{ key: "mes", name: "Mes", type: "text" }];
+  const total = await published(
+    w,
+    "Lo gastado",
+    [
+      {
+        id: "s_01kxsuma2000",
+        name: "Sumar",
+        type: "collection",
+        params: {
+          collection: "gasto",
+          action: "aggregate",
+          measure: "sum",
+          field: "importe",
+          where: [{ field: "dia", op: "is", value: cite("$json.mes") }],
+        },
+      },
+    ],
+    month,
+  );
+  const gasto = [{ key: "gasto", name: "Gasto", type: "row", collection: "gasto" }];
+  await published(
+    w,
+    "Corregir el importe",
+    [
+      {
+        id: "s_01kxleer2000",
+        name: "Leer",
+        type: "collection",
+        params: { collection: "gasto", action: "get", row: cite("$json.gasto") },
+      },
+      {
+        id: "s_01kxmodif200",
+        name: "Modificar",
+        type: "collection",
+        params: {
+          collection: "gasto",
+          action: "update",
+          target: "incoming",
+          permission: "yes",
+          fields: [{ field: "importe", value: 30 }],
+        },
+      },
+    ],
+    gasto,
+  );
+  const opens = await published(
+    w,
+    "Ir al detalle",
+    [{ id: "s_01kxabrir200", name: "Abrir", type: "pageOpen", params: { page: detail } }],
+    [],
+  );
+  await make("Mi panel", [
+    { id: "b_mes", type: "control", name: "Mes", kind: "month", value: "2026-10" },
+    {
+      id: "b_total",
+      type: "number",
+      title: "Gastado",
+      collection: "t_gasto",
+      measure: "count",
+      period: "all",
+      feed: { flow: total, inputs: { mes: "$b_mes" } },
+    },
+    { id: "b_ir", type: "action", label: "Ver detalle", does: "flow", flow: opens },
+    { id: "b_tabla", type: "database", source: "t_gasto", view: { layout: "table" } },
+  ]);
+  await w.reload();
+  const goTo = (name: string) =>
+    w.locator(".sidebar").getByRole("button", { name, exact: true }).first().click();
+  await goTo("Mi panel");
+
+  // As it opens, and as its control changes, with nobody pressing anything.
+  const value = w.locator('.blk[data-block="b_total"] .kpi-value');
+  await expect(value).toHaveText("9", { timeout: 15_000 });
+  await w.getByLabel("Mes", { exact: true }).fill("2026-11");
+  await expect(value).toHaveText("75", { timeout: 15_000 });
+
+  // The row's menu: what it changes shows in the row and in the number, which nobody asked again.
+  const row = w.locator('.blk[data-block="b_tabla"] tr[data-row]', { hasText: "Ejemplo 20" });
+  await row.click({ button: "right" });
+  await w.getByRole("menuitem", { name: "Ejecutar automatización…" }).click();
+  await w.getByRole("menuitem", { name: "Corregir el importe" }).click();
+  await expect(value).toHaveText("85", { timeout: 30_000 });
+  await expect(row).toContainText("30");
+
+  // «Ver en el mapa» of the number: the automation that feeds it beside it.
+  await w.locator('.blk[data-block="b_total"]').click({ button: "right" });
+  await w.getByRole("menuitem", { name: "Ver en el mapa" }).click();
+  await expect(
+    w.locator(".mp-card, .mp-frame-label", { hasText: "Lo gastado" }).first(),
+  ).toBeVisible({ timeout: 15_000 });
+
+  await goTo("Mi panel");
+  await w.getByRole("button", { name: "Ver detalle" }).click();
+  await expect(w.locator(".doc")).toContainText("Lo que hay detrás", { timeout: 30_000 });
 });

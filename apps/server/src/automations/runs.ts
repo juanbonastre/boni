@@ -46,6 +46,7 @@ import {
   type GivenAnswer,
   isPageAsked,
   parseAutomation,
+  ROW_FIELD,
   type StartedBy,
   type StepError,
   type StepRecord,
@@ -74,7 +75,15 @@ import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
 import { type Held, heldOf, notFailures } from "./mailAgain.ts";
 import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
-import { inHisWords, type PageStart, type PageStartView, pageStartOf, startView } from "./pages.ts";
+import {
+  inHisWords,
+  inputsOf,
+  isRowOf,
+  type PageStart,
+  type PageStartView,
+  pageStartOf,
+  startView,
+} from "./pages.ts";
 import { type AskedView, askedOf, proposeRun } from "./proposal.ts";
 import {
   type BoniStart,
@@ -206,6 +215,8 @@ export type RunRefusal =
   | Refusal
   | { refused: "running"; run: string }
   | { refused: "test" }
+  /** A row it was to start with went to the trash, or is of another collection (AU-138). */
+  | { refused: "no-row" }
   | { refused: "nothing" }
   | { refused: "changed"; row: string; title: string }
   | { refused: "untested" }
@@ -425,8 +436,14 @@ export async function startRun(
   if (!validRequest(request)) return BAD;
   // A trigger that exists only in one of Boni's automations is started by its code (`runBoni`), never by a hand: as
   // the flow's «Ejecutar» was refused, so figures typed by hand never reach its steps (F16 S2c, AU-220).
-  const type = publishedOf(store, id)?.automation.steps.find((s) => s.id === request.trigger)?.type;
-  if (type && BONI_TRIGGER_OWNER[type]) return { refused: "invalid", problems: [] };
+  const trigger = publishedOf(store, id)?.automation.steps.find((s) => s.id === request.trigger);
+  if (trigger && BONI_TRIGGER_OWNER[trigger.type]) return { refused: "invalid", problems: [] };
+  // A row of his goes by its id (AU-138): one of the collection the field asks for, still there.
+  for (const f of trigger?.type === "manual" ? inputsOf(trigger.params.fields as Cell) : []) {
+    const v = request.fields[f.key];
+    if (f.type === ROW_FIELD && typeof v === "string" && !isRowOf(store, v, f.collection))
+      return { refused: "no-row" };
+  }
   return enqueue(store, id, request, hand, { ...o, startedBy: o.startedBy ?? "user" });
 }
 

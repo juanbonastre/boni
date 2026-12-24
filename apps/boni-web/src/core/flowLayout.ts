@@ -172,6 +172,8 @@ export type MapEdgeKind =
   | "shows"
   /** A page's value into the blocks that read it (docs/sistema.md §4.6 point 7). */
   | "controls"
+  /** An automation's «Abrir página» (docs/automatizaciones.md AU-134). */
+  | "opens"
   /** Out to the account's devices: what a flow's «Avisar» or a turn of the conversation told them. */
   | "tells";
 /** A node of the map as the server computes it (apps/server flowMap.ts), with what the lenses look at. */

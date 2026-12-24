@@ -7,8 +7,7 @@
 import { actionOf, readerStep, stepType } from "./catalogue.ts";
 import { AGENT_TYPE, CODE_TYPE } from "./code.ts";
 import type { Automation, Step } from "./format.ts";
-import { PAGE_READ_TYPE, PAGE_SET_TYPE } from "./pageControls.ts";
-import { PAGE_SHOW_TYPE } from "./pageShow.ts";
+import { PAGE_ACTS } from "./pageActs.ts";
 import { ASK_TYPE, NOTIFY_TYPE, REPLY_TYPE } from "./people.ts";
 import { stepChanges } from "./writes.ts";
 
@@ -24,7 +23,8 @@ function ofStep(
   if (step.type === AGENT_TYPE || readerStep(step.type)) return writes ? ["writes", "ai"] : ["ai"];
   if (step.type === CODE_TYPE) return writes ? ["writes"] : [];
   if (step.type === NOTIFY_TYPE || step.type === ASK_TYPE) return ["tells"];
-  if ([PAGE_SHOW_TYPE, PAGE_READ_TYPE, PAGE_SET_TYPE, REPLY_TYPE].includes(step.type)) return [];
+  // A step that acts on a page changes what is on the screen, never his data.
+  if (Object.hasOwn(PAGE_ACTS, step.type) || step.type === REPLY_TYPE) return [];
   if (!stepType(step.type)) return ["writes", "ai"];
   return writes || actionOf(step)?.effect === "write" ? ["writes"] : [];
 }

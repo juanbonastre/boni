@@ -9,9 +9,9 @@ import {
   CATALOGUE,
   type Category,
   CODE_TYPE,
+  PAGE_ACTS,
   PAGE_CATEGORY,
-  PAGE_READ_TYPE,
-  PAGE_SET_TYPE,
+  PAGE_OPEN_TYPE,
   PAGE_SHOW_TYPE,
   PEOPLE_CATEGORY,
   PEOPLE_TYPES,
@@ -90,16 +90,14 @@ export function panelList(
  * The types the engine runs that are not in `CATALOGUE` yet (code.ts says why), each at the end of its category:
  * «Código» under «Transformar» (AU-30), the «Agente» (AU-50) and the four that read a text (AU-57) under «Usar IA»,
  * the three that talk to the owner under
- * «Preguntar o avisar» (AU-69), and the three that work with a page (AU-134).
+ * «Preguntar o avisar» (AU-69), and the ones that work with a page (AU-134, AU-139).
  */
 export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   CODE_TYPE,
   AGENT_TYPE,
   ...Object.keys(READER_TYPES),
   ...PEOPLE_TYPES,
-  PAGE_SHOW_TYPE,
-  PAGE_READ_TYPE,
-  PAGE_SET_TYPE,
+  ...Object.keys(PAGE_ACTS),
 ].map((type) => specOf(type) as StepTypeSpec);
 
 const entriesOf = (category: (typeof PANEL_CATEGORIES)[number] | "trigger"): PanelEntry[] =>
@@ -109,13 +107,15 @@ const entriesOfType = (spec: StepTypeSpec): PanelEntry[] =>
     ? spec.actions.map((a) => ({ type: spec.type, action: a.key }))
     : [{ type: spec.type }];
 
-/** The steps that work with a page (F17) the server does not have: none of them, or all but the first. */
+/** The steps that work with a page (F17) the server does not have: each came with a version of it. */
 export const missingTypes = (links: PageLinks | null): readonly string[] =>
-  !links
-    ? [PAGE_SHOW_TYPE, PAGE_READ_TYPE, PAGE_SET_TYPE]
-    : links.events
-      ? []
-      : [PAGE_READ_TYPE, PAGE_SET_TYPE];
+  Object.keys(PAGE_ACTS).filter((type) =>
+    type === PAGE_SHOW_TYPE
+      ? !links
+      : type === PAGE_OPEN_TYPE
+        ? !links?.knows.includes("open")
+        : !links?.events,
+  );
 
 /** A word as the search compares it: lower case, with no accents. */
 export const folded = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();

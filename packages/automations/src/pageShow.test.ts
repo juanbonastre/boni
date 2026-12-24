@@ -353,20 +353,4 @@ describe("the rest of the pages and the whole app (F17)", () => {
   it.todo(
     "AU-116 · «Disparado por el usuario» says which automations start it, with the buttons that do (with AU-112, F18)",
   );
-  it.todo(
-    "AU-130 · a block's name is seen and changed in the head of its panel, unique in its page, and changing it breaks nothing linked to it",
-  );
-  it.todo(
-    "AU-132 · every value of the page reaches the run in `$page`, beside the fields it asks for",
-  );
-  it.todo("AU-134 · «Abrir página» opens a page with its values");
-  it.todo(
-    "AU-135 · a block that takes its data from an automation runs it only to read when the page opens or a control changes, and one that writes or calls a model is not offered",
-  );
-  it.todo(
-    "AU-138 · a row's menu offers the automations open to pages that ask for a row of its collection",
-  );
-  it.todo(
-    "AU-139 · what starts an automation and what it acts on come from one registry, which the editor, the map, the assistant and the MCP read",
-  );
 });

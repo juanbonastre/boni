@@ -4,22 +4,34 @@
  * the automations showed in a page's blocks (`GET /api/pages/:id/shown`, AU-134), read as the server sends them. How they
  * are said is automations/pageWords.ts's. A server from before F17 has neither: `null`, and nothing of it is offered.
  */
+import { ROW_FIELD } from "@boni/automations";
 import type { BlockShown, ShownCell, ShownContent, ShownField } from "@boni/views";
 import { type CatalogueFlow, PAGE_EVENTS, type PageEventKind, SHOWN_LIMITS } from "@boni/views";
 
+/** A field an automation asks for. */
+export interface StartInput {
+  key: string;
+  name: string;
+  type: string;
+  collection?: string;
+}
 /** An automation a page's button may start, as its panel offers it. */
 export interface Startable {
   id: string;
   name: string;
   enabled: boolean;
-  /** «Campos que pide». */
-  inputs: { key: string; name: string; type: string }[];
+  /** «Campos que pide»; `collection`: which one's rows the field takes (AU-138). */
+  inputs: StartInput[];
   /** The blocks its published version shows something in (AU-132). */
   shows: { page: string; block: string }[];
   /** The controls it puts a value in. */
   sets: { page: string; block: string }[];
   /** What it does that a page starts by itself only with his word: `writes`, `ai`, `tells`. */
   does: string[];
+  /** It only reads: a block may take its data from it (AU-135). */
+  feeds: boolean;
+  /** Its trigger open to pages, which a table's row starts it by (AU-138); "" from a server before it. */
+  trigger: string;
 }
 /** What a page starts an automation with (AU-116): a button, or with `event` a control he changes or its opening. */
 export interface PageButton {
@@ -36,6 +48,16 @@ export interface PageLinks {
   buttons: Record<string, PageButton[]>;
   /** Whether the server knows what a page starts by itself, and the steps that work with its controls. */
   events: boolean;
+  /** What else the server knows, by its key (`rows`, `feeds`, `open`, `names`): nothing of the rest is offered. */
+  knows: readonly string[];
+  /** The blocks that take their data from each automation, by its id (AU-135). */
+  feeds: Record<string, { page: string; title: string; block: string }[]>;
+}
+/** Why a fed block got nothing now; `detail`: the field, or the step that failed. */
+export interface FeedProblem {
+  block: string;
+  error: string;
+  detail?: string;
 }
 /** A page's results and the names of the automations that gave them, by id (none: it was deleted). */
 export interface PageShown {
@@ -47,6 +69,8 @@ const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 const list = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.filter(isObj) : []);
 const text = (x: unknown): string => (typeof x === "string" ? x : "");
+const words = (x: unknown): string[] =>
+  Array.isArray(x) ? x.filter((w): w is string => typeof w === "string") : [];
 
 export function pageButtonOf(x: unknown): PageButton | null {
   if (!isObj(x) || typeof x.page !== "string" || typeof x.block !== "string") return null;
@@ -79,12 +103,21 @@ export function pageLinksOf(x: unknown): PageLinks {
               enabled: a.enabled !== false,
               inputs: list(a.inputs).flatMap((i) =>
                 typeof i.key === "string"
-                  ? [{ key: i.key, name: text(i.name) || i.key, type: text(i.type) || "text" }]
+                  ? [
+                      {
+                        key: i.key,
+                        name: text(i.name) || i.key,
+                        type: text(i.type) || "text",
+                        ...(typeof i.collection === "string" ? { collection: i.collection } : {}),
+                      },
+                    ]
                   : [],
               ),
               shows: blocksOf(a.shows),
               sets: blocksOf(a.sets),
-              does: (Array.isArray(a.does) ? a.does : []).filter((d) => typeof d === "string"),
+              does: words(a.does),
+              feeds: a.feeds === true,
+              trigger: text(a.trigger),
             },
           ]
         : [],
@@ -96,17 +129,44 @@ export function pageLinksOf(x: unknown): PageLinks {
       ]),
     ),
     events: o.events === true,
+    knows: words(o.knows),
+    feeds: Object.fromEntries(
+      Object.entries(isObj(o.feeds) ? o.feeds : {}).map(([id, at]) => [
+        id,
+        list(at).flatMap((b) =>
+          typeof b.page === "string" && typeof b.block === "string"
+            ? [{ page: b.page, title: text(b.title), block: b.block }]
+            : [],
+        ),
+      ]),
+    ),
   };
 }
+
+/** What `POST /api/pages/:id/feed` answers: the page's results, and why each block it could not feed has none. */
+export const pageFedOf = (x: unknown): PageShown & { problems: FeedProblem[] } => ({
+  ...pageShownOf(x),
+  problems: list(isObj(x) ? x.problems : []).flatMap((p) =>
+    typeof p.block === "string" && typeof p.error === "string"
+      ? [
+          {
+            block: p.block,
+            error: p.error,
+            ...(typeof p.detail === "string" ? { detail: p.detail } : {}),
+          },
+        ]
+      : [],
+  ),
+});
 
 const cellOf = (v: unknown): ShownCell =>
   typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : null;
 function fieldOf(x: unknown): ShownField | undefined {
   if (!isObj(x) || typeof x.key !== "string") return undefined;
-  const words = ["name", "type", "measure", "unit"] as const;
+  const said = ["name", "type", "measure", "unit"] as const;
   return {
     key: x.key,
-    ...Object.fromEntries(words.flatMap((k) => (typeof x[k] === "string" ? [[k, x[k]]] : []))),
+    ...Object.fromEntries(said.flatMap((k) => (typeof x[k] === "string" ? [[k, x[k]]] : []))),
   };
 }
 const cameOf = (x: Record<string, unknown>) => (typeof x.came === "number" ? { came: x.came } : {});
@@ -197,3 +257,17 @@ export const actsOn = (links: PageLinks | null, automation: string, page: string
     ),
   ];
 };
+
+/** The automations a row of `collection` (its key) starts: the ones that ask for a row of it, with the field it goes in. */
+export const rowStarts = (
+  links: PageLinks | null,
+  collection: string,
+): { automation: Startable; field: StartInput }[] =>
+  !links?.knows.includes("rows")
+    ? []
+    : links.startable.flatMap((automation) => {
+        const field = automation.inputs.find(
+          (i) => i.type === ROW_FIELD && i.collection === collection,
+        );
+        return field && automation.trigger ? [{ automation, field }] : [];
+      });

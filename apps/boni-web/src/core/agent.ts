@@ -30,7 +30,14 @@ import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { formatLanguage } from "./format.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
-import { type PageLinks, type PageShown, pageLinksOf, pageShownOf } from "./pageLinks.ts";
+import {
+  type FeedProblem,
+  type PageLinks,
+  type PageShown,
+  pageFedOf,
+  pageLinksOf,
+  pageShownOf,
+} from "./pageLinks.ts";
 import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { tracked } from "./wait.ts";
 
@@ -1556,6 +1563,7 @@ const MAP_EDGES: readonly MapEdgeKind[] = [
   "improves",
   "shows",
   "controls",
+  "opens",
   "tells",
 ];
 const MAP_ID = /^(conn|col|flow|auto|boni|actor|page|block|dev):[A-Za-z0-9_.:@-]{1,120}$/;
@@ -4347,6 +4355,9 @@ export class AgentApi {
       throw e;
     }
   };
+  /** The page's blocks that take their data from an automation, run now with what the saved page holds (AU-135). */
+  feedPage = async (page: string): Promise<PageShown & { problems: FeedProblem[] }> =>
+    pageFedOf(await this.call("POST", `/${encodeURIComponent(page)}/feed`, {}, "api/pages"));
   /** «Quitar» of a result: its block goes back to its own data. */
   dropPageShown = async (page: string, block: string) =>
     void (await this.call(

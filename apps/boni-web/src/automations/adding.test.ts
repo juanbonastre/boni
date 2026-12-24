@@ -68,7 +68,7 @@ describe("the panel «Añadir un paso»", () => {
     );
     expect(searchPanel("bloque", "steps", say)).toEqual([{ type: "pageShow" }]);
     expect(searchPanel("bloque", "steps", say, missingTypes(null))).toEqual([]);
-    const links = { startable: [], buttons: {}, events: false };
+    const links = { startable: [], buttons: {}, events: false, knows: [], feeds: {} };
     expect(searchPanel("bloque", "steps", say, missingTypes(links))).toEqual([
       { type: "pageShow" },
     ]);
@@ -77,6 +77,13 @@ describe("the panel «Añadir un paso»", () => {
       { type: "pageRead" },
       { type: "pageSet" },
     ]);
+    // «Abrir página» came later still.
+    expect(searchPanel("abrir", "steps", say, missingTypes({ ...links, events: true }))).toEqual(
+      [],
+    );
+    expect(searchPanel("abrir", "steps", say, missingTypes({ ...links, knows: ["open"] }))).toEqual(
+      [{ type: "pageOpen" }],
+    );
   });
   it("AU-69 · the search looks in every category at once by a step's name and its actions' names, ignoring case and accents, finds an entry once, and finds nothing for a word no name has", () => {
     // «Crear una fila» is an action of «Colección»; «filtrar» is a step of «Transformar filas»; «si» of «Decidir».
@@ -97,13 +104,13 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar» and the three
+    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar» and the four
     // of «Actuar en una página» beside the catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        12,
+        13,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);

@@ -25,6 +25,7 @@ import type {
   KeptNames,
   Look,
   NoticeRecord,
+  PageOpenRecord,
   Problem,
   RunReply,
   StepError,
@@ -96,6 +97,8 @@ export interface StepTest {
   shown?: { page: string; block: string; content: ShownContent; shown: boolean };
   /** What a «Poner valor» would put in a control, or put in its run: `kept`, he had changed it, so it stayed. */
   pageSet?: ControlSetRecord;
+  /** Which page an «Abrir página» would open, or opened. */
+  pageOpen?: PageOpenRecord;
 }
 
 /** What a «Código»'s requests would save in a test (AU-181), as the server keeps it: the counts and the first rows. */
@@ -420,6 +423,7 @@ export interface RunStep {
   /** What a step showed in a block, and what it put in a control (AU-134). */
   shown?: StepTest["shown"];
   pageSet?: ControlSetRecord;
+  pageOpen?: PageOpenRecord;
 }
 
 /** `GET automations/:id/runs/:run`: one run, the version it ran and each step it reached. */

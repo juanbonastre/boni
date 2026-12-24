@@ -31,6 +31,7 @@ import {
   undoHand,
 } from "./audit.ts";
 import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
+import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
@@ -1377,6 +1378,16 @@ export function makeApp(opts: ServerOptions): App {
         return getPage(store, id)
           ? send(res, 200, shownOn(store, id))
           : send(res, 404, missing(store, id));
+      // The automations its blocks take their data from, run now only to read (AU-135).
+      if (route === "POST /api/pages/:id/feed") {
+        const fed = await feedPage(store, id, {
+          device: s.device,
+          now: Date.now(),
+          trust: s.trust,
+          zone: opts.agent.tz,
+        });
+        return fed ? send(res, 200, fed) : send(res, 404, missing(store, id));
+      }
       if (route === "DELETE /api/pages/:id/shown/:block")
         return store.journal.dropPageShown(id, params.block ?? "")
           ? send(res, 200, {})

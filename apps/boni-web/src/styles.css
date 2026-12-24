@@ -4537,6 +4537,14 @@ th.row-tools .add-col:hover {
   text-align: end;
   white-space: nowrap;
 }
+/* Why a block got no data from its automation now (AU-135). */
+.blk-unfed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--text-2);
+}
 /* «Actúa sobre» (AU-132): while a button's panel is open, the blocks its automation shows something in. */
 .blk.acted-on {
   outline: 1.5px dashed var(--accent);
@@ -15263,6 +15271,16 @@ button.auto-log-line {
   gap: 10px;
   padding: 10px;
   min-width: 240px;
+}
+/* What a row's menu asks before starting one (AU-138): as wide as the menu it takes the place of. */
+.auto-trial-box.in-menu {
+  min-width: 0;
+}
+.auto-trial-box.in-menu .auto-pop-head {
+  margin: 0;
+}
+.auto-trial-box.in-menu .btn {
+  justify-content: center;
 }
 .auto-trial {
   display: flex;

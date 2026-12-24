@@ -53,6 +53,7 @@ import {
   SlidersHorizontal,
   Table2,
   Trash2,
+  Workflow,
   X,
 } from "lucide-react";
 import {
@@ -174,6 +175,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
+import { RowStartList, useRowStarts } from "./RowStart.tsx";
 import { useReorder } from "./reorder.ts";
 import { SortEditor, sortWords } from "./SortEditor.tsx";
 import { MoreRight, SideScroll, StickyHead } from "./StickyHead.tsx";
@@ -209,6 +211,7 @@ export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
 
 export function DatabaseBlock({
   source,
+  name,
   view,
   onView,
   named = true,
@@ -217,6 +220,8 @@ export function DatabaseBlock({
   table,
 }: {
   source: string;
+  /** What its page calls it, over its collection's name (AU-130). */
+  name?: string;
   view: DatabaseView;
   onView: (v: DatabaseView) => void;
   /** The page's controls, when it is a page's table: its rules may read them. */
@@ -414,7 +419,7 @@ export function DatabaseBlock({
         ref={section}
         className={`db${drop.over ? " dropping" : ""}`}
         {...drop.on}
-        aria-label={type?.name ?? t("db.title")}
+        aria-label={name ?? type?.name ?? t("db.title")}
         // The rows it had stay while the server picks the new ones (I-15).
         aria-busy={server && asked?.loading ? true : undefined}
       >
@@ -445,7 +450,7 @@ export function DatabaseBlock({
                   }}
                 />
               ) : (
-                (type?.name ?? "…")
+                (name ?? type?.name ?? "…")
               )}
               {type?.system
                 ? !type.editable && <SystemPill />
@@ -1368,19 +1373,24 @@ export function RecordValue({
   target,
   value,
   onChange,
+  label,
 }: {
   target: string;
   value: string | number | undefined;
   onChange: (v: string | undefined) => void;
+  /** What it is of, where nothing else says it. */
+  label?: string;
 }) {
   const t = useStore((s) => s.t);
-  const { choices, loading } = useRecordChoices(target);
+  // An automation names a collection by its key (a trigger's row, AU-138), a field by its id.
+  const of = useStore((s) => s.dataTypes?.find((d) => d.key === target)?.id ?? target);
+  const { choices, loading } = useRecordChoices(of);
   const v = typeof value === "string" ? value : "";
   const known = !v || choices.some((c) => c.id === v);
   return (
     <select
       className="input"
-      aria-label={t("db.filterValue")}
+      aria-label={label ?? t("db.filterValue")}
       aria-busy={loading || undefined}
       value={v}
       onChange={(e) => onChange(e.target.value || undefined)}
@@ -2612,14 +2622,17 @@ function RowMenu({
 }) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
-  const [moving, setMoving] = useState(false);
+  const [sub, setSub] = useState<"move" | "start" | null>(null);
+  const starts = useRowStarts(row.type ?? type.id, many <= 1);
   // Where a record may go (F10, `entities.move`): the owner's other collections, never Boni's own.
   const from = row.type ?? type.id;
   const targets = (types ?? []).filter((x) => !x.system && !x.readOnly && x.id !== from);
   return (
     <PointMenu x={at.x} y={at.y} label={t("db.rowMenu")} focusBack onClose={onClose}>
       {(close) =>
-        moving ? (
+        sub === "start" && starts ? (
+          <RowStartList starts={starts} row={row.id} close={close} />
+        ) : sub === "move" ? (
           <div className="menu-list" role="menu" aria-label={t("db.moveTo")}>
             {targets.map((x) => (
               <MenuRow
@@ -2693,7 +2706,16 @@ function RowMenu({
                     icon={<FolderInput size={14} strokeWidth={1.8} />}
                     label={`${t("db.moveTo")}…`}
                     boniAction="entities.move"
-                    onClick={() => setMoving(true)}
+                    onClick={() => setSub("move")}
+                  />
+                )}
+                {/* The automations that ask for one of its collection (AU-138). */}
+                {starts && (
+                  <MenuRow
+                    icon={<Workflow size={14} strokeWidth={1.8} />}
+                    label={`${t("row.start")}…`}
+                    disabled={starts.asking}
+                    onClick={() => setSub("start")}
                   />
                 )}
                 <MenuRow

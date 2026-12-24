@@ -1,6 +1,6 @@
 // What the canvas and the step's view do to a draft (docs/automatizaciones.md §5.7), each test with its rule's id in
 // its name (`make check` reads them).
-import { type Automation, FORMAT, type ParamValue, type Step } from "@boni/automations";
+import { type Automation, FORMAT, type ParamValue, type Step, validate } from "@boni/automations";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
 import {
@@ -10,6 +10,7 @@ import {
   copySteps,
   disconnect,
   draftFromPage,
+  draftFromRow,
   pasteSteps,
   removeOption,
   removeSteps,
@@ -611,6 +612,26 @@ describe("a page and its automation (AU-133, AU-134)", () => {
     expect(inputs).toEqual({ [fields[0]?.key ?? ""]: "b_mes", [fields[1]?.key ?? ""]: "b_n" });
     // A page with no control: nothing is asked.
     expect(draftFromPage("x", [], names).draft.steps[0]?.params).toEqual({ startFrom: ["page"] });
+  });
+  it("AU-138 · one made from a row's menu asks for a row of its collection, and its first step reads it", () => {
+    const draft = draftFromRow("Nueva", { key: "gastos", name: "Gastos" }, names);
+    const [start, read] = draft.steps;
+    const [field] = (start?.params.fields ?? []) as { key: string }[];
+    expect(start?.params).toEqual({
+      startFrom: ["page"],
+      fields: [{ key: field?.key, name: "Gastos", type: "row", collection: "gastos" }],
+    });
+    expect(read).toMatchObject({
+      type: "collection",
+      params: { action: "get", collection: "gastos", row: { expr: `{{ $json.${field?.key} }}` } },
+    });
+    expect(draft.arrows).toEqual([
+      { from: { step: start?.id, output: "main" }, to: { step: read?.id, input: "main" } },
+    ]);
+    const shape = { key: "gastos", name: "Gastos", fields: [] };
+    expect(validate(draft, { collection: (k) => (k === "gastos" ? shape : undefined) })).toEqual(
+      [],
+    );
   });
   it("AU-134 · another page forgets the block; another kind of block takes the values of the kind before with it", () => {
     const shows = step("s_mostrar", "pageShow", "Mostrar en un bloque", {

@@ -1,11 +1,12 @@
 // A collection's records on the phone, in its own list and in a page's table of it (docs/design-guide.md, «El móvil»).
-import { Check, Copy, FileText, Trash2 } from "lucide-react";
+import { Check, Copy, FileText, Trash2, Workflow } from "lucide-react";
 import { Fragment, useState } from "react";
 import type { DataRow, DataType } from "../core/agent.ts";
 import type { PhoneSection } from "../core/phoneList.ts";
 import { rowLine } from "../core/recordLine.ts";
 import { deleteRow, duplicateRow, editCell, openRow, toast, useStore } from "../store.ts";
 import { BottomSheet, doneOf, SwipeRow, Tick, titleOf } from "./MobileParts.tsx";
+import { RowStartList, useRowStarts } from "./RowStart.tsx";
 
 /**
  * Two lines a record (its name, and what tells it from another: core/recordLine.ts), its box to tick, a swipe for done
@@ -30,6 +31,9 @@ export function PhoneRows({
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const [menu, setMenu] = useState<DataRow | null>(null);
+  // The automations its menu starts with it (AU-138), in the menu's place.
+  const [starting, setStarting] = useState(false);
+  const starts = useRowStarts(menu?.type ?? def.id, menu !== null);
   const done = doneOf(def);
   const isDone = (r: DataRow) => !!done && r.values[done.id] === true;
   const nameOf = (r: DataRow) => rowLine(def, r, titles, lang, hide).title || t("page.untitled");
@@ -58,7 +62,10 @@ export function PhoneRows({
             run: () => void deleteRow(def.id, r.id),
           },
         ]}
-        onLong={() => setMenu(r)}
+        onLong={() => {
+          setStarting(false);
+          setMenu(r);
+        }}
       >
         {done && <Tick on={isDone(r)} label={tick} toggle={() => toggle(r)} />}
         <button type="button" className="m-item-main" onClick={() => open(r)}>
@@ -76,7 +83,12 @@ export function PhoneRows({
           <ul className="m-group">{s.rows.map(item)}</ul>
         </Fragment>
       ))}
-      {menu && (
+      {menu && starting && starts && (
+        <BottomSheet title={t("row.start")} close={() => setMenu(null)}>
+          <RowStartList starts={starts} row={menu.id} close={() => setMenu(null)} />
+        </BottomSheet>
+      )}
+      {menu && !(starting && starts) && (
         <BottomSheet title={nameOf(menu)} close={() => setMenu(null)}>
           <ul className="m-group">
             <li className="m-item">
@@ -122,6 +134,19 @@ export function PhoneRows({
                 >
                   <Copy size={20} strokeWidth={1.8} />
                   <span className="m-item-title">{t("db.duplicate")}</span>
+                </button>
+              </li>
+            )}
+            {starts && (
+              <li className="m-item">
+                <button
+                  type="button"
+                  className="m-item-main row"
+                  disabled={starts.asking}
+                  onClick={() => setStarting(true)}
+                >
+                  <Workflow size={20} strokeWidth={1.8} />
+                  <span className="m-item-title">{t("row.start")}</span>
                 </button>
               </li>
             )}
