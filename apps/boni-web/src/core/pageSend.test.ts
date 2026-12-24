@@ -140,6 +140,30 @@ describe("a page's saves, one at a time, each on the version the last left (task
     expect(w.list).toEqual([]);
   });
 
+  it("a lost answer, more saves that never got there and the page changed elsewhere: its text once (task 267)", async () => {
+    const server = serverOf(first);
+    const { w, save } = windowOf(server);
+    const typed = (t: string) => spec(...first.spec.blocks, text("n1n1n1n1", t));
+    const send = (t: string) => {
+      w.open = { title: first.title, icon: first.icon, spec: typed(t) };
+      return save({ spec: w.open.spec });
+    };
+    server.lose = true;
+    await send("Traer");
+    server.lose = false;
+    server.write(ID, { spec: spec(text("n1n1n1n1", "Traer"), ...first.spec.blocks) });
+    const { update } = server;
+    server.update = () => Promise.reject(new Offline());
+    for (let i = 1; i < 8; i++) await send(`Traer${" las actas".slice(0, i)}`);
+    server.update = update;
+    await send("Traer las actas");
+    expect([...texts(server.pages.get(ID) as Page)].sort()).toEqual([
+      "Horarios",
+      "Orden del día",
+      "Traer las actas",
+    ]);
+  });
+
   it("the same across a start: the write kept on the device knows its unanswered save", async () => {
     const server = serverOf(first);
     const { w, save } = windowOf(server);

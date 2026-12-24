@@ -289,9 +289,10 @@ export interface Host {
   /**
    * Keeps the list of what was typed and has no answer yet (`core/unsent.ts`), at once: called as the window goes,
    * it is on the device before the page is gone (task 100). The desktop's main process writes it synchronously; a
-   * browser, its localStorage. None: the store's write, which may not finish (Android's is a native call).
+   * browser, its localStorage. None: the store's write, which may not finish (Android's is a native call). `false`:
+   * it did not fit there.
    */
-  keepUnsent?: (text: string) => void;
+  keepUnsent?: (text: string) => unknown;
 }
 
 /** A file chosen with the phone's picker: its name and size, and how the app sends it (`send`, once). */
@@ -512,15 +513,17 @@ function tabsUnsent() {
       });
       return list.length ? JSON.stringify(list) : null;
     },
-    keep(text: string) {
+    /** False when it did not fit, or the browser keeps nothing. */
+    keep(text: string): boolean {
       // Also a tab that was taken for gone while the phone had it frozen: it is here again.
       tab.mark();
       const now = listOf(text).length ? text : null;
       safeSet(mine, now);
       // It did not fit: the others' stay where they are.
-      if (safeGet(mine) !== now) return;
+      if (safeGet(mine) !== now) return false;
       for (const [key, was] of read) if (safeGet(key) === was) safeSet(key, null);
       read.clear();
+      return true;
     },
   };
 }
