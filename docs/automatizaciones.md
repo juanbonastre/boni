@@ -3420,18 +3420,22 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   respondió. **Eliminar la conversación** (tarea 267, 2026-12-24; `deletedChats.ts`) no cancela la ejecución, porque
   borrar lo dicho no deshace nada: lo que preguntaba allí pasa a la Bandeja, y el aviso lo dice. Pasa sin notificación y
   también si su «Por dónde» no tiene la Bandeja, porque no queda otro sitio donde se vea; lo que pregunte después va por su
-  «Por dónde», como fuera de un chat. «Un archivo» se sigue contestando solo en la conversación, y su tarjeta lo dice.
+  «Por dónde», como fuera de un chat. «Un archivo» se contesta también allí: su tarjeta de la Bandeja y la pregunta en
+  «Ejecuciones» suben el archivo como la del chat (tarea 275, 2026-12-24), porque borrada la conversación para siempre no
+  quedaba dónde darlo.
   Restaurada, cada turno que esperaba sale como está su ejecución en ese momento; lo que contestó mientras tanto está en
   «Ejecuciones». Si la pregunta sigue sin respuesta está en los dos sitios, y contestarla en uno la quita del otro.
   Cuando falla (eliminar una conversación con una pregunta):
   - **Límites**: ninguno nuevo; la pregunta espera hasta el día que ya tenía.
-  - **Errores**: si el servidor no la elimina, la conversación sigue en su sitio y nada pasa a la Bandeja.
+  - **Errores**: si el servidor no la elimina, la conversación sigue en su sitio y nada pasa a la Bandeja. Un archivo que
+    no sube, o que el servidor no acepta como respuesta, lo dice y la pregunta sigue esperando.
   - **Conflicto**: contestada antes en otro dispositivo, no pasa nada a la Bandeja; eliminada dos veces, hay una sola tarjeta.
   - **Vacío**: sin ninguna pregunta, el aviso es el de siempre.
   - **Móvil**: igual, con el aviso en varias líneas y «Deshacer» a la vista.
   Es del chat la ejecución que empezó en su «Mensaje de chat», no otra de la misma automatización: la que
   se lanza a mano responde como fuera de un chat. Si el dispositivo no puede contestarla
-  (una pregunta personal en uno compartido) no sale la tarjeta. «Preguntar» gana «Un número» y «Una fecha», también
+  (una pregunta personal en uno compartido) no sale la tarjeta, ni en el turno ni al volver a abrir el chat de la página
+  (tarea 275). «Preguntar» gana «Un número» y «Una fecha», también
   en la Bandeja, en «Ejecuciones» y en el panel de «Probar». «Se ve como» (Texto, Número, Lista, Tabla, Gráfica) lo
   pinta el código: «Número» es el número de «Respuesta», con las filas que es cuando es la cifra de un bloque (y si no
   es un número el paso falla, `reply.notNumber`); «Lista», «Tabla» y «Gráfica» son las filas que llegan, como mucho
@@ -3466,7 +3470,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   en el panel de «Probar». «Un archivo» solo se puede pedir en una automatización que empieza en «Mensaje de chat»:
   en otra es un problema que impide publicarla (`ask.file.notChat`) y en «Probar» el paso falla
   (`ask.fileNotChat`); en el chat su tarjeta sube el archivo, que queda en «Archivos», y la respuesta es su fila;
-  otra fila que no es uno de sus archivos no vale. En «Ejecuciones» dice que se contesta en su conversación. La
+  otra fila que no es uno de sus archivos no vale. En «Ejecuciones» y en la Bandeja se sube igual (tarea 275). La
   prueba: `packages/automations/src/people.test.ts` y `apps/server/src/automations/page.test.ts` («AU-222 · …»).
   Hecho después, en la misma tarea: el traductor convierte `ask` de archivo en el plan de un chat de página
   («Preguntar: Un archivo»; en un turno u otro flujo sigue siendo del turno, `turnOnly`), y `reply` de lista, tabla
@@ -3895,7 +3899,14 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   quita entera); el nombre es el de la plantilla, salvo que el dueño ya hubiera escrito otro, y lo que falta queda
   marcado desde el principio. La copia la hace la app y llega al servidor como cualquier primer paso (AU-61), con cada
   «Sí» bajado (AU-188), así que no pide un servidor nuevo; una con un paso que el servidor no tiene no se añade y lo
-  dice. Las de un paquete instalado (AU-145) salen debajo, con el nombre del paquete, mientras siga instalado. Estas sí
+  dice. Hasta que el servidor contesta, lo elegido está solo en ese lienzo: si se recarga justo entonces, la app vuelve a
+  él con sus pasos y lo envía otra vez con la misma palabra (`once`), así que se crea una sola automatización aunque la
+  primera petición hubiera llegado: la palabra le da su identificador, así que vale también horas después o con el servidor
+  reiniciado (tarea 275, 2026-12-24; `automations/newDraft.ts`, `automationOf` del servidor). Si entretanto se cambió en
+  otra ventana, no se escribe encima: queda lo de allí o, con cambios también aquí o tras una recarga, se pregunta como
+  siempre (AU-62). Si entretanto se eliminó, no vuelve sola; con sus pasos aún en la pantalla, se crea otra. Vale para
+  cualquier primer paso (AU-61), y al salir a otra pantalla se olvida: «Nueva» vuelve a estar vacía. Las de un paquete
+  instalado (AU-145) salen debajo, con el nombre del paquete, mientras siga instalado. Estas sí
   nombran sus colecciones: las que el dueño aceptó al instalarlo. Las pruebas:
   `packages/automations/src/templates.test.ts`, `apps/boni-web/src/automations/templates.test.ts` y
   `automations-functions.spec.ts` (con el servidor de verdad, la de `e2e-boni-desktop`).

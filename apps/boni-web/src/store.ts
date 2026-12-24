@@ -31,6 +31,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { refusalFailure } from "./automations/failure.ts";
 import type { FunctionView } from "./automations/functions.ts";
+import { forgetNew } from "./automations/newDraft.ts";
 import type { InstalledPackage } from "./automations/packages.ts";
 import { said } from "./automations/words.ts";
 import { ASIDE_FILE, inAccount, nobody, putAside, signedOut, takeAside } from "./core/account.ts";
@@ -602,6 +603,8 @@ export interface State {
   chatUploads: Uploads;
   /** Files added to a collection of files going up, or that could not, by collection (task 213). */
   tableUploads: Uploads;
+  /** How many lots of files pasted, dropped or chosen for a text are being kept now. */
+  keeping: number;
   /** Pointing (`Ctrl+Shift+E`, F9): the pointer marks what the next message is about. */
   pointing: boolean;
   /** The turn running now, as it goes (3.5). */
@@ -957,6 +960,7 @@ export const useStore = create<State>(() => ({
   chatDrafts: {},
   chatUploads: {},
   tableUploads: {},
+  keeping: 0,
   pointing: false,
   live: null,
   modelChoices: {},
@@ -1354,6 +1358,9 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   // Reloaded, the window comes back to the screen it was on; a link says another.
   const was = role === "main" && !launch && !away && !h.embed ? placeKept(account) : null;
   const place = was && inLayout(was.at, onPhone());
+  // Opened on another screen, what «Nueva» held is not for the next «Nueva» (AU-61).
+  const canvas = place?.view.kind === "flows" && place.view.automation === null;
+  if (role === "main" && !h.embed && !canvas) forgetNew();
   const start: View | null = lastPage && { kind: "page", id: lastPage.id };
   // On the phone `home` in another place than Inicio is that place's own screen.
   const own = place?.view.kind === "home" && !(onPhone() && place.tab !== "home");
@@ -3382,6 +3389,8 @@ function sendFiles(conversation: string | null, files: readonly Outgoing[]) {
         "",
         nameToSend(file),
       )
+      // One the app could not even start ends as one cut does: left going up, it held every message after it.
+      .catch((): UploadAnswer => ({ error: "offline" }))
       .then((answer) => {
         const end = uploadEnd(answer);
         if ("state" in end) return change(u.key, (x) => ({ ...x, state: end.state }));
@@ -4019,23 +4028,18 @@ export async function chooseOne(): Promise<Outgoing | null> {
 }
 /**
  * A file as the answer (§3.4): it goes up as a file dropped on the conversation, or attached on the phone, goes (the
- * same upload, the same row of his files), and that row is the answer. The word of a file that could not go up, or
- * null.
+ * same upload), and its row of his files is the answer; or the word of one that could not go up.
  */
-export async function answerWithFile(
-  entryId: string,
+export async function uploadToAnswer(
   file: Outgoing,
   progress: (sent: number) => void,
-): Promise<"too-big" | "failed" | null> {
+): Promise<{ row: string } | { failed: "too-big" | "failed" }> {
   const first = dropped(`a${++uploadKeys}`, file);
-  if (first.state === "failed") return "failed";
-  if (first.state === "too-big") return "too-big";
+  if (first.state === "failed" || first.state === "too-big") return { failed: first.state };
   const end = uploadEnd(await file.send(progress, "", nameToSend(file)));
-  if ("state" in end) return end.state;
-  const ref = end.chip.ref;
-  if (ref.kind !== "row") return "failed";
-  await answerAsk(entryId, { file: ref.id });
-  return null;
+  if ("state" in end) return { failed: end.state };
+  const { ref } = end.chip;
+  return ref.kind === "row" ? { row: ref.id } : { failed: "failed" };
 }
 /**
  * «Otra…» (docs/conversacion.md §3.4, rule 2): the question ends, kept as text, and what the owner wrote is his next
@@ -5740,6 +5744,20 @@ async function tooBigToPaste(name: string, size: number) {
  * takes those files.
  */
 async function keepFiles(files: readonly File[], again: (files: File[]) => void) {
+  set((s) => ({ keeping: s.keeping + 1 }));
+  try {
+    return await keepEach(files, again);
+  } finally {
+    set((s) => ({ keeping: s.keeping - 1 }));
+  }
+}
+/** Whether a file is on its way to Boni: closed or loaded again now, the app would lose it. */
+export const filesGoing = (s: Pick<State, "chatUploads" | "tableUploads" | "keeping">): boolean =>
+  s.keeping > 0 ||
+  [s.chatUploads, s.tableUploads].some((all) =>
+    Object.values(all).some((l) => l.some((u) => u.state === "uploading")),
+  );
+async function keepEach(files: readonly File[], again: (files: File[]) => void) {
   const t = get().t;
   const kept: { id: string; name: string }[] = [];
   const lost: NotKept[] = [];

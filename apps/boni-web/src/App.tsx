@@ -66,6 +66,7 @@ import {
   configured,
   deletePage,
   duplicatePage,
+  filesGoing,
   foldSidebar,
   goBack,
   historyOpen,
@@ -119,6 +120,8 @@ export function App() {
   useAskBeforeLeaving(
     useStore((s) => Object.values(s.pageHeld).some((over) => over.some((x) => x.limit === "size"))),
   );
+  // A file on its way to Boni is on this device alone until it is there (task 274).
+  useAskBeforeLeaving(useStore(filesGoing));
   const settingsOpen = useStore((s) => s.settingsOpen);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const panelOpen = useStore((s) => s.panel != null);

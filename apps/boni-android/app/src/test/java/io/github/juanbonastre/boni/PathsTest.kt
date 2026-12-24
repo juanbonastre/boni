@@ -58,7 +58,7 @@ class PathsTest {
 
     @Test
     fun aTurnAndTheServersMeasuresMayTakeMinutes() {
-        for (p in listOf("api/agent/turn", "api/agent/answer", "api/agent/confirm", "api/agent/decline", "api/data/server/measures", "api/data/audit/verify"))
+        for (p in listOf("api/agent/turn", "api/agent/answer", "api/agent/confirm", "api/agent/decline", "api/data/server/measures", "api/data/audit/verify", "api/data/files"))
             assertEquals(p, 180_000, Paths.timeoutMs(p))
         for (p in listOf("api/agent/proposals", "api/agent/turnx", "api/data/server", "api/data/audit", "api/agent/turn/x"))
             assertEquals(p, 30_000, Paths.timeoutMs(p))

@@ -10,6 +10,7 @@
  * «⋯ → Ajustes» (AU-95, AU-96, AU-97, AU-194, AU-17; AutomationPublish.tsx).
  */
 import { type Automation, type Cell, DRAFT_MAX } from "@boni/automations";
+import { newId } from "@boni/entities";
 import { SYS } from "@boni/views";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +25,7 @@ import {
 import { wholeDraft } from "../automations/functions.ts";
 import { loadFunctions, useLibrary } from "../automations/library.ts";
 import { lostNames } from "../automations/lost.ts";
+import { forgetNew, keepNew, newKept } from "../automations/newDraft.ts";
 import { reached, triggerFor } from "../automations/panel.ts";
 import {
   PUBLISH_STATES,
@@ -42,6 +44,7 @@ import {
   type EditorState,
   emptyEditor,
   goneElsewhere,
+  leftEditor,
   openedEditor,
   overwriting,
   owedPlaces,
@@ -157,9 +160,17 @@ export function AutomationPage({
 }) {
   const t = useStore((s) => s.t);
   const locale = localeOf(useStore((s) => s.settings.language) === "en" ? "en" : "es");
-  const [state, setState] = useState<EditorState | null>(() =>
-    id === null ? emptyEditor(t("auto.newName")) : null,
-  );
+  const user = useStore((s) => s.settings.user);
+  /** What a reload left on the canvas of «Nueva» before the server had it, with the word it goes with. */
+  const [left] = useState(() => (id === null ? newKept(user) : null));
+  const word = useRef(left?.once ?? newId("e"));
+  /** «Nueva» is what the window shows: another automation may be opened over it before the server has made this one. */
+  const onCanvas = useRef(id === null);
+  const [state, setState] = useState<EditorState | null>(() => {
+    if (id !== null) return null;
+    const name = t("auto.newName");
+    return left ? leftEditor(name, left) : emptyEditor(name);
+  });
   const [error, setError] = useState<string | NotLoaded | null>(null);
   /** Asked again after it could not be read: another opening of the same one. */
   const [attempt, setAttempt] = useState(0);
@@ -233,6 +244,7 @@ export function AutomationPage({
     if (pause.current) clearTimeout(pause.current);
     pause.current = null;
     flight.current = flight.current.then(async () => {
+      let renewed = false;
       for (;;) {
         const s = latest.current;
         // A draft of another tab or device that this one has not seen: nothing goes over it until he says so.
@@ -267,11 +279,14 @@ export function AutomationPage({
           if (s.id === null) {
             // The first step makes it (AU-61); what changed while it was on its way is owed after, and so are
             // the boxes, which the server had nowhere to keep before.
-            const made = await client.create(sent);
-            latest.current = created(latest.current as EditorState, made, sent);
+            const made = await client.create(sent, undefined, word.current);
+            forgetNew(word.current);
+            latest.current = created(latest.current as EditorState, made, sent, unanswered.current);
+            unanswered.current = [];
             setState(latest.current);
-            // The address of an automation that exists: Back and a reload find it.
-            showAutomation(made.id);
+            if (away.current) leaving.current();
+            // The address of an automation that exists: Back and a reload find it. Left meanwhile, he stays where he is.
+            else if (onCanvas.current) showAutomation(made.id);
           } else {
             const answer = await client.save(s.id, sent, s.rev);
             unanswered.current = [];
@@ -280,6 +295,14 @@ export function AutomationPage({
           failures.current = 0;
         } catch (raw) {
           let e = raw;
+          if (!s.id && !renewed && e instanceof ApiError && e.status === 404) {
+            // Made by an earlier sending and deleted since: left, that is the end of it; on the screen, it is another.
+            renewed = true;
+            word.current = newId("e");
+            unanswered.current = [];
+            if (away.current || !onCanvas.current) return;
+            continue;
+          }
           if (s.id && e instanceof ApiError && e.status === 409 && e.code === "stale") {
             try {
               const now = await client.open(s.id);
@@ -388,6 +411,23 @@ export function AutomationPage({
     if (pause.current) clearTimeout(pause.current);
     pause.current = setTimeout(() => void keep(), DRAFT_PAUSE_MS);
   }, [draft, owed, boxes, keep]);
+  // Until the server has made it, a reload comes back to it.
+  const places = state?.places;
+  const asked = state?.asked ?? false;
+  const unmade = id === null && state?.id === null && owed;
+  useEffect(() => {
+    if (unmade && draft && places) keepNew(user, { once: word.current, draft, places, asked });
+  }, [unmade, draft, places, asked, user]);
+  // Left for another screen or another automation, it is no longer what a reload comes back to: its save goes on by
+  // itself.
+  useEffect(() => {
+    if (id !== null) return;
+    onCanvas.current = true;
+    return () => {
+      onCanvas.current = false;
+      forgetNew(word.current);
+    };
+  }, [id]);
   // Leaving the editor, or the window hidden (closing the app): what is owed is sent now.
   useEffect(() => {
     const hidden = () => {

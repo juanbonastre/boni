@@ -813,6 +813,12 @@ interface RunState {
   pending: PendingState | null;
   /** A confirmation the owner gave, by hash: used once, for those exact values. */
   granted: string | null;
+  /**
+   * What the card he said «Sí» to said of each proposal it names, by its id: accepting one checks it again (its title, its
+   * day, its word), as the Bandeja's own button does (task 258). From the card itself, which a restart keeps (A-61), and
+   * the run's own, since two cards that wait may name one proposal (task 275).
+   */
+  proposalsSeen?: Record<string, string>;
   /** The part of Memoria the owner chose as he said «Sí» (`acceptProposal`). */
   memoryPart?: MemoryPart;
   answers: Map<string, Val>;
@@ -3498,9 +3504,7 @@ export class Agent {
         rule: d.rule,
         tool: tool.name,
         args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, paint(v)])),
-        ...(st.rehearsing
-          ? { view: this.flowNamed(this.viewOf(tool, args, st.id, st), tool, args) }
-          : {}),
+        ...(st.rehearsing ? { view: this.cardOf(st, tool, args) } : {}),
       });
       st.would?.set(step.id, list);
       this.log(st, step, "call", d.kind, d.rule, { ...info, dry: true });
@@ -3549,7 +3553,7 @@ export class Agent {
         const view = this.cardOf(st, tool, args);
         if (st.granted === hash && asShown(st, origins, ro) && this.sameCard(st, view)) {
           st.granted = null;
-          if (st.saidYes?.view) this.seesProposals(tool, args, st.saidYes.view);
+          if (st.saidYes?.view) this.seesProposals(st, tool, args, st.saidYes.view);
           delete st.saidYes;
           this.log(st, step, "call", "confirmed", d.rule, info);
           return this.run(st, tool, args, control);
@@ -3773,7 +3777,7 @@ export class Agent {
           }
         : {}),
       ...(tool.effect === "read" && origin ? { origin } : {}),
-      ...(tool.effect === "touch" ? { inbox: this.inboxDecider() } : {}),
+      ...(tool.effect === "touch" ? { inbox: this.inboxDecider(st) } : {}),
     });
     const capFor = caps[tool.effect] as Caps[typeof tool.effect];
     // The proposals the turn it takes back has waiting in the Bandeja: they come back too if this run stops after.
@@ -3957,12 +3961,13 @@ export class Agent {
     return out;
   }
 
-  /**
-   * What the card he said «Sí» to said of each proposal it names, by its id: accepting one checks it again (its title, its
-   * day, its word), as the Bandeja's own button does (task 258). From the card itself, which a restart keeps (A-61).
-   */
-  private readonly proposalsSeen = new Map<string, string>();
-  private seesProposals(tool: ToolDef, args: Readonly<Record<string, Val>>, card: ConfirmView) {
+  /** Keeps what the card he said «Sí» to said of each proposal it names (`RunState.proposalsSeen`). */
+  private seesProposals(
+    st: RunState,
+    tool: ToolDef,
+    args: Readonly<Record<string, Val>>,
+    card: ConfirmView,
+  ) {
     for (const [name, v] of Object.entries(args)) {
       if (tool.args[name]?.role !== "proposal") continue;
       const value = plain(v);
@@ -3970,21 +3975,20 @@ export class Agent {
         const row = card.rows.find((x) => x.arg === `${name}.${i}`);
         if (!row) return;
         const { arg: _a, role: _r, ...said } = row;
-        this.proposalsSeen.set(id, JSON.stringify(said));
+        st.proposalsSeen = { ...st.proposalsSeen, [id]: JSON.stringify(said) };
       });
     }
   }
 
   /** The owner's touch on the Bandeja (`inbox.accept`, `inbox.reject`): the same as its buttons, on his device. */
-  private inboxDecider(): InboxDecider {
+  private inboxDecider(st: RunState): InboxDecider {
     const code = codeLabel("inbox");
     return {
       accept: async (id) => {
         const waits = this.o.store.journal.proposal(id)?.status === "pending";
         const now = JSON.stringify(this.proposalRows([id]).get(id));
-        if (waits && now !== this.proposalsSeen.get(id))
+        if (waits && now !== st.proposalsSeen?.[id])
           return leaf({ proposal: id, run: null, error: "changed" satisfies Undecided }, code);
-        this.proposalsSeen.delete(id);
         const r = await this.acceptProposal(id, "personal");
         // It asks for one more yes (a deletion), and this turn cannot show a second card for it: it waits again in the
         // Bandeja, where its own «Aceptar» asks it, instead of being lost as accepted.

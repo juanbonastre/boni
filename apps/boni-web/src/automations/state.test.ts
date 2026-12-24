@@ -242,6 +242,40 @@ describe("the draft saves itself", () => {
     expect(made.past).toHaveLength(1);
     expect(made.past[0]?.draft.id).toBe("a_01jexample");
   });
+  it("AU-61 · sent again because its answer was lost, what changed since the first sending is still owed; just as sent, nothing is (task 275)", () => {
+    const first = change(emptyEditor("Nueva"), { draft: { ...opened.automation, id: "" } });
+    const now = rename(first.draft, "s_inicio", "Empezar");
+    expect(created(first, opened, first.draft).owed.draft).toBe(false);
+    const again = created(change(first, { draft: now }), opened, now);
+    expect(again.owed.draft).toBe(true);
+    expect(again.draft).toEqual({ ...now, id: opened.id });
+  });
+  it("AU-61 · sent again once another editor has changed the one it made, it takes theirs, or asks when something changed here too (task 275)", () => {
+    const first = change(emptyEditor("Nueva"), { draft: { ...opened.automation, id: "" } });
+    const theirs = {
+      ...opened,
+      rev: 7,
+      automation: rename(opened.automation, "s_inicio", "Lo suyo"),
+    };
+    const taken = created(first, theirs, first.draft, [first.draft]);
+    expect(taken.draft).toEqual(theirs.automation);
+    expect(taken.owed).toEqual({ draft: false, places: [] });
+    // Only a box moved there: it stays where it was put.
+    const put = { ...opened, rev: 1, places: [{ step: "s_inicio", x: 40, y: 80 }] };
+    const moved = created({ ...first, places: { s_inicio: { x: 0, y: 0 } } }, put, first.draft);
+    expect(moved.places.s_inicio).toEqual({ x: 40, y: 80 });
+    expect(moved.owed.places).toEqual([]);
+    const mine = change(first, { draft: rename(first.draft, "s_inicio", "Lo mío") });
+    // Changed here since the first sending; or not known, after a reload.
+    for (const c of [
+      created(mine, theirs, mine.draft, [first.draft]),
+      created(first, theirs, first.draft),
+    ]) {
+      expect(c.save).toBe("clash");
+      expect(c.theirs).toBe(7);
+      expect(c.owed.draft).toBe(true);
+    }
+  });
 });
 
 describe("undo", () => {

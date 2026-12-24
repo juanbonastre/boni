@@ -7,6 +7,7 @@ import { elsewhere, fault, type Options, openApp, recorded } from "./fixtures.ts
  * deleted conversation has its Undo, and what was being written to it comes back with it. «Borrar para siempre» and
  * «Vaciar» (task 238, D-73) are pressed twice and have no Undo; what the server makes of them: `trash.test.ts`.
  */
+const SHOTS = "e2e-boni/screenshots";
 const side = (page: Page) => page.locator(".sidebar");
 const treeRow = (page: Page, name: string) =>
   side(page).getByRole("list", { name: "Páginas" }).getByRole("button", { name, exact: true });
@@ -175,11 +176,78 @@ test("AU-222 · deleting a conversation where an automation waits says that its 
   const cards = page.locator(".inbox-panel .request-card");
   // The Bandeja comes out by itself with what is new.
   await expect(cards).toHaveCount(2);
-  // A file is only given in its conversation: the card says so, and offers nothing to write.
-  await expect(cards.nth(1)).toContainText("Se contesta en su conversación, subiendo el archivo");
-  await expect(cards.nth(1).getByRole("textbox")).toHaveCount(0);
   await cards.first().getByRole("button", { name: "Sí", exact: true }).click();
   await expect(cards).toHaveCount(1);
+});
+
+test("AU-222 · a file asked for in a conversation deleted for good is given on its card in the Bandeja: one too big or that fails is said and the question stays; uploaded, it is the answer (task 275)", async ({
+  page,
+}) => {
+  await open(page, {
+    ...waitingChat,
+    chatAsks: { k_1: [asks("q_2", "file", "¿Y el extracto?")] },
+    uploadAnswers: {
+      "Todo el año.pdf": { status: 413, body: '{"error":"too-big"}' },
+      "Sin red.pdf": { error: "offline" },
+    },
+  });
+  await side(page)
+    .getByRole("button", { name: /^Conversación/ })
+    .click();
+  const item = page.locator(".chat-item").filter({ hasText: "Viaje a Lisboa" });
+  await item.hover();
+  await item.getByRole("button", { name: "Eliminar" }).click();
+  const card = page.locator(".inbox-panel .request-card");
+  await expect(card).toContainText("¿Y el extracto?");
+  await expect(card.getByRole("textbox")).toHaveCount(0);
+  await expect(card).toContainText("o arrástralo aquí");
+  await page.screenshot({ path: `${SHOTS}/bandeja-archivo.png` });
+  await give(page, card, "Todo el año.pdf");
+  await expect(card).toContainText("Demasiado grande");
+  await give(page, card, "Sin red.pdf");
+  await expect(card).toContainText("Falló");
+  expect(await answersSent(page)).toEqual([]);
+  await card.getByRole("button", { name: "Subir un archivo…" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(card.getByRole("button", { name: "Descartar" })).toBeFocused();
+  await fault(page, { on: "POST api/agent/requests/", status: 500, error: "disk" });
+  await give(page, card, "Extracto.pdf");
+  await expect(card.getByRole("alert")).toContainText("disk");
+  await fault(page, null);
+  await give(page, card, "Extracto.pdf");
+  await expect(card).toHaveCount(0);
+  expect((await answersSent(page)).at(-1)).toBe(
+    'POST api/agent/requests/q_2/answer {"file":"e_01drop2"}',
+  );
+});
+
+test("AU-222 · reloaded while its file goes up, the question still waits; one that ended elsewhere meanwhile says so and is taken away (task 275)", async ({
+  page,
+}) => {
+  const agent = {
+    ...waitingChat.agent,
+    "GET api/agent/requests": [{ requests: [asks("q_2", "file", "¿Y el extracto?")] }],
+    "POST api/agent/requests/:id/answer": [{ status: "expired", run: null, error: "run-expired" }],
+  };
+  await open(page, { agent, uploadMs: 3_000 });
+  const inbox = page.getByRole("button", { name: /^Bandeja/ }).first();
+  const card = page.locator(".inbox-panel .request-card");
+  const shown = async () => {
+    await expect(inbox).toBeVisible();
+    if (!(await card.isVisible())) await inbox.click();
+    await expect(card).toContainText("¿Y el extracto?");
+  };
+  await shown();
+  await give(page, card, "Extracto.pdf", "Space");
+  await expect(card).toContainText("Subiendo");
+  await expect(card.getByRole("button", { name: "Subir un archivo…" })).toBeDisabled();
+  await page.reload();
+  await shown();
+  expect(await answersSent(page)).toEqual([]);
+  await give(page, card, "Extracto.pdf");
+  await expect(card.getByRole("alert")).toContainText("Pregunta caducada");
+  await card.getByRole("button", { name: "Quitar" }).click();
+  await expect(card).toHaveCount(0);
 });
 
 test.describe("on the phone", () => {
@@ -199,7 +267,39 @@ test.describe("on the phone", () => {
     await expect(toast).toContainText("What its automation asks is in the Inbox");
     await expect(toast.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
   });
+
+  test("AU-222 · in English, the card that asks for a file fits and takes one (task 275)", async ({
+    page,
+  }) => {
+    const requests = [{ requests: [asks("q_2", "file", "¿Y el extracto?")] }];
+    const agent = { ...waitingChat.agent, "GET api/agent/requests": requests };
+    await openApp(page, "/?still", { agent, language: "en" });
+    await page.getByRole("button", { name: "Inbox" }).tap();
+    const card = page.locator(".request-card");
+    const choose = card.getByRole("button", { name: "Upload a file…" });
+    await expect(choose).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `${SHOTS}/inbox-file-phone.png` });
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(await wide()).toBeLessThanOrEqual(0);
+    const chooser = page.waitForEvent("filechooser");
+    await choose.tap();
+    await (await chooser).setFiles([
+      { name: "Extracto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") },
+    ]);
+    await expect(card).toHaveCount(0);
+  });
 });
+
+/** Chooses a file on the card that asks for one, with the button `press` presses. */
+async function give(page: Page, card: ReturnType<Page["locator"]>, name: string, press = "Enter") {
+  const chooser = page.waitForEvent("filechooser");
+  await card.getByRole("button", { name: "Subir un archivo…" }).press(press);
+  await (await chooser).setFiles([
+    { name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 extracto inventado") },
+  ]);
+}
+const answersSent = async (page: Page) =>
+  (await recorded(page)).requests.filter((r) => r.startsWith("POST api/agent/requests/"));
 
 /** «Viaje a Lisboa» open in the conversation, with a message half written, then deleted. */
 async function deleteChat(page: Page) {

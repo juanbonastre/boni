@@ -451,6 +451,8 @@ export function seedTemplates(store: UserStore): void {
     const marker = `pages/template/${name}`;
     if (store.setting(marker)) continue;
     store.setSetting(marker, now);
+    // It came with a copy of the account, imported before this server first opened it (task 274).
+    if (listPages(store).some((p) => p.template === name)) continue;
     const t = templatePage(name);
     const spec = resolveTemplateLinks(t.spec, listPages(store));
     const p = createPage(store, { title: t.title, spec });

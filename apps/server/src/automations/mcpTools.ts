@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import type { ToolRegistry } from "@boni/agent";
+import { readStore, type ToolRegistry } from "@boni/agent";
 import { CATALOGUE, type ParamSpec, type StepTypeSpec } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import { type AutomationRunRow, type Level, reaches, type UserStore } from "@boni/store";
@@ -20,14 +20,18 @@ import { summaryOf } from "./runs.ts";
 import { isError, publishedOf, tryOnly } from "./service.ts";
 import { linksOf } from "./starts.ts";
 
-/** The collections that do not exist for who asks («nada», or «No la ve» for the models): what names one is not said (DT-22). */
+/**
+ * The collections that do not exist for who asks («nada», or «No la ve» for the models with no rule that opens some of
+ * its records, as `readStore` lists them): what names one is not said (DT-22).
+ */
 export function hidden(
   c: McpAutomationsCtx,
   /** The least that lets it be named. */
   need: Level = "know",
 ): { ids: ReadonlySet<string>; keys: ReadonlySet<string> } {
+  const known = readStore(c.store.access.as(c.as)).schema().types;
   const shut = Object.values(c.store.schema().types).filter(
-    (t) => !reaches(c.store.access.level(c.as, t.id), need),
+    (t) => !known[t.id] || (need !== "know" && !reaches(c.store.access.level(c.as, t.id), need)),
   );
   return { ids: new Set(shut.map((t) => t.id)), keys: new Set(shut.map((t) => t.key)) };
 }

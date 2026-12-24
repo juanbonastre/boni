@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { openApp, openInTree, recorded } from "./fixtures.ts";
+import { inBrowser, openApp, openInTree, recorded } from "./fixtures.ts";
 
 /**
  * Adding files to the collection whose rows are files (task 213): its «Nuevo» is the system's chooser and its table
@@ -116,6 +116,63 @@ test("files with a dot before, a slash or a very long name go into a table and a
     "factura.pdf",
   );
   expect((await uploads(page)).at(-1)).toMatch(/^upload factura\.pdf \d+$/);
+});
+
+test("a file still going up is asked about before a browser loads the page again, and no more once it ended (task 274)", async ({
+  page,
+}) => {
+  await inBrowser(page);
+  await openApp(page, "/?still", { archive: true });
+  let end = () => {};
+  const held = new Promise<void>((r) => {
+    end = r;
+  });
+  await page.route("**/api/data/files/upload**", async (route) => {
+    await held;
+    await route.abort("connectionreset");
+  });
+  await openInTree(page, "Archivos");
+  await expect(titles(page)).toHaveCount(3);
+  await (await drag(page, ".db", [{ name: "acta.pdf" }]))();
+  const line = page.locator(".db-upload").filter({ hasText: "acta.pdf" });
+  await expect(line).toBeVisible();
+  const question = page.waitForEvent("dialog", { timeout: 5000 });
+  void page.evaluate(() => location.reload()).catch(() => undefined);
+  const asked = await question;
+  expect(asked.type()).toBe("beforeunload");
+  await asked.dismiss();
+  // It stays, and the connection cut half way says so; there is nothing left to ask about.
+  end();
+  await expect(line).toContainText("Sin conexión: añádelo otra vez");
+  let again = 0;
+  page.on("dialog", (d) => {
+    again += 1;
+    void d.accept();
+  });
+  await page.reload();
+  await expect(titles(page)).toHaveCount(3);
+  expect(again).toBe(0);
+});
+
+test("a file of the conversation the app could not even start says it failed, and the message goes without it (task 274)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { archive: true });
+  await page.evaluate(() => {
+    const shell = (window as unknown as { boniDesktop: { uploadFile: unknown } }).boniDesktop;
+    shell.uploadFile = () => Promise.reject(new Error("inventado"));
+  });
+  await page.keyboard.press("Control+e");
+  const win = page.getByRole("dialog", { name: "Boni" });
+  const box = win.getByRole("textbox", { name: "Escribe a Boni…" });
+  await expect(box).toBeFocused();
+  const chooser = page.waitForEvent("filechooser");
+  await win.getByRole("button", { name: "Adjuntar" }).click();
+  await (await chooser).setFiles([file("factura.pdf")]);
+  await expect(win.locator(".chat-chip").filter({ hasText: "factura.pdf" })).not.toContainText("%");
+  await box.fill("Hola");
+  await box.press("Enter");
+  await expect(box).toHaveText("");
 });
 
 test("files dropped on the table of a collection of files: it says where they go, over 1 GB is refused with its limit and the rest are its rows; on a page, the table takes them and the page does not", async ({

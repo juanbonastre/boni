@@ -191,17 +191,19 @@ export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
   const schema = store.schema();
   const shown = new Set(userTypes(store).map((t) => t.id));
   if (schema.types.page) shown.add("page");
-  // Asked for more than are shown: what is left out (Boni's own records) does not leave the list short.
-  const limit = MAX_FOUND * 2;
+  // Only among those: Boni's own records (each turn of a conversation) never take the place of his (D-93, task 274).
+  const types = [...shown];
+  const limit = MAX_FOUND;
   // Signs alone are no word of the index: the record titled so, whole (task 225, 540).
   const signs = !/[\p{L}\p{N}]/u.test(q);
   const ids = signs
     ? store
         .findByTitle(q)
+        .filter((h) => shown.has(h.type))
         .slice(0, limit)
         .map((h) => h.id)
-    : store.search(q, { limit });
-  const inTitle = new Set(signs ? ids : store.search(q, { in: "title", limit }));
+    : store.search(q, { types, limit });
+  const inTitle = new Set(signs ? ids : store.search(q, { in: "title", types, limit }));
   const rows: FoundRow[] = [];
   const says = sayer(store);
   for (const id of ids) {

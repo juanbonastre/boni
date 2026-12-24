@@ -530,6 +530,137 @@ test.describe("the templates of «Nueva»", () => {
     await expect(page.getByText("Avisos de fallos.").first()).toBeVisible();
   });
 
+  test("AU-61 AU-146 · reloaded right after choosing one, its steps are still on the canvas and it is made; Ctrl+Z empties it (task 275)", async ({
+    page,
+  }) => {
+    await start(page);
+    // The request it had on its way is lost with the window.
+    await fault(page, { on: "POST api/agent/automations", cutAfter: 60_000 });
+    await row(page, "Avisarme cada día de unas filas").click();
+    await expect(page.locator(".auto-card")).toHaveCount(3);
+    await page.reload();
+    await expect(page.locator(".auto-card")).toHaveCount(3);
+    await expect(nameBox(page)).toHaveValue("Avisarme cada día de unas filas");
+    await expect(head(page)).toContainText("Guardado");
+    expect(await sent(page, "POST api/agent/automations ")).toHaveLength(1);
+    await press(page, "Control+z");
+    await expect(page.locator(".auto-card")).toHaveCount(0);
+    // Made, or left for another screen, «Nueva» is an empty canvas again.
+    await list(page);
+    await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
+    await expect(page.locator(".auto-card")).toHaveCount(0);
+    await expect(panel(page)).toContainText("Plantillas");
+  });
+
+  test("AU-61 AU-146 · one made whose answer was lost is sent again as the same one, with what he changed meanwhile (task 275)", async ({
+    page,
+  }) => {
+    await start(page);
+    await fault(page, { on: "POST api/agent/automations", lost: true });
+    await row(page, "Avisarme si algo falla").click();
+    await expect(head(page)).toContainText("Sin guardar");
+    await fault(page, null);
+    await nameBox(page).fill("Avisos de fallos");
+    await press(page, "Enter");
+    await expect(head(page)).toContainText("Guardado");
+    await list(page);
+    await expect(page.getByText("Avisos de fallos", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("Avisarme si algo falla", { exact: true })).toHaveCount(0);
+  });
+
+  test("AU-61 · a first step added by hand is still there after a reload just then (task 275)", async ({
+    page,
+  }) => {
+    await start(page);
+    await fault(page, { on: "POST api/agent/automations", cutAfter: 60_000 });
+    await panel(page).getByRole("button", { name: "Programada", exact: true }).click();
+    await expect(page.locator(".auto-card")).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator(".auto-card")).toHaveCount(1);
+    await expect(head(page)).toContainText("Guardado");
+    expect(await sent(page, "POST api/agent/automations ")).toHaveLength(1);
+  });
+
+  test("AU-61 AU-146 · left before the server answers, it is made while he is elsewhere: «Nueva» is empty again, and he is not taken back to the first (task 275)", async ({
+    page,
+  }) => {
+    await start(page);
+    await fault(page, { on: "POST api/agent/automations" });
+    await row(page, "Avisarme si algo falla").click();
+    await expect(head(page)).toContainText("Sin guardar");
+    await list(page);
+    await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
+    await expect(page.locator(".auto-card")).toHaveCount(0);
+    await row(page, "Avisarme cada día de unas filas").click();
+    await expect(page.locator(".auto-card")).toHaveCount(3);
+    await expect(head(page)).toContainText("Sin guardar");
+    await fault(page, null);
+    await expect(head(page)).toContainText("Guardado", { timeout: 15_000 });
+    // The first goes on trying by itself.
+    await expect
+      .poll(
+        async () =>
+          new Set((await sent(page, "POST api/agent/automations ")).map((b) => b.once)).size,
+      )
+      .toBe(2);
+    await page.waitForTimeout(6_000);
+    await expect(nameBox(page)).toHaveValue("Avisarme cada día de unas filas");
+    await list(page);
+    for (const name of ["Avisarme si algo falla", "Avisarme cada día de unas filas"])
+      await expect(page.getByText(name, { exact: true })).toHaveCount(1);
+  });
+
+  test("AU-61 · made with its answer lost, then opened from the list and changed: the one left trying takes nothing away from it (task 275)", async ({
+    page,
+  }) => {
+    await start(page);
+    await fault(page, { on: "POST api/agent/automations", lost: true });
+    await row(page, "Avisarme si algo falla").click();
+    await expect(head(page)).toContainText("Sin guardar");
+    const tries = async () => (await sent(page, "POST api/agent/automations ")).length;
+    await list(page);
+    await page.getByText("Avisarme si algo falla", { exact: true }).click();
+    await expect(page.locator(".auto-card")).toHaveCount(2);
+    await nameBox(page).fill("Avisos de fallos");
+    await press(page, "Enter");
+    await expect(head(page)).toContainText("Guardado");
+    const before = await tries();
+    await fault(page, null);
+    await expect.poll(tries, { timeout: 20_000 }).toBeGreaterThan(before);
+    await page.waitForTimeout(1_500);
+    await expect(nameBox(page)).toHaveValue("Avisos de fallos");
+    await expect(page.locator(".toast")).toHaveCount(0);
+    await list(page);
+    await expect(page.getByText("Avisos de fallos", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("Avisarme si algo falla", { exact: true })).toHaveCount(0);
+  });
+
+  test("AU-61 · made with its answer lost and deleted since: left, it does not come back; still on the canvas, it is another (task 275)", async ({
+    page,
+  }) => {
+    await start(page);
+    const tries = async () => (await sent(page, "POST api/agent/automations ")).length;
+    const name = page.getByText("Avisarme si algo falla", { exact: true });
+    const lose = async (id: string) => {
+      await fault(page, { on: "POST api/agent/automations", lost: true });
+      await row(page, "Avisarme si algo falla").click();
+      await expect(head(page)).toContainText("Sin guardar");
+      await elsewhere(page, "DELETE", `api/agent/automations/${id}`);
+    };
+    await lose("a_01jejemplo0002");
+    await list(page);
+    const before = await tries();
+    await fault(page, null);
+    await expect.poll(tries, { timeout: 20_000 }).toBeGreaterThan(before);
+    await expect(name).toHaveCount(0);
+    await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
+    await lose("a_01jejemplo0003");
+    await fault(page, null);
+    await expect(head(page)).toContainText("Guardado", { timeout: 20_000 });
+    await list(page);
+    await expect(name).toHaveCount(1);
+  });
+
   test("AU-146 · one with a step the server does not have is not made, and says why", async ({
     page,
   }) => {
