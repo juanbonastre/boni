@@ -16,6 +16,9 @@
  * account's lane: a restart loses none, since the limit is kept with the wait in the store. An «Esperar» (AU-119) ends the
  * same way, at its hour; and the first tick starts what hears the runs a restart cut (AU-118, `readyFor`).
  *
+ * Between ticks, every second, it looks at what changed in the collections and starts what hears it (AU-113, AU-117:
+ * changes.ts).
+ *
  * And once a day for each account, the look at the operation log of what Boni learns (learning.ts, AU-207): what his
  * hand corrected of what the runs saved, and what stayed 7 days.
  */
@@ -23,6 +26,7 @@
 import { type Automation, type Box, SCHEDULE_DAYS, SCHEDULE_EVERY } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { graceOf, lastSlot, type Schedule } from "../flowScheduler.ts";
+import { lookAtChanges } from "./changes.ts";
 import { judgeCells, judgeDue } from "./learning.ts";
 import { expireWaits, missRun, readyFor, startScheduledRun, tellLearned } from "./runs.ts";
 
@@ -108,6 +112,9 @@ export interface AutomationSchedulerOptions {
   personal?: (account: number) => ReadonlySet<string>;
 }
 
+/** How often the changes of the collections are looked at (AU-113). */
+const LOOK_MS = 1_000;
+
 const parse = (text: string): ScheduleEntry[] => {
   try {
     const v = JSON.parse(text) as unknown;
@@ -123,7 +130,11 @@ export const untilNextTick = (now: number, everyMs: number): number => everyMs -
 export class AutomationScheduler {
   private o: AutomationSchedulerOptions;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private first: ReturnType<typeof setTimeout> | null = null;
+  private looking: ReturnType<typeof setInterval> | null = null;
   private started = new Set<Promise<unknown>>();
+  /** The accounts whose last look at the changes failed, and when to try again. */
+  private failed = new Map<number, number>();
 
   constructor(o: AutomationSchedulerOptions) {
     this.o = o;
@@ -197,12 +208,43 @@ export class AutomationScheduler {
   }
 
   /**
+   * One look at what changed in every account (AU-113): a store with nothing new is asked for one number. One that fails
+   * is said and left for a minute.
+   */
+  look(): Promise<unknown>[] {
+    const now = this.o.now?.() ?? Date.now();
+    const out: Promise<unknown>[] = [];
+    for (const account of this.o.accounts()) {
+      if ((this.failed.get(account) ?? 0) > now || !this.o.hasStore(account)) continue;
+      try {
+        const { box } = this.o;
+        const zone = this.o.zone(account);
+        for (const going of lookAtChanges(this.o.store(account), {
+          now,
+          zone,
+          ...(box ? { box } : {}),
+        })) {
+          const job = going.finally(() => this.started.delete(job));
+          this.started.add(job);
+          out.push(job);
+        }
+        this.failed.delete(account);
+      } catch (e) {
+        this.failed.set(account, now + 60_000);
+        this.o.log?.(`automations ${account}: changes not read: ${String(e).slice(0, 80)}`);
+      }
+    }
+    return out;
+  }
+
+  /**
    * A tick on each minute of the clock, and one a little after the server starts (for what came due while it was
    * off). On the minute, an hour starts within its own first second; a tick every 60 s counted from the server's
    * start began «at 8:00» at any second of 8:00 (task 206). Each tick sets the next from the clock, so a timer that
-   * fires a moment early is followed by the one on the minute, and the ticks never drift.
+   * fires a moment early is followed by the one on the minute, and the ticks never drift. The looks at the changes start
+   * with that first one.
    */
-  start(everyMs = 60_000): void {
+  start(everyMs = 60_000, lookMs = LOOK_MS, firstMs = 15_000): void {
     const tick = () => void this.tick();
     const next = () => {
       this.timer = setTimeout(
@@ -215,11 +257,17 @@ export class AutomationScheduler {
       this.timer.unref();
     };
     next();
-    setTimeout(tick, 15_000).unref();
+    this.first = setTimeout(() => {
+      tick();
+      this.looking = setInterval(() => void this.look(), lookMs);
+      this.looking.unref();
+    }, firstMs);
+    this.first.unref();
   }
 
   async close(): Promise<void> {
-    if (this.timer) clearTimeout(this.timer);
+    for (const t of [this.timer, this.first]) if (t) clearTimeout(t);
+    if (this.looking) clearInterval(this.looking);
     await Promise.allSettled([...this.started]);
   }
 }

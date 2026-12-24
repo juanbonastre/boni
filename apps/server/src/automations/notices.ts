@@ -1,6 +1,6 @@
 /**
  * What a run tells when it ends (docs/automatizaciones.md AU-102, AU-167; decision 12 of §10). Only a real run that
- * started alone (`startedBy` `schedule` or `failure`, and not a retry: a retry is the owner's touch) tells anything; one his
+ * started alone (`startedBy` one of `ALONE`, and not a retry: a retry is the owner's touch) tells anything; one his
  * hand started says it on its screen, and one another automation called is told by that one's (AU-112).
  *
  * - **A failure** (failed, interrupted, or an hour that did not run) tells once per streak: it tells when the run
@@ -19,10 +19,12 @@
 
 import {
   ASK_LIMITS,
+  CHANGE_TYPE,
   type CodeFailureCode,
   parseAutomation,
   type StepError,
   type StepFailureCode,
+  UPLOAD_TYPE,
 } from "@boni/automations";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { MAIL_FLOW } from "../flows.ts";
@@ -99,9 +101,9 @@ const FAILED = new Set(["failed", "interrupted", "missed"]);
 /** The end that marks no streak, by automation: a mail's that waits. */
 const NO_ROOM_OF: Readonly<Record<string, string | undefined>> = { [MAIL_FLOW]: NO_ROOM };
 
+const ALONE: ReadonlySet<string> = new Set(["schedule", "failure", CHANGE_TYPE, UPLOAD_TYPE]);
 /** A run that started alone, real and not a retry: the only one that tells (AU-102, AU-167). */
-const alone = (r: AutomationRunRow) =>
-  !r.test && (r.startedBy === "schedule" || r.startedBy === "failure") && r.retryOf === null;
+const alone = (r: AutomationRunRow) => !r.test && ALONE.has(r.startedBy) && r.retryOf === null;
 
 /** The automation's name as the list says it (its draft's), or its version's. */
 function nameOf(store: UserStore, r: AutomationRunRow, doc: { name: string } | null): string {
@@ -137,6 +139,10 @@ function said(c: RunCount): string {
 const listed = (parts: string[]) =>
   parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} y ${parts.at(-1)}`;
 
+/** How many rows a line of what a change left out says (`keepMissed`); null for any other. */
+const leftOf = (r: AutomationRunRow): number | null =>
+  r.error ? ((JSON.parse(r.error) as { left?: number }).left ?? null) : null;
+
 /** Which automation failed, in which step and why, in the code's words: what «Falla una automatización» gives (AU-118). */
 export function failureOf(
   store: UserStore,
@@ -144,8 +150,16 @@ export function failureOf(
 ): { name: string; step: string | null; reason: string } {
   const doc = docOf(store, r);
   const name = nameOf(store, r, doc);
-  if (r.state === "missed")
-    return { name, step: null, reason: "no corrió a su hora: Boni estaba apagado" };
+  if (r.state === "missed") {
+    const left = leftOf(r);
+    return {
+      name,
+      step: null,
+      reason: left
+        ? `no corrió con ${rows(left)}: cambiaron demasiadas a la vez`
+        : "no corrió a su hora: Boni estaba apagado",
+    };
+  }
   const step = (r.step && doc?.steps.find((s) => s.id === r.step)?.name) || null;
   if (r.state === "interrupted")
     return { name, step, reason: "se cortó: Boni se apagó mientras corría" };

@@ -91,6 +91,7 @@ import { aiFor } from "./ai.ts";
 import { boniOf, boniPortFor, boniTestRow, stepErrorCode } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import { calledNow, calledShape } from "./calls.ts";
+import { changeTestRow } from "./changedRow.ts";
 import { closeKept } from "./closed.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { serverDates } from "./dates.ts";
@@ -801,9 +802,12 @@ export async function testAutomation(
   // the flow's «Probar» bound it.
   // «Llega un correo» of «Leer correo» (AU-249): the mail whose id the screen gave, else the latest.
   // «Falla una automatización» (AU-118): the last failure it would have heard, else a sample.
-  const boniRow =
+  // «Cuando cambia una colección» and «Al subir un archivo» (AU-113, AU-117): the row whose id the screen gave, else the
+  // latest it would have heard.
+  const boniRow: TestInput["fields"] | null =
     boniTestRow(store, id, triggerType, request.fields) ??
-    failureTestRow(store, a, request.trigger, hand.now);
+    failureTestRow(store, a, request.trigger, hand.now) ??
+    changeTestRow(store, a, request.trigger, request.fields, hand.zone);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : scheduled && request.fields.date === undefined
@@ -840,7 +844,7 @@ export async function testAutomation(
   const input: TestInput = {
     automation: a,
     trigger: request.trigger,
-    fields: { json: fields, label: boniRow ? boniRow.label : typedLabel(hand) },
+    fields: boniRow ?? { json: fields, label: typedLabel(hand) },
     startedBy: startedInTest(triggerType),
     prints,
     ...(request.step !== undefined ? { step: request.step, kept } : {}),
@@ -926,9 +930,10 @@ export async function tryOnly(
   if (typeof trigger !== "string" || !a.steps.some((s) => s.id === trigger && isTrigger(s)))
     return BAD;
   const triggerType = a.steps.find((s) => s.id === trigger)?.type;
-  const boniRow =
+  const boniRow: TestInput["fields"] | null =
     (unsaved ? null : boniTestRow(store, id, triggerType, given)) ??
-    failureTestRow(store, a, trigger, hand.now);
+    failureTestRow(store, a, trigger, hand.now) ??
+    changeTestRow(store, a, trigger, given, hand.zone);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : triggerType === "schedule" && given.date === undefined
@@ -938,7 +943,7 @@ export async function tryOnly(
   const input: TestInput = {
     automation: a,
     trigger,
-    fields: { json: fields, label: boniRow ? boniRow.label : said },
+    fields: boniRow ?? { json: fields, label: said },
     startedBy: startedInTest(triggerType),
     prints,
   };

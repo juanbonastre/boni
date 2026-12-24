@@ -41,6 +41,7 @@ import {
   purgedDigest,
 } from "./audit.ts";
 import type { BlameVersion } from "./blame.ts";
+import { type ChangesStore, changesOf } from "./changes.ts";
 import { walBytes } from "./checkpoint.ts";
 import { StoreError } from "./errors.ts";
 import {
@@ -216,7 +217,7 @@ const touches = (op: SchemaOp, field: string): boolean =>
 /** Not `field_prov`: it is a view (DT-11), and what reads through it could be called that by a query's own `WITH`. */
 const READABLE = new Set(["entities", "links", "types", "entities_fts"]);
 
-export interface UserStore {
+export interface UserStore extends ChangesStore {
   /**
    * The IANA zone the account's days are in: whoever reads the store and needs «hoy» (a protection rule by date,
    * `readStore`; the export) takes it from here, so none can forget it.
@@ -1852,12 +1853,14 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         )
         .all(...args, Math.max(1, Math.min(1000, Math.floor(limit)))) as Record<string, unknown>[];
       return rows.map((r) => {
+        const { fields, body } = history.fieldsOf(r);
         return {
           ...opHead(r),
           ...(r.schema ? { schema: r.schema as string } : {}),
           hand: !!r.hand,
           by: r.hand && r.actor === "system" ? byOf("user", r.device as string) : opHead(r).by,
-          ...history.fieldsOf(r),
+          fields,
+          body,
           undone: !!r.undone,
           next: r.next === null ? null : Number(r.next),
         };
@@ -1970,6 +1973,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           const { by, at, seq } = opHead(row);
           return [{ text: said.body, by, at, seq }];
         }),
+    ...changesOf(db, history, version),
     journal: openJournal(db),
     audit: openAudit(db, tx, history, readOnly),
     onClose: (fn) => {

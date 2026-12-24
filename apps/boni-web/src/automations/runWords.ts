@@ -7,6 +7,7 @@ import {
   type Automation,
   BONI_TRIGGER_OWNER,
   FAILURE_TYPE,
+  isChangeType,
   isTrigger,
   type Step,
 } from "@boni/automations";
@@ -18,6 +19,8 @@ import { localeOf, rowsWords, type SaidNames, said, secsWords } from "./words.ts
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 type Lang = "es" | "en";
+/** What the server says of a line for the rows left out (runs.ts `keepMissed`). */
+const MANY = "changes.many";
 
 /** A run's moment as the list says it: «hoy, 09:12», «ayer, 19:44», «9 nov, 10:05», «9 nov 2025, 10:05». */
 export function whenWords(t: T, lang: Lang, zone: string, at: number, now: number): string {
@@ -91,6 +94,11 @@ export function howWords(
     case "interrupted":
       return `${at ? t("auto.run.how.interruptedAt", { step: at }) : t("auto.run.how.interrupted")}${secs}`;
     case "missed":
+      // Rows left out, too many at once (AU-113): the server says how many.
+      if (r.error?.message === MANY) {
+        const n = Number((r.error as { left?: number }).left ?? 0);
+        return t(n === 1 ? "auto.run.how.left.one" : "auto.run.how.left", { n });
+      }
       return t("auto.run.how.missed");
     case "waiting":
       // It waits for the one it called (AU-112), or for an hour (AU-119): for no answer of his.
@@ -122,8 +130,15 @@ export const startedByWords = (t: T, b: PageButton): string =>
     { button: b.button, page: b.title || t("page.untitled") },
   );
 
-/** What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), its hour, or his hand. */
-function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from">): string {
+const HOW_CHANGED = ["created", "updated", "trashed", "file"];
+/**
+ * What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), the row that changed
+ * (AU-113, AU-117), its hour, or his hand.
+ */
+function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from" | "change">): string {
+  if (r.change && HOW_CHANGED.includes(r.change.what))
+    return t(`auto.run.by.change.${r.change.what}`, { collection: r.change.name });
+  if (isChangeType(r.startedBy)) return t(`auto.run.by.${r.startedBy}`);
   if (r.from && (r.startedBy === "automation" || r.startedBy === "failure"))
     return t(`auto.run.by.${r.startedBy}`, { name: r.from.name || t("auto.call.gone") });
   return t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user");
@@ -196,6 +211,7 @@ export function failureWords(
 ): string | null {
   if (r.held)
     return t(`auto.run.held.${r.held}`, { max: Number(r.error?.people?.detail?.max ?? 20) });
+  if (r.error?.message === MANY) return null;
   const f = stepFailure(r.error);
   if (!f || typeof f.code !== "string") return null;
   return said(t, "failure", f as never, localeOf(lang), names);
@@ -203,10 +219,17 @@ export function failureWords(
 
 /**
  * The triggers «Ejecutar» may start from (AU-97): every one but those only Boni's code fires, which the server refuses
- * by hand (AU-220), and a failure, which only a failure gives (AU-118). None: nothing offers «Ejecutar» (task 222).
+ * by hand (AU-220), a failure, which only a failure gives (AU-118), and a change of his data (AU-113). None: nothing
+ * offers «Ejecutar» (task 222).
  */
 export const handTriggers = (doc: Automation): Step[] =>
-  doc.steps.filter((s) => isTrigger(s) && !BONI_TRIGGER_OWNER[s.type] && s.type !== FAILURE_TYPE);
+  doc.steps.filter(
+    (s) =>
+      isTrigger(s) &&
+      !BONI_TRIGGER_OWNER[s.type] &&
+      s.type !== FAILURE_TYPE &&
+      !isChangeType(s.type),
+  );
 
 /** The words of a refused touch of a run (S2's `RunRefusal`): «No se pudo deshacer: «Comprar pan» cambió después». */
 export function runRefusedWords(t: T, r: Refused): string {
@@ -225,6 +248,9 @@ export function runRefusedWords(t: T, r: Refused): string {
       return t("auto.run.off");
     case "running":
       return t("auto.run.running");
+    // «Reintentar» of one that a change started, its row deleted since (AU-113).
+    case "no-row":
+      return t("row.start.gone");
     default:
       return t("error.generic");
   }

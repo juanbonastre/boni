@@ -302,6 +302,8 @@ export interface PublishView {
   looks: Look[];
   abilities: Ability[];
   outside: string[];
+  /** The automations its writes may start (AU-113), null for itself; none from a server of before. */
+  starts: { collection: string; name: string | null; back?: true }[];
 }
 
 /** One published version (AU-95): its number, when and from which device. */
@@ -409,6 +411,8 @@ export interface RunSummary {
   page?: PageButton | null;
   /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
   from?: { automation: string; name: string; run: string } | null;
+  /** The change of a row that started it (AU-113, AU-117): the collection by its key and its name then, and the row. */
+  change?: { what: string; collection: string; name: string; row: string } | null;
   /** While it waits (AU-203): the earliest limit of its questions, «Esperando respuesta · hasta…». */
   until?: number | null;
 }
@@ -766,6 +770,15 @@ export function runSummaryOf(x: unknown): RunSummary {
             run: o.from.run,
           }
         : null,
+    change:
+      isObj(o.change) && typeof o.change.what === "string" && typeof o.change.row === "string"
+        ? {
+            what: o.change.what,
+            collection: String(o.change.collection ?? ""),
+            name: String(o.change.name ?? ""),
+            row: o.change.row,
+          }
+        : null,
   };
 }
 
@@ -1063,6 +1076,7 @@ export function publishViewOf(x: unknown): PublishView {
     outside: Array.isArray(o.outside)
       ? o.outside.filter((s): s is string => typeof s === "string")
       : [],
+    starts: list<PublishView["starts"][number]>(o.starts),
   };
 }
 

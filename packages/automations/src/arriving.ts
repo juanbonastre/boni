@@ -7,6 +7,7 @@
  */
 import { BATCH_TYPE, FAILURE_ROW, FAILURE_TYPE, RETURN_TYPE, WAIT_TYPE } from "./calls.ts";
 import { actionOf, IN, paramsOf, paramValue, resultName } from "./catalogue.ts";
+import { CHANGE_TYPE, givenBeside, UPLOAD_TYPE } from "./changes.ts";
 import type { CollectionShape, FieldShape } from "./effects.ts";
 import { type Automation, isExpr, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
 import { CONTROL_PARAMS, PAGE_READ_TYPE } from "./pageControls.ts";
@@ -80,6 +81,16 @@ export function arrivingFields(
         return new Map([
           ...(typeof by === "string" && by ? [[by, own.get(by) ?? null] as const] : []),
           [result, null],
+        ]);
+      }
+      case CHANGE_TYPE:
+      case UPLOAD_TYPE: {
+        const key = step.params.collection;
+        const shape = typeof key === "string" ? collection(key) : undefined;
+        if (!shape?.fields.length) return undefined;
+        return new Map([
+          ...shape.fields.map((f) => [f.key, f] as const),
+          ...givenBeside(step, shape),
         ]);
       }
       case FAILURE_TYPE:

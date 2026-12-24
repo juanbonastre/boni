@@ -64,6 +64,13 @@ import {
   stepType,
   TIME_OF_DAY,
 } from "./catalogue.ts";
+import {
+  CHANGE_PARAMS,
+  isChangeType,
+  UPLOAD_PARAMS,
+  UPLOAD_TYPE,
+  watchedFields,
+} from "./changes.ts";
 import { chatPageProblems, chatYesProblems, memoryFits } from "./chat.ts";
 import {
   AGENT_TYPE,
@@ -146,6 +153,7 @@ export const PROBLEMS = [
   "limit.over", // a run limit above its ceiling (AU-17): never cut down. param: «limits.<key>»; detail: limit, max, got
   // The collections
   "collection.unknown", // detail: collection
+  "collection.noFile", // «Al subir un archivo» on a collection with no field of files (AU-117)
   // His pages (AU-134)
   "page.unknown", // the page is not there, or is in the trash
   "block.unknown", // the page has no such block, or it shows something else now than when it was chosen
@@ -329,6 +337,7 @@ export function validate(
     if (step.type === WAIT_TYPE) waitParams(step, add);
     if (step.type === BATCH_TYPE) batchSize(step, add);
     if (step.type === FAILURE_TYPE) failureParams(step, automation, add);
+    if (isChangeType(step.type)) changeParams(step, context, add);
     if (isBoniType(step.type)) boniParams(step, add);
     if (step.type === BRANCH_END_TYPE) branchEndShape(step, automation, byId, down, add);
     // «Modelo» takes nothing, a model's id or a tag (AU-238); what is no text at all is the control's own problem.
@@ -458,6 +467,32 @@ function failureParams(step: Step, automation: Automation, add: Add): void {
       add("param.value", { step: step.id, param: `${FAILURE_PARAMS.automations}.${i}.automation` });
     seen.add(id);
   }
+}
+
+/**
+ * «Cuando cambia una colección» and «Al subir un archivo» (AU-113, AU-117): the server reads their conditions with no
+ * run under way, so their values are fixed; a field is chosen once; and a file goes to a collection that holds files.
+ */
+function changeParams(step: Step, context: ValidationContext, add: Add): void {
+  const wrong = (code: ProblemCode, param: string) => add(code, { step: step.id, param });
+  const fixed = (v: ParamValue | undefined, path: string): void => {
+    if (isExpr(v)) wrong("param.shape", path);
+    else if (Array.isArray(v)) for (const [i, x] of v.entries()) fixed(x, `${path}.${i}`);
+    else if (typeof v === "object" && v !== null)
+      for (const [k, x] of Object.entries(v)) fixed(x, `${path}.${k}`);
+  };
+  const where = step.params[CHANGE_PARAMS.where];
+  if (Array.isArray(where)) fixed(where, CHANGE_PARAMS.where);
+  const seen = new Set<string>();
+  for (const [i, field] of (watchedFields(step) ?? []).entries()) {
+    if (seen.has(field)) wrong("param.value", `${CHANGE_PARAMS.fields}.${i}.field`);
+    seen.add(field);
+  }
+  const key = step.params[UPLOAD_PARAMS.collection];
+  const shape = typeof key === "string" ? context.collection(key) : undefined;
+  if (step.type === UPLOAD_TYPE && shape?.fields.length)
+    if (!shape.fields.some((f) => f.type === "file"))
+      wrong("collection.noFile", UPLOAD_PARAMS.collection);
 }
 
 /**

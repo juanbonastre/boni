@@ -58,6 +58,15 @@ import {
   WAIT_TYPE,
   WAIT_UNITS,
 } from "./calls.ts";
+import {
+  ANY_KIND,
+  CHANGE_ON,
+  CHANGE_PARAMS,
+  CHANGE_TYPE,
+  FILE_KINDS,
+  UPLOAD_PARAMS,
+  UPLOAD_TYPE,
+} from "./changes.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { ACTION, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
 import { PAGE_ABILITIES } from "./page.ts";
@@ -1713,6 +1722,36 @@ const automationOf = (key: string): ParamSpec => ({
   required: true,
   shape: true,
 });
+const COLLECTION_PICKER: ParamSpec = {
+  key: "collection",
+  control: "picker",
+  of: "collection",
+  place: "shown",
+  required: true,
+  shape: true,
+};
+/** A trigger with one action, and its parameters; `read`, one that gives a row of the collection it asks for first. */
+const startsBy = (
+  type: string,
+  params: readonly ParamSpec[],
+  effect: "none" | "read" = "none",
+): StepTypeSpec => ({
+  type,
+  category: "trigger",
+  inputs: [],
+  params: effect === "read" ? [COLLECTION_PICKER] : [],
+  actions: [
+    {
+      key: RUN,
+      effect,
+      destroys: false,
+      mode: "all",
+      pairs: false,
+      outputs: [MAIN],
+      params,
+    },
+  ],
+});
 /**
  * «Llamar automatización» (AU-112, calls.ts): which one, fixed, and what each field it asks for is given. It gives the
  * rows that reached the other's «Devolver», or the ones that came in when it has none. Its effect is `none`: what the
@@ -1832,44 +1871,84 @@ const FLOW_STEPS: Readonly<Record<string, StepTypeSpec>> = {
     },
   ]),
   // «Falla una automatización» (AU-118): one row, `FAILURE_ROW`; the server starts it (apps/server failures.ts).
-  [FAILURE_TYPE]: {
-    type: FAILURE_TYPE,
-    category: "trigger",
-    inputs: [],
-    params: [],
-    actions: [
+  [FAILURE_TYPE]: startsBy(FAILURE_TYPE, [
+    {
+      key: FAILURE_PARAMS.which,
+      control: "choice",
+      options: FAILURE_WHICH,
+      place: "shown",
+      shape: true,
+      default: "all",
+    },
+    {
+      key: FAILURE_PARAMS.automations,
+      control: "list",
+      place: "shown",
+      required: true,
+      shape: true,
+      min: 1,
+      columns: [automationOf("automation")],
+      when: { param: FAILURE_PARAMS.which, in: ["some"] },
+    },
+  ]),
+  // «Cuando cambia una colección» (AU-113): the row, what happened to it and what it held; apps/server changes.ts.
+  [CHANGE_TYPE]: startsBy(
+    CHANGE_TYPE,
+    [
       {
-        key: RUN,
-        effect: "none",
-        destroys: false,
-        mode: "all",
-        pairs: false,
-        outputs: [MAIN],
-        params: [
+        key: CHANGE_PARAMS.on,
+        control: "choice",
+        options: CHANGE_ON,
+        many: true,
+        place: "shown",
+        required: true,
+        shape: true,
+        default: ["created"],
+      },
+      {
+        key: CHANGE_PARAMS.fields,
+        control: "list",
+        place: "shown",
+        shape: true,
+        columns: [
           {
-            key: FAILURE_PARAMS.which,
+            key: "field",
             control: "choice",
-            options: FAILURE_WHICH,
-            place: "shown",
-            shape: true,
-            default: "all",
-          },
-          {
-            key: FAILURE_PARAMS.automations,
-            control: "list",
+            options: COLLECTION,
             place: "shown",
             required: true,
             shape: true,
-            min: 1,
-            columns: [automationOf("automation")],
-            when: { param: FAILURE_PARAMS.which, in: ["some"] },
           },
         ],
+        when: { param: CHANGE_PARAMS.on, in: ["updated"] },
+      },
+      {
+        key: CHANGE_PARAMS.where,
+        control: "conditions",
+        over: COLLECTION,
+        place: "shown",
+        shape: true,
       },
     ],
-  },
+    "read",
+  ),
+  // «Al subir un archivo» (AU-117): the row and its file, with the text Boni reads in it, from outside.
+  [UPLOAD_TYPE]: startsBy(
+    UPLOAD_TYPE,
+    [
+      {
+        key: UPLOAD_PARAMS.kind,
+        control: "choice",
+        options: [ANY_KIND, ...FILE_KINDS],
+        place: "shown",
+        shape: true,
+        default: ANY_KIND,
+      },
+    ],
+    "read",
+  ),
 };
-/** The spec of a step of calls.ts, or undefined. «Llamar automatización» only runs with `RunDeps.calls`. */
+/** The spec of a step of calls.ts or changes.ts, or undefined. «Llamar automatización» only runs with `RunDeps.calls`. */
 export const flowStep = (type: string): StepTypeSpec | undefined =>
   Object.hasOwn(FLOW_STEPS, type) ? FLOW_STEPS[type] : undefined;
 
@@ -2163,12 +2242,16 @@ export const actionParam = (spec: StepTypeSpec): ParamSpec => ({
   shape: true,
 });
 
-/** Whether a parameter's `when` holds for this step: the parameter it names holds one of its values (or its default). */
+/**
+ * Whether a parameter's `when` holds for this step: the parameter it names holds one of its values (or its default), or
+ * one of them is among the ones it holds.
+ */
 export function holds(p: ParamSpec, step: Step, among: readonly ParamSpec[]): boolean {
   if (!p.when) return true;
   const on = among.find((q) => q.key === p.when?.param);
-  const v = step.params[p.when.param] ?? on?.default;
-  return typeof v === "string" && p.when.in.includes(v);
+  const { in: values, param } = p.when;
+  const v = step.params[param] ?? on?.default;
+  return [v].flat().some((x) => typeof x === "string" && values.includes(x));
 }
 
 /** A parameter's value in a step: what it holds, or its default. */

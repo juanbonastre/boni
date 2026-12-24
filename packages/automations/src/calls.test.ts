@@ -698,12 +698,6 @@ it("AU-112 · something that may leave a run waiting is known from its document 
 // What is left of phase F18 (docs/automatizaciones.md §8): each runs when its rule is built.
 describe("the rest of the phase (F18)", () => {
   it.todo(
-    "AU-113 · «Cuando cambia una colección» starts on the rows its «Solo estas filas» let through, three links a chain at most, never twice the same automation in one, a few runs a minute",
-  );
-  it.todo(
-    "AU-117 · «Al subir un archivo» gives the row with its file, of the collection and kind chosen, and what is read of it counts as from outside",
-  );
-  it.todo(
     "AU-142 · the assistant runs the automations that let it («El asistente» in «La pueden iniciar»), with his confirmation (P8)",
   );
 });

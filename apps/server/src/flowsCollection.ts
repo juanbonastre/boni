@@ -75,6 +75,9 @@ const AUTOMATION_TRIGGERS: Readonly<Record<string, string>> = {
   schedule: "Programada",
   // F18 (AU-118).
   failure: "Falla una automatización",
+  // F18 (AU-113, AU-117).
+  change: "Cuando cambia una colección",
+  upload: "Al subir un archivo",
 };
 export const NO_TRIGGER = "—";
 /**

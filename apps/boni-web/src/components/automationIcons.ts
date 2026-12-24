@@ -13,7 +13,9 @@ import {
   Combine,
   CopyMinus,
   Database,
+  DatabaseZap,
   FilePlus,
+  FileUp,
   FoldVertical,
   GitFork,
   Group,
@@ -83,6 +85,8 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   wait: Hourglass,
   batch: Layers,
   failure: TriangleAlert,
+  change: DatabaseZap,
+  upload: FileUp,
   pageOpen: SquareArrowOutUpRight,
   // «Leer correo»'s and «Traer correo»'s (AU-249); Boni's other steps take the default.
   "boni.mail": Mail,

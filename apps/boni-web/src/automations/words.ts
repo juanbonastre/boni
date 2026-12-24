@@ -24,6 +24,7 @@ import {
   CODE_PROBLEMS,
   HARD_LIMITS,
   isBoniType,
+  isChangeType,
   isExpr,
   isReaderType,
   OUT,
@@ -457,6 +458,9 @@ export function namer(t: T, collections: Readonly<Record<string, string>>): Name
       const picker = spec.params.find((p) => p.control === "picker" && p.of === "collection");
       const key = picker ? step.params[picker.key] : undefined;
       if (typeof key !== "string" || !key) return phrase;
+      // «Cuando cambia Gastos», «Al subir un archivo a Papeles» (AU-113, AU-117).
+      if (isChangeType(step.type))
+        return t(`auto.name.${step.type}`, { collection: collections[key] ?? key });
       return t("auto.name.in", { action: phrase, collection: collections[key] ?? key });
     },
   };

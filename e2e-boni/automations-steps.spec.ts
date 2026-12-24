@@ -82,6 +82,8 @@ test.describe("adding a step", () => {
     await expect(p.locator(".auto-start-row")).toHaveText([
       "Disparado por el usuario",
       "Programada",
+      "Cuando cambia una colección",
+      "Al subir un archivo",
       "Falla una automatización",
     ]);
     await expect(
@@ -127,6 +129,8 @@ test.describe("adding a step", () => {
     await expect(p.locator(".auto-start-row")).toHaveText([
       "Disparado por el usuario",
       "Programada",
+      "Cuando cambia una colección",
+      "Al subir un archivo",
       "Falla una automatización",
     ]);
   });

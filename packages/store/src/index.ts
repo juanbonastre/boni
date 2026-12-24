@@ -37,6 +37,7 @@ export {
   TEST_ROWS_CHUNK,
 } from "./automations.ts";
 export { type BlameLine, blame } from "./blame.ts";
+export type { Change, ChangesStore } from "./changes.ts";
 export { type Checkpointed, checkpointOnce, startCheckpoints, walBytes } from "./checkpoint.ts";
 export type {
   AdoptedVersion,

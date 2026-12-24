@@ -27,7 +27,9 @@ import { useCallback, useEffect, useMemo } from "react";
 import type { StepTest } from "../automations/client.ts";
 import { cellWords, fieldWords, numbersOf } from "../automations/pageWords.ts";
 import {
+  CHANGE_FIELDS,
   type ConditionField,
+  changeFields,
   controlFieldsOf,
   FAILURE_FIELDS,
   failureFields,
@@ -168,7 +170,7 @@ export function FixedHeld({
   );
 }
 
-/** The fields of each collection by key, of each page's controls (`PAGE_FIELDS`), once the app knows them, and of a failure. */
+/** The fields of each collection by key, of each page's controls (`PAGE_FIELDS`), once the app knows them, of a failure and of a change. */
 export function usePageFields(
   collection: (key: string) => readonly ConditionField[] | undefined,
 ): (key: string) => readonly ConditionField[] | undefined {
@@ -178,9 +180,11 @@ export function usePageFields(
     (key) =>
       key === FAILURE_FIELDS
         ? failureFields(t)
-        : key.startsWith(PAGE_FIELDS)
-          ? controlFieldsOf(controlsOf(pages[key.slice(PAGE_FIELDS.length)] ?? NO_BLOCKS))
-          : collection(key),
+        : key === CHANGE_FIELDS
+          ? changeFields(t)
+          : key.startsWith(PAGE_FIELDS)
+            ? controlFieldsOf(controlsOf(pages[key.slice(PAGE_FIELDS.length)] ?? NO_BLOCKS))
+            : collection(key),
     [t, pages, collection],
   );
 }

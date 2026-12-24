@@ -39,6 +39,8 @@ describe("the panel «Añadir un paso»", () => {
     // «Falla una automatización» is beside the catalogue (AU-118).
     const triggers = [
       ...CATALOGUE.filter((s) => s.category === "trigger").map((s) => ({ type: s.type })),
+      { type: "change" },
+      { type: "upload" },
       { type: "failure" },
     ];
     expect(panelList("empty")).toEqual({ kind: "triggers", entries: triggers });
@@ -87,7 +89,7 @@ describe("the panel «Añadir un paso»", () => {
       [{ type: "pageOpen" }],
     );
   });
-  it("AU-112 AU-118 AU-119 · with a server that has none of the steps of calls.ts they are neither listed nor found, the trigger too; with one that has them, they are «Decidir el camino»'s last", () => {
+  it("AU-112 AU-113 AU-117 AU-118 AU-119 · with a server that has none of the steps of calls.ts they are neither listed nor found, the trigger too; with one that has them, they are «Decidir el camino»'s last", () => {
     const before = missingTypes({
       startable: [],
       buttons: {},
@@ -106,6 +108,17 @@ describe("the panel «Añadir un paso»", () => {
       expect(searchPanel(q, "steps", say, before)).toEqual([]);
     }
     expect(searchPanel("falla", "triggers", say)).toEqual([{ type: "failure" }]);
+    // AU-113, AU-117: what starts by a change of his data came later still.
+    const calls = { ...{ startable: [], buttons: {}, events: true, feeds: {} }, callable: [] };
+    for (const [q, type] of [
+      ["cambia", "change"],
+      ["subir", "upload"],
+    ] as const) {
+      const found = (knows: string[]) =>
+        searchPanel(q, "triggers", say, missingTypes({ ...calls, knows }));
+      expect(found(["open"])).toEqual([]);
+      expect(found(["open", "changes"])).toEqual([{ type }]);
+    }
     expect(searchPanel("falla", "triggers", say, before)).toEqual([]);
     expect(panelList("triggers", before)).toEqual({
       kind: "triggers",

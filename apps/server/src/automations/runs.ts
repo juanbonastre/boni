@@ -45,6 +45,7 @@ import {
   type CallPort,
   CannotRun,
   type Cell,
+  CHANGE_TYPE,
   type ChatMessage,
   chatStart,
   type Execution,
@@ -52,6 +53,7 @@ import {
   FAILURE_ROW,
   FAILURE_TYPE,
   type GivenAnswer,
+  isChangeType,
   isPageAsked,
   parseAutomation,
   ROW_FIELD,
@@ -60,6 +62,8 @@ import {
   type StepError,
   type StepRecord,
   stepPrints,
+  UPLOAD_TYPE,
+  type Watch,
 } from "@boni/automations";
 import { label } from "@boni/entities";
 import {
@@ -80,10 +84,12 @@ import { sandboxBox } from "./box.ts";
 import {
   answerOf,
   type CallStart,
+  type ChangeStart,
   calledNow,
   calledShape,
   callerOf,
   callStartOf,
+  changeStartOf,
   didSomething,
   type FailedStart,
   failedStartOf,
@@ -219,6 +225,8 @@ export interface RunSummary {
   page?: PageStartView | null;
   /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
   from?: { automation: string; name: string; run: string };
+  /** The change of a row that started it (AU-113, AU-117): what happened, and in which collection, by its name then. */
+  change?: { what: ChangeStart["what"]; collection: string; name: string; row: string };
 }
 
 /** The event a run sends as it goes, on the account's stream (agent.ts): never its rows. */
@@ -242,8 +250,6 @@ export type RunRefusal =
   | Refusal
   | { refused: "running"; run: string }
   | { refused: "test" }
-  /** A row it was to start with went to the trash, or is of another collection (AU-138). */
-  | { refused: "no-row" }
   | { refused: "nothing" }
   | { refused: "changed"; row: string; title: string }
   | { refused: "untested" }
@@ -254,6 +260,8 @@ export type RunRefusal =
 interface Lane {
   tail: Promise<unknown>;
   pending: number;
+  /** The runs asked for that have not ended. */
+  runs: Set<string>;
   events: EventEmitter;
   /** What its runs go with, as the last one had it: for what starts or goes on by itself, with no hand to ask. */
   with?: { zone: string; box: Box };
@@ -262,11 +270,26 @@ const lanes = new WeakMap<UserStore, Lane>();
 function laneOf(store: UserStore): Lane {
   let lane = lanes.get(store);
   if (!lane) {
-    lane = { tail: Promise.resolve(), pending: 0, events: new EventEmitter() };
+    lane = { tail: Promise.resolve(), pending: 0, runs: new Set(), events: new EventEmitter() };
     lane.events.setMaxListeners(0);
     lanes.set(store, lane);
   }
   return lane;
+}
+
+/** Whether a run of the account goes on or waits its turn: one started now would not begin yet. */
+export const isBusy = (store: UserStore): boolean => laneOf(store).pending > 0;
+
+/** Does `work` when the runs asked for before it have ended, and holds back the ones asked for after it until it has. */
+export function atTurn(store: UserStore, work: () => Promise<unknown>): void {
+  const lane = laneOf(store);
+  lane.pending++;
+  lane.tail = lane.tail
+    .then(work)
+    .catch((e) => console.error("automations, a change at its turn:", e))
+    .finally(() => {
+      lane.pending--;
+    });
 }
 
 /** Listens to the events of the runs of an account's store; gives what stops listening. */
@@ -394,10 +417,17 @@ function fromOf(r: AutomationRunRow): RunSummary["from"] {
   return f ? { automation: f.automation, name: f.name, run: f.run } : undefined;
 }
 
+/** The change that started a run, as it is told. */
+function changeOf(r: AutomationRunRow): RunSummary["change"] {
+  const c = changeStartOf(r);
+  return c ? { what: c.what, collection: c.collection, name: c.name, row: c.row } : undefined;
+}
+
 /** `held`: what `heldOf` says of the runs being told; a run just asked for or going needs none. */
 export function summaryOf(r: AutomationRunRow, held?: ReadonlyMap<string, Held>): RunSummary {
   const page = r.page ? startView(r.page) : null;
   const from = fromOf(r);
+  const change = changeOf(r);
   return {
     id: r.id,
     automation: r.automation,
@@ -422,6 +452,7 @@ export function summaryOf(r: AutomationRunRow, held?: ReadonlyMap<string, Held>)
     pruned: r.pruned,
     ...(page ? { page } : {}),
     ...(from ? { from } : {}),
+    ...(change ? { change } : {}),
   };
 }
 
@@ -557,6 +588,7 @@ export async function startRun(
     /** «Reintentar» of one that another called (AU-112) or of one a failure started (AU-118): what it had. */
     call?: CallStart;
     failed?: FailedStart;
+    change?: ChangeStart;
     ended?: () => void;
     /** The app's word for this start (once.ts): sent again with no answer, it is the run it started. */
     once?: string;
@@ -583,6 +615,8 @@ export async function startRun(
   if (trigger && BONI_TRIGGER_OWNER[trigger.type]) return { refused: "invalid", problems: [] };
   // Nor «Falla una automatización» (AU-118): what failed is the code's to say.
   if (trigger?.type === FAILURE_TYPE && !o.failed) return { refused: "invalid", problems: [] };
+  // Nor a change (AU-113): which row it was is the server's to say.
+  if (isChangeType(trigger?.type) && !o.change) return { refused: "invalid", problems: [] };
   // A row of his goes by its id (AU-138): one of the collection the field asks for, still there.
   for (const f of trigger?.type === "manual" ? inputsOf(trigger.params.fields as Cell) : []) {
     const v = request.fields[f.key];
@@ -729,38 +763,51 @@ export function missRun(
 /** In a run's row it is no test; the engine is told so by `runPublished` alone (AU-95). */
 const REAL = false;
 
+interface Asked {
+  box?: Box;
+  retryOf?: string;
+  startedBy: StartedBy;
+  slot?: number;
+  /** Boni's code starts it (`runBoni`), and is told when it has ended. */
+  boni?: BoniStart;
+  /** A page's chat's message starts it (`runChat`), which is told what the run did. */
+  chat?: ChatRun;
+  /** A page's button starts it: kept with the run. */
+  page?: PageStart;
+  call?: CallStart;
+  failed?: FailedStart;
+  change?: ChangeStart;
+  /** Rows a change trigger left out: what they come through. */
+  left?: Pick<ChangeStart, "chain" | "afterFailure">;
+  /** Nobody waits for the answer: refused before its first step, the run says so instead of being let go. */
+  alone?: true;
+  ended?: () => void;
+}
+
 /** Keeps a run as asked and runs it in the account's lane (`startRun`, `startScheduledRun`). */
-async function enqueue(
+const enqueue = (store: UserStore, id: string, request: RunRequest, hand: RunHand, o: Asked) =>
+  inLane(store, id, keepRun(store, id, request, hand, o), request, hand, o);
+
+/** Writes a run asked for, queued (or `missed`, one that never runs); gives its id. */
+function keepRun(
   store: UserStore,
   id: string,
   request: RunRequest,
-  hand: RunHand,
-  o: {
-    box?: Box;
-    retryOf?: string;
-    startedBy: StartedBy;
-    slot?: number;
-    /** Boni's code starts it (`runBoni`), and is told when it has ended. */
-    boni?: BoniStart;
-    /** A page's chat's message starts it (`runChat`), which is told what the run did. */
-    chat?: ChatRun;
-    /** A page's button starts it: kept with the run. */
-    page?: PageStart;
-    call?: CallStart;
-    failed?: FailedStart;
-    ended?: () => void;
-  },
-): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  hand: Pick<RunHand, "device">,
+  o: Omit<Asked, "box">,
+  state: "queued" | "missed" = "queued",
+): string {
   const version = store.journal.automation(id)?.published ?? null;
   const run = newRunId();
-  const box = o.box ?? sandboxBox();
-  const from = o.page ?? (o.call ? { call: o.call } : o.failed ? { failed: o.failed } : null);
+  const { page, call, failed, change, left } = o;
+  const from =
+    page ?? (call ? { call } : failed ? { failed } : change ? { change } : left ? { left } : null);
   store.journal.createAutomationRun({
     id: run,
     automation: id,
     version,
     test: REAL,
-    state: "queued",
+    state,
     trigger: request.trigger,
     fields: JSON.stringify(request.fields),
     startedBy: o.startedBy,
@@ -772,14 +819,28 @@ async function enqueue(
     ...(o.slot !== undefined ? { slot: o.slot } : {}),
     ...(from ? { page: JSON.stringify(from) } : {}),
   });
+  return run;
+}
+
+/** Runs a kept run in the account's lane, when its turn comes. */
+async function inLane(
+  store: UserStore,
+  id: string,
+  run: string,
+  request: RunRequest,
+  hand: RunHand,
+  o: Asked,
+): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  const box = o.box ?? sandboxBox();
   const lane = laneOf(store);
   lane.with = { zone: hand.zone, box };
   const waiting = lane.pending > 0;
   lane.pending++;
+  lane.runs.add(run);
   const begun = new Promise<RunRefusal | ServiceError | null>((resolve) => {
     lane.tail = lane.tail
       .then(() =>
-        execute(store, id, run, request, hand, o.startedBy, box, waiting, resolve, {
+        execute(store, id, run, request, hand, o.startedBy, box, waiting || !!o.alone, resolve, {
           ...(o.boni ? { boni: o.boni } : {}),
           ...(o.chat ? { chat: o.chat } : {}),
         }),
@@ -790,6 +851,7 @@ async function enqueue(
       })
       .finally(() => {
         lane.pending--;
+        lane.runs.delete(run);
         o.ended?.();
       });
   });
@@ -799,6 +861,90 @@ async function enqueue(
   }
   const kept = store.journal.automationRun(run);
   return kept ? { run: summaryOf(kept) } : NOT_FOUND;
+}
+
+/** Runs a kept run inside a turn of the lane that `atTurn` gave. */
+async function runHere(
+  store: UserStore,
+  id: string,
+  run: string,
+  request: RunRequest,
+  hand: RunHand,
+  o: Asked,
+): Promise<void> {
+  const box = o.box ?? sandboxBox();
+  const lane = laneOf(store);
+  lane.with = { zone: hand.zone, box };
+  lane.runs.add(run);
+  try {
+    await execute(store, id, run, request, hand, o.startedBy, box, true, () => {});
+  } finally {
+    lane.runs.delete(run);
+  }
+}
+
+/**
+ * What a change of his data starts (changes.ts, AU-113, AU-117): the run, written with what says that it was started; and
+ * its turn in the lane, once that is saved (the function it gives). It goes as a «Programada»: no device and no hand.
+ */
+export function startByChange(
+  store: UserStore,
+  id: string,
+  watch: Pick<Watch, "step" | "type">,
+  change: ChangeStart,
+  o: { zone: string; box?: Box; inTurn?: true },
+): () => Promise<unknown>[] {
+  const request = { trigger: watch.step, fields: {} };
+  const hand = scheduledHand(o.zone);
+  const { box } = o;
+  const asked: Asked = { startedBy: watch.type, change, alone: true, ...(box ? { box } : {}) };
+  const run = keepRun(store, id, request, hand, asked);
+  // In its turn already (`atTurn`), it runs here: asked for in the lane it would wait for itself.
+  return () => [
+    o.inTurn
+      ? runHere(store, id, run, request, hand, asked)
+      : inLane(store, id, run, request, hand, asked),
+  ];
+}
+
+/** The rows a trigger left out, too many at once (AU-113): one line of «Ejecuciones» that never ran, saying how many. */
+export function keepMissed(
+  store: UserStore,
+  id: string,
+  watch: Pick<Watch, "step" | "type">,
+  { n, chain, afterFailure }: { n: number } & Pick<ChangeStart, "chain" | "afterFailure">,
+  now: number,
+): () => void {
+  const request = { trigger: watch.step, fields: {} };
+  const left = { chain, ...(afterFailure ? { afterFailure } : {}) };
+  const asked = { startedBy: watch.type, left };
+  const run = keepRun(store, id, request, { device: "" }, asked, "missed");
+  store.journal.endAutomationRun(run, {
+    state: "missed",
+    ended: now,
+    ms: 0,
+    step: null,
+    error: JSON.stringify({ message: "changes.many", step: null, left: n }),
+    line: null,
+  });
+  return () => hasEnded(store, id, run, "missed");
+}
+
+/**
+ * The runs a change started that a server before this one had only queued (`interruptRuns` left them): nothing of them was
+ * done, so they take their turn again, and no change is lost nor told twice.
+ */
+export function queueKept(store: UserStore, o: { zone: string; box?: Box }): Promise<unknown>[] {
+  const lane = laneOf(store);
+  return store.journal
+    .queuedAutomationRuns()
+    .filter((r) => isChangeType(r.startedBy) && !lane.runs.has(r.id))
+    .map((r) => {
+      const request = { trigger: r.trigger, fields: JSON.parse(r.fields) as Record<string, Cell> };
+      const hand = { ...scheduledHand(o.zone), device: r.device ?? "" };
+      const startedBy = r.startedBy as StartedBy;
+      return inLane(store, r.automation, r.id, request, hand, { ...o, startedBy, alone: true });
+    });
 }
 
 /** Runs a kept run when its turn comes, keeping each step as it ends; `begun` is told once: started, or refused. */
@@ -1531,12 +1677,12 @@ export function withdrawMailWaits(store: UserStore, mails: ReadonlySet<string>, 
 
 /**
  * At start-up (AU-190, decision 12): every run still queued or running is closed as interrupted, saying the step
- * it was in; nothing is run again. What its finished steps saved stays, and is undone from it (AU-18). One that
+ * it was in; nothing is run again. Only one that a change started and was still queued stays (`queueKept`). What its finished steps saved stays, and is undone from it (AU-18). One that
  * waits for an answer is not cut (AU-203): it goes on waiting, and its cards stay.
  */
 export function interruptRuns(store: UserStore, now = Date.now()): string[] {
   mailWaitsAgain(store);
-  const ids = store.journal.interruptAutomationRuns(now);
+  const ids = store.journal.interruptAutomationRuns(now, [CHANGE_TYPE, UPLOAD_TYPE]);
   // One that started alone counts as a failure of its streak (AU-102): it tells as one.
   for (const run of ids) {
     // Cut while it went on after a wait: its questions left go with it.
@@ -1685,6 +1831,7 @@ export async function retryRun(
   const button = pageStartOf(store, r.id);
   const call = callStartOf(r);
   const failed = failedStartOf(r);
+  const change = changeStartOf(r);
   if (o.undo && r.undone === null && undoable(store, r.id)) {
     const refused = undoAll(store, r, hand);
     if (refused) return refused;
@@ -1697,9 +1844,11 @@ export async function retryRun(
     ...(button ? { page: { ...button, acts: true, ...nowOn(store, button.page) } } : {}),
     // It runs with that run's trigger data, so a branch over how it started goes the same way (AU-195).
     startedBy: STARTED_BY.find((x) => x === r.startedBy) ?? "user",
-    // One that another called gets what it was given, with its labels; one a failure started, that failure.
+    // One that another called gets what it was given, with its labels; one a failure started, that failure; one a change
+    // started, that row as it is now.
     ...(call ? { call: closedSince(store, r.at) ? closedCall(call) : call } : {}),
     ...(failed ? { failed } : {}),
+    ...(change ? { change } : {}),
     ...(box ? { box } : {}),
   });
   if ("refused" in started || isError(started)) return started;

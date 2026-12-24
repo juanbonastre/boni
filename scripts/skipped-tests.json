@@ -116,22 +116,6 @@
     {
       "file": "packages/automations/src/calls.test.ts",
       "kind": "todo",
-      "title": "AU-113 · «Cuando cambia una colección» starts on the rows its «Solo estas filas» let through, three links a chain at most, never twice the same automation in one, a few runs a minute",
-      "task": 88,
-      "since": "2026-12-24",
-      "why": "It starts on a change of a collection, after phase D2 of docs/datos.md"
-    },
-    {
-      "file": "packages/automations/src/calls.test.ts",
-      "kind": "todo",
-      "title": "AU-117 · «Al subir un archivo» gives the row with its file, of the collection and kind chosen, and what is read of it counts as from outside",
-      "task": 88,
-      "since": "2026-12-24",
-      "why": "It starts on a file, after phase D2 of docs/datos.md"
-    },
-    {
-      "file": "packages/automations/src/calls.test.ts",
-      "kind": "todo",
       "title": "AU-142 · the assistant runs the automations that let it («El asistente» in «La pueden iniciar»), with his confirmation (P8)",
       "task": 88,
       "since": "2026-12-24",
@@ -165,14 +149,6 @@
       "file": "packages/automations/src/writes.test.ts",
       "kind": "todo",
       "title": "AU-183 · `$col` reached any other way (`globalThis['$c' + 'ol']`, `this`, `eval`, `Function`, a getter, a `Proxy`) gives no method the grants do not have: in the box, `$col` of a collection has only the write methods granted",
-      "task": 127,
-      "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/writes.test.ts",
-      "kind": "todo",
-      "title": "AU-185 · until F18 no automation starts on a change of a row, so a code's write starts nothing; F18's loop guard (AU-113) counts it as any write of a «Colección» step",
       "task": 127,
       "since": "2026-11-16",
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"

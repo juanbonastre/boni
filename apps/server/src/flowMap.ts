@@ -24,6 +24,7 @@ import {
   pageActsOf,
   parseAutomation,
   viaOf,
+  watchOf,
 } from "@boni/automations";
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
@@ -637,16 +638,32 @@ function makeMap(
       if (s.type === FAILURE_TYPE)
         for (const of of hearsOf(s) ?? []) joined.push({ from: `auto:${of}`, to: id, step: s.id });
     }
+    // What it hears of a collection (AU-113, AU-117) starts it: it is no arrow of reading.
+    const hearing = new Set<string>();
+    for (const s of doc.steps) {
+      const w = watchOf(s);
+      const t = w && byKey.get(w.collection);
+      if (!t) continue;
+      hearing.add(s.id);
+      edge({
+        from: colId(t),
+        to: id,
+        kind: "starts",
+        n: null,
+        steps: [s.id],
+        outside: t === mailCol,
+      });
+    }
     for (const l of abilities(doc, { collectionNamed: named })) {
       const t = byKey.get(l.collection);
-      if (!t) continue;
       const read = l.action === "read";
+      if (!t || (read && l.steps.every((s) => hearing.has(s)))) continue;
       edge({
         from: read ? colId(t) : id,
         to: read ? id : colId(t),
         kind: read ? "reads" : "writes",
         n: null,
-        steps: l.steps,
+        steps: l.steps.filter((s) => !hearing.has(s)),
         outside: !!l.outside,
       });
     }
