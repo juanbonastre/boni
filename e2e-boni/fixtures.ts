@@ -529,6 +529,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       // it is now (task 209).
       for (const x of pageList) x.version ??= 1;
       const SHARED = "boni-e2e-pages";
+      // The page made for each id the app gave: a create sent again (its answer lost, the window loaded again) is the
+      // same page, as the server has it (`createPage`, D-70).
+      const MADE = "boni-e2e-pages-made";
+      const madeFor: Record<string, string> = JSON.parse(
+        (opts.sharedPages && localStorage.getItem(MADE)) || "{}",
+      );
       const pageAnswer = (method: string, p: string, body?: unknown): [number, string] => {
         if (opts.sharedPages) {
           const kept = localStorage.getItem(SHARED);
@@ -550,6 +556,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const sorted = [...pageList].sort((a, b) => at(a) - at(b));
             return [200, JSON.stringify({ pages: sorted.map(info) })];
           }
+          const prior = pageList.find((x) => x.id === madeFor[String(b.id)]);
+          if (prior) return [200, JSON.stringify({ page: prior })];
+          while (pageList.some((x) => x.id === `p${made + 1}`)) made++;
           const page = {
             id: `p${++made}`,
             title: b.title,
@@ -560,6 +569,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             version: 1,
           };
           pageList.push(page);
+          if (typeof b.id === "string") madeFor[b.id] = page.id;
+          if (opts.sharedPages) localStorage.setItem(MADE, JSON.stringify(madeFor));
           return [200, JSON.stringify({ page })];
         }
         const id = m[1]!;
