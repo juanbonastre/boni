@@ -7,6 +7,79 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (sixty-second) — server 0.8.138 · Boni desktop 0.4.103 · Boni Android
+
+What it brings is, above all, pages that start automations by themselves, when a control changes or as the page opens;
+«Parar» stopping a turn that goes on after a card; and faults fixed in the pages of the release before and in the
+assistant's turns.
+
+Needs:
+- In this order: the server, Boni's desktop app, Boni's Android app, all on the same day. Boni Calendar does not change
+  (its desktop 0.8.33 and its Android 0.1.199 stay as they are).
+- **«Al cambiar» and «Al abrir» wait until the server and every app are updated**, also those of a computer or a phone
+  used little. An app or a server from before does not understand a page set to start something by itself: it shows the
+  page empty, and what is written in it there replaces the page. With the server before, the new apps offer neither.
+- Coming from 0.8.136, one thing to look at before the server, as release 61 said (from 0.8.137 it is done already), in
+  the automations already published: a field set as «Fijo» and left blank under «Modificar» or «Crear o modificar», when
+  the field is not a text. In 0.8.136 it fails and changes nothing; from 0.8.137 it **empties that field** in each row it
+  modifies. If the blank was an oversight, write the value or take the field out, and publish, before updating.
+- The server, 0.8.138. It replaces 0.8.137 or 0.8.136, or any from 0.8.133, with nothing to install in between: release
+  61 need not be installed first. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the
+  owner's one-time code. No store migration of its own; over 0.8.136 it makes release 61's, one more table and one more
+  column, by itself at the start and in an instant. No copy by hand, because the piece copies the databases with the
+  server stopped.
+- Boni desktop 0.4.103, after the server, with one button: «Actualizar», in Boni's «Ajustes → Escritorio». It replaces
+  0.4.98 to 0.4.102. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.567, from main, through Obtainium, on the same day as the desktop.
+- **Going back needs one thing first**, with this release still running: «Ninguna» in «Al cambiar» of each control and in
+  «Al abrir» of each page that has them. Without it the page shows empty in the version before; nothing is lost while nobody
+  writes in it, and it is whole again when this one is back. With that done, 0.8.137 and 0.8.136 open the data this
+  release leaves as it is (checked in both directions on an invented account of 7,700 entries, 40,000 operations and 45,000
+  actions). An automation with «Leer valores» or «Poner valor» does not run in them; with 0.8.136, nor does one that a
+  page's button starts or that shows in a block.
+
+Not verified: the app on a real phone; a real model; the owner's own store and disk.
+
+What it brings:
+- **Pages that start automations by themselves** (task 87, second part of phase F17). To try it, in a page with a «Mes» control
+  and a chart that an automation draws:
+  - Open the control's panel and, in «Al cambiar», choose the automation. Change the month: the chart is drawn again, with
+    no button. Several changes in a row start it once, with the last value.
+  - In the page's «⋯», «Al abrir» does the same each time the page is opened.
+  - In the editor, «Actuar en una página» has two more steps: «Leer valores» gives what the controls of a page hold, and «Poner
+    valor» changes one of them.
+- One that changes data, uses the AI, or tells or asks something does not start by itself until «Iniciarla sin que yo pulse
+  nada» is ticked for it, in that control or page. The copy of a page or of a control is born without it. A control changed by an
+  automation, by Boni or by Undo starts nothing.
+- «Disparado por el usuario» lists the buttons, controls and pages that start it, and a run opened from «Ejecuciones» says
+  what it showed in a page and what it put in a control.
+- «Deshacer lo que hizo» does not put a control back: it is changed by hand.
+- Left for later: opening a page from an automation, all the page's values at once (`$page`), blocks that take their data from an
+  automation, starting one from a table's row, naming any block by hand, the pages in the map and the one list of what can
+  start or be acted on.
+- **Pages that start automations, and the assistant's turns, looked through for faults** (task 252). Put right:
+  - With no AI model set up, a page's button starts its automation; only the steps that use the AI fail.
+  - A button starts what it showed when it was pressed: if it, or a control it passes, had changed elsewhere or is not saved
+    yet, nothing starts and it says so. A control changed with no connection says that it started nothing.
+  - A page saved by a newer Boni is no longer shown empty, nor written over: it says so, and is whole again once Boni is
+    updated.
+  - What is closed to the AI stays closed: the title of a closed row chosen in a page's control, what «Poner valor» puts in
+    one, and what the assistant had read before you closed it, while it waited for your answer.
+  - Asked to delete, change or copy something that is not there, Boni says it could not, where since the last release it
+    could answer that it was done, or leave a copy half empty.
+- **«Parar» stops a turn that goes on after a card.** Once a card was answered, or a «Sí» given, the turn went on and
+  «Parar» did nothing.
+- **«Guardar» on a rehearsal that classifies or summarises a list and also creates or deletes rows of it** no longer
+  stops halfway: each row keeps what the rehearsal showed, and only the new ones are read.
+- **Automations: small faults** (task 251):
+  - When the text an AI step gives has a link or HTML, which is not let through, the model is told once and may write it
+    again; if it does it again, the step says that was the reason.
+  - A value such as `{{ $('Paso').first().json.campo }}` gave nothing without a word: now the editor warns that the step
+    gives no field `json`.
+  - The «Conexiones» table of an «Agente» or a «Código» shows all its columns beside «Entrada» and «Salida»: each
+    collection takes two lines where it does not fit.
+- A quote in a note whose text starts with «[!note]» stays a quote when the note is opened again.
+
 ## 2026-12-24 (sixty-first) — server 0.8.137 · Boni desktop 0.4.102 · Boni Android
 
 What it brings is, above all, pages and automations connected: a button of a page starts an automation with what the
