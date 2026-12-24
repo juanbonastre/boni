@@ -57,8 +57,8 @@ import { CELL_AREA } from "../learning.ts";
 import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
 import { BoniFault } from "./boni.ts";
+import { cellOfArea } from "./cells.ts";
 import { asKept } from "./closed.ts";
-import { cellOfArea } from "./learning.ts";
 import { NONE_OPTION } from "./mailAutomation.ts";
 import type { RunProposalView } from "./proposal.ts";
 

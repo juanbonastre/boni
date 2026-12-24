@@ -42,11 +42,12 @@ import { mailDecisions } from "../autoAccept.ts";
 import { CELL_AREA, DAY, learningOn, markSuggested, maySuggest } from "../learning.ts";
 import { corrected as correctedOn } from "../proposalEdits.ts";
 import { runRowOf } from "./acceptRunName.ts";
+import { type CellKey, cellArea, cellOfArea } from "./cells.ts";
 import type { AutomationNotice } from "./notices.ts";
 import { ACCEPT_RUN, type AskedCell, askedCells, type RunProposalView } from "./proposal.ts";
 import { publishedOf, sha256 } from "./service.ts";
 
-export { CELL_AREA };
+export { CELL_AREA, type CellKey, cellArea, cellOfArea };
 
 /** A cell's decisions are of class B (they write his data), as docs/fiabilidad.md counts them. */
 const CELL_COST = "B" as const;
@@ -59,38 +60,6 @@ const CATCH_UP = 30 * DAY;
 
 const STATE = "automations/learning";
 const JUDGED = "automations/learning-judged";
-
-/** A cell as the counts know it. */
-export interface CellKey {
-  automation: string;
-  step: string;
-  collection: string;
-  action: WriteAction;
-  /** The step's print (`cellPrint`): another one is another count. */
-  print: string;
-}
-
-export const cellArea = (c: CellKey): string =>
-  CELL_AREA + JSON.stringify([c.automation, c.step, c.collection, c.action, c.print]);
-
-export function cellOfArea(area: string): CellKey | null {
-  if (!area.startsWith(CELL_AREA)) return null;
-  try {
-    const v = JSON.parse(area.slice(CELL_AREA.length)) as unknown;
-    if (!Array.isArray(v) || v.length !== 5 || !v.every((x) => typeof x === "string")) return null;
-    const [automation, step, collection, action, print] = v as string[];
-    if (action !== "create" && action !== "update" && action !== "remove") return null;
-    return {
-      automation: automation as string,
-      step: step as string,
-      collection: collection as string,
-      action,
-      print: print as string,
-    };
-  } catch {
-    return null;
-  }
-}
 
 /** What is kept of a cell beside its decisions. */
 interface CellState extends CellKey {
