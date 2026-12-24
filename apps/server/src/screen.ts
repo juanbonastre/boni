@@ -35,7 +35,7 @@ import {
   type Sensitivity,
   type TypeDef,
 } from "@boni/entities";
-import { BODY, type StoredEntity, type UserStore } from "@boni/store";
+import { BODY, languageOf, type StoredEntity, type UserStore } from "@boni/store";
 import {
   blockDateField,
   blockRows,
@@ -63,7 +63,14 @@ import { collectionKeysOf, nodesOf, stepsOf, typeKeysOf } from "./flows.ts";
 import type { MoneyReads } from "./money/book.ts";
 import { pendingFacts } from "./origin.ts";
 import { getPage } from "./pages.ts";
-import { isObj, MAX_VISIBLE, type PointedRef, type ScreenRefs } from "./screenRefs.ts";
+import {
+  controlAt,
+  isObj,
+  MAX_VISIBLE,
+  type PointedRef,
+  type ScreenRefs,
+  screenAt,
+} from "./screenRefs.ts";
 import { type MoneySource, StoreMoney } from "./v1/storeMoney.ts";
 
 export {
@@ -72,6 +79,7 @@ export {
   type PointedRef,
   pointedRef,
   type ScreenRefs,
+  screenAt,
   screenRefs,
 } from "./screenRefs.ts";
 
@@ -94,17 +102,18 @@ export interface SavedChart {
 const TRIGGER = "trigger";
 
 /**
- * Where a thing is on the screen, as the app finds it (`data-boni-ref`, apps/boni-web `pointKey`): what Boni's screen
- * actions name to scroll to it or light it (`screen.scroll`, `screen.highlight`), the code's own key.
+ * What a control of the app says, by its action (task 167): the app's own words, one for every control of that action,
+ * with their key in its texts (screen.test.ts holds them to those). The app sends the action and never the words
+ * (A-21); one that is not here, or whose controls say different things, goes by its action's title.
  */
-export const screenAt = (r: PointedRef): string =>
-  r.kind === "block"
-    ? `block:${r.page}/${r.block}`
-    : r.kind === "step"
-      ? `step:${r.flow}/${r.step}`
-      : r.kind === "part"
-        ? `part:${r.id}/${r.part}/${r.n}`
-        : `${r.kind}:${r.id}`;
+export const CONTROL_WORDS: Readonly<Record<string, { key: string; es: string; en: string }>> = {
+  "entities.create": { key: "db.new", es: "Nuevo", en: "New" },
+  "pages.create": { key: "page.new", es: "Nueva página", en: "New page" },
+  "screen.filter": { key: "db.filter", es: "Filtro", en: "Filter" },
+  "flows.run": { key: "flows.run", es: "Ejecutar", en: "Run" },
+  "flows.test": { key: "flows.test", es: "Probar", en: "Try" },
+  "connectors.mail_check": { key: "mail.check", es: "Comprobar ahora", en: "Check now" },
+};
 
 /** The text blocks of a page: what they say is the page's own words. */
 const TEXT_BLOCKS = new Set([
@@ -131,7 +140,8 @@ const GROUP_TIME: Record<string, string> = { "@day": "day", "@week": "week", "@m
  * here over the rows the models may read; a paragraph of a note as its words; a node of the map or a step of a flow
  * as what it stands for (the flow, the step, the collection, the connector); something closed to the models says
  * only that it is closed. Without pointing: the view of the open collection with its filters, what is in view,
- * what had the focus and what the right panel shows, resolved the same way, leaving out what is closed or gone.
+ * what had the focus and what the right panel shows, resolved the same way, leaving out what is closed or gone. And
+ * the controls in view (task 167), each by its action's name, its words and what it is in.
  */
 export function screenOf(
   store: UserStore,
@@ -252,9 +262,17 @@ export function screenOf(
         ? "closed"
         : "gone";
   };
+  // A block in view, under the focus and holding a control is computed once (A-15).
+  const known = new Map<string, Val | Missing>();
+  const once = (p: PointedRef): Val | Missing => {
+    const k = screenAt(p);
+    const v = known.get(k) ?? resolve(p);
+    known.set(k, v);
+    return v;
+  };
   /** With where it is on the screen (`at`), for Boni's screen actions; what is closed or gone has none. */
   const placed = (p: PointedRef): Val | Missing => {
-    const v = resolve(p);
+    const v = once(p);
     // A node's id past its code is outside text (an MCP client's name): such a node is said without its place.
     const outside = p.kind === "node" && p.id.split(":").length > 2;
     return typeof v !== "string" && v.t === "rec" && !outside
@@ -339,8 +357,38 @@ export function screenOf(
     const shows = refs.panel.ref ? quiet(refs.panel.ref) : null;
     fields.panel = rec({ kind: leaf(refs.panel.kind, code), ...(shows ? { shows } : {}) }, code);
   }
+  const english = languageOf(store) === "en";
+  const press = (refs.controls ?? []).flatMap((c) => {
+    // Only an action of the list, and nothing of what the models may not see or is no longer there.
+    const title = o.toolTitle?.(c.action);
+    const on = c.on ? once(c.on) : null;
+    if (!title || typeof on === "string") return [];
+    const words = CONTROL_WORDS[c.action];
+    return [
+      rec(
+        {
+          name: leaf(words ? (english ? words.en : words.es) : title, code),
+          action: leaf(c.action, code),
+          ...(on?.t === "rec" ? { on: rec(briefly(on.fields), on.label) } : {}),
+          at: leaf(controlAt(c), code),
+        },
+        code,
+      ),
+    ];
+  });
+  // An app that says them and has none in view says so (an empty list): another thing than one that does not say.
+  if (press.length || (refs.controls && Object.keys(fields).length)) {
+    fields.controls = list(press, code);
+    if (refs.controlsLeft) fields.more_controls = leaf(refs.controlsLeft, code);
+  }
   return Object.keys(fields).length ? rec(fields, code) : null;
 }
+
+/** What a control is in, by its kind, its names and its collection: its numbers are given once, where it is in view. */
+const briefly = (f: Readonly<Record<string, Val>>): Record<string, Val> =>
+  Object.fromEntries(
+    ["kind", "id", "name", "title", "collection"].flatMap((k) => (f[k] ? [[k, f[k]]] : [])),
+  );
 
 /**
  * One block of a page as the screen gives it (`pages.figures`, a page's chat, D-61): what it is and its numbers,

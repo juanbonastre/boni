@@ -14,6 +14,8 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { createPage } from "./pages.ts";
+import { touchedBy } from "./runInfo.ts";
 
 /**
  * Boni over the screen (docs/sistema.md §4.7, F9, part five): what the owner asks to see, opened, filtered, lit or scrolled
@@ -60,6 +62,7 @@ type Turn = {
   status: string;
   error: string | null;
   changed?: boolean;
+  touched?: string[];
   replies: { component: string; data: Record<string, unknown> }[];
   notices?: { code: string; rule?: string }[];
   pending: { kind: string; id: string; view: { rows: unknown[] } } | null;
@@ -474,5 +477,242 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
     // Its catalog has no screen at all, and the policy would deny it (P22, units.test.ts).
     expect(bg.status).toBe("stopped");
     expect(JSON.stringify(bg.replies)).not.toContain('"open"');
+  });
+});
+
+describe("what a turn wrote, for the app to light by itself (task 104, §4.7)", () => {
+  const titled = (titulo: string) => ({
+    id: "c",
+    op: "call",
+    tool: "entities.create",
+    args: {
+      type: lit("agenda"),
+      values: { fn: "obj", args: [lit("titulo"), lit(titulo), lit("dia"), lit("2026-11-13")] },
+    },
+  });
+
+  it("I-46: the answer of a turn that wrote names what changed by the server's own keys, without the plan asking", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const t = await turnOf(token, "apunta que llamo a la biblioteca", [titled("Biblioteca")]);
+    expect([t.status, t.error, t.changed]).toEqual(["done", null, true]);
+    const id = store.list(AGENDA).find((e) => e.entity.values[A.titulo] === "Biblioteca")
+      ?.entity.id;
+    expect(t.touched).toEqual([`row:${id}`]);
+    // The plan lit nothing: it is not one of its replies.
+    expect(t.replies.map((r) => r.component)).not.toContain("highlight");
+    // A turn that wrote nothing says nothing of it.
+    const read = await turnOf(token, "¿qué tengo?", [
+      { id: "q", op: "call", tool: "entities.query", args: { type: lit("agenda") } },
+    ]);
+    expect(read.changed).toBeFalsy();
+    expect("touched" in read).toBe(false);
+  });
+
+  it("I-46: a run that goes on after its card names only what it wrote since, and never what it deleted", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const gone = store.create(
+      AGENDA,
+      { [A.titulo]: { value: "Sobra", label: own }, [A.dia]: { value: "2026-11-12", label: own } },
+      { actor: "user", device: "portatil-ejemplo" },
+    ).entity.id;
+    const t = await turnOf(
+      token,
+      "apunta la revisión y borra esta",
+      [
+        titled("Revisión"),
+        {
+          id: "d",
+          op: "call",
+          tool: "entities.delete",
+          args: { id: ref("$screen.pointed[0].id") },
+        },
+        { ...titled("Después"), id: "c2" },
+      ],
+      { pointed: [{ kind: "row", id: gone }] },
+    );
+    expect(t.pending?.kind).toBe("confirm");
+    expect(t.touched).toHaveLength(1);
+    const on = (await post(token, "/api/agent/confirm", {
+      run: t.run,
+      confirmation: t.pending?.id,
+    })) as unknown as Turn;
+    expect([on.status, on.error]).toEqual(["done", null]);
+    expect(store.get(gone)?.entity.deleted).toBeDefined();
+    const since = store.list(AGENDA).find((e) => e.entity.values[A.titulo] === "Después");
+    expect(on.touched).toEqual([`row:${since?.entity.id}`]);
+    expect(t.touched).not.toContain(on.touched?.[0]);
+  });
+
+  it("a page by its blocks that changed, a page left without one as the page, and a new collection", async () => {
+    const store = host.store(1);
+    const by = (run: string) => ({ actor: "system" as const, run });
+    const at = (run: string) => touchedBy(store, run);
+    const text = (id: string, t: string) => ({ id, type: "text" as const, text: t });
+    const page = createPage(store, {
+      title: "Lecturas",
+      spec: { version: 1, blocks: [text("a", "uno"), text("b", "dos")] },
+    });
+    const spec = (blocks: unknown[]) => ({
+      f_spec: { value: JSON.stringify({ version: 1, blocks }), label: own },
+    });
+    const write = (run: string, blocks: unknown[]) => store.update(page.id, spec(blocks), by(run));
+    write("p1", [text("a", "uno"), text("b", "DOS"), text("c", "tres")]);
+    expect(at("p1")).toEqual([`block:${page.id}/b`, `block:${page.id}/c`]);
+    write("p2", [text("a", "uno"), text("b", "DOS")]);
+    expect(at("p2")).toEqual([`row:${page.id}`]);
+    // What was taken out since is not there to light.
+    expect(at("p1")).toEqual([`block:${page.id}/b`]);
+    const def = store.schema().types[AGENDA];
+    if (!def) throw new Error("no type");
+    store.applySchema(
+      { op: "create_type", type: { ...def, id: "t_planta", key: "planta", name: "Plantas" } },
+      by("p3"),
+    );
+    expect(at("p3")).toEqual(["collection:t_planta"]);
+    store.undoRun("p3", { actor: "user" });
+    expect(at("p3")).toEqual([]);
+  });
+});
+
+describe("the controls on the screen: named, lit and prepared through the policy (task 167, §4.7)", () => {
+  /** What the app sends of an open collection with its «Nuevo», his Bandeja's «Aceptar» and the sidebar's «+». */
+  const SCREEN = {
+    open: { kind: "collection", id: AGENDA },
+    controls: [
+      { action: "entities.create" },
+      { action: "inbox.accept" },
+      { action: "pages.create" },
+      { action: "no.existe" },
+    ],
+  };
+  const names = {
+    id: "t",
+    op: "reply",
+    component: "list",
+    data: { items: ref("$screen.controls"), fields: lit("name") },
+  };
+
+  it("A-57: «¿qué puedo hacer aquí?» names the controls there by the app's words, lights them and runs nothing", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const before = store.list(AGENDA).length;
+    const t = await turnOf(
+      token,
+      "¿qué puedo hacer aquí?",
+      [
+        names,
+        {
+          id: "h",
+          op: "call",
+          tool: "screen.highlight",
+          args: { target: ref("$screen.controls") },
+        },
+      ],
+      SCREEN,
+    );
+    expect([t.status, t.error]).toEqual(["done", null]);
+    expect(JSON.stringify(replyOf(t, "list")?.data)).toContain("Nueva página");
+    expect(replyOf(t, "highlight")?.data).toEqual({
+      at: ["control:entities.create", "control:inbox.accept", "control:pages.create"],
+      names: ["Nuevo", "Aceptar", "Nueva página"],
+    });
+    expect(t.changed).toBeFalsy();
+    expect(store.list(AGENDA)).toHaveLength(before);
+  });
+
+  it("A-57: «pulsa Nuevo» lights it, asks what is missing and makes the record by its action, lit when it is written", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const t = await turnOf(
+      token,
+      "pulsa Nuevo",
+      [
+        {
+          id: "h",
+          op: "call",
+          tool: "screen.highlight",
+          args: { target: ref("$screen.controls[0]") },
+        },
+        { id: "q", op: "ask", control: "text", prompt: lit("¿Qué título le pongo?") },
+        {
+          id: "c",
+          op: "call",
+          tool: "entities.create",
+          args: {
+            type: ref("$screen.open.collection"),
+            values: { fn: "obj", args: [lit("titulo"), ref("$q")] },
+          },
+        },
+      ],
+      SCREEN,
+    );
+    // Lit as it asks, before anything is written.
+    expect([t.status, t.pending?.kind]).toEqual(["waiting", "ask"]);
+    expect(replyOf(t, "highlight")?.data).toEqual({
+      at: ["control:entities.create"],
+      names: ["Nuevo"],
+    });
+    expect("touched" in t).toBe(false);
+    const on = (await post(token, "/api/agent/answer", {
+      run: t.run,
+      ask: t.pending?.id,
+      text: "Pulsado",
+    })) as unknown as Turn;
+    expect([on.status, on.error]).toEqual(["done", null]);
+    const id = store.list(AGENDA).find((e) => e.entity.values[A.titulo] === "Pulsado")?.entity.id;
+    expect(on.touched).toEqual([`row:${id}`]);
+  });
+
+  it("A-57: a control never goes round the policy: his touch waits for his «Sí», and a key the model writes is refused", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const made = (await post(token, "/api/agent/flows", { name: "Ordenar de ejemplo" })) as {
+      id: string;
+    };
+    const screen = {
+      open: { kind: "flows", id: made.id },
+      controls: [{ action: "flows.enable", on: { kind: "flow", id: made.id } }],
+    };
+    const t = await turnOf(
+      token,
+      "pulsa Encender",
+      [
+        {
+          id: "h",
+          op: "call",
+          tool: "screen.highlight",
+          args: { target: ref("$screen.controls[0]") },
+        },
+        {
+          id: "e",
+          op: "call",
+          tool: "flows.enable",
+          args: { flow: ref("$screen.controls[0].on.id"), on: lit(true) },
+        },
+      ],
+      screen,
+    );
+    expect(replyOf(t, "highlight")?.data).toMatchObject({
+      at: [`control:flows.enable@flow:${made.id}`],
+    });
+    expect(t.pending?.kind).toBe("confirm");
+    expect(store.journal.flow(made.id)?.enabled).toBe(false);
+    // The model names no control of its own.
+    const bad = await turnOf(
+      token,
+      "pulsa Nuevo",
+      [
+        {
+          id: "h",
+          op: "call",
+          tool: "screen.highlight",
+          args: { target: lit("control:entities.create") },
+        },
+      ],
+      SCREEN,
+    );
+    expect(replyOf(bad, "highlight")).toBeUndefined();
   });
 });

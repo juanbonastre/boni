@@ -35,6 +35,7 @@ import { startEvent } from "./automations/pageEvents.ts";
 import { isRowOf, type Startable, startableOf } from "./automations/pages.ts";
 import { type RunHand, startRun } from "./automations/runs.ts";
 import { getPage, type Page } from "./pages.ts";
+import { withTouched } from "./runInfo.ts";
 
 type Who = { account: number; device: string; trust: "personal" | "shared" | "ambient" };
 export type Out = { status: number; body: unknown };
@@ -139,7 +140,7 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
   if ("error" in run) return { status: 409, body: run };
   const r = await host.agent(who.account).turn({ ...base, ...run });
   if (r.proposals.length) host.emit(who.account, "proposals", { n: r.proposals.length });
-  return { status: 200, body: r };
+  return { status: 200, body: withTouched(store, r) };
 }
 
 /**

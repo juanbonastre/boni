@@ -38,7 +38,7 @@ import {
   pageLinksOf,
   pageShownOf,
 } from "./pageLinks.ts";
-import { type Pointed, type PointedRef, readRef } from "./pointing.ts";
+import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { tracked } from "./wait.ts";
 
 /**
@@ -195,6 +195,11 @@ export interface TurnResult {
   error: string | null;
   /** Whether it changed something still not undone; absent from older servers (then «Deshacer» shows). */
   changed?: boolean;
+  /**
+   * What this answer of the run wrote that is still there, as it is found on the screen (task 104): lit by itself as it
+   * comes. Absent when it wrote nothing, and from older servers.
+   */
+  touched?: string[];
   /** The earlier turn's run it took back (C1, «antes te he dicho X, pero es Y»): that turn shows «Corregido». */
   corrects?: string;
 }
@@ -2529,6 +2534,9 @@ export interface ScreenRefs {
   focus?: PointedRef;
   /** What the right panel shows: its kind, and what of his it is about. */
   panel?: { kind: string; ref?: PointedRef };
+  /** The controls in view that do an action of the list (task 167), and how many more there were. */
+  controls?: ControlRef[];
+  controlsLeft?: number;
 }
 
 /** The areas of `GET /api/agent/decisions` (and of the PUT that turns a switch). */
@@ -2740,6 +2748,7 @@ export function parseTurn(v: unknown): TurnResult {
     const instead = isObj(x) ? parseInstead(x) : undefined;
     return model && instead ? [{ model, ...instead }] : [];
   });
+  const touched = (Array.isArray(v.touched) ? v.touched : []).flatMap((x) => str(x) ?? []);
   return {
     run: str(v.run, 80) ?? "",
     status,
@@ -2754,6 +2763,7 @@ export function parseTurn(v: unknown): TurnResult {
     ...(others.length ? { instead: others } : {}),
     error: typeof v.error === "string" ? v.error.slice(0, 80) : null,
     ...(typeof v.changed === "boolean" ? { changed: v.changed } : {}),
+    ...(touched.length ? { touched: touched.slice(-20) } : {}),
     ...(str(v.corrects, 80) ? { corrects: v.corrects as string } : {}),
   };
 }

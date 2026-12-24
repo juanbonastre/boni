@@ -179,6 +179,7 @@ import {
   type PointedRef,
   panelRef,
   pointKey,
+  visibleControls,
   visibleRefs,
 } from "./core/pointing.ts";
 import { isUnsent, OfflineQueue, type QueuedAction } from "./core/queue.ts";
@@ -743,9 +744,10 @@ export interface State {
   lit: number;
   /**
    * What Boni lit or scrolled to on the screen (F9, `screen.highlight`, `screen.scroll`): the things by their keys
-   * (`pointKey`), lit for a moment wherever they are drawn; `n` again each time.
+   * (`pointKey`, `controlKey`), lit for a moment wherever they are drawn; `n` again each time. `wrote`: what the turn
+   * changed (task 104), lit by itself, which moves the page only when none of it is in view.
    */
-  screenLight: { keys: string[]; scroll: boolean; n: number } | null;
+  screenLight: { keys: string[]; wrote?: string[]; scroll: boolean; n: number } | null;
   /**
    * A collection Boni opened filtered (F9, `screen.filter`): its rules on top of the view's while it is on screen,
    * never saved; × takes it away, «Guardar» keeps it in the view (the owner's own change to the view).
@@ -3023,9 +3025,13 @@ async function agentCall(
     if (r.changed) {
       void pagesAfterRun();
       rowsChanged();
+      // The open tables too, without waiting for their next look: what it wrote is there to be lit (task 104).
+      askAfterTurn();
     }
     // Once per turn: an answer or a confirmation repeats the run's replies, what they did on the screen already done.
-    if (!entry?.result?.replies.some((x) => SCREEN_REPLIES.has(x.component))) screenActs(r.replies);
+    const acted = entry?.result?.replies.some((x) => SCREEN_REPLIES.has(x.component));
+    // What this answer wrote lights by itself, the plan asking or not (task 104).
+    screenActs(acted ? [] : r.replies, r.touched);
   } catch (e) {
     const code = e instanceof ApiError ? e.code : null;
     failed = code ?? "error";
@@ -3454,6 +3460,7 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   const dom = typeof document !== "undefined";
   const visible = dom ? visibleRefs() : [];
   const focus = dom ? focusRef() : null;
+  const controls = dom ? visibleControls() : { list: [], more: 0 };
   const panel = panelRef(s.panel, s.page?.id ?? null);
   return {
     // «Hoy» is Inicio's list, and «Memoria» is opened from the conversation: said as those, which every server knows
@@ -3473,6 +3480,9 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
     ...(visible.length ? { visible } : {}),
     ...(focus ? { focus } : {}),
     ...(panel ? { panel } : {}),
+    // What he can press there (task 167), none too: a server from before leaves out what it does not know.
+    ...(dom ? { controls: controls.list } : {}),
+    ...(controls.more ? { controlsLeft: controls.more } : {}),
   };
 }
 
@@ -3535,8 +3545,16 @@ export function openTarget(r: Reply, types: readonly DataType[] | null): OpenTar
 let filterAsks = 0;
 let lightAsks = 0;
 /** Lights things on the screen by their keys (F9): Boni's highlight, and the conversation's «Ver» again. */
-export function lightKeys(keys: readonly string[], scroll = false) {
-  if (keys.length) set({ screenLight: { keys: [...keys], scroll, n: ++lightAsks } });
+export function lightKeys(keys: readonly string[], scroll = false, wrote: readonly string[] = []) {
+  if (keys.length || wrote.length)
+    set({
+      screenLight: {
+        keys: [...keys],
+        ...(wrote.length ? { wrote: [...wrote] } : {}),
+        scroll,
+        n: ++lightAsks,
+      },
+    });
 }
 /** × of Boni's filter: the view as it was. */
 export const clearBoniFilter = () => set({ boniFilter: null });
@@ -3546,9 +3564,10 @@ const SCREEN_REPLIES = new Set(["open", "filter", "highlight", "scroll"]);
 /**
  * Boni over the screen (F9): what a turn that just came asks to open, filter, light or scroll to, done once; never
  * when a conversation is read again, nor when its run goes on (an answer, a confirmation repeat its replies). On the
- * phone, in the tab that shows it. From the Conversación screen the conversation goes on in the window, over it.
+ * phone, in the tab that shows it. From the Conversación screen the conversation goes on in the window, over it. What
+ * the turn wrote (`wrote`) lights with it, where it is already on the screen: nothing opens for it.
  */
-function screenActs(replies: readonly Reply[]) {
+function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
   const s = get();
   const open = replies.find((x) => x.component === "open");
   const filter = replies.find((x) => x.component === "filter");
@@ -3571,7 +3590,12 @@ function screenActs(replies: readonly Reply[]) {
       },
     });
   }
-  for (const r of lights) lightKeys(litKeys(r), r.component === "scroll");
+  // Together: one light at a time is on the screen, and each reply names its own things.
+  lightKeys(
+    lights.flatMap(litKeys),
+    lights.some((r) => r.component === "scroll" && litKeys(r).length > 0),
+    wrote,
+  );
 }
 
 /**
@@ -9535,6 +9559,7 @@ const watched = new Map<string, number>();
 const readVersions = new Map<string, number>();
 let changesTimer: ReturnType<typeof setInterval> | null = null;
 let askingChanges = false;
+let askChangesAgain = false;
 
 /** A collection's rows were read at `version`; with two reads (a page's two tables), the older one counts. */
 function readAt(type: string, version: number | undefined) {
@@ -9546,6 +9571,11 @@ function readAt(type: string, version: number | undefined) {
 const withTyped = (rows: DataRow[]) => (unsent.length ? rows.map((r) => overRow(r, unsent)) : rows);
 
 const askNow = () => void askChanges();
+/** A turn wrote: asked at once, and one already on its way, from before it, is followed by another. */
+const askAfterTurn = () => {
+  if (askingChanges) askChangesAgain = true;
+  else askNow();
+};
 
 /**
  * A collection's rows are on the screen: while they are and the window is seen, what changed elsewhere is asked every
@@ -9634,6 +9664,10 @@ async function askChanges() {
     // No connection, or a server that failed: the next one asks for the same.
   } finally {
     askingChanges = false;
+    if (askChangesAgain) {
+      askChangesAgain = false;
+      askNow();
+    }
   }
 }
 
