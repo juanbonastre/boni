@@ -1106,7 +1106,7 @@ Un `.zip` con:
 - `paginas/*.md`, cada página en Markdown; lo que Markdown no sabe decir (una gráfica, un botón) queda como un bloque
   «boni» con sus ajustes (tarea 222); una colección con la clave
   `paginas` va a `paginas-notas/`;
-- `csv/<tipo>.csv` y `json/<tipo>.ndjson`;
+- `csv/<tipo>.csv`, con las columnas llamadas como en la tabla (tarea 277), y `json/<tipo>.ndjson`;
 - `files/` (adjuntos), `views.json` y, opcionalmente, `log.ndjson` (el registro).
 
 En el NAS lo genera el servidor. En el producto alojado lo genera el dispositivo a partir de su copia descifrada. La

@@ -244,7 +244,7 @@ function newMovement(ln: BankLine, rule: Rule | null, created: string) {
     created,
   };
   const movement: NewMovement = {
-    title: `${merchant} ${euro(ln.amount)} EUR`,
+    title: `${merchant} ${euro(ln.amount)} ${ln.currency}`,
     values,
     body: ln.body.join("\n"),
   };

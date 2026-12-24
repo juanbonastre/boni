@@ -188,7 +188,7 @@ Exportada el ${exported}. Son tus datos, en formatos abiertos: puedes abrirlos s
   modelo o de fuera lleva las imágenes y enlaces remotos desactivados.
 - \`paginas/*.md\`: tus páginas (${pages}), un archivo Markdown por página. Una tabla lleva a su \`csv\`; lo que Markdown no
   sabe decir (una gráfica, un número, un botón) queda como un bloque de código \`boni\` con sus ajustes.
-- \`csv/<tipo>.csv\`: para una hoja de cálculo (las listas, separadas por "; ").
+- \`csv/<tipo>.csv\`: para una hoja de cálculo, cada columna con su nombre (las listas, separadas por "; ").
 - \`files/\`: tus archivos, cada uno una vez, con la huella de su contenido (sha256) por nombre y sin extensión. La nota
   y el \`csv\` de cada uno dicen su nombre y cuál es; para abrirlo, cópialo con ese nombre.
 - \`views.json\`: tus gráficas y atajos.
@@ -250,7 +250,9 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
       });
     }
     const fields = fieldsOf(t);
-    const header = ["id", ...fields.map((f) => f.key), "body"].join(",");
+    // A column by the name its table shows (task 277); its key, which a renamed one keeps, is in schema.json.
+    const named = (s: string) => cell({ type: "text" } as FieldDef, s, title);
+    const header = ["id", ...fields.map((f) => named(f.name)), "body"].join(",");
     const rows = list.map((s) =>
       [
         s.entity.id,

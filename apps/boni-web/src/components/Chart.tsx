@@ -107,7 +107,13 @@ function styled(data: ChartData, style: Required<ChartStyle>): ChartData {
   return series === data.series ? data : { ...data, series };
 }
 
-const donutPoints = (series: ChartSeries[]) => (series[0]?.points ?? []).filter((p) => p.value > 0);
+/** A ring's slices: what is over zero or, when nothing is, what is under it, each by its size (task 277). */
+const donutPoints = (series: ChartSeries[]) => {
+  const all = series[0]?.points ?? [];
+  const over = all.filter((p) => p.value > 0);
+  return over.length ? over : all.filter((p) => p.value < 0);
+};
+const sizeOf = (points: ChartPoint[]) => points.reduce((sum, p) => sum + Math.abs(p.value), 0);
 
 // ---------- text measuring (labels that must fit: ellipsis) ----------
 let measureCtx: CanvasRenderingContext2D | null = null;
@@ -552,12 +558,13 @@ function spotsOf(
   if (data.kind === "donut") {
     const d = donutGeometry(w, h);
     const points = donutPoints(data.series);
-    const total = points.reduce((s, p) => s + p.value, 0);
+    const total = sizeOf(points);
     if (total <= 0) return [];
     let done = 0;
     return points.map((point) => {
-      const angle = ((done + point.value / 2) / total) * 2 * Math.PI - Math.PI / 2;
-      done += point.value;
+      const size = Math.abs(point.value);
+      const angle = ((done + size / 2) / total) * 2 * Math.PI - Math.PI / 2;
+      done += size;
       return {
         point,
         x: d.cx + d.radius * Math.cos(angle),
@@ -1480,14 +1487,14 @@ function donutGeometry(w: number, h: number) {
   const cx = withLegend ? d / 2 : w / 2;
   const cy = h / 2;
   const indexAt = (points: ChartPoint[], px: number, py: number): number | null => {
-    const total = points.reduce((s, p) => s + p.value, 0);
+    const total = sizeOf(points);
     if (total <= 0) return null;
     const dist = Math.hypot(px - cx, py - cy);
     if (dist < radius - thickness / 2 - 8 || dist > radius + thickness / 2 + 8) return null;
     const deg = ((Math.atan2(py - cy, px - cx) * 180) / Math.PI + 90 + 360) % 360;
     let acc = 0;
     for (let i = 0; i < points.length; i++) {
-      acc += (points[i]!.value / total) * 360;
+      acc += (Math.abs(points[i]!.value) / total) * 360;
       if (deg <= acc) return i;
     }
     return points.length - 1;
@@ -1506,15 +1513,16 @@ function arc(cx: number, cy: number, r: number, startDeg: number, sweepDeg: numb
 }
 
 function drawDonut(c: DrawCtx, points: ChartPoint[]) {
-  const total = points.reduce((s, p) => s + p.value, 0);
-  if (!points.length || total <= 0) return { svg: <Empty c={c} />, tip: null };
+  const total = sizeOf(points);
+  if (total <= 0) return { svg: <Empty c={c} />, tip: null };
+  const part = (p: ChartPoint) => Math.abs(p.value) / total;
   const colors = sliceColors(points);
   const d = donutGeometry(c.w, c.h);
   const hi = c.hover ? d.indexAt(points, c.hover.x, c.hover.y) : null;
   const gap = points.length > 1 ? 1.2 : 0;
   let start = 0;
   const slices = points.map((p, i) => {
-    const sweep = (p.value / total) * 360 * c.entry;
+    const sweep = part(p) * 360 * c.entry;
     const path = arc(d.cx, d.cy, d.radius, start + gap / 2, Math.max(sweep - gap, 0.1));
     start += sweep;
     return (
@@ -1529,10 +1537,8 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
     );
   });
   const hp = hi != null ? points[hi]! : null;
-  const title = hp
-    ? `${hp.label} · ${M.share((hp.value / total) * 100)}`
-    : c.t("chart.totalCenter");
-  const value = M.formatAuto(hp ? hp.value : total, c.unit);
+  const title = hp ? `${hp.label} · ${M.share(part(hp) * 100)}` : c.t("chart.totalCenter");
+  const value = M.formatAuto(hp ? hp.value : points.reduce((sum, p) => sum + p.value, 0), c.unit);
   const inner = (d.radius - d.thickness / 2) * 1.7;
   // Notion's donut: the total big in the centre, its name small under it.
   const centerSize = Math.max(
@@ -1547,7 +1553,7 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
     const sizeA = axisSize(c);
     const sizeL = c.compact ? 11 : 12;
     const sizeV = valueSize(c);
-    const share = M.shares(points.map((p) => (p.value / total) * 100));
+    const share = M.shares(points.map((p) => part(p) * 100));
     const written = M.alike(
       points.map((p) => p.value),
       c.unit,
@@ -1555,7 +1561,7 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
     );
     for (let i = 0; i < rows; i++) {
       const p = points[i]!;
-      const pct = share((p.value / total) * 100);
+      const pct = share(part(p) * 100);
       const v = written(p.value);
       const pw = textWidth(pct, sizeA);
       const vw = textWidth(v, sizeV, 600);
@@ -1684,7 +1690,7 @@ function ChartTable({ data, color, compact = false, onSelect }: ChartProps) {
                 )}
                 {data.series.length === 1
                   ? t(
-                      unit === "EUR"
+                      M.isMoney(unit)
                         ? "chart.amount"
                         : unit === "min"
                           ? "chart.time"

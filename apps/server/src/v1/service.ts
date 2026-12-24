@@ -29,7 +29,7 @@ import {
 import { CATALOG, Invalid, PALETTE, type V1ChartSpec } from "./contract.ts";
 import { asciiText, movementRecord, saidMovement, slug } from "./movement.ts";
 import type { DeletedChart, Shortcut, V1Store, Widget } from "./store.ts";
-import type { MoneyLink, MoneySource } from "./storeMoney.ts";
+import { inGroup, type MoneyLink, type MoneySource } from "./storeMoney.ts";
 
 /**
  * The Boni API v1's logic between HTTP and the account's money in Boni, ported from the first Boni's service.py:
@@ -476,23 +476,46 @@ export class V1Service {
     const byGroup = (f: { op: string }) => f.op === "prefix" || f.op === "not_prefix";
     const charts = this.store.charts(c.account);
     const shortcuts = this.store.shortcuts(c.account);
+    // A group is one of the categories not in the trash: with those alone in it, it may have another name (task 277).
+    const live = fin.categories();
+    const asGroup = (v: unknown) => {
+      const name = String(v);
+      return name.endsWith("/") ? name.slice(0, -1) : name;
+    };
+    const groups = new Set(
+      charts
+        .flatMap((s) => (s.filters ?? []).filter(byGroup).flatMap(categoriesIn))
+        .map(asGroup)
+        .filter((g) => g && !live.some((x) => inGroup(x, g))),
+    );
+    const moved = fin.renamedGroups?.([...groups]) ?? new Map<string, string>();
     const missing = [
       ...charts.flatMap((s) =>
         (s.filters ?? []).flatMap((f) => categoriesIn(f).filter((v) => !known(v, byGroup(f)))),
       ),
       ...shortcuts.map((s) => s.values.category).filter((v) => !known(v)),
     ].filter((v): v is string => typeof v === "string" && v !== "");
-    if (!missing.length) return;
-    const now = fin.renamedCategories?.(missing) ?? new Map<string, string>();
-    if (!now.size) return;
+    if (!missing.length && !moved.size) return;
+    const now = missing.length
+      ? (fin.renamedCategories?.(missing) ?? new Map<string, string>())
+      : new Map<string, string>();
+    if (!now.size && !moved.size) return;
     const named = <V>(v: V, group = false) =>
       typeof v === "string" && !known(v, group) ? (now.get(v) ?? v) : v;
+    /** A group by its new name, and by the one it had too while a category in the trash is still called so. */
+    const grouped = (v: string | number) => {
+      const to = moved.get(asGroup(v));
+      return to === undefined ? [named(v, true)] : known(v, true) ? [to, v] : [to];
+    };
     for (const s of charts) {
-      const filters = s.filters?.map((f) =>
-        categoriesIn(f).length
-          ? { ...f, values: (f.values ?? []).map((v) => named(v, byGroup(f))) }
-          : f,
-      );
+      const filters = s.filters?.map((f) => {
+        if (!categoriesIn(f).length) return f;
+        const values = f.values ?? [];
+        return {
+          ...f,
+          values: byGroup(f) ? [...new Set(values.flatMap(grouped))] : values.map((v) => named(v)),
+        };
+      });
       if (filters && JSON.stringify(filters) !== JSON.stringify(s.filters))
         this.store.updateChart(c.account, s.id, { ...s, filters });
     }

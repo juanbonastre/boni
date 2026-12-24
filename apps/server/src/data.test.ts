@@ -1502,7 +1502,7 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
     expect((await undo(one, went.body.undo)).status).toBe(200);
     expect(values(one)).toEqual(["o_alta", "o_baja", null]);
     expect(options(one)?.map(([id]) => id)).toEqual(["o_baja", "o_alta", "o_media"]);
-    // Of several, the others stay; a value written since is never overwritten by the Undo.
+    // Of several, the others stay; a value written since is never overwritten by the Undo (task 277: nor in its way).
     const less = await put(many, [media, baja], { empty: 2 });
     expect(values(many)).toEqual([["o_baja"], null, []]);
     store.update(
@@ -1510,10 +1510,10 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
       { [many]: { value: ["o_media"], label: L } },
       { actor: "user" },
     );
-    expect((await undo(many, less.body.undo)).body).toEqual({ error: "changed" });
-    expect(values(many)).toEqual([["o_baja"], ["o_media"], []]);
+    expect((await undo(many, less.body.undo)).status).toBe(200);
+    expect(values(many)).toEqual([["o_alta", "o_baja"], ["o_media", "o_alta"], []]);
     // An option added and used since is not taken from its row by undoing what added it.
-    const added = await put(many, [media, baja, { name: "Nueva" }]);
+    const added = await put(many, [alta, media, baja, { name: "Nueva" }]);
     store.update(
       rows[2] as string,
       { [many]: { value: ["o_nueva"], label: L } },
