@@ -462,6 +462,7 @@ export async function runAction(
     zone?: string;
     once?: string;
     stopWaiting?: true;
+    functions?: Readonly<Record<string, string>>;
   },
 ): Promise<{ out: unknown } | { refused: string } | { error: string }> {
   const def = (hand.registry ?? ACTIONS).get(name);
@@ -483,6 +484,7 @@ export async function runAction(
     ...(hand.zone ? { zone: hand.zone } : {}),
     ...(hand.once ? { once: hand.once } : {}),
     ...(hand.stopWaiting ? { stopWaiting: hand.stopWaiting } : {}),
+    ...(hand.functions ? { functions: hand.functions } : {}),
   };
   try {
     const out = await def.run({ store: handStore(hand.store), service } as never, vals, typed);

@@ -33,6 +33,7 @@ import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } f
 import { onceOf } from "./automations/once.ts";
 import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
+import { isPrints } from "./automations/publish.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
@@ -535,7 +536,7 @@ export function makeApp(opts: ServerOptions): App {
       const automation = async (
         name: string,
         args: Record<string, unknown>,
-        more: { once?: string; stopWaiting?: true } = {},
+        more: { once?: string; stopWaiting?: true; functions?: Record<string, string> } = {},
       ) => {
         const r = await runAction(name, args, {
           store,
@@ -699,11 +700,19 @@ export function makeApp(opts: ServerOptions): App {
         // switch «Encendida» (AU-194). Both from a personal device only (decision 13).
         case "POST /api/agent/automations/:id/publish": {
           const b = await bodyOf(req);
-          return automation("automations.publish", {
-            id,
-            ...(b.rev !== undefined ? { rev: b.rev } : {}),
-            ...(b.version !== undefined ? { version: b.version } : {}),
-          });
+          const seen = b.functions;
+          if (seen !== undefined && !isPrints(seen))
+            return send(res, 400, { error: "bad-argument" });
+          return automation(
+            "automations.publish",
+            {
+              id,
+              ...(b.rev !== undefined ? { rev: b.rev } : {}),
+              ...(b.version !== undefined ? { version: b.version } : {}),
+            },
+            // The functions the screen showed (AU-147): `function-changed` when one is another by now.
+            seen ? { functions: seen } : {},
+          );
         }
         case "PUT /api/agent/automations/:id/enabled": {
           const b = await bodyOf(req);

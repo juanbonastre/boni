@@ -306,6 +306,8 @@ export interface PublishView {
   outside: string[];
   /** The automations its writes may start (AU-113), null for itself; none from a server of before. */
   starts: { collection: string; name: string | null; back?: true }[];
+  /** The saved functions it would take (AU-147), sent back as `rev` is; absent with none, or from a server of before. */
+  functions?: Record<string, string>;
 }
 
 /** One published version (AU-95): its number, when and from which device. */
@@ -332,6 +334,8 @@ export interface Refused {
   problems?: Problem[];
   /** «En ejecución»: the run in progress. */
   run?: string;
+  /** `function-changed` (AU-147): the saved functions that are others since «Publicar» was opened. */
+  names?: string[];
   /** `changed` (AU-18): the row that changed after the run, and its title. */
   row?: string;
   title?: string;
@@ -603,8 +607,11 @@ export interface AutomationsClient {
   ): Promise<ExprPreview>;
   /** `GET automations/:id/publish`: what «Publicar» shows for the draft, or with `version` for «Volver a esta». */
   publishView(id: string, version?: number): Promise<PublishView>;
-  /** `POST automations/:id/publish`: the draft the screen showed (`rev`), or an old `version` again. */
-  publish(id: string, what: { rev: number } | { version: number }): Promise<PublishAnswer>;
+  /** `POST automations/:id/publish`: the draft the screen showed (`rev`, its saved `functions`), or an old `version` again. */
+  publish(
+    id: string,
+    what: { rev: number; functions?: Record<string, string> } | { version: number },
+  ): Promise<PublishAnswer>;
   /** `GET automations/:id/versions`. */
   versions(id: string): Promise<Versions>;
   /**
@@ -1152,6 +1159,9 @@ export function publishViewOf(x: unknown): PublishView {
       ? o.outside.filter((s): s is string => typeof s === "string")
       : [],
     starts: list<PublishView["starts"][number]>(o.starts),
+    ...(isObj(o.functions) && Object.keys(o.functions).length
+      ? { functions: o.functions as Record<string, string> }
+      : {}),
   };
 }
 

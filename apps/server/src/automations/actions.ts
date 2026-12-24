@@ -82,6 +82,8 @@ interface HandService {
   once?: string;
   /** «Cancelar la espera» of «Ejecuciones», over the undo's route: the route's too, so the planner is sent nothing new. */
   stopWaiting?: true;
+  /** The functions «Publicar» showed (publish.ts): the publish route's, for the same reason. */
+  functions?: Readonly<Record<string, string>>;
 }
 const handOf = (s: unknown): HandService => {
   const x = s as Partial<HandService> | null | undefined;
@@ -474,7 +476,11 @@ export function withPublishActions(r: ToolRegistry): ToolRegistry {
       const r = publish(
         s.store,
         idOf(a.id),
-        { ...(rev !== undefined ? { rev } : {}), ...(version !== undefined ? { version } : {}) },
+        {
+          ...(rev !== undefined ? { rev } : {}),
+          ...(version !== undefined ? { version } : {}),
+          ...(s.functions ? { functions: s.functions } : {}),
+        },
         { ...hand(s), trust: s.trust },
       );
       return leaf(answer(r) as never, code);

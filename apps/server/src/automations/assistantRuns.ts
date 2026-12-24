@@ -47,7 +47,7 @@ import { join, label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { refusalCode } from "./boni.ts";
 import { type Callable, namedFields, published, turnStartOf } from "./calls.ts";
-import { askCard, askedOf, painted, replyOf, waitingOf } from "./chatTurn.ts";
+import { askCard, askedOf, painted, replyOf, type Stood, waitingOf } from "./chatTurn.ts";
 import { runReadClosed } from "./closed.ts";
 import { isRowOf } from "./collections.ts";
 import { serverDates, timeIn } from "./dates.ts";
@@ -214,7 +214,7 @@ function proposalsOf(store: UserStore, run: string): string[] {
 }
 
 /** Why a run did not end well, in a code of its own: `run-failed` is a page chat's, and is worded so. */
-function failure(e: Execution | null): string {
+function failure(e: Stood | null): string {
   const why = refusalCode(e?.error);
   return why ? `automation-failed:${why}` : "automation-failed";
 }
@@ -400,7 +400,7 @@ const saidIn = (store: UserStore, conversation: string, turn: string): HistoryTu
 function keepTurn(
   store: UserStore,
   r: AutomationRunRow,
-  e: Execution | null,
+  e: Stood | null,
   o: {
     before?: HistoryTurn["replies"];
     asked?: HistoryTurn["replies"][number] | null;
@@ -453,7 +453,7 @@ function keepTurn(
 }
 
 /** A run that waited goes on or ends away from its card, or is cancelled: its turn, if it still waits, says so. */
-export function turnRunEnded(store: UserStore, r: AutomationRunRow, e: Execution | null): void {
+export function turnRunEnded(store: UserStore, r: AutomationRunRow, e: Stood | null): void {
   const at = turnFrom(store, r);
   const kept = at && turnViews(store, at.conversation).find((t) => t.run === at.run);
   if (kept?.status === "waiting") keepTurn(store, r, e);

@@ -913,7 +913,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   that waits for an hour or for another automation says «En espera: la respuesta saldrá aquí.» and is read again by itself
   (each minute, and as the run ends in the desktop app). One that ends with nothing to show says «Hecho.», muted: a turn is
   never empty. Why one was not run is a sentence that says what to do («marca «El asistente» en «La pueden iniciar»…»),
-  never a code. In «Ejecuciones» its third line says «La ejecutó el asistente».
+  never a code. In «Ejecuciones» its third line says «La ejecutó el asistente». Deleting a conversation where one waits, or
+  a page's chat, takes its question to the Bandeja, and the notice says it after «Conversación en la papelera ·», with
+  «Deshacer»; a file, only answered in its conversation, says so on its card and has nothing to write in (task 267).
 - **Automations that a change starts** (task 88, F18, AU-113, AU-117, D-90; `components/AutomationStepView.tsx`,
   `components/AutomationTest.tsx`). The trigger asks for its collection first, then when, and its conditions are the
   table's filter («Solo estas filas») with fixed values only. What a field held before is dragged as «Importe (antes)»,
@@ -2090,7 +2092,8 @@ AU-222). Who answers it or puts it away is what the server
   (with «Deshacer» in its notice, which brings back what was not saved too), the state, «Descartar cambios» (with its «Deshacer») and «Guardar» on the right. It saves with a button, unlike
   a draft, because what it says is what the next publish takes: so what is written stays on closing it, on choosing another
   one and over a reload. Saved elsewhere meanwhile, a band says «Cambiada en otro sitio» with «Recargar» and
-  «Sobrescribir». With none, «Sin funciones» and «Nueva función» in the middle. A missing name or code is said after «Guardar» or «Probar», under its field. Numbers are typed and shown
+  «Sobrescribir». One that changes while «Publicar» is open stops it: «Sin publicar: cambió en «Funciones» «iva»», and the
+  screen comes again with what changes (task 267). With none, «Sin funciones» and «Nueva función» in the middle. A missing name or code is said after «Guardar» or «Probar», under its field. Numbers are typed and shown
   as his language writes them.
 - **The conversion** (F16 P1, `AutomationConversion.tsx`; AU-225, AU-221, AU-229, decision 21). Over the list, under
   its title, a band of `--accent-soft` with radius 10: «Convertidas en automatizaciones» (14 px, 600) and an X
