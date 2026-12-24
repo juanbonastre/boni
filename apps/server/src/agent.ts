@@ -27,6 +27,7 @@ import {
   turnByRun,
   turnOfRun,
   turnViews,
+  undecidedBy,
   updateConversation,
   type Val,
 } from "@boni/agent";
@@ -609,7 +610,9 @@ export class AgentHost {
         correct: async (proposal, edits) => {
           const r = await acceptCorrected(this, who, proposal, edits);
           if ("error" in r) throw new ToolError(r.error);
-          return { proposal, run: r.done.run || null, error: r.done.error ?? null };
+          // As accepting it as it is: what could not be made stops the turn, saying why (task 256).
+          if (r.done.error) throw new ToolError(`proposal-${undecidedBy(r.done.error)}`);
+          return { proposal, run: r.done.run || null, error: null };
         },
       } satisfies InboxService;
     if (name === "mail") {

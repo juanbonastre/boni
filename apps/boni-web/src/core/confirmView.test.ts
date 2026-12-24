@@ -27,6 +27,16 @@ describe("a card's rows (task 95)", () => {
     expect(view({ when: "2026-11-20" })?.when).toBeUndefined();
   });
 
+  it("what a run's proposal would change, only as names, counts and titles (task 256)", () => {
+    const count = { collection: "tareas", name: "Tareas", action: "update", n: 2 };
+    expect(
+      view({
+        asks: { name: "Ordenar", counts: [count, { ...count, action: "run" }], rows: ["Una", 3] },
+      })?.asks,
+    ).toEqual({ name: "Ordenar", counts: [count], rows: ["Una"] });
+    expect(view({ asks: "todo" })?.asks).toBeUndefined();
+  });
+
   it("a calendar named beside its id", () => {
     expect(
       view({ arg: "calendar", role: "option", value: "c_01", detail: "Viajes" }),

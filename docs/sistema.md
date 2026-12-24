@@ -247,6 +247,9 @@ con Deshacer.
 - **Bandeja:** `inbox.pending`, y `inbox.accept` / `inbox.reject`, que son **su toque** (efecto `touch`, regla P21):
   la IA las prepara, en un turno del dueño desde un dispositivo personal, y la tarjeta las pinta con el título de cada
   propuesta y su colección; nunca en un flujo ni por el MCP, y con argumentos que vienen de fuera no se piden.
+  De lo que propuso una automatización, la tarjeta dice cuál es, cuántas filas cambia de cada colección y las primeras
+  por su título; lo que ya no se puede aceptar (caducó, ya se decidió, o pide un «Sí» más en su propia tarjeta) para
+  el turno y se dice, así que ninguna respuesta escrita antes afirma que se hizo (tarea 256).
   «Acepta estas dos» señala las tarjetas de la pantalla (`$screen.inbox`). `inbox.correct` acepta una corregida (otro
   título, otra colección), también su toque, con el mismo código que la ruta de aceptar (`acceptCorrected`); «Enlazar»
   y «Es el mismo» siguen siendo solo de la app.

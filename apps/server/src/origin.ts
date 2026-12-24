@@ -4,10 +4,17 @@
  * it; one the user, an assistant by the MCP, an import or the mail's connector wrote says who and when. The app draws
  * the run on the map; nothing here is a model's word.
  */
-import { closedToModels, type PendingProposal, type RecordOrigin } from "@boni/agent";
+import {
+  closedToModels,
+  type PendingProposal,
+  type RecordOrigin,
+  type RunAsks,
+  readStore,
+} from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
-import type { ProposalRow, RunRow, UserStore } from "@boni/store";
+import { languageOf, type ProposalRow, type RunRow, type UserStore } from "@boni/store";
 import { aloneRuns } from "./autoAccept.ts";
+import type { RunProposalView } from "./automations/proposal.ts";
 import { mapOwnerOf } from "./flowMap.ts";
 import { MAIL_FLOW } from "./flows.ts";
 import { whenOf } from "./inboxCard.ts";
@@ -52,6 +59,37 @@ function proposedTitle(p: ProposalRow, def?: TypeDef): string {
   const words = row ? undefined : rows.find((r) => r.arg === "text")?.value;
   if (words !== undefined) return text(words, Number.POSITIVE_INFINITY);
   return text(row?.value ?? v.title);
+}
+
+/** At most this many of the rows a run asked to change are named on the card that asks his yes to it. */
+const ASKED_ROWS = 3;
+
+/** The run whose changes a proposal would save, as its card in the Bandeja says them; null for any other proposal. */
+const runOf = (p: ProposalRow): RunProposalView["run"] | null =>
+  (p.view as Partial<RunProposalView> | null)?.run ?? null;
+
+/** What a run's proposal would do (task 256): the automation, how many changes of each kind, and the first rows. */
+function runAsks(store: UserStore, run: RunProposalView["run"]): RunAsks {
+  const types = Object.values(store.schema().types);
+  const rows = run.first.flatMap((a) => {
+    const def = types.find((t) => t.key === a.collection);
+    const title = def?.fields.find((f) => f.id === def.titleField)?.key;
+    // A row it creates has its title among what it would save.
+    const v = a.row ? a.row.title : title ? a.values[title]?.value : null;
+    return typeof v === "string" && v.trim() ? [text(v)] : [];
+  });
+  return { name: text(run.name), counts: run.counts, rows: rows.slice(0, ASKED_ROWS) };
+}
+
+/** The same in a line, for what names a proposal by its title: «Tarea de la mañana (crear 4 en Tareas)». */
+function asksTitle(asks: RunAsks, language: "es" | "en"): string {
+  const verbs =
+    language === "en"
+      ? { create: "create", update: "change", trash: "move to the bin" }
+      : { create: "crear", update: "modificar", trash: "mandar a la papelera" };
+  const on = language === "en" ? "in" : "en";
+  const parts = asks.counts.map((c) => `${verbs[c.action]} ${c.n} ${on} ${c.name ?? c.collection}`);
+  return parts.length ? `${asks.name} (${parts.join(", ")})` : asks.name;
 }
 
 /**
@@ -175,6 +213,8 @@ export function pendingFacts(
 ): PendingProposal[] {
   const j = store.journal;
   const types = Object.values(store.schema().types);
+  const seen = new Set(Object.values(readStore(store).schema().types).map((t) => t.key));
+  const language = languageOf(store);
   return j
     .proposals("pending")
     .slice()
@@ -182,14 +222,23 @@ export function pendingFacts(
     .map((p) => {
       const run = j.run(p.run);
       const ran = run ? ranBy(store, run, o.mailAccount) : null;
-      const key = (p.args as { values?: { type?: { value?: unknown } } }).values?.type?.value;
+      const asked = runOf(p);
+      // One card per row (AU-251) goes to that row's collection, as a proposal to create does.
+      const key =
+        asked?.row !== undefined
+          ? asked.counts[0]?.collection
+          : (p.args as { values?: { type?: { value?: unknown } } }).values?.type?.value;
       const type =
         typeof key === "string" ? types.find((t) => t.key === key || t.id === key) : undefined;
       const flow = ran?.flow ? j.flow(ran.flow) : null;
       const when = whenOf(p, type);
+      const asks = asked && asked.row === undefined ? runAsks(store, asked) : null;
+      // It names collections: with one the models may not see, no model reads it.
+      const hidden = !!asks?.counts.some((c) => c.collection !== "" && !seen.has(c.collection));
       return {
         id: p.id,
-        title: proposedTitle(p, type),
+        title: asks ? asksTitle(asks, language) : proposedTitle(p, type),
+        ...(asks ? { asks } : {}),
         type: type?.id ?? null,
         ...(when.day ? { day: when.day } : {}),
         ...(when.day && when.times[0] ? { start: when.times[0] } : {}),
@@ -201,7 +250,7 @@ export function pendingFacts(
         input: ran?.input ?? null,
         run: run?.id ?? null,
         // Of a memory, also what was closed since it was asked: its title is its words, whole.
-        ...(closedToModels(p, p.tool === "memory.save" ? store : undefined)
+        ...(hidden || closedToModels(p, p.tool === "memory.save" ? store : undefined)
           ? { closed: true as const }
           : {}),
       };

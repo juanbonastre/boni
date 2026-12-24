@@ -2858,6 +2858,14 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
   if (code === "tool-corrected") return t("agent.error.turnCorrected");
+  // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
+  const undecided = /^tool-proposal-(stale|gone|by-hand|failed)$/.exec(code)?.[1];
+  if (undecided) return t(`agent.error.proposal.${undecided}`);
+  const some = /^tool-proposal-some-(\d+)$/.exec(code)?.[1];
+  if (some)
+    return t(some === "1" ? "agent.error.proposal.some.one" : "agent.error.proposal.some", {
+      n: some,
+    });
   // A column's change of kind that would empty values (task 209): how many, as the column's menu says it.
   const empties = /^tool-would-empty-(\d+)$/.exec(code)?.[1];
   if (empties)
@@ -3003,6 +3011,11 @@ async function agentCall(
       if (!running || (await pull())) break;
     }
   })();
+  /** A card waits on his yes to accept or reject proposals: this call may be his answer, by its buttons or in words. */
+  const onInbox = get().chat.some(
+    ({ result }) =>
+      result?.pending?.kind === "confirm" && result.pending.view.tool.startsWith("inbox."),
+  );
   try {
     const r = await call(liveId);
     running = false;
@@ -3023,8 +3036,9 @@ async function agentCall(
     // edited message's does, and what its Undo took back leaves the pages, the log and the Bandeja.
     if (r.corrects && r.corrects !== entry?.result?.corrects) correctedRun(r.corrects);
     // A turn that changed something may have made or changed a page, or decided cards of the Bandeja (F10).
-    if (r.proposals.length || r.changed) void loadInbox();
-    if (r.changed) {
+    // Accepting is a run of its own, not a change of this turn: also when a card about the Bandeja was answered.
+    if (r.proposals.length || r.changed || onInbox) void loadInbox();
+    if (r.changed || onInbox) {
       void pagesAfterRun();
       rowsChanged();
       // The open tables too, without waiting for their next look: what it wrote is there to be lit (task 104).
@@ -5357,12 +5371,11 @@ export function pageBackTo({ blocks, redo }: PutSlash): boolean {
 export function setPageFull(full: boolean) {
   const page = get().page;
   if (!page || page.unreadable) return;
-  const { blocks, onOpen } = page.spec;
+  // Only the width changes: what else the page keeps (what it starts on opening, the template it came from) stays.
+  const { full: _was, ...rest } = page.spec;
   const spec: PageSpec = {
-    version: 1,
-    blocks,
+    ...rest,
     ...(full ? { full: true } : {}),
-    ...(onOpen ? { onOpen } : {}),
   };
   set({ page: { ...page, spec } });
   savePage(page.id, { spec });

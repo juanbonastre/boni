@@ -42,6 +42,18 @@ describe("principles (docs/principios.md)", () => {
     expect(found).toEqual([]);
   });
 
+  it("I-02: every text the code asks for by its name is in both languages, or its name would show instead (task 256)", () => {
+    const asked = new Map<string, string>();
+    for (const f of files(SRC))
+      for (const [, key] of readFileSync(f, "utf8").matchAll(/\bt\(\s*"([^"]+)"/g))
+        if (key) asked.set(key, f.slice(SRC.length));
+    expect(asked.size).toBeGreaterThan(1000);
+    for (const lang of ["es", "en"] as const) {
+      const t = translator(lang);
+      expect([...asked].filter(([key]) => t(key) === key)).toEqual([]);
+    }
+  });
+
   it("I-32: Boni acts on the screen with the app's own actions, never with a simulated click", () => {
     // What Boni does on the screen (F9: it opens a collection, a record, a place) calls what a button of the app
     // calls. So no code of the app makes a pointer's event, and `.click()` is only where a file is chosen or saved
