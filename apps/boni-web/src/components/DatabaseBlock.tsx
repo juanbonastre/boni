@@ -329,8 +329,8 @@ export function DatabaseBlock({
   const own = view.filter && controls ? rulesWithValues(view.filter, controls) : view.filter;
   const rules = boni ? [...(own ?? []), ...boni.rules] : own;
   const kept = useMemo(
-    () => sortRows(filterRows(found, type, rules), type, view),
-    [found, type, JSON.stringify(rules), JSON.stringify(view.sort), deviceToday()],
+    () => sortRows(filterRows(found, type, rules), type, view, titles),
+    [found, titles, type, JSON.stringify(rules), JSON.stringify(view.sort), deviceToday()],
   );
   // What was just added stays in sight, first, until the view asks for something else (task 219): a rule that says no
   // value («mayor que 10») would hide it, and an order could leave it below the rows loaded.
@@ -635,6 +635,7 @@ export function DatabaseBlock({
             picked={picked}
             onPick={setPicked}
             kept={sorted}
+            part={!!data.left?.n}
             groupBy={groupBy}
             view={view}
             onView={onView}
@@ -1807,6 +1808,7 @@ function TableView({
   picked,
   onPick: setPicked,
   kept,
+  part,
   groupBy,
   view,
   onView,
@@ -1833,6 +1835,8 @@ function TableView({
   onPick: React.Dispatch<React.SetStateAction<Set<string>>>;
   /** Every row the view keeps (not only those shown): what a column's calculation counts. */
   kept: DataRow[];
+  /** Some of the collection's rows are not here: a calculation says of how many it is. */
+  part: boolean;
   /** The column its rows are grouped by (task 76), if any. */
   groupBy?: DataField;
   /** The view, changed from a column's menu (sort, group, calculate, pin, hide, wrap). */
@@ -2542,7 +2546,16 @@ function TableView({
                           }}
                         >
                           <span className="db-calc-name">
-                            {calc ? t(`db.calc.short.${calc}`) : t("db.col.calc")}
+                            {!calc
+                              ? t("db.col.calc")
+                              : part
+                                ? t("db.calc.part", {
+                                    calc: t(`db.calc.short.${calc}`),
+                                    n: new Intl.NumberFormat(locale, {
+                                      useGrouping: "always",
+                                    }).format(kept.length),
+                                  })
+                                : t(`db.calc.short.${calc}`)}
                           </span>
                           {calc && <span className="db-calc-value">{results[c.key] ?? "—"}</span>}
                         </button>

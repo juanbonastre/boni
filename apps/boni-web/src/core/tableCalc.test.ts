@@ -76,6 +76,13 @@ describe("a table's calculations (task 76)", () => {
         row(6, { f_importe: { amount: -7.5, currency: "EUR" } }),
       ]),
     ).toEqual({ kind: "number", n: -20, currency: "EUR" });
+    // Two currencies have no sum of their own (task 257).
+    expect(
+      calcValue("sum", gasto, [
+        row(7, { f_importe: { amount: 10, currency: "EUR" } }),
+        row(8, { f_importe: { amount: 900, currency: "JPY" } }),
+      ]),
+    ).toBeNull();
   });
 });
 

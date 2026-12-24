@@ -2,7 +2,7 @@ import { branch, type FieldDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import type { CategoryKind, Debt, Movement } from "@boni/views";
 import { CATEGORIES, type MoneyReads, storeNotes } from "../money/book.ts";
-import { categoryRows } from "../money/collections.ts";
+import { categoryKinds, categoryRows } from "../money/collections.ts";
 import { type Person, parseDebt, parseMovement } from "./finanzas.ts";
 
 /**
@@ -24,6 +24,9 @@ export interface MoneySource {
   categories(): string[];
   /** What each category is (spending, income, neither), when the account keeps it (Categorías). */
   categoryKinds?(): Map<string, CategoryKind>;
+  /** Changes when a category does; and the name now of each of `names` that a category had and none has any more. */
+  categoriesStamp?(): string;
+  renamedCategories?(names: readonly string[]): Map<string, string>;
   people(): Person[];
   /** The other relations of a movement, in the collection's order; and the records one of them may name. */
   links?(): MoneyLink[];
@@ -77,8 +80,8 @@ const oldLink = (s: string) => /^\[\[([^\]|#]+)/.exec(s)?.[1]?.trim() ?? s;
  */
 export class StoreMoney implements MoneySource {
   // No parameter properties: the server runs TypeScript with Node's type stripping (AGENTS.md).
-  private store: MoneyReads & Partial<Pick<UserStore, "stamp">>;
-  constructor(store: MoneyReads & Partial<Pick<UserStore, "stamp">>) {
+  private store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log">>;
+  constructor(store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log">>) {
     this.store = store;
   }
 
@@ -157,6 +160,15 @@ export class StoreMoney implements MoneySource {
       .sort((a, b) => a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
   }
 
+  /**
+   * Whether a payment is of a debt now in the trash, which the debts no longer list: a friend paying back all the
+   * same, never a shop's refund (task 257).
+   */
+  private wasDebt(id: string): boolean {
+    const e = this.store.get(id, { body: false })?.entity;
+    return e?.deleted !== undefined && branch(this.store.schema(), DEBTS).includes(e.type);
+  }
+
   movements(): Movement[] {
     const links = this.linkFields().filter((f) => f.name !== "related");
     return byDate(storeNotes(this.store)(MOVEMENTS))
@@ -176,6 +188,7 @@ export class StoreMoney implements MoneySource {
         return (
           m && {
             ...m,
+            ...(m.settles && this.wasDebt(m.settles) ? { settles: "" } : {}),
             ids: { people: idsIn(people), invited: idsIn(invited), related: idsIn(related) },
           }
         );
@@ -195,7 +208,43 @@ export class StoreMoney implements MoneySource {
   }
 
   categoryKinds(): Map<string, CategoryKind> {
-    return new Map((categoryRows(this.store) ?? []).map((c) => [c.name, c.kind]));
+    return categoryKinds(this.store);
+  }
+
+  private stamps(types: readonly string[]): string {
+    const schema = this.store.schema();
+    return types
+      .flatMap((t) => (schema.types[t] ? branch(schema, t) : []))
+      .map((t) => {
+        const s = this.store.stamp?.(t);
+        return `${t}:${s?.count ?? 0}:${s?.updated ?? 0}`;
+      })
+      .join("|");
+  }
+
+  categoriesStamp(): string {
+    return this.stamps([CATEGORIES]);
+  }
+
+  /** From each category's own history: only when a name is missing, so its few changes are read, never the log. */
+  renamedCategories(names: readonly string[]): Map<string, string> {
+    const { store } = this;
+    if (!store.log) return new Map();
+    const now = new Map<string, Set<string>>();
+    for (const e of branch(store.schema(), CATEGORIES).flatMap((t) => store.entities(t)))
+      for (const op of store.log({ target: e.id })) {
+        const was = (op.before as { values?: Record<string, unknown> } | null)?.values?.f_nombre;
+        const name = typeof was === "string" ? was.trim() : "";
+        if (names.includes(name))
+          now.set(name, (now.get(name) ?? new Set()).add(String(e.values.f_nombre ?? "").trim()));
+      }
+    // A name two of them had says neither.
+    return new Map(
+      [...now].flatMap(([was, is]) => {
+        const [name] = is;
+        return is.size === 1 && name ? [[was, name]] : [];
+      }),
+    );
   }
 
   people(): Person[] {
@@ -212,15 +261,10 @@ export class StoreMoney implements MoneySource {
   }
 
   /**
-   * Changes when a movement or a debt does (how many, and the latest change), asked every minute: counted by the
-   * store without reading them (task 43: reading them all held the NAS up to 0.7 s).
+   * Changes when a movement, a debt or a category does (how many, and the latest change), in the collections inside
+   * theirs too, asked every minute: counted by the store without reading them (task 43: reading them all held the NAS up to 0.7 s).
    */
   fingerprint(): string {
-    return [MOVEMENTS, DEBTS]
-      .map((t) => {
-        const s = this.store.stamp?.(t);
-        return `${t}:${s?.count ?? 0}:${s?.updated ?? 0}`;
-      })
-      .join("|");
+    return this.stamps([MOVEMENTS, DEBTS, CATEGORIES]);
   }
 }

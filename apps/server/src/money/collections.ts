@@ -1,6 +1,8 @@
+import { branch } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import { type CategoryKind, kindByName } from "@boni/views";
-import { CATEGORIES, type MoneyReads, titleOf } from "./book.ts";
+import type { CategoryKind } from "@boni/views";
+import { fieldNamed } from "../byName.ts";
+import { CATEGORIES, categoryOf, type MoneyReads, titleOf } from "./book.ts";
 import { type Rule, rulePattern, sortRules } from "./reconcile.ts";
 
 /**
@@ -12,9 +14,6 @@ export { CATEGORIES };
 export const RULES = "t_regla";
 const MOVEMENTS = "t_movimiento";
 
-const KINDS: CategoryKind[] = ["gasto", "ingreso", "otro"];
-const kindOption = (k: CategoryKind) => `o_${k}`;
-
 const has = (store: MoneyReads, type: string) => {
   const t = store.schema().types[type];
   return !!t && !t.archived;
@@ -22,24 +21,33 @@ const has = (store: MoneyReads, type: string) => {
 
 /** Whether the money uses its collections: a movement's category points to Categorías. */
 export function moneyCollectionsOn(store: MoneyReads): boolean {
-  const f = store
-    .schema()
-    .types[MOVEMENTS]?.fields.find((x) => !x.archived && x.name === "category");
+  const f = fieldNamed(store.schema().types[MOVEMENTS]?.fields ?? [], "category");
   return f?.type === "relation" && f.relation?.target === CATEGORIES && has(store, CATEGORIES);
 }
+
+/** Categorías and the collections inside it, without the ones in the trash. */
+const categoryTypes = (store: MoneyReads) =>
+  branch(store.schema(), CATEGORIES).filter((id) => has(store, id));
 
 /** The account's categories (name and kind), by name; null before they are a collection. */
 export function categoryRows(store: MoneyReads): { name: string; kind: CategoryKind }[] | null {
   if (!moneyCollectionsOn(store)) return null;
-  const byOption = new Map(KINDS.map((k) => [kindOption(k), k]));
-  return store
-    .entities(CATEGORIES)
-    .map((e) => ({
-      name: String(e.values.f_nombre ?? "").trim(),
-      kind: byOption.get(String(e.values.f_tipo)) ?? kindByName(String(e.values.f_nombre ?? "")),
-    }))
+  return categoryTypes(store)
+    .flatMap((id) => store.entities(id))
+    .map(categoryOf)
     .filter((c) => c.name)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** What kind each category is, by name: one in the trash too, while no other is called so (its movements name it). */
+export function categoryKinds(store: MoneyReads): Map<string, CategoryKind> {
+  const live = categoryRows(store);
+  if (!live) return new Map();
+  const deleted = categoryTypes(store)
+    .flatMap((id) => store.list(id, { includeDeleted: true, body: false }))
+    .filter((s) => s.entity.deleted !== undefined)
+    .map((s) => categoryOf(s.entity));
+  return new Map([...deleted, ...live].map((c) => [c.name, c.kind]));
 }
 
 /** The account's rules, longest bank text first; null before they are a collection. */

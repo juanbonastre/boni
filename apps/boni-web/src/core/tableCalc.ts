@@ -112,7 +112,11 @@ export function calcValue(calc: Calc, field: DataField, rows: readonly DataRow[]
     const n = amountOf(v);
     if (n === null) continue;
     nums.push(n);
-    if (v && typeof v === "object" && !Array.isArray(v)) currency ??= v.currency;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      currency ??= v.currency;
+      // Euros and yen together add up to nothing (task 257).
+      if (v.currency !== currency) return null;
+    }
   }
   if (!nums.length) return null;
   const num = (n: number) => ({ kind: "number" as const, n, ...(currency ? { currency } : {}) });

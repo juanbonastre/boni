@@ -188,7 +188,7 @@ export function MobileList({ type }: { type: string }) {
     );
     const found = foundRows(def, kept, titles, query, lang);
     return view.sort
-      ? [{ key: "all" as const, rows: sortRows(found, def, view) }]
+      ? [{ key: "all" as const, rows: sortRows(found, def, view, titles) }]
       : phoneSections(def, found, { lang, todo: show === "todo" });
   }, [def, rows, titles, view.filter, view.sort, done, show, query, lang]);
   const failed = useStore((s) =>

@@ -1,13 +1,18 @@
 /**
  * The order a view gives its rows: by each of its fields in turn (task 219), a list's values in the order they are kept
- * in, date-times by their instant, whatever offset each was written with. Rows with no value in a field go last in it,
+ * in, a relation by the titles it shows and never by their ids, words as a dictionary has them («árbol» before «casa»;
+ * task 257), date-times by their instant, whatever offset each was written with. Rows with no value in a field go last in it,
  * whichever way it is sorted.
  */
 import { type DatabaseView, instantMs, sortsOf } from "@boni/views";
 import type { DataField, DataRow, DataType } from "./agent.ts";
 
 /** What a value is compared by; null when there is none. */
-function keyOf(f: DataField, r: DataRow): string | number | null {
+function keyOf(
+  f: DataField,
+  r: DataRow,
+  titles: Readonly<Record<string, string>>,
+): string | number | null {
   const v = r.values[f.id];
   // A box with nothing in it is not ticked.
   if (f.type === "checkbox") return String(v === true);
@@ -16,23 +21,40 @@ function keyOf(f: DataField, r: DataRow): string | number | null {
   if (typeof v === "object" && !Array.isArray(v)) return v.amount;
   if (f.type === "select" && typeof v === "string")
     return f.options?.findIndex((o) => o.id === v) ?? 0;
+  if (f.type === "multiselect" && Array.isArray(v))
+    return Math.min(...v.map((x) => f.options?.findIndex((o) => o.id === x) ?? 0));
+  if (f.type === "relation")
+    return (Array.isArray(v) ? v : [String(v)]).map((id) => titles[id] ?? "").join("\n") || null;
   const at = f.type === "datetime" ? instantMs(v) : null;
   if (at !== null) return new Date(at).toISOString();
-  return String(v).toLowerCase();
+  return String(v);
 }
+
+/** Capitals and accents aside, and «ñ» after «n». */
+const words = new Intl.Collator("es", { sensitivity: "base" });
+const FIGURES = new Set(["date", "datetime", "dates", "time", "checkbox"]);
+const compare = (f: DataField, x: string | number, y: string | number) =>
+  typeof x === "string" && typeof y === "string" && !FIGURES.has(f.type)
+    ? words.compare(x, y)
+    : x < y
+      ? -1
+      : x > y
+        ? 1
+        : 0;
 
 /** Each row's key is read once: reading a date's instant in every comparison of thousands of rows froze the table. */
 export function sortRows(
   rows: DataRow[],
   type: DataType | undefined,
   view: DatabaseView,
+  titles: Readonly<Record<string, string>> = {},
 ): DataRow[] {
   const by = sortsOf(view).flatMap((s) => {
     const field = type?.fields.find((x) => x.id === s.field);
     return field ? [{ field, sign: s.desc ? -1 : 1 }] : [];
   });
   if (!by.length) return rows;
-  const keyed = rows.map((row) => ({ row, keys: by.map((s) => keyOf(s.field, row)) }));
+  const keyed = rows.map((row) => ({ row, keys: by.map((s) => keyOf(s.field, row, titles)) }));
   keyed.sort((a, b) => {
     for (const [i, s] of by.entries()) {
       const x = a.keys[i] ?? null;
@@ -40,7 +62,8 @@ export function sortRows(
       if (x === y) continue;
       if (x === null) return 1;
       if (y === null) return -1;
-      return x < y ? -s.sign : s.sign;
+      const c = compare(s.field, x, y);
+      if (c) return c * s.sign;
     }
     return 0;
   });

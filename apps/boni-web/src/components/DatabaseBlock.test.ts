@@ -94,7 +94,7 @@ describe("a table by the device's clock", () => {
       ["number", 0, 7],
       ["money", { amount: -3, currency: "EUR" }, { amount: 2, currency: "EUR" }],
       ["select", "o_uno", "o_dos"],
-      ["multiselect", ["o_dos"], ["o_uno"]],
+      ["multiselect", ["o_uno"], ["o_dos"]], // in the order of its options, as a list of one
     ];
     kinds[1] = ["datetime", "2026-12-22T08:00:00Z", "2026-12-22T09:30:00+01:00"];
     for (const [type, low, high] of kinds) {

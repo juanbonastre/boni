@@ -38,7 +38,10 @@ export function parseMovement(row: Record<string, unknown> & { id: string }): Mo
   const date = isoDay(row.date);
   const amount = toFloat(row.amount);
   if (date === null || amount === null) return null;
+  const currency = pyStr(row.currency).trim();
   return {
+    // Said only when it is not the totals' own.
+    ...(currency && currency !== "EUR" ? { currency } : {}),
     name: row.id,
     date,
     amount,

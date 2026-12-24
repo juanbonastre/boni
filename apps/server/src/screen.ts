@@ -676,6 +676,8 @@ function screenReader(
     let shut = false;
     /** A row the money asked for was kept from it (a rule's, a record of a closed collection it names). */
     let held = false;
+    /** A category in the trash was read: the models get its kind, not its name, so a filter by its name misses it. */
+    let unsaid = false;
     const seen = (s: StoredEntity | null): StoredEntity | null => {
       if (!s || !readable(s)) return null;
       for (const l of Object.values(s.labels)) read.push(l);
@@ -697,6 +699,7 @@ function screenReader(
         const s = view.get(id);
         const got = s && open(s.entity.type) ? seen(s) : null;
         if (!got && store.get(id)) held = true;
+        if (got?.entity.deleted !== undefined) unsaid = true;
         return got;
       },
       list: (type) => listOf(type),
@@ -707,6 +710,7 @@ function screenReader(
       label: () => joined(code, read),
       shut: () => shut,
       held: () => held,
+      unsaid: () => unsaid,
     };
   };
 
@@ -715,7 +719,7 @@ function screenReader(
     const chart = o.chart?.(id);
     if (!chart) return "gone";
     const spec = chart.spec;
-    const { money, label, shut, held } = moneyAsSeen();
+    const { money, label, shut, held, unsaid } = moneyAsSeen();
     let data: ChartData | null = null;
     try {
       data = chart.over(money);
@@ -765,8 +769,8 @@ function screenReader(
     if (rules.length) out.filter = list(rules, code);
     if (!data) return out;
     Object.assign(out, figures(data, label()));
-    // As a data block: when the rows kept from the models make its numbers other than the owner's, it says so.
-    if (held()) {
+    // As a data block: when what is kept from the models makes its numbers other than the owner's, it says so.
+    if (held() || unsaid()) {
       try {
         if (numbersOf(chart.over(new StoreMoney(store))) !== numbersOf(data))
           out.partial = leaf(true, code);

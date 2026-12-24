@@ -827,7 +827,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   first. «Desde siempre» counts every row, those later than today and those without a date too; a chart over time, which
   has no place for these, says how many they are after its period («Desde siempre · 3 sin fecha»). A period is written
   one way everywhere, the whole of it, as it is counted: «diciembre 2026», «2026», «22 nov 2026 - 21 dic 2026»; only
-  beside what it is compared with does it add « - hasta hoy», since there both stop at the same day. A number is always
+  beside what it is compared with does it add « - hasta hoy», since there both stop at the same day; and the money's charts,
+  when some movement of it is in another currency, « - sin contar 2 en otra moneda» (task 257). A number is always
   read whole: in a narrow column it is written smaller, never cut, and a bar list puts each label over its bar (task
   223). «Fecha que cuenta»
   shows the field in use, never «—» when there is one. A page computes 50 of them: the ones after say «Máximo 50
@@ -1103,8 +1104,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   of 2,000, the latest changed first, and the table reads them all by itself, up to 10,000; under it a line says what
   is not here yet, never passing a part off as the whole: «Cargando: 2.000 de 5.000», and stopped (no connection, or
   more than those) «Se muestran 2.000 de 5.000» with «Cargar el resto»; with a search or a filter, «Solo se ha mirado
-  en 2.000 de 5.000». With every row here it says nothing. A page's table and the phone's list, which show the
-  latest 2,000, say so the same way. A board draws each column's first 50 cards, with «Cargar más». **A column's menu**
+  en 2.000 de 5.000». With every row here it says nothing. A page's table (the
+  latest 5,000) and the phone's list (the latest 2,000) say so the same way, and while any is missing a column's
+  calculation says of how many it is, «Suma de 2.000 filas» (task 257). A board draws each column's first 50 cards, with «Cargar más». **A column's menu**
   (tasks 40 and 76; Notion's property menu, its entries in Notion's order): a click on its name opens it under the
   name, the right button where the pointer is. At its top the name, written in place (focused; Enter keeps it). Then,
   each with its icon (Lucide's, as the rest of the app's menus): «Editar propiedad» (a panel with the name, «Tipo»

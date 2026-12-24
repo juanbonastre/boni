@@ -7,6 +7,7 @@ import {
   type Label,
   label,
   type SourceRef,
+  sameName,
   type TypeDef,
 } from "@boni/entities";
 import { BODY, type UserStore, type Writes } from "@boni/store";
@@ -29,6 +30,21 @@ const keyOf = (name: string) => {
     .slice(0, 36);
   return /^[a-z]/.test(k) ? k : `p-${k || "x"}`;
 };
+
+/**
+ * The column a property's name means: its id first, then its own name, then its key, for one renamed keeps the key it
+ * was made with, which another column may be called now. Whoever reads by name goes by this too, or a renamed column
+ * would be written and never read again.
+ */
+export function fieldNamed(fields: readonly FieldDef[], prop: string): FieldDef | undefined {
+  const live = fields.filter((f) => !f.archived);
+  const k = keyOf(prop);
+  return (
+    live.find((f) => f.id === prop) ??
+    live.find((f) => f.name === prop) ??
+    live.find((f) => f.key === k)
+  );
+}
 const LINK = /^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/;
 
 export interface ByName {
@@ -131,14 +147,9 @@ export function propWrites(
 ): Writes {
   const def = () => store.schema().types[typeId] as TypeDef;
   const fieldFor = (prop: string, v: PropValue): FieldDef => {
-    const k = keyOf(prop);
-    // Its id first, then its own name: one renamed keeps its key, which another column may be called now.
-    const fields = def().fields.filter((f) => !f.archived);
-    const known =
-      fields.find((f) => f.id === prop) ??
-      fields.find((f) => f.name === prop) ??
-      fields.find((f) => f.key === k);
+    const known = fieldNamed(def().fields, prop);
     if (known) return known;
+    const k = keyOf(prop);
     const type: FieldType =
       typeof v === "boolean" ? "checkbox" : typeof v === "number" ? "number" : "text";
     const field: FieldDef = {
@@ -152,7 +163,9 @@ export function propWrites(
     return field;
   };
   const option = (f: FieldDef, name: string) => {
-    const o = f.options?.find((x) => x.name === name);
+    // One the owner wrote his way («Efectivo») is the same one, never a second beside it.
+    const o =
+      f.options?.find((x) => x.name === name) ?? f.options?.find((x) => sameName(x.name, name));
     if (o) return o.id;
     const id = `o_${keyOf(name).replace(/-/g, "_").slice(0, 40)}_${createHash("sha256").update(name).digest("hex").slice(0, 8)}`;
     store.applySchema(

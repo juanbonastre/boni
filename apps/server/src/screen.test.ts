@@ -804,6 +804,32 @@ describe("a chart of the first pages pointed at (F9, task 85)", () => {
     }
   });
 
+  it("says its total is not the owner's when it filters by a category in the trash, whose name is not said", () => {
+    const { store, svc, pointed } = money();
+    try {
+      const caller = { account: 1, device: "portatil" };
+      const mine = () => svc.chartData(caller, "eating-out", null).total;
+      svc.updateChart(caller, "eating-out", {
+        ...(svc.savedChart(1, "eating-out") as object),
+        filters: [{ field: "category", op: "in", values: ["ocio"] }],
+      } as never);
+      const total = mine();
+      expect(total).toBeGreaterThan(0);
+      expect(pointed("b5")).toMatchObject({ total });
+      expect(pointed("b5")).not.toHaveProperty("partial");
+      const ocio = store
+        .entities("t_categoria")
+        .find((e) => Object.values(e.values).includes("ocio"));
+      store.remove(ocio?.id as string, { actor: "user", device: "portatil" });
+      expect(mine()).toBe(total);
+      expect(pointed("b5")).toMatchObject({ partial: true });
+      // One that does not name it has the owner's total.
+      expect(pointed()).toMatchObject({ total: 82.5 });
+    } finally {
+      store.close();
+    }
+  });
+
   it("is the chart the owner sees: its name, what it counts and the same numbers", () => {
     const { store, svc, pointed, page } = money();
     try {

@@ -31,6 +31,8 @@ import { isSystemCollection, type SystemCollections } from "./systemCollections.
 
 /** At most so many of a block's rows are listed (the latest); `total` says how many it counts. */
 const ROWS_LIMIT = 2000;
+/** A page's table adds up, sorts and searches what it is sent, and asks again at each change: more rows cost each time. */
+const TABLE_LIMIT = 5000;
 
 export class BlocksError extends Error {
   code: string;
@@ -222,7 +224,7 @@ export function listedRows(
 /**
  * A page's table's rows, picked by the server (docs/sistema.md §4.6, point 3; task 102): its view's rules with what
  * the page's controls hold, over every record of its collection (her daughters' too), never the app's copy; the
- * latest first, at most `ROWS_LIMIT`, `total` how many match, with the collection's proposals (its ghost rows, as
+ * latest first, at most `TABLE_LIMIT`, `total` how many match, with the collection's proposals (its ghost rows, as
  * the collection's table has them) and the system columns. Only the user's collections: Boni's own are listed by
  * their areas. A read of the rows sent, recorded as a table listed.
  */
@@ -245,7 +247,7 @@ function tableRowsOf(
     zone: o.zone,
     controls,
   });
-  const latest = picked.sort((x, y) => y.updated - x.updated).slice(0, ROWS_LIMIT);
+  const latest = picked.sort((x, y) => y.updated - x.updated).slice(0, TABLE_LIMIT);
   const { rows, ...named } = asShown(store, def, latest);
   const ids = rows.map((r) => r.id);
   recordUserRead(store, o.device, "data.rows", def.id, ids, false, o.now);
