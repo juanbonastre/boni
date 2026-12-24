@@ -21,6 +21,7 @@ import {
 } from "@boni/store";
 import { type DatabaseFilter, filterErrors, matchesFilters, wallClock } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
+import { type MemoryPart, memoryPart } from "./memories.ts";
 import { withScreenActions } from "./screen.ts";
 import {
   asKey,
@@ -1216,6 +1217,8 @@ export interface CapsContext {
   inbox?: InboxDecider;
   /** What the server gives an action that declares a service (`ToolDef.service`), for this run. */
   service?: unknown;
+  /** The part the owner chose for a memory as he said «Sí» (never a model's choice). */
+  memoryPart?: MemoryPart;
 }
 
 const lowIntegrity = (l: Label) => l.integrity === "model" || l.integrity === "external";
@@ -1478,10 +1481,16 @@ export function makeCaps(c: CapsContext): Caps {
       if (typeof v !== "string" || !v.trim()) throw new ToolError("bad-argument");
       const f = def.fields.find((x) => x.key === "text");
       if (!f) throw new ToolError("no-memory");
+      const part = memoryPart(def);
       const s = wrap(() =>
         c.store.create(
           def.id,
-          { [f.id]: { value: lowIntegrity(l) ? neutralize(v) : v, label: l } },
+          {
+            [f.id]: { value: lowIntegrity(l) ? neutralize(v) : v, label: l },
+            ...(part && c.memoryPart
+              ? { [part]: { value: c.memoryPart, label: codeLabel("memory") } }
+              : {}),
+          },
           system,
         ),
       );
@@ -1636,7 +1645,8 @@ export function ensureSystemTypes(store: UserStore): void {
   };
   // «Trabajos» (`jobs.create`) is gone (docs/flujos.md F4b): scheduled flows do it, and nothing ran a job. An account
   // that has the type keeps it and its rows.
-  make("memory", "Memoria", ["text"]);
+  // `part`: «Sobre ti» or «Hechos» (memories.ts).
+  make("memory", "Memoria", ["text", "part"]);
   // docs/extensiones.md 3: one entity per installed extension; `preset` is the preset version it still is
   // (empty once it was changed), `state` "on" or "off"; §11 (E3): `proposal` a version proposed and not yet
   // activated (JSON: manifest, who, when, its tests and dry runs), `previous` the version before the active one.

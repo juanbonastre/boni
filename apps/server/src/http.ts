@@ -94,6 +94,7 @@ import { inboxContext } from "./inboxCard.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
+import { changeMemory, forgetMemory, memoriesView } from "./memories.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import {
   copyPage,
@@ -1079,6 +1080,17 @@ export function makeApp(opts: ServerOptions): App {
         // What «Buscar» (Ctrl+K) finds among the records and pages (task 169).
         if (route === "GET /api/data/search")
           return send(res, 200, foundRows(store, url.searchParams.get("q") ?? ""));
+        // «Memoria» (memories.ts): what Boni remembers, by part, for him to correct, move or take out.
+        if (route === "GET /api/data/memories")
+          return send(res, 200, { memories: memoriesView(store) });
+        if (route === "PUT /api/data/memories/:id")
+          return send(res, 200, changeMemory(store, params.id ?? "", await bodyOf(req), s.device));
+        if (route === "DELETE /api/data/memories/:id")
+          return send(
+            res,
+            200,
+            forgetMemory(store, params.id ?? "", Number(url.searchParams.get("version")), s.device),
+          );
         if (route === "GET /api/data/rows/:id/related")
           return send(res, 200, relatedTo(store, params.id ?? ""));
         if (route === "GET /api/data/rows/:id") {

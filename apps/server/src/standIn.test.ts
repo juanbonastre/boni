@@ -16,6 +16,7 @@ import {
   CHILD,
   differs,
   limitCases,
+  MEMORY,
   PAGE,
 } from "../../../e2e-boni/limit-cases.ts";
 import { AgentHost } from "./agent.ts";
@@ -99,6 +100,12 @@ function seed() {
     { f_title: { value: "Contrato de ejemplo", label: L } },
     { actor: "user" },
     "d1",
+  );
+  store.create(
+    "memory",
+    { f_text: { value: "Los martes no puede", label: L } },
+    { actor: "system" },
+    MEMORY,
   );
   book("r2", { f_titulo: "Ficciones", f_estado: "o_leido" });
   book("r1", {

@@ -66,7 +66,7 @@ export function backStep(
   if (s.tab === "inbox" && view.kind === "proposal")
     return { closes: "proposal", leaves: { view: HOME } };
   if (view.kind === "chart") return { closes: "chart", leaves: { view: HOME } };
-  if (view.kind === "inbox" || view.kind === "log")
+  if (view.kind === "inbox" || view.kind === "log" || view.kind === "memory")
     return { closes: "chatScreen", leaves: { view: { kind: "chat" } } };
   // A flow's page goes back to «Flujos»; the map asked for from another place, back to it.
   if (view.kind === "flows" && view.flow)

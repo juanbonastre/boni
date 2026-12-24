@@ -27,6 +27,7 @@ import {
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
+import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { tracked } from "./wait.ts";
 
@@ -281,6 +282,11 @@ export interface Proposal {
    * alone; this says the run it belongs to.
    */
   runRow?: RunProposal;
+  /**
+   * A «¿Lo recuerdo?» of a server that keeps what Boni remembers in two parts: he may say which one. `closed`: it comes
+   * from something he keeps from the models, so it is kept and none of them has it. Missing from an older server.
+   */
+  memory?: { closed: boolean };
 }
 
 /** The tool of a run's proposal (apps/server/src/automations/proposal.ts `ACCEPT_RUN`). */
@@ -3990,6 +3996,9 @@ export class AgentApi {
             ? { automation: parseAutomationProposal(p.automation) }
             : {}),
           ...runCard(p.tool, p.view),
+          ...(p.tool === "memory.save" && isObj(p.memory)
+            ? { memory: { closed: p.memory.closed === true } }
+            : {}),
         },
       ];
     });
@@ -4020,6 +4029,8 @@ export class AgentApi {
       link?: string;
       /** The record the proposal is the same thing as («Es el mismo», task 58): it takes what the proposal adds. */
       into?: string;
+      /** The part of what Boni remembers it goes to (only to a server that says `memory` of the proposal). */
+      part?: MemoryPart;
     },
     /**
      * The state word the card showed (task 73): the server checks the card again and answers 409 «changed» when
@@ -4430,6 +4441,36 @@ export class AgentApi {
       .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
       .join("&");
     return parseActions(await this.call("GET", `actions?${qs}`, undefined, "api/data/audit/"));
+  };
+  // What Boni remembers (core/memories.ts), from his personal devices.
+  memories = async (): Promise<MemoryItem[]> =>
+    parseMemories(await this.call("GET", "memories", undefined, "api/data/"));
+  /** Its words, its part, or both; 409 «changed» when it is not at `version` any more. `undo`: what takes it back. */
+  changeMemory = async (
+    { id, version }: Pick<MemoryItem, "id" | "version">,
+    to: { text?: string; part?: MemoryPart },
+  ): Promise<{ memory: MemoryItem | null; undo: number | null }> => {
+    const b = await this.call(
+      "PUT",
+      `memories/${encodeURIComponent(id)}`,
+      { version, ...to },
+      "api/data/",
+    );
+    return isObj(b)
+      ? { memory: parseMemory(b.memory), undo: typeof b.undo === "number" ? b.undo : null }
+      : { memory: null, undo: null };
+  };
+  forgetMemory = async ({
+    id,
+    version,
+  }: Pick<MemoryItem, "id" | "version">): Promise<number | null> => {
+    const b = await this.call(
+      "DELETE",
+      `memories/${encodeURIComponent(id)}?version=${version}`,
+      undefined,
+      "api/data/",
+    );
+    return isObj(b) && typeof b.undo === "number" ? b.undo : null;
   };
   /** A change of his made by hand, taken back: its operations (409 when it changed since). */
   undoHand = async (seqs: number[]) =>

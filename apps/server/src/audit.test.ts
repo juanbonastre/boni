@@ -303,6 +303,41 @@ describe("the audit, over HTTP", () => {
     expect(store.get(id)?.entity.values.t_nota_t).toBe("Por Boni");
   });
 
+  it("task 241 · two changes are taken back one after the other, and never one under a change that was made again", async () => {
+    const store = host.store(1);
+    const by = { actor: "user", device: "portatil-ejemplo" } as const;
+    const title = (value: string) => ({ t_nota_t: { value, label: L } });
+    const id = store.create("t_nota", title("Cero"), by).entity.id;
+    const seqOf = () => store.log({ target: id }).at(-1)?.seq as number;
+    const undo = async (seq: number) =>
+      (await call("POST", "/api/data/audit/undo", { seqs: [seq] })).status;
+    const offered = async (seq: number) =>
+      (
+        (await call("GET", "/api/data/audit/actions?changes=1&limit=50")).body as unknown as {
+          changes: { seqs: number[]; undoable: boolean }[];
+        }
+      ).changes.find((c) => c.seqs.includes(seq))?.undoable;
+    store.update(id, title("Uno"), by);
+    const one = seqOf();
+    store.update(
+      id,
+      { t_nota_t: { value: "De Boni", label: label("model", "personal", []) } },
+      { actor: "agent", run: "r-rehecha" },
+    );
+    const boni = seqOf();
+    expect([await offered(one), await undo(one)]).toEqual([false, 409]);
+    store.undo(boni, by);
+    expect(await offered(one)).toBe(true);
+    // The undo undone: Boni's change is in place again, over his.
+    store.undo(seqOf(), by);
+    expect(store.get(id)?.entity.values.t_nota_t).toBe("De Boni");
+    expect([await offered(one), await undo(one)]).toEqual([false, 409]);
+    expect(store.get(id)?.entity.values.t_nota_t).toBe("De Boni");
+    store.undo(seqOf(), by);
+    expect([await offered(one), await undo(one)]).toEqual([true, 200]);
+    expect(store.get(id)?.entity.values.t_nota_t).toBe("Cero");
+  });
+
   it("problem 243 · a change of Boni's between two of the owner's keeps them apart, and what is not one change after another is not taken back", async () => {
     const store = host.store(1);
     const by = { actor: "user", device: "portatil-ejemplo" } as const;

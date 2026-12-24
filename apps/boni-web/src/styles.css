@@ -7163,6 +7163,118 @@ textarea.db-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* «Memoria» (MemoryView.tsx): each part with its things, each whole, with where it comes from under it. */
+.memory-page {
+  outline: none;
+}
+.memory-page .doc {
+  padding-bottom: 64px;
+}
+.m-app .content.memory-page {
+  padding: 0;
+  overflow: visible;
+}
+.m-app .memory-page .doc {
+  width: 100%;
+  padding-top: 0;
+}
+
+.memory-item > .memory-more {
+  margin-top: -4px;
+}
+.memory-help,
+.memory-none {
+  margin: 0;
+  color: var(--muted);
+}
+.memory-none {
+  padding: 12px 0;
+}
+.memory-group {
+  margin-top: 32px;
+}
+.memory-group h2 {
+  margin: 0 0 2px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.memory-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.memory-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.memory-item.writing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.memory-body {
+  flex: 1;
+  min-width: 0;
+}
+.memory-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.memory-from,
+.memory-closed,
+.memory-elsewhere {
+  color: var(--muted);
+  font-size: 13px;
+}
+.memory-from {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 4px;
+}
+.memory-said-in {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.m-app button.memory-said-in {
+  min-height: 44px;
+}
+.memory-closed,
+.memory-elsewhere,
+.memory-error {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.memory-error {
+  color: var(--bad);
+}
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.memory-actions .btn[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.memory-words {
+  max-height: 40vh;
+  field-sizing: content;
+}
+/* On «¿Lo recuerdo?»: the part of «Memoria» it goes to, said before the two. */
+.memory-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .cols-help {
   margin: 0 0 18px;
   color: var(--muted);

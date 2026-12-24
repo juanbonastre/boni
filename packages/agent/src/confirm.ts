@@ -231,7 +231,7 @@ export function originsFor(
 }
 
 /** Whether every version is still the current one. */
-export const stillCurrent = (origins: readonly From[], store: ReadStore) =>
+export const stillCurrent = (origins: readonly From[], store: Pick<ReadStore, "get">) =>
   origins.every((o) => (store.get(o.e)?.entity.version ?? -1) === o.v);
 
 const canonical = (v: unknown): string => {

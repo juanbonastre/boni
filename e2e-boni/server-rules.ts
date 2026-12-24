@@ -84,6 +84,8 @@ export interface Held {
   asks(id: string): "automation" | "assistant" | undefined;
   /** Whether this device may change that automation now. */
   automation(id: string | null): boolean;
+  /** Whether that is remembered, as the app last saw it: else the server says it is gone or changed first. */
+  memory(id: string, version: unknown): boolean;
 }
 
 const no = (status: number, error: string, more: Rec = {}): Answer => [
@@ -747,6 +749,18 @@ function askedV1(route: string, b: Rec): Answer | null {
   return null;
 }
 
+// ------------------------------------------------------------------ «Memoria» (apps/server/src/memories.ts)
+
+/** The longest thing to remember (`ownerWords`, proposalEdits.ts). */
+const MEMORY_MAX = 2000;
+
+function changedMemory(id: string, b: Rec, held: Held): Answer | null {
+  if (!held.memory(id, b.version)) return null;
+  if (b.text === undefined && b.part === undefined) return badRequest();
+  if (b.part !== undefined && b.part !== "you" && b.part !== "fact") return bad("bad-part");
+  return b.text === undefined || str(trimmed(b.text), MEMORY_MAX) ? null : bad("bad-text");
+}
+
 // ------------------------------------------------------------------ every request
 
 function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
@@ -765,6 +779,8 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
       : badRequest();
   if (method === "PUT" && p === "language")
     return b.language === "es" || b.language === "en" ? null : badRequest();
+  const memory = at(/^memories\/([^/]+)$/);
+  if (memory && method === "PUT") return changedMemory(memory[1] as string, b, held);
   const ui = at(/^types\/([^/]+)\/row-ui$/);
   if (ui && method === "PUT") return changedRowUi(ui[1] as string, b, held);
   const level = at(/^types\/([^/]+)\/protection$/);

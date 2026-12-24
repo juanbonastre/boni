@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { RUN_TEXT_MAX } from "../packages/automations/src/format.ts";
 import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOW_TEST, FLOWS } from "./agent-scenarios.ts";
 import { elsewhere, openApp } from "./fixtures.ts";
-import { AUTOMATION_NAME, CHILD, differs, limitCases, PAGE } from "./limit-cases.ts";
+import { AUTOMATION_NAME, CHILD, differs, limitCases, MEMORY, PAGE } from "./limit-cases.ts";
 
 const AUTOMATION = `a_${"0".repeat(22)}aut1`;
 
@@ -15,6 +15,9 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
       { id: CHILD, title: "Dentro", parent: PAGE, spec: { version: 1, blocks: [] } },
     ] as never,
     automations: [{ id: AUTOMATION, name: AUTOMATION_NAME }],
+    memories: [
+      { id: MEMORY, version: 1, text: "Los martes no puede", part: "fact", state: "used" },
+    ],
     agent: {
       "POST api/agent/turn": [{ run: "r", status: "done", proposals: [] }],
       "POST api/agent/conversations": [{ conversation: { id: "c_1" } }],

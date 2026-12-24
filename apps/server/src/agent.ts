@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   Agent,
   type AskAnswer,
+  closedToModels,
   codeLabel,
   conversation,
   conversationByKey,
@@ -125,7 +126,7 @@ import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { type ChatEdit, chatTurnOf, chatView, createChat, updateChat } from "./pageChat.ts";
-import { acceptEdits, intoOf, linkOf, mergeInto } from "./proposalEdits.ts";
+import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
 import { bodyOf, CORS, SAFE, send } from "./reply.ts";
@@ -1685,6 +1686,10 @@ async function answerAgent(
               madeBy: store.journal.run(p.run)?.flow ?? null,
               card,
               ...(flow ? { flow } : {}),
+              // «¿Lo recuerdo?»: the part it goes to unless he picks the other, and whether no model will have it.
+              ...(p.tool === "memory.save"
+                ? { memory: { part: "fact", closed: closedToModels(p, store) } }
+                : {}),
               // An automation a model proposed (AU-140): its name, its steps in words and «Lo que podrá hacer».
               ...(isAutomationProposal(p) ? { automation: automationProposalView(store, p) } : {}),
             };
@@ -2129,6 +2134,8 @@ export async function acceptCorrected(
   }
   const edits = asked && p ? acceptEdits(store, p, asked, host.tz) : {};
   if ("error" in edits) return { error: edits.error };
+  const kept = partOf(p, asked);
+  if ("error" in kept) return { error: kept.error };
   // A task's time the procedure set alone goes with it; what the owner made of a suggested time judges it.
   const timed = p ? timeOnAccept(store, p, edits) : edits;
   // «Enlazar» (task 51): the record is made linked to the external event the calendar already had.
@@ -2151,7 +2158,10 @@ export async function acceptCorrected(
     if ("error" in merged) return { error: merged.error };
     final = { ...final, values: merged.values };
   }
-  const r = await agent.acceptProposal(id, who.trust, final, into.id ? { into: into.id } : {});
+  const r = await agent.acceptProposal(id, who.trust, final, {
+    ...(into.id ? { into: into.id } : {}),
+    ...(kept.part ? { part: kept.part } : {}),
+  });
   if (p && !r.error) judgeTime(store, p, final.values ?? {}, Date.now());
   return { done: r };
 }

@@ -405,6 +405,20 @@ describe("the agent, with a planner that behaves", () => {
     expect((await turn()).proposals).toHaveLength(1);
   });
 
+  it("a model's memory from before the question, taken out where it waited, is a no to its words too (A-11)", async () => {
+    const { agent } = remembers([lit("le gusta  madrugar")]);
+    const before = label("model", "personal", [{ kind: "model", id: "plan" }]);
+    const { id } = env.store.create(
+      "memory",
+      { f_text: { value: "Le gusta madrugar", label: before } },
+      { actor: "system" },
+    ).entity;
+    env.store.remove(id, { actor: "system", device: "portatil" });
+    const res = await agent.turn({ text: "me levanto pronto", origin: PERSONAL });
+    expect([res.status, res.proposals]).toEqual(["done", []]);
+    expect(res.notices).toEqual([{ code: "memory-refused" }]);
+  });
+
   it("a memory in the owner's own words reaches the planner in the turns after (A11)", async () => {
     env = makeEnv();
     const planner = fakePlanner([
@@ -472,6 +486,33 @@ describe("the agent, with a planner that behaves", () => {
         expect(await told()).toEqual([]);
       },
     );
+
+    it("is kept with his «Sí» also when its collection was closed while the question waited, and never reaches the planner", async () => {
+      for (const closed of ["opaque", "restricted"] as const) {
+        env = makeEnv();
+        const { agent, id, told } = await asked();
+        level(closed);
+        expect((await agent.acceptProposal(id, "personal")).error, closed).toBeNull();
+        expect(kept()).toEqual([NAME]);
+        expect(await told()).toEqual([]);
+        if (closed === "opaque") env.close();
+      }
+    });
+
+    it("is not kept when what it came from says something else by then: the question is old", async () => {
+      env = makeEnv();
+      const { agent, id } = await asked();
+      const field = Object.entries(env.store.get("e_ana")?.entity.values ?? {}).find(
+        ([, v]) => v === NAME,
+      )?.[0] as string;
+      env.store.update(
+        "e_ana",
+        { [field]: { value: "Otro nombre", label: label("user", "personal", []) } },
+        { actor: "user" },
+      );
+      expect((await agent.acceptProposal(id, "personal")).error).toBe("stale");
+      expect(kept()).toEqual([]);
+    });
 
     it("stops reaching the planner once its collection is closed, and does again when it is opened", async () => {
       env = makeEnv();

@@ -51,6 +51,7 @@ import {
   useCorrectionOf,
 } from "../core/corrections.ts";
 import { triggerText } from "../core/flowText.ts";
+import { MAX_MEMORY, PARTS, pickPart, usePartPicked } from "../core/memories.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { dayText } from "../core/recordLine.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
@@ -669,9 +670,8 @@ export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean 
   );
 }
 
-/** What the model wants to remember (packages/agent `memory.save`), and the longest it may be as he writes it (the server's). */
+/** What the model wants to remember (packages/agent `memory.save`). */
 export const MEMORY = "memory.save";
-const MAX_MEMORY = 2000;
 
 /**
  * «¿Lo recuerdo?» (task 157, docs/preferencias.md §5): what the model wants to remember, whole, and his answer. «Sí»
@@ -692,10 +692,15 @@ function MemoryProposalCard({ p }: { p: Proposal }) {
   const changed = his !== said;
   const over = changed && his.length > MAX_MEMORY;
   const bad = !his || over;
+  const part = usePartPicked(p.id);
   const accept = () => {
     if (bad) return field.current?.focus();
     // On the wire it is the card's title: a server before this card refuses it instead of keeping the model's words.
-    void acceptProposal(p.id, changed ? { title: his } : undefined);
+    const edits = {
+      ...(changed ? { title: his } : {}),
+      ...(p.memory && part !== "fact" ? { part } : {}),
+    };
+    void acceptProposal(p.id, Object.keys(edits).length ? edits : undefined);
   };
   const change = () => {
     if (edit) return setCorrection(p.id, null);
@@ -750,6 +755,27 @@ function MemoryProposalCard({ p }: { p: Proposal }) {
       )}
       {!edit && row && <Marks marks={row.marks} />}
       {p.card?.why && <Why why={p.card.why} />}
+      {p.memory && (
+        // Where it goes in «Memoria» (task 241): «Hechos» unless he says otherwise.
+        <div className="memory-where">
+          <span aria-hidden="true">{t("memory.where")}</span>
+          <fieldset className="segmented small" aria-label={t("memory.where")}>
+            {PARTS.map((x) => (
+              <button
+                key={x}
+                type="button"
+                aria-pressed={part === x}
+                className={part === x ? "on" : ""}
+                disabled={busy}
+                onClick={() => pickPart(p.id, x)}
+              >
+                {t(`memory.part.${x}`)}
+              </button>
+            ))}
+          </fieldset>
+        </div>
+      )}
+      {p.memory?.closed && <p className="memory-closed">{t("memory.willBeClosed")}</p>}
       <div className="inbox-actions">
         <DecideButtons
           id={p.id}

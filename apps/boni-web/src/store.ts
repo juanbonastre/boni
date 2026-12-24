@@ -123,7 +123,9 @@ import {
   type Correction,
   correctionNow,
   keepCorrections,
+  keepWords,
   setCorrection,
+  wordsTouched,
 } from "./core/corrections.ts";
 import { onCutPaste } from "./core/cutPaste.ts";
 import { inRun } from "./core/docModel.ts";
@@ -146,6 +148,7 @@ import {
 import { localeOf, moment, setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
+import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
@@ -308,6 +311,8 @@ export type View =
   | { kind: "allPages" }
   /** «Hoy» on the computer (task 236): what the calendars hold today, as Inicio says it on the phone. */
   | { kind: "today" }
+  /** «Memoria» (docs/preferencias.md §4): what Boni remembers of him, to correct it or take it out. */
+  | { kind: "memory" }
   /**
    * «Flujos» (docs/sistema.md §4.4, F8): Boni's collection of flows with its views («Tabla», «Mapa»); `flow`: one flow
    * on a page of its own, in its editor; `automation`: an automation of the new format in its editor (F14b,
@@ -562,6 +567,11 @@ export interface State {
   today: TodayItem[] | null;
   /** The device's day that list is of. */
   todayDay: string | null;
+  /**
+   * «Memoria»: what Boni remembers, and whose it is (the server and the account); null until it is read. `gone`: what
+   * was taken out elsewhere while he was writing on it.
+   */
+  memories: { of: string; list: MemoryItem[]; gone: MemoryItem[] } | null;
   /** A record's History, opened from its page (the desktop's button) or the phone's «…». */
   rowHistory: boolean;
   /** Notes written past the longest text there is, by row: not saved, and kept here until they fit (task 217). */
@@ -893,6 +903,7 @@ export const useStore = create<State>(() => ({
   chatList: false,
   today: null,
   todayDay: null,
+  memories: null,
   rowHistory: false,
   longNotes: {},
   pages: null,
@@ -3261,6 +3272,8 @@ export function inboxOrder(
     .map((x) => ("p" in x ? { p: x.p } : { r: x.r }));
 }
 
+/** The screens a server from before does not know, as one it does. */
+const SAID_AS: Readonly<Record<string, string>> = { today: "home", memory: "chat" };
 /**
  * What is on the screen as the owner writes (docs/sistema.md §4.7, F9; task 85), by reference: what is open (of a
  * collection, the view it shows), the Bandeja's cards when it is open, in its order, the rows chosen in its tables,
@@ -3282,8 +3295,9 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   const focus = dom ? focusRef() : null;
   const panel = panelRef(s.panel, s.page?.id ?? null);
   return {
-    // «Hoy» is Inicio's list: said as Inicio, which every server knows (0.8.133 refuses a kind it does not).
-    open: { kind: v.kind === "today" ? "home" : v.kind, id, ...(view ? { view } : {}) },
+    // «Hoy» is Inicio's list, and «Memoria» is opened from the conversation: said as those, which every server knows
+    // (0.8.133 refuses a kind it does not).
+    open: { kind: SAID_AS[v.kind] ?? v.kind, id, ...(view ? { view } : {}) },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
       s.inboxOpen || v.kind === "inbox"
@@ -4039,6 +4053,7 @@ export function acceptProposal(
     values?: Record<string, DataValue>;
     link?: string;
     into?: string;
+    part?: MemoryPart;
   },
   /** `same`: the title of the entry the proposal went into or got linked to («Es el mismo», task 58). */
   opts: { done?: boolean; same?: string } = {},
@@ -9183,6 +9198,7 @@ async function catchUp() {
     else if (v.kind === "row" && v.type) await rowAgain(v.type, v.id);
     else if (v.kind === "allPages") await loadRows(MY_DATA);
     else if (v.kind === "today") await loadToday();
+    else if (v.kind === "memory") await loadMemories();
     else if (v.kind === "collection" && get().dataTypes?.every((d) => d.id !== v.type))
       showAllPages();
     const { side } = get();
@@ -9404,6 +9420,119 @@ export async function loadToday(): Promise<NotLoaded | null> {
   } catch (e) {
     // Offline or a server that failed: the last list stays.
     return failedOf(e);
+  }
+}
+
+/** Whose what Boni remembers is, so another account's never shows. */
+export const memoriesKey = (s: Pick<State, "settings">) =>
+  `${s.settings.serverUrl}|${s.settings.user}`;
+export const showMemory = () => set({ view: { kind: "memory" }, panel: null });
+/**
+ * «Memoria»: what Boni remembers. Why it could not be read («old»: a server from before it), or null. What was read
+ * stays while it cannot be read again.
+ */
+export async function loadMemories(): Promise<NotLoaded | "old" | null> {
+  if (!configured(get().settings)) return null;
+  const of = memoriesKey(get());
+  const asked = ++memoriesAsked;
+  // Read or changed here after this was asked, or of another account: what comes is not what there is.
+  const late = () => asked < memoriesShown || of !== memoriesKey(get());
+  try {
+    const list = await agent.memories();
+    if (late()) return null;
+    const { memories } = get();
+    const had = memories?.of === of ? [...memories.list, ...memories.gone] : [];
+    // Taken out elsewhere while he writes on it: it stays on the screen with his words until he puts it away.
+    const gone = had.filter((m) => !list.some((x) => x.id === m.id) && wordsTouched(m.id));
+    memoriesShown = asked;
+    set({ memories: { of, list, gone } });
+    keepWords([...list, ...gone].map((m) => m.id));
+    return null;
+  } catch (e) {
+    if (late()) return null;
+    return e instanceof ApiError && e.status === 404 ? "old" : failedOf(e);
+  }
+}
+/** The times «Memoria» was asked for or changed, and which of them its list shows: an answer from before it is late. */
+let memoriesAsked = 0;
+let memoriesShown = 0;
+/** What a change of «Memoria» made here leaves in the list of the account that made it. */
+function memoriesNow(of: string, change: (list: MemoryItem[]) => MemoryItem[]) {
+  if (of !== memoriesKey(get())) return;
+  memoriesShown = ++memoriesAsked;
+  set((s) => ({ memories: s.memories && { ...s.memories, list: change(s.memories.list) } }));
+}
+/** A change's notice with its «Deshacer», for the account that made it. */
+function memoryDone(of: string, said: string, m: MemoryItem, undo: number | null, place: string) {
+  if (of !== memoriesKey(get())) return;
+  if (undo === null) toast(said);
+  else toastUndo(said, () => undoMemory(of, undo, m.id, place), place);
+}
+/** A change of «Memoria» taken back, and the list as it is then; not reached, its «Deshacer» is still there. */
+async function undoMemory(of: string, seq: number, id: string, place: string) {
+  // The notice outlives a change of account: another's store has another change under that number.
+  if (of !== memoriesKey(get())) return;
+  const t = get().t;
+  try {
+    await agent.undoHand([seq]);
+    if (of !== memoriesKey(get())) return;
+    toast(t("audit.undone"));
+  } catch (e) {
+    if (of !== memoriesKey(get())) return;
+    if (e instanceof ApiError && e.status < 500)
+      toast(e.status === 409 ? t("log.cannotUndo") : errorText(t, e));
+    else toastUndo(errorText(t, e), () => undoMemory(of, seq, id, place), place);
+    return;
+  }
+  await loadMemories();
+  focusMemory(id);
+}
+/** Why a change of «Memoria» was not made, in words. Changed or taken out elsewhere: the list is read again. */
+async function memoryRefused(of: string, e: unknown, id: string): Promise<string> {
+  const t = get().t;
+  if (!(e instanceof ApiError) || of !== memoriesKey(get())) return errorText(t, e);
+  if (e.status === 409 || e.status === 404) {
+    await loadMemories();
+    // Gone from the screen too, unless he was writing on it: then it says so itself.
+    if (e.status === 404 && !wordsTouched(id) && of === memoriesKey(get())) toast(t("memory.gone"));
+    return t(e.status === 409 ? "memory.changed" : "memory.gone");
+  }
+  if (SHARED_REFUSALS.has(e.code)) return t("mail.error.personal-device-only");
+  return e.status === 401 ? errorText(t, e) : t("memory.failed");
+}
+/** His words for one, the part it goes to, or his «Sí» (its own words again); why not, in words, or null once done. */
+export async function changeMemory(
+  m: MemoryItem,
+  to: { text?: string; part?: MemoryPart },
+): Promise<string | null> {
+  const place = placeNow();
+  const of = memoriesKey(get());
+  try {
+    const { memory, undo } = await agent.changeMemory(m, to);
+    if (memory) memoriesNow(of, (list) => list.map((x) => (x.id === memory.id ? memory : x)));
+    else await loadMemories();
+    const t = get().t;
+    const said =
+      to.part !== undefined
+        ? t("memory.moved", { part: t(`memory.part.${to.part}`) })
+        : t(m.state === "asks" ? "inbox.memory.kept" : "memory.corrected");
+    memoryDone(of, said, m, undo, place);
+    return null;
+  } catch (e) {
+    return memoryRefused(of, e, m.id);
+  }
+}
+/** One out of what Boni remembers, with «Deshacer»; why not, in words, or null once done. */
+export async function forgetMemory(m: MemoryItem): Promise<string | null> {
+  const place = placeNow();
+  const of = memoriesKey(get());
+  try {
+    const undo = await agent.forgetMemory(m);
+    memoriesNow(of, (list) => list.filter((x) => x.id !== m.id));
+    memoryDone(of, get().t("memory.removed"), m, undo, place);
+    return null;
+  } catch (e) {
+    return memoryRefused(of, e, m.id);
   }
 }
 

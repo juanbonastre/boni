@@ -330,18 +330,25 @@ function handChanges(
       body: o.body,
       undoing: o.undoes !== null,
       undone: o.undone,
-      undoable: undoableHand(o, type) && !o.undone && !!schema[type] && o.hand,
+      undoable: !o.undone && !!schema[type] && o.hand && undoableHand(store, o, type),
     });
   }
   return { lines: out, upTo };
 }
 
 /**
- * Whether «Auditoría» can take a change back: a record's latest one. A collection's is undone from its own menus, and
- * a page's from the page, which has its own Undo.
+ * Whether «Auditoría» can take a change back: a record's latest one, or the latest still in effect once those after it
+ * were taken back. A collection's is undone from its own menus, and a page's from the page, which has its own Undo.
  */
-const undoableHand = (o: { kind: string; next: number | null }, type: string | undefined) =>
-  o.next === null && o.kind !== "schema" && o.kind !== "purge" && type !== "page";
+const undoableHand = (
+  store: UserStore,
+  o: { seq: number; kind: string; next: number | null; undoes: number | null },
+  type: string | undefined,
+) =>
+  o.kind !== "schema" &&
+  o.kind !== "purge" &&
+  type !== "page" &&
+  (o.next === null || (o.undoes === null && !store.changedSince(o.seq)));
 
 /**
  * A person's own change taken back from «Auditoría»: its operations, newest first. Only by hand and only while nothing
@@ -358,7 +365,7 @@ export function undoHand(store: UserStore, device: string, body: unknown): numbe
       .map((o) => [o.seq, o] as const),
   );
   const newest = mine.get(order[0] as number);
-  if (!newest || !undoableHand(newest, store.typesOf([newest.target]).get(newest.target)))
+  if (!newest || !undoableHand(store, newest, store.typesOf([newest.target]).get(newest.target)))
     return null;
   // One change after another of the same record, with nobody else's between them.
   const chained = order.every((s, i) => {

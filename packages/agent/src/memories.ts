@@ -2,10 +2,20 @@
  * What Boni remembers of the owner (docs/preferencias.md) and which of it a model may have: the planner's memories, the
  * audit of what it saw and whoever lists them read it here, the same way.
  */
-import { type Label, modelMaySee } from "@boni/entities";
+import { type Label, modelMaySee, type TypeDef } from "@boni/entities";
 import type { ProposalRow, StoredEntity, UserStore } from "@boni/store";
 import { type ReadStore, readStore } from "./tools.ts";
 import { deepLabel, type From, type Val } from "./values.ts";
+
+/**
+ * Its two parts (docs/preferencias.md §4): `you`, «Sobre ti», how the owner wants Boni to talk to him; `fact`, «Hechos»,
+ * what Boni knows of him, which is what everything kept without a part is.
+ */
+export type MemoryPart = "you" | "fact";
+
+/** The field that says a memory's part, by its id; null in a store its type has none in. */
+export const memoryPart = (def: TypeDef | undefined): string | null =>
+  def?.fields.find((f) => f.key === "part")?.id ?? null;
 
 export interface Memory {
   id: string;
@@ -14,6 +24,7 @@ export interface Memory {
   field: string;
   text: string;
   label: Label;
+  part: MemoryPart;
   /**
    * `used`: the planner has it. `asks`: a model wrote it before Boni asked («¿Lo recuerdo?»), and nobody said yes
    * (A-11). `closed`: it comes from something the owner keeps from the models, now or when it was read.
@@ -54,6 +65,7 @@ export function memoriesOf(store: UserStore): Memory[] {
   const def = store.schema().types.memory;
   const f = def?.fields.find((x) => x.key === "text");
   if (!def || !f) return [];
+  const part = memoryPart(def);
   const stateOf = (s: StoredEntity, l: Label): Memory["state"] => {
     if (!modelMaySee(l)) return "closed";
     if (l.integrity !== "user" && l.integrity !== "own" && l.integrity !== "imported")
@@ -66,6 +78,26 @@ export function memoriesOf(store: UserStore): Memory[] {
     const text = s.entity.values[f.id];
     if (!l || typeof text !== "string") return [];
     const { id, version } = s.entity;
-    return [{ id, version, field: f.id, text, label: l, state: stateOf(s, l) }];
+    const of: MemoryPart = part && s.entity.values[part] === "you" ? "you" : "fact";
+    return [{ id, version, field: f.id, text, label: l, part: of, state: stateOf(s, l) }];
   });
+}
+
+/** What a model kept before Boni asked and he took out without ever saying yes: his «No» to those words (A-11). */
+export function refusedMemory(
+  store: UserStore,
+  same: (text: unknown) => boolean,
+): { id: string; status: "rejected" } | null {
+  const def = store.schema().types.memory;
+  const f = def?.fields.find((x) => x.key === "text");
+  if (!def || !f) return null;
+  const out = store
+    .list(def.id, { includeDeleted: true, body: false })
+    .find(
+      (s) =>
+        s.entity.deleted !== undefined &&
+        s.labels[f.id]?.integrity === "model" &&
+        same(s.entity.values[f.id]),
+    );
+  return out ? { id: out.entity.id, status: "rejected" } : null;
 }

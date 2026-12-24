@@ -21,6 +21,8 @@ export interface LimitCase {
 /** What both servers have before the first case: `seed` of the real one's test, and `openApp`'s own with these. */
 export const PAGE = `e_${"0".repeat(22)}pag1`;
 export const CHILD = `e_${"0".repeat(22)}pag2`;
+/** Something remembered, just made. */
+export const MEMORY = `e_${"0".repeat(22)}mem1`;
 export const AUTOMATION_NAME = "Aviso de ejemplo";
 export const automationDoc = (id: string, name = AUTOMATION_NAME) => ({
   format: 1,
@@ -610,6 +612,29 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"));
   add("PUT", "agent/chats/c_nada")("a chat changed with no version", {}, no("bad-request"));
   add("PUT", "agent/flows/f_nada")("a flow with no plan", { base: 1 }, no("bad-request"));
+
+  // ------------------------------------------------------------------ «Memoria»
+  // The longest there may be (`ownerWords`, apps/server/src/proposalEdits.ts).
+  const MEMORY_MAX = 2000;
+  const now = { version: 1 };
+  add("PUT", `data/memories/${MEMORY}`)(
+    "something to remember over its limit",
+    { ...now, text: x(MEMORY_MAX + 1) },
+    no("bad-text"),
+  )("nothing to remember", { ...now, text: "  " }, no("bad-text"))(
+    "a part of Memoria there is not",
+    { ...now, part: "otra" },
+    no("bad-part"),
+  )("a memory changed in nothing", now, no("bad-request"))(
+    "a memory changed since it was seen, before its words are looked at",
+    { version: 9, text: "" },
+    no("changed", 409),
+  )("something to remember as long as it may be", { ...now, text: x(MEMORY_MAX), part: "you" });
+  add("PUT", "data/memories/e_nada")(
+    "a memory there is not, before its words are looked at",
+    { ...now, text: "" },
+    no("not-found", 404),
+  );
 
   // ------------------------------------------------------------------ «Modelos» and the mail's guide
   add("PUT", "agent/models/roles/planner")(

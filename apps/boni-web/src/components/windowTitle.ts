@@ -22,6 +22,8 @@ export function screenName(s: State, phone: boolean): string {
       return t("activity.title");
     case "audit":
       return t("audit.title");
+    case "memory":
+      return t("memory.title");
     case "allPages":
       return t("nav.notes");
     case "today":
