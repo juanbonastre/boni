@@ -103,6 +103,8 @@ export interface AgentCase {
   want: "none" | "some";
   /** The values he corrected before accepting, by field key: what a write of the repeated step should hold. */
   corrected: Record<string, Cell>;
+  /** What each of those said before he changed it: a write that says it again has not learned the correction. */
+  was: Record<string, Cell>;
   /** Judged wrong: he rejected or corrected it. */
   wrong: boolean;
   /** What the step proposed, by field key (the first card's), for the «Revisora»'s line. */
@@ -198,6 +200,7 @@ export function casesOf(store: UserStore, r: Pick<Reviewed, "areas">): AgentCase
         action: a.action,
         want: "none",
         corrected: {},
+        was: {},
         wrong: false,
         proposed: proposedOf(p.view, a.collection, a.action),
       };
@@ -207,7 +210,10 @@ export function casesOf(store: UserStore, r: Pick<Reviewed, "areas">): AgentCase
       c.want = "some";
       // One card per row (AU-251): what he changed of it, by field key.
       if (runRowOf(p) !== null)
-        for (const [k, v] of Object.entries(p.edits?.values ?? {})) c.corrected[k] = v.to as Cell;
+        for (const [k, v] of Object.entries(p.edits?.values ?? {})) {
+          c.corrected[k] = v.to as Cell;
+          c.was[k] = v.from as Cell;
+        }
     }
     if (d.result === "wrong") c.wrong = true;
   }
@@ -322,6 +328,41 @@ function triggerRowOf(
   return null;
 }
 
+/** An instant as a field keeps it: its `T` and its `Z` are no words. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?$/;
+
+/** The words of a text that say something: of three letters or more, and every figure. */
+const telling = (s: string) =>
+  new Set(
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length > 2 || /\p{N}/u.test(w)),
+  );
+
+/**
+ * Whether a value written again is the one he left. A text says the same thing in other words (`sameThing`); a date, an
+ * hour or a figure is the same or it is not. Where he corrected it (`was`), it also has what he put and nothing of what
+ * he took out: «Revisar el acta» names the same thing as «Revisar el acta de la junta», and is what he corrected.
+ */
+function asLeft(got: string, want: string, was: Cell | undefined): boolean {
+  if (INSTANT.test(want)) {
+    // The same moment, however it is written.
+    const [a, b] = [Date.parse(got), Date.parse(want)];
+    return Number.isNaN(a) ? got === want : a === b;
+  }
+  if (!/\p{L}/u.test(want)) return got.trim() === want.trim();
+  if (!sameThing(got, want)) return false;
+  if (typeof was !== "string") return true;
+  const [has, left, before] = [telling(got), telling(want), telling(was)];
+  return (
+    [...left].every((w) => before.has(w) || has.has(w)) &&
+    [...before].every((w) => left.has(w) || !has.has(w))
+  );
+}
+
 /**
  * Whether what a repetition would write of the case's cell is what he wanted of it: nothing there when he rejected it;
  * when he accepted it, a write that holds what he accepted (what the step proposed, with what he corrected over it).
@@ -337,7 +378,7 @@ export function rightFor(
     mine.some((w) => {
       const got = w.after?.[k];
       return typeof want === "string" && typeof got === "string"
-        ? sameThing(got, want)
+        ? asLeft(got, want, c.was[k])
         : JSON.stringify(got ?? null) === JSON.stringify(want);
     }),
   );

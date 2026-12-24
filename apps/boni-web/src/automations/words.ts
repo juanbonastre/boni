@@ -13,6 +13,7 @@ import {
   BONI_CATEGORY,
   BONI_TRIGGERS,
   BONI_TYPES,
+  boniOwner,
   boniSpec,
   CATALOGUE,
   CATEGORIES,
@@ -690,6 +691,8 @@ function saidKeys(): string[] {
   for (const [code, w] of Object.entries(WITH.failure)) keys.push(`${KEY.failure(code)}.${w}`);
   for (const [code, w] of Object.entries(WITH.problem)) keys.push(`${KEY.problem(code)}.${w}`);
   keys.push(`${KEY.problem("param.value")}.option`);
+  keys.push(`${KEY.problem("param.value")}.range`);
+  keys.push(`${KEY.problem("step.unknownType")}.piece`);
   for (const l of HARD_LIMITS) keys.push(KEY.limit(l));
   for (const a of WRITE_ACTIONS) keys.push(KEY.writeAction(a));
   return keys;
@@ -750,6 +753,9 @@ export function said(
   const d = x.detail ?? {};
   const own = kind === "problem" ? x.param?.split(".")[0] : undefined;
   if (own && BY_PARAM[x.code]?.includes(own)) return t(`${KEY.problem(x.code)}.${own}`);
+  // A step of Boni's outside its automation (AU-127): the type exists, only not here.
+  if (kind === "problem" && x.code === "step.unknownType" && boniOwner(String(d.type)))
+    return t(`${KEY.problem(x.code)}.piece`);
   const base = (kind === "problem" ? KEY.problem : KEY.failure)(x.code);
   const reason = REASONS[kind][x.code];
   const w = WITH[kind][x.code];
@@ -766,7 +772,9 @@ export function said(
         ? `${base}.${why}`
         : option !== undefined
           ? `${base}.option`
-          : base;
+          : x.code === "param.value" && d.min !== undefined && d.max !== undefined
+            ? `${base}.range`
+            : base;
   // A read's limit of rows, which a few say without a detail naming it.
   const vars: Record<string, string | number> = {
     readRows: amountOf("readRows", CODE_LIMITS.readRows, locale),

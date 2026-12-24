@@ -103,12 +103,12 @@ describe("«Leer correo»'s panels", () => {
     expect(rulesOf(undefined)).toEqual([]);
   });
 
-  it("AU-249 · a parameter a piece's panel hides keeps its stored value when the step is saved: «Se ejecuta», and «Argumentos» and «Por qué» while empty", () => {
+  it("AU-249 · a parameter a piece's panel hides keeps its stored value when the step is saved: «Se ejecuta», «Argumentos» and «Por qué»", () => {
     const drawn = readMail();
     const hidden = {
       [BONI_PARAMS.mode]: "perRow",
-      [BONI_PARAMS.args]: [],
-      [BONI_PARAMS.why]: "",
+      [BONI_PARAMS.args]: [{ key: "input", value: { expr: "{{ $json.text }}" } }],
+      [BONI_PARAMS.why]: "Lo pide el correo",
     };
     const withHidden: Automation = {
       ...drawn,

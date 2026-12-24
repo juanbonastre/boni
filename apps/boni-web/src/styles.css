@@ -15969,11 +15969,18 @@ button.auto-log-line {
 .auto-ask-option-add {
   align-self: flex-start;
 }
-/* «Leer correo»'s own panels (AU-249, AU-250, AU-253): the cap said, the senders' table, the reader's texts. */
+/* Boni's own steps (AU-127, AU-249, AU-250, AU-253): the cap said, on its name's line, the senders' table, the reader's texts. */
 .auto-boni-said {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
+}
+.auto-param .auto-boni-said {
+  padding-top: 6px;
+  font-size: 12.5px;
+}
+.auto-view.phone .auto-param .auto-boni-said {
+  padding-top: 0;
 }
 .auto-boni-text {
   width: 100%;

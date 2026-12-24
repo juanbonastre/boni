@@ -15,12 +15,12 @@ import {
   ASK_TYPE,
   type Automation,
   BONI_PARAMS,
-  BONI_TRIGGERS,
   boniPiece,
   CODE_PARAMS,
   type Control,
   CREATE_CHOSEN,
   callKindOf,
+  isBoniTrigger,
   isExpr,
   isPeopleType,
   isReaderType,
@@ -41,6 +41,7 @@ import {
 import { type FilterItem, isFilterGroup } from "@boni/views";
 import { Trash2, X } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { capOf } from "../automations/boni.ts";
 import { citedName } from "../automations/cite.ts";
 import { automationsClient, type CellCount, type Sample } from "../automations/client.ts";
 import { codeBlocked, codeContextOf, isCode, readsSource } from "../automations/code.ts";
@@ -112,8 +113,8 @@ import { CodeConsole, CodeParams, CodeWould, SourceBox } from "./AutomationCode.
 import { type AgentConnections, ConnectionsTable } from "./AutomationConnections.tsx";
 import { CiteContext, type CiteView, citeNames, ValueBox } from "./AutomationExpr.tsx";
 import {
+  BoniCap,
   ChosenCells,
-  MailCap,
   MailExamples,
   MailInstructions,
   SenderRules,
@@ -1374,6 +1375,14 @@ export function AutomationStepView({
   const blocked = tableContext ? codeBlocked(step, state.draft, tableContext) : null;
   // A step of Boni's own (AU-249): its rules, its instructions and its examples have their own panels.
   const piece = boniPiece(step.type) !== undefined;
+  // What its code caps is said; a panel with nothing at all says that, never a blank one (AU-127).
+  const cap = capOf(t, step.type, boniOwn);
+  const stray = lost.filter((p) => p.code === "step.unknownType");
+  const nothing =
+    (piece || isBoniTrigger(step.type)) &&
+    cap === null &&
+    step.type !== CREATE_CHOSEN &&
+    rowsOf(step).length + optionsLeft(step).length === 0;
   const collectionList = piece
     ? chosenAmong(state.draft).map((key) => ({ key, name: collectionNames[key] ?? key }))
     : [];
@@ -1571,7 +1580,13 @@ export function AutomationStepView({
             </button>
           </div>
         )}
-        {step.type === BONI_TRIGGERS.mail && <MailCap t={t} own={boniOwn} />}
+        {stray.map((p) => (
+          <p key={p.code} className="auto-param-lost">
+            {said(t, "problem", p, cite.locale)}
+          </p>
+        ))}
+        {cap !== null && <BoniCap t={t} words={cap} />}
+        {nothing && <p className="auto-boni-said">{t("auto.boni.nothing")}</p>}
         {step.type === CREATE_CHOSEN && (
           <ChosenCells
             t={t}

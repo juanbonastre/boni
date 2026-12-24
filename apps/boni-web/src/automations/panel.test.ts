@@ -386,7 +386,7 @@ describe("«Parámetros»", () => {
       for (const p of [...spec.params, ...spec.actions.flatMap((a) => a.params)])
         expect(CONTROLS).toContain(p.control);
   });
-  it("AU-249 · a piece of «Leer correo» shows its table's parameters: its rows and options are the piece's, «Argumentos» and «Por qué» only with a value, and never «Se ejecuta»", () => {
+  it("AU-249 · a piece of «Leer correo» shows its table's parameters: its rows and options are the piece's, and never «Argumentos», «Por qué» nor «Se ejecuta», which are the drawing's", () => {
     const piece = (type: string, params: Step["params"] = {}): Step => ({
       id: "p_01k3vd9x7a",
       name: type,
@@ -400,7 +400,15 @@ describe("«Parámetros»", () => {
     expect(rowsOf(create).map((r) => r.param.key)).toEqual(["onlyKnown"]);
     expect(optionsLeft(piece("boni.createChosen")).map((p) => p.key)).toEqual(["onlyKnown"]);
     const rule = piece("boni.mailRule", { rules: [], args: [{ key: "x", value: "1" }] });
-    expect(rowsOf(rule).map((r) => r.param.key)).toEqual(["rules", "args"]);
+    expect(rowsOf(rule).map((r) => r.param.key)).toEqual(["rules"]);
+    expect(optionsLeft(rule)).toEqual([]);
+    // Nor in the card's summary: what a piece passes to the next is not something it lets change (AU-127).
+    const measure = piece("boni.guideMeasure", {
+      mails: 20,
+      args: [{ key: "reading", value: { expr: "{{ $json.value }}" } }],
+    });
+    expect(rowsOf(measure).map((r) => r.param.key)).toEqual(["mails"]);
+    expect(summaryOf(measure, (p) => p.key)).toEqual(["mails"]);
     expect(labelsOf(reader)).toEqual([]);
     // Boni's «Acción» keeps its rows as they were.
     const action: Step = {

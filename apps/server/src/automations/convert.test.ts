@@ -11,7 +11,15 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { decide, fakePlanner, leaf, type Origin } from "@boni/agent";
+import {
+  decide,
+  fakePlanner,
+  LANGUAGE,
+  leaf,
+  type Origin,
+  type Plan,
+  planToAutomation,
+} from "@boni/agent";
 import { BONI_ACTION_TYPE, consentOf, parseAutomation } from "@boni/automations";
 import { label, newId } from "@boni/entities";
 import { cpu, measure, TIMED, under } from "@boni/pace";
@@ -23,7 +31,7 @@ import { ACTION_MCP, ACTIONS, ROUTE_ACTIONS, ROUTE_RUNS, runAction } from "../ac
 import { AgentHost, switchFlow, trashFlow } from "../agent.ts";
 import { DataError } from "../data.ts";
 import { FlowScheduler, lastSlot } from "../flowScheduler.ts";
-import { flowsView, REVIEW_FLOW } from "../flows.ts";
+import { checkFlow, flowsView, REVIEW_FLOW } from "../flows.ts";
 import { deleteFlowRow, flowsCollection, updateFlowRow } from "../flowsCollection.ts";
 import { mcpToolNames } from "../mcp.ts";
 import { ROUTES } from "../routes.ts";
@@ -41,6 +49,7 @@ import {
   revertFlow,
   wireDryConversion,
 } from "./convert.ts";
+import { pruneRuns } from "./keep.ts";
 import { publish, setEnabled, versionsOf } from "./publish.ts";
 import { drawReview } from "./review.ts";
 import { CONVERSION_ROUTES, NOT_IN_MCP, SHARED_DEVICE_ROUTES } from "./routes.ts";
@@ -201,15 +210,167 @@ function oldRun(s: UserStore, id: string, at: number, status = "done", origin = 
 }
 
 describe("the saved flows converted to automations (F16)", () => {
-  it.todo(
-    "AU-227 · with a year of runs the conversion, the copy and the list of runs of the mail automation stay within their times",
-  );
+  // «Ejecuciones» of «Leer correo» with a year of mail (AU-227) is timed in mail.test.ts («AU-253 AU-220 · …»).
   it.todo(
     "AU-228 · no id has at once a flow that runs and an automation that is on, and the files already moved import nothing of the old engine",
   );
   it.todo(
     "AU-152 · after the removal nothing imports the old engine or the old editor, and nothing that runs reads the archived flow tables",
   );
+
+  it("AU-223 · everything a flow can be saved with (`checkFlow`) has its step, but a closed list, each said by its name and its reason", () => {
+    const { host, s } = hosted();
+    try {
+      const row = s.create(PEDIDO, {}, { actor: "user" }).entity.id;
+      const trigger = { manual: true };
+      /** Null when a flow cannot be saved with it; else what has no step of it. */
+      const said = (step: Record<string, unknown>): string[] | null => {
+        const p = plan({ id: "x", ...step });
+        const o = { modules: ["tasks", "events"], mailType: null };
+        if (checkFlow(s, host.tools, { trigger, plan: p }, o).problems.length) return null;
+        const c = planToAutomation({
+          id: "e_ejemplo",
+          name: "Flujo de ejemplo",
+          plan: p as Plan,
+          trigger,
+          from: "flow",
+          rowCollection: () => "pedido",
+        });
+        expect(c.complete).toBe(c.untranslated.length === 0);
+        return c.untranslated.map((u) => `${u.what} · ${u.reason}`);
+      };
+      const two = fn("list", lit("uno"), lit("dos"));
+      const steps: [string, Record<string, unknown>][] = [
+        // Every action the server registers, with what it needs: his collection, a row of it, a definition.
+        ...host.tools.all().map((t): [string, Record<string, unknown>] => {
+          const need = Object.entries(t.args).filter(([, a]) => a.required);
+          const args = need.map(([k, a]): [string, unknown] => {
+            if (k === "type") return [k, lit("pedido")];
+            if (k === "values") return [k, fn("obj", lit("nota"), lit("de ejemplo"))];
+            if (k === "op") return [k, lit("count")];
+            return [k, lit(a.role === "definition" ? {} : row)];
+          });
+          return [t.name, { op: "call", tool: t.name, args: Object.fromEntries(args) }];
+        }),
+        ...LANGUAGE.readers.map((r): [string, Record<string, unknown>] => {
+          const params =
+            r === "classify"
+              ? { options: two }
+              : r === "fill"
+                ? { fields: fn("list", fn("obj", lit("key"), lit("titulo"))) }
+                : {};
+          return [r, { op: "read", reader: r, input: lit("Un texto de ejemplo"), params }];
+        }),
+        ...LANGUAGE.asks.map((control): [string, Record<string, unknown>] => [
+          `ask ${control}`,
+          {
+            op: "ask",
+            control,
+            prompt: lit("¿Seguimos?"),
+            ...(control === "choice" || control === "several" ? { options: two } : {}),
+          },
+        ]),
+        ...LANGUAGE.replies.map((component): [string, Record<string, unknown>] => [
+          `reply ${component}`,
+          {
+            op: "reply",
+            component,
+            data:
+              component === "number"
+                ? { value: lit(1) }
+                : component === "text"
+                  ? { template: lit("Hecho") }
+                  : {},
+          },
+        ]),
+        // What each takes besides what it needs.
+        [
+          "classify with its question",
+          {
+            op: "read",
+            reader: "classify",
+            input: lit("Un texto"),
+            params: { options: two, question: lit("¿Cuál?") },
+          },
+        ],
+        [
+          "label_each with its question",
+          {
+            op: "read",
+            reader: "label_each",
+            input: two,
+            params: { options: two, question: lit("¿Cuál?") },
+          },
+        ],
+        [
+          "summarize_each with its question",
+          {
+            op: "read",
+            reader: "summarize_each",
+            input: two,
+            params: { question: lit("¿Qué dice?") },
+          },
+        ],
+        [
+          "a why",
+          {
+            op: "call",
+            tool: "entities.create",
+            why: lit("Porque sí"),
+            args: { type: lit("pedido"), values: fn("obj", lit("nota"), lit("de ejemplo")) },
+          },
+        ],
+        [
+          "reply number with its unit",
+          { op: "reply", component: "number", data: { value: lit(1), unit: lit("€") } },
+        ],
+        [
+          "reply number with its caption",
+          { op: "reply", component: "number", data: { value: lit(1), caption: lit("Total") } },
+        ],
+      ];
+      const saved = steps.flatMap(([name, step]) => {
+        const why = said(step);
+        return why ? [[name, why] as const] : [];
+      });
+      // Most of the language is there: what it refuses is the turn's, the screen's or a piece's.
+      expect(saved.length).toBeGreaterThan(70);
+      expect(Object.fromEntries(saved.filter(([, why]) => why.length))).toEqual({
+        // Boni's own readers, outside its automation.
+        read_message: ["reader:read_message · pieceNotHere"],
+        review_reading: ["reader:review_reading · pieceNotHere"],
+        // Fields worked out as it runs.
+        fill: ["reader:fill · notExpressible"],
+        // The conversation's: nobody answers them in a flow.
+        "ask file": ["ask:file · turnOnly"],
+        "ask rehearsal": ["ask:rehearsal · turnOnly"],
+        // A reader's question, a why and a number's words: their steps have no place for them.
+        "classify with its question": ["classify.question · laterPhase"],
+        "label_each with its question": ["label_each.question · laterPhase"],
+        "summarize_each with its question": ["summarize_each.question · laterPhase"],
+        "a why": ["form:why · laterPhase"],
+        "reply number with its unit": ["reply:number · laterPhase"],
+        "reply number with its caption": ["reply:number · laterPhase"],
+        // With no rows of a query just before them (AU-222).
+        "reply list": ["reply:list.caption · notExpressible"],
+        "reply table": ["reply:table.caption · notExpressible"],
+        "reply chart": ["reply:chart.caption · notExpressible"],
+      });
+      // A collection chosen as it runs among some written ones: saved, and said (its «Elegir rama» is not built).
+      expect(
+        said({
+          op: "call",
+          tool: "entities.create",
+          args: {
+            type: fn("case", lit("uno"), lit("uno"), lit("pedido"), lit("dos"), lit("pedido")),
+            values: fn("obj", lit("nota"), lit("de ejemplo")),
+          },
+        }),
+      ).toEqual(["fn:case@type · chooses"]);
+    } finally {
+      host.close();
+    }
+  });
 
   it("AU-150 · S1: the dry report runs on a copy and says, by the flows' order, how many convert, which step types they get, «Lo que cambia», why the rest stay and which can be replayed; no name or text of the person's", () => {
     flow({ name: "Apuntar pedido", trigger: MANUAL, plans: [CREATE(ref("$nota"))] });
@@ -741,6 +902,61 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(undoAutomationRun(store, id, wrote, OWNER)).not.toHaveProperty("refused");
     expect(store.get(row.id)?.entity.deleted).toBe(NOW);
     expect(store.journal.automationRun(wrote)?.undone).toBe(NOW);
+  });
+
+  it("AU-227 · the runs of before take no place among the last 100 kept whole (AU-103): not on a first conversion, nor when the flow ran again after «Volver al formato anterior»", async () => {
+    const id = flow({ trigger: ALONE, plans: [COUNT] });
+    for (let i = 0; i < 20; i++) oldRun(store, id, NOW - (100 - i) * HOUR);
+    convertFlow(store, id, NOW - 10 * HOUR);
+    await copyBeforeRuns(store, NOW - 10 * HOUR);
+    // Its own runs, 100 of them, one step each: with the 20 of before there are 120 rows, and all its own stay whole.
+    const own = Array.from({ length: 100 }, (_, i) => {
+      const run = `r_propia_${String(i).padStart(3, "0")}`;
+      const at = NOW - 9 * HOUR + i * 60_000;
+      store.journal.createAutomationRun({
+        id: run,
+        automation: id,
+        version: 1,
+        test: false,
+        state: "running",
+        trigger: "trigger",
+        fields: "{}",
+        startedBy: "user",
+        device: null,
+        retryOf: null,
+        at,
+        started: at,
+        doc: null,
+      });
+      store.journal.keepAutomationRunStep(run, { step: "n", n: 0, record: "{}", rows: {} });
+      store.journal.endAutomationRun(run, {
+        state: "done",
+        ended: at + 40,
+        ms: 40,
+        step: null,
+        error: null,
+        line: null,
+      });
+      return run;
+    });
+    const whole = () =>
+      own.filter(
+        (r) =>
+          store.journal.automationRun(r)?.pruned === null &&
+          store.journal.automationRunSteps(r).length === 1,
+      );
+    expect(pruneRuns(store, id, NOW)).toBe(0);
+    expect(whole()).toEqual(own);
+    // Back to the format of before for a while: what it runs then is newer than all of them.
+    expect(revertFlow(store, id, NOW - 5 * HOUR)).toBe(true);
+    const later = Array.from({ length: 30 }, (_, i) =>
+      oldRun(store, id, NOW - 4 * HOUR + i * 60_000),
+    );
+    expect(reconvertFlow(store, id, NOW - HOUR)).toBe("ok");
+    expect(await copyBeforeRuns(store, NOW - HOUR)).toBe(30);
+    expect(store.journal.automationRun(later[0] as string)?.before).toBe(true);
+    expect(pruneRuns(store, id, NOW)).toBe(0);
+    expect(whole()).toEqual(own);
   });
 
   // Its times are each call's own (task 159): measured on the clock and checked as CPU time, a chunk took 141 ms in

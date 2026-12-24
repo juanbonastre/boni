@@ -14,6 +14,7 @@ import {
   type Automation,
   CannotRun,
   type Cell,
+  REVIEW_CAP,
   runTest,
   type StartedBy,
   type StepRecord,
@@ -26,7 +27,7 @@ import { sandboxBox } from "./box.ts";
 import { runDeps } from "./service.ts";
 
 /** The reviewer's day of measuring, as the mail's measure always counted it (mail.ts `measureBudget`). */
-export const REVIEW_MEASURE_PER_DAY = 45;
+export const REVIEW_MEASURE_PER_DAY = REVIEW_CAP.perDay;
 /** Its count in the journal: the old agent's key for the mail extension's measure budget (P13). */
 export const reviewMeasureKey = (extension: string) => `reader:ext:${extension}:measure`;
 

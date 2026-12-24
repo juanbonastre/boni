@@ -949,7 +949,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   computes), its buttons in a row (each writes its text as the owner's message; the text is its tooltip) and a bar with
   «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window,
   in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
-  conversation goes on there. Its panel has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
+  conversation goes on there. Its panel («Modificar…» in the block's handle, as any
+  block's) has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
   botón»), «Instrucciones del agente» («Restablecer las de Boni» once changed) and «Lo que puede hacer» (the fixed
   list, one checkbox each), and «Guardar» («Guardado»; a save made elsewhere first says so). Switched off in «Automatizaciones», it says
   «apagado» and its bar and buttons are disabled; its flow gone, the block says «Este chat ya no existe.». In
@@ -2511,6 +2512,15 @@ AU-222). Who answers it or puts it away is what the server
   cell the count of his answers («18 de 20 aceptadas»), and under a «Sí» with «Solo conocidos» on, «Solo conocidos». No
   «Leer», no «Conectar» nor «Desconectar»; «No» takes the cell away. On the phone everything is disabled and there is no
   «Añadir» nor «Borrar» (AU-74).
+- **The steps of Boni's other three** (task 130, AU-127; `automations/boni.ts`, `AutomationMail.tsx` `BoniCap`): each
+  panel shows only what its step lets change, nothing else: «Cuando tus decisiones lo piden» «Cada cuántas decisiones» (a
+  number, 10 to 500), «Medir repitiendo» «Cuántos casos repite» (up to 20), «Avisar», a step as anyone's, the notice's «Texto» with «Acción» and «Por dónde». A step whose
+  cap is in the code says it first in «Tope», one line in `--muted` as «Llega un correo»'s («45 llamadas al día», «1
+  sugerencia al día», «1 aviso al mes»). One with neither says «Nada que cambiar» in `--muted`. What a step hands to the
+  next is never a row. A number out of its range marks its row and its card as it is typed and says the range («Un número
+  entero de 10 a 500»). «Duplicar» on one of Boni's keeps its steps' cards, in red as any step with a problem, each saying
+  «Este paso solo funciona en la automatización de Boni», and a toast counts them («9 pasos de Boni no funcionan en la
+  copia»). The copy is his: no «De: Boni», off, never published, and it can be deleted.
 - **The map** («Mapa», F8; dbt's and Dagster's lineage, Home Assistant's «Related» and Grafana's node graph as
   references): everything that brings, starts, reads and writes the account's data, computed by the server
   (`apps/server/src/flowMap.ts`, A-16) and never placed by hand: React Flow, dagre left to right (who acts, you, an

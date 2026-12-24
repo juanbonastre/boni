@@ -1,7 +1,7 @@
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
-import { readMail, TESTED } from "./automation-data.ts";
+import { arrow, readMail, step, TESTED } from "./automation-data.ts";
 import { type FakeRun, openApp } from "./fixtures.ts";
 
 /**
@@ -112,6 +112,63 @@ const BONI = {
     docs: { 1: { steps: TESTED.steps.slice(0, 2), arrows: TESTED.arrows.slice(0, 1) } },
   },
   conversion: { state: "converted" as const, at: CONVERTED_AT, changes: ["automationLimits"] },
+};
+
+/** A value as the server labels what a model wrote. */
+const said = (value: unknown) => ({
+  t: "v",
+  value,
+  integrity: "model",
+  sensitivity: "personal",
+});
+/** The chat of a page as its automation: its message, its «Agente» and its answer, with the run a message left. */
+const CHAT = {
+  id: "chat-gastos-3fa9c1",
+  name: "Chat · Gastos",
+  updated: 1761990000000,
+  published: { versions: 1 },
+  conversion: { state: "converted" as const, at: CONVERTED_AT, changes: [], flows: { 1: 1 } },
+  steps: [
+    step("s_01jmensaje", "Mensaje de chat", "boni.chat", {
+      page: "p_gastos",
+      welcome: "Pregúntame por tus gastos.",
+      buttons: [],
+    }),
+    step("s_01jagente", "Agente", "agent", { instructions: "Contesta sobre los gastos." }),
+    step("s_01jresponder", "Responder", "reply", { text: "Lo que dijo" }),
+  ],
+  arrows: [arrow("s_01jmensaje", "s_01jagente"), arrow("s_01jagente", "s_01jresponder")],
+  runs: [
+    {
+      id: "r_01jx8x0t2v4x6z8b0d2f4h6ch1",
+      at: Date.now() - 60_000,
+      state: "done",
+      version: 1,
+      startedBy: "user",
+      ms: 900,
+      line: { writes: [], asked: [], outside: false, reply: LOOKS_LIKE_MARKUP },
+      reply: { step: "s_01jresponder", text: LOOKS_LIKE_MARKUP },
+      steps: {
+        s_01jmensaje: { state: "done", in: {}, out: { main: 1 }, ms: 1 },
+        s_01jagente: { state: "done", in: { main: 1 }, out: { main: 1 }, ms: 800 },
+        s_01jresponder: { state: "done", in: { main: 1 }, out: { main: 1 }, ms: 1 },
+      },
+    },
+  ],
+};
+/** What the page's block reads of it (`GET api/agent/chats/:id`): an automation now, changed in its editor. */
+const CHAT_VIEW = {
+  flow: CHAT.id,
+  version: 1,
+  name: CHAT.name,
+  page: "p_gastos",
+  welcome: "Pregúntame por tus gastos.",
+  buttons: [],
+  instructions: "Contesta sobre los gastos.",
+  actions: ["entities.query"],
+  defaults: { instructions: "", actions: ["entities.query"] },
+  enabled: true,
+  automation: true,
 };
 
 const head = (page: Page) => page.locator(".auto-head");
@@ -451,7 +508,79 @@ test.describe("what came from before, as automations (F16)", () => {
     expect(mine).not.toContain("Volver al de Boni");
   });
 
-  test.fixme("AU-137 · the «Chat» block of a page opens its automation, and a message in that chat gets its answer as plain text and a run in «Ejecuciones»", async () => {});
+  test("AU-137 · the «Chat» block of a page opens its automation, and a message in that chat gets its answer as plain text and a run in «Ejecuciones»", async ({
+    page,
+  }) => {
+    const words = "¿Cuánto llevo gastado?";
+    const conversation = { id: "k_chat", title: "", model: "", last: Date.now(), flow: CHAT.id };
+    await openApp(page, "/?still", {
+      pages: [
+        {
+          id: "p_gastos",
+          title: "Gastos",
+          spec: { version: 1, blocks: [{ id: "b_chat", type: "chat", flow: CHAT.id }] },
+        },
+      ],
+      automations: [CHAT],
+      agent: {
+        ...BEFORE(),
+        "GET api/agent/chats/:id": [{ chat: CHAT_VIEW }],
+        "POST api/agent/conversations": [{ conversation }],
+        "GET api/agent/conversations": [{ conversations: [conversation] }],
+        "POST api/agent/turn": [
+          {
+            run: "run-chat-1",
+            status: "done",
+            replies: [{ component: "text", data: { template: said(LOOKS_LIKE_MARKUP) } }],
+            pending: null,
+            proposals: [],
+            notices: [],
+            error: null,
+          },
+        ],
+      },
+    });
+    // Its message goes to the chat's automation, and the answer is read letter by letter (A-01).
+    const chat = page.locator(".pchat");
+    await expect(chat.locator(".pchat-welcome")).toHaveText("Pregúntame por tus gastos.");
+    await chat.getByRole("textbox").fill(words);
+    await chat.getByRole("button", { name: "Enviar" }).click();
+    await expect
+      .poll(async () => sent(page, "POST api/agent/conversations "))
+      .toEqual([expect.objectContaining({ flow: CHAT.id })]);
+    const win = page.getByRole("dialog", { name: "Boni" });
+    await expect(win).toContainText(LOOKS_LIKE_MARKUP);
+    await expect(win.locator("img[src='x']")).toHaveCount(0);
+    expect(await page.evaluate(() => "__pwned" in window)).toBe(false);
+    expect((await sent(page, "POST api/agent/turn "))[0]).toMatchObject({
+      conversation: "k_chat",
+      text: words,
+    });
+    await page.keyboard.press("Escape");
+
+    // The block's panel changes nothing of an automation: it opens it, on its three steps.
+    const block = page.locator('.blk[data-block="b_chat"]');
+    await block.hover();
+    await block.getByRole("button", { name: /^Mover o modificar/ }).click();
+    await page.getByRole("menuitem", { name: "Modificar…" }).click();
+    const settings = page.locator(".side-panel .pchat-settings");
+    await expect(settings.getByRole("textbox")).toHaveCount(0);
+    await settings.getByRole("button", { name: "Abrir la automatización" }).click();
+    await expect(nameBox(page)).toHaveValue(CHAT.name);
+    await expect(page.locator(".auto-card")).toHaveCount(3);
+    await expect(page.locator('.auto-card[data-step="s_01jmensaje"]')).toContainText(
+      "Mensaje de chat",
+    );
+    // The message's run, with what it answered, as plain text too.
+    await head(page).getByRole("tab", { name: "Ejecuciones" }).click();
+    await page.locator(".auto-runs-item").first().click();
+    await expect(page.locator(".auto-run-bar")).toContainText("Completada");
+    await expect(page.locator(".auto-run-bar")).toContainText(LOOKS_LIKE_MARKUP);
+    await expect(page.locator(".auto-page img[src='x'], .auto-run-bar img[src='x']")).toHaveCount(
+      0,
+    );
+    expect(await page.evaluate(() => "__pwned" in window)).toBe(false);
+  });
   test("AU-140 · the assistant's proposal of an automation is a card with «Lo que podrá hacer»; accepting it opens a draft in the canvas, not published", async ({
     page,
   }) => {
@@ -547,5 +676,48 @@ test.describe("what came from before, on a phone (F16)", () => {
     await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
     await expect(toggle(page)).toHaveCount(0);
     expect(await recorded(page, "__autoConversion")).toEqual([]);
+  });
+});
+
+test.describe("a page's chat on the phone, in English (AU-137)", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("AU-137 · AU-74 · its block's menu has «Modify…», whose sheet opens its automation, there to look at", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page, "/?still", {
+      pages: [
+        {
+          id: "p_gastos",
+          title: "Gastos",
+          spec: { version: 1, blocks: [{ id: "b_chat", type: "chat", flow: CHAT.id }] },
+        },
+      ],
+      automations: [CHAT],
+      agent: { ...BEFORE(), "GET api/agent/chats/:id": [{ chat: CHAT_VIEW }] },
+      language: "en",
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.getByText("Gastos", { exact: true }).first().tap();
+    const block = page.locator('.blk[data-block="b_chat"]');
+    await expect(block.locator(".pchat-welcome")).toHaveText("Pregúntame por tus gastos.");
+    await block.locator(".pchat-welcome").tap();
+    await block.getByRole("button", { name: /^Move or/ }).tap();
+    await page.getByRole("menuitem", { name: "Modify…" }).tap();
+    const open = page
+      .locator(".pchat-settings")
+      .getByRole("button", { name: "Open the automation" });
+    const box = await open.boundingBox();
+    expect(box?.x).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+    await open.tap();
+    await expect(page.locator(".auto-card")).toHaveCount(3);
+    await expect(head(page)).toContainText(CHAT.name);
+    // There to look at: no «Publish» and nothing that adds a step.
+    await expect(page.getByRole("button", { name: "Publish", exact: true })).toHaveCount(0);
+    await expect(page.locator(".auto-add-top, .auto-out-add")).toHaveCount(0);
   });
 });

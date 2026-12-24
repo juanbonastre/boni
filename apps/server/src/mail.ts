@@ -26,6 +26,7 @@ import {
   BONI_MODULES,
   BONI_PARAMS,
   BONI_TRIGGERS,
+  REVIEW_CAP,
   type StepError,
 } from "@boni/automations";
 import { dayToIso, systemTimeZone, todayIn } from "@boni/calendar";
@@ -405,7 +406,7 @@ const budgetOf = (m: ExtensionManifest) =>
  * mail's own budget nor in each sender's, so measuring never leaves new mail unread (task 37; P13 in
  * docs/nucleo.md). The reviewer looks once a day at most (learning.ts); a sender cannot make it read.
  */
-export const MEASURE_PER_DAY = 45;
+export const MEASURE_PER_DAY = REVIEW_CAP.perDay;
 const measureBudget = (m: ExtensionManifest): Budget => ({
   key: `${m.id}:measure`,
   perDay: MEASURE_PER_DAY,

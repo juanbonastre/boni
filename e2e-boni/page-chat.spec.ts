@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { type FakePage, openApp, recorded } from "./fixtures.ts";
+import { type FakePage, fault, openApp, recorded } from "./fixtures.ts";
 import { CATS, F, MOV, moneyEngine } from "./money-records.ts";
 
 /**
@@ -226,6 +226,66 @@ test("«/Chat» puts a chat on the page and its panel changes what it says", asy
     welcome: "¿Qué quieres saber?",
   });
   await expect(page.locator(".pchat .pchat-welcome")).toHaveText("¿Qué quieres saber?");
+});
+
+test("AU-137 · a chat's panel opens from its block's handle, and shows what another tab saved; with words typed it saves over nothing it has not shown, and a refusal keeps them", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    pages: [
+      {
+        id: "p_gastos",
+        title: "Gastos",
+        spec: { version: 1, blocks: [{ id: "b_chat", type: "chat", flow: FLOW }] },
+      },
+    ],
+    agent: {
+      // The block reads it once; the panel, each time it opens.
+      "GET api/agent/chats/:id": [
+        { chat: view() },
+        { chat: view({ version: 2, welcome: "Dicho en otra pestaña." }) },
+        { chat: view({ version: 3, welcome: "Dicho otra vez." }) },
+      ],
+    },
+  });
+  await expect(page.locator(".pchat-welcome")).toHaveText("Pregúntame por tus gastos.");
+  const block = page.locator('.blk[data-block="b_chat"]');
+  const panel = page.locator(".side-panel");
+  const welcome = panel.getByRole("textbox", { name: "Bienvenida" });
+  const open = async () => {
+    await block.hover();
+    await block.getByRole("button", { name: /^Mover o modificar/ }).click();
+    await page.getByRole("menuitem", { name: "Modificar…" }).click();
+  };
+  const bases = async () =>
+    (await sent(page, "PUT api/agent/chats/")).map(
+      (p) => JSON.parse(p.split(" ").slice(2).join(" ")).base,
+    );
+  await open();
+  await expect(welcome).toHaveValue("Dicho en otra pestaña.");
+  await welcome.fill("Lo mío");
+  for (const [f, says] of [
+    [{ status: 409, error: "conflict" }, "Se cambió en otro sitio. Vuelve a abrir el panel."],
+    [{ status: 500, error: "disk" }, "No se pudo guardar."],
+    [{}, "No se pudo guardar."],
+  ] as const) {
+    await fault(page, { on: "PUT api/agent/chats/", ...f });
+    await panel.getByRole("button", { name: "Guardar" }).click();
+    await expect(panel.getByRole("alert")).toHaveText(says);
+    await expect(welcome).toHaveValue("Lo mío");
+  }
+  await fault(page, null);
+  for (const b of await bases()) expect(b).toBe(2);
+  // Closed with Esc, and opened again as it says: what there is now.
+  await welcome.focus();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("textbox", { name: "Nombre" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(block).toHaveClass(/selected/);
+  await open();
+  await expect(welcome).toHaveValue("Dicho otra vez.");
 });
 
 test("a chat whose flow is gone says so, and writes nothing", async ({ page }) => {

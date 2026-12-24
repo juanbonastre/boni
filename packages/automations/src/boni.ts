@@ -113,6 +113,12 @@ export const BONI_LIMITS = {
  */
 export const MAIL_CAP = { perDay: 150, perSender: 20, queue: 500 } as const;
 
+/**
+ * The day's cap of «Medir repitiendo» (AU-211): model calls, whichever step is measured. In the code, never a
+ * parameter: the server counts it and the piece's panel says it, from here.
+ */
+export const REVIEW_CAP = { perDay: 45 } as const;
+
 /** What «Regla del remitente» does with a sender (AU-249): not read, or always to one collection. */
 export const RULE_DOES = ["skip", "collection"] as const;
 /** «Busca» of the «Lectora»: the kinds of thing it looks for (packages/agent `MODULES` ids). */
