@@ -249,7 +249,7 @@ test.describe("every row of a list of bars and of a chart", () => {
           .getByRole("button", { name, exact: true });
         await expect(title).toHaveAttribute(
           "title",
-          language === "es" ? "Ver todas las filas" : "See all the rows",
+          `${name}\n${language === "es" ? "Ver todas las filas" : "See all the rows"}`,
         );
         await title.focus();
         await page.keyboard.press("Enter");

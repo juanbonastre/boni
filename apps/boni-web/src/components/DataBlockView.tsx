@@ -201,7 +201,7 @@ export function DataBlockView({
           <button
             type="button"
             className="data-blk-all"
-            title={t("rows.all")}
+            title={`${title}\n${t("rows.all")}`}
             onClick={() => openRowsPanel(block.id)}
           >
             {title}
@@ -235,7 +235,7 @@ export function DataBlockView({
         // Values written on the bars only when there are few; no average line (nothing that does not help).
         style={{ labels: (data?.series[0]?.points.length ?? 0) <= 12, reference: "none" }}
         onTitle={() => openRowsPanel(block.id)}
-        titleHint={t("rows.all")}
+        titleHint={`${title}\n${t("rows.all")}`}
         onDrill={(key) =>
           openRowsPanel(block.id, key, data?.series[0]?.points.find((p) => p.key === key)?.label)
         }

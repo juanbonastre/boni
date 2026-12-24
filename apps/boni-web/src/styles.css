@@ -8592,10 +8592,15 @@ button.ghost-open:hover {
   font-size: 16px;
   font-weight: 600;
 }
-/* A block's name, which lists every row it counts as a click on the block does (task 242): text, as a chart's. */
+/* A block's name, which lists every row it counts as a click on the block does (task 242): text on one line, as a
+   chart's, whole in its tooltip. */
 .data-blk-all {
+  display: block;
   max-width: 100%;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .data-blk-all:hover {
   text-decoration: underline;
