@@ -7,6 +7,7 @@ const {
   boniOrigin,
   loadPrefs,
   savePrefs,
+  serverOrigin,
   autostartDir,
   setAutostart,
   ENTRY,
@@ -40,6 +41,13 @@ test("Boni's address for the peek: an https origin, or http only on this compute
     "no",
   ])
     assert.equal(boniOrigin(bad), null, bad);
+});
+
+test("the peek's address with none set: the origin of the server the calendar uses (task 170)", () => {
+  assert.equal(serverOrigin("https://boni.example.ts.net/"), "https://boni.example.ts.net");
+  assert.equal(serverOrigin("http://192.0.2.7:8787/api"), "http://192.0.2.7:8787");
+  for (const none of [undefined, null, "", "no", "file:///etc", "javascript:alert(1)"])
+    assert.equal(serverOrigin(none), "", String(none));
 });
 
 test("starting with the session writes an autostart entry that starts hidden, and removes it", () => {

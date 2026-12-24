@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { linkIn, outsideLink, peekScreen, screenOfUrl } = require("./links.cjs");
+const { linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen } = require("./links.cjs");
 
 test("an outside address opens in the system's browser only when it is http(s) and short (task 55)", () => {
   assert.equal(
@@ -79,4 +79,20 @@ test("the page opens in the peek only a note or a proposal by a plain id (task 3
     `note:${"a".repeat(101)}`,
   ])
     assert.equal(peekScreen(bad), null);
+});
+
+test("a window of its own opens only a page or a collection by a plain id (task 170, I-47)", () => {
+  assert.equal(windowScreen("page:p_ejemplo-1"), "page:p_ejemplo-1");
+  assert.equal(windowScreen("collection:t_libro"), "collection:t_libro");
+  for (const bad of [
+    "note:e_1",
+    "page:",
+    "page:a/b",
+    "settings",
+    "",
+    null,
+    7,
+    `page:${"a".repeat(101)}`,
+  ])
+    assert.equal(windowScreen(bad), null);
 });

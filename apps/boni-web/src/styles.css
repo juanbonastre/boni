@@ -831,6 +831,7 @@ select.input {
 }
 /* However long the page's name, the path is what gives way (102). */
 .topbar > .inbox-btn,
+.topbar > .btn,
 .topbar > .icon-btn {
   flex: none;
 }

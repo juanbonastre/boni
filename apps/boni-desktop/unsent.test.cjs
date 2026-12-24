@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createUnsent, taken, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
+const { createUnsent, createUnsentWindows, taken, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "boni-unsent-"));
 const listIn = (dir) => {
@@ -308,4 +308,125 @@ test("problem 10: restored since, a write in the list is no longer in the trash 
   assert.equal(listIn(dir)[0].gone, true);
   u.keep(JSON.stringify([page("p1", 10, "Uno")]));
   assert.deepEqual(listIn(dir), [page("p1", 10, "Uno")]);
+});
+
+// ---------- a list for each window of its own (task 170, D-83) ----------
+const ownFiles = (dir) => fs.readdirSync(dir).filter((n) => /^unsent-/.test(n));
+const given = (w) => JSON.parse(w.give() ?? "[]");
+
+test("two windows with the same note keep it apart, each its own, and an answer takes out only its window's (D-83)", () => {
+  const dir = folder();
+  const w = createUnsentWindows(dir, () => 50);
+  const a = w.open();
+  const b = w.open();
+  w.shared.keep(JSON.stringify([row("r1", 40, {}, "principal")]));
+  a.keep(JSON.stringify([row("r1", 41, {}, "una")]));
+  b.keep(JSON.stringify([row("r1", 42, {}, "otra")]));
+  assert.equal(listIn(dir)[0].body, "principal");
+  assert.equal(JSON.parse(a.text())[0].body, "una");
+  assert.equal(JSON.parse(b.text())[0].body, "otra");
+  // Open, they send their own: the main window is not given them.
+  assert.deepEqual(
+    given(w).map((x) => x.body),
+    ["principal"],
+  );
+  a.answered(a.sending("PUT", "api/data/rows/r1", { body: "una" }), true, "{}");
+  assert.equal(a.text(), null);
+  assert.equal(JSON.parse(b.text())[0].body, "otra");
+  assert.equal(listIn(dir)[0].body, "principal");
+});
+
+test("what a window that has gone left is the main one's, and stays on the disk until it says that it has it", () => {
+  const dir = folder();
+  const w = createUnsentWindows(dir, () => 50);
+  const a = w.open();
+  const sent = a.sending("PUT", "api/data/rows/r1", { body: "suya" });
+  a.keep(JSON.stringify([row("r1", 41, { lugar: "Sala" }, "suya"), page("p1", 42, "Plan")]));
+  a.close();
+  // Its answer is on its way: nobody else sends it meanwhile.
+  assert.deepEqual(given(w), []);
+  a.answered(sent, false, "");
+  const [file] = ownFiles(dir);
+  assert.deepEqual(given(w), [
+    { ...row("r1", 41, { lugar: "Sala" }, "suya"), left: file },
+    { ...page("p1", 42, "Plan"), left: file },
+  ]);
+  w.took({ file, path: "api/pages/p1" });
+  // The note's values are the main window's; its text goes apart, and is said later.
+  w.took({ file, path: "api/data/rows/r1", but: "body" });
+  assert.deepEqual(given(w), [{ ...row("r1", 41, {}, "suya"), left: file }]);
+  // Boni starts again meanwhile: still there.
+  const next = createUnsentWindows(dir, () => 60);
+  assert.equal(given(next).length, 1);
+  next.took({ file, path: "api/data/rows/r1" });
+  assert.deepEqual(ownFiles(dir), []);
+  assert.equal(next.give(), null);
+  next.took("nothing of a list");
+  next.took(null);
+});
+
+test("two windows that have gone left the same note at the same moment: taken from one, the other's stays", () => {
+  const dir = folder();
+  const w = createUnsentWindows(dir, () => 50);
+  for (const text of ["una", "otra"]) {
+    const a = w.open();
+    a.keep(JSON.stringify([row("r1", 41, {}, text)]));
+    a.close();
+  }
+  const [one, other] = given(w);
+  w.took({ file: one.left, path: one.path });
+  assert.deepEqual(given(w), [other]);
+});
+
+test("a text on its way leaves its file as the server answers it, with nobody left to say so; another text's answer does not", () => {
+  const dir = folder();
+  const w = createUnsentWindows(dir, () => 50);
+  const a = w.open();
+  a.keep(JSON.stringify([row("r1", 41, {}, "suya")]));
+  a.close();
+  const [{ left: file, path }] = given(w);
+  w.took({ file, path, sent: "suya, junta" });
+  const other = w.shared.sending("PUT", path, { body: "de la principal" });
+  const its = w.shared.sending("PUT", path, { body: "suya, junta" });
+  w.shared.answered(other, true, "{}");
+  assert.deepEqual(ownFiles(dir), [file]);
+  w.shared.answered(w.shared.sending("PUT", path, { body: "suya, junta" }), false, "");
+  assert.deepEqual(ownFiles(dir), [file]);
+  w.shared.answered(its, true, "{}");
+  assert.deepEqual(ownFiles(dir), []);
+});
+
+test("what a window left before the main one's last answer about the same note is not taken for answered", () => {
+  const dir = folder();
+  const w = createUnsentWindows(dir, () => 50);
+  const a = w.open();
+  a.keep(JSON.stringify([row("r1", 41, { lugar: "Sala" })]));
+  a.close();
+  const ticket = w.shared.sending("PUT", "api/data/rows/r1", { values: { lugar: "x" } });
+  w.shared.answered(ticket, true, "{}");
+  const [{ left: file, ...left }] = given(w);
+  assert.equal(left.at, 51);
+  // The main window keeps it as its own: it stays.
+  w.shared.keep(JSON.stringify([left]));
+  w.took({ file, path: left.path });
+  assert.deepEqual(listIn(dir), [row("r1", 51, { lugar: "Sala" })]);
+  assert.deepEqual(ownFiles(dir), []);
+});
+
+test("quitting waits for the answers of every window, one that has just closed too", async () => {
+  const w = createUnsentWindows(folder(), () => 50);
+  const a = w.open();
+  const b = w.open();
+  const one = a.sending("PUT", "api/pages/p1", { title: "Uno" });
+  const two = b.sending("PUT", "api/pages/p2", { title: "Dos" });
+  a.close();
+  let done = false;
+  const all = w.settle(5000).then(() => {
+    done = true;
+  });
+  b.answered(two, true, "{}");
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(done, false);
+  a.answered(one, true, "{}");
+  await all;
 });

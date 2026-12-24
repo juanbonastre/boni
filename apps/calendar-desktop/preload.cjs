@@ -31,10 +31,12 @@ contextBridge.exposeInMainWorld("boniLinks", {
   open: (url) => ipcRenderer.invoke("links:open", url),
 });
 
-// Where an event's note opens: Boni's desktop app (or its peek). Every call resolves to { ok: true, value } or
+// Where an event's note opens: Boni's desktop app, or the calendar's own peek (`server`: the address of the server the
+// calendar uses, which has Boni's page). Every call resolves to { ok: true, value } or
 // { ok: false, code, message }.
 contextBridge.exposeInMainWorld("boniNotes", {
-  openNote: (path, opts) => ipcRenderer.invoke("notes:open-note", path, opts?.peek === true),
-  openProposal: (id) => ipcRenderer.invoke("notes:open-proposal", id),
+  openNote: (path, opts) =>
+    ipcRenderer.invoke("notes:open-note", path, opts?.peek === true, opts?.server),
+  openProposal: (id, server) => ipcRenderer.invoke("notes:open-proposal", id, server),
   noteApp: "boni",
 });

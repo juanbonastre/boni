@@ -344,6 +344,10 @@ export interface Options {
   uploadAnswers?: Record<string, { status: number; body: string } | { error: string }>;
   /** The desktop shell opens a note in its peek window, a window of its own (Boni desktop 0.4.65; task 30). */
   peek?: boolean;
+  /** The desktop shell opens a page or a collection in a window of its own (Boni desktop 0.4.104; task 170). */
+  windows?: boolean;
+  /** What the shell opened this window on (`takeLaunch`), as one of those: the address says `?window=1`. */
+  launch?: string;
   /**
    * Two agenda collections with their roles (tasks with a box, events with a day and hours), for the correction's
    * kinds (task 47); `"mother"`: both inside a mother «Agenda» (F6).
@@ -4512,6 +4516,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         widgetHide: () => record("__calls", "hide"),
         ...(opts.peek
           ? { openPeek: (screen: string) => record("__calls", `openPeek ${screen}`) }
+          : {}),
+        ...(opts.windows
+          ? {
+              openWindow: (screen: string) => record("__calls", `openWindow ${screen}`),
+              closeWindow: () => record("__calls", "closeWindow"),
+              takeLaunch: async () => opts.launch ?? null,
+            }
           : {}),
         // A file dropped on Boni's window (0.4.86, A-24): it goes up in steps and the server keeps it as a row of
         // his files, answering as `POST api/data/files/upload` does (apps/server/src/drops.ts).

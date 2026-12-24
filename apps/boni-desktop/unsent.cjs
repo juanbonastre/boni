@@ -142,8 +142,8 @@ const joined = (earlier, later) => {
  * `dir`: the store's folder. `now`: the clock (tests). Every kept write the page asks for goes through `sending`;
  * its answer through `answered`. A list the page keeps (`keep`) leaves out what was answered meanwhile.
  */
-function createUnsent(dir, now = Date.now) {
-  const file = path.join(dir, FILE);
+function createUnsent(dir, now = Date.now, name = FILE) {
+  const file = path.join(dir, name);
   /**
    * Each path's answers, field by field: the moment the last request carrying that field arrived here (what was
    * written of it before then is on the server).
@@ -163,7 +163,7 @@ function createUnsent(dir, now = Date.now) {
   const write = (list) => {
     if (!list.length) return fs.rmSync(file, { force: true });
     fs.mkdirSync(dir, { recursive: true });
-    const tmp = path.join(dir, `.${FILE}.${process.pid}.tmp`);
+    const tmp = path.join(dir, `.${name}.${process.pid}.tmp`);
     fs.writeFileSync(tmp, JSON.stringify(list));
     fs.renameSync(tmp, file);
   };
@@ -255,6 +255,10 @@ function createUnsent(dir, now = Date.now) {
       }
       write(left(list));
     },
+    /** Whether a write of its is still waiting for its answer. */
+    busy: () => inFlight > 0,
+    /** The last moment something of `apiPath` was settled here: what was written until then is not kept. */
+    settledAt: (apiPath) => Math.max(0, ...(answers.get(apiPath)?.values() ?? [])),
     /** Before quitting: the answers of writes in flight, `ms` at most. */
     settle(ms = QUIT_WAIT_MS) {
       if (inFlight === 0) return Promise.resolve();
@@ -271,4 +275,119 @@ function createUnsent(dir, now = Date.now) {
   };
 }
 
-module.exports = { createUnsent, taken, FILE, QUIT_WAIT_MS };
+/** The list of a window of its own (task 170), one file each. */
+const OWN = /^unsent-[a-z0-9-]+\.json$/;
+
+/**
+ * The lists of every window (task 170, D-83). The main window, the peek and the widgets share one (`shared`), as they
+ * did. Each window of its own (`open`) has another: two windows with the same note typed in them without a connection
+ * would write one text over the other in a shared list. A window that has gone (closed, or of a start before) leaves
+ * its list; the main window is given it with its own (`give`), sends it, and says what it has taken charge of
+ * (`took`): until then it stays on the disk. A window that is open is never read by another: it sends its own.
+ */
+function createUnsentWindows(dir, now = Date.now) {
+  const own = createUnsent(dir, now);
+  /** The left text the main window is sending, by its note: gone from its file as the server answers that very text. */
+  const going = new Map();
+  /** The lists in use, by their file: a window's that closed stays while an answer of its is on its way. */
+  const open = new Map();
+  const closing = new Map();
+  let made = 0;
+  const files = () => {
+    try {
+      return fs.readdirSync(dir).filter((n) => OWN.test(n));
+    } catch {
+      return [];
+    }
+  };
+  const read = (name) => {
+    try {
+      return parse(fs.readFileSync(path.join(dir, name), "utf8"));
+    } catch {
+      return [];
+    }
+  };
+  const write = (name, list) => {
+    const file = path.join(dir, name);
+    if (!list.length) return fs.rmSync(file, { force: true });
+    fs.writeFileSync(path.join(dir, `.${name}.tmp`), JSON.stringify(list));
+    fs.renameSync(path.join(dir, `.${name}.tmp`), file);
+  };
+  /** The files of windows that have gone and expect no answer. */
+  const left = () => {
+    for (const [name, list] of closing) if (!list.busy()) closing.delete(name);
+    return files().filter((name) => !open.has(name) && !closing.has(name));
+  };
+  /** `path` of the gone window's `file` leaves it; `but` "body", all but its text. */
+  const out = ({ file, path: of, but }) => {
+    if (!left().includes(file)) return;
+    const list = read(file);
+    const rest = list.flatMap((w) => {
+      if (w.path !== of) return [w];
+      if (but !== "body") return [];
+      const { was: _, ...text } = w;
+      return [{ ...text, values: {} }];
+    });
+    if (JSON.stringify(rest) !== JSON.stringify(list)) write(file, rest);
+  };
+  const shared = {
+    ...own,
+    sending(method, apiPath, body) {
+      const ticket = own.sending(method, apiPath, body);
+      const it = going.get(apiPath);
+      if (ticket && it && body?.body === it.sent) ticket.left = it;
+      return ticket;
+    },
+    answered(ticket, reached, text) {
+      own.answered(ticket, reached, text);
+      if (reached && ticket?.left) out(ticket.left);
+    },
+  };
+  return {
+    shared,
+    /** A new window's own list; `close` as it goes. */
+    open() {
+      const name = `unsent-${now().toString(36)}-${process.pid}-${++made}.json`;
+      const list = createUnsent(dir, now, name);
+      open.set(name, list);
+      return {
+        ...list,
+        text: () => (read(name).length ? JSON.stringify(read(name)) : null),
+        close() {
+          open.delete(name);
+          closing.set(name, list);
+        },
+      };
+    },
+    /**
+     * What the main window reads: the shared list, then what windows that have gone left, each with its file (`left`). One
+     * written before the last answer the main window had for the same note counts as written just after it: that
+     * answer was not about it.
+     */
+    give() {
+      const list = read(FILE);
+      for (const name of left()) {
+        const was = read(name);
+        const theirs = was.map((w) => ({ ...w, at: Math.max(w.at, shared.settledAt(w.path) + 1) }));
+        if (theirs.some((w, i) => w.at !== was[i].at)) write(name, theirs);
+        list.push(...theirs.map((w) => ({ ...w, left: name })));
+      }
+      return list.length ? JSON.stringify(list) : null;
+    },
+    /**
+     * The main window has this write (`file`, `path`) in its own list: it leaves its file. `but` "body": all but the
+     * note's text, which it sends apart. `sent`: that text (joined, maybe), about to go to the server; it leaves its
+     * file when the server has it, though the window that sent it has gone.
+     */
+    took(done) {
+      if (typeof done?.file !== "string" || typeof done.path !== "string") return;
+      if (typeof done.sent === "string") going.set(done.path, done);
+      else out(done);
+    },
+    /** Before quitting, every window's answers, `ms` at most. */
+    settle: (ms = QUIT_WAIT_MS) =>
+      Promise.all([shared, ...open.values(), ...closing.values()].map((l) => l.settle(ms))),
+  };
+}
+
+module.exports = { createUnsent, createUnsentWindows, taken, FILE, QUIT_WAIT_MS };

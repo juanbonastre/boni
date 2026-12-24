@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 // `boniUrl`: Boni's address on the tailnet (its server's /boni/ page), where the calendar's note peek comes from
-// (decided 2026-10-22: the peek is a window of Boni Calendar). Empty: notes open in Boni's desktop app.
+// (decided 2026-10-22: the peek is a window of Boni Calendar). Empty: from the server the calendar itself uses.
 const DEFAULTS = { background: true, autostart: false, boniUrl: "" };
 
 /** Boni's address as kept: an https origin (http only for this computer, for tests), or "" (none). */
@@ -24,6 +24,15 @@ function boniOrigin(value) {
   if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return null;
   if (u.username || u.password) return null;
   return u.origin;
+}
+/** The origin of the server the calendar's page uses, http too, as it does itself; "" for anything else. */
+function serverOrigin(value) {
+  try {
+    const u = new URL(String(value ?? ""));
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : "";
+  } catch {
+    return "";
+  }
 }
 const ENTRY = "boni-calendar.desktop";
 
@@ -78,6 +87,7 @@ function setAutostart(dir, on, exec) {
 module.exports = {
   DEFAULTS,
   boniOrigin,
+  serverOrigin,
   loadPrefs,
   savePrefs,
   autostartDir,
