@@ -14,7 +14,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { viewOf } from "./pageActions.ts";
-import { getPage, listPages } from "./pages.ts";
+import { createPage, getPage, listPages, updatePage } from "./pages.ts";
 
 /**
  * The actions of «Páginas y vistas» and of the Bandeja (docs/sistema.md §4.1, F10) as the owner asks for them in the
@@ -307,6 +307,29 @@ describe("the list of actions in the conversation (docs/sistema.md §4.1, F10)",
     expect(await post(token, `/api/pages/${page.id}/restore`)).toMatchObject({
       page: { id: page.id },
     });
+  });
+
+  it("A-61 · a card that names a page by its title no longer holds once the page is called something else: it is made again, and its own «Sí» deletes it", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const page = createPage(store, { title: "Borrador", spec: { version: 1, blocks: [] } });
+    plans.push({
+      version: 1,
+      steps: [{ id: "d", op: "call", tool: "pages.delete", args: { page: lit(page.id) } }],
+    });
+    const asks = (await post(token, "/api/agent/turn", { text: "bórrala" })) as unknown as Turn;
+    const yes = async (t: Turn) =>
+      (await post(token, "/api/agent/confirm", {
+        run: t.run,
+        confirmation: t.pending?.id,
+      })) as unknown as Turn;
+    updatePage(store, page.id, { title: "Contrato" });
+    const again = await yes(asks);
+    expect([again.status, again.error]).toEqual(["waiting", "changed"]);
+    expect(again.pending?.view.rows[0]).toMatchObject({ detail: "Contrato" });
+    expect(listPages(store).some((p) => p.id === page.id)).toBe(true);
+    expect((await yes(again)).status).toBe("done");
+    expect(listPages(store).some((p) => p.id === page.id)).toBe(false);
   });
 
   it("«enséñame solo Café en Gastos del mes»: a control of the category, the number reading it, its value set by the record's title, and Undo takes it back", async () => {

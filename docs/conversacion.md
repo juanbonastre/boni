@@ -478,12 +478,13 @@ servidor la respuesta tenía que ser buena, con más texto y gráficas, y los pa
 - **Un «Sí» no hace nada dos veces.** Vale una vez, para una tarjeta y sus valores, y se gasta en el almacén antes de
   empezar (esa escritura sí espera al disco, por si se va la luz). Si el servidor se para a mitad de lo confirmado, lo guardado ya no está: el mismo «Sí» encuentra que nada
   espera y pide mirar si llegó a hacerse.
-- **La tarjeta se comprueba otra vez.** Con más de cinco minutos, el «Sí» no hace nada: el paso se decide de nuevo y sale
-  otra tarjeta, que dice que la anterior había caducado (no cuenta para el tope de P5). Si cambió lo que enseñaba, por
-  ejemplo la versión de una automatización, vuelve con «Modificada»; el motivo se guarda con la tarjeta y se ve en cualquier
-  dispositivo. Si una fila que el turno leyó ha cambiado (no cuenta lo que cambió el propio turno), no está o se cerró a los
-  modelos, el turno acaba y dice que no lo ha hecho (`card-stale`): seguía con lo que leyó, y otra tarjeta
-  no podría cumplirse.
+- **La tarjeta se comprueba otra vez.** Con más de cinco minutos, el «Sí» no hace nada: el paso se decide de nuevo y
+  sale otra tarjeta, que dice que la anterior había caducado (no cuenta para el tope de P5). Si cambió lo que enseñaba,
+  por ejemplo la versión de una automatización o el nombre de una opción, vuelve con «Modificada»: se compara lo que
+  decía, tal como se guardó, con lo que diría ahora. Una propuesta de la Bandeja que se corrigió después no se acepta, y
+  lo dice. El motivo se guarda con la tarjeta y se ve en cualquier dispositivo. Si una fila que el turno leyó ha
+  cambiado (no cuenta lo que cambió el propio turno), no está o se cerró a los modelos, el turno acaba y dice que no lo
+  ha hecho (`card-stale`): seguía con lo que leyó, y otra tarjeta no podría cumplirse.
 - **Los permisos son los de ahora.** Lo que falta pasa por la política al seguir. Contestar desde un dispositivo de menos
   confianza sigue el turno con la de ese dispositivo, nunca con más de la que tenía. El chat de una página sigue con lo que puede
   hacer entonces; apagado o fuera de su página, no contesta y lo dice.
@@ -492,7 +493,10 @@ servidor la respuesta tenía que ser buena, con más texto y gráficas, y los pa
   - Errores: si no se puede guardar, el turno espera en memoria, como antes; lo guardado por una versión que el servidor
     no entiende no corre.
   - Sin conexión: el mismo «Sí» o la misma respuesta, enviados otra vez, no hacen nada más.
-  - Conflicto: dos dispositivos que contestan a la vez, uno vale; una fila cambiada, arriba.
+  - Conflicto: dos dispositivos que contestan a la vez, uno vale; una fila cambiada, arriba. Dos servidores sobre el mismo
+    almacén: quien quita lo guardado sigue con el turno, y el otro ya no tiene nada que contestar.
+  - Volver a la versión de antes: allí la tarjeta no espera nada y no hace nada; de vuelta en la nueva, sigue esperando, salvo
+    la de un turno que se corrigió mientras tanto.
   - Vacío: sin nada que espere no se guarda nada; una fila que ya no está acaba el turno, arriba.
   - Móvil: la misma tarjeta, con sus avisos a lo ancho; un teléfono la contesta aunque se preguntara en otro dispositivo.
   - Fuera de esto: un turno cortado mientras trabaja, sin esperar nada, se pierde como antes.

@@ -10,7 +10,11 @@ import {
   createConversation,
   ensureSystemTypes,
   fakePlanner,
+  leaf,
+  markCorrected,
+  type OriginReader,
   type Plan,
+  rec,
   type TurnResult,
   turnViews,
 } from "@boni/agent";
@@ -68,7 +72,7 @@ const DELETE = plan(
 );
 
 /** An account whose server can be started again: its store and its clock stay, and the agent is another. */
-function account(p: Plan, onNew: boolean) {
+function account(p: Plan, onNew: boolean, more: { origin?: OriginReader } = {}) {
   const clock = { now: NOW };
   const store = files.store(() => clock.now);
   ensureSystemTypes(store);
@@ -82,6 +86,7 @@ function account(p: Plan, onNew: boolean) {
       reader: fakePlanner([]),
       now: () => clock.now,
       tz: ZONE,
+      ...more,
       ...(onNew ? { turnEngine: turnEngineFor(store, { zone: ZONE, box: jsBox() }) } : {}),
     });
   const it = {
@@ -443,5 +448,100 @@ describe.each([
     a.store.restore(a.chat, { actor: "user" });
     expect(conversation(a.store, a.chat)).not.toBeNull();
     expect(said(await a.agent.answer(r.run, idOf(r), { text: "Mesas" }))).toEqual(["done", null]);
+  });
+
+  it("A-61 · two servers over one store: one of them goes on with the turn, and what one ended the other does not do", async () => {
+    // The one of before still has the turn in memory when the one after answers it.
+    const two = async (p: Plan) => {
+      const a = account(p, onNew);
+      const r = await a.ask();
+      const before = a.agent;
+      return { a, r, before, after: a.restart() };
+    };
+    const gone = ["stopped", "nothing-pending"];
+    for (const at of ["one after the other", "at once"]) {
+      const { a, r, before, after } = await two(TITLE);
+      const mesas = { text: "Mesas" };
+      const first = after.answer(r.run, idOf(r), mesas);
+      if (at !== "at once") await first;
+      expect(said(await before.answer(r.run, idOf(r), mesas))).toEqual(gone);
+      expect(said(await first)).toEqual(["done", null]);
+      expect(a.titles()).toEqual(["Dos", "Mesas", "Uno"]);
+      expect(a.shown()).toMatchObject({ status: "done", error: null });
+    }
+    // His «No» to one is a «No» to both, and so is «Parar».
+    for (const end of ["no", "stop"]) {
+      const { a, r, before, after } = await two(DELETE);
+      if (end === "no") after.decline(r.run, idOf(r));
+      else after.stop(r.run);
+      const { error } = a.shown() ?? {};
+      expect(said(await before.confirm(r.run, idOf(r), "personal"))).toEqual(gone);
+      expect(before.stop(r.run)).toBeNull();
+      expect(a.titles()).toEqual(["Dos", "Uno"]);
+      expect(a.shown()).toMatchObject({ status: "stopped", error });
+    }
+    // The card one of them made again is the one that waits, for both.
+    const { a, r, before, after } = await two(DELETE);
+    a.clock.now += HOUR;
+    const again = await after.confirm(r.run, idOf(r), "personal");
+    expect(said(await before.confirm(r.run, idOf(again), "personal"))).toEqual(["done", null]);
+    expect(said(await after.confirm(r.run, idOf(again), "personal"))).toEqual(gone);
+    expect(a.titles()).toEqual(["Dos"]);
+  });
+
+  it("A-61 · a «Sí» is to what its card said: a proposal it names that was corrected, or whose word is another now, is not accepted, and one that stays as it was is, after a restart too", async () => {
+    type Says = { title: string; word: "past" | null };
+    const was: Says = { title: "Mesas", word: "past" };
+    const cases: [string, Says, boolean][] = [
+      ["as it was", was, true],
+      ["its word is gone", { ...was, word: null }, false],
+      ["corrected", { ...was, title: "Sillas" }, false],
+    ];
+    for (const [name, now, holds] of cases)
+      for (const restarts of [true, false]) {
+        let says = was;
+        const steps: unknown[] = [];
+        const origin: OriginReader = {
+          of: () => null,
+          pending: () =>
+            a.store.journal
+              .proposals("pending")
+              .map((p) => ({ id: p.id, title: says.title, type: PEDIDO }) as never),
+          wordsOf: (ids) => new Map(says.word ? ids.map((id) => [id, says.word as "past"]) : []),
+        };
+        const a = account({ version: 1, steps } as unknown as Plan, onNew, { origin });
+        const id = a.agent.propose({
+          tool: "entities.create",
+          args: { type: leaf("pedido", OWN), values: rec({ title: leaf("Mesas", OWN) }, OWN) },
+          origin: "turn",
+        });
+        const proposals = { fn: "list", args: [lit(id)] };
+        steps.push({ id: "a", op: "call", tool: "inbox.accept", args: { proposals } });
+        const r = await a.ask();
+        says = now;
+        if (restarts) a.restart();
+        const x = await a.agent.confirm(r.run, idOf(r), "personal");
+        const which = `${name}, ${restarts ? "another server" : "the same server"}`;
+        expect(said(x), which).toEqual(
+          holds ? ["done", null] : ["stopped", "tool-proposal-changed"],
+        );
+        expect(a.titles(), which).toEqual(holds ? ["Dos", "Mesas", "Uno"] : ["Dos", "Uno"]);
+      }
+  });
+
+  it("A-61 · a turn taken back by a release that did not keep what waits is over, though its state is still there", async () => {
+    for (const p of [DELETE, TITLE]) {
+      const a = account(p, onNew);
+      const r = await a.ask();
+      markCorrected(a.store, a.shown()?.id ?? "");
+      const now = a.restart();
+      const x =
+        p === DELETE
+          ? await now.confirm(r.run, idOf(r), "personal")
+          : await now.answer(r.run, idOf(r), { text: "Mesas" });
+      expect(said(x)).toEqual(["stopped", "nothing-pending"]);
+      expect(a.titles()).toEqual(["Dos", "Uno"]);
+      expect(a.shown()).toMatchObject({ status: "stopped", pending: null });
+    }
   });
 });

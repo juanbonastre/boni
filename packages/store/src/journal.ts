@@ -424,7 +424,8 @@ export interface Journal
   /** A waiting run's state (the agent's, as JSON), kept so it survives a restart. */
   saveRunState(run: string, state: unknown, at: number): void;
   runState(run: string): unknown;
-  dropRunState(run: string): void;
+  /** Whether there was one: two servers over one store that drop the same, only one had it. */
+  dropRunState(run: string): boolean;
   /** The states kept before `at`: nobody answered them in their days. */
   runStatesBefore(at: number): string[];
   /** How much of a daily budget (`key`, e.g. "reader" or "reader:<sender>") was spent on `day`. */
@@ -1221,7 +1222,8 @@ export function openJournal(db: DatabaseSync): Journal {
         | undefined;
       return r ? p(r.state) : null;
     },
-    dropRunState: (run) => void db.prepare("DELETE FROM waiting_runs WHERE run = ?").run(run),
+    dropRunState: (run) =>
+      db.prepare("DELETE FROM waiting_runs WHERE run = ?").run(run).changes > 0,
     runStatesBefore: (at) =>
       (db.prepare("SELECT run FROM waiting_runs WHERE saved < ?").all(at) as { run: string }[]).map(
         (r) => r.run,

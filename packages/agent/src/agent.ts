@@ -39,7 +39,7 @@ import {
   stillCurrent,
   trusted,
 } from "./confirm.ts";
-import { endWaitingTurn, recordTurn, type TurnChip } from "./conversations.ts";
+import { endWaitingTurn, recordTurn, type TurnChip, turnOfRun } from "./conversations.ts";
 import { TURN_READER_INPUT, turnReaderAction } from "./convert.ts";
 import { checkAnswers, type DecisionQuestion } from "./decider.ts";
 import { calibrate, levelsOf, resolve, type Thresholds } from "./decisions.ts";
@@ -116,7 +116,6 @@ import {
   NOT_LET,
   neutralize,
   type OriginReader,
-  type ProposalWord,
   queryLabel,
   readStore,
   readWhole,
@@ -805,7 +804,9 @@ interface RunState {
   /** The list being walked step by step on the new engine: it works a step's items one after another (`stepByStep`). */
   walk?: Walk | undefined;
   /** The card his «Sí» was for, until the call it asked about runs or asks again (`cardAgain`). */
-  saidYes?: { hash: string; expired: boolean; seen: string };
+  saidYes?: { hash: string; expired: boolean; seen: string; view: ConfirmView | null };
+  /** It waits in the journal too (`keep`): whoever takes it from there is the only one that goes on (`take`). */
+  kept?: boolean;
   proposals: string[];
   notices: Notice[];
   instead?: OtherModel[];
@@ -1180,6 +1181,16 @@ const outOfDate = (
     !asShown(st, origins, store) &&
     origins.some((o) => (store.get(o.e)?.entity.deleted ?? 0) !== 0 || !store.get(o.e)));
 const CARD_STALE = "card-stale";
+/** The ids an argument of a card names, from its value as text: a list, or one as it is. */
+const idsOf = (value: string): string[] => {
+  let ids: unknown = value;
+  try {
+    ids = JSON.parse(value);
+  } catch {
+    // One id, as it is.
+  }
+  return (Array.isArray(ids) ? ids : [ids]).map(String);
+};
 /** The devices from the least trusted to the most. */
 const TRUSTS: readonly Origin["trust"][] = ["ambient", "shared", "personal"];
 
@@ -1928,7 +1939,11 @@ export class Agent {
           if (!call || hash === null) return false;
           const ro = readStore(this.o.store);
           const origins = originsFor(call.tool, call.args, ro);
-          if (confirmHash(call.tool, call.args, origins) !== hash || !asShown(st, origins, ro))
+          if (
+            confirmHash(call.tool, call.args, origins) !== hash ||
+            !asShown(st, origins, ro) ||
+            !this.sameCard(st, this.cardOf(st, call.tool, call.args))
+          )
             return false;
           taken.add(k);
           lines.set(k, {
@@ -2102,11 +2117,7 @@ export class Agent {
             const id = randomUUID();
             const hash = confirmHash(card.tool, card.args, origins);
             const seen = versionsNow(origins, ro);
-            const view = this.flowNamed(
-              this.viewOf(card.tool, card.args, st.id, st),
-              card.tool,
-              card.args,
-            );
+            const view = this.cardOf(st, card.tool, card.args);
             this.o.store.journal.addConfirmation({
               id,
               run: st.id,
@@ -2125,7 +2136,7 @@ export class Agent {
               hash,
               seen,
               view: { kind: "confirm", id, view },
-              ...this.cardAgain(st, hash, seen),
+              ...this.cardAgain(st, hash, seen, view),
             };
             lines.set(card.k, {
               run: st.id,
@@ -3535,8 +3546,10 @@ export class Agent {
         const ro = readStore(this.o.store);
         const origins = originsFor(tool, args, ro);
         const hash = confirmHash(tool, args, origins, shown);
-        if (st.granted === hash && asShown(st, origins, ro)) {
+        const view = this.cardOf(st, tool, args);
+        if (st.granted === hash && asShown(st, origins, ro) && this.sameCard(st, view)) {
           st.granted = null;
+          if (st.saidYes?.view) this.seesProposals(tool, args, st.saidYes.view);
           delete st.saidYes;
           this.log(st, step, "call", "confirmed", d.rule, info);
           return this.run(st, tool, args, control);
@@ -3548,7 +3561,6 @@ export class Agent {
         if (st.counters.confirmations > this.limits.maxConfirmations)
           throw new Stop("P5-too-many-confirmations");
         const id = randomUUID();
-        const view = this.flowNamed(this.viewOf(tool, args, st.id, st), tool, args);
         this.o.store.journal.addConfirmation({
           id,
           run: st.id,
@@ -3565,7 +3577,7 @@ export class Agent {
           hash,
           seen,
           view: { kind: "confirm", id, view },
-          ...this.cardAgain(st, hash, seen),
+          ...this.cardAgain(st, hash, seen, view),
         };
         this.log(st, step, "call", "confirm", d.rule, { ...info, confirmation: id });
         return BLOCKED;
@@ -3903,35 +3915,12 @@ export class Agent {
         return [t !== null ? { ...r, detail: t || "—" } : r];
       }
       if (tool.args[r.arg]?.role !== "proposal") return [r];
-      let ids: unknown = r.value;
-      try {
-        ids = JSON.parse(r.value);
-      } catch {
-        // One id, as it is.
-      }
-      const pending = this.o.origin?.pending() ?? [];
-      const types = this.o.store.schema().types;
-      const all: unknown[] = Array.isArray(ids) ? ids : [ids];
-      const words = this.o.origin?.wordsOf?.(all.map(String));
-      return all.map((id, i) => {
-        const p = pending.find((x) => x.id === id);
-        const def = p?.type ? types[p.type] : undefined;
-        if (!p) return { ...r, arg: `${r.arg}.${i}`, value: String(id), marks: [] };
-        const word = words?.get(p.id) ?? null;
-        this.wordsSeen.set(p.id, word);
-        return {
-          arg: `${r.arg}.${i}`,
-          role: r.role,
-          value: p.title,
-          integrity: "external",
-          sources: ["model"],
-          marks: marksOf(p.title),
-          ...(def && trusted(def.label) ? { name: def.name } : {}),
-          // Its day and time, as its card in the Bandeja says them: the app words the day.
-          ...(p.day ? { when: { day: p.day, ...(p.start ? { start: p.start } : {}) } } : {}),
-          ...(p.asks ? { asks: p.asks } : {}),
-          ...(word ? { word } : {}),
-        };
+      const ids = idsOf(r.value);
+      const painted = this.proposalRows(ids);
+      return ids.map((id, i) => {
+        const p = painted.get(id);
+        const arg = `${r.arg}.${i}`;
+        return p ? { arg, role: r.role, ...p } : { ...r, arg, value: id, marks: [] };
       });
     });
     // What an automation asks for and the plan gave no value: said too, as he says yes to all of it (AU-142).
@@ -3943,22 +3932,59 @@ export class Agent {
     return { ...view, rows: [...rows, ...left] };
   }
 
+  /** The row of a card each of these proposals that still waits has now. */
+  private proposalRows(ids: readonly string[]): Map<string, Omit<ConfirmRow, "arg" | "role">> {
+    const pending = this.o.origin?.pending() ?? [];
+    const types = this.o.store.schema().types;
+    const words = this.o.origin?.wordsOf?.(ids);
+    const out = new Map<string, Omit<ConfirmRow, "arg" | "role">>();
+    for (const p of pending) {
+      if (!ids.includes(p.id)) continue;
+      const def = p.type ? types[p.type] : undefined;
+      const word = words?.get(p.id);
+      out.set(p.id, {
+        value: p.title,
+        integrity: "external",
+        sources: ["model"],
+        marks: marksOf(p.title),
+        ...(def && trusted(def.label) ? { name: def.name } : {}),
+        // Its day and time, as its card in the Bandeja says them: the app words the day.
+        ...(p.day ? { when: { day: p.day, ...(p.start ? { start: p.start } : {}) } } : {}),
+        ...(p.asks ? { asks: p.asks } : {}),
+        ...(word ? { word } : {}),
+      });
+    }
+    return out;
+  }
+
   /**
-   * The word each proposal's card had when a card of a turn last asked his yes to it: accepting checks it again, as the
-   * Bandeja's own button does (task 258).
+   * What the card he said «Sí» to said of each proposal it names, by its id: accepting one checks it again (its title, its
+   * day, its word), as the Bandeja's own button does (task 258). From the card itself, which a restart keeps (A-61).
    */
-  private readonly wordsSeen = new Map<string, ProposalWord | null>();
+  private readonly proposalsSeen = new Map<string, string>();
+  private seesProposals(tool: ToolDef, args: Readonly<Record<string, Val>>, card: ConfirmView) {
+    for (const [name, v] of Object.entries(args)) {
+      if (tool.args[name]?.role !== "proposal") continue;
+      const value = plain(v);
+      idsOf(typeof value === "string" ? value : JSON.stringify(value)).forEach((id, i) => {
+        const row = card.rows.find((x) => x.arg === `${name}.${i}`);
+        if (!row) return;
+        const { arg: _a, role: _r, ...said } = row;
+        this.proposalsSeen.set(id, JSON.stringify(said));
+      });
+    }
+  }
 
   /** The owner's touch on the Bandeja (`inbox.accept`, `inbox.reject`): the same as its buttons, on his device. */
   private inboxDecider(): InboxDecider {
     const code = codeLabel("inbox");
     return {
       accept: async (id) => {
-        const seen = this.wordsSeen.get(id) ?? null;
         const waits = this.o.store.journal.proposal(id)?.status === "pending";
-        if (waits && (this.o.origin?.wordsOf?.([id]).get(id) ?? null) !== seen)
+        const now = JSON.stringify(this.proposalRows([id]).get(id));
+        if (waits && now !== this.proposalsSeen.get(id))
           return leaf({ proposal: id, run: null, error: "changed" satisfies Undecided }, code);
-        this.wordsSeen.delete(id);
+        this.proposalsSeen.delete(id);
         const r = await this.acceptProposal(id, "personal");
         // It asks for one more yes (a deletion), and this turn cannot show a second card for it: it waits again in the
         // Bandeja, where its own «Aceptar» asks it, instead of being lost as accepted.
@@ -4961,12 +4987,33 @@ export class Agent {
       throw new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`);
   }
 
+  /** The card of a call as he would see it now. */
+  private cardOf(st: RunState, tool: ToolDef, args: Readonly<Record<string, Val>>): ConfirmView {
+    return this.flowNamed(this.viewOf(tool, args, st.id, st), tool, args);
+  }
+
+  /**
+   * Whether the card he said «Sí» to would say the same now: what it names and no version tells (a page's title, an
+   * option's name) is compared as he read it. A proposal of the Bandeja is checked as it is accepted (`inboxDecider`).
+   */
+  private sameCard(st: RunState, now: ConfirmView): boolean {
+    const said = (v: ConfirmView | null | undefined) =>
+      JSON.stringify(v && { ...v, rows: v.rows.filter((r) => r.role !== "proposal") });
+    return said(st.saidYes?.view) === said(now);
+  }
+
   /** Why a card made now asks again what he had said «Sí» to, once; nothing for a card that is the first. */
-  private cardAgain(st: RunState, hash: string, seen: string): { again?: CardAgain } {
+  private cardAgain(
+    st: RunState,
+    hash: string,
+    seen: string,
+    view: ConfirmView,
+  ): { again?: CardAgain } {
     const said = st.saidYes;
+    const painted = this.sameCard(st, view);
     delete st.saidYes;
     if (!said) return {};
-    const same = said.expired && said.hash === hash && said.seen === seen;
+    const same = said.expired && said.hash === hash && said.seen === seen && painted;
     return { again: same ? "card-expired" : "changed" };
   }
 
@@ -4977,11 +5024,24 @@ export class Agent {
    */
   private keep(st: RunState): void {
     st.expiresAt = this.now() + REQUEST_DAYS * DAY_MS;
+    st.kept = true;
     try {
       this.o.store.journal.saveRunState(st.id, saveState(st), this.now());
     } catch (e) {
+      st.kept = false;
       this.o.log?.(`turn ${st.id} waits only in memory (${(e as Error).name})`);
     }
+  }
+
+  /**
+   * Takes the turn to go on with it: from here nothing waits, in this server or in another over the same store, and only
+   * one of them ever does. Whether it was still there.
+   */
+  private take(st: RunState): boolean {
+    const had = this.o.store.journal.dropRunState(st.id);
+    if (had || !st.kept) return true;
+    this.runs.delete(st.id);
+    return false;
   }
 
   private waiting(st: RunState): TurnResult {
@@ -5119,13 +5179,21 @@ export class Agent {
 
   /**
    * A turn of the conversation that waits for the owner: the one in memory, or the one a server before this one kept
-   * (`keep`), which from here is this one's, so two answers at once find the same.
+   * (`keep`), which from here is this one's, so two answers at once find the same. What is kept is what counts: one in
+   * memory that another server over this store took, ended or asked again since is not this one's any more.
    */
   private waitingTurn(run: string): RunState | undefined {
-    const here = this.runs.get(run) ?? this.active.get(run);
-    if (here) return here;
+    const works = this.active.get(run);
+    if (works) return works;
+    const here = this.runs.get(run);
+    if (here && !here.kept) return here;
     const st = loadState(this.o.store.journal.runState(run));
+    if (here && st?.pending?.id === here.pending?.id) return here;
+    this.runs.delete(run);
     if (!st?.pending || st.id !== run || st.origin.kind === "background") return undefined;
+    // Taken back by a server that did not know it was kept (going back a release, and forward again): it is over.
+    if (st.conversation && turnOfRun(this.o.store, st.conversation, run)?.corrected)
+      return undefined;
     // A rehearsal is checked again on the engine the turn runs on (`recheck`).
     if (st.onNew?.by === "steps" && this.o.turnEngine) st.engine = this.o.turnEngine;
     this.runs.set(run, st);
@@ -5322,6 +5390,7 @@ export class Agent {
     if (free && background) return notHere();
     if ("words" in a) {
       if (control === "yesno" || control === "rehearsal") return notHere();
+      if (!background && !this.take(st)) return this.notWaiting(run, ask, "nothing-pending");
       // «Otra…»: the question as text with its options, for the planner of the next turn to read his words by.
       if (prompt)
         this.reply(st, "asked", {
@@ -5388,6 +5457,8 @@ export class Agent {
       v = leaf(a.save, his);
     }
     if (!v) return wrong();
+    // Taken: from here a server started again has nothing to answer (`keep`).
+    if (!background && !this.take(st)) return this.notWaiting(run, ask, "nothing-pending");
     if (prompt && !background)
       this.reply(st, "asked", { prompt, answer: v, control: leaf(control, codeLabel("ask")) });
     st.pending = null;
@@ -5400,8 +5471,6 @@ export class Agent {
     // A turn on the new engine goes on there, with his answer as the engine takes it (AU-203): its value, and the
     // label of the hand that gave it (the engine keeps an option's own and «Sí o no»'s).
     st.answers.set(step.id, v);
-    // Taken: from here a server started again has nothing to answer (`keep`).
-    if (!background) this.o.store.journal.dropRunState(st.id);
     const { onNew } = st;
     if (onNew) {
       delete st.onNew;
@@ -5595,6 +5664,7 @@ export class Agent {
     if (off) return this.finish(st, "stopped", off);
     const hash = st.pending?.hash as string;
     const seen = st.pending?.seen ?? "";
+    const view = st.pending?.view?.kind === "confirm" ? st.pending.view.view : null;
     const { journal } = this.o.store;
     const yes = journal.useConfirmation(confirmation, hash, this.now());
     if (!yes) {
@@ -5602,7 +5672,9 @@ export class Agent {
       if (card?.run !== run || card.hash !== hash || card.used !== null)
         return this.finish(st, "stopped", "confirmation-invalid");
     }
-    const result = this.goOnConfirmed(st, { hash, seen, expired: !yes }, live);
+    // Taken: from here a server started again has nothing to say «Sí» to (`keep`).
+    if (!this.take(st)) return this.notWaiting(run, confirmation, "nothing-pending");
+    const result = this.goOnConfirmed(st, { hash, seen, view, expired: !yes }, live);
     for (const [id, c] of this.confirmed)
       if (c.ended !== null && this.now() - c.ended > this.limits.confirmTtlMs)
         this.confirmed.delete(id);
@@ -5624,15 +5696,13 @@ export class Agent {
   private goOnConfirmed(
     st: RunState,
     /** `expired`: its minutes passed, nothing is let through, and the card made again is not one more against P5. */
-    said: { hash: string; seen: string; expired: boolean },
+    said: { hash: string; seen: string; view: ConfirmView | null; expired: boolean },
     live?: (e: LiveEvent) => void,
   ): Promise<TurnResult> {
     st.granted = said.expired ? null : said.hash;
     st.saidYes = said;
     if (said.expired) st.counters.confirmations--;
     st.pending = null;
-    // Taken: from here a server started again has nothing to say «Sí» to (`keep`).
-    this.o.store.journal.dropRunState(st.id);
     if (live) st.live = live;
     // A turn on the new engine goes on there: its step runs again and its gate lets through what he confirmed.
     const { onNew } = st;
