@@ -103,7 +103,7 @@ const MOVES = { d1: "files", d2: "history" } as const;
  * Step 1 of §6.1 and §6.2: with free disk for twice the store, a whole copy of it as the daily ones (`backupTo`: sealed
  * with the account's key, its files on disk sealed beside it and listed in `<copy>.files`, DT-04), under a name the daily
  * rotation does not touch (`user-<id>-before-<move>-<day>.db.sealed`), opened again and counted the same as the store.
- * Gives its path, or null when the disk is short.
+ * Gives its path, or null when the disk is short or another copy is being made.
  */
 export function copyBefore(
   o: FileMoves,
@@ -112,6 +112,13 @@ export function copyBefore(
   move: keyof typeof MOVES = "d1",
 ): string | null {
   const what = MOVES[move];
+  // The day's copy is made by another thread (DT-36), through the same temporary files: one at a time.
+  if (o.store(account).files.held()) {
+    o.log(
+      `${what} ${account}: not moved yet: a copy or an export is being made; tried again later`,
+    );
+    return null;
+  }
   const db = join(o.usersDir, `${account}.db`);
   const wal = `${db}-wal`;
   const size = statSync(db).size + (existsSync(wal) ? statSync(wal).size : 0);
@@ -404,7 +411,8 @@ export function startFileMoves(o: FileMoves): () => void {
         seen.add(a);
         if (phase !== "disk" || stopped) continue;
         const t = now();
-        if ((swept.get(a) ?? 0) > t - DAY) continue;
+        // A copy or an export being read keeps the files it still has to read: swept the next hour.
+        if ((swept.get(a) ?? 0) > t - DAY || o.store(a).files.held()) continue;
         swept.set(a, t);
         const s = o.store(a).files.sweep(t);
         if (s.uncited || s.removed || s.orphans)

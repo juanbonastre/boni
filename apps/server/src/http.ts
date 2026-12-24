@@ -10,7 +10,6 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { exportChunks, releaseSent } from "@boni/export";
 import { setLanguage } from "@boni/store";
 import { automationRowTarget, dataRowTarget, flowRowTarget } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
@@ -115,7 +114,9 @@ import {
   seedTemplates,
   updatePage,
 } from "./pages.ts";
-import { noteRequest } from "./perf.ts";
+import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
+import { rowsRead } from "./reads.ts";
+import { ReadThreads } from "./readThreads.ts";
 import { foundRows, relatedTo, titledRows } from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
 import {
@@ -127,6 +128,7 @@ import {
   SAFE,
   send,
   sendFileChunks,
+  sendWritten,
   TooLarge,
   tokenOf,
 } from "./reply.ts";
@@ -227,6 +229,11 @@ export interface ServerOptions {
   update?: ServerUpdate;
   /** The server's own measures (measuring.ts); without it, over `agent`'s stores and with nothing kept of slowness. */
   measures?: ServerMeasures;
+  /**
+   * The threads that read for long beside the server (readThreads.ts, DT-36). Without it an export and the log's check
+   * still have theirs, and whole collections are read here: a thread kept for them is worth it only in a server that stays.
+   */
+  reads?: ReadThreads;
 }
 
 export interface App {
@@ -368,6 +375,14 @@ export function makeApp(opts: ServerOptions): App {
     } finally {
       waited.set(res, (waited.get(res) ?? 0) + performance.now() - t0);
     }
+  };
+  const reads = opts.reads ?? (opts.agent?.hasData ? new ReadThreads(opts.agent) : undefined);
+  /** The answers another thread worked on: long or not, they held nobody (`noteBeside`). */
+  const beside = new WeakSet<ServerResponse>();
+  const besideOf = async <T>(res: ServerResponse, read: () => Promise<T | null> | undefined) => {
+    const got = (await read()) ?? null;
+    if (got !== null) beside.add(res);
+    return got;
   };
   const external = new ExternalItems(opts.feeds, tz);
   if (opts.agent) {
@@ -848,6 +863,16 @@ export function makeApp(opts: ServerOptions): App {
           slow: () => measures.slow(),
           copies: () => measures.copies(s.user.id),
         },
+        (tool, args, at) =>
+          besideOf(res, () =>
+            opts.reads?.ask(s.user.id, {
+              read: "mcp",
+              tool,
+              args,
+              now: at,
+              tz: (opts.agent as AgentHost).tz,
+            }),
+          ),
       );
       if (out === null) {
         res.writeHead(202, { ...CORS, ...SAFE });
@@ -1089,15 +1114,13 @@ export function makeApp(opts: ServerOptions): App {
           const after = url.searchParams.get("after");
           if (isSystemCollection(type))
             return send(res, 200, { ...listRows(store, type, sys(), after), columns: {} });
-          const out = listRows(store, type, undefined, after);
-          const ids = out.rows.map((r) => r.id);
+          // Read by another thread while the server answers the rest (DT-36); here when that one is not there.
+          const read = await besideOf(res, () =>
+            opts.reads?.ask(s.user.id, { read: "rows", type, after }),
+          );
+          const { ids, body } = read ? { ids: read.ids, body: null } : rowsRead(store, type, after);
           recordUserRead(store, s.device, "data.rows", type, ids, false, now());
-          return send(res, 200, {
-            ...out,
-            columns: systemColumns(store, ids),
-            // Where «GET /api/data/changes» goes on from.
-            version: store.version(),
-          });
+          return read ? sendWritten(res, 200, read.json) : send(res, 200, body);
         }
         // What changed since in the collections a screen shows (task 211): asked every few seconds while it is open.
         if (route === "GET /api/data/changes") {
@@ -1209,7 +1232,10 @@ export function makeApp(opts: ServerOptions): App {
               : auditRowWas(store, params.id ?? "", Number(was));
           return a ? send(res, 200, a) : send(res, 404, { error: "not-found" });
         }
-        if (route === "GET /api/data/audit/verify") return send(res, 200, store.audit.verify());
+        if (route === "GET /api/data/audit/verify") {
+          beside.add(res);
+          return send(res, 200, await (reads as ReadThreads).verify(s.user.id));
+        }
         if (route === "GET /api/data/audit/storage")
           return send(res, 200, await auditStorage(store));
         if (route === "GET /api/data/audit/settings") return send(res, 200, auditSettings(store));
@@ -1608,35 +1634,25 @@ export function makeApp(opts: ServerOptions): App {
       if (!s) return send(res, 401, { error: "unauthorized" });
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
-      // Sent as it is made, an entry at a time and at the client's pace (the attachments alone are more than
-      // the container's memory: never the whole zip at once).
-      const chunks = exportChunks(opts.agent.store(s.user.id), {
-        views: { charts: v1store.charts(s.user.id), shortcuts: v1store.shortcuts(s.user.id) },
-        log: url.searchParams.get("log") === "1",
-      });
-      res.writeHead(200, {
-        ...CORS,
-        ...SAFE,
-        "content-type": "application/zip",
-        "content-disposition": `attachment; filename="boni-${dayToIso(todayIn(opts.tz ?? "Europe/Madrid"))}.zip"`,
-        "cache-control": "no-store",
-      });
-      const release = releaseSent();
-      for (const c of chunks) {
-        if (res.destroyed) return;
-        release(c.length);
-        if (!res.write(c))
-          await new Promise<void>((ok) => {
-            const done = () => {
-              res.off("drain", done);
-              res.off("close", done);
-              ok();
-            };
-            res.on("drain", done);
-            res.on("close", done);
-          });
-      }
-      return void res.end();
+      // Made by another thread, which reads the whole store (DT-36), and sent as it is made at the client's pace (the
+      // attachments alone are more than the container's memory: never the whole zip at once).
+      beside.add(res);
+      return (reads as ReadThreads).sendExport(
+        s.user.id,
+        {
+          views: { charts: v1store.charts(s.user.id), shortcuts: v1store.shortcuts(s.user.id) },
+          log: url.searchParams.get("log") === "1",
+        },
+        res,
+        () =>
+          res.writeHead(200, {
+            ...CORS,
+            ...SAFE,
+            "content-type": "application/zip",
+            "content-disposition": `attachment; filename="boni-${dayToIso(todayIn(opts.tz ?? "Europe/Madrid"))}.zip"`,
+            "cache-control": "no-store",
+          }),
+      );
     }
     if (route === "POST /api/login") {
       const b = await bodyOf(req);
@@ -1988,6 +2004,7 @@ export function makeApp(opts: ServerOptions): App {
       for (const c of storeCalendars.values()) c.close();
       storeCalendars.clear();
       void measures?.close();
+      void reads?.close();
     },
     handler: (listener) => (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -1997,7 +2014,10 @@ export function makeApp(opts: ServerOptions): App {
         res.on("finish", () => {
           // A path that is no route may be anyone's words: it is not counted, as its name would be kept and told.
           const route = knownRoute(req.method, url.pathname, routes);
-          if (route) noteRequest(route, performance.now() - t0 - (waited.get(res) ?? 0));
+          if (!route) return;
+          const ms = performance.now() - t0 - (waited.get(res) ?? 0);
+          if (beside.has(res)) noteBeside(route, ms, SLOW_REQUEST_MS);
+          else noteRequest(route, ms);
         });
       }
       const handle =
