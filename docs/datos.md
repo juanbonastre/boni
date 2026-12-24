@@ -742,7 +742,7 @@ pregunta falla, el servidor sigue y la siguiente arranca otro.
 **Lo derivado** (`segments.ts`, `derived.ts`). De los puntos salen estancias (a menos de 150 m durante diez minutos o más) y
 trayectos entre ellas, en `users/<id>/derived.db`. No entra en la copia; `restore` lo quita y el servidor lo rehace. Si no se
 sabe nada durante doce horas, la estancia acaba ahí y ningún trayecto cruza el hueco. Si se borran los puntos de un tramo,
-sus estancias se van con él.
+sus estancias se van con él, y el nombre de un sitio, cuando no queda allí ninguna.
 
 **Quién lo lee.** Cada serie tiene lo que ven los modelos, como una colección, y cada asistente su nivel en ella (DT-20). La
 herramienta `timeline` del MCP contesta por interfaz: lo que hay entre dos días, de los calendarios, de las colecciones con
@@ -763,7 +763,7 @@ sitio o se convierte en un evento.
   A un asistente solo se le puede quitar.
 - **Se guarda todo** (decisión 6) hasta que él elija menos meses. Elegir menos borra los puntos de los meses que sobran y deja
   sus estancias y trayectos; no se deshace, así que se pregunta dos veces.
-- **Se enciende solo desde el móvil que recoge** y se apaga desde cualquier sitio. Recoge uno: encenderlo en otro móvil para el
+- **Se enciende solo desde el móvil que recoge** y se apaga desde cualquier sitio (sus ajustes, en el servidor, no encienden: contestan un no). Recoge uno: encenderlo en otro móvil para el
   primero.
 - **Las estancias no son eventos.** No se arrastran, no avisan, no se buscan ni ocupan sitio: la franja se oculta en cada
   dispositivo, y ninguno la guarda en disco. La semana del móvil (una lista) y el mes no la llevan.
@@ -791,8 +791,9 @@ minutos, para salir de ella. Parquet por mes y no por día, porque muchos ficher
   filas no se quitan hasta que el Parquet está entero. Privacidad dice «Ahora no se ha podido leer lo guardado». Una fila que
   el servidor no acepta se descarta sola, sin parar a las demás. Un mes que falla no para a los otros, y mientras se exporta
   la cuenta no se cierra ninguno.
-- **Reloj**: con el del servidor atrasado, los puntos del móvil esperan en él (503) y no se pierden; los que el móvil apuntó
-  con el suyo adelantado se quitan. La retención sigue al reloj como la papelera, un día por mirada como mucho.
+- **Reloj**: con el del servidor atrasado, los puntos del móvil que aún no han llegado para él esperan en el móvil (425), sin
+  parar a los de antes; se quitan solo si también el reloj del móvil dice que están por venir. Un móvil cuyo reloj vuelve a su
+  primer día no pierde lo que esperaba, y no apunta nada con esa fecha. La retención sigue al reloj como la papelera, un día por mirada como mucho.
 - **Conflicto**: dos móviles no recogen a la vez: al que ya no recoge se le dice y se para. Un tramo borrado sigue borrado
   aunque el móvil reenvíe sus puntos; mientras está en la papelera, los que llegan tarde
   se guardan sin verse, y vuelven si se recupera. La papelera cuenta tiempo visto pasar, como mucho un día por mirada: un reloj adelantado
@@ -802,7 +803,9 @@ minutos, para salir de ella. Parquet por mes y no por día, porque muchos ficher
 - **Móvil**: sin permiso, no se enciende y se ofrece abrir los permisos. Si solo se permite mientras se usa Boni, se recoge
   solo entonces y se dice. Sin red, los puntos esperan en el móvil. Al cerrar sesión, o al apagarlo desde otro sitio, el móvil
   deja de recoger y borra lo que esperaba. Si al volver a entrar el móvil tiene otro nombre, se lo dice al servidor, que lo
-  acepta solo si seguía encendido y era ese móvil.
+  acepta solo si seguía encendido y era ese móvil. Apagado sin red desde el móvil que recoge, para igual, y se dice que
+  falta decírselo al servidor. Con su sesión cerrada desde el servidor no apunta nada hasta que se vuelve a entrar. Si se le
+  quita la ubicación exacta, tampoco. Nada de antes de encenderlo se guarda.
 - **Lo que no se deshace**: un tramo borrado se recupera durante 30 días. Pasados, se rehace el mes sin él; las copias diarias
   hechas antes lo conservan hasta que caducan, y la app lo dice. Poner nombre a un sitio o crear un evento de una estancia no
   llevan «Deshacer»: el nombre se cambia o se vacía donde se puso, y el evento se borra como cualquier otro.

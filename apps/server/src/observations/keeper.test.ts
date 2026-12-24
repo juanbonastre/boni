@@ -258,6 +258,33 @@ describe("a stretch deleted (DT-26)", () => {
   });
 });
 
+describe("the places he named (DT-26, D-95)", () => {
+  it("one whose last stay was deleted for good goes with it, not while it can be taken back; the others stay", async () => {
+    clock = JAN + 2 * DAY;
+    const at = (from: number, lat: number) =>
+      [0, 5, 10, 15, 20, 25, 30].map((m, n) => ({
+        at: JAN + (from * 60 + m) * 60_000,
+        n,
+        values: { lat, lon: -3.7, accuracy: 10 },
+      }));
+    put([...at(8, 40.4), ...at(12, 40.5), ...at(16, 40.4)]);
+    const places = [
+      { id: "a", name: "Casa inventada", lat: 40.4, lon: -3.7 },
+      { id: "b", name: "Consulta inventada", lat: 40.5, lon: -3.7 },
+    ];
+    obs().set("location", { places });
+    const names = () => series().places.map((p) => p.name);
+    const cut = (from: number, to: number) =>
+      obs().cut("location", JAN + from * 3_600_000, JAN + to * 3_600_000, "user:pc").id;
+    const [one, two] = [cut(7, 9), cut(11, 13)];
+    await keeper.purge(1, one, "user:pc");
+    // The other stretch can still be taken back, with its place's name.
+    expect(names()).toEqual(["Casa inventada", "Consulta inventada"]);
+    await keeper.purge(1, two, "user:pc");
+    expect(names()).toEqual(["Casa inventada"]);
+  });
+});
+
 describe("what is kept (DT-26)", () => {
   it("past its months only the stays and trips are left, and it is said", async () => {
     const all = life(JAN, Date.UTC(2026, 3, 1), 8, 10);
@@ -291,10 +318,13 @@ describe("what is kept (DT-26)", () => {
       .actions({ by: "system" })
       .filter((a) => a.tool === "observations.expire");
     expect(kept.map((a) => a.rule)).toEqual(["keep 1 months", "keep 1 months"]);
-    // Deleting reaches what was summed up too.
+    // Deleting reaches what was summed up too, and what is asked first says that there is something there.
+    const of = (from: number, to: number) => keeper.count(1, series(), from, to);
+    expect(await of(JAN + DAY, JAN + 3 * DAY)).toBeGreaterThan(0);
     const c = obs().cut("location", JAN + DAY, JAN + 3 * DAY, "user:pc");
     const inside = (s: Segment[]) => s.filter((x) => x.from < c.to && x.to > c.from);
     expect(inside(await segments())).toEqual([]);
+    expect(await of(c.from, c.to)).toBe(0);
     await keeper.purge(1, c.id, "user:pc");
     const [m] = obs().months("location");
     expect(inside(readSummary(store, m as never))).toEqual([]);

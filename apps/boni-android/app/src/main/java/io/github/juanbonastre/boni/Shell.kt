@@ -135,6 +135,8 @@ class Shell private constructor(context: Context) {
         sessionEnded = false
         recorder.sessionChanged()
         recorder.claim()
+        // Its session was closed from elsewhere, and is open again.
+        recorder.listen()
         live.start()
         QueueWorker.warm(app)
         emitSettings()
@@ -145,9 +147,13 @@ class Shell private constructor(context: Context) {
     private fun fail(code: String) = JSONObject().put("ok", false).put("code", code)
 
     fun logout(): JSONObject {
+        // It stops recording before anything else: what follows waits for the network, or the app may be closed meanwhile.
+        val recorder = Recorder.get(app)
+        val recorded = recorder.on
+        recorder.forget()
         target()?.let { (server, token) ->
-            // It stops recording: the server says so from now on, in Privacidad too.
-            if (Recorder.get(app).on) tell("PUT", RecorderLogic.SERIES_PATH, JSONObject().put("on", false).toString())
+            // The server says so from now on, in Privacidad too.
+            if (recorded) tell("PUT", RecorderLogic.SERIES_PATH, JSONObject().put("on", false).toString())
             try {
                 Http.send("POST", "$server/api/v1/logout", token, "{}", 10_000)
             } catch (e: IOException) {
@@ -156,7 +162,6 @@ class Shell private constructor(context: Context) {
         }
         tokens.write(null)
         prefs.edit().putString("user", "").apply()
-        Recorder.get(app).sessionChanged()
         live.stop()
         emitSettings()
         return clientSettings()

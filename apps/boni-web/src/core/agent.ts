@@ -5409,7 +5409,7 @@ export class AgentApi {
   recordHere = (series: string) => this.oneSeries("POST", "", { series });
   setSeries = (
     id: string,
-    patch: { on?: boolean; ai?: "visible" | "restricted"; keepMonths?: number | null },
+    patch: { on?: false; ai?: "visible" | "restricted"; keepMonths?: number | null },
   ) => this.oneSeries("PUT", `/${encodeURIComponent(id)}`, patch);
   async recordedIn(id: string, from: number, to: number): Promise<number> {
     const path = `/${encodeURIComponent(id)}/count?from=${from}&to=${to}`;

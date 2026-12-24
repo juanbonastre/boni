@@ -16,17 +16,17 @@ class RecorderLogicTest {
 
     @Test
     fun keepsOneEveryFewMinutesAndNoneThatIsNoPlace() {
-        assertTrue(RecorderLogic.keeps(0, fix(now), now))
-        assertFalse(RecorderLogic.keeps(now - minute, fix(now), now))
-        assertTrue(RecorderLogic.keeps(now - 5 * minute, fix(now), now))
+        assertTrue(RecorderLogic.keeps(0, fix(now), now, 0))
+        assertFalse(RecorderLogic.keeps(now - minute, fix(now), now, 0))
+        assertTrue(RecorderLogic.keeps(now - 5 * minute, fix(now), now, 0))
         // Older than the last one: already told, or late.
-        assertFalse(RecorderLogic.keeps(now, fix(now - 10 * minute), now))
-        assertFalse(RecorderLogic.keeps(0, fix(now, 0.0, 0.0), now))
-        assertFalse(RecorderLogic.keeps(0, fix(now, Double.NaN), now))
-        assertFalse(RecorderLogic.keeps(0, fix(now, 91.0), now))
-        assertFalse(RecorderLogic.keeps(0, fix(now + 60 * minute), now))
+        assertFalse(RecorderLogic.keeps(now, fix(now - 10 * minute), now, 0))
+        assertFalse(RecorderLogic.keeps(0, fix(now, 0.0, 0.0), now, 0))
+        assertFalse(RecorderLogic.keeps(0, fix(now, Double.NaN), now, 0))
+        assertFalse(RecorderLogic.keeps(0, fix(now, 91.0), now, 0))
+        assertFalse(RecorderLogic.keeps(0, fix(now + 60 * minute), now, 0))
         // The clock was ahead and is right again: it goes on.
-        assertTrue(RecorderLogic.keeps(now + 600 * minute, fix(now), now))
+        assertTrue(RecorderLogic.keeps(now + 600 * minute, fix(now), now, 0))
     }
 
     @Test
@@ -76,7 +76,8 @@ class RecorderLogicTest {
         val one = rows(1)
         assertEquals(RecorderLogic.Next.OFF, RecorderLogic.send(one) { 409 }.end)
         assertEquals(RecorderLogic.Next.UNKNOWN, RecorderLogic.send(one) { 404 }.end)
-        for (s in listOf(401, 403, 429, 500, 502, 503, null)) {
+        assertEquals(RecorderLogic.Sent(one, RecorderLogic.Next.CLOSED), RecorderLogic.send(one) { 401 })
+        for (s in listOf(403, 429, 500, 502, 503, null)) {
             assertEquals(RecorderLogic.Sent(one, RecorderLogic.Next.LATER), RecorderLogic.send(one) { s })
         }
         // It never asks for ever in one turn.
@@ -89,10 +90,51 @@ class RecorderLogicTest {
     }
 
     @Test
-    fun aRowOfAnInstantToComeNeverHoldsTheRest() {
+    fun keepsNothingOfBeforeItWasTurnedOn() {
+        // The last place the phone knew, or a clock that went back to its first day.
+        assertFalse(RecorderLogic.keeps(0, fix(now - 1), now, since = now))
+        assertFalse(RecorderLogic.keeps(0, fix(minute), 2 * minute, since = now))
+        assertTrue(RecorderLogic.keeps(0, fix(now), now, since = now))
+        // Turned on with the clock ahead, and right since.
+        assertTrue(RecorderLogic.keeps(0, fix(now), now, since = now + 600 * minute))
+    }
+
+    @Test
+    fun recordsOnlyTurnedOnAllowedAndWithItsSessionOpen() {
+        assertTrue(RecorderLogic.records(on = true, allowed = "always", closed = false))
+        assertTrue(RecorderLogic.records(on = true, allowed = "in-use", closed = false))
+        assertFalse(RecorderLogic.records(on = false, allowed = "always", closed = false))
+        // About where it is, which the system still hands over, is not kept.
+        assertFalse(RecorderLogic.records(on = true, allowed = "no", closed = false))
+        assertFalse(RecorderLogic.records(on = true, allowed = "always", closed = true))
+    }
+
+    @Test
+    fun whatIsStillToComeForTheServerHoldsNothingOfBefore() {
+        // The server's clock is behind, or the phone's ahead: it takes the first 700 and none of the others.
+        val list = rows(1500)
+        val taken = mutableListOf<String>()
+        var gone = 0
+        val r = RecorderLogic.send(list, gone = { gone += it }) { some ->
+            if (some.all { it in list.take(700) }) { taken += some; 200 } else 425
+        }
+        assertEquals(RecorderLogic.Sent(list.drop(700), RecorderLogic.Next.EARLY), r)
+        assertEquals(list.take(700), taken)
+        assertEquals(700, gone)
+    }
+
+    @Test
+    fun aClockThatWentBackLosesNothingAndOneThatWasAheadLeavesNothing() {
+        // The battery died and the phone thinks it is its first day: all that waits looks still to come, and is sent.
+        assertEquals(rows(3), RecorderLogic.waiting(rows(3)))
+        assertEquals(emptyList<String>(), RecorderLogic.wrong(emptyList(), minute))
+        // The clock was ahead and is right again: those go last, and with the server of the same mind they go for good.
         val ahead = RecorderLogic.line(fix(now + 600 * minute))
-        assertEquals(rows(1), RecorderLogic.sendable(listOf(ahead) + rows(1), now + minute))
-        assertEquals(rows(20_000), RecorderLogic.sendable(rows(20_000), now + 20_000 * minute))
+        assertEquals(rows(2) + ahead, RecorderLogic.waiting(listOf(ahead) + rows(2)))
+        assertEquals(listOf(ahead), RecorderLogic.wrong(listOf(ahead), now))
+        // The server's is the one behind: they wait.
+        assertEquals(emptyList<String>(), RecorderLogic.wrong(rows(2), now + 5 * minute))
+        assertEquals(rows(20_001).drop(1), RecorderLogic.waiting(rows(20_001)))
     }
 
     @Test

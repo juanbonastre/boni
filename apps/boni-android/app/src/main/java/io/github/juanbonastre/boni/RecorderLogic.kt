@@ -22,6 +22,9 @@ object RecorderLogic {
     /** Closer than this to the last one kept, a fix says nothing new. */
     private const val LEAST_MS = 2 * 60_000L
 
+    /** 2025: Boni recorded nothing before, so a fix of before is of a phone whose clock went back to its first day. */
+    private const val FIRST_MS = 1_735_689_600_000L
+
     /** With none kept for this long, the job asks for one itself. */
     const val STALE_MS = 10 * 60_000L
 
@@ -34,11 +37,22 @@ object RecorderLogic {
 
     data class Fix(val at: Long, val lat: Double, val lon: Double, val accuracy: Float?)
 
-    /** Whether `fix` is kept after one of `last` (0: none yet). One of before it, or a clock put back, is not. */
-    fun keeps(last: Long, fix: Fix, now: Long): Boolean =
+    /**
+     * Whether anything is recorded: turned on, with the phone letting Boni know exactly where it is (the system goes on
+     * handing over about where it is after he takes the exact place away), and with its session open.
+     */
+    fun records(on: Boolean, allowed: String, closed: Boolean): Boolean = on && allowed != "no" && !closed
+
+    /**
+     * Whether `fix` is kept after one of `last` (0: none yet). One of before it is not, nor one of before it was turned on
+     * at `since`: the phone may hand over the last place it knew.
+     */
+    fun keeps(last: Long, fix: Fix, now: Long, since: Long): Boolean =
         fix.lat in -90.0..90.0 && fix.lon in -180.0..180.0 &&
             (fix.lat != 0.0 || fix.lon != 0.0) &&
-            fix.at <= now + LEAST_MS &&
+            fix.at <= now + LEAST_MS && fix.at >= FIRST_MS &&
+            // Turned on with the clock ahead, that instant says nothing.
+            (fix.at >= since || since > now + LEAST_MS) &&
             // A last one ahead of the clock (it was put back since) holds nothing up.
             (fix.at - last >= LEAST_MS || last > now + LEAST_MS)
 
@@ -63,9 +77,16 @@ object RecorderLogic {
     fun body(lines: List<String>): String =
         JSONObject().put("rows", JSONArray(lines.map { JSONObject(it) })).toString()
 
-    /** The rows that can go: one of an instant to come (the phone's clock was ahead) no server takes, and it goes. */
-    fun sendable(lines: List<String>, now: Long): List<String> =
-        lines.filter { JSONObject(it).optLong("at", Long.MAX_VALUE) <= now + LEAST_MS }
+    private fun at(line: String) = JSONObject(line).optLong("at", Long.MAX_VALUE)
+
+    /** The rows to send, by their instant (a clock put right leaves them out of order), without the oldest of too many. */
+    fun waiting(lines: List<String>): List<String> = lines.sortedBy(::at).takeLast(MOST)
+
+    /**
+     * Of the rows the server says are still to come, those this phone's clock says so of too: they were seen with it
+     * ahead, and go. By one of the two alone nothing goes: it may be the one that is wrong.
+     */
+    fun wrong(early: List<String>, now: Long): List<String> = early.filter { at(it) > now + LEAST_MS }
 
     /**
      * The name the server still knows this phone by, to be told of its new one: `waiting` when it was not told of the
@@ -80,18 +101,24 @@ object RecorderLogic {
         SENT,
         /** The server cannot take so many, or one of them: fewer at a time, and one alone that it refuses goes. */
         FEWER,
-        /** Not now (no network, a server on its way, a session to begin again): all of it waits. */
+        /** One of them is of an instant still to come for the server: those of before go, and it waits. */
+        EARLY,
+        /** Not now (no network, a server on its way): all of it waits. */
         LATER,
+        /** Its session was closed from elsewhere: all of it waits for the next login, and nothing more is recorded. */
+        CLOSED,
         /** It does not know the series: it waits, but not for ever (`UNKNOWN_MS`). */
         UNKNOWN,
         /** Turned off from another device, or another phone records now: this one stops and keeps nothing. */
         OFF,
     }
 
-    /** `status` null: the server was not reached. A 503: its clock is behind the phone's, or it is starting. */
+    /** `status` null: the server was not reached. */
     fun next(status: Int?): Next = when (status) {
         200 -> Next.SENT
         400, 413 -> Next.FEWER
+        401 -> Next.CLOSED
+        425 -> Next.EARLY
         404 -> Next.UNKNOWN
         409 -> Next.OFF
         else -> Next.LATER
@@ -122,6 +149,8 @@ object RecorderLogic {
                     left = left.drop(1)
                     gone(1)
                 }
+                // In order, all that is left is of later still.
+                Next.EARLY -> if (some.size > 1) size = some.size / 2 else return Sent(left, next)
                 else -> return Sent(left, next)
             }
         }

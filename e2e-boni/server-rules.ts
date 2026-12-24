@@ -917,7 +917,7 @@ function askedSeries(method: string, p: string, b: Record<string, unknown>): Ans
   if (method === "PUT" && !what) {
     const fits = (k: string, v: unknown) =>
       k === "on"
-        ? typeof v === "boolean"
+        ? v === false
         : k === "ai"
           ? v === "visible" || v === "restricted"
           : k === "keepMonths" && (v === null || typeof v === "number");

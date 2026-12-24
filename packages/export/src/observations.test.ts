@@ -117,6 +117,12 @@ it("an export someone may have changed brings its series as imported, and a dama
   const r = importExport(less, to, { apply: true });
   expect(r.failed.map((f) => f.id)).toEqual(["observaciones/location"]);
   expect(to.observations.series()).toEqual([]);
+  // Its list damaged, the rest of the export comes in all the same, and it is said.
+  const broken = new Map(files).set("observaciones/series.json", Buffer.from("[{"));
+  expect(importExport(broken, to, { apply: true }).failed).toEqual([
+    { id: "observaciones", error: "damaged" },
+  ]);
+  expect(to.observations.series()).toEqual([]);
   importExport(files, to, { apply: true });
   expect(to.observations.one("location")?.integrity).toBe("imported");
 });

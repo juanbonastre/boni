@@ -92,8 +92,9 @@ export function RecordedSection({
   };
   const turn = async (id: string, on: boolean) => {
     if (!on) {
-      if ((await change(() => agentApi.setSeries(id, { on: false }))) && phone?.on)
-        setPhone((await host.recorder?.set(false).catch(() => null)) ?? phone);
+      // The phone that records stops first, also with no network: the server is told next, or it is said that it was not.
+      if (phone?.on) setPhone((await host.recorder?.set(false).catch(() => null)) ?? phone);
+      await change(() => agentApi.setSeries(id, { on: false }));
       return;
     }
     const now = await host.recorder?.set(true).catch(() => null);

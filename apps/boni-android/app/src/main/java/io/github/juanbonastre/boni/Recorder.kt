@@ -34,6 +34,7 @@ class Recorder private constructor(private val app: Context) {
     /** Whose it is: the server and the user it was turned on with. Null: off. */
     private val account: String? get() = prefs.getString("account", null)
     val on: Boolean get() = account != null
+    private val records: Boolean get() = RecorderLogic.records(on, allowed(), prefs.getBoolean("closed", false))
 
     private fun granted(permission: String) = app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -80,7 +81,7 @@ class Recorder private constructor(private val app: Context) {
     fun renamed(before: String, after: String) {
         if (!on) return
         val was = RecorderLogic.claimed(prefs.getString("claim", null), before, after)
-        prefs.edit().apply { if (was == null) remove("claim") else putString("claim", was) }.apply()
+        prefs.edit().remove("closed").apply { if (was == null) remove("claim") else putString("claim", was) }.apply()
     }
 
     /**
@@ -94,11 +95,19 @@ class Recorder private constructor(private val app: Context) {
         if (shell.account() != whose) return false
         val body = JSONObject().put("series", RecorderLogic.SERIES).put("was", was).toString()
         when (RecorderLogic.next(shell.tell("POST", RecorderLogic.CLAIM_PATH, body))) {
-            RecorderLogic.Next.SENT -> prefs.edit().remove("claim").apply()
+            RecorderLogic.Next.SENT -> prefs.edit().remove("claim").remove("closed").apply()
             RecorderLogic.Next.OFF -> forget()
+            RecorderLogic.Next.CLOSED -> return closed()
             else -> return false
         }
         return on
+    }
+
+    /** The server no longer knows its session: nothing more is recorded until the next login. */
+    private fun closed(): Boolean {
+        if (on) prefs.edit().putBoolean("closed", true).apply()
+        listen()
+        return false
     }
 
     private fun manager() = app.getSystemService(LocationManager::class.java)
@@ -121,9 +130,12 @@ class Recorder private constructor(private val app: Context) {
         ).firstOrNull { it in all }
     }
 
-    /** Asks the system for fixes; asked again, it takes the place of what was asked. */
+    /** Asks the system for fixes; asked again, it takes the place of what was asked. With nothing to record, for none. */
     fun listen() {
-        if (!on || allowed() == "no") return
+        if (!records) {
+            if (on) manager()?.removeUpdates(updates())
+            return
+        }
         try {
             val m = manager() ?: return
             val from = provider(m) ?: return
@@ -146,13 +158,14 @@ class Recorder private constructor(private val app: Context) {
     }
 
     private fun add(fixes: List<Location>) {
-        if (!on) return
+        if (!records) return
         val now = System.currentTimeMillis()
+        val since = prefs.getLong("since", 0L)
         var last = prefs.getLong("last", 0L)
         val out = StringBuilder()
         for (l in fixes.sortedBy { it.time }) {
             val fix = RecorderLogic.Fix(l.time, l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null)
-            if (!RecorderLogic.keeps(last, fix, now)) continue
+            if (!RecorderLogic.keeps(last, fix, now, since)) continue
             last = fix.at
             // A line of its own even after one the phone cut as it went off.
             out.append('\n').append(RecorderLogic.line(fix))
@@ -169,12 +182,17 @@ class Recorder private constructor(private val app: Context) {
         synchronized(LOCK) { if (account == whose) write(read().drop(n)) }
     }
 
-    /** What waits, without what cannot go: the oldest of too many, and what is of an instant to come. */
+    /** These rows of `whose` go, wherever they are. */
+    private fun remove(whose: String, rows: List<String>) {
+        if (rows.isEmpty()) return
+        val gone = rows.toSet()
+        synchronized(LOCK) { if (account == whose) write(read().filterNot { it in gone }) }
+    }
+
+    /** What waits, in the order it is sent in. */
     private fun waiting(): List<String> = synchronized(LOCK) {
         val all = read()
-        val good = RecorderLogic.sendable(all, System.currentTimeMillis()).takeLast(RecorderLogic.MOST)
-        if (good.size < all.size) write(good)
-        good
+        RecorderLogic.waiting(all).also { if (it != all) write(it) }
     }
 
     private fun write(left: List<String>) {
@@ -196,7 +214,7 @@ class Recorder private constructor(private val app: Context) {
         sessionChanged()
         if (!on) return
         listen()
-        if (System.currentTimeMillis() - prefs.getLong("last", 0L) > RecorderLogic.STALE_MS) fixNow()
+        if (records && System.currentTimeMillis() - prefs.getLong("last", 0L) > RecorderLogic.STALE_MS) fixNow()
         val whose = account ?: return
         val rows = waiting()
         if (!claim() || rows.isEmpty()) return
@@ -214,7 +232,11 @@ class Recorder private constructor(private val app: Context) {
                 if (since == 0L) prefs.edit().putLong("unknown", now).apply()
                 else if (now - since > RecorderLogic.UNKNOWN_MS) forget()
             }
-            else -> if (sent.left.size < rows.size) prefs.edit().remove("unknown").apply()
+            RecorderLogic.Next.CLOSED -> closed()
+            else -> {
+                if (sent.end == RecorderLogic.Next.EARLY) remove(whose, RecorderLogic.wrong(sent.left, System.currentTimeMillis()))
+                if (sent.left.size < rows.size) prefs.edit().remove("unknown").remove("closed").apply()
+            }
         }
         Log.i(MainActivity.TAG, "recorder: ${rows.size - sent.left.size} sent, ${sent.left.size} wait (${sent.end})")
     }

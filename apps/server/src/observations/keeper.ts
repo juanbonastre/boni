@@ -18,7 +18,15 @@ import {
 } from "@boni/store";
 import type { Analysis } from "./analysis.ts";
 import { Derived, derivedPath, type Source } from "./derived.ts";
-import { joined, type Segment, type Span, within, without } from "./segments.ts";
+import {
+  joined,
+  metresBetween,
+  type Segment,
+  type Span,
+  STAY_METRES,
+  within,
+  without,
+} from "./segments.ts";
 
 const HOUR = 3_600_000;
 const DAY = MS_DAY;
@@ -277,7 +285,7 @@ export class Keeper {
     };
   }
 
-  /** How many rows a series has in `[from, to)`: what deleting it would take. */
+  /** How many rows a series has in `[from, to)`, and stays and trips where only they are left: what deleting it would take. */
   count(account: number, s: Series, from: number, to: number): Promise<number> {
     return this.lane(account, async () => {
       const store = this.o.stores.store(account);
@@ -286,7 +294,10 @@ export class Keeper {
       const cuts = obs.cuts(s.id);
       const not = cuts.map((c) => [c.from, c.to] as const);
       for (const m of obs.months(s.id, from, to)) {
-        if (m.summary) continue;
+        if (m.summary) {
+          n += within(without(readSummary(store, m), cuts), { from, to }).length;
+          continue;
+        }
         // A month that is whole inside says it by itself.
         if (m.first >= from && m.last < to && !cuts.some((c) => c.from <= m.last && c.to > m.first))
           n += m.rows;
@@ -370,9 +381,31 @@ export class Keeper {
       if (again.length) store.files.sweep(this.now());
       for (const s of obs.series())
         if (s.kind && obs.cuts(s.id).some((c) => c.state === "gone"))
-          await each(() => this.refresh(account, s));
+          await each(async () => {
+            await this.refresh(account, s);
+            this.forgetPlaces(account, s.id);
+          });
       if (failed.length) throw failed[0];
     });
+  }
+
+  /**
+   * The name he gave a place, and where it is, go with the last stay there that was deleted for good: nothing shows it any
+   * more, and it would go on saying that he was there. With a stretch still in the trash, whose stays are told by
+   * nobody, it waits.
+   */
+  private forgetPlaces(account: number, series: string): void {
+    const obs = this.o.stores.store(account).observations;
+    const s = obs.one(series);
+    if (!s?.places.length || obs.cuts(series).some((c) => c.state === "trash")) return;
+    const stays = this.worked(account)
+      .segments(series, 0, Number.MAX_SAFE_INTEGER)
+      .flatMap((x) => (x.lat === null || x.lon === null ? [] : [{ lat: x.lat, lon: x.lon }]));
+    // Twice as far as one is called by its name: the middle of a stay moves a little with what comes late.
+    const places = s.places.filter((p) =>
+      stays.some((x) => metresBetween(p, x) <= 2 * STAY_METRES),
+    );
+    if (places.length < s.places.length) obs.set(series, { places });
   }
 
   /** A month's file made of the one it has and of its rows here, without what was deleted for good. */

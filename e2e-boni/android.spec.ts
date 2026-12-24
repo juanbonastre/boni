@@ -923,6 +923,20 @@ test("DT-23: where the phone is, is turned on from the phone, once it lets Boni 
   );
   // It can be turned on again from here.
   await expect(on).toBeEnabled();
+
+  // Turned off with no network, the phone stops all the same: only the server is left to be told, and it is said.
+  await on.tap();
+  await expect(on).toBeChecked();
+  await page.evaluate(() => {
+    (window as unknown as { __offline: boolean }).__offline = true;
+  });
+  await on.tap();
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(on).not.toBeChecked();
+  await expect(settings).toContainText("Este móvil ya no lo recoge");
+  expect((await calls(page)).filter((c) => c.startsWith("setRecorder")).at(-1)).toBe(
+    "setRecorder [false]",
+  );
 });
 
 test("DT-23: another phone's recording is taken over from this one; a phone that stopped by itself says so; allowed only while Boni is open, it says that too", async ({

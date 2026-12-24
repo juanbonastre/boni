@@ -186,10 +186,11 @@ export class Observations {
     return this.view(account, s);
   }
 
+  /** Its settings, from any device of his. It is turned off here too, and never on: that is `open`, where it is recorded. */
   set(account: number, id: string, body: Record<string, unknown>, device: string): SeriesView {
     const was = this.one(account, id);
     const patch: Partial<Pick<Series, "on" | "ai" | "keepMonths">> = {};
-    if (typeof body.on === "boolean") patch.on = body.on;
+    if (body.on === false) patch.on = false;
     if (body.ai === "visible" || body.ai === "restricted") patch.ai = body.ai;
     if (body.keepMonths === null || typeof body.keepMonths === "number")
       patch.keepMonths = body.keepMonths;
@@ -231,7 +232,7 @@ export class Observations {
       return fn();
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
-      const status = { "not-found": 404, locked: 409, undo: 409, "too-big": 413, early: 503 }[
+      const status = { "not-found": 404, locked: 409, undo: 409, "too-big": 413, early: 425 }[
         e.code as string
       ];
       throw new ObsError(status ?? 400, e.code === "locked" ? "off" : e.code);
@@ -285,7 +286,11 @@ export class Observations {
   async segment(account: number, id: string, from: number, to: number): Promise<Told> {
     const s = this.one(account, id);
     const { segments } = await this.keeper.segments(account, s, from, to);
-    const x = segments.find((y) => y.from === from && y.to >= to) ?? segments[0];
+    // What came late may have moved its ends since he saw it: then, the one that takes most of that time.
+    const part = (y: Segment) => Math.min(y.to, to) - Math.max(y.from, from);
+    const x =
+      segments.find((y) => y.from === from && y.to >= to) ??
+      segments.toSorted((a, b) => part(b) - part(a))[0];
     if (!x) throw new ObsError(404, "not-found");
     return this.told(s, x);
   }

@@ -197,6 +197,15 @@ describe("A-56 · the server says its own measures", () => {
       since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       days: [{ work: [{ name: "commit", last: expect.stringMatching(/Z$/) }] }],
     });
+    // Nor that Boni records where he is (D-95): a slow request of it, or its code holding the server, is not said.
+    days.add({
+      work: [{ name: "GET /api/observations/segments", count: 2, max: 4100 }],
+      held: { ms: 900, by: "observations.ts usage ← service.ts view ← http.ts api" },
+    });
+    expect(JSON.stringify((await call("data/server/measures")).body)).toContain("observations");
+    const later = (await ask("server_measures")).content[0]?.text as string;
+    expect(later).toContain("commit");
+    expect(later).not.toContain("observations");
     // Closed while it was being measured, or between two askings within the minute: the levels are read at the end.
     host.store(1).setAiAccess(typeId("nota"), "restricted", "user:portatil");
     try {

@@ -787,10 +787,10 @@ export function limitCases(automation: string): LimitCase[] {
     { keepMonths: 1201 },
     no("invalid"),
   )("a level a series does not have", { ai: "opaque" }, no("bad-request"))(
-    "nothing to change of it",
-    {},
+    "turned on from where it is not recorded",
+    { on: true },
     no("bad-request"),
-  );
+  )("nothing to change of it", {}, no("bad-request"));
   add("POST", "observations/location/cuts")("a stretch of it deleted", { from: 1, to: 2 })(
     "one that ends before it starts",
     { from: 2, to: 1 },

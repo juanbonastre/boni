@@ -103,8 +103,16 @@ export function importObservations(
 ): void {
   const raw = zip.read(`${OBSERVATIONS_FOLDER}/series.json`);
   if (!raw) return;
-  const all: unknown = JSON.parse(raw.toString("utf8"));
-  if (!Array.isArray(all)) return;
+  let all: unknown;
+  try {
+    all = JSON.parse(raw.toString("utf8"));
+  } catch {
+    // The rest of the export comes in all the same.
+  }
+  if (!Array.isArray(all)) {
+    report.failed.push({ id: OBSERVATIONS_FOLDER, error: "damaged" });
+    return;
+  }
   for (const s of all as Exported[]) {
     const key = String(s?.id);
     if (store.observations.one(key)) {

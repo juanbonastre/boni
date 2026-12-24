@@ -198,13 +198,16 @@ describe("what Boni records, over HTTP", () => {
     // This server's clock may be the one that is wrong: the phone keeps it and sends it again.
     expect(
       await ask("POST", "/location/rows", { rows: [{ at: NOW * 2, n: 1, values: { ...HOME } }] }),
-    ).toMatchObject({ status: 503, json: { error: "early" } });
+    ).toMatchObject({ status: 425, json: { error: "early" } });
     await ask("PUT", "/location", { on: false });
     expect(await ask("POST", "/location/rows", { rows: ROWS })).toMatchObject({
       status: 409,
       json: { error: "off" },
     });
-    await ask("PUT", "/location", { on: true });
+    // Only the phone that records it turns it on (D-95): not another device, nor its settings.
+    expect((await ask("PUT", "/location", { on: true }, "viejo")).status).toBe(400);
+    expect((await ask("PUT", "/location", { on: true })).status).toBe(400);
+    expect((await ask("POST", "", { series: "location" })).json).toMatchObject({ on: true });
     // Another phone of his that still recorded is told to stop: two phones would make trips nobody made.
     expect(await ask("POST", "/location/rows", { rows: ROWS }, "viejo")).toMatchObject({
       status: 409,
@@ -359,6 +362,16 @@ describe("what Boni records, over HTTP", () => {
       from: x.from,
       to: x.to,
     });
+    // Late points moved its start since he saw it: it is still the stay, not the trip that ended where it began.
+    const moved = await ask<{ id: string }>("POST", "/location/promote", {
+      from: x.from - 10 * 60_000,
+      to: x.to,
+      title: "Entrenar tarde",
+      calendar: "agenda",
+    });
+    expect(recordOrigin(host.store(1), moved.json.id, { mailAccount: null })?.series).toMatchObject(
+      { from: x.from, to: x.to },
+    );
     for (const bad of [
       { from: x.from, to: x.to, title: " ", calendar: "agenda" },
       { from: x.from, to: x.to, title: "x".repeat(501), calendar: "agenda" },
