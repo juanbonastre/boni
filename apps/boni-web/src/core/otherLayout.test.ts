@@ -17,7 +17,7 @@ it("problem 68 · each place of the computer opens in the phone's layout, and is
       "inbox",
       { kind: "proposal", id: "c1", back: HOME },
     ],
-    [HOME, "home", HOME],
+    [{ kind: "today" }, "home", HOME],
   ];
   for (const [view, tab, there] of places) {
     const phone = placeIn(true, { tab: "home", view });

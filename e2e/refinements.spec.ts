@@ -124,7 +124,7 @@ test("the detail offers Event / Task and the done checkbox, in the popover and i
   await open(page);
   const card = page.locator(".ev", { hasText: "Dentista" }).first();
   await card.click();
-  const type = page.locator(".popover").getByRole("radiogroup", { name: "Tipo" });
+  const type = page.locator(".popover").getByRole("radiogroup", { name: "Evento o tarea" });
   await expect(type.getByRole("radio", { name: "Evento" })).toHaveAttribute("aria-checked", "true");
   await type.getByRole("radio", { name: "Tarea" }).click();
   await expect(page.locator(".ev.task", { hasText: "Dentista" })).toHaveCount(1);
@@ -134,13 +134,47 @@ test("the detail offers Event / Task and the done checkbox, in the popover and i
 
   // same controls in the side panel
   await page.locator(".popover button[title='Abrir como panel']").click();
-  const panelType = page.locator(".detail-panel").getByRole("radiogroup", { name: "Tipo" });
+  const panelType = page
+    .locator(".detail-panel")
+    .getByRole("radiogroup", { name: "Evento o tarea" });
   await expect(panelType.getByRole("radio", { name: "Tarea" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
   await panelType.getByRole("radio", { name: "Evento" }).click();
   await expect(page.locator(".ev.task", { hasText: "Dentista" })).toHaveCount(0);
+});
+
+test("problem 300 · the Evento / Tarea selector has no name of its own; by the keyboard, undone whole, and on a phone in English", async ({
+  page,
+}) => {
+  await open(page);
+  await page.locator(".ev", { hasText: "Dentista" }).first().click();
+  const names = page.locator(".popover .prop-name");
+  await expect(names.filter({ hasText: "Calendario" })).toHaveCount(1);
+  await expect(names.filter({ hasText: /^(Tipo|Evento o tarea)$/ })).toHaveCount(0);
+  const type = page.locator(".popover").getByRole("radiogroup", { name: "Evento o tarea" });
+  await type.getByRole("radio", { name: "Evento" }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const task = page.locator(".ev.task", { hasText: "Dentista" });
+  await expect(task).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".popover")).toHaveCount(0);
+  await expect(task).toHaveCount(1);
+  await page.keyboard.press("Control+z");
+  await expect(task).toHaveCount(0);
+  await page.evaluate(() =>
+    localStorage.setItem("boni-calendar:settings", JSON.stringify({ locale: "en" })),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.locator(".ev", { hasText: "Bienvenida de curso" }).first().click();
+  const en = page.locator(".popover").getByRole("radiogroup", { name: "Event or task" });
+  await en.getByRole("radio", { name: "Task" }).click();
+  await expect(page.locator(".popover .prop-row", { hasText: "Done" })).toBeVisible();
+  const box = await en.boundingBox();
+  expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
 });
 
 test("a task of the whole day has its box, in the week's all-day row and in the month; a click marks it (task 44)", async ({

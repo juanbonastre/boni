@@ -15,6 +15,8 @@ const TAB: Record<View["kind"], Tab | null> = {
   row: "pages",
   flows: "pages",
   allPages: "pages",
+  // Inicio is today (its «Hoy»), so the two are one place.
+  today: "home",
   chat: "boni",
   log: "boni",
   audit: "boni",
@@ -24,7 +26,7 @@ const TAB: Record<View["kind"], Tab | null> = {
 };
 /** What a tab's own screen (`view: home` there) is on the computer. */
 const VIEW: Record<Tab, View> = {
-  home: HOME,
+  home: { kind: "today" },
   pages: { kind: "allPages" },
   boni: { kind: "chat" },
   inbox: { kind: "inbox" },
@@ -32,6 +34,10 @@ const VIEW: Record<Tab, View> = {
 
 export function placeIn(phone: boolean, { tab, view }: Place): Place {
   if (!phone) return { tab, view: view.kind === "home" ? VIEW[tab] : view };
-  const own = view.kind === "allPages" || view.kind === "inbox" || view.kind === "chat";
+  const own =
+    view.kind === "allPages" ||
+    view.kind === "inbox" ||
+    view.kind === "chat" ||
+    view.kind === "today";
   return { tab: TAB[view.kind] ?? tab, view: own ? HOME : view };
 }

@@ -20,7 +20,8 @@ export interface MovementDraft {
   time: string | null;
   people: string[];
   invited: string[];
-  related: string[];
+  /** The records its other relations name, by the relation's id (`MoneyLink`). */
+  links: Record<string, string[]>;
   myShare: Dec | null;
 }
 
@@ -63,6 +64,7 @@ export function movementRecord(d: MovementDraft, created: string): ByName {
       status: "pendiente",
       source: "manual",
       created,
+      ...d.links,
     },
   };
 }

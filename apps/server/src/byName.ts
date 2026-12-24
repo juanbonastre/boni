@@ -119,7 +119,7 @@ export function relationId(
 }
 
 /**
- * Properties by name as a type's writes: each into the field of its name (made when missing), options by name
+ * Properties by name (or by the field's id) as a type's writes: each into the field of its name (made when missing), options by name
  * (made when missing), a relation by id or title.
  */
 export function propWrites(
@@ -132,7 +132,12 @@ export function propWrites(
   const def = () => store.schema().types[typeId] as TypeDef;
   const fieldFor = (prop: string, v: PropValue): FieldDef => {
     const k = keyOf(prop);
-    const known = def().fields.find((f) => !f.archived && (f.name === prop || f.key === k));
+    // Its id first, then its own name: one renamed keeps its key, which another column may be called now.
+    const fields = def().fields.filter((f) => !f.archived);
+    const known =
+      fields.find((f) => f.id === prop) ??
+      fields.find((f) => f.name === prop) ??
+      fields.find((f) => f.key === k);
     if (known) return known;
     const type: FieldType =
       typeof v === "boolean" ? "checkbox" : typeof v === "number" ? "number" : "text";
