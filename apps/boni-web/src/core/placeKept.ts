@@ -2,6 +2,7 @@
  * Where this tab is, for a reload to come back to it (task 225, problem 352): the screen on it and those before it, for
  * Back. In the tab's own storage, so two tabs keep each its own and a window opened anew starts as ever.
  */
+import { newKept } from "../automations/newDraft.ts";
 import type { State } from "../store.ts";
 import { type Place, shownOnce, viewKey } from "./places.ts";
 
@@ -40,6 +41,9 @@ export function placeKept(user: string): Omit<Kept, "user"> | null {
     if (!k || k.user !== user || !Array.isArray(k.trail)) return null;
     // Written by this code: read as it is, unless it cannot be read at all.
     for (const p of [k.at, ...k.trail]) viewKey(p.view);
+    // What was on the canvas of «Nueva» and the server may not have (AU-61): back to it, no longer empty.
+    if (k.at.view.kind === "flows" && !k.at.phone && newKept(user))
+      return { at: { ...k.at, view: { kind: "flows", automation: null } }, trail: k.trail };
     return { at: k.at, trail: k.trail };
   } catch {
     return null;

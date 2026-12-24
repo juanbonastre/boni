@@ -8,7 +8,7 @@ import { appendFileSync, mkdtempSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { fakePlanner, type TurnResult } from "@boni/agent";
+import { type Agent, fakePlanner, type TurnResult } from "@boni/agent";
 import { type Cell, newConnection } from "@boni/automations";
 import { label, SYSTEM_TYPES } from "@boni/entities";
 import { clock, TIMED, under } from "@boni/pace";
@@ -1424,64 +1424,63 @@ describe("a run's proposal accepted by telling Boni (task 256)", () => {
     }
   });
 
+  /** The proposal of an event that starts two minutes after `NOW`, waiting in the Bandeja. */
+  const soon = async (s: UserStore, agent: Agent): Promise<string> => {
+    seed(
+      s,
+      [
+        {
+          key: "docencia",
+          name: "Docencia",
+          folder: "agenda/docencia/",
+          calendar: {
+            id: "docencia",
+            name: "Docencia",
+            folder: "agenda/docencia",
+            account: "Agenda",
+            color: "#60a5fa",
+            columns: [
+              { id: "title", name: "Título", type: "text" },
+              { id: "date", name: "Fecha", type: "date" },
+              { id: "startTime", name: "Hora de inicio", type: "time" },
+            ],
+            mapping: {
+              title: "title",
+              when: { kind: "split", date: "date", startTime: "startTime" },
+            },
+          },
+        },
+      ],
+      {},
+    );
+    const { proposals } = await agent.background({
+      version: 1,
+      steps: [
+        {
+          id: "c",
+          op: "call",
+          tool: "entities.create",
+          args: {
+            type: { lit: "docencia" },
+            values: {
+              fn: "obj",
+              args: ["title", "Tutoría de ejemplo", "date", "2026-11-17", "startTime", "09:02"].map(
+                (x) => ({ lit: x }),
+              ),
+            },
+          },
+        },
+      ],
+    });
+    return proposals[0] as string;
+  };
+
   it("one whose time went by since its card was shown stays, saying that it changed; asked again it says so, and then his yes saves it (task 258)", async () => {
     const plans: unknown[] = [];
     let now = NOW;
     const { host, s, agent } = server(plans, () => now);
     try {
-      seed(
-        s,
-        [
-          {
-            key: "docencia",
-            name: "Docencia",
-            folder: "agenda/docencia/",
-            calendar: {
-              id: "docencia",
-              name: "Docencia",
-              folder: "agenda/docencia",
-              account: "Agenda",
-              color: "#60a5fa",
-              columns: [
-                { id: "title", name: "Título", type: "text" },
-                { id: "date", name: "Fecha", type: "date" },
-                { id: "startTime", name: "Hora de inicio", type: "time" },
-              ],
-              mapping: {
-                title: "title",
-                when: { kind: "split", date: "date", startTime: "startTime" },
-              },
-            },
-          },
-        ],
-        {},
-      );
-      const [id] = (
-        await agent.background({
-          version: 1,
-          steps: [
-            {
-              id: "c",
-              op: "call",
-              tool: "entities.create",
-              args: {
-                type: { lit: "docencia" },
-                values: {
-                  fn: "obj",
-                  args: [
-                    "title",
-                    "Tutoría de ejemplo",
-                    "date",
-                    "2026-11-17",
-                    "startTime",
-                    "09:02",
-                  ].map((x) => ({ lit: x })),
-                },
-              },
-            },
-          ],
-        })
-      ).proposals as [string];
+      const id = await soon(s, agent);
       plans.push(accepting(id), accepting(id));
       const post = async (route: string, body: unknown) =>
         (await routed(host, `POST /api/agent/${route}`, "", body)).json as unknown as TurnResult;
@@ -1497,6 +1496,28 @@ describe("a run's proposal accepted by telling Boni (task 256)", () => {
       const again = await post("turn", { text: "pulsa Aceptar" });
       expect(rowsOf(again)[0]).toMatchObject({ word: "past" });
       expect((await post("confirm", yes(again))).status).toBe("done");
+      expect(s.journal.proposal(id)?.status).toBe("accepted");
+    } finally {
+      host.close();
+    }
+  });
+
+  it("two cards that name one proposal keep each the word it showed: his yes to the one shown before its time went by does not accept it (task 275)", async () => {
+    const plans: unknown[] = [];
+    let now = NOW;
+    const { host, s, agent } = server(plans, () => now);
+    try {
+      const id = await soon(s, agent);
+      plans.push(accepting(id), accepting(id));
+      const post = async (route: string, body: unknown) =>
+        (await routed(host, `POST /api/agent/${route}`, "", body)).json as unknown as TurnResult;
+      const before = await post("turn", { text: "pulsa Aceptar" });
+      now += 3 * MINUTE;
+      const after = await post("turn", { text: "pulsa Aceptar" });
+      expect([before, after].map((x) => rowsOf(x)[0]?.word)).toEqual([undefined, "past"]);
+      expect((await post("confirm", yes(before))).error).toBe("tool-proposal-changed");
+      expect(s.journal.proposal(id)?.status).toBe("pending");
+      expect((await post("confirm", yes(after))).status).toBe("done");
       expect(s.journal.proposal(id)?.status).toBe("accepted");
     } finally {
       host.close();

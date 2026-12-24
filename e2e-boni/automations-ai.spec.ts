@@ -22,6 +22,7 @@ import {
   table,
   view,
 } from "./automations-agent-kit.ts";
+import { SHOTS } from "./automations-kit.ts";
 import { emit, fault, openApp, recorded } from "./fixtures.ts";
 
 /**
@@ -1465,6 +1466,114 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     expect(answered).toEqual([
       { run: "r_01jnumero", step: ASK_ID, i: 0, answer: { number: 84.5 } },
       { run: "r_01jfecha", step: ASK_ID, i: 0, answer: { date: "2026-12-15" } },
+    ]);
+  });
+
+  /** A run of «Archivar leídos» that waits for a file. */
+  const waitsForFile = () => {
+    const now = Date.now();
+    const until = now + 20 * HOUR;
+    return {
+      ...archiving("a_01jx8x0t2v4x6z8b0d2f4h6p01", { steps: {} }),
+      published: { versions: 1 },
+      runs: [
+        {
+          id: "r_01jarchivo",
+          at: now - HOUR,
+          trial: false,
+          state: "waiting",
+          until,
+          steps: {
+            s_inicio: { state: "done", in: {}, out: { main: 1 }, ms: 5 },
+            [ASK_ID]: { state: "waiting", in: { main: 1 }, out: {}, ms: 10 },
+          },
+          asks: [
+            {
+              step: ASK_ID,
+              answer: "file",
+              until,
+              mayAnswer: true,
+              questions: [{ text: "¿Dónde está el extracto?", options: [], answered: false }],
+            },
+          ],
+        },
+      ],
+    };
+  };
+  const give = async (page: Page, button: string, name: string) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator(".auto-run-asks").getByRole("button", { name: button }).click();
+    await (await chooser).setFiles([
+      { name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 extracto inventado") },
+    ]);
+  };
+  test("AU-222 · on the phone, in English, «Ejecuciones» takes the file too and fits (task 275)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page, "/?still", {
+      automations: [waitsForFile() as never],
+      agent: BEFORE(),
+      language: "en",
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .click();
+    await page.locator(".m-item-main", { hasText: "Automations" }).click();
+    await page.getByText("Archivar leídos", { exact: true }).first().click();
+    await page.getByRole("tab", { name: "Runs" }).click();
+    await page.locator(".auto-runs-item").first().click();
+    const q = page.locator(".auto-run-asks .auto-ask-question");
+    await expect(q.getByRole("button", { name: "Upload a file…" })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `${SHOTS}/automations-run-file-phone.png` });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(0);
+    await give(page, "Upload a file…", "Extracto.pdf");
+    await expect(q.locator(".auto-ask-done")).toHaveText("Answered");
+  });
+
+  const answersOf = (page: Page) =>
+    page.evaluate(() =>
+      ((window as unknown as { __autoAnswer?: string[] }).__autoAnswer ?? []).map(
+        (b) => JSON.parse(b) as Record<string, unknown>,
+      ),
+    );
+
+  test("AU-222 · a question that waits for a file is answered in «Ejecuciones» too: one too big, with no network or refused says why and the question stays (task 275)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "/?still", {
+      automations: [waitsForFile() as never],
+      agent: BEFORE(),
+      uploadAnswers: {
+        "Todo el año.pdf": { status: 413, body: '{"error":"too-big"}' },
+        "Sin red.pdf": { error: "offline" },
+      },
+    });
+    await openCanvas(page, "Archivar leídos", 4);
+    await page.locator(".auto-head").getByRole("tab", { name: "Ejecuciones" }).click();
+    await page.locator(".auto-runs-item").first().click();
+    const q = page.locator(".auto-run-asks .auto-ask-question");
+    await expect(q).toContainText("o arrástralo aquí");
+    await page.screenshot({ path: `${SHOTS}/automations-run-file.png` });
+    const choose = "Subir un archivo…";
+    await give(page, choose, "Todo el año.pdf");
+    await expect(q).toContainText("Demasiado grande");
+    await give(page, choose, "Sin red.pdf");
+    await expect(q).toContainText("Falló");
+    expect(await answersOf(page)).toEqual([]);
+    await fault(page, { on: "POST api/agent/automations/", status: 503, error: "disk" });
+    await give(page, choose, "Extracto.pdf");
+    await expect(page.locator(".toast")).toContainText("disk");
+    await expect(q.locator(".auto-ask-done")).toHaveCount(0);
+    await fault(page, null);
+    await give(page, choose, "Extracto.pdf");
+    await expect(q.locator(".auto-ask-done")).toHaveText("Respondida");
+    expect(await answersOf(page)).toEqual([
+      { run: "r_01jarchivo", step: ASK_ID, i: 0, answer: { file: "e_01drop2" } },
     ]);
   });
 });

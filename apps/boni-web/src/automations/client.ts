@@ -232,7 +232,8 @@ export type TestGiven =
   | { choices: number[] }
   | { text: string }
   | { number: number }
-  | { date: string };
+  | { date: string }
+  | { file: string };
 
 export interface TestAnswer {
   /** `waiting`: it reached a «Preguntar»; its panel answers it (AU-203). */
@@ -575,7 +576,8 @@ export interface AutomationsClient {
   /** `GET automations/:id`. */
   open(id: string): Promise<Opened>;
   /** `POST automations`: the first step added to an empty canvas (AU-61). */
-  create(draft: Automation, page?: string): Promise<Opened>;
+  /** `once`: the word of this draft (once.ts of the server): sent again with it, it is the same automation. */
+  create(draft: Automation, page?: string, once?: string): Promise<Opened>;
   /**
    * `PUT automations/:id/draft`: the whole draft, over the `rev` it started from; answers its new `rev` and the steps
    * whose test is now stale. Refused with 409 `stale` when the server has a newer draft (another tab or device).
@@ -893,8 +895,14 @@ export function testAnswerOf(x: unknown): TestAnswer {
 export function automationsClient(api: AutomationsApi): AutomationsClient {
   return {
     open: async (id) => openedOf(await api.automations("GET", path(id))),
-    create: async (draft, page) =>
-      openedOf(await api.automations("POST", "", { automation: draft, ...(page ? { page } : {}) })),
+    create: async (draft, page, once) =>
+      openedOf(
+        await api.automations("POST", "", {
+          automation: draft,
+          ...(page ? { page } : {}),
+          ...(once ? { once } : {}),
+        }),
+      ),
     save: async (id, draft, rev) => {
       const r = await api.automations("PUT", path(id, "/draft"), { automation: draft, rev });
       const o = isObj(r) ? r : {};

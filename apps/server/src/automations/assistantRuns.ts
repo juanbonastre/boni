@@ -235,7 +235,7 @@ export function askedRun(ask: string): { run: string; ask: string } | null {
 }
 
 /** A conversation's turns as this device may see them: a card of a question it may not answer is not on it (AU-222). */
-export const mayAnswerHere = <T extends { pending: Pending | null }>(
+export const mayAnswerHere = <T extends { run: string | null; pending: Pending | null }>(
   store: UserStore,
   turns: T[],
   trust: RunHand["trust"],
@@ -243,8 +243,13 @@ export const mayAnswerHere = <T extends { pending: Pending | null }>(
   trust === "personal"
     ? turns
     : turns.map((t) => {
-        const on = t.pending?.kind === "ask" ? askedRun(t.pending.id) : null;
-        return on ? { ...t, pending: askOf(store, on.run, trust) } : t;
+        if (t.pending?.kind !== "ask") return t;
+        const on = askedRun(t.pending.id);
+        if (on) return { ...t, pending: askOf(store, on.run, trust) };
+        // A page's chat: the turn's run is the automation's own, and its card names only the question.
+        return t.run && store.journal.automationRun(t.run)
+          ? { ...t, pending: askCard(store, t.run, trust)?.view ?? null }
+          : t;
       });
 
 const refusalOf = (r: RunRefusal | { error: string }): NotRun =>

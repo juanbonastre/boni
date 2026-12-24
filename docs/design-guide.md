@@ -916,7 +916,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   never empty. Why one was not run is a sentence that says what to do («marca «El asistente» en «La pueden iniciar»…»),
   never a code. In «Ejecuciones» its third line says «La ejecutó el asistente». Deleting a conversation where one waits, or
   a page's chat, takes its question to the Bandeja, and the notice says it after «Conversación en la papelera ·», with
-  «Deshacer»; a file, only answered in its conversation, says so on its card and has nothing to write in (task 267).
+  «Deshacer»; one that asks for a file takes it on its card there too (task 275).
 - **Automations that a change starts** (task 88, F18, AU-113, AU-117, D-90; `components/AutomationStepView.tsx`,
   `components/AutomationTest.tsx`). The trigger asks for its collection first, then when, and its conditions are the
   table's filter («Solo estas filas») with fixed values only. What a field held before is dragged as «Importe (antes)»,
@@ -2379,10 +2379,12 @@ AU-222). Who answers it or puts it away is what the server
   opciones», «Texto», «Un número», «Una fecha», «Una fila de…», «Un archivo») and «Días de espera»; «Opciones» only with «Una opción» or «Varias opciones», one input per
   option («Opción 1»…) with «Borrar» beside it and «Añadir» below; «Colección» (the collections' select) only with
   «Una fila de…» (AU-222): its options are the rows of it that reach the step, by their titles, as radios in the test
-  panel, the Bandeja and «Ejecuciones», at most 50. «Un archivo» is answered only in a chat: under any other trigger
+  panel, the Bandeja and «Ejecuciones», at most 50. «Un archivo» is asked only in a chat: under any other trigger
   it is the problem ««Un archivo» solo se puede pedir en una automatización que empieza en «Mensaje de chat»», in a
-  test the step fails with «Un archivo solo se pide en una conversación», and in «Ejecuciones» the question says
-  «Se contesta en su conversación, subiendo el archivo» in `--muted` with no control. «Se ejecuta» of «Preguntar» and «Avisar», and «Dónde» of «Avisar»
+  test the step fails with «Un archivo solo se pide en una conversación», and in the
+  Bandeja and «Ejecuciones» the question has the chat's own control (`AskFile.tsx`): «Subir un archivo…» with «o arrástralo
+  aquí» under it, which gives way to the
+  upload's progress with the button disabled, and why it failed under them. «Se ejecuta» of «Preguntar» and «Avisar», and «Dónde» of «Avisar»
   («Ordenador y móvil», «Solo ordenador», «Solo móvil») are behind «Añadir opción». A test that reaches a «Preguntar»
   waits: «Registro» says «… · esperando respuesta», and the questions open in a 420 px box on `--surface` with
   `--shadow` just above the bar (the bar's whole width on the phone), never in the Bandeja: the step's name with

@@ -19,6 +19,7 @@ import { fullWhen } from "../automations/runWords.ts";
 import { parseNumber } from "../core/answers.ts";
 import { deviceZone } from "../core/clock.ts";
 import type { T } from "../i18n.ts";
+import { AskFile } from "./AskFile.tsx";
 
 type Lang = "es" | "en";
 
@@ -168,8 +169,18 @@ export function RunQuestions({
           {!ask.mayAnswer && <p className="muted small">{t("inbox.ask.personalOnly")}</p>}
           {ask.questions.map((q, i) => {
             const at = `${ask.step}:${i}`;
-            // «Un archivo» (AU-222) is answered only on its card, in the conversation where the run started.
-            const open = ask.mayAnswer && !q.answered && ask.answer !== "file";
+            const open = ask.mayAnswer && !q.answered;
+            const none = (
+              <button
+                type="button"
+                className="btn ghost small"
+                data-boni-action="automations.answer"
+                disabled={sending !== null}
+                onClick={() => void send(ask.step, i, null)}
+              >
+                {t("auto.ask.none")}
+              </button>
+            );
             return (
               <fieldset
                 // biome-ignore lint/suspicious/noArrayIndexKey: a question is its place in the step's list.
@@ -180,8 +191,15 @@ export function RunQuestions({
                 <legend className="auto-ask-text">{q.text}</legend>
                 {q.answered ? (
                   <p className="muted small auto-ask-done">{t("auto.ask.answered")}</p>
-                ) : ask.answer === "file" ? (
-                  <p className="muted small">{t("auto.ask.fileInChat")}</p>
+                ) : open && ask.answer === "file" ? (
+                  // Chosen, it goes up and is the answer (AU-222), as on its card.
+                  <AskFile
+                    busy={sending !== null}
+                    boniAction="automations.answer"
+                    answer={(file) => send(ask.step, i, { file })}
+                  >
+                    {none}
+                  </AskFile>
                 ) : open ? (
                   <>
                     <AnswerControl
@@ -209,15 +227,7 @@ export function RunQuestions({
                       >
                         {t("auto.ask.send")}
                       </button>
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        data-boni-action="automations.answer"
-                        disabled={sending !== null}
-                        onClick={() => void send(ask.step, i, null)}
-                      >
-                        {t("auto.ask.none")}
-                      </button>
+                      {none}
                     </div>
                   </>
                 ) : null}

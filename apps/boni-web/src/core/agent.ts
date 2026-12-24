@@ -1163,7 +1163,9 @@ export type RequestAnswer =
   | { yes: boolean }
   | { choices: number[] }
   | { number: number }
-  | { date: string };
+  | { date: string }
+  /** «Un archivo» (AU-222): its row of his files. */
+  | { file: string };
 /** A cell his hand names (AU-209, AU-210): the server works out its print from the published version. */
 export interface CellName {
   step: string;

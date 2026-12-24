@@ -1614,6 +1614,33 @@ test("a choice among a property's options (task 27, §3.4): «Más…» finds th
   ]);
 });
 
+test("a file as the answer (task 275): one too big or with no network says so on its card, and the question still waits", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: { "POST api/agent/turn": [FILE_ASK] },
+    uploadAnswers: {
+      "Todo el año.pdf": { status: 413, body: '{"error":"too-big"}' },
+      "Sin red.pdf": { error: "offline" },
+    },
+  });
+  await ask(page, "guarda la factura del taller");
+  const card = page.locator(".ask");
+  for (const [name, word] of [
+    ["Todo el año.pdf", "Demasiado grande"],
+    ["Sin red.pdf", "Falló"],
+  ] as const) {
+    const chooser = page.waitForEvent("filechooser");
+    await card.getByRole("button", { name: "Subir un archivo…" }).click();
+    await (await chooser).setFiles([
+      { name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") },
+    ]);
+    await expect(card).toContainText(word);
+  }
+  expect(await requests(page, "POST api/agent/answer ")).toEqual([]);
+  await expect(card.getByRole("button", { name: "Subir un archivo…" })).toBeEnabled();
+});
+
 test("a file as the answer (task 27, §3.4): chosen in the system's dialog or dropped on the card, it goes up as one dropped on the conversation does, and its row of his files is the answer", async ({
   page,
 }) => {
