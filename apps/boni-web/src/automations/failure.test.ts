@@ -117,6 +117,10 @@ describe("a step stopped by its model's provider says why, and whose key (task 1
     expect(agentErrorText(es, "tool-would-empty-1")).toBe(
       "No se ha cambiado el tipo de la columna: vaciaría 1 valor que no encaja en el nuevo.",
     );
+    // A proposal Boni was told to accept and could not (task 256): why, in words, never its code.
+    for (const why of ["stale", "gone", "by-hand", "failed", "some-1", "some-3"])
+      for (const t of [es, en])
+        expect(agentErrorText(t, `tool-proposal-${why}`)).not.toMatch(/tool-|proposal[.-]|\{n\}/);
     expect(agentErrorText(en, "tool-would-empty-12")).toBe(
       "The column's type was not changed: it would empty 12 values that don't fit the new one.",
     );

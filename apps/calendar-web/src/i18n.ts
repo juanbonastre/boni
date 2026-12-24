@@ -56,7 +56,8 @@ const es = {
   "desktop.autostart": "Abrir al iniciar sesión",
   "desktop.autostartHint": "Arranca en la bandeja, sin ventana",
   "desktop.boniUrl": "Dirección de Boni",
-  "desktop.boniUrlHint": "Con ella, doble clic en un evento abre su nota aquí mismo",
+  "desktop.boniUrlHint":
+    "Doble clic en un evento abre su nota aquí mismo. Vacía: la del servidor del calendario",
   "desktop.boniUrlBad": "Tiene que empezar por https://",
   "desktop.trayOpen": "Abrir Boni Calendar",
   "desktop.trayQuit": "Salir",
@@ -493,7 +494,8 @@ const en: Record<Key, string> = {
   "desktop.autostart": "Open at login",
   "desktop.autostartHint": "Starts in the tray, without a window",
   "desktop.boniUrl": "Boni address",
-  "desktop.boniUrlHint": "With it, double-clicking an event opens its note right here",
+  "desktop.boniUrlHint":
+    "Double-clicking an event opens its note right here. Empty: the calendar server's own",
   "desktop.boniUrlBad": "It must start with https://",
   "desktop.trayOpen": "Open Boni Calendar",
   "desktop.trayQuit": "Quit",

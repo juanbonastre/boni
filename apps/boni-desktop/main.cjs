@@ -24,7 +24,7 @@ const path = require("node:path");
 const { allowedPath, timeoutFor } = require("./paths.cjs");
 const F = require("./files.cjs");
 const U = require("./uploads.cjs");
-const { linkIn, outsideLink, peekScreen, screenOfUrl } = require("./links.cjs");
+const { linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen } = require("./links.cjs");
 const { createLive } = require("./live.cjs");
 const { createNotices, noticeBody } = require("./notices.cjs");
 const S = require("./settings.cjs");
@@ -32,7 +32,7 @@ const BK = require("./backup.cjs");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
-const { createUnsent, taken } = require("./unsent.cjs");
+const { createUnsentWindows, FILE: UNSENT_FILE, taken } = require("./unsent.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
 
@@ -165,6 +165,12 @@ const notices = createNotices({
 
 // ---------- main window (its size and place are remembered, as Boni Calendar's) ----------
 const windowStateFile = () => path.join(P.config, "window-state.json");
+/** What every window of Boni's asks of Electron: its page only talks through the preload. */
+const WEB = {
+  preload: path.join(__dirname, "preload.cjs"),
+  contextIsolation: true,
+  sandbox: true,
+};
 
 function windowState() {
   const area = screen.getPrimaryDisplay().workArea;
@@ -209,11 +215,7 @@ function openMain(screenId) {
       backgroundColor: "#16171a",
       autoHideMenuBar: true,
       show: false,
-      webPreferences: {
-        preload: path.join(__dirname, "preload.cjs"),
-        contextIsolation: true,
-        sandbox: true,
-      },
+      webPreferences: WEB,
     });
     if (state.maximized) mainWindow.maximize();
     mainWindow.loadFile(UI);
@@ -225,7 +227,7 @@ function openMain(screenId) {
     // Closing the window frees it; Boni goes on in the tray with its widgets.
     mainWindow.on("closed", () => {
       mainWindow = null;
-      startUpdated();
+      if (!windowsOpen()) startUpdated();
     });
     // What to show waits until the page listens (it says so after starting): sent when it has only loaded, a
     // boni:// link that started Boni (Boni Calendar's "Abrir en Boni") was lost and had to be clicked twice.
@@ -256,6 +258,12 @@ let mainPending = null;
 // What a link asks of a window being made, taken by its page before it paints anything (task 169): the window opens
 // on that note, loading, never on the page the device kept from last time first.
 ipcMain.handle("shell:take-launch", (e) => {
+  const own = ownWindows.get(e.sender.id);
+  if (own) {
+    const screen = own.launch;
+    own.launch = null;
+    return screen;
+  }
   if (!mainWindow || mainWindow.isDestroyed() || e.sender !== mainWindow.webContents) return null;
   const screen = mainPending;
   mainPending = null;
@@ -268,6 +276,129 @@ ipcMain.on("shell:page-ready", (e) => {
     mainWindow.webContents.send("boni:event", { type: "navigate", screen: mainPending });
   mainPending = null;
 });
+
+// ---------- a page or a collection in a window of its own (task 170, I-47) ----------
+// A normal window, as many as the owner opens: the app's page without what only the main window has. Each keeps what is
+// typed in it in a list of its own (unsent.cjs, D-83). They come back only after an update, which closed them.
+// webContents id -> { win, unsent, launch: what it opens on, shows: the page or collection on it now (or null), last: the
+// last one it had, slot: its place among them }
+const ownWindows = new Map();
+/** A window the owner works in is open: Boni does not start again by itself (`startUpdated`). */
+const windowsOpen = () => Boolean(mainWindow) || ownWindows.size > 0;
+const ownStateFile = () => path.join(P.config, "own-window.json");
+const OWN_MIN = { width: 640, height: 400 };
+/** How far each new one is from the one before, so none hides another. */
+const CASCADE = 32;
+
+/** The size of the last one closed, at the middle of the display with the pointer, off the others by its `slot`. */
+function ownPlace(slot) {
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const saved = readJson(ownStateFile()) ?? {};
+  const fit = (v, own, min, max) => Math.min(Math.max(Number(v) || own, min), Math.max(min, max));
+  const width = fit(saved.width, 1000, OWN_MIN.width, area.width);
+  const height = fit(saved.height, 760, OWN_MIN.height, area.height);
+  const off = (slot % 6) * CASCADE;
+  const at = (from, room, size) =>
+    Math.round(from + Math.max(0, Math.min((room - size) / 2 + off, room - size)));
+  return { width, height, x: at(area.x, area.width, width), y: at(area.y, area.height, height) };
+}
+
+function openOwn(screenId) {
+  if (quitting || sessionEnded || !settings.serverUrl || !settings.token) return;
+  for (const { win, shows } of ownWindows.values())
+    if (shows === screenId) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      return;
+    }
+  // The first place that none of those open has.
+  const slots = new Set([...ownWindows.values()].map((o) => o.slot));
+  let slot = 0;
+  while (slots.has(slot)) slot++;
+  const win = new BrowserWindow({
+    ...ownPlace(slot),
+    minWidth: OWN_MIN.width,
+    minHeight: OWN_MIN.height,
+    title: "Boni",
+    icon: ICON,
+    backgroundColor: "#16171a",
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: WEB,
+  });
+  const id = win.webContents.id;
+  const own = {
+    win,
+    unsent: unsent.open(),
+    launch: screenId,
+    shows: screenId,
+    last: screenId,
+    slot,
+  };
+  ownWindows.set(id, own);
+  ownLists.set(id, own.unsent);
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("did-finish-load", applyZoom);
+  win.once("ready-to-show", () => win.show());
+  win.on("close", () => {
+    const { width, height } = win.getNormalBounds();
+    try {
+      fs.mkdirSync(P.config, { recursive: true });
+      fs.writeFileSync(ownStateFile(), JSON.stringify({ width, height }));
+    } catch {
+      // a convenience: ignore write errors
+    }
+  });
+  win.on("closed", () => {
+    ownWindows.delete(id);
+    // The main window takes what it left, if something is waiting, once its last words have left and their answers come.
+    setTimeout(async () => {
+      own.unsent.close();
+      await own.unsent.settle();
+      if (mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.send("boni:event", { type: "elsewhere", left: true });
+    }, 300);
+    if (!windowsOpen()) startUpdated();
+  });
+  win.loadFile(UI, { query: { window: "1" } });
+}
+/** Their pages are the account's, which is out: they go, once each has kept what was typed in it. */
+function closeOwn() {
+  const all = [...ownWindows.values()];
+  setTimeout(() => {
+    for (const { win } of all) if (!win.isDestroyed()) win.close();
+  }, 1500);
+}
+ipcMain.on("shell:open-window", (_e, screenId) => {
+  const ok = windowScreen(screenId);
+  if (ok) openOwn(ok);
+});
+ipcMain.on("shell:window-shows", (e, screenId) => {
+  const own = ownWindows.get(e.sender.id);
+  if (!own) return;
+  own.shows = windowScreen(screenId);
+  own.last = own.shows ?? own.last;
+});
+ipcMain.on("shell:window-close", (e) => ownWindows.get(e.sender.id)?.win.close());
+
+/**
+ * Something was written from one window: the main one and those of their own look at what changed, once for a run of
+ * writes. Only while there are windows of their own; the one that wrote it knows.
+ */
+let elsewhere = null;
+const wroteIn = new Set();
+function tellElsewhere(sender) {
+  wroteIn.add(sender.id);
+  elsewhere ??= setTimeout(() => {
+    elsewhere = null;
+    const only = wroteIn.size === 1 ? [...wroteIn][0] : null;
+    wroteIn.clear();
+    for (const win of [mainWindow, ...[...ownWindows.values()].map((o) => o.win)])
+      if (win && !win.isDestroyed() && win.webContents.id !== only)
+        win.webContents.send("boni:event", { type: "elsewhere" });
+  }, 1000);
+}
 
 // ---------- the peek: a note opened from another app, in a small window ----------
 // It stays while the owner works in another app (decided 2026-10-22); Esc, its close button or a click in Boni Calendar
@@ -288,11 +419,7 @@ function makePeek() {
     title: "Boni",
     icon: ICON,
     backgroundColor: "#16171a",
-    webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
-      contextIsolation: true,
-      sandbox: true,
-    },
+    webPreferences: WEB,
   });
   peekWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   peekWindow.webContents.on("did-finish-load", applyZoom);
@@ -382,12 +509,7 @@ function createWidgetWindow(widget, place) {
     title: `boni-widget-${widget.id}`,
     icon: ICON,
     ...(layer ? { type: "dock" } : {}),
-    webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
-      contextIsolation: true,
-      sandbox: true,
-      backgroundThrottling: true,
-    },
+    webPreferences: { ...WEB, backgroundThrottling: true },
   });
   win.loadFile(UI, widgetUrl(widget));
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -453,12 +575,17 @@ function rememberPlace(id, win) {
 let minute = 0;
 function coordinator() {
   if (mainWindow && !mainWindow.isDestroyed()) return mainWindow.webContents;
+  for (const { win } of ownWindows.values()) if (!win.isDestroyed()) return win.webContents;
   for (const { win } of widgetWindows.values()) if (!win.isDestroyed()) return win.webContents;
   return null;
 }
 function tick() {
   const target = coordinator();
   if (target) target.send("boni:event", { type: "tick", minute });
+  // Each window of its own sends what was typed in it; the rest is the coordinator's.
+  for (const { win } of ownWindows.values())
+    if (!win.isDestroyed() && win.webContents !== target)
+      win.webContents.send("boni:event", { type: "tick", minute, queue: false });
   minute++;
 }
 
@@ -574,11 +701,11 @@ async function runBackup(now = false) {
 }
 
 /**
- * The kept zoom on the main and peek windows (the widgets keep their size: they are made to fit). The page changes
+ * The kept zoom on the main window, those of their own and the peek (the widgets keep their size: they are made to fit). The page changes
  * it (Ajustes › Apariencia, Ctrl+= / Ctrl+- / Ctrl+0) through the settings.
  */
 function applyZoom() {
-  for (const w of [mainWindow, peekWindow])
+  for (const w of [mainWindow, peekWindow, ...[...ownWindows.values()].map((o) => o.win)])
     if (w && !w.isDestroyed()) w.webContents.setZoomFactor(settings.zoom || 1);
 }
 
@@ -679,6 +806,8 @@ ipcMain.handle("account:login", async (_e, form) => {
   if (r.status === 404) return { ok: false, code: "old-server" };
   if (r.status !== 200 || typeof r.json?.token !== "string") return { ok: false, code: "server" };
   const old = settings.token && !settings.user ? settings.token : null;
+  // Another account, after the session of the one before was over.
+  if (settings.user && settings.user !== r.json.user) closeOwn();
   settings = {
     ...settings,
     serverUrl: url,
@@ -713,6 +842,7 @@ ipcMain.handle("account:logout", async () => {
   live.stop();
   notices.stop();
   broadcast({ type: "settings", settings: clientSettings() });
+  closeOwn();
   return clientSettings();
 });
 
@@ -722,14 +852,20 @@ const MAX_BODY = 10 * 1024 * 1024;
 
 // What was typed and not answered yet (task 100): written before the page that sends it may go on, so a window
 // closed or an app quit a moment after the last key keeps it.
-const unsent = createUnsent(P.store);
-ipcMain.handle("api:request", async (_e, method, apiPath, body) => {
+const unsent = createUnsentWindows(P.store);
+/** The list of each window of its own, by its page: also as it goes, when its last words are on their way. */
+const ownLists = new Map();
+/** The list of the window that asks: its own, or the one the others share. */
+const listOf = (sender) => ownLists.get(sender.id) ?? unsent.shared;
+ipcMain.handle("api:request", async (e, method, apiPath, body) => {
   if (!METHODS.has(method) || !allowedPath(apiPath)) {
     return { ok: false, offline: true, message: "bad request" };
   }
   if (!settings.serverUrl || !settings.token)
     return { ok: false, offline: false, notConfigured: true };
-  const ticket = unsent.sending(method, apiPath, body);
+  const { sender } = e;
+  const list = listOf(sender);
+  const ticket = list.sending(method, apiPath, body);
   let reached = false;
   let answer = "";
   try {
@@ -748,15 +884,16 @@ ipcMain.handle("api:request", async (_e, method, apiPath, body) => {
     reached = taken(r.status);
     const text = await r.text();
     answer = text;
+    if (reached && method !== "GET" && ownWindows.size) tellElsewhere(sender);
     if (r.status === 401 && !sessionEnded) {
       sessionEnded = true;
       broadcast({ type: "settings", settings: clientSettings() });
     }
     return { ok: true, status: r.status, body: text.length > MAX_BODY ? "" : text };
-  } catch (e) {
-    return { ok: false, offline: true, message: String(e.message ?? e) };
+  } catch (err) {
+    return { ok: false, offline: true, message: String(err.message ?? err) };
   } finally {
-    unsent.answered(ticket, reached, answer);
+    list.answered(ticket, reached, answer);
   }
 });
 
@@ -826,8 +963,13 @@ const storeFile = (name) => {
     throw new Error("bad name");
   return path.join(P.store, name);
 };
-ipcMain.handle("store:read", (_e, name) => {
+ipcMain.handle("store:read", (e, name) => {
   try {
+    if (name === UNSENT_FILE) {
+      const own = ownWindows.get(e.sender.id);
+      if (own) return own.unsent.text();
+      if (e.sender === mainWindow?.webContents) return unsent.give();
+    }
     return fs.readFileSync(storeFile(name), "utf8");
   } catch {
     return null;
@@ -851,10 +993,13 @@ ipcMain.handle("store:write", (_e, name, text) => {
 });
 ipcMain.on("unsent:keep", (e, text) => {
   try {
-    if (typeof text === "string") unsent.keep(text);
+    if (typeof text === "string") listOf(e.sender).keep(text);
   } finally {
     e.returnValue = null;
   }
+});
+ipcMain.on("unsent:took", (e, done) => {
+  if (e.sender === mainWindow?.webContents) unsent.took(done);
 });
 ipcMain.handle("store:remove", (_e, name) => {
   fs.rmSync(storeFile(name), { force: true });
@@ -865,10 +1010,12 @@ const updates = createUpdates({
   dir: path.join(app.getPath("userData"), "updates"),
   fetch: (url, init) => net.fetch(url, init),
   log,
-  changed: (state) => broadcast({ type: "apps", state }),
+  changed: () => broadcast({ type: "apps", state: appsState() }),
 });
 ipcMain.handle("apps:installed", async () => (packaged() ? await updates.installed() : null));
-ipcMain.handle("apps:state", () => updates.state());
+/** `windows`: those of their own open now, so the main one asks before it starts Boni again (task 170). */
+const appsState = () => ({ ...updates.state(), windows: ownWindows.size });
+ipcMain.handle("apps:state", appsState);
 ipcMain.handle("apps:restart", () => startUpdated());
 ipcMain.handle("apps:update", async (_e, wanted) => {
   if (!packaged()) return;
@@ -879,12 +1026,16 @@ ipcMain.handle("apps:update", async (_e, wanted) => {
     spawn("/usr/bin/boni-calendar", ["--updated"], { detached: true, stdio: "ignore" })
       .on("error", (e) => log(`calendar: ${e.message}`))
       .unref();
-  if (!mainWindow) startUpdated();
+  if (!windowsOpen()) startUpdated();
 });
-/** Boni starts again as the version just installed: with its window if it was open, else in the tray as it was. */
+/**
+ * Boni starts again as the version just installed: with its window if it was open, else in the tray as it was; and the
+ * pages and collections in windows of their own, in theirs (`--window=`).
+ */
 function startUpdated() {
   if (updates.state().phase !== "restart" || quitting) return;
-  app.relaunch({ args: mainWindow ? [] : ["--background"] });
+  const own = [...ownWindows.values()].map(({ last }) => `--window=${last}`);
+  app.relaunch({ args: [...(mainWindow ? [] : ["--background"]), ...own] });
   app.quit();
 }
 /** Boni Calendar is running: Chromium's lock of its one instance, a link named «computer-pid». */
@@ -1039,6 +1190,11 @@ function start() {
     else if (link) openMain(opened?.screen);
     else if (!background || !settings.serverUrl || !settings.token || process.env.BONI_SCREENSHOT)
       openMain();
+    // The windows of their own there were before the update (`startUpdated`).
+    for (const arg of process.argv.filter((a) => a.startsWith("--window="))) {
+      const ok = windowScreen(arg.slice("--window=".length));
+      if (ok) openOwn(ok);
+    }
     setTimeout(tick, 3000);
     // The daily copy: a minute after start, then every quarter of an hour it checks whether one is due.
     setTimeout(() => void runBackup(), 60_000);

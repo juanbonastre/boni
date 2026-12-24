@@ -109,12 +109,21 @@ export type LoginAnswer =
 /** Messages the desktop shell sends to a page. */
 export type ShellEvent =
   /** Every minute to one page (the coordinator): send the offline queue; reload when there is no live connection. */
-  | { type: "tick"; minute: number }
+  /** `queue` false: only what was typed in this window; the coordinator sends the queue they share (task 170). */
+  | { type: "tick"; minute: number; queue?: boolean }
+  /**
+   * Another window of the desktop app wrote something (task 170): this one looks at what changed. `left`: it closed,
+   * and what it could not send is the main one's.
+   */
+  | { type: "elsewhere"; left?: boolean }
   /** The server changed something (live): load that again. "all" after a (re)connection or a login. */
   | { type: "changed"; what: "charts" | "widgets" | "data" | "shortcuts" | "all" }
   /** Reload charts and lists (tray "Refresh", a change made in another window). */
   | { type: "refresh" }
-  /** Open something in the main window (tray, widget menu): "capture", "settings", "chart:<id>", "edit:<id>". */
+  /**
+   * Open something in the main window (tray, widget menu): "capture", "settings", "chart:<id>", "edit:<id>"; and what a
+   * window of its own leaves to it (task 170): "page:<id>", "collection:<id>", "talk", "conversation:<id>", "inbox".
+   */
   | { type: "navigate"; screen: string }
   /** The settings changed (another window, the live connection, a login). */
   | { type: "settings"; settings: ClientSettings }
@@ -143,6 +152,8 @@ export interface AppsState {
   phase: string | null;
   percent: number;
   error: string | null;
+  /** The pages and collections in windows of their own (task 170), which starting again closes and opens. */
+  windows?: number;
 }
 
 export interface DesktopHost {
@@ -158,9 +169,23 @@ export interface DesktopHost {
   peekHide?(): void;
   /** A note in the peek window, a window of its own (task 30: a mail from the conversation): "note:<id>". */
   openPeek?(screen: string): void;
+  /** A page or a collection in a window of its own (task 170): "page:<id>", "collection:<id>". None: an older shell. */
+  openWindow?(screen: string): void;
+  /** That window closes: what it shows went to the main one. */
+  closeWindow?(): void;
+  /** What a window of its own shows now, so asking for the same brings it up instead of another. */
+  windowShows?(screen: string): void;
+  /**
+   * What a window that has gone left typed (`left`, its file, in `unsent.json`) is this one's now;
+   * `but` "body", all but its text. `sent`: that text as it is about to go, out of its file once the server has it.
+   */
+  tookUnsent?(done: { file: string; path: string; but?: "body"; sent?: string }): void;
   /** The page (the main window's or the peek's) listens now: the shell may send it a note to open. */
   pageReady?(): void;
-  /** What a link asked of the main window while it was being made (once; task 169): "note:<id>", "proposal:<id>". */
+  /**
+   * What a window opens on (once): what a link asked of the main one while it was being made (task 169), "note:<id>",
+   * "proposal:<id>"; or the page or collection of a window of its own (task 170).
+   */
   takeLaunch?(): Promise<string | null>;
   /**
    * The desktop apps installed on this computer (A-52): their versions (null: that one is not here; "0.0.0": an
@@ -316,6 +341,10 @@ declare global {
       widgetHide(): void;
       peekHide?(): void;
       openPeek?(screen: string): void;
+      openWindow?(screen: string): void;
+      closeWindow?(): void;
+      windowShows?(screen: string): void;
+      tookUnsent?(done: { file: string; path: string; but?: "body"; sent?: string }): void;
       pageReady?(): void;
       takeLaunch?(): Promise<string | null>;
       appsInstalled?(): Promise<{ boni: string | null; calendar: string | null } | null>;
@@ -357,6 +386,11 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       peekHide: () => b.peekHide?.(),
       // A shell from before 0.4.65 has none: the mail opens in the side panel then.
       ...(b.openPeek ? { openPeek: (screen: string) => b.openPeek?.(screen) } : {}),
+      // A shell from before 0.4.104 has none: a page and a collection open only in the main window.
+      ...(b.openWindow ? { openWindow: (screen: string) => b.openWindow?.(screen) } : {}),
+      closeWindow: () => b.closeWindow?.(),
+      windowShows: (screen) => b.windowShows?.(screen),
+      tookUnsent: (done) => b.tookUnsent?.(done),
       pageReady: () => b.pageReady?.(),
       // A shell from before 0.4.92 has none: the link's note comes after the page, as a "navigate" event.
       takeLaunch: () => b.takeLaunch?.().catch(() => null) ?? Promise.resolve(null),

@@ -523,4 +523,18 @@ describe("a page's saves in the app's windows (task 209)", () => {
     expect(texts(tab.page())).toEqual(texts(server.pages.get(id)));
     expect(onDevice()).toEqual([]);
   });
+
+  it("a page's width changes nothing else of it: it is still the template's, and starts what it started (task 256)", async () => {
+    const kept = { template: "actividad", onOpen: { flow: "a_01jx8x0t2v4x6z8b0d2f4h7a08" } };
+    const page = pageOf(A, "Gastos del mes", "Resumen");
+    const server = serverOf({ ...page, spec: { ...page.spec, ...kept } as Page["spec"] });
+    const tab = await openTab();
+    await tab.store.openPage(A);
+    tab.store.setPageFull(true);
+    await settle(PAUSE);
+    expect(server.pages.get(A)?.spec).toEqual({ ...page.spec, ...kept, full: true });
+    tab.store.setPageFull(false);
+    await settle(PAUSE);
+    expect(server.pages.get(A)?.spec).toEqual({ ...page.spec, ...kept });
+  });
 });

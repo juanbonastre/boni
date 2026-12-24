@@ -291,6 +291,7 @@ export {
   pendingVal,
   type ReadStore,
   type RecordOrigin,
+  type RunAsks,
   readStore,
   type ToolDef,
   ToolError,
@@ -299,6 +300,7 @@ export {
   typeName,
   UNDO_WAYS,
   type UndoWay,
+  undecidedBy,
 } from "./tools.ts";
 export { refsOf } from "./trace.ts";
 export { manualInputs, newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";

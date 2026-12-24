@@ -312,7 +312,7 @@ describe("«Llamar automatización» (AU-112)", () => {
     ]);
   });
 
-  it("AU-112 · D-83 · three deep at most, whoever is above and below, and never back to one of the chain", () => {
+  it("AU-112 · D-84 · three deep at most, whoever is above and below, and never back to one of the chain", () => {
     const calls = new Map([
       ["a", ["b"]],
       ["b", ["c"]],

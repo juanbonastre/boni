@@ -112,6 +112,12 @@ export interface ConfirmRow {
   box?: true;
   /** When a proposal of the Bandeja would be (its day and time): the card words the day in the owner's language. */
   when?: { day: string; start?: string };
+  /** What the proposal of an automation's run would change: said as its card in the Bandeja says it. */
+  asks?: RunAsks;
+}
+/** The changes a run's proposal asks for: the automation, how many of each kind, and the titles of the first rows. */
+export interface RunAsks extends Pick<RunProposal, "name" | "counts"> {
+  rows: string[];
 }
 export interface ConfirmView {
   tool: string;
@@ -415,6 +421,14 @@ export function parseAskedRow(v: unknown): AskedRow | null {
     ...(page ? { page } : {}),
   };
 }
+/** How many changes of each kind a run asked for. */
+const askedCounts = (v: unknown): RunProposal["counts"] =>
+  (Array.isArray(v) ? v : []).slice(0, 50).flatMap((c) => {
+    const action = isObj(c) ? askedAction(c.action) : null;
+    return isObj(c) && action
+      ? [{ collection: str(c.collection, 80) ?? "", name: str(c.name, 80), action, n: num(c.n) }]
+      : [];
+  });
 /** The proposal of a run, or undefined when its view does not carry one. */
 export function parseRunProposal(v: unknown, accepted?: unknown): RunProposal | undefined {
   const r = isObj(v) && isObj(v.run) ? v.run : null;
@@ -430,12 +444,7 @@ export function parseRunProposal(v: unknown, accepted?: unknown): RunProposal | 
     startedBy: str(r.startedBy, 40) ?? "user",
     row: typeof r.row === "number" && Number.isInteger(r.row) && r.row >= 0 ? r.row : null,
     count: num(r.count),
-    counts: (Array.isArray(r.counts) ? r.counts : []).slice(0, 50).flatMap((c) => {
-      const action = isObj(c) ? askedAction(c.action) : null;
-      return isObj(c) && action
-        ? [{ collection: str(c.collection, 80) ?? "", name: str(c.name, 80), action, n: num(c.n) }]
-        : [];
-    }),
+    counts: askedCounts(r.counts),
     first: (Array.isArray(r.first) ? r.first : [])
       .slice(0, 200)
       .map(parseAskedRow)
@@ -2687,6 +2696,15 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
       ...(str(r.detail, 300) ? { detail: str(r.detail, 300) as string } : {}),
       ...(r.box === true && (value === "true" || value === "false") ? { box: true as const } : {}),
       ...(whenOf(r.when) ? { when: whenOf(r.when) as { day: string; start?: string } } : {}),
+      ...(isObj(r.asks)
+        ? {
+            asks: {
+              name: str(r.asks.name, 120) ?? "",
+              counts: askedCounts(r.asks.counts),
+              rows: strs(r.asks.rows),
+            },
+          }
+        : {}),
     });
   }
   return { tool, title, rows };

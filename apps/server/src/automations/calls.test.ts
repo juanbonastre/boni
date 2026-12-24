@@ -212,7 +212,7 @@ describe("one automation calls another (AU-112)", () => {
     expect(ok(runsOf(s, a.id, {})).runs[0]?.undone).toBeNull();
   });
 
-  it("AU-112 · D-83 · it is not published when the other one does not let it, is not there, closes a circle or is the fourth of a chain", () => {
+  it("AU-112 · D-84 · it is not published when the other one does not let it, is not there, closes a circle or is the fourth of a chain", () => {
     const s = store();
     const codes = (id: string) => ok(publishView(s, id)).blocks.map((p) => p.code);
     const shut = made(s, [["Inicio", "manual", { fields: [] }]]);
@@ -587,7 +587,7 @@ describe("«Falla una automatización» (AU-118)", () => {
     expect(runs(s, h.id)).toHaveLength(1);
   });
 
-  it("AU-118 · D-84 · a failure makes no chain: neither its own, nor another's this trigger started, nor one that one calls", async () => {
+  it("AU-118 · D-85 · a failure makes no chain: neither its own, nor another's this trigger started, nor one that one calls", async () => {
     const s = store();
     const inner = called(s, FAIL);
     const one = made(s, [HEARS(), CALL(inner.id)]);

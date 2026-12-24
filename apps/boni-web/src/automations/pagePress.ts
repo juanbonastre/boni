@@ -379,7 +379,7 @@ export async function newFromPage(
   const { t, dataTypes } = get();
   const collections = Object.fromEntries((dataTypes ?? []).map((d) => [d.key, d.name]));
   const { draft, inputs } = draftFromPage(
-    name || t("auto.new.name"),
+    name || t("auto.newName"),
     controlsOf(page.spec.blocks),
     namer(t, collections),
   );
@@ -459,7 +459,7 @@ export async function newFromRow(collection: { key: string; name: string }): Pro
   const collections = Object.fromEntries((dataTypes ?? []).map((d) => [d.key, d.name]));
   try {
     const made = await client.create(
-      draftFromRow(t("auto.new.name"), collection, namer(t, collections)),
+      draftFromRow(t("auto.newName"), collection, namer(t, collections)),
     );
     showAutomation(made.id);
   } catch (e) {
