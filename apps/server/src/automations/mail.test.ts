@@ -453,6 +453,43 @@ describe("mail as an automation (§5.17)", () => {
     }
   });
 
+  it("AU-252 AU-166 · a collection closed to the models is no option of the «Decisora»: no model is told of it, and what may be for it is a doubt (task 253)", async () => {
+    const s = mailStore();
+    try {
+      seed(s, [{ key: "nota", name: "Notas", folder: "notas/", fields: { dia: "date" } }], {});
+      const closed = new Set<string>();
+      const { decider, hooks } = wired(s, {
+        read: () => reading([{ kind: "task", title: "Enviar el informe", due: "2026-11-20" }]),
+        decide: () => ({
+          c: closed.size
+            ? { choice: "tarea", confidence: 0.3 }
+            : { choice: "nota", confidence: 0.9 },
+        }),
+      });
+      const none = { date: null, time: null, endTime: null, fill: [] };
+      hooks.target = (k) => (closed.has(k) ? { ...none, closed: true } : none);
+      converted(s, {
+        ...CONFIG,
+        collections: [...CONFIG.collections, { key: "nota", name: "Notas" }],
+      });
+      const next = () => read(s, mail(s, { from: OTHER, subject: "Informe", text: "Mándamelo." }));
+      expect((await next()).asked[0]?.collection).toBe("nota");
+      expect(JSON.stringify(decider?.requests)).toContain("Notas");
+      closed.add("nota");
+      const calls = decider?.requests.length ?? 0;
+      const r = await next();
+      expect(r.run.state).toBe("waiting");
+      expect(decider?.requests).toHaveLength(calls + 2);
+      expect(JSON.stringify(decider?.requests.slice(calls))).not.toMatch(/nota/i);
+      // One left open is no choice: he is asked, and no model is.
+      closed.add("evento");
+      expect((await next()).run.state).toBe("waiting");
+      expect(decider?.requests).toHaveLength(calls + 2);
+    } finally {
+      s.close();
+    }
+  });
+
   it("AU-249 · «Leer correo» runs from its document alone: nothing regenerates it, a step gets only the trigger's row and its own panel, and an example that quotes a mail stays labelled as from outside", async () => {
     const s = mailStore();
     try {

@@ -282,6 +282,8 @@ export interface Journal
   steps(run: string): StepRow[];
   /** Keeps a model call; gives its number (the audit's action refers to it). */
   modelCall(r: ModelCallRow): number;
+  /** Whether a model answered a call of a run: none was made, or none came back, when it did not. */
+  modelAnswered(run: string): boolean;
   modelCalls(run: string): ModelCallRow[];
   /** The models that answered in a run in place of the chosen ones (`ModelCallRow.instead`), each once, at most eight. */
   standIns(run: string): { model: string; of: string; why: string }[];
@@ -829,6 +831,12 @@ export function openJournal(db: DatabaseSync): Journal {
           model: r.model as string,
           ...(p(r.instead) as NonNullable<ModelCallRow["instead"]>),
         })),
+    modelAnswered: (run) =>
+      db
+        .prepare(
+          "SELECT 1 FROM model_calls WHERE run = ? AND json_extract(response, '$.error') IS NULL LIMIT 1",
+        )
+        .get(run) !== undefined,
     modelCalls: (run) =>
       db
         .prepare("SELECT * FROM model_calls WHERE run = ? ORDER BY rowid")

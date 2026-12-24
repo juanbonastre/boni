@@ -285,6 +285,9 @@ slate `#94a3b8`.
   changes that note; changing the repetition rule replaces the later notes with the ones the new rule makes. The server
   makes each note of a series once: the last ones deleted, in Boni too, or moved to an earlier day are not made again,
   and «This and following events» moved to another calendar ends the series in the one they leave (task 244).
+  Under «Repetir», only «No se repite» ends a series: the repetition it has, picked again, changes nothing, and
+  «Personalizado…» always opens its dialog. Changing only when it ends keeps the later events, with what was written in
+  each (task 254).
 - **Recurrence:** editing, moving or deleting an occurrence asks "Only this event / This and following events / All
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
   went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
@@ -1674,7 +1677,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   in the side panel (the type's name as the panel's title, «Agrandar» takes it to its page), anything else as its
   page. A mail's line has a second small button, «Proponer tarea» (a list with a plus): the mail is read now by its
   plan, a spinner meanwhile, and a toast says what came of it («2 propuestas en la Bandeja»; «En la Bandeja» or
-  «Apuntada» when the mail's tasks already wait or were taken; «Sin tareas para ti» when the reader found none;
+  «Apuntada» when the mail's tasks already wait or were taken; «Una pregunta en la Bandeja» when it asks where one goes
+  first (task 253); «Sin tareas para ti» when the reader found none;
   or where to choose the collections when there are none); when nothing new came of it, the toast's button «Otra
   vez» reads the mail afresh, the waiting ones giving way (task 54, 2026-11-04: the user can have it
   proposed again).

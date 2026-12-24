@@ -6,6 +6,7 @@ import {
   eventsLost,
   expandAll,
   fromLocal,
+  moveSeriesWhen,
   occurrenceDays,
   occurrenceId,
   parseOccurrenceId,
@@ -285,5 +286,46 @@ describe("editOccurrence", () => {
     const p = ev("p", mon, 100, 160);
     expect(editOccurrence([p], "p", "all", { patch: { title: "t" } }, ctx())[0]?.title).toBe("t");
     expect(editOccurrence([p], "p", "all", { remove: true }, ctx())).toHaveLength(0);
+  });
+});
+
+describe("a whole series moved from one of its days (task 254)", () => {
+  const HOUR = 3_600_000;
+  const length = (w: CalEvent["when"]) => (w.kind === "timed" ? w.end - w.start : -1);
+  /** From 23:00 to 7:00: the night of 25 October 2026 lasts an hour more, and by the clock the same. */
+  const night = (day: number) => ({
+    kind: "timed" as const,
+    start: fromLocal(day, 23 * 60, tz),
+    end: fromLocal(day + 1, 7 * 60, tz),
+    tz,
+  });
+  const sunday = D(2026, 10, 24);
+
+  it("from the night the clocks change, the other nights keep their length", () => {
+    expect(length(night(sunday))).toBe(9 * HOUR);
+    const to = night(sunday + 1);
+    expect(moveSeriesWhen(night(sunday - 7), night(sunday), to)).toEqual(night(sunday - 6));
+    // Made an hour longer by the clock, each is.
+    const longer = { ...night(sunday), end: fromLocal(sunday + 1, 8 * 60, tz) };
+    expect(length(moveSeriesWhen(night(sunday - 7), night(sunday), longer))).toBe(9 * HOUR);
+  });
+
+  it("one within the hour October repeats keeps its half hour", () => {
+    // From 2:45, the first time, to 2:15, the second.
+    const start = fromLocal(sunday + 1, 165, tz);
+    const when = { kind: "timed" as const, start, end: start + HOUR / 2, tz };
+    expect(toLocal(when.end, tz).minute).toBe(135);
+    const to = ev("x", sunday + 2, 165, 195).when;
+    expect(moveSeriesWhen(when, when, to)).toEqual(to);
+  });
+
+  it("only moved, one that lasts more than the others goes on lasting it", () => {
+    const at = (day: number, minutes: number) => ev("x", day, 540, 540 + minutes).when;
+    const moved = moveSeriesWhen(at(sunday, 180), at(sunday + 7, 60), at(sunday + 8, 60));
+    expect(moved).toEqual(at(sunday + 1, 180));
+    const days = (startDay: number, n: number) =>
+      ({ kind: "allday", startDay, endDay: startDay + n - 1 }) as const;
+    expect(moveSeriesWhen(days(10, 3), days(20, 1), days(21, 1))).toEqual(days(11, 3));
+    expect(moveSeriesWhen(days(10, 3), days(20, 1), days(20, 2))).toEqual(days(10, 2));
   });
 });

@@ -166,3 +166,112 @@ describe("parseIcal", () => {
     ).toEqual([]);
   });
 });
+
+describe("a feed's rule is repeated only as it says (task 254)", () => {
+  /** What a feed with these events shows from `from` on, 100 days: each one's day. */
+  const read = (...events: string[][]) =>
+    parseIcal(
+      ["BEGIN:VCALENDAR", ...events.flatMap((e) => ["BEGIN:VEVENT", ...e, "END:VEVENT"])]
+        .concat("END:VCALENDAR")
+        .join("\r\n"),
+      { calendarId: "x", defaultTz: TZ },
+    );
+  const shown = (r: ReturnType<typeof read>, from: number) =>
+    expandAll(r.events, from, from + 100).map((e) =>
+      e.when.kind === "timed" ? toLocal(e.when.start, e.when.tz).day : e.when.startDay,
+    );
+  const thursday = day(2026, 10, 1);
+  const at = (rule: string, start = "20261001T093000") => [
+    `DTSTART;TZID=${TZ}:${start}`,
+    `RRULE:${rule}`,
+    "UID:a@example.com",
+  ];
+
+  it.each([
+    "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+    "FREQ=MONTHLY;BYDAY=TH",
+    "FREQ=MONTHLY;BYMONTHDAY=1,15",
+    "FREQ=MONTHLY;BYMONTHDAY=-1",
+    "FREQ=YEARLY;BYMONTH=1,10",
+    "FREQ=YEARLY;BYMONTH=10;BYDAY=1TH",
+    "FREQ=DAILY;BYMONTH=10",
+    "FREQ=DAILY;INTERVAL=2;BYDAY=TH,FR",
+    "FREQ=DAILY;BYHOUR=9,17",
+  ])("D-82 · %s: once and said, not on other days", (rule) => {
+    const r = read(at(rule));
+    expect(r.unsupported).toBe(1);
+    expect(shown(r, thursday)).toEqual([thursday]);
+  });
+
+  it("follows one whose parts only say its own start again, and every weekday", () => {
+    const kept = (rule: string, start?: string) => {
+      const r = read(at(rule, start));
+      expect(r.unsupported).toBe(0);
+      return shown(r, thursday).slice(0, 3);
+    };
+    const months = [thursday, day(2026, 11, 1), day(2026, 12, 1)];
+    expect(kept("FREQ=MONTHLY;BYMONTHDAY=1;BYHOUR=9;BYMINUTE=30;BYSECOND=0")).toEqual(months);
+    expect(kept("FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=1")).toEqual([thursday]);
+    const last = [day(2026, 10, 31), day(2026, 11, 30), day(2026, 12, 31)];
+    expect(kept("FREQ=MONTHLY;BYMONTHDAY=-1", "20261031T093000")).toEqual(last);
+    const week = [thursday, thursday + 1, thursday + 4];
+    expect(kept("FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR")).toEqual(week);
+  });
+
+  it("one written in UTC says its parts by UTC, on another day than the event's own", () => {
+    // 23:30 on Thursday 15 January in UTC: half past midnight on Friday 16 in Madrid.
+    const friday = day(2026, 1, 16);
+    const kept = (rule: string) => {
+      const r = read(["DTSTART:20260115T233000Z", `RRULE:${rule}`, "UID:u@example.com"]);
+      expect(r.unsupported).toBe(0);
+      return shown(r, friday).slice(0, 3);
+    };
+    const months = [friday, day(2026, 2, 16), day(2026, 3, 16)];
+    expect(kept("FREQ=MONTHLY;BYMONTHDAY=15")).toEqual(months);
+    expect(kept("FREQ=MONTHLY;BYHOUR=23;BYMINUTE=30")).toEqual(months);
+    expect(kept("FREQ=YEARLY;BYMONTH=01;BYMONTHDAY=15")).toEqual([friday]);
+    expect(kept("FREQ=WEEKLY;BYDAY=TH")).toEqual([friday, friday + 7, friday + 14]);
+    expect(kept("FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,TH")).toEqual([friday, friday + 3, friday + 14]);
+  });
+
+  it("a month without its day has none, and its times count the ones there are", () => {
+    const r = read(at("FREQ=MONTHLY;COUNT=4", "20260131T093000"));
+    const from = day(2026, 1, 31);
+    expect([...shown(r, from), ...shown(r, from + 101)]).toEqual([
+      from,
+      day(2026, 3, 31),
+      day(2026, 5, 31),
+      day(2026, 7, 31),
+    ]);
+    const leap = read(at("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", "20240229T093000"));
+    expect(shown(leap, day(2025, 2, 1))).toEqual([]);
+    expect(shown(leap, day(2028, 2, 1))).toEqual([day(2028, 2, 29)]);
+  });
+
+  it("ends at the instant it says by the event's clock, not on UTC's day", () => {
+    // The last one begins at 0:30 on the 3rd in Madrid: 22:30 on the 2nd in UTC.
+    const late = read(at("FREQ=DAILY;UNTIL=20261002T223000Z", "20261001T003000"));
+    expect(shown(late, thursday)).toEqual([thursday, thursday + 1, thursday + 2]);
+    // Ended on the 2nd at midnight in New York: already the 3rd in UTC.
+    const early = read([
+      "DTSTART;TZID=America/New_York:20261001T180000",
+      "RRULE:FREQ=DAILY;UNTIL=20261003T035959Z",
+      "UID:b@example.com",
+    ]);
+    expect(shown(early, thursday)).toEqual([thursday, thursday + 1]);
+    // By then the day's own has not begun.
+    const before = read(at("FREQ=DAILY;UNTIL=20261003T000000"));
+    expect(shown(before, thursday)).toEqual([thursday, thursday + 1]);
+  });
+
+  it("one shown once whose first day was changed is not there twice", () => {
+    const changed = [
+      `DTSTART;TZID=${TZ}:20261001T120000`,
+      `RECURRENCE-ID;TZID=${TZ}:20261001T093000`,
+      "UID:a@example.com",
+    ];
+    const r = read(at("FREQ=MONTHLY;BYDAY=1TH"), changed);
+    expect(r.events).toHaveLength(1);
+    expect(toLocal((r.events[0] as { when: { start: number } }).when.start, TZ).minute).toBe(720);
+  });
+});

@@ -2,6 +2,7 @@ import { openUserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Account } from "./account.ts";
 import { StoreCalendar, taskDoneField } from "./calendarStore.ts";
+import { ExternalItems } from "./externalItems.ts";
 import { Feeds } from "./feeds.ts";
 import { noticesOfAccount } from "./reminders.ts";
 import { seed } from "./seed.test-util.ts";
@@ -159,5 +160,73 @@ describe("Inicio's «Hoy»", () => {
     expect(of("Clase de ejemplo")).toMatchObject({ at: Date.UTC(2026, 9, 22, 7, 50) });
     expect(of("Clase de ejemplo")?.body).toContain("09:00–10:30");
     expect(of("Cine de ejemplo")?.body).toContain("19:00–21:00");
+  });
+
+  it("a record linked to an outside event is at that event's time, also in the phone's reminders, and once (task 254)", async () => {
+    const store = openUserStore(":memory:");
+    const calendar = {
+      ...RAW,
+      reminders: { timed: "10m" },
+      columns: [...RAW.columns, { id: "link", name: "Enlace", type: "text" }],
+      mapping: { ...RAW.mapping, external: "link" },
+    };
+    const linked = (n: number, date: string) =>
+      `---\ntitle: "Clase ${n} con nota"\ndate: "${date}"\nstartTime: "10:00"\nendTime: "11:00"\nlink: "ext:campus:c${n}"\n---\n`;
+    seed(store, [{ key: "agenda", name: "Agenda", folder: "agenda/", calendar }], {
+      "agenda/1.md": linked(1, "2026-10-22"),
+      "agenda/2.md": linked(2, "2026-10-22"),
+      "agenda/3.md": linked(3, "2026-10-23"),
+    });
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    cleanups.push(() => {
+      cal.close();
+      store.close();
+    });
+    // The first at another hour since, the second on another day, and the third brought to this one.
+    const outside = (n: number, start: string) => [
+      "BEGIN:VEVENT",
+      `UID:c${n}`,
+      `DTSTART:202610${start}00`,
+      "DURATION:PT1H",
+      `SUMMARY:Clase ${n}`,
+      "END:VEVENT",
+    ];
+    const feeds = new Feeds(async () =>
+      [
+        "BEGIN:VCALENDAR",
+        ...outside(1, "22T1630"),
+        ...outside(2, "24T1000"),
+        ...outside(3, "22T1800"),
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    );
+    const campus = { id: "campus", name: "Campus", url: "https://example.com/campus.ics" };
+    await feeds.get(1, campus.id, campus.url);
+    const outsides = new ExternalItems(feeds, "Europe/Madrid");
+    const now = Date.UTC(2026, 9, 22, 6);
+    const { items } = await todayOf(store, cal, {
+      tz: "Europe/Madrid",
+      now,
+      device: "movil",
+      linked: (own) => outsides.linked(1, [campus], own),
+    });
+    expect(items.map((x) => [x.title, x.start])).toEqual([
+      ["Clase 1 con nota", "16:30"],
+      ["Clase 3 con nota", "18:00"],
+    ]);
+    for (const reminders of [undefined, { timed: "10m" }]) {
+      const account = { externals: [{ ...campus, color: "#fff", reminders }] };
+      const said = await noticesOfAccount(cal, account as unknown as Account, feeds, 1, {
+        tz: "Europe/Madrid",
+        hours: 24,
+        locale: "es",
+        h24: true,
+        now,
+      });
+      expect(said.map((n) => [n.title, n.at])).toEqual([
+        ["Clase 1 con nota", Date.UTC(2026, 9, 22, 14, 20)],
+        ["Clase 3 con nota", Date.UTC(2026, 9, 22, 15, 50)],
+      ]);
+    }
   });
 });

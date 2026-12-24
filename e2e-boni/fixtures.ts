@@ -4129,6 +4129,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const { __status, ...rest } = item;
             return [__status as number, JSON.stringify(rest)];
           }
+          // What the work an answer set going proposes, some time after it answered, as a run does (task 253):
+          // `__proposes: { after: ms, proposal }`, left out of the answer.
+          if (item && typeof item === "object" && item.__proposes) {
+            const { __proposes, ...rest } = item as {
+              __proposes: { after: number; proposal: { id: string } };
+            };
+            setTimeout(() => {
+              inbox = [...(inbox ?? []), __proposes.proposal];
+            }, __proposes.after);
+            return [200, JSON.stringify(rest)];
+          }
           // What a turn set on a page's controls, as the server's pages.set_value would (a page's chat, D-61):
           // `__values: { page, values: { blockId: value } }`, applied to the pages kept here, then left out.
           if (item && typeof item === "object" && item.__values) {

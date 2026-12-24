@@ -702,9 +702,10 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
               </span>
             }
             onChange={(ids) => {
-              const p = (ids[0] ?? "none") as RecPreset;
+              // The one it has, picked again, comes as none picked: it is no wish to end it («No se repite» is).
+              const p = (ids[0] ?? preset) as RecPreset;
               if (p === "custom") setCustom(true);
-              else apply(ruleOf(p));
+              else if (p !== preset) apply(ruleOf(p));
             }}
           />
         </div>

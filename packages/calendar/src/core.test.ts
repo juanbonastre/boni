@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addMonths,
+  type CalEvent,
   civilFromDays,
   daySegments,
   daysFromCivil,
@@ -13,6 +14,7 @@ import {
   layoutColumns,
   layoutSpans,
   monthWeeks,
+  overlapsDays,
   startOfWeek,
   timedSpan,
   toLocal,
@@ -229,5 +231,25 @@ describe("sample data and segments", () => {
   it("only uses existing calendars", () => {
     const ids = new Set(data.calendars.map((c) => c.id));
     expect(data.events.every((e) => ids.has(e.calendarId))).toBe(true);
+  });
+});
+
+describe("overlapsDays", () => {
+  it("one with no length is on the day it is at, also at midnight (task 254)", () => {
+    const tz = "Europe/Madrid";
+    const day = daysFromCivil(2026, 11, 2);
+    const at = (minute: number) => {
+      const start = fromLocal(day, minute, tz);
+      return { when: { kind: "timed", start, end: start, tz } } as CalEvent;
+    };
+    for (const minute of [0, 600])
+      expect([-1, 0, 1].map((d) => overlapsDays(at(minute), day + d, day + d, tz))).toEqual([
+        false,
+        true,
+        false,
+      ]);
+    // One that ends at midnight is not on the day that begins.
+    const evening = { ...at(0), when: { ...at(0).when, start: fromLocal(day - 1, 1380, tz) } };
+    expect(overlapsDays(evening as CalEvent, day, day, tz)).toBe(false);
   });
 });

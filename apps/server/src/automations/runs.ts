@@ -63,6 +63,7 @@ import {
 import { controlsOf } from "@boni/views";
 import { handLabel } from "../actions.ts";
 import { isFileRow } from "../fileActions.ts";
+import { MAIL_FLOW } from "../flows.ts";
 import { getPage } from "../pages.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { boniTestRow } from "./boni.ts";
@@ -202,6 +203,8 @@ export interface RunEvent {
   out?: Record<string, number>;
   /** What it told as it ended (AU-102, AU-167). */
   notice?: AutomationNotice;
+  /** It ended after waiting for an answer: whoever started it is no longer there to see to what it proposed. */
+  waited?: true;
 }
 
 /** Who starts a run: the owner's hand, with his device's trust and his zone. */
@@ -254,10 +257,22 @@ export function tellLearned(store: UserStore, notices: readonly AutomationNotice
 }
 
 /** A run ended: what it tells is kept with it and goes with its last event, and what is no longer whole is let go. */
-function hasEnded(store: UserStore, id: string, run: string, state: AutomationRunState): void {
+function hasEnded(
+  store: UserStore,
+  id: string,
+  run: string,
+  state: AutomationRunState,
+  waited = false,
+): void {
   const notice = keepNotice(store, run);
   pruneRuns(store, id);
-  told(store, { automation: id, run, state, ...(notice ? { notice } : {}) });
+  told(store, {
+    automation: id,
+    run,
+    state,
+    ...(notice ? { notice } : {}),
+    ...(waited ? { waited: true as const } : {}),
+  });
 }
 
 /** Resolves when the store's lane has no run queued or running: for tests and for closing a store. */
@@ -783,6 +798,7 @@ function finish(
   result: Execution,
   ms: number,
   ended: number,
+  waited = false,
 ): void {
   const state = result.state === "failed" ? "failed" : "done";
   // What it asked of rows and of its chat's page (AU-137), kept together.
@@ -800,7 +816,7 @@ function finish(
   });
   // What it saved with «Sí» is one decision of each cell, judged later (AU-207).
   recordRun(store, run, result);
-  hasEnded(store, id, run, state);
+  hasEnded(store, id, run, state, waited);
 }
 
 // ---------------------------------------------------------------- a run that waits (AU-203)
@@ -956,7 +972,7 @@ async function carryOn(
   store.journal.dropAutomationWait(run);
   // A question it no longer waits for (another failed and stopped it, say): its card ends as expired.
   endAskCards(store, run, "expired", ended);
-  finish(store, id, run, result, result.ms, ended);
+  finish(store, id, run, result, result.ms, ended, true);
   return result;
 }
 
@@ -1242,12 +1258,44 @@ export function cancelWaits(store: UserStore, id: string, now = Date.now()): voi
   for (const r of store.journal.waitingAutomationRuns(id)) cancelWait(store, r, now);
 }
 
+/** How many times a mail's run cut as it went on after his answer goes on again: one that stops the server does not for ever. */
+const CUTS = 3;
+
+/**
+ * A run of «Leer correo» that a restart cut as it went on after his answer keeps that answer (AU-203; task 253): it
+ * waits again, already due, and the scheduler goes on with it. Only when it had saved nothing, so nothing is done
+ * twice: its steps read and propose, and its proposal is made as it ends. Any other run cut is closed (AU-190).
+ */
+function mailWaitsAgain(store: UserStore): void {
+  const r = store.journal.openAutomationRun(MAIL_FLOW);
+  const w = r?.state === "running" ? store.journal.automationWait(r.id) : null;
+  if (!r || !w || r.proposal || store.runUndoable(r.id)) return;
+  const e = JSON.parse(w.execution) as Execution & { cuts?: number };
+  const cuts = (e.cuts ?? 0) + 1;
+  if (cuts <= CUTS) store.journal.waitAutomationRunAgain(r.id, JSON.stringify({ ...e, cuts }));
+}
+
+/** The runs of «Leer correo» over one of `mails` that wait for his answer. */
+export const mailWaits = (store: UserStore, mails: ReadonlySet<string>): AutomationRunRow[] =>
+  store.journal.waitingAutomationRuns(MAIL_FLOW).filter((r) => {
+    const id = (JSON.parse(r.fields) as { id?: unknown }).id;
+    return typeof id === "string" && mails.has(id);
+  });
+
+/** Withdraws the questions of `mails`, which are to be read again: read twice, each would be asked twice. How many. */
+export function withdrawMailWaits(store: UserStore, mails: ReadonlySet<string>, now: number) {
+  const runs = mailWaits(store, mails);
+  for (const r of runs) cancelWait(store, r, now);
+  return runs.length;
+}
+
 /**
  * At start-up (AU-190, decision 12): every run still queued or running is closed as interrupted, saying the step
  * it was in; nothing is run again. What its finished steps saved stays, and is undone from it (AU-18). One that
  * waits for an answer is not cut (AU-203): it goes on waiting, and its cards stay.
  */
 export function interruptRuns(store: UserStore, now = Date.now()): string[] {
+  mailWaitsAgain(store);
   const ids = store.journal.interruptAutomationRuns(now);
   // One that started alone counts as a failure of its streak (AU-102): it tells as one.
   for (const run of ids) {

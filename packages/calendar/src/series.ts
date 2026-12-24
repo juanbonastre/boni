@@ -3,7 +3,7 @@ import { occurrenceDays } from "./recurrence.ts";
 import { type EventChange, moveSeriesWhen, type Scope } from "./recurrenceEdit.ts";
 import { shiftRule } from "./rule.ts";
 import { shiftWhenByDays, whenStartDay } from "./shift.ts";
-import { addMonths, type CivilDay } from "./time.ts";
+import { addMonths, type CivilDay, weekday } from "./time.ts";
 
 /**
  * Series kept as separate notes. Every note of a series is a plain event with the same `series.id`
@@ -60,6 +60,8 @@ const copyOf = (
   created: ctx.now,
   updated: ctx.now,
   series,
+  // The outside event the first one is linked to is that one's: all of them would show at its time.
+  external: null,
 });
 
 /** Days (after `after`) on which `rule`, counted from `first`, has an occurrence up to `horizon`. */
@@ -95,12 +97,66 @@ export type SeriesMade = Readonly<
   Record<string, readonly [day: CivilDay, rule: string, at: Readonly<Record<string, CivilDay>>]>
 >;
 
-/** By how many days a series was moved whole: every note it is told by moved the same. One moved alone says nothing. */
+/**
+ * By how many days the end of a series was moved, with all of it or with «this and the following»: the last two notes it
+ * is told by moved the same. One moved alone says nothing.
+ */
 function movedBy(list: readonly CalEvent[], at: Readonly<Record<string, CivilDay>>): number {
   const by = new Set(
-    list.flatMap((e) => (at[e.id] === undefined ? [] : [startDay(e) - (at[e.id] as CivilDay)])),
+    list
+      .flatMap((e) => (at[e.id] === undefined ? [] : [startDay(e) - (at[e.id] as CivilDay)]))
+      .slice(-2),
   );
   return by.size === 1 ? ([...by][0] as number) : 0;
+}
+
+/** Of the last notes of a series, how many may have been moved on their own before its pattern is no longer looked for. */
+const STRAY_NOTES = 5;
+
+/**
+ * How a series goes on (`list`: its notes, earliest first): the note its days are counted from, and the last one that
+ * follows them, which the next ones copy. Not always its first and its last: one of them may have been moved on its
+ * own, and «this and the following» or a new rule leaves the first notes on other days (task 254). It is the note from
+ * which the rule gives the longest run of notes up to the end.
+ */
+function goesOn(list: readonly CalEvent[]): { from: CalEvent; like: CalEvent } | null {
+  const last = list.at(-1);
+  const rule = last?.series?.rule;
+  if (!last || !rule) return null;
+  const { until: _u, count: _c, ...pattern } = rule;
+  const own = list.filter((e) => jsonEq(e.series?.rule, rule));
+  for (let end = own.length - 1; end > 0 && end >= own.length - STRAY_NOTES; end--) {
+    const like = own[end] as CalEvent;
+    let best: { from: CalEvent; run: number } | null = null;
+    for (const [i, from] of own.slice(0, end).entries()) {
+      const master = { ...from, recurrence: pattern, exdates: undefined, series: undefined };
+      const days = new Set(occurrenceDays(master, startDay(from), startDay(like)));
+      let run = 0;
+      while (run <= end - i && days.has(startDay(own[end - run] as CalEvent))) run++;
+      if (run > (best?.run ?? 1)) best = { from, run };
+      // All there are since it: no later one has a longer run.
+      if (run > end - i) break;
+    }
+    if (best) return { from: best.from, like };
+  }
+  return { from: last, like: last };
+}
+
+/**
+ * The day a rule that ends after some times ends, counted from `first`, among the days its events are really on
+ * (`days`, earliest first): the nearest one, as either `first` or the others may have been moved since.
+ */
+function countedEnd(
+  first: CalEvent,
+  rule: Recurrence,
+  days: readonly CivilDay[],
+  horizon: CivilDay,
+): CivilDay {
+  if (rule.count == null) return Number.POSITIVE_INFINITY;
+  const told = [startDay(first), ...daysAfter(first, rule, startDay(first), horizon + 31)];
+  const end = told[rule.count - 1];
+  if (end === undefined) return Number.POSITIVE_INFINITY;
+  return days.reduce((a, b) => (Math.abs(b - end) < Math.abs(a - end) ? b : a), startDay(first));
 }
 
 /** What `extendSeries` leaves made: every series with a rule, up to the horizon. */
@@ -129,17 +185,23 @@ export function extendSeries(
 ): CalEvent[] {
   const out: CalEvent[] = [];
   for (const list of seriesGroups(events).values()) {
-    const first = list[0];
+    const on = goesOn(list);
     const last = list[list.length - 1];
     const rule = last?.series?.rule;
-    if (!first || !last || !rule) continue;
+    if (!on || !last || !rule) continue;
     const [until, by, at] = made[last.series?.id ?? ""] ?? [];
+    // Ended since, before what was made: nothing is missing, also where its last note was moved to an earlier day.
+    if (until !== undefined && rule.until != null && rule.until <= until) continue;
     const from =
       until !== undefined && by === JSON.stringify(rule)
         ? Math.max(startDay(last), until + movedBy(list, at ?? {}))
         : startDay(last);
-    for (const d of daysAfter(first, rule, from, seriesHorizon(ctx.today))) {
-      out.push(copyOf(last, d, last.series as NonNullable<CalEvent["series"]>, ctx));
+    const { count: _c, ...pattern } = rule;
+    const horizon = seriesHorizon(ctx.today);
+    const ahead = daysAfter(on.from, pattern, from, horizon);
+    const end = countedEnd(list[0] as CalEvent, rule, [startDay(last), ...ahead], horizon);
+    for (const d of ahead.filter((d) => d <= end)) {
+      out.push(copyOf(on.like, d, last.series as NonNullable<CalEvent["series"]>, ctx));
     }
   }
   return out;
@@ -149,6 +211,9 @@ const withEnd = (e: CalEvent, until: CivilDay): CalEvent =>
   e.series?.rule
     ? { ...e, series: { ...e.series, rule: { ...e.series.rule, until, count: null } } }
     : e;
+
+/** The day a series cut after these notes ends: its last one's, as a day after it may be one that somebody deleted. */
+const lastDay = (left: readonly CalEvent[]): CivilDay => Math.max(...left.map(startDay));
 
 const jsonEq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -184,10 +249,10 @@ export function editSeries(
     const gone = new Set(siblings.filter(inScope));
     const rest = events.filter((e) => !gone.has(e));
     const survivors = siblings.filter((e) => !gone.has(e));
-    const cut = Math.min(...[...gone].map(startDay));
     const endsSeries = scope !== "this" || survivors.every((e) => startDay(e) < day);
     if (!endsSeries) return rest;
-    return rest.map((e) => (survivors.includes(e) ? withEnd(e, cut - 1) : e));
+    const until = lastDay(survivors);
+    return rest.map((e) => (survivors.includes(e) ? withEnd(e, until) : e));
   }
 
   const { when: newWhen, done, series: _s, ...rest } = change.patch ?? {};
@@ -201,8 +266,9 @@ export function editSeries(
   // Moved to another calendar from this one on: the notes left behind end here, or more would be made after them.
   const leaves =
     scope === "following" && !!rest.calendarId && rest.calendarId !== target.calendarId;
+  const left = leaves ? siblings.filter((e) => !inScope(e)) : [];
   return events.map((e) => {
-    if (!inScope(e)) return leaves && e.series?.id === sid ? withEnd(e, day - 1) : e;
+    if (!inScope(e)) return left.includes(e) ? withEnd(e, lastDay(left)) : e;
     const { props: _p, ...generic } = rest;
     const next: CalEvent = { ...e, ...generic, updated: ctx.now };
     if (newWhen) next.when = e === target ? newWhen : moveSeriesWhen(e.when, target.when, newWhen);
@@ -219,10 +285,60 @@ export function editSeries(
   });
 }
 
+/** Whether two rules, each counted from its day, repeat on the same days, whenever each ends. */
+function sameDays(a: Recurrence, aDay: CivilDay, b: Recurrence, bDay: CivilDay): boolean {
+  const days = (r: Recurrence, day: CivilDay) =>
+    r.freq === "weekly" ? [...new Set(r.byWeekday?.length ? r.byWeekday : [weekday(day)])] : [];
+  const told = (r: Recurrence, day: CivilDay) => [
+    r.freq,
+    r.interval,
+    r.offset ?? 0,
+    days(r, day).sort(),
+  ];
+  return jsonEq(told(a, aDay), told(b, bDay));
+}
+
+/**
+ * The series of `target` with another end from it on (`rule`: the one it had but for that): the later notes stay as they
+ * are, on the days they are on and with what was written in each, up to the new end; the ones a later end asks for are
+ * made.
+ */
+function setSeriesEnd(
+  events: readonly CalEvent[],
+  target: CalEvent,
+  later: readonly CalEvent[],
+  end: Recurrence,
+  ctx: SeriesContext,
+): CalEvent[] {
+  /** A note's own pattern (moved with «this and the following», another one than the target's) with the new end. */
+  const told = (e: CalEvent): NonNullable<CalEvent["series"]> => {
+    const { until: _u, count: _c, ...pattern } = e.series?.rule ?? end;
+    const until = end.until != null ? { until: end.until } : {};
+    const count = end.count != null ? { count: end.count } : {};
+    return { id: e.series?.id ?? "", rule: { ...pattern, ...until, ...count } };
+  };
+  const day = startDay(target);
+  const horizon = seriesHorizon(ctx.today);
+  const { from, like } = goesOn([target, ...later]) ?? { from: target, like: target };
+  const { until: _u, count: _c, ...pattern } = told(like).rule as Recurrence;
+  const after = Math.max(day, ...later.map(startDay));
+  const ahead = daysAfter(from, pattern, after, horizon);
+  const last = end.until ?? countedEnd(target, end, [...later.map(startDay), ...ahead], horizon);
+  const kept = new Set([target, ...later.filter((e) => startDay(e) <= last)]);
+  const gone = new Set(later.filter((e) => !kept.has(e)));
+  return [
+    ...events
+      .filter((e) => !gone.has(e))
+      .map((e) => (kept.has(e) ? { ...e, series: told(e), updated: ctx.now } : e)),
+    ...ahead.filter((d) => d <= last).map((d) => copyOf(like, d, told(like), ctx)),
+  ];
+}
+
 /**
  * Gives the series of `id` a new rule from that note on: the later notes are replaced by the ones the
- * new rule makes (so edits made to them are lost), earlier ones stay. A null rule ends the series at
- * this note, which stops being part of it. Without a series yet, `rule` starts one.
+ * new rule makes (so edits made to them are lost), earlier ones stay. A rule that only ends at another time keeps them
+ * (`setSeriesEnd`). A null rule ends the series at this note, which stops being part of it. Without a series yet,
+ * `rule` starts one.
  */
 export function setSeriesRule(
   events: readonly CalEvent[],
@@ -236,6 +352,16 @@ export function setSeriesRule(
   const day = startDay(target);
   const sid = target.series?.id;
   const later = (e: CalEvent) => !!sid && e.series?.id === sid && startDay(e) > day;
+  const was = target.series?.rule;
+  const after = events.filter(later).sort((a, b) => startDay(a) - startDay(b));
+  // Its days are the ones the others follow, also where this note was moved to another on its own.
+  const from =
+    target.series && goesOn([target, ...after].filter((e) => jsonEq(e.series?.rule, was)));
+  if (rule && was && from && after.length > 0 && sameDays(was, startDay(from.from), rule, day)) {
+    if (!jsonEq([was.until, was.count], [rule.until, rule.count]))
+      return setSeriesEnd(events, target, after, rule, ctx);
+    if (after.every((e) => jsonEq(e.series?.rule, was))) return [...events];
+  }
   const kept = events.filter((e) => !later(e));
   if (rule === null) {
     return kept.map((e) => (e === target ? { ...e, series: undefined, updated: ctx.now } : e));

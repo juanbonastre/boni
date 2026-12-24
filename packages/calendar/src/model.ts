@@ -81,6 +81,11 @@ export interface Recurrence {
    * 00:30 in Tokyo is, in Madrid, each time the day before the 1st (-1), not the 31st nor the 30th.
    */
   offset?: number;
+  /**
+   * The months (or years) without its day have none, as in other services' calendars: every month on the 31st, seven
+   * times a year. Without it, the last day of those months stands for it.
+   */
+  skips?: boolean;
 }
 
 export interface CalEvent {

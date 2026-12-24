@@ -75,6 +75,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-24 · project · scripts/changelog.mjs, changelog/README.md · the changelog's check refuses a release whose «Needs:» the server's updater would show cut (a line at the margin that ends in a colon, or over 6,000 characters), and a fragment that would cause it (task 242); release 58's was shown empty in «Ajustes → Servidor»
 - 2026-12-24 · project · docs/agents/calendar.md · a rule kept in another time zone says how many days apart the two are, and an hour October says twice is the first of the two (task 245)
 - 2026-12-24 · project · docs/agents/calendar.md · each window of Boni Calendar keeps a queue of its own on the device, and one that is gone leaves it to another (task 246, D-77)
+- 2026-12-24 · project · docs/agents/calendar.md · how a series goes on after a change made midway or without a connection (task 254)
 
 ## Last audit
 

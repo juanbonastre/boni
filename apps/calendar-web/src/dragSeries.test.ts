@@ -1,8 +1,8 @@
 /**
- * Several events of one series dragged together, each with the ones after it (task 244): the whole series moves once,
+ * Several events of one series dragged together, each with the ones after it (task 244) or with all (task 254): the whole series moves once,
  * whichever of them was dragged.
  */
-import { dayToIso, type Row, whenStartDay } from "@boni/calendar";
+import { type CalEvent, dayToIso, expandAll, type Row, whenStartDay } from "@boni/calendar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./idb.ts", () => ({
@@ -17,9 +17,9 @@ vi.mock("./idb.ts", () => ({
 const { useApp } = await import("./store.ts");
 const app = () => useApp.getState();
 
-/** A Tuesday, and three weeks of Tuesdays and Thursdays kept as separate records. */
-const TUESDAY = 20_745;
-const DAYS = [0, 2, 7, 9, 14, 16].map((d) => TUESDAY + d);
+/** A Monday, and three weeks of Mondays and Wednesdays kept as separate records. */
+const MONDAY = 20_745;
+const DAYS = [0, 2, 7, 9, 14, 16].map((d) => MONDAY + d);
 const row = (day: number, i: number): Row => ({
   id: `e_${i}`,
   collectionId: "docencia",
@@ -27,14 +27,15 @@ const row = (day: number, i: number): Row => ({
     title: "Clase",
     date: dayToIso(day),
     series: "s-1",
-    rule: "FREQ=WEEKLY;BYDAY=TU,TH;COUNT=6",
+    rule: "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6",
+    link: i === 0 ? "ext:campus:u1" : null,
   },
   created: 0,
   updated: 0,
 });
 
 beforeEach(async () => {
-  const columns = ["title", "series", "rule"].map((id) => ({ id, name: id, type: "text" }));
+  const columns = ["title", "series", "rule", "link"].map((id) => ({ id, name: id, type: "text" }));
   const snap = {
     accounts: [{ id: "acc-boni", name: "Boni", email: "Boni" }],
     collections: [
@@ -55,6 +56,7 @@ beforeEach(async () => {
           title: "title",
           when: { kind: "split", date: "date" },
           series: { id: "series", rule: "rule" },
+          external: "link",
         },
       },
     ],
@@ -87,18 +89,65 @@ const starts = () =>
     .data.events.map((e) => whenStartDay(e.when))
     .sort((a, b) => a - b);
 
-describe("events of one series dragged together, with the ones after them", () => {
+describe("events of one series dragged together, with the ones after them or with all", () => {
   it.each([
-    ["e_0", "e_1"],
-    ["e_1", "e_0"],
-  ])("move once, dragging %s", (dragged, other) => {
+    ["e_0", "e_1", "following"],
+    ["e_1", "e_0", "following"],
+    ["e_0", "e_1", "all"],
+    ["e_3", "e_1", "all"],
+  ] as const)("move once, dragging %s", (dragged, other, scope) => {
     expect(starts()).toEqual(DAYS);
     const to = (id: string) => {
       const day = (DAYS[Number(id.slice(2))] as number) + 1;
       return { kind: "allday", startDay: day, endDay: day } as const;
     };
     app().setDrag({ id: dragged, when: to(dragged), group: { [other]: to(other) } } as never);
-    app().commitDrag("following");
+    app().commitDrag(scope);
     expect(starts()).toEqual(DAYS.map((d) => d + 1));
+  });
+});
+
+describe("days of one series kept as one event, dragged together (task 254)", () => {
+  /** Every Monday, six times, where series are one event: the sample's calendars. */
+  const WEEKS = [0, 1, 2, 3, 4, 5].map((w) => MONDAY + 7 * w);
+  const master = (): CalEvent => ({
+    ...(app().data.events.find((e) => !e.recurrence) as CalEvent),
+    id: "m",
+    title: "Serie de prueba",
+    when: { kind: "allday", startDay: MONDAY, endDay: MONDAY },
+    recurrence: { freq: "weekly", interval: 1, count: 6 },
+  });
+  const shown = () =>
+    expandAll(app().data.events, MONDAY - 7, MONDAY + 60)
+      .filter((e) => e.title === "Serie de prueba")
+      .map((e) => whenStartDay(e.when))
+      .sort((a, b) => a - b);
+
+  it.each([
+    [2, 0, "all", WEEKS.map((d) => d + 1)],
+    [2, 1, "following", WEEKS.map((d, i) => (i ? d + 1 : d))],
+  ] as const)("days %s and %s with «%s» move once", async (a, b, scope, after) => {
+    await app().disconnectServer();
+    useApp.setState({ data: { ...app().data, events: [...app().data.events, master()] } });
+    expect(shown()).toEqual(WEEKS);
+    const id = (i: number) => `m~${WEEKS[i]}`;
+    const to = (i: number) => {
+      const day = (WEEKS[i] as number) + 1;
+      return { kind: "allday", startDay: day, endDay: day } as const;
+    };
+    app().setDrag({ id: id(a), when: to(a), group: { [id(b)]: to(b) } } as never);
+    app().commitDrag(scope);
+    expect(shown()).toEqual(after);
+  });
+});
+
+describe("a copy of an event linked to an outside one (task 254)", () => {
+  it("is not linked: it is where it is put", () => {
+    const link = (id: string) => app().data.events.find((e) => e.id === id)?.external ?? null;
+    expect(link("e_0")).toBe("ext:campus:u1");
+    const [copy] = app().duplicateEvents(["e_0"]);
+    expect(app().data.events.some((e) => e.id === copy)).toBe(true);
+    expect(link(copy as string)).toBeNull();
+    expect(link("e_0")).toBe("ext:campus:u1");
   });
 });

@@ -2162,7 +2162,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   guardaron los pasos que acabaron se queda, y se deshace desde ella (AU-18); un paso nunca queda a medias, porque
   su cambio es una transacción (AU-174). Su hora cuenta como corrida (AU-114). Avisa como un fallo si empezó sola
   (AU-102), y «Reintentar» es de la mano del dueño (AU-100). Repetirla sola escribiría dos veces lo de los pasos que
-  ya habían guardado. Decidido el 2026-11-16 (decisión 12 del §10).
+  ya habían guardado. Decidido el 2026-11-16 (decisión 12 del §10). La excepción es «Leer correo», que no guarda nada
+  hasta que acaba (tarea 253): su correo se vuelve a leer solo (AU-253), y la que seguía con la respuesta del dueño
+  vuelve a esperar con ella, sin preguntarla otra vez, hasta tres cortes.
   Lo sostiene `runs.test.ts`: un servidor que arranca con una ejecución en marcha la cierra, no la repite y deja lo
   que guardó.
   Hecho en S2: `interruptRuns` (`runs.ts`) al abrir por primera vez el almacén de una cuenta (`agent.ts`), y
@@ -2702,6 +2704,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     antes que su turno, el planificador la sigue (tarea 244, `answers.test.ts`).
   - Contestar otra de sus preguntas mientras sigue con una respuesta anterior también vale: la respuesta se guarda y
     tiene su turno detrás (tarea 244, `answers.test.ts`).
+  - Contestar una que ya se contestó o se descartó desde otro dispositivo dice «Pregunta cerrada», no que caducó
+    (tarea 253, `ai.test.ts`).
   - El límite de tiempo de la ejecución (AU-17) cuenta lo que corre, no lo que espera; las filas escritas y las
     llamadas a modelos se cuentan juntas, antes y después.
   Contestar es un toque en un dispositivo con la sesión de la cuenta, personal o compartido (decisión 26 del §10;
@@ -4711,7 +4715,8 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   cual, acierto; corregida, descartada o deshecha, fallo. Con más de cinco filas, o con algo que no es crear, es la
   tarjeta resumen de AU-193, que se acepta entera. Vale para cualquier automatización, no solo para el correo: lo
   que era del correo se calcula del disparador. «Plegar hilo» retira la tarjeta anterior del hilo solo cuando la
-  nueva ya está propuesta: una ejecución que falla no retira nada. Las tarjetas del correo que esperaban al
+  nueva ya está propuesta: una ejecución que falla no retira nada; la que propone tras una respuesta pliega también, y un
+  correo anterior del hilo leído más tarde cede ante el posterior (tarea 253). Las tarjetas del correo que esperaban al
   convertir siguen siendo las suyas (AU-226) y el plegado las ve. La prueba:
   `apps/server/src/automations/proposal.test.ts`, `apps/server/src/automations/mail.test.ts`,
   `apps/server/src/mail.test.ts`, `e2e-boni/agent.spec.ts` («AU-251 · …») y
@@ -4737,7 +4742,11 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   correo que dude; añadir «Notificación» es suyo, en el paso), «Días de espera» 7, «Una vez por fila». La ejecución
   espera como cualquiera (AU-125, AU-203) y la pregunta vive en ella (AU-247): se contesta desde su tarjeta o desde
   la ejecución, con cualquier dispositivo con su sesión (decisión 26), y al contestar sigue por «Rellenadora»; con
-  «Ninguna», o caducada, no crea nada y lo dice. La respuesta elige entre colecciones escritas en el paso, y lo
+  «Ninguna», o caducada, no crea nada y lo dice. Lo que contesta no se pierde (tarea 253): si el modelo no puede
+  rellenar los campos, se propone con ellos vacíos; una colección que cambió de nombre mientras tanto sigue siendo la
+  suya (si no se puede saber cuál es, falla y lo dice); y una archivada es un fallo
+  que se dice. Una colección que el dueño cerró a los modelos no es opción de la
+  «Decisora», así que ningún modelo sabe de ella; si no quedan dos abiertas, se le pregunta. La respuesta elige entre colecciones escritas en el paso, y lo
   creado pasa después por su celda igual. Con 20 preguntas esperando, la ejecución siguiente que dude falla con su
   motivo (`ask.waiting`), se ve en «Ejecuciones» con «Reintentar» y avisa una vez por racha (decisión 12); en «Leer correo» no es un fallo: su
   correo espera y se lee solo (AU-253). El título
@@ -4762,7 +4771,8 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   pintada por el código («1 propuesta en Tareas», «Nada que proponer») y sus pasos (AU-103); el remitente y el
   asunto están en la fila del disparador, en su almacén, y no en el registro del servidor. La versión de lectura de
   un correo es la versión de la automatización que lo leyó. «Volver a leer» (Ajustes → Correo, hasta 60 días) retira
-  las tarjetas pendientes de esos correos y los pone a la cola, dentro del tope. «Proponer tarea» y «Otra vez»
+  las tarjetas pendientes de esos correos, y sus preguntas sin contestar (tarea 253), y los pone a la cola, dentro del
+  tope. Un correo cuya pregunta espera no se vuelve a leer con «Proponer tarea»: ya está en la Bandeja. «Proponer tarea» y «Otra vez»
   desde un correo son una ejecución que inicia su mano con ese correo: «Regla del remitente» no la salta. Con un año
   de correo (11.000 ejecuciones), empezar una, listarlas y recortarlas va dentro de su tiempo (A-15). Ningún correo
   sale de la cola sin rastro (tarea 189): apagada (AU-194), el correo no se lee, y lo dicen un aviso por racha y una
@@ -4775,7 +4785,13 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   20 ejecuciones ya esperando cuando tenía una duda (se lee cuando se contesta o caduca una, tarde lo que tarde); y una
   respuesta del modelo que no vale o no se entiende (una hora después, y luego dos). Los casos del tope y de la
   respuesta se intentan tres veces en total y luego quedan como fallo (no cuentan las que inicia la mano del dueño, ni
-  las de antes de un «Volver a leer»); cualquier otro fallo es final. Qué correos son sale de las propias
+  las de antes de un «Volver a leer»). Desde la tarea 253 hay dos más. **Sin modelos**: el proveedor no responde, la
+  clave no vale, no hay saldo, presupuesto o modelo. El correo espera el tiempo que haga falta, porque el fallo no es
+  suyo: se prueba con uno a los 5 minutos y luego cada vez más tarde, hasta una hora, y cuando un modelo contesta se
+  leen todos; el que falla mientras otros se leen cuenta como intento, y son tres. Las automatizaciones del dueño que no
+  piden nada a un modelo no esperan (AU-220). **Cortada**: la que el reinicio del
+  servidor interrumpió, tres intentos. El que él leyó de su mano mientras estaba en la cola, o ya le pregunta, sale de
+  ella sin leerse dos veces. Cualquier otro fallo es final. Qué correos son sale de las propias
   ejecuciones (la última de cada correo, de los últimos 30 días), sin guardarlo aparte: así entran también los que
   fallaron antes de esta regla, y sale el que se leyó por otro camino. Se leen después de los correos nuevos, y
   no empieza otro cuando ya han gastado 50 de las 150 llamadas del día, para no dejar sin leer a los nuevos. Lo sostiene `apps/server/src/mail.test.ts`

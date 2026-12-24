@@ -53,7 +53,7 @@ export function dayRangeMs(first: CivilDay, last: CivilDay, tz: string): [number
   return [fromLocal(first, 0, tz), fromLocal(last + 1, 0, tz)];
 }
 
-/** Whether the event overlaps the [first, last] local days (inclusive) in `tz`. */
+/** Whether the event overlaps the [first, last] local days (inclusive) in `tz`; one with no length is on its day. */
 export function overlapsDays(
   event: CalEvent,
   first: CivilDay,
@@ -63,7 +63,7 @@ export function overlapsDays(
   const w = event.when;
   if (w.kind === "allday") return w.endDay >= first && w.startDay <= last;
   const [from, to] = dayRangeMs(first, last, tz);
-  return w.end > from && w.start < to;
+  return w.start < to && (w.end > from || w.start >= from);
 }
 
 export function eventsInDays(
