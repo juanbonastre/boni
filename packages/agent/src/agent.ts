@@ -118,7 +118,6 @@ import { newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";
 import {
   rowCollectionIn,
   stepsRoute,
-  type TurnBefore,
   type TurnEngine,
   type TurnOnNew,
   type TurnRoute,
@@ -511,20 +510,16 @@ export interface AgentOptions {
   pieces?: () => unknown;
   /**
    * The new engine for a turn's plan (docs/automatizaciones.md AU-143, F16; turnEngine.ts): the server's port. A
-   * planner's plan that `turnRoute` gives it runs there, with the turn's origin, counters, limits and record; any
-   * other plan, a flow by hand, a page's button or a page's chat keeps this engine. Without it every turn runs here:
+   * planner's plan and a page's button run there, with the turn's origin, counters, limits and record; a flow by hand
+   * and a page's chat keep this engine. Without it every turn runs here:
    * the way back (the server leaves it out with `BONI_TURN_ENGINE=before`).
    */
   turnEngine?: TurnEngine;
   /**
-   * Which engine ran a turn and why, for the server's log: a fixed code of `TURN_BEFORE` for this one and of
-   * `TURN_STEPS` for a turn run step by step on the new one; null for one run as the translator says it.
+   * A turn runs on the new engine, and how, for the server's log: a fixed code of `TURN_STEPS` for one run step by
+   * step; null for one run as the translator says it.
    */
-  onTurnEngine?: (
-    run: string,
-    engine: "new" | "before",
-    reason: TurnBefore | TurnSteps | null,
-  ) => void;
+  onTurnEngine?: (run: string, engine: "new", reason: TurnSteps | "refused" | null) => void;
   /**
    * Every call of the policy a turn makes, in either engine, with its answer (AU-230): watched, never changed. The
    * differential test compares them; nothing in the server sets it.
@@ -736,6 +731,13 @@ interface RunState {
   rehearsing?: boolean;
   /** What the readers of a rehearsal's dry pass gave, by step: the run after «Guardar» does what it showed. */
   reused?: Map<string, Val>;
+  /**
+   * What each reading of a rehearsal gave, by what it read: the dry pass that checks the card again before «Guardar»
+   * (rule 3a) calls no model for what has not changed (AU-261).
+   */
+  rehearsed?: Map<string, Val>;
+  /** The turn runs step by step on the new engine: its port, where a rehearsal runs the rest of the plan dry. */
+  engine?: TurnEngine;
   /** The run is a flow's (by hand, on its trigger, tried, or started by `flows.run`): it starts no flow. */
   flowRun?: boolean;
   /**
@@ -1001,7 +1003,8 @@ export function checkFlowDef(
   if (existing && !runnableNames(existing.trigger)) errors.push("flow: started-by-a-record");
   if (!triggerOk(def.trigger) || !runnableNames(def.trigger)) errors.push("trigger: bad-trigger");
   if (errors.length) return { ok: false, errors };
-  const v = checkPlan(def.plan, registry, originOf(def.trigger), runnableNames(def.trigger) ?? []);
+  const names = runnableNames(def.trigger) ?? [];
+  const v = checkPlan(def.plan, registry, originOf(def.trigger), names, false, false);
   if (!v.ok) return v;
   for (const s of v.plan.steps) {
     const effect = s.op === "call" ? registry.get(s.tool)?.effect : null;
@@ -1056,7 +1059,8 @@ export function proposeFlow(
 
 /**
  * Whether a flow's plan (docs/flujos.md) is one the interpreter would run for that origin: `validatePlan` with the
- * tools the origin may use and the names its trigger binds. The same check the run makes before its first step.
+ * tools the origin may use and the names its trigger binds. The same check the run makes before its first step. For a
+ * turn, also that no reader is one only code binds (AU-262).
  */
 export function checkPlan(
   plan: unknown,
@@ -1065,11 +1069,16 @@ export function checkPlan(
   bound: readonly string[],
   /** A saved flow's plan (the editor's): Boni's pieces may be in it. */
   inFlow = false,
+  /** A turn's own plan; a flow he starts by hand has the origin of a turn and is none. */
+  ofTurn = origin.kind === "turn" && !inFlow,
 ): PlanResult {
   const allowed = new Set(toolsFor(registry, origin, inFlow).map((t) => t.name));
   return validatePlan(
     plan,
-    { args: (name: string) => (allowed.has(name) ? registry.args(name) : null) },
+    {
+      args: (name: string) => (allowed.has(name) ? registry.args(name) : null),
+      turn: ofTurn,
+    },
     "",
     bound,
   );
@@ -1077,7 +1086,7 @@ export function checkPlan(
 
 /** A waiting run as JSON for the journal (its maps as entries), and back. */
 function saveState(st: RunState): unknown {
-  const { live: _l, planner: _p, abort: _a, onNew: _n, ...rest } = st;
+  const { live: _l, planner: _p, abort: _a, onNew: _n, engine: _e, ...rest } = st;
   return {
     ...rest,
     env: [...st.env],
@@ -1320,14 +1329,8 @@ export class Agent {
       this.emit(st, { type: "planned", steps: st.plan.steps.length });
       // AU-263: a button goes through `turnRoute` as any turn, with what it binds written into its plan.
       const engine = this.o.turnEngine;
-      if (engine) {
-        const r = await this.onNewEngine(
-          st,
-          engine,
-          turnBound(st.plan, req.button.bind, req.button.lit),
-        );
-        if (r) return r;
-      }
+      if (engine)
+        return this.onNewEngine(st, engine, turnBound(st.plan, req.button.bind, req.button.lit));
       return this.advance(st);
     }
     try {
@@ -1341,31 +1344,26 @@ export class Agent {
     // AU-143: a planner's plan runs on the new engine (`turnRoute`); a page's chat (P26's scope) and a turn with no
     // port stay here.
     const engine = this.o.turnEngine;
-    if (engine && !st.chat) {
-      const r = await this.onNewEngine(st, engine, st.plan);
-      if (r) return r;
-    }
+    if (engine && !st.chat) return this.onNewEngine(st, engine, st.plan);
     return this.advance(st);
   }
 
   /**
    * A turn on the new engine, as `turnRoute` says: with the translator's document, or step by step when that would not
    * do the same or the engine refuses it. `as`: its plan as the translator gets it (a button's with what it binds
-   * written into it, `turnBound`); null, nothing it could say. Null: the turn is this engine's, and nothing ran.
+   * written into it, `turnBound`); null, nothing it could say. A document the engine refuses also step by step stops
+   * the turn (`engine-invalid`, AU-264) with nothing done: there is no other engine to go to.
    */
   private async onNewEngine(
     st: RunState,
     engine: TurnEngine,
     as: Plan | null,
-  ): Promise<TurnResult | null> {
+  ): Promise<TurnResult> {
     const id = `turno-${st.id}`;
-    const keeps = (reason: TurnBefore): null => {
-      this.o.onTurnEngine?.(st.id, "before", reason);
-      return null;
-    };
-    // A question of background work waits in the journal (days, a restart), as only this engine keeps a run.
+    // A question of background work waits in the journal (days, a restart), as `background` keeps it; the server
+    // starts no such turn, and one that came would lose it.
     if (st.origin.kind === "background" && st.plan.steps.some((s) => s.op === "ask"))
-      return keeps("op");
+      return this.finish(st, "stopped", "ask-only-in-a-turn");
     let route = as
       ? turnRoute(
           as,
@@ -1376,7 +1374,6 @@ export class Agent {
           turnFieldIn(this.o.store),
         )
       : stepsRoute(st.plan, this.limits, id, "translation");
-    if (route.engine === "before") return keeps(route.reason);
     if (route.by === "translation") {
       const plan = st.plan;
       st.plan = as ?? plan;
@@ -1386,7 +1383,9 @@ export class Agent {
       route = stepsRoute(plan, this.limits, id, "invalid");
     } else if (as !== st.plan) route = stepsRoute(st.plan, this.limits, id, route.reason);
     const r = await this.runBySteps(st, engine, route);
-    return r === "refused" ? keeps("invalid") : r;
+    if (r !== "refused") return r;
+    this.o.onTurnEngine?.(st.id, "new", "refused");
+    return this.finish(st, "stopped", "engine-invalid");
   }
 
   /**
@@ -1906,6 +1905,50 @@ export class Agent {
     engine: TurnEngine,
     route: Extract<TurnRoute, { by: "steps" }>,
   ): Promise<TurnResult | "refused"> {
+    // A rehearsal of this turn runs the rest of its plan on this engine too (`dryRest`).
+    st.engine = engine;
+    const doing = this.stepByStep(st, route);
+    const go = async (resumed?: TurnOnNew["resume"]): Promise<TurnResult | "refused"> => {
+      let exec: Execution;
+      try {
+        exec = await engine(resumed ? { ...doing.input, resume: resumed } : doing.input);
+      } catch (e) {
+        if (e instanceof CannotRun)
+          return resumed ? this.finish(st, "stopped", "turn-answer-refused") : "refused";
+        throw e;
+      }
+      if (!resumed) this.o.onTurnEngine?.(st.id, "new", route.reason);
+      const threw = doing.threw();
+      if (threw) return this.endedBy(st, threw.e);
+      if (exec.state === "done") return this.finish(st, "done", null);
+      if (exec.state === "waiting" && st.pending) {
+        const kept = structuredClone(exec);
+        // His answer (`answer` keeps it in `st.answers`) or his «Sí» (`st.granted`): the step runs again and takes it.
+        st.onNew = async () => {
+          doing.goesOn();
+          const r = await go({ kept, answers: {} });
+          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
+        };
+        return this.waiting(st);
+      }
+      // The engine stopped it by itself (its time).
+      return this.endedBy(
+        st,
+        new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`),
+      );
+    };
+    return go();
+  }
+
+  /**
+   * What the engine is given to run a document of `turnBySteps` (AU-267), whole or the rest of a plan dry: each thing it
+   * asks for, done by this agent; `threw`, what stopped it, once something did; and `goesOn`, said before it is
+   * resumed: the step that waited runs again.
+   */
+  private stepByStep(
+    st: RunState,
+    route: Extract<TurnRoute, { by: "steps" }>,
+  ): { input: TurnOnNew; threw: () => { e: unknown } | null; goesOn: () => void } {
     const own = st.litLabel ?? modelLabel(st.id);
     // The list being walked: the engine works a step's items one after another.
     let walk: ReturnType<Agent["walkOf"]> | null = null;
@@ -1929,12 +1972,15 @@ export class Agent {
       if ((item === 0 || goesOn) && st.stopRequested) throw new Stop("stopped-by-owner");
       if (p.part === TURN_PART.when) return { value: this.lets(st, step), label: code };
       if (p.part === TURN_PART.items) {
+        // Read in the rehearsal: no item runs.
+        if (this.readInRehearsal(st, step)) return { rows: [], label: code };
         this.stepStarts(st, step);
         walk = this.walkOf(st, step, step.each as NonNullable<Step["each"]>);
         if (!walk.items.length) this.stepGave(st, step, list([], walk.control, true));
         return { rows: walk.items.map((_, i) => ({ json: { [TURN_ITEM]: i } })), label: code };
       }
       if (!step.each) {
+        if (this.readInRehearsal(st, step)) return { value: true, label: code };
         this.stepStarts(st, step);
         const r = await this.execStep(st, step, st.control);
         if (r === BLOCKED) return { waits: true, label: code };
@@ -1987,35 +2033,13 @@ export class Agent {
         },
       },
     };
-    const go = async (resumed?: TurnOnNew["resume"]): Promise<TurnResult | "refused"> => {
-      let exec: Execution;
-      try {
-        exec = await engine(resumed ? { ...input, resume: resumed } : input);
-      } catch (e) {
-        if (e instanceof CannotRun)
-          return resumed ? this.finish(st, "stopped", "turn-answer-refused") : "refused";
-        throw e;
-      }
-      if (!resumed) this.o.onTurnEngine?.(st.id, "new", route.reason);
-      if (threw) return this.endedBy(st, threw.e);
-      if (exec.state === "done") return this.finish(st, "done", null);
-      if (exec.state === "waiting" && st.pending) {
-        const kept = structuredClone(exec);
-        // His answer (`answer` keeps it in `st.answers`) or his «Sí» (`st.granted`): the step runs again and takes it.
-        st.onNew = async () => {
-          again = true;
-          const r = await go({ kept, answers: {} });
-          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
-        };
-        return this.waiting(st);
-      }
-      // The engine stopped it by itself (its time).
-      return this.endedBy(
-        st,
-        new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`),
-      );
+    return {
+      input,
+      threw: () => threw,
+      goesOn: () => {
+        again = true;
+      },
     };
-    return go();
   }
 
   /**
@@ -2293,7 +2317,10 @@ export class Agent {
 
   private catalogView(origin: Origin, inFlow = false) {
     const allowed = new Set(this.catalogFor(origin, inFlow).map((t) => t.name));
-    return { args: (name: string) => (allowed.has(name) ? this.o.registry.args(name) : null) };
+    return {
+      args: (name: string) => (allowed.has(name) ? this.o.registry.args(name) : null),
+      turn: origin.kind === "turn" && !inFlow,
+    };
   }
 
   /** What the planner sees: the request, its tools, the schema, the history and the memories, all
@@ -2389,7 +2416,10 @@ export class Agent {
     const allowed = new Set(this.plannerTools(st).map((t) => t.name));
     const v = validatePlan(
       out,
-      { args: (name: string) => (allowed.has(name) ? this.o.registry.args(name) : null) },
+      {
+        args: (name: string) => (allowed.has(name) ? this.o.registry.args(name) : null),
+        turn: true,
+      },
       st.turn.text,
       bound,
     );
@@ -2700,6 +2730,18 @@ export class Agent {
     return false;
   }
 
+  /**
+   * Whether a reader ran in the rehearsal's dry pass: it gives what it gave then (one model call, and what the owner
+   * saw is done).
+   */
+  private readInRehearsal(st: RunState, step: Step): boolean {
+    const was = step.op === "read" && !st.dry ? st.reused?.get(step.id) : undefined;
+    if (!was) return false;
+    st.reused?.delete(step.id);
+    st.env.set(step.id, was);
+    return true;
+  }
+
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
   private walkOf(
     st: RunState,
@@ -2769,11 +2811,7 @@ export class Agent {
         st.controlDone = true;
       }
       let result: Val | typeof BLOCKED;
-      // A reader the rehearsal's dry pass ran gives what it gave then (one model call, and what the owner saw is done).
-      const reused = step.op === "read" && !st.dry ? st.reused?.get(step.id) : undefined;
-      if (reused) {
-        st.reused?.delete(step.id);
-        st.env.set(step.id, reused);
+      if (this.readInRehearsal(st, step)) {
         st.pc++;
         st.iter = 0;
         st.partial = [];
@@ -2819,7 +2857,7 @@ export class Agent {
       case "read":
         st.stepNow = step.id;
         try {
-          return await this.execRead(st, step, control);
+          return await this.readOnce(st, step, control);
         } finally {
           st.stepNow = null;
         }
@@ -3483,6 +3521,28 @@ export class Agent {
     const r = await this.o.runAutomation(id, fields, origin);
     const l = codeLabel("flow");
     return rec({ run: leaf(r.run, l), status: leaf(r.status, l), error: leaf(r.error, l) }, l);
+  }
+
+  /**
+   * A reading. In a rehearsal, one of the same words is not made again: the pass that checks its card before «Guardar»
+   * (`recheck`) gives what the first one gave, and only what changed since is read by a model.
+   */
+  private async readOnce(
+    st: RunState,
+    step: Extract<Step, { op: "read" }>,
+    control: Label | null,
+  ): Promise<Val | typeof BLOCKED> {
+    if (!st.rehearsing) return this.execRead(st, step, control);
+    const params = Object.entries(step.params ?? {}).map(([k, e]) => [k, this.evalExpr(st, e)]);
+    // His reading guide is one more of its words, bound by the code (`execRead`): changed since, it is read again.
+    const guide = GUIDED.has(step.reader) ? (this.o.readingGuide?.() ?? null) : null;
+    const what = JSON.stringify([step.id, control, this.evalExpr(st, step.input), params, guide]);
+    const had = st.rehearsed?.get(what);
+    if (had) return had;
+    const v = await this.execRead(st, step, control);
+    st.rehearsed ??= new Map();
+    if (v !== BLOCKED) st.rehearsed.set(what, v);
+    return v;
   }
 
   private async execRead(
@@ -4200,7 +4260,7 @@ export class Agent {
     control: Label | null,
   ): Promise<Val | typeof BLOCKED> {
     if (st.dry) return leaf(true, codeLabel("dry"));
-    const would = await this.dryRest(st, step.id);
+    const would = await this.dryRest(st, step);
     if (!would.length) return leaf(true, codeLabel("rehearsal"));
     const prompt = this.evalExpr(st, step.prompt);
     const shown = control ? taint(prompt, control) : prompt;
@@ -4220,10 +4280,10 @@ export class Agent {
   }
 
   /**
-   * The steps after a rehearsal, dry, from where the run is; then the run is put back as it was (nothing it wrote,
-   * no reply, no step shown live), keeping what its readers gave for the run after «Guardar» (`reused`).
+   * The steps after a rehearsal, dry, on the engine the turn runs on; then the run is put back as it was (nothing it
+   * wrote, no reply, no step shown live), keeping what its readers gave for the run after «Guardar» (`reused`).
    */
-  private async dryRest(st: RunState, rehearsal: string): Promise<RehearsalItem[]> {
+  private async dryRest(st: RunState, rehearsal: Step): Promise<RehearsalItem[]> {
     const was = {
       pc: st.pc,
       iter: st.iter,
@@ -4243,10 +4303,20 @@ export class Agent {
     st.rehearsing = true;
     st.would = new Map();
     st.live = undefined;
-    st.answers.set(rehearsal, leaf(true, codeLabel("dry")));
+    st.answers.set(rehearsal.id, leaf(true, codeLabel("dry")));
     let failed: unknown = null;
     try {
-      await this.runSteps(st);
+      // The rehearsal itself, answered: a step run as any other.
+      const go = await this.execStep(st, rehearsal, null);
+      if (go !== BLOCKED) st.env.set(rehearsal.id, go);
+      if (st.engine) await this.dryOnNew(st, st.engine);
+      else {
+        st.pc++;
+        st.iter = 0;
+        st.partial = [];
+        st.controlDone = false;
+        await this.runSteps(st);
+      }
     } catch (e) {
       // A later question ends the pass there; a piece that ends the run ends it. Anything else stops the run.
       if (!(e instanceof EndRun) && !(e instanceof Stop && e.code === "dry-ask")) failed = e;
@@ -4278,6 +4348,30 @@ export class Agent {
     st.reused = reused;
     if (failed) throw failed;
     return would.slice(0, 200);
+  }
+
+  /**
+   * The plan's steps after the one the run is at, dry, on the new engine step by step (AU-261): a document of its own,
+   * inside the step of the turn's that rehearses. What stops it is thrown, as `runSteps` throws it.
+   */
+  private async dryOnNew(st: RunState, engine: TurnEngine): Promise<void> {
+    const from = st.pc + 1;
+    if (from >= st.plan.steps.length) return;
+    const doing = this.stepByStep(
+      st,
+      stepsRoute(st.plan, this.limits, `ensayo-${st.id}`, "op", undefined, from),
+    );
+    let exec: Execution;
+    try {
+      exec = await engine(doing.input);
+    } catch (e) {
+      if (e instanceof CannotRun) throw new Stop("engine-invalid");
+      throw e;
+    }
+    const threw = doing.threw();
+    if (threw) throw threw.e;
+    if (exec.state !== "done" && exec.state !== "waiting")
+      throw new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`);
   }
 
   private waiting(st: RunState): TurnResult {
@@ -4649,7 +4743,7 @@ export class Agent {
     }
     let would: RehearsalItem[] | undefined;
     if (view.control === "rehearsal" && step.op === "ask") {
-      would = await this.dryRest(st, step.id);
+      would = await this.dryRest(st, step);
       st.pending = p;
     }
     p.prompt = prompt;

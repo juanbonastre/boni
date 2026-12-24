@@ -256,38 +256,6 @@
       "task": 127,
       "since": "2026-11-16",
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/turn.test.ts",
-      "kind": "todo",
-      "title": "AU-261 · a rehearsal on the new engine runs the rest dry, writes nothing, shows the rows it would change and calls no reader twice",
-      "task": 184,
-      "since": "2026-12-24",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/turn.test.ts",
-      "kind": "todo",
-      "title": "AU-262 · `checkPlan` refuses in a turn the readers only code binds (fill, read_message, review_reading)",
-      "task": 184,
-      "since": "2026-12-24",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/turn.test.ts",
-      "kind": "todo",
-      "title": "AU-265 · the differential has a plan for every kind of turn and one with the owner's volume, its tolerated differences are a closed list of less trusted and never more, and it compares against fixed results of the old engine",
-      "task": 184,
-      "since": "2026-12-04",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/turn.test.ts",
-      "kind": "todo",
-      "title": "AU-266 · before the old engine goes no turn or button has a way to it, the measure counts none on it, and the way back still exists",
-      "task": 184,
-      "since": "2026-12-04",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     }
   ]
 }

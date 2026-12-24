@@ -14,8 +14,9 @@
  * per item. A collection's rows are the old engine's records there (`plannerCollections`, AU-257), so a reader, a
  * question or an answer over them reads and paints what it did. Any other plan (a list made of something else walked, a
  * condition on a row by its place, a count, an answer the translator does not say) runs there step by step
- * (`turnBySteps`, AU-267), and the reason is one of a closed list (`TURN_STEPS`), never a text of the plan. Only a
- * rehearsal keeps the old engine (`TURN_BEFORE`).
+ * (`turnBySteps`, AU-267), and the reason is one of a closed list (`TURN_STEPS`), never a text of the plan. No plan of
+ * a turn keeps the old engine: a rehearsal runs the rest of its plan dry here too (AU-261), and a plan the engine
+ * refuses also step by step stops the turn (AU-264).
  */
 import {
   type Answers,
@@ -93,7 +94,8 @@ export const TURN_STEPS = [
   /**
    * A step that is not a call, a reply, a reader the agent runs inside the turn (`TURN_READERS`) or a question the
    * engine asks as before (`TURN_ASKS`): a reader whose parameters only code binds, a `classify` that may ask him when
-   * the decider is unsure, a choice among a property's options, a file, or options that are not a fixed list of texts.
+   * the decider is unsure, a choice among a property's options, a file, options that are not a fixed list of texts, or
+   * a rehearsal, which runs what comes after it dry.
    */
   "op",
   /**
@@ -135,19 +137,7 @@ export const TURN_STEPS = [
 ] as const;
 export type TurnSteps = (typeof TURN_STEPS)[number];
 
-/** Why a turn's plan keeps the old engine: a closed list, said in the journal, never the plan's words. */
-export const TURN_BEFORE = [
-  /**
-   * A rehearsal (`ask:rehearsal`): what it shows is the rest of the plan run dry, which only the old engine does. And a
-   * question of background work (`ask:background`), which waits in the journal for days; the server starts no such turn.
-   */
-  "op",
-  /** The engine refused it before anything ran (`CannotRun`), also step by step. */
-  "invalid",
-] as const;
-export type TurnBefore = (typeof TURN_BEFORE)[number];
-
-/** What `turnRoute` says: how the new engine runs the turn, or why it keeps the old one. */
+/** What `turnRoute` says: how the new engine runs the turn. */
 export type TurnRoute =
   /** The translator's document: its collections' steps are «Colección», its answers «Responder». */
   | {
@@ -162,17 +152,17 @@ export type TurnRoute =
       walks: Readonly<Record<string, string>>;
     }
   /** Step by step (`turnBySteps`), and why the translator's document would not do. */
-  | ({ engine: "new"; by: "steps"; reason: TurnSteps; detail?: string[] } & TurnBySteps)
-  | {
-      engine: "before";
-      reason: TurnBefore;
+  | ({
+      engine: "new";
+      by: "steps";
+      reason: TurnSteps;
       /**
        * Within `op`, `tool` and `translation`, what it was, as codes of Boni's own code (AU-256): the question's control
        * or the reader (`ask:field`, `read:classify-ask`), the action's name (`files.read`), or what the translator
        * could not say (`Untranslated.what`, as `turnDetail` keeps it). Never a text of the plan.
        */
       detail?: string[];
-    };
+    } & TurnBySteps);
 
 /** The translator's document for a turn, or why it would not do. */
 type Translated =
@@ -181,7 +171,7 @@ type Translated =
 
 /**
  * How `plan` (already checked by `validatePlan`) runs on the new engine: as the translator says it when that does the
- * same with the same labels, else step by step, which says any plan. Only a rehearsal keeps the old engine.
+ * same with the same labels, else step by step, which says any plan.
  */
 export function turnRoute(
   plan: Plan,
@@ -191,19 +181,21 @@ export function turnRoute(
   rowCollection?: (id: string) => string | null,
   turnField?: (collection: string, name: string) => boolean,
 ): TurnRoute {
-  if (plan.steps.some((s) => s.op === "ask" && s.control === "rehearsal"))
-    return { engine: "before", reason: "op", detail: ["ask:rehearsal"] };
   const t = translated(plan, registry, limits, id, rowCollection, turnField);
   return t.engine === "new" ? t : stepsRoute(plan, limits, id, t.reason, t.detail);
 }
 
-/** `plan` step by step on the new engine, and why. The agent counts the turn's step runs (P12), so the engine's own cap is its ceiling. */
+/**
+ * `plan` step by step on the new engine, and why; `from`, only from that step on. The agent counts the turn's step runs
+ * (P12), so the engine's own cap is its ceiling.
+ */
 export function stepsRoute(
   plan: Plan,
   limits: Pick<TurnLimits, "maxStepRuns" | "maxModelCalls">,
   id: string,
   reason: TurnSteps,
   detail?: string[],
+  from = 0,
 ): Extract<TurnRoute, { by: "steps" }> {
   const l = { ...turnLimits(limits), steps: AUTOMATION_LIMITS.steps.ceiling };
   return {
@@ -211,7 +203,7 @@ export function stepsRoute(
     by: "steps",
     reason,
     ...(detail ? { detail } : {}),
-    ...turnBySteps(plan, id, l),
+    ...turnBySteps(plan, id, l, from),
   };
 }
 
@@ -285,7 +277,13 @@ function translated(
     }
     // Every answer reaches the conversation as the engine says it (`TurnOnNew.replied`), in the plan's order, and one
     // said once per item, once per row walked (`REPLY_PARAMS.mode`); a list, a table or a chart paints the turn's rows.
-    if (s.op === "reply") continue;
+    if (s.op === "reply") {
+      // A text with values in it: the app writes each as its kind is read (a day never in ISO form, a list, a reader's
+      // answer) and marks the one from outside, and the engine would give one text with them already written in it.
+      if (s.component === "text" && Object.keys(s.data).some((k) => k !== "template"))
+        return not("translation", "reply:text.values");
+      continue;
+    }
     // Every action of the list runs in a turn (AU-260): a collection's as «Colección», any other as an «Acción de
     // Boni» the agent runs inside the turn and decides as here. One the registry does not have is refused by the
     // policy where the plan reaches it (P0).

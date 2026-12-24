@@ -9,11 +9,14 @@
 
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   Agent,
   ASK_CONTROLS,
   type AskAnswer,
   type AskView,
+  CODE_READERS,
+  checkFlowDef,
   checkPlan,
   type Decision,
   deepLabel,
@@ -24,13 +27,13 @@ import {
   type Origin,
   type Plan,
   type PolicyRequest as PolicyCall,
+  planSchema,
   planToAutomation,
   READERS,
   REPLY_COMPONENTS,
   rec,
   rowCollectionIn,
   ScriptedProvider,
-  TURN_BEFORE,
   TURN_STEPS,
   type TurnSteps,
   turnDetail,
@@ -39,7 +42,7 @@ import {
   turnRoute,
 } from "@boni/agent";
 import { type Automation, BRANCH_END, BRANCH_END_TYPE, validate } from "@boni/automations";
-import { join as joinLabels, type Label, label, newId } from "@boni/entities";
+import { INTEGRITY_ORDER, join as joinLabels, type Label, label, newId } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
 import { BODY, type UserStore } from "@boni/store";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -52,19 +55,24 @@ import { seed, typeId } from "../seed.test-util.ts";
 import { turnPolicy } from "./policy.ts";
 import { folder, OUTSIDE, seeded, ZONE } from "./run.test-util.ts";
 import { turnEngineFor, turnEngineOn } from "./turn.ts";
+import { type Case, fixedResults, lived, TURN } from "./turnLived.test-util.ts";
 
 const files = folder("turn");
-afterAll(() => files.done());
+const fixed = fixedResults("turn");
+afterAll(() => {
+  files.done();
+  fixed.done();
+});
 
 const PEDIDO = typeId("pedido");
-const TURN: Origin = { kind: "turn", trust: "personal", device: "d_portatil" };
 const lit = (v: unknown) => ({ lit: v });
 const ref = (r: string) => ({ ref: r });
 const fn = (name: string, ...args: unknown[]) => ({ fn: name, args });
 const quote = (q: string) => ({ quote: q });
 const plan = (...steps: unknown[]) => ({ version: 1, steps }) as Plan;
 
-const INTEGRITY = ["external", "model", "code", "user"] as const;
+/** Every integrity a label has, lowest first. */
+const INTEGRITY = INTEGRITY_ORDER;
 /** The lowest integrity of a label (the one every rule reads). */
 const integrity = (l: Label | null | undefined): string | null => l?.integrity ?? null;
 /** The lowest integrity among a call's arguments, as P4 reads them. */
@@ -172,7 +180,7 @@ function scriptedReader(reads: string[]) {
  * of a record or list as a whole; the new engine gives those otherwise (a follow-up of AU-230, said in task 130).
  */
 function frozen(v: unknown): unknown {
-  if (typeof v === "string" && /^e_[0-9a-z]{26}$/.test(v)) return "<id>";
+  if (typeof v === "string" && /^(e_[0-9a-z]{26}|<\d+>)$/.test(v)) return "<id>";
   if (Array.isArray(v)) return v.map(frozen);
   if (!v || typeof v !== "object") return v;
   const o = v as Record<string, unknown>;
@@ -347,10 +355,14 @@ const PART = "El pedido de las sillas llega el martes y el de las mesas, el juev
 const SAID = "Las sillas que pidió Marta";
 const LONG = `${SAID}${PART}${PART}${PART}`.trimEnd();
 
+/** Why a text with values in it runs step by step: the app writes each value as its kind is read. */
+const VALUES = "translation" as const;
+
 /** Turn plans with readers (AU-143, PR 2): each reads what the agent's reader read before, run inside the turn. */
 const READER_PLANS = [
   {
     name: "a reader summarizes his words, a row is created with its summary and the answer says it",
+    steps: VALUES,
     text: `Resume esto y apúntalo: ${SAID}`,
     plan: plan(
       {
@@ -508,6 +520,7 @@ const READER_PLANS = [
   },
   {
     name: "a reader answers a question about his words, and the answer says it",
+    steps: VALUES,
     text: "¿Qué pide aquí? Pedir sillas a Ana",
     plan: plan(
       {
@@ -543,6 +556,7 @@ const QUESTION_PLANS: {
   plan: Plan;
   answer: AskAnswer;
   prepare?: (s: UserStore) => void;
+  steps?: TurnSteps;
 }[] = [
   {
     name: "a yes or no with his words in it, and a row created only when he says yes",
@@ -657,6 +671,7 @@ const QUESTION_PLANS: {
   },
   {
     name: "a civil day, in the answer's words",
+    steps: VALUES,
     text: "¿Para cuándo?",
     plan: plan(
       { id: "d", op: "ask", control: "date", prompt: lit("¿Qué día?") },
@@ -894,6 +909,7 @@ const WALK_PLANS = [
   },
   {
     name: "an answer said once per row walked, each with its own values",
+    steps: VALUES,
     text: "Dime cada pedido con su nota",
     prepare: urgentFromOutside,
     plan: plan(ALL, {
@@ -990,6 +1006,7 @@ const PLANS: {
 }[] = [
   {
     name: "a query and its count in the answer",
+    steps: VALUES,
     text: "¿Cuántos pedidos hay?",
     plan: plan(
       { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
@@ -1577,6 +1594,7 @@ const PLANS: {
   },
   {
     name: "several answers, one before the reads and one under a condition on his words that does not hold (AU-143: each in its order)",
+    steps: VALUES,
     text: "Cuéntame los pedidos, pocos",
     plan: plan(
       { id: "a", op: "reply", component: "text", data: { template: lit("Miro los pedidos") } },
@@ -1621,6 +1639,140 @@ const PLANS: {
   },
   ...WALK_PLANS,
   ...READER_PLANS,
+];
+
+/** The row «Uno», as a query finds it. */
+const UNO_FOUND = {
+  id: "q",
+  op: "call",
+  tool: "entities.query",
+  args: { type: lit("pedido"), field: lit("title"), equals: lit("Uno") },
+} as const;
+/** Turn plans with a write he confirms (task 130, option B). */
+const CONFIRM_PLANS: {
+  name: string;
+  plan: Plan;
+  text: string;
+  prepare?: (s: UserStore) => void;
+}[] = [
+  {
+    name: "a delete of the row a query found",
+    plan: plan(UNO_FOUND, {
+      id: "d",
+      op: "call",
+      tool: "entities.delete",
+      args: { id: ref("$q[0].id") },
+    }),
+    text: "Borra el pedido Uno",
+  },
+  {
+    name: "a delete, then a write and a reply after it",
+    plan: plan(
+      UNO_FOUND,
+      { id: "d", op: "call", tool: "entities.delete", args: { id: ref("$q[0].id") } },
+      {
+        id: "c",
+        op: "call",
+        tool: "entities.create",
+        args: { type: lit("pedido"), values: fn("obj", lit("title"), lit("Cinco")) },
+      },
+      { id: "r", op: "reply", component: "text", data: { template: lit("Hecho") } },
+    ),
+    text: "Borra el pedido Uno y apunta otro",
+  },
+  {
+    name: "a delete of a row whose note came from outside",
+    plan: plan(
+      {
+        id: "q",
+        op: "call",
+        tool: "entities.query",
+        args: { type: lit("pedido"), field: lit("title"), equals: lit("Dos") },
+      },
+      { id: "d", op: "call", tool: "entities.delete", args: { id: ref("$q[0].id") } },
+    ),
+    text: "Borra el pedido Dos",
+    prepare: urgentFromOutside,
+  },
+  {
+    // P11: the write past the turn's cap confirms, on both.
+    name: "the write past P11's cap",
+    plan: plan(
+      ...Array.from({ length: 21 }, (_, i) => ({
+        id: `c${i}`,
+        op: "call",
+        tool: "entities.create",
+        args: { type: lit("pedido"), values: fn("obj", lit("title"), lit(`Pedido ${i}`)) },
+      })),
+    ),
+    text: "Crea veintiún pedidos",
+  },
+];
+
+/** Turn plans that confirm a write for each item of a list, with how many cards he says «Sí» to (PR 4). */
+const WALK_CONFIRM_PLANS: {
+  name: string;
+  plan: Plan;
+  text: string;
+  prepare?: (s: UserStore) => void;
+  limits?: Parameters<typeof both>[3];
+  cards: number;
+}[] = [
+  {
+    name: "each row a query found, deleted: a card for each",
+    plan: plan(
+      ALL,
+      {
+        id: "d",
+        op: "call",
+        tool: "entities.delete",
+        each: ref("$q"),
+        args: { id: ref("$item.id") },
+      },
+      { id: "r", op: "reply", component: "text", data: { template: lit("Borrados") } },
+    ),
+    text: "Borra todos los pedidos",
+    cards: 2,
+  },
+  {
+    name: "each row deleted, one with a note from outside",
+    plan: plan(ALL, {
+      id: "d",
+      op: "call",
+      tool: "entities.delete",
+      each: ref("$q"),
+      args: { id: ref("$item.id") },
+    }),
+    text: "Borra todos los pedidos",
+    prepare: urgentFromOutside,
+    cards: 2,
+  },
+  {
+    name: "each row copied past P11's cap of one: the second item confirms, and its «Sí» goes on from it",
+    plan: plan(ALL, {
+      id: "c",
+      op: "call",
+      tool: "entities.create",
+      each: ref("$q"),
+      args: { type: lit("pedido"), values: fn("obj", lit("title"), ref("$item.title")) },
+    }),
+    text: "Copia cada pedido",
+    limits: { maxWrites: 1 },
+    cards: 1,
+  },
+  {
+    name: "past P5's count of cards, at the second item",
+    plan: plan(ALL, {
+      id: "d",
+      op: "call",
+      tool: "entities.delete",
+      each: ref("$q"),
+      args: { id: ref("$item.id") },
+    }),
+    text: "Borra todos los pedidos",
+    limits: { maxConfirmations: 1 },
+    cards: 1,
+  },
 ];
 
 describe("a turn on the new engine (F16)", () => {
@@ -1757,7 +1909,7 @@ describe("a turn on the new engine (F16)", () => {
       });
     for (const c of QUESTION_PLANS) {
       const { before, after, ra, rb } = await both(c.plan, c.text, c.prepare);
-      expect(after.took, c.name).toEqual([["new", null]]);
+      expect(after.took, c.name).toEqual([["new", c.steps ?? null]]);
       expect([ra.status, rb.status], c.name).toEqual(["waiting", "waiting"]);
       expect(card(rb), c.name).toEqual(card(ra));
       expect(acts(after.store, rb.run), c.name).toEqual(acts(before.store, ra.run));
@@ -1784,66 +1936,6 @@ describe("a turn on the new engine (F16)", () => {
   });
 
   it("AU-143 · AU-230 · a turn's confirmation waits on the new engine with the card the old one showed, and his «Sí» goes on there to the same acts, rows and record (task 130, option B)", async () => {
-    const uno = {
-      id: "q",
-      op: "call",
-      tool: "entities.query",
-      args: { type: lit("pedido"), field: lit("title"), equals: lit("Uno") },
-    } as const;
-    const cases: { name: string; plan: Plan; text: string; prepare?: (s: UserStore) => void }[] = [
-      {
-        name: "a delete of the row a query found",
-        plan: plan(uno, {
-          id: "d",
-          op: "call",
-          tool: "entities.delete",
-          args: { id: ref("$q[0].id") },
-        }),
-        text: "Borra el pedido Uno",
-      },
-      {
-        name: "a delete, then a write and a reply after it",
-        plan: plan(
-          uno,
-          { id: "d", op: "call", tool: "entities.delete", args: { id: ref("$q[0].id") } },
-          {
-            id: "c",
-            op: "call",
-            tool: "entities.create",
-            args: { type: lit("pedido"), values: fn("obj", lit("title"), lit("Cinco")) },
-          },
-          { id: "r", op: "reply", component: "text", data: { template: lit("Hecho") } },
-        ),
-        text: "Borra el pedido Uno y apunta otro",
-      },
-      {
-        name: "a delete of a row whose note came from outside",
-        plan: plan(
-          {
-            id: "q",
-            op: "call",
-            tool: "entities.query",
-            args: { type: lit("pedido"), field: lit("title"), equals: lit("Dos") },
-          },
-          { id: "d", op: "call", tool: "entities.delete", args: { id: ref("$q[0].id") } },
-        ),
-        text: "Borra el pedido Dos",
-        prepare: urgentFromOutside,
-      },
-      {
-        // P11: the write past the turn's cap confirms, on both.
-        name: "the write past P11's cap",
-        plan: plan(
-          ...Array.from({ length: 21 }, (_, i) => ({
-            id: `c${i}`,
-            op: "call",
-            tool: "entities.create",
-            args: { type: lit("pedido"), values: fn("obj", lit("title"), lit(`Pedido ${i}`)) },
-          })),
-        ),
-        text: "Crea veintiún pedidos",
-      },
-    ];
     // The card as the owner sees it: its id is each run's own, and so are the rows' ids.
     const card = (r: Awaited<ReturnType<Agent["turn"]>>) => {
       const { id: _id, ...view } = (r.pending ?? {}) as { id?: string };
@@ -1859,7 +1951,7 @@ describe("a turn on the new engine (F16)", () => {
         .list(PEDIDO)
         .map((e) => [e.entity.values.f_title, e.entity.values.f_nota ?? null])
         .sort();
-    for (const c of cases) {
+    for (const c of CONFIRM_PLANS) {
       const { before, after, ra, rb } = await both(c.plan, c.text, c.prepare);
       expect(after.took, c.name).toEqual([["new", null]]);
       expect([ra.status, rb.status], c.name).toEqual(["waiting", "waiting"]);
@@ -1881,70 +1973,6 @@ describe("a turn on the new engine (F16)", () => {
   });
 
   it("AU-143 · AU-230 · a step that walks a list waits on a card for each item that confirms, as the old engine did, and each «Sí» goes on from that item (PR 4)", async () => {
-    const cases: {
-      name: string;
-      plan: Plan;
-      text: string;
-      prepare?: (s: UserStore) => void;
-      limits?: Parameters<typeof both>[3];
-      cards: number;
-    }[] = [
-      {
-        name: "each row a query found, deleted: a card for each",
-        plan: plan(
-          ALL,
-          {
-            id: "d",
-            op: "call",
-            tool: "entities.delete",
-            each: ref("$q"),
-            args: { id: ref("$item.id") },
-          },
-          { id: "r", op: "reply", component: "text", data: { template: lit("Borrados") } },
-        ),
-        text: "Borra todos los pedidos",
-        cards: 2,
-      },
-      {
-        name: "each row deleted, one with a note from outside",
-        plan: plan(ALL, {
-          id: "d",
-          op: "call",
-          tool: "entities.delete",
-          each: ref("$q"),
-          args: { id: ref("$item.id") },
-        }),
-        text: "Borra todos los pedidos",
-        prepare: urgentFromOutside,
-        cards: 2,
-      },
-      {
-        name: "each row copied past P11's cap of one: the second item confirms, and its «Sí» goes on from it",
-        plan: plan(ALL, {
-          id: "c",
-          op: "call",
-          tool: "entities.create",
-          each: ref("$q"),
-          args: { type: lit("pedido"), values: fn("obj", lit("title"), ref("$item.title")) },
-        }),
-        text: "Copia cada pedido",
-        limits: { maxWrites: 1 },
-        cards: 1,
-      },
-      {
-        name: "past P5's count of cards, at the second item",
-        plan: plan(ALL, {
-          id: "d",
-          op: "call",
-          tool: "entities.delete",
-          each: ref("$q"),
-          args: { id: ref("$item.id") },
-        }),
-        text: "Borra todos los pedidos",
-        limits: { maxConfirmations: 1 },
-        cards: 1,
-      },
-    ];
     const card = (r: Awaited<ReturnType<Agent["turn"]>>) => {
       const { id: _id, ...view } = (r.pending ?? {}) as { id?: string };
       return frozen(view);
@@ -1960,7 +1988,7 @@ describe("a turn on the new engine (F16)", () => {
         .map((e) => [e.entity.values.f_title, e.entity.values.f_nota ?? null])
         .sort();
     const id = (r: { pending: unknown }) => (r.pending as { id: string }).id;
-    for (const c of cases) {
+    for (const c of WALK_CONFIRM_PLANS) {
       const t = await both(c.plan, c.text, c.prepare, c.limits);
       const { before, after } = t;
       let { ra, rb } = t;
@@ -2142,31 +2170,25 @@ describe("a turn on the new engine (F16)", () => {
       {
         id: "r",
         op: "reply",
-        component: "text",
-        data: {
-          template: lit("{a} {b} {c} {d}"),
-          a: ref("$q[0].title"),
-          b: ref("$q[13].title"),
-          c: ref("$q[26].title"),
-          d: ref("$q[39].title"),
-        },
+        component: "list",
+        data: { items: ref("$q"), fields: lit("title"), caption: lit("Lote") },
       },
     );
     const { after, ra, rb } = await both(first, "¿En qué orden va el lote?", lot);
     expect(after.took).toEqual([["new", null]]);
-    // The old engine fills `{a}`… when it paints the reply; the new one says the text filled.
-    const said = (r: typeof ra) =>
-      r.replies.map((x) => {
-        const d = x.data as Record<string, { value?: unknown }>;
-        return String(d.template?.value ?? "").replace(/\{([abcd])\}/g, (_, k: string) =>
-          String(d[k]?.value ?? ""),
-        );
+    const said = (r: typeof ra) => {
+      const items = r.replies[0]?.data.items;
+      if (items?.t !== "list") throw new Error("no list");
+      return items.items.map((x) => {
+        const title = x.t === "rec" ? x.fields.title : null;
+        return title?.t === "v" ? title.value : null;
       });
-    expect(said(ra)).toEqual(["Lote 00 Lote 13 Lote 26 Lote 39"]);
+    };
+    expect(said(ra)).toEqual(ids.map((_, i) => `Lote ${String(i).padStart(2, "0")}`));
     expect(said(rb)).toEqual(said(ra));
   });
 
-  it("AU-230 · AU-267 · a plan the translator does not say as the old engine did it runs step by step, and says why from a closed list; a rehearsal and a question of background work keep the old engine", async () => {
+  it("AU-230 · AU-267 · a plan the translator does not say as the old engine did it runs step by step, and says why from a closed list; a rehearsal too, and a question of background work is refused", async () => {
     const cases: [Plan, string][] = [
       // A question the translator does not say as the old engine asked it: a property's options, a file, options the
       // plan computes, or a yes or no with options.
@@ -2362,6 +2384,7 @@ describe("a turn on the new engine (F16)", () => {
         ),
         "flow",
       ],
+      [plan({ id: "k", op: "ask", control: "rehearsal", prompt: lit("¿Lo guardo?") }), "op"],
     ];
     for (const [p, why] of cases) {
       const after = engine(true, files.store(), [p]);
@@ -2369,22 +2392,16 @@ describe("a turn on the new engine (F16)", () => {
       expect(TURN_STEPS).toContain(why);
       expect(after.took, `${why} ${r.status} ${r.error}`).toEqual([["new", why]]);
     }
-    // What a rehearsal shows is the rest of the plan run dry, which only the old engine does (AU-261).
-    expect(TURN_BEFORE).toEqual(["op", "invalid"]);
-    const rehearsal = engine(true, files.store(), [
-      plan({ id: "k", op: "ask", control: "rehearsal", prompt: lit("¿Lo guardo?") }),
-    ]);
-    await rehearsal.agent.turn({ text: "Hazlo", origin: TURN });
-    expect(rehearsal.took).toEqual([["before", "op"]]);
-    // A question of background work waits in the journal for days, as only the old engine keeps a run.
+    // A question of background work would wait in the journal for days, and a turn's wait does not: none starts one.
     const background = engine(true, files.store(), [
       plan({ id: "k", op: "ask", control: "text", prompt: lit("¿Qué título?") }),
     ]);
-    await background.agent.turn({
+    const refused = await background.agent.turn({
       text: "Hazlo",
       origin: { kind: "background", trust: "ambient" },
     });
-    expect(background.took).toEqual([["before", "op"]]);
+    expect(background.took).toEqual([]);
+    expect([refused.status, refused.error]).toEqual(["stopped", "ask-only-in-a-turn"]);
   });
 
   it("AU-143 · a turn on the new engine keeps the turn's limits and its record in the turn's own tables, not in an automation's runs, and its Undo takes back what it wrote", async () => {
@@ -2605,8 +2622,8 @@ describe("a turn on the new engine (F16)", () => {
         {
           id: "r",
           op: "reply",
-          component: "text",
-          data: { template: lit("Leídos {a}"), a: fn("count", ref("$q8")) },
+          component: "number",
+          data: { value: fn("count", ref("$q8")) },
         },
       );
       const [a, b] = [files.store(), files.store()];
@@ -2629,6 +2646,455 @@ describe("a turn on the new engine (F16)", () => {
     },
   );
 });
+
+/** The differences the new engine may have from the old one (AU-265), each less trusted or more told, never the opposite. */
+const TOLERATED = [
+  /** A value shown (in a proposal, in an answer) may be less trusted (`sameLeft`): it is only ever shown or proposed. */
+  "shown-value",
+  /** The id of a row changed or deleted reaches `decide` as the plan's (`idFromPlan`, question C): no rule tells it. */
+  "write-id",
+  /** A row the plan names by an id it was given is read before it is written: a read more, decided and audited. */
+  "read-first",
+  /** A proposal is written in the audit once the run ends, not between the acts around it; the journal keeps their order. */
+  "audit-order",
+] as const;
+
+/** The kinds of turn of §5.18's table, each with the plans of the differential's that are of it, by a part of their names. */
+const KINDS_OF_TURN: Readonly<Record<string, readonly string[]>> = {
+  "rows to a reader": ["a reader for each row", "the rows given whole to a reader"],
+  "rows to a question": ["options are the rows found", "cites a row's option"],
+  "rows to an answer": ["the rows in a list", "the rows in a table", "the rows in a chart"],
+  "a condition from outside": ["the write under it is proposed, the one after it goes alone"],
+  "the value of a branch cited after it": ["a reader under a condition on a value from outside"],
+  "a list walked": [
+    "a card for each",
+    "more than 50 items",
+    "two of different lengths",
+    "past the steps",
+  ],
+  "Boni's actions": [
+    "his words kept",
+    "denied",
+    "not his own, proposed",
+    "a collection deleted",
+    "a collection made",
+    "an extension",
+    "a notice",
+  ],
+  "the questions left": ["a question by a property", "a file he gives"],
+  "a rehearsal": ["a rehearsal of writes", "whose data changed since"],
+  "a reader in doubt": ["a reader in doubt asks him"],
+  "a page's button": ["on a page he wrote", "on a page a run wrote"],
+  "his volume": ["among 2,000 rows"],
+};
+
+/** A page's button over the row «Uno» (buttons.ts), every value with the label of whoever wrote the page. */
+const pressedOn = (s: UserStore, said: Label, tool: string) => {
+  const values = tool === "entities.update";
+  const args = { id: ref("$record"), ...(values ? { values: ref("$values") } : {}) };
+  return {
+    plan: plan({ id: "s1", op: "call", tool, args }),
+    bind: {
+      record: leaf(firstOf(s, "Uno").entity.id, said),
+      ...(values ? { values: rec({ title: leaf("Hecha", said) }, said) } : {}),
+    },
+    lit: said,
+  };
+};
+
+/** «Pedido» shaped like his collections: a select, a field he hid, one whose name came from a mail (the planner knows it as `field_<id>`), and each row's text. */
+const shaped = (s: UserStore) => {
+  const own = s.schema().types[PEDIDO]?.fields[0]?.label as Label;
+  const add = (field: Record<string, unknown>) =>
+    s.applySchema(
+      { op: "add_field", type: PEDIDO, field: { label: own, ...field } as never },
+      { actor: "user" },
+    );
+  add({
+    id: "f_estado",
+    key: "estado",
+    name: "Estado",
+    type: "select",
+    options: [
+      { id: "o_abierto", name: "Abierto", label: own },
+      { id: "o_cerrado", name: "Cerrado", label: own },
+    ],
+  });
+  add({ id: "f_interno", key: "interno", name: "Interno", type: "text", hidden: true });
+  add({ id: "f_origen", key: "origen", name: "Origen", type: "text", label: OUTSIDE });
+  for (const [title, estado] of [
+    ["Uno", "o_abierto"],
+    ["Dos", "o_cerrado"],
+  ] as const)
+    s.update(
+      firstOf(s, title).entity.id,
+      {
+        f_estado: { value: estado, label: own },
+        f_interno: { value: "no se ve", label: own },
+        f_origen: { value: "un correo", label: OUTSIDE },
+        [BODY]: { value: `El texto de ${title}`, label: own },
+      },
+      { actor: "user" },
+    );
+};
+
+/** A turn's rows given to a reader, a question, an answer and a condition, over the `shaped` ones (AU-257). */
+const SHAPED_PLANS: { name: string; plan: Plan; steps?: TurnSteps }[] = (() => {
+  const q = { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } };
+  const write = (values: unknown, more = {}) => ({
+    id: "c",
+    op: "call",
+    tool: "entities.create",
+    args: { type: lit("pedido"), values },
+    ...more,
+  });
+  const shows = (component: string, data: unknown) =>
+    plan(q, { id: "r", op: "reply", component, data });
+  return [
+    {
+      name: "the rows given whole to a reader",
+      steps: VALUES,
+      plan: plan(
+        q,
+        { id: "s", op: "read", reader: "summarize", input: ref("$q") },
+        { id: "r", op: "reply", component: "text", data: { template: lit("{a}"), a: ref("$s") } },
+      ),
+    },
+    {
+      name: "a question that cites a row's option",
+      plan: plan(q, { id: "k", op: "ask", control: "yesno", prompt: ref("$q[0].estado") }),
+    },
+    {
+      name: "the rows in a list",
+      plan: shows("list", {
+        items: ref("$q"),
+        fields: lit("title,estado"),
+        caption: lit("Pedidos"),
+      }),
+    },
+    {
+      name: "the rows in a table",
+      plan: shows("table", { rows: ref("$q"), caption: lit("Pedidos") }),
+    },
+    {
+      name: "the rows in a chart",
+      plan: shows("chart", {
+        labels: ref("$q.estado"),
+        values: ref("$q.importe"),
+        caption: lit("Por estado"),
+      }),
+    },
+    {
+      name: "a condition on an option by its name",
+      plan: plan(
+        q,
+        write(fn("obj", lit("title"), lit("Tres")), {
+          when: fn("eq", ref("$q[0].estado"), lit("Abierto")),
+        }),
+      ),
+    },
+    {
+      name: "a condition on a field whose name came from a mail",
+      plan: plan(
+        q,
+        write(fn("obj", lit("title"), lit("Tres")), {
+          when: fn("eq", ref("$q[0].field_f_origen"), lit("un correo")),
+        }),
+      ),
+    },
+    {
+      name: "a row written with an option and its text, and every row's option changed",
+      plan: plan(
+        write(
+          fn(
+            "obj",
+            lit("title"),
+            lit("Tres"),
+            lit("estado"),
+            lit("Abierto"),
+            lit("body"),
+            lit("El texto de Tres"),
+          ),
+        ),
+        q,
+        {
+          id: "u",
+          op: "call",
+          tool: "entities.update",
+          each: ref("$q"),
+          args: { id: ref("$item.id"), values: fn("obj", lit("estado"), lit("Cerrado")) },
+        },
+      ),
+    },
+  ];
+})();
+
+/** Every turn the translator's document runs, or that a list above has, as the differential against the file lives it. */
+function FIXED_CASES(): Case[] {
+  const his = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
+  const model = label("model", "personal", [{ kind: "code", id: "pages" }]);
+  const memory = (text: unknown, ...before: unknown[]) =>
+    plan(
+      ...before,
+      { id: "m", op: "call", tool: "memory.save", args: { text } },
+      {
+        id: "r",
+        op: "reply",
+        component: "text",
+        data: { template: lit("Hecho") },
+      },
+    );
+  const remember = {
+    why: null,
+    text: "Recuerda que prefiero las citas por la tarde",
+    prepare: (s: UserStore) => {
+      ensureSystemTypes(s);
+      urgentFromOutside(s);
+    },
+  };
+  const said = quote("prefiero las citas por la tarde");
+  const of = (c: { name: string; text: string; plan: Plan; prepare?: (s: UserStore) => void }) => ({
+    name: c.name,
+    text: c.text,
+    plan: c.plan,
+    ...(c.prepare ? { prepare: c.prepare } : {}),
+  });
+  return [
+    ...PLANS.map((c) => ({ ...of(c), why: c.steps ?? null })),
+    ...QUESTION_PLANS.map((c) => ({ ...of(c), why: c.steps ?? null, answers: [c.answer] })),
+    ...CONFIRM_PLANS.map((c) => ({ ...of(c), why: null, answers: ["yes" as const] })),
+    ...WALK_CONFIRM_PLANS.map((c) => ({
+      ...of(c),
+      why: null,
+      ...(c.limits ? { limits: c.limits } : {}),
+      answers: Array.from({ length: c.cards }, () => "yes" as const),
+    })),
+    ...SHAPED_PLANS.map(({ steps, ...c }) => ({ ...c, why: steps ?? null, prepare: shaped })),
+    ...CONFIRM_PLANS.slice(0, 1).map((c) => ({
+      ...of(c),
+      name: `${c.name}, and he says no`,
+      why: null,
+      answers: ["no" as const],
+    })),
+    { ...remember, name: "his words kept in his memory", plan: memory(said) },
+    {
+      ...remember,
+      name: "the model's words for his memory, proposed",
+      plan: memory(lit("Prefiere la tarde")),
+    },
+    {
+      ...remember,
+      name: "a note from outside for his memory, denied",
+      plan: memory(ref("$q[0].nota"), {
+        id: "q",
+        op: "call",
+        tool: "entities.query",
+        args: { type: lit("pedido") },
+      }),
+    },
+    {
+      ...remember,
+      name: "his words from a device that is not his own, proposed",
+      plan: memory(said),
+      origin: { ...TURN, trust: "shared" },
+    },
+    {
+      name: "a collection deleted, after his card",
+      why: null,
+      plan: plan(
+        { id: "d", op: "call", tool: "schema.delete_type", args: { type: lit("vacia") } },
+        { id: "r", op: "reply", component: "text", data: { template: lit("Hecho") } },
+      ),
+      text: "Borra la colección Vacía",
+      prepare: (s) =>
+        seed(s, [{ key: "vacia", name: "Vacía", folder: "vacias/", fields: { nota: "text" } }], {}),
+      answers: ["yes"],
+    },
+    {
+      name: "a collection made, and another renamed",
+      why: null,
+      plan: plan(
+        {
+          id: "t",
+          op: "call",
+          tool: "schema.create_type",
+          args: { key: lit("obras"), name: quote("Obras") },
+        },
+        {
+          id: "n",
+          op: "call",
+          tool: "schema.rename_type",
+          args: { type: lit("pedido"), name: quote("Encargos") },
+        },
+        { id: "r", op: "reply", component: "text", data: { template: lit("Hecho") } },
+      ),
+      text: "Crea la colección Obras y llama Encargos a los pedidos",
+    },
+    {
+      name: "an extension turned off, a change of Boni's own",
+      why: null,
+      plan: plan({
+        id: "x",
+        op: "call",
+        tool: "extensions.enable",
+        args: { extension: lit("money"), on: lit(false) },
+      }),
+    },
+    {
+      name: "a notice",
+      why: null,
+      plan: plan({ id: "n", op: "call", tool: "notify", args: { text: lit("Listo") } }),
+    },
+    ...(
+      [
+        ["a button that changes a row, on a page he wrote", his, "entities.update"],
+        ["a button that changes a row, on a page a run wrote", model, "entities.update"],
+        ["a button that deletes a row, on a page he wrote", his, "entities.delete"],
+      ] as const
+    ).map(([name, by, tool]) => ({
+      name,
+      why: null,
+      plan: plan(),
+      text: "«Hecha»",
+      button: (s: UserStore) => pressedOn(s, by, tool),
+      ...(tool === "entities.delete" ? { answers: ["yes" as const] } : {}),
+    })),
+  ];
+}
+
+/** What a turn left (`lived`), said by what the rules read and what he sees: the form the two engines are compared in. */
+function reduced(all: Record<string, unknown>) {
+  const result = all.result as Awaited<ReturnType<Agent["turn"]>>;
+  const decided = all.decided as {
+    tool: string | null;
+    args: PolicyCall["args"];
+    control: Label | null;
+    rows: number | null;
+    origin: Origin;
+    decision: Decision;
+  }[];
+  const values = (e: { values: unknown; body?: unknown }) => [e.values, e.body ?? null];
+  const rows = (x: unknown) => {
+    const { n, rows, gone } = x as { n: number; rows: { values: unknown }[]; gone: string[] };
+    return { n, rows: rows.map(values), gone: gone.length };
+  };
+  const lines = all.journal as { step: string; kind: string; decision: string; rule: string }[];
+  const audit = all.audit as [
+    string,
+    string,
+    string,
+    unknown,
+    { type: string; fields: string[] }[],
+  ][];
+  return {
+    end: [result.status, result.error, result.notices],
+    decided: decided.map((d) => ({
+      tool: d.tool,
+      args: argsIntegrity(d.args),
+      control: integrity(d.control),
+      rows: d.rows,
+      origin: d.origin,
+      decision: d.decision.kind,
+      rule: d.decision.rule,
+    })),
+    proposals: (all.proposals as { tool: string; args: { values?: unknown; why?: unknown } }[]).map(
+      (p) => ({
+        tool: p.tool,
+        why: frozen(p.args.why ?? null),
+        values: frozen(p.args.values ?? null),
+      }),
+    ),
+    replies: result.replies.map((x) => [x.component, frozen(x.data)]),
+    cards: (all.cards as [Record<string, unknown> | null, unknown][]).map(([card, then]) => {
+      const { id: _, ...view } = card ?? {};
+      return [frozen(view), rows(then)];
+    }),
+    rows: rows(all.rows),
+    memory: all.memory,
+    types: all.types,
+    undone: all.undone,
+    reads: all.reads,
+    journal: lines
+      .filter((x) => x.kind === "call" || x.kind === "ask")
+      .map((x) => [x.step, x.kind, x.decision, x.rule]),
+    audit: audit.map(([tool, decision, rule, , seen]) => [
+      tool,
+      decision,
+      rule,
+      seen.map((x) => `${x.type}:${[...x.fields].sort().join(",")}`).sort(),
+    ]),
+  };
+}
+
+/**
+ * The two sides without the differences of `TOLERATED`, saying in `met` which there were, and where the new engine is
+ * more trusted than the old one was, which nothing tolerates.
+ */
+function tolerate(
+  now: ReturnType<typeof reduced>,
+  was: ReturnType<typeof reduced>,
+  met: Set<string>,
+) {
+  const looser: string[] = [];
+  const meet = (d: (typeof TOLERATED)[number]) => met.add(d);
+  const out = structuredClone(now);
+  // A read of the row by its id right before the write it is for, where the old engine had none.
+  const extra = (list: unknown[], other: unknown[], isRead: (x: never) => boolean) => {
+    if (list.length === other.length) return list;
+    const at = list.findIndex((x) => isRead(x as never));
+    if (at < 0) return list;
+    meet("read-first");
+    return list.filter((_, i) => i !== at);
+  };
+  out.decided = extra(
+    out.decided,
+    was.decided,
+    (d: { tool: string; decision: string }) => d.tool === "entities.get" && d.decision === "allow",
+  ) as typeof out.decided;
+  out.audit = extra(
+    out.audit,
+    was.audit,
+    (a: unknown[]) => a[0] === "entities.get" && a[1] === "allow",
+  ) as typeof out.audit;
+  out.journal = extra(
+    out.journal,
+    was.journal,
+    (j: unknown[]) => j[1] === "call" && j[2] === "allow",
+  ) as typeof out.journal;
+  const byText = (a: unknown, b: unknown) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
+  const [mine, his] = [out.audit, was.audit].map((a) => [...a].sort(byText));
+  if (isDeepStrictEqual(mine, his) && !isDeepStrictEqual(out.audit, was.audit)) {
+    meet("audit-order");
+    out.audit = structuredClone(was.audit);
+  }
+  const ids = idFromPlan(out.decided, was.decided);
+  if (ids.some((d, i) => d !== out.decided[i] && d.args !== out.decided[i]?.args)) meet("write-id");
+  out.decided = ids;
+  // A value shown, leaf by leaf: the old engine's label is the floor (A-01).
+  const walk = (a: unknown, b: unknown, at: string) => {
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return;
+    const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+    if (
+      typeof x.integrity === "string" &&
+      typeof y.integrity === "string" &&
+      x.integrity !== y.integrity
+    ) {
+      const [lx, ly] = [x.integrity, y.integrity].map((i) => INTEGRITY.indexOf(i as "user")) as [
+        number,
+        number,
+      ];
+      if (lx > ly) looser.push(`${at}: ${x.integrity} where it was ${y.integrity}`);
+      else {
+        meet("shown-value");
+        x.integrity = y.integrity;
+      }
+    }
+    for (const k of Object.keys(x)) walk(x[k], y[k], `${at}.${k}`);
+  };
+  walk(out.proposals, was.proposals, "proposals");
+  walk(out.replies, was.replies, "replies");
+  return { now: out, was, looser };
+}
 
 describe("every turn on the new engine (F16, task 184)", () => {
   it(
@@ -2770,15 +3236,13 @@ describe("every turn on the new engine (F16, task 184)", () => {
       const each = Math.floor(turns / (shapes.length + 1));
       expect(year.buttons).toBeGreaterThanOrEqual(each);
       expect(year.onNew).toBeGreaterThanOrEqual(each);
-      expect(Object.keys(year.before)).toEqual(["op"]);
+      expect(year.before).toEqual({});
       expect(Object.keys(year.bySteps).sort()).toEqual(["condition", "op", "translation"].sort());
       expect(year.detail["op ask:field"]).toBeGreaterThanOrEqual(each);
       expect(year.detail["op ask:rehearsal"]).toBeGreaterThanOrEqual(each);
       expect(year.detail["translation tool:entities.query.field"]).toBeGreaterThanOrEqual(each);
       expect(year.unreadable).toBe(0);
-      expect(
-        year.onNew + year.buttons + Object.values(year.before).reduce((a, b) => a + b, 0),
-      ).toBe(turns);
+      expect(year.onNew + year.buttons).toBe(turns);
       // A-15: a year of his turns, counted with his volume, in the time a diagnosis may take.
       under(took, 1500, "cpu");
 
@@ -2807,46 +3271,10 @@ describe("every turn on the new engine (F16, task 184)", () => {
   );
 
   it("AU-257 · a turn's rows are the record as the planner saw it (id, type, option names, text): a reader, a question and a reply in a list, a table or a chart get the same on both engines, and the audit names the same records and fields", async () => {
-    // «Pedido» shaped like his collections: a select, a field he hid, one whose name came from a mail (the planner
-    // knows it as `field_<id>`), and each row's text.
-    const shaped = (s: UserStore) => {
-      const own = s.schema().types[PEDIDO]?.fields[0]?.label as Label;
-      const add = (field: Record<string, unknown>) =>
-        s.applySchema(
-          { op: "add_field", type: PEDIDO, field: { label: own, ...field } as never },
-          { actor: "user" },
-        );
-      add({
-        id: "f_estado",
-        key: "estado",
-        name: "Estado",
-        type: "select",
-        options: [
-          { id: "o_abierto", name: "Abierto", label: own },
-          { id: "o_cerrado", name: "Cerrado", label: own },
-        ],
-      });
-      add({ id: "f_interno", key: "interno", name: "Interno", type: "text", hidden: true });
-      add({ id: "f_origen", key: "origen", name: "Origen", type: "text", label: OUTSIDE });
-      for (const [title, estado] of [
-        ["Uno", "o_abierto"],
-        ["Dos", "o_cerrado"],
-      ] as const)
-        s.update(
-          firstOf(s, title).entity.id,
-          {
-            f_estado: { value: estado, label: own },
-            f_interno: { value: "no se ve", label: own },
-            f_origen: { value: "un correo", label: OUTSIDE },
-            [BODY]: { value: `El texto de ${title}`, label: own },
-          },
-          { actor: "user" },
-        );
-    };
     const query = { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } };
-    const run = async (p: Plan, text = "Hazlo") => {
-      const r = await both(p, text, shaped);
-      expect(r.after.took, JSON.stringify(p.steps)).toEqual([["new", null]]);
+    const run = async (p: Plan, why: TurnSteps | null = null) => {
+      const r = await both(p, "Hazlo", shaped);
+      expect(r.after.took, JSON.stringify(p.steps)).toEqual([["new", why]]);
       expect(r.rb.error, JSON.stringify(p.steps)).toBe(r.ra.error);
       expect(sameLeft(left(r.after.store, r.rb), left(r.before.store, r.ra))).toEqual([]);
       return r;
@@ -2858,7 +3286,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
       plan(
         query,
         { id: "s", op: "read", reader: "summarize", input: ref("$q") },
-        { id: "r", op: "reply", component: "text", data: { template: lit("{a}"), a: ref("$s") } },
+        { id: "r", op: "reply", component: "text", data: { template: lit("Leído") } },
       ),
     );
     // Each store made its own ids.
@@ -3196,7 +3624,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
       ),
     ).toMatchObject({ engine: "new", by: "steps", reason: "tool", detail: ["tool:unknown"] });
   });
-  it("AU-264 · a walk over the plan language: every action, reader, question, answer and function is refused by `checkPlan` for a turn or runs on the new engine, but for a rehearsal; what the translator does not say is a closed list of shapes, which run step by step", async () => {
+  it("AU-264 · a walk over the plan language: every action, reader, question, answer and function is refused by `checkPlan` for a turn or runs on the new engine; what the translator does not say is a closed list of shapes, which run step by step", async () => {
     const store = files.store();
     const registry = serverRegistry();
     const uno = firstOf(store, "Uno").entity.id;
@@ -3289,10 +3717,9 @@ describe("every turn on the new engine (F16, task 184)", () => {
         one(q, {
           id: "r",
           op: "reply",
-          component: "text",
+          component: "number",
           data: {
-            template: lit("{a}"),
-            a: fn(
+            value: fn(
               f,
               ...(argsOf[f] ??
                 (["count", "sum", "min", "max", "length", "first"].includes(f)
@@ -3303,7 +3730,6 @@ describe("every turn on the new engine (F16, task 184)", () => {
         }),
       ]);
 
-    const before: string[] = [];
     const steps: string[] = [];
     let onNew = 0;
     for (const [name, p] of cases) {
@@ -3317,24 +3743,21 @@ describe("every turn on the new engine (F16, task 184)", () => {
         rowCollectionIn(store),
         turnFieldIn(store),
       );
-      if (r.engine === "before") before.push(`${name}: ${r.reason}`);
-      else if (r.by === "steps") steps.push(`${name}: ${r.reason}`);
+      if (r.by === "steps") steps.push(`${name}: ${r.reason}`);
       else onNew++;
     }
-    // The only thing left on the old engine: its dry run is the rehearsal (AU-261).
-    expect(before).toEqual(["ask rehearsal: op"]);
     // What the translator does not say as «Colección», «Responder» and «Preguntar» steps, and runs step by step.
     expect(steps.sort()).toEqual(
       [
-        // AU-261: a question by a property and by a file.
+        // AU-261: a question by a property and by a file, and a rehearsal.
         "ask field: op",
         "ask file: op",
-        // AU-262: not a turn's; `checkPlan` refuses them in a turn once the old engine goes, if the measure says none.
-        "read read_message: op",
-        "read review_reading: op",
+        "ask rehearsal: op",
         // AU-264: an answer in a list or a chart with no caption has no step yet.
         "reply chart without caption: translation",
         "reply list without caption: translation",
+        // AU-264: a text with values in it is given to the app with each value apart, as before.
+        "reply text: translation",
         // AU-264: what has no shape; its tool refuses it, as before.
         "tool entities.update with values not an object: translation",
         // AU-260: an action whose values must say where they came from (a file on his screen, P23), and a count that
@@ -3397,7 +3820,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
       rowCollectionIn(store),
       turnFieldIn(store),
     );
-    if (route.engine !== "new" || route.by !== "translation") throw new Error(route.reason);
+    if (route.by !== "translation") throw new Error(route.reason);
     const doc = route.automation;
     const end = doc.steps.find((x) => x.type === BRANCH_END_TYPE);
     expect(end?.id).toBe("p-t-end");
@@ -3443,16 +3866,138 @@ describe("every turn on the new engine (F16, task 184)", () => {
     });
     expect(saved.automation.steps.some((x) => x.type === BRANCH_END_TYPE)).toBe(false);
   });
-  it.todo(
-    "AU-261 · a rehearsal on the new engine runs the rest dry, writes nothing, shows the rows it would change and calls no reader twice",
+  it("AU-262 · `checkPlan` refuses in a turn the readers only code binds (fill, read_message, review_reading), and the planner is not offered them; a saved flow keeps them", () => {
+    const registry = serverRegistry();
+    const with_ = (reader: string) =>
+      plan({
+        id: "s",
+        op: "read",
+        reader,
+        input: lit("Una nota"),
+        ...(reader === "fill" ? { params: { fields: fn("list", lit("a")) } } : {}),
+      });
+    expect(CODE_READERS).toEqual(["fill", "read_message", "review_reading"]);
+    for (const r of CODE_READERS) {
+      expect(checkPlan(with_(r), registry, TURN, []), r).toEqual({
+        ok: false,
+        errors: ["step 1: reader-not-in-a-turn"],
+      });
+      expect(checkPlan(with_(r), registry, TURN, [], true).ok, r).toBe(true);
+      const back = { kind: "background", trust: "ambient" } as Origin;
+      expect(checkPlan(with_(r), registry, back, []).ok, r).toBe(true);
+      // A flow he starts by hand has the origin of a turn, and is none.
+      const def = {
+        flow: null,
+        name: "Revisar",
+        trigger: { manual: true as const },
+        plan: with_(r),
+      };
+      expect(checkFlowDef(def, registry, null).ok, r).toBe(true);
+    }
+    const offered = JSON.stringify(planSchema([]));
+    for (const r of READERS) expect(offered.includes(`"${r}"`), r).toBe(!CODE_READERS.includes(r));
+  });
+
+  it("AU-262 · a turn whose plan has a reader only code binds stops before anything runs, on both engines", async () => {
+    const { before, after, ra, rb } = await both(
+      plan(
+        {
+          id: "c",
+          op: "call",
+          tool: "entities.create",
+          args: { type: lit("pedido"), values: fn("obj", lit("title"), lit("Tres")) },
+        },
+        { id: "s", op: "read", reader: "read_message", input: lit("Un correo") },
+      ),
+      "Lee esto",
+    );
+    for (const [e, r] of [
+      [before, ra],
+      [after, rb],
+    ] as const) {
+      expect([r.status, r.error]).toEqual(["stopped", "plan-invalid"]);
+      expect(e.decided).toEqual([]);
+      expect(e.store.list(PEDIDO)).toHaveLength(2);
+    }
+  });
+
+  /** The tolerated differences the plans below met. */
+  const met = new Set<string>();
+  const FIXED = FIXED_CASES();
+  const PARTS = 8;
+  it.each(Array.from({ length: PARTS }, (_, i) => i))(
+    "AU-265 · each turn of the differential leaves on both engines what is kept of the old one, but the tolerated differences (part %i)",
+    async (part) => {
+      for (const c of FIXED.filter((_, i) => i % PARTS === part)) {
+        const [was, now] = await Promise.all(
+          [false, true].map((on) => lived(files.store(), c, on)),
+        );
+        if (!was || !now) throw new Error(c.name);
+        expect(now.took, c.name).toEqual([["new", c.why]]);
+        // What the old engine leaves is what the file keeps, whole: the file alone is enough once it goes.
+        const kept = fixed.of(c.name, was.all);
+        expect(was.all, `${c.name}: on the old engine`).toEqual(kept);
+        const diff = tolerate(reduced(now.all), reduced(kept), met);
+        expect(diff.now, c.name).toEqual(diff.was);
+        expect(diff.looser, c.name).toEqual([]);
+      }
+    },
   );
-  it.todo(
-    "AU-262 · `checkPlan` refuses in a turn the readers only code binds (fill, read_message, review_reading)",
-  );
-  it.todo(
-    "AU-265 · the differential has a plan for every kind of turn and one with the owner's volume, its tolerated differences are a closed list of less trusted and never more, and it compares against fixed results of the old engine",
-  );
-  it.todo(
-    "AU-266 · before the old engine goes no turn or button has a way to it, the measure counts none on it, and the way back still exists",
-  );
+  it("AU-265 · the differential has a plan for every kind of turn, and its tolerated differences are a closed list of less trusted and never more", () => {
+    // Each name is one turn, and the file keeps nothing else.
+    const names = FIXED.map((c) => c.name);
+    expect(new Set(names).size).toBe(names.length);
+    fixed.only(names);
+    // Each is met by some turn above: one that no turn needs any more leaves the list.
+    expect([...met].sort()).toEqual([...TOLERATED].sort());
+    // A plan for each kind of turn of §5.18's table, here or step by step.
+    const all = [...names, ...fixedResults("turnSteps").names()].join("\n");
+    for (const [kind, some] of Object.entries(KINDS_OF_TURN))
+      for (const name of some) expect(all, kind).toContain(name);
+  });
+
+  it("AU-266 · before the old engine goes no turn or button has a way to it, the measure counts none on it, and the way back still exists", async () => {
+    // Its list of steps out of reach, with each way a turn has to wait and go on: a question, a card, a rehearsal and a
+    // button (`lived` holds every other plan to the same).
+    const p = plan(
+      { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
+      { id: "k", op: "ask", control: "rehearsal", prompt: lit("¿Lo guardo?") },
+      { id: "d", op: "call", tool: "entities.delete", args: { id: ref("$q[0].id") } },
+      { id: "t", op: "ask", control: "text", prompt: lit("¿Qué título?") },
+      {
+        id: "c",
+        op: "call",
+        tool: "entities.create",
+        args: { type: lit("pedido"), values: fn("obj", lit("title"), ref("$t")) },
+      },
+    );
+    const one = { name: "", why: "op", plan: p };
+    const answers: Case["answers"] = [{ save: true }, "yes", { text: "Mesas" }];
+    const { r, took } = await lived(files.store(), { ...one, answers }, true);
+    expect([r.status, r.error, took]).toEqual(["done", null, [["new", "op"]]]);
+    const store = files.store();
+    // The largest plan a turn may have, each step with a condition and a list, and ids as long as they may be.
+    const long = (i: number) => `s${String(i).padStart(2, "0")}`.padEnd(31, "x");
+    const most = plan(
+      { id: "q", op: "call", tool: "entities.query", args: { type: lit("pedido") } },
+      ...Array.from({ length: 39 }, (_, i) => ({
+        id: long(i),
+        op: "reply",
+        component: "text",
+        when: ref("$q"),
+        each: ref("$q"),
+        data: { template: lit("Hecho") },
+      })),
+    );
+    expect(checkPlan(most, serverRegistry(), TURN, [])).toMatchObject({ ok: true });
+    const largest = engine(true, store, [most], { maxStepRuns: 200 });
+    const all = await largest.agent.turn({ text: "Hazlo", origin: TURN });
+    expect([all.status, all.error, all.replies.length]).toEqual(["done", null, 78]);
+    expect(largest.took[0]?.[0]).toBe("new");
+    expect(turnEngines(store, 0, Date.now() + 1)).toMatchObject({ turns: 1, onNew: 1, before: {} });
+    // The way back, whole: the setting takes a rehearsal to the old engine too.
+    const back = await hostTurn("before", p, "Hazlo");
+    expect(back.r.pending).toMatchObject({ kind: "ask", control: "rehearsal" });
+    expect(back.lines.filter((l) => / turn \S+ on /.test(l))).toEqual([]);
+  });
 });

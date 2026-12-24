@@ -3167,7 +3167,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   borrador, marcando cada paso nuevo, cambiado o quitado, para aceptarlo o no.
 - **AU-142** (F18, pendiente) · El asistente puede ejecutar las automatizaciones que lo permiten (AU-111), con
   confirmación (P8).
-- **AU-143** (F16, en parte) · En un turno de la conversación el modelo sigue escribiendo un plan. El plan se
+- **AU-143** (F16, hecho) · En un turno de la conversación el modelo sigue escribiendo un plan. El plan se
   traduce a pasos de este mismo catálogo y lo corre este motor, así que «Guardar como automatización» lo abre en el
   lienzo tal cual (D-41).
   En la F16: un solo traductor, `planToAutomation` (`packages/agent`), con la tabla de AU-223, y tres usos: la
@@ -3326,7 +3326,9 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   punto pasa a «hecho» cuando `TURN_BEFORE` queda vacía (AU-264).
   Desde AU-267 (tarea 184, 2026-12-24) el «Falta» de arriba corre en el motor nuevo paso a paso, menos el ensayo y una
   pregunta de un trabajo en segundo plano: los motivos `flow`, `condition`, `tool` y `translation` ya no dicen que
-  un turno se queda en el motor de antes, sino que su documento no es el del traductor (`TURN_STEPS`).
+  un turno se queda en el motor de antes, sino que su documento no es el del traductor (`TURN_STEPS`). Hecho el mismo
+  día lo último: el ensayo corre en el motor nuevo (AU-261), la pregunta de segundo plano se rechaza y `TURN_BEFORE` ya
+  no existe (AU-264).
 - **AU-144** (F16, hecho) · MCP: `automations_describe`, `automations_propose`, `automations_test` y
   `automations_runs`. Los `flows_*` siguen una versión como alias. Tarea 189: el código del fallo que dan
   `automations_runs` y `automations_test` es el de un paso de IA (`ai.*`) o el de una pieza de Boni (`boni.no-model`, `boni.budget`,
@@ -4915,7 +4917,7 @@ Flow» (1977).
   corre con los valores del turno, que sí dicen de dónde vienen (un archivo leído de verdad, en
   `fileActions.test.ts`). Una acción que la lista no tiene ya no es `invalid` al empezar: `checkPlan` la rechaza
   antes, y si llegara, la política la niega en su paso (P0), como en el motor de antes.
-- **AU-261** (F16, en parte) · Las preguntas que faltan son «Preguntar». Por una propiedad (`field`): las
+- **AU-261** (F16, hecho) · Las preguntas que faltan son «Preguntar». Por una propiedad (`field`): las
   opciones son las de la propiedad, leídas por el puerto del turno (`Collections.shape`) con su etiqueta, y «Otra…»
   y «Nueva…» siguen como en la tarjeta de antes. Con opciones calculadas: cada opción llega como una fila con su
   etiqueta, no como una lista hecha en la caja (que daría a todas la peor), y la respuesta lleva la de la opción
@@ -4926,9 +4928,19 @@ Flow» (1977).
   «Pasa a hecho las tareas de la semana pasada» enseña en el ensayo las mismas filas en los dos motores, y
   «Guardar» las cambia. En parte y de otra forma (tarea 184, 2026-12-24, AU-267): por una propiedad, con opciones
   calculadas o repetidas y por un archivo las hace el agente con su tarjeta de siempre, y el motor espera en ese
-  paso; no se escribe un «Preguntar». Falta el ensayo: lo que enseña es el resto del plan corrido en seco, y eso solo
-  lo hace el motor de antes (`dryRest`).
-- **AU-262** (F16, en parte) · Los lectores que faltan. Un `classify` que puede preguntar es el lector y, si
+  paso; no se escribe un «Preguntar». Hecho el ensayo (tarea 184, 2026-12-24): un plan
+  con uno corre paso a paso, y lo que va detrás del ensayo es otro documento de `turnBySteps`, que corre en seco en el
+  motor nuevo dentro de ese paso (`dryOnNew`). Lo que hace en seco cada paso, la tarjeta y lo que pasa al contestarla
+  son del agente, los de antes. Un lector que lee lo mismo no se llama dos veces: ni tras «Guardar», como antes, ni al
+  comprobar la tarjeta antes de guardar (regla 3a), donde el motor de antes lo volvía a llamar y una respuesta
+  distinta del modelo devolvía la tarjeta como cambiada; ahora vale para los dos. Si su guía de lectura cambió
+  entretanto, se lee otra vez. Cuando falla: un paso que falla en seco para el turno en el ensayo, con su código, antes
+  de enseñar nada; si los datos cambian entre el ensayo y «Guardar», la tarjeta vuelve como es ahora, y si con ellos
+  ya no puede correr en seco (la fila se borró), «Guardar» da error, no hace nada y la tarjeta sigue esperando, como
+  antes; un ensayo sin nada que guardar no enseña tarjeta; la tarjeta enseña hasta 200 cosas; y el trabajo en seco
+  cuenta en los 10 minutos del turno (AU-267), que antes un ensayo no tenía. Móvil: la tarjeta es la de antes. La prueba: `turnSteps.test.ts` («AU-261 · …»), con el motor de antes
+  fuera de alcance.
+- **AU-262** (F16, hecho) · Los lectores que faltan. Un `classify` que puede preguntar es el lector y, si
   duda, un «Preguntar» con sus opciones, la forma de AU-252; lo que decide que pregunte es la duda del lector, que
   lleva su etiqueta (AU-258). Un `classify` que elige entre colecciones recibe sus nombres del puerto del turno.
   `fill`, `read_message` y `review_reading` no son de un turno: sus parámetros solo los ata el código, y quien los
@@ -4936,8 +4948,10 @@ Flow» (1977).
   los rechaza en un turno cuando se quite el motor de antes, si la medida (AU-256) da cero. Se va lo que queda de
   `op`. En parte (tarea 184, 2026-12-24): el `classify` que duda corre paso a paso (AU-267), y pregunta con su
   tarjeta de siempre; uno que elige entre colecciones es el mismo lector, con los nombres que escribe el plan como
-  opciones. Falta que `checkPlan` rechace los tres que no son de un turno: la medida del 2026-12-24 no
-  tiene ninguno, y uno que llegara correría paso a paso con el resultado de antes.
+  opciones. Hecho lo que faltaba el
+  mismo día, con la medida a cero de los tres: el plan de un turno que lleve uno no pasa (`reader-not-in-a-turn`,
+  `CODE_READERS`), y al planificador no se le ofrecen; un flujo guardado y el segundo plano siguen con ellos hasta
+  AU-152. La prueba: `turn.test.ts` («AU-262 · …»).
 - **AU-263** (F16, hecho) · Lo que un turno trae atado es un campo de su disparador. El botón de una página
   con «Hace: Acción» pasa por `turnRoute` como cualquier turno: su fila (`$record`) y sus valores (`$values`) son
   campos de la fila del disparador con la etiqueta de quien escribió la página (`passLabel`), y lo que su plan
@@ -4949,7 +4963,7 @@ Flow» (1977).
   o citado por partes (`$values.title`) se queda en el motor de antes. Falta: lo que hay en pantalla (`$screen`).
   Hecho lo que faltaba (tarea 184, 2026-12-24): esos botones y un plan que cita `$screen` corren paso a paso (AU-267),
   con lo atado tal como llegó.
-- **AU-264** (F16, en parte) · Un plan que el motor nuevo no corre no pasa `checkPlan`. Para un turno, el
+- **AU-264** (F16, hecho) · Un plan que el motor nuevo no corre no pasa `checkPlan`. Para un turno, el
   traductor dice todo lo que `checkPlan` acepta: no le queda ninguna fila sin forma en la tabla de AU-223 (`reply`
   de `run`, que pinta el agente como las demás respuestas; las gráficas y listas agrupadas; `equals`; cada
   función de las expresiones), y lo que de verdad no tiene forma lo rechaza `checkPlan` con su problema, antes de
@@ -4965,9 +4979,12 @@ Flow» (1977).
   (`group`), la línea o la unidad de una gráfica, un `equals` de una búsqueda que no es un valor, un botón con otro
   valor que los suyos y un id escrito cuya fila ya no está; y con todo ello `TURN_BEFORE` vacía. Desde AU-267 (tarea
   184, 2026-12-24) todo eso corre en el motor nuevo paso a paso, también un plan traducido que el motor rechaza al
-  empezar, y la prueba exige el motor nuevo para todo el lenguaje menos el ensayo. Falta el ensayo (AU-261), y con él
-  `TURN_BEFORE` vacía.
-- **AU-265** (F16, pendiente) · La diferencial, por clase de turno, y cómo sobrevive al motor de antes. La prueba
+  empezar, y la prueba exige el motor nuevo para todo el lenguaje menos el ensayo. Hecho lo que faltaba el mismo
+  día: `TURN_BEFORE` ya no existe. Un plan que el motor rechaza también paso a paso para el turno con
+  `engine-invalid`, con nada hecho; la ejecución lo guarda y el registro del servidor lo dice («on new (refused)»). El
+  plan más grande que se admite entra. Una pregunta con origen de segundo plano,
+  que no inicia nadie, se rechaza (`ask-only-in-a-turn`).
+- **AU-265** (F16, hecho) · La diferencial, por clase de turno, y cómo sobrevive al motor de antes. La prueba
   de AU-230 compara lo de la tabla de abajo, y tiene al menos un plan por cada fila de las dos tablas de hechos de
   este apartado que se mueve, con datos como los del dueño (ids generados, opciones, una nota de fuera en cada
   sitio donde una etiqueta puede cambiar la decisión) y uno con su volumen (miles de filas, A-15). Las diferencias
@@ -4988,7 +5005,24 @@ Flow» (1977).
   | Preguntas y lectores que faltan (AU-261, AU-262) | La tarjeta con sus opciones y sus etiquetas; la etiqueta de la respuesta; el ensayo, fila por fila, y que un lector del ensayo no se llama dos veces |
   | El botón de una página y lo atado (AU-263) | La etiqueta de lo que pasa el botón, con la página escrita por el dueño y con la página escrita por una ejecución |
 
-- **AU-266** (F16, pendiente) · Qué tiene que ser verdad antes de AU-152. Además de lo que AU-152 ya pide (ningún
+  Hecho (tarea 184, 2026-12-24). Los resultados fijos son `turn.fixed.json` (los planes de `turn.test.ts`, casi todos
+  del documento del traductor) y `turnSteps.fixed.json` (los que van paso a paso), junto a sus pruebas, con todo lo que
+  deja cada turno, su «Deshacer» también, y no solo lo reducido. Cada prueba exige que el motor de antes, mientras
+  exista, deje eso mismo, y compara con ello el nuevo: entero paso a paso; con la lista de diferencias en los del
+  traductor. `BONI_TURN_FIXED=write` los escribe, a propósito y con su diferencia en el PR. El de su volumen es un
+  ensayo entre 2.000 filas. No están en los ficheros las pruebas de lo que pasa alrededor de un plan (una tarjeta
+  caducada, otro dispositivo, los bytes de un turno), que dicen lo que esperan sin comparar motores o se comparan en
+  vivo, ni una acción que necesita el correo, las páginas o las automatizaciones del servidor: el agente la llama por
+  el mismo camino que las demás. La lista cerrada (`TOLERATED`, `turn.test.ts`), donde cada una tiene que darse en
+  algún plan: `controlFromCondition` ya no está (T3 la quitó); siguen un valor que se enseña, en una propuesta o en
+  una respuesta, y el id de una escritura; y se nombran dos que las pruebas ya admitían sin decirlo aquí: la fila que
+  el plan nombra por su id se lee antes de escribirla (una lectura más, decidida y auditada), y una propuesta se apunta
+  en la auditoría al acabar el turno (el diario guarda su orden).
+  Al comparar las respuestas enteras salió una diferencia que las pruebas escondían: un texto con valores (`{a}`)
+  llegaba a la app ya montado por el traductor, así que un día se leía en su forma ISO, la respuesta entera de un
+  lector como `[object Object]`, y lo de fuera sin su marca. Ese texto va ahora paso a paso (`reply:text.values`), y
+  llega con cada valor aparte, como antes.
+- **AU-266** (F16, en parte) · Qué tiene que ser verdad antes de AU-152. Además de lo que AU-152 ya pide (ningún
   flujo que modifique o elimine por un id que el traductor no sigue, y la palabra del dueño de que las convertidas
   valen): (1) `TURN_BEFORE` está vacía y `Agent.turn` no tiene camino al motor de antes para un turno del
   planificador ni para un botón (AU-264, AU-263); (2) la medida de AU-256, pasada en su servidor, da cero turnos al
@@ -4997,7 +5031,10 @@ Flow» (1977).
   apartado deja sin hacer está apagado o rechazado, no corriendo a medias; (5) la prueba pendiente de AU-228 corre
   (los ficheros mudados no importan el motor de antes); y (6) `BONI_TURN_ENGINE` sigue existiendo hasta ese PR, que
   es quien lo quita: la vuelta atrás dura hasta el final. AU-152 no empieza hasta que las seis se cumplen, y lo
-  decide el dueño.
+  decide el dueño. En parte (tarea 184, 2026-12-24): se cumplen la (1), la (3) y la (6), y la
+  prueba lo guarda (`turn.test.ts`, «AU-266 · …»). Faltan la (2), con la entrega que lleva esto en su servidor: como ya
+  ningún plan va al de antes, la medida da cero siempre, así que lo que hay que mirar esos días es que ningún turno
+  acabe en `engine-invalid` o `turn-not-the-step`; la (4), por los flujos y el chat de página de antes; y la (5).
 - **AU-267** (F16, hecho) · Un turno que el traductor no dice igual corre en el motor nuevo paso a paso. La medida
   (AU-256), leída el 2026-12-24, dice que los turnos que seguían en el motor de antes eran casi todos por lo que T3
   y T5 dejaron (una respuesta que cita la fila recién creada o sin título, una condición sobre una fila por su sitio, un
@@ -5016,7 +5053,8 @@ Flow» (1977).
     que ya hace un turno con cualquier otra acción (AU-260). «Guardar como automatización» no cambia.
   - El motivo es uno de una lista cerrada (`TURN_STEPS`: `op`, `flow`, `condition`, `tool`, `translation`,
     `invalid`), lo dice el registro del servidor («turn … on new (motivo)») y lo cuenta la medida.
-  - Queda en el motor de antes el ensayo (AU-261) y una pregunta de segundo plano, que no inicia nadie.
+  - No queda ninguna forma en el motor de antes: el ensayo corre aquí (AU-261), y una pregunta de segundo plano, que
+    no inicia nadie, se rechaza.
   - La pregunta B se queda sin motivo: ninguna forma deja de planificarse, porque moverlas todas no cuesta más.
   - «Parar» corta el turno antes de su paso siguiente en los dos documentos, como en el motor de antes: el del
     traductor no lo hacía entre pasos que no llaman a un modelo.
@@ -5025,8 +5063,8 @@ Flow» (1977).
     motor (A-38, sin contar lo que espera al dueño), que para el turno con `engine-run.limit`: lo hecho se queda,
     con su Deshacer.
   - Cuando falla, **Errores**: un error de un paso para el turno con su código de antes, y el de una acción deshace lo
-    que el turno escribió, como antes; si el motor rechaza este documento, no corrió nada y el turno va por el de
-    antes (`invalid`); si el servidor se reinicia con el turno a medias o esperando, el turno se pierde, como antes.
+    que el turno escribió, como antes; si el motor rechaza este documento, no corrió nada y el turno se para
+    (`engine-invalid`, AU-264); si el servidor se reinicia con el turno a medias o esperando, el turno se pierde, como antes.
   - Cuando falla, **Conflicto**: una fila que cambió mientras esperaba su tarjeta no se escribe con el «Sí» de antes:
     se pregunta otra vez (`stillCurrent`).
   - Cuando falla, **Vacío**: una lista sin elementos no corre su paso, que da una lista vacía, y el turno sigue.
@@ -5059,9 +5097,9 @@ uno, lo que cambia es que una línea «on before (motivo)» deja de salir en el 
 | **T1** La medida | AU-256: la cuenta en `diagnose`, medida con un año de turnos. Quien coordina la pasa en el servidor y trae las cuentas | Pequeño (unas 300 líneas) | Nada |
 | **T2** La fila del turno | AU-257: la forma de la fila en el puerto del turno, qué notas llegan a un lector, las respuestas en lista, tabla y gráfica | Grande (unas 900) | Nada |
 | **T3** La condición en su rama | AU-258: el «fin de rama», su comprobación en el motor, la cita que trae el camino. Con su revisión de seguridad aparte. Hecho en parte (AU-258) | Mediano (unas 700), el más delicado | T2 y la pregunta A (decidida el 2026-12-04) |
-| **T4** Listas, preguntas y lectores | AU-259, AU-261 y AU-262: todo lo que llega como filas y espera por elemento, y el ensayo. Hecho por AU-267, menos el ensayo | Grande (unas 1.300) | T2, T3 y la pregunta B (decidida el 2026-12-04; espera a las cuentas de T1 en su servidor) |
+| **T4** Listas, preguntas y lectores | AU-259, AU-261 y AU-262: todo lo que llega como filas y espera por elemento, y el ensayo. Hecho por AU-267 y AU-261 | Grande (unas 1.300) | T2, T3 y la pregunta B (decidida el 2026-12-04; espera a las cuentas de T1 en su servidor) |
 | **T5** Acciones, botón y traductor | AU-260, AU-263 y AU-264: toda acción en el turno, el botón por `turnRoute`, el traductor entero y la prueba que recorre el lenguaje. Hecho, lo último por AU-267 | Grande (unas 1.000) | T2 |
-| **T6** La diferencial cerrada | AU-265 y AU-266: un plan por clase y con volumen, los resultados fijos, y `TURN_BEFORE` vacía | Mediano (unas 500, más los resultados fijos) | T3, T4 y T5 |
+| **T6** La diferencial cerrada | AU-265 y AU-266: un plan por clase y con volumen, los resultados fijos, y `TURN_BEFORE` vacía. Hecho AU-265 | Mediano (unas 500, más los resultados fijos) | T3, T4 y T5 |
 
 T4 y T5 pueden ir a la vez (dos sesiones como mucho): T4 toca el traductor y el puerto de las preguntas, T5 el
 puerto de las acciones y `buttons.ts`; los dos tocan `turnEngine.ts` y `turn.test.ts`, así que cada uno sabe del
@@ -5839,7 +5877,7 @@ un punto «hecho» o «en parte» sin una prueba que corra con su número en el 
 | **F14c** JavaScript | JavaScript en las expresiones, «Código», conexiones con sus límites, «Consola»; el código que guarda por su conexión, con su análisis (decidido el 2026-11-16) | Escribe el código del §5.4, lo prueba y ve su `console.log`; citar una colección sin conectar le dice cómo arreglarlo; un código que guarda lo dice en su tarjeta y en su conexión, «Probar» enseña lo que guardaría, y sin permiso le dice cómo arreglarlo | en main |
 | **F14d** Publicar | Publicar y versiones, encender y «Ejecutar», «Ejecuciones», «Fijar», «Programada», los ajustes y topes de la automatización, la regla de segundo plano para lo que no es de modelo | Publica una programada que crea una fila cada mañana, la ve en «Ejecuciones» y la deshace desde ahí. Desde la F14c: «Publicar» dice lo que cada «Código» puede cambiar antes de que corra solo, y lo que pide con «Preguntar» llega a la Bandeja como una propuesta (AU-174, AU-182). Desde el 2026-11-16: lo que no pregunta (AU-186, que cambia la fila P5 para una automatización), «Eliminar filas» con «Sí» (AU-187), un «Sí» solo de su mano (AU-188) y «sin preguntar» en «Lo que podrá hacer» (AU-189). Desde su diseño (tarea 128): quién inicia una ejecución y con qué origen (AU-195), la propuesta de una ejecución (AU-193), el interruptor (AU-194), una eliminada se recupera (AU-191), una interrumpida no se repite sola (AU-190) y cambiar el nombre de una colección no rompe lo publicado (AU-192). Desde la decisión 11 (2026-11-16): quién la inicia no cambia lo que guarda, y con «Sí» guarda también lo que viene de fuera, con su etiqueta (AU-186, AU-167, AU-195, AU-170) Salvo, en la cola (la revisión de la fase, P3b-2): con el límite subido, 3.000 filas en una transacción y su deshacer (AU-17, AU-18, tarea 137) | en main |
 | **F15** La IA | «Agente» con conexiones y límites, los otros pasos de IA, «Preguntar», «Avisar», «Responder» | Monta el «Analista» del ejemplo: lee Gastos y Categorías, propone una nota; quitarle «Leer» de Gastos hace que diga que no puede; ve cada lectura en el registro. Desde la F14c: el código dentro de un paso de IA («Las hace este código», «Herramientas de código»: AU-51, AU-58) tiene los mismos permisos y el mismo análisis que un «Código» (AU-176, AU-183); los límites de cada acción (AU-48) valen para los dos. Desde el 2026-11-16: la tabla del «Agente» es la de «Código», y eliminar también puede ser «Sí» (AU-41, AU-186); el dueño lo limita con las celdas, los límites de la conexión y los de cada acción. La F15 abre con el diseño de lo que Boni aprende de sus respuestas, fuera de las automatizaciones (decisión 10 del §10). Desde su diseño (tarea 129): lo que guarda un paso de IA es la tabla de AU-204, y un «Agente» con «Sí» guarda también lo que modifica o elimina con algo de fuera, dentro de su conexión y de «Como mucho» (decisión 16); la conexión de un paso de IA la comprueba también la política (AU-205), con la prueba de la tarea 144; las llamadas a modelos se cuentan (AU-206); un «Preguntar» espera en la Bandeja sin parar las ejecuciones siguientes (AU-203); y lo que Boni aprende es el §5.15: cuenta, sugiere y vuelve a preguntar, y nunca pone un «Sí». Revisión de la fase (2026-12-04, tarea 129; `docs/agents/conformance.md`): lo que le falta a cada regla «en parte» lo dice su punto. Desde el 2026-12-24, la prueba del «Analista» corre en la app de escritorio con un modelo de guion (AU-198), y de la fase quedan dos cosas: el tiempo de un modelo de verdad por lote, que se mide a mano (AU-57), y ver el aviso del móvil en una prueba (AU-247) | en curso |
-| **F16** Lo de antes | Sus flujos y los de Boni convertidos; el chat de página como automatización; el editor y el motor viejos, fuera; el MCP | «Leer correo» abre en el lienzo nuevo con sus piezas y sigue leyendo el correo igual; no queda ningún «formato anterior». Desde su diseño (tarea 130): cada cosa del lenguaje de planes tiene su paso (AU-223) y convertida hace lo mismo (AU-224); la conversión pasa una vez, se ve en un aviso con «Lo que cambia» y se vuelve atrás por automatización mientras el motor de antes existe (AU-225); lo que escribía un flujo nace en «Preguntar» (AU-230, decisión 13); las cuatro de Boni son automatizaciones «De: Boni» con sus piezas como pasos (AU-127, AU-221); el correo se rehace como una automatización que se lee y se cambia paso a paso (§5.17, AU-249 a AU-255); el turno corre en el motor nuevo con las mismas decisiones (AU-143); el motor y el editor de antes se quitan los últimos (AU-228, AU-152); y el revisor que necesita un modelo entra aquí (AU-211). Revisión de la fase (2026-12-03, tarea 130; `docs/agents/conformance.md`): el criterio aún no se cumple. Hay 8 de 27 puntos hechos; AU-137 vuelve a «en parte» (su prueba en la app es `test.fixme`) y AU-254 pasa a «hecho». Queda, en la cola: AU-152, el motor y el editor de antes, cuando el dueño diga que las convertidas valen, y con él «ningún formato anterior»; los planes de turno que siguen en el motor de antes (AU-143, tarea 184); la tarjeta en la conversación del asistente (AU-222, con AU-142); un ejemplo o filas para un «Agente» (AU-211); la versión nueva de Boni para las dibujadas (AU-221, hecha después en el PR del correo de la tarea 187); `trustedAuthserv`, sin el que «Solo conocidos» nunca es cierto (AU-250, hecho después en ese PR: «Autenticación» en Ajustes › Correo); la diferencial entera (AU-224); `zip`, `chooses` y `checkFlow` (AU-223); `flow_drafts` (AU-225); y lo que dice cada punto en su «Revisión de la fase». Desde el diseño de la tarea 184 (2026-12-04, §5.18): lo que falta para que todo turno corra en el motor nuevo son AU-256 a AU-266, en seis PR, y AU-152 no empieza hasta que se cumple AU-266. Desde AU-267 (2026-12-24) solo el ensayo corre en el motor de antes (AU-261); quedan ese, el rechazo de `checkPlan` (AU-262) y los resultados fijos (AU-265). El dueño decide qué vale entre AU-150 y AU-225/AU-228 para lo que no se puede convertir | en curso |
+| **F16** Lo de antes | Sus flujos y los de Boni convertidos; el chat de página como automatización; el editor y el motor viejos, fuera; el MCP | «Leer correo» abre en el lienzo nuevo con sus piezas y sigue leyendo el correo igual; no queda ningún «formato anterior». Desde su diseño (tarea 130): cada cosa del lenguaje de planes tiene su paso (AU-223) y convertida hace lo mismo (AU-224); la conversión pasa una vez, se ve en un aviso con «Lo que cambia» y se vuelve atrás por automatización mientras el motor de antes existe (AU-225); lo que escribía un flujo nace en «Preguntar» (AU-230, decisión 13); las cuatro de Boni son automatizaciones «De: Boni» con sus piezas como pasos (AU-127, AU-221); el correo se rehace como una automatización que se lee y se cambia paso a paso (§5.17, AU-249 a AU-255); el turno corre en el motor nuevo con las mismas decisiones (AU-143); el motor y el editor de antes se quitan los últimos (AU-228, AU-152); y el revisor que necesita un modelo entra aquí (AU-211). Revisión de la fase (2026-12-03, tarea 130; `docs/agents/conformance.md`): el criterio aún no se cumple. Hay 8 de 27 puntos hechos; AU-137 vuelve a «en parte» (su prueba en la app es `test.fixme`) y AU-254 pasa a «hecho». Queda, en la cola: AU-152, el motor y el editor de antes, cuando el dueño diga que las convertidas valen, y con él «ningún formato anterior»; los planes de turno que siguen en el motor de antes (AU-143, tarea 184); la tarjeta en la conversación del asistente (AU-222, con AU-142); un ejemplo o filas para un «Agente» (AU-211); la versión nueva de Boni para las dibujadas (AU-221, hecha después en el PR del correo de la tarea 187); `trustedAuthserv`, sin el que «Solo conocidos» nunca es cierto (AU-250, hecho después en ese PR: «Autenticación» en Ajustes › Correo); la diferencial entera (AU-224); `zip`, `chooses` y `checkFlow` (AU-223); `flow_drafts` (AU-225); y lo que dice cada punto en su «Revisión de la fase». Desde el diseño de la tarea 184 (2026-12-04, §5.18): lo que falta para que todo turno corra en el motor nuevo son AU-256 a AU-266, en seis PR, y AU-152 no empieza hasta que se cumple AU-266. Desde AU-267 (2026-12-24) solo el ensayo corre en el motor de antes (AU-261), y el mismo día, después, ninguno: el ensayo, el rechazo de `checkPlan` (AU-262) y los resultados fijos (AU-265) están hechos, y quedan las condiciones de AU-266. El dueño decide qué vale entre AU-150 y AU-225/AU-228 para lo que no se puede convertir | en curso |
 | **F17** Páginas | Nombres de bloques, eventos, quién puede iniciarla («Páginas»), pasos de «Página», bloques con datos de una automatización, el menú de fila | En una página, un botón «Calcular» toma el mes y la categoría de dos controles y pinta una gráfica con lo que calcula una automatización; otro, «Explicar», se los pasa a un «Agente» y su respuesta sale en un texto de la página | pendiente |
 | **F18** Más maneras | «Cuando cambia una colección» con sus topes, «Al subir un archivo», «Falla una automatización», «Llamar automatización», «Esperar», «Por tandas» | Los dos ejemplos de la tarea 88: el aviso por un movimiento grande llega una vez, y marcar hecha una tarea que se repite crea la siguiente con Deshacer; un ciclo no se puede publicar | pendiente |
 | **F19** Lo demás | Paquetes (tarea 89), «Pedir a Boni», «Escribir con IA», plantillas, funciones guardadas | Pide en el editor «añade un aviso si se pasa del presupuesto» y acepta el cambio marcado paso a paso | pendiente |
