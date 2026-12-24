@@ -6,12 +6,12 @@ import { isDataBlock } from "../core/blocks.ts";
 import { titleShown } from "../core/fileName.ts";
 import { localeOf } from "../core/format.ts";
 import {
-  agentApi,
   chartRows,
   errorText,
   loadDataTypes,
   openBlockPanel,
   openRowHere as openRow,
+  orKept,
   useEditing,
   useStore,
 } from "../store.ts";
@@ -69,8 +69,7 @@ export function RowsPanel({
     setRows(null);
     setError(null);
     const { at: _a, ...b } = data;
-    agentApi
-      .blockRows(b, drill, controls)
+    orKept(null, (a) => a.blockRows(b, drill, controls))
       .then((r) => {
         if ("problems" in r) setError(t("block.problem.title"));
         else setRows(r);

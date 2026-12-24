@@ -78,6 +78,40 @@ export function recordUserRead(
   });
 }
 
+/** When each device's copy was last said to have been brought up to date, by store. */
+const copies = new WeakMap<UserStore, Map<string, number>>();
+const HOUR = 3_600_000;
+
+/**
+ * Records that a device brought records to its copy (docs/datos.md §11.4): one line for a collection brought whole and
+ * at most one an hour for what changed since, without naming the records: nobody looked at them. Asked every few
+ * seconds while he writes on another device, a line each time would be most of the audit.
+ */
+export function recordCopy(
+  store: UserStore,
+  device: string,
+  asked: { whole: string | null; after: string | null },
+  records: number,
+  now: number,
+): void {
+  if (!records || asked.after !== null) return;
+  const last = copies.get(store) ?? new Map<string, number>();
+  copies.set(store, last);
+  if (asked.whole === null) {
+    if (now - (last.get(device) ?? Number.NEGATIVE_INFINITY) < HOUR) return;
+    last.set(device, now);
+  }
+  store.audit.record({
+    at: now,
+    by: `user:${device}`,
+    tool: "data.copy",
+    target: asked.whole === null ? {} : { collection: asked.whole },
+    decision: "allow",
+    result: null,
+    seen: [],
+  });
+}
+
 /** Records the owner opening an attachment, on the rows that hold it, when their collection's level asks for it. */
 export function recordFileRead(
   store: UserStore,

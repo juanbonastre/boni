@@ -23,6 +23,7 @@ import {
   auditSettings,
   auditStorage,
   auditSummary,
+  recordCopy,
   recordFileRead,
   recordUserRead,
   setAuditSettings,
@@ -43,9 +44,9 @@ import {
   calendarDefs,
   StoreCalendar,
   storedCalendarDefs,
-  taskDoneField,
   windowsOf,
 } from "./calendarStore.ts";
+import { copyAsked } from "./copy.ts";
 import {
   addColumn,
   addFile,
@@ -61,7 +62,6 @@ import {
   getRow,
   inTrash,
   listRows,
-  listTypes,
   moveCollection,
   moveRow,
   myDataRowOf,
@@ -116,7 +116,7 @@ import {
   updatePage,
 } from "./pages.ts";
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
-import { rowsRead } from "./reads.ts";
+import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
 import { foundRows, relatedTo, titledRows } from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
@@ -139,6 +139,7 @@ import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
 import { emptyTrash, fileUses, missing, purged, purgeOne, trashOf } from "./trash.ts";
+import { typesShown } from "./typeList.ts";
 import { undoBy, undoByActors } from "./undoBy.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
@@ -1141,33 +1142,8 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, { roles: rolesOf(store.schema(), params.type ?? "") });
         }
         if (route === "GET /api/data/types") {
-          // The collections Boni Calendar shows (its definitions are read once and kept: calendarDefs).
-          const shown = new Set(calendarDefs(store).map((p) => p.type));
-          return send(res, 200, {
-            // What each collection can do (its roles, its mother's too: docs/clases.md §6), and which box marks one
-            // of its records done: the phone ticks it.
-            types: listTypes(store, sys()).map((t) => {
-              if (t.system) return t;
-              const done = taskDoneField(store, t.id);
-              const roles = rolesOf(store.schema(), t.id);
-              // The roles its mother gives (changed at hers): the page shows them, never changes them here.
-              const own = store.schema().types[t.id]?.roles ?? {};
-              const given = (Object.keys(roles) as (keyof typeof roles)[]).filter(
-                (r) => own[r] !== roles[r],
-              );
-              return {
-                ...t,
-                roles,
-                ...(given.length ? { givenRoles: given } : {}),
-                ...(done ? { done: done.id } : {}),
-                ...(shown.has(t.id) ? { calendar: true } : {}),
-                // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
-                ...(t.id === opts.agent?.mailTypeOf?.(s.user.id)
-                  ? { readOnly: true, view: "mail" }
-                  : {}),
-              };
-            }),
-          });
+          const mail = opts.agent?.mailTypeOf?.(s.user.id) ?? null;
+          return send(res, 200, { types: typesShown(store, mail, sys()) });
         }
         if (route === "GET /api/data/types/:type/rows") {
           const type = params.type ?? "";
@@ -1205,6 +1181,28 @@ export function makeApp(opts: ServerOptions): App {
             ...(mark === null ? {} : { shown: mark }),
           });
         }
+        // What a device keeps to open and search without network (copy.ts, DT-43), in parts and compressed.
+        if (route === "GET /api/data/copy") {
+          const asked = copyAsked(url.searchParams);
+          if (!asked) return send(res, 400, { error: "bad-request" });
+          const ask = {
+            read: "copy" as const,
+            asked,
+            who: {
+              device: s.device,
+              mailType: opts.agent?.mailTypeOf?.(s.user.id) ?? null,
+              zone: opts.tz ?? "Europe/Madrid",
+            },
+            gzip: String(req.headers["accept-encoding"] ?? "").includes("gzip"),
+          };
+          const read =
+            (await besideOf(res, () => opts.reads?.ask(s.user.id, ask))) ?? readFor(store, ask);
+          recordCopy(store, s.device, asked, read.records, now());
+          return sendWritten(res, 200, read.json, {
+            "cache-control": "no-store",
+            ...(ask.gzip ? { "content-encoding": "gzip" } : {}),
+          });
+        }
         if (route === "POST /api/data/types/:type/rows" && params.type === SYS_FLOWS) {
           // «Nuevo» in «Flujos»: a flow by hand, off; its row back.
           const b = (await bodyOf(req)) as { values?: unknown };
@@ -1227,6 +1225,8 @@ export function makeApp(opts: ServerOptions): App {
               b.copy === undefined
                 ? createRow(store, params.type ?? "", b.values ?? {}, s.device)
                 : copyRow(store, params.type ?? "", b.copy, b.title, s.device),
+            // Its number: what the device sent shows over its copy until the copy gets there (DT-45).
+            seq: store.version(),
           });
         }
         if (route === "POST /api/data/blocks" || route === "POST /api/data/blocks/rows") {
@@ -1384,11 +1384,11 @@ export function makeApp(opts: ServerOptions): App {
             b.bodyPart,
             b.bodyWas,
           );
-          return send(res, 200, { row });
+          return send(res, 200, { row, seq: store.version() });
         }
         if (route === "DELETE /api/data/rows/:id") {
           removeRow(store, params.id ?? "", s.device);
-          return send(res, 200, {});
+          return send(res, 200, { seq: store.version() });
         }
         if (route === "POST /api/data/rows/:id/restore") {
           if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
@@ -1549,12 +1549,15 @@ export function makeApp(opts: ServerOptions): App {
       try {
         if (route === "POST /api/pages") {
           const b = await bodyOf(req);
-          return send(res, 200, { page: createPage(store, b, s.device, b.id) });
+          const page = createPage(store, b, s.device, b.id);
+          return send(res, 200, { page, seq: store.version() });
         }
         if (route === "PUT /api/pages/:id" && inTrash(store, id))
           return send(res, 410, { error: "deleted" });
-        if (route === "PUT /api/pages/:id")
-          return send(res, 200, { page: updatePage(store, id, await bodyOf(req), s.device) });
+        if (route === "PUT /api/pages/:id") {
+          const page = updatePage(store, id, await bodyOf(req), s.device);
+          return send(res, 200, { page, seq: store.version() });
+        }
         if (route === "POST /api/pages/:id/restore" && purged(store, id))
           return send(res, 404, { error: "purged" });
         if (route === "POST /api/pages/:id/restore")
@@ -1563,7 +1566,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, { ids: copyPage(store, id, s.device) });
         if (route === "DELETE /api/pages/:id") {
           removePage(store, id, s.device);
-          return send(res, 200, {});
+          return send(res, 200, { seq: store.version() });
         }
       } catch (e) {
         if (e instanceof PageError && e.code === "not-found" && route === "PUT /api/pages/:id")

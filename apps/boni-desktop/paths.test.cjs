@@ -15,6 +15,7 @@ test("the page reaches only Boni's APIs through the shell", () => {
     // «Papelera» whole, a page at a time (task 211).
     "api/pages-trash/all?before=1766400000000.e_01abc",
     "api/data/types/t_nota/rows",
+    "api/data/copy?since=120&mark=0f3a&look=9c1d&whole=t_nota&after=t_a%2Fb",
     // The deleted columns «Papelera» lists.
     "api/data/fields-trash",
     "api/mail/guide",

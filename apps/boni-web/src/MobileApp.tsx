@@ -31,6 +31,7 @@ import { useDialogFocus } from "./components/dialogFocus.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
 import { ProposalPage } from "./components/InboxCards.tsx";
+import { KeptNote } from "./components/KeptNote.tsx";
 import { KeyboardBar } from "./components/KeyboardBar.tsx";
 import { MemoryView } from "./components/MemoryView.tsx";
 import { Fab } from "./components/MobileCreate.tsx";
@@ -131,6 +132,7 @@ export function MobileApp() {
         <>
           <MobileTop openMenu={setMenu} />
           <StaleNotice />
+          {(tab === "pages" || tab === "boni") && <KeptNote />}
           {tab === "home" || nobody ? (
             <MobileHome />
           ) : tab === "pages" ? (

@@ -3,7 +3,15 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createUnsent, createUnsentWindows, taken, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
+const {
+  createUnsent,
+  createUnsentWindows,
+  noteSent,
+  taken,
+  FILE,
+  MADE_FILE,
+  QUIT_WAIT_MS,
+} = require("./unsent.cjs");
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "boni-unsent-"));
 const listIn = (dir) => {
@@ -450,4 +458,39 @@ test("what waits with no window to send it: this account's, of the shared list a
   assert.match(w.waiting("ejemplo"), /Patio/);
   assert.doesNotMatch(w.waiting("ejemplo"), /De otra|Sala/);
   assert.match(w.waiting("segunda"), /De otra/);
+});
+
+test("DT-45 · a write answered with its window gone waits for the page to put it over its copy, its text whole", () => {
+  const dir = folder();
+  const made = () => JSON.parse(fs.readFileSync(path.join(dir, MADE_FILE), "utf8"));
+  const list = createUnsent(dir, () => 50);
+  list.keep(JSON.stringify([row("r1", 40, { lugar: "Sala" }, "Uno y dos.")]));
+  assert.equal(list.textOf("api/data/rows/r1"), "Uno y dos.");
+  const put = {
+    by: "ejemplo",
+    method: "PUT",
+    path: "api/data/rows/r1",
+    body: { values: { lugar: "Sala" }, bodyPart: { from: 3, to: 3, text: " y dos" } },
+    text: list.textOf("api/data/rows/r1"),
+  };
+  // A server of before does not say the number of the change; another answer is no answer of a write.
+  noteSent(dir, { ...put, answer: '{"ok":true}' });
+  noteSent(dir, { ...put, answer: "<html>" });
+  noteSent(dir, { ...put, path: "api/data/types", method: "POST", answer: '{"seq":8}' });
+  assert.equal(fs.existsSync(path.join(dir, MADE_FILE)), false);
+  noteSent(dir, { ...put, answer: '{"ok":true,"seq":7}' });
+  assert.deepEqual(made(), [
+    {
+      kind: "sent",
+      by: "ejemplo",
+      method: "PUT",
+      path: "api/data/rows/r1",
+      body: { values: { lugar: "Sala" }, body: "Uno y dos." },
+      answer: { ok: true, seq: 7 },
+    },
+  ]);
+  for (let i = 0; i < 250; i++)
+    noteSent(dir, { ...put, method: "DELETE", body: undefined, answer: `{"seq":${8 + i}}` });
+  assert.equal(made().length, 200);
+  assert.equal(made().at(-1).answer.seq, 257);
 });

@@ -54,9 +54,29 @@ export class TimeoutError extends OfflineError {
   }
 }
 
+/**
+ * The server was not reached and what was asked for is not in this device's copy (docs/datos.md DT-46): never taken for
+ * «there is none». `types`: the collections it is of, by their names, when they are what is missing.
+ */
+export class NotHereError extends OfflineError {
+  readonly types: readonly string[];
+  constructor(types: readonly string[]) {
+    super("not on this device");
+    this.types = types;
+  }
+}
+
 /** What a request that did not reach an answer throws: cut at its limit (`timedOut`, its seconds) or offline. */
-export const offlineError = (r: { message: string; timedOut?: number }): OfflineError =>
-  r.timedOut ? new TimeoutError(r.timedOut) : new OfflineError(r.message);
+export const offlineError = (r: {
+  message: string;
+  timedOut?: number;
+  notHere?: string[];
+}): OfflineError =>
+  r.notHere
+    ? new NotHereError(r.notHere)
+    : r.timedOut
+      ? new TimeoutError(r.timedOut)
+      : new OfflineError(r.message);
 
 /** No server configured yet. */
 export class NotConfiguredError extends Error {}
@@ -71,8 +91,10 @@ export interface Transport {
 }
 
 export type TransportAnswer =
-  | { ok: true; status: number; body: string }
-  | { ok: false; offline: true; message: string; timedOut?: number }
+  /** `json`: already read, when it did not come as text (this device's copy, docs/datos.md §11.5). */
+  | { ok: true; status: number; body: string; json?: unknown }
+  /** `notHere`: the server was not reached, and it is not in this device's copy: the collections it is of. */
+  | { ok: false; offline: true; message: string; timedOut?: number; notHere?: string[] }
   | { ok: false; offline: false; notConfigured: true };
 
 const q = (params: Record<string, string | number | undefined>) => {

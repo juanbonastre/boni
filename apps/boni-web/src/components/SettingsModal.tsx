@@ -52,6 +52,7 @@ import { useDialogFocus } from "./dialogFocus.ts";
 import { LearnedCells, shownCells } from "./LearnedCells.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
+import { OfflineSettings } from "./OfflineSettings.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
@@ -63,6 +64,7 @@ export function SettingsModal() {
   const close = () => openSettings(false);
   const focus = useDialogFocus<HTMLDivElement>();
   const linked = configured(settings);
+  const offline = !!(host.desktop || host.phone);
   type Section =
     | "account"
     | "models"
@@ -77,7 +79,7 @@ export function SettingsModal() {
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
     ...(linked ? (["models", "ai", "decisions", "mail"] as const) : []),
-    ...(linked && (host.saveExport || settings.backup) ? (["data"] as const) : []),
+    ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
     ...(linked ? (["server"] as const) : []),
     "appearance",
     ...(host.desktop ? (["desktop"] as const) : []),
@@ -170,6 +172,7 @@ export function SettingsModal() {
             {section === "mail" && <MailSettings />}
             {section === "data" && (
               <>
+                {offline && <OfflineSettings />}
                 {host.saveExport && <ExportData />}
                 {settings.backup && <BackupSettings />}
               </>

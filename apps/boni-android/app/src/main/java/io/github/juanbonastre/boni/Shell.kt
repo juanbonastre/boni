@@ -301,6 +301,7 @@ class Shell private constructor(context: Context) {
                 try {
                     Http.send(r.method, "$server/${r.path}", token, r.body.toString()).also {
                         if (it.status == 401) sessionEnded = true
+                        if (UnsentLogic.taken(it.status)) noteSent(token, r, it.body)
                     }
                 } catch (e: IOException) {
                     null
@@ -310,6 +311,22 @@ class Shell private constructor(context: Context) {
         )
         Log.i(MainActivity.TAG, "unsent: the worker sent ${out.answered} of ${list.size}, again later: ${out.retry}")
         return out.retry
+    }
+
+    /** What the worker sent, for the page to show it over the device's copy; not once that session (`sent`) is over. */
+    private fun noteSent(sent: String, r: UnsentLogic.Request, answer: String) {
+        synchronized(UNSENT_LOCK) {
+            if (target()?.second != sent) return
+            val f = storeFile(MADE_FILE)
+            val had = if (f.exists()) f.readText() else null
+            val next = UnsentLogic.withSent(had, str("user"), r, answer) ?: return
+            val tmp = File(f.parentFile, "${f.name}.tmp")
+            tmp.writeText(next)
+            if (!tmp.renameTo(f)) {
+                f.writeText(next)
+                tmp.delete()
+            }
+        }
     }
 
     /** One queued capture, sent by the worker with the app closed (POST /api/v1/actions). */
@@ -358,6 +375,9 @@ class Shell private constructor(context: Context) {
         const val QUEUE_FILE = "queue.json"
         /** What was typed and has no answer yet (the page's `core/unsent.ts`), kept at once by `keepUnsent`. */
         const val UNSENT_FILE = "unsent.json"
+
+        /** What the worker sent and the page has not put over its copy yet (docs/datos.md DT-45). */
+        const val MADE_FILE = "made-offline.json"
 
         /** Page writes and the worker's flush never interleave inside the process. */
         val QUEUE_LOCK = Any()

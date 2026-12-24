@@ -3714,6 +3714,8 @@ export interface Related {
   groups: RelatedGroup[];
   /** The titles of what the row itself points to (its relations' values). */
   titles: Record<string, string>;
+  /** Read from this device's copy, the collections that may point to it and are not in it, by their names (DT-46). */
+  missing?: string[];
 }
 /** A record a mention `[[Título]]` names (task 110): its collection (`page`: one of the user's pages). */
 export interface Titled {
@@ -3816,7 +3818,8 @@ function parseRelated(v: unknown): Related {
       },
     ];
   });
-  return { groups, titles: titlesIn(b) };
+  const missing = (Array.isArray(b.missing) ? b.missing : []).filter((x) => typeof x === "string");
+  return { groups, titles: titlesIn(b), ...(missing.length ? { missing } : {}) };
 }
 
 function parseRow(v: unknown): DataRow | null {
@@ -4047,6 +4050,12 @@ const startedOf = (b: unknown): { id: string; name: string; run: string } | null
   return id && run ? { id, run, name: str(a?.name, 200) ?? "" } : null;
 };
 
+/**
+ * The whole text of a write that carries only what changed in it (`bodyPart`), by its request: what this device shows
+ * without network over its copy until the copy has it (docs/datos.md DT-45).
+ */
+export const wholeTexts = new WeakMap<object, string>();
+
 export class AgentApi {
   private readonly transport: Transport;
   constructor(transport: Transport) {
@@ -4067,9 +4076,9 @@ export class AgentApi {
       if (r.offline) throw offlineError(r);
       throw new NotConfiguredError("not configured");
     }
-    let parsed: unknown = null;
+    let parsed: unknown = r.json ?? null;
     try {
-      parsed = r.body ? JSON.parse(r.body) : null;
+      if (r.json === undefined) parsed = r.body ? JSON.parse(r.body) : null;
     } catch {
       parsed = null;
     }
@@ -5203,18 +5212,17 @@ export class AgentApi {
     bodyWas?: readonly string[],
   ) => {
     const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
+      const what = {
+        values,
+        ...text,
+        ...(was ? { was } : {}),
+        ...(body !== undefined && bodyWas ? { bodyWas } : {}),
+      };
+      if (text.bodyPart && body !== undefined) wholeTexts.set(what, body);
       const row = (
-        (await this.call(
-          "PUT",
-          `/${encodeURIComponent(id)}`,
-          {
-            values,
-            ...text,
-            ...(was ? { was } : {}),
-            ...(body !== undefined && bodyWas ? { bodyWas } : {}),
-          },
-          "api/data/rows",
-        )) as { row?: unknown }
+        (await this.call("PUT", `/${encodeURIComponent(id)}`, what, "api/data/rows")) as {
+          row?: unknown;
+        }
       )?.row;
       return { row: parseRow(row), mark: isObj(row) ? row.bodyMark : undefined };
     };

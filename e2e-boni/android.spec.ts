@@ -831,6 +831,14 @@ test("back from the background, the page does not send again what the app sent w
       ),
     );
   await expect.poll(() => puts("e_ejemplo_a")).toBeGreaterThan(0);
+  // And what the start asks has been answered: an answer after the network is back would send it all at once.
+  await expect
+    .poll(async () => {
+      const asked = (await calls(page)).length;
+      await page.waitForTimeout(300);
+      return (await calls(page)).length - asked;
+    })
+    .toBe(0);
   await page.evaluate(() => {
     (window as unknown as { __offline: boolean }).__offline = false;
   });

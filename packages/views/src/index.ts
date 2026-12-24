@@ -11,6 +11,7 @@ export * from "./catalogue.ts";
 export * from "./chart.ts";
 export * from "./chartStyle.ts";
 export { type ChartLang, chartLang } from "./chartWords.ts";
+export * from "./copyAnswer.ts";
 export { currencyCode, currencyOf, EURO } from "./currency.ts";
 export * from "./dates.ts";
 export { type EntityProfileOptions, entityMonths, entityProfile } from "./entities.ts";
@@ -84,11 +85,13 @@ export {
 } from "./page.ts";
 export * from "./pageEvents.ts";
 export * from "./pageFeeds.ts";
+export * from "./pageRecord.ts";
 export * from "./pageShown.ts";
 export * from "./pageUses.ts";
 export * from "./pageValues.ts";
 export { pyRound, pySum } from "./pyround.ts";
 export * from "./recordSays.ts";
+export * from "./records.ts";
 export * from "./tableRows.ts";
 export {
   automationRowTarget,

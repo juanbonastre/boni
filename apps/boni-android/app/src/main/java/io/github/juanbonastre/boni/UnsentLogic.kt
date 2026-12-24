@@ -200,6 +200,26 @@ object UnsentLogic {
         }
     }
 
+    /** More than this many are not kept in `made-offline.json`: the oldest go. */
+    private const val MOST_MADE = 200
+
+    /**
+     * `made-offline.json` (`had`, none yet: null) with one more: `r` was written for the account `by` with the app
+     * closed and the server took it (`answer`). The page puts it over this device's copy when it opens
+     * (docs/datos.md DT-45). Null when there is nothing to add: a server of before does not say the change's number.
+     */
+    fun withSent(had: String?, by: String, r: Request, answer: String): String? {
+        val said = try {
+            JSONObject(answer)
+        } catch (e: Exception) {
+            return null
+        }
+        if (said.opt("seq") !is Number) return null
+        val one = JSONObject().put("kind", "sent").put("by", by).put("method", r.method).put("path", r.path)
+            .put("body", r.body).put("answer", said)
+        return text((parse(had) + one).takeLast(MOST_MADE))
+    }
+
     /** A request leaving, to give back with its answer: a create of a page made here, or a kept write's fields. */
     class Ticket(val path: String?, val made: String?, val at: Long, val fields: List<String>)
 

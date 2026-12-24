@@ -1,0 +1,563 @@
+// @vitest-environment node
+/**
+ * A device's copy against the server that makes it (docs/datos.md §11): after any life of the data, with answers lost on
+ * the way, what is read and found on the device is what the server says, or it is said that it is not here.
+ */
+import { textMark } from "@boni/views";
+import { describe, expect, it } from "vitest";
+import { OfflineCopy } from "./device.ts";
+import {
+  begun,
+  cleared,
+  copyNow,
+  keepAnswer,
+  keepSent,
+  noteOpened,
+  stateOf,
+  titlesById,
+} from "./keep.ts";
+import { fromCopy, NotHere, Reader, type Wrote } from "./reader.ts";
+import { CopySearch, type FoundHere } from "./search.ts";
+import { sentBy } from "./sent.ts";
+import { type Ended, MOST, Sync, type SyncOver } from "./sync.ts";
+import { memoryTables, TABLES, type Tables } from "./tables.ts";
+
+// The server's own code, by its path: this package does not depend on it, and its types are of another world.
+// biome-ignore lint/suspicious/noExplicitAny: see above
+const load = (path: string): Promise<any> =>
+  import(/* @vite-ignore */ new URL(`../../../../${path}`, import.meta.url).pathname);
+const { openUserStore, BODY } = await load("packages/store/src/index.ts");
+const { ensureSystemTypes } = await load("packages/agent/src/index.ts");
+const { label } = await load("packages/entities/src/index.ts");
+const copy = await load("apps/server/src/copy.ts");
+const data = await load("apps/server/src/data.ts");
+const { relatedTo, foundRows, titledRows } = await load("apps/server/src/related.ts");
+const { listPages, getPage, createPage, updatePage } = await load("apps/server/src/pages.ts");
+const { typesShown } = await load("apps/server/src/typeList.ts");
+const { computeBlocks, blockRowsOf } = await load("apps/server/src/blocks.ts");
+// biome-ignore lint/suspicious/noExplicitAny: the server's store
+type Store = any;
+// biome-ignore lint/suspicious/noExplicitAny: an answer, looked at field by field
+type Any = any;
+
+const L = label("user", "personal", [{ kind: "turn", id: "t1" }]);
+const me = { actor: "user", device: "portatil" };
+const w = (value: unknown) => ({ value, label: L });
+const who = { device: "portatil", mailType: null, zone: "Europe/Madrid" };
+const NOW = Date.UTC(2026, 11, 20, 12);
+const field = (id: string, name: string, type: string, more = {}) => ({
+  id,
+  key: id.slice(2),
+  name,
+  type,
+  label: L,
+  ...more,
+});
+const collection = (id: string, name: string, fields: unknown[] = [], more = {}) => ({
+  id,
+  key: id.slice(2),
+  name,
+  titleField: "f_titulo",
+  sensitivity: "personal",
+  schemaVersion: 1,
+  label: L,
+  fields: [field("f_titulo", "Título", "text"), ...fields],
+  ...more,
+});
+function filled(): Store {
+  let at = NOW - 1e9;
+  const s = openUserStore(":memory:", { now: () => (at += 10) });
+  ensureSystemTypes(s);
+  for (const type of [
+    collection("t_proyecto", "Proyectos"),
+    collection("t_obra", "Obras", [], { parent: "t_proyecto", titleField: "f_titulo" }),
+    collection("t_tarea", "Tareas", [
+      field("f_nota", "Nota", "longtext"),
+      field("f_dia", "Día", "date"),
+      field("f_proyecto", "Proyecto", "relation", {
+        relation: { target: "t_proyecto", many: false },
+      }),
+    ]),
+    collection("t_correo", "Correos", [field("f_de", "De", "text")]),
+  ])
+    s.applySchema({ op: "create_type", type }, { actor: "user" });
+  return s;
+}
+const add = (s: Store, type: string, title: string, more: Record<string, unknown> = {}): string =>
+  s.create(
+    type,
+    {
+      f_titulo: w(title),
+      ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k === "text" ? BODY : k, w(v)])),
+    },
+    me,
+  ).entity.id;
+
+/** A device over the server's own `copyRead`; `line` false: its answers do not arrive. */
+function device(s: () => Store, o: Partial<SyncOver> = {}) {
+  const tables = o.tables ?? memoryTables();
+  const net = { line: () => true as boolean, status: 200, asked: [] as string[] };
+  const waiting: Wrote[] = [];
+  const reader = new Reader(tables, () => waiting);
+  const sync = new Sync({
+    tables,
+    ask: async (query) => {
+      net.asked.push(query);
+      if (net.status !== 200) return { status: net.status, body: {} };
+      const q = copy.copyAsked(new URL(query, "http://boni.invalid").searchParams);
+      const body = JSON.parse(JSON.stringify(copy.copyRead(s(), q, who)));
+      return net.line() ? { status: 200, body } : null;
+    },
+    may: () => true,
+    out: () => false,
+    now: () => NOW,
+    alone: (fn) => fn(),
+    told: () => undefined,
+    ...o,
+  });
+  const read = async (method: string, path: string, body?: unknown) =>
+    // biome-ignore lint/suspicious/noExplicitAny: compared whole with the server's
+    (await fromCopy(reader, method, path, body, NOW)).body as any;
+  const find = async (q: string) => {
+    let last: FoundHere | null = null;
+    await new CopySearch(reader).search(
+      q,
+      (f) => (last = f),
+      () => true,
+    );
+    return last as unknown as FoundHere;
+  };
+  return { tables, net, waiting, reader, sync, read, find };
+}
+type Device = ReturnType<typeof device>;
+
+/** The same lives each time: a failure is the same one again. */
+const random = (seed: number) => () => {
+  seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+  return seed / 2_147_483_648;
+};
+const byId = <T extends { id: string }>(rows: T[]) =>
+  [...rows].sort((a, b) => a.id.localeCompare(b.id));
+const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
+
+const BLOCKS = [
+  { id: "b1", type: "number", collection: "t_tarea", measure: "count" },
+  { id: "b2", type: "bars", collection: "t_tarea", measure: "count", groupBy: "f_proyecto" },
+];
+const clock = { today: "2026-12-20", zone: "Europe/Madrid", device: "portatil", now: NOW };
+
+/** Everything the app asks to read, asked of both. */
+async function same(d: Device, s: Store, words: string[]) {
+  const types = plain(typesShown(s, null)).map((t: Record<string, unknown>) => t);
+  expect((await d.read("GET", "api/data/types")).types).toEqual(
+    types.filter((t: { system?: boolean }) => !t.system),
+  );
+  const tree = plain(data.treeOf(s));
+  const mine = await d.read("GET", "api/data/tree");
+  expect({ ...mine, notes: byId(mine.notes) }).toEqual({
+    collections: tree.collections.map(({ level: _, ...c }: { level: string }) => c),
+    notes: byId(tree.notes),
+  });
+  for (const type of ["t_proyecto", "t_obra", "t_tarea", "t_correo"]) {
+    const { ghosts: _, ...there } = plain(data.listRows(s, type));
+    const got = await d.read("GET", `api/data/types/${type}/rows`);
+    expect({ rows: got.rows, titles: got.titles, total: got.total }).toEqual({
+      rows: there.rows,
+      titles: there.titles,
+      total: there.total,
+    });
+    expect([...(got.purged ?? [])].sort()).toEqual([...(there.purged ?? [])].sort());
+    for (const r of there.rows) {
+      const { bodyMark: _m, ...row } = plain(data.getRow(s, r.id));
+      expect((await d.read("GET", `api/data/rows/${r.id}`)).row).toEqual(row);
+      const { missing, ...rel } = await d.read("GET", `api/data/rows/${r.id}/related`);
+      expect([missing, rel]).toEqual([[], plain(relatedTo(s, r.id))]);
+    }
+  }
+  const pages = plain(listPages(s));
+  expect((await d.read("GET", "api/pages")).pages).toEqual(pages);
+  for (const p of pages.slice(0, 3))
+    expect((await d.read("GET", `api/pages/${p.id}`)).page).toEqual(plain(getPage(s, p.id)));
+  const there = plain(computeBlocks(s, { blocks: BLOCKS }, clock)).results;
+  expect((await d.read("POST", "api/data/blocks", { blocks: BLOCKS })).results).toEqual(there);
+  const block = {
+    id: "b3",
+    type: "database",
+    source: "t_tarea",
+    view: { filter: [{ field: "f_titulo", op: "contains", value: "1" }] },
+  };
+  const table = plain(blockRowsOf(s, { block }, clock));
+  const got = await d.read("POST", "api/data/blocks/rows", { block });
+  expect([got.rows, got.total, got.titles]).toEqual([table.rows, table.total, table.titles]);
+  for (const q of words) {
+    const found = await d.find(q);
+    expect([found.missing, found.more]).toEqual([[], false]);
+    const all = plain(foundRows(s, q)).rows as { id: string }[];
+    // The server ranks; here the titles go first and then the last changed: which they are is the same.
+    if (all.length < 30) expect(byId(found.rows)).toEqual(byId(all as never));
+    else expect(found.rows).toHaveLength(30);
+    const named = plain(titledRows(s, q));
+    expect(await d.read("GET", `api/data/titled?title=${encodeURIComponent(q)}`)).toEqual(named);
+  }
+}
+
+const WORDS = ["Reunión", "dentista", "pingüino", "año", "café", "ÁRBOL", "mano", "maño"];
+
+describe("the copy of a device", () => {
+  it.todo("DT-34 · DT-47 · a row made without network has its id from the start and is made once");
+  it.todo(
+    "DT-35 · DT-48 · what clashes with somebody else is not written over: it goes to the Bandeja",
+  );
+  it.todo("DT-49 · a change the server refuses stays in what waits, with its reason");
+  it.todo("DT-51 · on Android the copy is brought up to date with the app closed");
+  it.todo("DT-52 · with network, what is kept shows while the server's comes, and nothing jumps");
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    "D-95 · DT-34 · DT-41 · DT-43 · DT-45 · after any life, what it reads and finds is what the server has (%i)",
+    async (seed) => {
+      copy.COPY_PART.records = 7;
+      const s = filled();
+      const next = random(seed * 6151);
+      const pick = <T>(of: readonly T[]) => of[Math.floor(next() * of.length)] as T;
+      const d = device(() => s);
+      const types = ["t_tarea", "t_tarea", "t_proyecto", "t_obra", "t_correo"];
+      const all = () => [...new Set(types)].flatMap((t) => s.list(t, { includeDeleted: true }));
+      const live = () => all().filter((e: Store) => e.entity.deleted === undefined);
+      const said = () => `${pick(WORDS)} ${pick(WORDS)} ${Math.floor(next() * 4)}`;
+      const projects = () =>
+        live().filter((e: Store) => ["t_proyecto", "t_obra"].includes(e.entity.type));
+      for (let turn = 0; turn < 10; turn++) {
+        for (let i = 0; i < 12; i++) {
+          const some = live().length ? pick<Store>(live()).entity : null;
+          const n = next();
+          if (n < 0.45 || !some) {
+            const type = pick(types);
+            const p = projects();
+            add(s, type, said(), {
+              ...(next() < 0.6 ? { text: `# ${said()}\n\n${said()}, ${said()}.` } : {}),
+              ...(type === "t_tarea" ? { f_nota: said(), f_dia: `2026-12-1${turn}` } : {}),
+              ...(type === "t_tarea" && p.length && next() < 0.7
+                ? { f_proyecto: pick<Store>(p).entity.id }
+                : {}),
+            });
+          } else if (n < 0.65) s.update(some.id, { f_titulo: w(said()), [BODY]: w(said()) }, me);
+          else if (n < 0.72) s.remove(some.id, me);
+          else if (n < 0.78) {
+            s.remove(some.id, me);
+            s.purge([some.id], me);
+          } else if (n < 0.86) s.retype(some.id, pick(["t_proyecto", "t_obra"]), me);
+          else if (n < 0.92) {
+            const gone = all().filter((e: Store) => e.entity.deleted !== undefined);
+            if (gone.length) s.restore(pick<Store>(gone).entity.id, me);
+          } else {
+            const p = createPage(s, { title: said() }, "portatil");
+            if (next() < 0.5) updatePage(s, p.id, { icon: "🌵", parent: null }, "portatil");
+          }
+        }
+        if (next() < 0.25) data.setNotesInTree(s, pick(types), next() < 0.5);
+        if (next() < 0.2)
+          s.applySchema(
+            { op: "rename_type", type: "t_correo", key: "correo", name: said(), label: L },
+            me,
+          );
+        if (next() < 0.2) {
+          const f = s.schema().types.t_correo.fields.find((x: { id: string }) => x.id === "f_de");
+          const to = f.type === "text" ? "longtext" : "text";
+          s.applySchema({ op: "change_field_type", type: "t_correo", field: "f_de", to }, me);
+        }
+        // Cut anywhere now and then: what is missing comes the next time.
+        d.net.line = () => next() > 0.35;
+        const ended = await d.sync.run();
+        expect(["done", "offline"]).toContain(ended);
+      }
+      d.net.line = () => true;
+      expect(await d.sync.run()).toBe("done");
+      await same(d, s, WORDS);
+      const state = await stateOf(d.tables);
+      for (const [t, k] of Object.entries(state?.types ?? {}))
+        expect([t, k.records, k.whole]).toEqual([t, s.count(t), true]);
+      s.close();
+    },
+  );
+
+  it("D-93 · DT-46 · it finds by the server's own rule: a phone however it is written, an address, a page's code and what a button carries", async () => {
+    const s = filled();
+    for (const [id, type] of [
+      ["f_tel", "phone"],
+      ["f_dir", "email"],
+      ["f_web", "url"],
+    ] as const)
+      s.applySchema({ op: "add_field", type: "t_correo", field: field(id, id.slice(2), type) }, me);
+    add(s, "t_correo", "Ana", { f_tel: "+34 612 34 56 78", f_dir: "ana.ejemplo@example.com" });
+    add(s, "t_correo", "Luis", { f_tel: "699887766", f_web: "https://taller.example.org/citas" });
+    const p = createPage(s, { title: "Viaje" }, "portatil");
+    const spec = {
+      version: 1,
+      blocks: [
+        { id: "a", type: "text", text: "hola\nadiós" },
+        { id: "b", type: "code", text: "uno\nbarranco", lang: "python" },
+      ],
+    };
+    updatePage(s, p.id, { spec }, "portatil");
+    const d = device(() => s);
+    await d.sync.run();
+    const asked = ["612345678", "612 34 56 78", "+34 612 345", "345678", "34612345678", "5678"];
+    const more = ["0034699887766", "699 88", "ana.ejemplo@example", "taller.example", "citas"];
+    // What a page is kept with is no word of his: «python», «blocks» and «nadiós» find nothing.
+    await same(d, s, [...asked, ...more, "adiós", "barranco", "python", "blocks", "nadiós"]);
+    expect((await d.find("612345678")).rows).toHaveLength(1);
+    expect((await d.find("barranco")).rows).toHaveLength(1);
+    expect((await d.find("blocks")).rows).toHaveLength(0);
+    s.close();
+  });
+
+  it("DT-46 · a collection not here, or half here, is said and never shown empty", async () => {
+    copy.COPY_PART.records = 7;
+    const s = filled();
+    for (let i = 0; i < 20; i++) add(s, "t_tarea", `Tarea ${i}`, { text: "dentista" });
+    const project = add(s, "t_proyecto", "Casa");
+    const task = add(s, "t_tarea", "Pintar", { f_proyecto: project });
+    let parts = 0;
+    const d = device(() => s);
+    await expect(d.read("GET", "api/data/types")).rejects.toThrow(NotHere);
+    // It is cut with some of the tasks here.
+    d.net.line = () => ++parts < 11;
+    expect(await d.sync.run()).toBe("offline");
+    const half = await stateOf(d.tables);
+    expect(half?.types.t_tarea).toMatchObject({ whole: false });
+    const why = await d.read("GET", "api/data/types/t_tarea/rows").catch((e) => e);
+    expect([why instanceof NotHere, why.types]).toEqual([true, ["Tareas"]]);
+    // What the server said it has, never what there is of it here.
+    const { types } = await d.read("GET", "api/data/types");
+    expect(types.find((t: { id: string }) => t.id === "t_tarea").count).toBe(21);
+    const found = await d.find("dentista");
+    expect(found).toEqual({ rows: [], missing: ["Tareas"], more: false });
+    await expect(d.read("GET", `api/data/rows/${task}`)).rejects.toThrow(NotHere);
+    const related = await d.read("GET", `api/data/rows/${project}/related`);
+    expect(related).toMatchObject({ groups: [], missing: ["Tareas"] });
+    const both = [...BLOCKS, { ...BLOCKS[0], id: "b9", collection: "t_proyecto" }];
+    const numbers = await d.read("POST", "api/data/blocks", { blocks: both });
+    expect(Object.keys(numbers.results)).toEqual(["b9"]);
+    expect(numbers.missing).toEqual({ b1: ["Tareas"], b2: ["Tareas"] });
+    s.close();
+  });
+
+  it("DT-42 · one he takes out leaves the device at once, and what points to it still says how it is called", async () => {
+    copy.COPY_PART.records = 500;
+    const s = filled();
+    const project = add(s, "t_proyecto", "Casa");
+    add(s, "t_tarea", "Pintar", { f_proyecto: project });
+    const out = new Set<string>();
+    const d = device(() => s, { out: (t) => out.has(t) });
+    await d.sync.run();
+    out.add("t_proyecto");
+    await d.sync.run();
+    await expect(d.read("GET", "api/data/types/t_proyecto/rows")).rejects.toThrow(NotHere);
+    expect((await d.read("GET", "api/data/types/t_tarea/rows")).titles).toEqual({
+      [project]: "Casa",
+    });
+    // Renamed there meanwhile, and back.
+    s.update(project, { f_titulo: w("Casa nueva") }, me);
+    await d.sync.run();
+    const titles = { [project]: "Casa nueva" };
+    expect((await d.read("GET", "api/data/types/t_tarea/rows")).titles).toEqual(titles);
+    out.clear();
+    await d.sync.run();
+    expect((await d.read("GET", "api/data/types/t_proyecto/rows")).total).toBe(1);
+    expect(await titlesById(d.tables, [project])).toEqual([undefined]);
+    s.close();
+  });
+
+  it("DT-42 · with no room for all, his pages and the last collections he opened stay, by whole collections", async () => {
+    copy.COPY_PART.records = 500;
+    const s = filled();
+    for (let i = 0; i < 6; i++)
+      for (const t of ["t_tarea", "t_correo", "t_proyecto"]) add(s, t, `${t} ${i}`);
+    createPage(s, { title: "Una" }, "portatil");
+    const most = { ...MOST, records: 14 };
+    const d = device(() => s, { most });
+    await d.sync.run();
+    const kept = async () => Object.keys((await stateOf(d.tables))?.types ?? {}).sort();
+    // By name: Correos and Obras, then Proyectos; Tareas is left.
+    expect(await kept()).toEqual(["page", "t_correo", "t_obra", "t_proyecto"]);
+    expect((await stateOf(d.tables))?.sizes.t_tarea).toMatchObject({ records: 6 });
+    // Not brought again and again: its size is known.
+    d.net.asked.length = 0;
+    await d.sync.run();
+    expect(d.net.asked).toHaveLength(1);
+    await noteOpened(d.tables, "t_tarea", NOW);
+    await noteOpened(d.tables, "t_proyecto", NOW - 5);
+    // In this window the order stays; the next time it opens, the last opened go first.
+    await d.sync.run();
+    expect(await kept()).toContain("t_correo");
+    d.sync.reorder();
+    await d.sync.run();
+    expect(await kept()).toEqual(["page", "t_obra", "t_proyecto", "t_tarea"]);
+    s.close();
+  });
+
+  it("D-95 · DT-35 · DT-44 · a session over, or a device no longer personal, leaves nothing; an answer on its way adds nothing", async () => {
+    const s = filled();
+    add(s, "t_tarea", "Una");
+    for (const status of [401, 403]) {
+      const d = device(() => s);
+      const count = () =>
+        ["state", "rows", "texts", "titles", "sent"].map((t) =>
+          (d.tables as ReturnType<typeof memoryTables>).count(t as "rows"),
+        );
+      await d.sync.run();
+      expect(count()[1]).toBe(1);
+      d.net.status = status;
+      expect(await d.sync.run()).toBe("out" satisfies Ended);
+      expect(count()).toEqual([0, 0, 0, 0, 0]);
+    }
+    const d = device(() => s);
+    await d.sync.run();
+    const now = await begun(d.tables);
+    const asked = { epoch: now.epoch, since: now.since, whole: null, after: null };
+    const answer = copy.copyRead(s, { ...asked, mark: "", look: "", types: [] }, who);
+    await cleared(d.tables);
+    expect(await keepAnswer(d.tables, asked, answer, NOW)).toBeNull();
+    // Nor in the copy of whoever came after.
+    await begun(d.tables);
+    expect(await keepAnswer(d.tables, asked, answer, NOW)).toBeNull();
+    expect(await copyNow(d.tables)).toBeNull();
+    s.close();
+  });
+
+  it("DT-50 · a server before this leaves the copy as it was, and a device with no room keeps what it had", async () => {
+    const s = filled();
+    add(s, "t_tarea", "Una");
+    const inner = memoryTables();
+    let full = false;
+    const tables: Tables = {
+      ...inner,
+      write: (fn) =>
+        inner.write(async (tx) => {
+          const out = await fn(tx);
+          if (full) throw new DOMException("no room", "QuotaExceededError");
+          return out;
+        }),
+    };
+    const d = device(() => s, { tables });
+    await d.sync.run();
+    d.net.status = 404;
+    expect(await d.sync.run()).toBe("old");
+    d.net.status = 200;
+    add(s, "t_tarea", "Otra");
+    full = true;
+    expect(await d.sync.run()).toBe("full");
+    expect((await d.read("GET", "api/data/types/t_tarea/rows")).total).toBe(1);
+    full = false;
+    expect(await d.sync.run()).toBe("done");
+    expect((await d.read("GET", "api/data/types/t_tarea/rows")).total).toBe(2);
+    s.close();
+  });
+
+  it("DT-45 · what was written here shows over the copy: taken by the server, until the copy has it; and still waiting", async () => {
+    const s = filled();
+    const a = add(s, "t_tarea", "Una", { text: "antes" });
+    const b = add(s, "t_tarea", "Dos");
+    const page = createPage(s, { title: "Página" }, "portatil");
+    const d = device(() => s);
+    await d.sync.run();
+    /** As the server answers a write. */
+    const send = async (method: string, path: string, body: Record<string, unknown>) => {
+      let answer: Record<string, unknown> = {};
+      const id = path.split("/").at(-1) as string;
+      if (path === "api/data/types/t_tarea/rows")
+        answer = { row: data.createRow(s, "t_tarea", body.values, "portatil") };
+      else if (method === "DELETE") data.removeRow(s, id, "portatil");
+      else if (path.startsWith("api/pages")) answer = { page: updatePage(s, id, body, "portatil") };
+      else answer = { row: data.updateRow(s, id, body.values, "portatil", body.body) };
+      await keepSent(d.tables, sentBy(method, path, body, plain({ ...answer, seq: s.version() })));
+    };
+    await send("PUT", `api/data/rows/${a}`, { values: { f_titulo: "Una más" }, body: "dentista" });
+    await send("DELETE", `api/data/rows/${b}`, {});
+    await send("POST", "api/data/types/t_tarea/rows", { values: { f_titulo: "Tres" } });
+    await send("PUT", `api/pages/${page.id}`, { title: "Otra página" });
+    await same(d, s, ["dentista", "antes", "Dos", "Tres", "Otra"]);
+    expect(((await copyNow(d.tables))?.sent ?? []).length).toBe(4);
+    // Something else changed there meanwhile: the copy takes both, once.
+    data.updateRow(s, a, { f_nota: "de otro" }, "movil");
+    await d.sync.run();
+    expect((await copyNow(d.tables))?.sent).toEqual([]);
+    await same(d, s, ["dentista", "otro"]);
+    // Not sent yet: found and listed, and the row itself is as the server has it, for the app to join them.
+    d.waiting.push({ row: a, values: { f_titulo: "Sin enviar" }, text: "pingüinos" });
+    expect((await d.find("pinguino")).rows.map((r) => r.title)).toEqual(["Sin enviar"]);
+    const { row } = await d.read("GET", `api/data/rows/${a}`);
+    expect([row.values.f_titulo, textMark(row.body)]).toEqual(["Una más", textMark("dentista")]);
+    s.close();
+  });
+
+  it("DT-45 · DT-44 · what the app sent with its page gone goes over the copy; the account out, nothing is given nor kept", async () => {
+    const s = filled();
+    const a = add(s, "t_tarea", "Una", { text: "antes" });
+    const files = new Map<string, string>();
+    const tables = memoryTables();
+    let who1 = "ejemplo";
+    const kept = new OfflineCopy({
+      tables,
+      transport: {
+        request: async (_m, path) => {
+          if (path.includes("fallo")) return { ok: false, offline: true, message: "" };
+          const q = copy.copyAsked(new URL(path, "http://boni.invalid").searchParams);
+          return { ok: true, status: 200, body: JSON.stringify(copy.copyRead(s, q, who)) };
+        },
+      },
+      whose: () => (who1 ? `https://boni.invalid|${who1}|personal` : null),
+      user: () => who1,
+      read: async (n) => files.get(n) ?? null,
+      write: async (n, text) => void files.set(n, text),
+      waiting: () => [],
+      seen: () => true,
+      upToDate: () => undefined,
+    });
+    await kept.look();
+    kept.wake(0);
+    await expect.poll(() => kept.get().ended).toBe("done");
+    // The server took it as the window went: the file says so, and one of another account is not this one's.
+    const row = data.updateRow(s, a, { f_titulo: "Dos" }, "portatil", "después");
+    const one = (by: string, title: string) => ({
+      kind: "sent",
+      by,
+      method: "PUT",
+      path: `api/data/rows/${a}`,
+      body: { values: { f_titulo: title }, body: "después" },
+      answer: plain({ ok: true, row, seq: s.version() }),
+    });
+    const later = { kind: "new-row", id: "x" };
+    files.set(
+      "made-offline.json",
+      JSON.stringify([one("ejemplo", "Dos"), one("otra", "No"), later]),
+    );
+    kept.takeSent();
+    const read = async () => (await kept.transport.request("GET", `api/data/rows/${a}`)) as Any;
+    const shown = await read();
+    expect([shown.json.row.values.f_titulo, shown.json.row.body]).toEqual(["Dos", "después"]);
+    // Only what it knows how to take leaves the file: the rest waits (part 2's rows made here).
+    expect(JSON.parse(files.get("made-offline.json") as string)).toEqual([later]);
+    who1 = "";
+    await kept.clear();
+    expect((await read()).ok).toBe(false);
+    for (const store of TABLES)
+      expect(await tables.read([store], (tx) => tx.all(store))).toEqual([]);
+    s.close();
+  });
+
+  it("DT-43 · after a backup is put back, the copy is made again", async () => {
+    const s = filled();
+    add(s, "t_tarea", "De antes");
+    const other = filled();
+    add(other, "t_tarea", "De otra historia");
+    let from = s;
+    const d = device(() => from);
+    await d.sync.run();
+    from = other;
+    await d.sync.run();
+    await same(d, other, ["antes", "historia"]);
+    s.close();
+    other.close();
+  });
+});

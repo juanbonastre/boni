@@ -51,6 +51,7 @@ export {
   typeErrors,
   type Value,
 } from "./schema.ts";
+export { type Sought, saysPage, searchText, soughtIn } from "./searchText.ts";
 export {
   type CheckedField,
   checkValue,

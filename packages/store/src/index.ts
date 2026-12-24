@@ -64,6 +64,7 @@ export type {
   FlowConversionRow,
   FlowConversionState,
 } from "./conversions.ts";
+export type { CopyLimit, CopyRecord, CopyStore, Touched } from "./copy.ts";
 export {
   compactStore,
   FILES_PHASES,
