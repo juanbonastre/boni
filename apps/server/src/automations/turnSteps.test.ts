@@ -16,6 +16,7 @@ import {
   leaf,
   type Plan,
   rec,
+  ScriptedProvider,
   type TurnEngine,
   turnBySteps,
   turnLimits,
@@ -111,6 +112,12 @@ function prepared(s: UserStore): void {
 const many = (n: number) => (s: UserStore) => {
   for (let i = 0; i < n; i++)
     s.create(PEDIDO, { f_title: { value: `Lote ${i}`, label: OUTSIDE } }, { actor: "user" });
+};
+
+/** He puts «Uno» in the trash. */
+const trashed = (s: UserStore) => {
+  const uno = s.list(PEDIDO).find((x) => x.entity.values.f_title === "Uno");
+  s.remove(uno?.entity.id ?? "", { actor: "user" });
 };
 
 const CASES: Case[] = [
@@ -683,6 +690,102 @@ const CASES: Case[] = [
     ],
   },
   {
+    name: "a rehearsal with a reader whose condition, once the plan has written, is decided from outside: what it gave is proposed",
+    why: "op",
+    proposes: 1,
+    plan: plan(
+      Q,
+      rehearse(),
+      call("u", "entities.update", {
+        id: ref("$q[0].id"),
+        values: fn("obj", lit("estado"), lit("Abierto")),
+      }),
+      {
+        id: "s",
+        op: "read",
+        reader: "summarize",
+        input: lit("las sillas"),
+        when: fn("ne", ref("$u.nota"), lit("nada")),
+      },
+      create("c", ref("$s.text")),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal with readers of what another gave, of a row and of each row of a list, all decided from outside once the plan has written: what they gave is proposed",
+    why: "op",
+    proposes: 3,
+    plan: plan(
+      Q,
+      rehearse(),
+      call("u", "entities.update", {
+        id: ref("$q[0].id"),
+        values: fn("obj", lit("estado"), lit("Abierto")),
+      }),
+      {
+        id: "s",
+        op: "read",
+        reader: "summarize",
+        input: lit("las sillas"),
+        when: fn("ne", ref("$u.nota"), lit("nada")),
+      },
+      { id: "t", op: "read", reader: "summarize", input: ref("$s.text") },
+      create("c", ref("$t.text")),
+      call(
+        "p",
+        "entities.query",
+        { type: lit("pedido") },
+        { when: fn("ne", ref("$u.nota"), lit("nada")) },
+      ),
+      { id: "o", op: "read", reader: "summarize", input: ref("$p[1].title") },
+      create("d", ref("$o.text")),
+      { id: "e", op: "read", reader: "summarize", each: ref("$p"), input: ref("$item.title") },
+      create("f", ref("$e[1].text")),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal with a reader that waits for a row the plan makes: skipped in it, and read after «Guardar»",
+    why: "op",
+    plan: plan(
+      rehearse(),
+      create("c", lit("Nuevo")),
+      {
+        id: "s",
+        op: "read",
+        reader: "summarize",
+        input: lit("las sillas"),
+        when: ref("$c.id"),
+      },
+      create("d", ref("$s.text"), { when: ref("$c.id") }),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal whose row was put in the trash before «Guardar»: the turn stops there with nothing done",
+    why: "op",
+    plan: plan(
+      Q,
+      rehearse(),
+      create("c", lit("Nunca")),
+      call("g", "entities.get", { id: ref("$q[1].id") }),
+    ),
+    answers: [trashed, { save: true }],
+    ends: "tool-not-found",
+  },
+  {
+    name: "a rehearsal whose row was put in the trash before «Descartar»: nothing of it is done, as he said",
+    why: "op",
+    plan: plan(
+      Q,
+      rehearse(),
+      create("c", lit("Nunca")),
+      call("g", "entities.get", { id: ref("$q[1].id") }),
+    ),
+    answers: [trashed, { save: false }],
+    ends: "not-saved",
+  },
+  {
     name: "a rehearsal of what the policy refuses stops the turn there, before any card",
     why: "op",
     prepare: ensureSystemTypes,
@@ -795,6 +898,140 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         ["Antes", "Leídas 3 letras", "primero"].sort(),
       );
       expect(reads).toEqual(["summarize: Uno", "summarize: Dos", "summarize: Uno"]);
+    }
+  });
+  it("AU-261 · the card of a rehearsal answered twice at once, stopped, declined or with a model that fails while it is checked: nothing is written but by one «Guardar» of what it shows, on both engines", async () => {
+    // Lets all that waits on no model go on as far as it can.
+    const settle = async () => {
+      for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+    };
+    for (const on of [false, true]) {
+      const store = files.store();
+      /** Each call to the reader waits here until it is let go. */
+      const held: (() => void)[] = [];
+      const letGo = async () => {
+        for (await settle(); held.length; await settle()) held.shift()?.();
+      };
+      const reader = new ScriptedProvider("lector", (req) => {
+        const i = req.input as { marker: string; content: string };
+        return { text: i.content.split(`<<${i.marker}>>`).join("").trim() };
+      });
+      /** What happens as the last thing the check looks at is decided, and what the reader fails with. */
+      let atLast: (run: string) => void = () => {};
+      let fails: string | null = null;
+      const agent = new Agent({
+        store,
+        registry: serverRegistry(),
+        onDecide: ({ run, step }) => {
+          if (step === "d") atLast(run);
+        },
+        planner: fakePlanner(
+          Array.from({ length: 5 }, () =>
+            plan(
+              rehearse(),
+              Q,
+              { id: "s", op: "read", reader: "summarize", input: ref("$q[1].title") },
+              create("c", lit("Copia")),
+              create("d", fn("concat", lit("Copia de "), ref("$s.text"))),
+            ),
+          ),
+        ),
+        reader: {
+          id: reader.id,
+          privacy: reader.privacy,
+          complete: async (req) => {
+            await new Promise<void>((r) => held.push(r));
+            if (fails) throw Object.assign(new Error(fails), { code: fails });
+            return reader.complete(req);
+          },
+        },
+        now: () => Date.now(),
+        tz: ZONE,
+        ...(on ? { turnEngine: turnEngineFor(store, { zone: ZONE }) } : {}),
+      });
+      const copies = () =>
+        store
+          .list(PEDIDO)
+          .map((e) => String(e.entity.values.f_title))
+          .filter((x) => x.startsWith("Copia"))
+          .sort();
+      const uno = store.list(PEDIDO).find((x) => x.entity.values.f_title === "Uno")?.entity.id;
+      const own = label("user", "personal", [{ kind: "user-edit", id: "cambio" }]);
+      const renamed = (title: string) =>
+        store.update(uno ?? "", { f_title: { value: title, label: own } }, { actor: "user" });
+      const shown = async () => {
+        const turn = agent.turn({ text: "Hazlo", origin: TURN });
+        await letGo();
+        const r = await turn;
+        expect([r.status, r.error]).toEqual(["waiting", null]);
+        return { run: r.run, card: r.pending as AskView };
+      };
+      const save = (t: { run: string; card: AskView }, seen?: string) =>
+        agent.answer(t.run, t.card.id, { save: true }, undefined, undefined, seen);
+
+      // The data changed since, so the check asks the reader again, and his second answer comes meanwhile.
+      const t = await shown();
+      renamed("Uno y medio");
+      const both = [save(t)];
+      await settle();
+      both.push(save(t));
+      await letGo();
+      const answers = await Promise.all(both);
+      expect(copies()).toEqual([]);
+      expect(answers.map((r) => [r.status, r.error])).toEqual([
+        ["waiting", "changed"],
+        ["waiting", "changed"],
+      ]);
+      expect(copies()).toEqual([]);
+
+      // Nothing changed: two «Guardar» of the card as it is now save once.
+      const card = answers[1]?.pending as AskView;
+      const twice = Promise.all([save({ ...t, card }, card.seen), save({ ...t, card }, card.seen)]);
+      await letGo();
+      expect((await twice).map((r) => [r.status, r.error])).toEqual([
+        ["done", null],
+        ["stopped", "nothing-pending"],
+      ]);
+      expect(copies()).toEqual(["Copia", "Copia de Uno y medio"]);
+
+      // A model that fails while «Guardar» checks the card: it stays, and he saves it once the model answers.
+      const again = await shown();
+      renamed("Uno y pico");
+      fails = "overloaded";
+      const failed = expect(save(again)).rejects.toMatchObject({ code: "model-overloaded" });
+      await letGo();
+      await failed;
+      fails = null;
+      const back = save(again);
+      await letGo();
+      expect(await back).toMatchObject({ status: "waiting", error: "changed" });
+      // A no to a confirmation says nothing to a question, also while it is checked.
+      const kept = (await back).pending as AskView;
+      const saved = save({ ...again, card: kept });
+      expect(agent.decline(again.run, kept.id).error).toBe("nothing-pending");
+      expect((await saved).status).toBe("done");
+      expect(copies()).toHaveLength(4);
+
+      // «Parar» as the check of a card that changed ends.
+      const ending = await shown();
+      renamed("Uno y algo");
+      atLast = (run) => agent.stop(run);
+      const last = save(ending);
+      await letGo();
+      expect(await last).toMatchObject({ status: "stopped", error: "stopped-by-owner" });
+      atLast = () => {};
+
+      // «Parar», and taking the message back, while «Guardar» checks the card.
+      const other = await shown();
+      renamed("Uno y tres cuartos");
+      const saving = save(other);
+      await settle();
+      expect(agent.correct(other.run)).toBe("busy");
+      expect(agent.stop(other.run)).toBe("stopping");
+      await letGo();
+      expect(await saving).toMatchObject({ status: "stopped", error: "stopped-by-owner" });
+      expect((await save(other)).error).toBe("nothing-pending");
+      expect(copies()).toHaveLength(4);
     }
   });
   it("AU-267 · AU-262 · a classify in doubt asks him the same on both engines, and his choice is its answer", () =>

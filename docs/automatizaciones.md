@@ -4984,10 +4984,16 @@ Flow» (1977).
   son del agente, los de antes. Un lector que lee lo mismo no se llama dos veces: ni tras «Guardar», como antes, ni al
   comprobar la tarjeta antes de guardar (regla 3a), donde el motor de antes lo volvía a llamar y una respuesta
   distinta del modelo devolvía la tarjeta como cambiada; ahora vale para los dos. Si su guía de lectura cambió
-  entretanto, se lee otra vez. Cuando falla: un paso que falla en seco para el turno en el ensayo, con su código, antes
+  entretanto, se lee otra vez. Lo que dio en el ensayo lleva además, tras «Guardar», las etiquetas que tendría leído
+  entonces (su condición, su lista y lo que lee): si algo de fuera lo decide o le llega ahora, lo que se escriba con
+  ello se propone (P4, P15), aunque la tarjeta dijera que se haría. Un lector que el ensayo se saltó no dio nada: si su condición cita una fila que
+  el plan crea, tras «Guardar» corre, y lo que se escriba con él no estaba en la tarjeta y lo decide la política como
+  cualquier escritura. La tarjeta se comprueba para una respuesta cada vez: otra que llega entretanto espera y se
+  contesta con la tarjeta como quedó; mientras se comprueba, el turno se puede parar y no se puede corregir (tarea 250). Cuando falla: un paso que falla en seco para el turno en el ensayo, con su código, antes
   de enseñar nada; si los datos cambian entre el ensayo y «Guardar», la tarjeta vuelve como es ahora, y si con ellos
-  ya no puede correr en seco (la fila se borró), «Guardar» da error, no hace nada y la tarjeta sigue esperando, como
-  antes; un ensayo sin nada que guardar no enseña tarjeta; la tarjeta enseña hasta 200 cosas; y el trabajo en seco
+  ya no puede correr en seco (la fila se borró), «Guardar» para el turno con su código y sin hacer nada, y «Descartar»
+  lo descarta (tarea 250; antes daba error y el turno se quedaba esperando); si lo que falla al comprobar es un modelo,
+  da error y la tarjeta sigue, para intentarlo otra vez; un ensayo sin nada que guardar no enseña tarjeta; la tarjeta enseña hasta 200 cosas; y el trabajo en seco
   cuenta en los 10 minutos del turno (AU-267), que antes un ensayo no tenía. Móvil: la tarjeta es la de antes. La prueba: `turnSteps.test.ts` («AU-261 · …»), con el motor de antes
   fuera de alcance.
 - **AU-262** (F16, hecho) · Los lectores que faltan. Un `classify` que puede preguntar es el lector y, si

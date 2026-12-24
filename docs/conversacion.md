@@ -423,6 +423,8 @@ servidor la respuesta tenía que ser buena, con más texto y gráficas, y los pa
   contestar, el servidor la vuelve a leer: sus registros a su versión de ahora, las opciones de la propiedad, el ensayo
   otra vez. Si ha cambiado, o el dispositivo enseña otra, no contesta nada: la tarjeta vuelve hecha de nuevo, con «Ha
   cambiado». Una opción añadida con «Nueva…» no cuenta como cambio: no cambia nada de lo que el dueño vio.
+  Un ensayo que ya no puede correr (la fila se borró) no vuelve: el turno se para sin hacer nada. Dos respuestas a la
+  vez se comprueban una detrás de otra (tarea 250).
 - **«Antes te he dicho X, pero es Y» (§3.1).** El planificador pide deshacer ese turno con la acción `turns.undo`, por
   la política: es un toque del dueño (P21), así que sale su tarjeta, «Deshacer lo que hizo», con el mensaje de aquel
   turno. Con su sí corre lo mismo que el lápiz (todo o nada, lo de fuera antes), y el turno viejo queda «Corregido».
