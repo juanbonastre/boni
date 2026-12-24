@@ -1245,6 +1245,7 @@ export interface CalendarSource {
     changes: readonly RowChange[],
     who: string | readonly string[],
     device?: string,
+    over?: readonly string[],
   ): Promise<ApplyResult>;
   setReminders(
     collectionId: string,
@@ -2103,15 +2104,18 @@ export class StoreCalendar implements CalendarSource {
   /**
    * A device's changes, made on version `base`. `who` made them, what tells it from the others: the window, or each of
    * those whose changes go together (two tabs are two, task 245). `device` is only its name in the log, and every
-   * browser has the same one.
+   * browser has the same one. `over`: the windows whose changes these were made on top of (task 246): what those wrote
+   * is no conflict, and the record is not theirs from then on, so one of them that comes back does not write over it.
    */
   async apply(
     base: number,
     changes: readonly RowChange[],
     who: string | readonly string[],
     device = [who].flat()[0] ?? "",
+    over: readonly string[] = [],
   ): Promise<ApplyResult> {
     const makers = [who].flat();
+    const seen = [...makers, ...over];
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
     this.poll();
     const aliases: Record<string, string> = {};
@@ -2142,7 +2146,7 @@ export class StoreCalendar implements CalendarSource {
       return !e || e.deleted !== undefined;
     };
     const batch = [...last.values()].filter((c) => !gone(c));
-    const conflict = batch.map(idOf).filter((id) => this.changedSince(id, base, makers));
+    const conflict = batch.map(idOf).filter((id) => this.changedSince(id, base, seen));
     if (conflict.length > 0) return { ok: false, conflict: [...new Set(conflict)] };
     // All of the request or none of it: a value the store refuses (a title over its limit) takes back what was
     // written before it, and the device is told why (a client error, never a server failure).

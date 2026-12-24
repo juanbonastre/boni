@@ -164,6 +164,21 @@ describe("offline queue", () => {
     await q.dismiss("b");
     expect(await q.items()).toEqual([]);
   });
+  it("task 246 · what another tab captures, or takes back, while this one waits for an answer stays so", async () => {
+    const store = new MemoryStore();
+    const [q, other] = [new OfflineQueue(store), new OfflineQueue(store)];
+    for (const id of ["a", "b"]) await q.add(req(id));
+    const n = await q.flush(async (r) => {
+      if (r.client_id === "a") {
+        await other.add(req("c"));
+        return { status: "ok" };
+      }
+      await other.dismiss("b");
+      throw new TimeoutError(1000);
+    });
+    expect(n).toBe(1);
+    expect((await q.items()).map((i) => i.request.client_id)).toEqual(["c"]);
+  });
   it("t04-01, t04-08 · one refused still counts as not sent, says why by its field, and goes again as it is or corrected, never twice", async () => {
     const q = new OfflineQueue(new MemoryStore());
     await q.add(req("a"));

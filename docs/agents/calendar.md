@@ -87,10 +87,11 @@ tests guard most of them.
   and «Crear nota»; the record's detail has an «Enlace» row naming that calendar, with «Quitar enlace». The column is added the
   first time (`ensureLinkColumn` in the store; `POST /api/collections/link-column` on the server).
 - **Writes go through `ServerWriter`** (`src/serverWriter.ts`): shown at once, queued on the device and sent in
-  order. The queue is written at once in localStorage (synchronous) and then in IndexedDB; localStorage's copy, when
-  there is one, wins (`savedOutbox` in `remote.ts`): a change made while the batch before waits for its answer does
-  not leave until that answer comes, so a window closed in between must find it on the device (task 98, 2026-11-12:
-  IndexedDB writes only after its database opens, and an event titled and closed at once was lost). A batch
+  order. Each window has a queue of its own on the device (D-77, task 246); what a window that is gone left is taken by
+  the next to open or, within a minute, by a connected one (`leftOutboxes`, `adopt`), and goes as that window's (`by`;
+  `over`: those whose waiting changes were under it), never two windows' in one request. The queue is written at once
+  in localStorage (synchronous) and then in IndexedDB; localStorage's copy, when there is one, wins (`remote.ts` says
+  why): a window closed while the batch before waits for its answer must find it on the device (task 98). A batch
   carries the version the device had, and the server refuses it (409) only when one of its records changed
   elsewhere after that version. The queue waits while there is no connection, no session, the
   server is on its way (502, 503, 504: a deploy, the proxy) or it says too many (429); any other failure drops the batch

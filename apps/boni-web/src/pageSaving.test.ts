@@ -85,8 +85,9 @@ function serverOf(...list: Page[]) {
 
 type Store = typeof import("./store.ts");
 /** What was typed and has no answer, as the device holds it. */
+const keptKeys = () => Object.keys(localStorage).filter((k) => k.startsWith("boni:unsent:"));
 const onDevice = () =>
-  JSON.parse(localStorage.getItem("boni:store:unsent.json") ?? "[]") as PageWrite[];
+  keptKeys().flatMap((k) => JSON.parse(localStorage.getItem(k) ?? "[]") as PageWrite[]);
 const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 /** Long enough for a pause's save and its answer; and for the minute's resend of every window. */
 const PAUSE = 600;
@@ -363,7 +364,7 @@ describe("a page's saves in the app's windows (task 209)", () => {
     server.refuse = 0;
     // The worker: each kept write sent with its base, taken out once written.
     for (const w of onDevice()) server.write(w.id, w.patch as Partial<Page>);
-    localStorage.removeItem("boni:store:unsent.json");
+    for (const k of keptKeys()) localStorage.removeItem(k);
     app.shown();
     await settle();
     expect(app.held()).toEqual({});

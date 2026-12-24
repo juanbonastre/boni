@@ -27,6 +27,7 @@ const ACCOUNTS = [
   "julia",
   "karim",
   "lola",
+  "mario",
 ] as const;
 type Account = (typeof ACCOUNTS)[number];
 
@@ -395,9 +396,11 @@ test("a stale change another tab already sent does not take a new event with it:
   await expect(ev(first, "Reunión de vecinos")).toHaveCount(0);
   await expect.poll(() => refused).toBeGreaterThan(0);
 
-  // Step 3: the second tab, reloaded, sends what waited on the device; then the first is back online.
+  // Step 3: the second tab deletes it too, and its deletion arrives; then the first, which has its own waiting (one
+  // tab does not send what another that is open has, D-77), is back online.
   const gone = ids.get("carla")?.get("agenda/planes/2025-09-18 Reunión de vecinos.md") as string;
-  await second.reload();
+  await ev(second, "Reunión de vecinos").click({ button: "right" });
+  await second.locator(".ctx").getByRole("menuitem", { name: "Eliminar" }).click();
   await expect.poll(async () => await mcp("carla").read(gone)).toBeNull();
   await first.unroute("**/api/apply");
 
@@ -916,6 +919,68 @@ test("task 245 · two tabs of one browser: what waited in one does not write ove
   await expect.poll(() => by.length).toBeGreaterThan(before);
   expect(sent().size).toBe(1);
   await expect(ev(other, "Dentista el jueves")).toHaveCount(1);
+});
+
+test("task 246 · several tabs changed without a connection and closed: all of it is saved once it is back, from a tab that stayed open or the next one", async ({
+  page,
+  context,
+}) => {
+  await connect(page, "mario");
+  const tab = async () => {
+    const p = await context.newPage();
+    await p.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+    await expect(ev(p, "Cena con Marta")).toHaveCount(1);
+    return p;
+  };
+  /** Closed as a person does: its `pagehide` runs. */
+  const close = (p: Page) =>
+    Promise.all([p.waitForEvent("close"), p.close({ runBeforeUnload: true })]);
+  const titles = async () => {
+    const all = [YOGA, DENTISTA, ANA, GUARDIA].map((n) => mcp("mario").read(noteOf("mario", n)));
+    return (await Promise.all(all)).map((r) => r?.title);
+  };
+  const [second, third] = [await tab(), await tab()];
+  const was = await titles();
+  await context.route("**/api/apply", (r) => r.abort("internetdisconnected"));
+  await rename(page, "Clase de yoga", "Yoga sin red");
+  await rename(second, "Dentista", "Dentista sin red");
+  await rename(third, "Tutoría con Ana", "Tutoría sin red");
+  await rename(second, "Guardia", "Guardia sin red");
+  expect(await titles()).toEqual(was);
+  await Promise.all([close(page), close(second)]);
+  await context.unroute("**/api/apply");
+  const all = ["Yoga sin red", "Dentista sin red", "Tutoría sin red", "Guardia sin red"];
+  // The next one sends what the closed ones left, and not what the open one has: that one goes on by itself.
+  const next = await tab();
+  await expect.poll(titles, { timeout: 15_000 }).toEqual(all);
+  for (const title of all) await expect(ev(next, title)).toHaveCount(1);
+
+  // Now the one that stays open is the only one when the connection is back.
+  await context.setOffline(true);
+  await rename(third, "Yoga sin red", "Yoga otra vez");
+  await rename(next, "Dentista sin red", "Dentista otra vez");
+  await close(next);
+  await context.setOffline(false);
+  all.splice(0, 2, "Yoga otra vez", "Dentista otra vez");
+  await expect.poll(titles, { timeout: 15_000 }).toEqual(all);
+  await expect(ev(third, "Dentista otra vez")).toHaveCount(1);
+
+  // With one connected all along: it looks every minute.
+  const connected = await context.newPage();
+  await connected.clock.install();
+  await connected.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await expect(ev(connected, "Guardia sin red")).toHaveCount(1);
+  await third.route("**/api/apply", (r) => r.abort("internetdisconnected"));
+  await rename(third, "Guardia sin red", "Guardia otra vez");
+  await close(third);
+  await connected.clock.runFor(61_000);
+  all[3] = "Guardia otra vez";
+  await expect.poll(titles, { timeout: 15_000 }).toEqual(all);
+  await expect(ev(connected, "Guardia otra vez")).toHaveCount(1);
+  // Nothing is left on the device to be sent again over a later change.
+  const kept = () =>
+    connected.evaluate(() => Object.keys(localStorage).filter((k) => /outbox|:tab:/.test(k)));
+  await expect.poll(kept).toEqual([]);
 });
 
 for (const phone of [false, true])

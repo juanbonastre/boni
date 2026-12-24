@@ -21,6 +21,8 @@ export interface WriterHooks {
   version: () => number;
   /** Keeps the queue on the device. */
   save: (outbox: Outbox[]) => Promise<void>;
+  /** Another window took this one's queue, thinking it gone: what was in it is that one's to send. */
+  taken?: (outbox: Outbox[]) => boolean;
   /** A batch was taken (new rows now have their note path: show them by it). */
   sent: () => void;
   /**
@@ -56,6 +58,9 @@ export function withPath(c: RowChange): RowChange {
 
 const idOf = (c: RowChange): string => (c.op === "remove" ? c.id : c.row.id);
 
+/** The windows a batch is of, as the server is told: the one that made it and those whose changes it was made on. */
+const windowsOf = (b: Outbox): string[] => [b.by ?? "", ...(b.over ?? [])];
+
 /** Row changes applied to rows (keeps the objects of rows they do not touch). */
 export function applyRowChanges(rows: readonly Row[], changes: readonly RowChange[]): Row[] {
   const out = rows.slice();
@@ -74,7 +79,7 @@ export class ServerWriter implements CollectionProvider {
   /** What is still to be sent (from an earlier session too). */
   outbox: Outbox[];
   /** Sent and taken, but the server's stream has not brought that version yet: still shown on top. */
-  private taken: { version: number; changes: RowChange[] }[] = [];
+  private taken: { version: number; changes: RowChange[]; by: readonly string[] }[] = [];
   /**
    * New rows the server took but made no note of (no title yet): they live only on this device until
    * a later change gives them one (then the server says their path) or removes them.
@@ -96,12 +101,46 @@ export class ServerWriter implements CollectionProvider {
 
   async apply(changes: readonly RowChange[]): Promise<void> {
     if (changes.length === 0) return;
-    this.outbox.push({ base: this.hooks.version(), changes: [...changes], by: WINDOW });
+    this.letGo();
+    // Changes of another window that are shown and `version` lacks (`adopt`).
+    const under = [...this.outbox.flatMap(windowsOf), ...this.taken.flatMap((t) => t.by)];
+    const over = [...new Set(under)].filter((w) => w !== WINDOW);
+    this.outbox.push({
+      base: this.hooks.version(),
+      changes: [...changes],
+      by: WINDOW,
+      ...(over.length ? { over } : {}),
+    });
     // The request leaves at once and the queue is kept on the device meanwhile: a window closed right after a
     // change (2026-11-04: an event made and the app closed within seconds was gone) must have done one or the other.
     const kept = this.hooks.save(this.outbox);
     void this.flush();
     await kept;
+  }
+
+  /** Lets go of what another window took while this one was frozen (task 246): sent again, it would go over newer. */
+  private letGo(): void {
+    if (!this.hooks.taken?.(this.outbox)) return;
+    this.outbox.length = 0;
+    this.alone = 0;
+    this.holding = false;
+  }
+
+  /** Batches answered, out of the queue (a queue let go meanwhile has none of them). */
+  private answered(batches: readonly Outbox[]): void {
+    for (const b of batches) {
+      const i = this.outbox.indexOf(b);
+      if (i >= 0) this.outbox.splice(i, 1);
+    }
+  }
+
+  /** Takes what a window that is gone left waiting: kept and sent from here, still as that window's. */
+  adopt(left: readonly Outbox[]): Promise<void> {
+    this.letGo();
+    this.outbox.push(...left);
+    const kept = this.hooks.save(this.outbox);
+    void this.flush();
+    return kept;
   }
 
   /** The server's rows (at `version`) with what this device changed and that version lacks on top. */
@@ -117,7 +156,10 @@ export class ServerWriter implements CollectionProvider {
     return mine.length === 0 ? (rows as Row[]) : applyRowChanges(rows, mine.map(withPath));
   }
 
-  /** Sends the queue (one request for everything waiting, or one per batch after a refusal); stops at the first network error. */
+  /**
+   * Sends the queue (one request for each run of batches of the same windows, or one per batch after a refusal); stops
+   * at the first network error.
+   */
   flush(): Promise<void> {
     this.sending ??= this.send().finally(() => {
       this.sending = null;
@@ -185,7 +227,13 @@ export class ServerWriter implements CollectionProvider {
     for (;;) {
       const remote = this.hooks.remote();
       if (!remote || this.outbox.length === 0) return;
-      const n = this.alone > 0 ? 1 : this.outbox.length;
+      this.letGo();
+      if (this.outbox.length === 0) return this.hooks.sent();
+      // Never two windows' in one request: the server takes the last change of a record in it, so one's would go over
+      // the other's without a word instead of being refused as a conflict (D-75).
+      const [maker = "", ...over] = windowsOf(this.outbox[0] as Outbox);
+      const other = this.outbox.findIndex((b) => windowsOf(b).join() !== [maker, ...over].join());
+      const n = this.alone > 0 ? 1 : other < 0 ? this.outbox.length : other;
       // The oldest version of the batches is the one that counts: newer ones are this device's own. It may not be the
       // first one's (`staleSince`).
       const batches = this.outbox.slice(0, n);
@@ -196,11 +244,10 @@ export class ServerWriter implements CollectionProvider {
       const late = setTimeout(() => ctrl.abort(), ANSWER_MS);
       let left: readonly LeftOut[] = [];
       try {
-        const by = [...new Set(batches.map((b) => b.by ?? ""))];
-        const r = await remote.apply(base, changes, ctrl.signal, by);
+        const r = await remote.apply(base, changes, ctrl.signal, [maker], over);
         left = r.left ?? [];
         for (const [id, path] of Object.entries(r.aliases)) aliases.set(id, path);
-        this.taken.push({ version: r.version, changes });
+        this.taken.push({ version: r.version, changes, by: [maker, ...over] });
         for (const c of changes) {
           if (c.op === "remove") this.drafts.delete(c.id);
           else if (aliases.has(c.row.id) || this.serverIds.has(c.row.id))
@@ -233,7 +280,7 @@ export class ServerWriter implements CollectionProvider {
           continue;
         }
         if (this.alone > 0) this.alone--;
-        this.outbox.splice(0, n);
+        this.answered(batches);
         const conflict = e instanceof RemoteError && e.kind === "conflict";
         if (conflict) this.staleSince(base, changes);
         const saved = this.hooks.save(this.outbox);
@@ -248,7 +295,7 @@ export class ServerWriter implements CollectionProvider {
       this.holding = false;
       this.wait = RETRY_FIRST_MS;
       if (this.alone > 0) this.alone--;
-      this.outbox.splice(0, n);
+      this.answered(batches);
       await this.hooks.save(this.outbox);
       this.hooks.sent();
       if (left.length) this.hooks.left?.(left, changes);

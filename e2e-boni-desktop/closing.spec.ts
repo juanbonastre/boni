@@ -864,10 +864,13 @@ test("on a phone without a connection, a note's title typed, the tab hidden and 
     const again = await ctx.newPage();
     await again.goto(`${SERVER}/boni/`);
     await expect
-      .poll(() => again.evaluate(() => localStorage.getItem("boni:store:unsent.json")), {
-        timeout: 20_000,
-      })
-      .toBeNull();
+      .poll(
+        () => again.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("unsent"))),
+        {
+          timeout: 20_000,
+        },
+      )
+      .toEqual([]);
     await phoneNote(again);
     await expect(again.locator(".row-doc .doc-title")).toHaveValue(/ oculta$/);
   } finally {
@@ -898,10 +901,13 @@ async function nextTab(ctx: Awaited<ReturnType<typeof browserTab>>["ctx"]) {
   const again = await ctx.newPage();
   await again.goto(`${SERVER}/boni/`);
   await expect
-    .poll(() => again.evaluate(() => localStorage.getItem("boni:store:unsent.json")), {
-      timeout: 20_000,
-    })
-    .toBeNull();
+    .poll(
+      () => again.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("unsent"))),
+      {
+        timeout: 20_000,
+      },
+    )
+    .toEqual([]);
   return again;
 }
 
@@ -942,6 +948,41 @@ test("in a browser, a new page whose create the server took only after the tab w
       .poll(() => onServer(title), { timeout: 20_000 })
       .toEqual(["Escrito sin respuesta en el navegador"]);
     expect(await serverPages()).toHaveLength(before + 1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("task 246 · in a browser, two tabs typed in without a connection and closed at the same moment: the next tab saves what both had", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const { ctx, p } = await browserTab(browser);
+    const other = await ctx.newPage();
+    await other.goto(`${SERVER}/boni/`);
+    const tabs = [
+      { p, title: "Nueva en la primera", text: "Escrito en la primera" },
+      { p: other, title: "Nueva en la segunda", text: "Escrito en la segunda" },
+    ];
+    await ctx.setOffline(true);
+    // One after the other: a tab behind another does not paint, and typing in it would wait.
+    for (const t of tabs) {
+      await t.p.bringToFront();
+      await newPage(t.p, t.title, t.text);
+    }
+    // The browser closed: every tab goes at the same moment, each in its own process, none hearing in time what the
+    // others keep, with the last words just typed.
+    const at = Date.now() + 1000;
+    for (const t of tabs)
+      await t.p.evaluate((at) => {
+        window.addEventListener("beforeunload", () => {
+          document.execCommand("insertText", false, " hasta el final");
+          while (Date.now() < at);
+        });
+      }, at);
+    await Promise.all(tabs.map((t) => closeTab(t.p)));
+    await ctx.setOffline(false);
+    await nextTab(ctx);
+    for (const t of tabs) expect(await onServer(t.title)).toEqual([`${t.text} hasta el final`]);
   } finally {
     await browser.close();
   }

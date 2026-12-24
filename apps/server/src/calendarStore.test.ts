@@ -674,6 +674,18 @@ describe("the calendar over Boni's collections", () => {
       expect(a.join()).not.toContain("t:");
     });
 
+    it("a change made on top of another window's is no conflict with it, and that window does not write over it later (task 246)", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const { version } = await cal.snapshot();
+      const [left, on] = [await at(cal, id, "12:00"), await at(cal, id, "13:00")];
+      const [a, b] = [windowsOf("t", ["a"]), windowsOf("t", ["b"])];
+      expect(await cal.apply(version, [left], a)).toMatchObject({ ok: true });
+      expect(await cal.apply(version, [on], b)).toEqual({ ok: false, conflict: [id] });
+      expect(await cal.apply(version, [on], b, "navegador", a)).toMatchObject({ ok: true });
+      expect(await cal.apply(version, [left], a)).toEqual({ ok: false, conflict: [id] });
+    });
+
     it("what waited while the server started again is not written over what changed before it did", async () => {
       const { store, cal } = env();
       const id = idAt(store, CLASS);

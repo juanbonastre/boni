@@ -13,7 +13,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Step, stepOf, takeBack } from "./history.ts";
 
 vi.mock("./idb.ts", () => ({
-  kvStore: () => ({ get: async () => null, put: async () => {}, delete: async () => {} }),
+  kvStore: () => ({
+    get: async () => null,
+    put: async () => {},
+    delete: async () => {},
+    keys: async () => [],
+  }),
 }));
 const { useApp } = await import("./store.ts");
 const { aliases } = await import("./serverWriter.ts");

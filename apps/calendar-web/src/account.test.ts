@@ -23,6 +23,7 @@ vi.mock("./idb.ts", () => ({
       get: async (key: string) => data.get(key) ?? null,
       put: async (key: string, value: unknown) => void data.set(key, structuredClone(value)),
       delete: async (key: string) => void data.delete(key),
+      keys: async () => [...data.keys()],
       clear: async () => data.clear(),
     };
   },
