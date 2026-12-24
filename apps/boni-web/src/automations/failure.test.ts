@@ -126,6 +126,22 @@ describe("a step stopped by its model's provider says why, and whose key (task 1
     );
   });
 
+  it("A-61 · a card that no longer holds says so in words, in both languages, never its code", () => {
+    for (const t of [es, en]) {
+      const words = [
+        "card-stale",
+        "engine-row.changed",
+        "run-expired",
+        "nothing-pending",
+        "chat-off",
+      ].map((code) => agentErrorText(t, code));
+      for (const w of words)
+        expect(w).not.toMatch(/card-|engine-|expired|pending|chat-off|\.error\./);
+      expect(agentErrorText(t, "no-chat")).toBe(agentErrorText(t, "chat-off"));
+      expect(agentErrorText(t, "run-expired")).toBe(t("agent.error.cardGone"));
+    }
+  });
+
   it("task 189: a page chat whose run stopped on a refused key says why, and «Ejecuciones» stays the place for the rest", () => {
     expect(agentErrorText(es, "run-failed:model-bad-key-account")).toBe(
       "La automatización de este chat no ha terminado. La clave del proveedor no vale (caducada, retirada o mal copiada): la tuya, en Ajustes › Modelos.",

@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  type Answers,
   type AskQuestion,
   type AskRecord,
+  type Automation,
   type BoniAnswer,
   type BoniCall,
   type BoniPort,
@@ -37,7 +39,7 @@ import {
   stillCurrent,
   trusted,
 } from "./confirm.ts";
-import { recordTurn, type TurnChip } from "./conversations.ts";
+import { endWaitingTurn, recordTurn, type TurnChip } from "./conversations.ts";
 import { TURN_READER_INPUT, turnReaderAction } from "./convert.ts";
 import { checkAnswers, type DecisionQuestion } from "./decider.ts";
 import { calibrate, levelsOf, resolve, type Thresholds } from "./decisions.ts";
@@ -131,6 +133,7 @@ import {
 import { type RunDetail, smallJson, traceOf } from "./trace.ts";
 import { newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";
 import {
+  planStepOf,
   rowCollectionIn,
   stepsRoute,
   type TurnEngine,
@@ -654,6 +657,11 @@ export interface AgentOptions {
    */
   undoKept?: (run: string) => number;
   /**
+   * What a page's chat may do now, or why it answers nothing more: a turn of it that waited goes on by that and not by
+   * what its chat could when it asked (task 276). The server's (A-02).
+   */
+  chatNow?: (flow: string) => { scope: ChatScope } | { error: string };
+  /**
    * A file of his as the answer to a question with a file (§3.4): the row of his files the owner uploaded or dropped, as the
    * screen gives a file he points at (its `at` and its facts); null when it is not one. The server's (A-02).
    */
@@ -734,6 +742,8 @@ interface PendingState {
   step: number;
   iter: number;
   hash?: string;
+  /** The versions that what it does was read from, or names, had when its card was made (`asShown`). */
+  seen?: string;
   view?: Pending;
   /** An ask's question as a value: kept as text in the turn once it is answered (§3.4, rule 3). */
   prompt?: Val;
@@ -741,7 +751,15 @@ interface PendingState {
   items?: Val[];
   /** Who decided the question is asked (its step's control): the card is painted with it. */
   taint?: Label | null;
+  /** A confirmation asked again after his «Sí»: why the card he said it to did not hold (`CardAgain`). */
+  again?: CardAgain;
 }
+
+/**
+ * Why his «Sí» did nothing and the same call asks again on a card made now, as the turn's `error` while it waits:
+ * `changed`, its values or a row they came from are others; `card-expired`, only its minutes passed.
+ */
+type CardAgain = "changed" | "card-expired";
 
 /** One line of a run's journal (`run_steps`). */
 type JournalLine = Parameters<UserStore["journal"]["step"]>[0];
@@ -779,11 +797,15 @@ interface RunState {
    */
   held?: (JournalLine | number)[];
   /**
-   * While a turn on the new engine waits on its question (`askOnNew`) or its card (a confirmation): how it goes on with
-   * the owner's answer or his «Sí», the engine's run as it left it. Absent otherwise; never kept in the journal (a background
-   * question stays on this engine).
+   * While a turn on the new engine waits on its question (`askOnNew`) or its card (a confirmation): the engine's run as
+   * it left it, which goes on with the owner's answer or his «Sí» (`goOnNew`). Data and never a function, so it is kept
+   * in the journal with the rest and a server started since goes on from it. Absent otherwise.
    */
-  onNew?: (answer?: GivenAnswer) => Promise<TurnResult>;
+  onNew?: EngineWait;
+  /** The list being walked step by step on the new engine: it works a step's items one after another (`stepByStep`). */
+  walk?: Walk | undefined;
+  /** The card his «Sí» was for, until the call it asked about runs or asks again (`cardAgain`). */
+  saidYes?: { hash: string; expired: boolean; seen: string };
   proposals: string[];
   notices: Notice[];
   instead?: OtherModel[];
@@ -862,6 +884,51 @@ interface RunState {
   abort?: AbortController | undefined;
   expiresAt: number;
 }
+
+/** A list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
+interface Walk {
+  items: Val[];
+  zip: Val[] | null;
+  control: Label;
+}
+
+/** What the policy answered a write of a turn on the new engine that is proposed or confirmed, by its plan step. */
+interface AskedOnNew {
+  step: string;
+  kind: "propose" | "confirm";
+  rule: string;
+  info: Record<string, unknown>;
+  control: Label | null;
+}
+
+/** What a turn as the translator says it (`runOnNew`) already did when it waited: all JSON. */
+interface TurnSoFar {
+  asked: AskedOnNew[];
+  /** The label of each list a step walks, by plan step. */
+  lists: [string, Label][];
+  /** Each record the turn's rows came from, with the version read. */
+  readRows: [string, number][];
+  /** The plan step it was at. */
+  going: string | null;
+  ran: number;
+  made: number;
+  taken: number[];
+}
+
+/** A turn on the new engine that waits for the owner (`RunState.onNew`): the document it runs and where it is in it. */
+type EngineWait = { automation: Automation; kept: Execution } & (
+  | { by: "steps"; reason: TurnSteps }
+  | {
+      by: "translation";
+      quotes: Record<string, string>;
+      walks: Readonly<Record<string, string>>;
+      soFar: TurnSoFar;
+      /** The step of the document whose question waits; absent for a card. */
+      ask?: string;
+      /** The plan step whose write his «Sí» lets through. */
+      grantFor?: string;
+    }
+);
 
 /** What a reader gave in a rehearsal's dry pass, and of what: after «Guardar» its list may have other things in it. */
 interface Reading {
@@ -1078,10 +1145,43 @@ function fromJson(x: unknown, l: Label): Val {
 
 /**
  * How long a question to the owner from background work waits (decided 2026-10-24): unanswered, it expires and its run
- * ends having done nothing more.
+ * ends having done nothing more. A turn of the conversation waits as long for his answer or his «Sí» (task 276), each
+ * checked again when it comes: a question by what it showed (rule 3a), a card by its own minutes and its hash (7.5).
  */
 export const REQUEST_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
+type Reads = Pick<ReturnType<typeof readStore>, "get">;
+/** Where a card's values come from, each with its version right now (-1: gone, or closed to the models). */
+const versionsNow = (origins: readonly From[], store: Reads): string =>
+  origins.map((o) => `${o.e}@${store.get(o.e)?.entity.version ?? -1}`).join(" ");
+/** Whether all of it is as it was when the card he said «Sí» to was made. */
+const asShown = (st: RunState, origins: readonly From[], store: Reads): boolean =>
+  st.saidYes?.seen === versionsNow(origins, store);
+/** Whether every row it was read from is as it was, but for what the turn itself changed in it since. */
+const asRead = (st: RunState, origins: readonly From[], store: Reads, whole: UserStore): boolean =>
+  origins.every((o) => {
+    const since = (store.get(o.e)?.entity.version ?? -1) - o.v;
+    if (since <= 0) return since === 0;
+    const last = whole.log({ target: o.e }).slice(-since);
+    return last.length === since && last.every((x) => x.run === st.id);
+  });
+/**
+ * Whether this turn can no longer do what a card would ask, so it is not asked, or not again (`CARD_STALE`): a row it read
+ * has changed since, and the turn goes by what it read, or one he said «Sí» to is gone or closed to the models.
+ */
+const outOfDate = (
+  st: RunState,
+  origins: readonly From[],
+  store: Reads,
+  whole: UserStore,
+): boolean =>
+  !asRead(st, origins, store, whole) ||
+  (!!st.saidYes &&
+    !asShown(st, origins, store) &&
+    origins.some((o) => (store.get(o.e)?.entity.deleted ?? 0) !== 0 || !store.get(o.e)));
+const CARD_STALE = "card-stale";
+/** The devices from the least trusted to the most. */
+const TRUSTS: readonly Origin["trust"][] = ["ambient", "shared", "personal"];
 
 /**
  * The tools a plan of this origin may name: nothing that goes out or schedules work outside a turn of the owner's on a
@@ -1218,28 +1318,63 @@ export function checkPlan(
   );
 }
 
+/** How a waiting turn is written in the journal: a server that writes it otherwise does not go on with it. */
+const TURN_STATE = 1;
+const readingOut = (r: Reading) => ({ ...r, ...(r.texts ? { texts: [...r.texts] } : {}) });
+const readingIn = (r: ReturnType<typeof readingOut>): Reading => ({
+  ...r,
+  texts: r.texts ? new Map(r.texts as [string, Json][]) : undefined,
+});
 /** A waiting run as JSON for the journal (its maps as entries), and back. */
 function saveState(st: RunState): unknown {
-  const { live: _l, planner: _p, abort: _a, onNew: _n, engine: _e, ...rest } = st;
+  const { live: _l, planner: _p, abort: _a, engine: _e, checking: _c, would: _w, ...rest } = st;
   return {
     ...rest,
+    format: TURN_STATE,
     env: [...st.env],
     answers: [...st.answers],
     preset: [...st.preset],
     ...(st.images ? { images: [...st.images] } : {}),
+    ...(st.reused ? { reused: [...st.reused].map(([k, r]) => [k, readingOut(r)]) } : {}),
+    ...(st.rehearsed
+      ? {
+          rehearsed: [...st.rehearsed].map(([k, r]) => [
+            k,
+            { ...r, ...(r.texts ? { texts: [...r.texts] } : {}) },
+          ]),
+        }
+      : {}),
+    ...(st.textsRead ? { textsRead: [...st.textsRead].map(([k, t]) => [k, [...t]]) } : {}),
   };
 }
 function loadState(x: unknown): RunState | null {
   if (!isObj(x) || typeof x.id !== "string" || !Array.isArray(x.env)) return null;
-  return {
-    ...(x as unknown as RunState),
+  const { format, ...rest } = x;
+  // Background work wrote no format before turns were kept too, and its state is the same.
+  if (format !== undefined && format !== TURN_STATE) return null;
+  const entries = <T>(v: unknown) => (Array.isArray(v) ? (v as [string, T][]) : null);
+  const reused = entries<ReturnType<typeof readingOut>>(x.reused);
+  const rehearsed = entries<{ gave: Val; texts?: [string, Json][] }>(x.rehearsed);
+  const textsRead = entries<[string, Json][]>(x.textsRead);
+  const st: RunState = {
+    ...(rest as unknown as RunState),
     env: new Map(x.env as [string, Val][]),
     answers: new Map((x.answers ?? []) as [string, Val][]),
     preset: new Map((x.preset ?? []) as [string, Record<string, Val>][]),
-    images: Array.isArray(x.images)
-      ? new Set(x.images.filter((r): r is string => typeof r === "string"))
-      : undefined,
   };
+  delete st.images;
+  delete st.reused;
+  delete st.rehearsed;
+  delete st.textsRead;
+  if (Array.isArray(x.images))
+    st.images = new Set(x.images.filter((r): r is string => typeof r === "string"));
+  if (reused) st.reused = new Map(reused.map(([k, r]) => [k, readingIn(r)]));
+  if (rehearsed)
+    st.rehearsed = new Map(
+      rehearsed.map(([k, r]) => [k, { ...r, texts: r.texts ? new Map(r.texts) : undefined }]),
+    );
+  if (textsRead) st.textsRead = new Map(textsRead.map(([k, t]) => [k, new Map(t)]));
+  return st;
 }
 
 /**
@@ -1544,7 +1679,12 @@ export class Agent {
   private async runOnNew(
     st: RunState,
     engine: TurnEngine,
-    route: Extract<TurnRoute, { by: "translation" }>,
+    route: Pick<
+      Extract<TurnRoute, { by: "translation" }>,
+      "automation" | "quotes" | "planStep" | "walks"
+    >,
+    /** Where it waited, with his answer to its question, if it was one (`goOnNew`). */
+    from?: { at: Extract<EngineWait, { by: "translation" }>; answers: Answers },
   ): Promise<TurnResult | "refused"> {
     const his = this.quoteLabel(st);
     const own = st.litLabel ?? modelLabel(st.id);
@@ -1555,13 +1695,7 @@ export class Agent {
     };
     // The proposals and confirmations the policy answered, by plan step and in order: each made once the run says
     // what it asked (`Execution.asked`), and logged with it, as this engine logs a proposal.
-    const asked: {
-      step: Step;
-      kind: "propose" | "confirm";
-      rule: string;
-      info: Record<string, unknown>;
-      control: Label | null;
-    }[] = [];
+    const asked: AskedOnNew[] = from?.at.soFar.asked ?? [];
     // A write the engine gives back (`Asked`) as the call of before: a row created, a row changed by its id (AU-223) or
     // put in the trash, with its arguments as that tool takes them. What decided it is in each argument, as this engine
     // gives a call (`execCall`): a write a value from outside chose is proposed or confirmed as from outside, and
@@ -1615,19 +1749,19 @@ export class Agent {
         : made;
       return { tool, args };
     };
-    // The confirmation the owner gave on the card of a step (`confirmOnNew`): its step, once; the hash is `st.granted`.
-    let grantFor: string | null = null;
+    // The confirmation the owner gave on the card of a step: its step, once; the hash is `st.granted`.
+    let grantFor: string | null = from?.at.grantFor ?? null;
     // The label of each list a step walks, by plan step (`walked`).
-    const lists = new Map<string, Label>();
+    const lists = new Map<string, Label>(from?.at.soFar.lists);
     // What stopped one of Boni's actions (its code), so the turn stops as it would here.
     let stopped: string | null = null;
     // Each record the turn's rows came from, with the version read (`TurnOnNew.read`): a reader's input is told
     // which of them it is, field by field (`withOrigins`, AU-257).
-    const readRows = new Map<string, number>();
+    const readRows = new Map<string, number>(from?.at.soFar.readRows);
     // He pressed «Parar»: no step after the one going on acts, reads or answers, as here (`runSteps`).
-    let going: Step | null = null;
+    let going: Step | null = st.plan.steps.find((s) => s.id === from?.at.soFar.going) ?? null;
     // After he answered, the step that waited looks again: he may have stopped it meanwhile.
-    let answered = false;
+    let answered = !!from;
     const goesOn = (s: Step | null) => {
       if (s && s === going && !answered) return;
       answered = false;
@@ -1723,7 +1857,7 @@ export class Agent {
           // Its line waits for the proposal, made once the run ends, in the place of this answer.
           st.held?.push(asked.length);
           asked.push({
-            step: s,
+            step: s.id,
             kind: decision.kind,
             rule: decision.rule,
             info,
@@ -1779,11 +1913,11 @@ export class Agent {
       confirms: {
         waitMs: this.limits.confirmTtlMs,
         // His «Sí» lets through what he saw, once: the same call with the same values, from rows that did not change
-        // since (`stillCurrent`), as this engine runs a confirmed call; it counts as the write it is (P11).
+        // since (`asShown`), as this engine runs a confirmed call; it counts as the write it is (P11).
         granted: (step, change, values) => {
           const s = stepOf(step);
           const k = asked.findLastIndex(
-            (x, j) => !taken.has(j) && x.kind === "confirm" && x.step === s,
+            (x, j) => !taken.has(j) && x.kind === "confirm" && x.step === s?.id,
           );
           const at = asked[k];
           if (!s || !at || grantFor !== s.id) return false;
@@ -1794,7 +1928,7 @@ export class Agent {
           if (!call || hash === null) return false;
           const ro = readStore(this.o.store);
           const origins = originsFor(call.tool, call.args, ro);
-          if (confirmHash(call.tool, call.args, origins) !== hash || !stillCurrent(origins, ro))
+          if (confirmHash(call.tool, call.args, origins) !== hash || !asShown(st, origins, ro))
             return false;
           taken.add(k);
           lines.set(k, {
@@ -1807,6 +1941,7 @@ export class Agent {
             at: this.now(),
           });
           st.counters.writes += 1;
+          delete st.saidYes;
           return true;
         },
       },
@@ -1847,22 +1982,41 @@ export class Agent {
     };
     // What the run already gave the turn before it waited on a question: the steps it counted, the proposals it made
     // (a run that goes on keeps both, `resume`) and which of the policy's answers each took.
-    let ran = 0;
-    let made = 0;
-    const taken = new Set<number>();
+    let ran = from?.at.soFar.ran ?? 0;
+    let made = from?.at.soFar.made ?? 0;
+    const taken = new Set<number>(from?.at.soFar.taken);
+    // Where it waits for the owner, for `goOnNew`: the engine's run and what this one keeps beside it.
+    const waitsAt = (exec: Execution, more: { ask?: string; grantFor?: string }) => {
+      st.onNew = {
+        by: "translation",
+        automation: route.automation,
+        quotes: route.quotes,
+        walks: route.walks,
+        kept: structuredClone(exec),
+        soFar: {
+          asked,
+          lists: [...lists],
+          readRows: [...readRows],
+          going: going?.id ?? null,
+          ran,
+          made,
+          taken: [...taken],
+        },
+        ...more,
+      };
+    };
     // The turn's run on the engine, from the start or, after the owner answered its question, from where it waited.
-    const go = async (resumed?: TurnOnNew["resume"]): Promise<TurnResult | "refused"> => {
+    const go = async (): Promise<TurnResult | "refused"> => {
+      const resumed = from ? { kept: from.at.kept, answers: from.answers } : undefined;
       let exec: Execution;
-      answered = !!resumed;
       st.held = [];
       try {
         exec = await engine(resumed ? { ...input, resume: resumed } : input);
       } catch (e) {
         release();
         // Refused before anything ran: the turn goes step by step. An answer is checked before it is given
-        // (`answer`), so one refused here ends the turn.
-        if (e instanceof CannotRun)
-          return resumed ? this.finish(st, "stopped", "turn-answer-refused") : "refused";
+        // (`answer`), so one refused here ends the turn (`goOnNew`).
+        if (e instanceof CannotRun) return "refused";
         throw e;
       }
       if (!resumed) this.o.onTurnEngine?.(st.id, "new", null);
@@ -1872,17 +2026,17 @@ export class Agent {
       // answered for the same plan step, the first not yet taken: the engine asks them in the order it decided them.
       // A write it confirms waits in its step (`StepRecord.confirm`), for the owner's card below.
       let card: { step: Step; tool: ToolDef; args: Record<string, Val>; k: number } | null = null;
-      let tooMany: Step | null = null;
+      let refused: { step: Step; code: string } | null = null;
       let boniCard = false;
       try {
         for (const a of exec.asked.slice(made)) {
-          const from = stepOf(a.step);
+          const of = stepOf(a.step);
           const k = asked.findIndex(
-            (x, j) => !taken.has(j) && x.kind === "propose" && x.step === from,
+            (x, j) => !taken.has(j) && x.kind === "propose" && x.step === of?.id,
           );
           if (k >= 0) taken.add(k);
           const at = k >= 0 ? asked[k] : undefined;
-          const s = at?.step ?? from;
+          const s = of;
           if (!s) continue;
           const call = callOf(s, a.change, a.values, at?.control ?? null);
           if (!call) continue;
@@ -1918,7 +2072,7 @@ export class Agent {
         if (confirm?.asked) {
           const s = stepOf(confirm.asked.step);
           const k = asked.findLastIndex(
-            (x, j) => !taken.has(j) && x.kind === "confirm" && x.step === s,
+            (x, j) => !taken.has(j) && x.kind === "confirm" && x.step === s?.id,
           );
           const at = asked[k];
           const call =
@@ -1929,16 +2083,25 @@ export class Agent {
           }
         }
         if (card) {
+          const ro = readStore(this.o.store);
+          const origins = originsFor(card.tool, card.args, ro);
           // Over P5's count of cards the turn stops, as here; otherwise the card's line takes its place in the journal.
           st.counters.confirmations++;
-          if (st.counters.confirmations > this.limits.maxConfirmations) {
-            tooMany = card.step;
+          // The new engine writes no row that changed since it reached it (`row.changed`), so there any change ends it.
+          if (
+            outOfDate(st, origins, ro, this.o.store) ||
+            (st.saidYes && !asShown(st, origins, ro))
+          ) {
+            refused = { step: card.step, code: CARD_STALE };
+            card = null;
+          } else if (st.counters.confirmations > this.limits.maxConfirmations) {
+            refused = { step: card.step, code: "P5-too-many-confirmations" };
             card = null;
           } else {
-            const at = asked[card.k] as (typeof asked)[number];
+            const at = asked[card.k] as AskedOnNew;
             const id = randomUUID();
-            const ro = readStore(this.o.store);
-            const hash = confirmHash(card.tool, card.args, originsFor(card.tool, card.args, ro));
+            const hash = confirmHash(card.tool, card.args, origins);
+            const seen = versionsNow(origins, ro);
             const view = this.flowNamed(
               this.viewOf(card.tool, card.args, st.id, st),
               card.tool,
@@ -1960,7 +2123,9 @@ export class Agent {
               step: st.pc,
               iter: 0,
               hash,
+              seen,
               view: { kind: "confirm", id, view },
+              ...this.cardAgain(st, hash, seen),
             };
             lines.set(card.k, {
               run: st.id,
@@ -1988,28 +2153,18 @@ export class Agent {
       if (exec.state === "done") return this.finish(st, "done", null);
       // His «Sí» (`confirm`) sets what he saw as granted, and the step runs again: `execCall` lets it through, once.
       if (boniCard && st.pending?.kind === "confirm") {
-        const kept = structuredClone(exec);
-        st.onNew = async () => {
-          const r = await go({ kept, answers: {} });
-          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
-        };
+        waitsAt(exec, {});
         return this.waiting(st);
       }
-      if (tooMany) {
-        const code = "P5-too-many-confirmations";
-        this.log(st, tooMany, "error", "stopped", null, { code });
+      if (refused) {
+        const { code } = refused;
+        this.log(st, refused.step, "error", "stopped", null, { code });
         return this.finish(st, "stopped", code);
       }
       // A confirmation (option B of task 130): the turn waits for the owner on the card this engine paints, and his «Sí»,
       // given by `confirm` as here, goes on with this run, where the step runs again and writes what he saw.
       if (card) {
-        const step = card.step.id;
-        const kept = structuredClone(exec);
-        st.onNew = async () => {
-          grantFor = step;
-          const r = await go({ kept, answers: {} });
-          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
-        };
+        waitsAt(exec, { grantFor: card.step.id });
         return this.waiting(st);
       }
       // A question (`TURN_ASKS`): the turn waits for the owner on its card, and his answer goes on with this run.
@@ -2021,11 +2176,8 @@ export class Agent {
       if (waits && question?.op === "ask" && waits[1].ask?.questions.length === 1) {
         const [id, record] = waits;
         going = question;
-        const kept = structuredClone(exec);
-        return this.askOnNew(st, question, record.ask as AskRecord, async (answer) => {
-          const r = await go({ kept, answers: { [id]: [answer] } });
-          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
-        });
+        waitsAt(exec, { ask: id });
+        return this.askOnNew(st, question, record.ask as AskRecord);
       }
       const code =
         stopped ??
@@ -2051,56 +2203,76 @@ export class Agent {
     st: RunState,
     engine: TurnEngine,
     route: Extract<TurnRoute, { by: "steps" }>,
+    /** The engine's run where it waited (`goOnNew`). */
+    kept?: Execution,
   ): Promise<TurnResult | "refused"> {
     // A rehearsal of this turn runs the rest of its plan on this engine too (`dryRest`).
     st.engine = engine;
-    const doing = this.stepByStep(st, route);
-    const go = async (resumed?: TurnOnNew["resume"]): Promise<TurnResult | "refused"> => {
-      let exec: Execution;
-      try {
-        exec = await engine(resumed ? { ...doing.input, resume: resumed } : doing.input);
-      } catch (e) {
-        if (e instanceof CannotRun)
-          return resumed ? this.finish(st, "stopped", "turn-answer-refused") : "refused";
-        throw e;
-      }
-      if (!resumed) this.o.onTurnEngine?.(st.id, "new", route.reason);
-      const threw = doing.threw();
-      if (threw) return this.endedBy(st, threw.e);
-      if (exec.state === "done") return this.finish(st, "done", null);
-      if (exec.state === "waiting" && st.pending) {
-        const kept = structuredClone(exec);
-        // His answer (`answer` keeps it in `st.answers`) or his «Sí» (`st.granted`): the step runs again and takes it.
-        st.onNew = async () => {
-          doing.goesOn();
-          const r = await go({ kept, answers: {} });
-          return r === "refused" ? this.finish(st, "stopped", "turn-answer-refused") : r;
-        };
-        return this.waiting(st);
-      }
-      // The engine stopped it by itself (its time).
-      return this.endedBy(
-        st,
-        new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`),
-      );
-    };
-    return go();
+    const doing = this.stepByStep(st, route, !!kept);
+    let exec: Execution;
+    try {
+      exec = await engine(kept ? { ...doing.input, resume: { kept, answers: {} } } : doing.input);
+    } catch (e) {
+      if (e instanceof CannotRun) return "refused";
+      throw e;
+    }
+    if (!kept) this.o.onTurnEngine?.(st.id, "new", route.reason);
+    const threw = doing.threw();
+    if (threw) return this.endedBy(st, threw.e);
+    if (exec.state === "done") return this.finish(st, "done", null);
+    if (exec.state === "waiting" && st.pending) {
+      // His answer (`answer` keeps it in `st.answers`) or his «Sí» (`st.granted`): the step runs again and takes it.
+      st.onNew = {
+        by: "steps",
+        reason: route.reason,
+        automation: route.automation,
+        kept: structuredClone(exec),
+      };
+      return this.waiting(st);
+    }
+    // The engine stopped it by itself (its time).
+    return this.endedBy(
+      st,
+      new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`),
+    );
+  }
+
+  /**
+   * A turn that waited on the new engine goes on there, from what it kept (`EngineWait`), whether this server ran it or
+   * one before did: with his answer to its question, or, for a card and for a turn step by step, with what `answer` or
+   * `confirm` left in its state. What the engine no longer takes ends the turn with nothing more done.
+   */
+  private async goOnNew(st: RunState, at: EngineWait, answer?: GivenAnswer): Promise<TurnResult> {
+    this.active.set(st.id, st);
+    const engine = this.o.turnEngine;
+    const refused = () => this.finish(st, "stopped", "turn-answer-refused");
+    if (!engine) return refused();
+    if (at.by === "steps") {
+      const id = at.automation.id;
+      const route = { ...stepsRoute(st.plan, this.limits, id, at.reason), ...at };
+      const r = await this.runBySteps(st, engine, route, at.kept);
+      return r === "refused" ? refused() : r;
+    }
+    if (at.ask && !answer) return this.finish(st, "stopped", "nothing-pending");
+    const answers = at.ask && answer ? { [at.ask]: [answer] } : {};
+    const route = { ...at, planStep: planStepOf(st.plan) };
+    const r = await this.runOnNew(st, engine, route, { at, answers });
+    return r === "refused" ? refused() : r;
   }
 
   /**
    * What the engine is given to run a document of `turnBySteps` (AU-267), whole or the rest of a plan dry: each thing it
-   * asks for, done by this agent; `threw`, what stopped it, once something did; and `goesOn`, said before it is
-   * resumed: the step that waited runs again.
+   * asks for, done by this agent; and `threw`, what stopped it, once something did. `resumed`: it goes on after the
+   * owner answered, so the step that waited runs again.
    */
   private stepByStep(
     st: RunState,
     route: Extract<TurnRoute, { by: "steps" }>,
-  ): { input: TurnOnNew; threw: () => { e: unknown } | null; goesOn: () => void } {
+    resumed = false,
+  ): { input: TurnOnNew; threw: () => { e: unknown } | null } {
     const own = st.litLabel ?? modelLabel(st.id);
-    // The list being walked: the engine works a step's items one after another.
-    let walk: ReturnType<Agent["walkOf"]> | null = null;
     // The step goes on after the owner answered: it runs again, as this engine runs it again.
-    let again = false;
+    let again = resumed;
     let threw: { e: unknown } | null = null;
     const part = async (call: BoniCall): Promise<BoniAnswer> => {
       const p = route.part(call.step);
@@ -2122,7 +2294,8 @@ export class Agent {
         // Read in the rehearsal: no item runs.
         if (this.readInRehearsal(st, step)) return { rows: [], label: code };
         this.stepStarts(st, step);
-        walk = this.walkOf(st, step, step.each as NonNullable<Step["each"]>);
+        const walk = this.walkOf(st, step, step.each as NonNullable<Step["each"]>);
+        st.walk = walk;
         if (!walk.items.length) this.stepGave(st, step, list([], walk.control, true));
         return { rows: walk.items.map((_, i) => ({ json: { [TURN_ITEM]: i } })), label: code };
       }
@@ -2134,6 +2307,7 @@ export class Agent {
         this.stepGave(st, step, r);
         return { value: true, label: code };
       }
+      const { walk } = st;
       // Each item once and in the list's order, whatever the engine says.
       if (!walk || item !== st.partial.length || !walk.items[item])
         throw new Stop("turn-not-the-step");
@@ -2146,6 +2320,7 @@ export class Agent {
         st.env.delete("item");
         st.env.delete("zip");
         this.stepGave(st, step, list(st.partial, walk.control, true));
+        delete st.walk;
       }
       return { value: true, label: code };
     };
@@ -2183,24 +2358,16 @@ export class Agent {
     return {
       input,
       threw: () => threw,
-      goesOn: () => {
-        again = true;
-      },
     };
   }
 
   /**
    * A turn's question on the new engine (AU-125, AU-203, AU-143): the engine's run waits inside the turn, and the owner
    * sees the card this engine paints (`execAsk`), made from the question as the engine asked it (its words and options
-   * with their labels, and what decided that it asks, `AskRecord.control`). The turn waits as this engine's do, in
-   * memory and for as long (`expiresAt`); his answer, checked by `answer` as here, goes on with the engine's run.
+   * with their labels, and what decided that it asks, `AskRecord.control`). The turn waits as this engine's do
+   * (`waiting`); his answer, checked by `answer` as here, goes on with the engine's run (`goOnNew`).
    */
-  private askOnNew(
-    st: RunState,
-    step: Extract<Step, { op: "ask" }>,
-    ask: AskRecord,
-    resume: (answer: GivenAnswer) => Promise<TurnResult>,
-  ): TurnResult {
+  private askOnNew(st: RunState, step: Extract<Step, { op: "ask" }>, ask: AskRecord): TurnResult {
     const q = ask.questions[0] as AskQuestion;
     const control = ask.control ? decidedBy(ask.control) : null;
     const prompt = leaf(q.text, q.label);
@@ -2219,9 +2386,6 @@ export class Agent {
       items,
       taint: control,
     };
-    // Only an answer goes on with it (`answer`); a «Sí» is a card's (`confirm`), and none waits here.
-    st.onNew = async (answer) =>
-      answer ? resume(answer) : this.finish(st, "stopped", "nothing-pending");
     this.log(st, step, "ask", "ask", null);
     return this.waiting(st);
   }
@@ -2290,7 +2454,7 @@ export class Agent {
       going.abort?.abort();
       return "stopping";
     }
-    const waiting = this.runs.get(run);
+    const waiting = this.waitingTurn(run);
     if (waiting && waiting.origin.kind !== "background")
       return this.finish(waiting, "stopped", "stopped-by-owner");
     return null;
@@ -2977,11 +3141,7 @@ export class Agent {
   }
 
   /** The list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
-  private walkOf(
-    st: RunState,
-    step: Step,
-    each: NonNullable<Step["each"]>,
-  ): { items: Val[]; zip: Val[] | null; control: Label } {
+  private walkOf(st: RunState, step: Step, each: NonNullable<Step["each"]>): Walk {
     const items = this.evalAtom(st, each);
     if (items.t !== "list") throw new Stop("each-not-a-list");
     if (items.items.length > MAX_EACH) throw new Stop("too-many-items");
@@ -3008,7 +3168,7 @@ export class Agent {
   private async doItem(
     st: RunState,
     step: Step,
-    walk: { items: Val[]; zip: Val[] | null; control: Label },
+    walk: Walk,
     i: number,
   ): Promise<Val | typeof BLOCKED> {
     const was = step.op === "read" && !st.dry ? st.reused?.get(step.id) : undefined;
@@ -3375,12 +3535,15 @@ export class Agent {
         const ro = readStore(this.o.store);
         const origins = originsFor(tool, args, ro);
         const hash = confirmHash(tool, args, origins, shown);
-        if (st.granted === hash && stillCurrent(origins, ro)) {
+        if (st.granted === hash && asShown(st, origins, ro)) {
           st.granted = null;
+          delete st.saidYes;
           this.log(st, step, "call", "confirmed", d.rule, info);
           return this.run(st, tool, args, control);
         }
+        const seen = versionsNow(origins, ro);
         st.granted = null;
+        if (outOfDate(st, origins, ro, this.o.store)) throw new Stop(CARD_STALE);
         st.counters.confirmations++;
         if (st.counters.confirmations > this.limits.maxConfirmations)
           throw new Stop("P5-too-many-confirmations");
@@ -3400,7 +3563,9 @@ export class Agent {
           step: st.pc,
           iter: st.iter,
           hash,
+          seen,
           view: { kind: "confirm", id, view },
+          ...this.cardAgain(st, hash, seen),
         };
         this.log(st, step, "call", "confirm", d.rule, { ...info, confirmation: id });
         return BLOCKED;
@@ -4712,6 +4877,7 @@ export class Agent {
       stepRuns: st.counters.stepRuns,
       live: st.live,
       pending: st.pending,
+      walk: st.walk,
     };
     st.dry = true;
     st.rehearsing = true;
@@ -4765,6 +4931,7 @@ export class Agent {
     st.counters.stepRuns = was.stepRuns;
     st.live = was.live;
     st.pending = was.pending;
+    st.walk = was.walk;
     st.reused = reused;
     if (failed) throw failed;
     return would.slice(0, 200);
@@ -4794,10 +4961,34 @@ export class Agent {
       throw new Stop(`engine-${exec.error?.rule ?? exec.error?.failure?.code ?? "failed"}`);
   }
 
+  /** Why a card made now asks again what he had said «Sí» to, once; nothing for a card that is the first. */
+  private cardAgain(st: RunState, hash: string, seen: string): { again?: CardAgain } {
+    const said = st.saidYes;
+    delete st.saidYes;
+    if (!said) return {};
+    const same = said.expired && said.hash === hash && said.seen === seen;
+    return { again: same ? "card-expired" : "changed" };
+  }
+
+  /**
+   * A turn of the conversation that waits, kept in the journal too: memory is what this server goes by, and what is
+   * kept is for one started since (`waitingTurn`). It goes as the turn takes an answer or ends, before it does more, so a
+   * restart in between finds nothing to do twice. One that cannot be written still waits here, as before.
+   */
+  private keep(st: RunState): void {
+    st.expiresAt = this.now() + REQUEST_DAYS * DAY_MS;
+    try {
+      this.o.store.journal.saveRunState(st.id, saveState(st), this.now());
+    } catch (e) {
+      this.o.log?.(`turn ${st.id} waits only in memory (${(e as Error).name})`);
+    }
+  }
+
   private waiting(st: RunState): TurnResult {
     this.active.delete(st.id);
     if (st.pending?.view) this.emit(st, { type: "waiting", pending: st.pending.view });
-    this.record(st, "waiting", null);
+    // Why it is asked again goes with the card, for whoever reads it later or on another device.
+    this.record(st, "waiting", st.pending?.again ?? null);
     if (st.origin.kind === "background" && st.pending?.kind === "ask") {
       // A question with no turn of the owner's: it waits in the journal (days, a restart), not in memory.
       const j = this.o.store.journal;
@@ -4817,7 +5008,8 @@ export class Agent {
       return this.result(st, "waiting", null);
     }
     this.runs.set(st.id, st);
-    return this.result(st, "waiting", null);
+    this.keep(st);
+    return this.result(st, "waiting", st.pending?.again ?? null);
   }
 
   private result(st: RunState, status: TurnResult["status"], error: string | null): TurnResult {
@@ -4845,7 +5037,7 @@ export class Agent {
     shown: TurnResult["status"] = status,
   ): TurnResult {
     this.runs.delete(st.id);
-    if (st.origin.kind === "background") this.o.store.journal.dropRunState(st.id);
+    this.o.store.journal.dropRunState(st.id);
     if (st.tookBack && status === "done") st.corrects = st.tookBack.run;
     if (st.tookBack && status === "stopped") this.bringBack(st, st.tookBack);
     // A request that fails halfway because a tool could not do its part leaves nothing half done (a type
@@ -4925,15 +5117,78 @@ export class Agent {
 
   // ------------------------------------------------------------ the owner answers
 
+  /**
+   * A turn of the conversation that waits for the owner: the one in memory, or the one a server before this one kept
+   * (`keep`), which from here is this one's, so two answers at once find the same.
+   */
+  private waitingTurn(run: string): RunState | undefined {
+    const here = this.runs.get(run) ?? this.active.get(run);
+    if (here) return here;
+    const st = loadState(this.o.store.journal.runState(run));
+    if (!st?.pending || st.id !== run || st.origin.kind === "background") return undefined;
+    // A rehearsal is checked again on the engine the turn runs on (`recheck`).
+    if (st.onNew?.by === "steps" && this.o.turnEngine) st.engine = this.o.turnEngine;
+    this.runs.set(run, st);
+    return st;
+  }
+
+  /**
+   * Ends the turns nobody answered in their days, each saying so in its conversation; looked at as a conversation is read.
+   * What is kept holds what the turn read, so it is not kept for ever: one this server does not know how to read goes too.
+   */
+  expireTurns(): void {
+    const { journal } = this.o.store;
+    for (const run of journal.runStatesBefore(this.now() - REQUEST_DAYS * DAY_MS)) {
+      const st = this.waitingTurn(run);
+      if (st) this.finish(st, "stopped", "run-expired");
+      else if (loadState(journal.runState(run))?.origin.kind !== "background") {
+        journal.dropRunState(run);
+        endWaitingTurn(this.o.store, run, "run-expired");
+      }
+    }
+  }
+
+  /** What an answer to a card this server cannot go on with gets; the card goes from the conversation too. */
+  private notWaiting(run: string, card: string, error: string): TurnResult {
+    // Only a turn of the agent's cut halfway: one that works, or waits on another card, says its own end, and one that is
+    // over shows the question of an automation it started, which is not the agent's to end (AU-142).
+    const its = error === "nothing-pending" ? this.o.store.journal.run(run) : null;
+    if (its?.origin === "turn" && its.finished === null && !this.waitingTurn(run))
+      endWaitingTurn(this.o.store, run, error, card);
+    return {
+      run,
+      status: "stopped",
+      replies: [],
+      pending: null,
+      proposals: [],
+      notices: [],
+      error,
+    };
+  }
+
+  /**
+   * A page's chat goes on by what it may do now, never by what it could when it asked: null, or why it answers nothing
+   * more (its block taken off the page, switched off).
+   */
+  private chatStopped(st: RunState): string | null {
+    const now = st.chat && this.o.chatNow?.(st.chat.flow);
+    if (!st.chat || !now) return null;
+    if ("error" in now) return now.error;
+    st.chat = { ...st.chat, scope: now.scope };
+    return null;
+  }
+
   private waitingRun(run: string, kind: "ask" | "confirm", id: string): RunState {
-    let st = this.runs.get(run);
+    let st = this.waitingTurn(run);
     // A question of background work waits in the journal while its request is pending.
     if (!st && kind === "ask" && this.o.store.journal.request(id)?.status === "pending")
       st = loadState(this.o.store.journal.runState(run)) ?? undefined;
     if (st?.pending?.kind !== kind || st.pending.id !== id) throw new Stop("nothing-pending");
     if (this.now() > st.expiresAt) {
-      this.runs.delete(run);
-      if (st.origin.kind === "background") this.endRequest(id, "expired");
+      if (st.origin.kind === "background") {
+        this.runs.delete(run);
+        this.endRequest(id, "expired");
+      } else this.finish(st, "stopped", "run-expired");
       throw new Stop("run-expired");
     }
     return st;
@@ -4994,7 +5249,10 @@ export class Agent {
     run: string,
     ask: string,
     a: AskAnswer,
-    /** The device that answers a question of background work: what is typed there is the owner's only if personal. */
+    /**
+     * The device that answers: what is typed there is the owner's only if personal, and a turn goes on with no more than
+     * that device may do.
+     */
     by?: { trust: Origin["trust"] },
     live?: (e: LiveEvent) => void,
     /** The card's `seen` on the device that answers. */
@@ -5009,16 +5267,10 @@ export class Agent {
         st = this.waitingRun(run, "ask", ask);
       }
     } catch (e) {
-      return {
-        run,
-        status: "stopped",
-        replies: [],
-        pending: null,
-        proposals: [],
-        notices: [],
-        error: (e as Stop).code,
-      };
+      return this.notWaiting(run, ask, (e as Stop).code);
     }
+    const off = this.chatStopped(st);
+    if (off) return this.finish(st, "stopped", off);
     const at = st.plan.steps[st.pc] as Step;
     // An `ask` step, or a classify that asked because its decider was unsure (a choice among its options).
     const step =
@@ -5049,7 +5301,10 @@ export class Agent {
         return this.endedBy(st, failed.e);
       }
       const now = (st.pending?.view as AskView | undefined)?.seen;
-      if (now !== was) this.record(st, "waiting", null);
+      if (now !== was) {
+        this.record(st, "waiting", "changed");
+        this.keep(st);
+      }
       if (now !== was || (seen !== undefined && seen !== now))
         return this.result(st, "waiting", "changed");
     }
@@ -5061,12 +5316,12 @@ export class Agent {
       })();
     const prompt = st.pending?.prompt;
     const view = st.pending?.view?.kind === "ask" ? st.pending.view : null;
-    const wrong = () => this.result(st, "waiting", "wrong-answer");
     // The free ways out are the conversation's: a question of background work keeps its options (its Bandeja card).
     const free = "words" in a || "record" in a || "option" in a;
-    if (free && background) return wrong();
+    const notHere = () => this.result(st, "waiting", "wrong-answer");
+    if (free && background) return notHere();
     if ("words" in a) {
-      if (control === "yesno" || control === "rehearsal") return wrong();
+      if (control === "yesno" || control === "rehearsal") return notHere();
       // «Otra…»: the question as text with its options, for the planner of the next turn to read his words by.
       if (prompt)
         this.reply(st, "asked", {
@@ -5077,7 +5332,14 @@ export class Agent {
       st.pending = null;
       return this.finish(st, "stopped", "answered-in-words");
     }
+    const was = st.origin;
+    if (!background && by && TRUSTS.indexOf(by.trust) < TRUSTS.indexOf(was.trust))
+      st.origin = { ...was, trust: by.trust };
     const his = this.quoteLabel(st);
+    const wrong = () => {
+      st.origin = was;
+      return this.result(st, "waiting", "wrong-answer");
+    };
     let v: Val | null = null;
     if ("text" in a) {
       if (control !== "text") return wrong();
@@ -5138,11 +5400,12 @@ export class Agent {
     // A turn on the new engine goes on there, with his answer as the engine takes it (AU-203): its value, and the
     // label of the hand that gave it (the engine keeps an option's own and «Sí o no»'s).
     st.answers.set(step.id, v);
-    const onNew = st.onNew;
+    // Taken: from here a server started again has nothing to answer (`keep`).
+    if (!background) this.o.store.journal.dropRunState(st.id);
+    const { onNew } = st;
     if (onNew) {
       delete st.onNew;
-      this.active.set(st.id, st);
-      return onNew({ value: plain(v) as Cell, by: deepLabel(v) });
+      return this.goOnNew(st, onNew, { value: plain(v) as Cell, by: deepLabel(v) });
     }
     if (background) this.o.store.journal.setRequest(ask, "answered", this.now(), a);
     return this.advance(st);
@@ -5296,7 +5559,7 @@ export class Agent {
       } catch {
         return "cannot-undo";
       }
-    const waiting = this.runs.get(run);
+    const waiting = this.waitingTurn(run);
     if (waiting && waiting.origin.kind !== "background")
       this.finish(waiting, "stopped", "stopped-by-owner");
     for (const p of this.o.store.journal.proposalsOf(run))
@@ -5309,7 +5572,9 @@ export class Agent {
 
   /**
    * The owner confirms on a personal device: valid once, for those exact values, before it expires. The same yes sent
-   * again (its answer was lost on the way) runs nothing: it is given what the first one gave, or is still giving.
+   * again (its answer was lost on the way) runs nothing: it is given what the first one gave, or is still giving. Said to
+   * a card past its minutes, it runs nothing either: the step is decided again now, and the turn waits on a card made of
+   * what it would do now (`card-expired`, `changed`).
    */
   async confirm(
     run: string,
@@ -5323,23 +5588,21 @@ export class Agent {
     try {
       st = this.waitingRun(run, "confirm", confirmation);
     } catch (e) {
-      return {
-        run,
-        status: "stopped",
-        replies: [],
-        pending: null,
-        proposals: [],
-        notices: [],
-        error: (e as Stop).code,
-      };
+      return this.notWaiting(run, confirmation, (e as Stop).code);
     }
     if (trust !== "personal") return this.result(st, "waiting", "confirm-on-a-personal-device");
+    const off = this.chatStopped(st);
+    if (off) return this.finish(st, "stopped", off);
     const hash = st.pending?.hash as string;
-    if (!this.o.store.journal.useConfirmation(confirmation, hash, this.now())) {
-      this.runs.delete(run);
-      return this.finish(st, "stopped", "confirmation-invalid");
+    const seen = st.pending?.seen ?? "";
+    const { journal } = this.o.store;
+    const yes = journal.useConfirmation(confirmation, hash, this.now());
+    if (!yes) {
+      const card = journal.confirmation(confirmation);
+      if (card?.run !== run || card.hash !== hash || card.used !== null)
+        return this.finish(st, "stopped", "confirmation-invalid");
     }
-    const result = this.goOnConfirmed(st, hash, live);
+    const result = this.goOnConfirmed(st, { hash, seen, expired: !yes }, live);
     for (const [id, c] of this.confirmed)
       if (c.ended !== null && this.now() - c.ended > this.limits.confirmTtlMs)
         this.confirmed.delete(id);
@@ -5360,36 +5623,32 @@ export class Agent {
 
   private goOnConfirmed(
     st: RunState,
-    hash: string,
+    /** `expired`: its minutes passed, nothing is let through, and the card made again is not one more against P5. */
+    said: { hash: string; seen: string; expired: boolean },
     live?: (e: LiveEvent) => void,
   ): Promise<TurnResult> {
-    st.granted = hash;
+    st.granted = said.expired ? null : said.hash;
+    st.saidYes = said;
+    if (said.expired) st.counters.confirmations--;
     st.pending = null;
+    // Taken: from here a server started again has nothing to say «Sí» to (`keep`).
+    this.o.store.journal.dropRunState(st.id);
     if (live) st.live = live;
     // A turn on the new engine goes on there: its step runs again and its gate lets through what he confirmed.
-    const onNew = st.onNew;
+    const { onNew } = st;
     if (onNew) {
       delete st.onNew;
-      this.active.set(st.id, st);
-      return onNew();
+      return this.goOnNew(st, onNew);
     }
     return this.advance(st);
   }
 
   /** The owner says no: the run stops there. */
   decline(run: string, confirmation: string): TurnResult {
-    const st = this.runs.get(run);
+    const st = this.waitingTurn(run);
     // Only a confirmation: a question is answered (`answer`), which may be checking its card right now.
     if (st?.pending?.kind !== "confirm" || st.pending.id !== confirmation)
-      return {
-        run,
-        status: "stopped",
-        replies: [],
-        pending: null,
-        proposals: [],
-        notices: [],
-        error: "nothing-pending",
-      };
+      return this.notWaiting(run, confirmation, "nothing-pending");
     return this.finish(st, "stopped", "declined");
   }
 

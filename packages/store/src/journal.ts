@@ -425,6 +425,8 @@ export interface Journal
   saveRunState(run: string, state: unknown, at: number): void;
   runState(run: string): unknown;
   dropRunState(run: string): void;
+  /** The states kept before `at`: nobody answered them in their days. */
+  runStatesBefore(at: number): string[];
   /** How much of a daily budget (`key`, e.g. "reader" or "reader:<sender>") was spent on `day`. */
   spent(day: string, key: string): number;
   spend(day: string, key: string, n: number): void;
@@ -969,12 +971,22 @@ export function openJournal(db: DatabaseSync): Journal {
           }
         : null;
     },
-    useConfirmation: (id, hash, at) =>
-      db
-        .prepare(
-          "UPDATE confirmations SET used = ? WHERE id = ? AND hash = ? AND used IS NULL AND expires > ?",
-        )
-        .run(at, id, hash, at).changes > 0,
+    useConfirmation: (id, hash, at) => {
+      // This one waits for the disk, as others do not (A-60): after a power cut a spent «Sí» must not count again, when
+      // what it let through may have left the server.
+      db.exec("PRAGMA synchronous = FULL");
+      try {
+        return (
+          db
+            .prepare(
+              "UPDATE confirmations SET used = ? WHERE id = ? AND hash = ? AND used IS NULL AND expires > ?",
+            )
+            .run(at, id, hash, at).changes > 0
+        );
+      } finally {
+        db.exec("PRAGMA synchronous = NORMAL");
+      }
+    },
     addRequest: (r) =>
       void db
         .prepare(
@@ -1210,6 +1222,10 @@ export function openJournal(db: DatabaseSync): Journal {
       return r ? p(r.state) : null;
     },
     dropRunState: (run) => void db.prepare("DELETE FROM waiting_runs WHERE run = ?").run(run),
+    runStatesBefore: (at) =>
+      (db.prepare("SELECT run FROM waiting_runs WHERE saved < ?").all(at) as { run: string }[]).map(
+        (r) => r.run,
+      ),
     spent: (day, key) =>
       (
         db.prepare("SELECT n FROM budgets WHERE day = ? AND key = ?").get(day, key) as

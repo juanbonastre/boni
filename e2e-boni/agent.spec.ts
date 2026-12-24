@@ -1373,6 +1373,101 @@ test("a confirmation shows the real values with their origin and warnings; its b
   await expect(page.locator(".turn-error").last()).toHaveText("Cancelado.");
 });
 
+test("A-61 · a confirmation asked again says why: its minutes passed, what it shows changed, or this device may not; each one waits for its own «Sí»", async ({
+  page,
+}) => {
+  const again = (id: string, error: string) => ({ ...confirmTurn(id), run: "run-c1", error });
+  await openApp(page, "/?still", {
+    agent: {
+      "POST api/agent/turn": [confirmTurn("c1")],
+      "POST api/agent/confirm": [
+        again("c2", "card-expired"),
+        again("c3", "changed"),
+        again("c3", "confirm-on-a-personal-device"),
+        { ...DONE, status: "stopped", replies: [], error: "card-stale" },
+      ],
+    },
+  });
+  await ask(page, "escribe a Ana: factura");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const card = page.locator(".confirm-card");
+  await expect(card.getByRole("status")).toHaveCount(0);
+  const yes = card.getByRole("button", { name: "Sí, enviar correo" });
+  await yes.click();
+  await expect(card.getByRole("status")).toHaveText(
+    "Esta confirmación había caducado. Revísala y responde otra vez.",
+  );
+  await expect(card.locator(".ask-state")).toHaveCount(0);
+  await yes.click();
+  await expect(card.locator(".ask-state")).toHaveText("Modificada");
+  await expect(card.getByRole("status")).toHaveCount(0);
+  await yes.click();
+  await expect(card.getByRole("status")).toHaveText("Solo desde un dispositivo personal.");
+  await page.screenshot({ path: `${SHOTS}/agent-confirm-again.png` });
+  await yes.click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".turn-error")).toHaveText(
+    "Lo que iba a tocar ha cambiado o ya no está, así que no lo ha hecho. Pídeselo otra vez.",
+  );
+  expect((await requests(page, "POST api/agent/confirm ")).map(withoutLive)).toEqual(
+    ["c1", "c2", "c3", "c3"].map(
+      (id) => `POST api/agent/confirm {"run":"run-c1","confirmation":"${id}"}`,
+    ),
+  );
+});
+
+test("A-61 · in English, on the phone: a confirmation the network cut, or read again after a reload, still waits and says why", async ({
+  page,
+}) => {
+  const talk = { id: "k_1", title: "Invoice", updated: Date.now(), pinned: false, model: null };
+  const waits = { ...confirmTurn("c2"), run: "run-c1", error: "card-expired" };
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      "GET api/agent/conversations": [{ conversations: [talk] }],
+      "GET api/agent/conversations/k_1": [
+        {
+          conversation: talk,
+          turns: [{ id: "u_1", at: Date.now(), request: "write to Ana", steps: [], ...waits }],
+        },
+      ],
+      "POST api/agent/confirm": [
+        { ...waits, error: "changed" },
+        { ...DONE, status: "stopped", replies: [], error: "card-stale" },
+      ],
+    },
+  });
+  const open = async () => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("button", { name: /^Conversation/ }).click();
+    await page.getByRole("button", { name: "Invoice", exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+  };
+  const card = page.locator(".confirm-card");
+  const expired = "This confirmation had expired. Check it and answer again.";
+  await open();
+  await expect(card.getByRole("status")).toHaveText(expired);
+  const yes = card.getByRole("button", { name: /^Yes,/ });
+  // No network: nothing was answered, and the card is still there to say it again.
+  await fault(page, { on: "POST api/agent/confirm" });
+  await yes.click();
+  await expect(page.locator(".turn-error").last()).not.toHaveText(expired);
+  await expect(yes).toBeEnabled();
+  await fault(page, null);
+  // Wide before it loads again: a window opened narrow keeps its sidebar put away.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
+  await open();
+  await expect(card.getByRole("status")).toHaveText(expired);
+  await yes.click();
+  await expect(card.locator(".ask-state")).toHaveText("Modified");
+  await yes.click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".turn-error")).toHaveText(
+    "What it was going to touch has changed or is gone, so it didn't do it. Ask again.",
+  );
+});
+
 test("a question: the options are buttons, the answer goes back once", async ({ page }) => {
   await openApp(page, "/?still", {
     agent: { "POST api/agent/turn": [ASK_TURN], "POST api/agent/answer": [DONE] },

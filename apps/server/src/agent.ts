@@ -603,6 +603,13 @@ export class AgentHost {
           : {}),
         undoable: (run) => this.keptUndoable(account, run),
         undoKept: (run) => this.undoKept(account, run),
+        chatNow: (flow) => {
+          const store = this.store(account);
+          if (chatIsAutomation(store, flow)) return { error: "chat-is-automation" };
+          return store.journal.flowOff(flow)
+            ? { error: "flow-unconvertible" }
+            : chatTurnOf(store, flow);
+        },
         // A file's images for a model that sees them, by the references `files.read` gave (A-24, P23).
         image: (ref) => imageOf(this.store(account), ref),
         // A file of his as the answer to a question with a file (§3.4): as the screen gives one he points at.
@@ -1488,6 +1495,7 @@ async function serveConversations(
     case "GET /api/agent/conversations/:id": {
       const c = conversation(store, id);
       if (!c) return send(res, 404, { error: "not-found" });
+      host.agent(who.account, true).expireTurns();
       return send(res, 200, {
         conversation: c,
         turns: mayAnswerHere(
@@ -1761,7 +1769,7 @@ async function answerAgent(
             run,
             ask,
             answer,
-            undefined,
+            { trust: who.trust },
             live ? host.liveStart(who.account, live, run) : undefined,
             seen,
           ),

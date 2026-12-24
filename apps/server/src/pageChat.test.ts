@@ -549,6 +549,66 @@ describe("a page's chat (D-61)", () => {
     updatePage(store, page, { spec: { version: 1, blocks: kept } });
   });
 
+  it("A-61 · a card of it that waited goes on by what the chat may do now, not by what it could when it asked", async () => {
+    const add = {
+      version: 1,
+      steps: [
+        {
+          id: "n",
+          op: "call",
+          tool: "pages.add_block",
+          args: {
+            page: lit(page),
+            block: lit({
+              type: "number",
+              collection: "movimiento",
+              measure: "count",
+              period: "all",
+            }),
+          },
+        },
+      ],
+    };
+    const chatNow = async () =>
+      (await call(token, "GET", `/api/agent/chats/${flow}`)).body.chat as {
+        version: number;
+        actions: string[];
+      };
+    const { actions } = await chatNow();
+    const before = saved();
+    const waits = async () => {
+      plans.push(add);
+      const turn = (
+        await call(token, "POST", "/api/agent/turn", { text: "ponme cuántos hay", conversation })
+      ).body as unknown as Turn;
+      expect(turn.status).toBe("waiting");
+      return async () => {
+        const done = (
+          await call(token, "POST", "/api/agent/confirm", {
+            run: turn.run,
+            confirmation: turn.pending?.id,
+          })
+        ).body as unknown as Turn;
+        return [done.status, done.error];
+      };
+    };
+    const may = async (list: string[]) => {
+      const edit = { base: (await chatNow()).version, actions: list };
+      expect((await call(token, "PUT", `/api/agent/chats/${flow}`, edit)).status).toBe(200);
+    };
+    const less = await waits();
+    await may(actions.filter((a) => a !== "pages.add_block"));
+    const [status, error] = await less();
+    expect(status).toBe("stopped");
+    expect(error).toContain("P26");
+    await may(actions);
+    const off = await waits();
+    store.journal.setFlowEnabled(flow, false);
+    expect(await off()).toEqual(["stopped", "chat-off"]);
+    store.journal.setFlowEnabled(flow, true);
+    expect(saved()).toEqual(before);
+  });
+
   it("in «Flujos» it stays its page's chat: no other trigger or page, no step but its «Agente», a copy is no chat", () => {
     const f = store.journal.flow(flow);
     if (!f) throw new Error("no flow");

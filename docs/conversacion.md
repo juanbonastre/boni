@@ -393,7 +393,7 @@ servidor la respuesta tenía que ser buena, con más texto y gráficas, y los pa
   | 2b | «Nueva…» en una elección entre filas o categorías: la crea y es la respuesta | Hecho: entre filas (la 27) y entre las opciones de una propiedad (la 27, segunda parte) |
   | 2c | Una regla trae «Cambiarla…», «Es esporádico» y «Más general…» | Falta (C6, con las reglas) |
   | 2d | El sí o no y la confirmación sin salida libre | Hecho |
-  | 3a | Una tarjeta vieja se vuelve a comprobar al pulsarla | Hecho: las de la Bandeja (D-57) y las preguntas de la conversación (la 27, segunda parte) |
+  | 3a | Una tarjeta vieja se vuelve a comprobar al pulsarla | Hecho: las de la Bandeja (D-57), las preguntas de la conversación (la 27, segunda parte) y sus confirmaciones (tarea 276) |
   | 3b | Una pregunta contestada queda como texto con su respuesta | Hecho en la conversación (la respuesta `asked`); las de la Bandeja salen de ella |
   | 4 | Agrupar lo seguro en una tarjeta con casillas | Falta (C6: necesita el umbral que se aprende) |
   | 5 | Sin modelo, preguntas con tarjetas | Falta (C6, las preguntas de las funciones) |
@@ -466,6 +466,36 @@ servidor la respuesta tenía que ser buena, con más texto y gráficas, y los pa
   deshizo el turno del dentista y paró (`bad-ref`) sin apuntarlo el viernes. Desde entonces ese plan se rechaza al
   comprobarlo (arriba, `history-only-turn`). Gasto, 1,40 $ de un tope de 2 €. Las pruebas del CI siguen siendo de
   escenario, con un planificador de guion.
+
+**Hecho, la tarea 276 (2026-12-24): lo que espera en una conversación sobrevive a un reinicio (A-61).**
+- **Qué se guarda.** Un turno que espera una pregunta o una confirmación se guarda entero en el registro del agente
+  (`waiting_runs`, donde ya esperaban las preguntas de segundo plano): lo que leyó con sus etiquetas, por dónde iba en
+  cualquiera de los dos motores y su tarjeta. Un servidor que arranca después la encuentra y el turno sigue. Se quita al
+  contestar, antes de hacer nada más, y al acabar.
+- **Cuánto espera.** Siete días desde que sale la tarjeta, como una pregunta de la Bandeja (antes, media hora desde el
+  mensaje). Pasados, al contestarla o al abrir una conversación, el turno acaba, lo dice y lo guardado se borra. Una tarjeta
+  que ya no tiene nada detrás se quita de la conversación en cuanto se toca.
+- **Un «Sí» no hace nada dos veces.** Vale una vez, para una tarjeta y sus valores, y se gasta en el almacén antes de
+  empezar (esa escritura sí espera al disco, por si se va la luz). Si el servidor se para a mitad de lo confirmado, lo guardado ya no está: el mismo «Sí» encuentra que nada
+  espera y pide mirar si llegó a hacerse.
+- **La tarjeta se comprueba otra vez.** Con más de cinco minutos, el «Sí» no hace nada: el paso se decide de nuevo y sale
+  otra tarjeta, que dice que la anterior había caducado (no cuenta para el tope de P5). Si cambió lo que enseñaba, por
+  ejemplo la versión de una automatización, vuelve con «Modificada»; el motivo se guarda con la tarjeta y se ve en cualquier
+  dispositivo. Si una fila que el turno leyó ha cambiado (no cuenta lo que cambió el propio turno), no está o se cerró a los
+  modelos, el turno acaba y dice que no lo ha hecho (`card-stale`): seguía con lo que leyó, y otra tarjeta
+  no podría cumplirse.
+- **Los permisos son los de ahora.** Lo que falta pasa por la política al seguir. Contestar desde un dispositivo de menos
+  confianza sigue el turno con la de ese dispositivo, nunca con más de la que tenía. El chat de una página sigue con lo que puede
+  hacer entonces; apagado o fuera de su página, no contesta y lo dice.
+- **Cuando falla:**
+  - Límites: siete días de espera; cinco minutos un «Sí»; tres tarjetas por turno.
+  - Errores: si no se puede guardar, el turno espera en memoria, como antes; lo guardado por una versión que el servidor
+    no entiende no corre.
+  - Sin conexión: el mismo «Sí» o la misma respuesta, enviados otra vez, no hacen nada más.
+  - Conflicto: dos dispositivos que contestan a la vez, uno vale; una fila cambiada, arriba.
+  - Vacío: sin nada que espere no se guarda nada; una fila que ya no está acaba el turno, arriba.
+  - Móvil: la misma tarjeta, con sus avisos a lo ancho; un teléfono la contesta aunque se preguntara en otro dispositivo.
+  - Fuera de esto: un turno cortado mientras trabaja, sin esperar nada, se pierde como antes.
 
 La maqueta 3 junta lo que se ve de C3 a C5: la ventana flotante con la conciliación dentro, la barra con su etiqueta
 de modo, las tarjetas con su salida libre, lo agrupado y el bloque «Chat» en Gastos.

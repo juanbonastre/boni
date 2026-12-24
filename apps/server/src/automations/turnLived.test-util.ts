@@ -57,6 +57,20 @@ export interface Case {
   unsure?: true;
 }
 
+/** Whether he does something while the turn waits, so a server started again in between must go on with it. */
+export const waits = (c: Case): boolean => !!c.answers?.some((a) => typeof a !== "function");
+
+/**
+ * What a turn left, without what is told only to who watched it before his answer: the question answered, and an end with
+ * nothing more run. That is said to the call that asked, which no server started since has; the turn's `result` says both.
+ */
+export const toldAfter = (all: Record<string, unknown>): Record<string, unknown> => ({
+  ...all,
+  events: (all.events as LiveEvent[]).filter(
+    (e) => e.type !== "end" && (e.type !== "reply" || e.reply.component !== "asked"),
+  ),
+});
+
 const HOURS = new Set(["at", "ms", "seq", "expires", "created", "decided"]);
 /** The mark a card carries of what it shows (`AskView.seen`), its ids among it. */
 const MARK = /^[0-9a-f]{32}$/;
@@ -82,9 +96,10 @@ const valuesOf = (e: { values: unknown; body?: unknown }) =>
 
 /**
  * One engine's turn of `c` with his answers over `store`, and everything it left. On the new one the old one's list of
- * steps is out of reach: a turn that went to it, whole or in a rehearsal, fails.
+ * steps is out of reach: a turn that went to it, whole or in a rehearsal, fails. `restarts`: the server is started again
+ * before each thing he does, so another agent, with nothing in memory, takes his answer (task 276).
  */
-export async function lived(store: UserStore, c: Case, onNew: boolean) {
+export async function lived(store: UserStore, c: Case, onNew: boolean, restarts = false) {
   c.prepare?.(store);
   const before = new Map(store.list(PEDIDO).map((e) => [e.entity.id, e.entity.version]));
   /** The rows made, changed or put in the trash since the turn began, and how many there are. */
@@ -151,59 +166,66 @@ export async function lived(store: UserStore, c: Case, onNew: boolean) {
       };
     return { text: `Leídas ${n} letras` };
   });
-  const agent: Agent = new Agent({
-    ...(c.limits ? { limits: c.limits } : {}),
-    store,
-    registry: serverRegistry(),
-    planner: fakePlanner([c.plan]),
-    reader,
-    ...(c.unsure
-      ? {
-          decider: new ScriptedProvider("decisor", (req) => {
-            const { questions } = req.input as {
-              questions: Record<string, { criteria: Record<string, string> }>;
-            };
-            return Object.fromEntries(
-              Object.entries(questions).map(([k, q]) => [
-                k,
-                { choice: Object.keys(q.criteria)[0], confidence: 0.4 },
-              ]),
-            );
-          }),
-        }
-      : {}),
-    // A fixed instant: a reader is told the day, and what it is told is counted in the audit.
-    now: () => NOW,
-    tz: ZONE,
-    fileOf: () => c.file ?? null,
-    readingGuide: () => c.guide?.(store) ?? null,
-    // The data's writer, as the server gives it (`AgentHost.service`).
-    services: (name, { run }) =>
-      name === "data" ? { store, figures: () => null, meta: { actor: "agent", run } } : null,
-    onDecide: ({ run, step, request, origin, decision }) => {
-      if (c.stopAt && step === c.stopAt) agent.stop(run);
-      decided.push({
-        step,
-        tool: request.tool?.name ?? null,
-        args: request.args,
-        control: request.control,
-        rows: request.rows ?? null,
-        ...(request.dry ? { dry: true } : {}),
-        origin,
-        decision,
-      });
-    },
-    ...(onNew
-      ? {
-          turnEngine: turnEngineFor(store, { zone: ZONE, ...(c.boxless ? {} : { box: jsBox() }) }),
-          onTurnEngine: (_run: string, e: string, why: string | null) => took.push([e, why]),
-        }
-      : {}),
-  });
-  if (onNew)
-    (agent as unknown as { runSteps: () => never }).runSteps = () => {
-      throw new Error("a step of the turn ran on the old engine");
-    };
+  const started = (): Agent => {
+    const it = new Agent({
+      ...(c.limits ? { limits: c.limits } : {}),
+      store,
+      registry: serverRegistry(),
+      planner: fakePlanner([c.plan]),
+      reader,
+      ...(c.unsure
+        ? {
+            decider: new ScriptedProvider("decisor", (req) => {
+              const { questions } = req.input as {
+                questions: Record<string, { criteria: Record<string, string> }>;
+              };
+              return Object.fromEntries(
+                Object.entries(questions).map(([k, q]) => [
+                  k,
+                  { choice: Object.keys(q.criteria)[0], confidence: 0.4 },
+                ]),
+              );
+            }),
+          }
+        : {}),
+      // A fixed instant: a reader is told the day, and what it is told is counted in the audit.
+      now: () => NOW,
+      tz: ZONE,
+      fileOf: () => c.file ?? null,
+      readingGuide: () => c.guide?.(store) ?? null,
+      // The data's writer, as the server gives it (`AgentHost.service`).
+      services: (name, { run }) =>
+        name === "data" ? { store, figures: () => null, meta: { actor: "agent", run } } : null,
+      onDecide: ({ run, step, request, origin, decision }) => {
+        if (c.stopAt && step === c.stopAt) agent.stop(run);
+        decided.push({
+          step,
+          tool: request.tool?.name ?? null,
+          args: request.args,
+          control: request.control,
+          rows: request.rows ?? null,
+          ...(request.dry ? { dry: true } : {}),
+          origin,
+          decision,
+        });
+      },
+      ...(onNew
+        ? {
+            turnEngine: turnEngineFor(store, {
+              zone: ZONE,
+              ...(c.boxless ? {} : { box: jsBox() }),
+            }),
+            onTurnEngine: (_run: string, e: string, why: string | null) => took.push([e, why]),
+          }
+        : {}),
+    });
+    if (onNew)
+      (it as unknown as { runSteps: () => never }).runSteps = () => {
+        throw new Error("a step of the turn ran on the old engine");
+      };
+    return it;
+  };
+  let agent = started();
   const live = (e: LiveEvent) => events.push(e);
   let r = await agent.turn({
     text: c.text ?? "Hazlo",
@@ -218,6 +240,7 @@ export async function lived(store: UserStore, c: Case, onNew: boolean) {
       a(store);
       continue;
     }
+    if (restarts) agent = started();
     // The card, and what the turn had changed when it was shown.
     cards.push([r.pending, changed()]);
     const id = (r.pending as { id?: string } | null)?.id ?? "";

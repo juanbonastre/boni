@@ -2978,8 +2978,15 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "page-changed") return t("button.start.page-changed");
   if (code === "declined") return t("agent.error.declined");
   // A card that waited too long, or that a server started since no longer has: what it asked is asked again.
-  if (code === "nothing-pending" || code === "run-expired" || code === "confirmation-invalid")
+  if (
+    code === "nothing-pending" ||
+    code === "run-expired" ||
+    code === "confirmation-invalid" ||
+    code === "turn-answer-refused"
+  )
     return t("agent.error.cardGone");
+  // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
+  if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");
@@ -3026,6 +3033,8 @@ export function agentErrorText(t: T, code: string): string {
       why: said(t, "failure", refusalFailure(code.slice("automation-failed:".length)), "es-ES"),
     });
   if (code === "automation-cancelled") return t("agent.error.automation.cancelled");
+  // A question of a page's chat answered once it had been switched off or taken off its page (task 276).
+  if (code === "no-chat" || code === "chat-off") return t("agent.error.chatOff");
   if (code === "chat-is-automation") return t("agent.error.chatIsAutomation");
   if (
     code === "undo-after-writes" ||

@@ -3617,7 +3617,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   - **Errores**: no permitida (dice qué marcar), apagada, sin publicar, en marcha, eliminada o con un campo que no le vale, cada
     una con sus palabras y sin tarjeta; una que falla dice por qué, y lo que hizo hasta ahí se deshace desde el turno. Si el
     servidor se reinicia mientras corre, el turno deja de esperar y dice que no ha terminado (AU-190). Una tarjeta que ya no
-    espera (ya contestada, más de 5 minutos, o un reinicio) lo dice, no hace nada y pide mirar si llegó a hacerse.
+    espera (ya contestada, o pasados siete días) lo dice, no hace nada y pide mirar si llegó a hacerse; con más de 5 minutos
+    su «Sí» no hace nada y sale otra vez para revisarla, también tras un reinicio (tarea 276, A-61).
   - **Sin conexión**: si se corta al decir «Sí», el mismo «Sí» repetido no la ejecuta otra vez: contesta cómo fue la primera, y un «No»
     después de ese «Sí» también (tarea 265).
   - **Conflicto**: si cambia entre la tarjeta y el «Sí», se vuelve a comprobar; contestada o cancelada en «Ejecuciones» o en otro
@@ -3703,7 +3704,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   palabras del dueño, literales, la respuesta de un lector o la de otra pregunta. El motor la hace con su «Preguntar» y
   espera dentro del turno; la tarjeta del chat es la de antes, pintada por el agente desde la pregunta en la que
   espera el motor (sus palabras y opciones con sus etiquetas, y lo que decidió que pregunte, `AskRecord.control`,
-  que marca lo de fuera como antes). Espera lo que esperaba (media hora desde el turno, en memoria), toma solo una
+  que marca lo de fuera como antes). Espera siete días, también tras un reinicio (tarea 276, A-61; antes, media hora en memoria), toma solo una
   respuesta de su tipo, «Otra…» la acaba como antes, y la respuesta sigue la ejecución del motor (`resume`, por el
   mismo puerto: `TurnOnNew.resume`). Un número y una fecha llevan la etiqueta de la mano que los escribe, como un
   texto (era la de la automatización: lo escrito es de su mano, como dice AU-125); «Sí o no» lleva la del turno
@@ -3731,7 +3732,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   la misma caducidad, y cuenta para P5 como antes), y su «Sí», en un dispositivo personal, sigue la ejecución del motor
   (`resume`, sin respuesta), donde el paso corre otra vez y su puerta deja pasar ese cambio, una vez, si sus valores y
   sus filas siguen iguales (`GateUnit.granted`), y cuenta para P11 como la escritura que es. «No» acaba el turno, un
-  «Sí» fuera de un dispositivo personal deja la tarjeta esperando y uno caducado no vale, como antes. Un paso que
+  «Sí» fuera de un dispositivo personal deja la tarjeta esperando y uno caducado no hace nada: sale otra tarjeta (tarea 276). Un paso que
   confirmaría dos cambios a la vez no espera por los dos: falla (`policy.waits`). El id de una fila que encontró un
   paso lleva, en la tarjeta y en la propuesta, la etiqueta del almacén con la fila de la que es, como antes (era la del
   modelo: la tarjeta habría dicho «del modelo» donde decía «propio · código»); uno que escribió el modelo, la suya. Ejemplo: «Borra el pedido Uno» enseña
@@ -5684,9 +5685,10 @@ Flow» (1977).
     con su Deshacer.
   - Cuando falla, **Errores**: un error de un paso para el turno con su código de antes, y el de una acción deshace lo
     que el turno escribió, como antes; si el motor rechaza este documento, no corrió nada y el turno se para
-    (`engine-invalid`, AU-264); si el servidor se reinicia con el turno a medias o esperando, el turno se pierde, como antes.
+    (`engine-invalid`, AU-264); si el servidor se reinicia con el turno a medias, el turno se pierde, como antes; esperando una
+    pregunta o una tarjeta, sigue al contestarla (tarea 276, A-61).
   - Cuando falla, **Conflicto**: una fila que cambió mientras esperaba su tarjeta no se escribe con el «Sí» de antes:
-    se pregunta otra vez (`stillCurrent`).
+    el turno acaba y dice que no lo ha hecho (`card-stale`, tarea 276).
   - Cuando falla, **Vacío**: una lista sin elementos no corre su paso, que da una lista vacía, y el turno sigue.
   - Cuando falla, **Móvil**: no aplica; las tarjetas y las respuestas son las que ya había.
   - Una fila, o lo que dio un lector, citada por su sitio fuera de una condición (`$q[0].id`, `$s.tasks[0]`), un campo de la
