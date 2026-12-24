@@ -543,6 +543,78 @@ test("AU-134 · AU-203 · an automation that asks first and opens a page at the 
   await expect(page.locator(".doc")).toContainText("Lo del mes");
 });
 
+/** One that waits as `waits` says before it opens the page: for an hour, or for one it calls. */
+const later = (before: ReturnType<typeof step>, waits: string, until: number) =>
+  auto(
+    GO,
+    "Ir al detalle",
+    [],
+    [before, step("s_abrir", "Abrir página", "pageOpen", { page: "p_detalle" })],
+    {
+      run: {
+        gives: {
+          state: "waiting",
+          until,
+          line: { writes: [], asked: [], outside: false, waits },
+          steps: { [before.id]: { state: "waiting", in: { main: 1 }, out: {}, ms: 5 } },
+          goesOn: { state: "done", until: null, steps: going.run.gives.steps },
+        },
+      },
+    },
+  );
+test("AU-134 · AU-119 · one that waits for its hour and opens a page at the end opens it when it goes on (task 261)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const wait = step("s_esperar", "Esperar", "wait", { how: "for", amount: 1, unit: "minutes" });
+  await open(page, {
+    pages: [spending(button), detail],
+    automations: [total(), later(wait, "time", Date.now() + 6_000)],
+  });
+  await page.getByRole("button", { name: "Ver detalle" }).click();
+  await expect(page.locator(".toast")).toContainText("Ver detalle: ");
+  await expect(page.locator(".doc")).not.toContainText("Lo del mes");
+  await expect(page.locator(".doc")).toContainText("Lo del mes", { timeout: 12_000 });
+});
+test("AU-134 · AU-112 · one that waits for another automation offers its page once he answers what that one asked (task 261)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const call = step("s_llamar", "Llamar", "call", { automation: CALC });
+  const { run, ...asker } = asking();
+  const other = {
+    ...asker,
+    id: CALC,
+    name: "Preguntar antes",
+    runs: [
+      {
+        id: "r_01jpagina0001.1",
+        at: Date.now(),
+        startedBy: "automation",
+        ...run.gives,
+        goesOn: { state: "done", asks: [], until: null },
+      },
+    ],
+  };
+  const caller = later(call, "automation", Date.now() + 3_600_000);
+  await open(page, {
+    pages: [spending(button), detail],
+    automations: [total(), caller, other],
+  });
+  await page.getByRole("button", { name: "Ver detalle" }).click();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Esperando a otra automatización");
+  await page.locator(".sidebar").getByText("Automatizaciones", { exact: true }).click();
+  await page.getByText("Preguntar antes", { exact: true }).first().click();
+  await page.getByRole("tab", { name: "Ejecuciones" }).click();
+  const asks = page.locator(".auto-run-asks");
+  await asks.getByRole("button", { name: "Sí", exact: true }).click();
+  await asks.getByRole("button", { name: "Enviar" }).click();
+  await expect(toast).toContainText("Página preparada: «Detalle»");
+  await toast.getByRole("button", { name: "Abrir" }).click();
+  await expect(page.locator(".doc")).toContainText("Lo del mes");
+});
+
 test("AU-134 · AU-203 · answered in the Bandeja, over the page he started it from, it opens in front of him (task 258)", async ({
   page,
 }) => {

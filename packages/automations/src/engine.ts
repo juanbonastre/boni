@@ -166,6 +166,7 @@ import {
 } from "./expression.ts";
 import { type StepFailure, StepFault } from "./failures.ts";
 import {
+  type Arrow,
   type Automation,
   isExpr,
   limitsOf,
@@ -1003,6 +1004,8 @@ class Run {
   inGroups = 0;
   /** How many «Por tandas» it is in, one with a single group too: nothing waits there, however many rows came (AU-119). */
   private inBatch = 0;
+  /** The «Por tandas» with more than one group it is in, outermost first: its steps, and whether its first group runs. */
+  private readonly batches: { mine: ReadonlySet<string>; first: boolean }[] = [];
   /** Which group it is in, for chance: a «Código» in each one draws its own (`seedOf`). */
   private group = "";
   readonly given = new Set<string>();
@@ -1329,7 +1332,10 @@ class Run {
     const outer = this.group;
     this.inBatch++;
     this.inGroups++;
+    const batch = { mine, first: true };
+    this.batches.push(batch);
     for (let at = 0; at < rows.length && !this.error; at += size) {
+      batch.first = at === 0;
       this.group = `${outer}#${at / size}`;
       this.records[id] = { ...whole, out: { ...whole.out, [OUT.main]: rows.slice(at, at + size) } };
       await this.walk(inside);
@@ -1339,6 +1345,7 @@ class Run {
         together[x] = had ? joinedRecords(had, now) : now;
       }
     }
+    this.batches.pop();
     this.inGroups--;
     this.inBatch--;
     this.group = outer;
@@ -1362,6 +1369,18 @@ class Run {
       }
       this.told(x, "ended");
     }
+  }
+
+  /**
+   * Whether an arrow has brought already all it brings. An input that takes the rows of a group takes the ones another
+   * arrow brings it from outside with the first group only, or each of them would go through once per group (AU-119). An
+   * input that takes only from outside has its rows in every group: «Combinar» needs them.
+   */
+  private brought(arrows: readonly Arrow[], a: Arrow): boolean {
+    return this.batches.some(
+      (b) =>
+        !b.first && !b.mine.has(a.from.step) && arrows.some((other) => b.mine.has(other.from.step)),
+    );
   }
 
   /** The size of a «Por tandas» that was pinned, or 0 when it gives none. */
@@ -1400,6 +1419,9 @@ class Run {
         if (typeof civil !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(civil))
           throw bad(WAIT_PARAMS.day);
         until = dates.at(civil, at, clock.zone);
+        // A day that does not exist (February the 30th) is not the one some days later.
+        if (dates.day(dates.at(civil, "12:00", clock.zone), clock.zone) !== civil)
+          throw bad(WAIT_PARAMS.day);
       }
     } else {
       const amount = value(WAIT_PARAMS.amount);
@@ -1504,6 +1526,14 @@ class Run {
     if (!pending) await this.room();
     record.called.pending = { run: answer.run, unit, until: answer.until };
     return undefined;
+  }
+
+  /** Whether «Reintentos» makes a call that failed again: not one he cancelled, nor one that left something done. */
+  private callsAgain(e: unknown): boolean {
+    if (!(e instanceof StepFault) || !e.failure.code.startsWith("call.")) return true;
+    if (e.failure.code !== "call.failed") return false;
+    const run = e.failure.detail?.run;
+    return typeof run !== "string" || !this.deps.calls?.did?.(run);
   }
 
   /**
@@ -1878,7 +1908,9 @@ class Run {
     const ends = step.type === BRANCH_END_TYPE;
     for (const name of inputsOf(step)) {
       inputs[name] = [];
-      for (const a of arrowsInto(this.input.automation, this.order, step.id, name)) {
+      const arrows = arrowsInto(this.input.automation, this.order, step.id, name);
+      for (const a of arrows) {
+        if (this.brought(arrows, a)) continue;
         const from = this.records[a.from.step];
         const rows = from?.out[a.from.output] ?? [];
         inputs[name].push(...rows);
@@ -2365,6 +2397,8 @@ class Run {
           lastError = e;
           // What its JavaScript gave for this row is decided once for the step: trying it again gives the same.
           if (evaluated?.decided.has(e as object) || decided.has(e as object)) break;
+          // Called again, one that had saved or told something before it failed would do it twice (AU-112).
+          if (step.type === CALL_TYPE && !this.callsAgain(e)) break;
         }
       }
       give(lastError, row, index, units, path);

@@ -58,6 +58,8 @@ export interface CallStart {
   label: Label;
   fields: Record<string, FieldLabel>;
   path: Label | null;
+  /** Its chain began with a message of a page's chat: everything it writes asks, as there (A-46). */
+  chat?: true;
 }
 /** What a run of «Falla una automatización» keeps of the one that failed (`{ failed }`). */
 export interface FailedStart {
@@ -239,6 +241,25 @@ export function calledNow(
     if (!f || !fieldFits(f.type, value) || noRow) throw callFault("call.fields", { field: key });
   }
   return { version, trigger: trigger.id };
+}
+
+/**
+ * Whether a run that failed, or one it called, left something done: saved or proposed, a notice sent or a question
+ * asked. «Reintentos» of the step that called it does not make that call again (AU-112).
+ */
+export function didSomething(store: UserStore, run: string): boolean {
+  const whole = [run, ...store.journal.automationRunsInside(run).map((r) => r.id)];
+  return (
+    store.runUndoable(whole) ||
+    whole.some(
+      (id) =>
+        !!store.journal.automationRun(id)?.proposal ||
+        store.journal.automationRunSteps(id).some((s) => {
+          const r = JSON.parse(s.record) as Partial<StepRecord>;
+          return !!r.ask || !!r.notices?.notices.length;
+        }),
+    )
+  );
 }
 
 /** A caller looks at a call that waits this long after what it waits for, so that one goes on first. */

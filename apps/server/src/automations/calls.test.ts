@@ -4,21 +4,26 @@
  * part is in packages/automations/src/calls.test.ts.
  */
 import { join } from "node:path";
-import { label } from "@boni/entities";
+import { BONI_TRIGGERS } from "@boni/automations";
+import { label, labeled } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { typeId } from "../seed.test-util.ts";
+import { wireBoni } from "./boni.ts";
 import { callables, calledShape } from "./calls.ts";
 import { pagesAndAutomations } from "./pages.ts";
 import { publishView, setEnabled } from "./publish.ts";
 import {
+  answering,
+  CODE,
   CREATE,
   cite,
   folder,
   HOUR,
+  held,
   MINUTE,
   made,
   NOW,
@@ -28,6 +33,7 @@ import {
   PEDIDO,
   ran,
   SCHEDULE,
+  SHARED,
   type StepSpec,
   scheduler,
   seeded,
@@ -39,6 +45,7 @@ import {
   interruptRuns,
   missRun,
   retryRun,
+  runChat,
   runsOf,
   runView,
   settled,
@@ -367,6 +374,137 @@ describe("one automation calls another (AU-112)", () => {
     expect(labels[1]).toEqual(labels[0]);
   });
 
+  it("AU-112 A-46 · called from a page's chat it writes nothing alone, nor does one that it calls or after a wait: all is his to accept", async () => {
+    wireBoni({ reaches: () => true } as unknown as Parameters<typeof wireBoni>[0]);
+    try {
+      const s = store();
+      const c = called(s, CREATE("la tercera"));
+      const b = called(s, CALL(c.id), WAIT(5), CREATE("sin su sí"));
+      const chat: StepSpec = [
+        "Mensaje",
+        BONI_TRIGGERS.chat,
+        { page: "p_ejemplo", welcome: "Hola", buttons: [] },
+      ];
+      const a = made(s, [chat, CALL(b.id)]);
+      ok(a.publish());
+      const before = notes(s);
+      const said = label("ambient", "personal", [{ kind: "user-edit", id: "chat:p" }]);
+      const message = { text: labeled("hola", said), page: "p_ejemplo" };
+      await runChat(s, a.id, message as Parameters<typeof runChat>[2], SHARED);
+      await settled(s);
+      expect(states(s, b.id)).toEqual(["waiting"]);
+      vi.setSystemTime(NOW + HOUR);
+      await scheduler(s).at(NOW + HOUR);
+      expect(states(s, b.id)).toEqual(["done"]);
+      expect(notes(s)).toEqual(before);
+      for (const id of [b.id, c.id])
+        expect(ok(runsOf(s, id, {})).runs[0]?.proposal, id).toEqual(expect.any(String));
+      // Called by one he starts himself, it writes by its own «Sí» as always.
+      const byHand = made(s, [BEGIN, CALL(c.id)]);
+      ok(byHand.publish());
+      await ran(s, byHand.id, byHand.step("Empieza"));
+      expect(notes(s)).toContain("la tercera");
+    } finally {
+      wireBoni(null);
+    }
+  });
+
+  it("AU-112 · while one it called goes on, its caller is neither undone nor run again: what is saved next would stay", async () => {
+    const s = store();
+    const h = held(answering([{ x: 1 }]));
+    const b = called(s, WAIT(5), CREATE("antes"), CODE("ask"), CREATE("después", "yes", "Tras"));
+    const a = made(s, [BEGIN, CALL(b.id)]);
+    ok(a.publish());
+    const before = notes(s).sort();
+    const start = { trigger: a.step("Empieza"), fields: {} };
+    const { run } = ok(await startRun(s, a.id, start, OWNER, { box: h.box }));
+    await settled(s);
+    vi.setSystemTime(NOW + HOUR);
+    const clock = scheduler(s, undefined, h.box);
+    clock.now(NOW + HOUR);
+    clock.sched.tick();
+    await h.arrived;
+    expect(states(s, a.id)).toEqual(["waiting"]);
+    const running = { refused: "running", run: `${run.id}.1` };
+    expect(undoAutomationRun(s, a.id, run.id, OWNER)).toEqual(running);
+    expect(await retryRun(s, a.id, run.id, { undo: true }, OWNER)).toEqual(running);
+    h.open();
+    await settled(s);
+    expect(states(s, a.id)).toEqual(["done"]);
+    ok(undoAutomationRun(s, a.id, run.id, OWNER));
+    expect(notes(s).sort()).toEqual(before);
+  });
+
+  it("AU-112 AU-28 · «Reintentos» of a call makes it again only when the one that failed left nothing done, and never one he cancelled", async () => {
+    const s = store();
+    const retrying = (id: string) => {
+      const [name, type, params] = CALL(id);
+      const settings = { retry: { times: 2, waitMs: 0 } };
+      const a = made(s, [BEGIN, [name, type, params, { settings }]]);
+      ok(a.publish());
+      return a;
+    };
+    const saves = called(s, CREATE("una vez"), FAIL);
+    const one = retrying(saves.id);
+    expect((await ran(s, one.id, one.step("Empieza"))).state).toBe("failed");
+    expect(notes(s).filter((x) => x === "una vez")).toHaveLength(1);
+    const proposes = made(s, [OPEN, CREATE("propuesta", "ask"), FAIL], {
+      arrows: [
+        ["Inicio", "Crear"],
+        ["Inicio", "Falla"],
+      ],
+    });
+    ok(proposes.publish());
+    const two = retrying(proposes.id);
+    await ran(s, two.id, two.step("Empieza"));
+    expect(states(s, proposes.id)).toEqual(["failed"]);
+    // Asked and answered, then failed: he is not asked again.
+    const told = called(s, ASK, FAIL);
+    const five = retrying(told.id);
+    const t = await ran(s, five.id, five.step("Empieza"));
+    ok(answerRun(s, told.id, `${t.id}.1`, told.step("Pregunta"), 0, { yes: true }, OWNER));
+    await settled(s);
+    expect(states(s, told.id)).toEqual(["failed"]);
+    expect(states(s, five.id)).toEqual(["failed"]);
+    const nothing = called(s, FAIL);
+    const three = retrying(nothing.id);
+    await ran(s, three.id, three.step("Empieza"));
+    expect(states(s, nothing.id)).toEqual(["failed", "failed", "failed"]);
+    const asks = called(s, ASK);
+    const four = retrying(asks.id);
+    const r = await ran(s, four.id, four.step("Empieza"));
+    ok(undoAutomationRun(s, asks.id, `${r.id}.1`, OWNER));
+    await settled(s);
+    expect(states(s, asks.id)).toEqual(["cancelled"]);
+    expect(states(s, four.id)).toEqual(["failed"]);
+  });
+
+  it("AU-112 · one cancelled while its caller still runs its other steps does not leave it waiting for the rest of the month", async () => {
+    const s = store();
+    const h = held(answering([{ x: 1 }]));
+    const b = called(s, ASK);
+    const arrows: [string, string][] = [
+      ["Empieza", "Llamar"],
+      ["Empieza", "Código"],
+    ];
+    const both = () => made(s, [BEGIN, CALL(b.id), CODE("ask")], { arrows });
+    // Of two steps ready at once the one whose id sorts first goes first: here, the call.
+    let a = both();
+    while (a.step("Llamar") > a.step("Código")) a = both();
+    ok(a.publish());
+    const start = { trigger: a.step("Empieza"), fields: {} };
+    const { run } = ok(await startRun(s, a.id, start, OWNER, { box: h.box }));
+    await h.arrived;
+    expect(states(s, b.id)).toEqual(["waiting"]);
+    ok(setEnabled(s, b.id, false, OWNER));
+    h.open();
+    await settled(s);
+    expect(ok(runView(s, a.id, run.id)).run).toMatchObject({
+      state: "failed",
+      error: { failure: { code: "call.cancelled" } },
+    });
+  });
+
   it("AU-112 · «Probar» tries the other one inside, saving nothing and keeping no run of it; one that would ask cannot be tried", async () => {
     const s = store();
     const b = called(s);
@@ -513,6 +651,37 @@ describe("«Esperar» (AU-119)", () => {
         .sort(),
     ).toEqual(["antes", "después"]);
     again.close();
+  });
+
+  it("AU-119 AU-100 · run again while it waits, the first is cancelled: what is left is done once", async () => {
+    const s = store();
+    const a = made(s, [BEGIN, WAIT(60), CREATE("tras la espera")]);
+    ok(a.publish());
+    for (const undo of [true, false]) {
+      const r = await ran(s, a.id, a.step("Empieza"));
+      ok(await retryRun(s, a.id, r.id, { undo }, OWNER));
+      await settled(s);
+      expect(states(s, a.id).slice(0, 2), `undo: ${undo}`).toEqual(["waiting", "cancelled"]);
+      ok(undoAutomationRun(s, a.id, runs(s, a.id)[0]?.id as string, OWNER));
+    }
+  });
+
+  it("AU-112 AU-100 · one called that waits is not run again apart from the one that waits for it, which goes on", async () => {
+    const s = store();
+    const b = called(s, WAIT(60), CREATE("una vez"), BACK);
+    const a = made(s, [BEGIN, CALL(b.id), CREATE("al final", "yes", "Final")]);
+    ok(a.publish());
+    const r = await ran(s, a.id, a.step("Empieza"));
+    const refused = { refused: "running", run: r.id };
+    expect(await retryRun(s, b.id, `${r.id}.1`, {}, OWNER)).toEqual(refused);
+    vi.setSystemTime(NOW + HOUR);
+    await scheduler(s).at(NOW + HOUR);
+    expect(states(s, a.id)).toEqual(["done"]);
+    expect(
+      notes(s)
+        .filter((x) => x === "una vez" || x === "al final")
+        .sort(),
+    ).toEqual(["al final", "una vez"]);
   });
 
   it("AU-119 AU-112 · a call whose other one waits an hour ends with it, also when the server stopped between the two", async () => {

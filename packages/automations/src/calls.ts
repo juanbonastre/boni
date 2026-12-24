@@ -159,6 +159,8 @@ export interface CallPort {
   call(call: Call): Promise<CallAnswer>;
   /** How a call that waited stands now. */
   answer(run: string): Promise<CallAnswer>;
+  /** Whether a call that failed had saved, proposed, told or asked something: it is not made again by itself. */
+  did?(run: string): boolean;
 }
 
 /** The rows that reached the «Devolver» steps of a run that ended, in the order they ran; null when it has none. */
