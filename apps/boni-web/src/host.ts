@@ -216,6 +216,8 @@ export interface Host {
   phone: PhoneHost | null;
   /** The page's own server is the only one it can reach (a browser): its address is not asked for. */
   ownServer?: boolean;
+  /** Boni Calendar's page on the same server (a browser; problem 425): the installed apps have their own icon. */
+  calendarPage?: string;
   /** The host holds a live connection to the server (desktop, Android): without it, "offline" means nothing. */
   live: boolean;
   /**
@@ -761,6 +763,8 @@ export function browserHost(): Host {
     desktop: null,
     phone: null,
     ownServer: true,
+    // Beside Boni's own (`/boni/`; apps/server/src/http.ts). The peek is inside Boni Calendar already.
+    ...(embed ? {} : { calendarPage: "/calendar/" }),
     live: false,
     ...(embed
       ? {

@@ -24,6 +24,8 @@ export function screenName(s: State, phone: boolean): string {
       return t("audit.title");
     case "allPages":
       return t("nav.notes");
+    case "today":
+      return t("home.today");
     case "chart":
       return s.chartSpecs.find((c) => c.id === view.id)?.title ?? "";
     case "collection":

@@ -7076,6 +7076,93 @@ textarea.db-input {
   font-size: 32px;
   font-weight: 700;
 }
+/* «Hoy» on the computer (TodayView.tsx): the hour, the box of a task, the title and its collection, a line each. */
+.today-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.today-head a.btn {
+  flex: none;
+  color: var(--text);
+}
+/* The way to Boni Calendar's page (a link that looks as the button or the line it stands as). */
+:is(.today-head a.btn, a.m-off-home) {
+  text-decoration: none;
+}
+.today-day {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+.today-day::first-letter {
+  text-transform: uppercase;
+}
+.today-none {
+  margin: 0;
+  color: var(--muted);
+}
+.today-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.today-item {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line);
+}
+.today-time {
+  flex: none;
+  width: 84px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.today-box {
+  flex: none;
+  width: 26px;
+  display: flex;
+}
+.today-box .blk-check {
+  margin: 0;
+}
+.today-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  text-align: left;
+}
+.today-main:hover {
+  background: var(--hover);
+}
+.today-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-title.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.today-of {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cols-help {
   margin: 0 0 18px;
   color: var(--muted);

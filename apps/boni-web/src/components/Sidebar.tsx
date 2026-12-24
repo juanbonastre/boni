@@ -1,4 +1,5 @@
 import {
+  CalendarCheck,
   ChevronRight,
   Copy,
   Database,
@@ -41,6 +42,7 @@ import {
   showChat,
   showFlows,
   showMap,
+  showToday,
   toggleFold,
   useStore,
 } from "../store.ts";
@@ -105,6 +107,14 @@ export function Sidebar({ over = false, width }: { over?: boolean; width: number
           <Search size={15} strokeWidth={1.8} />
           <span className="nav-name">{t("nav.search")}</span>
           <span className="nav-key">Ctrl K</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-row${view.kind === "today" ? " active" : ""}`}
+          onClick={showToday}
+        >
+          <CalendarCheck size={15} strokeWidth={1.8} />
+          <span className="nav-name">{t("home.today")}</span>
         </button>
         <button
           type="button"

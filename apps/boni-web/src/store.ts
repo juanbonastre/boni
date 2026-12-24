@@ -299,9 +299,11 @@ export type View =
   | { kind: "page"; id: string }
   /** A row of a collection opened as a page (its properties and its text), as Notion's. */
   /** What it was opened from inside of, to go back there (none: the sidebar, a search, a link: back to its collection). */
-  | { kind: "row"; type: string; id: string; from?: "collection" | "allPages" | "page" }
+  | { kind: "row"; type: string; id: string; from?: "collection" | "allPages" | "page" | "today" }
   /** «Todas las páginas» (decided 2026-10-28): the whole tree, to manage (filter, protection, the eye, move). */
   | { kind: "allPages" }
+  /** «Hoy» on the computer (task 236): what the calendars hold today, as Inicio says it on the phone. */
+  | { kind: "today" }
   /**
    * «Flujos» (docs/sistema.md §4.4, F8): Boni's collection of flows with its views («Tabla», «Mapa»); `flow`: one flow
    * on a page of its own, in its editor; `automation`: an automation of the new format in its editor (F14b,
@@ -3257,7 +3259,8 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   const focus = dom ? focusRef() : null;
   const panel = panelRef(s.panel, s.page?.id ?? null);
   return {
-    open: { kind: v.kind, id, ...(view ? { view } : {}) },
+    // «Hoy» is Inicio's list: said as Inicio, which every server knows (0.8.133 refuses a kind it does not).
+    open: { kind: v.kind === "today" ? "home" : v.kind, id, ...(view ? { view } : {}) },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
       s.inboxOpen || v.kind === "inbox"
@@ -6133,6 +6136,8 @@ export const showAllPages = () => {
   void loadDataTypes();
   void loadTree();
 };
+/** «Hoy»: it asks for its list by itself (TodayView.tsx). */
+export const showToday = () => set({ view: { kind: "today" }, panel: null });
 /** «Flujos»: its views, as last left on this device. */
 export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
 /** One flow on a page of its own, in its editor. */
@@ -7632,6 +7637,7 @@ function leaveRow(v: Extract<View, { kind: "row" }>) {
   const page = get().page;
   if (v.from === "page" && page) void openPage(page.id);
   else if (v.from === "allPages") showAllPages();
+  else if (v.from === "today") showToday();
   else if (v.type) openCollection(v.type);
   else showStart();
 }
@@ -7718,6 +7724,12 @@ export async function openMention(title: string): Promise<MentionFound> {
 export const openTitled = (r: Titled, inside = false) =>
   r.type === "page" ? openPage(r.id) : openRecord(r.type, r.id, inside);
 
+/** The screens a row's way back returns to, when it is opened from inside one. */
+const openedIn = (kind: View["kind"]) =>
+  kind === "collection" || kind === "allPages" || kind === "page" || kind === "today"
+    ? kind
+    : undefined;
+
 /** A row opened from a table or a list of the screen that is on (problem 104). */
 export const openRowHere = (type: string, id: string, known?: DataRow) =>
   openRow(type, id, known, true);
@@ -7758,12 +7770,7 @@ export async function openRow(
   const kind = now.kind;
   // From a link, where the owner was when it came (the note was loading in its place).
   // Of the one on the screen (a link's, one come back to), where it was opened from.
-  const from =
-    now.kind === "row" && now.id === id
-      ? now.from
-      : inside && (kind === "collection" || kind === "allPages" || kind === "page")
-        ? kind
-        : undefined;
+  const from = now.kind === "row" && now.id === id ? now.from : inside ? openedIn(kind) : undefined;
   set({
     view: { kind: "row", type, id, ...(from ? { from } : {}) },
     row: null,
@@ -7827,7 +7834,7 @@ export function sideWhole(history = false): Partial<State> | null {
   if (!side) return null;
   void flushRowBody();
   const { kind } = view;
-  const from = kind === "collection" || kind === "allPages" || kind === "page" ? kind : undefined;
+  const from = openedIn(kind);
   const { type, id } = side;
   return {
     view: { kind: "row", type, id, ...(from ? { from } : {}) },
@@ -8983,6 +8990,32 @@ export function watchRows(type: string): () => void {
   };
 }
 
+/**
+ * «Hoy» is on the screen: any change of the account's data asks for its list again (`changed`), since a day's items are
+ * of many collections. What is asked every few seconds is the version alone, which reads nothing (A-15); a server from
+ * before says none. The answer is how to stop.
+ */
+export function watchDay(changed: () => unknown): () => void {
+  let at: number | null = null;
+  let asking = false;
+  let on = true;
+  const ask = async () => {
+    if (asking || document.visibilityState === "hidden" || !configured(get().settings)) return;
+    asking = true;
+    const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
+    asking = false;
+    if (!on || !got) return;
+    if (at !== null && at !== got.version) changed();
+    at = got.version;
+  };
+  void ask();
+  const timer = setInterval(ask, CHANGES_EVERY_MS);
+  return () => {
+    on = false;
+    clearInterval(timer);
+  };
+}
+
 /** A cell is being written in: nothing moves under it, what changed comes once it is left. */
 const typingInCell = () => document.activeElement?.matches(".db-input") ?? false;
 
@@ -9107,6 +9140,7 @@ async function catchUp() {
     if (v.kind === "page") await pageAgain(v);
     else if (v.kind === "row" && v.type) await rowAgain(v.type, v.id);
     else if (v.kind === "allPages") await loadRows(MY_DATA);
+    else if (v.kind === "today") await loadToday();
     else if (v.kind === "collection" && get().dataTypes?.every((d) => d.id !== v.type))
       showAllPages();
     const { side } = get();
@@ -9313,16 +9347,21 @@ async function sendUnsent() {
 /** The phone's list of conversations, opened and closed from its top bar (Back closes it too). */
 export const toggleChatList = (open = !get().chatList) => set({ chatList: open });
 
-/** Inicio's «Hoy»: what the calendars hold today in this device's timezone; offline it keeps what it had of the day. */
-export async function loadToday() {
-  if (!configured(get().settings)) return;
+/**
+ * «Hoy», Inicio's and the computer's: what the calendars hold today in this device's timezone; offline it keeps what it
+ * had of the day. Why it could not be read, or null.
+ */
+export async function loadToday(): Promise<NotLoaded | null> {
+  if (!configured(get().settings)) return null;
   const day = today();
   try {
     const items = await agent.today(deviceZone());
     // Asked before midnight and answered after: that list is yesterday's, and another is on its way.
     if (day === today()) set({ today: items, todayDay: day });
-  } catch {
+    return null;
+  } catch (e) {
     // Offline or a server that failed: the last list stays.
+    return failedOf(e);
   }
 }
 

@@ -1,6 +1,7 @@
 import { addDays } from "@boni/views";
 import { cmp, type Dec, dec, parseDec, share } from "./decimal.ts";
 import type { MovementDraft } from "./movement.ts";
+import type { MoneyLink } from "./storeMoney.ts";
 
 /**
  * "Apuntar gasto": the form the clients render, its validation and the movement draft, ported from the
@@ -59,7 +60,13 @@ const text = (id: string, label: string, extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-export function captureScreen(lastAccount: string | null) {
+/** Where a relation's records are asked for (`GET /api/v1/options/<source>`). */
+export const LINK_SOURCE = "link-";
+/** How a column's id starts: none of the form's own fields does. */
+const FIELD_ID = "f_";
+
+/** `links`: the movements' other relations, each a list to choose from, by the name the owner gave it. */
+export function captureScreen(lastAccount: string | null, links: readonly MoneyLink[] = []) {
   const shared = { field: "shared", equals: true };
   return {
     api_version: "1",
@@ -97,6 +104,12 @@ export function captureScreen(lastAccount: string | null) {
             visible_when: shared,
             help: "Vacio: se calcula (importe x (1 + invitados) / (personas + 1))",
           }),
+          ...links.map((l) => {
+            const list = { source: `${LINK_SOURCE}${l.id}`, searchable: true };
+            return l.many
+              ? multi(l.id, l.name, list)
+              : choice(l.id, l.name, { ...list, style: "dropdown" });
+          }),
           { ...base("date", "Fecha", true), type: "date", default: "today" },
         ],
         submit: { action: ACTION, label: "Guardar" },
@@ -104,9 +117,6 @@ export function captureScreen(lastAccount: string | null) {
     ],
   };
 }
-
-/** The ids of the form's fields (a shortcut may only fill those). */
-export const CAPTURE_FIELDS = new Set(captureScreen(null).components[0]?.fields.map((f) => f.id));
 
 /** Python's truthiness (bool(v)): "false" as text is true, 0 and empty lists are false. */
 export function pyTruthy(v: unknown): boolean {
@@ -145,6 +155,8 @@ export interface CaptureContext {
    * name a device offered before people were records (its title as a slug).
    */
   people: ReadonlyMap<string, string> | null;
+  /** The movements' other relations with the ids each may name; none, as null, when they could not be read. */
+  links?: readonly (MoneyLink & { ids: ReadonlySet<string> })[] | null;
   /** When the user saved, as civil date and "HH:MM" in the server's zone; null if the app did not say. */
   createdAt: { date: string; time: string } | null;
   today: string;
@@ -195,6 +207,18 @@ export function validateCapture(
   let d: string | null = rawDate === "today" ? c.today : isoDate(rawDate);
   if (d === null) errors.date = "Fecha no valida";
   if (d !== null && d > addDays(c.today, 1)) errors.date = "La fecha es futura";
+  const links: Record<string, string[]> = {};
+  for (const l of c.links ?? []) {
+    const named = dedupe(strList(values[l.id]));
+    if (!named.length) continue;
+    if (named.some((x) => !l.ids.has(x))) errors[l.id] = "Eso ya no está en la lista";
+    else links[l.id] = l.many ? named : named.slice(0, 1);
+  }
+  // One that waited on a device whose relation is gone since: said, never saved without it in silence.
+  if (c.links)
+    for (const [id, v] of Object.entries(values))
+      if (id.startsWith(FIELD_ID) && strList(v).length && !c.links.some((l) => l.id === id))
+        errors[id] = "Ese campo ya no está en el formulario";
   if (Object.keys(errors).length) return { draft: null, errors };
   d = d as string;
   const time = c.createdAt && c.createdAt.date === d ? c.createdAt.time : null;
@@ -210,7 +234,7 @@ export function validateCapture(
       time,
       people: dedupe(who.map(record)),
       invited: dedupe(invited.map(record)),
-      related: [],
+      links,
       myShare,
     },
     errors: {},

@@ -105,7 +105,8 @@ slate `#94a3b8`.
   in Boni. Its titles, squares and icons start on one line, 16 px in (task 224). The small month is one Tab stop: the
   arrows, `Home`, `End`, `PageUp` and `PageDown` go over its days.
 - Event detail header: (open note in Obsidian, only for events that have a note), more, expand, close. The detail is a popover anchored to the event; the expand button turns it into a right side panel. Fields in order:
-  title, date and times, repeat, calendar, type (Event / Task) and done (only when the calendar maps a task column),
+  title, date and times, repeat, calendar, the Event / Task selector (with no name beside it: a person's own event has a
+  «Tipo» of its own, task 236) and done (only when the calendar maps a task column),
   calendar properties, location, description (only when the calendar maps one, or an external event brings it),
   read-only id and timestamps. An event with hours has its last day beside the first one, muted while it is the same; it is
   chosen like an all-day event's, never before the start (task 218). A proposal of Boni's inbox has no id row and has «Abrir en
@@ -286,7 +287,11 @@ slate `#94a3b8`.
   is left; the collections without one, disabled, with «Sin fecha de Calendario: elígela en Boni», task 218) and one click makes the collection a calendar with its title, its day and the first free colour of the
   palette (its roles give the times, the end and the task box). «Quitar calendario» in a calendar's properties takes
   the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the sample has no
-  collections to offer). A definition can be **split by a field** (D-24; «Separar por» in its properties: the
+  collections to offer). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
+  offered under the calendars, one at a time, in a box with a `--line` border: ««Tareas» no está en el calendario» with
+  «Añadir», which does the same as the menu, and a cross, «Ahora no», that puts it away on this device; with no day
+  chosen it says to choose it in Boni and has no button. It is never added by itself, and one taken away with «Quitar
+  calendario» is not offered again (task 236). A definition can be **split by a field** (D-24; «Separar por» in its properties: the
   collection's lists and single relations, or «Ninguno»): the sidebar shows it as a folded row with its name and the
   field («Agenda · por área») and one calendar per value inside, indented, each with its colour and eye, plus «Sin
   área» while some record or proposal has no value. The folded row is the definition's, like a folder: its own gear opens the
@@ -588,6 +593,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     What is captured is said with its concept and amount («Guardado: Café, 1,60 €»), or «Sin conexión: se enviará al
     volver», with «Deshacer» on the computer too, which takes it back wherever it is by then: still on the device it is
     never sent. On the phone «Guardar como atajo» is beside it (task 223).
+    The form asks also for each relation the movements' collection has with another one (a «Proyecto», by the name its
+    column has), before the date and never required, but to a collection of files; its list brings the first 500 by
+    name, as the people's. An expense that waited without connection while its project or its column went is not saved
+    without it: it says so and stays in «sin enviar». A chart's «Proyecto o evento» filters by them (task 236).
   - **Large titles:** a place's screen starts with its title (32 px, 700) in its content; the top bar is slim (48 px)
     and only there when it has something to do: Back and «…» deeper in a place, the collection's name over a record,
     the conversations and a new one in Boni. The settings are the account's initial (a 40 px `--accent-soft` circle)
@@ -691,7 +700,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it could not be opened, with the table still there, or what is typed waits and goes later; a row deleted elsewhere says
   so, with «Restaurar» and «Descartar».
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
-  (decided 2026-10-28; docs/clases.md §2.7): Buscar, the conversation, «Mis datos» and «Automatizaciones» at the top,
+  (decided 2026-10-28; docs/clases.md §2.7): Buscar, «Hoy», the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two
   sections, each folded and unfolded by a click on its name (a chevron beside it on hover; kept on this device):
   «Recientes» (the last five pages, collections and notes opened here, newest first, a page just made too, each by its name of now, hidden while there are none) and
@@ -1349,6 +1358,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **By the keyboard** (task 219): a chart takes the focus with Tab, the arrows, Home and End go through its values as
   the pointer does, each heard with its name and its amount, and Enter opens its detail. In a detail, a point opens
   «Lo que cuenta» with its movements; on the phone the one «Volver», in the header, goes back a step at a time (task 223).
+- **«Hoy» on the computer** (task 236): Boni opens on the page it was left on, and «Hoy», under Buscar, is the day as
+  Inicio says it on the phone (`TodayView.tsx`, the same list and the same rows): the date over the title, all day
+  first, then by the hour, done last, a task with its box; a row opens its record, and Esc or its crumb comes back.
+  Empty says «Nada en tus calendarios para hoy.», only once it was read: a list that could not be
+  read says so, with «Reintentar». What changes elsewhere while it is on the screen shows by itself in seconds.
+- **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
+  Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
   in its header before the total: period (a menu of usual periods), filters (a box, saved when it closes), order and
   "only the N largest", kind, colour (the calendar palette) and "…" (edit, duplicate, on the desktop, delete).

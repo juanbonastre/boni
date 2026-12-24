@@ -152,7 +152,7 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
  *   GET  /api/external?id=X[&fresh=1] -> { text, at }: that external calendar, downloaded by the server
- *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count }], undated: [{ type, name, icon }] }
+ *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count, tasks }], undated: [{ type, name, icon, tasks }] }
  *        (collections with a day and no calendar, and those with a field for one that is not chosen as their day)
  *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
  *   POST /api/collections/remove { id } -> { type } (with BONI_WRITE): the calendar's definition gone, its records kept;
@@ -1797,8 +1797,10 @@ export function makeApp(opts: ServerOptions): App {
     pathname: string,
     listener: Listener,
   ): Promise<void> => {
-    // /boni/... is Boni's web app (tailnet only); everything else is the calendar's.
+    // /boni/... is Boni's web app (tailnet only); everything else is the calendar's, which also answers at /calendar/:
+    // on the tailnet's address the root is Boni's, so that is the calendar's own (task 236, problem 425).
     const boni = pathname === "/boni" || pathname.startsWith("/boni/");
+    const calendarPage = pathname === "/calendar" || pathname.startsWith("/calendar/");
     // The tailnet's address is Boni's (`boni.`, decided 2026-10-23): its root opens Boni, not the calendar's page
     // (which, logged out, shows invented data). The public entry (`calendar.`) keeps the calendar there.
     const home = pathname === "/" || pathname === "/index.html";
@@ -1806,18 +1808,16 @@ export function makeApp(opts: ServerOptions): App {
       res.writeHead(302, { ...SAFE, location: "/boni/" });
       return void res.end();
     }
-    if (boni && pathname === "/boni") {
-      res.writeHead(301, { ...SAFE, location: "/boni/" });
+    if (pathname === "/boni" || pathname === "/calendar") {
+      res.writeHead(301, { ...SAFE, location: `${pathname}/` });
       return void res.end();
     }
     const root = boni ? (listener === "tailnet" ? boniRoot : null) : webRoot;
     if (!root) return send(res, 404, { error: "not-found" });
     let rel: string;
     try {
-      rel = normalize(decodeURIComponent(boni ? pathname.slice("/boni".length) : pathname)).replace(
-        /^([/\\])+/,
-        "",
-      );
+      const own = boni ? "/boni" : calendarPage ? "/calendar" : "";
+      rel = normalize(decodeURIComponent(pathname.slice(own.length))).replace(/^([/\\])+/, "");
     } catch {
       return send(res, 404, { error: "not-found" });
     }
