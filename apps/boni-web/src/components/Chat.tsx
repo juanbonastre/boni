@@ -1346,6 +1346,12 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           <p className="turn-stopped">{t("chat.runWaits")}</p>
         )}
         {r && <Notices t={t} result={r} />}
+        {/* Done with nothing to say, as an automation that answers nothing (AU-142): never an empty turn. */}
+        {!live &&
+          r?.status === "done" &&
+          !r.replies.length &&
+          !r.notices.length &&
+          !r.proposals.length && <p className="turn-stopped">{t("chat.doneSilent")}</p>}
         {r?.status === "stopped" &&
           r.error &&
           // Answered in his words (§3.4): the question stays as text, and his words are the turn below.
@@ -2608,6 +2614,8 @@ function AskedOf({ asks }: { asks: RunAsks }) {
 export function CallRows({ view }: { view: ConfirmView }) {
   const t = useStore((s) => s.t);
   const fmt = useDayFormat();
+  // «Ejecutar automatización» (AU-142): which one, by its name alone, never «Elemento» and its id.
+  const whichOne = (r: { arg: string }) => view.tool === "automations.run" && r.arg === "id";
   return (
     <dl className="confirm-rows">
       {view.rows.map((r, i) => (
@@ -2616,16 +2624,21 @@ export function CallRows({ view }: { view: ConfirmView }) {
         <div key={`${r.arg}:${i}`} className="confirm-row">
           <dt>
             {r.name ??
+              (whichOne(r) ? t("argname.automation") : null) ??
               functionRowName(t, r.arg) ??
               (r.role === "definition" ? knownArg(t, r.arg) : null) ??
               rowName(t, r)}
           </dt>
           <dd>
             <div className={`confirm-value${r.integrity === "external" ? " ext" : ""}`}>
-              {r.detail ? (
+              {r.empty ? (
+                <span className="muted">{t("confirm.empty")}</span>
+              ) : r.detail ? (
                 <>
                   {reveal(r.detail)}
-                  {r.role !== "type" && <span className="muted small"> {reveal(r.value)}</span>}
+                  {r.role !== "type" && !whichOne(r) && (
+                    <span className="muted small"> {reveal(r.value)}</span>
+                  )}
                 </>
               ) : r.asks ? (
                 <AskedOf asks={r.asks} />
@@ -2641,7 +2654,11 @@ export function CallRows({ view }: { view: ConfirmView }) {
               )}
               {r.word && <span className="small"> · {t(`inbox.state.${r.word}`)}</span>}
             </div>
-            <div className="confirm-prov muted small">{provenance(t, r.integrity, r.sources)}</div>
+            {!r.empty && (
+              <div className="confirm-prov muted small">
+                {provenance(t, r.integrity, r.sources)}
+              </div>
+            )}
             <Marks marks={r.marks} />
           </dd>
         </div>

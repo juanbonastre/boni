@@ -64,6 +64,7 @@ export const nobody = (): Partial<State> => ({
   fileUse: null,
   fileChoice: null,
   dataTypes: null,
+  functions: null,
   dataUsage: null,
   tree: null,
   recent: [],

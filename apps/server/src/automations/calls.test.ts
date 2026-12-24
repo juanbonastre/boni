@@ -452,6 +452,7 @@ describe("one automation calls another (AU-112)", () => {
       arrows: [
         ["Inicio", "Crear"],
         ["Inicio", "Falla"],
+        ["Crear", "Falla"],
       ],
     });
     ok(proposes.publish());

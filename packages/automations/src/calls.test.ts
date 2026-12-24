@@ -694,10 +694,3 @@ it("AU-112 · something that may leave a run waiting is known from its document 
   expect(mayWait(rowsThen(["Esperar", WAIT_TYPE, {}]).automation, no)).toBe(true);
   expect(mayWait(rowsThen(["Esperar", WAIT_TYPE, {}, { off: true }]).automation, no)).toBe(false);
 });
-
-// What is left of phase F18 (docs/automatizaciones.md §8): each runs when its rule is built.
-describe("the rest of the phase (F18)", () => {
-  it.todo(
-    "AU-142 · the assistant runs the automations that let it («El asistente» in «La pueden iniciar»), with his confirmation (P8)",
-  );
-});

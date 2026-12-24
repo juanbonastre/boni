@@ -132,10 +132,11 @@ export const startedByWords = (t: T, b: PageButton): string =>
 
 const HOW_CHANGED = ["created", "updated", "trashed", "file"];
 /**
- * What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), the row that changed
- * (AU-113, AU-117), its hour, or his hand.
+ * What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), the assistant (AU-142), the
+ * row that changed (AU-113, AU-117), its hour, or his hand.
  */
-function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from" | "change">): string {
+function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from" | "assistant" | "change">): string {
+  if (r.assistant) return t("auto.run.by.assistant");
   if (r.change && HOW_CHANGED.includes(r.change.what))
     return t(`auto.run.by.change.${r.change.what}`, { collection: r.change.name });
   if (isChangeType(r.startedBy)) return t(`auto.run.by.${r.startedBy}`);

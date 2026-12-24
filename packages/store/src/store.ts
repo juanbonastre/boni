@@ -62,7 +62,9 @@ import {
 import { type Content, type HistoryMode, type HistoryStore, openHistory } from "./history.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealedHash, sealFile } from "./keys.ts";
+import { type Merger, openMerger } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
+import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
 /**
  * One user's store (docs/nucleo.md, 5): entities, their schema and links, the label of every field,
@@ -217,7 +219,7 @@ const touches = (op: SchemaOp, field: string): boolean =>
 /** Not `field_prov`: it is a view (DT-11), and what reads through it could be called that by a query's own `WITH`. */
 const READABLE = new Set(["entities", "links", "types", "entities_fts"]);
 
-export interface UserStore extends ChangesStore {
+export interface UserStore extends ChangesStore, Merger, UndoBy {
   /**
    * The IANA zone the account's days are in: whoever reads the store and needs «hoy» (a protection rule by date,
    * `readStore`; the export) takes it from here, so none can forget it.
@@ -261,6 +263,11 @@ export interface UserStore extends ChangesStore {
    */
   /** With `writes`, values given in the same operation (checked against the new collection). */
   retype(id: EntityId, type: TypeId, meta: OpMeta, writes?: Writes): StoredEntity;
+  /**
+   * What `fn` reads is the store as it is at one moment, whatever another connection writes meanwhile: for a thread
+   * that reads a collection, its labels and its schema one after another (DT-36). It writes nothing.
+   */
+  still<T>(fn: () => T): T;
   /**
    * Many changes as one transaction: other connections see all of them or none, and an error takes all of them back
    * (a reshape of the whole tree, `apps/server/src/reshape.ts`).
@@ -344,8 +351,11 @@ export interface UserStore extends ChangesStore {
   typesOf(ids: readonly string[]): Map<EntityId, TypeId>;
   /** The operations after `afterSeq`, oldest first, at most `limit`: the whole log a page at a time (an export). */
   logPage(afterSeq: number, limit: number): LogRow[];
-  /** The latest operations, newest first, without what each changed (what changed lately, at any size). */
-  recentOps(limit: number): RecentOp[];
+  /**
+   * The latest operations, newest first, without what each changed (what changed lately, at any size); with `after`,
+   * those that came after that one, oldest first: the changes since N, a part at a time (DT-18).
+   */
+  recentOps(limit: number, after?: number): RecentOp[];
   /**
    * What the models may see of each type: `visible` (the default), `opaque` (the planner knows the type and
    * code works with its values, but no model reads them) or `hidden` (as if it did not exist). The owner sets it
@@ -1380,6 +1390,43 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     for (const sha of shas) now0.run(sha);
   }
 
+  function doWrites(id: EntityId, writes: Writes, meta: OpMeta, expected?: number): StoredEntity {
+    const state: FieldState = { values: {}, labels: {} };
+    for (const [f, w] of Object.entries(writes)) {
+      if (f === BODY) state.body = (w.value as string | null) ?? null;
+      else state.values[f] = w.value as Value;
+      state.labels[f] = w.label;
+    }
+    return doUpdate(id, state, meta, expected);
+  }
+  const merger = openMerger({
+    db,
+    history,
+    tx,
+    readEntity,
+    chain: (type) => [typeOf(type), ...ancestors(schema, type).map(typeOf)],
+    prepare,
+    update: doWrites,
+  });
+  const undoer = openUndoBy({
+    db,
+    history,
+    tx,
+    busy: () => depth > 0,
+    readEntity,
+    active,
+    inPlace,
+    onPurged,
+    undoOne,
+    asColumnsAre,
+    fits: (type, field, value) => {
+      const f = schema.types[type]?.fields.find((x) => x.id === field && !x.archived);
+      return !!f && (value === null || fitting(f, value, value).ok);
+    },
+    update: (id, state, meta) => doUpdate(id, state, meta, undefined, undefined, true),
+    trash: doDelete,
+  });
+
   let runOpsStatement: ReturnType<typeof db.prepare> | null = null;
 
   function version(): number {
@@ -1391,6 +1438,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   // ------------------------------------------------------------ the API
 
   return {
+    ...merger,
+    ...undoer,
     zone: opts.zone ?? "Europe/Madrid",
     schema: () => fresh(),
     applySchema: (op, meta) => tx(() => doSchema(op, meta)),
@@ -1407,15 +1456,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     },
     create: (type, writes, meta, id = newId("e")) => tx(() => doCreate(type, writes, meta, id)),
     update: (id, writes, meta, expectedVersion) =>
-      tx(() => {
-        const state: FieldState = { values: {}, labels: {} };
-        for (const [f, w] of Object.entries(writes)) {
-          if (f === BODY) state.body = (w.value as string | null) ?? null;
-          else state.values[f] = w.value as Value;
-          state.labels[f] = w.label;
-        }
-        return doUpdate(id, state, meta, expectedVersion);
-      }),
+      tx(() => doWrites(id, writes, meta, expectedVersion)),
     remove: (id, meta) => void tx(() => doDelete(id, meta, true)),
     restore: (id, meta) => void tx(() => doDelete(id, meta, false)),
     purge: (ids, meta) => tx(() => doPurge(ids, meta)),
@@ -1434,6 +1475,16 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
             .all(t) as unknown as EntityRow[]
         ).map(toEntity),
       ),
+    still: (fn) => {
+      if (db.isTransaction) return fn();
+      db.exec("BEGIN");
+      try {
+        fresh(); // the first read: the moment is this one, and the schema is its own
+        return fn();
+      } finally {
+        db.exec("COMMIT");
+      }
+    },
     batch: (fn) => tx(fn),
     retype: (id, type, meta, writes) =>
       tx(() => {
@@ -1885,13 +1936,14 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         ])
         .map(logRow);
     },
-    recentOps(limit) {
-      return db
-        .prepare(
-          "SELECT seq, at, actor, device, run, kind, target, undoes, by FROM ops ORDER BY seq DESC LIMIT ?",
-        )
-        .all(Math.max(1, Math.min(10_000, Math.floor(limit))))
-        .map(opHead);
+    recentOps(limit, after) {
+      const n = Math.max(1, Math.min(10_000, Math.floor(limit)));
+      const head = "SELECT seq, at, actor, device, run, kind, target, undoes, by FROM ops";
+      const rows =
+        after === undefined
+          ? db.prepare(`${head} ORDER BY seq DESC LIMIT ?`).all(n)
+          : db.prepare(`${head} WHERE seq > ? ORDER BY seq LIMIT ?`).all(after, n);
+      return rows.map(opHead);
     },
     readQuery(sql, params = []) {
       db.setAuthorizer((action, a1, a2) => {

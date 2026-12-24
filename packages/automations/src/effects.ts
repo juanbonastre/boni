@@ -111,7 +111,11 @@ export interface CollectionShape {
 }
 
 /** A row as the collections give it: its fields by key, its labels and the saved row it is (AU-04). */
-export type StoredRow = Pick<Row, "json" | "label" | "fields"> & { origin: RowOrigin };
+export type StoredRow = Pick<Row, "json" | "label" | "fields"> & {
+  origin: RowOrigin;
+  /** After a change: the fields it wrote that hold another value than its own, as another wrote them at once (DT-16). */
+  held?: string[];
+};
 
 export interface FindQuery {
   collection: string;
@@ -393,7 +397,7 @@ export function guard(policy: Policy, collections: Collections, unit: GateUnit):
         // with the stored row's (what a read of it would give).
         return {
           kind: "applied",
-          row: change.kind === "trash" ? saved : over(saved, change.fields, values),
+          row: change.kind === "trash" ? saved : written(saved, change.fields, values),
         };
       }
       return { kind: "tested", row: await wouldBe(collections, change, values, unit.own) };
@@ -427,7 +431,7 @@ export function guard(policy: Policy, collections: Collections, unit: GateUnit):
         const { change, values } = changes[i] as ChangeWith;
         return {
           kind: "applied",
-          row: change.kind === "trash" ? row : over(row, change.fields, values),
+          row: change.kind === "trash" ? row : written(row, change.fields, values),
         };
       });
     },
@@ -460,6 +464,14 @@ async function wouldBe(
       code: "row.changed",
     });
   return change.kind === "trash" ? saved : over(saved, change.fields, values);
+}
+
+/** A saved row with what was written: a field that holds another value than the change's (`held`) stays as saved. */
+function written(saved: StoredRow, fields: Record<string, Cell>, values: Labelled): StoredRow {
+  const { held, ...row } = saved;
+  if (!held?.length) return over(row, fields, values);
+  const went = Object.entries(fields).filter(([key]) => !held.includes(key));
+  return over(row, Object.fromEntries(went), values);
 }
 
 /** A row with some fields written over it: each one keeps its value's label where it is not the row's. */

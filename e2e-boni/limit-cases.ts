@@ -6,6 +6,7 @@
 import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
+import { FUNCTION_LIMITS } from "../packages/automations/src/savedFunctions.ts";
 import { MAX_LONGTEXT, MAX_NAME, MAX_OPTIONS, MAX_TEXT } from "../packages/entities/src/values.ts";
 import { MAX_DATA_BLOCKS, MAX_VIEWS, PAGE_LIMITS } from "../packages/views/src/page.ts";
 
@@ -575,6 +576,36 @@ export function limitCases(automation: string): LimitCase[] {
     { name: " " },
     no("bad-request"),
   );
+  const fn = (more: object = {}) => ({
+    fn: { name: "iva", inputs: [], code: "return 1;", about: "", tests: [], ...more },
+  });
+  const inputs = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ name: `e${i}`, type: "number" }));
+  const blocked = (code: string): LimitCase["refused"] => [
+    200,
+    { refused: "blocked", problems: [{ code }] },
+  ];
+  add("POST", "agent/automations/functions")("a function", fn())(
+    "a second function of that name",
+    fn(),
+    [200, { refused: "taken" }],
+  )("a function with a name of Boni's", fn({ name: "find" }), no("bad-request"))(
+    "a function with more inputs than one takes",
+    fn({ name: "otra", inputs: inputs(FUNCTION_LIMITS.inputs + 1) }),
+    no("bad-request"),
+  )(
+    "a function whose purpose is over its limit",
+    fn({ name: "otra", about: x(FUNCTION_LIMITS.aboutChars + 1) }),
+    no("bad-request"),
+  )(
+    "a function that is not JavaScript",
+    fn({ name: "otra", code: "return (" }),
+    blocked("code.syntax"),
+  )(
+    "a function that reads the rows of its step",
+    fn({ name: "otra", code: "return $input.all();" }),
+    blocked("code.functionScope"),
+  );
 
   // ------------------------------------------------------------------ the conversation
   add("POST", "agent/turn")("a message as long as it may be", { text: x(8000) })(
@@ -731,6 +762,21 @@ export function limitCases(automation: string): LimitCase[] {
     { host: "imap.example.com", port: 993, user: "ana", password: "p", folder: x(201) },
     no("bad-folder"),
   );
+
+  // ------------------------------------------------------------------ what one did, taken back (undoBy.ts)
+  add("POST", "data/audit/undo-by")(
+    "what one did since no moment",
+    { by: "mcp:asistente", dry: true },
+    no("bad-request"),
+  )(
+    "what one did since a moment to come",
+    { by: "mcp:asistente", since: 8_000_000_000_000, dry: true },
+    no("bad-request"),
+  )("what nobody did", { since: 1, dry: true }, no("bad-request"))(
+    "what Boni's own upkeep did",
+    { by: "system", since: 1, dry: true },
+    no("bad-request"),
+  )("a run that is not one of these, taken back", { back: "r_otra" }, no("bad-request"));
 
   // ------------------------------------------------------------------ the charts and the money
   const v1 = (name: string, method: "POST" | "PUT", path: string, body: unknown) =>

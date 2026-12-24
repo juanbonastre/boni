@@ -1438,12 +1438,12 @@ describe("a run over the real store (S1-c)", () => {
     expect(decided).toHaveLength(3000);
     expect(ruled("write")).toEqual(new Set(["allow P28"]));
 
-    // The owner changes the last one on his phone while the change waits: the whole change is refused, nothing saved.
+    // Another run changes the last one while the change waits: the whole change is refused, nothing saved.
     const last = changes[2999]?.change as Extract<Change, { kind: "update" }>;
     store.update(
       last.row.id,
-      { f_nota: { value: "cambiada a mano", label: handLabel("d_telefono") } },
-      { actor: "user", device: "d_telefono" },
+      { f_nota: { value: "cambiada por otra", label: handLabel("d_telefono") } },
+      { actor: "user", device: "d_telefono", run: "r_otra" },
     );
     const before = notes();
     const log = store.version();

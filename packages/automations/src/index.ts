@@ -1,5 +1,5 @@
 export type { AgentCall, AgentLine, AgentRecord, AgentReply, AgentUnit } from "./agent.ts";
-export { AGENT_MEMORY, AGENT_PARAMS, AGENT_TOOLS, CITE_SLOTS } from "./agent.ts";
+export { AGENT_MEMORY, AGENT_PARAMS, AGENT_TOOLS, CITE_SLOTS, SAVED_TOOL } from "./agent.ts";
 export * from "./ai.ts";
 export * from "./boni.ts";
 export * from "./box.ts";
@@ -28,7 +28,10 @@ export * from "./partial.ts";
 export * from "./people.ts";
 export * from "./preview.ts";
 export * from "./rows.ts";
+export * from "./savedFunctions.ts";
+export * from "./starts.ts";
 export { canonical, compare, measure } from "./steps.ts";
+export * from "./templates.ts";
 export * from "./validate.ts";
 export * from "./versions.ts";
 export * from "./writes.ts";

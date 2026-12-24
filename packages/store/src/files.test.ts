@@ -180,6 +180,23 @@ describe("files on disk (docs/datos.md, D1)", () => {
     db.close();
   });
 
+  it("DT-36 · no sweep takes a file while a copy or an export still has to read it; the next one does", () => {
+    const s = open(join(folder(), "1.db"));
+    const h = s.putFile(new Uint8Array(1000).fill(3), "image/png");
+    const now = Date.now();
+    s.files.sweep(now);
+    const late = now + UNCITED_KEEP_MS + DAY;
+    const [one, other] = [s.files.hold(), s.files.hold()];
+    one();
+    one();
+    expect(s.files.held()).toBe(true);
+    expect(s.files.sweep(late)).toEqual({ uncited: 0, removed: 0, orphans: 0 });
+    expect(bytesOf(s, h)).toHaveLength(1000);
+    other();
+    expect(s.files.held()).toBe(false);
+    expect(s.files.sweep(late)).toMatchObject({ removed: 1 });
+  });
+
   it("DT-03 · removing a record keeps its file; a sweep removes files no record cites after 30 days, Undo within them gives it back, and spaces never share a file", () => {
     const dir = folder();
     let now = Date.UTC(2026, 11, 1);

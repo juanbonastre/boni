@@ -22,6 +22,7 @@ import {
   CREATE_CHOSEN,
   callKindOf,
   FAILURE_TYPE,
+  FROM_ASSISTANT,
   FROM_AUTOMATIONS,
   isBoniTrigger,
   isChangeType,
@@ -44,7 +45,15 @@ import {
 } from "@boni/automations";
 import { type FilterItem, isFilterGroup } from "@boni/views";
 import { Trash2, X } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { capOf } from "../automations/boni.ts";
 import { citedName } from "../automations/cite.ts";
 import { automationsClient, type CellCount, type Sample } from "../automations/client.ts";
@@ -77,6 +86,8 @@ import {
   setWriteLimits,
   showIn,
 } from "../automations/edit.ts";
+import { wholeDraft } from "../automations/functions.ts";
+import { useLibrary } from "../automations/library.ts";
 import { lostField, lostNames, optionName } from "../automations/lost.ts";
 import { chosenAmong, chosenRows } from "../automations/mail.ts";
 import { loadPageLinks } from "../automations/pagePress.ts";
@@ -481,12 +492,19 @@ function ManyControl({
   );
 }
 
-/** A closed list without one of its options, unless it is chosen. */
-const without = (param: ParamSpec, option: string, value: ParamValue | undefined): ParamSpec =>
-  param.control === "choice" &&
-  Array.isArray(param.options) &&
-  !(Array.isArray(value) && value.includes(option))
-    ? { ...param, options: param.options.filter((o) => o !== option) }
+/** A closed list without some of its options, but for those chosen. */
+const without = (
+  param: ParamSpec,
+  gone: readonly string[],
+  value: ParamValue | undefined,
+): ParamSpec =>
+  param.control === "choice" && Array.isArray(param.options)
+    ? {
+        ...param,
+        options: param.options.filter(
+          (o) => !gone.includes(o) || (Array.isArray(value) && value.includes(o)),
+        ),
+      }
     : param;
 
 /** Yes or no. */
@@ -1258,8 +1276,13 @@ export function AutomationStepView({
   /** The names the version that runs kept (AU-192), for a «Código»'s context. */
   const kept = useContext(KeptContext);
   const boniOwn = useContext(BoniOwnContext);
+  // His saved functions (AU-147), and the draft with those it calls: what its code is read with.
+  const library = useLibrary();
+  const whole = useMemo(() => wholeDraft(state.draft, library), [state.draft, library]);
   const linked = useStore((s) => s.pageLinks !== null);
   const callable = useCallable();
+  // «El asistente» of «La pueden iniciar» (AU-142), with a server that lets it run one.
+  const assisted = useStore((s) => s.pageLinks?.knows.includes(FROM_ASSISTANT) === true);
   const places = usePlaces(state.draft);
   const pageFields = usePageFields(NO_FIELDS);
   /** Whether the step says who may start the automation (AU-131). */
@@ -1415,6 +1438,7 @@ export function AutomationStepView({
         state.tests,
         (id) => fieldsOut(state.draft, id, fieldsOf),
         kept,
+        library,
       )
     : null;
   // An «Agente»'s connections read collections by the same context (AU-41); it cites none by name in a source.
@@ -1427,10 +1451,11 @@ export function AutomationStepView({
         state.tests,
         (id) => fieldsOut(state.draft, id, fieldsOf),
         kept,
+        library,
       )
     : null;
   const tableContext = codeContext ?? agentContext;
-  const blocked = tableContext ? codeBlocked(step, state.draft, tableContext) : null;
+  const blocked = tableContext ? codeBlocked(step, whole, tableContext) : null;
   // A step of Boni's own (AU-249): its rules, its instructions and its examples have their own panels.
   const piece = boniPiece(step.type) !== undefined;
   // What its code caps is said; a panel with nothing at all says that, never a blank one (AU-127).
@@ -1752,7 +1777,7 @@ export function AutomationStepView({
             isAgent && agentContext
               ? {
                   t,
-                  draft: state.draft,
+                  draft: whole,
                   context: agentContext,
                   locale: cite.locale,
                   names: cite.said ?? {},
@@ -1815,10 +1840,18 @@ export function AutomationStepView({
                   />
                 ) : (
                   <Painted
-                    // «Otras automatizaciones» (AU-112) only with a server that has it: another would not publish it.
+                    // «Otras automatizaciones» (AU-112) and «El asistente» (AU-142) only with a server that has them:
+                    // another would not publish it.
                     param={
-                      param.key === START_FROM && !callable
-                        ? without(param, FROM_AUTOMATIONS, row.value)
+                      param.key === START_FROM
+                        ? without(
+                            param,
+                            [
+                              ...(callable ? [] : [FROM_AUTOMATIONS]),
+                              ...(assisted ? [] : [FROM_ASSISTANT]),
+                            ],
+                            row.value,
+                          )
                         : param
                     }
                     value={row.value}
@@ -1868,7 +1901,7 @@ export function AutomationStepView({
           <CodeParams
             t={t}
             step={step}
-            draft={state.draft}
+            draft={whole}
             context={codeContext}
             locale={cite.locale}
             names={cite.said ?? {}}

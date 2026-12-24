@@ -254,6 +254,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "automations.restore": [{ file: AUTOMATION_ROUTES, test: AUTOMATION_TEST }],
   "automations.publish": [{ file: AUTOMATION_PUBLISH, test: PUBLISH_TEST }],
   "automations.enable": [{ file: AUTOMATION_PUBLISH, test: PUBLISH_TEST }],
+  "automations.function": [
+    {
+      file: "apps/server/src/automations/functions.test.ts",
+      test: "AU-147: the route's action keeps, lists, tries and deletes one, and answers the refusals",
+    },
+  ],
   "automations.run": [{ file: AUTOMATION_RUNS, test: RUNS_TEST }],
   "automations.undo_run": [{ file: AUTOMATION_RUNS, test: RUNS_TEST }],
   "automations.learn": [
@@ -273,6 +279,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     {
       file: "apps/server/src/automations/ai.test.ts",
       test: "AU-247 · a «Preguntar»'s question lives in its run: one notification per run of the step that opens it, a card only with «Bandeja», and answered from the run by any device of the account, never a speaker, its card ending with it",
+    },
+  ],
+  "records.take_other": [
+    {
+      file: "apps/server/src/clashes.test.ts",
+      test: "DT-16 · D-88 · the same field: the person's stays in both orders, and the automation's waits in the Bandeja, once",
     },
   ],
   "automations.accept_run": [
@@ -426,7 +438,9 @@ describe("every step a flow may have says in one line what it does (I-27)", () =
       // proposal (`acceptsRun`, P28): not in «Añadir paso».
       ...serverRegistry()
         .all()
-        .filter((t) => t.effect !== "touch" && !TURN_ONLY.has(t.name) && !t.acceptsRun)
+        .filter(
+          (t) => t.effect !== "touch" && !TURN_ONLY.has(t.name) && !t.acceptsRun && !t.acceptedOnly,
+        )
         .map((t) => t.name),
       ...READERS,
       "op.ask",

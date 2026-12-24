@@ -7,6 +7,7 @@ import { closedNow, levelsNow } from "@boni/agent";
 import {
   type Automation,
   arrowAncestors,
+  assistantTrigger,
   BONI_TRIGGERS,
   CALL_TYPE,
   callTrigger,
@@ -108,15 +109,20 @@ export const closedSince = (store: UserStore, when: number): boolean =>
 
 /**
  * The steps of `a` whose rows came from the run of another automation (AU-112): «Llamar automatización», and the trigger
- * another one started it by. Nothing kept here says what that one read, so they go by anything closed since.
+ * another one started it by, or the assistant with what a turn had read (AU-142). Nothing kept here says what that one
+ * read, so they go by anything closed since.
  */
 const fromOthers = (a: Automation, records: Record<string, Pick<StepRecord, "out">>) => {
-  const trigger = callTrigger(a)?.id;
-  const given = Object.values((trigger && records[trigger]?.out) || {}).flat();
-  const called = given.some((r) => r.label.sources.some((s) => s.id.startsWith("automation:")));
-  return a.steps
-    .filter((s) => s.type === CALL_TYPE || (called && s.id === trigger))
-    .map((s) => s.id);
+  const came = (step: string | undefined, by: (s: Label["sources"][number]) => boolean) =>
+    Object.values((step && records[step]?.out) || {})
+      .flat()
+      .some((r) => r.label.sources.some(by));
+  const given = new Set<string | undefined>();
+  const call = callTrigger(a)?.id;
+  if (came(call, (s) => s.id.startsWith("automation:"))) given.add(call);
+  const assistant = assistantTrigger(a)?.id;
+  if (came(assistant, (s) => s.kind === "turn")) given.add(assistant);
+  return a.steps.filter((s) => s.type === CALL_TYPE || given.has(s.id)).map((s) => s.id);
 };
 
 /**

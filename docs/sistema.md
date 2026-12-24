@@ -579,7 +579,7 @@ preguntas · 0,41 €»):
 | Un botón o un formulario de una página | «Cerrar mes» | Turno del dueño en ese dispositivo | F11 (la 63, punto 12): es el de a mano, con las entradas rellenas por el botón (§4.6, D-60) |
 | Un chat | La conversación, el chat de una página, Boni sobre la pantalla | Turno del dueño | El chat de una página, como flujo (`chat`, D-61, §4.6); la conversación, aún no |
 | A mano | «Ejecutar» en el editor | Turno del dueño | F2 («Disparado por el usuario») |
-| Lo pide el planificador | «Ejecuta mi cierre de mes» | Turno del dueño, confirmado (P8) | F4 (`flows.run`) |
+| Lo pide el planificador | «Ejecuta mi cierre de mes» | Turno del dueño, confirmado (P8) | F4 (`flows.run`); una automatización, `automations.run`, si lo permite (AU-142) |
 | Algo de Boni | 20 decisiones nuevas; el gasto llega al aviso | Segundo plano | «Revisar la guía» (`learning: "mail"`, D-51) y «Aviso del presupuesto» (`spending: "warn"`, D-53) |
 
 Para que no se enreden (F12):
@@ -797,7 +797,8 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
   «Función» elige entre ellas y enseña su código y los nombres de sus pruebas, para leerlos.
 - El MCP (`flows_describe`) dice qué funciones activas puede nombrar un paso y cómo.
 - Falta:
-  - la colección «Funciones» (siguen en el manifiesto de su extensión);
+  - la colección «Funciones» (siguen en el manifiesto de su extensión). En las automatizaciones el código guardado con
+    nombre es otra cosa desde la tarea 89: «Funciones», en su lista (`docs/automatizaciones.md`, AU-147);
   - correr sus pruebas desde el panel (las nombra; pasaron al activarla y pasan en cada versión);
   - contestar las preguntas de una función (la tarjeta las dice; no se aplican);
   - la tarjeta en seco al subir un extracto (§11.1 de `extensiones.md`: hace falta el disparador «al subir un

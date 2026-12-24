@@ -20,6 +20,11 @@ import {
   RUN_TEXT_MAX,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
+import {
+  type FunctionDoc,
+  functionProblems,
+  parseFunctionDoc,
+} from "../packages/automations/src/savedFunctions.ts";
 import { ROLE_TYPES, ROLES, type Role, rolesProblem } from "../packages/entities/src/roles.ts";
 import type { FieldType } from "../packages/entities/src/schema.ts";
 import {
@@ -723,7 +728,22 @@ function badDraft(doc: unknown, id: string | null): Answer | null {
   }
 }
 
+/** A saved function that arrives (`keepFunction`, `testFunction`; apps/server/src/automations/functions.ts). */
+function badFunction(method: string, rest: string, b: Rec, held: Held): Answer | null {
+  if (!held.automation(null)) return null;
+  if (!(method === "PUT" ? rest : method === "POST" && (rest === "" || rest === "test")))
+    return null;
+  const fn: FunctionDoc | null = parseFunctionDoc(b.fn);
+  if (!fn || (method === "PUT" && !Number.isInteger(b.rev))) return badRequest();
+  const problems = functionProblems(fn, (name) => {
+    const found = held.collections.filter((c) => c.name === name);
+    return found.length === 1 ? found[0]?.id : undefined;
+  });
+  return problems.length ? [200, JSON.stringify({ refused: "blocked", problems })] : null;
+}
+
 function askedAutomation(method: string, id: string | null, rest: string, b: Rec, held: Held) {
+  if (id === "functions") return badFunction(method, rest, b, held);
   if (!held.automation(id)) return null;
   if (method === "POST" && id === null) return badDraft(b.automation, null);
   if (method === "PUT" && rest === "draft") return badDraft(b.automation, id);
@@ -858,6 +878,16 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
   return null;
 }
 
+/** `undoBy` (apps/server/src/undoBy.ts); more than it takes at once is the store's to say, as is what cannot be. */
+function undoneBy(b: Rec): Answer | null {
+  if (b.back !== undefined)
+    return typeof b.back === "string" && b.back.startsWith("undo-by-") ? null : badRequest();
+  const at = b.since;
+  const known = typeof b.by === "string" && b.by && !["system", "user:server"].includes(b.by);
+  const past = typeof at === "number" && Number.isInteger(at) && at >= 0 && at <= Date.now();
+  return known && past ? null : badRequest();
+}
+
 /** The server's refusal of a request, or null when it would take it. `path` as the app asks it, «api/…». */
 export function refusal(method: string, path: string, body: unknown, held: Held): Answer | null {
   if (method === "GET") return null;
@@ -880,6 +910,7 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (copied && method === "POST") return copiedPage(copied[1] as string, held);
   const page = /^pages\/([^/]+)$/.exec(p);
   if (page) return method === "PUT" ? changedPage(page[1] as string, b, held) : null;
+  if (p === "data/audit/undo-by") return method === "POST" ? undoneBy(b) : null;
   if (p.startsWith("data/")) return askedData(method, p.slice("data/".length), b, held);
   if (p === "mail/guide") return method === "PUT" ? changedGuide(b) : null;
   if (p === "mail") return method === "PUT" ? changedMail(b) : null;

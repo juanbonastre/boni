@@ -418,6 +418,12 @@ describe("the store", () => {
       by: whole.at(-1)?.by,
     });
     expect(store.recentOps(1000)).toHaveLength(whole.length);
+    // After one of them, the next ones, oldest first (DT-18).
+    const third = whole[2]?.seq as number;
+    expect(store.recentOps(2, third).map((r) => r.seq)).toEqual(
+      whole.slice(3, 5).map((r) => r.seq),
+    );
+    expect(store.recentOps(2, store.version())).toEqual([]);
   });
 
   it("finds entities by their title through the search index (a mention, task 110)", () => {
@@ -1497,6 +1503,39 @@ describe("two processes on one store", () => {
     db.exec("PRAGMA user_version = 1");
     db.close();
     expect(() => openUserStore(path, { readOnly: true })).toThrow(/another version/);
+  });
+
+  it("DT-36 · what a thread reads one thing after another is the store at one moment, its schema too, and the next time it is the store as it is then", () => {
+    const { store, dir } = fresh();
+    const reader = openUserStore(join(dir, "boni.db"), { readOnly: true });
+    const book = (title: string) =>
+      store.create("t_libro", { f_titulo: { value: title, label: OWNER } }, me).entity.id;
+    const first = book("Uno");
+    reader.still(() => {
+      expect(reader.list("t_libro")).toHaveLength(1);
+      book("Dos");
+      store.update(first, { f_titulo: { value: "Otro", label: OWNER } }, me);
+      const type = store.schema().types.t_libro as TypeDef;
+      store.applySchema(
+        { op: "create_type", type: { ...type, id: "t_x", key: "x", name: "X" } },
+        me,
+      );
+      expect(reader.list("t_libro").map((e) => e.entity.values.f_titulo)).toEqual(["Uno"]);
+      expect(reader.schema().types.t_x).toBeUndefined();
+    });
+    reader.still(() => {
+      expect(reader.list("t_libro").map((e) => e.entity.values.f_titulo)).toEqual(["Otro", "Dos"]);
+      expect(reader.schema().types.t_x?.name).toBe("X");
+    });
+    // One that fails leaves no moment held: the next one is a new one.
+    expect(() =>
+      reader.still(() => {
+        throw new Error("ejemplo");
+      }),
+    ).toThrow("ejemplo");
+    book("Tres");
+    expect(reader.still(() => reader.list("t_libro"))).toHaveLength(3);
+    reader.close();
   });
 });
 

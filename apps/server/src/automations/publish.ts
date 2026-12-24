@@ -26,6 +26,7 @@ import {
   type Automation,
   type AutomationDiff,
   abilities,
+  assistantTrigger,
   BONI_TRIGGERS,
   type Box,
   blocking,
@@ -73,7 +74,14 @@ import { getPage } from "../pages.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
-import { type CallStart, calledShape, callStartOf, changeStartOf, runningOnes } from "./calls.ts";
+import {
+  type CallStart,
+  calledShape,
+  callStartOf,
+  changeStartOf,
+  runningOnes,
+  turnStartOf,
+} from "./calls.ts";
 import { changedRow, typeOfKey } from "./changedRow.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { pausedDoc } from "./learning.ts";
@@ -575,6 +583,11 @@ export async function runPublished(
   const changed = change && heard ? changedRow(store, heard, change, hand.zone) : null;
   if (change && !changed) return { refused: "no-row" };
   if (isChangeType(heard?.type) && !changed) return { refused: "invalid", problems: [] };
+  // The assistant started it (AU-142): the same, by the trigger that lets it. One he repeats himself (no turn) is his.
+  const turn = turnStartOf(store.journal.automationRun(run));
+  if (turn?.run && assistantTrigger(automation)?.id !== request.trigger)
+    return { refused: "invalid", problems: [] };
+  const given = call ?? turn;
   const chat = chatRun
     ? chatStart(automation, message ?? typedChat(request.fields, handLabel(hand.device)))
     : null;
@@ -591,9 +604,9 @@ export async function runPublished(
           : (changed ??
             chat?.fields ?? {
               json: request.fields,
-              label: call?.label ?? button?.label ?? startLabel(startedBy, hand),
+              label: given?.label ?? button?.label ?? startLabel(startedBy, hand),
               ...(button?.fields ? { fields: passedNow(store, button) } : {}),
-              ...(call ? { fields: call.fields, path: call.path } : {}),
+              ...(given ? { fields: given.fields, path: given.path } : {}),
             }),
         test: false,
         startedBy,
@@ -713,9 +726,11 @@ export async function resumePublished(
   // «Ejecutar»), or one kept without who wrote it, goes on as from outside.
   // A page's button passed what it passed: the same labels after the wait (AU-111).
   const button = pageStartOf(store, run);
+  // The assistant started it (AU-142): the same.
+  const given = call ?? turnStartOf(store.journal.automationRun(run));
   const own = chatRun
     ? (turnByRun(store, run)?.requestLabel ?? OUTSIDE_AGAIN)
-    : (call?.label ?? button?.label ?? startLabel(request.startedBy, hand));
+    : (given?.label ?? button?.label ?? startLabel(request.startedBy, hand));
   return resume(
     {
       automation,
@@ -726,7 +741,7 @@ export async function resumePublished(
         // A chat's run that waited (AU-137): the store keeps its row, not the labels its values and its last messages
         // had, so they go on as from outside (a model does not see them, and nothing of theirs is saved alone).
         ...(chatRun ? { fields: RESUMED_CHAT } : button?.fields ? { fields: button.fields } : {}),
-        ...(call ? { fields: call.fields, path: call.path } : {}),
+        ...(given ? { fields: given.fields, path: given.path } : {}),
       },
       test: false,
       startedBy: request.startedBy,

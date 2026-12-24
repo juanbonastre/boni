@@ -4,8 +4,9 @@
  * one (`UserStore.changes`), never a hook on the write: a write does not wait, and one the server made just before it
  * stopped is found when it starts again.
  *
- * - **What counts** (`counts`): what his hand, the assistant and an automation change. Never an undo (nor its undo), an
- *   import, what a connector brings, a move to another collection or a return from the trash.
+ * - **What counts** (`counts`): what his hand, the assistant and an automation change. Never an undo (nor its undo, nor
+ *   «Deshacer lo que hizo…»), an import, what a connector brings, the next days of a series that the server makes, a move
+ *   to another collection or a return from the trash.
  * - **One row, one start.** The changes of a row are joined until it has been still for some seconds, and it is judged as it
  *   is then against what it was before the first: marked and unmarked, nothing happened. A new row waits longer, while it
  *   is filled in; one still empty, or outside «Solo estas filas», goes on being new for an hour, so an expense whose amount
@@ -23,8 +24,9 @@
  */
 import { type Box, CHANGE_LIMITS, mayFollow, UPLOAD_TYPE, type Watch } from "@boni/automations";
 import type { TypeDef } from "@boni/entities";
-import type { Change, StoredEntity, UserStore } from "@boni/store";
+import { type Change, SERVER_DEVICE, type StoredEntity, type UserStore } from "@boni/store";
 import type { FilterItem } from "@boni/views";
+import { isUndoBy } from "../undoBy.ts";
 import { type ChangeStart, chainOfRun, watchesOf } from "./calls.ts";
 import { fileIn, filterFields, heldBefore, liveFields, readsFor, typeOfKey } from "./changedRow.ts";
 import { atTurn, isBusy, keepMissed, queueKept, startByChange } from "./runs.ts";
@@ -91,7 +93,9 @@ const read = (store: UserStore): Kept | null => {
 /** Whether a change of a record is one an automation may hear. */
 const counts = (c: Change): boolean =>
   (c.actor === "user" || c.actor === "agent") &&
+  c.device !== SERVER_DEVICE &&
   c.undoes === null &&
+  !isUndoBy(c.run) &&
   !c.moved &&
   c.kind !== "restore";
 

@@ -15,6 +15,7 @@ import type { TypeDef } from "@boni/entities";
 import { languageOf, type ProposalRow, type RunRow, type UserStore } from "@boni/store";
 import { aloneRuns } from "./autoAccept.ts";
 import type { RunProposalView } from "./automations/proposal.ts";
+import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
 import { MAIL_FLOW } from "./flows.ts";
 import { whenOf } from "./inboxCard.ts";
@@ -49,6 +50,8 @@ const text = (v: unknown, max = 120): string =>
 
 /** A proposal's title as the Bandeja shows it (its view's title row, or its collection's title field's), as text. */
 function proposedTitle(p: ProposalRow, def?: TypeDef): string {
+  const taken = takenTitle(p);
+  if (taken !== null) return text(taken);
   const v = (p.view ?? {}) as { rows?: { arg?: unknown; value?: unknown }[]; title?: unknown };
   const rows = Array.isArray(v.rows) ? v.rows : [];
   const key = def?.fields.find((f) => f.id === def.titleField)?.key;

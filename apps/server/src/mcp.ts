@@ -32,8 +32,10 @@ import {
   BODY,
   closedToAi,
   MAX_FILE_BYTES,
+  type RecentOp,
   type Seen,
   type StoredEntity,
+  StoreError,
   titleColumn,
   type UserStore,
   type Writes,
@@ -59,6 +61,7 @@ import {
 import type { KeptCopy } from "./backups.ts";
 import { relationId, relationTargets } from "./byName.ts";
 import { calendarDefs } from "./calendarStore.ts";
+import { offerClashes } from "./clashes.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
 import { MAX_RUNS, runFacts } from "./flowActions.ts";
 import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
@@ -71,6 +74,7 @@ import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } fr
 import { originFacts, pendingFacts } from "./origin.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
+import type { McpRead } from "./reads.ts";
 import { undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
@@ -125,7 +129,15 @@ interface Ctx {
   update?: ServerUpdate;
   /** This server's own measures (measuring.ts); none: there is no store on disk to measure. */
   measures?: McpMeasures;
+  /** Another thread's reading of a tool that is `aside`; null, or none: it is read here (readThreads.ts). */
+  aside?: AsideRead;
 }
+/** Asks another thread for a tool's answer; null when it is not there. */
+export type AsideRead = (
+  tool: string,
+  args: Record<string, unknown>,
+  now: number,
+) => Promise<McpRead | null>;
 /** The account's measures and what was slow these days, as measuring.ts gives them. */
 export interface McpMeasures {
   store: () => Promise<StoreMeasures>;
@@ -261,6 +273,25 @@ function view(c: Ctx) {
       ...(withBody && !opaque && s.entity.body ? { body: s.entity.body } : {}),
     };
   };
+  /** Which entity it is and no more, and the audit says only that: what else it holds was not given. */
+  const asNamed = (s: StoredEntity) => {
+    const t = c.store.schema().types[s.entity.type] as TypeDef;
+    const opaque = Object.values(s.labels).some((l) => l.noModel);
+    c.seen.push({
+      entity: s.entity.id,
+      type: t.id,
+      version: s.entity.version,
+      fields: opaque ? [] : [t.titleField],
+      shapes: [],
+      body: null,
+      files: [],
+    });
+    return {
+      id: s.entity.id,
+      collection: t.name,
+      title: opaque ? undefined : String(s.entity.values[t.titleField] ?? ""),
+    };
+  };
   const find = (ref: Args): StoredEntity => {
     const id = optStr(ref.id, "id", 80);
     const title = optStr(ref.title, "title", 300);
@@ -269,7 +300,8 @@ function view(c: Ctx) {
     else if (title && ref.collection) {
       const t = typeNamed(String(ref.collection));
       const want = title.trim().toLowerCase();
-      const hits = ro.list(t.id, { deep: true }).filter(
+      // Their values alone: only the one found is read with its text (A-49).
+      const hits = ro.list(t.id, { deep: true, body: false }).filter(
         (x) =>
           String(x.entity.values[t.titleField] ?? "")
             .trim()
@@ -277,7 +309,7 @@ function view(c: Ctx) {
       );
       if (hits.length > 1)
         throw new ToolFail(`${hits.length} notes of ${t.name} have that title: use the id`);
-      s = hits[0] ?? null;
+      s = hits[0] ? ro.get(hits[0].entity.id) : null;
     } else throw new ToolFail("give the id, or the collection and the title");
     if (!s || s.entity.deleted !== undefined) throw new ToolFail("not found (or not for a model)");
     return s;
@@ -287,7 +319,7 @@ function view(c: Ctx) {
   /** The name of the collection a collection is inside (its mother), when the model may see her. */
   const mother = (t: TypeDef) =>
     t.parent ? types().find((m) => m.id === t.parent)?.name : undefined;
-  return { ro, types, level, typeNamed, fields, shown, asNote, find, description, mother };
+  return { ro, types, level, typeNamed, fields, shown, asNote, asNamed, find, description, mother };
 }
 
 /**
@@ -365,6 +397,92 @@ function readNote(v: ReturnType<typeof view>, a: Args) {
 }
 
 // ------------------------------------------------------------------ writing
+
+/**
+ * An assistant's change of a note over the version it read (docs/datos.md DT-15): what others wrote since in other
+ * fields stays. What the owner wrote in the same one stays too, and the assistant's waits in his Bandeja (DT-16).
+ */
+function writeNote(
+  c: Ctx,
+  w: ReturnType<typeof writer>,
+  id: string,
+  writes: Writes,
+  read?: number,
+) {
+  const last = read ?? readLast(c, id);
+  const itself = (x: { by: string }) => x.by === w.meta.by;
+  const over = read ?? c.store.get(id, { body: false })?.entity.version ?? 0;
+  // What a change made on the text as it is now (`old_text`) does not say: what else others wrote since it was read.
+  const before =
+    read === undefined && last !== undefined
+      ? c.store.unseen(id, { version: last }, itself).filter((f) => !Object.hasOwn(writes, f))
+      : [];
+  const done = asked(() => {
+    // A whole text is made of the one it read, without what the assistant itself wrote after (an `append`).
+    const own = (x: { by: string }) => itself(x) && !(BODY in writes);
+    return c.store.batch(() => {
+      const r = c.store.merge(id, writes, w.meta, { version: over }, { own });
+      offerClashes(c.store, id, r.clashes, w.meta);
+      return r;
+    });
+  });
+  const { type } = done.stored.entity;
+  const fields = c.store.schema().types[type]?.fields;
+  const unseen = [...new Set([...before, ...done.unseen])];
+  const nameOf = (f: string) =>
+    f === BODY ? "text" : (fields?.find((x) => x.id === f)?.name ?? f);
+  return {
+    id,
+    run: w.run,
+    // The one to write over next: the one read, while there is something of others it has not seen.
+    version: unseen.length ? (last ?? over) : done.stored.entity.version,
+    ...(unseen.length ? { changed_by_others: unseen.map(nameOf) } : {}),
+    ...(done.clashes.length
+      ? {
+          not_written: done.clashes.map((x) => nameOf(x.field)),
+          why: "the owner wrote there since you read it: his stays, and yours waits in his Bandeja for him to choose. Do not write it again",
+        }
+      : {}),
+  };
+}
+
+/** What a write over an older reading cannot join, said as what to do about it. */
+function asked<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "conflict")
+      throw new ToolFail("changed since you read it: read again");
+    throw e;
+  }
+}
+
+/**
+ * The version of a note this assistant read last, by the audit; none when it never read it. One that only gave its title
+ * (a list of changes, a note another points to) says nothing of the rest: with no other, the first of them.
+ */
+function readLast(c: Ctx, id: string): number | undefined {
+  const seen = c.store.audit.seenBy(id).filter((s) => s.by === `mcp:${c.device}`);
+  const title = (s: (typeof seen)[number]) =>
+    s.body === null &&
+    s.fields.length <= 1 &&
+    s.fields.every((f) => f === c.store.schema().types[s.type]?.titleField);
+  return (seen.find((s) => !title(s)) ?? seen.at(-1))?.version;
+}
+
+/**
+ * The version a whole text was made on: the one given, unless that one came without the text (a search, a list) and
+ * others wrote in it since the last that brought it; then that last one.
+ */
+function textRead(c: Ctx, id: string, version: number): number {
+  const by = `mcp:${c.device}`;
+  const brought = c.store.audit
+    .seenBy(id)
+    .find((s) => s.by === by && s.body === "text" && s.version <= version)?.version;
+  if (brought === undefined || brought === version) return version;
+  const others = c.store.unseen(id, { version: brought }, (x) => x.by === by);
+  return others.includes(BODY) ? brought : version;
+}
 
 function writer(c: Ctx) {
   const run = c.run;
@@ -471,6 +589,8 @@ interface Tool {
   argsOf?(c: Ctx, a: Args): Record<string, Val>;
   /** The only arguments the audit may keep, for a tool that is given a secret: under any name, or in another's place. */
   audited?(a: Args): Args;
+  /** Whether this call reads for long: another thread does it where there is one (DT-36). It writes nothing. */
+  aside?(a: Args): boolean;
   call(c: Ctx, a: Args): unknown | Promise<unknown>;
 }
 /** The scope each tool needs (docs/extensiones.md §11, E3): reading, writing, or proposing extensions. */
@@ -923,6 +1043,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "search",
+    aside: () => true,
     actions: ["entities.search"],
     description:
       "Full-text search over the notes (titles, properties, text); optionally in one collection.",
@@ -953,6 +1074,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "query",
+    aside: () => true,
     actions: ["entities.query", "entities.aggregate"],
     description:
       "The notes of a collection, the collections inside it included (each note says its own), that match Notion-style filters on its properties as notes show them: options and related notes by their names ({property, op, value}; ops: is, is_not, contains, not_contains, empty, not_empty, checked, unchecked, before, after, on_or_before, on_or_after, gt, lt; a date's value is a day, two ('YYYY-MM-DD/YYYY-MM-DD'), 'today', 'this_week', 'this_month', 'next_7_days' or 'last_7_days'; all must hold, and {or: [rules]} or {and: [rules]} is a group of rules, one of which or all of which must hold), newest first.",
@@ -1019,7 +1141,7 @@ const TOOLS: Tool[] = [
           isFilterGroup(x) ? { ...x, rules: x.rules.map(seenRule) } : seenRule(x),
       );
       return v.ro
-        .list(t.id, { deep: true })
+        .list(t.id, { deep: true, body: false })
         .filter((s) => matchesFilters(seen(s.entity.values), typeOf, asSeen, on))
         .sort((x, y) => y.entity.updated - x.entity.updated || (x.entity.id < y.entity.id ? -1 : 1))
         .slice(Math.max(0, Math.floor(Number(a.offset) || 0)))
@@ -1029,6 +1151,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: "read",
+    // By its title the collection is read; by its id, one record.
+    aside: (a) => !a.id,
     actions: ["entities.get"],
     description: `One note with its properties and text (a long one in parts: its outline and start first, then a section or a range): by id, or by collection and exact title. A text over ${PART} characters comes without \`body\`: its \`outline\` (each heading with its level, where it starts and its size in characters, subsections included), its start in \`text\` and \`next\`; ask for the rest with \`section\` (a heading of the outline: it comes whole with its subsections, or its own outline and start when it is over ${PART} itself) or with \`offset\` and \`length\` (characters, at most ${PART}; \`next\` is where to go on). A short note comes whole, as always.`,
     inputSchema: obj({
@@ -1234,7 +1358,7 @@ const TOOLS: Tool[] = [
           throw new ToolFail(
             `this note has ${long} characters, more than read gives whole (${PART}): change it with old_text and new_text, or append`,
           );
-        if (a.version !== s.entity.version)
+        if (typeof a.version !== "number")
           throw new ToolFail("changed since you read it: read again");
         next = optStr(a.body, "body") ?? "";
       } else {
@@ -1246,12 +1370,14 @@ const TOOLS: Tool[] = [
         next = now.replace(old, () => neu);
       }
       const w = writer(c);
-      c.store.update(
+      const writes = { [BODY]: { value: next || null, label: w.lbl(t.id, null) } };
+      return writeNote(
+        c,
+        w,
         s.entity.id,
-        { [BODY]: { value: next || null, label: w.lbl(t.id, null) } },
-        w.meta,
+        writes,
+        a.body !== undefined ? textRead(c, s.entity.id, Number(a.version)) : undefined,
       );
-      return { id: s.entity.id, run: w.run };
     },
   },
   {
@@ -1276,8 +1402,11 @@ const TOOLS: Tool[] = [
   {
     name: "set_properties",
     actions: ["entities.update"],
-    description: "Sets properties of a note by their names (null clears one).",
-    inputSchema: obj({ ...REF, properties: { type: "object" } }, ["properties"]),
+    description:
+      "Sets properties of a note by their names (null clears one). `version`: the one read, when it is not the last this session read; what the owner changed since in the same property stays, and the answer says it (`not_written`).",
+    inputSchema: obj({ ...REF, properties: { type: "object" }, version: { type: "number" } }, [
+      "properties",
+    ]),
     call(c, a) {
       const v = view(c);
       const s = v.find(a);
@@ -1285,42 +1414,50 @@ const TOOLS: Tool[] = [
       if (v.level(t.id) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
         throw new ToolFail("not writable for a model");
       const w = writer(c);
-      c.store.update(s.entity.id, w.writes(t, (a.properties as Args) ?? {}), w.meta);
-      return { id: s.entity.id, run: w.run };
+      const read = typeof a.version === "number" ? a.version : readLast(c, s.entity.id);
+      return writeNote(c, w, s.entity.id, w.writes(t, (a.properties as Args) ?? {}), read);
     },
   },
   {
     name: "recent_changes",
     notAction: "it reads the operation log, what actions did, not one of them",
-    description: "The latest changes in the owner's Boni (what, when, by whom), newest first.",
-    inputSchema: obj({ limit: { type: "number", description: "At most 100 (default 30)" } }),
+    description:
+      "The latest changes in the owner's Boni (what, when, by whom), newest first. Each says its `change` number: with `since`, what changed after that one, oldest first, as { changes, upto, more }; ask again with `since: upto` for what comes next.",
+    inputSchema: obj({
+      limit: { type: "number", description: "At most 100 (default 30)" },
+      since: { type: "number", description: "The number of the last change you know" },
+    }),
     call(c, a) {
       const v = view(c);
       const n = Math.min(100, Math.max(1, Number(a.limit) || 30));
-      // Only the latest operations, without what each changed: the whole log of a big store is more than the
-      // server's memory (2026-10-28: reading it to keep the last ones stopped the server).
-      return c.store
-        .recentOps(n * 4)
-        .flatMap((r) => {
-          if (r.kind === "schema") return [];
-          const s = v.ro.get(r.target);
-          if (!s) return [];
-          const note = v.asNote(s, false);
-          return [
-            {
-              at: new Date(r.at).toISOString(),
-              kind: r.kind,
-              by: r.device ?? r.actor,
-              run: r.run,
-              note: {
-                id: note.id,
-                collection: note.collection,
-                title: note.title,
-              },
-            },
-          ];
-        })
-        .slice(0, n);
+      if (a.since !== undefined && !(Number.isSafeInteger(a.since) && Number(a.since) >= 0))
+        throw new ToolFail("since: the number a change came with");
+      const told = (r: RecentOp) => {
+        if (r.kind === "schema") return [];
+        const s = v.ro.get(r.target);
+        if (!s) return [];
+        return [
+          {
+            change: r.seq,
+            at: new Date(r.at).toISOString(),
+            kind: r.kind,
+            by: r.device ?? r.actor,
+            run: r.run,
+            note: v.asNamed(s),
+          },
+        ];
+      };
+      // Only so many operations, without what each changed: the whole log of a big store is more than the server's
+      // memory (2026-10-28: reading it to keep the last ones stopped the server).
+      if (a.since === undefined)
+        return c.store
+          .recentOps(n * 4)
+          .flatMap(told)
+          .slice(0, n);
+      // What the models may not see is passed over in silence, and `upto` goes past it (DT-18).
+      const ops = c.store.recentOps(n, Number(a.since));
+      const upto = ops.at(-1)?.seq ?? Math.max(Number(a.since), 0);
+      return { changes: ops.flatMap(told), upto, more: c.store.version() > upto };
     },
   },
   {
@@ -2007,6 +2144,51 @@ interface Rpc {
   params?: Args;
 }
 
+const written = (out: unknown) => ({ text: JSON.stringify(out, null, 1) });
+const refusal = (e: unknown) => ({ refused: e instanceof Error ? e.message : String(e) });
+
+/** A tool's answer as its text, or the words of its refusal. */
+async function answered(tool: Tool, c: Ctx, args: Args) {
+  try {
+    return written(await tool.call(c, args));
+  } catch (e) {
+    return refusal(e);
+  }
+}
+
+/**
+ * A tool that only reads (`aside`), called by the thread that reads for the server (reads.ts): the policy decided and
+ * the audit records on the server's side, with what this says it saw.
+ */
+export function mcpRead(
+  store: UserStore,
+  name: string,
+  args: Args,
+  now: number,
+  tz: string,
+): McpRead {
+  const tool = TOOLS.find((t) => t.name === name && t.aside);
+  if (!tool) throw new Error(`${name} is not read aside`);
+  const seen: Seen[] = [];
+  const c: Ctx = {
+    store,
+    device: "",
+    mailAccount: null,
+    now: () => now,
+    scope: null,
+    run: "",
+    seen,
+    tz,
+  };
+  try {
+    return { ...written(tool.call(c, args)), seen };
+  } catch (e) {
+    // Only what the tool refuses is its answer: a fault of the thread's own is not, and the server reads it itself.
+    if (e instanceof ToolFail) return { ...refusal(e), seen };
+    throw e;
+  }
+}
+
 async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: m.id ?? null, result });
   const fail = (code: number, message: string) => ({
@@ -2077,18 +2259,21 @@ async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
         });
         return reply({ content: [{ type: "text", text: why }], isError: true });
       }
+      let said: Awaited<ReturnType<typeof answered>>;
       try {
-        const out = await tool.call(c, args);
-        record(null);
-        return reply({
-          content: [{ type: "text", text: JSON.stringify(out, null, 1) }],
-          isError: false,
-        });
+        const aside = tool.aside?.(args) ? await c.aside?.(tool.name, args, c.now()) : null;
+        if (aside) c.seen = aside.seen;
+        said = aside ?? (await answered(tool, c, args));
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        record({ error: msg.slice(0, 200) });
-        return reply({ content: [{ type: "text", text: msg }], isError: true });
+        // Too large for the thread (`TooHeavy`): said and audited as any other refusal, and not tried here.
+        said = refusal(e);
       }
+      if ("text" in said) {
+        record(null);
+        return reply({ content: [{ type: "text", text: said.text }], isError: false });
+      }
+      record({ error: said.refused.slice(0, 200) });
+      return reply({ content: [{ type: "text", text: said.refused }], isError: true });
     }
     default:
       return fail(-32601, `no method ${String(m.method)}`);
@@ -2109,6 +2294,7 @@ export async function mcpAnswer(
   actions?: ToolRegistry,
   update?: ServerUpdate,
   measures?: McpMeasures,
+  aside?: AsideRead,
 ): Promise<unknown | null> {
   const c: Ctx = {
     ...(actions ? { actions } : {}),
@@ -2124,6 +2310,7 @@ export async function mcpAnswer(
     ...(tryFlow ? { tryFlow } : {}),
     ...(update ? { update } : {}),
     ...(measures ? { measures } : {}),
+    ...(aside ? { aside } : {}),
   };
   if (Array.isArray(body)) {
     const out: unknown[] = [];

@@ -29,6 +29,7 @@ const ACCOUNTS = [
   "lola",
   "mario",
   "nuria",
+  "olga",
 ] as const;
 type Account = (typeof ACCOUNTS)[number];
 
@@ -569,11 +570,11 @@ test("a change another device's edit refuses takes nothing else with it: the lat
   await expect(ev(page, "Dentista")).toHaveCount(0);
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
   await expect(ev(page, "Dentista")).toHaveCount(1);
-  // The other device puts the same event in another room, and this one hears it (only its writes do not go).
+  // The other device gives the same event another title and room, and this one hears it (only its writes do not go).
   const heard = () =>
     // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
     page.evaluate(() => (window as any).__app.getState().rows.length as number);
-  await change(noteOf("elsa", ANA), { location: "Aula 9" });
+  await change(noteOf("elsa", ANA), { title: "Tutoría con Ana y Eva", location: "Aula 9" });
   await change(noteOf("elsa", YOGA), { location: "Gimnasio" });
   await ev(page, "Clase de yoga").click();
   await expect(
@@ -581,14 +582,14 @@ test("a change another device's edit refuses takes nothing else with it: the lat
   ).toHaveValue("Gimnasio");
   await page.keyboard.press("Escape");
   expect(await heard()).toBeGreaterThan(0);
-  // The same event changed again here, still without the other's room; then the connection is back.
+  // The same event changed again here, still without the other's title; then the connection is back.
   await rename(page, "Tutoría con Ana y Luis", "Tutoría de Ana");
   await page.unroute("**/api/apply");
   await rename(page, "Guardia", "Guardia de tarde");
 
   await expect(page.locator(".toast")).toContainText(CONFLICT);
   await expect(ev(page, "Tutoría de Ana")).toHaveCount(0);
-  await ev(page, "Tutoría con Ana").click();
+  await ev(page, "Tutoría con Ana y Eva").click();
   await expect(
     page.locator(".popover .prop-row", { hasText: "Lugar" }).locator("input"),
   ).toHaveValue("Aula 9");
@@ -598,7 +599,7 @@ test("a change another device's edit refuses takes nothing else with it: the lat
     .poll(async () => (await boni.read(noteOf("elsa", GUARDIA)))?.title)
     .toBe("Guardia de tarde");
   expect(await boni.read(noteOf("elsa", ANA))).toMatchObject({
-    title: "Tutoría con Ana",
+    title: "Tutoría con Ana y Eva",
     properties: { Lugar: "Aula 9" },
   });
   expect((await boni.read(noteOf("elsa", DENTISTA)))?.title).toBe("Dentista");
@@ -607,8 +608,38 @@ test("a change another device's edit refuses takes nothing else with it: the lat
   await expect.poll(async () => (await boni.read(noteOf("elsa", GUARDIA)))?.title).toBe("Guardia");
   expect((await boni.read(noteOf("elsa", ANA)))?.properties.Lugar).toBe("Aula 9");
   await page.reload();
-  for (const t of ["Tutoría con Ana", "Dentista", "Guardia"])
+  for (const t of ["Tutoría con Ana y Eva", "Dentista", "Guardia"])
     await expect(ev(page, t)).toHaveCount(1);
+});
+
+test("DT-15 · the title changed here and the room on another device both stay, with nothing refused, and Undo takes back only the title (task 262)", async ({
+  page,
+}) => {
+  await connect(page, "olga");
+  const change = await otherDevice("olga");
+  const boni = mcp("olga");
+  await page.route("**/api/apply", (r) => r.abort("internetdisconnected"));
+  await rename(page, "Tutoría con Ana", "Tutoría con Ana y Luis");
+  await change(noteOf("olga", ANA), { location: "Aula 12" });
+  await page.unroute("**/api/apply");
+  await rename(page, "Guardia", "Guardia de tarde");
+  const both = { title: "Tutoría con Ana y Luis", properties: { Lugar: "Aula 12" } };
+  await expect.poll(() => boni.read(noteOf("olga", ANA))).toMatchObject(both);
+  await expect
+    .poll(async () => (await boni.read(noteOf("olga", GUARDIA)))?.title)
+    .toBe("Guardia de tarde");
+  await expect(page.locator(".toast", { hasText: CONFLICT })).toHaveCount(0);
+  // The other's room is on this screen too, without a reload.
+  await ev(page, "Tutoría con Ana y Luis").click();
+  await expect(
+    page.locator(".popover .prop-row", { hasText: "Lugar" }).locator("input"),
+  ).toHaveValue("Aula 12");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await boni.read(noteOf("olga", GUARDIA)))?.title).toBe("Guardia");
+  await page.keyboard.press("Control+z");
+  const undone = { title: "Tutoría con Ana", properties: { Lugar: "Aula 12" } };
+  await expect.poll(() => boni.read(noteOf("olga", ANA))).toMatchObject(undone);
 });
 
 test("«Todos los eventos» refused by another device's edit is said and changes no event of the series; made again, Undo takes back only its own (task 209)", async ({
@@ -629,7 +660,7 @@ test("«Todos los eventos» refused by another device's edit is said and changes
   await page.route("**/api/apply", (r) => r.abort("internetdisconnected"));
   await renameAll("Seminario de acentos");
   await expect.poll(() => onScreen(page, "Seminario de acentos")).toBe(2);
-  await change(seminario("09-23"), { location: "Aula 3" });
+  await change(seminario("09-23"), { title: "Seminario abierto", location: "Aula 3" });
   await page.unroute("**/api/apply");
   await rename(page, "Guardia", "Guardia de tarde");
   await expect(page.locator(".toast")).toContainText(CONFLICT);
@@ -656,8 +687,11 @@ test("«Todos los eventos» refused by another device's edit is said and changes
     .toBe("Gimnasio");
   await page.keyboard.press("Control+z");
   await expect.poll(() => onScreen(page, "Seminario de acentos")).toBe(0);
-  for (const d of ["09-16", "09-18", "09-23", "09-25", "09-30", "10-02"])
+  for (const d of ["09-16", "09-18", "09-25", "09-30", "10-02"])
     await expect.poll(async () => (await boni.read(seminario(d)))?.title).toBe("Seminario");
+  await expect
+    .poll(async () => (await boni.read(seminario("09-23")))?.title)
+    .toBe("Seminario abierto");
   expect((await boni.read(seminario("09-23")))?.properties.Lugar).toBe("Aula 3");
   expect((await boni.read(seminario("09-25")))?.properties.Lugar).toBe("Aula 5");
   expect((await boni.read(noteOf("fabio", YOGA)))?.properties.Lugar).toBe("Gimnasio");
@@ -898,7 +932,7 @@ test("on a phone, in English: a text over the limit, a refused change, the quest
   await field.press("Enter");
   await page.locator(".popover").getByTitle("Close").tap();
   await expect(ev(page, "Tutoring Ana")).toHaveCount(1);
-  await change(noteOf("irene", ANA), { location: "Aula 9" });
+  await change(noteOf("irene", ANA), { title: "Tutoría con Ana y Eva" });
   await page.unroute("**/api/apply");
 
   // A repeated event asks which ones, and the question fits.

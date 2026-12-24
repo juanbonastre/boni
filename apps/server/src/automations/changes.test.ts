@@ -7,11 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { CHANGE_LIMITS, CHANGE_ON } from "@boni/automations";
 import { label, type Value } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
-import { type OpMeta, openUserStore, type UserStore } from "@boni/store";
+import { type OpMeta, openUserStore, SERVER_DEVICE, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { seed, typeId } from "../seed.test-util.ts";
+import { type UndoByAnswer, undoBy } from "../undoBy.ts";
 import { LOOK, lookAtChanges } from "./changes.ts";
 import { publishView, setEnabled } from "./publish.ts";
 import {
@@ -37,6 +38,7 @@ import {
   undoAutomationRun,
 } from "./runs.ts";
 import { testAutomation } from "./service.ts";
+import { linksOf } from "./starts.ts";
 
 const files = folder("changes");
 afterAll(() => files.done());
@@ -306,6 +308,32 @@ describe("what a change starts (AU-113)", () => {
     expect(states(s, a.id)).toEqual(["done"]);
   });
 
+  it("AU-113 · DT-17 · «Deshacer lo que hizo…» of a row others changed too starts nothing, nor do the days of a series the server makes", async () => {
+    const s = store();
+    const id = add(s, GASTO, { concepto: "Gas", importe: 10 });
+    const since = Date.now();
+    set(s, id, { importe: 500 }, { actor: "agent" });
+    vi.setSystemTime(Date.now() + 1_000);
+    set(s, id, { concepto: "Gas de enero" });
+    vi.setSystemTime(Date.now() + 1_000);
+    const a = on(s, WHEN("gasto", CHANGE_ON), TELL);
+    const undone = () =>
+      undoBy(s, "d_portatil", { by: "agent", since }, Date.now(), () => {}) as UndoByAnswer;
+    const { changes, run } = undone();
+    expect([changes, rows(s, GASTO, "importe"), rows(s, GASTO, "concepto")]).toEqual([
+      1,
+      [10],
+      ["Gas de enero"],
+    ]);
+    await pass(s, 30);
+    undoBy(s, "d_portatil", { back: run }, Date.now(), () => {});
+    expect(rows(s, GASTO, "importe")).toEqual([500]);
+    await pass(s, 30);
+    add(s, GASTO, { concepto: "Otro día" }, { actor: "user", device: SERVER_DEVICE });
+    await pass(s, 30);
+    expect(states(s, a.id)).toEqual([]);
+  });
+
   it("AU-113 · hears only what comes after it was published and turned on; off, nothing", async () => {
     const s = store();
     const a = made(s, [WHEN("gasto", ["created"]), TELL], { at: Date.now() });
@@ -328,7 +356,7 @@ describe("what a change starts (AU-113)", () => {
 });
 
 describe("the limits of what a change starts (AU-113, AU-185)", () => {
-  it("AU-113 AU-185 · D-87 · never by its own writes, nor by those of one it started: a circle of two goes round once", async () => {
+  it("AU-113 AU-185 · D-90 · never by its own writes, nor by those of one it started: a circle of two goes round once", async () => {
     const s = store();
     const own = on(
       s,
@@ -414,7 +442,7 @@ describe("the limits of what a change starts (AU-113, AU-185)", () => {
     ]);
   });
 
-  it("AU-113 · D-87 · many rows at once: one run at a time, ten a minute, a hundred waiting, and one line says how many were left out", async () => {
+  it("AU-113 · D-90 · many rows at once: one run at a time, ten a minute, a hundred waiting, and one line says how many were left out", async () => {
     const s = store();
     const a = on(s, WHEN("gasto", ["created"], LARGE), TELL);
     s.batch(() => {
@@ -518,7 +546,7 @@ describe("the limits of what a change starts (AU-113, AU-185)", () => {
   });
 });
 
-describe("a row whose turn has not come (AU-113, D-87)", () => {
+describe("a row whose turn has not come (AU-113, D-90)", () => {
   /** Runs `a` over a slow run of another, `meanwhile` before its turn comes. */
   async function behind(s: UserStore, meanwhile: () => void) {
     const slow = on(
@@ -540,7 +568,7 @@ describe("a row whose turn has not come (AU-113, D-87)", () => {
     await pass(s, 15);
   }
 
-  it("AU-113 · D-87 · is judged as its run begins: put right, in the trash or changed again while another runs, it starts as it is then, or not at all", async () => {
+  it("AU-113 · D-90 · is judged as its run begins: put right, in the trash or changed again while another runs, it starts as it is then, or not at all", async () => {
     const s = store();
     const a = on(s, WHEN("gasto", ["created"], LARGE), TELL);
     const b = on(s, WHEN("gasto", ["updated"]), TELL);
@@ -611,7 +639,7 @@ describe("a row whose turn has not come (AU-113, D-87)", () => {
     expect(runs(s, b.id)).toEqual([]);
   });
 
-  it("AU-113 · D-87 · with more changes than one look reads, the two halves of a row's changes start it once, or not at all", async () => {
+  it("AU-113 · D-90 · with more changes than one look reads, the two halves of a row's changes start it once, or not at all", async () => {
     const s = store();
     const a = on(s, WHEN("gasto", ["updated"], { fields: [{ field: "importe" }] }), TELL);
     const twice = add(s, GASTO, { concepto: "dos", importe: 10 });
@@ -691,7 +719,7 @@ describe("a restart (AU-113, AU-190)", () => {
     return next;
   };
 
-  it("AU-113 AU-190 · D-87 · before the server looks, while a row waits, or while its run is queued: each starts once", async () => {
+  it("AU-113 AU-190 · D-90 · before the server looks, while a row waits, or while its run is queued: each starts once", async () => {
     let s = store();
     const a = on(s, WHEN("gasto", ["created"]), TELL);
     add(s, GASTO, { concepto: "sin mirar", importe: 1 });
@@ -946,6 +974,9 @@ describe("what the screens say of it (AU-61, AU-96, AU-47)", () => {
     const caller = on(s, WHEN("gasto", ["trashed"]), CALL(called.id));
     expect(mine(caller.id)).toContainEqual({ collection: "papel", name });
 
+    // The one list the assistant and the MCP read too (AU-139): the collection it hears, by its key.
+    expect(linksOf(s).get(b.id)?.starts).toEqual([{ by: "change", collection: "tarea" }]);
+    expect(linksOf(s).get(files.id)?.starts).toEqual([{ by: "change", collection: "papel" }]);
     const map = flowMap(s, {
       now: Date.now(),
       days: 7,

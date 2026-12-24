@@ -6,6 +6,7 @@ import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { calendarDefs, taskDoneField } from "./calendarStore.ts";
+import { TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import { mailOfRun } from "./mailReview.ts";
 
@@ -725,7 +726,7 @@ export function proposalNamed(
   const key = textOf(row("type")?.value);
   const def = Object.values(store.schema().types).find((t) => t.key === key || t.id === key);
   return {
-    title: titleOf(row, def) ?? "",
+    title: takenTitle(p) ?? titleOf(row, def) ?? "",
     collection: textOf(row("type")?.detail) || def?.name || "",
   };
 }
@@ -747,13 +748,13 @@ export function inboxCard(
   const action: InboxCard["action"] =
     p.tool === "entities.create" || runRowOf(p) !== null
       ? "create"
-      : p.tool === "entities.update"
+      : p.tool === "entities.update" || p.tool === TAKE_OTHER
         ? "update"
         : p.tool === "entities.delete"
           ? "delete"
           : "other";
   const { day, times } = whenOf(p, def, rows);
-  const title = titleOf(row, def);
+  const title = takenTitle(p) ?? titleOf(row, def);
   const kind: InboxCard["kind"] = times.length ? "event" : day ? "task" : "item";
   // What a day holds: his own records and, with them, the external calendars' events (task 51).
   const dayItems = (d: string): Item[] => {

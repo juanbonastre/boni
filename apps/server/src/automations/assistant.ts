@@ -36,11 +36,13 @@ import {
   lowerYes,
   parseAutomation,
   publishChecks,
+  withoutFunctions,
 } from "@boni/automations";
 import { join, type Label } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { boniOwn } from "./boni.ts";
 import { collectionNamed } from "./collections.ts";
+import { attached } from "./library.ts";
 import { aiProblems, contextOf, outsideOf } from "./publish.ts";
 import {
   createAutomation,
@@ -126,7 +128,8 @@ export function proposalDoc(
   try {
     if (!doc || typeof doc !== "object" || Array.isArray(doc))
       throw new FormatError("", "not an object");
-    a = parseAutomation({ ...(doc as object), id: id ?? PROPOSED_ID });
+    // With the saved functions it calls (AU-147): the owner's, by name, never code that comes as one.
+    a = attached(store, parseAutomation({ ...(doc as object), id: id ?? PROPOSED_ID }));
   } catch (e) {
     if (e instanceof FormatError) return { ok: false, problems: ["automation:bad-format"] };
     throw e;
@@ -201,7 +204,7 @@ function kept(a: Automation, base: Automation | undefined): Automation {
 export function proposalArgs(p: Extract<Proposed, { ok: true }>, said: Label): Record<string, Val> {
   return {
     name: leaf(p.automation.name, said),
-    automation: leaf(p.automation as never, said),
+    automation: leaf(withoutFunctions(p.automation) as never, said),
     ...(p.id ? { id: leaf(p.id, code), rev: leaf(p.rev ?? 0, code) } : {}),
   };
 }

@@ -23,10 +23,12 @@ import {
   RETURN_TYPE,
   type StepTypeSpec,
   specOf,
+  templateTypes,
   UPLOAD_TYPE,
   WAIT_TYPE,
 } from "@boni/automations";
 import type { PageLinks } from "../core/pageLinks.ts";
+import { templateEntries, templateOf } from "./templates.ts";
 
 /**
  * The panel's categories in its order, by the catalogue's: said by what one wants to do through `KEY.category`
@@ -56,7 +58,7 @@ export const PANEL_CATEGORIES = [
  */
 export const ACTIONS_AS_ENTRIES: readonly string[] = ["collection"];
 
-/** One thing to choose: a step type, or one action of a type of `ACTIONS_AS_ENTRIES`. */
+/** One thing to choose: a step type, one action of a type of `ACTIONS_AS_ENTRIES`, or a template (templates.ts). */
 export interface PanelEntry {
   type: string;
   action?: string;
@@ -64,7 +66,8 @@ export interface PanelEntry {
 
 /** What the panel shows with no search: the triggers alone, or the categories and then «Añadir otro disparador». */
 export type PanelList =
-  | { kind: "triggers"; entries: PanelEntry[] }
+  /** `templates`: only on an empty canvas, under the triggers (AU-146). */
+  | { kind: "triggers"; entries: PanelEntry[]; templates: PanelEntry[] }
   | {
       kind: "steps";
       sections: { category: (typeof PANEL_CATEGORIES)[number]; entries: PanelEntry[] }[];
@@ -83,7 +86,12 @@ export function panelList(
   without: readonly string[] = [],
 ): PanelList {
   const has = (e: PanelEntry) => !without.includes(e.type);
-  if (showing !== "steps") return { kind: "triggers", entries: entriesOf("trigger").filter(has) };
+  if (showing !== "steps")
+    return {
+      kind: "triggers",
+      entries: entriesOf("trigger").filter(has),
+      templates: showing === "empty" ? templateEntries(without) : [],
+    };
   return {
     kind: "steps",
     sections: PANEL_CATEGORIES.map((category) => ({
@@ -142,6 +150,18 @@ export const missingTypes = (links: PageLinks | null): readonly string[] => [
   ...(links?.knows.includes("changes") ? [] : [CHANGE_TYPE, UPLOAD_TYPE]),
 ];
 
+/** Everything the panel lists, in its order: what the arrows go through and the search looks in. */
+export const entriesIn = (list: PanelList): PanelEntry[] =>
+  list.kind === "triggers"
+    ? [...list.entries, ...list.templates]
+    : list.sections.flatMap((s) => s.entries);
+
+/** The step types an entry adds: a template's, all of them. */
+export const typesIn = (e: PanelEntry): string[] => {
+  const template = templateOf(e);
+  return template ? templateTypes(template) : [e.type];
+};
+
 /** A word as the search compares it: lower case, with no accents. */
 export const folded = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
@@ -158,7 +178,7 @@ export function searchPanel(
 ): PanelEntry[] {
   const q = folded(query);
   const list = panelList(showing, without);
-  const all = list.kind === "triggers" ? list.entries : list.sections.flatMap((s) => s.entries);
+  const all = entriesIn(list);
   if (!q) return all;
   return all.filter((e) => say(e).some((name) => folded(name).includes(q)));
 }

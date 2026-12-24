@@ -167,8 +167,12 @@ export const COLORS = [
   "var(--c8)",
 ];
 
-/** Who did something, in words: «Tú · portátil», «Lector · deepseek-v4.1-flash», «MCP · claude-code», «Boni». */
-export function whoName(t: T, by: string): string {
+/** Who did something (`name`: an automation's), in words: «Tú · portátil», «Lector · deepseek-v4.1-flash», «MCP · claude-code», «Boni». */
+export function whoName(t: T, by: string, name?: string): string {
+  if (by.startsWith("automation:"))
+    return name ? t("who.automation", { name }) : t("who.oneAutomation");
+  if (by.startsWith("extension:"))
+    return t("who.extension", { name: by.slice(10).split("/")[0] ?? "" });
   // A device nobody kept is said as «Tú» and no more.
   if (by === "user:?" || by === "user:") return t("own.who.user");
   if (by.startsWith("user:")) return t("who.user", { device: by.slice(5) });

@@ -26,6 +26,7 @@ import {
 import { byCodeUnit, downstream, touches } from "./graph.ts";
 import { readCode } from "./javascript.ts";
 import type { Print } from "./partial.ts";
+import { functionsOf } from "./savedFunctions.ts";
 import { type Problem, type ValidationContext, validate } from "./validate.ts";
 import { stepChanges, WRITE_ACTIONS, type WriteAction } from "./writes.ts";
 
@@ -57,6 +58,8 @@ export interface AutomationDiff {
   triggers: string[];
   /** The limits whose value a run would hold to changed (`limitsOf`: a default written out is no change). */
   limits: { limit: RunLimit; from: number; to: number }[];
+  /** The saved functions both run with whose inputs or code changed (AU-147), by name, sorted; absent with none. */
+  functions?: string[];
 }
 
 /**
@@ -81,6 +84,10 @@ export function diffAutomations(a: Automation, b: Automation): AutomationDiff {
   const triggerIds = new Set([...a.steps, ...b.steps].filter((s) => isTrigger(s)).map((s) => s.id));
   const la = limitsOf(a);
   const lb = limitsOf(b);
+  const functions = (b.functions ?? [])
+    .filter((f) => (a.functions ?? []).some((g) => g.name === f.name && !same(f, g)))
+    .map((f) => f.name)
+    .sort(byCodeUnit);
   return {
     ...(a.name === b.name ? {} : { name: { from: a.name, to: b.name } }),
     added,
@@ -98,6 +105,7 @@ export function diffAutomations(a: Automation, b: Automation): AutomationDiff {
       from: la[k],
       to: lb[k],
     })),
+    ...(functions.length ? { functions } : {}),
   };
 }
 
@@ -109,7 +117,8 @@ export const isSame = (d: AutomationDiff): boolean =>
   !d.changed.length &&
   !d.arrows.added.length &&
   !d.arrows.removed.length &&
-  !d.limits.length;
+  !d.limits.length &&
+  !d.functions?.length;
 
 function stepDiff(a: Step, b: Step): StepDiff | undefined {
   const keys = (x: object, y: object) =>
@@ -488,7 +497,9 @@ export function keptNames(
     if (!sources.length) continue;
     const connected = new Set((step.connections ?? []).map((c) => c.collection));
     const names: Record<string, string> = {};
-    for (const c of sources.flatMap((x) => readCode(x, "code").collections)) {
+    // A saved function reads by this step's connections too (AU-147).
+    const called = functionsOf(step, automation).map((f) => f.code);
+    for (const c of [...sources, ...called].flatMap((x) => readCode(x, "code").collections)) {
       const key = collectionNamed(c.name);
       if (key !== undefined && connected.has(key)) names[c.name] = key;
     }

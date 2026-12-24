@@ -43,8 +43,8 @@ describe("the panel «Añadir un paso»", () => {
       { type: "upload" },
       { type: "failure" },
     ];
-    expect(panelList("empty")).toEqual({ kind: "triggers", entries: triggers });
-    expect(panelList("triggers")).toEqual({ kind: "triggers", entries: triggers });
+    expect(panelList("empty")).toMatchObject({ kind: "triggers", entries: triggers });
+    expect(panelList("triggers")).toEqual({ kind: "triggers", entries: triggers, templates: [] });
     const list = panelList("steps");
     if (list.kind !== "steps") throw new Error("steps");
     expect(list.sections.map((s) => s.category)).toEqual([...PANEL_CATEGORIES]);
@@ -123,6 +123,7 @@ describe("the panel «Añadir un paso»", () => {
     expect(panelList("triggers", before)).toEqual({
       kind: "triggers",
       entries: [{ type: "manual" }, { type: "schedule" }],
+      templates: [],
     });
     const now = missingTypes({
       startable: [],

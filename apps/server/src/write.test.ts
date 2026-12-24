@@ -139,10 +139,13 @@ describe("writing through the server", () => {
       { op: "upsert" as const, row: { ...row, values: { ...row.values, ...change } } },
     ];
     expect((await apply(two, snap.version, as({ location: "Sala nueva" }))).status).toBe(200);
-    const late = await apply(one, snap.version, as({ title: "Sin red" }));
+    const late = await apply(one, snap.version, as({ title: "Sin red", location: "Sala vieja" }));
     expect(late.status).toBe(409);
     expect(late.body.conflict).toEqual([lessonId]);
     expect(values(lessonId).f_location).toBe("Sala nueva");
+    // Another property alone goes in beside it (DT-15).
+    expect((await apply(one, snap.version, as({ title: "Sin red" }))).status).toBe(200);
+    expect(values(lessonId)).toMatchObject({ f_location: "Sala nueva", f_title: "Sin red" });
     // Nor over what Boni itself, in a browser, wrote meanwhile.
     const now = await snapshot(one);
     store.update(
@@ -150,7 +153,7 @@ describe("writing through the server", () => {
       { f_location: { value: "Aula 3", label: label("user", "personal", []) } },
       { actor: "user", device: "navegador" },
     );
-    expect((await apply(one, now.version, as({ title: "Sin red" }))).status).toBe(409);
+    expect((await apply(one, now.version, as({ location: "Aula 4" }))).status).toBe(409);
     expect(values(lessonId).f_location).toBe("Aula 3");
   });
 
@@ -166,7 +169,10 @@ describe("writing through the server", () => {
       { actor: "user", device: "boni" },
     );
     const r = await apply(token, snap.version, [
-      { op: "upsert", row: { ...row, values: { ...row.values, title: "Pisada" } } },
+      {
+        op: "upsert",
+        row: { ...row, body: "Otro texto", values: { ...row.values, title: "Pisada" } },
+      },
     ]);
     expect(r.status).toBe(409);
     expect(r.body.conflict).toEqual([lessonId]);
@@ -452,7 +458,7 @@ describe("a write that changes the schema (a new event that brings a column)", (
       read.mockRestore();
     }));
 
-  it("is a conflict for another device's older edit of that entry, and of no other", () =>
+  it("is a conflict for another device's older edit of that property, and of no other", () =>
     withTwo(async ({ cal, snap, row }) => {
       const edit = (title: string, values: Row["values"], device: string) => {
         const was = row(title);
@@ -460,7 +466,7 @@ describe("a write that changes the schema (a new event that brings a column)", (
         return cal.apply(snap.version, [{ op: "upsert", row: next }], device);
       };
       expect((await edit("Seminario", { tema: "Acentos" }, "portatil")).ok).toBe(true);
-      expect(await edit("Seminario", { location: "Aula 7" }, "movil")).toEqual({
+      expect(await edit("Seminario", { tema: "Tildes" }, "movil")).toEqual({
         ok: false,
         conflict: [row("Seminario").id],
       });

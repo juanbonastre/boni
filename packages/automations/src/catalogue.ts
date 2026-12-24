@@ -18,6 +18,7 @@ import {
   AGENT_READS,
   AGENT_ROUNDS,
   AGENT_TOOLS,
+  SAVED_TOOL,
 } from "./agent.ts";
 import {
   AI_RETRY,
@@ -1334,6 +1335,8 @@ const AGENT_STEP: StepTypeSpec = {
             { key: "name", control: "value", of: "text", place: "shown", required: true },
             { key: "inputs", control: "value", of: "any", place: "shown" },
             { key: "code", control: "value", of: "text", place: "shown", required: true },
+            // It is a function of «Funciones» (AU-147): its inputs and its code follow that one's.
+            { key: SAVED_TOOL, control: "toggle", place: "option", shape: true },
           ],
         },
         // «Memoria» (AU-222): only under «Mensaje de chat» (`agent.memory.notChat`).
@@ -2290,6 +2293,13 @@ export const OUTPUT_BRANCHES: ReadonlySet<string> = new Set(["if", "switch"]);
 
 /** The names of a step's inputs: its type's. Empty for a trigger or an unknown type. */
 export const inputsOf = (step: Step): readonly string[] => specOf(step.type)?.inputs ?? [];
+
+/** Every type that starts an automation, of all the catalogue's lists: what starts.ts must say (AU-139). */
+export const TRIGGERS: readonly string[] = [
+  ...CATALOGUE,
+  ...Object.values(FLOW_STEPS),
+  ...BONI_STEPS,
+].flatMap((s) => (s.category === "trigger" ? [s.type] : []));
 
 /** Whether a step starts an automation (AU-110): a step of the category `trigger`, Boni's (AU-220) among them. */
 export const isTrigger = (step: Step): boolean => specOf(step.type)?.category === "trigger";

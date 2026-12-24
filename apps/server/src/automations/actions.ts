@@ -20,6 +20,7 @@ import {
 import type { Cell } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { closeBand, conversionList, convertAgain } from "./conversion.ts";
+import { functionsView, keepFunction, setFunctionDeleted, testFunction } from "./functions.ts";
 import {
   declineSuggestion,
   learningKey,
@@ -31,7 +32,13 @@ import {
 import { pagesAndAutomations } from "./pages.ts";
 import { publish, publishView, setEnabled, versionOf, versionsOf } from "./publish.ts";
 import { dropInstructions, pendingSuggestion, takeInstructions } from "./review.ts";
-import { AUTOMATION_ACTIONS, CONVERSION_ACTIONS, PUBLISH_ACTIONS, RUN_ACTIONS } from "./routes.ts";
+import {
+  AUTOMATION_ACTIONS,
+  CONVERSION_ACTIONS,
+  FUNCTION_ACTIONS,
+  PUBLISH_ACTIONS,
+  RUN_ACTIONS,
+} from "./routes.ts";
 import {
   answerRun,
   askGivenOf,
@@ -124,7 +131,8 @@ const undoOf = (name: string) => ({
       AUTOMATION_ACTIONS[name] ??
       PUBLISH_ACTIONS[name] ??
       RUN_ACTIONS[name] ??
-      CONVERSION_ACTIONS[name]
+      CONVERSION_ACTIONS[name] ??
+      FUNCTION_ACTIONS[name]
     )?.undo ?? "",
 });
 /** A version's number, given as text in a query or as a number in a body; absent is undefined. */
@@ -147,13 +155,13 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.read"),
     title: "Abrir automatización",
     describe:
-      "Open one of the owner's automations in its editor: its draft, where its boxes are and its last tests; with part rows, a page of a step's last test (step, side in or out, name of the input or output, offset); with part sample, what a step's expressions preview with (step); with part preview, what one expression is worth with one row of its last test (step, param, row, and expr: the text being typed); with part publish, what «Publicar» shows for the draft or, with version, for that version's document; with part versions, its versions without their documents; with part version, one version (version); with part runs, a page of its runs, 50 at a time, the newest first (filter all, failed or tests; before, the last run of the page before); with part run, one run (run); with part runRows, a page of one of a run's steps' rows (run, step, side, name, offset); with part asked, a page of what a run asked, as its card in the inbox shows it (run, offset); with part learning, the cells of its published version with their counts, pauses and suggestions; with part conversion (any id), every flow the conversion reached with «Lo que cambia», its runs since and how many failed, and whether the band was closed; with part pages (any id), the automations a page's button may start and the buttons of his pages that name each",
+      "Open one of the owner's automations in its editor: its draft, where its boxes are and its last tests; with part rows, a page of a step's last test (step, side in or out, name of the input or output, offset); with part sample, what a step's expressions preview with (step); with part preview, what one expression is worth with one row of its last test (step, param, row, and expr: the text being typed); with part publish, what «Publicar» shows for the draft or, with version, for that version's document; with part versions, its versions without their documents; with part version, one version (version); with part runs, a page of its runs, 50 at a time, the newest first (filter all, failed or tests; before, the last run of the page before); with part run, one run (run); with part runRows, a page of one of a run's steps' rows (run, step, side, name, offset); with part asked, a page of what a run asked, as its card in the inbox shows it (run, offset); with part learning, the cells of its published version with their counts, pauses and suggestions; with part conversion (any id), every flow the conversion reached with «Lo que cambia», its runs since and how many failed, and whether the band was closed; with part pages (any id), the automations a page's button may start and the buttons of his pages that name each; with part functions (any id), his saved functions and the automations that call each",
     args: {
       id,
       part: {
         role: "option",
         describe:
-          "view (the default), rows, sample, preview, publish, versions, version, runs, run, runRows, asked, learning, conversion or pages",
+          "view (the default), rows, sample, preview, publish, versions, version, runs, run, runRows, asked, learning, conversion, pages or functions",
       },
       run: { role: "option", describe: "run, runRows and asked: the run's id" },
       filter: { role: "option", describe: "runs: all (the default), failed or tests" },
@@ -173,6 +181,7 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       const part = textOf(a.part) ?? "view";
       // What connects his pages and the automations (pages.ts, F17): the ones a button may start, the buttons of each.
       if (part === "pages") return leaf(pagesAndAutomations(s.store) as never, code);
+      if (part === "functions") return leaf(functionsView(s.store) as never, code);
       if (part === "conversion") return leaf(conversionList(s.store) as never, code);
       if (part === "view") return leaf(answer(automationView(s.store, automation)) as never, code);
       if (part === "publish")
@@ -263,15 +272,12 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.test"),
     title: "Probar automatización",
     describe:
-      "Test an automation's draft from a trigger with the fields the owner typed, or only one step (and what it lacks): it reads and computes for real and writes in no collection; it keeps each step's last test",
+      "Test an automation's draft from a trigger with the fields the owner typed, or only one step (and what it lacks): it reads and computes for real and writes in no collection; it keeps each step's last test. With fn, a saved function of «Funciones» as its screen has it, with its own tests",
     args: {
       id,
-      trigger: { role: "option", required: true, describe: "the trigger's step id it starts in" },
-      fields: {
-        role: "definition",
-        required: true,
-        describe: "what that trigger asks, by field key",
-      },
+      trigger: { role: "option", describe: "the trigger's step id it starts in" },
+      fields: { role: "definition", describe: "what that trigger asks, by field key" },
+      fn: { role: "definition", describe: "the function, whole, with its tests (any id)" },
       step: { role: "option", describe: "«Probar paso»: only that step's id" },
       answers: {
         role: "definition",
@@ -281,6 +287,8 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     },
     async run(c, a) {
       const s = handOf(c.service);
+      if (a.fn)
+        return leaf(answer(await testFunction(s.store, plain(a.fn), runHand(s))) as never, code);
       const fields = a.fields ? plain(a.fields) : null;
       const step = textOf(a.step);
       const answers = a.answers ? plain(a.answers) : undefined;
@@ -530,6 +538,48 @@ export function withConversionActions(r: ToolRegistry): ToolRegistry {
   return r;
 }
 
+/** «Funciones» (AU-147; functions.ts): the owner's touch, from a personal device only. */
+export function withFunctionActions(r: ToolRegistry): ToolRegistry {
+  r.register({
+    name: "automations.function",
+    icon: "Code",
+    effect: "touch",
+    area: "flows",
+    service: "automations",
+    undo: undoOf("automations.function"),
+    title: "Guardar o eliminar función de automatización",
+    describe:
+      "Save, delete or bring back one of the owner's saved functions, the code with a name his automations call",
+    args: {
+      do: { role: "option", required: true, describe: "save, delete or restore" },
+      id: { role: "option", describe: "its id; none: a new one" },
+      rev: { role: "option", describe: "save: the rev its screen showed" },
+      fn: { role: "definition", describe: "save: the whole function" },
+    },
+    run(c, a) {
+      const s = handOf(c.service);
+      const h = runHand(s);
+      const what = textOf(a.do);
+      if (what === "save") {
+        const fn = textOf(a.id);
+        const rev = numberOf(a.rev);
+        const request = {
+          fn: a.fn ? plain(a.fn) : null,
+          ...(fn !== undefined ? { id: fn } : {}),
+          ...(rev !== undefined ? { rev } : {}),
+        };
+        return leaf(answer(keepFunction(s.store, request, h)) as never, code);
+      }
+      if (what !== "delete" && what !== "restore") throw new ToolError("bad-argument");
+      return leaf(
+        answer(setFunctionDeleted(s.store, idOf(a.id), what === "delete", h)) as never,
+        code,
+      );
+    },
+  });
+  return r;
+}
+
 /** His answers to a pause or a suggestion of a cell (AU-209, AU-210), each with what takes it back. */
 const CELL_ACTS = {
   unpause: { run: unpause, undo: "repause" },
@@ -554,21 +604,28 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
   r.register({
     name: "automations.run",
     icon: "Play",
-    effect: "touch",
+    // By his hand, as he presses it (P25); in a turn, one that lets the assistant, on his card (P8, AU-142).
+    effect: "flow",
     area: "flows",
     service: "automations",
     undo: undoOf("automations.run"),
     title: "Ejecutar automatización",
     describe:
-      "Run an automation's published version for real, from a trigger with the fields the owner typed; it answers at once with the run, which goes on in the server. With retry (a run's id), run again with that run's trigger and fields and the version published now; with undo too, undo what that run saved first",
+      "Run one of the owner's automations, its published version, for real: id and fields, in a turn only one of «automations» that lets the assistant; he confirms it, and its answers come to the turn. trigger, retry (a run's id: again with its trigger and fields) and undo (with retry: undo what that run saved first) are his hand's alone",
     args: {
       id,
-      trigger: { role: "option", describe: "the trigger's step id it starts in" },
-      fields: { role: "definition", describe: "what that trigger asks, by field key" },
-      retry: { role: "option", describe: "«Reintentar»: the id of the run to repeat" },
-      undo: { role: "option", describe: "with retry, «Deshacer y reintentar»: true" },
+      trigger: { role: "option", describe: "his hand's: the trigger's step id it starts in" },
+      fields: {
+        role: "content",
+        describe:
+          "what it asks for, obj(field key, value, ...): one of type row takes a record of its collection, whole; date is YYYY-MM-DD",
+      },
+      retry: { role: "option", describe: "his hand's, «Reintentar»: the id of the run to repeat" },
+      undo: { role: "option", describe: "his hand's, with retry, «Deshacer y reintentar»: true" },
     },
     async run(c, a) {
+      // A turn has no hand's service: the core starts it, checked and confirmed (assistantRuns.ts).
+      if (!c.service) return c.flows.start(a.id as Val, a.fields);
       const s = handOf(c.service);
       const h = runHand(s);
       const retry = textOf(a.retry);

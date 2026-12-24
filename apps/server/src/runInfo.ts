@@ -301,7 +301,18 @@ export function withTouched<T extends { run: string; changed?: boolean }>(
   store: UserStore,
   r: T,
   from?: RunMark,
+  /** The automations' runs it started (AU-142): what they changed is the turn's too. */
+  ran: readonly string[] = [],
 ): T & { touched?: string[] } {
-  const touched = r.changed ? touchedBy(store, r.run, from) : [];
+  // Theirs from the log's place alone: how many changes each had then is not kept.
+  const theirs = from ? { seq: from.seq, changes: 0 } : undefined;
+  const touched = r.changed
+    ? [
+        ...new Set([
+          ...touchedBy(store, r.run, from),
+          ...ran.flatMap((x) => touchedBy(store, x, theirs)),
+        ]),
+      ].slice(-TOUCHED)
+    : [];
   return touched.length ? { ...r, touched } : r;
 }

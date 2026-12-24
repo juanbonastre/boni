@@ -261,7 +261,7 @@ describe("an automation proposed by a model (F16)", () => {
     expect(await cards(token)).toEqual([]);
   });
 
-  it("AU-140 · a proposed change over a draft that changed since is no longer valid, and running an automation from a turn still asks for confirmation", async () => {
+  it("AU-140 · a proposed change over a draft that changed since is no longer valid, and publishing or turning one on from a turn still asks for confirmation", async () => {
     const token = await login();
     const store = host.store(1);
     const mine = his("Pedidos de la tienda");
@@ -298,9 +298,14 @@ describe("an automation proposed by a model (F16)", () => {
     expect(open(store, mine.id)?.automation.name).toBe("Pedidos de la tienda (mío)");
     await send(token, "POST", `/api/agent/proposals/${card?.id}/reject`);
 
+    // One that does not say «El asistente» in «La pueden iniciar» is not run, card or no card (AU-142).
+    expect(
+      await turnOf(token, "ejecútala", [
+        { id: "x", op: "call", tool: "automations.run", args: { id: lit(mine.id) } },
+      ]),
+    ).toMatchObject({ pending: null, error: "tool-automation-closed" });
     // A model never publishes nor turns one on: from a turn those wait for his confirmation on a card.
     for (const [tool, args] of [
-      ["automations.run", { id: lit(mine.id) }],
       ["automations.publish", { id: lit(mine.id) }],
       ["automations.enable", { id: lit(mine.id), enabled: lit(false) }],
     ] as const) {

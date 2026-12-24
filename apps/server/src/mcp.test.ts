@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pendingVal, readStore, ToolRegistry } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
-import { type Label, label, modelMaySee } from "@boni/entities";
+import { type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
 import { issueSession } from "@boni/identity";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ACTIONS } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { createByName } from "./byName.ts";
-import { treeNotes } from "./data.ts";
+import { changedRows, treeNotes } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -426,9 +426,60 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       by: string;
     }[];
     expect(changes[0]).toMatchObject({ run: made.json.run, by: "claude-code" });
+    expect((await tool("recent_changes", { since: "ayer" })).error).toBe(true);
     expect((await tool("undo", { run: made.json.run })).json.undone).toBe(1);
     expect((await tool("read", { id: made.json.id })).error).toBe(true);
     expect((await tool("undo", { run: "import-1" })).error).toBe(true);
+  });
+
+  it("DT-18 · gives the changes since the last one it knows, the same the apps ask for, without what the models may not see", async () => {
+    type Since = {
+      changes: { change: number; note: { id: string } }[];
+      upto: number;
+      more: boolean;
+    };
+    const since = async (n: number, limit?: number) =>
+      (await tool("recent_changes", { since: n, limit })).json as Since;
+    const store = host.store(1);
+    const type = (key: string) =>
+      Object.values(store.schema().types).find((t) => t.key === key) as TypeDef;
+    const by = { actor: "user", device: "portatil" } as const;
+    const start = ((await tool("recent_changes", { limit: 1 })).json as { change: number }[])[0]
+      ?.change as number;
+    const from = store.version();
+    expect(start).toBeLessThanOrEqual(from);
+    const titled = (key: string, title: string) =>
+      store.create(
+        type(key).id,
+        { [type(key).titleField]: { value: title, label: label("user", "personal", []) } },
+        by,
+      ).entity.id;
+    const a = titled("proyecto", "Uno inventado");
+    const closed = titled("diario", "Lo que nadie lee");
+    const b = titled("proyecto", "Otro inventado");
+    const all = await since(from);
+    expect(all.changes.map((x) => x.note.id)).toEqual([a, b]);
+    expect(all).toMatchObject({ upto: store.version(), more: false });
+    // The apps' own question reads the same list; theirs is the owner's, who sees it all.
+    const app = changedRows(store, [type("proyecto").id, type("diario").id], from);
+    expect(app.version).toBe(all.upto);
+    expect(app.types[type("proyecto").id]?.rows.map((r) => r.id).sort()).toEqual([a, b].sort());
+    expect(app.types[type("diario").id]?.rows.map((r) => r.id)).toEqual([closed]);
+    // A part at a time: one that holds only what it may not see says nothing and still goes on.
+    const parts: Since[] = [];
+    for (let n = from; parts.length < 5; ) {
+      const p = await since(n, 1);
+      parts.push(p);
+      n = p.upto;
+      if (!p.more) break;
+    }
+    expect(parts.map((p) => p.changes.map((x) => x.note.id))).toEqual([[a], [], [b]]);
+    // Nothing new: the same number, to ask with again.
+    expect(await since(all.upto)).toEqual({ changes: [], upto: all.upto, more: false });
+    // Sent to the trash, it is one more change.
+    store.remove(a, by);
+    expect((await since(all.upto)).changes).toMatchObject([{ kind: "delete", note: { id: a } }]);
+    store.undo(store.version(), by);
   });
 
   it("makes a page with a table of a collection by its name, as the planner's actions do, each call undone apart (F10)", async () => {

@@ -27,6 +27,8 @@ import {
   type FieldLabel,
   fieldFits,
   mayWait,
+  type PageAct,
+  pageActsOf,
   parseAutomation,
   RETURN_TYPE,
   ROW_FIELD,
@@ -34,11 +36,13 @@ import {
   returnedRows,
   type Step,
   type StepRecord,
+  startersOf,
   type Watch,
   watchOf,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
+import { takenFrom } from "../clashes.ts";
 import { isRowOf } from "./collections.ts";
 import { publishedOf } from "./published.ts";
 
@@ -65,6 +69,16 @@ export interface CallStart {
   path: Label | null;
   /** Its chain began with a message of a page's chat: everything it writes asks, as there (A-46). */
   chat?: true;
+}
+/**
+ * What a run the assistant started keeps of the turn that asked for it (`{ turn }`, AU-142): its run, for its answer and
+ * its questions to go there, and the labels of what it was given and of what decided it, which are never raised to his hand.
+ */
+export interface TurnStart {
+  run: string;
+  label: Label;
+  fields: Record<string, FieldLabel>;
+  path: Label | null;
 }
 /** What a run of «Falla una automatización» keeps of the one that failed (`{ failed }`). */
 export interface FailedStart {
@@ -103,6 +117,8 @@ const partOf = <T>(text: string | null | undefined, key: string): T | null => {
 };
 export const callStartOf = (r: Pick<AutomationRunRow, "page"> | null): CallStart | null =>
   partOf<CallStart>(r?.page, "call");
+export const turnStartOf = (r: Pick<AutomationRunRow, "page"> | null): TurnStart | null =>
+  partOf<TurnStart>(r?.page, "turn");
 export const failedStartOf = (r: Pick<AutomationRunRow, "page"> | null): FailedStart | null =>
   partOf<FailedStart>(r?.page, "failed");
 export const changeStartOf = (r: Pick<AutomationRunRow, "page"> | null): ChangeStart | null =>
@@ -130,14 +146,15 @@ export function chainOfRun(
     through(callerOf(r.id) ?? failed?.run ?? null);
     chain.push(r.automation);
   };
-  through(run);
+  // Accepted in the Bandeja, a value of an automation that did not stay goes on being that one's (DT-16).
+  through(run && (takenFrom(store, run) ?? run));
   return { chain: [...new Set(chain)], ...(afterFailure ? { afterFailure } : {}) };
 }
 
 // ---------------------------------------------------------------- what each one is to the others
 
 /** One published version, as the others see it. */
-interface Version {
+export interface Version {
   n: number;
   name: string;
   open: boolean;
@@ -148,6 +165,9 @@ interface Version {
   hears: { step: string; of: ReadonlySet<string> | null }[];
   /** What it hears of the collections (AU-113, AU-117). */
   watches: Watch[];
+  /** What may start it (AU-139) and what of his pages it acts on: read once a version, as the list is asked often (A-15). */
+  starters: ReturnType<typeof startersOf>;
+  acts: PageAct[];
 }
 const versions = new WeakMap<UserStore, Map<string, Version>>();
 
@@ -159,6 +179,14 @@ const namesOf = (trigger: Automation["steps"][number] | undefined) => {
       return [o.key, typeof o.name === "string" ? o.name : ""];
     }),
   );
+};
+
+/** «Campos que pide» of a trigger, each with the name he gave it. */
+export const namedFields = (
+  trigger: Automation["steps"][number] | undefined,
+): Callable["fields"] => {
+  const names = namesOf(trigger);
+  return askedFields(trigger).map((f) => ({ ...f, name: names.get(f.key) ?? "" }));
 };
 
 /** The automations a «Falla una automatización» hears, or null for any (AU-118). */
@@ -174,7 +202,7 @@ export function hearsOf(trigger: Step): ReadonlySet<string> | null {
 }
 
 /** The version that runs of every automation that has one, by id. */
-function published(store: UserStore): ReadonlyMap<string, Version> {
+export function published(store: UserStore): ReadonlyMap<string, Version> {
   const had = versions.get(store) ?? new Map<string, Version>();
   const now = new Map<string, Version>();
   for (const a of store.journal.automations()) {
@@ -187,18 +215,19 @@ function published(store: UserStore): ReadonlyMap<string, Version> {
     const doc = publishedOf(store, a.id)?.automation;
     if (!doc) continue;
     const trigger = callTrigger(doc);
-    const names = namesOf(trigger);
     now.set(a.id, {
       n: a.published,
       name: doc.name,
       open: !!trigger,
-      fields: askedFields(trigger).map((f) => ({ ...f, name: names.get(f.key) ?? "" })),
+      fields: namedFields(trigger),
       calls: callsOf(doc),
       doc: { steps: doc.steps },
       hears: doc.steps.flatMap((s) =>
         s.type === FAILURE_TYPE ? [{ step: s.id, of: hearsOf(s) }] : [],
       ),
       watches: doc.steps.flatMap((s) => watchOf(s) ?? []),
+      starters: startersOf(doc),
+      acts: pageActsOf(doc),
     });
   }
   versions.set(store, now);
@@ -291,13 +320,19 @@ export function callables(store: UserStore): Callable[] {
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
-/** The names of the published automations that call each, by the called one's id and in their names' order (AU-116). */
-export function callersOf(store: UserStore): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+/** The published automations that call each, by the called one's id and in their names' order (AU-116). */
+function callersWith<T>(store: UserStore, of: (a: Callable) => T): Map<string, T[]> {
+  const out = new Map<string, T[]>();
   for (const a of callables(store))
-    for (const to of a.calls) out.set(to, [...(out.get(to) ?? []), a.name]);
+    for (const to of a.calls) out.set(to, [...(out.get(to) ?? []), of(a)]);
   return out;
 }
+/** Their names, as «Se inicia» says them. */
+export const callersOf = (store: UserStore): Map<string, string[]> =>
+  callersWith(store, (a) => a.name);
+/** Their ids (starts.ts, AU-139). */
+export const callersByAutomation = (store: UserStore): Map<string, string[]> =>
+  callersWith(store, (a) => a.id);
 
 // ---------------------------------------------------------------- a call
 

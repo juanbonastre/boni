@@ -20,11 +20,13 @@ import {
   limitsOf,
   RUN_LIMIT_KEYS,
   type RunLimit,
+  type SavedFunction,
   specOf,
   WRITE_ACTIONS,
 } from "@boni/automations";
 import type { T } from "../i18n.ts";
 import type { PublishView } from "./client.ts";
+import { comparable } from "./functions.ts";
 import { type EditorState, failedAt } from "./state.ts";
 import { amountOf, type SaidNames, said } from "./words.ts";
 
@@ -43,15 +45,19 @@ export interface Published {
  * What «Guardado» adds (AU-95): «sin publicar», «publicada la versión 4» while the draft is the document that runs,
  * or «cambios sin publicar». The draft is compared with `diffAutomations`, which sees no order and no layout, as the
  * server's print does not see the layout; «Publicar» asks the server's own answer (`same`) before it publishes.
+ * `library`: his saved functions, since one that changed is a change too (AU-147); null when they are not known.
  */
 export function publishWord(
   draft: Automation,
   published: Published | null,
+  library: readonly SavedFunction[] | null,
 ): keyof typeof PUBLISH_WORDS | null {
   if (!published) return null;
   if (published.running === null) return "never";
   if (!published.doc) return null;
-  return isSame(diffAutomations(published.doc, draft)) ? "running" : "changes";
+  return isSame(diffAutomations(...comparable(published.doc, draft, library)))
+    ? "running"
+    : "changes";
 }
 
 export const PUBLISH_WORDS = {
@@ -100,6 +106,8 @@ export function diffLines(
       .join(", ");
     out.push({ text: t("auto.pub.diff.changed", { name: nameOf(c.step), what }), step: c.step });
   }
+  for (const name of diff.functions ?? [])
+    out.push({ text: t("auto.pub.diff.function", { name }) });
   if (diff.arrows.added.length || diff.arrows.removed.length)
     out.push({
       text: t("auto.pub.diff.arrows", {

@@ -78,8 +78,8 @@ test.describe("adding a step", () => {
     // On an empty canvas: «Disparador» and the triggers («Programada» since F14d S3), at the right, the search on
     // top.
     const p = panel(page);
-    await expect(p.locator("h2")).toHaveText("Disparador");
-    await expect(p.locator(".auto-start-row")).toHaveText([
+    await expect(p.locator("h2")).toHaveText(["Disparador", "Plantillas"]);
+    await expect(p.locator("> ul .auto-start-row")).toHaveText([
       "Disparado por el usuario",
       "Programada",
       "Cuando cambia una colección",
@@ -94,7 +94,7 @@ test.describe("adding a step", () => {
     expect(
       Math.abs((side?.x ?? 0) + (side?.width ?? 0) - ((canvas?.x ?? 0) + (canvas?.width ?? 0))),
     ).toBeLessThan(2);
-    await p.getByRole("button", { name: "Disparado por el usuario" }).click();
+    await p.getByRole("button", { name: "Disparado por el usuario", exact: true }).click();
     await expect(cards(page)).toHaveCount(1);
     await expect(panel(page)).toHaveCount(0);
     // The step chosen opens (AU-65); Esc closes its view.

@@ -5,7 +5,7 @@ import { fakePlanner, ScriptedProvider } from "../src/providers.ts";
 import { READER_RETRIES, SHORTENED_FIX } from "../src/readers.ts";
 import { guideValue } from "../src/reading.ts";
 import { makeCaps, ToolError } from "../src/tools.ts";
-import { codeLabel, leaf, list, plain, rec } from "../src/values.ts";
+import { codeLabel, leaf, list, plain, rec, type Val } from "../src/values.ts";
 import { type Env, makeEnv, PERSONAL } from "./fixture.ts";
 
 let env: Env;
@@ -819,6 +819,78 @@ describe("the agent, with a planner that behaves", () => {
     env.store.setAiAccess("t_tarea", "visible", "portatil");
     const other = leaf(env.ids.ana as string, codeLabel("prueba"));
     expect(() => tool.run(caps as never, { id: other }, codeLabel("prueba"))).toThrow(ToolError);
+  });
+
+  it("DT-15 · DT-16 · a turn's change goes in beside what the person changed since it read the record; over his own value, his stays and it is offered, at its next step too", async () => {
+    env = makeEnv([]);
+    const { store } = env;
+    const code = codeLabel("prueba");
+    const offered: unknown[][] = [];
+    const caps = (clashed: boolean) => {
+      const c = makeCaps({
+        store,
+        run: `r-choque-${clashed}`,
+        now: () => Date.UTC(2026, 9, 20, 10),
+        zone: "Europe/Madrid",
+        ...(clashed ? { clashed: (id, l) => offered.push([id, l.map((x) => x.left)]) } : {}),
+      });
+      const get = env.registry.get("entities.get");
+      const update = env.registry.get("entities.update");
+      if (!get || !update) throw new Error("both are registered");
+      return {
+        caps: c,
+        read: async () =>
+          (await get.run(c.read as never, { id: leaf("e_tarea1", code) }, code)) as Val,
+        write: async (row: Val, titulo: string) => {
+          if (row.t !== "rec") throw new Error("no record");
+          const args = {
+            id: row.fields.id as Val,
+            values: rec({ titulo: leaf(titulo, code) }, code),
+          };
+          return (await update.run(c.write as never, args, code)) as Val;
+        },
+      };
+    };
+    const byHand = (field: string, value: string) =>
+      store.update(
+        "e_tarea1",
+        { [field]: { value, label: store.get("e_tarea1")?.labels.f_titulo as never } },
+        { actor: "user", device: "movil" },
+      );
+    const now = () => store.get("e_tarea1")?.entity.values;
+    const turn = caps(true);
+    const row = await turn.read();
+    byHand("f_fecha", "2026-12-01");
+    await turn.write(row, "Del asistente");
+    expect(now()).toMatchObject({ f_titulo: "Del asistente", f_fecha: "2026-12-01" });
+    expect(offered).toEqual([]);
+    const again = await turn.read();
+    byHand("f_titulo", "A mano");
+    const left = await turn.write(again, "Otro");
+    expect(now()?.f_titulo).toBe("A mano");
+    await turn.write(left, "Y otro");
+    expect(now()?.f_titulo).toBe("A mano");
+    expect(offered).toEqual([
+      ["e_tarea1", ["Otro"]],
+      ["e_tarea1", ["Y otro"]],
+    ]);
+    // Its first change was of another field: it has not read his either.
+    const third = await turn.read();
+    byHand("f_fecha", "2026-12-24");
+    const one = await turn.write(third, "Título nuevo");
+    if (one.t !== "rec") throw new Error("no record");
+    const id = one.fields.id as Val;
+    const update = env.registry.get("entities.update");
+    const dia = { id, values: rec({ fecha: leaf("2027-01-01", code) }, code) };
+    await update?.run(turn.caps.write as never, dia, code);
+    expect(now()).toMatchObject({ f_titulo: "Título nuevo", f_fecha: "2026-12-24" });
+    expect(offered.at(-1)).toEqual(["e_tarea1", ["2027-01-01"]]);
+    // With nobody to offer it, it is refused instead.
+    const alone = caps(false);
+    const seen = await alone.read();
+    byHand("f_titulo", "Otra vez a mano");
+    await expect(alone.write(seen, "No")).rejects.toThrow(ToolError);
+    expect(now()?.f_titulo).toBe("Otra vez a mano");
   });
 
   it("an «open» carries what decided its step (F9): under a mail's value it is from outside, and nothing opens (P22)", async () => {
@@ -2215,7 +2287,7 @@ describe("a flow run from a turn (flows.run, docs/flujos.md F4)", () => {
     expect(child?.id).not.toBe(res.run);
   });
 
-  it("AU-225 · a converted flow is started as its automation: the hook gets what was typed, the flow of before does not run, and a value of a model or from outside is not passed as typed", async () => {
+  it("AU-225 · a converted flow is only its automation: a turn is not offered it nor runs it as a flow, and a page's button that names it starts the automation with what was typed", async () => {
     env = makeEnv();
     save({ id: "cuenta", trigger: { manual: true, inputs: [{ name: "titulo" }] } });
     env.store.journal.adoptFlow({
@@ -2247,15 +2319,16 @@ describe("a flow run from a turn (flows.run, docs/flujos.md F4)", () => {
         },
       ],
     });
-    // The planner still sees it among the flows it may run, though `flows()` no longer lists it.
+    // The assistant runs an automation only by `automations.run`, which asks whether it lets it (AU-142).
     const planner = fakePlanner([runIt(lit("hoy"))]);
     const agent = env.agent(planner, undefined, { runAutomation });
     const res = await agent.turn({ text: "ejecuta la cuenta de tareas", origin: PERSONAL });
-    expect(JSON.stringify(planner.requests[0])).toContain('"id":"cuenta"');
-    const pending = res.pending as { id: string };
-    // The planner's literal is a model's: never passed on as what he typed (the new trigger labels it as his).
-    const refused = await agent.confirm(res.run, pending.id, "personal");
-    expect(refused.error).toBe("tool-flow-input-outside");
+    expect(planner.requests[0]?.input).not.toHaveProperty("flows");
+    expect(res).toMatchObject({
+      status: "stopped",
+      pending: null,
+      error: "tool-flow-converted",
+    });
     expect(started).toEqual([]);
     // A page's button is its writer's: its literals are his, and they are passed on as typed.
     const own = env.agent(fakePlanner([]), undefined, { runAutomation });

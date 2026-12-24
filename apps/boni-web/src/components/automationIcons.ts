@@ -22,6 +22,7 @@ import {
   Hourglass,
   Inbox,
   Layers,
+  LayoutTemplate,
   Link,
   ListEnd,
   ListFilter,
@@ -87,6 +88,8 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   failure: TriangleAlert,
   change: DatabaseZap,
   upload: FileUp,
+  // A template of «Nueva» (AU-146), which is no step.
+  template: LayoutTemplate,
   pageOpen: SquareArrowOutUpRight,
   // «Leer correo»'s and «Traer correo»'s (AU-249); Boni's other steps take the default.
   "boni.mail": Mail,

@@ -39,14 +39,24 @@ export function send(
 ): void {
   // A big answer (the calendar's snapshot) holds the thread while it is written out: named when it takes long.
   const text = timed("an answer written as JSON", 200, () => JSON.stringify(body));
+  sendWritten(res, status, Buffer.from(text), kept);
+}
+
+/** `send`, for an answer already written as JSON (by the thread that read it: readThreads.ts). */
+export function sendWritten(
+  res: ServerResponse,
+  status: number,
+  json: Uint8Array,
+  kept: Record<string, string> = { "cache-control": "no-store" },
+): void {
   res.writeHead(status, {
     ...CORS,
     ...SAFE,
     "content-type": "application/json; charset=utf-8",
     ...kept,
-    "content-length": Buffer.byteLength(text),
+    "content-length": json.byteLength,
   });
-  res.end(text);
+  res.end(json);
 }
 
 /**
