@@ -1520,7 +1520,7 @@ describe("mail as an automation (§5.17)", () => {
               test: false,
               state: "running",
               trigger: kept?.trigger ?? "trigger",
-              fields: kept?.fields ?? "{}",
+              fields: JSON.stringify({ ...JSON.parse(kept?.fields ?? "{}"), id: `e_correo${i}` }),
               startedBy: "schedule",
               device: null,
               retryOf: null,
@@ -1540,20 +1540,27 @@ describe("mail as an automation (§5.17)", () => {
               ended: at + 900,
               ms: 900,
               step: null,
-              error: null,
+              // The ones that failed found 20 runs waiting (task 242): what they say reads what came after them.
+              error:
+                i % 40 === 0
+                  ? JSON.stringify({ step: "p-ask", people: { code: "ask.waiting" } })
+                  : null,
               line: JSON.stringify({ writes: [], asked: [], outside: true }),
             });
           }
         });
         // Listing: the first page and one deep in the year, by the index.
-        let t = clock();
+        const t = clock();
         const page = ok(runsOf(s, MAIL_FLOW, {}));
         const listMs = clock() - t;
         expect(page.runs).toHaveLength(50);
-        t = clock();
-        const deep = ok(runsOf(s, MAIL_FLOW, { before: ids[1_000] as string }));
-        const deepMs = clock() - t;
-        expect(deep.runs[0]?.id).toBe(ids[999]);
+        const deep = measure(() => ok(runsOf(s, MAIL_FLOW, { before: ids[1_000] as string })), {
+          on: "cpu",
+        });
+        expect(deep.value.runs[0]?.id).toBe(ids[999]);
+        const failed = measure(() => ok(runsOf(s, MAIL_FLOW, { filter: "failed" })), { on: "cpu" });
+        // Each its mail's last run, and too old to be read again: given up.
+        expect(failed.value.runs.map((r) => r.held)).toEqual(Array(50).fill(null));
         // Trimming: one short write, as a run's end does (AU-103), lets go of a batch.
         const trim = measure(() => pruneRuns(s, MAIL_FLOW, NOW), { on: "cpu" });
         expect(trim.value).toBe(PRUNE_BATCH);
@@ -1565,7 +1572,8 @@ describe("mail as an automation (§5.17)", () => {
         );
         expect(start.value.run.state).toBe("done");
         under(listMs, 40, "clock", "the first page of 11,000 runs");
-        under(deepMs, 40, "clock", "a page deep in 11,000 runs");
+        under(deep, 40, "a page deep in 11,000 runs");
+        under(failed, 200, "the failed ones of 11,000 runs");
         under(trim, 200, "one trim of 200 of 11,000 runs");
         under(start, 500, "a mail's run with 11,000 runs kept");
       } finally {

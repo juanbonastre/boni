@@ -65,6 +65,7 @@ import {
   pinFromRun,
   retryRun,
   runAsks,
+  runsOf,
   runView,
   settled,
   startRun,
@@ -1235,6 +1236,9 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
       error: { step: ask, people: { code: "ask.waiting", detail: { max: 20 } } },
     });
     expect(cardOf(s, over.id, ask)).toBeFalsy();
+    // One of his own reads nothing again: it failed, and «Fallos» has it (AU-253, task 242).
+    const failures = ok(runsOf(s, a.id, { filter: "failed" })).runs;
+    expect(failures.map((r) => [r.id, r.held])).toEqual([[over.id, null]]);
     // Undoing one that waits and saved nothing cancels it.
     const [undone, ...rest] = waiting as [(typeof waiting)[0], ...typeof waiting];
     expect(ok(undoAutomationRun(s, a.id, undone.id, OWNER)).run.state).toBe("cancelled");

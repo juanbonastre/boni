@@ -55,6 +55,15 @@ export function runEditor(view: RunView, places: EditorState["places"]): EditorS
   };
 }
 
+/** A run as it is looked at: the step a mail's stopped at for want of room (AU-253) waits, and is not painted as failed. */
+export function seenRun(view: RunView): RunView {
+  const at = view.run.held ? view.run.error?.step : null;
+  const step = at ? view.steps[at] : undefined;
+  if (!at || !step) return view;
+  const { error: _, ...rest } = step;
+  return { ...view, steps: { ...view.steps, [at]: { ...rest, state: "waiting" } } };
+}
+
 /** One line of the «Registro» tree (AU-101): a step, how it ended, its rows in and out, and what it touched. */
 export interface TreeLine {
   step: string;

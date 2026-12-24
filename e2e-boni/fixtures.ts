@@ -80,7 +80,9 @@ export interface FakeRun {
   titles?: Record<string, string>;
   wrote?: boolean;
   /** What it told when it ended (S4): a failure of a streak, or what a run that started alone saved. */
-  notice?: { kind: "failed" | "wrote"; text: string } | null;
+  notice?: { kind: "failed" | "held" | "wrote"; text: string } | null;
+  /** A mail's that found 20 runs waiting (AU-253): its mail waits, or was read again. Left out: a server of before. */
+  held?: "waiting" | "past";
   changed?: string;
   advancing?: boolean;
   /** A run that waits for an answer (AU-203): until when. */
@@ -1565,6 +1567,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           until: r.until ?? null,
           slot: null,
           notice: now.done ? (r.notice ?? null) : null,
+          ...(r.held ? { held: r.held } : {}),
         };
       };
       const runViewOf = (a: AutoHere, r: AutoHere["runs"][number]) => {
@@ -1655,7 +1658,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                   changes: c.changes ?? [],
                   skipped: c.skipped ?? 0,
                   runs: since.length,
-                  failed: since.filter((r) => r.state === "failed").length,
+                  failed: since.filter((r) => r.state === "failed" && !r.held).length,
                 };
               })
               .sort((x, y) => x.name.localeCompare(y.name, "es"));
@@ -1914,7 +1917,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               filter === "tests"
                 ? !!r.test
                 : filter === "failed"
-                  ? !r.test && ["failed", "interrupted"].includes(runState(a, r).state)
+                  ? !r.test && !r.held && ["failed", "interrupted"].includes(runState(a, r).state)
                   : true,
             );
           const from = before ? all.findIndex((r) => r.id === before) + 1 : 0;
@@ -3696,7 +3699,27 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (method === "DELETE") return [204, ""];
         if (p.endsWith("/home")) return ok("home.json");
         if (p.endsWith("/screens/capture-expense")) return ok("screen-capture-expense.json");
-        if (p.includes("/options/")) return ok("options-people.json");
+        // As the server gives a source's options: those that match `q`, `limit` at most (service.ts `options`).
+        const source = /\/options\/([^/]+)$/.exec(p)?.[1];
+        if (source) {
+          const given = JSON.parse(
+            examples[`options-${decodeURIComponent(source)}.json`] ??
+              examples["options-people.json"]!,
+          ) as { options: { value: string; label: string }[] };
+          const asked = new URLSearchParams(path.split("?")[1] ?? "");
+          const plain = (s: string) =>
+            s
+              .normalize("NFD")
+              .replace(/\p{Mn}/gu, "")
+              .toLowerCase();
+          const words = plain(asked.get("q") ?? "")
+            .split(/\s+/)
+            .filter(Boolean);
+          const options = given.options
+            .filter((o) => words.every((w) => plain(`${o.label} ${o.value}`).includes(w)))
+            .slice(0, Number(asked.get("limit") ?? 50));
+          return [200, JSON.stringify({ ...given, options })];
+        }
         if (p.endsWith("/charts/catalog")) return ok("chart-catalog.json");
         if (p.endsWith("/charts/preview")) return ok("chart-preview-split.json");
         if (p.endsWith("/charts") && method === "GET") return ok("charts.json");

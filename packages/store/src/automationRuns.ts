@@ -67,9 +67,22 @@ export const AUTOMATION_RUNS_IN_SQL = `SELECT count(*) AS n FROM automation_runs
 export const AUTOMATION_FAILED_IN_SQL = `SELECT count(*) AS n FROM automation_runs INDEXED BY automation_runs_count
   WHERE automation = ? AND test = 0 AND at >= ? AND at < ? AND state = 'failed'`;
 
+/** Those of them a «Preguntar» ended by a code (`StepError.people.code`), without the ones of a list of ids. */
+export const AUTOMATION_FAILED_BY_SQL = `SELECT count(*) AS n FROM automation_runs INDEXED BY automation_runs_count
+  WHERE automation = ? AND test = 0 AND at >= ? AND at < ? AND state = 'failed'
+    AND json_extract(error, '$.people.code') = ? AND id NOT IN (SELECT value FROM json_each(?))`;
+
 /** How an automation's runs from an instant on went (`automationRunsSince`), by the list's index. */
-export const AUTOMATION_RUNS_SINCE_SQL = `SELECT state, at, ended, fields, error, started_by, retry_of FROM automation_runs INDEXED BY automation_runs_list
-  WHERE automation = ? AND at >= ? AND test = 0 ORDER BY at, id`;
+export const AUTOMATION_RUNS_SINCE_SQL = `SELECT id, state, at, ended, fields, error, started_by, retry_of FROM automation_runs INDEXED BY automation_runs_list
+  WHERE automation = ? AND at >= ? AND at < ? AND test = 0 ORDER BY at, id`;
+
+/** The runs a «Preguntar» ended by a code (`automationRunsEndedBy`): of all, only the failed are read. */
+export const AUTOMATION_ENDED_BY_SQL = `SELECT id, at, fields FROM automation_runs INDEXED BY automation_runs_count
+  WHERE automation = ? AND test = 0 AND state = 'failed'
+    AND json_extract(error, '$.people.code') = ? ORDER BY at`;
+
+/** Why a «Preguntar» ended a run, in its `error`; null for any other end. */
+const PEOPLE_CODE = "json_extract(error, '$.people.code')";
 
 /** How a run ends (AU-99, AU-190): it is `queued` and `running` before. */
 export type AutomationRunState =
@@ -91,7 +104,7 @@ export type AutomationRunState =
 /** How a run went, with what it started with: a part of its row. */
 export type AutomationRunEnd = Pick<
   AutomationRunRow,
-  "state" | "at" | "ended" | "fields" | "error" | "startedBy" | "retryOf"
+  "id" | "state" | "at" | "ended" | "fields" | "error" | "startedBy" | "retryOf"
 >;
 
 /** One run, real or a whole «Probar» (AU-99), without its steps and rows. */
@@ -245,9 +258,10 @@ export interface AutomationRunsJournal {
   /**
    * The run before this one (by `at` and id) that marks the streak of failures (AU-102): a real one that ended `done`,
    * or one that started alone (`schedule`, not a retry) and ended failed, interrupted or missed. A failure by hand or
-   * a retry's is seen on its screen and marks nothing. Null when there is none.
+   * a retry's is seen on its screen and marks nothing. Null when there is none. `without`: nor does one that ended by
+   * this code of a «Preguntar».
    */
-  streakMark(run: string): AutomationRunMark | null;
+  streakMark(run: string, without?: string): AutomationRunMark | null;
   /**
    * Lets go of the steps and rows of an automation's real runs no longer kept whole (AU-103), and drops whole its
    * tests past the last `tests`. A run queued or running, and one whose proposal waits in the inbox (accepting reads
@@ -259,7 +273,12 @@ export interface AutomationRunsJournal {
   /** How many real runs of an automation were asked in `[from, to)`, missed hours left out, by the index (AU-47). */
   automationRunsIn(automation: string, from: number, to: number): number;
   /** How many of those failed (AU-225, the conversion's band), by the same index. */
-  automationFailedIn(automation: string, from: number, to: number): number;
+  automationFailedIn(
+    automation: string,
+    from: number,
+    to: number,
+    without?: { code: string; but: readonly string[] },
+  ): number;
   /**
    * A run starts to wait (AU-203): `waiting`, with how long it ran so far, its line and what it needs to go on. One
    * transaction.
@@ -284,17 +303,28 @@ export interface AutomationRunsJournal {
   waitingAutomationRuns(automation: string): AutomationRunRow[];
   /**
    * A page of an automation's runs, the newest first, by the index (A-29): `before` is the id of the last one of the
-   * page before. Reads no step and no row.
+   * page before. Reads no step and no row. `without`: those that ended by this code of a «Preguntar»
+   * (`StepError.people.code`) are left out, but the ones of `but`.
    */
   automationRuns(
     automation: string,
-    q: { filter: AutomationRunFilter; before?: string; limit: number },
+    q: {
+      filter: AutomationRunFilter;
+      before?: string;
+      limit: number;
+      without?: { code: string; but: readonly string[] };
+    },
   ): AutomationRunRow[];
   /**
-   * How an automation's real runs asked from `since` on went, in the order they were asked, by the index: what they
+   * How an automation's real runs asked from `since` on (and before `to`) went, in the order they were asked, by the index: what they
    * started with and why they failed, no step and no row (AU-253: which mails were not read).
    */
-  automationRunsSince(automation: string, since: number): AutomationRunEnd[];
+  automationRunsSince(automation: string, since: number, to?: number): AutomationRunEnd[];
+  /** Its real runs that a «Preguntar» ended by `code`: when, and what they started with. */
+  automationRunsEndedBy(
+    automation: string,
+    code: string,
+  ): { id: string; at: number; fields: string }[];
   /** The records of a run's steps (JSON), in the order they were decided. */
   automationRunSteps(run: string): { step: string; n: number; record: string }[];
   /** Some rows of one output of a run's step, in order, each parsed once from its chunk. */
@@ -555,7 +585,7 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
         .run(e.state, e.ended, e.ms, e.step, e.error, e.line, id),
     setAutomationRunNotice: (id, notice) =>
       void db.prepare("UPDATE automation_runs SET notice = ? WHERE id = ?").run(notice, id),
-    streakMark: (run) => {
+    streakMark: (run, without) => {
       const me = db
         .prepare("SELECT automation, at, rowid AS n FROM automation_runs WHERE id = ?")
         .get(run) as { automation: string; at: number; n: number } | undefined;
@@ -566,10 +596,13 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
           `SELECT state, version, notice FROM automation_runs
            WHERE automation = ? AND (at < ? OR (at = ? AND rowid < ?)) AND test = 0
              AND (state = 'done' OR (started_by = 'schedule' AND retry_of IS NULL
-                                      AND state IN ('failed', 'interrupted', 'missed')))
+                                      AND state IN ('failed', 'interrupted', 'missed')
+                                      ${without ? `AND ${PEOPLE_CODE} IS NOT ?` : ""}))
            ORDER BY at DESC, id DESC LIMIT 1`,
         )
-        .get(me.automation, me.at, me.at, me.n) as Record<string, unknown> | undefined;
+        .get(me.automation, me.at, me.at, me.n, ...(without ? [without] : [])) as
+        | Record<string, unknown>
+        | undefined;
       return r
         ? {
             state: r.state as AutomationRunState,
@@ -654,8 +687,19 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
       ),
     automationRunsIn: (automation, from, to) =>
       Number((db.prepare(AUTOMATION_RUNS_IN_SQL).get(automation, from, to) as { n: number }).n),
-    automationFailedIn: (automation, from, to) =>
-      Number((db.prepare(AUTOMATION_FAILED_IN_SQL).get(automation, from, to) as { n: number }).n),
+    automationFailedIn: (automation, from, to, without) =>
+      Number((db.prepare(AUTOMATION_FAILED_IN_SQL).get(automation, from, to) as { n: number }).n) -
+      (without
+        ? Number(
+            (
+              db
+                .prepare(AUTOMATION_FAILED_BY_SQL)
+                .get(automation, from, to, without.code, JSON.stringify(without.but)) as {
+                n: number;
+              }
+            ).n,
+          )
+        : 0),
     automationRun: (id) => {
       const r = db.prepare("SELECT * FROM automation_runs WHERE id = ?").get(id) as
         | Record<string, unknown>
@@ -741,20 +785,34 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
       const rows = db
         .prepare(
           `SELECT * FROM automation_runs WHERE automation = ? ${FILTERS[q.filter]}
+           ${q.without ? `AND (${PEOPLE_CODE} IS NOT ? OR id IN (SELECT value FROM json_each(?)))` : ""}
            ${before ? "AND (at < ? OR (at = ? AND id < ?))" : ""}
            ORDER BY at DESC, id DESC LIMIT ?`,
         )
         .all(
-          ...((before
-            ? [automation, before.at, before.at, before.id, q.limit]
-            : [automation, q.limit]) as (string | number)[]),
+          automation,
+          ...(q.without ? [q.without.code, JSON.stringify(q.without.but)] : []),
+          ...(before ? [before.at, before.at, before.id] : []),
+          q.limit,
         ) as Record<string, unknown>[];
       return rows.map(runOf);
     },
-    automationRunsSince: (automation, since) =>
+    automationRunsEndedBy: (automation, code) =>
       (
-        db.prepare(AUTOMATION_RUNS_SINCE_SQL).all(automation, since) as Record<string, unknown>[]
+        db.prepare(AUTOMATION_ENDED_BY_SQL).all(automation, code) as {
+          id: string;
+          at: number;
+          fields: string;
+        }[]
+      ).map((r) => ({ id: r.id, at: Number(r.at), fields: r.fields })),
+    automationRunsSince: (automation, since, to = Number.MAX_SAFE_INTEGER) =>
+      (
+        db.prepare(AUTOMATION_RUNS_SINCE_SQL).all(automation, since, to) as Record<
+          string,
+          unknown
+        >[]
       ).map((r) => ({
+        id: r.id as string,
         state: r.state as AutomationRunState,
         at: Number(r.at),
         ended: num(r.ended),

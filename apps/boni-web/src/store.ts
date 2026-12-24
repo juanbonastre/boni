@@ -278,7 +278,8 @@ const FILES = {
 };
 /** How many recent pages the sidebar keeps. */
 const RECENT_MAX = 5;
-const OPTION_LIST_LIMIT = 500;
+/** Options a source gives at once, the most the server takes (`limit`). */
+export const OPTION_LIST_LIMIT = 500;
 const RELOAD_EVERY_MINUTES = 15;
 const DELETE_AFTER_MS = 6000;
 
@@ -2086,7 +2087,8 @@ async function keep(file: string, value: unknown) {
 }
 
 /** The whole list of a source (categories, people: tens of items), fetched once and filtered here. */
-export async function optionList(source: string): Promise<Option[]> {
+export async function optionList(source: string, query = ""): Promise<Option[]> {
+  if (query) return api.options(source, query, OPTION_LIST_LIMIT);
   const known = get().options[source];
   if (known) return known;
   const list = await api.options(source, "", OPTION_LIST_LIMIT);

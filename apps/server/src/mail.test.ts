@@ -36,9 +36,10 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { boniEnabled, onNewEngine, stepErrorCode, wireBoni } from "./automations/boni.ts";
 import { revertFlow as backToFlow, convertBoniFlows } from "./automations/convert.ts";
 import { CELL_AREA, learnAnswer } from "./automations/learning.ts";
-import { AGAIN, unreadMails } from "./automations/mailAgain.ts";
+import { AGAIN, notFailures, unreadMails } from "./automations/mailAgain.ts";
 import { drawReadMail } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP } from "./automations/mailCap.ts";
+import { runsForMcp } from "./automations/mcpTools.ts";
 import { setEnabled as setAutomationEnabled } from "./automations/publish.ts";
 import {
   dropInstructions,
@@ -48,7 +49,7 @@ import {
   takeInstructions,
 } from "./automations/review.ts";
 import { cite, made, OWNER, ok, ran, START, type StepSpec } from "./automations/run.test-util.ts";
-import { retryRun, settled } from "./automations/runs.ts";
+import { retryRun, runsOf, runView, settled } from "./automations/runs.ts";
 import { duplicateAutomation, open as openAutomation, publishedOf } from "./automations/service.ts";
 import { saveCalendarDefs } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
@@ -5199,6 +5200,122 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       await a.checkAt(NOW + 7 * DAY);
       expect(a.states()).toHaveLength(2);
     } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 AU-102 · mail that waits because 20 runs wait is held and not failed: out of «Fallidas» and of the counts, one notice while any waits, and past once it is read (task 242)", async () => {
+    const a = await clocked({ doubts: true });
+    try {
+      const j = a.store.journal;
+      const runs = (filter = "all") => {
+        const page = runsOf(a.store, MAIL_FLOW, { filter });
+        return "runs" in page ? page.runs.map((r) => [r.state, r.held]) : page;
+      };
+      const failures = () =>
+        j.automationFailedIn(MAIL_FLOW, 0, NOW + 99 * DAY, notFailures(a.store, MAIL_FLOW));
+      const told = () => a.notices.filter((x) => /Leer correo/.test(x));
+      const waiting = vi.spyOn(j, "automationWaiting").mockReturnValue(20);
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW + HOUR);
+      expect(runs()).toEqual([
+        ["failed", "waiting"],
+        ["failed", "waiting"],
+      ]);
+      expect(runs("failed")).toEqual([]);
+      expect(failures()).toBe(0);
+      // Said once for the two, as mail that waits, and kept with its run.
+      expect(told()).toEqual([
+        "Leer correo tiene correo en espera: ya hay 20 preguntas sin contestar. Lo leerá por su cuenta cuando contestes alguna.",
+      ]);
+      const [second, first] = a.runs();
+      expect([first?.notice, second?.notice].map((n) => (n ? JSON.parse(n).kind : null))).toEqual([
+        "held",
+        null,
+      ]);
+      const seen = runView(a.store, MAIL_FLOW, first?.id ?? "");
+      expect("run" in seen && seen.run.held).toBe("waiting");
+      expect(
+        runsForMcp({ store: a.store } as never, { id: MAIL_FLOW })?.runs.map((r) => r.held),
+      ).toEqual(["waiting", "waiting"]);
+
+      // He answers one: the two are read, and what they were says that it is over.
+      waiting.mockRestore();
+      await a.checkAt(NOW + 2 * HOUR);
+      expect(runs()).toEqual([
+        ["waiting", null],
+        ["waiting", null],
+        ["failed", "past"],
+        ["failed", "past"],
+      ]);
+      expect(runs("failed")).toEqual([]);
+      expect(told()).toHaveLength(1);
+
+      // Another one waits later: told again. Given up a month after, it did fail, in every count.
+      vi.spyOn(j, "automationWaiting").mockReturnValue(20);
+      a.arrive("Tercera entrega", "Y el del martes.");
+      await a.checkAt(NOW + 3 * HOUR);
+      expect(told()).toHaveLength(2);
+      await a.checkAt(NOW + 31 * DAY);
+      expect(runs("failed")).toEqual([["failed", null]]);
+      expect(failures()).toBe(1);
+    } finally {
+      vi.restoreAllMocks();
+      a.done();
+    }
+  });
+
+  it("AU-253 AU-102 · mail that waits by his hand, which told nothing, or that is in the trash, does not silence what waits next (task 242)", async () => {
+    const a = await clocked({ doubts: true });
+    try {
+      vi.spyOn(a.store.journal, "automationWaiting").mockReturnValue(20);
+      const kinds = () =>
+        a.runs().map((r) => (r.notice ? (JSON.parse(r.notice) as { kind: string }).kind : null));
+      const mailOf = (r?: { fields: string }) =>
+        (JSON.parse(r?.fields ?? "{}") as { id: string }).id;
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      expect(kinds()).toEqual(["held"]);
+      // The mailbox's look back is made now, so it does not bring again the one put in the trash.
+      await a.checkAt(NOW + 1);
+      // In the trash it is read no more: it failed, and the next one that waits tells.
+      a.store.remove(mailOf(a.runs()[0]), { actor: "user" });
+      const page = runsOf(a.store, MAIL_FLOW, { filter: "failed" });
+      expect("runs" in page && page.runs.map((r) => r.held)).toEqual([null]);
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW + HOUR);
+      expect(kinds()).toEqual(["held", "held"]);
+      // By his hand, of the one that told: it still waits, and nothing is told twice.
+      vi.setSystemTime(NOW + 2 * HOUR);
+      const hand = { ...OWNER, now: NOW + 2 * HOUR };
+      await retryRun(a.store, MAIL_FLOW, a.runs()[0]?.id as string, {}, hand);
+      await settled(a.store);
+      a.arrive("Tercera entrega", "Y el del martes.");
+      await a.checkAt(NOW + 3 * HOUR);
+      expect(kinds()).toEqual([null, null, "held", "held"]);
+    } finally {
+      vi.restoreAllMocks();
+      a.done();
+    }
+  });
+
+  it("AU-253 AU-102 · a real failure after mail that waited is told: what waits is no part of its streak (task 242)", async () => {
+    const a = await clocked({ doubts: true });
+    try {
+      const waiting = vi.spyOn(a.store.journal, "automationWaiting").mockReturnValue(20);
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      expect(a.runs()[0]?.notice).toContain('"held"');
+      waiting.mockRestore();
+      // Two calls were the first mail's: one is left, for half the next one's reading.
+      a.spend(NOW, "mail-cap", MAIL_CAP.perDay - 3);
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW + HOUR);
+      expect(a.runs()[0]?.notice).toContain('"failed"');
+    } finally {
+      vi.restoreAllMocks();
       a.done();
     }
   });

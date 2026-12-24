@@ -377,7 +377,12 @@ export interface RunSummary {
   /** S3: the hour a scheduled run was due. */
   slot: number | null;
   /** S4: what it told when it ended, only a run that started alone (AU-102, AU-167); its text is the server's. */
-  notice?: { kind: "failed" | "wrote"; text: string } | null;
+  notice?: { kind: "failed" | "held" | "wrote"; text: string } | null;
+  /**
+   * A mail's of «Leer correo» that found 20 runs waiting for an answer (AU-253): it did not fail. Its mail is `waiting`
+   * to be read again by itself, or that is `past`. A server before 0.8.135 does not say it, and it is a failure there.
+   */
+  held?: "waiting" | "past" | null;
   /** S4: when its steps and rows were let go (AU-103); its line stays. */
   pruned?: number | null;
   /** While it waits (AU-203): the earliest limit of its questions, «Esperando respuesta · hasta…». */
@@ -710,10 +715,11 @@ export function runSummaryOf(x: unknown): RunSummary {
     // What it told (S4): its text is the server's, painted as plain text.
     notice:
       isObj(o.notice) &&
-      (o.notice.kind === "failed" || o.notice.kind === "wrote") &&
+      (o.notice.kind === "failed" || o.notice.kind === "held" || o.notice.kind === "wrote") &&
       typeof o.notice.text === "string"
         ? { kind: o.notice.kind, text: o.notice.text }
         : null,
+    held: o.held === "waiting" || o.held === "past" ? o.held : null,
     pruned: num(o.pruned),
     until: num(o.until),
   };

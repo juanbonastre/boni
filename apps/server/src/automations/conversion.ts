@@ -15,6 +15,7 @@ import type { Trust } from "@boni/agent";
 import type { FlowConversionState, UserStore } from "@boni/store";
 import { boniOf } from "./boni.ts";
 import { reconvertFlow, revertFlow } from "./convert.ts";
+import { notFailures } from "./mailAgain.ts";
 import type { Refusal } from "./publish.ts";
 import { cancelWaits } from "./runs.ts";
 import { BAD, type Hand, NOT_FOUND, type ServiceError } from "./service.ts";
@@ -71,7 +72,9 @@ export function conversionList(store: UserStore): ConversionList {
       changes: c.changes,
       skipped: c.skipped,
       runs: automation ? store.journal.automationRunsIn(c.id, c.at, EVER) : 0,
-      failed: automation ? store.journal.automationFailedIn(c.id, c.at, EVER) : 0,
+      failed: automation
+        ? store.journal.automationFailedIn(c.id, c.at, EVER, notFailures(store, c.id))
+        : 0,
       off: store.journal.flowOff(c.id)?.map((r) => ({ what: r.what, reason: r.reason })) ?? null,
     });
   }

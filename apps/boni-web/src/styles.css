@@ -1073,8 +1073,15 @@ select.input {
 }
 .card-title.link {
   display: block;
-  max-width: 100%;
+  max-width: calc(100% + 8px);
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border-radius: 4px;
   text-align: left;
+}
+/* Around its name and clear of the line under it. */
+.card-title.link:focus-visible {
+  outline-offset: -2px;
 }
 .card-title.link:hover {
   text-decoration: underline;
@@ -1538,6 +1545,21 @@ select.input {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
+}
+/* The option the arrows are on stops over the note, never under it. */
+.options:has(> .options-note) {
+  scroll-padding-bottom: 38px;
+}
+/* Under the options, always in sight: that there are more, or that they are being looked for (task 242). */
+.options-note {
+  position: sticky;
+  bottom: -5px;
+  margin: 4px -5px -5px;
+  padding: 7px 13px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
 }
 .option.create {
   color: var(--accent);
@@ -5877,7 +5899,25 @@ body:has(.toast) .db-selinfo {
   font-size: 13px;
 }
 .db-table-box {
+  position: relative;
   min-width: 0;
+}
+/* On the edge where the table is cut, over its rows and its head, while there are columns that way (task 242): of the
+   text's colour, so it is seen in both themes and also where the cut falls between two columns. */
+.db-more-right {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 7;
+  width: 20px;
+  border-right: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--text) 14%, transparent),
+    transparent
+  );
+  pointer-events: none;
 }
 /* Its own sideways bar is not shown: «db-side-scroll» is, always in reach (task 219). */
 .db-table-wrap {
@@ -5921,7 +5961,22 @@ body:has(.toast) .db-selinfo {
 /* A cell reached with the arrows never stops under the head that stays, or under the bar. */
 .db-table td :is(.db-cell, .db-check, .db-file),
 .db-table td {
-  scroll-margin: 40px 0 24px;
+  scroll-margin: 40px 4px 24px;
+}
+/* A column's name has room around it for its frame, taken from its cell's: it stands where it stood. */
+.db-table .th-button {
+  max-width: calc(100% + 8px);
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.db-table th.num .th-name.th-button {
+  width: calc(100% + 8px);
+}
+/* The table's box cuts what goes out of it: the frame of what has the keyboard's focus goes inside its button (task
+   242), and a box to tick, too small for that, is scrolled whole into sight with its frame. */
+.db-table-wrap :is(.th-button, .icon-btn, .db-add-row, .db-calc, .db-group-head):focus-visible {
+  outline-offset: -2px;
 }
 /* Its own text too long for its cell ends in «…», which a flex box does not draw. */
 .db-table td .db-cell:not(:has(> *)) {
@@ -8536,6 +8591,16 @@ button.ghost-open:hover {
   margin: 4px 0 0;
   font-size: 16px;
   font-weight: 600;
+}
+/* A block's name, which lists every row it counts as a click on the block does (task 242): text, as a chart's. */
+.data-blk-all {
+  max-width: 100%;
+  text-align: left;
+}
+.data-blk-all:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
 }
 .kpis {
   display: grid;
@@ -15910,7 +15975,7 @@ button.auto-log-line {
   color: var(--text);
 }
 .auto-run-line .bad,
-.auto-run-why {
+.auto-run-why.bad {
   color: var(--bad);
 }
 .auto-run-reply {

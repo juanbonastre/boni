@@ -454,7 +454,7 @@ describe("the read-only IMAP client", () => {
 });
 
 /** A server that greets, takes the login and then answers what `after` writes, whatever it is asked (A-55). */
-const rude = async (after: (s: Socket, tag: string) => void) => {
+const rude = async (after: (s: Socket, tag: string) => void, timeoutMs = 20_000) => {
   const server = createServer((s) => {
     s.on("error", () => {});
     s.write("* OK ready\r\n");
@@ -471,7 +471,7 @@ const rude = async (after: (s: Socket, tag: string) => void) => {
     host: "imap.example.com",
     user: "ejemplo@example.com",
     password: "x",
-    timeoutMs: 20_000,
+    timeoutMs,
     connect: () => new Socket().connect(port, "127.0.0.1"),
   });
 };
@@ -494,6 +494,33 @@ describe("A-55 · a mail server cannot fill the memory nor hold the reader", () 
       });
       await expect(r.examine()).rejects.toMatchObject({ code: "protocol" });
     }
+  });
+
+  it("a server that answers drop by drop is left once its answer, or all of the connection's, has taken too long (task 242)", async () => {
+    // One line each 20 ms, never the last: no line is late, the answer is.
+    const drops: NodeJS.Timeout[] = [];
+    const slow = await rude((s) => {
+      drops.push(setInterval(() => !s.destroyed && s.write("* 1 EXISTS\r\n"), 20));
+    }, 200);
+    await expect(slow.examine()).rejects.toMatchObject({ code: "timeout" });
+    // The connection is over: nothing else is waited for.
+    await expect(slow.examine()).rejects.toMatchObject({ code: "timeout" });
+
+    // Each answer in its time, one after another without end.
+    const patient = await rude((s, tag) => {
+      setTimeout(() => !s.destroyed && s.write(`* 3 EXISTS\r\n${tag} OK\r\n`), 40);
+    }, 150);
+    let answered = 0;
+    const all = (async () => {
+      for (;;) {
+        await patient.examine();
+        answered++;
+      }
+    })();
+    await expect(all).rejects.toMatchObject({ code: "timeout" });
+    // No answer was late: it is their sum. A busy machine gets fewer in.
+    expect(answered).toBeGreaterThan(1);
+    for (const x of drops) clearInterval(x);
   });
 
   it("a big mail that comes in many small pieces is joined once", TIMED, async () => {

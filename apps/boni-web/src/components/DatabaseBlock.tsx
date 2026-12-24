@@ -174,7 +174,7 @@ import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popo
 import { ProtectionMenu } from "./Protection.tsx";
 import { useReorder } from "./reorder.ts";
 import { SortEditor, sortWords } from "./SortEditor.tsx";
-import { SideScroll, StickyHead } from "./StickyHead.tsx";
+import { MoreRight, SideScroll, StickyHead } from "./StickyHead.tsx";
 import { TableFiles, useFileDrop } from "./TableFiles.tsx";
 import { type TableLine, TableLines } from "./TableLines.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -2550,6 +2550,7 @@ function TableView({
           </button>
         )}
       </div>
+      <MoreRight wrap={wrap} width={total} />
       <SideScroll wrap={wrap} width={total} />
       {colMenu && (
         <ColumnMenu

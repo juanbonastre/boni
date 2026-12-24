@@ -505,7 +505,7 @@ export function LogTree({
     </ol>
   );
 }
-const KNOWN_STATES = new Set(["done", "failed", "skipped", "stopped"]);
+const KNOWN_STATES = new Set(["done", "failed", "skipped", "stopped", "waiting"]);
 
 /**
  * «Probar paso» (AU-66, AU-73): it cannot be pressed while required parameters are empty or a test runs; while this

@@ -644,16 +644,16 @@ function RuleValues({
       inline={null}
       multi
       selected={current}
-      loadOptions={async (source) =>
+      loadOptions={async (source, q) =>
         source === "groups+categories"
           ? [
-              ...(await optionList("groups")).map((o) => ({
+              ...(await optionList("groups", q)).map((o) => ({
                 ...o,
                 label: t("editor.wholeGroup", { label: o.label }),
               })),
-              ...(await optionList("categories")),
+              ...(await optionList("categories", q)),
             ]
-          : optionList(source)
+          : optionList(source, q)
       }
       onChange={(vs) => onChange(vs)}
     />

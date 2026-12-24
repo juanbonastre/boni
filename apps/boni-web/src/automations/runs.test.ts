@@ -5,8 +5,16 @@ import { wantsWords } from "../components/RunProposalCard.tsx";
 import { parseRunProposal } from "../core/agent.ts";
 import { translator } from "../i18n.ts";
 import { type RunStep, type RunSummary, type RunView, runSummaryOf } from "./client.ts";
-import { mergeRuns, runEditor, treeLines, treeOrder } from "./runs.ts";
-import { didWords, howWords, runRefusedWords, whenWords, whoWords } from "./runWords.ts";
+import { mergeRuns, runEditor, seenRun, treeLines, treeOrder } from "./runs.ts";
+import {
+  bad,
+  didWords,
+  failureWords,
+  howWords,
+  runRefusedWords,
+  whenWords,
+  whoWords,
+} from "./runWords.ts";
 
 const es = translator("es");
 const en = translator("en");
@@ -196,6 +204,30 @@ describe("what «Ejecuciones» says of a run", () => {
         Date.parse("2026-10-25T22:30:00Z"),
       ),
     ).toBe("yesterday, 12:00");
+  });
+  it("AU-253 · a mail's that waits for room to ask did not fail: it waits, or was read again, in both languages; its step is not painted as failed (task 242)", () => {
+    const error = { step: "p-ask", people: { code: "ask.waiting", detail: { max: 20 } } } as never;
+    const waits = summary({ state: "failed", ms: 900, error, held: "waiting" });
+    const past = { ...waits, held: "past" as const };
+    const names = () => "Preguntar";
+    expect([waits, past].map((r) => howWords(es, "es", r, names))).toEqual([
+      "En espera",
+      "Esperó y se volvió a leer",
+    ]);
+    expect([waits, past].map((r) => howWords(en, "en", r, names))).toEqual([
+      "On hold",
+      "Waited, then read again",
+    ]);
+    expect([bad(waits), bad(past), didWords(es, "es", waits, names)]).toEqual([false, false, null]);
+    expect(failureWords(es, "es", waits)).toContain("20 preguntas sin contestar");
+    // One of his own, or of a server that does not say it: a failure, as before.
+    const his = { ...waits, held: null };
+    expect(bad(his)).toBe(true);
+    expect(howWords(es, "es", his, names)).toBe("Falló en «Preguntar» · 0,9 s");
+    const steps = { "p-ask": { state: "failed", in: {}, out: {}, ms: 1, error } } as never;
+    const view = { run: waits, steps } as never;
+    expect(seenRun(view).steps["p-ask"]).toEqual({ state: "waiting", in: {}, out: {}, ms: 1 });
+    expect(seenRun({ run: his, steps } as never).steps["p-ask"]?.state).toBe("failed");
   });
   it("AU-99 · how it ended, by the step's name; a step the document no longer has is left unsaid, never said by its id", () => {
     const names = (s: string) => (s === "s_01jbuscar" ? "Buscar facturas" : undefined);

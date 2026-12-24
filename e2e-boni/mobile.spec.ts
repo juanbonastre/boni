@@ -240,7 +240,7 @@ test("a list for a thumb: a swipe shows delete (with Undo), a long press its men
   // Held down: its menu from below, and the touch opens nothing else.
   await touch(page, page.locator(".m-swipe-row", { hasText: "Rayuela" }), { holdMs: 700 });
   await expect(below(page).locator(".m-sheet-head h2")).toHaveText("Rayuela");
-  await expect(below(page).locator(".m-item-title")).toHaveText(["Abrir", "Eliminar"]);
+  await expect(below(page).locator(".m-item-title")).toHaveText(["Abrir", "Duplicar", "Eliminar"]);
   await expect(page.locator(".row-doc")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(below(page)).toHaveCount(0);
@@ -257,8 +257,7 @@ test("task 228 · without a swipe or a long press, a record is deleted from its 
   await expect(page.locator(".row-doc")).toBeVisible();
   await page.getByRole("button", { name: "Más", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
   await expect(page.getByRole("menuitem", { name: "Mover a la papelera" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".m-swipe-row")).toHaveCount(2);
@@ -285,6 +284,7 @@ test("task 234 · in the phone's «Más» the arrows go from one option to the n
   await page.keyboard.press("Enter");
   for (const [key, on] of [
     ["ArrowDown", "Historial"],
+    ["ArrowDown", "Duplicar"],
     ["ArrowDown", "Mover a la papelera"],
     ["ArrowDown", "Cancelar"],
     ["ArrowDown", "Historial"],
@@ -330,7 +330,11 @@ test("a note on the phone: its properties as chips, all in a sheet; «…»; a b
   await expect(below(page)).toHaveCount(0);
   // «…»: what the desktop has around it.
   await page.locator(".m-top").getByRole("button", { name: "Más" }).tap();
-  await expect(page.getByRole("menuitem")).toHaveText(["Historial", "Mover a la papelera"]);
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Historial",
+    "Duplicar",
+    "Mover a la papelera",
+  ]);
   await page.keyboard.press("Escape");
   // Writing: a bar over the keyboard, and the tab bar and the + button step aside.
   const first = page.locator(".row-doc .blk-input").first();

@@ -68,6 +68,7 @@ import { sandboxBox } from "./box.ts";
 import { chatRunEnded } from "./chatTurn.ts";
 import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
+import { type Held, heldOf, notFailures } from "./mailAgain.ts";
 import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
 import { type AskedView, askedOf, proposeRun } from "./proposal.ts";
 import {
@@ -169,6 +170,8 @@ export interface RunSummary {
   retryOf: string | null;
   /** What it told when it ended (AU-102, AU-167; notices.ts): only a run that started alone tells. */
   notice: RunNotice | null;
+  /** A mail's that ended because 20 runs wait for an answer (mailAgain.ts, AU-253): it did not fail, its mail waits. */
+  held: Held | null;
   /** When its steps and rows were let go (AU-103, keep.ts): its line stays, and «Deshacer lo que hizo» still works. */
   pruned: number | null;
 }
@@ -243,7 +246,8 @@ export function settled(store: UserStore): Promise<unknown> {
   return laneOf(store).tail;
 }
 
-export function summaryOf(r: AutomationRunRow): RunSummary {
+/** `held`: what `heldOf` says of the runs being told; a run just asked for or going needs none. */
+export function summaryOf(r: AutomationRunRow, held?: ReadonlyMap<string, Held>): RunSummary {
   return {
     id: r.id,
     automation: r.automation,
@@ -264,6 +268,7 @@ export function summaryOf(r: AutomationRunRow): RunSummary {
     undone: r.undone,
     retryOf: r.retryOf,
     notice: r.notice ? (JSON.parse(r.notice) as RunNotice) : null,
+    held: held?.get(r.id) ?? null,
     pruned: r.pruned,
   };
 }
@@ -1330,12 +1335,15 @@ export function runsOf(
   if (!row || row.deleted) return NOT_FOUND;
   const filter = (q.filter ?? "all") as AutomationRunFilter;
   if (!["all", "failed", "tests"].includes(filter)) return BAD;
+  const without = filter === "failed" ? notFailures(store, id) : undefined;
   const page = store.journal.automationRuns(id, {
     filter,
+    ...(without ? { without } : {}),
     ...(q.before ? { before: q.before } : {}),
     limit: ROWS_PAGE + 1,
   });
-  const runs = page.slice(0, ROWS_PAGE).map(summaryOf);
+  const held = heldOf(store, page);
+  const runs = page.slice(0, ROWS_PAGE).map((r) => summaryOf(r, held));
   return { runs, next: page.length > ROWS_PAGE ? (runs.at(-1)?.id ?? null) : null };
 }
 
@@ -1381,7 +1389,7 @@ export function runView(
   const ended = r.state !== "queued" && r.state !== "running";
   const undoable = !r.test && ended && r.undone === null && store.runUndoable(r.id);
   return {
-    run: summaryOf(r),
+    run: summaryOf(r, heldOf(store, [r])),
     automation: docOf(store, r),
     trigger: r.trigger,
     fields: JSON.parse(r.fields) as Record<string, Cell>,
