@@ -171,6 +171,9 @@ export interface ChartData {
   stale?: boolean;
   /** Rows its total counts that its time axis cannot place, for having no date. */
   undated?: number;
+  /** What it was made of (core/screenReads.ts, `madeIn`); none from a server before task 279. */
+  version?: number;
+  reads?: string[];
 }
 
 export interface Period {

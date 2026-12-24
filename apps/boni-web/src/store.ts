@@ -200,6 +200,7 @@ import {
   withPart,
 } from "./core/rowParts.ts";
 import { whyText } from "./core/runText.ts";
+import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
@@ -9992,6 +9993,9 @@ const CHANGES_EVERY_MS = 4000;
 /** The collections on the screen (a page may show one several times), and the version each one's rows were read at. */
 const watched = new Map<string, number>();
 const readVersions = new Map<string, number>();
+/** What else on the screen is made of collections' rows (task 279), and what each was made of. */
+const screenReads = new ScreenReads();
+let screenParts = 0;
 let changesTimer: ReturnType<typeof setInterval> | null = null;
 let askingChanges = false;
 let askChangesAgain = false;
@@ -10021,21 +10025,55 @@ export function watchRows(type: string): () => void {
   const again = !watched.has(type) && readVersions.has(type);
   watched.set(type, (watched.get(type) ?? 0) + 1);
   if (again) askNow();
-  if (!changesTimer) {
-    changesTimer = setInterval(askNow, CHANGES_EVERY_MS);
-    document.addEventListener("visibilitychange", askNow);
-    window.addEventListener("focus", askNow);
-  }
+  startAsking();
   return () => {
     const n = (watched.get(type) ?? 1) - 1;
     if (n > 0) watched.set(type, n);
     else watched.delete(type);
-    if (watched.size || !changesTimer) return;
-    clearInterval(changesTimer);
-    changesTimer = null;
-    document.removeEventListener("visibilitychange", askNow);
-    window.removeEventListener("focus", askNow);
+    stopAsking();
   };
+}
+
+function startAsking() {
+  if (changesTimer) return;
+  changesTimer = setInterval(askNow, CHANGES_EVERY_MS);
+  document.addEventListener("visibilitychange", askNow);
+  window.addEventListener("focus", askNow);
+}
+function stopAsking() {
+  if (watched.size || screenParts || !changesTimer) return;
+  clearInterval(changesTimer);
+  changesTimer = null;
+  document.removeEventListener("visibilitychange", askNow);
+  window.removeEventListener("focus", askNow);
+}
+
+/**
+ * Figures, charts, fed blocks or a list of what one counts are on the screen (core/screenReads.ts): what changes elsewhere in the
+ * collections they are made of asks for them again, by the same question as the tables', and only for those it changes.
+ * Not in a widget: it is always in sight, and the live connection tells it. The answer is how to stop.
+ */
+export function watchScreen(s: OnScreen): () => void {
+  if (pageRole !== "main") return () => undefined;
+  const off = screenReads.add(s);
+  screenParts++;
+  startAsking();
+  return () => {
+    off();
+    screenParts--;
+    stopAsking();
+  };
+}
+
+/** What those are drawn in. */
+const DRAWN = ".kpi, .data-blk-bars, .chart-card, .blk-shown, .rows-panel";
+/** Some of their words are being selected: nothing changes under the selection, it comes once that is let go. */
+export function selectingDrawn(): boolean {
+  const s = document.getSelection();
+  if (!s || s.isCollapsed) return false;
+  return [s.anchorNode, s.focusNode].some(
+    (n) => !!(n instanceof Element ? n : n?.parentElement)?.closest(DRAWN),
+  );
 }
 
 /**
@@ -10072,13 +10110,20 @@ async function askChanges() {
   if (!configured(get().settings)) return;
   // A server from before says no version, and Boni's own collections have none: nothing is asked for them.
   const types = [...watched.keys()].filter((x) => readVersions.has(x));
-  if (!types.length) return;
+  const drawn = screenReads.since();
+  if (!types.length && drawn === null) return;
   askingChanges = true;
   try {
-    const since = Math.min(...types.map((x) => readVersions.get(x) as number));
+    const since = Math.min(
+      ...types.map((x) => readVersions.get(x) as number),
+      ...(drawn === null ? [] : [drawn]),
+    );
     const got = await agent.dataChanges(types, since);
     if (!got || typingInCell()) return;
     for (const type of types) if (watched.has(type)) readVersions.set(type, got.version);
+    screenReads.heard(got);
+    if (!selectingDrawn()) screenReads.ask();
+    if (drawn !== null) shownIn(got);
     if (got.full) {
       await loadDataTypes();
       for (const type of types) {
@@ -10089,7 +10134,8 @@ async function askChanges() {
       if (side) await rowAgain(side.type, side.id);
       return;
     }
-    for (const [type, c] of Object.entries(got.types)) takeChanges(type, c);
+    for (const [type, c] of Object.entries(got.types))
+      takeChanges(type, c, got.touched === undefined);
     // The row beside its table says what the table does.
     const { side } = get();
     const c = side && got.types[side.type];
@@ -10106,8 +10152,11 @@ async function askChanges() {
   }
 }
 
-/** What changed in a collection put in its loaded rows; a page's tables of it are asked again, filtered there. */
-function takeChanges(type: string, c: RowChanges["types"][string]) {
+/**
+ * What changed in a collection put in its loaded rows; a page's tables of it are asked again, filtered there. `all`: a
+ * server from before does not say what else is made of it, and the numbers and charts are all asked again.
+ */
+function takeChanges(type: string, c: RowChanges["types"][string], all: boolean) {
   // This tab's own writes come back too: it has them already.
   const news = c.rows.filter((r) => {
     const mine = rowOf(type, r.id);
@@ -10145,7 +10194,7 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
   }
   reloadTables(type);
   // The numbers and charts beside the table say the same as it.
-  rowsChanged(type);
+  if (all) rowsChanged(type);
 }
 
 // ---------- a tab that comes back learns of what changed elsewhere (task 220, problem 105) ----------
@@ -10159,6 +10208,13 @@ let listsMissed = false;
 let catchingUp = false;
 /** It came to the front once more while it was catching up. */
 let frontAgain = false;
+
+/** What the automations show in the pages changed (AU-134): the open one asks for its own again. */
+function shownIn(got: RowChanges) {
+  if (got.shown === shownMark) return;
+  shownMark = got.shown;
+  set((s) => ({ shownTick: s.shownTick + 1 }));
+}
 
 /** The version as the lists are about to be read, for what changes from then on. A server from before says none. */
 async function learnVersion() {
@@ -10184,10 +10240,7 @@ async function catchUp() {
   try {
     const rows = get().recent.filter((r) => r.kind === "row");
     const got = await agent.dataChanges([...new Set(rows.map((r) => r.type))], listsAt);
-    if (got && got.shown !== shownMark) {
-      shownMark = got.shown;
-      set((s) => ({ shownTick: s.shownTick + 1 }));
-    }
+    if (got) shownIn(got);
     if (!got || (got.version === listsAt && !listsMissed)) return;
     listsAt = got.version;
     listsMissed = false;

@@ -13,15 +13,18 @@ import * as M from "../core/chartMath.ts";
 import type { ChartData } from "../core/contract.ts";
 import { blockTitle, isOwnType, pointLabel } from "../core/ownNames.ts";
 import { PALETTE } from "../core/palette.ts";
+import { remade } from "../core/screenReads.ts";
 import { catText, type T } from "../i18n.ts";
 import { agentApi, openBlockPanel, openRowsPanel, useStore } from "../store.ts";
 import { ChartCardContent } from "./ChartCard.tsx";
 import { BarList, Kpi } from "./Dash.tsx";
+import { putQuietly, useOnScreen } from "./useOnScreen.ts";
 
 /**
  * A page's data blocks (the block catalogue's number, bar list and chart), computed by the server from the user's
  * collections. They are asked for together, again when one changes, when a row they read is edited here and whenever
- * the app refreshes (a capture saved, the window back in front). A block whose settings are not valid says so; it never
+ * the app refreshes (a capture saved, the window back in front); and only those it changes when it is edited elsewhere,
+ * with nothing on the screen that says they are waiting (task 279). A block whose settings are not valid says so; it never
  * shows another chart.
  * A click on a bar or a chart's point lists the rows it counts (`openRowsPanel`; a click on the block, all of them, as
  * its title does, which the keyboard and a screen reader reach: task 242).
@@ -63,25 +66,47 @@ export function useBlockResults(
     controls.map(({ name: _n, ...rest }) => ({ ...rest, at: undefined })),
   ]);
   const asked = useRef(0);
+  const busy = useRef(false);
+  const ask = (some: readonly DataBlock[]) =>
+    agentApi.blocks(
+      some.map(({ at: _a, ...b }) => b),
+      controls,
+      lang,
+    );
+  const made = useOnScreen(async (parts) => {
+    // One on its way brings them all; without those that never came, all of them.
+    if (busy.current) return;
+    const n = asked.current;
+    const its = failure ? blocks : blocks.filter((b) => parts.includes(b.id));
+    const r = await ask(its);
+    if (n !== asked.current) return;
+    putQuietly(() => {
+      setResults((was) => ({ ...was, ...r.results }));
+      setFailure(null);
+    });
+    remade(made.current, [...parts, ...its.map((b) => b.id)], r.made);
+  });
   useEffect(() => {
-    if (!blocks.length) return;
+    if (!blocks.length) {
+      made.current.clear();
+      return;
+    }
     const n = ++asked.current;
+    busy.current = true;
     setPending(true);
     const timer = setTimeout(() => {
-      agentApi
-        .blocks(
-          blocks.map(({ at: _a, ...b }) => b),
-          controls,
-          lang,
-        )
+      ask(blocks)
         .then((r) => {
           if (n !== asked.current) return;
-          setResults(r);
+          busy.current = false;
+          made.current = r.made;
+          setResults(r.results);
           setFailure(null);
           setPending(false);
         })
         .catch((e) => {
           if (n !== asked.current) return;
+          busy.current = false;
           setPending(false);
           setFailure(
             e instanceof TimeoutError

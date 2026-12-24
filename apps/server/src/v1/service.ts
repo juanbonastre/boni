@@ -382,11 +382,16 @@ export class V1Service {
   chartData(c: Caller, id: string, drill: string | null, lang?: ChartLang) {
     const spec = this.store.chart(c.account, id);
     if (!spec) throw new NotFound(id);
-    return this.compute(c, spec, drill, lang);
+    return { ...this.compute(c, spec, drill, lang), ...this.madeOf(c) };
+  }
+
+  /** What the account's charts are made of (task 279); nothing when its money does not say. */
+  private madeOf(c: Caller): { version?: number; reads?: string[] } {
+    return this.read(c, (fin) => fin.madeOf?.()) ?? {};
   }
 
   /** The movements one point of a chart's detail counts, the latest first: they add up to it (problem 459). */
-  chartRows(c: Caller, id: string, drill: string | null, point: string | null): ListedRows {
+  chartRows(c: Caller, id: string, drill: string | null, point: string | null) {
     const spec = this.store.chart(c.account, id);
     if (!spec) throw new NotFound(id);
     const [movements, debts, kindOf] = this.read(
@@ -402,7 +407,7 @@ export class V1Service {
     const ids = [...new Set(counted.reverse().map((r) => r.name))];
     const rows = this.rowsOf?.(c.account, ids, c.device);
     if (!rows) throw new NotFound(id);
-    return rows;
+    return { ...rows, ...this.madeOf(c) };
   }
 
   /**

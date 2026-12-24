@@ -1511,12 +1511,10 @@ export function makeApp(opts: ServerOptions): App {
           : send(res, 404, missing(store, id));
       // The automations its blocks take their data from, run now only to read (AU-135).
       if (route === "POST /api/pages/:id/feed") {
-        const fed = await feedPage(store, id, {
-          device: s.device,
-          now: Date.now(),
-          trust: s.trust,
-          zone: opts.agent.tz,
-        });
+        const { blocks } = (await bodyOf(req)) as { blocks?: unknown };
+        const hand = { device: s.device, now: Date.now(), trust: s.trust, zone: opts.agent.tz };
+        const only = Array.isArray(blocks) ? blocks.map(String) : undefined;
+        const fed = await feedPage(store, id, hand, undefined, only);
         return fed ? send(res, 200, fed) : send(res, 404, missing(store, id));
       }
       if (route === "DELETE /api/pages/:id/shown/:block")

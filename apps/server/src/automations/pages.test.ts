@@ -1130,6 +1130,25 @@ describe("a block takes its data from an automation (F17)", () => {
     expect(pointsOf((await ask(page)).body)).toEqual([10]);
   });
 
+  it("AU-135 · A-61 · it says which collections its automation reads, and those they name, and feeds again only the blocks asked for", async () => {
+    const page = fresh();
+    fed(page, await made(page, [BY_KIND]));
+    const { version, reads } = (await ask(page)).body;
+    // A movement is drawn with its category's name: that one renamed is a change of the block's too.
+    expect({ version, reads }).toEqual({
+      version: store().version(),
+      reads: { b_grafica: [CAT, MOV].sort() },
+    });
+    const path = `/api/pages/${page}/feed`;
+    expect((await call("POST", path, { blocks: ["b_otro"] })).body).toMatchObject({
+      reads: {},
+      problems: [],
+      // What the other had is still there.
+      shown: [{ block: "b_grafica" }],
+    });
+    expect((await call("POST", path, { blocks: ["b_grafica"] })).body.reads).toEqual(reads);
+  });
+
   it("AU-135 · D-81 · only one that reads: with a step that writes, that tells, or that acts on a page it is not offered, and feeds nothing", async () => {
     const page = fresh();
     const reads = await made(page, [BY_KIND]);

@@ -7,9 +7,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
+import { cpu, TIMED, under } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { changedRows } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -173,4 +175,67 @@ describe("a tab that is behind (task 211)", () => {
     expect((await since(got.version)).body).toMatchObject({ full: true });
     expect((await call("GET", "data/changes?types=t_tarea")).status).toBe(400);
   });
+
+  it("A-61 · a figure and its rows say what they were made of, and the question says what changed since, without sending it", async () => {
+    await newRow({ f_titulo: "Uno", f_minutos: 5 });
+    const block = {
+      id: "b_n",
+      type: "number",
+      collection: "t_tarea",
+      measure: "count",
+      period: "all",
+    };
+    const figure = async () =>
+      (await call("POST", "data/blocks", { blocks: [block] })).body as never;
+    const got = figure() as Promise<{ version: number; reads: object; results: object }>;
+    const { version, reads } = await got;
+    expect(reads).toEqual({ b_n: ["t_tarea"] });
+    expect((await call("POST", "data/blocks/rows", { block })).body).toMatchObject({
+      version,
+      reads: ["t_tarea"],
+    });
+    const since = async (v: number) => (await call("GET", `data/changes?since=${v}&types=`)).body;
+    expect(await since(version)).toEqual({ version, types: {} });
+    // A page made is no collection's: nothing asks again for it.
+    await call("POST", "pages", { title: "Otra más" });
+    const quiet = await since(version);
+    expect(quiet).toMatchObject({ touched: {}, types: {} });
+    await newRow({ f_titulo: "Dos" });
+    const now = await since(version);
+    expect(now).toMatchObject({ types: {}, touched: { t_tarea: now.version } });
+    expect(now.version).toBeGreaterThan(version);
+    // Asked again, it was made after that change.
+    expect((await (figure() as Promise<{ version: number }>)).version).toBe(now.version);
+    // One that has nothing to say still says what of, to come back when that does; or it would be asked for ever.
+    const none = { ...block, measure: "sum", field: "f_nada" };
+    const { body } = await call("POST", "data/blocks", { blocks: [none] });
+    expect(body).toMatchObject({
+      results: { b_n: { problems: [expect.anything()] } },
+      reads: { b_n: ["t_tarea"] },
+    });
+    expect((await call("POST", "data/blocks/rows", { block: none })).body).toMatchObject({
+      problems: [expect.anything()],
+      reads: ["t_tarea"],
+      version: now.version,
+    });
+  });
+
+  it(
+    "A-15 · A-61 · what changed in the 2,000 last operations, with 3,000 records, is said in little time",
+    TIMED,
+    async () => {
+      const store = host.store(1);
+      const made = Array.from({ length: 3000 }, (_, i) =>
+        store.create("t_tarea", { f_titulo: { value: `Tarea ${i}`, label: L } }, { actor: "user" }),
+      );
+      const since = store.version();
+      for (const { entity } of made.slice(0, 1990))
+        store.update(entity.id, { f_minutos: { value: 7, label: L } }, { actor: "user" });
+      const start = cpu();
+      const got = changedRows(store, [], since);
+      const ms = cpu() - start;
+      expect(got).toEqual({ version: since + 1990, types: {}, touched: { t_tarea: since + 1990 } });
+      under(ms, 300, "cpu");
+    },
+  );
 });
