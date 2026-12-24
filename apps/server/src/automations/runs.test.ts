@@ -707,9 +707,10 @@ describe("the record of a run (F14d)", () => {
     async () => {
       const { first, year } = yearOfRuns();
       const F = SYS.flows;
-      const t = clock();
-      const list = flowsCollection(store).rows;
-      under(clock() - t, 60, "clock");
+      // The heap settled before it: collecting the setup took some 200 ms inside it, and the list takes about 6.
+      const listed = measure(() => flowsCollection(store).rows, { on: "clock" });
+      under(listed, 60);
+      const list = listed.value;
       const row = list.find((r) => r.id === `${F.automation}${first.id}`);
       expect(row?.values[F.runs]).toBe(year);
       expect(row?.values[F.last]).toBe(new Date(NOW - HOUR).toISOString());
