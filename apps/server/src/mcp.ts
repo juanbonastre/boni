@@ -1773,13 +1773,18 @@ const TOOLS: Tool[] = [
       const name = str(a.function, "function", 64);
       // What an assistant passes may come from anywhere: it counts as external (P4 makes it wait for the owner).
       const outside = label("external", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
-      const r = await callFunction(c.store, ext.manifest, name, {
+      // Tried, on what the models read whole; applied, on all that the owner's extension reads, and then what it says of
+      // the rest stays in Boni: its texts and counts may tell what those rows hold (A-04, task 266).
+      const apply = a.apply === true;
+      const on = apply ? c.store : readWhole(c.store, c.now, c.tz);
+      const r = await callFunction(on, ext.manifest, name, {
         day: dayToIso(todayIn(c.tz, c.now())),
         ...(a.data !== undefined ? { data: { value: a.data, label: outside } } : {}),
       });
-      if (!r.ok) throw new ToolFail(r.message);
-      const plan = dryRun(c.store, r.changeSet, r.read);
-      if (a.apply !== true) return { summary: r.changeSet.summary ?? "", dryRun: plan };
+      const shut = r.label?.noModel === true;
+      if (!r.ok) throw new ToolFail(shut ? `the function failed (${r.error})` : r.message);
+      const plan = shut ? null : dryRun(c.store, r.changeSet, r.read);
+      if (!apply) return { summary: r.changeSet.summary ?? "", dryRun: plan };
       const d = decideApply(r.changeSet, r.label, {
         kind: "turn",
         trust: "personal",
@@ -1795,7 +1800,7 @@ const TOOLS: Tool[] = [
         run: done.run,
         created: done.created.length,
         updated: done.updated.length,
-        asks: done.asks,
+        asks: shut ? done.asks.length : done.asks,
       };
     },
   },
