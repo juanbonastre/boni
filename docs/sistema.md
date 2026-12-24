@@ -13,7 +13,7 @@ título siguiente. Quien añade, quita o renombra un apartado cambia su línea a
   - **2.1 Lo que ya va en esta dirección**: tabla de las piezas que ya existen (planes y políticas, flujos como datos y las demás), dónde están y lo que ya dan.
   - **2.2 Lo que no cuadra (leído en el código y probado en la app)**: los siete desajustes encontrados al leer el código y probar la app.
 - **3. Las palabras**: ocho palabras, cada una para una cosa (conector, disparador y las demás), con ejemplos y lo que es hoy.
-- **4. La estructura**: solo sus ocho apartados, 4.1 a 4.8.
+- **4. La estructura**: solo sus nueve apartados, 4.1 a 4.9.
   - **4.1 Una lista de acciones para todos**: qué declara una acción, lo que se decide solo con su toque o solo en su sitio, la prueba, y cómo quedó (tareas 86 y 95): las acciones por área, las rutas, la app y el MCP.
   - **4.2 Todo lo que Boni hace solo es un flujo**: los flujos de Boni con su disparador, la pieza de Boni, cambiar un flujo de Boni, el ejemplo de «Leer correo» y cómo quedó (tarea 83): «Traer correo», «Revisar la guía», «Aviso del presupuesto».
   - **4.3 Los disparadores**: la tabla de disparadores con su origen, y los topes de una cadena y de un disparador.
@@ -22,6 +22,7 @@ título siguiente. Quien añade, quita o renombra un apartado cambia su línea a
   - **4.6 Páginas conectadas**: los valores de una página, los enlaces y botones con acción o con flujo, el chat de la página, el ejemplo de Gastos y lo hecho por puntos (tarea 87).
   - **4.7 Boni sobre la pantalla**: el círculo y `Ctrl+E`, lo que Boni ve y lo que hace, «Señalar», cómo quedó cada parte (de la primera a la novena) y lo que falta.
   - **4.8 Agentes que se hablan**: un flujo le pasa algo a otro solo por datos, con su procedencia: la defensa contra la propagación.
+  - **4.9 Páginas y colecciones en ventanas propias**: varias a la vez en el escritorio, lo que se queda en la ventana principal, lo escrito en cada una y la vista previa de Boni Calendar.
 - **5. ¿Se puede hacer bien, y que aguante?**: lo que sigue siendo código a propósito y la tabla de riesgos con cómo se cubre cada uno.
 - **6. Cómo lo hacen otros (revisado el 2026-11-05)**: lo que se tomó de n8n, Home Assistant, dbt y Dagster, Grafana y Metabase, Notion, Apple App Intents y VS Code.
 - **7. Qué cambia en el código (cuando toque)**: tabla de lo que hay hoy y lo que habrá después, por pieza.
@@ -1227,6 +1228,47 @@ principio (plan de diseño, §7: «el almacén compartido es un bus de propagaci
 n8n deja que un agente sea herramienta de otro (`AgentTool`) y que un flujo llame a otro con entradas declaradas y una
 lista de quién puede llamarlo (`callerPolicy`). Se propone mantener por ahora «un flujo no ejecuta otro» (D-44): las
 cadenas van por datos, a la vista y con tope (§4.3). Es la decisión 8.
+
+### 4.9 Páginas y colecciones en ventanas propias
+
+Construido el 2026-12-24 (tareas 170 y 171, I-47, I-48 y D-83), sobre lo que ya había: la ventana principal, la vista
+previa (`?peek=1`) y las pestañas del navegador, que ya escriben la misma nota a la vez (D-76, D-77).
+
+- **Qué se abre y desde dónde.** En Boni de escritorio, una página o una colección sale a una ventana propia con el botón
+  «Abrir en una ventana» de la barra de arriba o el del mismo nombre en su menú de la barra lateral. Se pueden tener varias a la vez, en
+  varias pantallas: son ventanas normales, con su marco y en la barra de tareas, y cada una lleva el nombre de lo que
+  enseña. Pedir la que ya está abierta la trae delante en vez de abrir otra.
+- **Qué hay en ella.** La página o la colección entera, para leer y escribir como en la principal, y `Ctrl+K`. La barra
+  lateral, la Bandeja, Ajustes y la conversación son de la ventana principal: pedidos desde una propia (`Ctrl+,`,
+  `Ctrl+E`, un botón de la página que acaba en una conversación), se abren allí, la conversación encima de lo que haya.
+  «Abrir en Boni» lleva lo que enseña a la principal y cierra la propia.
+- **Lo escrito** (D-83). Cada ventana propia guarda lo que no ha llegado al servidor en su archivo, como cada pestaña
+  del navegador guarda lo suyo. Lo que deja una que se cierra lo recoge y lo envía la principal cuando está abierta, y no
+  sale del disco hasta que ella lo tiene o lo tiene el servidor. Si las dos escribieron lo mismo, va cada texto por su
+  turno, como lo habría enviado su ventana: nunca se juntan en el equipo. Lo que se escribe en una ventana se ve en las demás en un segundo o dos.
+- **Tamaño y sitio.** Se abre con el tamaño de la última que se cerró, en la pantalla donde está el puntero, y cada una un
+  poco desplazada de la anterior. No vuelven a abrirse al iniciar Boni; tras actualizar las apps sí, porque la
+  actualización las cerró, y con alguna abierta Boni no se reinicia solo: la principal lo dice y espera (cerrada la
+  principal, espera a que se cierren).
+- **La vista previa de Boni Calendar** (I-48) es siempre una ventana de Boni Calendar: carga la página de la dirección
+  puesta en sus ajustes y, si no hay ninguna, la del servidor que usa el propio calendario. Se va con él. «Abrir en
+  Boni» sigue abriendo la nota en la ventana principal de Boni.
+
+**Cuando falla**
+
+- **Límites**: no hay un máximo de ventanas; lo decide quien las abre. Una ventana no baja de 640 × 400 px, y una nota o
+  una página demasiado larga se dice en su ventana igual que en la principal; «Abrir en Boni» no la cierra mientras
+  haya en ella algo que no está guardado en ningún otro sitio, y lo dice.
+- **Errores**: sin conexión, cada ventana guarda lo suyo y lo envía al volver. Una página que aún no se ha creado en el
+  servidor no se abre aparte, y se dice. Una conversación pedida desde una ventana propia que falla se queda en ella, con
+  «Reintentar». Si la vista previa del calendario no carga (sin servidor, sin respuesta en 12 s), se dice «No se pudo abrir
+  la nota» y el siguiente doble clic lo intenta de nuevo.
+- **Conflicto**: la misma página o nota escrita en dos ventanas se junta como entre dos pestañas (D-76): quedan los dos
+  textos, también con las ventanas ya cerradas. Un mismo valor cambiado en las dos es un cambio hecho en otro sitio, y se dice; si ninguno de los dos se
+  guardó, se pregunta por cada uno, nunca solo por el último.
+- **Vacío**: una página o una colección que ya no está se dice en su ventana como en la principal. Al cerrar la sesión, o al entrar otra cuenta, las
+  ventanas propias se cierran, y lo que esperaba en ellas espera a esa cuenta.
+- **Móvil**: no aplica: el teléfono y el navegador no tienen ventanas de Boni, y allí no sale ni el botón ni la fila del menú.
 
 ## 5. ¿Se puede hacer bien, y que aguante?
 

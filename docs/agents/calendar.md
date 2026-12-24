@@ -122,7 +122,7 @@ tests guard most of them.
   in the words of options renamed or taken out (`unchanged`): an old word sent for them is read as the option it was
   (`chosen`, task 210).
 - **No vault mode** (2026-10-28): the calendar is a server's (or the invented sample). The desktop shell only says
-  where an event's note opens (`window.boniNotes`: Boni or its peek); Android has no such bridge.
+  where an event's note opens (`window.boniNotes`: Boni, or its own peek); Android has none.
 
 ## Hosts
 

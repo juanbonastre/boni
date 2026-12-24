@@ -11,7 +11,8 @@ import { WidgetPage } from "./Widget.tsx";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 
-// One page, four roles: the main window, one desktop widget (`?widget=<id>&chart=<chart id>`), the picture of one
+// One page, five roles: the main window, a page or a collection in a window of its own (`?window=1`: the shell says which,
+// `takeLaunch`), one desktop widget (`?widget=<id>&chart=<chart id>`), the picture of one
 // chart for an Android home-screen widget (`?picture=<chart id>`), or the desktop's peek (`?peek=1`: a note opened
 // from another app, in a small window).
 const params = new URLSearchParams(location.search);
@@ -52,7 +53,7 @@ if (pictureId) {
 } else {
   // Android's Back button asks the page what to close (false: nothing open, the app goes to the background).
   (window as unknown as { __boniBack: () => boolean }).__boniBack = androidBack;
-  void init("main").then(() => {
+  void init(params.get("window") === "1" ? "own" : "main").then(() => {
     root.render(
       <StrictMode>
         <App />

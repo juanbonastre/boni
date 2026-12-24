@@ -28,6 +28,12 @@ const peekScreen = (screen) =>
     ? screen
     : null;
 
+/** What may open in a window of its own (task 170): a page or a collection by a plain id; anything else is refused. */
+const windowScreen = (screen) =>
+  typeof screen === "string" && /^(page|collection):[A-Za-z0-9_-]{1,100}$/.test(screen)
+    ? screen
+    : null;
+
 /** The first `boni://` link among a process's arguments (a start or a second start). */
 const linkIn = (argv) => (argv ?? []).find((a) => typeof a === "string" && a.startsWith("boni://"));
 
@@ -42,4 +48,4 @@ const outsideLink = (url) => {
   }
 };
 
-module.exports = { linkIn, outsideLink, peekScreen, screenOfUrl };
+module.exports = { linkIn, outsideLink, peekScreen, screenOfUrl, windowScreen };

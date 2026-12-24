@@ -1355,10 +1355,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     "Recortar «nombre»" of each and "Separar las imágenes" for a row. Its name shows only under the pointer, as before.
 - **Peek** (2026-10-22): a note opened from another app, or a mail from the conversation or a Bandeja card (tasks 30
   and 74; a mail shows as the mail client view) (a double click on an event in Boni Calendar; its "Abrir en
-  Boni", in the right-button menu and the detail, opens the note in Boni's main window instead). In Boni Calendar with Boni's address (Settings →
-  Escritorio) it is the calendar's own window with Boni's note page, which asks once for the user and password (no
-  address field: it is the page's own) and hides at once on a click in the calendar; it sits above the calendar's
-  window only, never over other apps. A single click waits 300 ms before the event's detail where a double click
+  Boni", in the right-button menu and the detail, opens the note in Boni's main window instead). In Boni Calendar it is always the calendar's own window (I-48) with Boni's note page, from
+  Boni's address (Settings → Escritorio) or, with none, from the calendar's own server. It asks once for the user and
+  password (no address field: it is the page's own) and hides at once on a click in the calendar, and with it; it sits
+  above the calendar's window only, never over other apps. A page that does not load is said («No se pudo abrir la nota»). A single click waits 300 ms before the event's detail where a double click
   opens the peek, so a double click never flashes the detail. It shows in a small frameless
   window, centred where the pointer is: a thin head (its collection, "Abrir en Boni" to take it to the main window,
   ×) that moves the window, and the row as a page below. Esc, × or a click in Boni Calendar put it away (it stays,
@@ -1366,6 +1366,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   there is no peek: in Boni Calendar for Android an event's detail has «Abrir en Boni», which opens Boni's Android app
   on that record (a `boni://note?id=` link) as a page in Boni's tab, titled by its collection, across the screen with a
   smaller title; Back goes back to the calendar.
+- **A page or a collection in a window of its own** (2026-12-24, task 170, I-47; `docs/sistema.md` §4.9), on the desktop
+  only: «Abrir en una ventana», an icon button of the top bar (after «Bandeja», before «⋯») on a page and on a collection, and a row
+  of its menu in the sidebar, before «Ver en el mapa». The window has a normal frame, the name of what it shows, and
+  1000 × 760 px the first time, then the size of the last one closed; each opens 32 px off the one before. Inside, the same page with its top bar: the
+  place on the left and, on the right, «Abrir en Boni» (`.btn.ghost.small`, as the peek's) where the main window has
+  «Bandeja» and the icon. No sidebar and no button for it, no circle, no Bandeja; `Ctrl+E`, `Ctrl+,` and whatever opens the
+  conversation bring the main window up with it. Esc on its collection does nothing: nothing is behind it. A
+  page's chat whose answer failed stays in it, with «Reintentar»: Esc or the page's name in the bar go back, and «Abrir en
+  Boni» says that something is saved nowhere else instead of closing.
 - **Speed** (2026-10-22): formatters (dates, money) are made once, never per cell; the server counts and finds by
   SQL and lists a type in two queries. Measure with an invented vault of the owner's size (~4,000 notes) in the real app. An attachment is a small chip "Abrir archivo"
   with a clip (never a link): the desktop app opens it with the system's viewer, a browser downloads it; a kind no

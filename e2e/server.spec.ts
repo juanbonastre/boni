@@ -225,9 +225,12 @@ test("with Boni's desktop app: a double click peeks at the note, the button open
     // biome-ignore lint/suspicious/noExplicitAny: test double of the desktop shell's notes bridge
     (window as any).boniNotes = {
       noteApp: "boni",
-      openNote: async (path: string, opts?: { peek?: boolean }) => {
+      openNote: async (path: string, opts?: { peek?: boolean; server?: string }) => {
         opened.push([path, opts?.peek === true]);
-        return ok(null);
+        // biome-ignore lint/suspicious/noExplicitAny: what the test reads and sets
+        const w = window as any;
+        w.__server = opts?.server;
+        return w.__fails ? { ok: false, code: "offline", message: "" } : ok(null);
       },
     };
   });
@@ -257,6 +260,9 @@ test("with Boni's desktop app: a double click peeks at the note, the button open
   });
   await ev.dblclick();
   await expect.poll(opened).toEqual([[path, true]]);
+  // With the calendar's own server, for a shell with no address of Boni's (task 170, I-48).
+  // biome-ignore lint/suspicious/noExplicitAny: reads what the test double recorded
+  expect(await page.evaluate(() => (window as any).__server)).toBe(url);
   await page.waitForTimeout(500);
   // biome-ignore lint/suspicious/noExplicitAny: reads the flag
   expect(await page.evaluate(() => (window as any).__popoverSeen)).toBe(false);
@@ -280,6 +286,13 @@ test("with Boni's desktop app: a double click peeks at the note, the button open
   await page.keyboard.press("m");
   await page.locator(".mchip", { hasText: "Clase del servidor" }).dblclick();
   await expect.poll(async () => (await opened()).at(-1)).toEqual([path, true]);
+  // A preview that does not load is said.
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: a flag of the test double
+    (window as any).__fails = true;
+  });
+  await page.locator(".mchip", { hasText: "Clase del servidor" }).dblclick();
+  await expect(page.getByText("No se pudo abrir la nota")).toBeVisible();
 });
 
 test("edits go to Boni through the server: only the edited property, new events, deletions", async ({

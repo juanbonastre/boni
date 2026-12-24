@@ -1,5 +1,6 @@
 import { MAX_NAME, MAX_TEXT } from "@boni/entities";
 import {
+  AppWindow,
   ChevronRight,
   Database,
   Eye,
@@ -23,8 +24,10 @@ import {
   newCollection,
   newNoteIn,
   openCollection,
+  openInWindow,
   openPage,
   openRow,
+  opensWindows,
   renameCollection,
   renameNote,
   setNotesInTree,
@@ -188,6 +191,16 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
           setRenaming(true);
         }}
       />
+      {opensWindows() && (
+        <MenuRow
+          icon={<AppWindow {...I} />}
+          label={t("window.open")}
+          onClick={() => {
+            close();
+            void openInWindow(`collection:${c.id}`);
+          }}
+        />
+      )}
       <MenuRow
         icon={<MapIcon {...I} />}
         label={t("map.show")}
