@@ -22,6 +22,20 @@ describe("Boni Android's host", () => {
     expect(host.keepUnsent).toBeUndefined();
   });
 
+  it("says whether the page heard an event of the app's: a tap that comes before it listens is kept by the app (task 273)", () => {
+    const host = androidHost({ call: () => undefined, take: () => "" });
+    const w = window as unknown as { __boniEvent: (json: string) => boolean };
+    const tap = JSON.stringify({ type: "navigate", screen: "shortcut:cafe" });
+    expect(w.__boniEvent(tap)).toBe(false);
+    const heard: unknown[] = [];
+    const off = host.onEvent((e) => heard.push(e));
+    expect(w.__boniEvent(tap)).toBe(true);
+    expect(heard).toEqual([{ type: "navigate", screen: "shortcut:cafe" }]);
+    expect(w.__boniEvent("{")).toBe(false);
+    off();
+    expect(w.__boniEvent(tap)).toBe(false);
+  });
+
   it("attaches files chosen with the phone's picker (task 114): the page gets a key, a name and a size and how much has gone, never the file", async () => {
     const calls: string[] = [];
     const answers = new Map<string, string>();
