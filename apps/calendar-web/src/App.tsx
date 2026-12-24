@@ -2,7 +2,7 @@
  * The calendar app's shell: the top bar, the sidebar and the grid or the month, the dialogs and menus, the phone
  * layout, and the work done at start (reading the data, external calendars, reminders).
  */
-import { timedSpan, toLocal } from "@boni/calendar";
+import { timedSpan, toLocal, whenStartDay } from "@boni/calendar";
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { nowMs } from "./clock.ts";
@@ -457,15 +457,9 @@ function useNotifications() {
       // An occurrence of a series is "<master>~<day>": the master tells the calendar, the id the day.
       const s = useApp.getState();
       const [masterId = eventId, occ] = eventId.split("~");
-      const ev = s.data.events.find((e) => e.id === masterId);
-      if (!ev) return;
-      const day =
-        occ !== undefined
-          ? Number(occ)
-          : ev.when.kind === "timed"
-            ? toLocal(ev.when.start, s.settings.tz).day
-            : ev.when.startDay;
-      s.showEvent(eventId, day);
+      if (!s.data.events.some((e) => e.id === masterId)) return;
+      const ev = s.getEvent(eventId);
+      if (ev || occ !== undefined) s.showEvent(eventId, ev ? whenStartDay(ev.when) : Number(occ));
     });
     soon();
     const every = setInterval(send, 15 * 60_000);

@@ -22,6 +22,7 @@ import {
   type PropValue,
   type Recurrence,
   resolveOccurrence,
+  seenIn,
   startAtMinute,
   suggestLink,
   timesBack,
@@ -99,7 +100,11 @@ export function EventDetail() {
   const mode = useApp((s) => s.detailMode);
   const id = useApp(shownId);
   const stored = useApp((s) => s.data.events);
-  const ev = useMemo(() => (id ? resolveOccurrence(stored, id) : null), [stored, id]);
+  const tz = useApp((s) => s.settings.tz);
+  const ev = useMemo(() => {
+    const kept = id ? resolveOccurrence(stored, id) : null;
+    return kept && seenIn(kept, tz);
+  }, [stored, id, tz]);
   const drag = useApp((s) => s.drag);
   // Another event is about to show here: what is being typed is saved first (leaving a field saves it), in its event.
   useEffect(
@@ -661,14 +666,15 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
   const asNotes = useApp((s) => s.supportsSeries(ev.calendarId));
   const rule = asNotes ? (ev.series?.rule ?? null) : (ev.recurrence ?? null);
   const preset = presetOf(rule);
-  const startDay = ev.occurrenceDay ?? whenStartDay(ev.when);
+  const startDay = whenStartDay(ev.when);
   const seriesId = ev.seriesId ?? ev.id;
 
   const apply = (rule: Recurrence | null) => {
     const app = useApp.getState();
+    const day = app.dayInSeries(ev.id);
     app.editEvents([ev.id], { recurrence: rule });
     // The event's id changes shape when it becomes (or stops being) a series: follow it.
-    if (!asNotes) app.select(rule ? occurrenceId(seriesId, startDay) : seriesId, true);
+    if (!asNotes) app.select(rule ? occurrenceId(seriesId, day) : seriesId, true);
   };
   const choices = (
     ["none", "daily", "weekly", "monthly", "yearly", "weekdays", "custom"] as const

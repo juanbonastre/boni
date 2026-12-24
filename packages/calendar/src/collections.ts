@@ -145,6 +145,13 @@ export interface Model {
   defaultTz: string;
 }
 
+/** The zone most calendars keep their hours in, the account's; undefined when none says it (an older server, the samples). */
+export function accountZone(views: readonly CalendarView[]): string | undefined {
+  const n = new Map<string, number>();
+  for (const { tz } of views) if (tz) n.set(tz, (n.get(tz) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
 export function makeModel(
   collections: readonly Collection[],
   views: readonly CalendarView[],

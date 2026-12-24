@@ -20,6 +20,7 @@ import {
 } from "./collections.ts";
 import type { CalEvent, PropValue, When } from "./model.ts";
 import { formatReminders, parseReminders } from "./reminders.ts";
+import { keptIn } from "./seen.ts";
 import { timedSpan } from "./shift.ts";
 import { fromLocal, MS_MIN, toLocal } from "./time.ts";
 
@@ -38,9 +39,18 @@ const columnOf = (c: Collection, id: string | undefined): Column | undefined =>
 
 // ---------------------------------------------------------------- reading
 
+/** The zone of the hours of a row that carries none: its collection's or, without one, the app's. */
+const zoneOf = (model: Model, view: CalendarView): string => view.tz ?? model.defaultTz;
+
+/** The one zone a calendar's hours are kept in; undefined for one whose rows may carry their own. */
+export function keptZone(model: Model, calendarId: string): string | undefined {
+  const view = model.views.get(calendarId);
+  return view && !view.mapping.when.timezone ? zoneOf(model, view) : undefined;
+}
+
 function readWhen(model: Model, view: CalendarView, v: Values): When | null {
   const w = view.mapping.when;
-  const fallbackTz = view.tz ?? model.defaultTz;
+  const fallbackTz = zoneOf(model, view);
   const tz = (w.timezone && str(v[w.timezone]).trim()) || fallbackTz;
 
   if (w.kind === "split") {
@@ -208,7 +218,9 @@ const emptyToNull = (s: string): PropValue => (s === "" ? null : s);
  * The row for an event. Starts from `prev` (so values the mapping does not know about survive)
  * and rewrites every mapped column and every property of the event.
  */
-export function eventToRow(model: Model, prev: Row | null, ev: CalEvent): Row {
+export function eventToRow(model: Model, prev: Row | null, event: CalEvent): Row {
+  // Without a column that says the zone, the hours are read in the calendar's: they are written in it.
+  const ev = keptIn(event, keptZone(model, event.calendarId));
   const view = model.views.get(ev.calendarId);
   const coll = view && model.collections.get(view.collectionId);
   if (!view || !coll) throw new Error(`Unknown calendar "${ev.calendarId}"`);

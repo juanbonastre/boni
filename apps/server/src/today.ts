@@ -3,6 +3,7 @@ import {
   type CalEvent,
   type CivilDay,
   civilFromDays,
+  daysAround,
   expandAll,
   isProposalId,
   makeModel,
@@ -61,7 +62,7 @@ export async function todayOf(
   }
   const types = store.schema().types;
   const items: (TodayItem & { at: number })[] = [];
-  for (const e of expandAll(events, day, day)) {
+  for (const e of expandAll(events, ...daysAround(day, day))) {
     if (!overlapsDays(e, day, day, opts.tz)) continue;
     const id = e.seriesId ?? e.id;
     const s = store.get(id);

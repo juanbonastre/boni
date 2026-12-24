@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  accountZone,
   type CalEvent,
   hasReminders,
   makeModel,
@@ -29,6 +30,8 @@ export async function noticesOfAccount(
   opts: { tz: string; hours: number; locale: "es" | "en"; h24: boolean; now?: number },
 ): Promise<Notice[]> {
   const snap = await calendar.snapshot();
+  // An outside event with no zone of its own is in the account's, as the app reads it.
+  const zone = accountZone(snap.views) ?? opts.tz;
   const model = makeModel(snap.collections, snap.views, { defaultTz: opts.tz });
   const events: CalEvent[] = [];
   for (const row of snap.rows) {
@@ -44,7 +47,7 @@ export async function noticesOfAccount(
     try {
       const copy = await feeds.get(userId, ext.id, ext.url);
       // One by one: a calendar may hold more events than a call takes arguments.
-      for (const e of parseIcal(copy.text, { calendarId: ext.id, defaultTz: opts.tz }).events)
+      for (const e of parseIcal(copy.text, { calendarId: ext.id, defaultTz: zone }).events)
         events.push(e);
     } catch {
       // Not reachable now: its reminders wait for the next time the device asks.

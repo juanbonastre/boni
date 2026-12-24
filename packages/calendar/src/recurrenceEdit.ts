@@ -2,8 +2,9 @@
  * Editing a repeated event with a scope (this one, this and the following, all): how the master and its occurrences
  * change.
  */
-import type { CalEvent, Recurrence, When } from "./model.ts";
+import type { CalEvent, When } from "./model.ts";
 import { makeOccurrence, occurrencesBefore, parseOccurrenceId } from "./recurrence.ts";
+import { shiftRule } from "./seen.ts";
 import { whenStartDay } from "./shift.ts";
 import { type CivilDay, fromLocal, toLocal } from "./time.ts";
 
@@ -38,11 +39,6 @@ export function moveSeriesWhen(master: When, from: When, to: When): When {
   const start = fromLocal(day + days, minute, to.tz);
   return { ...to, start, end: start + (to.end - to.start) };
 }
-
-const shiftWeekdays = (r: Recurrence, dayDelta: number): Recurrence =>
-  r.byWeekday?.length
-    ? { ...r, byWeekday: r.byWeekday.map((w) => (((w + dayDelta) % 7) + 7) % 7) }
-    : r;
 
 const detach = (occ: CalEvent): CalEvent => {
   const { seriesId: _s, occurrenceDay: _d, exdates: _x, ...rest } = occ;
@@ -89,8 +85,9 @@ export function editOccurrence(
             ...e,
             ...rest,
             when: newWhen ? moveSeriesWhen(e.when, occ.when, newWhen) : e.when,
-            recurrence:
-              "recurrence" in rest ? (rest.recurrence ?? null) : shiftWeekdays(r, dayDelta),
+            recurrence: "recurrence" in rest ? (rest.recurrence ?? null) : shiftRule(r, dayDelta),
+            // The days taken out of it go with it, or they would come back.
+            ...(e.exdates ? { exdates: e.exdates.map((d) => d + dayDelta) } : {}),
             updated: ctx.now,
           },
     );
@@ -132,7 +129,7 @@ export function editOccurrence(
     ...rest,
     id: ctx.newId(),
     when: target,
-    recurrence: shiftWeekdays({ ...r, count: remaining }, dayDelta),
+    recurrence: shiftRule({ ...r, count: remaining }, dayDelta),
     exdates: (master.exdates ?? []).filter((d) => d >= day).map((d) => d + dayDelta),
     created: ctx.now,
     updated: ctx.now,
