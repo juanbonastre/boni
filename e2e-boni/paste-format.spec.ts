@@ -336,7 +336,8 @@ test.describe("task 245", () => {
   test("task 245 · what is pasted over several lines selected is taken back with one Ctrl+Z, and done again with one", async ({
     page,
   }) => {
-    const was = ["Uno", "Dos", "Tres"];
+    // The same first letter: the caret goes down by its place on the screen, which another font moves.
+    const was = ["Uno", "Uvas", "Ures"];
     await openNotes(
       page,
       was.map((x, i) => TEXT(`b${i}`, x)),
