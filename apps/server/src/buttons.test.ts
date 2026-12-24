@@ -232,6 +232,40 @@ describe("a page's buttons (D-60)", () => {
     expect(run).toMatchObject({ flow: "resumen-del-mes-3fa9c1", origin: "turn" });
   });
 
+  it("the title of a record he keeps from the models reaches none through a flow of before either (AU-166, task 252)", async () => {
+    const store = host.store(1);
+    ensureFlow(
+      store,
+      {
+        id: "resumir-categoria-3fa9c1",
+        name: "Resumir la categoría",
+        trigger: { manual: true, inputs: [{ name: "categoria" }] },
+        plan: {
+          version: 1,
+          steps: [{ id: "s", op: "read", reader: "summarize", input: { ref: "$categoria" } }],
+        },
+        by: "user",
+      },
+      Date.now(),
+    );
+    const blocks = [
+      ...controls(CAFE),
+      { ...buttons[0], flow: "resumir-categoria-3fa9c1", inputs: { categoria: "$b_cat" } },
+    ];
+    const page = createPage(store, { title: "Cerrada", spec: { version: 1, blocks } });
+    // The open one asks the model; the count is put back for the tests that hold that a press asks none.
+    store.setAiAccess(CAT, "opaque", "movil-ejemplo");
+    try {
+      await press(page.id, "b_resumen");
+      expect(planned).toBe(0);
+    } finally {
+      store.setAiAccess(CAT, "visible", "movil-ejemplo");
+    }
+    await press(page.id, "b_resumen");
+    expect(planned).toBeGreaterThan(0);
+    planned = 0;
+  });
+
   it("an action's button makes a record with a value of the page, and Undo takes it back", async () => {
     const store = host.store(1);
     const page = createPage(store, { title: "Café", spec: spec(CAFE) }, "movil-ejemplo");

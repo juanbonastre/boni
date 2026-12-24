@@ -10,6 +10,8 @@
  * - **Which buttons of which pages start each automation** (AU-116, AU-133): `pageButtons`, read from the pages and never
  *   written down, once per version of the store.
  */
+
+import { closedNow } from "@boni/agent";
 import {
   type Automation,
   type BlockShow,
@@ -38,6 +40,7 @@ import {
   shownAs,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
+import { closedLabel } from "./closed.ts";
 import { collectionNamed } from "./collections.ts";
 import { controlsPort } from "./controls.ts";
 import { publishedOf } from "./service.ts";
@@ -64,6 +67,20 @@ export interface PageStart {
   label: Label;
   /** The fields it passed with another label: a record's title that came from somewhere else. */
   fields?: Record<string, FieldLabel>;
+  /** The record whose title each of those fields is, by its id: closed to the models since, so is its title (AU-166). */
+  records?: Record<string, string>;
+}
+
+/** The labels of the fields a page passed, by what he keeps from the models now: a run queued or started again too. */
+export function passedNow(store: UserStore, p: PageStart): Record<string, FieldLabel> | undefined {
+  if (!p.fields || !p.records) return p.fields;
+  const closed = closedNow(store);
+  return Object.fromEntries(
+    Object.entries(p.fields).map(([k, f]) => {
+      const id = p.records?.[k];
+      return [k, id && closed.has(id) ? { ...f, label: closedLabel(f.label) } : f];
+    }),
+  );
 }
 
 /** The button a run was started by, or null. */

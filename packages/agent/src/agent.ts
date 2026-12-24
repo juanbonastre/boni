@@ -16,7 +16,7 @@ import {
 import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
 import type { FlowRow, ProposalEdits, ProposalRow, RequestRow, Seen, UserStore } from "@boni/store";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
-import { historyNow } from "./closedSince.ts";
+import { closedSinceRead, historyNow } from "./closedSince.ts";
 import {
   type ConfirmRow,
   type ConfirmView,
@@ -3740,8 +3740,12 @@ export class Agent {
       if (g) params.guide = g;
     }
     // R3: what the owner keeps from the models (his choice per type) never reaches a reader, not even as a
-    // parameter or through the step's control.
-    if (!modelMaySee(inLabel) || Object.values(params).some((v) => !modelMaySee(deepLabel(v)))) {
+    // parameter or through the step's control; nor what he closed while the turn waited for him.
+    if (
+      !modelMaySee(inLabel) ||
+      Object.values(params).some((v) => !modelMaySee(deepLabel(v))) ||
+      closedSinceRead(this.o.store, st.id, [asked, ...Object.values(params)])
+    ) {
       this.log(st, step, "read", "deny", "R3", { reason: "kept-from-models" });
       throw new Stop("R3-kept-from-models");
     }

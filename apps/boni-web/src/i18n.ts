@@ -267,6 +267,8 @@ const es = {
   "page.merged": "Página combinada con otros cambios",
   "note.merged": "Texto combinado con otros cambios",
   "page.notSaved": "Sin guardar",
+  "page.unreadable":
+    "Esta página se guardó con una versión más nueva de Boni y esta no sabe leerla. No se ha perdido nada: actualiza Boni para verla y cambiarla",
   "page.over.text": "Sin guardar: un texto pasa de {max} caracteres",
   "page.over.heading": "Sin guardar: un encabezado pasa de {max} caracteres",
   "page.over.code": "Sin guardar: un bloque de código pasa de {max} caracteres",
@@ -1234,6 +1236,8 @@ const es = {
   "auto.failure.set.noControl": "El control ya no está en la página",
   "auto.failure.set.value": "Ese valor no es de los que admite el control",
   "auto.failure.set.outside": "Un texto de fuera no se pone en un control",
+  "auto.failure.set.closed":
+    "Es de algo cerrado a la IA, que sí lee tus páginas: usa «Mostrar en un bloque»",
   "auto.page.gone": "Ya no existe",
   "auto.page.noBlocks": "Sin bloques donde mostrar",
   "auto.page.noControls": "Sin controles",
@@ -3244,6 +3248,10 @@ const es = {
   "button.start.bad-value": "Valor no válido: «{field}»",
   "button.start.too-often": "Demasiados inicios seguidos: espera un minuto",
   "button.start.needs-word": "No se inicia sola: falta marcarlo en su panel",
+  "button.start.page-changed":
+    "No se ha iniciado: la página había cambiado en otro sitio. Mírala y vuelve a pulsar",
+  "button.start.not-saved": "No se ha iniciado: la página tiene cambios sin guardar",
+  "page.start.not-saved": "«{name}»: sin guardar, así que no ha iniciado su automatización",
   "page.start.change": "Al cambiar",
   "page.start.open": "Al abrir",
   "page.start.automation": "Iniciar una automatización",
@@ -4757,6 +4765,8 @@ const en: Record<Key, string> = {
   "page.merged": "Page merged with other changes",
   "note.merged": "Text merged with other changes",
   "page.notSaved": "Not saved",
+  "page.unreadable":
+    "This page was saved with a newer version of Boni and this one cannot read it. Nothing is lost: update Boni to see it and change it",
   "page.over.text": "Not saved: a text is over {max} characters",
   "page.over.heading": "Not saved: a heading is over {max} characters",
   "page.over.code": "Not saved: a code block is over {max} characters",
@@ -5726,6 +5736,8 @@ const en: Record<Key, string> = {
   "auto.failure.set.noControl": "The control is no longer in the page",
   "auto.failure.set.value": "The control does not take that value",
   "auto.failure.set.outside": "A text from outside is not put in a control",
+  "auto.failure.set.closed":
+    "It comes from something closed to the AI, which does read your pages: use “Show in a block”",
   "auto.page.gone": "Gone",
   "auto.page.noBlocks": "No blocks to show it in",
   "auto.page.noControls": "No controls",
@@ -7736,6 +7748,10 @@ const en: Record<Key, string> = {
   "button.start.bad-value": "Value not valid: “{field}”",
   "button.start.too-often": "Started too often: wait a minute",
   "button.start.needs-word": "It does not start by itself: tick it in its panel",
+  "button.start.page-changed":
+    "Not started: the page had changed somewhere else. Look at it and press again",
+  "button.start.not-saved": "Not started: the page has changes that are not saved",
+  "page.start.not-saved": "“{name}”: not saved, so it has not started its automation",
   "page.start.change": "On change",
   "page.start.open": "On opening",
   "page.start.automation": "Start an automation",

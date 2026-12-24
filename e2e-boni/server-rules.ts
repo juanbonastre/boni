@@ -32,6 +32,7 @@ import {
   nameWith,
   sameName,
 } from "../packages/entities/src/values.ts";
+import { type ButtonBlock, buttonDoes, pressedAs } from "../packages/views/src/buttons.ts";
 import { catalogueErrors } from "../packages/views/src/catalogue.ts";
 import { SpecError, validate } from "../packages/views/src/chart.ts";
 import { filterErrors } from "../packages/views/src/filter.ts";
@@ -42,9 +43,12 @@ import {
   MAX_VIEWS,
   mergeViews,
   PAGE_LIMITS,
+  type PageSpec,
   pageErrors,
   savedViewsOf,
+  withoutRetired,
 } from "../packages/views/src/page.ts";
+import { controlsOf } from "../packages/views/src/pageValues.ts";
 import { SYS } from "../packages/views/src/templates.ts";
 import { textMark } from "../packages/views/src/textMark.ts";
 
@@ -74,7 +78,7 @@ export interface Collection {
 /** What the stand-in holds as a request arrives. Something it does not hold gives undefined: that is its 404 to say. */
 export interface Held {
   collections: Collection[];
-  pages: { id: string; parent?: unknown }[];
+  pages: { id: string; parent?: unknown; spec?: unknown }[];
   /** The collection of a record that is not in the trash. */
   kindOf(row: string): string | undefined;
   /** What a row has now in a column: a record its relation names already may be gone (task 244). */
@@ -114,8 +118,32 @@ function newPage(b: Rec): Answer | null {
   return null;
 }
 
+/** What a page holds, as the server reads it (`toPage`); null when it cannot (a newer Boni wrote it). */
+function readPage(page: Held["pages"][number] | undefined): PageSpec | null {
+  if (!page?.spec) return null;
+  const spec = withoutRetired(page.spec);
+  return pageErrors(spec).length ? null : (spec as PageSpec);
+}
+
+/** A button pressed on a page that is not as he saw it (`pressButton`, apps/server/src/buttons.ts). */
+function pressedOn(b: Rec, held: Held): Answer | null {
+  const blocks = readPage(held.pages.find((p) => p.id === b.page))?.blocks ?? [];
+  const button = blocks.find((x) => x.id === b.block) as ButtonBlock | undefined;
+  if (typeof b.as !== "string" || b.event !== undefined || button?.type !== "action") return null;
+  const runs = ["action", "flow"].includes(buttonDoes(button));
+  return runs && b.as !== pressedAs(button, controlsOf(blocks)) ? no(409, "page-changed") : null;
+}
+
+/** A copy is whole or none: not of a page it cannot read, itself or under it (`copyPage`). */
+function copiedPage(id: string, held: Held): Answer | null {
+  const from = held.pages.filter((p) => p.id === id);
+  for (const at of from) from.push(...held.pages.filter((p) => p.parent === at.id));
+  return from.some((p) => p.spec && !readPage(p)) ? no(409, "unreadable") : null;
+}
+
 function changedPage(id: string, b: Rec, held: Held): Answer | null {
-  if (!held.pages.some((p) => p.id === id)) return null;
+  const page = held.pages.find((p) => p.id === id);
+  if (!page) return null;
   if (b.base !== undefined && !Number.isInteger(b.base)) return bad("bad-base");
   if (b.title !== undefined && badTitle(b.title)) return bad("bad-title");
   if (
@@ -134,6 +162,7 @@ function changedPage(id: string, b: Rec, held: Held): Answer | null {
     }
   }
   if (b.position !== undefined && !Number.isFinite(b.position)) return bad("bad-position");
+  if (b.spec !== undefined && page.spec && !readPage(page)) return no(409, "unreadable");
   if (b.spec !== undefined && pageErrors(b.spec).length) return bad("bad-spec");
   return null;
 }
@@ -847,6 +876,8 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
     return /^\d{1,16}$/.test(until) ? null : badRequest();
   }
   if (p === "pages") return method === "POST" ? newPage(b) : null;
+  const copied = /^pages\/([^/]+)\/copy$/.exec(p);
+  if (copied && method === "POST") return copiedPage(copied[1] as string, held);
   const page = /^pages\/([^/]+)$/.exec(p);
   if (page) return method === "PUT" ? changedPage(page[1] as string, b, held) : null;
   if (p.startsWith("data/")) return askedData(method, p.slice("data/".length), b, held);
@@ -877,7 +908,8 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
         .replace(/^extensions\/[^/]+$/, "extensions/:id")
         .replace(/^models\/account\/[^/]+$/, "models/account/:kind")}`
     ];
-  return fits && !fits(b) ? badRequest() : null;
+  if (fits && !fits(b)) return badRequest();
+  return method === "POST" && rest === "press" ? pressedOn(b, held) : null;
 }
 
 /** Whether a text takes more than `max` bytes as it is sent. */

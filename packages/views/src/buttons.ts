@@ -64,6 +64,19 @@ export function buttonRefs(b: ButtonBlock): string[] {
 }
 
 /**
+ * A button and all its page's controls hold, as one text: the app says it as it presses, and the server, which reads both
+ * from the saved page, runs nothing when they are not what he was looking at (another device or an automation changed
+ * them; task 252). The two compute it here, so what it is made of never changes for a page of before.
+ */
+export function pressedAs(b: ButtonBlock, controls: readonly ControlBlock[]): string {
+  const sorted = (o: object = {}) => Object.entries(o).sort(([x], [y]) => (x < y ? -1 : 1));
+  const { label, does, action, collection, record, flow, inputs, set } = b;
+  const runs = [label, does, action, collection, record, flow].map((x) => x ?? null);
+  const held = Object.fromEntries(controls.map((c) => [c.id, heldValue(c) ?? ""]));
+  return JSON.stringify([...runs, sorted(inputs), sorted(set), sorted(held)]);
+}
+
+/**
  * What a button's values are now, by their keys: a literal as saved, or what the control it names holds; a control
  * that holds nothing gives null. `from` says which control each came from.
  */

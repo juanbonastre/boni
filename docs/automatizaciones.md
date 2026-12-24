@@ -2962,6 +2962,10 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   sin valor es «todo» en una búsqueda o en un cálculo, como en las tablas de la página, y nunca en la condición de un
   paso que escribe (lo que una búsqueda da sí llega al paso siguiente, también si escribe).
   «Filtrar» y «Si» comparan con el valor tal cual: con un control vacío no dejan pasar nada.
+  Cuando falla (tarea 252): el botón empieza la automatización que tenía delante el dueño, o ninguna. La app manda qué
+  automatización y con qué valores lo ve (`pressedAs`); si la página guardada dice otra cosa, el servidor no empieza nada
+  (409 `page-changed`) y se dice: «la página había cambiado en otro sitio. Mírala y vuelve a pulsar». Si
+  lo que cambió es suyo y sigue sin guardar (el botón o un control que pasa), lo dice así. Sin un modelo puesto, el botón sí empieza su automatización: solo fallan los pasos de IA.
   «Al cambiar» y «Al abrir» (segundo PR de la F17, 2026-12-24): el panel de un control tiene «Al cambiar», y el «⋯» de la
   página «Al abrir», cada uno con «Iniciar una automatización», sus «Valores», «Abrir», «Nueva automatización» y «Actúa
   sobre», como un botón. Se guarda en el control (`onChange`) y en la página (`onOpen`), nunca se enseña a una IA, y lo
@@ -2988,11 +2992,13 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     no es personal. Un control quitado del que se pasaba el valor: «Valor no válido», y la página se guarda igual.
   - **Conflicto**: si ya corría por otra parte, espera a esa y empieza después; tras tres esperas lo deja y lo dice («Ya
     está en ejecución»). Un cambio que la página no ha podido guardar,
-    o una página recargada antes de que empiece, no empieza nada: el cambio queda y no se inicia hasta el siguiente.
+    o una página recargada antes de que empiece, no empieza nada: el cambio queda y no se inicia hasta el siguiente. El que
+    no se ha podido guardar lo dice: «Mes»: sin guardar, así que no ha iniciado su automatización.
   - **Vacío**: vaciar el control también es cambiarlo; su valor es «todo», como con un botón.
   - **Móvil**: todo igual, con «Al abrir» en «Más». Con un servidor de antes no se ofrece nada de esto. Una app o un servidor
     anteriores no entienden una página que lo tenga y la enseñan vacía. La app de antes no guarda nada encima; el servidor de
-    antes sí guardaría lo que se escriba en ella, así que antes de volver atrás se elige «Ninguna».
+    antes sí guardaría lo que se escriba en ella, así que antes de volver atrás se elige «Ninguna». Desde la tarea 252, una
+    página que esta versión no entiende se dice y nadie escribe encima (D-80).
 
   La prueba: `packages/views/src/pageEvents.test.ts`, `packages/automations/src/pageControls.test.ts`,
   `apps/server/src/automations/pages.test.ts`, `apps/boni-web/src/automations/pageEvents.test.ts`,
@@ -3049,7 +3055,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   pregunta. Cuando falla:
   - **Límites**: un texto de más de 200 caracteres no cabe en un control: el paso falla con «Ese valor no es de los que admite el control».
   - **Errores**: un valor que no es de los del control hace fallar el paso («Ese valor no es de los que admite el
-    control»). Un texto que viene de fuera no se pone en un control de texto. La página o el control que ya no están son un
+    control»). Un texto que viene de fuera no se pone en un control de texto. El texto o el
+    número de algo cerrado a la IA no se pone en ninguno, porque el asistente lee las páginas: «usa «Mostrar en un bloque»»
+    (`set.closed`); un registro cerrado sí, que la página guarda por su id. La página o el control que ya no están son un
     problema al publicar, y un fallo del paso si se quitan después.
   - **Conflicto**: si el dueño cambió ese control después de empezar la ejecución que inició esa página, o después de que
     «Leer valores» lo leyera si la inició otra cosa, se queda como él lo dejó y el paso lo dice («Mes» se quedó como lo
@@ -5180,7 +5188,7 @@ Flow» (1977).
   - Las colecciones las lee y escribe la acción de antes (`entities.*`), decidida como tal, y no «Colección»: es lo
     que ya hace un turno con cualquier otra acción (AU-260). «Guardar como automatización» no cambia.
   - El motivo es uno de una lista cerrada (`TURN_STEPS`: `op`, `flow`, `condition`, `tool`, `translation`,
-    `invalid`), lo dice el registro del servidor («turn … on new (motivo)») y lo cuenta la medida.
+    `invalid` y `row`), lo dice el registro del servidor («turn … on new (motivo)») y lo cuenta la medida.
   - No queda ninguna forma en el motor de antes: el ensayo corre aquí (AU-261), y una pregunta de segundo plano, que
     no inicia nadie, se rechaza.
   - La pregunta B se queda sin motivo: ninguna forma deja de planificarse, porque moverlas todas no cuesta más.
@@ -5197,6 +5205,10 @@ Flow» (1977).
     se pregunta otra vez (`stillCurrent`).
   - Cuando falla, **Vacío**: una lista sin elementos no corre su paso, que da una lista vacía, y el turno sigue.
   - Cuando falla, **Móvil**: no aplica; las tarjetas y las respuestas son las que ya había.
+  - Una fila, o lo que dio un lector, citada por su sitio fuera de una condición (`$q[0].id`, `$s.tasks[0]`), un campo de la
+    fila recorrida que el planificador no ve o algo que un lector no da corren paso a paso (motivo `row`, tarea 252). En el documento del traductor, si no se encontró nada, el valor salía
+    nulo y el turno seguía: «borra el pedido Tres», sin ninguno así, contestaba que estaba hecho, y una copia dejaba una
+    fila a medias. Ahora para con `bad-ref`, como antes.
   La prueba, `apps/server/src/automations/turnSteps.test.ts`: cada forma en los dos motores, comparado todo entero
   (etiquetas con sus fuentes, sucesos en vivo, tarjetas, respuestas, diario, auditoría y filas).
 
@@ -5485,6 +5497,12 @@ depender de revisar el JavaScript: depende de dónde corre, de qué puede tocar 
   abra; un registro que pasa a cumplir una regla antigua cierra sus filas, no los totales guardados que ya lo contaban;
   y un «Agente» parado en mitad de su propio plan sigue con lo que ya tenía. Errores: los de AU-166. Conflicto,
   vacío y móvil: no cambian (un total de cero de una colección cerrada también va cerrado).
+  Hecho en la tarea 252 (2026-12-24): dos caminos que quedaban. Un control de una página que tiene elegida una fila cerrada
+  da su título ya cerrado, por un botón, por un evento de la página o por «Leer valores», y se vuelve a mirar si la
+  ejecución esperaba (la etiqueta dice de qué registro es: `titleOf`). El nombre de una opción se cierra solo con una
+  colección que los modelos no ven; de una opaca ya saben sus opciones. Y un turno del asistente que espera al dueño sigue con las filas que
+  leyó: lo que él cierre mientras no llega a ningún lector al contestar (`closedSinceRead`), y el turno para con
+  `R3-kept-from-models`; un total o un texto hecho de varias filas, que no dice de cuáles, va por lo que leyó el turno.
   Hecho en P1 de la F15: «Conectar» no la ofrece (`agentConnectable`), y el problema dice «Gastos es privada:
   quítala de este paso», con el paso de enlace en «Antes de publicar» (`words.test.ts`, `automations-ai.spec.ts`).
 - **AU-167** (F14d, hecho) · Lo que una automatización escribe sola en segundo plano sigue la regla de la

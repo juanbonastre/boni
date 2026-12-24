@@ -92,6 +92,8 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
           })
         : t("tree.notEmpty");
     }
+    case "unreadable":
+      return t("page.unreadable");
     case "locked":
       return t("data.locked");
     case "changed":

@@ -21,7 +21,7 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
-import { createPage } from "./pages.ts";
+import { createPage, type Page } from "./pages.ts";
 import { V1Store } from "./v1/store.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -350,5 +350,43 @@ describe("the user's pages (docs/extensiones.md 6)", () => {
     );
     const page = (await call(t, "GET", `/api/pages/${made.id}`)).body.page as { spec: PageSpec };
     expect(page.spec.blocks).toEqual([{ id: "t", type: "text", text: "Lo que escribí" }]);
+  });
+
+  it("D-80 · a page a newer Boni wrote says it cannot be read, and nothing but its name is written over it (task 252)", async () => {
+    const t = await token("ana");
+    const id = ((await call(t, "POST", "/api/pages", { title: "De mañana" })).body.page as Page).id;
+    const kept = JSON.stringify({
+      version: 1,
+      blocks: [
+        { id: "a", type: "text", text: "Lo que escribí" },
+        { id: "b", type: "de-otra-version" },
+      ],
+    });
+    const own = label("own", "personal", [{ kind: "code", id: "pages" }]);
+    const store = host.store(2);
+    store.update(id, { f_spec: { value: kept, label: own } }, { actor: "system" });
+    const { page } = (await call(t, "GET", `/api/pages/${id}`)).body as { page: Page };
+    expect(page).toMatchObject({ unreadable: true, spec: { blocks: [] } });
+    const spec = { version: 1, blocks: [{ id: "c", type: "text", text: "Encima" }] };
+    // As an older app sends it, on the version it was given, and as the MCP does, on none.
+    for (const base of [{ base: page.version }, {}])
+      expect(await call(t, "PUT", `/api/pages/${id}`, { spec, ...base })).toEqual({
+        status: 409,
+        body: { error: "unreadable" },
+      });
+    const under = await call(t, "POST", "/api/pages", { title: "Encima de ella" });
+    const above = (under.body.page as Page).id;
+    await call(t, "PUT", `/api/pages/${id}`, { parent: above });
+    // Its copy would be an empty page: neither it nor the one it is in is copied.
+    for (const x of [id, above])
+      expect(await call(t, "POST", `/api/pages/${x}/copy`)).toEqual({
+        status: 409,
+        body: { error: "unreadable" },
+      });
+    expect((await call(t, "PUT", `/api/pages/${id}`, { title: "Mañana" })).status).toBe(200);
+    expect(store.get(id)?.entity.values).toMatchObject({ f_title: "Mañana", f_spec: kept });
+    // The list says nothing of it, and what is read again after going forward is whole.
+    const list = (await call(t, "GET", "/api/pages")).body.pages as object[];
+    expect(list.some((p) => "unreadable" in p)).toBe(false);
   });
 });

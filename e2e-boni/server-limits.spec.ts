@@ -4,7 +4,16 @@ import { expect, test } from "@playwright/test";
 import { RUN_TEXT_MAX } from "../packages/automations/src/format.ts";
 import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOW_TEST, FLOWS } from "./agent-scenarios.ts";
 import { elsewhere, openApp } from "./fixtures.ts";
-import { AUTOMATION_NAME, CHILD, differs, limitCases, MEMORY, PAGE } from "./limit-cases.ts";
+import {
+  AUTOMATION_NAME,
+  CHILD,
+  differs,
+  FUTURE,
+  FUTURE_SPEC,
+  limitCases,
+  MEMORY,
+  PAGE,
+} from "./limit-cases.ts";
 
 const AUTOMATION = `a_${"0".repeat(22)}aut1`;
 
@@ -13,6 +22,7 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
     pages: [
       { id: PAGE, title: "Casa", spec: { version: 1, blocks: [] } },
       { id: CHILD, title: "Dentro", parent: PAGE, spec: { version: 1, blocks: [] } },
+      { id: FUTURE, title: "De mañana", spec: FUTURE_SPEC },
     ] as never,
     automations: [{ id: AUTOMATION, name: AUTOMATION_NAME }],
     memories: [

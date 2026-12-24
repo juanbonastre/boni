@@ -25,6 +25,7 @@ import {
   controlsOf,
   heldValue,
   type PageEventKind,
+  pressedAs,
   RECORD_ACTIONS,
   VALUE_ACTIONS,
 } from "@boni/views";
@@ -109,6 +110,9 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
   const does = buttonDoes(button);
   if (does !== "action" && does !== "flow") return { status: 409, body: { error: "not-run-here" } };
   const controls = controlsOf(page.spec.blocks);
+  // `as`: the button and the controls he was looking at. An app of before does not say it.
+  if (typeof b.as === "string" && b.as !== pressedAs(button, controls))
+    return { status: 409, body: { error: "page-changed" } };
   const said = passLabel(store, page.id);
   if (does === "flow" && button.flow) {
     const from = { block: button.id, button: button.label };
@@ -166,6 +170,7 @@ export async function startAutomation(
   const { values, from } = buttonValues(inputs, controls);
   const fields: Record<string, Cell> = {};
   const labels: Record<string, FieldLabel> = {};
+  const records: Record<string, string> = {};
   for (const input of a.inputs) {
     const v = values[input.key] ?? null;
     const c = controls.find((x) => x.id === from[input.key]);
@@ -182,6 +187,7 @@ export async function startAutomation(
       fields[input.key] = cell.value;
       // A record's title is said with where it came from, whoever wrote the page.
       if (cell.label) labels[input.key] = { label: join(said, cell.label), derived: false };
+      if (cell.record) records[input.key] = cell.record;
     } else {
       fields[input.key] = null;
       // A control that holds nothing is everything, as in the page's own tables.
@@ -201,6 +207,7 @@ export async function startAutomation(
       now: heldNow(controls),
       label: said,
       ...(Object.keys(labels).length ? { fields: labels } : {}),
+      ...(Object.keys(records).length ? { records } : {}),
     },
   });
   if ("error" in r)
@@ -234,7 +241,7 @@ function asInput(
   type: string,
   v: ButtonArg,
   c: ControlBlock | undefined,
-): { value: Cell; label?: Label } | undefined {
+): { value: Cell; label?: Label; record?: string } | undefined {
   if (type === "number") {
     const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
     return Number.isFinite(n) ? { value: n } : undefined;
@@ -252,7 +259,7 @@ function asInput(
   }
   if (typeof v === "boolean") return { value: String(v) };
   const said = heldWords(store, c, v);
-  return { value: String(said.value).slice(0, 2000), ...(said.label ? { label: said.label } : {}) };
+  return { ...said, value: String(said.value).slice(0, 2000) };
 }
 
 /** A flow by hand, as «Ejecutar» runs it (agent.ts), its form filled with what the button passes. */
@@ -271,16 +278,12 @@ function flowTurn(
   const { values, from } = buttonValues(button.inputs, controls);
   const bind: Record<string, Val> = {};
   for (const n of names) {
-    const v = values[n];
-    const text =
-      v === undefined || v === null
-        ? ""
-        : asText(
-            store,
-            v,
-            controls.find((x) => x.id === from[n]),
-          );
-    bind[n] = leaf((text ?? "").slice(0, 2000), said);
+    const v = values[n] ?? null;
+    const c = controls.find((x) => x.id === from[n]);
+    const text = v === null ? "" : (asText(store, v, c) ?? "");
+    // A record's title with its own label, as an automation takes it (`asInput`).
+    const own = v === null || typeof v === "boolean" ? undefined : heldWords(store, c, v).label;
+    bind[n] = leaf(text.slice(0, 2000), own ? join(said, own) : said);
   }
   return { flow: { id: f.id, version: f.version, by: f.by, plan: f.plan, bind } };
 }

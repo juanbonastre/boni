@@ -24,6 +24,7 @@ import { CATS, F, MOV } from "./money-records.ts";
 const [COFFEE] = CATS.map(([id]) => id) as [string];
 const CALC = "a_01jx8calc5m7n9q2r4t6v8w0y1";
 const TELL = "a_01jx8tell5m7n9q2r4t6v8w0y1";
+const MONTH = { id: "b_mes", type: "control", name: "Mes", kind: "month", value: "2026-11" };
 const gastos = (over: Record<string, Record<string, unknown>> = {}): FakePage => {
   const p = spending();
   const blocks = (p.spec as { blocks: { id: string }[] }).blocks;
@@ -35,7 +36,7 @@ const spending = (): FakePage => ({
   spec: {
     version: 1,
     blocks: [
-      { id: "b_mes", type: "control", name: "Mes", kind: "month", value: "2026-11" },
+      MONTH,
       {
         id: "b_cat",
         type: "control",
@@ -560,6 +561,33 @@ test("AU-131 · a press the server refuses and one that never leaves are said, a
     .click();
   await expect(toast).toBeVisible();
   await expect(block(page, "b_grafica").locator(".blk-shown")).toContainText("Fijo");
+});
+
+test("AU-131 · a button pressed on a page that changed elsewhere, or whose change is not saved, starts nothing and says it; pressed again on what he sees, it starts (task 252)", async ({
+  page,
+}) => {
+  await open(page);
+  const calc = page.getByRole("button", { name: "Calcular" });
+  const toast = page.locator(".toast");
+  const month = block(page, "b_mes").locator("input");
+  await expect(month).toHaveValue("2026-11");
+  // Another device puts another month, and this window has not heard of it.
+  const { spec } = gastos({ b_mes: { ...MONTH, value: "2026-05" } });
+  await elsewhere(page, "PUT", "api/pages/p_gastos", { spec });
+  await calc.click();
+  await expect(toast).toContainText("la página había cambiado en otro sitio");
+  await expect(month).toHaveValue("2026-05");
+  expect(await noted(page, "__pressed")).toEqual([]);
+  await calc.click();
+  await expect.poll(() => noted(page, "__pressed")).toHaveLength(1);
+  await expect(page.locator('.decide-btn[aria-busy="true"]')).toHaveCount(0);
+  // The server does not take his change: what it keeps is not what he sees.
+  await fault(page, { on: "PUT api/pages/p_gastos", status: 500, error: "disk" });
+  await month.fill("2026-06");
+  await calc.click();
+  await expect(toast).toContainText("la página tiene cambios sin guardar");
+  await expect(month).toHaveValue("2026-06");
+  expect(await noted(page, "__pressed")).toHaveLength(1);
 });
 
 test("AU-131 · with the connection lost while it runs the button stops waiting and says so; the run goes on, and its result shows on coming back", async ({
