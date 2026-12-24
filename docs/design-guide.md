@@ -927,8 +927,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   automatización»; the first brings the settings back as they were. The block looks as with a result, with the same foot, but
   has no «×»: its data is the automation's. What stops it is one muted line under the last data, «Automatización apagada»
   with «Modifícalo», which opens the panel; there is no notice, and nothing moves while it is asked.
-  **A block's name** (AU-130): «Nombre» is the first field of the panel of a block that shows one, over the sections, and the
-  panel does not put the focus in it. It is the title, the label or the name the block already shows; a table's shows
+  **A block's name** (AU-130): «Nombre» is the first field of the panel of a block that shows one, over the sections, so the
+  panel opens with the focus in it. It is the title, the label or the name the block already shows; a table's shows
   in its head, in the place of its collection's. Another block called the same: a muted line under it, «En las listas se llama «Total 2»: …».
   **From a table's row** (AU-138; `components/RowStart.tsx`): «Ejecutar automatización…» (`Workflow`) after «Mover a…» in a row's menu
   changes the menu for the list of those that take a row of that collection and, last, «Nueva automatización»; one that asks for

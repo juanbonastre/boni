@@ -247,9 +247,9 @@ test("AU-130 · a block's name is in the head of its panel, says how lists call 
   let side = await settings(page, "b_grafica");
   const name = side.getByRole("textbox", { name: "Nombre" });
   await expect(name).toHaveCount(1);
-  // The first field of the panel, and not the one the keyboard starts in.
+  // The first field of the panel, where the keyboard starts (problem 141).
   await expect(side.locator("input, select, textarea").first()).toHaveValue("Por cuenta");
-  await expect(name).not.toBeFocused();
+  await expect(name).toBeFocused();
   await name.fill("total");
   await expect(side).toContainText("En las listas se llama «total 2»");
   await name.fill("Por tipo");

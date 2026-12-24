@@ -318,11 +318,7 @@ export function usePanelFocus(id: string | null, body: { current: HTMLElement | 
     if (!body.current || !panel) return;
     const doc = editingDoc()?.id;
     panel.tabIndex = -1;
-    // Its name is over the rest and is not what one comes to change: the first field after it.
-    const fields = [
-      ...body.current.querySelectorAll<HTMLElement>("input, select, textarea, button"),
-    ];
-    const field = fields.find((f) => !f.closest(".block-name")) ?? fields[0];
+    const field = body.current.querySelector<HTMLElement>("input, select, textarea, button");
     (phoneLayout() ? panel : (field ?? panel)).focus({ preventScroll: true });
     const letGo = phoneLayout() || id === null ? null : keepInSight(id);
     return () => {

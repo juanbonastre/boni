@@ -186,6 +186,8 @@ test("AU-138 · with the keyboard: the list of a row's menu takes the focus, and
   await open(page, { automations: [total(), noting(), withNote] });
   await page.locator('.blk[data-block="b_tabla"] tr[data-row]').first().click({ button: "right" });
   const item = (name: string) => page.getByRole("menuitem", { name });
+  // Greyed until the server says which there are.
+  await expect(item("Ejecutar automatización…")).toBeEnabled();
   await item("Ejecutar automatización…").focus();
   await page.keyboard.press("Enter");
   await expect(item("Apuntar aparte")).toBeFocused();
