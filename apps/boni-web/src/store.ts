@@ -8590,7 +8590,7 @@ async function sendLeft(w: RowWrite): Promise<boolean> {
     } catch (e) {
       const theirs = textChangedIn(e);
       if (theirs === null) throw e;
-      body = mergeNote(made.base, readMarkdown(body).blocks, theirs, blockId).text;
+      body = mergeNote(made.base, readMarkdown(body).blocks, theirs, blockId, made.own).text;
       made = { base: theirs, was: [textMark(theirs)] };
     }
   return false;
@@ -8766,12 +8766,18 @@ function madeOn(id: string, next: (made: BodyMade) => BodyMade) {
   );
 }
 
-/** The server took the text of `w`, sent in `turn`: what is written from now on is made on it. */
+/** The answer to a text of `w` sent in `turn` is about one of before: a newer one of the same note left after it. */
+const olderText = (w: UnsentWrite, turn: number) => lastSent.get(`${w.path} body`) !== turn;
+
+/**
+ * The server took the text of `w`, sent in `turn`: what is written from now on is made on it, and on none of before
+ * (one that another window puts back is that window's change, not to be written over: task 248).
+ */
 function bodyTaken(w: UnsentWrite, turn: number) {
   joinTries.delete(w.id);
-  if (w.kind !== "row" || w.body === undefined || lastSent.get(`${w.path} body`) !== turn) return;
+  if (w.kind !== "row" || w.body === undefined || olderText(w, turn)) return;
   const base = w.body;
-  madeOn(w.id, (made) => ({ ...made, base }));
+  madeOn(w.id, () => ({ base, was: [textMark(base)] }));
 }
 
 /** The notes whose text, joined, does not fit: what is kept of them is not sent until the person makes it fit. */
@@ -8830,7 +8836,8 @@ function joinNote(id: string, theirs: string): UnsentWrite | "held" | null {
   const tries = (joinTries.get(id) ?? 0) + 1;
   joinTries.set(id, tries);
   if (tries > JOIN_TRIES) return null;
-  const r = mergeNote(w.bodyMade.base, noteHere(id, w.body), theirs, blockId);
+  const { base, own } = w.bodyMade;
+  const r = mergeNote(base, noteHere(id, w.body), theirs, blockId, own);
   noteIs(id, theirs);
   const long = r.text.length > MAX_LONGTEXT;
   const made = rowWrite(id, w.values, r.text, Date.now(), w.was, noteMade.get(id));
@@ -8920,6 +8927,8 @@ async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<u
     if (changed) return holdChanged(all, changed, sent, turn);
     const theirs = textChangedIn(e);
     if (theirs !== null) {
+      // The newer text has its own answer: joined with what the server had then, what came since would be lost.
+      if (olderText(all, turn)) return null;
       const joined = joinNote(all.id, theirs);
       if (joined === "held") {
         failing.delete(w.path);
@@ -9022,7 +9031,7 @@ async function sendParts(
       const theirs = textChangedIn(e);
       if (theirs !== null) {
         // The text goes joined, with whatever else is still kept of the row.
-        const joined = joinNote(part.id, theirs);
+        const joined = olderText(part, turn) ? null : joinNote(part.id, theirs);
         if (joined && joined !== "held") last = await sendWrite(joined, false);
       } else if (changed) {
         showChanged(part, changed, sent, turn);
@@ -9718,6 +9727,10 @@ async function rowAgain(type: string, id: string) {
   const beside = () => get().side?.id === id;
   const v = get().view;
   const open = () => beside() || get().view === v;
+  // The text sent from here last, and whether it was still on its way.
+  const text = `${rowWrite(id, {}, undefined, 0).path} body`;
+  const asked = lastSent.get(text);
+  const onItsWay = bodySends.has(id);
   let got: DataRow | null;
   try {
     got = await agent.dataRow(id);
@@ -9728,10 +9741,17 @@ async function rowAgain(type: string, id: string) {
   }
   const row = openedRow(id);
   if (!open() || !got || !row) return;
-  notAway(id);
+  // Restored elsewhere: what was typed while it was in the trash goes, as when it is opened again.
+  void backAgain(id);
   if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id, got);
   if (got.updated === row.updated || typingInCell()) return;
   const writing = bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
+  // Read before a text of here got there: it is not what the server has now (task 248: the words just typed left the
+  // screen, and Undo with them).
+  if (!writing && (onItsWay || lastSent.get(text) !== asked)) {
+    await bodySends.get(id);
+    return rowAgain(type, id);
+  }
   const body = !writing && (got.body ?? "") !== (row.body ?? "");
   if (body) forgetHistory(`row:${id}`);
   // What is typed from now on is made on this one.

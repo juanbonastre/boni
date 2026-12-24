@@ -6,6 +6,7 @@
  */
 import { emptyPage, type PageLimitPassed, type PageSpec, pageLimits, textMark } from "@boni/views";
 import type { DataRow, DataValue, Page } from "./agent.ts";
+import { blocksSent } from "./noteMerge.ts";
 
 export interface PagePatch {
   title?: string;
@@ -28,17 +29,29 @@ export interface PageBase {
 /**
  * What a note's kept text was made on (task 245): the server's text then (`base`), which a refusal for having changed is
  * merged against, and the marks (`textMark`) of that one and of those sent from here since (`was`): the server writes
- * the text only over one of them.
+ * the text only over one of them. `own`: the marks of the blocks those had and `base` does not (`blocksSent`), so
+ * that joined with what another device wrote on one of them, nothing of this one's is taken for the other's (task 248).
  */
 export interface BodyMade {
   base: string;
   was: string[];
+  own?: string[];
 }
+const OWN = 200;
+const bothOwn = (a: readonly string[] = [], b: readonly string[] = []) => {
+  const own = [...new Set([...a, ...b])].slice(-OWN);
+  return own.length ? { own } : {};
+};
 /** `made` with one more text the server may have from here. */
-export const alsoSent = (made: BodyMade, text: string): BodyMade => ({
-  ...made,
-  was: [...new Set([...made.was, textMark(text)])].slice(-20),
-});
+export const alsoSent = (made: BodyMade, text: string): BodyMade => {
+  const mark = textMark(text);
+  if (made.was.includes(mark)) return made;
+  return {
+    base: made.base,
+    was: [...made.was, mark].slice(-20),
+    ...bothOwn(made.own, blocksSent(made.base, text)),
+  };
+};
 
 /**
  * A page's copy as its base. One with no version (a device's copy of an app before task 209, a page this version
@@ -231,8 +244,12 @@ function madeOf(a: RowWrite, b: RowWrite): BodyMade | undefined {
   if (b.body === undefined) return a.bodyMade;
   if (a.body === undefined) return b.bodyMade;
   if (!a.bodyMade || !b.bodyMade) return undefined;
-  const { base, was } = alsoSent(a.bodyMade, a.body);
-  return { base, was: [...new Set([...was, ...b.bodyMade.was])].slice(-20) };
+  const { base, was, own } = alsoSent(a.bodyMade, a.body);
+  return {
+    base,
+    was: [...new Set([...was, ...b.bodyMade.was])].slice(-20),
+    ...bothOwn(own, b.bodyMade.own),
+  };
 }
 
 /** `was` for the fields `values` still has. */
@@ -407,7 +424,10 @@ function checked(w: KeptWrite, made: boolean): KeptWrite {
       typeof m.base === "string" &&
       Array.isArray(m.was) &&
       m.was.every((x) => typeof x === "string");
-    return ok ? w : rest;
+    if (!ok) return rest;
+    if (m.own === undefined || (Array.isArray(m.own) && m.own.every((x) => typeof x === "string")))
+      return w;
+    return { ...rest, bodyMade: { base: m.base, was: m.was } };
   }
   if (w.kind !== "page") return w;
   const { base, sent, ...rest } = w;

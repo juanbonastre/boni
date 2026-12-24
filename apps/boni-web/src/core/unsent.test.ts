@@ -2,9 +2,11 @@ import { measure, TIMED, under } from "@boni/pace";
 import { emptyPage, PAGE_LIMITS, textMark } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import type { DataRow, Page } from "./agent.ts";
+import { blocksSent } from "./noteMerge.ts";
 import {
   alsoSent,
   answered,
+  type BodyMade,
   baseOf,
   blankBase,
   carries,
@@ -396,7 +398,11 @@ describe("what a note's kept text was made on (task 245)", () => {
 
   it("typed again, it is still made on the first, over any sent from here", () => {
     const list = merged(merged([], text("Uno", 1)), text("Dos", 2, alsoSent(made, "Uno")));
-    expect(madeIn(list)).toEqual({ base: "Cero", was: [textMark("Cero"), textMark("Uno")] });
+    expect(madeIn(list)).toEqual({
+      base: "Cero",
+      was: [textMark("Cero"), textMark("Uno")],
+      own: blocksSent("Cero", "Uno"),
+    });
     // A cell's write leaves it; one written over anything (an app from before) stays so.
     expect(madeIn(merged(list, text(undefined, 3)))).toEqual(madeIn(list));
     expect(madeIn(merged(list, text("Tres", 3, null)))).toBeUndefined();
@@ -415,5 +421,21 @@ describe("what a note's kept text was made on (task 245)", () => {
     for (let i = 0; i < 30; i++) m = alsoSent(m, `Texto ${i}`);
     expect(m.was).toHaveLength(20);
     expect(m.was.at(-1)).toBe(textMark("Texto 29"));
+  });
+
+  it("knows the paragraphs those had and the first did not, on the device too (task 248)", () => {
+    const base = "Uno\n\nDos\n\nTres";
+    const m = alsoSent({ base, was: [textMark(base)] }, "Uno\n\nDos, más\n\nTres\n\nCuatro");
+    expect(m.own).toEqual([
+      ...blocksSent("", "Dos, más\n\nCuatro"),
+      ...blocksSent("", "Dos").map((x) => `-${x}`),
+    ]);
+    const kept = text("Uno", 1, m);
+    expect(madeIn(parseUnsent(JSON.stringify([kept])))).toEqual(m);
+    const bad = { ...kept, bodyMade: { ...m, own: [3] } };
+    expect(madeIn(parseUnsent(JSON.stringify([bad])))).toEqual({ base: m.base, was: m.was });
+    let many: BodyMade = m;
+    for (let i = 0; i < 300; i++) many = alsoSent(many, `${base}\n\nTexto ${i}`);
+    expect(many.own).toHaveLength(200);
   });
 });

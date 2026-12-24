@@ -174,7 +174,7 @@ export function enterIn(
   // A toggle's next line goes inside it; a list goes on; anything else is followed by text.
   const made: TextBlock =
     block.type === "toggle"
-      ? emptyText(newId(), Math.min(4, indent + 1))
+      ? { ...emptyText(newId(), Math.min(4, indent + 1)), text: tail }
       : CONTINUES.has(block.type)
         ? {
             ...asKind({ ...traced(block), id: newId() }, kindOf(block), tail),

@@ -283,6 +283,11 @@ test("two windows' texts of a note keep what the first was made on (task 245)", 
   u.keep(JSON.stringify([text(10, "Uno", "Cero", ["m0"])]));
   u.keep(JSON.stringify([text(20, "Dos", "Uno", ["m0", "m1"])]));
   assert.deepEqual(listIn(dir), [text(20, "Dos", "Cero", ["m0", "m1"])]);
+  // The paragraphs each knows it sent go on too (task 248).
+  const own = (w, marks) => ({ ...w, bodyMade: { ...w.bodyMade, own: marks } });
+  u.keep(JSON.stringify([own(text(21, "Dos", "Cero", ["m0", "m1"]), ["b1"])]));
+  u.keep(JSON.stringify([own(text(22, "Dos", "Cero", ["m0"]), ["b1", "b2"])]));
+  assert.deepEqual(listIn(dir), [own(text(22, "Dos", "Cero", ["m0", "m1"]), ["b1", "b2"])]);
   // One written over anything stays so, and it goes with its text.
   u.keep(JSON.stringify([row("r1", 30, { a: "1" }, "Tres")]));
   assert.deepEqual(listIn(dir), [row("r1", 30, { a: "1" }, "Tres")]);

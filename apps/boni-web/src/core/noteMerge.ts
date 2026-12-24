@@ -10,6 +10,7 @@ import {
   type MarkdownSource,
   type PageBlock,
   readMarkdown,
+  textMark,
   writeMarkdown,
 } from "@boni/views";
 import { mergePages } from "./pageMerge.ts";
@@ -97,6 +98,16 @@ function alike(a: string, b: string): number {
   return (s + e) / Math.max(a.length, b.length, 1);
 }
 
+/** From here two texts are taken for one that was changed. */
+const ALIKE = 0.3;
+/** The score of the same words: more than any run of others that are only alike. */
+const SAME = 1000;
+/** How much of two blocks is the same, from 0 to 1. */
+function likeness(x: Block, y: Block): number {
+  const [a, b] = [textOf(x), textOf(y)];
+  return a === null || b === null ? (sameThing(x, y) ? 1 : 0) : alike(a, b);
+}
+
 /** The id each block of `other` has in `known`, by its own: only those that are the same block there. */
 export function sameBlocks(known: readonly Block[], other: readonly Block[]): Map<string, string> {
   const ids = new Map<string, string>();
@@ -120,16 +131,127 @@ export function sameBlocks(known: readonly Block[], other: readonly Block[]): Ma
     // Between two that are the same: those changed, by how much alike they are.
     const [fi, fj] = [s + i0, s + j0];
     for (const [i, j] of paired(i1 - i0, j1 - j0, (i, j) => {
-      const [x, y] = [known[fi + i] as Block, other[fj + j] as Block];
-      if (textOf(x) === null || textOf(y) === null) return sameThing(x, y) ? 1 : 0;
-      const near = alike(textOf(x) ?? "", textOf(y) ?? "");
-      return near >= 0.3 ? near : 0;
+      const near = likeness(known[fi + i] as Block, other[fj + j] as Block);
+      return near >= ALIKE ? near : 0;
     }))
       take(fi + i, fj + j);
     if (i1 < n || j1 < m) take(s + i1, s + j1);
     [i0, j0] = [i1 + 1, j1 + 1];
   }
   return ids;
+}
+
+const blockMark = (b: Block) => textMark(says(b));
+
+/**
+ * What a save of `text` takes to the server (`BodyMade.own`): the marks of its blocks that `base` does not have, by
+ * what each says, and with a «-» before them those of `base` that it no longer has. Asked at every save, so only what
+ * lies between the first and the last paragraph that changed is read (A-15), from a line and up to a line that are
+ * inside nothing (a toggle, an item); a change after a fence is left open there reads both whole.
+ */
+export function blocksSent(base: string, text: string): string[] {
+  const most = Math.min(base.length, text.length);
+  let s = 0;
+  while (s < most && base[s] === text[s]) s++;
+  let e = 0;
+  while (e < most - s && base[base.length - 1 - e] === text[text.length - 1 - e]) e++;
+  let start = s - 1;
+  do start = start > 0 ? text.lastIndexOf("\n\n", start - 1) : -1;
+  while (start > 0 && !/\S/.test(text[start + 2] ?? ""));
+  start = Math.max(start, 0);
+  let end = text.length - e - 1;
+  do end = text.indexOf("\n\n", end + 1);
+  while (end >= 0 && !/\S/.test(text[end + 2] ?? ""));
+  const after = end < 0 ? 0 : text.length - end;
+  const fences = (x: string) => x.split("\n").filter((l) => /^\s*(?:```|~~~)/.test(l)).length;
+  const whole =
+    fences(text.slice(0, start)) % 2 || fences(text.slice(start, text.length - after)) % 2;
+  const marks = (x: string) =>
+    readMarkdown(whole ? x : x.slice(start, x.length - after)).blocks.map(blockMark);
+  const [had, has] = [marks(base), marks(text)];
+  const [first, last] = [new Set(had), new Set(has)];
+  return [
+    ...has.filter((x) => !first.has(x)),
+    ...had.filter((x) => !last.has(x)).map((x) => `-${x}`),
+  ];
+}
+
+/**
+ * What both sides wrote anew and is one block (a save of this window that arrived with no answer), by the id `there`
+ * gives it: the same words in the same place, or, of those `sent` from here, the one it was changed into. Only alike,
+ * or somewhere else in the note, they are two (task 248: a line of a list took the depth of another written far from
+ * it, and that one came to its side).
+ */
+function sameAdded(
+  mine: readonly Block[],
+  there: readonly Block[],
+  sent: (b: Block) => boolean,
+): Map<string, string> {
+  const here = new Set(mine.map((b) => b.id));
+  const shared = new Set(there.flatMap((b) => (here.has(b.id) ? [b.id] : [])));
+  /** Each side's new blocks by the block of both they follow. */
+  const runs = (list: readonly Block[]) => {
+    const by = new Map<string, Block[]>();
+    let after = "";
+    for (const b of list)
+      if (shared.has(b.id)) after = b.id;
+      else by.set(after, [...(by.get(after) ?? []), b]);
+    return by;
+  };
+  const theirs = runs(there);
+  const ids = new Map<string, string>();
+  for (const [after, own] of runs(mine)) {
+    const others = theirs.get(after) ?? [];
+    const [a, b] = [own.map(says), others.map(says)];
+    const from = others.map(sent);
+    /** The same words before any that are only alike. */
+    const score = (i: number, j: number) => {
+      if (a[i] === b[j]) return SAME;
+      const near = from[j] ? likeness(own[i] as Block, others[j] as Block) : 0;
+      return near >= ALIKE ? near : 0;
+    };
+    for (const [i, j] of a.length * b.length > PAIRS
+      ? anchors(a, b)
+      : paired(a.length, b.length, score))
+      ids.set((others[j] as Block).id, (own[i] as Block).id);
+  }
+  return ids;
+}
+
+/**
+ * The text both sides started from with what this window's saves took to the server since, as `there` has it (`sent`,
+ * the blocks they had; `cut`, those of the start they no longer did): an answer that was lost, or that had not come
+ * yet, made its own words look written elsewhere, and a paragraph gone on with here stayed twice, or was lost when its
+ * deletion was undone (task 248). Whether such a save arrived is not known, and another device may have written the
+ * same words: so nothing `there` has is taken out by this, only what this window has now goes over what it had.
+ */
+function withSent(
+  base: readonly Block[],
+  mine: readonly Block[],
+  there: readonly Block[],
+  sent: (b: Block) => boolean,
+  cut: (b: Block) => boolean,
+): Block[] {
+  const here = new Map(mine.map((b) => [b.id, b]));
+  const now = new Map(there.map((b) => [b.id, b]));
+  const has = new Set(base.map((b) => b.id));
+  const out = base.flatMap((b) => {
+    const [m, s] = [here.get(b.id), now.get(b.id)];
+    // Deleted from here, and there again here (Undo).
+    if (!s) return m && cut(b) ? [] : [b];
+    if (!m || textOf(s) === textOf(b)) return [m && says(m) !== says(b) && sent(s) ? s : b];
+    if (sent(s)) return [s];
+    // The words of the start, brought back here (Undo), and others there in their place: both stay.
+    return cut(b) && !textOf(s)?.includes(textOf(b) ?? "") ? [] : [b];
+  });
+  there.forEach((b, i) => {
+    if (has.has(b.id) || !here.has(b.id) || !sent(b)) return;
+    let at = 0;
+    for (let j = i - 1; j >= 0 && !at; j--)
+      at = out.findIndex((x) => x.id === (there[j] as Block).id) + 1;
+    out.splice(at, 0, b);
+  });
+  return out;
 }
 
 /** A text as blocks that have the ids of `known` where they are its blocks, and its source with them. */
@@ -167,22 +289,24 @@ export interface NoteMerged {
   merged: boolean;
 }
 
-/** `mine`, this window's blocks (their ids stay), and `theirs`, the server's text, both changed from the text `base`. */
+/**
+ * `mine`, this window's blocks (their ids stay), and `theirs`, the server's text, both changed from the text `base`;
+ * `own`, the marks of the blocks this window has sent since and `theirs` may have from it (`blocksSent`).
+ */
 export function mergeNote(
   base: string,
   mine: readonly Block[],
   theirs: string,
   newId: () => string,
+  own: readonly string[] = [],
 ): NoteMerged {
   const from = readAs(base, mine, newId);
+  const there = readAs(theirs, from.blocks, newId);
+  const marks = new Set(own);
+  const sent = (b: Block) => marks.size > 0 && marks.has(blockMark(b));
+  const cut = (b: Block) => marks.size > 0 && marks.has(`-${blockMark(b)}`);
   // What both sides wrote the same is one block, whether or not it was in the text they started from.
-  const known = [...from.blocks];
-  const there = readAs(theirs, known, newId);
-  const has = new Set(known.map((b) => b.id));
-  const added = sameBlocks(
-    mine.filter((b) => !has.has(b.id)),
-    there.blocks.filter((b) => !has.has(b.id)),
-  );
+  const added = sameAdded(mine, there.blocks, sent);
   const asMine = (id: string) => added.get(id) ?? id;
   const blocks = there.blocks.map((b): Block => ({ ...b, id: asMine(b.id) }));
   const source: MarkdownSource = {
@@ -201,7 +325,12 @@ export function mergeNote(
     icon: "",
     spec: { version: 1 as const, blocks: [...list] },
   });
-  const r = mergePages(side(from.blocks), side(mine), side(blocks), newId);
+  const r = mergePages(
+    side(withSent(from.blocks, mine, blocks, sent, cut)),
+    side(mine),
+    side(blocks),
+    newId,
+  );
   const out = r.page.spec.blocks;
   return { blocks: out, source, text: writeMarkdown(out, source), merged: r.merged };
 }

@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { textMark } from "@boni/views";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataRow } from "./core/agent.ts";
 import { type KeptWrite, rowWrite } from "./core/unsent.ts";
@@ -47,7 +48,7 @@ afterEach(() => vi.useRealTimers());
 /** An app over `files` (the device's) and a server that answers a row's writes with `write`. */
 async function open(o: {
   write?: (w: Asked) => Answer | Promise<Answer>;
-  other?: (w: Asked) => Answer | undefined;
+  other?: (w: Asked) => Answer | undefined | Promise<Answer>;
   files?: Record<string, unknown>;
   user?: string;
   desktop?: boolean;
@@ -86,7 +87,7 @@ async function open(o: {
         if (method === "PUT" && path.startsWith("api/data/rows/")) {
           asked.push(w);
           a = await server.write(w);
-        } else a = o.other?.(w) ?? { status: 404, body: { error: "none" } };
+        } else a = (await o.other?.(w)) ?? { status: 404, body: { error: "none" } };
         const text = JSON.stringify(a?.body ?? {});
         shell?.answered(ticket, a !== null && shellRules.taken(a.status), text);
         return a
@@ -371,5 +372,160 @@ describe("the numbers and charts of a collection (task 213)", () => {
       lost: false,
     });
     expect(ticks()).toBeGreaterThan(before);
+  });
+});
+
+describe("a note's text with answers late or lost (task 248)", () => {
+  const texts = () =>
+    state().rowDoc?.spec.blocks.map((b) => ("text" in b ? (b.text as string) : ""));
+  /** The open note's paragraphs as they are being typed, sent as its pause ends. */
+  const type = (...lines: string[]) => {
+    const now = state().rowDoc?.spec.blocks ?? [];
+    boni.setPageBlocks(
+      lines.map((text, i) => ({ id: now[i]?.id ?? `nuevo${i}`, type: "text" as const, text })),
+    );
+    return boni.flushRowBody();
+  };
+  /** A server with one note, which refuses a text made on another than it has. */
+  async function note(text: string) {
+    const now = { text, version: 1 };
+    const there = (body?: string): Answer => ({
+      status: 200,
+      body: { row: { id: "r_01", type: LIBRO, values: {}, updated: now.version, body } },
+    });
+    const take = ({ body }: Asked): Answer => {
+      if (!(body.bodyWas as string[]).includes(textMark(now.text)))
+        return { status: 409, body: { error: "text-changed", text: now.text } };
+      now.text = body.body as string;
+      now.version++;
+      return there();
+    };
+    const read = {
+      row: async () => {
+        const got = there(now.text);
+        await new Promise((ok) => setTimeout(ok));
+        return got;
+      },
+    };
+    const elsewhere = (text: string) => {
+      now.text = text;
+      now.version++;
+    };
+    const app = await open({
+      write: take,
+      other: (w) => {
+        if (w.path === "api/data/rows/r_01") return read.row();
+        if (w.path.startsWith("api/data/changes"))
+          return { status: 200, body: { version: now.version, types: {} } };
+        return undefined;
+      },
+    });
+    await boni.openRow(LIBRO, "r_01");
+    expect(texts()?.join("\n\n")).toBe(text);
+    /** The paragraphs the server has. */
+    const has = () => now.text.trim().split(/\n{2,}/);
+    return { app, now, has, take, read, there, elsewhere };
+  }
+
+  it("a paragraph the server took with no answer, gone on with here, stays once", async () => {
+    const { app, now, has, take, elsewhere } = await note("Uno.");
+    app.server.write = (w) => {
+      take(w);
+      return null;
+    };
+    await type("Uno.", "Comprar pan.");
+    expect(now.text).toContain("Comprar pan.");
+    elsewhere(`${now.text}\n\nLlamar al taller.`);
+    app.server.write = take;
+    await type("Uno.", "Comprar pan y leche.");
+    expect(has()).toEqual(["Uno.", "Comprar pan y leche.", "Llamar al taller."]);
+    expect(texts()).toEqual(["Uno.", "Comprar pan y leche.", "Llamar al taller."]);
+  });
+
+  it("a text of before that another device puts back is not written over in silence", async () => {
+    const { now, has, elsewhere } = await note("Uno.");
+    await type("Uno.", "Dos.");
+    const before = now.text;
+    await type("Uno.", "Dos.", "Tres.");
+    elsewhere(before);
+    await type("Uno, aquí.", "Dos.", "Tres.");
+    expect(has()).toEqual(["Uno, aquí.", "Dos."]);
+    expect(texts()).toEqual(["Uno, aquí.", "Dos."]);
+  });
+
+  it("typed while the note was in the trash, it goes once another device has restored it", async () => {
+    const { app, now, has, take, elsewhere } = await note("Uno.");
+    app.server.write = () => ({ status: 410, body: { error: "deleted" } });
+    await type("Uno, aquí.");
+    expect(state().held).toHaveLength(1);
+    app.server.write = take;
+    elsewhere(now.text);
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(has()).toEqual(["Uno, aquí."]));
+    expect(state().held).toEqual([]);
+    expect(texts()).toEqual(["Uno, aquí."]);
+  });
+
+  it("coming back while a text sent never gets its answer asks for the note once, not without end", async () => {
+    const { app, now, take, read, elsewhere } = await note("Uno.");
+    let late: (a: Answer) => void = () => undefined;
+    app.server.write = () => new Promise<Answer>((ok) => (late = ok));
+    void type("Uno, aquí.");
+    await Promise.resolve();
+    // A cell's save takes the text with it.
+    app.server.write = take;
+    await boni.editRowValue(LIBRO, "r_01", "lugar", "Sala 2");
+    expect(now.text.trim()).toBe("Uno, aquí.");
+    elsewhere(`${now.text}\n\nDe fuera.`);
+    const row = vi.spyOn(read, "row");
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(row).toHaveBeenCalled());
+    await new Promise((ok) => setTimeout(ok, 50));
+    expect(row).toHaveBeenCalledTimes(1);
+    late(null);
+    await vi.waitFor(() => expect(texts()).toEqual(["Uno, aquí.", "De fuera."]));
+  });
+
+  it("a refusal that comes after a newer text was taken joins nothing", async () => {
+    const { app, now, take } = await note("Uno.");
+    let late: (a: Answer) => void = () => undefined;
+    app.server.write = () => new Promise<Answer>((ok) => (late = ok));
+    const first = type("Uno.", "Dos.");
+    await Promise.resolve();
+    app.server.write = take;
+    await type("Uno.", "Dos.", "Tres.");
+    const taken = now.text;
+    app.server.write = () => new Promise<Answer>(() => undefined);
+    void type("Uno.", "Dos.", "Tres.", "Cuatro.");
+    late({ status: 409, body: { error: "text-changed", text: "Otra cosa." } });
+    await first;
+    expect(now.text).toBe(taken);
+    expect(texts()).toEqual(["Uno.", "Dos.", "Tres.", "Cuatro."]);
+  });
+
+  it("the note read as the window came back, before what was typed since got there, does not show the old text", async () => {
+    const { now, has, read, there, elsewhere } = await note("Uno.");
+    elsewhere("Uno.\n\nDe fuera.");
+    let answer: () => void = () => undefined;
+    const old = there(now.text);
+    const next = read.row;
+    read.row = () => {
+      read.row = next;
+      return new Promise<Answer>((ok) => {
+        answer = () => ok(old);
+      });
+    };
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(read.row).toBe(next));
+    await type("Uno, aquí.");
+    expect(texts()).toEqual(["Uno, aquí.", "De fuera."]);
+    await type("Uno, aquí.", "De fuera.", "Más.");
+    const row = vi.spyOn(read, "row");
+    answer();
+    await vi.waitFor(() => expect(row).toHaveBeenCalled());
+    await new Promise((ok) => setTimeout(ok));
+    expect(has()).toEqual(["Uno, aquí.", "De fuera.", "Más."]);
+    expect(texts()).toEqual(["Uno, aquí.", "De fuera.", "Más."]);
+    expect(boni.canUndoPage()).toBe(true);
   });
 });
