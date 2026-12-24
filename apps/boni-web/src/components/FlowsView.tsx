@@ -70,16 +70,14 @@ function FlowsCollection() {
       <div className="doc">
         <div className="flows-head">
           <LargeHeading>{t("nav.flows")}</LargeHeading>
-          {/* «⋯ → Eliminadas» (AU-191) and «⋯ → Conversión»: not on the phone, where the list is looked at. */}
-          {!phone && (
-            <DeletedMenu
-              onConversion={
-                conversion?.items.length && !bandShows(conversion)
-                  ? () => setSeeing(true)
-                  : undefined
-              }
-            />
-          )}
+          {/* On the phone, where the list is looked at, only «⋯ → Paquetes» (AU-145). */}
+          <DeletedMenu
+            onConversion={
+              !phone && conversion?.items.length && !bandShows(conversion)
+                ? () => setSeeing(true)
+                : undefined
+            }
+          />
         </div>
         {conversion && bandShows(conversion) && (
           <ConversionBand list={conversion} onClosed={setConversion} />

@@ -536,7 +536,10 @@ test.describe("on the phone", () => {
     await page.getByRole("button", { name: "Páginas", exact: true }).click();
     await page.getByRole("button", { name: "Automatizaciones" }).first().click();
     await expect(page.getByText(CALLS.name).first()).toBeVisible();
-    await expect(page.locator(".flows-more")).toHaveCount(0);
+    // Its «⋯» has «Paquetes» alone (AU-145).
+    await page.locator(".flows-more").tap();
+    await expect(page.getByRole("menuitem")).toHaveText(["Paquetes"]);
+    await page.keyboard.press("Escape");
     await expect(
       page.locator(".content").getByRole("button", { name: "Nueva", exact: true }),
     ).toHaveCount(0);

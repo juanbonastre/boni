@@ -1618,6 +1618,8 @@ export interface MapView {
   days: number;
   nodes: MapNode[];
   edges: MapEdge[];
+  /** The name of each installed package something came in, by its id (AU-145); none from a server before them. */
+  packs: Record<string, string>;
 }
 const MAP_KINDS: readonly MapKind[] = [
   "connector",
@@ -1761,7 +1763,12 @@ export function parseMap(b: unknown): MapView | null {
         : {}),
     });
   }
-  return { days: numOf(b.days, 7), nodes, edges };
+  const packs = Object.fromEntries(
+    Object.entries(isObj(b.packs) ? b.packs : {}).flatMap(([id, name]) =>
+      typeof name === "string" ? [[id, name.slice(0, 80)]] : [],
+    ),
+  );
+  return { days: numOf(b.days, 7), nodes, edges, packs };
 }
 
 /** A flow (docs/flujos.md): a plan with a trigger kept as data, as the list shows it. */

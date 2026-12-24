@@ -5,7 +5,7 @@
  */
 import type { AccessLevel, AiLevel, Reached } from "../core/agent.ts";
 import { useStore } from "../store.ts";
-import { Disclosure } from "./SettingsModal.tsx";
+import { Disclosure } from "./Disclosure.tsx";
 
 /** What it can do now is less than what is chosen here: another choice, above this one, says so. */
 const heldBack = (a: Reached) => a.level !== (a.set ?? a.most);

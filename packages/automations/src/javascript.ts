@@ -680,7 +680,17 @@ export function renameCollectionInCode(source: string, from: string, to: string)
   return renameCited(source, "$col", from, to);
 }
 
-function renameCited(source: string, callee: "$" | "$col", from: string, to: string): string {
+/** The source with every `$fn('from', …)` written as `$fn('to', …)` (AU-145): a saved function that has another name in the account a package goes to. */
+export function renameFunctionInCode(source: string, from: string, to: string): string {
+  return renameCited(source, "$fn", from, to);
+}
+
+function renameCited(
+  source: string,
+  callee: "$" | "$col" | "$fn",
+  from: string,
+  to: string,
+): string {
   let parsed = parseCode(source, "expression");
   if ("error" in parsed) parsed = parseCode(source, "code");
   if ("error" in parsed) return source;
@@ -696,7 +706,9 @@ function renameCited(source: string, callee: "$" | "$col", from: string, to: str
       where.key === "callee"
     ) {
       const args = where.parent.arguments as N[];
-      if (args.length === 1 && literalText(args[0]) === from) at.push(args[0] as N);
+      // `$fn` takes the inputs too.
+      if ((callee === "$fn" || args.length === 1) && args[0] && literalText(args[0]) === from)
+        at.push(args[0]);
     }
   let out = source;
   for (const arg of at.sort((a, b) => b.start - a.start)) {

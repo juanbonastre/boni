@@ -10,8 +10,8 @@ import { day, localeOf, moment } from "../core/format.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { agentApi, useStore } from "../store.ts";
 import { BarList, bytes } from "./Dash.tsx";
+import { Disclosure, Loading } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
-import { Disclosure, Loading } from "./SettingsModal.tsx";
 
 /** What a person calls the work the server names in its code. */
 const WORDS: Record<string, string> = {

@@ -20,6 +20,7 @@ import {
   withAutomationActions,
   withConversionActions,
   withFunctionActions,
+  withPackageActions,
   withPublishActions,
   withRunActions,
 } from "./automations/actions.ts";
@@ -54,17 +55,19 @@ export function serverRegistry(): ToolRegistry {
     withRunProposal(
       withRunActions(
         withConversionActions(
-          withFunctionActions(
-            withPublishActions(
-              withAutomationActions(
-                withConnectorActions(
-                  withCalendarActions(
-                    withInboxActions(
-                      withFlowActions(
-                        withFileActions(
-                          withTurnActions(
-                            withDataActions(
-                              withPageActions(withFunctionSteps(withPieces(coreTools()))),
+          withPackageActions(
+            withFunctionActions(
+              withPublishActions(
+                withAutomationActions(
+                  withConnectorActions(
+                    withCalendarActions(
+                      withInboxActions(
+                        withFlowActions(
+                          withFileActions(
+                            withTurnActions(
+                              withDataActions(
+                                withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                              ),
                             ),
                           ),
                         ),
@@ -161,6 +164,12 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "PUT /api/agent/automations/functions/:fn": ["automations.function"],
   "DELETE /api/agent/automations/functions/:fn": ["automations.function"],
   "POST /api/agent/automations/functions/:fn/restore": ["automations.function"],
+  // «Paquetes» (automations/packages.ts, AU-145).
+  "POST /api/agent/automations/packages": ["automations.package"],
+  "POST /api/agent/automations/packages/file": ["automations.package"],
+  "POST /api/agent/automations/packages/preview": ["automations.package"],
+  "DELETE /api/agent/automations/packages/:pack": ["automations.package"],
+  "POST /api/agent/automations/packages/:pack/restore": ["automations.package"],
   // A page's chat (pageChat.ts, D-61) is a flow: made for its page and changed in its block's panel.
   "POST /api/agent/chats": ["flows.save"],
   "PUT /api/agent/chats/:id": ["flows.save"],
@@ -293,6 +302,11 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "PUT /api/agent/automations/functions/:fn": "automations.function",
   "DELETE /api/agent/automations/functions/:fn": "automations.function",
   "POST /api/agent/automations/functions/:fn/restore": "automations.function",
+  "POST /api/agent/automations/packages": "automations.package",
+  "POST /api/agent/automations/packages/file": "automations.package",
+  "POST /api/agent/automations/packages/preview": "automations.package",
+  "DELETE /api/agent/automations/packages/:pack": "automations.package",
+  "POST /api/agent/automations/packages/:pack/restore": "automations.package",
 };
 
 /**
@@ -696,6 +710,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "automations.pin": { why: NOT_IN_MCP },
   "automations.convert": { why: NOT_IN_MCP },
   "automations.function": { why: NOT_IN_MCP },
+  "automations.package": { why: NOT_IN_MCP },
   "automations.accept_run": {
     why: "The owner's touch: a run's proposal is his card in the Bandeja, accepted from a personal device (AU-193)",
   },

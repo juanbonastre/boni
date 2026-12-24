@@ -31,6 +31,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { refusalFailure } from "./automations/failure.ts";
 import type { FunctionView } from "./automations/functions.ts";
+import type { InstalledPackage } from "./automations/packages.ts";
 import { said } from "./automations/words.ts";
 import { ASIDE_FILE, inAccount, nobody, putAside, signedOut, takeAside } from "./core/account.ts";
 import {
@@ -571,6 +572,10 @@ export interface State {
   pageLinks: PageLinks | null;
   /** His saved functions (AU-147); null until they are asked, or on a server before them. */
   functions: readonly FunctionView[] | null;
+  /** The packages installed (AU-145), whose templates the empty canvas offers; null until they are asked. */
+  packages: readonly InstalledPackage[] | null;
+  /** «Paquetes» is open over «Automatizaciones». */
+  packagesOpen: boolean;
   /** The blocks of the pages an automation's step names, by page: asked once each; null for one that is gone. */
   pageBlocksOf: Readonly<Record<string, readonly PageBlock[] | null>>;
   /** Counts the times what the automations show in the pages may have changed: a page on the screen asks again. */
@@ -940,6 +945,8 @@ export const useStore = create<State>(() => ({
   starting: {},
   pageLinks: null,
   functions: null,
+  packages: null,
+  packagesOpen: false,
   pageBlocksOf: {},
   shownTick: 0,
   conversations: null,
@@ -6706,6 +6713,16 @@ export const showAllPages = () => {
 export const showToday = () => set({ view: { kind: "today" }, panel: null });
 /** «Flujos»: its views, as last left on this device. */
 export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
+/** «Paquetes», over «Automatizaciones»' list (AU-145): from its «⋯» and from «Buscar». */
+export const showPackages = () => {
+  const { view } = get();
+  const there = view.kind === "flows" && view.flow === undefined && view.automation === undefined;
+  set({
+    ...(phoneLayout() ? { tab: "pages" as const } : {}),
+    ...(there ? {} : { view: { kind: "flows" as const }, panel: null }),
+    packagesOpen: true,
+  });
+};
 /** One flow on a page of its own, in its editor. */
 export const showFlow = (id: string) => set({ view: { kind: "flows", flow: id }, panel: null });
 let runStarts = 0;

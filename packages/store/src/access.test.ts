@@ -250,7 +250,7 @@ describe("the permissions", () => {
 });
 
 describe("the floor under every write", () => {
-  it("D-91 · DT-21: what an actor may not do in a collection is not done, whatever the code above it decided", () => {
+  it("D-92 · DT-21: what an actor may not do in a collection is not done, whatever the code above it decided", () => {
     const s = seeded();
     const id = s.create("t_otra", w("a"), hand).entity.id;
     for (const level of ["none", "know", "read", "propose"] as const) {

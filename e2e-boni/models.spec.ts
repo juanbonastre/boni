@@ -925,6 +925,10 @@ test("«Flujos» is one of Boni's collections: «Tabla» and «Mapa»; the map c
   // Grouped by collection: Tarea and Evento in a frame named after the collection they are inside.
   await page.getByRole("combobox", { name: "Agrupar" }).selectOption("collection");
   await expect(map.locator(".mp-frame.group", { hasText: "Trabajo" })).toBeVisible();
+  // By package: what is the mail's, under one name (docs/sistema.md F13).
+  await page.getByRole("combobox", { name: "Agrupar" }).selectOption("pack");
+  await expect(map.locator(".mp-frame.group", { hasText: "De Correo" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Agrupar" }).selectOption("collection");
   // The period: the map asked again for 30 days.
   await page.getByRole("radio", { name: "30 días" }).click();
   await expect

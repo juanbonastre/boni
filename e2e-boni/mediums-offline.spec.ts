@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { ACCESS } from "./agent-scenarios.ts";
 import {
   elsewhere,
   type FakePage,
@@ -280,6 +281,10 @@ test("problem 165 · a page with 30 images asks only for those near the screen, 
 });
 
 // ---------- 236: Ajustes ----------
+/** Who reaches Libros: one connected assistant (invented). */
+const ACCESS_OF_BOOKS = {
+  types: ACCESS.types.slice(0, 1).map((x) => ({ ...x, id: "t_libro" })),
+};
 test("problem 236 · without a connection every section of «Ajustes» says so, as «Modelos», and loads by itself when it is back", async ({
   page,
 }) => {
@@ -288,7 +293,7 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
       "GET api/agent/visibility": [
         { types: [{ id: "t_libro", name: "Libros", level: "visible", count: 3 }] },
       ],
-      "GET api/agent/extensions": [{ extensions: [] }],
+      "GET api/agent/access": [ACCESS_OF_BOOKS],
       "GET api/agent/decisions": [{ areas: [], learning: true }],
       "GET api/mail": [{ mail: null }],
     },
@@ -298,7 +303,7 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
   await page.keyboard.press("Control+,");
   const pane = page.locator(".settings-pane");
   const tab = (name: string) => page.locator(".modal").getByRole("tab", { name }).click();
-  for (const name of ["Modelos", "Privacidad", "Decisiones", "Extensiones", "Correo"]) {
+  for (const name of ["Modelos", "Privacidad", "Decisiones", "Correo"]) {
     await tab(name);
     await expect(pane.locator(".load-failed")).toContainText("Sin conexión");
     await expect(pane).not.toContainText("El agente está apagado");
@@ -308,6 +313,7 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
   await expect(pane.locator(".load-failed")).toBeVisible();
   await network(page, true);
   await expect(pane.getByRole("combobox", { name: "Libros" })).toHaveValue("visible");
+  await expect(pane.getByRole("button", { name: "Quién llega: Libros" })).toBeVisible();
   await expect(pane.locator(".load-failed")).toHaveCount(0);
   await tab("Correo");
   await expect(pane.getByRole("textbox").first()).toBeVisible();

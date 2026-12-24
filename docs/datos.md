@@ -682,6 +682,8 @@ extensión. Para un asistente conectado, lo que ven los modelos es el suyo.
   para guardar, escribir en movimientos y deudas. Lo que guarda es suyo en el registro, no del banco.
 - En Privacidad sale todo lo que una automatización alcanza: sus pasos, lo que la inicia (un cambio, un correo), lo que
   trae «Incluir relacionadas» y las cifras de la página en la que contesta.
+- La automatización de un paquete instalado (AU-145) es una más: sale en la lista desde que se instala, aún sin publicar, y
+  conserva su nivel si el paquete se quita y se trae de vuelta. Instalado de nuevo, es otra, sin nivel puesto.
 - Un asistente deshace lo que hizo solo mientras su nivel le dejaría hacerlo.
 - La lista contesta aunque los modelos de Boni estén apagados: un asistente conectado no los usa.
 - Lo que cambia para quien no tiene ningún nivel puesto, y cierra algo: la Bandeja que ve un asistente ya no lleva las

@@ -169,7 +169,7 @@ export function AutomationPage({
   const library = useLibrary();
   const made = !!state?.id;
   useEffect(() => {
-    // An empty canvas asks the server for nothing (AU-61).
+    // An empty canvas asks the server for none of this (AU-61).
     if (made) void loadFunctions();
   }, [made]);
   const [functions, setFunctions] = useState(false);

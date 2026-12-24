@@ -3811,10 +3811,10 @@ html.widget-page body {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    scroll-behavior: auto !important;
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    scroll-behavior: auto;
   }
 }
 
@@ -10331,7 +10331,7 @@ button.rows-panel-row:hover {
 }
 body.dragging-image,
 body.dragging-image * {
-  cursor: grabbing !important;
+  cursor: grabbing;
   user-select: none;
 }
 .doc-img-ghost {
@@ -13906,7 +13906,7 @@ body.dragging-image * {
    rectangle. A block's own handles stay away meanwhile: nothing under the pointer is for clicking. */
 html[data-boni-pointing] .app > :not(.boni-window, .boni-docked, .boni-circle),
 html[data-boni-pointing] .app > :not(.boni-window, .boni-docked, .boni-circle) * {
-  cursor: crosshair !important;
+  cursor: crosshair;
 }
 html[data-boni-pointing] .blk-gutter,
 html[data-boni-pointing] .blk-resize {
@@ -17007,6 +17007,215 @@ button.auto-log-line {
 .auto-fns-foot > .muted {
   margin-left: auto;
   font-size: 12.5px;
+}
+/* «Paquetes» (AU-145): what is installed and what comes with Boni; creating one and installing one, in the same window. */
+.modal.auto-packs {
+  width: min(640px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+.modal.auto-packs > .modal-body {
+  padding-top: 14px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.auto-packs h4 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+}
+.auto-packs-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.auto-pack {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.auto-pack p {
+  margin: 4px 0 0;
+}
+.auto-pack-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.auto-pack-head h3 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auto-pack-head .muted {
+  flex: 1 0 auto;
+}
+.auto-pack-parts {
+  margin: 8px 0 0;
+}
+.auto-pack-parts > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.auto-pack-parts dt {
+  color: var(--muted);
+}
+.auto-pack-parts dd {
+  margin: 0;
+}
+.auto-pack-parts ul,
+.auto-pack-plan,
+.auto-pack-choices ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.auto-pack-parts li,
+.auto-pack-plan li,
+.auto-pack-left li {
+  overflow-wrap: anywhere;
+}
+.auto-pack-parts .link-btn {
+  text-align: left;
+}
+.auto-pack-left {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.auto-pack-note {
+  margin: 14px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.auto-pack-note.is-warn {
+  color: var(--warn, #d9a441);
+}
+.auto-pack-plan li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.auto-pack-collection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.auto-pack-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.auto-pack-field {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.auto-pack-field textarea {
+  height: auto;
+  padding-block: 6px;
+}
+.auto-pack-choices input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.auto-packs .ext-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+/* What a package uses is part of it: no line between them. */
+.auto-packs .extension .setting,
+.auto-packs .extension .disclosure {
+  border: 0;
+}
+.auto-packs .extension {
+  border-bottom: 1px solid var(--line);
+}
+.auto-packs .extension .disclosure-title {
+  font-weight: 400;
+}
+.m-app .auto-pack-parts .link-btn {
+  min-height: 48px;
+  font-size: 16px;
+}
+.m-app .auto-pack-parts > div {
+  align-items: baseline;
+}
+.auto-pack-field > span {
+  padding-top: 7px;
+}
+.auto-pack-choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.auto-pack-choices legend {
+  padding: 0;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.auto-pack-choices ul {
+  max-height: 200px;
+  overflow: auto;
+}
+.auto-pack-choices li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+.auto-pack-choices li > label:first-child {
+  flex: 1;
+}
+.auto-pack-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.auto-pack-choices label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auto-pack-choices .auto-pack-template {
+  flex: none;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.auto-pack-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+}
+.auto-pack-foot > .form-error {
+  flex: 1;
+  margin: 0;
 }
 /* AU-192: the notice of a collection cited by its name of before, with its button. */
 .auto-code-renamed {

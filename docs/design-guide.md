@@ -1893,25 +1893,12 @@ AU-222). Who answers it or puts it away is what the server
 - **Settings** (Boni): one section at a time, chosen in a column on the left (tabs along the top on a phone or a narrow
   window, in as many lines as they take, so every one is seen; the arrows, Home and End go through them and Tab stops at
   the open one). Every tab's title is as tall and its rows at least 44 px, every field is the app's `.input`, and no tab
-  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Extensiones, Correo, Tus datos, Apariencia, Escritorio (only
+  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Tus datos, Apariencia, Escritorio (only
   those that apply).
   It opens on Cuenta, which asks for the server's address on the desktop and Android only: in a browser it is the page's
   own. **Apariencia**: the theme, the language and, in the desktop app only, «Tamaño» (−, the
   percentage, +: the windows' zoom in tenths from 70 % to 200 %, kept per computer; Ctrl+= / Ctrl+- / Ctrl+0 do the
-  same from anywhere in the app; the browser and the phone have their own). **Extensiones** (docs/extensiones.md): per extension its name and
-  what it does in one line with its switch, and under it a closed "Qué usa" group whose summary says whether it is
-  as it came ("Viene con Boni (versión 1)") or changed; inside, in plain words (never ids): where it brings data from,
-  what it reads, what it looks for, whether it proposes, its daily budget. Above them, each version an assistant
-  proposed through the MCP waits as a card (docs/extensiones.md §11, E3; decided 2026-10-30), with an accent border and
-  a «Propuesta» pill:
-  - who proposed it and when, and whether it is new or which version is active;
-  - «Lo que pide que no pedía la versión N», in the account's names (new code, what it reads and writes field by
-    field, making or changing rows, asking);
-  - what it reads that is private: in large red when it does, a green «No lee nada privado ni restringido» when not;
-  - its tests with ✓ / ✗, and the dry run on his data, function by function;
-  - its code, folded, as plain text with its sha256;
-  - «Activar la versión N» (only when every test passes) and «Rechazar», and the note that only a device of his
-    activates it, never the MCP. **«Acierto»** (docs/fiabilidad.md §3.3): under that line, a card with one row per area of decisions
+  same from anywhere in the app; the browser and the phone have their own). **«Acierto»** (docs/fiabilidad.md §3.3): under that line, a card with one row per area of decisions
   Boni takes alone («Colecciones», «Campos»): its last decisions counted (alone, asked, left) and, of the ones alone,
   how many the owner kept as they were, as «acierto 19 de 20 (95 %)»; «Por nivel» opens the same count by level of
   confidence («0,9–1: 10 de 10»); an area with «Solo» on says so after its numbers. Nothing shows until there is a
@@ -1931,7 +1918,7 @@ AU-222). Who answers it or puts it away is what the server
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
   **Privacidad**: one row per collection with a select for what the AI sees, whose tooltip says what its level means. Under it,
-  with no line between, a closed disclosure «Quién llega» (docs/datos.md §6.4, D-91) whose summary names who else reaches
+  with no line between, a closed disclosure «Quién llega» (docs/datos.md §6.4, D-92) whose summary names who else reaches
   it, with «1 con menos ·» before the names when the owner lowered someone; none when nobody does. Inside, one row for each: its
   name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does
   there to «Nada». The first choice is how everyone starts. What it can do now, when something above holds it back, is said
@@ -2097,6 +2084,38 @@ AU-222). Who answers it or puts it away is what the server
   one and over a reload. Saved elsewhere meanwhile, a band says «Cambiada en otro sitio» with «Recargar» and
   «Sobrescribir». With none, «Sin funciones» and «Nueva función» in the middle. A missing name or code is said after «Guardar» or «Probar», under its field. Numbers are typed and shown
   as his language writes them.
+- **«Paquetes»** (F19, task 89, `AutomationPackages.tsx`; AU-145). In the «⋯» of the list, and from «Buscar»; a modal of
+  640 px whose head and foot stay on the screen. On top «Instalar paquete…» (the system's file dialog) and «Crear paquete»;
+  then «Instalados», each with its name, when, «Quitar» on the right and what it brought that is still here by kind, in two
+  columns (the kind in `--muted`, each automation, page and collection a link that opens it); then «De Boni». Headings are
+  13 px and 600, what is under them of normal weight. «Quitar» acts at once, and its notice has «Deshacer» and says
+  where its automations and pages went, and what stays and why; coming back, it says when they are off.
+  Each of the next two is a window in its place, and closing it goes back to the list:
+  - **«Crear paquete»**: name, «Para qué sirve», his automations and pages with a box each, and «Como plantilla» beside an
+    automation chosen. «Continuar» shows «Contenido de «…»» by kind, «No se incluye» and «Cambios» when there are, and a
+    note on `--surface-2` that what is written in the steps goes; «Atrás» keeps what he chose, and «Guardar archivo» is the
+    system's own way to keep a file.
+  - **«Instalar «…»»**: all it will do, before anything is done: the automations with what starts each and «Lo que podrá
+    hacer», under «Llegan sin publicar…»; the templates; each collection with «Usar la mía» / «Crear otra» when his would
+    do, or why it will not; the pages; the functions. A choice asks the server again, and «Instalar» waits for it. What is
+    wrong is said in the foot in `--bad`: with «Reintentar» when nobody answered, with «Elegir otro archivo» when the file is no good.
+
+  **«De Boni»** (docs/extensiones.md; Ajustes → Extensiones until task 89): per one, its name (14 px, 600) and what it does in one line with its
+  switch, and under it, with no line between, a closed "Qué usa" group whose summary says whether it is
+  as it came ("Viene con Boni (versión 1)") or changed; inside, in plain words (never ids): where it brings data from,
+  what it reads, what it looks for, whether it proposes, its daily budget. Above them, each version an assistant
+  proposed through the MCP waits as a card (docs/extensiones.md §11, E3; decided 2026-10-30), with an accent border and
+  a «Propuesta» pill:
+  - who proposed it and when, and whether it is new or which version is active;
+  - «Lo que pide que no pedía la versión N», in the account's names (new code, what it reads and writes field by
+    field, making or changing rows, asking);
+  - what it reads that is private: in large red when it does, a green «No lee nada privado ni restringido» when not;
+  - its tests with ✓ / ✗, and the dry run on his data, function by function;
+  - its code, folded, as plain text with its sha256;
+  - «Activar la versión N» (only when every test passes) and «Rechazar», and the note that only a device of his
+    activates it, never the MCP.
+  On the phone the «⋯» has «Paquetes» alone: what is installed, its links 48 px tall, and the switches; no creating, installing nor «Quitar».
+  On an empty canvas, the templates of his packages are under Boni's, in «Plantillas de tus paquetes», with the package's name first in the small line.
 - **The conversion** (F16 P1, `AutomationConversion.tsx`; AU-225, AU-221, AU-229, decision 21). Over the list, under
   its title, a band of `--accent-soft` with radius 10: «Convertidas en automatizaciones» (14 px, 600) and an X
   «Cerrar» on its right; under it one row per flow the conversion reached, by name: the name (500, plain text, cut
