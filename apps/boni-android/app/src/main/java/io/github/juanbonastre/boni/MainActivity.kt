@@ -233,6 +233,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var asking: CompletableFuture<Unit>? = null
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        asking?.complete(Unit)
+        asking = null
+    }
+
+    /** Asks for `wanted` and waits for the owner's answer; off the UI thread, as `chooseFiles`. */
+    private fun ask(vararg wanted: String) {
+        if (wanted.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) return
+        val answer = CompletableFuture<Unit>()
+        main.post {
+            asking?.complete(Unit)
+            asking = answer
+            permissions.launch(arrayOf(*wanted))
+        }
+        try {
+            answer.get(1, TimeUnit.HOURS)
+        } catch (e: Exception) {
+            // Asked, and never answered: as if he had said no.
+        }
+    }
+
+    /**
+     * The permission to know where the phone is, also with the app closed, when he turns it on in Privacidad. From
+     * Android 11 the second part is a question of its own, which the system asks on its own screen.
+     */
+    fun askLocation() {
+        val place = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            ask(*place, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            return
+        }
+        ask(*place)
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            ask(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+
     /** What a home-screen shortcut or a link opened when it started the app, until the page asks for it. */
     @Volatile private var pendingLaunch: String? = null
 
@@ -310,6 +348,8 @@ class MainActivity : ComponentActivity() {
             shell.live.start()
             QueueWorker.warm(this)
         }
+        // Allowed only while Boni is used, this is when it can ask the system.
+        Recorder.get(this).listen()
         main.removeCallbacks(tick)
         main.postDelayed(tick, 60_000)
     }
@@ -318,6 +358,8 @@ class MainActivity : ComponentActivity() {
         // A picker still open answers none: the bridge's thread never waits for a window that is gone.
         attaching?.complete(emptyList())
         attaching = null
+        asking?.complete(Unit)
+        asking = null
         super.onDestroy()
     }
 

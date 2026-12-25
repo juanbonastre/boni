@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONArray
@@ -40,7 +41,8 @@ class AndroidBridge(
     fun call(id: String, method: String, args: String) {
         val runner = when (method) {
             "uploadFile" -> sending
-            "chooseFiles" -> picking
+            // They wait for the owner: the picker, the phone's question about its places.
+            "chooseFiles", "setRecorder" -> picking
             else -> pool
         }
         runner.execute {
@@ -98,6 +100,19 @@ class AndroidBridge(
         // «Adjuntar» in the conversation (task 114): the phone's picker, then each file chosen sent by its key.
         "chooseFiles" -> activity?.chooseFiles() ?: JSONArray()
         "uploadFile" -> uploadFile(a.getString(0), a.optString(1), a.optString(2))
+        // Where the phone is, recorded for Boni (Recorder, docs/datos.md §6.5): turned on, it asks for the permission.
+        "recorder" -> Recorder.get(context).state()
+        "setRecorder" -> {
+            if (a.getBoolean(0)) activity?.askLocation()
+            Recorder.get(context).set(a.getBoolean(0))
+        }
+        "openPermissions" -> {
+            val page = Uri.fromParts("package", context.packageName, null)
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            null
+        }
         "pictureReady" -> onPicture?.let { ui.post(it) }.let { null }
         // An outside address (a mail in its webmail, task 55): the phone's browser. A number or a mail address of a
         // record (task 219): the dialler, with the number written and nothing called, or the mail app.

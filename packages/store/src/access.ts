@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ancestors, type Schema, type TypeId } from "@boni/entities";
 import { StoreError } from "./errors.ts";
+import { type ObservationStore, seriesOf } from "./observations.ts";
 import type { AiLevel, OpMeta, UserStore } from "./store.ts";
 
 /**
@@ -38,7 +39,7 @@ export interface ActorRow {
   /** The person it acts for; null for the person. */
   owner: string | null;
 }
-/** What the owner set for one actor in one collection. */
+/** What the owner set for one actor in one collection, or in one series (`seriesScope`: `series:<id>`). */
 export interface Grant {
   actor: string;
   type: TypeId;
@@ -171,6 +172,7 @@ export function openAccess(
     schema: () => Schema;
     readOnly: boolean;
     store: () => UserStore;
+    observations: ObservationStore;
   },
 ) {
   const known = new Set<string>();
@@ -310,8 +312,10 @@ export function openAccess(
         throw new StoreError("invalid", `bad level ${level}`);
       o.tx(() => {
         const t = o.schema().types[type];
-        if (!t) throw new StoreError("not-found", `no type ${type}`);
-        if (t.system) throw new StoreError("invalid", `"${type}" is one of Boni's own types`);
+        const series = seriesOf(type);
+        if (series === null ? !t : !o.observations.one(series))
+          throw new StoreError("not-found", `no type ${type}`);
+        if (t?.system) throw new StoreError("invalid", `"${type}" is one of Boni's own types`);
         add(actor);
         if (level === null || level === "admin")
           db.prepare("DELETE FROM grants WHERE actor = ? AND type = ?").run(actor, type);
@@ -327,9 +331,14 @@ export function openAccess(
     granted: (actors, type) =>
       some.get() === undefined ? "admin" : least(...actors.map((a) => own(a)(type))),
     level(actors, type) {
-      const ceiling = actors.some((a) => kindOf(a) === "assistant")
-        ? fromAi(o.store().aiAccess()[type])
-        : "admin";
+      const series = seriesOf(type);
+      const ceiling = !actors.some((a) => kindOf(a) === "assistant")
+        ? "admin"
+        : fromAi(
+            series === null
+              ? o.store().aiAccess()[type]
+              : (o.observations.one(series)?.ai ?? "restricted"),
+          );
       return least(ceiling, api.granted(actors, type));
     },
     as(actors) {

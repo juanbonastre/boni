@@ -28,7 +28,8 @@
     "@boni/net": "workspace:*",
     "@boni/sandbox": "workspace:*",
     "@boni/store": "workspace:*",
-    "@boni/views": "workspace:*"
+    "@boni/views": "workspace:*",
+    "@duckdb/node-api": "2.0.1-r.1"
   },
   "devDependencies": {
     "@boni/pace": "workspace:*",

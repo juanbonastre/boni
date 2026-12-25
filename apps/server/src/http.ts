@@ -101,7 +101,12 @@ import { mcpAnswer } from "./mcp.ts";
 import { measuresView } from "./measures.ts";
 import { ServerMeasures } from "./measuring.ts";
 import { changeMemory, forgetMemory, memoriesView } from "./memories.ts";
+import { memory } from "./memory.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
+import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts";
+import { Keeper } from "./observations/keeper.ts";
+import { ObsError, Observations, spanOf } from "./observations/service.ts";
+import { calendarDated } from "./observations/timeline.ts";
 import {
   copyPage,
   createPage,
@@ -236,6 +241,8 @@ export interface ServerOptions {
    * still have theirs, and whole collections are read here: a thread kept for them is worth it only in a server that stays.
    */
   reads?: ReadThreads;
+  /** What Boni records by itself (observations/); over `agent`'s stores and with nothing done by the hour without it. */
+  observations?: Observations;
 }
 
 export interface App {
@@ -321,6 +328,20 @@ const CONFLICTS = new Set([
   "unreadable",
 ]);
 
+/** The series of an agent's accounts, with an analysis process of their own (it starts when it is needed). */
+export function observationsOf(
+  agent: AgentHost,
+  now: () => number = Date.now,
+  log: (line: string) => void = console.log,
+): Observations {
+  const analysis = new Analysis({
+    limits: limitsFrom(memory().limit),
+    tmp: join(agent.dataDir, "tmp-analysis"),
+    log,
+  });
+  return new Observations(agent, new Keeper({ stores: agent, analysis, now, log }), now);
+}
+
 export function makeApp(opts: ServerOptions): App {
   const { db, key, feeds, push } = opts;
   const writable = opts.write === true;
@@ -386,6 +407,8 @@ export function makeApp(opts: ServerOptions): App {
       waited.set(res, (waited.get(res) ?? 0) + performance.now() - t0);
     }
   };
+  const observations =
+    opts.observations ?? (opts.agent?.hasData ? observationsOf(opts.agent, opts.now) : undefined);
   const reads = opts.reads ?? (opts.agent?.hasData ? new ReadThreads(opts.agent) : undefined);
   /** The answers another thread worked on: long or not, they held nobody (`noteBeside`). */
   const beside = new WeakSet<ServerResponse>();
@@ -880,6 +903,61 @@ export function makeApp(opts: ServerOptions): App {
         trust: s.trust,
       });
     }
+    if (url.pathname.startsWith("/api/observations")) {
+      // What Boni records by itself (observations/service.ts; docs/datos.md §6.5). His own, from a personal device.
+      if (!knownRoute(req.method, url.pathname, routes))
+        return send(res, 404, { error: "not-found" });
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (!observations) return send(res, 503, { error: "no-store" });
+      const account = s.user.id;
+      const series = params.series ?? "";
+      const cut = params.cut ?? "";
+      const q = (name: string) => url.searchParams.get(name);
+      const body = async () => ((await bodyOf(req)) ?? {}) as Record<string, unknown>;
+      try {
+        if (route === "GET /api/observations") return send(res, 200, observations.list(account));
+        if (route === "POST /api/observations")
+          return send(res, 200, observations.open(account, await body(), s.device));
+        if (route === "GET /api/observations/segments") {
+          const span = spanOf(q("from"), q("to"));
+          return send(res, 200, { series: await observations.segments(account, span) });
+        }
+        if (route === "PUT /api/observations/:series")
+          return send(res, 200, observations.set(account, series, await body(), s.device));
+        if (route === "PUT /api/observations/:series/place")
+          return send(res, 200, { places: observations.place(account, series, await body()) });
+        if (route === "POST /api/observations/:series/rows")
+          return send(
+            res,
+            200,
+            observations.append(account, series, (await body()).rows, s.device),
+          );
+        if (route === "GET /api/observations/:series/count") {
+          const { from, to } = spanOf(q("from"), q("to"));
+          return send(res, 200, { rows: await observations.count(account, series, from, to) });
+        }
+        if (route === "POST /api/observations/:series/promote") {
+          const calendar = calendarOf(s.user);
+          if (!calendar) return send(res, 403, { error: "no-calendar" });
+          const id = await observations.promote(account, series, await body(), s.device, calendar);
+          return send(res, 200, { id });
+        }
+        if (route === "POST /api/observations/:series/cuts")
+          return send(res, 200, observations.cut(account, series, await body(), s.device));
+        if (route === "POST /api/observations/cuts/:cut/restore")
+          return send(res, 200, observations.uncut(account, cut, s.device));
+        if (route === "DELETE /api/observations/cuts/:cut")
+          return send(res, 200, await observations.purge(account, cut, s.device));
+      } catch (e) {
+        if (e instanceof ObsError) return send(res, e.status, { error: e.code });
+        // The closed months could not be read now (DT-25): asked again, another process answers.
+        if (e instanceof AnalysisFailed) return send(res, 503, { error: "analysis" });
+        throw e;
+      }
+      return send(res, 404, { error: "not-found" });
+    }
     if (route.endsWith(" /api/mcp")) {
       // Boni's MCP (mcp.ts): the assistants' tools over the account's collections. JSON answers only (no
       // stream to open), a personal device's session (`cli.ts token`).
@@ -942,6 +1020,14 @@ export function makeApp(opts: ServerOptions): App {
           ),
         (action, args) => (opts.agent as AgentHost).proposeFor(s.user.id, s.device, action, args),
         opts.agent.mailTypeOf?.(s.user.id) ?? null,
+        {
+          dated: async (from, to) => {
+            const calendar = calendarOf(s.user);
+            return calendar ? calendarDated(calendar, from, to, tz) : [];
+          },
+          recorded: async (from, to) =>
+            (await observations?.segments(s.user.id, { from, to }, `mcp:${s.device}`)) ?? [],
+        },
       );
       if (out === null) {
         res.writeHead(202, { ...CORS, ...SAFE });
@@ -2090,6 +2176,7 @@ export function makeApp(opts: ServerOptions): App {
       storeCalendars.clear();
       void measures?.close();
       void reads?.close();
+      observations?.close();
     },
     handler: (listener) => (req, res) => {
       const url = new URL(req.url ?? "/", "http://localhost");

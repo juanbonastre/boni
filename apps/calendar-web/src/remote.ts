@@ -270,6 +270,29 @@ export class Remote {
     return this.post("/api/collections/link-column", { collectionId });
   }
 
+  /**
+   * What Boni records by itself, for the days shown (docs/datos.md §6.5). Asked by the app every few minutes: no line at
+   * the top for it (I-15).
+   */
+  segments(from: number, to: number): Promise<{ series: unknown }> {
+    return answer(`${this.url}/api/observations/segments?from=${from}&to=${to}`, {
+      headers: this.auth(),
+    });
+  }
+
+  /** Names the place of a stay (empty: forgets its name). */
+  namePlace(series: string, at: { lat: number; lon: number }, name: string): Promise<unknown> {
+    return this.put(`/api/observations/${encodeURIComponent(series)}/place`, { ...at, name });
+  }
+
+  /** An event made of a stay or a trip, in one of the calendars: its id. */
+  promote(
+    series: string,
+    what: { from: number; to: number; title: string; calendar: string },
+  ): Promise<{ id: string }> {
+    return this.post(`/api/observations/${encodeURIComponent(series)}/promote`, what);
+  }
+
   private post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
     return request(`${this.url}${path}`, {
       method: "POST",

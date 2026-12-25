@@ -177,6 +177,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/press": ["entities.create", "entities.update", "entities.delete", "flows.run"],
   // Boni Calendar: a record moved, made or deleted in the grid; a calendar of the list (calendarActions.ts).
   "POST /api/apply": ["entities.create", "entities.update", "entities.delete"],
+  // A stay or a trip made an event of his (docs/datos.md DT-28).
+  "POST /api/observations/:series/promote": ["entities.create"],
   "POST /api/collections/add": ["calendars.add"],
   "POST /api/collections/remove": ["calendars.remove"],
   "POST /api/collections/split": ["calendars.split"],
@@ -361,6 +363,8 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
     "a page's chat is saved as a flow by the chat's editor, with its own answer",
   "POST /api/agent/press":
     "a page's button runs what it is set to do: one of four actions, chosen by the button",
+  "POST /api/observations/:series/promote":
+    "the event is made as the calendar makes its own (its defaults, where a split puts it), with what the series says",
   "POST /api/apply":
     "Boni Calendar's batch of changes, with its version: many creates, updates and deletes",
   "PUT /api/collections/reminders":
@@ -521,6 +525,14 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
+  "POST /api/observations": "qué recoge Boni solo, desde el dispositivo que lo recoge (DT-23)",
+  "PUT /api/observations/:series": "qué recoge Boni solo, cuánto lo guarda y quién lo ve (DT-23)",
+  "PUT /api/observations/:series/place": "cómo llama él a un sitio donde ha estado",
+  "POST /api/observations/:series/rows":
+    "lo que recoge su dispositivo: ningún modelo lo escribe (DT-23)",
+  "POST /api/observations/:series/cuts": "borra un tramo de lo que Boni recoge (DT-26)",
+  "POST /api/observations/cuts/:cut/restore": "recupera un tramo que borró (DT-26)",
+  "DELETE /api/observations/cuts/:cut": "borra un tramo para siempre, sin Deshacer (DT-26)",
   "PUT /api/agent/access/:type": "quién llega a una colección y con qué nivel (DT-20)",
   "POST /api/data/types/:type/rules": "el nivel de una parte de una colección para la IA (A-04)",
   "PUT /api/data/rules/:id": "el nivel de una parte de una colección para la IA (A-04)",

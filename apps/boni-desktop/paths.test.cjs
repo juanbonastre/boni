@@ -18,6 +18,10 @@ test("the page reaches only Boni's APIs through the shell", () => {
     // The deleted columns «Papelera» lists.
     "api/data/fields-trash",
     "api/mail/guide",
+    // What Boni records by itself (docs/datos.md §6.5): its section in Privacidad.
+    "api/observations",
+    "api/observations/location/count?from=1766400000000&to=1766486400000",
+    "api/observations/cuts/2/restore",
     // A file dropped on Boni's window (A-24), its name escaped strictly (uploads.cjs).
     "api/data/files/upload?name=Factura%20FAC-2026-0142%20%28taller%29.pdf",
     // The records a mention `[[Título]]` names (task 110), its title escaped strictly (queryValue in agent.ts).

@@ -1,5 +1,5 @@
-// A collection's roles on its page (docs/clases.md §6): what it can do as tags (Calendario, Tareas, Dinero), each one
-// a control that gives it or takes it away, asking in place which field plays which part.
+// A collection's roles on its page (docs/clases.md §6): what it can do as tags (Calendario, Tareas, Dinero, Lugar,
+// Personas), each one a control that gives it or takes it away, asking in place which field plays which part.
 import { useState } from "react";
 import type { DataField, DataType } from "../core/agent.ts";
 import { setRoles, useStore } from "../store.ts";
@@ -16,30 +16,65 @@ const ROLE_TYPES: Record<string, readonly string[]> = {
   done: ["checkbox"],
   amount: ["number", "money"],
   category: ["select", "relation"],
+  lat: ["number"],
+  lon: ["number"],
+  accuracy: ["number"],
+  who: ["relation", "text", "email", "phone"],
 };
 /** A day or an instant: one control, «Día», whichever of the two its field is. */
 const DAY = ["date", "start"] as const;
 const WITH_DATE = ["time", "endTime", "endDate"] as const;
 
-type Iface = "calendar" | "tasks" | "money";
-const IFACES: Iface[] = ["calendar", "tasks", "money"];
+type Iface = "calendar" | "tasks" | "money" | "place" | "people";
+const IFACES: Iface[] = ["calendar", "tasks", "money", "place", "people"];
 /** A control of a tag: a role, or «day» (date or start). */
-type Part = "day" | "time" | "endTime" | "endDate" | "end" | "done" | "amount" | "category";
+type Part =
+  | "day"
+  | "time"
+  | "endTime"
+  | "endDate"
+  | "end"
+  | "done"
+  | "amount"
+  | "category"
+  | "lat"
+  | "lon"
+  | "accuracy"
+  | "who";
 /** Each tag's roles, all taken away by its «Quitar». */
 const OWN: Record<Iface, readonly string[]> = {
   calendar: [...DAY, ...WITH_DATE, "end"],
   tasks: ["done"],
   money: ["amount", "category"],
+  place: ["lat", "lon", "accuracy"],
+  people: ["who"],
 };
-const OPTIONAL: readonly Part[] = ["time", "endTime", "endDate", "end", "category"];
+const OPTIONAL: readonly Part[] = ["time", "endTime", "endDate", "end", "category", "accuracy"];
 
 const fitting = (type: DataType, part: Part) => {
   const kinds = part === "day" ? ["date", "datetime"] : ROLE_TYPES[part];
   return type.fields.filter((f) => kinds?.includes(f.type));
 };
 const dated = (r: Record<string, string>) => !!(r.date || r.start);
-const active = (iface: Iface, r: Record<string, string>) =>
-  iface === "calendar" ? dated(r) : iface === "tasks" ? !!r.done : !!r.amount && dated(r);
+const ACTIVE: Record<Iface, (r: Record<string, string>) => boolean> = {
+  calendar: dated,
+  tasks: (r) => !!r.done,
+  money: (r) => !!r.amount && dated(r),
+  place: (r) => !!r.lat && !!r.lon,
+  people: (r) => !!r.who,
+};
+const active = (iface: Iface, r: Record<string, string>) => ACTIVE[iface](r);
+/** Whether a collection without a tag has the fields for it: not one that nearly every collection would have. */
+const OFFERED: Record<Iface, (type: DataType) => boolean> = {
+  calendar: (type) => fitting(type, "day").length > 0,
+  tasks: (type) => fitting(type, "done").length > 0,
+  money: (type) => fitting(type, "amount").length > 0 && fitting(type, "day").length > 0,
+  place: (type) => {
+    const taken = new Set(Object.values(type.roles ?? {}));
+    return fitting(type, "lat").filter((f) => !taken.has(f.id)).length > 1;
+  },
+  people: (type) => fitting(type, "who").some((f) => f.type !== "text"),
+};
 
 /** The roles {role: field | null} that a field chosen for a part gives (a day or an instant: the other goes). */
 function choose(part: Part, field: DataField | null): Record<string, string | null> {
@@ -56,16 +91,7 @@ function choose(part: Part, field: DataField | null): Record<string, string | nu
 /** The tags of what a collection can do, with the fields it has for them: one control each. */
 export function RolesTags({ type, mother }: { type: DataType; mother?: DataType }) {
   const roles = type.roles ?? {};
-  const shown = IFACES.filter(
-    (i) =>
-      active(i, roles) ||
-      (!type.readOnly &&
-        (i === "calendar"
-          ? fitting(type, "day").length > 0
-          : i === "tasks"
-            ? fitting(type, "done").length > 0
-            : fitting(type, "amount").length > 0 && fitting(type, "day").length > 0)),
-  );
+  const shown = IFACES.filter((i) => active(i, roles) || (!type.readOnly && OFFERED[i](type)));
   if (!shown.length) return null;
   return (
     <div className="col-roles">
@@ -79,6 +105,8 @@ export function RolesTags({ type, mother }: { type: DataType; mother?: DataType 
 function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother?: DataType }) {
   const t = useStore((s) => s.t);
   const [panel, setPanel] = useState<Part | null>(null);
+  /** Half a place, a latitude or a longitude: it is kept with its other half, which is asked next. */
+  const [half, setHalf] = useState<Record<string, string>>({});
   const roles = type.roles ?? {};
   const given = new Set(type.givenRoles ?? []);
   const on = active(iface, roles);
@@ -94,11 +122,16 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
         ]
       : iface === "tasks"
         ? ["done"]
-        : [...(dated(roles) ? [] : ["day" as const]), "amount", "category"];
+        : iface === "people"
+          ? ["who"]
+          : iface === "place"
+            ? ["lat", "lon", ...(on ? ["accuracy" as const] : [])]
+            : [...(dated(roles) ? [] : ["day" as const]), "amount", "category"];
+  const other = panel === "lat" ? "lon" : panel === "lon" ? "lat" : null;
   const mine = OWN[iface].filter((r) => roles[r] && !given.has(r));
   // What taking it away hides, said before it is done (docs/design-guide.md: a setting's effect in one line).
   const effect =
-    type.calendar && iface !== "money"
+    type.calendar && (iface === "calendar" || iface === "tasks")
       ? t(iface === "calendar" ? "roles.effect.calendar" : "roles.effect.tasks")
       : "";
   return (
@@ -107,7 +140,11 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
       title={t("roles.title", { name })}
       align="start"
       width={280}
-      onOpenChange={(open) => !open && setPanel(null)}
+      onOpenChange={(open) => {
+        if (open) return;
+        setPanel(null);
+        setHalf({});
+      }}
       label={<span>{name}</span>}
     >
       {(close) =>
@@ -132,7 +169,10 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
             {fitting(type, panel)
               // Each field plays one role: those playing another are not offered.
               .filter(
-                (f) => !Object.entries(roles).some(([r, id]) => id === f.id && r !== roleOf(panel)),
+                (f) =>
+                  !Object.entries({ ...roles, ...half }).some(
+                    ([r, id]) => id === f.id && r !== roleOf(panel),
+                  ),
               )
               .map((f) => (
                 <MenuRow
@@ -141,21 +181,29 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
                   on={roles[roleOf(panel)] === f.id}
                   boniAction="schema.set_roles"
                   onClick={() => {
+                    if (other && !roles[other] && !half[other]) {
+                      setHalf({ [panel]: f.id });
+                      setPanel(other);
+                      return;
+                    }
                     close();
-                    if (roles[roleOf(panel)] !== f.id) void setRoles(type, choose(panel, f));
+                    if (roles[roleOf(panel)] !== f.id)
+                      void setRoles(type, { ...half, ...choose(panel, f) });
                   }}
                 />
               ))}
             {/* Another field here moves its records in Boni Calendar: said before the click. */}
-            {type.calendar && iface !== "money" && !(panel === "time" && roles.time) && (
-              <p className="protect-help role-effect">{t("roles.effect.change")}</p>
-            )}
+            {type.calendar &&
+              (iface === "calendar" || iface === "tasks") &&
+              !(panel === "time" && roles.time) && (
+                <p className="protect-help role-effect">{t("roles.effect.change")}</p>
+              )}
           </div>
         ) : (
           <div className="menu-list" role="menu">
             {parts.map((p) => {
               const r = roleOf(p);
-              const value = fieldName(roles[r]) ?? t("roles.none");
+              const value = fieldName(roles[r] ?? half[r]) ?? t("roles.none");
               // A role its mother gives is hers: shown, changed at her page.
               return given.has(r) ? (
                 <div key={p} className="menu-item static role-given">
