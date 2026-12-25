@@ -616,6 +616,22 @@ export const typeByKey = (store: ReadStore, key: string): TypeDef => {
   return def;
 };
 
+/**
+ * Every collection a word may mean, whoever may know of it: for what the owner lets do there, asked before the tool
+ * looks for it in what is left to whom it is for.
+ */
+export const typesCalled = (types: readonly TypeDef[], said: string): TypeDef[] => [
+  ...new Set([
+    ...types.filter((t) => t.key === said || t.id === said),
+    // Among those a tool would look in: one in the trash with that very name hides none of them.
+    ...called(
+      types.filter((t) => !t.system && !t.archived),
+      said,
+      (t) => asPlanned(t, typeName(t)),
+    ),
+  ]),
+];
+
 /** A collection's name as `typeName`, however it was said; as it came when it is none, or may be several. */
 export function typeSaid(store: ReadStore, said: string): string {
   try {
@@ -1731,6 +1747,37 @@ export function readWhole(
     },
     findByValue: (field, value) => known(store.findByValue(field, value)),
     findByTitle: (title) => known(store.findByTitle(title)),
+  };
+  return Object.assign(Object.create(store) as UserStore, only);
+}
+
+/**
+ * The store for the changes of a plan a model wrote: one that would leave a record more open to the models than it was is
+ * refused, and nothing of it stays. A rule closes a record by what a column of it holds, and one they know only to exist
+ * can be written by a plan that never reads it (docs/nucleo.md §7.3): without this, its next step would read it.
+ */
+export function keepsClosed(store: UserStore, now: () => number = Date.now): UserStore {
+  const held = <T>(id: string, change: () => T): T => {
+    if (!store.aiRules().length) return change();
+    const level = () => {
+      const s = store.get(id, { body: false });
+      return s && levelRank(levelOf(s, accessNow(store, now)));
+    };
+    return store.batch(() => {
+      const was = level();
+      const done = change();
+      const is = level();
+      if (was !== null && is !== null && is < was)
+        throw new StoreError(
+          "locked",
+          "it would open to the models what a rule of the owner's closes",
+        );
+      return done;
+    });
+  };
+  const only: Partial<UserStore> = {
+    update: (id, ...a) => held(id, () => store.update(id, ...a)),
+    merge: (id, ...a) => held(id, () => store.merge(id, ...a)),
   };
   return Object.assign(Object.create(store) as UserStore, only);
 }

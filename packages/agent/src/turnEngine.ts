@@ -631,6 +631,8 @@ export interface TurnOnNew {
    * plan's order, as the old engine gives each reply step; with the rows that reached it (a list, a table, a chart).
    */
   replied(r: RunReply, rows?: readonly Row[]): void;
+  /** Whether a model wrote the plan: what it changes leaves no record more open to the models (`keepsClosed`). */
+  planned: boolean;
   /** Which plan step an automation step came from (for the journal). */
   planStep(automationStep: string): string | null;
   /**

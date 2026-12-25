@@ -1288,7 +1288,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   what it does until it is changed: «Una columna suya ha cambiado: vale para todos los elementos hasta que cambies esa
   condición o quites la regla.», or «…: no abre ningún elemento…» for one that opened a part (task 298); an option or a record that is gone
   reads «algo que ya no está», never its id. On a phone each rule's words go over its controls. Whatever
-  would lower something private asks for the collection's name, and only on its own page.
+  would lower something private asks for the collection's name, and only on its own page; another condition of a private
+  rule too, with no level to choose and its own help («Esta regla es privada: con otra condición, los elementos que ya no
+  cumplan lo que pide pasan al nivel de la colección…», task 303). The open window follows what another device does to
+  the columns, and keeps the rule being edited.
   Beside the pill, a collection's page shows what it can do as tags (2026-11-13, `docs/clases.md` §6): Calendario,
   Tareas, Dinero, one word each, filled when it has it and faint (an outline) when it only could (it has a date, a
   checkbox, or a number and a date). A tag opens its roles, a row each with its field on the right (Día, Hora, Hora de

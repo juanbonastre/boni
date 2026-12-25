@@ -31,6 +31,7 @@ import {
   planToAutomation,
   READERS,
   REPLY_COMPONENTS,
+  readWhole,
   rec,
   rowCollectionIn,
   ScriptedProvider,
@@ -2565,6 +2566,48 @@ describe("a turn on the new engine (F16)", () => {
     // Its Undo takes the change back, as the old engine's does.
     after.store.undoRun(rb.run, { actor: "user" });
     expect(firstOf(after.store, "Uno").entity.values.f_nota).toBe("primero");
+  });
+
+  const HIS_PAGE = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
+  it("D-100: a plan a model wrote cannot change what a rule asks for so that a record it only knows to exist opens, on either engine; the rest of that record it can, and a saved flow of his can do both", async () => {
+    const change = (id: string, field: string, value: string) =>
+      plan({
+        id: "u",
+        op: "call",
+        tool: "entities.update",
+        args: { id: lit(id), values: fn("obj", lit(field), lit(value)) },
+      });
+    for (const isNew of [false, true]) {
+      const s = files.store();
+      const nota = s.schema().types[PEDIDO]?.fields.find((f) => f.key === "nota")?.id as string;
+      const filter = [{ field: nota, op: "is", value: "segundo" }];
+      s.setAiRule({ type: PEDIDO, filter, level: "opaque" }, "portatil");
+      const dos = firstOf(s, "Dos").entity.id;
+      const title = s.schema().types[PEDIDO]?.fields.find((f) => f.id === "f_title")?.key as string;
+      const opens = change(dos, "nota", "abierto");
+      const { agent } = engine(isNew, s, [opens, change(dos, title, "Otro")]);
+      const seen = () => readWhole(s).get(dos);
+      const r = await agent.turn({ text: "Cambia la nota del pedido Dos", origin: TURN });
+      expect([isNew, r.status, r.error, seen()]).toEqual([
+        isNew,
+        "stopped",
+        isNew ? "engine-other" : "tool-store-locked",
+        null,
+      ]);
+      expect(s.get(dos)?.entity.values.f_nota).toBe("segundo");
+      await agent.turn({ text: "Cambia el título del pedido Dos", origin: TURN });
+      expect([s.get(dos)?.entity.values.f_title, seen()]).toEqual(["Otro", null]);
+      const flow = { id: "fl_1", version: 1, by: "user" as const, plan: opens, bind: {} };
+      const his = await agent.turn({ text: "«Abrir»", origin: TURN, flow });
+      expect([isNew, his.status]).toEqual([isNew, "done"]);
+      expect(seen()).not.toBeNull();
+      // And a button of a page he presses.
+      s.update(dos, { f_nota: { value: "segundo", label: HIS_PAGE } }, { actor: "user" });
+      expect(seen()).toBeNull();
+      const button = { plan: opens, bind: {}, lit: HIS_PAGE };
+      const press = await agent.turn({ text: "«Abrir»", origin: TURN, button });
+      expect([isNew, press.status, seen() === null]).toEqual([isNew, "done", false]);
+    }
   });
 
   it("AU-143 · a turn that updates a row by an id the model typed runs on the new engine, reading the row first, and its update is decided as on the old one", async () => {

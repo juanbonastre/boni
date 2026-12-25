@@ -90,6 +90,7 @@ function seed() {
     }),
   ]);
   make("t_private_documentos", "Documentos", [field("f_title", "Título", "text")]);
+  store.setAiAccess("t_private_documentos", "private", "portatil");
   const book = (id: string, values: Record<string, unknown>) =>
     store.create(
       "t_libro",

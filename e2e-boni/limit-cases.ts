@@ -387,6 +387,31 @@ export function limitCases(automation: string): LimitCase[] {
     { level: "secreto" },
     no("bad-level"),
   );
+  const long = [{ field: "f_paginas", op: "gt", value: 300 }];
+  add("POST", "data/types/t_libro/rules")("a part with a level of its own", {
+    filter: long,
+    level: "restricted",
+  })("a part at a level there is not", { filter: long, level: "secreto" }, no("bad-level"))(
+    "a part with no condition",
+    { filter: [], level: "restricted" },
+    no("bad-filter"),
+  )(
+    "a part by a column there is not",
+    { filter: [{ field: "f_nada", op: "not_empty" }], level: "restricted" },
+    no("bad-filter"),
+  )(
+    "a part with more conditions than a filter has",
+    { filter: Array(21).fill(long[0]), level: "restricted" },
+    no("bad-filter"),
+  );
+  add("POST", "data/types/t_private_documentos/rules")(
+    "a part of a private one opened",
+    {
+      filter: [{ field: "f_title", op: "not_empty" }],
+      level: "visible",
+    },
+    no("locked", 409),
+  );
   add("PUT", "data/types/t_libro/roles")("roles that are none", { roles: [] }, no("bad-request"))(
     "a role there is not",
     { roles: { sabor: "f_fin" } },

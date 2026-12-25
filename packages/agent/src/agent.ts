@@ -123,6 +123,7 @@ import {
   type FlowWriter,
   fieldByName,
   type InboxDecider,
+  keepsClosed,
   makeCaps,
   type Net,
   NOT_LET,
@@ -139,6 +140,7 @@ import {
   type ToolRegistry,
   typeByKey,
   typeName,
+  typesCalled,
   type Undecided,
   undecidedBy,
 } from "./tools.ts";
@@ -899,6 +901,8 @@ interface RunState {
   checking?: Promise<void>;
   /** The turn runs step by step on the new engine: its port, where a rehearsal runs the rest of the plan dry. */
   engine?: TurnEngine;
+  /** A button's action, pressed by the owner: its plan is the page's, not a model's. */
+  pressed?: boolean;
   /** The run is a flow's (by hand, on its trigger, tried, or started by `flows.run`): it starts no flow. */
   flowRun?: boolean;
   /**
@@ -909,6 +913,9 @@ interface RunState {
   abort?: AbortController | undefined;
   expiresAt: number;
 }
+
+/** Whether a model wrote the plan of a run: a turn's, not a saved flow's nor a button's. */
+const planned = (st: RunState): boolean => st.origin.kind === "turn" && !st.flowRun && !st.pressed;
 
 /** A list a step walks, with the one walked along (`zip`), and what decided that each item runs. */
 interface Walk {
@@ -1631,6 +1638,7 @@ export class Agent {
       return this.advance(st);
     }
     if (req.button) {
+      st.pressed = true;
       st.litLabel = req.button.lit;
       const v = validatePlan(
         req.button.plan,
@@ -1930,6 +1938,7 @@ export class Agent {
       },
       write: (tool) => this.audit(st, { by: "agent", tool, decision: "allow", result: null }),
       boni,
+      planned: planned(st),
       planStep: route.planStep,
       // Each item of a list walked was decided by the whole list on the old engine (its label as the control, `execStep`):
       // the label `entities.query` gives what it finds, worked out once, when the step that walks it first asks.
@@ -2378,6 +2387,7 @@ export class Agent {
       decided: never,
       read: never,
       write: never,
+      planned: false,
       replied: never,
       walked: () => null,
       planStep: () => null,
@@ -3651,7 +3661,8 @@ export class Agent {
       if (typeof word !== "string") return [];
       if (role === "entity") return [theirs.get(word)?.entity.type ?? []].flat();
       if (role !== "type" && !at) return [];
-      return types.filter((t) => [t.id, t.key, typeName(t)].includes(word)).map((t) => t.id);
+      // However it is said: by a name the tool would not find, for it is not theirs, a card would still be left (D-92).
+      return typesCalled(types, word).map((t) => t.id);
     });
     // One that does not exist for an assistant is not refused: the tool finds none, and saying no would tell it is there.
     const unknown = (type: string) =>
@@ -3785,7 +3796,8 @@ export class Agent {
       ? this.audit(st, { by: "agent", tool: tool.name, decision: "allow", result: null })
       : null;
     const lent = this.o.store.access.as(st.as ?? []);
-    const store = st.whole ? readWhole(lent, this.now, this.o.tz) : lent;
+    const seen = st.whole ? readWhole(lent, this.now, this.o.tz) : lent;
+    const store = planned(st) ? keepsClosed(seen, this.now) : seen;
     // What waits in the Bandeja and where a record comes from are of every collection: not for one he limited, and
     // nothing closed to the models for one that tries.
     const facts = this.o.origin;
@@ -3827,7 +3839,7 @@ export class Agent {
             service:
               this.o.services?.(tool.service, {
                 run: st.id,
-                ...(store !== this.o.store ? { over: store, limited } : {}),
+                ...(seen !== this.o.store ? { over: seen, limited } : {}),
                 ...(action !== null ? { action } : {}),
                 ...(st.origin.device ? { device: st.origin.device } : {}),
                 // A flow's run or its «Probar» (trying a flow from inside one is refused: no loop).

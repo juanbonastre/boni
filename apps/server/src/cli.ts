@@ -273,6 +273,8 @@ try {
           `${r.created} entities to create, ${r.existing.length} already here, ${r.failed.length} failed`,
         );
         for (const f of r.failed.slice(0, 20)) console.log(`  ${f.id}: ${f.error}`);
+        // Every one, however many: what a model or an assistant may see here that it could not there.
+        for (const l of r.limits) console.log(`NOT LIMITED HERE  ${l.id}: ${l.why}`);
         for (const s of r.series)
           console.log(
             s.state === "existing"

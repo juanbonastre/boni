@@ -871,7 +871,11 @@ permiso: la ruta de Privacidad le contesta 403, también a una clave creada sin 
 
 **Lo que se mueve lleva sus límites.** Duplicar una columna, convertirla, reorganizar una colección, sacar una de dentro de
 otra limitada, duplicar una automatización o instalar otra vez un paquete no abren nada: la parte va con lo copiado. La
-exportación las lleva y la importación las repone.
+exportación las lleva y la importación las repone. También las reglas de los modelos («Partes con otro nivel», tarea
+303). Al importar sobre una cuenta que ya tenía algo elegido, manda lo elegido allí: una regla que cierra se añade; una
+que abriría una parte de lo que allí se había cerrado, no. Todo límite que la exportación tenía y la cuenta no tiene
+después se dice al final, uno a uno («NOT LIMITED HERE»), y de una exportación de antes de la 303 se dice que no trae
+las reglas de los modelos.
 
 **Elegido al construirlo** (fácil de cambiar):
 
@@ -890,7 +894,13 @@ exportación las lleva y la importación las repone.
   abre ninguno, y si limitaba lo que otra regla abre, lo sigue limitando. La ventana de las reglas lo dice debajo de cada
   una. Cambiar su nivel u otra de sus condiciones no la arregla: hay que cambiar esa condición o quitar la regla. A las reglas de antes se les apunta el
   tipo de sus columnas al abrir el almacén; si preguntan por una opción en una columna que ya no es una lista, o por un
-  registro en una que ya no enlaza, se dan por cambiadas.
+  registro en una que ya no enlaza, se dan por cambiadas. Lo mismo si piden algo que su columna no puede responder
+  (`ruleFits`, tarea 303): «contiene» en un número, «mayor que» en un texto, un número comparado con una palabra, una
+  fecha que no lo es, una casilla «sin marcar» en un texto. **Lo que no se puede distinguir:** una regla de antes de la
+  298 cuya condición se lee bien en los dos tipos, «está vacía» o «no está vacía», o «es 7» en un texto que fue número.
+  Esa sigue valiendo como se lee hoy; quien convirtió una columna antes de esa versión tiene que mirar sus reglas.
+- Cambiar la condición de una regla privada pide desbloquear, como bajarle el nivel o quitarla (tarea 303): lo que deja
+  de cumplirla pasa al nivel de la colección.
 - Un filtro en «lee» o «propone» que pregunta por un campo oculto para el mismo actor, o por una relación con una
   colección donde tiene registros ocultos, vale también para todos los registros: si no, qué registros rechazan un cambio
   diría lo que guarda ese campo, o cuáles enlazan con lo oculto. La lista lo dice.

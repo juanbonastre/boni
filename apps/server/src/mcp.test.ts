@@ -739,6 +739,29 @@ describe("a related note only known to exist («solo sabe que existe»)", () => 
   });
 });
 
+describe("a record a rule leaves known only to exist", () => {
+  it("D-100: the MCP does not change it, so the column its rule asks for never opens it", async () => {
+    const store = host.store(1);
+    const project = idOf("proyectos/otro.md");
+    const type = store.get(project)?.entity.type as string;
+    const status = store.schema().types[type]?.fields.find((f) => f.key === "status");
+    const change = (value: string) =>
+      tool("set_properties", { id: project, properties: { status: value } });
+    const was = store.get(project)?.entity.values[status?.id as string];
+    const filter = [{ field: status?.id, op: "not_empty" }];
+    const rule = store.setAiRule({ type, filter, level: "opaque" }, "prueba");
+    try {
+      const refused = await tool("set_properties", { id: project, properties: { status: null } });
+      expect(refused.error, refused.text).toBe(true);
+      expect((await change("activo")).error).toBe(true);
+      expect(store.get(project)?.entity.values[status?.id as string]).toBe(was);
+    } finally {
+      store.removeAiRule(rule, "prueba");
+    }
+    expect((await change("activo")).error).toBe(false);
+  });
+});
+
 describe("collections as classes through the MCP (docs/clases.md)", () => {
   it("a collection made inside another: it has her properties, and her queries include its notes", async () => {
     const made = await tool("create_collection", {

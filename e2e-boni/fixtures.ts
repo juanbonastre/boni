@@ -339,6 +339,8 @@ export interface Options {
    * 211, `GET api/data/changes`). What another tab does is asked of the same server from the test: `elsewhere`.
    */
   changes?: boolean;
+  /** The books' parts with a level of their own for the models, as `POST …/rules` takes them. */
+  bookRules?: { filter: { field: string; op: string; value?: string | number }[]; level: string }[];
   /** With `changes`, a server from before task 279: a figure does not say what it was made of, nor a change of what. */
   beforeMade?: boolean;
   /** One path answered after `ms` (the line at the top while the app waits, I-15); with `cut`, not answered but cut
@@ -1124,6 +1126,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
       ];
+      /** The kind each column of a part's conditions had when it was set (`filterReads`). */
+      const askedOf = new Map<string, (string | undefined)[]>();
+      type Rule = { id: string; filter: { field: string }[]; level: string; holds?: string };
+      type Ruled = { level?: string; fields: { id: string; type: string }[]; rules?: Rule[] };
+      const kindsIn = (c: Ruled, r: Rule) =>
+        r.filter.map((x) => c.fields.find((f) => f.id === x.field)?.type);
+      if (opts.bookRules) {
+        const all = opts.bookRules.map((r, i) => ({ ...r, id: `r_b${i}` }));
+        Object.assign(libros, { rules: all });
+        for (const r of all) askedOf.set(r.id, kindsIn(libros, r));
+      }
+      /** The parts of a collection, one whose column changed saying that it holds for every record or for none. */
+      const partsOf = (c: Ruled) => {
+        const rank = (l = "visible") => ["visible", "opaque", "restricted", "private"].indexOf(l);
+        return (c.rules ?? []).map((r) =>
+          !askedOf.has(r.id) || String(askedOf.get(r.id)) === String(kindsIn(c, r))
+            ? r
+            : { ...r, holds: rank(r.level) > rank(c.level) ? "all" : "none" },
+        );
+      };
       const own = (id: string) =>
         (id === "t_libro"
           ? rows.length
@@ -3516,7 +3538,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             200,
             JSON.stringify({
               types: [
-                libros,
+                { ...libros, rules: partsOf(libros) },
                 documentos,
                 ...agenda,
                 ...(opts.travel ? [viaje] : []),
@@ -3941,6 +3963,30 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             return [409, '{"error":"locked"}'];
           t.level = String(want.level);
           return [200, JSON.stringify({ id: t.id, level: t.level })];
+        }
+        const ruled = /^api\/data\/(?:types\/([^/]+)\/rules|rules\/([^/]+))$/.exec(p);
+        if (ruled) {
+          const cols = userCols() as (Ruled & { id: string })[];
+          const t = cols.find((x) =>
+            ruled[1] ? x.id === ruled[1] : x.rules?.some((r) => r.id === ruled[2]),
+          );
+          if (!t) return [404, '{"error":"not-found"}'];
+          const was = t.rules?.find((r) => r.id === ruled[2]);
+          const want = (body ?? {}) as Partial<Rule> & { unlock?: boolean };
+          const same = JSON.stringify(was?.filter) === JSON.stringify(want.filter);
+          const lowers =
+            (was?.level === "private" && (want.level !== "private" || !same)) ||
+            (t.level === "private" && method !== "DELETE" && want.level !== "private");
+          if (lowers && !want.unlock) return [409, '{"error":"locked"}'];
+          const left = (t.rules ?? []).filter((r) => r !== was);
+          const id = was?.id ?? `r_${askedOf.size}`;
+          if (method === "DELETE") t.rules = left;
+          else {
+            const now = { id, filter: want.filter ?? [], level: String(want.level) };
+            t.rules = was ? (t.rules ?? []).map((r) => (r === was ? now : r)) : [...left, now];
+            if (!same) askedOf.set(id, kindsIn(t, now));
+          }
+          return [200, JSON.stringify({ id })];
         }
         if (opts.mail && p === "api/data/types/t_01m6correo/rows" && method === "GET")
           return [

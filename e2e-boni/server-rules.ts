@@ -434,6 +434,14 @@ function changedRowUi(id: string, b: Rec, held: Held): Answer | null {
 }
 
 const LEVELS: readonly unknown[] = ["visible", "opaque", "restricted", "private"];
+/** A part of a collection with its own level for the models (`setRule`): conditions on its columns. */
+function newRule(type: Collection | undefined, b: Rec): Answer | null {
+  if (!type) return null;
+  if (!LEVELS.includes(b.level)) return bad("bad-level");
+  const f = b.filter;
+  if (!Array.isArray(f) || !f.length || filterErrors(f).length) return bad("bad-filter");
+  return f.every((r) => type.fields.some((c) => c.id === r.field)) ? null : bad("bad-filter");
+}
 /** What somebody may be let do in a collection, or in a part of it: a field or what a filter matches (`accessList.ts`). */
 function newLevel(b: Rec): Answer | null {
   if (b.part === undefined)
@@ -884,6 +892,8 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
   if (ui && method === "PUT") return changedRowUi(ui[1] as string, b, held);
   const level = at(/^types\/([^/]+)\/protection$/);
   if (level && method === "PUT") return LEVELS.includes(b.level) ? null : bad("bad-level");
+  const part = at(/^types\/([^/]+)\/rules$/);
+  if (part && method === "POST") return newRule(typeOf(part[1]), b);
   const tree = at(/^types\/([^/]+)\/tree$/);
   if (tree && method === "PUT") return typeof b.notes === "boolean" ? null : badRequest();
   const rows = at(/^types\/([^/]+)\/rows$/);

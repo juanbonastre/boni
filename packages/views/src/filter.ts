@@ -1,4 +1,4 @@
-import { type DayClock, daysAsked, instantMs, spanOf, wallClock } from "./dates.ts";
+import { type DayClock, daysAsked, instantMs, isDayRange, spanOf, wallClock } from "./dates.ts";
 import { type DatabaseFilter, FILTER_OPS, type FilterItem, isFilterGroup } from "./page.ts";
 
 /**
@@ -60,6 +60,57 @@ export function filterErrors(x: unknown, refs = false): string[] {
   );
 }
 
+/** The operators that need no value: a rule with one of them never waits for its value. */
+const NO_VALUE: ReadonlySet<string> = new Set(["empty", "not_empty", "checked", "unchecked"]);
+
+/** The operators that fit a column by its kind, as Notion offers them: the only ones the app lets anybody choose. */
+export function opsOf(kind: string): DatabaseFilter["op"][] {
+  switch (kind) {
+    case "number":
+    case "money":
+    case "duration":
+      return ["is", "gt", "lt", "empty", "not_empty"];
+    case "select":
+      return ["is", "is_not", "empty", "not_empty"];
+    case "multiselect":
+      return ["contains", "not_contains", "empty", "not_empty"];
+    case "checkbox":
+      return ["checked", "unchecked"];
+    case "date":
+    case "datetime":
+      return ["is", "before", "on_or_before", "after", "on_or_after", "empty", "not_empty"];
+    case "relation":
+      // The record it points to (one of those, for a list): a fixed one, or what a page's control holds (task 102).
+      return ["is", "is_not", "empty", "not_empty"];
+    case "file":
+    case "dates":
+      return ["empty", "not_empty"];
+    default:
+      return ["contains", "not_contains", "is", "is_not", "empty", "not_empty"];
+  }
+}
+
+const NUMERIC: ReadonlySet<string> = new Set(["number", "money", "duration"]);
+
+/**
+ * Whether a rule asks what a column of this kind can answer: one that does not was set while the column was another. The
+ * app keeps a figure as a number, so words in a column of figures, or a figure in one of words, tell it too. «Is empty»,
+ * and a value that reads well in both kinds, tell nothing.
+ */
+export function ruleFits({ op, value }: DatabaseFilter, kind: string): boolean {
+  // The app does not offer «contains» of a column that links, but it reads one: whether it links to that record.
+  const links = kind === "relation" && (op === "contains" || op === "not_contains");
+  if (!links && !opsOf(kind).includes(op)) return false;
+  if (NO_VALUE.has(op) || value === undefined || value === "") return true;
+  if (NUMERIC.has(kind)) {
+    const figure = kind === "money" ? String(value).replace(/ [A-Z]{3}$/, "") : value;
+    return Number.isFinite(Number(figure));
+  }
+  if (typeof value === "number") return false;
+  if (kind !== "date" && kind !== "datetime") return true;
+  return value === "today" || isDayRange(value) || /^\d{4}-\d{2}/.test(value);
+}
+
 const fold = (v: unknown) =>
   String(v ?? "")
     .toLowerCase()
@@ -107,9 +158,6 @@ export function matchesFilters(
   }
   return true;
 }
-
-/** The operators that need no value: a rule with one of them never waits for its value. */
-const NO_VALUE: ReadonlySet<string> = new Set(["empty", "not_empty", "checked", "unchecked"]);
 
 /**
  * The rules that filter now: a rule still waiting for its value filters nothing, as in Notion (one just added from

@@ -8,7 +8,7 @@
  * journal of the turn is the agent's, `runs` and `run_steps`). The way back to the old engine is the setting
  * `BONI_TURN_ENGINE=before` (`turnEngineOn`), read once at the server's start.
  */
-import { plannerCollections, type TurnEngine, type TurnOnNew } from "@boni/agent";
+import { keepsClosed, plannerCollections, type TurnEngine, type TurnOnNew } from "@boni/agent";
 import {
   type Box,
   type Change,
@@ -70,7 +70,7 @@ export function turnEngineFor(
         (step, request, decision) => t.decided({ step, request, decision }),
         (step) => t.walked(step),
       ),
-      collections: turnCollections(store, o.zone, t),
+      collections: turnCollections(t.planned ? keepsClosed(store) : store, o.zone, t),
       clock: {
         now: () => Date.now(),
         zone: o.zone,

@@ -221,12 +221,18 @@ describe("protection rules: a part of a collection with its own level", () => {
     expect(ro.list("t_dentro")).toEqual([]);
   });
 
-  it("whatever lowers something private needs an unlock", () => {
+  it("D-100: whatever lowers something private needs an unlock, another condition of its rule too", () => {
     const { store } = env();
     const id = store.setAiRule({ type: "t_mov", filter: salud, level: "private" }, "portatil");
     expect(() =>
       store.setAiRule({ id, type: "t_mov", filter: salud, level: "visible" }, "p"),
     ).toThrow(/unlock/);
+    // D-100: with another condition it no longer closes what it closed, at the same level too.
+    const other = [{ field: "f_cat", op: "is", value: "o_comida" }];
+    const over = { id, type: "t_mov", filter: other, level: "private" } as const;
+    expect(() => store.setAiRule(over, "p")).toThrow(/unlock/);
+    expect(store.setAiRule({ ...over, filter: salud }, "p")).toBe(id);
+    expect(store.setAiRule(over, "p", { unlock: true })).toBe(id);
     expect(() => store.removeAiRule(id, "p")).toThrow(/unlock/);
     store.removeAiRule(id, "p", { unlock: true });
     store.setAiAccess("t_mov", "private", "portatil");

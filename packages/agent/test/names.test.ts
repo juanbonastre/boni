@@ -79,6 +79,25 @@ describe("the names of a call (D-103)", () => {
     expect(await make("abierto")).toBeNull();
   });
 
+  it("D-103 · DT-21 · where one may do nothing it leaves no card, however the collection is called, and it is told so", async () => {
+    env = makeEnv([]);
+    renamed();
+    const actor = "automation:a_ejemplo";
+    env.store.access.setGrant(actor, "t_tarea", "none", "user:portatil");
+    const says = async (type: string, as = actor) => {
+      const args = {
+        type: { lit: type },
+        values: { fn: "obj", args: [{ lit: "title" }, { lit: "a" }] },
+      };
+      const plan = { version: 1, steps: [{ id: "c", op: "call", tool: "entities.create", args }] };
+      const r = await env.agent(fakePlanner([])).boniCall(plan, {}, false, false, [as]);
+      return [r.error, r.proposals.length];
+    };
+    for (const name of ["tarea", "t_tarea", "Lista de cosas", "lista de cosas", "LISTA DE COSAS "])
+      expect([name, ...(await says(name))]).toEqual([name, "tool-not-let", 0]);
+    expect(await says("Lista de cosas", "automation:a_otra")).toEqual([null, 1]);
+  });
+
   it("D-103 · a proposal keeps the collection's key and says its name, whatever the planner called it", async () => {
     env = makeEnv([{ asunto: "Pan integral", de: "alguien@example.com", cuerpo: "Compra pan" }]);
     renamed();
