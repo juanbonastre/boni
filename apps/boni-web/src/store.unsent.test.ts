@@ -278,7 +278,11 @@ describe("what one account typed on a device another one uses (task 211)", () =>
     expect(state().held).toEqual([held]);
     show({ lugar: "Sala 1" });
     await boni.editCell(LIBRO, "r_01", "lugar", "Sala 3");
-    await boni.logout();
+    // Something of this account's waits: signing out says so first (DT-50).
+    const left = boni.logout();
+    await vi.waitFor(() => expect(state().leaving?.n).toBe(1));
+    state().leaving?.answer(true);
+    await left;
     app.server.write = () => ok({ lugar: "Sala 3" });
     const sent = app.asked.length;
     await signIn("ejemplo.dos");

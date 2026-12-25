@@ -9,21 +9,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const FILE = "unsent.json";
-/**
- * What the server took with nobody left on the page to note it (docs/datos.md DT-45): the page puts it over this
- * device's copy at its next start, or a note written a moment before closing would show as it was, without network.
- */
-const MADE_FILE = "made-offline.json";
-/** More than this many are not kept: the oldest go, and the copy has them as soon as it talks to the server. */
-const MOST_MADE = 200;
 /** How long quitting waits at most for the answers of writes already sent (ms). */
 const QUIT_WAIT_MS = 1000;
 
 /** The paths whose writes the page keeps until they are answered: a page and a row. */
 const KEPT = /^api\/(pages|data\/rows)\/[^/?]+$/;
-/** The paths whose writes the page puts over its copy (`sentBy`, offline/sent.ts). */
-const WRITTEN =
-  /^api\/(pages(\/[^/?]+)?|data\/rows\/[^/?]+|data\/types\/[^/?]+\/rows|(pages|data\/rows)\/[^/?]+\/restore)$/;
 const kept = (method, apiPath) => method === "PUT" && KEPT.test(apiPath);
 /** The id a create of a page made here carries (task 109), or null. */
 const madeHere = (method, apiPath, body) =>
@@ -75,50 +65,18 @@ const carriedBy = (apiPath, body) => {
 };
 
 /**
- * `apiPath` was written (`body`) for the account `by` and the server took it (`answer`), its window gone: one more of
- * `MADE_FILE`. `text`: the note's whole text, when only what changed in it went. An answer that does not say the number
- * of its change (a server of before) is of no use there.
+ * Of what a request written without network carried (`offer`, docs/datos.md DT-48), what its answer says did not go in:
+ * the columns the row has no place for (`not`) and a text to be joined (`text`). It stays kept, for the page.
  */
-function noteSent(dir, { by, method, path: apiPath, body, answer, text }) {
-  let said = null;
+const leftOut = (text) => {
   try {
-    said = JSON.parse(answer);
+    const said = JSON.parse(text);
+    const not = Array.isArray(said?.not?.fields) ? said.not.fields.map((f) => `values.${f}`) : [];
+    return said?.text ? [...not, "body"] : not;
   } catch {
-    return;
+    return [];
   }
-  if (!WRITTEN.test(apiPath) || typeof said?.seq !== "number") return;
-  const { bodyPart: _, ...rest } = body && typeof body === "object" ? body : {};
-  const whole = text === undefined ? rest : { ...rest, body: text };
-  const one = { kind: "sent", by, method, path: apiPath, body: whole, answer: said };
-  changeMade(dir, (list) => {
-    const sent = list.filter((x) => x?.kind === "sent");
-    const old = new Set(sent.slice(0, Math.max(0, sent.length + 1 - MOST_MADE)));
-    return [...list.filter((x) => !old.has(x)), one];
-  });
-}
-
-/** `MADE_FILE` with what `fn` makes of its list, whose other kinds are not this version's to take out. */
-function changeMade(dir, fn) {
-  const file = path.join(dir, MADE_FILE);
-  let list = [];
-  try {
-    const kept = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (Array.isArray(kept)) list = kept;
-  } catch {
-    // None yet.
-  }
-  const now = fn(list);
-  if (now.length === list.length && now.every((x, i) => x === list[i])) return;
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.${MADE_FILE}.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(now));
-  fs.renameSync(tmp, file);
-}
-
-/** What `noteSent` left, off this computer: the session is over (DT-44). */
-function dropSent(dir) {
-  changeMade(dir, (list) => list.filter((x) => x?.kind !== "sent"));
-}
+};
 
 /** `w` without the fields `gone`; null when nothing of it is left. */
 const without = (w, gone) => {
@@ -191,6 +149,8 @@ const joined = (earlier, later) => {
   if (made) out.bodyMade = made;
   else delete out.bodyMade;
   if (!later.gone) delete out.gone;
+  // Which write it is to the server, sent more than once: the same while anything of it waits (`late`, DT-48).
+  if (earlier.entry) out.entry = earlier.entry;
   return out;
 };
 
@@ -267,7 +227,8 @@ function createUnsent(dir, now = Date.now, name = FILE) {
       }
       if (!kept(method, apiPath)) return null;
       inFlight++;
-      return { path: apiPath, at: now(), fields: carriedBy(apiPath, body) };
+      const ticket = { path: apiPath, at: now(), fields: carriedBy(apiPath, body) };
+      return body?.offer === true ? { ...ticket, offer: true } : ticket;
     },
     /**
      * Its answer: `reached` when the server took it (`taken`), false when it could not be reached, failed or
@@ -286,7 +247,12 @@ function createUnsent(dir, now = Date.now, name = FILE) {
         const next = left(list);
         if (JSON.stringify(next) !== JSON.stringify(list)) write(next);
       } else if (reached && ticket.fields.length) {
-        settled(ticket.path, ticket.fields, ticket.at);
+        const not = ticket.offer ? leftOut(text) : [];
+        settled(
+          ticket.path,
+          ticket.fields.filter((f) => !not.includes(f)),
+          ticket.at,
+        );
         const list = read();
         const next = left(list);
         if (JSON.stringify(next) !== JSON.stringify(list)) write(next);
@@ -460,10 +426,7 @@ function createUnsentWindows(dir, now = Date.now) {
 module.exports = {
   createUnsent,
   createUnsentWindows,
-  dropSent,
-  noteSent,
   taken,
   FILE,
-  MADE_FILE,
   QUIT_WAIT_MS,
 };

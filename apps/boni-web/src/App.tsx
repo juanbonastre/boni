@@ -8,7 +8,6 @@ import {
   MoveHorizontal,
   PanelLeft,
   Trash2,
-  WifiOff,
   Zap,
 } from "lucide-react";
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from "react";
@@ -51,6 +50,7 @@ import {
 import { TodayView } from "./components/TodayView.tsx";
 import { useTitleInView } from "./components/titleInView.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
+import { LeavingDialog, OfflineBar } from "./components/Waits.tsx";
 import { useWindowTitle } from "./components/windowTitle.ts";
 import { inAccount, signedOut } from "./core/account.ts";
 import { focusAtEnd } from "./core/caret.ts";
@@ -72,7 +72,6 @@ import {
   goBack,
   historyOpen,
   inOwnWindow,
-  isOffline,
   leaveRun,
   newPage,
   openCollection,
@@ -198,6 +197,7 @@ export function App() {
       {trashOpen && <TrashDialog />}
       <MovePage />
       <FileUseDialog />
+      <LeavingDialog />
       {toast && (
         <div className="toast" role="status" key={toast.id}>
           <span>{toast.text}</span>
@@ -490,7 +490,6 @@ function TopBar() {
   const sidebarShown = useSidebarShown();
   const below = useTitleInView();
   const ready = configured(settings) && !settings.sessionEnded;
-  const offline = useStore(isOffline) && ready;
   const onPage = view.kind === "page" && page?.id === view.id;
   const onRow = useStore((s) => s.view.kind === "row" && s.row?.id === s.view.id);
   return (
@@ -589,12 +588,7 @@ function TopBar() {
       <span className="spacer" />
       <Unsent className="status" />
       {ready && !inOwnWindow() && <InboxButton />}
-      {offline && (
-        <span className="status" title={t("top.offlineHelp")}>
-          <WifiOff size={14} strokeWidth={1.8} />
-          {t("top.offline")}
-        </span>
-      )}
+      {ready && <OfflineBar className="status" size={14} />}
       {settings.legacyToken && !settings.sessionEnded && (
         <button type="button" className="pill warn" onClick={() => openSettings()}>
           {t("account.legacy")}

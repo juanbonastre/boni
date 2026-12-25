@@ -3,16 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const {
-  createUnsent,
-  createUnsentWindows,
-  dropSent,
-  noteSent,
-  taken,
-  FILE,
-  MADE_FILE,
-  QUIT_WAIT_MS,
-} = require("./unsent.cjs");
+const { createUnsent, createUnsentWindows, taken, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "boni-unsent-"));
 const listIn = (dir) => {
@@ -461,47 +452,24 @@ test("what waits with no window to send it: this account's, of the shared list a
   assert.match(w.waiting("segunda"), /De otra/);
 });
 
-test("DT-45 · a write answered with its window gone waits for the page to put it over its copy, its text whole", () => {
+test("DT-48 · of what was written without network, what the answer says did not go in stays kept", () => {
   const dir = folder();
-  const made = () => JSON.parse(fs.readFileSync(path.join(dir, MADE_FILE), "utf8"));
-  const list = createUnsent(dir, () => 50);
-  list.keep(JSON.stringify([row("r1", 40, { lugar: "Sala" }, "Uno y dos.")]));
-  assert.equal(list.textOf("api/data/rows/r1"), "Uno y dos.");
-  const put = {
-    by: "ejemplo",
-    method: "PUT",
-    path: "api/data/rows/r1",
-    body: { values: { lugar: "Sala" }, bodyPart: { from: 3, to: 3, text: " y dos" } },
-    text: list.textOf("api/data/rows/r1"),
-  };
-  // A server of before does not say the number of the change; another answer is no answer of a write.
-  noteSent(dir, { ...put, answer: '{"ok":true}' });
-  noteSent(dir, { ...put, answer: "<html>" });
-  noteSent(dir, { ...put, path: "api/data/types", method: "POST", answer: '{"seq":8}' });
-  assert.equal(fs.existsSync(path.join(dir, MADE_FILE)), false);
-  noteSent(dir, { ...put, answer: '{"ok":true,"seq":7}' });
-  assert.deepEqual(made(), [
-    {
-      kind: "sent",
-      by: "ejemplo",
-      method: "PUT",
-      path: "api/data/rows/r1",
-      body: { values: { lugar: "Sala" }, body: "Uno y dos." },
-      answer: { ok: true, seq: 7 },
-    },
-  ]);
-  for (let i = 0; i < 250; i++)
-    noteSent(dir, { ...put, method: "DELETE", body: undefined, answer: `{"seq":${8 + i}}` });
-  assert.equal(made().length, 200);
-  assert.equal(made().at(-1).answer.seq, 257);
-  // Back from the trash too; and what another version keeps in that file is not this one's to take out.
-  fs.writeFileSync(path.join(dir, MADE_FILE), '[{"kind":"new-row","id":"n1"}]');
-  const back = { ...put, method: "POST", path: "api/data/rows/r1/restore", body: {} };
-  noteSent(dir, { ...back, text: undefined, answer: '{"seq":300}' });
-  assert.deepEqual(
-    made().map((x) => x.kind),
-    ["new-row", "sent"],
-  );
-  dropSent(dir);
-  assert.deepEqual(made(), [{ kind: "new-row", id: "n1" }]);
+  let at = 40;
+  const list = createUnsent(dir, () => at);
+  const late = { ...row("r1", 40, { a: "1", b: "2", c: "3" }, "Texto"), late: true, entry: "w1" };
+  list.keep(JSON.stringify([late]));
+  at = 50;
+  const body = { offer: true, entry: "w1", values: { a: "1", b: "2", c: "3" }, body: "Texto" };
+  const answer = { row: {}, own: [9], clashed: ["a"], not: { fields: ["b"], name: "Evento" } };
+  const t = list.sending("PUT", "api/data/rows/r1", body);
+  list.answered(t, true, JSON.stringify({ ...answer, text: { now: "Otro" }, seq: 9 }));
+  assert.deepEqual(listIn(dir), [{ ...late, values: { b: "2" } }]);
+  // Written again meanwhile, it is the same write to the server.
+  list.keep(JSON.stringify([{ ...row("r1", 60, { d: "4" }), late: true, entry: "w2" }]));
+  assert.equal(listIn(dir)[0].entry, "w1");
+  // Another request's answer says it all went.
+  at = 70;
+  const all = { ...body, values: { b: "2", d: "4" } };
+  list.answered(list.sending("PUT", "api/data/rows/r1", all), true, '{"row":{},"own":[],"seq":10}');
+  assert.equal(fs.existsSync(path.join(dir, FILE)), false);
 });

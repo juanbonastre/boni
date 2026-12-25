@@ -202,13 +202,12 @@ pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacer
   conectados (`recent_changes` con `since`). El índice de búsqueda no la necesita: se escribe en la misma transacción
   que el registro. Los disparadores («Cuando cambia una colección», AU-113) la leen desde la F18
   (`packages/store/src/changes.ts`), y la copia del dispositivo (DT-34), cuando se construya, en D7.
-- **DT-34** (D7, en parte) · Un dispositivo guarda una copia de las colecciones que se elijan, pide «los cambios
+- **DT-34** (D7, hecho) · Un dispositivo guarda una copia de las colecciones que se elijan, pide «los cambios
   desde N» y manda sus escrituras pendientes con el número que vio; lo que contesta el servidor manda, y lo pendiente
   se rehace encima. La cola de capturas de hoy es su primera forma. Observaciones y ficheros no van por ahí: se piden
-  por tramo de tiempo y por huella. Su diseño, en §11. Hecho: la copia y los cambios desde N; lo creado y lo borrado sin
-  red, en la parte 2.
-- **DT-35** (D7, en parte) · Cuando un actor pierde un permiso, el servidor le dice a su copia que olvide ese
-  ámbito, y la lista «desde N» deja de dárselo. Hecho para lo que se lee (DT-44); lo pendiente de enviar, en la parte 2.
+  por tramo de tiempo y por huella. Su diseño, en §11.
+- **DT-35** (D7, hecho) · Cuando un actor pierde un permiso, el servidor le dice a su copia que olvide ese
+  ámbito, y la lista «desde N» deja de dárselo (DT-44); lo pendiente de enviar se queda con su motivo (DT-49).
 
 ### 4.5 Actores y permisos
 
@@ -1043,7 +1042,8 @@ La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo q
 
 ## 11. D7: la copia en el dispositivo (diseño del 2026-12-24, tarea 282)
 
-La parte 1 (leer y buscar, §11.9) está construida (tarea 284, D-104); las otras dos, no. Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
+Están construidas la parte 1 (leer y buscar, §11.9; tarea 284, D-104) y la 2 (crear, borrar y juntar; tarea 305,
+D-106); la 3, no. Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
 y no en §6 porque se escribió mientras se construían otras fases. Desarrolla DT-34 y DT-35 (§4.4).
 
 ### 11.1 Lo que hay hoy (T-05)
@@ -1082,12 +1082,12 @@ Al volver la red no hay que hacer nada. Lo pendiente se envía y un aviso lo res
 | Mientras estaba sin red cambió en el móvil… | …y entretanto | Al volver |
 |---|---|---|
 | La fecha de una tarea | En el ordenador le cambió el título | Quedan los dos |
-| El título de una tarea | En el ordenador le cambió el título, antes o después | Queda el del ordenador. En la Bandeja, «Dos valores a la vez» con el del móvil: «Poner lo suyo» o «Dejar lo mío» |
+| El título de una tarea | En el ordenador le cambió el título, antes o después | Queda el del ordenador. En la Bandeja, «Dos valores a la vez» con el del móvil: «Poner el otro» o «Dejar el que hay» |
 | El título de una tarea | Una automatización se lo cambió | Queda el del móvil, y el de la automatización va a la Bandeja (DT-16) |
 | El texto de una nota | En el ordenador escribió en otro párrafo | Quedan los dos párrafos |
 | El mismo párrafo de una nota | En el ordenador también | Quedan los dos, uno tras otro (D-76) |
 | Borró una fila | Nadie la tocó | Va a la papelera |
-| Borró una fila | En el ordenador escribió en ella | No se borra. En la Bandeja: «La borraste sin conexión y después cambió», con «Borrar» o «Dejar» |
+| Borró una fila | En el ordenador escribió en ella | No se borra. En la Bandeja: «La borraste sin conexión en portátil y después cambió», con «Borrar» o «Dejar» |
 | Cambió una fila | En el ordenador la borró | «Fila borrada», con «Restaurar», como ahora |
 | Cambió una columna | En el ordenador borró la columna | «Columna borrada», con «Restaurar», como ahora |
 | Cambió una fila | Borró la colección entera | «No enviado: la colección está en la papelera», con «Restaurar» y «Copiar lo escrito» |
@@ -1225,7 +1225,7 @@ motor](https://github.com/wzhudev/reverse-linear-sync-engine)).
 | Pierde el permiso de leerla (con D6) | Sale de la copia. Lo pendiente se envía antes y el servidor lo rechaza: queda en «por enviar» con su motivo y «Copiar» |
 | Le queda «propone» (con D6) | Lo pendiente entra en la Bandeja |
 | La sesión se cerró desde otro sitio, o el equipo pasó a compartido | Se borra la copia entera. Lo pendiente se queda, sin verse, hasta que entre la misma cuenta |
-| Cierra la sesión en ese equipo | Se borra la copia. Si queda algo por enviar, antes lo dice: «Quedan 3 cambios por enviar», con «Cerrar sesión» y «Cancelar» (la pregunta, en la parte 2). Cerrándola se quedan en el equipo, sin verse, hasta que entre la misma cuenta |
+| Cierra la sesión en ese equipo | Se borra la copia. Si queda algo por enviar, antes lo dice: «Quedan 3 cambios por enviar», con «Cerrar sesión» y «Cancelar». Cerrándola se quedan en el equipo, sin verse, hasta que entre la misma cuenta |
 
 Hasta que el equipo vuelve a hablar con el servidor sigue enseñando lo que tenía. No hay manera de evitarlo sin red, y
 con un móvil perdido lo que protege es su bloqueo.
@@ -1269,17 +1269,17 @@ juntar dos escrituras se queda si lo tiene cualquiera. El servidor de antes de D
 cada cosa solo si `can` la nombró en la última respuesta de `/copy`, que se guarda. Sin `id` o `seen`, una fila nueva o
 borrada **espera** (nunca se envía sin ellos: perdería el texto, se crearía dos veces o borraría a ciegas).
 
-- **DT-47** (D7, pendiente) · Una fila creada sin red nace con su id, en el equipo (como una página, D-70), y se crea
+- **DT-47** (D7, hecho) · Una fila creada sin red nace con su id, en el equipo (como una página, D-70), y se crea
   una sola vez. Lo que decide es si ese id tuvo ya su alta en el registro de cambios, no si la fila está: si está,
   aunque la hayan movido a otra colección, se contesta esa; si está en la papelera, «Fila borrada»; si se borró para
   siempre, no vuelve (D-73) y queda en «por enviar» para copiarla. Un id que es de otra cosa, o de algo que este
   dispositivo no puede leer, contesta «cogido» y nada más: la app le da otro. Borrarla antes de enviarla quita la
   entrada; si se envió alguna vez, aunque nadie contestara, pasa a ser un `drop-row`.
-- **DT-48** (D7, pendiente) · Lo escrito sin red nunca pisa en silencio algo que otro escribió después de lo que este
+- **DT-48** (D7, hecho) · Lo escrito sin red nunca pisa en silencio algo que otro escribió después de lo que este
   equipo había leído, ni se pierde. Entra campo a campo lo que no choca. Lo que choca con otra persona, u otro
   dispositivo suyo, deja lo que hay en el servidor y va a la Bandeja; con quien no es persona, vale DT-16. Ningún reloj
   decide.
-- **DT-49** (D7, pendiente) · Un cambio que el servidor rechaza no desaparece: sigue en «por enviar» con su motivo hasta
+- **DT-49** (D7, hecho) · Un cambio que el servidor rechaza no desaparece: sigue en «por enviar» con su motivo hasta
   que él lo copie, lo corrija o lo descarte. También si la fila ya no existe (404): se dice, y lo escrito se puede
   copiar. Solo un `drop-row` de algo ya borrado se da por hecho.
 
@@ -1314,6 +1314,41 @@ cambio. Con todo enviado se pide la copia.
 **Deshacer sin red**: Ctrl+Z y «Deshacer» quitan o cambian lo pendiente. Lo que ya había llegado se deshace como otro
 cambio.
 
+**Como se construyó** (parte 2, tarea 305), donde el diseño no lo decía o cambió:
+
+- **El fichero lo cambia la app, no la página.** La página pide un cambio (`madeWith` en `made.cjs`, `MadeLogic.kt` en
+  Android) y recibe la lista como queda: dos ventanas, o una respuesta sin ventana, no se pisan. Si no se pudo
+  escribir en el disco, no se ha hecho nada y se dice.
+- **Quién cambió la fila se sabe por números, no por nombres**: dos apps del mismo ordenador se llaman igual. Cada
+  respuesta a una escritura dice sus cambios (`own`), y un `drop-row` lleva los suyos: solo los demás hacen preguntar.
+- **`seen` es hasta donde la copia tiene todo.** Una fila cambiada en otro equipo en los dos segundos antes de perder la
+  red puede estar en la pantalla y no en la copia: al borrarla se pregunta, aunque se hubiera visto. Se queda del lado
+  que no borra a ciegas.
+- **Cada escritura lleva su `entry`**, la misma mientras espera algo de ella: enviada dos veces no hace dos tarjetas, ni
+  vuelve a preguntar lo que él ya decidió.
+- **Lo que no cabe** vuelve en `not`: los campos, con su nombre y su tipo (así una columna borrada se puede restaurar
+  aunque la app ya no la tenga), y en qué colección está ahora la fila. El texto que choca vuelve en `text`.
+- **Android pregunta antes de enviar** (`GET /api/data/copy?can=1`) qué sabe hacer ese servidor: con la app cerrada, la
+  última respuesta guardada puede ser de antes de volver atrás.
+- **La tarjeta de lo borrado** es una acción propia, `records.drop_anyway`, y no el `entities.delete` de los modelos:
+  aquella solo la hace esta pregunta, y sirve también en una colección cerrada a la IA.
+- **Un «crear» repetido** aplica él mismo lo que cambió desde el primero, sin pasar por una entrada `row`. La entrada
+  recuerda cada versión que envió sin respuesta (`sent`, ocho como mucho) y las manda con la siguiente: el servidor puede
+  tener cualquiera, y ninguna es de otro. Sin eso chocaba consigo misma, o volver al primer valor no se guardaba.
+- **`offer` se envía sin mirar `can`**: un servidor anterior no lo lee y contesta como hoy (409 si chocó). `seq` no está
+  en `can`: lo dice cada respuesta desde la parte 1.
+- **Una fila hecha aquí, enviada, cambiada y borrada** se envía con su último cambio y después va a la papelera: lo
+  escrito queda en ella. Si la fila se queda (otro la cambió) y su texto no entró, se junta como el de cualquiera.
+- **Lo que escribió en una fila que después borró él mismo** y que otro equipo ya había borrado no se dice: la fila está en
+  la papelera como la dejó el otro.
+- **Un fichero que esta vez no se pudo leer** se deja como está y no se empieza de cero.
+- **Una fila nueva rechazada** se dice en la lista de lo pendiente, y no en el aviso de arriba, con «Restaurar» si lo que
+  estorba está en la papelera. Un id cogido (409) recibe otro.
+- **Lo que dos cambios suyos del mismo equipo se pisan** antes de enviarse no se guarda: queda el último, como al escribir
+  con red.
+- Siguen necesitando la red duplicar una fila y todo lo de §11.10. En una colección de Boni («Mis datos») y en un
+  navegador no se crea ni se borra sin red.
+
 ### 11.7 Trampas para quien lo construya
 
 - **Una fila sin crear no puede tener una entrada `row` en `unsent.json`.** Una app anterior la enviaría, y con el 404
@@ -1337,8 +1372,8 @@ cambio.
 
 ### 11.8 Volver a una versión anterior
 
-- **DT-50** (D7, en parte) · Se puede volver atrás en la app o en el servidor sin perder nada escrito y sin tocar el
-  almacén: D7 no cambia ninguna tabla. Hecho para la copia; lo que espera de la parte 2, con ella.
+- **DT-50** (D7, hecho) · Se puede volver atrás en la app o en el servidor sin perder nada escrito y sin tocar el
+  almacén: D7 no cambia ninguna tabla.
 
 | Vuelve atrás | Qué pasa |
 |---|---|
@@ -1367,12 +1402,12 @@ palabra de un texto.
 - Medido con la app de verdad y 6.000 notas inventadas de 2,5 KB en un contenedor: 4 s la primera copia, 0,3 s abrir una
   colección sin red, 0,3 s la primera búsqueda y 0,07 s las siguientes, y ninguna tarea larga al llegar un cambio.
 
-**Parte 2 · Crear, borrar y juntar** (DT-47 a DT-49, y el resto de DT-34, DT-35 y DT-50). *Hecho cuando*: sin red cambia
+**Parte 2 · Crear, borrar y juntar**, construida (DT-47 a DT-49, y el resto de DT-34, DT-35 y DT-50). *Hecho cuando*: sin red cambia
 una fecha, crea una fila y borra otra; en otro equipo cambia el título de la primera; al volver la red está todo, y un
 choque está en la Bandeja con los dos valores.
 
 - Servidor: `id` y texto al crear, `offer`, `seen` y `seq`, que `can` empieza a nombrar; los cambios de `offerClashes`;
-  la respuesta de una colección borrada; la tarjeta de lo borrado (la propuesta `entities.delete` de D4). App:
+  la respuesta de una colección borrada; la tarjeta de lo borrado. App:
   `made-offline.json`, la lista de lo pendiente, el aviso. `unsent.cjs` y `UnsentLogic.kt`: Android envía también con la
   app cerrada, como hoy.
 - Pruebas: una por cada fila de las tablas de §11.2 y §11.4, con dos dispositivos de verdad contra el servidor. **Vidas
@@ -1381,7 +1416,10 @@ choque está en la Bandeja con los dos valores.
   restaurar el servidor. Al final, con todo enviado: cada copia es igual a lo que el servidor da a ese dispositivo, y
   cada valor escrito está en su registro, en su historial, en la Bandeja o en «por enviar». Con palabras repetidas en
   parte de ellas: las distintas no ven lo que se duplica. Y los dos ficheros, pasados por la app de la versión anterior
-  y otra vez por la nueva.
+  y otra vez por la nueva. Están en `apps/boni-web/src/offline/devices.test.ts` (un caso por fila), `lives.test.ts` (las
+  vidas; `BONI_LIVES` hace más; sin bajar niveles, que a una persona hoy no se le pueden bajar, ni restaurar el
+  servidor, que tiene su prueba aparte) y `apps/server/src/offlineWrites.test.ts`; con la app de verdad, en
+  `e2e-boni-desktop/offline-copy.spec.ts`.
 - Otro hilo intenta romperla antes de entrar en main, como con D2, D3 y D4.
 
 **Parte 3 · Al día sin abrirla, y abrir al momento** (DT-51, DT-52). *Hecho cuando*: con el móvil toda la noche sin

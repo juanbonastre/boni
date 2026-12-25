@@ -3,6 +3,10 @@
  * A device's copy against the server that makes it (docs/datos.md §11): after any life of the data, with answers lost on
  * the way, what is read and found on the device is what the server says, or it is said that it is not here.
  */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { textMark } from "@boni/views";
 import { describe, expect, it, vi } from "vitest";
 import { OfflineCopy } from "./device.ts";
@@ -26,6 +30,7 @@ import { memoryTables, TABLES, type Tables } from "./tables.ts";
 // biome-ignore lint/suspicious/noExplicitAny: see above
 const load = (path: string): Promise<any> =>
   import(/* @vite-ignore */ new URL(`../../../../${path}`, import.meta.url).pathname);
+const { changeMade, MADE_FILE } = createRequire(import.meta.url)("../../../boni-desktop/made.cjs");
 const { openUserStore, BODY } = await load("packages/store/src/index.ts");
 const { ensureSystemTypes } = await load("packages/agent/src/index.ts");
 const { label } = await load("packages/entities/src/index.ts");
@@ -204,12 +209,21 @@ async function same(d: Device, s: Store, words: string[]) {
 
 const WORDS = ["Reunión", "dentista", "pingüino", "año", "café", "ÁRBOL", "mano", "maño"];
 
+/** The list the desktop's process keeps (apps/boni-desktop/made.cjs), in these files. */
+function madeList(files: Map<string, string>) {
+  const dir = mkdtempSync(join(tmpdir(), "boni-made-"));
+  const file = join(dir, MADE_FILE);
+  return (ops: readonly unknown[]): unknown[] => {
+    rmSync(file, { force: true });
+    const kept = files.get(MADE_FILE);
+    if (kept !== undefined) writeFileSync(file, kept);
+    const list = changeMade(dir, ops) as unknown[];
+    if (existsSync(file)) files.set(MADE_FILE, readFileSync(file, "utf8"));
+    return list;
+  };
+}
+
 describe("the copy of a device", () => {
-  it.todo("DT-34 · DT-47 · a row made without network has its id from the start and is made once");
-  it.todo(
-    "DT-35 · DT-48 · what clashes with somebody else is not written over: it goes to the Bandeja",
-  );
-  it.todo("DT-49 · a change the server refuses stays in what waits, with its reason");
   it.todo("DT-51 · on Android the copy is brought up to date with the app closed");
   it.todo("DT-52 · with network, what is kept shows while the server's comes, and nothing jumps");
 
@@ -734,6 +748,8 @@ describe("the copy of a device", () => {
         wiped.push(left.flat().length);
       },
       waiting: () => [],
+      change: madeList(files),
+      own: () => undefined,
       seen: () => true,
       upToDate: () => undefined,
     });
@@ -870,6 +886,8 @@ describe("the copy of a device", () => {
       read: async (n) => files.get(n) ?? null,
       write: async (n, text) => void files.set(n, text),
       waiting: () => [],
+      change: madeList(files),
+      own: () => undefined,
       seen: () => true,
       upToDate: () => undefined,
     });

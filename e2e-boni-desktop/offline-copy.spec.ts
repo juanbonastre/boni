@@ -10,6 +10,7 @@ import {
   type Page,
   test,
 } from "@playwright/test";
+import { deleteCollection } from "../apps/server/src/data.ts";
 import { seed } from "../apps/server/src/seed.test-util.ts";
 import { label } from "../packages/entities/src/index.ts";
 import { BODY, openUserStore } from "../packages/store/src/index.ts";
@@ -94,6 +95,8 @@ const copyOf = (w: Page): Promise<Record<string, number>> =>
         // Its files taken away: opening it here would make another with no tables, in the way of the app's own.
         r.onupgradeneeded = () => r.transaction?.abort();
         r.onerror = () => (r.error?.name === "AbortError" ? ok(none) : no(r.error));
+        // Asked while the app takes its files away it is never answered: nothing is known, and it is asked again.
+        setTimeout(() => ok({}), 2_000);
         r.onsuccess = () => {
           const db = r.result;
           const names = [...db.objectStoreNames];
@@ -195,7 +198,12 @@ const collection = (w: Page, name: string) =>
 const table = (w: Page) => w.getByRole("table");
 const kept = (w: Page) => w.getByRole("status").filter({ hasText: "Guardado en este equipo hoy," });
 const signedIn = (w: Page) =>
-  expect(w.locator(".sidebar").getByRole("button", { name: "Nueva página" }).first()).toBeVisible();
+  expect(
+    w
+      .locator(".sidebar")
+      .getByRole("button", { name: /^(Nueva página|New page)$/ })
+      .first(),
+  ).toBeVisible();
 async function signIn(w: Page) {
   const form = w.locator(".server-form");
   await expect(form).toBeVisible();
@@ -206,6 +214,12 @@ async function signIn(w: Page) {
   await form.locator('input[type="password"]').press("Enter");
   await w.keyboard.press("Escape");
   await signedIn(w);
+}
+/** The app in that language, with «Ajustes» left open. */
+async function language(w: Page, name: "English" | "Español") {
+  await w.keyboard.press("Control+,");
+  await w.getByRole("tab", { name: /Apariencia|Appearance/ }).click();
+  await w.getByRole("button", { name, exact: true }).click();
 }
 async function openData(w: Page) {
   await w.keyboard.press("Control+,");
@@ -233,6 +247,31 @@ const add = (title: string, type: string) =>
         body: JSON.stringify({ values: { [t?.titleField ?? ""]: title } }),
       });
     });
+
+interface Listed {
+  type: { id: string; key: string; titleField: string; fields: { id: string; name: string }[] };
+  rows: { id: string; values: Record<string, unknown> }[];
+}
+/** «Apuntes» as another device reads it. */
+const apuntes = async (): Promise<Listed> => {
+  const get = async (path: string) =>
+    (await fetch(`${SERVER}/api/data/${path}`, { headers })).json();
+  const { types } = (await get("types")) as { types: Listed["type"][] };
+  const type = types.find((t) => t.key === "apunte") as Listed["type"];
+  return { type, rows: ((await get(`types/${type.id}/rows`)) as Pick<Listed, "rows">).rows };
+};
+/** What another device wrote while this computer had no network, the server being off for both. */
+const meanwhile = async (rows: Record<string, Record<string, string>>) => {
+  const store = openUserStore(join(dir, "users", "1.db"));
+  const said = label("user", "personal", [{ kind: "user-edit", id: "movil-ejemplo" }]);
+  for (const [id, values] of Object.entries(rows))
+    store.update(
+      id,
+      Object.fromEntries(Object.entries(values).map(([f, value]) => [f, { value, label: said }])),
+      { actor: "user", device: "movil-ejemplo" },
+    );
+  store.close();
+};
 
 test.setTimeout(90_000);
 test.beforeAll(async () => {
@@ -365,6 +404,221 @@ test("DT-45 · what is typed with the server off shows in the table and in «Bus
   // The server says it again: nothing on the screen is the copy's.
   await expect(kept(w)).toHaveCount(0);
   await expect(text).toContainText("Y un paraguas.");
+});
+
+test("DT-47 · DT-48 · DT-49 · with the server off he changes, makes and deletes; back, it is all there and what clashed is in the Bandeja", async () => {
+  let w = await main();
+  await expect.poll(() => wholeIn(w), { timeout: 30_000 }).toBeGreaterThan(2);
+  const before = (await copyOf(w)).rows ?? 0;
+  await add("Se borra aquí", "apunte");
+  await add("Se borra y cambia", "apunte");
+  await collection(w, "Apuntes").click();
+  const row = (title: string) => table(w).locator("tr", { hasText: title });
+  await expect(row("Se borra y cambia")).toBeVisible({ timeout: 20_000 });
+  // The copy has them too, two seconds later: of a row it did not reach, the server asks before deleting it.
+  await expect.poll(async () => (await copyOf(w)).rows, { timeout: 20_000 }).toBe(before + 2);
+  const { rows, type } = await apuntes();
+  const id = (title: string) => rows.find((r) => r.values[type.titleField] === title)?.id as string;
+  const [visita, cambia] = [id("Visita de ejemplo"), id("Se borra y cambia")];
+  const lugar = type.fields.find((f) => f.name === "lugar")?.id as string;
+  await serverDown();
+  await expect(w.locator(".topbar")).toContainText("Sin conexión", { timeout: 20_000 });
+
+  const place = row("Visita de ejemplo").getByRole("button", { name: /^lugar: / });
+  await place.click();
+  await w.keyboard.press("Control+a");
+  await w.keyboard.type("Desde aquí");
+  await w.keyboard.press("Enter");
+  for (const title of ["Se borra aquí", "Se borra y cambia"]) {
+    await row(title).click({ button: "right" });
+    await w.getByRole("menuitem", { name: "Borrar" }).click();
+    await expect(row(title)).toHaveCount(0);
+  }
+  await w.locator(".db-head").getByRole("button", { name: "Nuevo" }).click();
+  await w.keyboard.type("Hecha sin red");
+  await w.keyboard.press("Enter");
+  await expect(row("Hecha sin red")).toBeVisible();
+  const bar = w.locator(".topbar").getByRole("button", { name: /por enviar/ });
+  await expect(bar).toHaveText(/Sin conexión · ?4 cambios por enviar/);
+  await bar.click();
+  const list = w.getByRole("dialog").getByRole("list");
+  await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(list).toContainText("Nueva en Apuntes");
+  await w.screenshot({ path: join(SHOTS, "offline-waits.png"), animations: "disabled" });
+  await w.keyboard.press("Escape");
+
+  // On a phone's size, a sheet, its buttons a thumb's.
+  await w.setViewportSize({ width: 390, height: 844 });
+  const phone = w.locator(".m-top").getByRole("button", { name: /por enviar/ });
+  await phone.click();
+  await expect(w.getByRole("dialog").getByRole("listitem")).toHaveCount(4);
+  const button = w.getByRole("button", { name: /^No borrar «Se borra aquí»/ });
+  expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  expect(await w.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await w.screenshot({ path: join(SHOTS, "offline-waits-phone.png"), animations: "disabled" });
+  await w.keyboard.press("Escape");
+  await w.setViewportSize({ width: 1280, height: 860 });
+  await signedIn(w);
+
+  // The app closed and open again, with nobody to ask: it is all as he left it.
+  await quit();
+  w = await launch();
+  await signedIn(w);
+  await collection(w, "Apuntes").click();
+  await expect(row("Hecha sin red")).toBeVisible();
+  await expect(row("Se borra aquí")).toHaveCount(0);
+  await expect(row("Visita de ejemplo")).toContainText("Desde aquí");
+
+  // Meanwhile another device writes the same cell, and in one of those deleted here.
+  await meanwhile({ [visita]: { [lugar]: "Desde el móvil" }, [cambia]: { [lugar]: "Otra vez" } });
+  await serverUp();
+  await expect(w.locator(".toast")).toContainText("Enviados 4 cambios · 2 en la Bandeja", {
+    timeout: 30_000,
+  });
+  await expect(row("Visita de ejemplo")).toContainText("Desde el móvil");
+  await expect(row("Se borra y cambia")).toBeVisible();
+  const now = (await apuntes()).rows.map((r) => r.values[type.titleField]);
+  expect(now.filter((x) => x === "Hecha sin red")).toHaveLength(1);
+  expect(now).not.toContain("Se borra aquí");
+  await w.locator(".toast").getByRole("button", { name: "Ver" }).click();
+  const clash = w.locator(".clash-proposal", { hasText: "Visita de ejemplo" });
+  await expect(clash).toContainText("Se escribió sin conexión en portatil-ejemplo");
+  const gone = w.locator(".clash-proposal", { hasText: "Se borra y cambia" });
+  await expect(gone).toContainText("La borraste sin conexión en portatil-ejemplo y después cambió");
+  await w.screenshot({ path: join(SHOTS, "offline-clashes.png"), animations: "disabled" });
+  // In English and on a phone's size they fit, with the same said.
+  await language(w, "English");
+  await w.keyboard.press("Escape");
+  await w.setViewportSize({ width: 390, height: 844 });
+  await expect(clash).toContainText("It was written offline on portatil-ejemplo");
+  await expect(gone).toContainText("You deleted it offline on portatil-ejemplo");
+  // Once it is laid out for that size.
+  await expect
+    .poll(() => w.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390);
+  await w.screenshot({ path: join(SHOTS, "offline-clashes-en.png"), animations: "disabled" });
+  await w.setViewportSize({ width: 1280, height: 860 });
+  await signedIn(w);
+  await language(w, "Español");
+  await w.keyboard.press("Escape");
+  await clash.getByRole("button", { name: "Poner el otro" }).click();
+  await expect(clash).toHaveCount(0);
+  // Deleted after all, and «Deshacer» brings it back.
+  const has = async () => (await apuntes()).rows.some((r) => r.id === cambia);
+  await gone.getByRole("button", { name: "Borrar" }).click();
+  await expect(gone).toHaveCount(0);
+  await expect.poll(has).toBe(false);
+  await w.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect.poll(has).toBe(true);
+  await expect
+    .poll(async () =>
+      (await apuntes()).rows.map((r) => [r.values[type.titleField], r.values[lugar]]),
+    )
+    .toContainEqual(["Visita de ejemplo", "Desde aquí"]);
+});
+
+test("DT-47 · DT-49 · DT-50 · what waits, by the keyboard and in English: undone, asked about on signing out, and kept with its reason when it is refused", async () => {
+  const w = await main();
+  await expect.poll(() => wholeIn(w), { timeout: 30_000 }).toBeGreaterThan(2);
+  const whole = await wholeIn(w);
+  const start = (await copyOf(w)).rows;
+  const made = await fetch(`${SERVER}/api/data/types`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ name: "Prestados" }),
+  });
+  const { id: type } = (await made.json()) as { id: string };
+  // One made elsewhere is learnt as the window opens.
+  await w.reload();
+  await expect(collection(w, "Prestados")).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => wholeIn(w), { timeout: 20_000 }).toBe(whole + 1);
+  await collection(w, "Apuntes").click();
+  const visit = table(w).locator("tr", { hasText: "Visita de ejemplo" });
+  await expect(visit).toBeVisible();
+  await serverDown();
+  await expect(w.locator(".topbar")).toContainText("Sin conexión", { timeout: 20_000 });
+  const bar = w.locator(".topbar").getByRole("button", { name: /por enviar/ });
+
+  // Deleted and undone, nothing waits.
+  await visit.click({ button: "right" });
+  await w.getByRole("menuitem", { name: "Borrar" }).click();
+  await expect(visit).toHaveCount(0);
+  await expect(bar).toContainText("1 cambio por enviar");
+  await w.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(visit).toBeVisible();
+  await expect(bar).toHaveCount(0);
+
+  await collection(w, "Prestados").click();
+  await w.locator(".db-head").getByRole("button", { name: "Nuevo" }).click();
+  await w.keyboard.type("Escalera de ejemplo");
+  await w.keyboard.press("Enter");
+  await expect(bar).toContainText("1 cambio por enviar");
+  // By the keyboard: Enter opens the list, Tab goes through it, Esc closes it and the bar has the focus again.
+  await bar.focus();
+  await w.keyboard.press("Enter");
+  const list = w.getByRole("dialog").getByRole("listitem");
+  await expect(list).toHaveCount(1);
+  const discard = w.getByRole("button", { name: "Descartar lo de «Escalera de ejemplo»" });
+  for (let i = 0; i < 4 && !(await discard.evaluate((x) => x === document.activeElement)); i++)
+    await w.keyboard.press("Tab");
+  await expect(discard).toBeFocused();
+  await w.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(bar).toBeFocused();
+
+  // Signing out asks, in English too; Esc leaves it as it was.
+  await language(w, "English");
+  await w.getByRole("tab", { name: "Account" }).click();
+  await w.getByRole("button", { name: "Log out" }).click();
+  const asks = w.getByRole("dialog", { name: "1 change still to send" });
+  await expect(asks).toContainText("What waits stays on this device");
+  await w.setViewportSize({ width: 390, height: 844 });
+  await expect(asks.getByRole("button", { name: "Log out" })).toBeInViewport();
+  expect(await w.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await w.setViewportSize({ width: 1280, height: 860 });
+  await w.screenshot({ path: join(SHOTS, "offline-leaving-en.png"), animations: "disabled" });
+  await w.keyboard.press("Escape");
+  await expect(asks).toHaveCount(0);
+  await w.keyboard.press("Escape");
+  await expect(w.locator(".topbar")).toContainText(/Offline ·\s?1 change to send/);
+
+  // Meanwhile its collection was deleted: the row waits with why, and «Restore» brings both.
+  const store = openUserStore(join(dir, "users", "1.db"));
+  deleteCollection(store, type, "movil-ejemplo");
+  store.close();
+  await serverUp();
+  const stuck = w.locator(".topbar").getByRole("button", { name: "1 change to send" });
+  await expect(stuck).toBeVisible({ timeout: 30_000 });
+  await expect(w.locator(".topbar")).not.toContainText("Offline");
+  await stuck.click();
+  await expect(list).toContainText("Not sent: the collection is in the trash");
+  await w.setViewportSize({ width: 390, height: 844 });
+  await w.locator(".m-top").getByRole("button", { name: "1 change to send" }).click();
+  await expect(list).toContainText("Escalera de ejemplo");
+  expect(await w.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await w.screenshot({ path: join(SHOTS, "offline-refused-en.png"), animations: "disabled" });
+  await list.getByRole("button", { name: "Restore" }).click();
+  const rows = async () =>
+    (
+      (await (await fetch(`${SERVER}/api/data/types/${type}/rows`, { headers })).json()) as {
+        rows?: { id: string }[];
+      }
+    ).rows ?? [];
+  await expect.poll(async () => (await rows()).length).toBe(1);
+  const ladder = (await rows())[0]?.id;
+  await w.setViewportSize({ width: 1280, height: 860 });
+  await signedIn(w);
+  await expect(w.locator(".topbar")).not.toContainText("to send");
+  await language(w, "Español");
+  await w.keyboard.press("Escape");
+  // Nothing of it is left for the tests that follow, in the copy either.
+  const away = async (path: string) =>
+    expect((await fetch(`${SERVER}/api/data/${path}`, { method: "DELETE", headers })).status).toBe(
+      200,
+    );
+  await away(`rows/${ladder}`);
+  await away(`types/${type}`);
+  await expect.poll(async () => (await copyOf(w)).rows, { timeout: 20_000 }).toBe(start);
 });
 
 test("DT-42 · a collection taken out leaves this computer at once, and says it is not here", async () => {
@@ -575,12 +829,7 @@ test("DT-46 · on a phone's size, and in English", async () => {
   await w.setViewportSize({ width: 1280, height: 860 });
   // The keys are the desktop's: once it is drawn.
   await signedIn(w);
-  const language = async (name: string) => {
-    await w.keyboard.press("Control+,");
-    await w.getByRole("tab", { name: /Apariencia|Appearance/ }).click();
-    await w.getByRole("button", { name, exact: true }).click();
-  };
-  await language("English");
+  await language(w, "English");
   await w.getByRole("tab", { name: "Your data" }).click();
   await expect(w.getByText("Available offline")).toBeVisible();
   await expect(w.getByText(/^Updated today, .* · \d+ KB$/)).toBeVisible();
@@ -600,7 +849,7 @@ test("DT-46 · on a phone's size, and in English", async () => {
   await expect(
     w.getByRole("status").filter({ hasText: "Saved on this device today," }),
   ).toBeVisible();
-  await language("Español");
+  await language(w, "Español");
   await w.getByRole("tab", { name: "Tus datos" }).click();
   await w.getByRole("button", { name: /Colecciones en este equipo/ }).click();
   await w.getByRole("checkbox", { name: /Recetas/ }).check();

@@ -684,6 +684,7 @@ export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean 
   if (p.automation) return <AutomationProposalCard p={p} auto={p.automation} />;
   if (p.tool === MEMORY) return <MemoryProposalCard p={p} />;
   if (p.clash) return <ClashCard p={p} clash={p.clash} />;
+  if (p.drop) return <ClashCard p={p} drop={p.drop.who} />;
   if (p.card?.follow) return <FollowCard p={p} card={p.card} follow={p.card.follow} />;
   return p.flow ? (
     <FlowProposalCard p={p} flow={p.flow} />
@@ -822,20 +823,51 @@ function MemoryProposalCard({ p }: { p: Proposal }) {
   );
 }
 
+/** How each of these questions is said: two at once, what was written without network, what was deleted without it. */
+const WORDS = {
+  once: {
+    kind: "inbox.kind.clash",
+    said: "inbox.clash.said",
+    kept: "inbox.clash.kept",
+    other: "inbox.clash.other",
+    take: "inbox.clash.take",
+    keep: "inbox.clash.keep",
+  },
+  late: {
+    kind: "inbox.kind.clash",
+    said: "inbox.clash.offline",
+    kept: "inbox.clash.there",
+    other: "inbox.clash.away",
+    take: "inbox.clash.takeAway",
+    keep: "inbox.clash.keepThere",
+  },
+  drop: {
+    kind: "inbox.kind.drop",
+    said: "inbox.drop.said",
+    kept: "inbox.clash.there",
+    other: "inbox.clash.away",
+    take: "inbox.drop.yes",
+    keep: "inbox.drop.no",
+  },
+} as const;
+
 /**
  * A field he and an automation or an assistant wrote at once (docs/datos.md DT-16): his stayed, and the other's is
  * beside it, to put it or leave it. Every value is painted as plain text.
  */
-function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
+function ClashCard({ p, clash, drop }: { p: Proposal; clash?: ClashProposal; drop?: string }) {
   const t = useStore((s) => s.t);
+  const words = drop !== undefined ? WORDS.drop : clash?.late ? WORDS.late : WORDS.once;
+  const who = drop ?? clash?.who ?? "";
+  const device = /^user:(?!\?$)(.+)$/.exec(who)?.[1] ?? t("inbox.clash.someDevice");
   const name = useId();
   const { long } = useDayFormat();
   const title = p.card?.title || t("audit.oneRecord");
   // A value that is none has no row (confirm.ts): a field one of the two emptied is only in the other's.
   const theirs = p.view?.rows.filter((r) => r.arg.startsWith("values.")) ?? [];
-  const only = clash.kept.filter((k) => !theirs.some((r) => r.arg === k.arg));
+  const only = (clash?.kept ?? []).filter((k) => !theirs.some((r) => r.arg === k.arg));
   const rows = [
-    ...theirs.map((r) => ({ named: r, his: clash.kept.find((k) => k.arg === r.arg), other: r })),
+    ...theirs.map((r) => ({ named: r, his: clash?.kept.find((k) => k.arg === r.arg), other: r })),
     ...only.map((k) => ({ named: k, his: k, other: undefined })),
   ];
   const at = (arg: string) => p.view?.rows.find((r) => r.arg === arg)?.value;
@@ -847,11 +879,11 @@ function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
       className="card proposal inbox-card detailed clash-proposal"
       // Also once the Bandeja names the card it takes the focus to (inboxFocus.ts).
       aria-labelledby={`${name}-kind ${name}-title`}
-      {...pointAttrs({ kind: "proposal", id: p.id }, chipTitle(t("inbox.kind.clash"), title))}
+      {...pointAttrs({ kind: "proposal", id: p.id }, chipTitle(t(words.kind), title))}
     >
       <p className="inbox-kind" id={`${name}-kind`}>
         <Inbox size={12} strokeWidth={1.8} aria-hidden="true" />
-        {t("inbox.kind.clash")}
+        {t(words.kind)}
       </p>
       <header className="inbox-card-head">
         <h3 id={`${name}-title`}>
@@ -868,9 +900,7 @@ function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
           )}
         </h3>
       </header>
-      <p className="inbox-what">
-        {t("inbox.clash.said", { who: whoName(t, clash.who, clash.name) })}
-      </p>
+      <p className="inbox-what">{t(words.said, { who: whoName(t, who, clash?.name), device })}</p>
       {rows.map(({ named: r, his, other }) => {
         const field =
           r.arg === "values.$body" ? t("inbox.note") : (r.name ?? r.arg.replace(/^values\./, ""));
@@ -880,11 +910,11 @@ function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
           <dl key={r.arg} className="clash-field" aria-label={field}>
             <dt className="clash-name">{field}</dt>
             <dd>
-              <span className="muted">{t("inbox.clash.kept")}</span>
+              <span className="muted">{t(words.kept)}</span>
               <span className="clash-value">{said(his)}</span>
             </dd>
             <dd>
-              <span className="muted">{t("inbox.clash.other")}</span>
+              <span className="muted">{t(words.other)}</span>
               <span className="clash-value">{said(other)}</span>
             </dd>
           </dl>
@@ -894,9 +924,9 @@ function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
         <DecideButtons
           id={p.id}
           accept={() => void acceptProposal(p.id)}
-          acceptLabel={t("inbox.clash.take")}
+          acceptLabel={t(words.take)}
           reject={() => void rejectProposal(p.id)}
-          rejectLabel={t("inbox.clash.keep")}
+          rejectLabel={t(words.keep)}
         />
       </div>
     </section>
@@ -2043,10 +2073,14 @@ export function ProposalPage({ id, onDone }: { id: string; onDone?: () => void }
         <MemoryProposalCard p={p} />
       </div>
     );
-  if (p.clash)
+  if (p.clash || p.drop)
     return (
       <div className="content proposal-page">
-        <ClashCard p={p} clash={p.clash} />
+        <ClashCard
+          p={p}
+          {...(p.clash ? { clash: p.clash } : {})}
+          {...(p.drop ? { drop: p.drop.who } : {})}
+        />
       </div>
     );
   if (p.card?.follow)

@@ -284,7 +284,45 @@ class Shell private constructor(context: Context) {
         QueueWorker.ask(app, front, (wrote || !front) && hasUnsent()) { QueueWorker.schedule(app, 0) }
     }
 
-    fun hasUnsent(): Boolean = synchronized(UNSENT_LOCK) { storeFile(UNSENT_FILE).exists() }
+    /** Something typed, or a row made or deleted here, that the server does not have. */
+    fun hasUnsent(): Boolean = synchronized(UNSENT_LOCK) {
+        storeFile(UNSENT_FILE).exists() || MadeLogic.waiting(madeList(), str("user")).isNotEmpty()
+    }
+
+    // ---------- what was made and deleted without network (`made-offline.json`, MadeLogic) ----------
+    private fun madeList(): List<JSONObject> =
+        MadeLogic.parse(storeFile(MADE_FILE).takeIf { it.exists() }?.readText())
+
+    /** One change after another of the list, each on the disk before the next; the list as it stays. */
+    private fun madeAs(fn: (List<JSONObject>) -> List<JSONObject>): List<JSONObject> {
+        synchronized(UNSENT_LOCK) {
+            val f = storeFile(MADE_FILE)
+            val had = f.takeIf { it.exists() }?.readText()
+            val next = fn(MadeLogic.parse(had))
+            val text = MadeLogic.text(next)
+            // None yet and nothing to keep: no file. One cut halfway is written again: it may have texts of an account.
+            if (text == had || (had == null && next.isEmpty())) return next
+            val tmp = File(f.parentFile, "${f.name}.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(f)) {
+                f.writeText(text)
+                tmp.delete()
+            }
+            return next
+        }
+    }
+
+    /** The page's changes of that list (`boniAndroid.changeMade`), on the disk before the call returns. */
+    fun changeMade(ops: JSONArray): String {
+        val front = foreground
+        val list = madeAs { MadeLogic.with(it, ops) }
+        // As with what is typed: the backstop while anything waits, and with the app hidden, a job to send it.
+        if (ops.length() > 0 && MadeLogic.waiting(list, str("user")).isNotEmpty()) {
+            QueueWorker.backstop(app)
+            QueueWorker.ask(app, front, !front) { QueueWorker.schedule(app, 0) }
+        }
+        return MadeLogic.text(list)
+    }
 
     /** `list` as the device's copy (its text, when the page's own is still it); none when it is empty. */
     private fun writeUnsent(list: List<JSONObject>, text: String? = null) {
@@ -313,52 +351,56 @@ class Shell private constructor(context: Context) {
     }
 
     /**
-     * The worker's resend of the kept list with the app closed (task 109): what `UnsentLogic.flush` says, with this
-     * app's session; the network is used outside the lock, so the page's own keep never waits for it. True when some
-     * of it is left to try again later.
+     * The worker's resend of what is kept with the app closed (task 109), with this app's session: the rows made here,
+     * what was typed (`UnsentLogic.flush`) and the rows deleted here, in the page's order (docs/datos.md §11.6). The
+     * network is used outside the lock, so the page's own keep never waits for it. True when some of it is left to try
+     * again later.
      */
     fun sendUnsent(stopped: () -> Boolean): Boolean {
-        val list = synchronized(UNSENT_LOCK) {
+        val user = str("user")
+        fun typed() = synchronized(UNSENT_LOCK) {
             val f = storeFile(UNSENT_FILE)
-            if (!f.exists()) return false
-            UnsentLogic.ofAccount(UnsentLogic.parse(f.readText()), str("user"))
+            if (f.exists()) UnsentLogic.ofAccount(UnsentLogic.parse(f.readText()), user) else emptyList()
         }
-        if (list.isEmpty()) return false
+        val list = typed()
+        val made = MadeLogic.waiting(madeList(), user)
+        if (list.isEmpty() && made.isEmpty()) return false
         val (server, token) = target() ?: return true
-        val out = UnsentLogic.flush(
-            list,
-            unsentBook,
-            stop = { foreground || stopped() },
-            send = { r ->
-                try {
-                    Http.send(r.method, "$server/${r.path}", token, r.body.toString()).also {
-                        if (it.status == 401) sessionEnded = true
-                        if (UnsentLogic.taken(it.status)) noteSent(token, r, it.body)
-                    }
-                } catch (e: IOException) {
-                    null
-                }
-            },
-            answered = { settleUnsent() },
+        fun ask(method: String, path: String, body: JSONObject?): HttpAnswer? = try {
+            Http.send(method, "$server/$path", token, body?.toString()).also { if (it.status == 401) sessionEnded = true }
+        } catch (e: IOException) {
+            null
+        }
+        val stop = { foreground || stopped() }
+        val send = { r: UnsentLogic.Request ->
+            ask(r.method, r.path, r.body)?.also { if (UnsentLogic.taken(it.status)) noteSent(token, r, it.body) }
+        }
+        // Asked before anything goes: a server of before would make a row twice, or delete one somebody has changed.
+        val can = MadeLogic.canOf(ask("GET", "api/data/copy?can=1", null)) ?: return true
+        fun flushMade(kind: String, ready: (String) -> Boolean = { true }) = MadeLogic.flush(
+            kind, user, unsentBook, { madeList() }, { op -> madeAs { MadeLogic.with(it, op) } }, stop, send, ready,
         )
-        Log.i(MainActivity.TAG, "unsent: the worker sent ${out.answered} of ${list.size}, again later: ${out.retry}")
-        return out.retry
+        val rows = if ("id" in can) flushMade("new-row") else MadeLogic.Flushed(0, false)
+        if (rows.out) return true
+        val out = UnsentLogic.flush(list, unsentBook, stop, send, offers = "offer" in can) { settleUnsent() }
+        // Those deleted, once nothing written in them is still to go.
+        val drops = if ("seen" in can && !out.retry) {
+            flushMade("drop-row") { id -> typed().none { it.optString("id") == id && !it.optBoolean("gone") } }
+        } else {
+            MadeLogic.Flushed(0, false)
+        }
+        val retry = rows.retry || out.retry || drops.retry
+        Log.i(
+            MainActivity.TAG,
+            "unsent: the worker sent ${out.answered} of ${list.size}, made ${rows.answered + drops.answered} of ${made.size}, again later: $retry",
+        )
+        return retry
     }
 
     /** What the worker sent, for the page to show it over the device's copy; not once that session (`sent`) is over. */
     private fun noteSent(sent: String, r: UnsentLogic.Request, answer: String) {
-        synchronized(UNSENT_LOCK) {
-            if (target()?.second != sent) return
-            val f = storeFile(MADE_FILE)
-            val had = if (f.exists()) f.readText() else null
-            val next = UnsentLogic.withSent(had, str("user"), r, answer) ?: return
-            val tmp = File(f.parentFile, "${f.name}.tmp")
-            tmp.writeText(next)
-            if (!tmp.renameTo(f)) {
-                f.writeText(next)
-                tmp.delete()
-            }
-        }
+        if (target()?.second != sent) return
+        madeAs { MadeLogic.withSent(it, str("user"), r, answer) ?: it }
     }
 
     /** One queued capture, sent by the worker with the app closed (POST /api/v1/actions). */
@@ -389,7 +431,7 @@ class Shell private constructor(context: Context) {
         return File(storeDir, name)
     }
 
-    private fun lockFor(name: String) = if (name == UNSENT_FILE) UNSENT_LOCK else QUEUE_LOCK
+    private fun lockFor(name: String) = if (name == UNSENT_FILE || name == MADE_FILE) UNSENT_LOCK else QUEUE_LOCK
 
     fun storeRead(name: String): String? = synchronized(lockFor(name)) {
         storeFile(name).takeIf { it.exists() }?.readText()
@@ -420,7 +462,7 @@ class Shell private constructor(context: Context) {
         /** What was typed and has no answer yet (the page's `core/unsent.ts`), kept at once by `keepUnsent`. */
         const val UNSENT_FILE = "unsent.json"
 
-        /** What the worker sent and the page has not put over its copy yet (docs/datos.md DT-45). */
+        /** What was made and deleted without network, and what the worker sent with no page to note it (docs/datos.md §11.6). */
         const val MADE_FILE = "made-offline.json"
 
         /** Page writes and the worker's flush never interleave inside the process. */

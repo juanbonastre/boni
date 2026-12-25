@@ -505,13 +505,23 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     en 30 s» or «No se pudo cargar», with «Reintentar»; it asks again by itself when the server is back. Never another
     cause («El agente está apagado…» only when the server says it), nor «Sin resultados». A page already seen
     opens as the device has it (this window's, or the last one opened), is written in as usual and is read again when the
-    server is back. A row made or deleted is not kept for later: «Sin conexión: no se ha hecho nada».
+    server is back. In a browser a row made or deleted is not kept for later: «Sin conexión: no se ha hecho nada».
   - **What is kept on the device** (task 284, D-104; the desktop app and Android, never a browser). Without the server, a
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
     table nor a figure of what is there; «Buscar» adds «Sin Recetas: no está en este equipo». The line goes as the server
     answers, and what was read from the copy is read again.
+  - **What waits to be sent** (task 305, D-106; `Waits.tsx`). Where there is a copy, a row is made, changed and deleted without
+    the server as with it, «Deshacer» too, and the bar counts it: «Sin conexión · 3 cambios por enviar», on the phone «3
+    cambios por enviar» beside the icon. Pressed, it opens the list (a sheet on the phone, its buttons 44 px): one line for
+    each page or row, its name over what changed, muted («Nueva en Libros», «Borrada», «Fecha, Texto»), with «Copiar lo escrito»
+    and «Descartar», which asks «Pulsa otra vez»; of a deleted one, «No borrarla». What the server refused says why in
+    `--now` («No enviado: la colección está en la papelera»), with «Restaurar» when what is in its way is in the trash, and
+    it alone keeps the button in the bar once the server is back («1 cambio por enviar»). Back, nothing has to be done: one
+    toast when all has gone, «Enviados 12 cambios», or «Enviados 12 cambios · 2 en la Bandeja» with «Ver». A row moved
+    elsewhere says what of it did not go in in the notice of a tab that is behind: «No enviado: la fila está ahora en Evento».
+    Signing out with something to send asks first: «Quedan 3 cambios por enviar», with where they stay.
   - **A tab that is behind** (task 211). What is typed over something deleted or changed elsewhere (another tab, Boni
     Calendar) is never lost nor written over it. One line for each, in its own room under the top bar (`.stale-notice`),
     stands until the person decides: «Página en la papelera · Notas» or «Fila borrada · Rayuela» with «Restaurar» (back
@@ -2332,7 +2342,10 @@ AU-222). Who answers it or puts it away is what the server
   link to it when it is a record of a table), who wrote it and that his stayed, and per field its name with two boxes one under the other, «Lo
   tuyo» and «Lo suyo», a long text scrolling in its box and an empty one saying «Vacío» in `--muted`. «Poner lo suyo»
   (primary) writes it, «Dejar lo mío» takes the card away; both have «Deshacer» in their toast. Changed again since, the refusal
-  under it says so and the card stays.
+  under it says so and the card stays. **Written without the server** (task 305, D-106), both values are his, so the words name
+  neither: «Se escribió sin conexión en portátil, y al llegar ya había otro valor», «Lo que hay» and «Sin conexión», «Poner
+  el otro» and «Dejar el que hay». A row deleted without the server that changed since is «Borrar sin conexión»: its title, why it
+  is still there, «Borrar» and «Dejar».
 - **An invitation that changed** (task 288, `FollowCard` in `InboxCards.tsx`; D-101). A later mail moves or calls off
   an event he already has: «Invitación cambiada» or «Invitación cancelada» as its kind, the event's title (a link to
   it), one sentence with the collection it is in, and the two boxes of «Two values at once»: «Como lo tienes» and «Como

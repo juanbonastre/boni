@@ -1,0 +1,328 @@
+/**
+ * Whole devices over Boni's real server, for the tests of working without network (docs/datos.md §11): each one a real
+ * store of the app with the desktop's own lists on the disk (unsent.cjs, made.cjs), its copy in memory, and a network
+ * that is cut, or loses an answer, when the test says.
+ */
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { type Server as HttpServer, request } from "node:http";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { timeouts } from "@boni/pace";
+import { vi } from "vitest";
+import { AgentApi } from "../core/agent.ts";
+import type { Transport } from "../core/api.ts";
+import type { MadeOp } from "../core/made.ts";
+import type { ClientSettings, Host, ShellEvent } from "../host.ts";
+import { memoryTables } from "./tables.ts";
+
+// The server's own code, by its path: this package does not depend on it, and its types are of another world.
+// biome-ignore lint/suspicious/noExplicitAny: see above
+const load = (path: string): Promise<any> =>
+  import(/* @vite-ignore */ join(import.meta.dirname, "../../../..", path));
+const { AgentHost } = await load("apps/server/src/agent.ts");
+const { addUser } = await load("apps/server/src/auth.ts");
+const { openDb } = await load("apps/server/src/db.ts");
+const { Feeds } = await load("apps/server/src/feeds.ts");
+const { makeApp, serve } = await load("apps/server/src/http.ts");
+const { LoginGuard } = await load("apps/server/src/limits.ts");
+const { seed } = await load("apps/server/src/seed.test-util.ts");
+const { issueSession } = await load("packages/identity/src/index.ts");
+const { label } = await load("packages/entities/src/index.ts");
+const shell = createRequire(import.meta.url);
+const { createUnsentWindows, taken } = shell("../../../boni-desktop/unsent.cjs");
+const { changeMade, noteSent } = shell("../../../boni-desktop/made.cjs");
+
+/** The server's store, the desktop's lists: looked at field by field. */
+// biome-ignore lint/suspicious/noExplicitAny: see above
+export type Any = any;
+export type App = typeof import("../store.ts");
+
+/** Until it holds, half of a test's limit at most: what did not hold is what the failure says. */
+export const until = (holds: () => void | Promise<void>) =>
+  vi.waitFor(holds, { timeout: timeouts().testTimeout / 2, interval: 15 });
+
+/** What a request meets: the server, nothing, or the server with its answer lost on the way. */
+export type Net = "up" | "down" | "lost";
+
+export interface World {
+  store: Any;
+  host: Any;
+  /** The columns of «Tareas» by their key. */
+  F: Record<string, string>;
+  T: string;
+  /** The label of what an automation writes. */
+  byAutomation: Any;
+  /** A request as `device` makes it with no app: what another of his devices, always connected, does. */
+  call(method: string, path: string, body?: unknown, device?: string): Promise<Any>;
+  device(name: string): Device;
+  end(): Promise<void>;
+}
+
+export async function world(): Promise<World> {
+  const dir = mkdtempSync(join(tmpdir(), "boni-devices-"));
+  const db = openDb(join(dir, "system.db"));
+  addUser(db, "ejemplo", "clave larga de ejemplo");
+  const host = new AgentHost({ dataDir: dir, providers: null });
+  const store = host.store(1);
+  seed(
+    store,
+    [
+      {
+        key: "tarea",
+        name: "Tareas",
+        folder: "",
+        fields: {
+          dia: "date",
+          lugar: "text",
+          nota: "text",
+          con: { type: "relation", to: "tarea" },
+        },
+      },
+      { key: "evento", name: "Evento", folder: "", fields: { sala: "text" } },
+    ],
+    {},
+  );
+  const T = "t_tarea";
+  const def = store.schema().types[T];
+  const F = Object.fromEntries(def.fields.map((f: Any) => [f.key, f.id]));
+  F.titulo = def.titleField;
+  const app = makeApp({
+    db,
+    key: randomBytes(32),
+    feeds: new Feeds(async () => ""),
+    guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
+    agent: host,
+  });
+  const http: HttpServer = serve(app, "tailnet");
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
+  const { port } = http.address() as AddressInfo;
+  const tokens = new Map<string, string>();
+  const token = (device: string) => {
+    const known = tokens.get(device);
+    if (known) return known;
+    const made = issueSession(db, "ejemplo", device, { listener: "tailnet" }).token as string;
+    tokens.set(device, made);
+    return made;
+  };
+  const send = (device: string, method: string, path: string, body?: unknown) =>
+    new Promise<{ status: number; text: string }>((done, no) => {
+      const r = request(
+        {
+          port,
+          host: "127.0.0.1",
+          method,
+          path: `/${path}`,
+          headers: {
+            authorization: `Bearer ${token(device)}`,
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+          },
+        },
+        (a) => {
+          const parts: Buffer[] = [];
+          a.on("data", (x) => parts.push(x));
+          a.on("end", () =>
+            done({ status: a.statusCode ?? 0, text: Buffer.concat(parts).toString() }),
+          );
+        },
+      );
+      r.on("error", no);
+      r.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  const devices: Device[] = [];
+  return {
+    store,
+    host,
+    F,
+    T,
+    byAutomation: label("user", "personal", [{ kind: "user-edit", id: "automation:a_ejemplo" }]),
+    call: async (method, path, body, device = "otro") => {
+      const a = await send(device, method, `api/${path}`, body);
+      return { status: a.status, body: JSON.parse(a.text || "null") };
+    },
+    device: (name) => {
+      const d = new Device(name, mkdtempSync(join(dir, "app-")), send);
+      devices.push(d);
+      return d;
+    },
+    end: async () => {
+      for (const d of devices) d.close();
+      http.closeAllConnections();
+      await new Promise((r) => http.close(r));
+      app.close();
+      host.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+const NO_ROUTE = { status: 404, text: '{"error":"not-found"}' };
+type Send = (
+  device: string,
+  method: string,
+  path: string,
+  body?: unknown,
+) => Promise<{ status: number; text: string }>;
+
+/** One device of his: what it has on the disk stays while its app is closed and opened again. */
+export class Device {
+  readonly name: string;
+  readonly dir: string;
+  private readonly send: Send;
+  readonly files = new Map<string, string>();
+  private readonly tables = memoryTables();
+  private lists: Any;
+  /** What the next requests meet; a function says it of each. */
+  net: Net | ((method: string, path: string) => Net) = "up";
+  /** The server is one of before this: it does not say what it can do. */
+  old = false;
+  loggedOut = 0;
+  readonly asked: string[] = [];
+  app: App | null = null;
+  private transport: Transport | null = null;
+  private window: { gone: boolean; tell: (e: ShellEvent) => void } | null = null;
+
+  constructor(name: string, dir: string, send: Send) {
+    this.name = name;
+    this.dir = dir;
+    this.send = send;
+  }
+
+  /** The app opened, with what the device kept; ready with what is on its screens. */
+  async open(): Promise<App> {
+    this.close();
+    const window = { gone: false, tell: (_: ShellEvent) => undefined as void };
+    this.window = window;
+    this.lists = createUnsentWindows(this.dir);
+    const list = this.lists.shared;
+    const { files, dir } = this;
+    vi.resetModules();
+    vi.doMock("./tables.ts", async (real) => ({
+      ...(await real<typeof import("./tables.ts")>()),
+      deviceTables: () => this.tables,
+    }));
+    const app: App = await import("../store.ts");
+    const settings = {
+      serverUrl: "https://boni.example.com",
+      hasToken: true,
+      user: "ejemplo",
+      device: this.name,
+      language: "es",
+      theme: "dark",
+      live: true,
+      hiddenWidgets: [],
+    } as unknown as ClientSettings;
+    const never = new Promise<never>(() => undefined);
+    const host = {
+      transport: {
+        request: async (method: string, path: string, body?: unknown) => {
+          if (window.gone) return never;
+          const net = typeof this.net === "function" ? this.net(method, path) : this.net;
+          this.asked.push(`${method} ${path}`);
+          const ticket = list.sending(method, path, body);
+          // One turn at least, as any request.
+          await new Promise((r) => setTimeout(r, 0));
+          const a = net === "down" ? null : await this.send(this.name, method, path, body);
+          const got = net !== "up" ? null : this.old && /copy\?can/.test(path) ? NO_ROUTE : a;
+          if (window.gone && got && method !== "GET" && taken(got.status)) {
+            const text = (body as Any)?.bodyPart ? list.textOf(path) : undefined;
+            noteSent(dir, { by: "ejemplo", method, path, body, answer: got.text, text });
+          }
+          list.answered(ticket, got !== null && taken(got.status), got?.text ?? "");
+          if (window.gone) return never;
+          return got
+            ? { ok: true, status: got.status, body: got.text }
+            : { ok: false, offline: true, message: "refused" };
+        },
+      },
+      store: {
+        read: async (n: string) => {
+          if (n === "unsent.json") return this.lists.give();
+          if (n === "made-offline.json") return this.disk(n);
+          return files.get(n) ?? null;
+        },
+        write: async (n: string, t: string) => void (window.gone || files.set(n, t)),
+        remove: async (n: string) => void (window.gone || files.delete(n)),
+      },
+      keepUnsent: (text: string) => (window.gone ? undefined : list.keep(text)),
+      changeMade: (ops: readonly MadeOp[]) => (window.gone ? null : changeMade(dir, ops)),
+      getSettings: async () => settings,
+      logout: async () => {
+        this.loggedOut++;
+        return { ...settings, hasToken: false, user: "" };
+      },
+      onEvent: (cb: (e: ShellEvent) => void) => {
+        window.tell = cb;
+        return () => undefined;
+      },
+      desktop: {
+        takeLaunch: async () => null,
+        openMain: () => undefined,
+        openWindow: () => undefined,
+        closeWindow: () => undefined,
+        windowShows: () => undefined,
+        tookUnsent: (done: unknown) => !window.gone && this.lists.took(done),
+        setWidgets: () => undefined,
+        setLabels: () => undefined,
+        broadcastRefresh: () => undefined,
+        pageReady: () => undefined,
+      },
+      phone: null,
+      live: true,
+    } as unknown as Host;
+    this.app = app;
+    this.transport = host.transport;
+    await app.init("main", host);
+    return app;
+  }
+  /** Closed at once: its page does nothing more, and what it was doing has no answer. */
+  close() {
+    if (this.window) this.window.gone = true;
+    this.window = null;
+    this.app = null;
+  }
+  /** A file of the shell's on the disk, as it is; null: none. */
+  disk(name: string): string | null {
+    try {
+      return readFileSync(join(this.dir, name), "utf8");
+    } catch {
+      return null;
+    }
+  }
+  get state() {
+    if (!this.app) throw new Error("closed");
+    return this.app.useStore.getState();
+  }
+  /** Everything of the server's in its copy. */
+  async copied() {
+    const { app } = this;
+    if (!app) throw new Error("closed");
+    const from = this.asked.length;
+    app.offlineCopy.again();
+    await until(() => {
+      const passed = this.asked.slice(from).some((a) => a.includes("data/copy"));
+      const { ended } = app.offlineCopy.get();
+      if (!passed || ended !== "done") throw new Error(`copy: ${passed} ${ended}`);
+    });
+  }
+  /** Out of reach, and the app knows it. */
+  async out() {
+    this.net = "down";
+    this.window?.tell({ type: "tick", minute: 1, queue: false } as ShellEvent);
+  }
+  /** What the app asks the server, as it reads it. */
+  agent = () => new AgentApi(this.transport as Transport);
+  /** The minute's turn of the shell's: what waits goes. */
+  tick() {
+    this.window?.tell({ type: "tick", minute: 1, queue: false } as ShellEvent);
+  }
+  /** What waits here, of both lists. */
+  waits() {
+    const made = JSON.parse(this.disk("made-offline.json") ?? "[]") as Any[];
+    const unsent = JSON.parse(this.disk("unsent.json") ?? "[]") as Any[];
+    return [...made.filter((x) => x.kind !== "sent"), ...unsent];
+  }
+}

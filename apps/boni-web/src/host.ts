@@ -3,6 +3,7 @@ import { type AndroidNative, androidHost } from "./android.ts";
 import type { Transport, TransportAnswer } from "./core/api.ts";
 import type { Widget } from "./core/contract.ts";
 import { opensOutside } from "./core/inline.ts";
+import type { MadeOp } from "./core/made.ts";
 import type { TextStore } from "./core/storage.ts";
 import { MAX_DROP_BYTES, type UploadAnswer, uploadPath } from "./core/uploads.ts";
 import type { Lang } from "./i18n.ts";
@@ -307,6 +308,11 @@ export interface Host {
    */
   keepUnsent?: (text: string) => unknown;
   /**
+   * Changes the list of what was made and deleted without network (docs/datos.md §11.6), at once and one window's after
+   * another's: the list as it stays, or null when it could not be written. Only the installed apps have it.
+   */
+  changeMade?: (ops: readonly MadeOp[]) => readonly unknown[] | null;
+  /**
    * The files of the page's databases, off the device: a database that is emptied or deleted leaves what it had in
    * them, to be read by whoever opens them (docs/datos.md DT-44). None in a browser, which keeps no copy.
    */
@@ -403,6 +409,7 @@ declare global {
         name?: string,
       ): Promise<UploadAnswer>;
       keepUnsent?(text: string): void;
+      changeMade?(ops: readonly MadeOp[]): readonly unknown[] | null;
     };
   }
 }
@@ -482,6 +489,9 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       : {}),
     // A shell from before 0.4.88 has none: the store's own write keeps the list then.
     ...(b.keepUnsent ? { keepUnsent: (text: string) => b.keepUnsent?.(text) } : {}),
+    ...(b.changeMade
+      ? { changeMade: (ops: readonly MadeOp[]) => b.changeMade?.(ops) ?? null }
+      : {}),
   };
 }
 

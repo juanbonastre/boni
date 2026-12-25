@@ -160,6 +160,8 @@ object UnsentLogic {
         val made = madeOf(earlier, later)
         if (made != null) out.put("bodyMade", made) else out.remove("bodyMade")
         if (!later.optBoolean("gone")) out.remove("gone")
+        // Which write it is to the server, sent more than once: the same while anything of it waits (`late`, DT-48).
+        if (earlier.has("entry")) out.put("entry", earlier.get("entry"))
         return out
     }
 
@@ -167,16 +169,21 @@ object UnsentLogic {
     fun order(list: List<JSONObject>): List<JSONObject> =
         list.filter { it.optString("kind") == "new-page" } + list.filter { it.optString("kind") != "new-page" }
 
+    /** Of the user's own rows alone: Boni's, which stand for something else, are not joined (core/unsent.ts `lateWrite`). */
+    private fun mayWait(id: String) = id.startsWith("e_")
+    private fun entryOf(w: JSONObject) = w.optString("entry").ifEmpty { "${w.optString("id")}@${w.optLong("at")}" }
+
     /** One request of the list's. */
-    data class Request(val method: String, val path: String, val body: JSONObject)
+    data class Request(val method: String, val path: String, val body: JSONObject?)
 
     /**
      * What the page sends for a kept write (store.ts `sendNewPage` and `sendWrite`): a page made here is created with
      * its id; a page's write is its patch, with the version of the server's copy it was made on when it says one
      * (task 209: changed elsewhere since, the server refuses it instead of writing over that change); a row's, its
-     * values and its text. Null for anything else.
+     * values and its text, and to be joined with what the row is now when the server knows how (`offers`, DT-48: what is
+     * kept here did not arrive as it was written). Null for anything else.
      */
-    fun requestOf(w: JSONObject): Request? {
+    fun requestOf(w: JSONObject, offers: Boolean = false): Request? {
         val id = w.opt("id") as? String ?: return null
         val path = w.optString("path")
         return when (w.optString("kind")) {
@@ -197,37 +204,29 @@ object UnsentLogic {
                     // The same of its text, by the marks of those it may be written over (task 245).
                     val made = w.optJSONObject("bodyMade")?.optJSONArray("was")
                     if (w.has("body") && made != null) b.put("bodyWas", made)
+                    if (offers && mayWait(id)) b.put("offer", true).put("entry", entryOf(w))
                 }) }
             else -> null
         }
     }
 
-    /** More than this many are not kept in `made-offline.json`: the oldest go. */
-    private const val MOST_MADE = 200
-
     /**
-     * `made-offline.json` (`had`, none yet: null) with one more: `r` was written for the account `by` with the app
-     * closed and the server took it (`answer`). The page puts it over this device's copy when it opens
-     * (docs/datos.md DT-45). Null when there is nothing to add: a server of before does not say the change's number.
+     * Of what a request written without network carried (`offer`, docs/datos.md DT-48), what its answer says did not go in:
+     * the columns the row has no place for (`not`) and a text to be joined (`text`). It stays kept, for the page.
      */
-    fun withSent(had: String?, by: String, r: Request, answer: String): String? {
+    fun leftOut(text: String): List<String> {
         val said = try {
-            JSONObject(answer)
+            JSONObject(text)
         } catch (e: Exception) {
-            return null
+            return emptyList()
         }
-        if (said.opt("seq") !is Number) return null
-        val one = JSONObject().put("kind", "sent").put("by", by).put("method", r.method).put("path", r.path)
-            .put("body", r.body).put("answer", said)
-        // Its other kinds are not this version's to take out.
-        val list = objects(had)
-        val sent = list.filter { it.opt("kind") == "sent" }
-        val old = sent.take(maxOf(0, sent.size + 1 - MOST_MADE))
-        return text(list.filter { x -> old.none { it === x } } + one)
+        val not = said.optJSONObject("not")?.optJSONArray("fields")
+        val fields = if (not == null) emptyList() else (0 until not.length()).map { "values.${not.get(it)}" }
+        return if (said.has("text") && !said.isNull("text")) fields + "body" else fields
     }
 
     /** A request leaving, to give back with its answer: a create of a page made here, or a kept write's fields. */
-    class Ticket(val path: String?, val made: String?, val at: Long, val fields: List<String>)
+    class Ticket(val path: String?, val made: String?, val at: Long, val fields: List<String>, val offer: Boolean = false)
 
     /**
      * The answers this process saw (unsent.cjs `createUnsent`): each path's, field by field, the moment the last
@@ -246,7 +245,7 @@ object UnsentLogic {
         fun sending(method: String, path: String, body: JSONObject?): Ticket? {
             madeHere(method, path, body)?.let { return Ticket(null, it, now(), emptyList()) }
             if (!kept(method, path)) return null
-            return Ticket(path, null, now(), carriedBy(path, body))
+            return Ticket(path, null, now(), carriedBy(path, body), body?.opt("offer") == true)
         }
 
         /**
@@ -263,7 +262,8 @@ object UnsentLogic {
             val path = ticket.path ?: return false
             if (ticket.fields.isEmpty()) return false
             val got = answers.getOrPut(path) { HashMap() }
-            for (f in ticket.fields) got[f] = maxOf(got[f] ?: 0L, ticket.at)
+            val not = if (ticket.offer) leftOut(text) else emptyList()
+            for (f in ticket.fields - not.toSet()) got[f] = maxOf(got[f] ?: 0L, ticket.at)
             return true
         }
 
@@ -378,6 +378,7 @@ object UnsentLogic {
         book: Book,
         stop: () -> Boolean,
         send: (Request) -> HttpAnswer?,
+        offers: Boolean = false,
         answered: () -> Unit = {},
     ): Flushed {
         var count = 0
@@ -393,7 +394,7 @@ object UnsentLogic {
             if (kind == "page" && id in waiting) continue
             // In the trash (task 211): it waits for the person's «Restaurar». Refused already: for the page.
             if (w.optBoolean("gone") || book.isRefused(w)) continue
-            val r = requestOf(w) ?: continue
+            val r = requestOf(w, offers) ?: continue
             val ticket = book.sending(r.method, r.path, r.body)
             val answer = send(r)
             val status = answer?.status ?: 0
@@ -416,6 +417,8 @@ object UnsentLogic {
             val ok = if (kind == "new-page") taken(status) && book.answered(ticket, true, answer.body)
             else book.answered(ticket, true, answer.body)
             if (kind == "new-page" && !ok) waiting.add(id) // refused: the page sees why when it opens
+            // What did not go in is the page's to join or to say: it is not sent again as it is.
+            if (r.body?.opt("offer") == true && leftOut(answer.body).isNotEmpty()) book.refuse(w)
             count++
             answered()
         }

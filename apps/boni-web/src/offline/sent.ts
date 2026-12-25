@@ -31,16 +31,38 @@ export function pageValues(
  */
 export function sentBy(
   method: string,
-  path: string,
+  route: string,
   body: unknown,
   answer: unknown,
 ): Omit<Sent, "id">[] {
   if (method === "GET" || !isObj(answer) || typeof answer.seq !== "number") return [];
   const { seq } = answer;
+  const [path = ""] = route.split("?");
   const said = isObj(body) ? body : {};
+  const own = Array.isArray(answer.own) ? answer.own.filter((x) => typeof x === "number") : [];
+  const mine = own.length ? { own } : {};
   const id = (m: RegExpExecArray) => decodeURIComponent(m[1] as string);
   const row = ROW.exec(path);
-  if (row && method === "DELETE") return [{ seq, row: id(row), gone: true }];
+  // Asked about in the Bandeja (`asked`), it was not deleted.
+  if (row && method === "DELETE")
+    return answer.asked === true ? [] : [{ seq, row: id(row), gone: true, ...mine }];
+  // Written without network, what went in is what the row says now: a field may have clashed, or have no place in it.
+  if (row && method === "PUT" && said.offer === true) {
+    const now = isObj(answer.row) ? answer.row : {};
+    const has = values(now.values);
+    const not = isObj(answer.not) && Array.isArray(answer.not.fields) ? answer.not.fields : [];
+    const fields = Object.keys(values(said.values)).filter((f) => !not.includes(f));
+    return [
+      {
+        seq,
+        row: id(row),
+        values: Object.fromEntries(fields.map((f) => [f, has[f] ?? null])),
+        ...(said.body !== undefined && typeof now.body === "string" ? { text: now.body } : {}),
+        ...(typeof now.updated === "number" ? { updated: now.updated } : {}),
+        ...mine,
+      },
+    ];
+  }
   if (row && method === "PUT") {
     const now = isObj(answer.row) ? answer.row : {};
     return [
@@ -50,6 +72,7 @@ export function sentBy(
         values: values(said.values),
         ...(typeof said.body === "string" ? { text: said.body } : {}),
         ...(typeof now.updated === "number" ? { updated: now.updated } : {}),
+        ...mine,
       },
     ];
   }
@@ -68,6 +91,7 @@ export function sentBy(
         ...(typeof now.created === "number" ? { created: now.created } : {}),
         ...(typeof now.updated === "number" ? { updated: now.updated } : {}),
         ...(typeof now.body === "string" ? { text: now.body } : {}),
+        ...mine,
       },
     ];
   }

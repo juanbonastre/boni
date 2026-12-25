@@ -31,6 +31,7 @@ import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { formatLanguage } from "./format.ts";
+import { type DropRow, type NewRow, sentBefore } from "./made.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
@@ -319,6 +320,8 @@ export interface Proposal {
    * from something he keeps from the models, so it is kept and none of them has it. Missing from an older server.
    */
   memory?: { closed: boolean };
+  /** A deletion made without network of something that changed afterwards: which device made it (docs/datos.md §11.6). */
+  drop?: { who: string };
   /** A value that did not stay, a person and an automation or an assistant having written the same field at once (DT-16). */
   clash?: ClashProposal;
 }
@@ -328,6 +331,8 @@ export interface ClashProposal {
   who: string;
   name?: string;
   kept: ConfirmRow[];
+  /** It is what a device of his wrote without network and arrived later (docs/datos.md §11.6): what was there stayed. */
+  late?: true;
 }
 function parseClash(view: unknown): ClashProposal | null {
   const c = isObj(view) ? view.clash : null;
@@ -336,12 +341,14 @@ function parseClash(view: unknown): ClashProposal | null {
   const kept = parseConfirmView({ tool: "clash", title: "clash", rows: c.kept });
   if (!who || !kept) return null;
   const name = str(c.name, 200);
-  return { who, ...(name ? { name } : {}), kept: kept.rows };
+  const late = who.startsWith("user") && !!str(c.entry, 400);
+  return { who, ...(name ? { name } : {}), kept: kept.rows, ...(late ? { late } : {}) };
 }
 
-const clashCard = (view: unknown): Pick<Proposal, "clash"> => {
+const clashCard = (view: unknown): Pick<Proposal, "clash" | "drop"> => {
   const clash = parseClash(view);
-  return clash ? { clash } : {};
+  const who = isObj(view) && isObj(view.drop) ? str(view.drop.who, 200) : null;
+  return { ...(clash ? { clash } : {}), ...(who ? { drop: { who } } : {}) };
 };
 
 /** The tool of a run's proposal (apps/server/src/automations/proposal.ts `ACCEPT_RUN`). */
@@ -3650,6 +3657,45 @@ export const textChangedIn = (e: unknown): string | null =>
     ? e.body.text
     : null;
 
+/** What the server did with something written without network (docs/datos.md §11.6). */
+export interface Offered {
+  /** The row as it is now; null when it is in the trash with nothing in it to keep. */
+  row: DataRow | null;
+  /** How many of its fields waits in the Bandeja: somebody else had written them. */
+  clashed: number;
+  /** The fields that did not go in, and the collection the row is in now, which has no place for them. */
+  not: string[];
+  name: string;
+  /** How each of those columns is called, in which collection; `gone`: it was deleted there. */
+  columns: Record<string, { type: string; name: string; gone: boolean }>;
+  /** Its text did not go in: the one there is, to be joined with. `base`: what the row was made with. */
+  text: { now: string; base?: string } | null;
+}
+function offeredIn(b: unknown): Offered {
+  const o = isObj(b) ? b : {};
+  const not = isObj(o.not) && Array.isArray(o.not.fields) ? o.not : { fields: [], columns: {} };
+  const text = isObj(o.text) && typeof o.text.now === "string" ? o.text : null;
+  return {
+    row: parseRow(o.row),
+    clashed: Array.isArray(o.clashed) ? o.clashed.length : 0,
+    not: (not.fields as unknown[]).filter((x): x is string => typeof x === "string"),
+    name: str(not.name, 200) ?? "",
+    columns: Object.fromEntries(
+      Object.entries(isObj(not.columns) ? not.columns : {}).flatMap(([f, c]) => {
+        const type = isObj(c) && str(c.type, 80);
+        const name = isObj(c) && str(c.name, 200);
+        return type && name
+          ? [[f, { type, name, gone: (c as { gone?: unknown }).gone === true }]]
+          : [];
+      }),
+    ),
+    text: text && {
+      now: text.now as string,
+      ...(typeof text.base === "string" ? { base: text.base } : {}),
+    },
+  };
+}
+
 /** The server answered that what was written to is in the trash, or is not there (a server before task 211). */
 export const isGone = (e: unknown) =>
   e instanceof ApiError && (e.status === 410 || (e.status === 404 && e.code === "not-found"));
@@ -5450,6 +5496,63 @@ export class AgentApi {
   /** The long notes' texts, sent as what changed in them (problem 411). */
   private bodies = bodySender();
   createRow = (type: string, values: Record<string, DataValue>) => this.newRow(type, { values });
+  /** What the server does with what was written without network (docs/datos.md §11.6); none of before D7. */
+  offlineCan = async (): Promise<string[]> => {
+    try {
+      const b = await this.call("GET", "?can=1", undefined, "api/data/copy", true);
+      return isObj(b) && Array.isArray(b.can) ? b.can.filter((x) => typeof x === "string") : [];
+    } catch (e) {
+      // A server without that route; with no calendar in the account it says it in another way.
+      const none = e instanceof ApiError && (e.status === 404 || e.code === "no-calendar");
+      if (none) return [];
+      throw e;
+    }
+  };
+  /** A row made on this device, with the id it has here: made once, however many times it is sent (DT-47). */
+  makeRow = async (e: Pick<NewRow, "id" | "type" | "values" | "body" | "at" | "sent">) => {
+    const { id, type, values, body } = e;
+    const sent = sentBefore(e);
+    return offeredIn(
+      await this.call(
+        "POST",
+        `/${encodeURIComponent(type)}/rows`,
+        { id, values, ...(body ? { body } : {}), ...(sent.length ? { sent } : {}) },
+        "api/data/types",
+      ),
+    );
+  };
+  /** A change made without network: joined with what the row is now, and what clashes is not written over (DT-48). */
+  offerRow = async (
+    id: string,
+    w: { values: Record<string, DataValue>; body?: string; was?: Record<string, DataValue[]> },
+    entry: string,
+    bodyWas?: readonly string[],
+  ) => {
+    const { values, body, was } = w;
+    const what = {
+      offer: true,
+      entry,
+      values,
+      ...(was ? { was } : {}),
+      ...(body !== undefined ? { body, ...(bodyWas ? { bodyWas } : {}) } : {}),
+    };
+    const b = await this.call("PUT", `/${encodeURIComponent(id)}`, what, "api/data/rows");
+    const now = isObj(b) && isObj(b.row) ? b.row : {};
+    this.bodies.know(id, typeof now.body === "string" ? now.body : undefined, now.bodyMark);
+    return offeredIn(b);
+  };
+  /** A deletion made without network: not done, and asked in the Bandeja, when somebody changed the row since. */
+  dropRow = async (id: string, d: Pick<DropRow, "seen" | "mark" | "own" | "entry">) => {
+    const q = new URLSearchParams({ seen: String(d.seen), mark: d.mark, entry: d.entry });
+    if (d.own.length) q.set("own", d.own.join(","));
+    const b = await this.call(
+      "DELETE",
+      `/${encodeURIComponent(id)}?${q}`,
+      undefined,
+      "api/data/rows",
+    );
+    return { asked: isObj(b) && b.asked === true };
+  };
   /** Another row like `copy`, with its values and its text, named `title`. */
   copyRow = (type: string, copy: string, title: string) => this.newRow(type, { copy, title });
   /**

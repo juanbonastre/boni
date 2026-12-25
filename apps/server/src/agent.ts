@@ -100,7 +100,7 @@ import {
 } from "./automations/waits.ts";
 import { leaving } from "./automations/words.ts";
 import { pressButton } from "./buttons.ts";
-import { type ClashesService, offerClashes, onClash, TAKE_OTHER } from "./clashes.ts";
+import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
 import { setProtection } from "./data.ts";
 import { ensurePresets, installed, setEnabled } from "./extensions.ts";
@@ -1206,8 +1206,8 @@ export async function serveAgent(
 /**
  * The routes of the Bandeja served with the models off (F15 S2, decided overnight for the owner to confirm): a run of an
  * automation puts its proposal (`automations.accept_run`) and its «Preguntar» there by code, so they are listed,
- * accepted, rejected and answered with no model. So is a value that did not stay (clashes.ts), which its «Deshacer»
- * also takes back. Only those kinds: a proposal a model wrote, or a question of the agent's, still answers
+ * accepted, rejected and answered with no model. So is a value that did not stay, or a deletion that waits (clashes.ts),
+ * which its «Deshacer» also takes back. Only those kinds: a proposal a model wrote, or a question of the agent's, still answers
  * `agent-off`; accepting still passes through the policy and needs a personal device, and so does answering. Beside
  * them, only what starts an automation from a page (task 252) and Privacidad (task 266). Nothing else of /api/agent opens.
  */
@@ -1235,7 +1235,7 @@ const OFF_ROUTES = new Set([
  * clash (clashes.ts), of an invitation that changed (invitationEvents.ts), or an assistant that is not Boni's did, through the MCP (`proposeFor`).
  */
 const isRunProposal = (store: UserStore, p: { tool: string; run: string } | null): boolean =>
-  p?.tool === ACCEPT_RUN || p?.tool === TAKE_OTHER || p?.tool === FOLLOW || fromAssistant(store, p);
+  p?.tool === ACCEPT_RUN || isClash(p?.tool) || p?.tool === FOLLOW || fromAssistant(store, p);
 const fromAssistant = (store: UserStore, p: { run: string } | null): boolean =>
   !!p && store.journal.run(p.run)?.origin === ASSISTANT_RUN;
 
@@ -2108,7 +2108,7 @@ async function answerAgent(
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const store = host.store(who.account);
       const was = store.journal.proposal(params.id ?? "");
-      if (off && was?.tool !== TAKE_OTHER && was?.tool !== FOLLOW && !fromAssistant(store, was))
+      if (off && !isClash(was?.tool) && was?.tool !== FOLLOW && !fromAssistant(store, was))
         return send(res, 503, { error: "agent-off" });
       const b = ((await bodyOf(req)) ?? {}) as { run?: unknown };
       const r = agent.restoreProposal(

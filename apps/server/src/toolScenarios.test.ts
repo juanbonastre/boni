@@ -293,6 +293,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "DT-16 · D-88 · the same field: the person's stays in both orders, and the automation's waits in the Bandeja, once",
     },
   ],
+  "records.drop_anyway": [
+    {
+      file: "apps/server/src/offlineWrites.test.ts",
+      test: "DT-48 · changed since on another device it stays, and the Bandeja asks, once: «Borrar» or «Dejar»",
+    },
+  ],
   "records.follow_invitation": [
     {
       file: "apps/server/src/mail.test.ts",

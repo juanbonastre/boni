@@ -287,6 +287,8 @@ export interface Journal
   proposals(status?: ProposalRow["status"]): ProposalRow[];
   /** The proposals refused since `from`, newest first, at most `limit` (by `proposals_decided`: never every one). */
   rejectedSince(from: number, limit: number): ProposalRow[];
+  /** The proposals of one action decided since `from`, whatever was decided, newest first, at most `limit`. */
+  decidedOf(tool: string, from: number, limit: number): ProposalRow[];
   /** How many proposals were made in the period, and how many of them were accepted: counted, never read. */
   countProposalsIn(from: number, to: number): { made: number; accepted: number };
   /** The proposals one run made, oldest first (its trace, task 52). */
@@ -894,6 +896,13 @@ export function openJournal(db: DatabaseSync): Journal {
           "SELECT * FROM proposals WHERE decided >= ? AND status = 'rejected' ORDER BY decided DESC, id LIMIT ?",
         )
         .all(from, limit)
+        .map(proposalOf),
+    decidedOf: (tool, from, limit) =>
+      db
+        .prepare(
+          "SELECT * FROM proposals WHERE decided >= ? AND tool = ? ORDER BY decided DESC, id LIMIT ?",
+        )
+        .all(from, tool, limit)
         .map(proposalOf),
     countProposalsIn: (from, to) => {
       const r = db

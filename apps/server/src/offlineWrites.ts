@@ -1,0 +1,410 @@
+/**
+ * What a device wrote without network, as it arrives (docs/datos.md §11.6, DT-47 and DT-48): a row made there with its
+ * own id, once; a change that never writes over what another wrote since, field by field; a deletion of what nobody
+ * changed meanwhile. What clashes with another person's, or another device's, waits in the Bandeja (clashes.ts), in the
+ * same transaction. No clock decides anything, and sending the same twice (its answer was lost) does it once.
+ */
+import { type Label, label, MAX_LONGTEXT, rolesOf, type TypeDef, type Value } from "@boni/entities";
+import { BODY, type Clash, reaches, type UserStore, type Writer, type Writes } from "@boni/store";
+import { textMark } from "@boni/views";
+import { offerClashes, offerDrop } from "./clashes.ts";
+import {
+  changedSince,
+  DataError,
+  markOf,
+  meta,
+  removeRow,
+  trashTypes,
+  userTypes,
+  withPart,
+  writesOf,
+} from "./data.ts";
+
+/** The id a device gives a row it makes: as the store's own (`newId("e")`). */
+const ROW_ID = /^e_[0-9a-hjkmnp-tv-z]{26}$/;
+/** «Cuándo» is one: a day that clashed never goes in with the hour of another. */
+const WHEN = ["date", "time", "endTime", "endDate", "start", "end"] as const;
+
+/** What a request with `offer` is answered, beside the row as it is now. */
+export interface Offered {
+  row: {
+    id: string;
+    type: string;
+    values: Record<string, Value>;
+    created: number;
+    updated: number;
+    body?: string;
+    bodyMark?: string;
+  };
+  /** The changes of the log that are this write (now, or when it came before): the device's own, for its deletions. */
+  own: number[];
+  /** The fields that clashed: what is there stays, and the device's waits in the Bandeja. */
+  clashed?: string[];
+  /** What did not go in, still the device's to keep: columns the row has not, or values they do not take. */
+  not?: {
+    fields: string[];
+    name: string;
+    /** How each is called, in which collection; `gone`: it was deleted there, and «Restaurar» brings it back. */
+    columns: Record<string, { type: string; name: string; gone?: true }>;
+  };
+  /** The text did not go in: the one there is, for the app to join it by blocks. `base`: what the row was made with. */
+  text?: { now: string; base?: string; bodyMark?: string };
+}
+
+export interface OfferedWrite {
+  values?: unknown;
+  was?: unknown;
+  body?: unknown;
+  bodyPart?: unknown;
+  bodyWas?: unknown;
+  /** Which write waiting on the device it is: sent twice, it asks once. */
+  entry?: unknown;
+}
+
+/** More versions of one row than this are not looked at. */
+const MOST_VERSIONS = 8;
+
+const isMap = (x: unknown): x is Record<string, unknown> =>
+  typeof x === "object" && x !== null && !Array.isArray(x);
+const entryOf = (x: unknown) => (typeof x === "string" && x.length <= 100 ? x : "");
+
+/** The fields of `values` the row's collection takes, and those it does not. */
+function fitting(store: UserStore, def: TypeDef, values: unknown, id?: string) {
+  if (values !== undefined && !isMap(values)) throw new DataError("bad-values");
+  const fits: Record<string, unknown> = {};
+  const not: string[] = [];
+  for (const [f, v] of Object.entries(values ?? {}))
+    if (store.misfit(def.id, f, v, id) === null) fits[f] = v;
+    else not.push(f);
+  return { fits, not };
+}
+
+const textLabel = (def: TypeDef, device: string): Label =>
+  label("user", def.sensitivity, [{ kind: "user-edit", id: device }], Boolean(def.thirdParty));
+const textOf = (body: unknown): string | undefined => {
+  if (body === undefined) return undefined;
+  if (typeof body !== "string") throw new DataError("bad-body");
+  if (body.length > MAX_LONGTEXT) throw new DataError("too-long", { max: MAX_LONGTEXT });
+  return body;
+};
+
+/** A collection that is not there: in the trash it says its name, for the app to offer it back. */
+function collection(store: UserStore, type: string): TypeDef {
+  const def = userTypes(store).find((t) => t.id === type);
+  if (def) return def;
+  const gone = trashTypes(store).find((t) => t.id === type);
+  if (gone) throw new DataError("collection-deleted", { type, collection: gone.name });
+  throw new DataError("not-found");
+}
+
+/**
+ * A row a device made without network, with the id it gave it (DT-47). Made once: what decides is whether that id was
+ * ever made here, not whether the row is there. One that was is answered as it is, wherever it is now, with what the
+ * device changed in it since: `sent`, as it was the other times it sent it, any of which may be what is here, and none
+ * of them somebody else's change; in the trash, null when there is nothing of the device's the trash has not.
+ */
+export function makeRow(
+  store: UserStore,
+  type: string,
+  b: { id?: unknown; values?: unknown; body?: unknown; sent?: unknown },
+  device: string,
+  now?: number,
+): Offered | null {
+  const { id } = b;
+  if (typeof id !== "string" || !ROW_ID.test(id)) throw new DataError("bad-id");
+  const body = textOf(b.body);
+  return store.batch(() => {
+    const had = store.typesOf([id]).get(id);
+    if (had === undefined) {
+      const def = collection(store, type);
+      const { fits, not } = fitting(store, def, b.values);
+      const writes: Writes = writesOf(store, type, fits, device);
+      if (body) writes[BODY] = { value: body, label: textLabel(def, device) };
+      store.create(type, writes, meta(device), id);
+      return answer(store, id, { own: [store.version()], not }, device);
+    }
+    const may =
+      trashTypes(store).some((t) => t.id === had) &&
+      reaches(store.access.granted([`user:${device}`], had), "read");
+    // Of something else, or of what this device may not know of: no more than that is said.
+    if (!may) throw new DataError("taken");
+    const made = store.madeWith(id);
+    if (!made) throw new DataError("not-found", { purged: true });
+    const def = store.schema().types[had] as TypeDef;
+    const before = [{ values: made.values, body: made.body ?? "" }, ...versions(b.sent)];
+    const since = Object.assign({}, ...before.map((v) => changedValues(def, v.values, b.values)));
+    const texts = before.map((v) => v.body);
+    const text = body !== undefined && texts.some((t) => t !== body) ? body : undefined;
+    const e = store.get(id, { body: false });
+    if (e?.entity.deleted !== undefined) {
+      if (Object.keys(since).length || text !== undefined) throw new DataError("deleted");
+      return null;
+    }
+    const first = store.changedAfter(id, 0).findLast((w) => w.kind === "create");
+    const done = offerRow(
+      store,
+      id,
+      {
+        values: since,
+        was: Object.fromEntries(
+          Object.keys(since).map((f) => [f, before.map((v) => v.values[f] ?? null)]),
+        ),
+        ...(text !== undefined ? { body: text, bodyWas: texts.map(textMark) } : {}),
+        entry: id,
+      },
+      device,
+      now,
+    );
+    if (first) done.own.push(first.seq);
+    if (done.text) {
+      const known = (v: Value) => texts.includes(typeof v === "string" ? v : "");
+      const last = store.putSince(id, BODY, known).at(-1)?.was;
+      done.text.base = typeof last === "string" ? last : "";
+    }
+    return done;
+  });
+}
+
+/** What the device says it sent before, each of them whole. */
+function versions(sent: unknown): { values: Record<string, Value>; body: string }[] {
+  if (!Array.isArray(sent)) return [];
+  return sent.slice(-MOST_VERSIONS).flatMap((v) => {
+    if (!isMap(v) || !isMap(v.values)) return [];
+    return [{ values: v.values as Record<string, Value>, body: textOf(v.body) ?? "" }];
+  });
+}
+
+/** What of `values` is not what the row was made with, by its columns' own way of keeping them. */
+function changedValues(def: TypeDef, made: Record<string, Value>, values: unknown) {
+  if (!isMap(values)) return {};
+  const was = Object.fromEntries(Object.keys(values).map((f) => [f, [] as unknown[]]));
+  const other = new Set(changedSince(def, made, values, was).map(([f]) => f));
+  const known = new Set(def.fields.map((f) => f.id));
+  // One of no column says nothing else: it is told again that it did not go in.
+  return Object.fromEntries(Object.entries(values).filter(([f]) => other.has(f) || !known.has(f)));
+}
+
+function answer(
+  store: UserStore,
+  id: string,
+  o: Omit<Offered, "row" | "not"> & { not: string[] },
+  device: string,
+): Offered {
+  const { entity: e } = store.get(id) ?? {};
+  if (!e) throw new DataError("not-found");
+  const { not, clashed, ...rest } = o;
+  return {
+    row: {
+      id,
+      type: e.type,
+      values: e.values,
+      created: e.created,
+      updated: e.updated,
+      body: e.body ?? "",
+      ...markOf(e.body),
+    },
+    ...rest,
+    ...(clashed?.length ? { clashed } : {}),
+    ...(not.length
+      ? {
+          not: {
+            fields: not,
+            name: store.schema().types[e.type]?.name ?? "",
+            columns: columnsOf(store, not, device),
+          },
+        }
+      : {}),
+  };
+}
+
+/** How the columns of these are called, for the app to say them, and whether each was deleted (`gone`) and can come back. */
+function columnsOf(store: UserStore, fields: readonly string[], device: string) {
+  const out: NonNullable<Offered["not"]>["columns"] = {};
+  for (const def of userTypes(store)) {
+    if (!reaches(store.access.granted([`user:${device}`], def.id), "read")) continue;
+    for (const f of def.fields)
+      if (fields.includes(f.id) && !out[f.id])
+        out[f.id] = { type: def.id, name: f.name, ...(f.archived ? { gone: true as const } : {}) };
+  }
+  return out;
+}
+
+/** Who wrote there, when nothing says it: a clash is told all the same. */
+const NOBODY: Writer = {
+  seq: 0,
+  at: 0,
+  actor: "user",
+  device: null,
+  run: null,
+  by: "user:?",
+  person: true,
+};
+
+/**
+ * A change made without network to a row, joined with what it is now (DT-48): what does not clash goes in; what
+ * another person, or another device, wrote since stays, and the device's waits in the Bandeja; what no person wrote
+ * gives way and waits there itself (DT-16); what the row has no place for is told, and the rest goes in.
+ */
+export function offerRow(
+  store: UserStore,
+  id: string,
+  b: OfferedWrite,
+  device: string,
+  now?: number,
+): Offered {
+  return store.batch(() => {
+    const e = store.get(id);
+    if (!e || e.entity.deleted !== undefined) throw new DataError("not-found");
+    const def = collection(store, e.entity.type);
+    const { fits, not } = fitting(store, def, b.values, id);
+    const own: number[] = [];
+    const mine = `user:${device}`;
+    const writes: Writes = writesOf(store, def.id, fits, device);
+    const as = (f: string) => {
+      // As the column keeps it, to compare it with what others put there.
+      const [other] = changedSince(def, { [f]: null }, { [f]: fits[f] }, { [f]: [] });
+      return (v: Value) =>
+        other
+          ? !changedSince(def, { [f]: v }, { [f]: fits[f] }, { [f]: [] }).length
+          : (v ?? null) === null;
+    };
+    /** The change that already is this write: it came before, and its answer was lost. */
+    const came = (field: string, is: (v: Value) => boolean, known: (v: Value) => boolean) => {
+      const at = store.putSince(id, field, known).find((w) => w.by.by === mine && is(w.now));
+      if (at) own.push(at.by.seq);
+      return !!at;
+    };
+    const wasKnown = (f: string) => {
+      const l = isMap(b.was) && Object.hasOwn(b.was, f) ? b.was[f] : undefined;
+      return Array.isArray(l) ? l : null;
+    };
+    const his: string[] = [];
+    const giveWay: [string, Writer][] = [];
+    const over = new Map<string, Writer>();
+    const changed = new Map(changedSince(def, e.entity.values, fits, b.was));
+    for (const f of Object.keys(fits)) {
+      const is = as(f);
+      const known = changed.get(f);
+      if (!known) {
+        // What is there already is not written again; what this device put there itself is its own.
+        if (is(e.entity.values[f] ?? null)) {
+          if (wasKnown(f)) came(f, is, (v) => !is(v));
+          delete writes[f];
+        }
+        continue;
+      }
+      const since = store.putSince(id, f, known);
+      if (came(f, is, known)) {
+        delete writes[f];
+        continue;
+      }
+      const person = since.find((w) => w.by.person)?.by;
+      const [last] = since;
+      if (!last || person) {
+        his.push(f);
+        over.set(f, person ?? NOBODY);
+      } else giveWay.push([f, last.by]);
+    }
+    const roles = rolesOf(store.schema(), def.id);
+    const when = new Set(WHEN.flatMap((r) => roles[r] ?? []));
+    const [one] = his.filter((f) => when.has(f));
+    if (one !== undefined)
+      for (const f of Object.keys(writes))
+        if (when.has(f) && !his.includes(f)) {
+          his.push(f);
+          over.set(f, over.get(one) ?? NOBODY);
+        }
+    const clash = (field: string, mineIs: boolean, other: Writer): Clash[] => {
+      const there = e.entity.values[field] ?? null;
+      const said = (writes[field]?.value ?? null) as Value;
+      const l = mineIs ? writes[field]?.label : (e.labels[field] ?? writes[field]?.label);
+      if (!l) return [];
+      return [
+        {
+          field,
+          was: null,
+          kept: mineIs ? there : said,
+          left: mineIs ? said : there,
+          label: l,
+          mine: mineIs,
+          other,
+        },
+      ];
+    };
+    const left = his.flatMap((f) => clash(f, true, over.get(f) ?? NOBODY));
+    const given = giveWay.flatMap(([f, w]) => clash(f, false, w));
+    for (const f of his) delete writes[f];
+
+    const there = e.entity.body ?? "";
+    let text: Offered["text"];
+    const body = b.bodyPart !== undefined ? withPart(e.entity.body, b.bodyPart) : textOf(b.body);
+    if (body !== undefined && body !== there) {
+      const { bodyWas } = b;
+      const known = (v: Value) =>
+        Array.isArray(bodyWas) && bodyWas.includes(textMark(typeof v === "string" ? v : ""));
+      if (!Array.isArray(bodyWas) || known(there))
+        writes[BODY] = { value: body || null, label: textLabel(def, device) };
+      else if (!came(BODY, (v) => (v ?? "") === body, known))
+        text = { now: there, ...markOf(there) };
+    } else if (body !== undefined && Array.isArray(b.bodyWas) && body)
+      came(
+        BODY,
+        (v) => v === body,
+        (v) => v !== body,
+      );
+
+    if (Object.keys(writes).length) {
+      store.update(id, writes, meta(device));
+      own.push(store.version());
+    }
+    const entry = entryOf(b.entry);
+    offerClashes(store, id, given, meta(device), now);
+    offerClashes(store, id, left, meta(device), now, `${mine}/${entry}`);
+    return answer(store, id, { own, clashed: his, not, ...(text ? { text } : {}) }, device);
+  });
+}
+
+/**
+ * A row a device deleted without network, having the store's changes until `seen` (`mark`: that change's print). It goes
+ * to the trash when nobody has changed it since but the device itself (`own`: the changes of its that were answered);
+ * otherwise, or when that number is of another history, it stays and the Bandeja asks (`asked`). One that is not there
+ * is done.
+ */
+export function dropRow(
+  store: UserStore,
+  id: string,
+  b: { seen: number; mark: string; own: readonly number[]; entry: string },
+  device: string,
+  now?: number,
+): { asked?: true } {
+  return store.batch(() => {
+    const e = store.get(id, { body: false });
+    if (!e || e.entity.deleted !== undefined) return {};
+    if (!userTypes(store).some((t) => t.id === e.entity.type)) throw new DataError("not-found");
+    const known = !!b.mark && store.changeMark(b.seen) === b.mark;
+    const since = store.changedAfter(id, known ? b.seen : 0);
+    const mine = `user:${device}`;
+    // A deletion of the device's own before something it did later is not this one.
+    const past = (w: { seq: number }) => b.own.includes(w.seq) || b.own.some((n) => n > w.seq);
+    const deleted = since.filter((w) => w.kind === "delete" && w.by === mine);
+    // Deleted already by this very request, whose answer was lost, and brought back by somebody since.
+    if (known && deleted.some((w) => !past(w))) return {};
+    // Made by the device itself, and the answer that said its number was lost.
+    const others = since.filter(
+      (w) =>
+        !b.own.includes(w.seq) && !(w.kind === "create" && w.by === mine) && !deleted.includes(w),
+    );
+    if (known && !others.length) {
+      removeRow(store, id, device);
+      return {};
+    }
+    const by = others[0]?.by;
+    offerDrop(
+      store,
+      id,
+      { who: mine, ...(by ? { by } : {}), entry: `${mine}/${entryOf(b.entry) || id}` },
+      now,
+    );
+    return { asked: true };
+  });
+}

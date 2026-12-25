@@ -41,6 +41,18 @@ export interface Wrote {
   was: Value;
 }
 
+/** One who wrote a field, over what, and what it put there. */
+export interface Put extends Wrote {
+  now: Value;
+}
+
+/** What a record was made with. */
+export interface MadeWith {
+  type: string;
+  values: Record<string, Value>;
+  body: string | null;
+}
+
 /** A field two wrote, a person and what is no person: the person's value stands, the other waits to be offered. */
 export interface Clash {
   field: string;
@@ -86,6 +98,12 @@ export interface Merger {
   unseen(id: string, read: Read, own: (w: Writer) => boolean): string[];
   /** Who wrote a field since it held a value its writer knows, the last first: everyone, when it never did. */
   writersSince(id: string, field: string, known: (v: Value) => boolean): Writer[];
+  /** The same, with what each one put there and over what. */
+  putSince(id: string, field: string, known: (v: Value) => boolean): Put[];
+  /** Who changed a record after that operation, whatever they changed (deleted, moved, brought back), the last first. */
+  changedAfter(id: string, seq: number): (Writer & { kind: string })[];
+  /** What a record was made with; null when its history does not say (never made, or deleted for good). */
+  madeWith(id: string): MadeWith | null;
   /**
    * Who wrote each field since everything up to `seq` was, and over what, the last first: what it held then is what the
    * last of the list found. A field not changed since is left out.
@@ -300,6 +318,20 @@ export function openMerger(o: {
     );
   }
 
+  function putSince(id: string, field: string, known: (v: Value) => boolean): Put[] {
+    const type = o.readEntity(id, false)?.entity.type;
+    const out: Put[] = [];
+    for (const { row, content } of changesOf(id)) {
+      const change = wrote(content).find(([f]) => f === field);
+      if (!change) continue;
+      const [, was, now] = change;
+      if (known(now)) break;
+      out.push({ by: writerOf(row, type), was, now });
+      if (known(was)) break;
+    }
+    return out;
+  }
+
   const refused = (id: string, why: string) =>
     new StoreError("conflict", `"${id}" changed since it was read: ${why}`, id);
 
@@ -401,18 +433,23 @@ export function openMerger(o: {
         .filter(([, l]) => l.some((x) => !own(x.by)))
         .map(([f]) => f);
     },
-    writersSince(id, field, known) {
+    writersSince: (id, field, known) => putSince(id, field, known).map((x) => x.by),
+    putSince,
+    changedAfter(id, seq) {
       const type = o.readEntity(id, false)?.entity.type;
-      const out: Writer[] = [];
-      for (const { row, content } of changesOf(id)) {
-        const change = wrote(content).find(([f]) => f === field);
-        if (!change) continue;
-        const [, was, now] = change;
-        if (known(now)) break;
-        out.push(writerOf(row, type));
-        if (known(was)) break;
-      }
-      return out;
+      const rows = db
+        .prepare(
+          "SELECT seq, at, actor, device, run, by, kind FROM ops WHERE target = ? AND seq > ? ORDER BY seq DESC",
+        )
+        .all(id, seq) as Record<string, unknown>[];
+      return rows.map((r) => ({ ...writerOf(r, type), kind: String(r.kind) }));
+    },
+    madeWith(id) {
+      const [made] = history.read("WHERE target = ? AND kind = 'create' ORDER BY seq LIMIT 1", [
+        id,
+      ]);
+      const e = (made?.content.after as Said | null)?.entity;
+      return e ? { type: e.type, values: e.values, body: e.body ?? null } : null;
     },
     heldAt(id, seq) {
       const type = o.readEntity(id, false)?.entity.type ?? "";

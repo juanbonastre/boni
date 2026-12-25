@@ -9,6 +9,7 @@ import {
   keepAsNewPage,
   replaceHeld,
   restoreHeld,
+  type State,
   toast,
   typedInRow,
   useStore,
@@ -32,9 +33,30 @@ export function typedText(
   return ghostText(f, v, locale);
 }
 
+interface Written {
+  values: Record<string, DataValue>;
+  body?: string | undefined;
+}
+/** What was written in a row, its properties by their names and then the text, to be pasted anywhere. */
+function writtenText(s: State, w: Written): string {
+  const locale = s.settings.language === "en" ? "en-GB" : "es-ES";
+  const titles = Object.assign({}, ...Object.values(s.rows).map((r) => r.titles));
+  const fields = s.dataTypes?.flatMap((d) => d.fields) ?? [];
+  const lines = Object.entries(w.values).map(([id, v]) => {
+    const f = fields.find((x) => x.id === id);
+    return f ? `${f.name}: ${typedText(f, v, titles, locale)}` : plainText(v);
+  });
+  return [lines.filter(Boolean).join("\n"), w.body ?? ""].filter(Boolean).join("\n\n");
+}
 /** What was typed in a column that is gone, with nothing to read it by. */
 const plainText = (v: DataValue): string =>
   v === null || v === undefined || typeof v === "object" ? "" : v === true ? "✓" : String(v);
+
+/** «Copiar lo escrito», and whether it could. */
+export async function copyWritten(w: Written) {
+  const s = useStore.getState();
+  toast(s.t((await copyText(writtenText(s, w))) ? "stale.copied" : "stale.copyFailed"));
+}
 
 /** One line for each, under the top bar and in its own room, until the person decides: nothing typed goes by itself. */
 export function StaleNotice() {
@@ -68,41 +90,46 @@ function Line({ held: h }: { held: Held }) {
   >;
   const column = h.kind === "cell" ? h.column : undefined;
   // Kept from before the window opened: its column's name comes with the collections.
-  if (h.kind === "cell" && !field && !column) return null;
+  const called = h.kind === "cell" ? (field?.name ?? column?.name ?? h.name) : undefined;
+  if (h.kind === "cell" && called === undefined) return null;
   const what =
     h.kind === "cell"
-      ? `${field?.name ?? column?.name ?? ""}: ${(field ? typedText(field, h.typed, titles, locale) : plainText(h.typed)) || t("auto.value.empty")}`
+      ? `${called}: ${(field ? typedText(field, h.typed, titles, locale) : plainText(h.typed)) || t("auto.value.empty")}`
       : h.title || t("page.untitled");
   const Icon = h.kind === "cell" && !column ? History : Trash2;
   const purged = h.kind !== "cell" && h.purged;
+  const moved = h.kind === "cell" ? h.moved : undefined;
+  const collection = h.kind === "cell" ? undefined : h.collection;
   const said = column
     ? "db.columnGone"
     : h.kind === "cell"
-      ? "db.changed"
-      : h.kind === "page"
-        ? purged
-          ? "page.goneForGood"
-          : "page.gone"
-        : purged
-          ? "db.rowGoneForGood"
-          : "db.rowGone";
+      ? moved === undefined
+        ? "db.changed"
+        : moved
+          ? "waits.why.moved"
+          : "waits.why.other"
+      : collection
+        ? "waits.why.collection"
+        : h.kind === "page"
+          ? purged
+            ? "page.goneForGood"
+            : "page.gone"
+          : purged
+            ? "db.rowGoneForGood"
+            : "db.rowGone";
   // The only copy of what was typed: the cross asks for a second press.
-  const typed = h.kind !== "cell" && !h.away;
+  const typed = h.kind !== "cell" ? !h.away : moved !== undefined;
   /** The properties typed, each by its name, then the text. */
   const copyRow = async () => {
-    const w = typedInRow(h);
-    if (!w) return;
-    const fields = useStore.getState().dataTypes?.flatMap((d) => d.fields) ?? [];
-    const lines = Object.entries(w.values).map(([id, v]) => {
-      const f = fields.find((x) => x.id === id);
-      return f ? `${f.name}: ${typedText(f, v, titles, locale)}` : plainText(v);
-    });
-    const text = [lines.join("\n"), w.body ?? ""].filter(Boolean).join("\n\n");
-    toast(t((await copyText(text)) ? "stale.copied" : "stale.copyFailed"));
+    const w =
+      h.kind === "cell" ? { values: { [h.field]: h.typed }, body: undefined } : typedInRow(h);
+    if (w) await copyWritten(w);
   };
   const action: [label: string, run: () => unknown] | null =
     h.kind === "cell"
-      ? [column ? "page.restore" : "db.changedReplace", () => replaceHeld(h)]
+      ? moved === undefined
+        ? [column ? "page.restore" : "db.changedReplace", () => replaceHeld(h)]
+        : ["stale.copy", copyRow]
       : !purged
         ? ["page.restore", () => restoreHeld(h)]
         : h.kind === "page"
@@ -114,7 +141,7 @@ function Line({ held: h }: { held: Held }) {
     <div className="stale-notice" role="alert" data-testid="stale-notice">
       <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
       <span className="stale-text">
-        <strong>{t(said)}</strong>
+        <strong>{t(said, { name: moved ?? "" })}</strong>
         {" · "}
         {what}
       </span>
@@ -122,6 +149,11 @@ function Line({ held: h }: { held: Held }) {
         {action && !asked && (
           <button type="button" className="btn small" onClick={() => void action[1]()}>
             {t(action[0])}
+          </button>
+        )}
+        {collection && typed && !asked && (
+          <button type="button" className="btn ghost small" onClick={() => void copyRow()}>
+            {t("stale.copy")}
           </button>
         )}
         {typed ? (

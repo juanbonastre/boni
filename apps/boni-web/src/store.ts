@@ -69,6 +69,7 @@ import {
   type ModelChoices,
   type ModelKind,
   newerApps,
+  type Offered,
   type Origin,
   type Page,
   type PageChat,
@@ -163,6 +164,8 @@ import {
 import { localeOf, moment, setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
+import type { DropRow, MadeEntry, MadeOp, NewRow, Refused } from "./core/made.ts";
+import { rowOfMade } from "./core/made.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
@@ -233,6 +236,8 @@ import {
   type Failing,
   failedAgain,
   type KeptWrite,
+  lateOf,
+  lateWrite,
   made,
   merged,
   newPageWrite,
@@ -270,6 +275,7 @@ import {
   withUploads,
 } from "./core/uploads.ts";
 import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
+import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
 import { withItsEnd } from "./core/when.ts";
 import {
   type AppsState,
@@ -285,6 +291,7 @@ import {
 } from "./host.ts";
 import { type T, translator } from "./i18n.ts";
 import { MADE_FILE, OFFLINE_FILE, OfflineCopy } from "./offline/device.ts";
+import { MadeHere } from "./offline/made.ts";
 import type { Wrote } from "./offline/reader.ts";
 import { pageValues } from "./offline/sent.ts";
 
@@ -496,6 +503,8 @@ export type Held =
       away?: true;
       /** Deleted for good, not in the trash (task 244): what was typed is only here. */
       purged?: true;
+      /** In the trash with its whole collection, of this name. */
+      collection?: string;
     }
   | {
       kind: "cell";
@@ -505,6 +514,10 @@ export type Held =
       typed: DataValue;
       now: DataValue;
       column?: { type: string; name: string };
+      /** Written without network, the row has no place for it (DT-49): the collection it is in now, "" for another reason. */
+      moved?: string;
+      /** How its column is called, which may be of no collection this device has. */
+      name?: string;
     };
 
 /** A row open in the side panel: which, and once it is read, its values, its text as blocks and what points to it. */
@@ -517,6 +530,12 @@ export interface SideRow {
 }
 
 export interface State {
+  /** What waits to be sent to the server: the changes, and what was made and deleted here (docs/datos.md §11.6). */
+  waits: Waits;
+  /** This server does nothing with what is made and deleted here (one of before D7): it waits, said in the bar. */
+  waitsOld: boolean;
+  /** «Cerrar sesión» with changes that the server does not have: how many, and his answer. */
+  leaving: { n: number; answer: (go: boolean) => void } | null;
   /** What was typed and waits for the person's decision (task 211). */
   held: Held[];
   ready: boolean;
@@ -901,12 +920,43 @@ export const offlineCopy = new OfflineCopy({
   read: (name) => hostRef.store.read(name),
   write: (name, text) => hostRef.store.write(name, text),
   wipe: async () => hostRef.dropDatabases?.(),
-  waiting: () => unsent.filter((w) => !w.gone).flatMap(wroteOf),
+  waiting: () => [...madeHere.wrote(), ...unsent.filter((w) => !w.gone).flatMap(wroteOf)],
+  change: (ops) => changeMade(ops),
+  own: (id, own) => madeHere.own(id, own),
   seen: () => !hostRef.phone || document.visibilityState !== "hidden",
   upToDate: () => copyReadAgain(),
 });
 /** The same questions, answered by this device's copy. */
 const keptAgent = inAppLanguage(new AgentApi(offlineCopy.transport), ownWords);
+/** A row made here is not in the copy: it is as it waits. */
+const keptRow = keptAgent.dataRow;
+keptAgent.dataRow = async (id) => {
+  const made = madeHere.row(id);
+  return made ? rowOfMade(made) : keptRow(id);
+};
+
+function changeMade(ops: readonly MadeOp[]) {
+  try {
+    return hostRef.changeMade?.(ops) ?? null;
+  } catch {
+    return null;
+  }
+}
+/** What was made and deleted here and the server does not have yet (docs/datos.md §11.6). */
+const madeHere = new MadeHere({
+  change: changeMade,
+  user: () => account,
+  can: () => agent.offlineCan(),
+  make: (e) => agent.makeRow(e),
+  drop: (e) => agent.dropRow(e.id, e),
+  later: (e) => (!unreached(e) ? null : e instanceof ApiError && !noSession(e) ? "failed" : "out"),
+  refused: whyRefused,
+  made: rowArrived,
+  dropped: dropArrived,
+  renamed: (type) => rowsChanged(type),
+  changed: madeChanged,
+  alone: (fn) => alone("boni-made", fn),
+});
 
 /** What waits to be sent, as it shows over the copy (DT-45). */
 function wroteOf(w: UnsentWrite): Wrote[] {
@@ -951,6 +1001,9 @@ export async function orKept<T>(
     if (what !== null && mine === era) sayFromCopy(what, offlineCopy.lastAt);
     return got;
   };
+  // Of a row the server does not have yet there is only what is here.
+  const id = what?.slice(what.indexOf(":") + 1);
+  if (id && madeHere.row(id)) return ask(keptAgent);
   // Known to be out of reach: the copy at once, not after another wait.
   if (get().lost) {
     try {
@@ -1167,6 +1220,9 @@ export const useStore = create<State>(() => ({
   recordTitles: {},
   chartForPage: null,
   findOpen: false,
+  waits: { unsent: [], made: [] },
+  waitsOld: false,
+  leaving: null,
   trash: null,
   trashNext: null,
   trashPurge: false,
@@ -1503,6 +1559,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   const left = fromDevice(kept);
   takeUnsent(left);
   unsentKept = left.length > 0;
+  wasOut = unsentKept;
   takeLeft(kept);
   // One past a limit waits for its change, and one in the trash for «Restaurar», not for the server.
   unreachable = unsent.some((w) => !w.gone && !pageOver(w).length);
@@ -1599,7 +1656,10 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     offlineCopy.wake();
   });
   window.addEventListener("focus", () => offlineCopy.wake());
-  if (role === "main") void offlineCopy.start();
+  if (role === "main") {
+    madeHere.read();
+    void offlineCopy.start();
+  }
   if (navigator.onLine === false) reach.check();
   onCutPaste(document, (max) => toast(get().t("limit.cut", { max: countText(max) })));
   if (role === "main") {
@@ -3165,6 +3225,14 @@ export async function logout() {
   flushPage();
   const saves = Promise.all([flushRowBody(), ...pageSaves.values()]);
   await Promise.race([saves, new Promise((r) => setTimeout(r, LAST_SAVES_MS))]);
+  // What the server does not have yet waits here for this account: said before leaving it (DT-50).
+  const { waits } = get();
+  const n = waitingIn(waits).length;
+  if (n) {
+    const go = await new Promise<boolean>((answer) => set({ leaving: { n, answer } }));
+    set({ leaving: null });
+    if (!go) return;
+  }
   onSettingsChanged(await hostRef.logout());
 }
 
@@ -7743,7 +7811,7 @@ export async function loadRows(type: string, whole = false) {
       (readVersions.get(type) ?? 0) > (version ?? 0)
     )
       return void (readings.get(type) === reading && readings.set(type, was));
-    const r = { ...got, rows: withTyped(got.rows) };
+    const r = { ...got, rows: withTyped(got.rows, type) };
     partGot(r.rows, reading);
     // Asked again meanwhile: that answer is the one that counts.
     if (readings.get(type) !== reading) return;
@@ -8156,8 +8224,7 @@ export async function loadRecordTitle(id: string, again = false) {
 const addedStep = (type: string, id: string, place: string) =>
   addStep(place, {
     undo: () =>
-      agent
-        .deleteRow(id)
+      removeRow(type, id)
         .then(() => {
           forgetRecent(id);
           dropRows(type, [id]);
@@ -8166,7 +8233,7 @@ const addedStep = (type: string, id: string, place: string) =>
         })
         .catch((e) => toast(whyNot(e, "row"))),
     redo: () =>
-      broughtBack(agent.restoreRow(id))
+      bringRowBack(id)
         .then(() => {
           rowsChanged(type);
           return Promise.all([loadRows(type), loadTree()]);
@@ -8174,12 +8241,90 @@ const addedStep = (type: string, id: string, place: string) =>
         .catch((e) => toast(whyNot(e, "row"))),
   });
 
+// ---------- a row made or deleted without network (docs/datos.md §11.6, offline/made.ts) ----------
+
+/** Whether rows of `type` are made and deleted here also without network: his own collections, on a device with a copy. */
+const keepsRows = (type: string) =>
+  !OWN(type) &&
+  offlineCopy.makes() &&
+  !!hostRef.changeMade &&
+  get().dataTypes?.some((x) => x.id === type && !x.system) === true;
+
+/** It waits on this device: said the first time, as what is typed. */
+function madeLater() {
+  if (!unreachable) toast(get().t("save.offline"));
+  unreachable = true;
+  wasOut = true;
+}
+
+/**
+ * A new row: with its id from the start and on this device before it is sent, so that with no answer it stays and is
+ * made once all the same (DT-47).
+ */
+async function makeRow(type: string, values: Record<string, DataValue>): Promise<DataRow | null> {
+  const e = keepsRows(type) ? madeHere.add(type, values) : null;
+  if (!e) return agent.createRow(type, values);
+  if (!get().lost)
+    try {
+      const row = await madeHere.send(e.id);
+      // Gone from the list with no answer here: another window sent it.
+      return row ?? (await agent.dataRow(e.id));
+    } catch (no) {
+      if (!unreached(no)) {
+        madeHere.forget(e.id);
+        throw no;
+      }
+    }
+  madeLater();
+  return rowOfMade(madeHere.row(e.id) ?? e);
+}
+
+/** The rows made and deleted here before the server said it had them, for «Deshacer»: they may be nowhere else. */
+const neverSent = new Map<string, NewRow>();
+/** A row to the trash; out of reach, it leaves the screens and goes when the server is there (DT-48). */
+async function removeRow(type: string, id: string): Promise<void> {
+  await madeHere.settled(id);
+  let no: unknown = null;
+  if (!madeHere.row(id)) {
+    const keeps = keepsRows(type);
+    if (!keeps || !get().lost)
+      try {
+        return await agent.deleteRow(id);
+      } catch (e) {
+        if (!keeps || !unreached(e)) throw e;
+        no = e;
+      }
+  }
+  const made = madeHere.row(id);
+  const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
+  const what = { type: made?.type ?? type, title: titleHere(type, id) };
+  if (!at || !madeHere.delete(id, what, at)) throw no ?? new OfflineError("not kept");
+  // Answered while that was being read: a change of this device's all the same.
+  void offlineCopy.point(id).then((now) => now && madeHere.own(id, now.own));
+  if (made) neverSent.set(id, made);
+  if (!get().lost && !unreachable) void sendUnsent();
+  else madeLater();
+}
+/** Back from the trash, or from among what waits to be deleted. */
+async function bringRowBack(id: string): Promise<void> {
+  if (!(await madeHere.undelete(id))) {
+    const made = madeHere.gone(id)?.row ?? neverSent.get(id);
+    // Sent, with no answer: whether or not the server had deleted it, it is there now.
+    if (!made || made.tried) await broughtBack(agent.restoreRow(id));
+    // Made here, it goes again as it is: whole if it never got there, or what of it did not.
+    const kept = made ? madeHere.again(made) : !madeHere.gone(id) || madeHere.forget(id);
+    if (!kept) throw new OfflineError("not kept");
+  }
+  neverSent.delete(id);
+  if (!get().lost) void sendUnsent();
+}
+
 /** A new row of a collection. `table`: the page's table it was added from, which keeps it on the screen (109). */
 export async function addRow(type: string, values: Record<string, DataValue> = {}, table?: string) {
   if (readOnly(type)) return null;
   const place = placeNow();
   try {
-    const row = await agent.createRow(type, values);
+    const row = await makeRow(type, values);
     if (row && table) putTable(table, (t) => ({ ...t, added: [...(t.added ?? []), row.id] }));
     if (row) putRow(type, row);
     rowsChanged(type);
@@ -8210,8 +8355,7 @@ export async function duplicateRow(type: string, id: string, title: string, show
     toastUndo(
       t("db.duplicated"),
       () =>
-        agent
-          .deleteRow(row.id)
+        removeRow(type, row.id)
           .then(() => {
             forgetRecent(row.id);
             for (const x of new Set([type, shown])) dropRows(x, [row.id]);
@@ -8226,8 +8370,9 @@ export async function duplicateRow(type: string, id: string, title: string, show
   }
 }
 /**
- * A row is made or deleted on the server, never kept for later: out of reach, that and that nothing was done (problem
- * 294). A request that got lost with the server there may have been done: that is not said of it.
+ * What this device cannot keep for later (a browser, a server of before, a file, a duplicate): out of reach, that and
+ * that nothing was done (problem 294). A request that got lost with the server there may have been done: that is not
+ * said of it.
  */
 const notDone = async (e: unknown): Promise<string | null> => {
   if (e instanceof TimeoutError) return errorText(get().t, e);
@@ -8428,7 +8573,7 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
     const now = ids.slice(i, i + lot);
     const done = await Promise.allSettled(
       // One in the trash already, sent there from another tab, goes from here too.
-      now.map((id) => (OWN(type) ? agent.deleteRow(id) : broughtBack(agent.deleteRow(id)))),
+      now.map((id) => (OWN(type) ? agent.deleteRow(id) : broughtBack(removeRow(type, id)))),
     );
     const went = now.filter((_, k) => done[k]?.status === "fulfilled");
     gone.push(...went);
@@ -8463,7 +8608,7 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
     let why: unknown = null;
     for (let i = 0; i < ids.length; i += lot) {
       const now = ids.slice(i, i + lot);
-      const done = await Promise.allSettled(now.map((id) => broughtBack(agent.restoreRow(id))));
+      const done = await Promise.allSettled(now.map((id) => bringRowBack(id)));
       for (const [k, d] of done.entries()) {
         if (d.status === "fulfilled") continue;
         left.push(now[k] as string);
@@ -8585,7 +8730,8 @@ async function stillEmpty(it: Made): Promise<boolean> {
     );
   }
   if (get().longNotes[it.id] !== undefined) return false;
-  const row = await agent.dataRow(it.id);
+  const made = madeHere.row(it.id);
+  const row = made ? rowOfMade(made) : await agent.dataRow(it.id);
   return !!row && !row.body?.trim() && same(filled(row.values), filled(it.first.values));
 }
 /** A row's values that say something. */
@@ -9279,14 +9425,17 @@ let others: KeptWrite[] = [];
  */
 let leftNotes: RowWrite[] = [];
 
-/** The device's list: this account's, the others' put apart; but for what is still in a gone window's file (`leftIn`). */
+/**
+ * The device's list: this account's, the others' put apart; but for what is still in a gone window's file (`leftIn`).
+ * What was kept there did not arrive as it was written (`lateWrite`).
+ */
 function fromDevice(text: string | null): UnsentWrite[] {
   const list = ofAccount(
     parseUnsent(text).filter((w) => !("left" in w)),
     account,
   );
   others = list.others;
-  return list.mine;
+  return list.mine.map(lateWrite);
 }
 
 // What windows of their own that have gone left (task 170, D-83; `give` in apps/boni-desktop/unsent.cjs), each window's
@@ -9299,7 +9448,7 @@ const leftIn = (text: string | null) =>
   ofAccount(
     parseUnsent(text).filter((w) => "left" in w && typeof w.left === "string"),
     account,
-  ).mine as LeftWrite[];
+  ).mine.map(lateWrite) as LeftWrite[];
 const waitsHere = (path: string) => [...unsent, ...leftNotes].some((x) => x.path === path);
 /** Or a value of its is in the notice, not decided yet: a second one of the same column would take its place there. */
 const waitsItsTurn = (w: UnsentWrite) =>
@@ -9381,7 +9530,9 @@ function accountIs(user: string) {
   others = list.others;
   failing.clear();
   readVersions.clear();
+  neverSent.clear();
   set({ held: [] });
+  madeHere.read();
   keepUnsent();
   showGone();
   if (holdsCells) void heldKept().then((cells) => account === user && addHeld(cells));
@@ -9401,6 +9552,7 @@ function keepUnsent() {
   else void store.remove(UNSENT_FILE).catch(() => undefined);
   unsentKept = unsent.length + leftNotes.length > 0;
   hostRef.embed?.waits?.(unsentKept);
+  sayWaiting();
   keptAt = Date.now();
   keptThen = unsent;
   for (const w of unsent) seen.add(keyOf(w));
@@ -9474,6 +9626,8 @@ async function sendLeftNotes() {
  * next save knows it by its mark, so its text is not taken for one written elsewhere (task 209).
  */
 async function forgetSent() {
+  // Also the rows made and deleted here that it sent.
+  madeHere.read();
   if (resending || !unsentKept) return;
   resending = true;
   try {
@@ -9532,6 +9686,8 @@ const noSession = (e: unknown) =>
  * end has its own).
  */
 function keptLater(w: UnsentWrite, e: unknown, fresh: boolean) {
+  unsent = unsent.map((x) => (x.path === w.path ? lateWrite(x) : x));
+  wasOut = true;
   keepUnsent();
   if (noSession(e)) return;
   // Without a connection it goes by itself once the server is there; one that failed can be asked again now.
@@ -9695,7 +9851,8 @@ function joinNote(id: string, theirs: string): UnsentWrite | "held" | null {
   const r = mergeNote(base, noteHere(id, w.body), theirs, blockId, own);
   noteIs(id, theirs);
   const long = r.text.length > MAX_LONGTEXT;
-  const made = rowWrite(id, w.values, r.text, Date.now(), w.was, noteMade.get(id));
+  const next = rowWrite(id, w.values, r.text, Date.now(), w.was, noteMade.get(id));
+  const made = { ...next, ...lateOf(w) };
   if (long) {
     longJoined.add(id);
     set({ longNotes: { ...get().longNotes, [id]: r.text } });
@@ -9758,6 +9915,13 @@ function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown
 }
 async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<unknown> {
   if (fresh) forgetStarts();
+  if (w.kind === "row" && madeHere.row(w.id)) {
+    const made = inMadeRow(w);
+    if (made) return made;
+    // The server has it since: its text is made on the one that went (`madeChanged`).
+    if (w.body !== undefined)
+      w = rowWrite(w.id, w.values, w.body, w.at, w.was, noteMade.get(w.id) ?? w.bodyMade);
+  }
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
   const kept = unsent.find((x) => x.path === w.path) ?? w;
@@ -9765,6 +9929,18 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
   const held = kept.kind === "row" && kept.body !== undefined && longJoined.has(kept.id);
   const all = held ? rowWrite(kept.id, kept.values, undefined, kept.at, kept.was) : kept;
   if (held && !Object.keys(kept.values).length) return null;
+  // It names a row that is not on the server yet: after it.
+  const waitsForRow = all.kind === "row" && madeHere.namesOne(all.values);
+  if (waitsForRow) {
+    unsent = unsent.map((x) => (x.path === w.path ? lateWrite(x) : x));
+    keepUnsent();
+    if (!resending)
+      void madeHere.sendRows().then((how) => {
+        if (how === "done" && !madeHere.namesOne(all.values))
+          void sendWrite(w, false).catch((e) => sayRefused(w, e));
+      });
+    return null;
+  }
   if (creating(unsent, w.id) || all.kind === "new-page") {
     // The device holds the list already (no connection): this goes into it at once, not only as the window goes.
     if (unsentKept) keepUnsent();
@@ -9785,6 +9961,7 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
       }
       return r;
     }
+    if (all.kind === "row" && all.late) return await sendLate(all, sent, turn);
     const r = await put(all);
     unreachable = false;
     bodyTaken(all, turn);
@@ -9828,6 +10005,208 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     settleUnsent(w.path, sent);
     throw e;
   }
+}
+
+/**
+ * Written in a row the server does not have yet: it goes in that row's own entry (DT-47), and with it. The row as it
+ * is then; null when the server has it, and this is a change of it as any other.
+ */
+function inMadeRow(w: RowWrite): DataRow | null {
+  if (!madeHere.row(w.id)) return null;
+  let { body } = w;
+  // Another window may have written in it, or sent it, since this one last looked.
+  madeHere.read();
+  const there = madeHere.row(w.id)?.body;
+  const base = w.bodyMade?.base;
+  if (body !== undefined && there !== undefined && base !== undefined && there !== base) {
+    const joined = mergeNote(base, readMarkdown(body).blocks, there, blockId, w.bodyMade?.own);
+    if (joined.text !== body && joined.text.length <= MAX_LONGTEXT) {
+      body = joined.text;
+      showJoined(w.id, joined);
+    }
+  }
+  if (!madeHere.edit(w.id, w.values, body)) return null;
+  const e = madeHere.row(w.id);
+  if (!e) return null;
+  if (body !== undefined) noteIs(w.id, body);
+  if (get().lost) madeLater();
+  else void madeHere.sendRows().then((how) => how === "out" && madeLater());
+  return rowOfMade(e);
+}
+
+/** The values of `w` in these fields, or in the rest. */
+const picked = (values: Record<string, DataValue>, fields: readonly string[], rest = false) =>
+  Object.fromEntries(Object.entries(values).filter(([f]) => fields.includes(f) !== rest));
+
+/**
+ * What did not arrive as it was written goes to be joined with what the row is now (DT-48): what goes in, what waits
+ * in the Bandeja, and what stays here, each said by the answer.
+ */
+async function sendLate(w: RowWrite, sent: number, turn: number): Promise<unknown> {
+  const a = await agent.offerRow(w.id, w, w.entry ?? w.path, w.bodyMade?.was);
+  unreachable = false;
+  failing.delete(w.path);
+  arrived(1, a.clashed);
+  const went = rowWrite(w.id, picked(w.values, a.not, true), a.text ? undefined : w.body, w.at);
+  bodyTaken(went, turn);
+  settleUnsent(w.path, sent, went);
+  notHeld(went);
+  if (a.not.length) await holdNot(w.id, picked(w.values, a.not), a, sent);
+  if (Object.keys(w.values).length) rowsChanged(typeOfRow(w.id));
+  if (a.row) rowEverywhere(a.row, Object.keys(w.values));
+  if (a.text && !olderText(w, turn)) {
+    const joined = joinNote(w.id, a.text.now);
+    if (joined && joined !== "held") return sendWrite(joined, false);
+  }
+  return a.row && overRow(a.row, unsent);
+}
+
+/** Row `now` of the server's wherever it is on the screen, with what is still on its way over it. */
+function rowEverywhere(now: DataRow, fields: readonly string[]) {
+  const row = overRow(now, unsent);
+  for (const type of new Set([
+    ...Object.keys(get().rows),
+    ...Object.values(get().tables).map((t) => t.type),
+  ])) {
+    const here = rowOf(type, row.id);
+    if (here) putRow(type, here.type ? { ...row, type: here.type } : row);
+  }
+  openRowTakes(row.id, Object.fromEntries(fields.map((f) => [f, row.values[f] ?? null])));
+}
+
+/**
+ * What the row has no place for (moved to another collection, a column that is gone, a record that is no more) waits in
+ * the notice with its reason (DT-49), and is not sent again.
+ */
+async function holdNot(
+  id: string,
+  values: Record<string, DataValue>,
+  a: Pick<Offered, "row" | "name" | "columns">,
+  sent: number,
+) {
+  const path = rowWrite(id, {}, undefined, 0).path;
+  const cells = Object.entries(values).map(([field, typed]): Held => {
+    const cell = { kind: "cell" as const, path, id, field, typed, now: null };
+    const { gone = false, ...column } = a.columns[field] ?? { type: "", name: "" };
+    if (gone) return { ...cell, column };
+    // Its column is there, and does not take that value; or it is one of another collection than the row's.
+    const same = get().dataTypes?.find((d) => d.id === a.row?.type)?.fields;
+    return { ...cell, moved: same?.some((f) => f.id === field) ? "" : a.name, name: column.name };
+  });
+  const other = (h: Held) => h.path !== path || h.kind !== "cell" || !(h.field in values);
+  set((s) => ({ held: [...s.held.filter(other), ...cells] }));
+  if (cells.some((c) => c.kind === "cell" && c.column)) void loadDataTypes();
+  unsent = unsent.flatMap((x) =>
+    x.path === path && x.at <= sent ? (withoutFields(x, Object.keys(values)) ?? []) : x,
+  );
+  // Out of the device's list once the notice's cells are on it: a window gone in between has one of the two.
+  await heldSaved;
+  letGo([rowWrite(id, values, undefined, sent)], sent);
+  if (unsentKept) keepUnsent();
+  sayWaiting();
+}
+
+/** A row made here is on the server (`more`: written in since, it goes again). */
+async function rowArrived(e: NewRow, a: Offered, more: boolean) {
+  unreachable = false;
+  if (more) return;
+  arrived(1, a.clashed);
+  const now = a.row;
+  if (!now) {
+    // In the trash already, from another device: as any that goes there.
+    dropRows(e.type, [e.id]);
+    rowsChanged(e.type);
+    return;
+  }
+  const at = Date.now();
+  // A relation to another that was not made yet goes after it, as a change; anything else has no place there.
+  const not = picked(e.values, a.not);
+  const later = Object.keys(not).filter((f) => madeHere.namesOne({ [f]: not[f] ?? null }));
+  if (later.length) {
+    const was = Object.fromEntries(later.map((f) => [f, [now.values[f] ?? null]]));
+    unsent = merged(unsent, lateWrite(rowWrite(e.id, picked(not, later), undefined, at, was)));
+  }
+  if (a.text) {
+    const base = a.text.base ?? "";
+    const made = { base, was: [textMark(base)] };
+    unsent = merged(unsent, lateWrite(rowWrite(e.id, {}, e.body, at, undefined, made)));
+  }
+  if (later.length || a.text) keepUnsent();
+  const no = picked(not, later, true);
+  if (Object.keys(no).length) await holdNot(e.id, no, a, at);
+  rowEverywhere(now, Object.keys(e.values));
+  rowsChanged(e.type);
+  if (openNote(e.id)) void askRelated(e.id);
+  if (a.text) {
+    const joined = joinNote(e.id, a.text.now);
+    if (joined && joined !== "held") void sendWrite(joined, false).catch(() => undefined);
+  }
+}
+
+/** A row deleted here is in the trash of the server; or it is not, and the Bandeja asks (`asked`). */
+function dropArrived(e: DropRow, asked: boolean) {
+  unreachable = false;
+  neverSent.delete(e.id);
+  arrived(1, asked ? 1 : 0);
+  if (!asked) {
+    const path = rowWrite(e.id, {}, undefined, 0).path;
+    letGo(
+      unsent.filter((w) => w.path === path),
+      Date.now(),
+    );
+    unsent = unsent.filter((w) => w.path !== path);
+    keepUnsent();
+  }
+  rowsChanged(e.type);
+  if (asked && get().rows[e.type]) void loadRows(e.type);
+  void loadTree();
+}
+
+/** Why the server did not take a row made or deleted here, to be said with it. */
+function whyRefused(e: unknown): Refused {
+  if (!(e instanceof ApiError)) return { code: "" };
+  const { type, collection, purged } = (e.body ?? {}) as Record<string, unknown>;
+  return {
+    code: purged === true ? "purged" : e.code,
+    ...(typeof type === "string" ? { type } : {}),
+    ...(typeof collection === "string" ? { collection } : {}),
+  };
+}
+
+/** The list of what was made here is another (`was`, before). */
+function madeChanged(was: readonly MadeEntry[]) {
+  for (const e of was)
+    if (e.kind === "new-row" && !madeHere.row(e.id) && noteMade.has(e.id))
+      // It went to the server with this text, from here, another window or the app: what is written now is made on it.
+      noteIs(e.id, e.body);
+  sayWaiting();
+}
+
+/** What waits to be sent, for the bar and its list. */
+function sayWaiting() {
+  const { waits } = get();
+  if (waits.unsent !== unsent || waits.made !== madeHere.entries)
+    set({ waits: { unsent, made: madeHere.entries } });
+}
+
+/** Something waited for the network since the last time all of it went. */
+let wasOut = false;
+/** How much of what waited has arrived in this sending, and how much of it waits in the Bandeja. */
+let tally: { sent: number; asked: number } | null = null;
+function arrived(sent: number, asked: number) {
+  if (!tally) return;
+  tally.sent += sent;
+  tally.asked += asked;
+}
+/** All that waited has gone: said once, with what clashed (§11.2). */
+function sayArrived() {
+  const { t } = get();
+  const n = tally?.sent ?? 0;
+  const asked = tally?.asked ?? 0;
+  if (!n || !wasOut) return;
+  const said = n === 1 ? t("waits.sent.one") : t("waits.sent", { n });
+  if (!asked) return toast(said);
+  toast(`${said} · ${t("waits.asked", { n: asked })}`, { label: t("waits.see"), run: showInbox });
 }
 
 /** The server's copy of each page as this window last had it: what a page with no kept write is changed on (task 209). */
@@ -9949,10 +10328,13 @@ function settleUnsent(path: string, sent: number, carried?: UnsentWrite) {
   // Another part of the app's answer says nothing of the kept write itself, which may still fail.
   if (!carried) failing.delete(path);
   if (unsentKept && JSON.stringify(unsent) !== before) keepUnsent();
+  else sayWaiting();
 }
 
 // ---------- a tab that is behind (task 211): what was typed over something deleted or changed elsewhere ----------
 
+/** The rows in the trash that went there with their collection, and its name, as the server last said. */
+const goneWith = new Map<string, string>();
 /** The notice says what is in the trash with something typed kept for it (`gone` in the list). */
 function showGone() {
   const s = get();
@@ -9983,6 +10365,7 @@ function showGone() {
             id: w.id,
             title: titleOf(w),
             ...(w.purged ? { purged: true as const } : {}),
+            ...(goneWith.has(w.id) ? { collection: goneWith.get(w.id) as string } : {}),
           },
         ]
       : [],
@@ -10002,10 +10385,20 @@ function showGone() {
 function holdGone(w: UnsentWrite, why: unknown): boolean {
   if (w.kind === "row" && (dataRowTarget(w.id) ?? flowRowTarget(w.id) ?? automationRowTarget(w.id)))
     return false;
+  // Deleted here too: there is nothing to say of what was written in it before.
+  if (madeHere.gone(w.id)) {
+    letGo([w], Date.now());
+    unsent = unsent.filter((x) => x.path !== w.path);
+    keepUnsent();
+    return true;
+  }
   // Later than the request the server just answered: a list the desktop has from before does not take the mark out.
   // In the trash is a 410 of every server since 0.8.131: a 404 is something no «Restaurar» finds, whether or not it
   // says that it was deleted for good (0.8.134 does not).
   const purged = why instanceof ApiError && why.status === 404;
+  const { collection } = whyRefused(why);
+  if (collection) goneWith.set(w.id, collection);
+  else goneWith.delete(w.id);
   unsent = unsent.map((x) => {
     if (x.path !== w.path) return x;
     const { purged: _, ...rest } = x;
@@ -10105,15 +10498,7 @@ function showChanged(
     letGo([rowWrite(w.id, typed, undefined, sent)], sent);
     if (unsentKept) keepUnsent();
   });
-  const row = overRow(changed.row, unsent);
-  for (const type of new Set([
-    ...Object.keys(get().rows),
-    ...Object.values(get().tables).map((t) => t.type),
-  ])) {
-    const here = rowOf(type, w.id);
-    if (here) putRow(type, here.type ? { ...row, type: here.type } : row);
-  }
-  openRowTakes(w.id, Object.fromEntries(fields.map((f) => [f, changed.row.values[f] ?? null])));
+  rowEverywhere(changed.row, fields);
   return true;
 }
 
@@ -10265,8 +10650,13 @@ const cellOf = (k: KeptCell, user: string) => !k.by || k.by === user;
 const sameCell = (a: HeldCell, b: HeldCell) =>
   a.path === b.path && a.field === b.field && JSON.stringify(a.typed) === JSON.stringify(b.typed);
 /** One window at a time, where the page can say so: read, changed and written back, two at once would lose a cell. */
-const oneAtATime = (job: () => Promise<void>): Promise<void> =>
-  (navigator as Partial<Navigator>).locks?.request(HELD_FILE, job) ?? job();
+const oneAtATime = (job: () => Promise<void>): Promise<void> => alone(HELD_FILE, job);
+/** `job` with no other window doing its own of that name at the same time. */
+function alone<T>(name: string, job: () => Promise<T>): Promise<T> {
+  // The types of the lib say it gives back what `job` does.
+  const locked = (navigator as Partial<Navigator>).locks?.request(name, job);
+  return (locked as Promise<T> | undefined) ?? job();
+}
 /** This window shows what others left undecided (the main one; the peek shows only its own). */
 let holdsCells = false;
 /** The device has every cell the notice has had. */
@@ -10317,6 +10707,93 @@ function keepHeld(show: boolean, cells: readonly KeptCell[]) {
   });
 }
 
+/** What a page or row that waits is called, as the screens have it. */
+export function waitingTitle(w: Waiting): string {
+  if (w.drop) return w.drop.title;
+  const s = get();
+  if (w.kind === "page")
+    return (
+      w.page?.patch.title ??
+      s.pages?.find((p) => p.id === w.id)?.title ??
+      w.page?.base?.title ??
+      s.recent.find((r) => r.id === w.id)?.title ??
+      ""
+    );
+  for (const def of s.dataTypes ?? []) {
+    const v = w.made?.type === def.id ? w.made.values : null;
+    const title = { ...(v ?? rowOf(def.id, w.id)?.values), ...w.row?.values }[def.titleField];
+    if (typeof title === "string" && title) return title;
+  }
+  // Of a collection that is not here any more: the first thing written in it.
+  const some = Object.values(w.made?.values ?? {}).find((v) => typeof v === "string" && v);
+  return s.recent.find((r) => r.id === w.id)?.title || (some as string | undefined) || "";
+}
+
+/** «Restaurar» of that list: what is in the trash and stopped it is back, and it goes. */
+export async function restoreWaiting(w: Waiting) {
+  if (!w.made) {
+    const path = w.row?.path ?? w.page?.path;
+    if (path) await restoreHeld({ kind: w.kind, path, id: w.id, title: waitingTitle(w) });
+    return;
+  }
+  const type = w.why?.type;
+  try {
+    await broughtBack(agent.restoreRow(type ? SYS.data.row + type : w.id));
+  } catch (e) {
+    return toast(type ? treeError(e) : whyNot(e, "row"));
+  }
+  madeHere.retry(w.id);
+  if (type) await afterMyData();
+  await sendUnsent();
+}
+
+/**
+ * «Descartar» of the list of what waits (DT-49): it is not sent, and the screens have again what the server said last.
+ * A deletion, discarded, brings the row back; a row the server may have already goes to the trash there.
+ */
+export async function discardWaiting(w: Waiting) {
+  const { id } = w;
+  const path = w.row?.path;
+  const its = unsent.filter((x) => (path ? x.path === path : x.kind !== "row" && x.id === id));
+  letGo(its, Date.now());
+  unsent = unsent.filter((x) => !its.includes(x));
+  bodiesPending.delete(id);
+  keepUnsent();
+  set({ held: get().held.filter((h) => h.kind === "cell" || !its.some((x) => x.path === h.path)) });
+  if (w.drop) {
+    const { type } = w.drop;
+    await bringRowBack(id).catch((e) => toast(whyNot(e, "row")));
+    rowsChanged(type);
+    if (get().rows[type]) await loadRows(type);
+    return;
+  }
+  if (w.made) {
+    if (w.made.tried && !w.why) await removeRow(w.made.type, id);
+    else madeHere.forget(id);
+    forgetRecent(id);
+    dropRows(w.made.type, [id]);
+    return rowsChanged(w.made.type);
+  }
+  if (w.kind === "page") {
+    const v = get().view;
+    const open = v.kind === "page" && v.id === id;
+    if (open) set({ page: null });
+    await loadPages();
+    if (open) await (get().pages?.some((p) => p.id === id) ? openPage(id) : openStart(v));
+    return;
+  }
+  // As it is without what was let go.
+  const row = await orKept(null, (a) => a.dataRow(id)).catch(() => null);
+  if (!row) return rowsChanged();
+  if (w.row?.body !== undefined) {
+    noteIs(id, row.body ?? "");
+    const { blocks, source } = readMarkdown(row.body ?? "");
+    showJoined(id, { text: row.body ?? "", blocks, source, merged: false });
+  }
+  rowEverywhere(row, Object.keys(w.row?.values ?? {}));
+  rowsChanged(typeOfRow(id));
+}
+
 /** The notice's «×»: what was typed is let go; a page or a row in the trash leaves the screen. */
 export function dropHeld(h: Held) {
   set({ held: get().held.filter((x) => x !== h) });
@@ -10358,8 +10835,22 @@ function readAt(type: string, version: number | undefined) {
     readVersions.set(type, Math.min(readVersions.get(type) ?? version, version));
 }
 
-/** Rows as the server gave them, with what was typed here and has not reached it. */
-const withTyped = (rows: DataRow[]) => (unsent.length ? rows.map((r) => overRow(r, unsent)) : rows);
+/**
+ * Rows as the server gave them, with what was typed here and has not reached it, and without those deleted here. All of
+ * collection `type`: with those made here in it and in the ones inside it.
+ */
+const withTyped = (got: DataRow[], type?: string) => {
+  const rows = madeHere.over(got, type === undefined ? [] : withDaughters(type));
+  return unsent.length ? rows.map((r) => overRow(r, unsent)) : rows;
+};
+/** A collection and those inside it, at any depth. */
+function withDaughters(type: string): string[] {
+  const all = get().dataTypes ?? [];
+  const out = [type];
+  for (const id of out)
+    for (const d of all) if (d.parent === id && !out.includes(d.id)) out.push(d.id);
+  return out;
+}
 
 const askNow = () => void askChanges();
 /** A turn wrote: asked at once, and one already on its way, from before it, is followed by another. */
@@ -10807,10 +11298,15 @@ const pagesOver = <P extends PageInfo>(list: P[]): P[] => {
 let resending = false;
 /** What was kept on the device goes to the server, in order, at the start and every minute; offline it waits. */
 async function sendUnsent() {
+  if (resending) sendAgain = true;
   if (resending || away || !configured(get().settings)) return;
   resending = true;
+  sendAgain = false;
+  tally ??= { sent: 0, asked: 0 };
   let no: { w: UnsentWrite; e: unknown } | null = null;
   let more = false;
+  /** The server was not reached: what is left waits. */
+  let out = false;
   try {
     // Another window of the app (the note's peek, a browser's tab that closed) may have left some too. Not while this
     // one's own do not get through: two windows with no connection would each join the other's every minute.
@@ -10827,6 +11323,10 @@ async function sendUnsent() {
       ...unsent.filter((w) => w.kind === "new-page"),
       ...unsent.filter((w) => w.kind !== "new-page"),
     ].map((w) => w.path);
+    // The rows made here first of all: what else waits may name them.
+    const rows = await madeHere.sendRows();
+    out = rows === "out";
+    if (out) return;
     // After the list is made: what is typed meanwhile sends itself.
     if (leftNotes.length) await sendLeftNotes();
     const waits = await sendLeftTexts();
@@ -10838,12 +11338,22 @@ async function sendUnsent() {
       try {
         if (w.kind === "new-page") await sendNewPage(w, false);
         else await sendWrite(w, false);
+        if (w.kind === "page") arrived(1, 0);
       } catch (e) {
         // No connection or no session: the rest wait too. A server that fails one write still gets the others.
-        if (e instanceof OfflineError || noSession(e)) break;
+        out = e instanceof OfflineError || noSession(e);
+        if (out) break;
         if (refusesPage(e) && !said && !unsent.some((x) => x.path === path && x.gone))
           no ??= { w, e };
       }
+    }
+    // What was deleted, once nothing written in it is on its way.
+    const still = (id: string) =>
+      unsent.some((w) => w.id === id && !w.gone && !longJoined.has(id)) || rowSaves.has(id);
+    if (!out) {
+      const drops = await madeHere.sendDrops((id) => !still(id));
+      out = drops === "out";
+      set({ waitsOld: rows === "old" || drops === "old" });
     }
     // Said once, however many were refused.
     if (no) sayRefused(no.w, no.e);
@@ -10855,9 +11365,17 @@ async function sendUnsent() {
     more = !unreachable && leftIn(now).some((w) => !waitsItsTurn(w) && !waits.has(w.path));
   } finally {
     resending = false;
+    if (!out) {
+      if (!no) sayArrived();
+      tally = null;
+      wasOut = false;
+    }
+    sayWaiting();
   }
-  if (more) await sendUnsent();
+  if (more || (sendAgain && !out)) await sendUnsent();
 }
+/** Asked for while it was going: what came in meanwhile goes in another round. */
+let sendAgain = false;
 
 /** The phone's list of conversations, opened and closed from its top bar (Back closes it too). */
 export const toggleChatList = (open = !get().chatList) => set({ chatList: open });

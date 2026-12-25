@@ -182,12 +182,15 @@ export class Sync {
       const told = await o.ask(query(s, whole));
       if (!o.may()) return "stopped";
       if (!told) return "offline";
+      // A server without this route says so when the account has no calendar: it is of before, not a session that is over.
+      const old =
+        told.status === 404 || (told.body as { error?: unknown } | null)?.error === "no-calendar";
+      if (old) return "old";
       if (told.status === 401 || told.status === 403) {
         // The session is over, or this is no longer a personal device: nothing stays (§11.4).
         await cleared(o.tables);
         return "out";
       }
-      if (told.status === 404) return "old";
       if (told.status !== 200 || !isAnswer(told.body)) return "failed";
       const a = told.body;
       if (whole !== null && a.size && a.scope[whole] && !a.reset && !(fits?.(a.size) ?? true)) {

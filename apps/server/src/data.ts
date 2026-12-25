@@ -270,6 +270,12 @@ export class RowChanged extends DataError {
 export const inTrash = (store: UserStore, id: string) =>
   store.get(id, { body: false })?.entity.deleted !== undefined;
 
+/** The collection a row in the trash was in, by its name, when it is deleted too: what is written waits for both. */
+export function collectionGone(store: UserStore, id: string): { collection?: string } {
+  const def = store.schema().types[store.get(id, { body: false })?.entity.type ?? ""];
+  return def?.archived ? { collection: def.name } : {};
+}
+
 /**
  * What the store refused of what it was asked, as `code`. Anything else (a full disk, a store that does not read, a
  * fault of Boni's) goes on as the failure it is: the answer is the server's 500 with its line in the log, never "that
@@ -668,7 +674,7 @@ export function asShown(
   return shownRows(store.schema().types, def, entities, (id) => store.get(id)?.entity ?? null);
 }
 
-const writesOf = (
+export const writesOf = (
   store: UserStore,
   type: string,
   values: unknown,
@@ -721,7 +727,7 @@ type Who = string | DataWho | undefined;
 /** Which collections whoever asks knows of: all of them, the owner. */
 const knownTo = (who: Who): ((type: string) => boolean) =>
   (typeof who === "object" && who.knows) || (() => true);
-const meta = (who?: Who): OpMeta =>
+export const meta = (who?: Who): OpMeta =>
   typeof who === "object" ? who.meta : { actor: "user" as const, ...(who ? { device: who } : {}) };
 /** What a change to a collection is labelled with: the owner's edit, or what the run was given (at least as sensitive). */
 const editLabel = (who: Who, sensitivity: TypeDef["sensitivity"]): Label =>
@@ -904,13 +910,13 @@ export function freeFileName(
 /** From here a note's text has a mark, and the app sends what changes in it (task 225, problem 411). */
 const LONG_BODY = 16_000;
 /** What names a long text: a part of it (`bodyPart`) goes only into the very text it was made on. */
-const markOf = (body: string | undefined): { bodyMark?: string } =>
+export const markOf = (body: string | undefined): { bodyMark?: string } =>
   body && body.length >= LONG_BODY
     ? { bodyMark: createHash("sha256").update(body, "utf16le").digest("base64url") }
     : {};
 
 /** `now` with a part of the app's put in it: `cut` characters from `at` go and `put` comes in their place. */
-function withPart(now: string | undefined, part: unknown): string {
+export function withPart(now: string | undefined, part: unknown): string {
   const p = (part && typeof part === "object" ? part : {}) as Record<string, unknown>;
   const { of, at, cut, put } = p;
   if (typeof of !== "string" || typeof put !== "string") throw new DataError("bad-body");
@@ -948,7 +954,7 @@ export function getRow(
  * the one it started from and those it wrote itself since) nor already the one it writes. A field with no `was` is
  * written as before. Each with how to tell a value the app knows.
  */
-function changedSince(
+export function changedSince(
   def: TypeDef | undefined,
   now: Record<string, Value>,
   values: unknown,

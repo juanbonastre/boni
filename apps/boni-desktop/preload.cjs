@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   dropDatabases: () => ipcRenderer.invoke("store:drop-databases"),
   // Synchronous: done before the window goes on closing (task 100).
   keepUnsent: (text) => ipcRenderer.sendSync("unsent:keep", text),
+  // The same, for what was made and deleted without network: its list as it stays.
+  changeMade: (ops) => ipcRenderer.sendSync("made:change", ops),
   getSettings: () => ipcRenderer.invoke("settings:get"),
   login: (form) => ipcRenderer.invoke("account:login", form),
   logout: () => ipcRenderer.invoke("account:logout"),

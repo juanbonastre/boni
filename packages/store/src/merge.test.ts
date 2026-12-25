@@ -281,6 +281,31 @@ describe.each([{}, { history: "ops" as const }])("with the history as %o", (mode
     expect(s.writersSince(e.id, "f_dia", (v) => v === "2027-04-02")).toEqual([]);
   });
 
+  it("DT-48: who changed a record after an operation, what each one put in a field, and what it was made with", () => {
+    const s = start(mode);
+    const e = task(s);
+    const seq = s.version();
+    expect(s.changedAfter(e.id, seq)).toEqual([]);
+    s.update(e.id, w({ f_dia: "2027-04-01" }), automation);
+    s.update(e.id, w({ f_dia: "2027-04-02" }), beto);
+    s.remove(e.id, ana);
+    expect(s.changedAfter(e.id, seq).map((x) => [x.kind, x.device, x.run ?? null])).toEqual([
+      ["delete", "portatil", null],
+      ["update", "movil", null],
+      ["update", "portatil", "a1"],
+    ]);
+    // From the first: its making too.
+    expect(s.changedAfter(e.id, 0).at(-1)?.kind).toBe("create");
+    expect(s.putSince(e.id, "f_dia", (v) => v === "2027-01-10").map((x) => [x.was, x.now])).toEqual(
+      [
+        ["2027-04-01", "2027-04-02"],
+        ["2027-01-10", "2027-04-01"],
+      ],
+    );
+    expect(s.madeWith(e.id)?.values).toMatchObject({ f_dia: "2027-01-10" });
+    expect(s.madeWith("e_no-hay")).toBeNull();
+  });
+
   it("DT-16: three on one text: an automation's words under two persons' are given back, never dropped", () => {
     const s = start(mode);
     const e = task(s, { f_notas: "uno\ndos\ntres" });
