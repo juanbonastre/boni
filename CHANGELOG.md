@@ -7,6 +7,193 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-25 (sixty-eighth) — server 0.8.144 · Boni desktop 0.4.109 · Boni Calendar desktop 0.8.38 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, opening and searching the collections without network, limits by field and by record in
+«Quién llega», «Dónde has estado», the first thing Boni records by itself once it is turned on, accepted invitations that
+follow their changes, and many faults mended on the phone, in the mail and in what the assistants understand by a name.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day.
+- **It goes straight over 0.8.143 (release 67).** From an earlier one it was not tried.
+- The apps go straight to these from the ones of release 60, 66 or 67, with nothing in between. Until they are updated,
+  those work with this server, keep nothing for working offline, and show neither «Partes…» nor «Dónde has estado».
+- What waits until every app is updated is the same as in release 67: «Al cambiar», «Al abrir», the blocks fed by an
+  automation, the names given to tables and «Paquetes», which an app before release 62 may spoil.
+- The server, 0.8.144. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
+  one-time code. No copy by hand, because the piece copies the databases with the server stopped. Its image takes more
+  space than the one before (about 120 MB), for what reads the closed months of «Dónde has estado».
+- Its first start adds the tables of what is recorded, the ones of the limits by parts and a column to the rules of what the
+  models see. None of the owner's data changes, and it starts as any other day.
+- **A script that shares its key with an assistant stops with «mcp-only»**, from the first time the assistant uses that key.
+  Give the script its own, made with `node src/cli.ts token <name> <device> --app`. The assistant goes on as it was. Going back
+  to 0.8.143 does not open the key again.
+- **A rule or a limit whose column had changed closes at once.** One of «Partes con otro nivel» whose column was deleted, is
+  in the trash or stopped being a list now hides its whole collection from the models, or opens nothing, and its window says
+  so. Until this release it had stopped hiding, in silence.
+- In release 67 a level of «Quién llega» could be got round by calling the collection another way («Nota» for `nota`): a
+  connected assistant at «Lee» could rename the collection, save a view of it or show its notes in the tree, and an
+  automation could leave a card in the Bandeja. No record was changed or read past its level, and all of it can be undone.
+- The seven days of the history go on as they were: this release neither starts them again nor needs them ended.
+- **Going back to 0.8.143 is possible at any time**, and nothing written is lost. What changes
+  while it runs is this:
+  - it knows nothing of the limits by parts, so a field or a record hidden from an assistant, an automation or the mail is
+    read again; they are kept, and hold again when this release is back. The levels of whole collections do hold there. To
+    keep a part hidden, set the whole collection to «Nada» for that one before going back;
+  - a rule of «Partes con otro nivel» stops hiding again if its column changes there;
+  - what «Dónde has estado» has in the server is kept. The phone keeps for a day what it goes on recording; after that it
+    stops, and what it had not sent is lost: turn it on again once this release is back;
+  - an app of this release goes on showing without network the copy it had, with its date, and brings it up to date when
+    this release is back;
+  - a card with the change of an accepted invitation does nothing when it is accepted, and goes on waiting.
+- To go back to Boni desktop 0.4.108, turn off «Disponible sin conexión» in «Ajustes → Tus datos» first, or sign out. That
+  version knows nothing of the copy for working offline and would leave it on the computer's disk.
+- Boni desktop 0.4.109 and Boni Calendar's 0.8.38, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». An AppImage goes on being replaced by hand.
+- Boni Android 0.2.624 and Boni Calendar's 0.1.229, from main, through Obtainium, on the same day. Boni for Android asks
+  for the phone's location only when «Dónde has estado» is turned on.
+
+Not verified: the apps on a real phone, and so what a day of recording costs in battery; a real model; a real mailbox; the
+owner's own store and disk.
+
+What it brings:
+- **A level for one field, or for some records, of a collection** (task 283, the rest of the fourth part of «Datos»). In Ajustes →
+  Privacidad, «Quién llega» has a button «Partes…» for each assistant, automation, extension and the mail. There you choose
+  a field, or the records that match a filter, and give it «Nada», «Lee» or «Propone». Nobody has any until you add one.
+  - With «Nada», for that one the field or the records do not exist: not in a search, a filter, a sum, a chart, a
+    function, an error or the Bandeja. Nor does it read your conversations with Boni or the extensions' own records,
+    which may tell of it, and a page's block that uses it says only its kind.
+  - An assistant with a part limited can no longer change that collection's columns. The list says so.
+  - For the mail, a field at «Nada» is left empty, and a mail that matches the filter is not saved: it stays in your mailbox.
+  - If the column of a filter is deleted, or made another kind, or loses the option the filter asks for, that part limits
+    every record until you edit it or remove it, and the list says so.
+  - The limits go with what you duplicate, reorganise, export or install again.
+- An assistant is no longer told that a name is taken when the collection that has it is hidden from it.
+- A package removed and installed again keeps the levels you had given its automations.
+- An image whose address a model hides under a name elsewhere in a note becomes a link, as the other images a model adds.
+- The key of an assistant made without a scope opened every route of the server, the one that sets these limits among them.
+  From the first time an assistant uses it, it is good for its tools alone. All its tools go on working.
+- «Dónde has estado», the first thing Boni records by itself (Datos D5): turned on in Boni for Android, Ajustes → Privacidad →
+  «Lo que Boni recoge solo». Nothing is recorded before that, and the AI sees none of it unless he says so there.
+  - In Boni Calendar, at the left of each day: a block for each stay and a line for each trip. A click gives the place a name
+    or makes an event of it; «Dónde has estado», under the calendars, hides it.
+  - In Privacidad: how many points there are, how much is kept, and «Borrar un tramo», which can be taken back for 30 days.
+- A connected assistant has a new tool, `timeline`: what there is between two days, of the calendars, the collections with a
+  day and what Boni records, only what it may read.
+- A collection's page has two more tags where its fields fit them: «Lugar» (latitude and longitude) and «Personas» (who).
+- **Your collections and pages open and are searched without a connection**, in Boni on the desktop and on Android. Try
+  it: with the app open once and up to date, turn the network off, open a collection you had not opened, one of its rows
+  and another page, and look for a word of a note with Ctrl+K. A line says from when what you see is («Guardado en este
+  equipo hoy, 18:40»), and what is not there says «No está en este equipo».
+- **Ajustes → Tus datos → «Disponible sin conexión»** says when it was last updated and what it takes, and lets you take
+  a collection out of that device. It is on by itself; a browser or a shared device keeps nothing, and signing out, there
+  or from another device, erases it, also from the files on the disk.
+- Making or deleting a row without a connection is the next part: for now it still says that nothing was done.
+- An event accepted from an invitation follows it: when whoever sent it moves it, renames it or calls it off, a card
+  waits in the Bandeja with how it is and how it would be, «Cambiarlo» or «Quitarlo» and «Dejarlo como está». Nothing in
+  the calendar changes without that yes, and «Deshacer» takes it back.
+- An invitation that ends another day keeps the day it ends, and one that repeats is saved as its series, every day of
+  it, with one «Aceptar». Where the collection has no place for it, the card says so before.
+- An event accepted before this version from an invitation that repeats becomes its series, with the same yes, once
+  whoever sent it sends it again.
+- What he changed himself stays: his own hours, a day he moved or took out, a series he ended earlier.
+- Not covered: a change of only the place or the video call's link.
+- A bank line in another currency is no longer joined with an expense noted in euros with the same figure: it comes in as a
+  movement of its own, in its currency, and the import's report says which note it was not joined with («OTRA MONEDA»).
+  Those joined before stay as they are.
+- A value deleted from a list comes back with «Deshacer» also when the list was changed in something else afterwards.
+- «Calcular» at the foot of a table says «—» for amounts in several currencies, as it already did when each amount
+  carries its own.
+- Horizontal bars with negative values only go from the largest to the smallest, and «Resto» gathers the smallest.
+- On the phone, a row ticked in a list sorted by its box stays where it is until you press outside the rows.
+- **Boni and Boni Calendar on Android no longer close when the phone takes their memory back.** The system ends now and
+  then the process that draws the page, and the whole app went with it. Now the page is opened again when you look at it,
+  with what a notice or a shortcut had asked for.
+- **Boni Calendar with the phone on its side, or on a tablet:** the bar, the menus, the sidebar, the detail and Settings
+  are for fingers, and the week keeps its seven columns. The name and the address of an external calendar take the whole
+  line on the phone.
+- **Boni on the phone:** a collection's view settings, its order and its filters open as sheets from below, and a filter's
+  parts are read whole. So are the models' names in Ajustes → Modelos.
+- Mail: «Leer correo» and your own automations that start with a mail no longer stop, without a word, when the
+  collections marked before it became an automation are deleted or archived. Boni no longer says it saved the mail's
+  guide or its collections where nothing reads them: it sends you to the automation.
+- A message to Boni is no longer refused with «Al abrir» or the rows of a chart's point open beside it.
+- An expense that waited to be written is kept until it can be, also when the money could not be read meanwhile.
+- An assistant that writes «efectivo» uses your «Efectivo» instead of adding a second option, and can add an option to
+  a property that comes from another collection.
+- Automations: a date a week or a month away that falls in the hour autumn repeats takes the first of the two, as the
+  calendar does.
+- The export's tables write a title that starts like a formula as text in every column.
+- Boni Calendar on the computer: a notice of an event whose place has signs such as `&` or `<` shows them as they are,
+  and clicking it opens the event also when it has been there for a while.
+- Unlocking a private collection and the levels of its parts can be used with the keyboard alone.
+- «Relacionado» asks only the collections that point at the record.
+- About a thousand lines that nothing used are gone, the calendar's «Abrir nota en Obsidian» among them.
+- **Boni and Boni Calendar on Android do not blink for ever.** If the phone keeps closing the app's screen (three times in
+  two minutes, usually for lack of memory), it stops reopening it and says so, with «Volver a abrir».
+- **Boni Calendar's month with the phone on its side** shows each day's events, in three weeks at a time, instead of only
+  «+4 más» in six. Swipe up or down for the rest of the month; upright it is whole, as before.
+- On the phone, a collection Boni filters («enséñame los libros leídos») shows only those rows, as on the computer, with
+  the bar that says the filter, takes it off or keeps it in the view. Before, the phone said it was filtered and showed
+  the whole list.
+- On the phone, a tap on a figure of a page chat's answer lists the rows it was read with, not the ones of what the page
+  has chosen now.
+- On the phone, a search in a large collection that loses the connection asks once and offers «Cargar el resto»,
+  instead of asking without rest.
+- **Boni knows your automations on the screen, as it knew the flows of before.** With «Señalar» (`Ctrl+Shift+E`) you can
+  point at an automation on the map, or at a step or the trigger of its canvas, and ask «¿qué hace esto?»: Boni gets its
+  name, whether it is on, what starts it, its collections and its steps. The one open in the editor goes with your
+  message too, as you have it there, published or not. A question of an automation in the Bandeja says which one asks.
+  Nothing of a collection closed to the AI is said, nor the rules and examples of «Leer correo», which quote your mail.
+  - Ask Boni to open an automation, or to show it on the map, and it does.
+  - «Ver en el mapa» works on an automation, from its row in the list and from «⋯» in its editor, once it is published.
+  - Searching or filtering «Automatizaciones» now leaves automations out of its «Mapa» too, not only flows.
+- Nothing changes in how automations run. The plan for removing the old engine was corrected: as written it would have
+  stopped the new one.
+- On the phone, what you write in a page's «Chat» block opens its conversation in «Boni», where the answer comes; Back
+  returns to the page. Before, the page stayed as it was and nothing said where the answer was.
+- What you write in a page's «Chat» block stays there when it could not be sent, on the computer too.
+- **A copy of an automation that came in a package is still treated as someone else's text by the AI.** With «Duplicar»,
+  the copy is yours (it stays when you remove the package), but what it says was written by whoever made the package, so
+  what Boni sees of it on your screen counts as text from outside, as it does with the original. A copy you made before
+  this version does not remember it: duplicate the original again if you want it to.
+- A name said to Boni or to another assistant is understood the same way everywhere: «en curso», «EN CURSO» and
+  `en_curso` are your «En curso», for options, properties, collections and the notes a relation points to. When it may
+  be several, the assistant is told which ones and nothing is written, where before it could take the first.
+- What you let an assistant or an automation do in a collection holds however it calls the collection.
+- A filter of an assistant for «Te» no longer brings the ones with «Té» too, and a condition of an automation or a page's
+  control finds «Leído» when it is given «leido».
+- An assistant can no longer make a second collection, property or option whose name differs from one of yours only in
+  capitals or accents. The same goes for an option typed in Boni Calendar.
+- What an assistant asks for that is refused halfway leaves no new option behind.
+- When the server fails (a full disk, for example), the app and the assistants are told that, not that what you wrote is
+  not valid.
+- A day that does not exist, such as 30 February, is refused wherever a day is taken: in a proposal, a button, a step of
+  an automation, a chart's period and what a model reads in a mail. Before, some places moved it to March.
+- On the phone, a page's button whose action or flow answers, asks, waits for a «Sí» or fails opens its conversation in
+  «Boni»; Back returns to the page. If you are already somewhere else, or writing, a notice with «Abrir» says it
+  instead. Before, nothing on the page said it.
+- On the phone, «Abrir» in the notice that Boni has answered opens that conversation from any tab.
+- **A limit no longer opens by itself when its column changes** («Partes con otro nivel», what the models see of a
+  collection). If the column a rule asks for is deleted, made another kind, or loses the option the rule asks for, a rule
+  that hid some items now hides them all, and one that opened some opens none, until you change that condition or remove the
+  rule. The list of rules says so under each one. Before, the rule stopped matching in silence and the models could read
+  those items.
+  - «Deshacer» of the change, or the column out of the trash, and the rule works as before. Making the column of its first
+    kind again by hand, or the option again with the same name, does not: the items no longer hold what they held.
+  - A rule that asks for «no está vacía» closes too when an option some item had is taken out of the column's list.
+  - All of this holds for the limits of «Partes…» in Ajustes → Privacidad too; a column in the trash counts as deleted.
+- «Cambiar tipo» is also in the menu of a column that links to other items, and works while the column is empty. With links
+  in it, it says to empty it first. Before, the server refused it even when it was empty.
+- **What an automation from a package says is treated as someone else's text where the AI reads it**, not only on the
+  screen, and the same for a copy of it. What it saves, answers, asks or shows with its own words, or gives back to one of
+  yours that calls it, is kept as text from outside, and the assistants you connect are told that its steps were written by
+  someone else. Yours do not change.
+  - You ask Boni to run one as always, by the words of its name: Boni is given only those you say, and the card you
+    confirm shows its whole name and every field.
+  - Not covered: the text such an automation puts in a page's control, and the instructions of its AI steps, which the
+    model follows and you see before you publish it.
+
 ## 2026-12-25 (sixty-seventh) — server 0.8.143 · Boni desktop 0.4.108 · Boni Calendar desktop 0.8.37 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, who reaches each collection and up to where, said by you for each assistant and automation;
