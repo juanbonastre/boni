@@ -1216,6 +1216,7 @@ ipcMain.on("made:change", (e, ops) => {
   }
   e.returnValue = list;
 });
+ipcMain.handle("unsent:every", () => unsent.every());
 ipcMain.on("unsent:took", (e, done) => {
   if (e.sender === mainWindow?.webContents) unsent.took(done);
 });

@@ -131,6 +131,7 @@ describe("the move of a real-size history (docs/datos.md §6.2)", () => {
       under(ms.checking as number, 10_000, "clock", "the check (step 3)");
       // The loop is given back between steps (A-47): each is 25 ms, and the change it was in.
       under(both.longestMs as number, 200, "clock", "the longest step");
+      under(both.longestCpuMs as number, 200, "cpu", "the longest step, of all");
       quick(stage("read").reads, "from the facts, with both forms");
       quick(stage("read", "ops").reads, "from the form of before (the way back)");
       const emptied = stage("move");
@@ -142,6 +143,7 @@ describe("the move of a real-size history (docs/datos.md §6.2)", () => {
         "the emptying (step 5)",
       );
       under(emptied.longestMs as number, 200, "clock", "the longest step of the emptying");
+      under(emptied.longestCpuMs as number, 200, "cpu", "the longest step of the emptying, of all");
       const packed = stage("compact");
       under((packed.compact as { ms: number }).ms, 10_000, "clock", "the compaction");
       expect(packed.size.file).toBeLessThan(seeded.size.file / 5);

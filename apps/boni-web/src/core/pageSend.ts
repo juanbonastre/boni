@@ -51,6 +51,8 @@ export interface PageSendDeps {
   open(id: string): PageSide | null;
   /** What of page `id` waits for its pause to be kept (null: nothing). */
   pending(id: string): PagePatch | null;
+  /** The server refused a save and has not what is kept: on the device at once, whatever becomes of the app. */
+  keep(): void;
   /** A page's kept write joined with what changed elsewhere: shown, and what waited for its pause is in it. */
   merged(id: string, page: PageSide, changed: boolean): void;
   /** The pages not saved, each with the limits it passes (none: refused). */
@@ -173,6 +175,7 @@ export function pageSender(d: PageSendDeps): PageSender {
         if (now && base && tries < STALE_TRIES) {
           // Unless a newer copy came while it was in flight and it is made on that one already.
           if (entry(id)?.base?.version === base.version) rebase(id, now);
+          d.keep();
           continue;
         }
         const status = d.refused(e);

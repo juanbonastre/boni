@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { label, type TypeDef } from "@boni/entities";
+import { cpu } from "@boni/pace";
 import { checkpointOnce } from "./checkpoint.ts";
 import { compactStore } from "./files.ts";
 import { BODY, type OpMeta, openUserStore, type UserStore } from "./store.ts";
@@ -163,15 +164,28 @@ if (cmd === "seed") {
   out.from = s.history.status();
   const ms: Record<string, number> = {};
   let steps = 0;
+  // A step's own time is bounded on the clock, and in this thread's CPU time for every step. The first commit after a
+  // checkpoint that moved everything starts the WAL over and waits for the disk (checkpoint.ts, A-60): that wait is as
+  // long as the disk is slow, and here it comes every 25 steps, not every some 16 MB. Its clock is told apart.
   let longest = 0;
+  let longestCpu = 0;
+  let longestWait = 0;
+  let startsOver = false;
   let phase = s.history.phase();
   let t0 = t();
   while (phase !== "both" && phase !== "compact") {
     const t1 = t();
+    const c1 = cpu();
     const p = s.history.step();
-    longest = Math.max(longest, t() - t1);
+    longestCpu = Math.max(longestCpu, cpu() - c1);
+    if (startsOver) longestWait = Math.max(longestWait, t() - t1);
+    else longest = Math.max(longest, t() - t1);
+    startsOver = false;
     steps++;
-    if (steps % CHECKPOINT_EVERY === 0) checkpointOnce(path, aside);
+    if (steps % CHECKPOINT_EVERY === 0) {
+      const c = checkpointOnce(path, aside);
+      startsOver = c.frames > 0 && c.moved === c.frames;
+    }
     if (p.phase !== phase) {
       ms[phase] = Math.round(t() - t0);
       phase = p.phase;
@@ -184,7 +198,14 @@ if (cmd === "seed") {
     process.stdout.write(`${JSON.stringify(out)}\n`);
     process.kill(process.pid, "SIGKILL");
   }
-  Object.assign(out, { ms, steps, longestMs: Math.round(longest), to: s.history.status() });
+  Object.assign(out, {
+    ms,
+    steps,
+    longestMs: Math.round(longest),
+    longestCpuMs: Math.round(longestCpu),
+    longestWaitMs: Math.round(longestWait),
+    to: s.history.status(),
+  });
   aside.close();
   s.close();
   out.size = size();

@@ -511,7 +511,8 @@ prueba. El estado es una fila de la base (`history_store`: `ops`, `converting`, 
 | El de una nota de 95 KB con 400 ediciones | 450 ms | 130 ms | 130 ms |
 
 Convertir y comprobar, unos 25 s (con un corte a medias con SIGKILL, y sigue donde iba); vaciar, 5 s; compactar,
-0,2 s. Ningún tramo retuvo el bucle más de 50 ms ni pasó de 370 MB de memoria. Una escritura cuesta unos 0,3 ms más que
+0,2 s. Ningún tramo retuvo el bucle más de 50 ms (aparte, el primero tras cada vuelco del WAL espera además al disco,
+A-60: en el CI, hasta 0,2 s; tarea 321) ni pasó de 370 MB de memoria. Una escritura cuesta unos 0,3 ms más que
 antes: un guardado suelto sigue por debajo de su cota (`store.test.ts`, A-15).
 
 **Para desplegarlo**: nada que hacer a mano. El log lo cuenta (`history 1: …`, una línea por paso con lo que tardó). El
@@ -1350,6 +1351,14 @@ cambio.
   números se repiten, y el mismo puede ser de otro.
 - **Un id cogido se cambia también en lo que espera en `unsent.json`**: una fila del servidor cambiada aquí puede
   nombrar la nueva.
+- **Conocido y dejado así**: si él vuelve a un valor de antes en una fila hecha aquí, y una petición vieja con otra
+  palabra suya llega al servidor después que la nueva, queda la vieja. Es suya, está en el historial, y con red pasa lo
+  mismo; distinguirla pediría un número de orden en cada petición.
+- **«Cerrar sesión» cuenta lo que espera en todas las ventanas** (tarea 320), cada página o fila una vez: se van todas
+  con la cuenta. Se lee de la lista de cada una en el equipo (`everyUnsent`).
+- **Lo que el servidor rechaza está en el equipo antes de volver a enviarse** (D-65, tarea 320): entre un choque y la
+  respuesta de lo ya juntado, un cierre de golpe lo perdía. Lo que aún no tiene ninguna respuesta se guarda a los dos
+  segundos, como antes.
 - **La respuesta que llega con otra cuenta dentro** no se pone en esa cuenta; lo que esperaba sigue siendo de la suya.
 - **Un fichero que esta vez no se pudo leer** se deja como está y no se empieza de cero.
 - **Una fila nueva rechazada** se dice en la lista de lo pendiente, y no en el aviso de arriba, con «Restaurar» si lo que

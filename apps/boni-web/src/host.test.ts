@@ -53,6 +53,20 @@ describe("signing out in the browser", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("DT-50 · what waits in every tab is there to be counted, and stays each one's", async () => {
+    const [a, b] = [browserHost(), browserHost()];
+    a.keepUnsent?.('[{"path":"api/pages/e_01"}]');
+    b.keepUnsent?.('[{"path":"api/pages/e_02"}]');
+    for (const h of [a, b])
+      expect(
+        JSON.parse((await h.everyUnsent?.()) ?? "[]")
+          .map((w: { path: string }) => w.path)
+          .toSorted(),
+      ).toEqual(["api/pages/e_01", "api/pages/e_02"]);
+    a.keepUnsent?.("[]");
+    expect(await b.everyUnsent?.()).toBe('[{"path":"api/pages/e_02"}]');
+  });
+
   it("a write on its way that the ended session refuses did not arrive: it stays kept, and nothing says the session ended by itself", async () => {
     let refuse: (r: Response) => void = () => undefined;
     answer = (path) =>

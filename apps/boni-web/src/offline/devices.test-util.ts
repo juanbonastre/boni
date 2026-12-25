@@ -181,6 +181,8 @@ export class Device {
   private lists: Any;
   /** What the next requests meet; a function says it of each. */
   net: Net | ((method: string, path: string) => Net) = "up";
+  /** Killed as soon as the page has read the answer to the next request of this method. */
+  diesAt: string | null = null;
   /** The server is one of before this: it does not say what it can do. */
   old = false;
   loggedOut = 0;
@@ -297,6 +299,10 @@ export class Device {
           if (got && method !== "GET" && taken(got.status))
             (kind === "own" ? this.window : this.own)?.tell({ type: "elsewhere" } as ShellEvent);
           if (window.gone) return never;
+          if (got && method === this.diesAt) {
+            this.diesAt = null;
+            setTimeout(() => this.close(), 0);
+          }
           return got
             ? { ok: true, status: got.status, body: got.text }
             : { ok: false, offline: true, message: "refused" };
@@ -325,6 +331,7 @@ export class Device {
               this.carry(f, place, name),
           }),
       keepUnsent: (text: string) => (window.gone ? undefined : list.keep(text)),
+      everyUnsent: async () => this.lists.every(),
       changeMade: (ops: readonly MadeOp[]) => (window.gone ? null : changeMade(dir, ops)),
       getSettings: async () => settings,
       logout: async () => {
