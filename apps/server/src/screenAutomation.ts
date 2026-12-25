@@ -21,15 +21,17 @@ import {
   watchOf,
 } from "@boni/automations";
 import type { Label, TypeDef } from "@boni/entities";
-import type { UserStore } from "@boni/store";
+import type { AutomationRunRow, UserStore } from "@boni/store";
 import { declared } from "./accessList.ts";
 import { boniOwn } from "./automations/boni.ts";
 import { runReadClosed } from "./automations/closed.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { publishedOf } from "./automations/published.ts";
+import type { RunRecord } from "./automations/record.ts";
 import { automationLabel } from "./automations/service.ts";
 import { askPlace } from "./automations/waits.ts";
 import { packaged, wordsOfPackage } from "./automations/words.ts";
+import { type SeenIn, seenIn } from "./screenRefs.ts";
 
 /** The most steps of an automation, and lines of a step's settings, given with it. */
 const MAX_STEPS = 40;
@@ -50,6 +52,8 @@ interface Seen {
   by: "boni" | "package" | "user";
   /** One of Boni's own: its steps' settings are never said, as its rules and examples quote his mail (`boniOwn`). */
   own: boolean;
+  /** Of a version of before, or of a run, whose steps are of what it ran (task 300): which. */
+  at?: { version: number | null; run?: AutomationRunRow };
   /** Whose words its names and settings are: his, or from outside when a package someone else made wrote them. */
   words: Label;
 }
@@ -94,6 +98,31 @@ function seen(store: UserStore, id: string, asDraft: boolean): Seen | null {
     words: { ...automationLabel(id), ...(packed ? { integrity: "external" as const } : {}) },
   };
 }
+
+/** What an automation was in one of its versions, or in one of its runs; null when that is no longer kept. */
+function seenBefore(store: UserStore, id: string, which: SeenIn): Seen | null {
+  const now = seen(store, id, false);
+  if (!now) return null;
+  const run = "run" in which ? store.journal.automationRun(which.run) : null;
+  if ("run" in which && run?.automation !== id) return null;
+  const version = "run" in which ? (run?.version ?? null) : which.version;
+  // A test ran his draft as it was then, kept with it.
+  const kept =
+    run?.doc ?? (version === null ? null : store.journal.automationVersion(id, version)?.doc);
+  if (!kept) return null;
+  try {
+    const doc = parseAutomation(JSON.parse(kept));
+    return { ...now, doc, draft: false, at: { version, ...(run ? { run } : {}) } };
+  } catch {
+    return null;
+  }
+}
+
+/** Why a step failed, as the code's word for it: never its message, which may quote a row. */
+const faultOf = (r: RunRecord): string | undefined => {
+  const e = r.error;
+  return e && (e.why?.code ?? e.ai?.code ?? e.people?.code ?? e.failure?.code ?? e.rule ?? "other");
+};
 
 /** Its steps in the order they run; the ones no trigger reaches, or that go in a circle, after. */
 function ordered(doc: Automation): Step[] {
@@ -176,7 +205,11 @@ export function automationReader(
     const at = works(a.doc);
     // One closed collection in it, also one no step names (the mail, a related one, a page's figures): no step says
     // its settings, as what one reads goes on to the next.
-    const shut = a.own || [...reached(a.doc)].some((id) => !open(id));
+    // Neither does one of before over a collection that is no longer there: nothing says what the owner had chosen.
+    const shut =
+      a.own ||
+      [...reached(a.doc)].some((id) => !open(id)) ||
+      (!!a.at && [...at.values()].some((keys) => [...keys].some((k) => !byKey.has(k))));
     return ordered(a.doc).map((step) => {
       const into = readable(at.get(step.id) ?? []);
       const args = shut
@@ -221,6 +254,25 @@ export function automationReader(
   const stands = (a: Seen): Record<string, Val> => ({
     published: leaf(a.published, code),
     ...(a.draft ? { draft: leaf(true, code) } : {}),
+    // The version, or the run, that he is looking at: `current` when that version is the one that runs now.
+    ...(a.at && a.at.version !== null
+      ? {
+          version: leaf(a.at.version, code),
+          current: leaf(store.journal.automation(a.id)?.published === a.at.version, code),
+        }
+      : {}),
+    ...(a.at?.run
+      ? {
+          run: rec(
+            {
+              id: leaf(a.at.run.id, code),
+              state: leaf(a.at.run.state, code),
+              ...(a.at.run.test ? { test: leaf(true, code) } : {}),
+            },
+            code,
+          ),
+        }
+      : {}),
   });
 
   /** An automation, by reference: `asDraft` where he has it open. Null when it is gone. */
@@ -251,11 +303,53 @@ export function automationReader(
       code,
     );
   };
-  /** A step pointed at on its canvas or lit there, its trigger as one more; null when it is gone. */
-  const step = (id: string, stepId: string, asDraft: boolean): Val | null => {
-    // On the canvas of a run or of a version of before, a step his draft may not have any more.
-    for (const from of asDraft ? [true, false] : [false]) {
-      const a = seen(store, id, from);
+  /**
+   * What a step did in a run: how it ended and, with rows, how many came in and out by each input and output. How many
+   * says something of what they are, so it is kept when the run worked with anything the models may not read whole.
+   */
+  const didIn = (
+    a: Seen,
+    run: AutomationRunRow,
+    stepId: string,
+    mayHide: (type: string) => boolean,
+  ): Record<string, Val> => {
+    const kept = store.journal.automationRunSteps(run.id).find((s) => s.step === stepId);
+    if (!kept) return { did: leaf(run.pruned === null ? "not-reached" : "not-kept", code) };
+    const r = JSON.parse(kept.record) as RunRecord;
+    const fault = faultOf(r);
+    const told =
+      !run.test &&
+      !readClosed(run.id) &&
+      [...reached(a.doc)].every((c) => !!open(c) && !mayHide(c));
+    // An output's name may be the owner's words, or a package's («Según»'s cases).
+    const counts = (by: Record<string, number>) =>
+      list(
+        Object.entries(by).map(([name, n]) => part(a, `${name}: ${n}`, name === MAIN)),
+        code,
+      );
+    return {
+      did: leaf(r.state, code),
+      ...(fault ? { error: leaf(fault, code) } : {}),
+      ...(told ? { in: counts(r.in), out: counts(r.out) } : {}),
+    };
+  };
+  /**
+   * A step pointed at on its canvas or lit there, its trigger as one more; null when it is gone. On the canvas of a run or
+   * of a version of before (`flow` says which, `seenIn`), the step of that one, which today's may not have.
+   */
+  const step = (
+    flow: string,
+    stepId: string,
+    asDraft: boolean,
+    mayHide: (type: string) => boolean,
+  ): Val | null => {
+    const { id, seen: which } = seenIn(flow);
+    const froms = which
+      ? [() => seenBefore(store, id, which)]
+      : // A step his draft no longer has may still be the version's that runs.
+        (asDraft ? [true, false] : [false]).map((d) => () => seen(store, id, d));
+    for (const from of froms) {
+      const a = from();
       const found = a && stepsOf(a).find((x) => x.step.id === stepId);
       if (a && found)
         return rec(
@@ -263,6 +357,7 @@ export function automationReader(
             kind: leaf(isTrigger(found.step) ? "trigger" : "step", code),
             automation: rec({ ...named(a), ...stands(a) }, code),
             step: found.value,
+            ...(a.at?.run ? didIn(a, a.at.run, stepId, mayHide) : {}),
           },
           code,
         );
@@ -303,7 +398,7 @@ export function automationReader(
     return { ref: rec(named(a), code), told };
   };
   /** Whether a step's place on the screen may be said: its id is part of it, and a package's may be words. */
-  const placeable = (id: string, stepId: string): boolean =>
-    MADE.test(stepId) || !packaged(store, id);
+  const placeable = (flow: string, stepId: string): boolean =>
+    MADE.test(stepId) || !packaged(store, seenIn(flow).id);
   return { automation, step, asks, placeable };
 }

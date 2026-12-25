@@ -13,7 +13,16 @@ import {
   screenTurn,
   TEXT_REPLY,
 } from "./agent-scenarios.ts";
-import { ALL_DONE, arrow, step, TESTED, testOf, withRuns } from "./automation-data.ts";
+import {
+  ALL_DONE,
+  arrow,
+  autoNode,
+  mapWith,
+  step,
+  TESTED,
+  testOf,
+  withRuns,
+} from "./automation-data.ts";
 import { emit, fault, openApp, recorded as saw } from "./fixtures.ts";
 
 /**
@@ -251,62 +260,10 @@ async function openAsking(
       .click();
   await expect(runCardOf(page)).toBeVisible();
 }
-/** An automation on the map as the server's `flowMap.ts` gives it (AU-47). */
-const autoNode = (
-  id: string,
-  name: string,
-  more: { runs?: number; on?: boolean; version?: number } = {},
-) => ({
-  id: `auto:${id}`,
-  kind: "automation",
-  name,
-  code: null,
-  icon: "",
-  runs: more.runs ?? 0,
-  last: null,
-  calls: 0,
-  cost: 0,
-  models: [],
-  roles: [],
-  proposals: 0,
-  accepted: 0,
-  on: more.on ?? true,
-  version: more.version ?? 2,
-  trigger: [
-    { step: "s_inicio", type: "manual" },
-    { step: "s_01jcadadia", type: "schedule" },
-  ],
-});
 const AUTO_NODE = autoNode(TESTED.id, PUBLISHED.name, { runs: 4 });
 const OFF_NODE = autoNode("a_01jx8x0t2v4x6z8b0d2f4h6k9r", "Resumen de la semana", {
   on: false,
   version: 1,
-});
-/** The map of before with these automations on it, each reading and writing Libros. */
-const mapWith = (autos: ReturnType<typeof autoNode>[]) => ({
-  ...MAP,
-  nodes: [...MAP.nodes, ...autos],
-  edges: [
-    ...MAP.edges,
-    ...autos.flatMap((a) => [
-      {
-        from: "col:t_libro",
-        to: a.id,
-        kind: "reads",
-        n: null,
-        outside: false,
-        steps: ["s_01jbuscar"],
-      },
-      {
-        from: a.id,
-        to: "col:t_libro",
-        kind: "writes",
-        n: null,
-        outside: true,
-        steps: ["s_01jmodificar"],
-      },
-    ]),
-  ],
 });
 
 test.describe("the header and «Publicar»", () => {

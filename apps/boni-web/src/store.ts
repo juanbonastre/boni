@@ -364,6 +364,8 @@ export type View =
         center: string | null;
         pages?: boolean;
         run?: string;
+        /** Whose run it is, when it is an automation's (task 300); without it, one of the journal's (a flow's, the conversation's). */
+        automation?: string;
         /** «¿De dónde viene?»: the record asked about (its title) and where it comes from. */
         origin?: { title: string; origin: Origin };
         /** Where it was asked from: Back returns there on the phone and, from a run's «Recorrido», Esc on the desktop. */
@@ -7103,11 +7105,16 @@ export function showMapOf(type: string, row: string) {
 /**
  * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Flujos» on its map, with this in the centre (a map node's id:
  * `col:<collection>`, `auto:<id>`, `flow:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
- * `run`: that run drawn on it.
+ * `run`: that run drawn on it, of `automation` when it is an automation's.
  */
 export const showMap = (
   center: string | null,
-  o: { pages?: boolean; run?: string; origin?: { title: string; origin: Origin } } = {},
+  o: {
+    pages?: boolean;
+    run?: string;
+    automation?: string;
+    origin?: { title: string; origin: Origin };
+  } = {},
 ) => {
   const s = get();
   // On the phone «Flujos» lives in «Páginas»: the map opens there, and Back returns to where it was asked from (a
@@ -7122,6 +7129,7 @@ export const showMap = (
         ...(o.pages ? { pages: true } : {}),
         // A run drawn on it (§4.4, «una ejecución encima»): its flow unfolded, the way it went.
         ...(o.run ? { run: o.run } : {}),
+        ...(o.automation ? { automation: o.automation } : {}),
         ...(o.origin ? { origin: o.origin } : {}),
         ...(away || (o.run && s.view.kind !== "flows")
           ? { back: { tab: s.tab, view: s.view } }
@@ -7166,6 +7174,13 @@ export async function showOrigin(id: string, title: string) {
       run: o.run.id,
       origin: { title, origin: o },
     });
+  const a = o.automation;
+  if (a?.drawn)
+    return showMap(`auto:${a.id}`, {
+      run: a.run,
+      automation: a.id,
+      origin: { title, origin: o },
+    });
   toast(originText(t, o));
 }
 
@@ -7179,6 +7194,8 @@ export function originText(t: T, o: Origin): string {
       from: moment(o.series.from, locale),
       to: moment(o.series.to, locale),
     });
+  // An automation's (one that the map does not have, not published now): it says which, whoever it writes as.
+  if (o.automation) return t("origin.automation", { name: o.automation.name, when });
   if (o.by === "user")
     return o.device ? t("origin.user.on", { device: o.device, when }) : t("origin.user", { when });
   if (o.by === "assistant") return t("origin.assistant", { name: o.device ?? "", when });

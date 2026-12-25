@@ -230,7 +230,8 @@ order: a row, a card of the inbox, a paragraph of a note (kind text: its record 
 automation (its id for the automations tools, name, on, "published": false when nothing of it runs yet, "draft": true
 when what is given is his draft, with changes that do not run yet, triggers, collections and steps, each with its
 type, its settings in "args" and in "to" the steps it goes on to), a step of an automation (its automation and that
-step), a flow of before (its id for the flows tools, name, trigger, on, collections and steps), a step of one (its
+step; seen in an earlier version or a run, the "version" it is of, "current": false when another one runs now, the
+"run" and what the step did in it: "did", why it failed in "error", how many rows came "in" and "out"), a flow of before (its id for the flows tools, name, trigger, on, collections and steps), a step of one (its
 flow and what it does: op, tool, title, collections, args), a node of the map (connector, boni: a piece of Boni such
 as the inbox or the guide's review, actor, devices), or a block of a page with its kind (number, bars, chart, view, text, button, link,
 page, file), what it counts (collection, measure, field, group, period, filter: use them as the tools' arguments to
@@ -1185,6 +1186,8 @@ function fromJson(x: unknown, l: Label): Val {
  */
 export const REQUEST_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
+/** How long after a flow is converted the runs it had before are still asked about: what «Ejecuciones» shows. */
+const FLOW_RUNS_ASKED = 30 * DAY_MS;
 type Reads = Pick<ReturnType<typeof readStore>, "get">;
 /** Where a card's values come from, each with its version right now (-1: gone, or closed to the models). */
 const versionsNow = (origins: readonly From[], store: Reads): string =>
@@ -2784,14 +2787,29 @@ export class Agent {
     return j.flows().filter((f) => f.enabled && runnableNames(f.trigger) && !j.flowOff(f.id));
   }
 
+  /**
+   * The actions of the flows of before that have none left to act on (task 300): with every flow converted (`flows()`
+   * leaves those out) the planner is not offered them. What ran before is still asked about for a while after.
+   */
+  private flowToolsGone(): ReadonlySet<string> {
+    const gone = new Set<string>();
+    if (!this.o.automations) return gone;
+    const j = this.o.store.journal;
+    if (!this.flowsToRun().length) gone.add("flows.run");
+    if (j.flows().length) return gone;
+    for (const t of ["flows.enable", "flows.delete", "flows.test"]) gone.add(t);
+    const since = this.now() - FLOW_RUNS_ASKED;
+    if (!j.flowConversions().some((c) => c.state === "converted" && c.at > since))
+      gone.add("flows.runs");
+    return gone;
+  }
+
   /** The tools the planner is given: a chat's only those its step names (P26 allows no other). */
   private plannerTools(st: RunState): ToolDef[] {
     // Where automations are proposed (`proposalCheck`, AU-140), the flows of before are no longer made by a turn.
-    // `flows.run` is only for the flows of before that are left, while there are any.
-    const before = !this.o.automations || this.flowsToRun().length > 0;
+    const gone = this.flowToolsGone();
     const all = this.catalogFor(st.origin).filter(
-      (t) =>
-        !(this.o.proposalCheck && t.name === "flows.save") && (before || t.name !== "flows.run"),
+      (t) => !(this.o.proposalCheck && t.name === "flows.save") && !gone.has(t.name),
     );
     const scope = st.chat?.scope;
     return scope ? all.filter((t) => scope.actions.includes(t.name)) : all;

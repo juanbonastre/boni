@@ -14,7 +14,9 @@
  */
 import {
   abilities,
+  BONI_TRIGGERS,
   calledBy,
+  graphOf,
   isTrigger,
   NOTIFY_PARAMS,
   NOTIFY_TYPE,
@@ -22,6 +24,7 @@ import {
   type PageDoes,
   pageActsOf,
   parseAutomation,
+  type StepsGraph,
   startersOf,
   viaOf,
   watchOf,
@@ -133,6 +136,8 @@ export interface MapNode {
   page?: string;
   /** An automation: the number of its published version (what the map reads; never the draft). */
   version?: number;
+  /** An automation: its steps, for the app to unfold (task 300). */
+  graph?: StepsGraph;
 }
 
 export interface MapEdge {
@@ -443,10 +448,10 @@ function makeMap(
         .filter((a) => a.by.startsWith("connector") && a.type === mailCol)
         .reduce((n, a) => n + a.writes, 0)
     : 0;
-  const fetchFlow = mailCol ? j.flow(FETCH_FLOW) : null;
+  const fetches = !!j.flow(FETCH_FLOW) || !!j.automation(FETCH_FLOW)?.published;
   if (mailCol) {
     node({ id: "conn:mail", kind: "connector", name: null, code: "mail", pack: "correo" });
-    if (!fetchFlow)
+    if (!fetches)
       edge({ from: "conn:mail", to: colId(mailCol), kind: "brings", n: brought, outside: true });
   }
 
@@ -630,7 +635,40 @@ function makeMap(
       // What starts it, as its published version says: each trigger step, by id and kind.
       trigger: doc.steps.filter(isTrigger).map((s) => ({ step: s.id, type: s.type })),
       pack: packOf(a),
+      graph: graphOf(doc),
     });
+    // The mail, as the flows had it: what a mail starts, by its collection; and «Traer correo», which the connector
+    // brings the mail to and which keeps it there.
+    for (const s of doc.steps) {
+      if (!mailCol) break;
+      if (s.type === BONI_TRIGGERS.mail)
+        edge({
+          from: colId(mailCol),
+          to: id,
+          kind: "starts",
+          n: null,
+          steps: [s.id],
+          outside: true,
+        });
+      if (s.type === BONI_TRIGGERS.mailbox)
+        edge({
+          from: "conn:mail",
+          to: id,
+          kind: "brings",
+          n: brought,
+          steps: [s.id],
+          outside: true,
+        });
+      if (s.type === "boni.mailSave")
+        edge({
+          from: id,
+          to: colId(mailCol),
+          kind: "writes",
+          n: brought,
+          steps: [s.id],
+          outside: true,
+        });
+    }
     for (const act of pageActsOf(doc))
       actsIn.set(act.page, [...(actsIn.get(act.page) ?? []), { ...act, from: id }]);
     // Its «Avisar» steps that notify the devices («Por dónde»: `notification`, AU-246): the arrow to the devices, as a
@@ -752,7 +790,9 @@ function makeMap(
     if (owner.has(run)) return owner.get(run) ?? null;
     if (!ranBefore.has(run)) {
       const r = j.run(run);
-      ranBefore.set(run, r ? ownerOf(r) : null);
+      // What an automation asked is by its run (AU-193): the mail's teach the reviewer as its flow's did.
+      const a = r ? null : j.automationRun(run);
+      ranBefore.set(run, r ? ownerOf(r) : a ? `flow:${a.automation}` : null);
     }
     return ranBefore.get(run) ?? null;
   };
@@ -790,9 +830,11 @@ function makeMap(
       });
     edge({ from: "actor:user", to: INBOX, kind: "decides", n: decisions, outside: false });
   }
-  // The guide's reviewer: Boni's flow «Revisar la guía» when the account has it (D-51; drawn with the flows), else
-  // its own box.
-  const reviewer = j.flow(REVIEW_FLOW) ? `flow:${REVIEW_FLOW}` : "boni:review";
+  // The guide's reviewer: Boni's «Revisar la guía» when the account has it (D-51; drawn with the flows, or with the
+  // automations once it is one), else its own box.
+  const drawnAs = (flow: string) => (nodes.has(`auto:${flow}`) ? `auto:${flow}` : `flow:${flow}`);
+  const reviewer = j.flow(REVIEW_FLOW) ? drawnAs(REVIEW_FLOW) : "boni:review";
+  const reader = drawnAs(MAIL_FLOW);
   if (mailCol || (stats.get(reviewer)?.runs ?? 0) > 0) {
     if (reviewer === "boni:review")
       node({
@@ -811,14 +853,14 @@ function makeMap(
         kind: "learns",
         n: mailDecisions,
         outside: false,
-        via: [`flow:${MAIL_FLOW}`],
+        via: [reader],
       });
-      if (nodes.has(`flow:${MAIL_FLOW}`))
+      if (nodes.has(reader))
         edge({
           from: reviewer,
-          to: `flow:${MAIL_FLOW}`,
+          to: reader,
           kind: "improves",
-          n: numbers(reviewer).runs,
+          n: numbers(`flow:${REVIEW_FLOW}`).runs || (nodes.get(reviewer)?.runs ?? 0),
           outside: false,
         });
     }

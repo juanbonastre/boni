@@ -99,7 +99,7 @@ const detailOf = (d: { detail: unknown }): AutoDetail =>
   d.detail && typeof d.detail === "object" ? (d.detail as AutoDetail) : {};
 
 /** The area's decisions to accept alone, by proposal: what the owner made of each (null while unjudged). */
-function aloneByProposal(store: UserStore): Map<string, "right" | "wrong" | null> {
+export function aloneByProposal(store: UserStore): Map<string, "right" | "wrong" | null> {
   const out = new Map<string, "right" | "wrong" | null>();
   for (const d of store.journal.decisions(AUTO_AREA, 1000)) {
     const id = detailOf(d).proposal;

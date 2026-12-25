@@ -3,6 +3,8 @@
  * what a test of it answers. Shared by automations.spec.ts and the reference captures (screens.spec.ts, I-07). All
  * invented (D-14).
  */
+import { graphOf } from "../packages/automations/src/picture.ts";
+import { MAP } from "./agent-scenarios.ts";
 
 /** Steps and arrows as the app writes them, for the automations of the canvas's tests. */
 export const step = (
@@ -434,3 +436,61 @@ export const reviewInstructions = (id: string, every = 20, mails = 20) => {
     { id: "p-suggest", name: "Sugerencia", type: "boni.guideSuggest", params: {} },
   ]);
 };
+
+/** An automation on the map as the server's `flowMap.ts` gives it (AU-47), with the steps of «Revisar pendientes» to unfold. */
+export const autoNode = (
+  id: string,
+  name: string,
+  more: { runs?: number; on?: boolean; version?: number } = {},
+) => ({
+  id: `auto:${id}`,
+  kind: "automation",
+  name,
+  code: null,
+  icon: "",
+  runs: more.runs ?? 0,
+  last: null,
+  calls: 0,
+  cost: 0,
+  models: [],
+  roles: [],
+  proposals: 0,
+  accepted: 0,
+  on: more.on ?? true,
+  version: more.version ?? 2,
+  trigger: [
+    { step: "s_inicio", type: "manual" },
+    { step: "s_01jcadadia", type: "schedule" },
+  ],
+  graph: graphOf(TESTED as never),
+});
+/** The map of before with these automations on it, each reading and writing Libros. */
+export const mapWith = (autos: ReturnType<typeof autoNode>[]) => ({
+  ...MAP,
+  nodes: [
+    // «Libros» by the key the automations' data has.
+    ...MAP.nodes.map((n) => (n.id === "col:t_libro" ? { ...n, key: "libros" } : n)),
+    ...autos,
+  ],
+  edges: [
+    ...MAP.edges,
+    ...autos.flatMap((a) => [
+      {
+        from: "col:t_libro",
+        to: a.id,
+        kind: "reads",
+        n: null,
+        outside: false,
+        steps: ["s_01jbuscar"],
+      },
+      {
+        from: a.id,
+        to: "col:t_libro",
+        kind: "writes",
+        n: null,
+        outside: true,
+        steps: ["s_01jmodificar"],
+      },
+    ]),
+  ],
+});

@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { ensureSystemTypes } from "@boni/agent";
 import { label } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { acceptRun } from "./automations/proposal.ts";
+import { CREATE, folder, made, ok, PEDIDO, ran, START } from "./automations/run.test-util.ts";
 import { createCollection, createRow } from "./data.ts";
 import { mcpAnswer } from "./mcp.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
@@ -351,5 +353,58 @@ describe("«¿De dónde viene?» (F8)", () => {
       run: null,
     });
     expect(recordOrigin(store, "e_no_existe", { mailAccount: null })).toBeNull();
+  });
+});
+
+describe("«¿De dónde viene?» of what an automation wrote (task 300)", () => {
+  const files = folder("origin-automation");
+  afterAll(() => files.done());
+  const made1 = (s: UserStore, before: Set<string>) =>
+    s.list(PEDIDO).find((e) => !before.has(e.entity.id))?.entity.id as string;
+
+  it("a row an automation wrote leads to its run, drawn on the map while it is published", async () => {
+    const s = files.store();
+    const before = new Set(s.list(PEDIDO).map((e) => e.entity.id));
+    const a = made(s, [START, CREATE("del paso", "yes")]);
+    ok(a.publish());
+    const run = await ran(s, a.id, a.step("Inicio"), { nota: "x" });
+    const o = recordOrigin(s, made1(s, before), { mailAccount: null });
+    // `by` stays as it was, for an app that does not know of this, and `run` is only the old engine's.
+    expect(o).toMatchObject({
+      by: "user",
+      run: null,
+      automation: { id: a.id, name: "Revisar pedidos", run: run.id, drawn: true },
+      proposal: null,
+    });
+    // A record no automation made says none.
+    const [mine] = before;
+    expect(recordOrigin(s, mine as string, { mailAccount: null })).not.toHaveProperty("automation");
+    // Deleted since: it still says which one made it, and that the map does not have it.
+    s.journal.setAutomationDeleted(a.id, true);
+    expect(recordOrigin(s, made1(s, before), { mailAccount: null })?.automation).toMatchObject({
+      name: "Revisar pedidos",
+      drawn: false,
+    });
+    s.close();
+  });
+
+  it("a row he accepted from what an automation asked leads to the run that asked", async () => {
+    const s = files.store();
+    const before = new Set(s.list(PEDIDO).map((e) => e.entity.id));
+    const a = made(s, [START, CREATE("del paso", "ask")]);
+    ok(a.publish());
+    const run = await ran(s, a.id, a.step("Inicio"), { nota: "x" });
+    const [card] = s.journal.proposals("pending");
+    // Accepted: saved as the run's, as `automations.accept_run` does.
+    await acceptRun(s, a.id, run.id, { device: "portatil", zone: "Europe/Madrid" }, { row: 0 });
+    const id = made1(s, before);
+    const told = () => recordOrigin(s, id, { mailAccount: null });
+    expect(told()).toMatchObject({ automation: { id: a.id, run: run.id }, proposal: null });
+    const at = s.log({ target: id })[0]?.at as number;
+    s.journal.setProposal(card?.id as string, "accepted", at);
+    expect(told()?.proposal).toMatchObject({ decided: at, alone: false });
+    // Its own words go with it only when no other card was accepted at the same time.
+    expect(told()?.proposal?.title).toBe("");
+    s.close();
   });
 });

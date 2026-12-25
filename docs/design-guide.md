@@ -2252,7 +2252,7 @@ AU-222). Who answers it or puts it away is what the server
   «La automatización de este chat no ha terminado.» and the same reason), «Deshecha hoy, 10:20» once undone, and what the run told, as the server wrote it and painted as plain text
   («Avisó: …»: a streak of failures, or a run that saved alone; decision 17: nothing pops up for what a «Programada»
   saved, it is said here, «Deshacer lo que hizo» beside it), its «Responder»'s reply before it, whole and plain, which
-  scrolls past 30 % of the window's height (AU-202); then «Ver cada paso», «Deshacer lo que hizo» (only when it wrote and is
+  scrolls past 30 % of the window's height (AU-202); then «Ver cada paso», «Ver en el mapa» (I-25, task 300; not for a test), «Deshacer lo que hizo» (only when it wrote and is
   not undone), «Reintentar» (not for a test), «Cambiar el límite» (stopped at a limit: the editor's «Ajustes» on that
   number) and «Abrir en el editor con estos datos» (the editor, its trigger open with that run's output pinned).
   Under the bar the run's canvas: the editor's own over the document it ran, each step with its pill and its rows on
@@ -2716,7 +2716,7 @@ AU-222). Who answers it or puts it away is what the server
   a published automation (F14d P3b, AU-47: the flow's card with a lightning icon, its name, «Disparado por el usuario ·
   Programada · versión 2» and «4 ejecuciones» of the period; off, dimmed and tagged «Apagada»; «lee» and «escribe»
   arrows to each collection of the version that runs; «Abrir» in its panel opens it in its editor; a draft never
-  published is never on the map),
+  published is never on the map; the flow's chevron too, task 300, once the server sends its steps),
   Boni's own work that is not a flow yet («Conversación», «Revisar la guía», `--accent`), **the Bandeja** («Bandeja ·
   3 esperan»: what a flow in the background or the conversation proposes waits there), «Tú» («Desde tus apps»), an
   assistant («Asistente · claude-ejemplo · Por el MCP»), a page, and **«Dispositivos»** («Dispositivos · 3 avisos»,
@@ -2762,7 +2762,11 @@ AU-222). Who answers it or puts it away is what the server
   «Crear», «Regla del remitente»: never a tool's id), what it does in one line in its tooltip («Elige la colección; si
   duda, te pregunta en la Bandeja.»), and a model's step with its calls and their cost in the period («42 llamadas ·
   0,21 US$», also when its model is not known). A lane's name over its column is cut with «…» to its lane's width,
-  the whole in its tooltip, so two lanes' names never overlap. Every box sits above every arrow, and an arrow's words
+  the whole in its tooltip, so two lanes' names never overlap. **An unfolded automation** (task 300,
+  `automations/onMap.ts`) is the same frame: its steps downwards in the order they run, 34 px between them, the branches
+  of a step side by side in the order of its outputs, each arrow with its output's name («sí», «no», a rule's); a step
+  is the flow's card with its type's icon and its name, the collection under it when the name does not say it,
+  «Apagado» when it is off, its edge in `--accent` when it asks a model and dashed when it does not. Every box sits above every arrow, and an arrow's words
   show only where they cover no box and no other words: the rest when one of its ends is pointed at (a run's way
   too). What carries a mail's words has a small mail in its words («Lleva texto de fuera» on hover), never a colour of
   its own (task 91: the owner read the pink arrows as something lit). Under the map, on the right, whose numbers they are:
@@ -2815,6 +2819,14 @@ AU-222). Who answers it or puts it away is what the server
   before flows, whose mail is the one its plan read first); one
   written by hand, by an assistant, by an import or by the connector says so in a notice («Lo escribiste tú, en
   portatil, el 21 oct, 19:45»), with no map.
+  **An automation's run on it** (task 300, `AutomationOnMap.tsx`): from «Ver en el mapa» in its bar in «Ejecuciones»
+  (not for a test, nor one whose steps were let go) and from «¿De dónde viene?». The same map, orange and light:
+  under each step how it ended and its rows («Completado · 128 → 3», «Saltado» and «No llegó» faded, «Falló» in
+  `--bad`), every branch its rows went by, and the boxes in the direction of its way, whatever else joins them. The card
+  «Explicación» has the words of «Ejecuciones» (when, who with which version, how it ended, what it did, what became of
+  its proposal; in `--bad` where it failed and why), «Detalles» (the tree of «Ver cada paso»; a step pressed is chosen on
+  the map) and «Abrir la ejecución». On the phone the map opens on its steps, the rest a finger away. «En esta ejecución», in a step's panel, has its line of that tree, why it failed and
+  its rows in a table, asked when it is chosen; in a collection's, what it got; in the Bandeja's, where the proposal is.
 - **A run drawn in the conversation** (task 92; decided 2026-11-06: the map view is drawn simply inside the chat, and its
   options are reached through an enlarge button): the reply
   component «run» (the planner gives it a run that `entities.origin` or `inbox.pending` named) draws its way as the

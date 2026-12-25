@@ -22,7 +22,7 @@ import {
   type StepSpec,
 } from "./automations/run.test-util.ts";
 import { answerRun } from "./automations/runs.ts";
-import { duplicateAutomation } from "./automations/service.ts";
+import { duplicateAutomation, testAutomation } from "./automations/service.ts";
 import { screenOf, screenRefs } from "./screen.ts";
 import { screenAt } from "./screenRefs.ts";
 import { typeId } from "./seed.test-util.ts";
@@ -143,6 +143,81 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
     expect(seenOn(s, { visible: [auto("a_no")] })).toBeNull();
     s.journal.setAutomationDeleted(a.id, true);
     expect(one(s, auto(a.id))).toEqual({ kind: "gone" });
+  });
+
+  it("a step of a version of before, or of a run, is what it was there, and says which (task 300)", async () => {
+    const s = files.store();
+    const a = made(s, STEPS);
+    ok(a.publish());
+    const run = await ran(s, a.id, a.step("Inicio"), { nota: "tercero" });
+    // Today's: the search is another one, and the step that created is gone.
+    a.edit([START, ["Buscar", "collection", { collection: "cliente", action: "find" }]]);
+    ok(a.publish());
+    const find = a.step("Buscar");
+    expect(one(s, stepOf(a.id, find))).toMatchObject({ step: { collections: ["cliente"] } });
+    const before = one(s, stepOf(`${a.id}@v1`, find));
+    expect(before).toMatchObject({
+      kind: "step",
+      automation: { id: a.id, version: 1, current: false },
+      step: { id: find, collections: ["pedido"] },
+      // Lit where it is seen, not on today's canvas.
+      at: `step:auto:${a.id}@v1/${find}`,
+    });
+    expect(before).not.toHaveProperty("did");
+    expect(one(s, stepOf(`${a.id}@v2`, find))).toMatchObject({
+      automation: { version: 2, current: true },
+    });
+    expect(one(s, stepOf(`${a.id}@${run.id}`, find))).toMatchObject({
+      automation: { version: 1, current: false, run: { id: run.id, state: "failed" } },
+      step: { collections: ["pedido"] },
+      did: "done",
+      in: ["main: 1"],
+      out: ["main: 2"],
+    });
+    // Where it stopped, why, as the code's word.
+    expect(one(s, stepOf(`${a.id}@${run.id}`, a.step("Crear")))).toMatchObject({
+      did: "failed",
+      error: "code.unavailable",
+    });
+    // In his editor too: the version he looks at, never his draft.
+    a.edit([START]);
+    const open = { kind: "flows", id: null, automation: a.id };
+    expect(
+      said(s, { open, pointed: [stepOf(`${a.id}@v1`, a.step("Crear"))] }).pointed?.[0],
+    ).toMatchObject({ automation: { version: 1 }, step: { id: a.step("Crear") } });
+  });
+
+  it("a test says the step as his draft had it; a version, a run or a step that is not there is gone, and never today's (task 300)", async () => {
+    const s = files.store();
+    const a = made(s, STEPS);
+    const other = made(s, STEPS);
+    ok(other.publish());
+    const run = await ran(s, other.id, other.step("Inicio"), { nota: "x" });
+    ok(await testAutomation(s, a.id, { trigger: a.step("Inicio"), fields: { nota: "x" } }, OWNER));
+    const [test] = s.journal.automationRuns(a.id, { filter: "all", limit: 1 });
+    const find = a.step("Buscar");
+    const tested = one(s, stepOf(`${a.id}@${test?.id}`, find));
+    expect(tested).toMatchObject({ automation: { run: { test: true } }, step: { id: find } });
+    // How many rows a test had is not said: nothing says which of them the models may see.
+    expect(tested).not.toHaveProperty("out");
+    for (const at of ["@v1", "@v9", "@r_nada", `@${run.id}`, "@"])
+      expect(one(s, stepOf(`${a.id}${at}`, find))).toEqual({ kind: "gone" });
+    expect(one(s, stepOf(`${other.id}@v1`, "s_nada"))).toEqual({ kind: "gone" });
+  });
+
+  it("a run over a collection closed since says how its step ended, and neither its settings nor how many rows (task 300)", async () => {
+    const s = files.store();
+    const a = made(s, STEPS);
+    ok(a.publish());
+    const run = await ran(s, a.id, a.step("Inicio"), { nota: "tercero" });
+    const ref = stepOf(`${a.id}@${run.id}`, a.step("Buscar"));
+    expect(one(s, ref)).toHaveProperty("out");
+    s.setAiAccess(PEDIDO, "private", "user");
+    const v = one(s, ref);
+    expect(v).toMatchObject({ did: "done", automation: { version: 1 } });
+    for (const k of ["in", "out"]) expect(v).not.toHaveProperty(k);
+    expect(v?.step).not.toHaveProperty("args");
+    expect(JSON.stringify(v)).not.toContain('"pedido"');
   });
 
   it("one that goes in a circle, or with a step nothing reaches, is still said whole", () => {

@@ -282,6 +282,7 @@ function VersionCanvas({
 }) {
   const t = useStore((s) => s.t);
   const [look, setLook] = useState(() => versionEditor(id, doc, places));
+  const seen = useMemo(() => ({ version: n }), [n]);
   useEffect(() => setLook(versionEditor(id, doc, places)), [id, doc, places]);
   const apply = useCallback((f: (s: EditorState) => EditorState) => setLook((s) => f(s)), []);
   return (
@@ -291,7 +292,7 @@ function VersionCanvas({
       data-version={n}
     >
       <PhoneContext.Provider value={false}>
-        <LookContext.Provider value={true}>
+        <LookContext.Provider value={seen}>
           <TesterContext.Provider value={NOTHING}>
             <DiffContext.Provider value={marks}>
               <AutomationCanvas state={look} apply={apply} />

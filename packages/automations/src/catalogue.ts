@@ -2288,6 +2288,16 @@ export function outputsOf(step: Step): string[] {
   return out;
 }
 
+/** The rules of a step («Elegir rama») by their output: the name each has, or its id. */
+export function ruleNamesOf(step: Step): Map<string, string> {
+  const out = new Map<string, string>();
+  if (Array.isArray(step.params.rules))
+    for (const r of step.params.rules as { id?: unknown; name?: unknown }[])
+      if (typeof r?.id === "string")
+        out.set(r.id, typeof r.name === "string" && r.name ? r.name : r.id);
+  return out;
+}
+
 /** The types whose outputs are branches: one left unconnected is probably a mistake (`output.unconnected`). */
 export const OUTPUT_BRANCHES: ReadonlySet<string> = new Set(["if", "switch"]);
 

@@ -27,6 +27,7 @@ export * from "./pageOpen.ts";
 export * from "./pageShow.ts";
 export * from "./partial.ts";
 export * from "./people.ts";
+export * from "./picture.ts";
 export * from "./preview.ts";
 export * from "./rows.ts";
 export * from "./savedFunctions.ts";

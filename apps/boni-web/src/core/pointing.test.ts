@@ -1,6 +1,7 @@
 /** (test) Pointing (F9, task 85): references as components write them, the chips' words, and what a rectangle takes. */
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
+import { translator } from "../i18n.ts";
 import {
   addPointed,
   type Box,
@@ -19,6 +20,8 @@ import {
   pointAttrs,
   pointKey,
   readRef,
+  stepKind,
+  stepRef,
   type Target,
   visibleControls,
   visibleRefs,
@@ -128,6 +131,25 @@ describe("the map, a flow's steps, a note's paragraphs and what is in view (F9, 
     expect(pointKey({ kind: "step", flow: "f", step: "s", automation: true })).toBe(
       "step:auto:f/s",
     );
+  });
+
+  it("a step of an automation says the run or the version it is seen in, in its key too (task 300)", () => {
+    const now = stepRef("a_1", "s_1", null);
+    const v3 = stepRef("a_1", "s_1", { version: 3 });
+    const run = stepRef("a_1", "s_1", { run: "r_01" });
+    expect(now).toEqual({ kind: "step", flow: "a_1", step: "s_1", automation: true });
+    // In the id, so a server that does not know of it finds no such automation, and never says today's step.
+    expect([v3, run].map((r) => r.kind === "step" && r.flow)).toEqual(["a_1@v3", "a_1@r_01"]);
+    expect([now, v3, run].map(pointKey)).toEqual([
+      "step:auto:a_1/s_1",
+      "step:auto:a_1@v3/s_1",
+      "step:auto:a_1@r_01/s_1",
+    ]);
+    for (const r of [v3, run]) expect(readRef(JSON.stringify(r))).toEqual(r);
+    const t = translator("es");
+    expect(stepKind(t, false, null)).toBe("Paso");
+    expect(stepKind(t, true, { version: 3 })).toBe("Disparador de la versión 3");
+    expect(stepKind(t, false, { run: "r_01" })).toBe("Paso de una ejecución");
   });
 
   it("a node of the map is what its id stands for", () => {

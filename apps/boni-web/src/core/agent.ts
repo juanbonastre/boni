@@ -1,4 +1,4 @@
-import type { Ability } from "@boni/automations";
+import type { Ability, StepsGraph } from "@boni/automations";
 import {
   type ControlBlock,
   type DatabaseFilter,
@@ -1077,6 +1077,8 @@ export interface Origin {
   proposal: { title: string; created: number; decided: number | null; alone: boolean } | null;
   /** It was made from a stretch of what Boni records (docs/datos.md DT-28): the series and from when to when. */
   series: { id: string; from: number; to: number } | null;
+  /** The automation's run that made it or asked it (task 300), `drawn` when the map has that automation. */
+  automation: { id: string; name: string; run: string; at: number; drawn: boolean } | null;
 }
 const ORIGIN_BY: readonly Origin["by"][] = [
   "flow",
@@ -1095,6 +1097,7 @@ export function parseOrigin(b: unknown): Origin | null {
   const i = isObj(b.input) ? b.input : null;
   const p = isObj(b.proposal) ? b.proposal : null;
   const o = isObj(b.series) ? b.series : null;
+  const a = isObj(b.automation) ? b.automation : null;
   const s = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
   return {
     by,
@@ -1130,6 +1133,16 @@ export function parseOrigin(b: unknown): Origin | null {
     series:
       o && typeof o.id === "string" && typeof o.from === "number" && typeof o.to === "number"
         ? { id: o.id.slice(0, 80), from: o.from, to: o.to }
+        : null,
+    automation:
+      a && typeof a.id === "string" && typeof a.run === "string" && typeof a.at === "number"
+        ? {
+            id: a.id.slice(0, 80),
+            name: s(a.name, 120) ?? "",
+            run: a.run.slice(0, 80),
+            at: a.at,
+            drawn: a.drawn === true,
+          }
         : null,
   };
 }
@@ -1755,6 +1768,8 @@ export interface MapNode extends MapNodeLike {
   /** An automation (AU-47): the version on the map, and the types of the steps that start it. */
   version?: number | null;
   starts?: string[];
+  /** Its steps and their arrows, to unfold it (task 300); none from a server before it. */
+  graph?: StepsGraph;
 }
 export interface MapEdge extends MapEdgeLike {
   steps: string[];
@@ -1822,6 +1837,35 @@ function recordViewOf(v: unknown): RecordView | null {
   };
 }
 
+/** At most this many steps of an automation on the map, and four times as many arrows. */
+const MAX_DRAWN = 400;
+/** An automation's steps as the map unfolds them: its texts cut, no arrow to a step that is not there. */
+export function graphIn(g: unknown): StepsGraph | undefined {
+  if (!isObj(g) || !Array.isArray(g.steps) || !Array.isArray(g.arrows)) return undefined;
+  const steps = g.steps.slice(0, MAX_DRAWN).flatMap((s): StepsGraph["steps"] => {
+    if (!isObj(s) || typeof s.id !== "string" || typeof s.type !== "string") return [];
+    const name = strOf(s.name, 120);
+    const collection = strOf(s.collection, 80);
+    return [
+      {
+        id: s.id.slice(0, 80),
+        type: s.type.slice(0, 40),
+        ...(name ? { name } : {}),
+        ...(s.off === true ? { off: true } : {}),
+        ...(s.ai === true ? { ai: true } : {}),
+        ...(collection ? { collection } : {}),
+      },
+    ];
+  });
+  const ids = new Set(steps.map((s) => s.id));
+  const arrows = g.arrows.slice(0, 4 * MAX_DRAWN).flatMap((a): StepsGraph["arrows"] => {
+    if (!isObj(a) || typeof a.from !== "string" || typeof a.to !== "string") return [];
+    if (typeof a.output !== "string" || !ids.has(a.from) || !ids.has(a.to)) return [];
+    const name = strOf(a.name, 120);
+    return [{ from: a.from, output: a.output.slice(0, 80), ...(name ? { name } : {}), to: a.to }];
+  });
+  return steps.length ? { steps, arrows } : undefined;
+}
 export function parseMap(b: unknown): MapView | null {
   if (!isObj(b) || !Array.isArray(b.nodes) || !Array.isArray(b.edges)) return null;
   const nodes: MapNode[] = [];
@@ -1832,6 +1876,7 @@ export function parseMap(b: unknown): MapView | null {
     const strs = (v: unknown, max: number) =>
       Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max) : [];
     const plan = isObj(n.plan) ? planOf(n.plan) : null;
+    const graph = kind === "automation" ? graphIn(n.graph) : undefined;
     nodes.push({
       id: n.id,
       kind,
@@ -1872,6 +1917,7 @@ export function parseMap(b: unknown): MapView | null {
               .flatMap((x) =>
                 isObj(x) && typeof x.type === "string" ? [x.type.slice(0, 40)] : [],
               ),
+            ...(graph ? { graph, ai: graph.steps.some((x) => x.ai) } : {}),
           }
         : {}),
     });

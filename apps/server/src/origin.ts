@@ -13,8 +13,9 @@ import {
 } from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
 import { languageOf, type ProposalRow, type RunRow, type UserStore } from "@boni/store";
-import { aloneRuns } from "./autoAccept.ts";
-import type { RunProposalView } from "./automations/proposal.ts";
+import { aloneByProposal, aloneRuns } from "./autoAccept.ts";
+import { changeStartOf } from "./automations/calls.ts";
+import { type RunProposalView, triggerMail } from "./automations/proposal.ts";
 import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
 import { MAIL_FLOW } from "./flows.ts";
@@ -38,6 +39,12 @@ export interface Origin {
     started: number;
     owner: string | null;
   } | null;
+  /**
+   * The automation's run that made it or proposed it (task 300), and the automation's name now; `by` says who wrote it as
+   * before (one started by his hand, or accepted, writes as his), for an app that does not know of this. `drawn`: the
+   * map has it (it is published), so the app can draw the run there.
+   */
+  automation?: { id: string; name: string; run: string; at: number; drawn: boolean };
   /** The record that started that run (a mail), by its title and collection. */
   input: { id: string; title: string; collection: string } | null;
   /** It came through the Bandeja: what was proposed (its title as proposed), when it was proposed and accepted, and
@@ -148,6 +155,18 @@ export function recordOrigin(
     run = proposal ? j.run(proposal.run) : null;
   }
   const ran = run ? ranBy(store, run, o.mailAccount) : null;
+  // An automation's run, that wrote it, or asked it and he accepted it (AU-193: what is accepted is written as the run's).
+  const auto = made.run && !run ? j.automationRun(made.run) : null;
+  const its = auto ? j.automation(auto.automation) : null;
+  const asked = auto?.proposal ? j.proposal(auto.proposal) : null;
+  // Each row may have its own card (AU-251): the one accepted as this was written; of several at once, none by its title.
+  const taken = (asked ? j.proposalsOf(asked.run) : []).filter(
+    (p) => p.status === "accepted" && Math.abs((p.decided ?? 0) - made.at) <= 2000,
+  );
+  if (taken[0]) {
+    proposal = taken[0];
+    alone = aloneByProposal(store).has(proposal.id);
+  }
   const by = (): Origin["by"] => {
     if (ran) return ran.by;
     if (made.by.startsWith("user")) return "user";
@@ -162,8 +181,18 @@ export function recordOrigin(
     .flatMap((l) => l.sources)
     .flatMap((x) => (x.kind === "series" ? [SERIES_SOURCE.exec(x.id)] : []))
     .find((m) => m !== null);
+  /** An automation's card by the words of its one row; none when it has none, or is of several rows. */
+  const cardTitle = (p: ProposalRow): string => {
+    if (taken.length > 1 || runOf(p)?.row === undefined) return "";
+    const type = now ? store.schema().types[now.entity.type] : undefined;
+    const said = proposedTitle(p, type);
+    return said === (p.view as { title?: unknown }).title ? "" : said;
+  };
   const input = (() => {
-    const at = ran?.input ?? null;
+    const at =
+      ran?.input ??
+      (auto ? (triggerMail(store, auto.id) ?? changeStartOf(auto)?.row) : null) ??
+      null;
     const s = at ? store.get(at) : null;
     const t = s ? store.schema().types[s.entity.type] : undefined;
     if (!at || !s || !t) return null;
@@ -187,10 +216,22 @@ export function recordOrigin(
           owner: mapOwnerOf(store, run, o.mailAccount),
         }
       : null,
+    ...(auto && its
+      ? {
+          automation: {
+            id: its.id,
+            name: text(j.automationDraft(its.id)?.name),
+            run: auto.id,
+            at: auto.started ?? auto.at,
+            // The map has only what is published and not deleted: of another, the app says its name.
+            drawn: its.published !== null && !its.deleted,
+          },
+        }
+      : {}),
     input,
     proposal: proposal
       ? {
-          title: proposedTitle(proposal),
+          title: auto ? cardTitle(proposal) : proposedTitle(proposal),
           created: proposal.created,
           decided: proposal.decided,
           alone,
