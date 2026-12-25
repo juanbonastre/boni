@@ -1,10 +1,10 @@
 /**
  * «Buscar» over this device's copy (docs/datos.md §11.5): the server's rule (`foundRows`, and `searchText` and
- * `soughtIn` of its index: D-93), every word typed as the start of a word, accents and case aside; the titles first, then
+ * `matching`, those of its index: D-93), every word typed as the start of a word, accents and case aside; the titles first, then
  * the last changed. There is no index: the texts are gone through (§11.3), made ready in short stretches so the page
  * never stops, and let go of a minute after «Buscar» closes.
  */
-import { type Sought, searchText, soughtIn, type TypeDef } from "@boni/entities";
+import { foldedText, matching, searchText, type TypeDef, withTitle } from "@boni/entities";
 import { type FoundRow, firstLine, foundRow, MAX_FOUND, sameSaid, sayer } from "@boni/views";
 import type { Look, Reader } from "./reader.ts";
 
@@ -24,24 +24,6 @@ export interface FoundHere {
   /** The texts are still being gone through: more may come. */
   more: boolean;
 }
-
-/** Without accents or case, each word after a space: what the server's index makes of a text (unicode61). */
-export const folded = (text: string): string =>
-  ` ${text
-    .normalize("NFD")
-    .replace(/\p{M}+/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")}`;
-/** What `q` asks for, each word as it is looked for: the start of one of a folded text. */
-const wordsOf = (q: string): Sought[] =>
-  soughtIn(q).map(({ each, ways }) => {
-    const start = (w: string) => ` ${folded(w).trim()}`;
-    return { each: each.map(start), ways: ways.map(start) };
-  });
-const says = (text: string, sought: readonly Sought[]) =>
-  sought.every(
-    ({ each, ways }) => each.every((w) => text.includes(w)) || ways.some((w) => text.includes(w)),
-  );
 
 type Rec = Awaited<ReturnType<Look["own"]>>[number];
 interface Entry {
@@ -104,7 +86,11 @@ class Ready {
     for (const rec of recs) {
       if (this.stopped) return;
       const def = types[rec.type] as TypeDef;
-      this.entries.push({ rec, title: folded(String(rec.values[def.titleField] ?? "")), all: "" });
+      this.entries.push({
+        rec,
+        title: foldedText(String(rec.values[def.titleField] ?? "")),
+        all: "",
+      });
       await turn();
     }
   }
@@ -115,13 +101,14 @@ class Ready {
       const part = this.entries.slice(i, i + READ);
       const texts = await this.look.texts(part.map((e) => e.rec.id));
       for (const [k, e] of part.entries()) {
-        const text = searchText(types[e.rec.type] as TypeDef, e.rec.values, texts[k]);
+        const said = searchText(types[e.rec.type] as TypeDef, e.rec.values, texts[k]);
+        const text = withTitle("", said);
         const pieces = [e.title];
         for (let at = 0; at < text.length; ) {
           // Cut between words: at the first space after a piece.
           const cut = text.length - at > PIECE ? text.slice(at + PIECE).search(/\s/) : -1;
           const to = cut < 0 ? text.length : at + PIECE + cut;
-          pieces.push(folded(text.slice(at, to)));
+          pieces.push(foldedText(text.slice(at, to)));
           at = to;
           await turn();
           if (this.stopped) return;
@@ -176,7 +163,7 @@ export class CopySearch {
         .filter((t) => !t.system || t.id === "page")
         .map((t) => t.id),
     );
-    const words = wordsOf(q);
+    const says = matching(q);
     const turn = pace();
     await ready.titles;
     const hits: { rec: Rec; inTitle: boolean }[] = [];
@@ -186,8 +173,8 @@ export class CopySearch {
     for (const e of ready.entries) {
       if (hits.length >= MAX_FOUND || !still()) break;
       const def = look.schema.types[e.rec.type] as TypeDef;
-      const titled = words.length
-        ? says(e.title, words)
+      const titled = says
+        ? says(e.title)
         : !!same &&
           String(e.rec.values[def.titleField] ?? "")
             .normalize("NFC")
@@ -203,7 +190,7 @@ export class CopySearch {
       const rows = await rowsOf(look, hits);
       if (still()) told({ rows, missing, more });
     };
-    const texts = words.length > 0 && hits.length < MAX_FOUND;
+    const texts = says !== null && hits.length < MAX_FOUND;
     if (!still()) return;
     await tell(texts);
     if (!texts) return;
@@ -217,7 +204,7 @@ export class CopySearch {
         if (i >= ready.done) break;
       }
       const e = ready.entries[i] as Entry;
-      if (!seen.has(e.rec.id) && says(e.all, words)) hits.push({ rec: e.rec, inTitle: false });
+      if (!seen.has(e.rec.id) && says(e.all)) hits.push({ rec: e.rec, inTitle: false });
       await turn();
     }
     if (still()) await tell(false);

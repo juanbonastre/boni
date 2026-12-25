@@ -1,4 +1,4 @@
-// The moves of each account's store while the server runs (docs/datos.md §6): its files out onto disk (§6.1, DT-05) and their way back, its history to facts (§6.2, DT-13), the copy before each, the compaction at a start, and the daily sweep of files no record cites (DT-03).
+// The moves of each account's store while the server runs (docs/datos.md §6): its files out onto disk (§6.1, DT-05) and their way back, its history to facts (§6.2, DT-13), the copy before each, the compaction at a start, the daily sweep of files no record cites (DT-03), and its records indexed again for «Buscar» when what it finds changes (D-93).
 import {
   closeSync,
   existsSync,
@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import {
   beforePath,
   compactStore,
@@ -385,6 +386,38 @@ export async function moveHistory(
 }
 
 /**
+ * One account's records indexed again for «Buscar», those whose entry is of before a change of what it finds (D-93), by a
+ * thread of its own (indexWorker.ts): the server answers meanwhile, and what is not done yet is found as before. Stopped
+ * halfway, the next start goes on where it was.
+ */
+export async function indexAgain(
+  o: Pick<FileMoves, "usersDir" | "store" | "log">,
+  account: number,
+  stopped: () => boolean = () => false,
+  threads: Set<Worker> = new Set(),
+): Promise<void> {
+  const n = o.store(account).toIndexAgain();
+  if (!n) return;
+  const t0 = performance.now();
+  const worker = new Worker(new URL("./indexWorker.ts", import.meta.url), {
+    workerData: { path: join(o.usersDir, `${account}.db`) },
+  });
+  threads.add(worker);
+  try {
+    await new Promise<void>((ok, no) => {
+      worker.once("error", no);
+      worker.once("exit", () => ok());
+    });
+  } finally {
+    threads.delete(worker);
+  }
+  if (stopped()) return; // the stores close
+  o.log(
+    `search ${account}: ${n - o.store(account).toIndexAgain()} of ${n} records indexed again in ${((performance.now() - t0) / 1000).toFixed(1)} s`,
+  );
+}
+
+/**
  * The moves now and every hour, and each store's sweep once a day; returns the function that stops them. Nothing
  * runs twice at once: a pass still going when the next is due lets it go.
  */
@@ -394,6 +427,7 @@ export function startFileMoves(o: FileMoves): () => void {
   const swept = new Map<number, number>();
   /** The accounts this start already looked at. */
   const seen = new Set<number>();
+  const threads = new Set<Worker>();
   const now = o.now ?? Date.now;
   const run = async () => {
     if (running || stopped) return;
@@ -409,6 +443,10 @@ export function startFileMoves(o: FileMoves): () => void {
             o.log(`history ${a}: move stopped: ${e instanceof Error ? e.message : e}`),
           );
         seen.add(a);
+        if (!stopped)
+          await indexAgain(o, a, () => stopped, threads).catch((e) =>
+            o.log(`search ${a}: stopped, to go on later: ${e instanceof Error ? e.message : e}`),
+          );
         if (phase !== "disk" || stopped) continue;
         const t = now();
         // A copy or an export being read keeps the files it still has to read: swept the next hour.
@@ -433,6 +471,7 @@ export function startFileMoves(o: FileMoves): () => void {
   first.unref?.();
   return () => {
     stopped = true;
+    for (const w of threads) void w.terminate();
     clearTimeout(first);
     clearInterval(timer);
   };

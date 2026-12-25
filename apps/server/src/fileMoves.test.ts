@@ -19,6 +19,7 @@ import {
   compactStores,
   copyBefore,
   type FileMoves,
+  indexAgain,
   moveFiles,
   moveHistory,
   pruneBefore,
@@ -363,6 +364,60 @@ describe("the server's move of the history (docs/datos.md §6.2)", () => {
     const stop = startFileMoves(o);
     await expect.poll(() => o.store(1).history.phase()).toBe("compact");
     stop();
+  });
+});
+
+describe("the search after a change of what it finds", () => {
+  it("D-93 · the records of before are indexed again by the server's round in a thread of its own, saves going on, and once only", async () => {
+    const now = { t: Date.UTC(2026, 11, 25, 12) };
+    const { o, path, id, lines } = serverOfBefore(now);
+    const s = o.store(1);
+    s.applySchema(
+      {
+        op: "add_field",
+        type: "t_nota",
+        field: {
+          id: "f_area",
+          key: "area",
+          name: "Área",
+          type: "select",
+          label: OWN,
+          options: [{ id: "o_01doc", name: "Docencia", label: OWN }],
+        },
+      },
+      me,
+    );
+    const w = (value: string) => ({ value, label: OWN });
+    const ids = Array.from(
+      { length: 400 },
+      (_, i) =>
+        s.create("t_nota", { f_titulo: w(`Nota ${i}`), f_area: w("o_01doc") }, me).entity.id,
+    );
+    expect(await indexAgain(o, 1)).toBeUndefined();
+    expect(lines).toEqual([]);
+    // As a server of before indexed them.
+    const db = new DatabaseSync(path);
+    db.exec("UPDATE entities_fts SET text = ''; UPDATE fts_rows SET said = NULL");
+    db.close();
+    expect(s.search("docencia", { limit: 1000 })).toEqual([]);
+    const mark = s.version();
+    const stop = startFileMoves(o);
+    let saved = 0;
+    await expect
+      .poll(
+        () => {
+          s.update(ids[saved % 400] as string, { f_titulo: w(`Nueva ${saved++}`) }, me);
+          return lines.some((l) => /^search 1: \d+ of \d+ records indexed again in/.test(l));
+        },
+        { interval: 5, timeout: 20_000 },
+      )
+      .toBe(true);
+    stop();
+    expect(s.toIndexAgain()).toBe(0);
+    expect(s.search("docencia", { limit: 1000 }).sort()).toEqual([...ids].sort());
+    expect(s.search("línea")).toEqual([id]);
+    // Nothing of it is a change of a record.
+    expect(s.version()).toBe(mark + saved);
   });
 });
 

@@ -468,6 +468,19 @@ Medido en una máquina de disco rápido, con un disco que tarda 0,8 s en cada `f
 y ahora ninguno de 66. Sin contar el disco, un guardado en un almacén del tamaño del real cuesta de 1 a 7 ms. En el servidor lo dice
 `server_measures`: las veces de `commit` por día.
 
+## El índice de «Buscar» (2026-12-25, tarea 310, D-93)
+Cuando cambia lo que «Buscar» encuentra, las entradas de antes se rehacen solas al arrancar, en un hilo propio
+(`indexWorker.ts`): pasos de unos 15 ms, los registros más nuevos primero, y tras cada paso un descanso de tres veces lo
+que tardó. Es otro hilo porque rehacerlo entero llena el WAL cuatro o cinco veces, y cada vez un guardado espera al disco
+(«Guardados»). Lo que aún no se ha rehecho se encuentra como antes.
+- **Cuando falla**: parado a medias, o con el disco lleno, sigue donde iba al arrancar o en la vuelta de cada hora, y se
+  dice en el registro (`search 1: …`). Ningún registro se escribe, solo su entrada.
+- **Al volver a un servidor de antes** funciona con el índice como está; lo que él escriba se rehace al volver al nuevo.
+
+Medido con un almacén inventado del tamaño del real (5.900 registros, 14 MB de textos): 7 s. Mientras, el servidor
+contestó siempre en menos de 35 ms, y un guardado tardó como mucho 36 ms; con un disco que tarda 0,8 s en cada `fsync`,
+22 y 22 ms.
+
 ## Lecturas largas (2026-12-24, tareas 173 y 174, DT-36, A-59)
 Lo que lee un almacén entero, o una colección entera, lo hace otro hilo con una conexión abierta solo para leer, y el
 servidor contesta a los demás mientras tanto. Extiende lo que ya hacían las medidas (A-56) y abrir una copia (A-58).

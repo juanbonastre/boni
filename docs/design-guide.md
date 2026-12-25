@@ -1518,7 +1518,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   path) and the **records of every collection** and pages of any depth (task 169: from the server's index,
   `GET /api/data/search`, 150 ms after typing pauses; those with every word in the title first, then those with them
   only in their text, each with its collection's name; titles of mail and anything written by others as plain text).
-  Their text is all they say (D-93): the phones, addresses and webs of a record, and every word of a page's blocks.
+  Their text is all they say (D-93): the phones, addresses and webs of a record, its options by their names, its numbers
+  and amounts (as a table writes them or plain), and every word of a page's blocks, also one with a format in a part of it.
   It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
   title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Two
   records with one title say what tells them apart («Agenda · 12 nov»; else the first words of their text, or when they
