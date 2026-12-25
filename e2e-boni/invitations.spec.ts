@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { openApp, recorded } from "./fixtures.ts";
+import { fault, openApp, recorded } from "./fixtures.ts";
 
 /** Invitations by mail in the Bandeja (task 288, D-101, D-102): one he has that changes, and one of several days. */
 const SHOTS = "e2e-boni/screenshots";
@@ -125,6 +125,44 @@ test("D-101 · an event he has that its invitation moves or calls off: as he has
     'POST api/agent/proposals/p-cambia/restore {"run":"run-1"}',
     "POST api/agent/proposals/p-cancela/reject",
   ]);
+});
+
+test("D-101 · refused as no longer valid, without a connection or reloaded, the card of a changed invitation stays, and says why", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      ...agent,
+      "POST api/agent/proposals/:id/accept": [{ __status: 409, error: "stale" }],
+    },
+  });
+  const bandeja = page.locator(".topbar").getByRole("button", { name: /^Bandeja/ });
+  await bandeja.click();
+  const moved = page.locator(".inbox-panel").getByRole("region", { name: /^Invitación cambiada/ });
+  const take = moved.getByRole("button", { name: "Cambiarlo" });
+  await fault(page, { on: "POST api/agent/proposals" });
+  await take.click();
+  await expect(moved.getByRole("alert")).toContainText("Sin conexión");
+  await expect(take).toBeEnabled();
+  // From the keyboard: from one button to the other, and Esc only closes the Bandeja.
+  await take.focus();
+  await page.keyboard.press("Tab");
+  await expect(moved.getByRole("button", { name: "Dejarlo como está" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(moved).toHaveCount(0);
+  await expect(bandeja).toBeFocused();
+  await fault(page, null);
+  await bandeja.click();
+  await take.click();
+  await expect(moved.getByRole("alert")).not.toContainText("Sin conexión");
+  await expect(moved.getByRole("alert")).toBeVisible();
+  await expect(take).toBeDisabled();
+  await page.reload();
+  await bandeja.click();
+  await expect(take).toBeEnabled();
+  expect(await requests(page, "POST api/agent/proposals")).not.toContain(
+    "POST api/agent/proposals/p-cambia/reject",
+  );
 });
 
 test("D-102 · an invitation past midnight that repeats says its end, its days, and what the collection does not keep", async ({

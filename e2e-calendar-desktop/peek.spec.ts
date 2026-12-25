@@ -113,8 +113,18 @@ async function launch(...args: string[]) {
     args: [...(bin ? [] : [shell]), `--user-data-dir=${join(dir, "electron")}`, ...args],
     env: { ...process.env, XDG_CONFIG_HOME: join(dir, "config") },
   });
-  main = await app.firstWindow();
+  main = await calendarWindow(app);
   await main.waitForLoadState("domcontentloaded");
+}
+
+/**
+ * The calendar's own window, never the first one announced: with a session still to be closed the shell also makes a
+ * hidden one, which it ends at once (task 290: taken for the calendar's, the A-61 test failed now and then).
+ */
+async function calendarWindow(run: ElectronApplication): Promise<Page> {
+  const own = () => run.windows().find((w) => w.url().startsWith("file:"));
+  await expect.poll(() => !!own(), { timeout: 30_000 }).toBe(true);
+  return own() as Page;
 }
 
 test.afterAll(async () => {

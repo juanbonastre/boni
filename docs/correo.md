@@ -230,25 +230,24 @@ si duda dónde va (tarea 253), «Sin tareas para ti» si el lector no encontró 
   guardar el correo, y otra vez al leerlo, el código busca el evento que salió de los correos anteriores de esa
   invitación (la propuesta aceptada, lo que «Leer correo» guardó con un «Sí», el registro de «Es el mismo» o el de un
   cambio anterior) y deja en la Bandeja un cambio de ese evento (`records.follow_invitation`, que solo existe al
-  aceptarlo) en vez de una propuesta de crear. Compara con el último correo que el dueño aceptó, no con el anterior. Un
-  día suelto de una serie cambia el registro de ese día; la serie entera, los de hoy en adelante: los empareja por
-  su día (y por su hora, si dos caen en el mismo), deja los que el dueño movió y no repone los que quitó. Una serie que
-  él puso en otro día de la semana sigue ahí con los cambios de hora, y un día que ya cambió un correo suyo se compara
-  con ese correo; y al cancelarla le pone fin para que el calendario no
-  la alargue. Lo que se mueve se calcula otra vez al aceptar. Solo
-  cambia lo que la invitación cambió: la hora, el final o el nombre que el dueño corrigió se quedan (si su final
-  quedara antes del comienzo nuevo, vale la hora de la invitación), y una serie que él terminó antes no se alarga. Una
-  que se aceptó suelta y ahora se repite propone convertir ese mismo evento en su serie. Un «No» vale para ese cambio
-  hasta que acepte otro del mismo evento. El evento es el que propuso la invitación (su nombre, su día y su hora), no
-  una tarea del mismo correo con un nombre parecido; y si el dueño ya no lo tiene, enviada otra vez vuelve como nueva.
+  aceptarlo) en vez de una propuesta de crear. Compara con el último correo que el dueño aceptó, no con el anterior.
+  Un día suelto de una serie cambia el registro de ese día; la serie entera, los de hoy en adelante: los empareja por
+  su día (y por su hora, si dos caen en el mismo), deja los que el dueño movió y no repone los que quitó. Una serie
+  que él puso en otro día de la semana sigue ahí con los cambios de hora, y un día que ya cambió un correo suyo se
+  compara con ese correo; y al cancelarla le pone fin para que el calendario no la alargue. Lo que se mueve se calcula
+  otra vez al aceptar. Solo cambia lo que la invitación cambió: la hora, el final o el nombre que el dueño corrigió se
+  quedan (si su final quedara antes del comienzo nuevo, vale la hora de la invitación), y una serie que él terminó
+  antes no se alarga. Una que se aceptó suelta y ahora se repite propone convertir ese mismo evento en su serie. Un
+  «No» vale para ese cambio hasta que acepte otro del mismo evento. El evento es el que propuso la invitación (su
+  nombre, su día y su hora), no una tarea del mismo correo con un nombre parecido; y si el dueño ya no lo tiene,
+  enviada otra vez vuelve como nueva.
 - **Varios días y series** (2026-12-25, tarea 288, D-102): dos campos ocultos más, «Evento: hasta» (el día, y la hora,
   en que termina si es otro) y «Evento: se repite» (la regla, los días que quita y los que añade o cambia). De una que
-  se repite, el día propuesto es el primero desde que llegó el correo. Al aceptarla, el mismo «Sí» completa el registro:
-  la fecha de fin si la colección tiene ese papel, y un registro por día, hasta un año, si su calendario guarda series
-  (lo demás lo alarga el calendario, como cualquier serie). Si el dueño corrigió el día o la hora, el resto va con él.
-  Una regla que Boni no entiende (cada pocas horas o el segundo martes de cada mes, por ejemplo) o una colección sin series dejan solo el primer día, y
-  la tarjeta lo dice.
-  No cubre los cambios de lugar o de enlace.
+  se repite, el día propuesto es el primero desde que llegó el correo. Al aceptarla, el mismo «Sí» completa el
+  registro: la fecha de fin si la colección tiene ese papel, y un registro por día, hasta un año, si su calendario
+  guarda series (lo demás lo alarga el calendario, como cualquier serie). Si el dueño corrigió el día o la hora, el
+  resto va con él. Una regla que Boni no entiende (cada pocas horas o el segundo martes de cada mes, por ejemplo) o
+  una colección sin series dejan solo el primer día, y la tarjeta lo dice. No cubre los cambios de lugar o de enlace.
 - **Cuando falla** (tarea 288, D-101 y D-102):
   - **Límites**: de una serie se guarda un año por delante, y de los días que quita o añade, los 400 primeros. Un día que
     la invitación cambia por otro es el mismo evento movido si está a 6 días o menos; si no, uno se quita y otro se
@@ -257,9 +256,9 @@ si duda dónde va (tarea 253), «Sin tareas para ti» si el lector no encontró 
   - **Errores**: si el evento no se puede completar al aceptarlo, queda su primer día y el log lo dice. Un cambio se
     aplica entero o nada, y si el correo no se puede cruzar con lo que ya tiene, se lee igual.
   - **Conflicto**: el cambio de una serie se calcula otra vez al pintar la tarjeta y al aceptar, sobre los eventos como
-    están entonces. Una serie que el dueño llevó día a día a otras fechas ya no se sigue, y tampoco se propone otra. Si el evento ya no
-    está, la tarjeta deja de salir, y aceptada desde otra ventana dice que ya no vale. Un correo leído tarde no pisa a
-    uno posterior.
+    están entonces. Una serie que el dueño llevó día a día a otras fechas ya no se sigue, y tampoco se propone otra.
+    Si el evento ya no está, la tarjeta deja de salir, y aceptada desde otra ventana dice que ya no vale. Un correo
+    leído tarde no pisa a uno posterior.
   - **Vacío**: una serie cancelada a la que no le queda ningún día por delante no pregunta nada, y una invitación que
     vuelve a como el dueño la tiene retira lo que esperaba.
   - **Móvil**: la misma tarjeta y los mismos botones, a lo ancho; nada depende de pasar el ratón.

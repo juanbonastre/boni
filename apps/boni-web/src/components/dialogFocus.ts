@@ -22,7 +22,12 @@ export function useDialogFocus<E extends HTMLElement>(close?: () => void) {
   const [from] = useState(() => {
     const at = document.activeElement;
     // Opened from another dialog that may go with it: then where that one was opened from.
-    return { at, under: open.findLast((d) => d.box.contains(at))?.before ?? null };
+    const opener = open.findLast((d) => d.box.contains(at))?.before ?? null;
+    // Chosen in a button's menu, which goes as this opens: then that button.
+    const menus = at?.closest(".pop-box")
+      ? document.querySelectorAll('[aria-haspopup][aria-expanded="true"]')
+      : [];
+    return { at, under: opener ?? [...menus].at(-1) ?? null };
   });
   useLayoutEffect(() => {
     const box = ref.current?.closest<HTMLElement>('[role="dialog"], [role="menu"]');

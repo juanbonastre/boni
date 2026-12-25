@@ -69,6 +69,43 @@ test("problems 232 and 265 · «Ajustes» takes the focus, keeps it through «En
   expect(await focused(page)).toBe("Ajustes");
 });
 
+test("task 287 · unlocking a private collection and its parts' levels keep Tab inside, Esc closes only the one on top and the focus goes back", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agenda: true });
+  await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Documentos", exact: true })
+    .click();
+  await expect(page.locator(".topbar h1")).toHaveText("Documentos");
+  const pill = page.locator(".protect-pill");
+  await pill.click();
+  await page.getByRole("menuitem", { name: "Desbloquear…" }).click();
+  const unlock = page.getByRole("dialog", { name: "Desbloquear «Documentos»" });
+  await expect(unlock).toBeFocused();
+  for (let i = 0; i < 7; i++) {
+    await page.keyboard.press("Tab");
+    expect(await inside(page, ".unlock-box")).toBe(true);
+  }
+  await unlock.getByRole("textbox").fill("Docu");
+  await page.keyboard.press("Escape");
+  await expect(unlock).toHaveCount(0);
+  await expect(page.locator(".topbar h1")).toHaveText("Documentos");
+  await expect(pill).toBeFocused();
+  await pill.click();
+  await page.getByRole("menuitem", { name: "Una parte con otro nivel…" }).click();
+  const parts = page.getByRole("dialog", { name: "Partes de «Documentos» con otro nivel" });
+  await expect(parts).toBeFocused();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    expect(await inside(page, ".rules-box")).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(parts).toHaveCount(0);
+  await expect(pill).toBeFocused();
+});
+
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("problem 261 · a sheet takes the focus and keeps Tab; Esc in «¿En qué colección?» goes back to «Crear»", async ({

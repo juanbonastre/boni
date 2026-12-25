@@ -59,7 +59,6 @@ export {
   MAX_SORTS,
   MAX_VIEWS,
   mergeViews,
-  PAGE_BLOCKS,
   PAGE_LIMITS,
   PAGE_TEMPLATES,
   type PageBlock,

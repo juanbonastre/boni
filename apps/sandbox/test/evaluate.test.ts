@@ -909,6 +909,10 @@ describe("dates", () => {
         (d) => t + d,
       ),
     );
+    // A week later, or a month before, is in the hour that autumn repeats (task 287).
+    around.push(
+      ...changes.flatMap((t) => [t - 7 * MS_DAY - 30 * 60_000, t + 31 * MS_DAY + 60_000]),
+    );
     return [...around, Date.UTC(2026, 0, 31, 22, 15), Date.UTC(2028, 1, 29, 12)];
   };
   /** What time.ts gives for the same, as «Fecha» counts it (apps/server/src/automations/dates.ts). */

@@ -70,7 +70,6 @@ import { dayText, stampText } from "../dateText.ts";
 import { useCalendarMap, useTouch } from "../hooks.ts";
 import { appRect, appRoot, findInApp, focusedInApp, openUrl } from "../host.ts";
 import { t } from "../i18n.ts";
-import { notesBridge } from "../notesBridge.ts";
 import { presetOf, type RecPreset, recurrenceLabel, ruleOf } from "../recurrence.ts";
 import { firstId, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
@@ -296,7 +295,7 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
           <button
             type="button"
             className="icon-btn"
-            title={t(notesBridge()?.noteApp === "boni" ? "event.openInBoni" : "event.openNote")}
+            title={t("event.openInBoni")}
             onClick={() => void app.openNote(ev.id)}
           >
             <ExternalLink size={15} />

@@ -733,6 +733,10 @@ export class V1Service {
     } catch {
       cats = people = links = null;
     }
+    // Sent before and told it was kept: the app has let go of its copy, so while the money cannot be read (or this server
+    // does not write) it goes on waiting, never dropped nor judged without its categories (task 287).
+    if (!first && (cats === null || !this.writable))
+      return result("queued", QUEUED_MESSAGE, { navigate: "home" });
     const { draft, errors } = validateCapture(req.values, {
       categories: cats,
       people,

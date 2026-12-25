@@ -429,11 +429,6 @@ export function spanAround(
   return best;
 }
 
-/** Whether every one of these ranges of the text is in a format of this kind (a button shown pressed). */
-export function isFormatted(text: string, kind: InlineKind, from: number, to: number): boolean {
-  return spanAround(inlineSpans(text), kind, from, to) !== null;
-}
-
 /**
  * A format turned on or off around a range of the text (its shortcut or its button): off when the range is in one of
  * that kind (its marks taken away); else on: its marks around the range, which grows to take in whole any format it

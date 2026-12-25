@@ -1,4 +1,4 @@
-import { type Label, label } from "@boni/entities";
+import { label } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { dayFromToday, dayName, relativeDayIn, toolsFor, withDays } from "../src/agent.ts";
 import { apiSchema } from "../src/anthropic.ts";

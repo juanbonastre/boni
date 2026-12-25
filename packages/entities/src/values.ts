@@ -30,6 +30,12 @@ export const plainName = (s: string) =>
     .normalize("NFD")
     .replace(/(n\u0303)|\p{M}/gu, "$1");
 
+/**
+ * A link, HTML or Markdown's link: what a text a model wrote never holds, or it is refused (A-01). One place for the
+ * assistant's readers and the automations' (packages/extensions keeps its own copy: it depends on no package of the core).
+ */
+export const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
+
 /** `name` with `more` after it («Precio (copia)», «Precio 2»), the name giving way by whole characters to fit. */
 export function nameWith(name: string, more: string): string {
   const base = [...new Intl.Segmenter().segment(name)].map((x) => x.segment);

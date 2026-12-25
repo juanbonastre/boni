@@ -2709,37 +2709,6 @@ textarea.field-input {
   direction: rtl;
   text-align: left;
 }
-.vault-list {
-  margin: 6px 0 10px;
-  font-size: 12.5px;
-}
-.vault-list summary {
-  cursor: pointer;
-  color: var(--muted);
-}
-.vault-list ul {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-  max-height: 180px;
-  overflow: auto;
-}
-.vault-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 3px 0;
-}
-.vault-note-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.vault-list li > .muted {
-  flex: none;
-  white-space: nowrap;
-}
 .vault-notice {
   position: absolute;
   inset: 0;
