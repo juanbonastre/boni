@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   openWindow: (screen) => ipcRenderer.send("shell:open-window", screen),
   closeWindow: () => ipcRenderer.send("shell:window-close"),
   windowShows: (screen) => ipcRenderer.send("shell:window-shows", screen),
+  everyUnsent: () => ipcRenderer.invoke("unsent:every"),
   tookUnsent: (done) => ipcRenderer.send("unsent:took", done),
   pageReady: () => ipcRenderer.send("shell:page-ready"),
   takeLaunch: () => ipcRenderer.invoke("shell:take-launch"),

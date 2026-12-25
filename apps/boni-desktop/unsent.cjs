@@ -417,6 +417,11 @@ function createUnsentWindows(dir, now = Date.now) {
       const its = all.filter((w) => !w.gone && (w.by === undefined || w.by === user));
       return its.length ? JSON.stringify(its) : "";
     },
+    /** What every window keeps, open or gone, of any account, as text; null for nothing (signing out counts it). */
+    every() {
+      const all = [FILE, ...files()].flatMap((name) => read(name));
+      return all.length ? JSON.stringify(all) : null;
+    },
     /** Before quitting, every window's answers, `ms` at most. */
     settle: (ms = QUIT_WAIT_MS) =>
       Promise.all([shared, ...open.values(), ...closing.values()].map((l) => l.settle(ms))),

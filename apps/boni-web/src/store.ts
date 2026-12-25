@@ -3259,14 +3259,20 @@ export async function login(form: LoginForm): Promise<LoginAnswer> {
 
 /** How long signing out waits for what was just typed to reach the server; later, it waits for the next sign-in. */
 const LAST_SAVES_MS = 2000;
+/** How many pages and rows wait, written in any window of Boni on this device: they all leave the account. */
+async function waitsInAll(): Promise<number> {
+  const kept = await hostRef.everyUnsent?.().catch(() => null);
+  madeHere.read();
+  const { mine } = ofAccount(parseUnsent(kept ?? null), account);
+  return waitingIn({ unsent: [...unsent, ...mine], made: madeHere.entries }).length;
+}
 export async function logout() {
   leaveTyping();
   flushPage();
   const saves = Promise.all([flushRowBody(), ...pageSaves.values()]);
   await Promise.race([saves, new Promise((r) => setTimeout(r, LAST_SAVES_MS))]);
   // What the server does not have yet waits here for this account: said before leaving it (DT-50).
-  const { waits } = get();
-  const n = waitingIn(waits).length;
+  const n = await waitsInAll();
   if (n) {
     const go = await new Promise<boolean>((answer) => set({ leaving: { n, answer } }));
     set({ leaving: null });
@@ -10033,6 +10039,9 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
       throw e;
     }
     unreachable = false;
+    // Answered and not on the server: until it is, joined and sent again maybe, it is nowhere but here. The app killed
+    // before that answer would lose it (task 320); what is let go of below leaves the device then.
+    if (all.kind === "row" && unsent.some((x) => x.path === w.path)) keepUnsent();
     if (isGone(e) && holdGone(all, e)) throw e;
     if (all.kind === "page") {
       // Kept and said on the page (core/pageSend.ts), unless there is no such page: then it went.
@@ -10291,6 +10300,7 @@ const pageSends = pageSender({
     return page?.id === id ? sideOf(page) : null;
   },
   pending: (id) => (pending?.id === id ? pending.patch : null),
+  keep: () => keepUnsent(),
   merged: (id, got, changed) => {
     // What waited for its pause is in the merge: sent with it, never again over it.
     if (pending?.id === id) {
