@@ -1295,7 +1295,7 @@ test("AU-222 · a chart whose label is a number writes the year as it is and its
   await ask(page, "¿cuánto gasté cada año?");
   await expect(page.locator(".turn-answer .reply-bars li")).toHaveText([
     "202412.000",
-    "20259000,5",
+    "20259.000,5",
   ]);
 });
 test("AU-222 · the same on the phone and in English: the amounts as English writes them, the bars within the screen", async ({
@@ -1611,7 +1611,7 @@ test("every kind of question has its answer on the card (task 27, §3.4): severa
   await number.fill("");
   await number.pressSequentially("1.250,5", { delay: 40 });
   await number.press("Enter");
-  await expect(page.locator(".reply-asked").last()).toContainText("1250,5");
+  await expect(page.locator(".reply-asked").last()).toContainText("1.250,5");
 
   await ask(page, "y el día que lo terminé");
   await page.getByLabel("Fecha").fill("2026-11-20");

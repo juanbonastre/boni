@@ -50,10 +50,11 @@ import { useBackLayer } from "../core/back.ts";
 import { focusAtEnd } from "../core/caret.ts";
 import { today } from "../core/clock.ts";
 import { fileName } from "../core/fileName.ts";
-import { dayAndTime, localeOf, moment } from "../core/format.ts";
+import { dayAndTime, localeOf, moment, number } from "../core/format.ts";
+import { hasWords, wordsOf } from "../core/formLogic.ts";
 import { modelOptions, standInNames } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
-import { moneyText, refusedWhy, runCopy, runWords } from "../core/runText.ts";
+import { moneyText, refusedWhy, runCopy, runWords, valueText } from "../core/runText.ts";
 import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { percent } from "../core/uploads.ts";
 import { phoneLayout } from "../host.ts";
@@ -133,7 +134,6 @@ import { InstructionsCard } from "./InstructionsCard.tsx";
 import { useCardFocus } from "./inboxFocus.ts";
 import { LearningCard } from "./LearningCard.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
-import { fold } from "./MailToTry.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { RunPath } from "./RunPath.tsx";
 import { wantsWords } from "./RunProposalCard.tsx";
@@ -472,9 +472,9 @@ function ConversationList({
   const [editing, setEditing] = useState<{ id: string; typed?: string } | null>(null);
   const groups = useMemo(() => {
     const now = today();
-    const q = fold(query.trim());
+    const words = wordsOf(query);
     const out = new Map<string, typeof shown>();
-    const shown = (all ?? []).filter((c) => !q || fold(c.title || "").includes(q));
+    const shown = (all ?? []).filter((c) => hasWords(c.title || "", words));
     // The pinned on top (task 63, point 7), then the rest by when they were last used.
     const pinned = shown.filter((c) => c.pinned);
     if (pinned.length) out.set("pinned", pinned);
@@ -1073,14 +1073,18 @@ function wordsText(t: T, w: StepWords): string | null {
 function StepFound({ s }: { s: LiveStep }) {
   const t = useStore((x) => x.t);
   const lang = useStore((x) => x.settings.language);
-  if (s.n !== undefined) return <span className="step-found"> · {t("chat.w.n", { n: s.n })}</span>;
+  if (s.n !== undefined)
+    return (
+      <span className="step-found">
+        {" · "}
+        {t("chat.w.n", { n: number(s.n, 0, localeOf(lang)) })}
+      </span>
+    );
   if (s.value !== undefined)
     return (
       <span className="step-found">
         {" · "}
-        {new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", {
-          maximumFractionDigits: 2,
-        }).format(s.value)}
+        {number(s.value, 2, localeOf(lang))}
       </span>
     );
   return null;
@@ -1458,25 +1462,6 @@ function Notices({ t, result }: { t: T; result: NonNullable<ChatEntry["result"]>
   );
 }
 
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
-const CIVIL_DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** An instant or a day as a value reads as a date in the owner's language and zone, never in ISO form (decided 2026-11-02). */
-function readable(v: unknown, lang: string): string | null {
-  if (typeof v !== "string") return null;
-  const locale = lang === "en" ? "en-GB" : "es-ES";
-  if (INSTANT.test(v)) {
-    const ms = Date.parse(v);
-    return Number.isNaN(ms) ? null : dayAndTime(ms, locale);
-  }
-  if (CIVIL_DAY.test(v)) {
-    const [y, m, d] = v.split("-").map(Number);
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
-      Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1),
-    );
-  }
-  return null;
-}
-
 /**
  * A value as text, with a mark when it came from outside (an e-mail, a page) or from a model; `plain` when the block
  * around it already carries the mark (a list, a table or a chart of outside values: once, not on every cell).
@@ -1490,20 +1475,18 @@ export function ValueText({ p, plain = false }: { p: Painted; plain?: boolean })
     integrity === "external" && !plain ? "val-ext" : integrity === "model" ? "val-model" : "val";
   return (
     <span className={cls} title={integrity === "external" ? t("chat.fromOutside") : undefined}>
-      {(p.t === "v" ? readable(p.value, lang) : null) ?? textOf(p)}
+      {textOf(p, (v) => valueText(v, lang))}
     </span>
   );
 }
 
-/** A number in the owner's locale ("42,5"); anything else as text. `plain`: the block carries the outside mark. */
+/** A figure as a table's foot writes it («1.234,5», two decimals at most); anything else as text. `plain`: the block carries the outside mark. */
 function NumberText({ p, plain = false }: { p: Painted; plain?: boolean }) {
   const lang = useStore((s) => s.settings.language);
   if (p.t === "v" && typeof p.value === "number")
     return (
       <span className={lowest(p) === "external" && !plain ? "val-ext" : "val"}>
-        {new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", {
-          maximumFractionDigits: 2,
-        }).format(p.value)}
+        {number(p.value, 2, localeOf(lang))}
       </span>
     );
   return <ValueText p={p} plain={plain} />;
@@ -2064,7 +2047,7 @@ function Choices({
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [rows, setRows] = useState<{ id: string; title: string }[]>([]);
   const [names, setNames] = useState<string[]>([]);
-  const shown = pending.options.map(textOf);
+  const shown = pending.options.map((o) => textOf(o));
   // An automation's question (AU-222) takes only its own options: no way out.
   const closed = pending.closed === true;
   const others = (closed ? [] : (pending.field?.names ?? [])).filter(
@@ -2235,9 +2218,8 @@ function Choices({
 
 /** A property's other options that hold what the owner typed (any case, any accent), the first twelve. */
 function findNames(names: readonly string[], text: string): string[] {
-  const fold = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-  const q = fold(text.trim());
-  return names.filter((n) => !q || fold(n).includes(q)).slice(0, 12);
+  const words = wordsOf(text);
+  return names.filter((n) => hasWords(n, words)).slice(0, 12);
 }
 
 /** Yes or no (§3.4): two buttons and no free way out (rule 2). */
@@ -3062,6 +3044,10 @@ function TraceBlock({ name, items }: { name: string; items: string[] }) {
 const numberIn = (p: Painted | undefined): number | null =>
   p?.t === "v" && typeof p.value === "number" && Number.isFinite(p.value) ? p.value : null;
 
+/** A chart's label that is a number (a year) is a name: written as it is, «2026» (AU-222). */
+const labelOf = (p: Painted): Painted =>
+  p.t === "v" && typeof p.value === "number" ? { ...p, value: String(p.value) } : p;
+
 /**
  * A chart in an answer: numbers the tools gave, one per label (never the model's own), as bars across (they fit a
  * phone and their labels never turn), or as a line when it asks for one. Labels and values are painted as text.
@@ -3073,7 +3059,7 @@ function ReplyChart({ d, plain = false }: { d: Record<string, Painted>; plain?: 
   const points = labels.slice(0, 40).flatMap((label, i) => {
     const p = values[i];
     const v = numberIn(p);
-    return v === null || !p ? [] : [{ label, p, v }];
+    return v === null || !p ? [] : [{ label: labelOf(label), p, v }];
   });
   if (!points.length) return null;
   const max = Math.max(...points.map((x) => Math.abs(x.v)), 0) || 1;

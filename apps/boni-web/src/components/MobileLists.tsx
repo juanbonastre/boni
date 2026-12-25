@@ -198,7 +198,7 @@ export function MobileList({ type }: { type: string }) {
     const found = foundRows(def, kept, titles, query, lang);
     return view.sort
       ? [sortRows(found, def, view, titles), null]
-      : [NO_ROWS, phoneSections(def, found, { lang, todo: show === "todo" })];
+      : [NO_ROWS, phoneSections(def, found, { todo: show === "todo" })];
   }, [def, rows, titles, view.filter, view.sort, boni, done, show, query, lang]);
   const asks = JSON.stringify([type, view.filter, view.sort, boni?.n, show, query]);
   const steady = useSteadyRows(list, inOrder, asks);

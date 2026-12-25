@@ -60,6 +60,13 @@ export function money(
 export const number = (n: number, digits = 2, locale = here(), least = 0): string =>
   numberFormat(locale, { minimumFractionDigits: least, maximumFractionDigits: digits }).format(n);
 
+/** A number without the dust of binary sums (57,56999999999999 is 57,57). */
+export const tidy = (n: number): number => Number(n.toPrecision(15));
+
+/** A value's number where nobody types in it, with every decimal it has: «1.234,5», «0,0625». */
+export const wholeNumber = (n: number, locale = here(), least = 0): string =>
+  number(tidy(n), 15, locale, least);
+
 /** A civil day («2026-10-24»): «24 oct 2026», «24 Oct 2026»; as it came when it is not one. */
 export function day(iso: string, locale = here()): string {
   const d = new Date(`${iso}T12:00:00Z`);

@@ -10121,8 +10121,9 @@ const dictionaries: Record<Lang, Record<string, string>> = { es, en };
 export function translator(lang: Lang): T {
   const dict = dictionaries[lang] ?? es;
   return (key, vars) => {
-    // A count of exactly 1 takes the key's ".one" form when there is one ("1 elemento", not "1 elementos").
-    const one = vars && Number(vars.n) === 1 ? `${key}.one` : null;
+    // A count of exactly 1 takes the key's ".one" form when there is one ("1 elemento", not "1 elementos"); «1.000» is
+    // a thousand already written, not 1.
+    const one = vars && String(vars.n) === "1" ? `${key}.one` : null;
     let s = (one ? (dict[one] ?? es[one as Key]) : undefined) ?? dict[key] ?? es[key as Key] ?? key;
     // One pass: a value that holds `{row}` (a code's message, a cell) is said as it is, never filled in itself.
     if (vars) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));

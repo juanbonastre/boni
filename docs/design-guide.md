@@ -592,12 +592,19 @@ dates put the day first and the month as a word, small in Spanish (`Mié 17 sept
 it is not this one: `Lun 1 ene 1900`), a moment is `17 sept 2025, 18:44`, and twelve hours are `6:44 p. m.` and `6:44 PM`,
 never broken over two lines (`dateText.ts`, task 224); durations are `45min`, `1h`, `1h 15min` in both apps, with no zeros.
 
+**One order and one search for records** (task 309; `core/sameEverywhere.test.ts` has the cases). A table's rows, its
+groups and the phone's list put words as a dictionary has them (`core/wordOrder.ts`): capitals and accents aside, «ñ»
+after «n», «Tema 2» before «Tema 10». A table's search and the phone's list's find the rows with every word typed, in any
+order, in any of their cells (`foundRows`): «ana cena» finds «Cena de Navidad» with «Ana». The conversations' search and
+the pickers of a question and of a relation look for the words the same way.
+
 **One format per language** (task 221): money, numbers and dates are written by `core/format.ts` in tables, charts,
 figures and records alike («1.234,50 €» in Spanish, «€1,234.50» in English, thousands always grouped), and change with
 the language, with no reload. A day is «7 ene 2027», an instant «7 ene 2027, 09:05» (the hour always in two figures,
 never ISO); a list of what happened leaves out this year's year («21 dic, 18:11»), and only today's heading says the
 day in full («Lunes, 21 de diciembre»; task 223). Only a plain number in a cell that can be typed in has no thousands, so it reads back the
-same (task 219); in Boni's own tables, which nobody types in, it has them. Amounts shown together (a bar list, a
+same (task 219); in Boni's own tables, which nobody types in, it has them, and so do the numbers of Boni's answers,
+whose amounts are money and never as they are stored; only a chart's label that is a number (a year) stays as it is (task 309). Amounts shown together (a bar list, a
 chart's values, a legend's percentages) have the same decimals, a duration is said in hours and minutes, as in a cell («36h», «1h 30min»), and a
 value axis uses the language's short form («2,5 mil», «1 M»; «2.5K», «1M» in English) (task 223). **Boni's own names** (its pages, collections, columns, options, blocks and automations)
 are said in the app's language by the app (`core/ownNames.ts`, texts «own.…»), never rewritten in the store; what the
