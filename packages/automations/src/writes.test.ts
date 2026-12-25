@@ -44,11 +44,9 @@ import { canRun, PROBLEMS, validate } from "./validate.ts";
 import {
   applyWrites,
   COL_METHODS,
-  CONNECTION_ASKS,
   connectionUses,
   consentOf,
   grantsOf,
-  insideConnection,
   readWrites,
   stepChanges,
   WRITE_ACTIONS,

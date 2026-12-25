@@ -28,7 +28,6 @@ import {
   type Stored,
   saveCalendarDefs,
   storedCalendarDefs,
-  type Where,
 } from "./calendarStore.ts";
 import { keyFrom } from "./data.ts";
 import { listPages, removePage } from "./pages.ts";

@@ -283,6 +283,20 @@ describe("the export", () => {
     expect(tested).toContain("No errors detected");
   });
 
+  it("a title that starts like a formula is text in a relation's cell too, and a negative amount stays a number (task 287)", () => {
+    const s = store();
+    const persona = makeType(s, "persona", "Persona", []);
+    const cena = makeType(s, "cena", "Cena", [
+      field("people", "relation", { relation: { target: persona, many: true } }),
+      field("saldo", "number"),
+    ]);
+    const evil = entry(s, persona, "p.md", { title: "=1+1" });
+    entry(s, cena, "c.md", { title: "Cena", people: [evil], saldo: -5 });
+    const csv = text(readZip(exportZip(s, { now: NOW })), "csv/cena.csv");
+    expect(csv).toContain("'=1+1");
+    expect(csv).toContain(",-5");
+  });
+
   it("leaves the trash out; Markdown is neutralized and CSV never holds a formula", () => {
     const files = readZip(exportZip(filled(), { now: NOW }));
     expect(text(files, "json/persona.ndjson")).not.toContain("Borrada");

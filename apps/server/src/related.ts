@@ -37,17 +37,21 @@ export function relatedTo(
   if (!e || e.entity.deleted !== undefined || !own) throw new DataError("not-found");
   const schema = store.schema();
   const groups: RelatedGroup[] = [];
+  // Only the collections with a record that points here are read, and without their texts: opening a row never costs
+  // what every collection that could point to it holds (A-15, A-49).
+  const from = new Set(store.linksTo(id).map((l) => `${l.type} ${l.field}`));
   for (const t of types) {
     const fields = t.fields.filter(
       (f) =>
         f.type === "relation" &&
         !f.archived &&
         !f.hidden &&
+        from.has(`${t.id} ${f.id}`) &&
         branch(schema, f.relation?.target ?? "").includes(own.id),
     );
     if (!fields.length) continue;
     const date = t.fields.find((f) => f.type === "date" && !f.archived && !f.hidden);
-    const entities = store.entities(t.id);
+    const entities = store.entities(t.id, { body: false });
     for (const f of fields) {
       const rows: RelatedRow[] = [];
       for (const x of entities) {

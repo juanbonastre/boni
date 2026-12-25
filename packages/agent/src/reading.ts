@@ -6,7 +6,7 @@
  * recipient and its kind belongs to an active module. Nothing here names anything of the owner's: the
  * examples are generic.
  */
-import { label as makeLabel } from "@boni/entities";
+import { LINK_OR_HTML, label as makeLabel } from "@boni/entities";
 import { type Json, leaf, list, rec, type Val } from "./values.ts";
 
 export interface ReadingModule {
@@ -33,7 +33,6 @@ export const MODULES: readonly ReadingModule[] = [
   },
 ];
 
-export const MODULE_IDS = MODULES.map((m) => m.id);
 /** Where the mailbox's address is among the message's recipients (the code works it out). */
 export const USER_IN = ["to", "cc", "group"] as const;
 export type UserIn = (typeof USER_IN)[number];
@@ -42,7 +41,6 @@ const ACTORS = ["recipient", "sender", "other"] as const;
 const NOTICE = "notice";
 
 const KIND_ID = /^[a-z][a-z0-9_]{1,23}$/;
-const LINKY = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 /**
  * The modules a reading asks for, as the plan carried them: built-in ones by id, or ones an extension's
  * manifest defines (`{ id, kind, prompt }`, bound by code: docs/extensiones.md 3). Null when anything is
@@ -63,7 +61,12 @@ export function resolveModules(v: unknown): ReadingModule[] | null {
     if (Object.keys(rest).length) return null;
     if (typeof id !== "string" || !KIND_ID.test(id)) return null;
     if (typeof kind !== "string" || !KIND_ID.test(kind) || kind === "notice") return null;
-    if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 1200 || LINKY.test(prompt))
+    if (
+      typeof prompt !== "string" ||
+      !prompt.trim() ||
+      prompt.length > 1200 ||
+      LINK_OR_HTML.test(prompt)
+    )
       return null;
     out.push({ id, kind, prompt: `"${kind}": ${prompt.trim()}` });
   }
@@ -164,7 +167,6 @@ export function readMessageSchema(mods: readonly ReadingModule[]): object {
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const okText = (v: unknown, max: number) =>

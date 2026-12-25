@@ -444,7 +444,7 @@ function answeredKey(
 }
 
 /** The «Decisora» of the version that runs: its collections, by key. */
-const panelOf = (doc: Automation | undefined): string[] => {
+export const panelCollections = (doc: Automation | undefined): string[] => {
   const d = doc?.steps.find((s) => s.type === "boni.mailDecider");
   return d ? deciderKeys(d.params[BONI_PARAMS.collections] as Cell) : [];
 };
@@ -701,7 +701,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
   },
 
   "boni.mailFiller": async ({ store, hooks, call, row, e, doc }) => {
-    const panel = panelOf(doc);
+    const panel = panelCollections(doc);
     const answer = row.json[ANSWER_FIELD];
     // After «Preguntar», his answer names the collection, only among the «Decisora»'s.
     const key =

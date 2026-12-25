@@ -6,7 +6,7 @@
 // It is pure: the model is a `Planner` the server's port gives (S1) or a test scripts, and every call to a collection
 // is the engine's (`AgentCall.tool`), which narrows it by the step's connection as saved and asks the policy. Nothing
 // a model writes chooses what is allowed (A-01): a plan is only a list of requests.
-import { join, type Label } from "@boni/entities";
+import { join, type Label, LINK_OR_HTML } from "@boni/entities";
 import { callFn, FnError } from "./fns.ts";
 import {
   type Expr,
@@ -174,7 +174,6 @@ export type AgentReply =
 const ANSWER = "answer";
 /** What a reply of the code to the model is labelled: the code's words, never a model's. */
 const SAID = codeLabel("agent");
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TEXT_MAX = 4000;
 

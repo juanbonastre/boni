@@ -611,7 +611,6 @@ const formValuesOk = (v: unknown): boolean =>
   );
 export const kindOf = (type: string): BlockKind | undefined =>
   CATALOGUE.find((k) => k.type === type);
-export const CATALOGUE_TYPES = CATALOGUE.map((k) => k.type);
 
 type Block = Readonly<Record<string, unknown>>;
 

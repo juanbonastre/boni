@@ -228,7 +228,6 @@ export const P29_REASONS = [
   "outside-fields",
   "over-limit",
 ] as const;
-export type P29Reason = (typeof P29_REASONS)[number];
 
 /**
  * Whether a decision is P29's no to a call outside the step's connection, which the engine tells the model that asked

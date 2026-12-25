@@ -4,12 +4,8 @@ import type {
   Collection,
   Column,
   ColumnType,
-  Model,
-  Row,
 } from "./collections.ts";
 import type { Account, PropValue } from "./model.ts";
-import type { ParsedNote } from "./notes.ts";
-import { makeProjector } from "./projection.ts";
 import { hasReminders, parseReminderDefaults, type ReminderDefaults } from "./reminders.ts";
 import { validateModel } from "./validate.ts";
 
@@ -301,76 +297,6 @@ export function defsToModel(
   };
 }
 
-/** The row for a note. Every property of the note is kept; the columns decide which ones the calendar shows. */
-export function noteToRow(
-  def: CollectionDef,
-  path: string,
-  note: ParsedNote,
-  mtimeMs: number,
-): Row {
-  return {
-    id: path,
-    collectionId: def.id,
-    values: note.values,
-    body: note.body,
-    created: mtimeMs,
-    updated: mtimeMs,
-  };
-}
-
-/** Rows that cannot be placed on a calendar (no usable date), with the reason. */
-export function unplaceableRows(
-  model: Model,
-  rows: readonly Row[],
-): { id: string; reason: string }[] {
-  const projector = makeProjector(model);
-  const out: { id: string; reason: string }[] = [];
-  for (const r of rows) {
-    if (model.viewOfCollection.has(r.collectionId) && !projector.event(r)) {
-      out.push({ id: r.id, reason: "no-date" });
-    }
-  }
-  return out;
-}
-
-const FORBIDDEN = /[\\/:*?"<>|]/g;
-const OBSIDIAN_UNSAFE = /[[\]#^]/g;
-
-/**
- * The file name (without ".md") a new note gets: the definition's `newNote.name` pattern with
- * `{column}` replaced by the row's values, cleaned so every file system and Obsidian accept it.
- */
-export function noteFileName(def: CollectionDef, values: Record<string, PropValue>): string {
-  const pattern = def.newNote?.name ?? "{title}";
-  const raw = pattern.replace(/\{(\w+)\}/g, (_, k: string) => {
-    const v = values[k];
-    return v === null || v === undefined ? "" : Array.isArray(v) ? v.join(" ") : String(v);
-  });
-  return raw
-    .replace(FORBIDDEN, "-")
-    .replace(OBSIDIAN_UNSAFE, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/(?<![. ])[. ]+$/, "")
-    .slice(0, 120)
-    .trim();
-}
-
-/**
- * `folder/name.md`, or `folder/name 2.md`, `folder/name 3.md`... for the first one `taken` says is free.
- * The counter goes on the file name only; the note's `title` stays as typed.
- */
-export function uniqueNotePath(
-  folder: string,
-  name: string,
-  taken: (path: string) => boolean,
-): string {
-  const base = name || "Sin título";
-  let path = `${folder}/${base}.md`;
-  for (let n = 2; taken(path); n++) path = `${folder}/${base} ${n}.md`;
-  return path;
-}
-
 const unset = (v: PropValue | undefined) =>
   v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 const sameValue = (a: PropValue | undefined, b: PropValue | undefined) =>
@@ -402,42 +328,4 @@ export function withMovedRowProperties(
   for (const [k, v] of Object.entries(now))
     if (unset(out[k]) || (k in was && sameValue(out[k], was[k]))) out[k] = v;
   return out;
-}
-
-/**
- * A note's text without the lines its collection's template wrote as `Key: [[link]]` (how new notes got their area
- * before `newNote.properties`), and those lines as properties (`area: "[[docencia]]"`; the key in lower case). A
- * blank line right after one goes with it. Properties the note already has are left alone.
- */
-export function liftTemplateLinks(
-  body: string,
-  templateBody: string,
-  has: (prop: string) => boolean,
-): { body: string; values: Record<string, string> } {
-  const values: Record<string, string> = {};
-  let out = body;
-  for (const m of templateBody.matchAll(/^([A-Za-z][A-Za-z0-9_ ]*): \[\[[^\]\r\n]*\]\][ \t]*$/gm)) {
-    const key = m[1] as string;
-    const prop = key.toLowerCase();
-    if (prop in values || has(prop)) continue;
-    const line = new RegExp(
-      `^${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: (\\[\\[[^\\]\\r\\n]*\\]\\])[ \\t]*(?:\\r?\\n(?:[ \\t]*\\r?\\n)?|$)`,
-      "m",
-    );
-    const found = line.exec(out);
-    if (!found) continue;
-    values[prop] = found[1] as string;
-    out = out.slice(0, found.index) + out.slice(found.index + found[0].length);
-  }
-  return { body: out, values };
-}
-
-/**
- * Moves a note to another collection: its "Area: [[x]]" line becomes the one of the new collection's
- * template (when both have one), the rest of the body is untouched.
- */
-export function withAreaLine(body: string, templateBody: string): string {
-  const area = /^Area: \[\[[^\]\r\n]*\]\][ \t]*$/m;
-  const target = area.exec(templateBody);
-  return target && area.test(body) ? body.replace(area, () => target[0]) : body;
 }

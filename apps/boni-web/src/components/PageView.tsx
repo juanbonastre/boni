@@ -19,7 +19,6 @@ import {
   ArrowRight,
   ArrowUp,
   Copy,
-  FileText,
   GripVertical,
   IndentDecrease,
   IndentIncrease,

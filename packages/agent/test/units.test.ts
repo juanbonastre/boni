@@ -1,4 +1,4 @@
-import { type Label, label } from "@boni/entities";
+import { label } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { dayFromToday, dayName, relativeDayIn, toolsFor, withDays } from "../src/agent.ts";

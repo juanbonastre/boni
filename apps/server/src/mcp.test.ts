@@ -276,6 +276,45 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
     expect(store.get(id as string)?.entity.body).toContain("habla en español");
   });
 
+  it("an option he wrote his way is the same one, and one of an inherited property is made where it comes from (task 287)", async () => {
+    const store = host.store(1);
+    await tool("create_collection", {
+      name: "Madre inventada",
+      description: "Una madre inventada.",
+      properties: [{ name: "Medio", type: "select", options: ["Efectivo"] }],
+    });
+    const madre = Object.values(store.schema().types).find((t) => t.name === "Madre inventada");
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: "t_hija_inventada",
+          key: "hija-inventada",
+          name: "Hija inventada",
+          parent: madre?.id as string,
+          fields: [],
+          titleField: madre?.titleField as string,
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: own,
+        },
+      },
+      { actor: "user" },
+    );
+    const make = (title: string, medio: string) =>
+      tool("create", { collection: "Hija inventada", title, properties: { Medio: medio } });
+    expect((await make("Uno", "efectivo")).error).toBe(false);
+    expect((await make("Dos", "Tarjeta")).error).toBe(false);
+    expect((await make("Tres", "tarjeta")).error).toBe(false);
+    const names = (id: string) =>
+      store
+        .schema()
+        .types[id]?.fields.find((f) => f.name === "Medio")
+        ?.options?.map((x) => x.name);
+    expect(names(madre?.id as string)).toEqual(["Efectivo", "Tarjeta"]);
+  });
+
   it("makes a collection, finds a note by its title, reads page by page, trashes several notes in one run", async () => {
     const made = await tool("create_collection", {
       name: "Cola inventada",

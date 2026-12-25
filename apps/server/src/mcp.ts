@@ -4,7 +4,6 @@ import {
   decide,
   leaf,
   plain,
-  proposeFlow,
   readStore,
   readWhole,
   rec,
@@ -23,9 +22,11 @@ import {
   type Label,
   label,
   MAX_DESCRIPTION,
+  MAX_OPTIONS,
   type Roles,
   rolesOf,
   type SelectOption,
+  sameName,
   type TypeDef,
 } from "@boni/entities";
 import { FUNCTION_LIMITS, manifestErrors } from "@boni/extensions";
@@ -624,14 +625,25 @@ function writer(c: Ctx) {
     );
   const option = (t: string, f: FieldDef, name: string) => {
     const cur = def(t).fields.find((x) => x.id === f.id) as FieldDef;
-    const o = cur.options?.find((x) => x.name === name || x.id === name);
+    // One the owner wrote his way («Efectivo») is the same one, never a second beside it, as in his app.
+    const o =
+      cur.options?.find((x) => x.name === name || x.id === name) ??
+      cur.options?.find((x) => sameName(x.name, name));
     if (o) return o.id;
+    // An inherited field is changed in the collection it comes from.
+    const at = cur.from ?? t;
     // A new option changes the collection: it is not for one who may only propose.
-    const part = c.base.access.limits([whoOf(c)], t)?.field(f.id) ?? "admin";
-    if (!reaches(least(c.base.access.granted([whoOf(c)], t), part), "write"))
+    const its = (type: string) =>
+      least(
+        c.base.access.granted([whoOf(c)], type),
+        c.base.access.limits([whoOf(c)], type)?.field(f.id) ?? "admin",
+      );
+    if (!reaches(least(its(t), its(at)), "write"))
       throw new ToolFail(
         `${f.name}: no option "${name}" (there are: ${(cur.options ?? []).map((x) => x.name).join(", ")})`,
       );
+    if ((cur.options?.length ?? 0) >= MAX_OPTIONS)
+      throw new ToolFail(`${f.name}: it has ${MAX_OPTIONS} options already, no more fit`);
     const id = `o_${name
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
@@ -641,9 +653,9 @@ function writer(c: Ctx) {
     c.store.applySchema(
       {
         op: "set_options",
-        type: t,
+        type: at,
         field: f.id,
-        options: [...(cur.options ?? []), { id, name, label: lbl(t, f) }],
+        options: [...(cur.options ?? []), { id, name, label: lbl(at, f) }],
       },
       meta,
     );

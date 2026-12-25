@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createReminders, LOOK_EVERY } = require("./reminders.cjs");
+const { bodyText, createReminders, LOOK_EVERY } = require("./reminders.cjs");
 
 const MIN = 60_000;
 const START = Date.UTC(2026, 9, 14, 7, 0);
@@ -158,4 +158,12 @@ test("a file that cannot be read or written does not stop the reminders", () => 
   c.open().schedule([notice("Clase", START + 30 * MIN)]);
   c.run(20 * MIN);
   assert.deepEqual(c.shown, ["Clase 20"]);
+});
+
+test("an event's place from an outside calendar is painted as it is written, never as markup, where the system reads it", () => {
+  assert.equal(
+    bodyText("10:00 · <b>Sala</b> & <a href='x'>bar</a>", "linux"),
+    "10:00 · &lt;b&gt;Sala&lt;/b&gt; &amp; &lt;a href='x'&gt;bar&lt;/a&gt;",
+  );
+  assert.equal(bodyText("Sala <2> & bar", "win32"), "Sala <2> & bar");
 });

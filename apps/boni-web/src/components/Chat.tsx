@@ -48,7 +48,7 @@ import {
 import { parseNumber } from "../core/answers.ts";
 import { useBackLayer } from "../core/back.ts";
 import { focusAtEnd } from "../core/caret.ts";
-import { deviceZone, today } from "../core/clock.ts";
+import { today } from "../core/clock.ts";
 import { fileName } from "../core/fileName.ts";
 import { dayAndTime, localeOf, moment } from "../core/format.ts";
 import { modelOptions, standInNames } from "../core/modelChoices.ts";
@@ -71,7 +71,6 @@ import {
   canAttach,
   canDrop,
   chooseModel,
-  chooseOne,
   confirmPending,
   correctTurn,
   declinePending,
@@ -90,13 +89,11 @@ import {
   loadRuns,
   modelSilent,
   newConversation,
-  type Outgoing,
   openConversation,
   openRecord,
   openRowsOf,
   openSettings,
   openTarget,
-  outgoing,
   pinConversation,
   proposeFromMail,
   removeConversation,
