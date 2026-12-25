@@ -896,6 +896,16 @@ test("DT-46 · a window of its own opens what is here too, and what is typed in 
   await expect(own.locator(".doc-blocks")).toContainText("Texto de Otra de ejemplo.");
   await expect(kept(own)).toBeVisible();
   await own.screenshot({ path: join(SHOTS, "offline-own-window.png") });
+  // Signing out in the main window counts what waits in this one (DT-50, task 320); Esc leaves it as it was.
+  await own.locator(".doc-title").fill("Otra sin enviar");
+  await own.locator(".doc-title").press("Enter");
+  await expect(own.locator(".topbar")).toContainText("1 cambio por enviar");
+  await w.keyboard.press("Control+,");
+  await w.getByRole("tab", { name: "Cuenta" }).click();
+  await w.getByRole("button", { name: "Cerrar sesión" }).click();
+  await expect(w.getByRole("dialog", { name: "Queda 1 cambio por enviar" })).toBeVisible();
+  await w.keyboard.press("Escape");
+  await w.keyboard.press("Escape");
   await serverUp();
   await expect(kept(own)).toHaveCount(0, { timeout: 20_000 });
   // Written there and taken by the server: the main window has it at once, with the server off again.

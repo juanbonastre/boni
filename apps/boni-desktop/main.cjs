@@ -32,7 +32,7 @@ const BK = require("./backup.cjs");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
-const { createUnsentWindows, FILE: UNSENT_FILE, taken } = require("./unsent.cjs");
+const { createUnsentWindows, FILE: UNSENT_FILE, OWN: OWN_UNSENT, taken } = require("./unsent.cjs");
 const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
@@ -92,6 +92,8 @@ const execPath = () => process.env.APPIMAGE || process.execPath;
 const packaged = () => app.isPackaged;
 
 let sessionEnded = false;
+/** Whether an account is in, as far as is known here. */
+const inAccount = () => Boolean(settings.serverUrl && settings.token && !sessionEnded);
 let liveUnsupported = false; // a server from before live changes (0.2.x)
 
 function clientSettings() {
@@ -118,6 +120,10 @@ function broadcast(event, except) {
 function dropCopy() {
   if (mainWindow || ownWindows.size) return;
   dropSent(P.store);
+  // And its widgets with their numbers, or the next start would show them until the server says so again.
+  for (const n of storeNames())
+    if (n.startsWith("chart-") || n === "widgets.json")
+      fs.rmSync(path.join(P.store, n), { force: true });
   void session.defaultSession.clearStorageData({ storages: ["indexdb"] });
 }
 
@@ -136,6 +142,7 @@ const live = createLive({
     }
     if (what === "session") {
       sessionEnded = true;
+      reconcileWidgets();
       broadcast({ type: "settings", settings: clientSettings() });
       dropCopy();
       return;
@@ -655,10 +662,42 @@ function createWidgetWindow(widget, place) {
   return win;
 }
 
+/** The place of each of `visible`, remembered from the first time it is on the desktop, not only once it is dragged. */
+function placeWidgets(visible, here) {
+  const first = [...visible].sort(
+    (a, b) => Number(widgetWindows.has(b.id)) - Number(widgetWindows.has(a.id)),
+  );
+  const { places, fresh } = W.placements(first, settings.widgets, workArea(), onScreen, here);
+  if (Object.keys(fresh).length) {
+    settings = { ...settings, widgets: { ...settings.widgets, ...fresh } };
+    save();
+  }
+  return places;
+}
+
+/**
+ * A screen came, went or changed: a widget whose screen is gone comes to the one there is, and goes back to its place
+ * with it. In a moment: several come together, and the window manager moves windows of its own accord first.
+ */
+let settling = null;
+function screensChanged() {
+  clearTimeout(settling);
+  settling = setTimeout(() => {
+    if (quitting) return;
+    const places = placeWidgets([...widgetWindows.values()].map((e) => e.widget));
+    for (const [id, { win }] of widgetWindows) {
+      const place = places.get(id);
+      const b = win.getBounds();
+      if (["x", "y", "width", "height"].some((k) => b[k] !== place[k])) win.setBounds(place);
+    }
+  }, 500);
+}
+
 /** Opens, updates and closes widget windows so they match the list and the settings. */
 function reconcileWidgets() {
   if (quitting) return;
-  const visible = W.visibleWidgets(widgetList, settings);
+  // Nobody in, or a session closed from elsewhere: nothing of the account stays on the desktop (A-61).
+  const visible = inAccount() ? W.visibleWidgets(widgetList, settings) : [];
   const keep = new Set(visible.map((w) => w.id));
   for (const [id, entry] of widgetWindows) {
     if (!keep.has(id)) {
@@ -666,17 +705,23 @@ function reconcileWidgets() {
       widgetWindows.delete(id);
     }
   }
-  visible.forEach((widget, i) => {
-    const place = W.placementFor(widget, i, settings.widgets[widget.id], workArea(), onScreen);
+  const here = new Map();
+  for (const w of visible) {
+    const open = widgetWindows.get(w.id);
+    if (open && open.widget.size === w.size) here.set(w.id, open.win.getBounds());
+  }
+  const places = placeWidgets(visible, here);
+  for (const widget of visible) {
+    const place = places.get(widget.id);
     const entry = widgetWindows.get(widget.id);
     if (!entry) {
       widgetWindows.set(widget.id, { win: createWidgetWindow(widget, place), widget });
-      return;
+      continue;
     }
     if (entry.widget.chart_id !== widget.chart_id) entry.win.loadFile(UI, widgetUrl(widget));
     if (entry.widget.size !== widget.size) entry.win.setBounds(place);
     entry.widget = widget;
-  });
+  }
   const shown = visible.map((w) => w.id).join(", ") || "none";
   if (shown !== lastShown) log(`widgets: ${shown}`);
   lastShown = shown;
@@ -863,6 +908,7 @@ function setSettings(patch) {
   if (
     before.showWidgets !== settings.showWidgets ||
     before.hiddenWidgets !== settings.hiddenWidgets ||
+    before.token !== settings.token ||
     patch?.resetWidgets
   ) {
     if (patch?.resetWidgets) for (const entry of widgetWindows.values()) entry.win.destroy();
@@ -1018,6 +1064,7 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
     if (reached && method !== "GET" && ownWindows.size) tellElsewhere(sender);
     if (r.status === 401 && !sessionEnded) {
       sessionEnded = true;
+      reconcileWidgets();
       broadcast({ type: "settings", settings: clientSettings() });
       dropCopy();
     }
@@ -1161,12 +1208,24 @@ ipcMain.on("made:change", (e, ops) => {
   }
   e.returnValue = list;
 });
+ipcMain.handle("unsent:every", () => unsent.every());
 ipcMain.on("unsent:took", (e, done) => {
   if (e.sender === mainWindow?.webContents) unsent.took(done);
 });
 ipcMain.handle("store:remove", (_e, name) => {
   fs.rmSync(storeFile(name), { force: true });
 });
+/** The page's own: what the windows of their own keep waiting is not among them. */
+ipcMain.handle("store:names", () => storeNames());
+function storeNames() {
+  try {
+    return fs
+      .readdirSync(P.store)
+      .filter((n) => STORE_NAME.test(n) && !n.startsWith(".") && !OWN_UNSENT.test(n));
+  } catch {
+    return [];
+  }
+}
 ipcMain.handle("store:drop-databases", () =>
   session.defaultSession.clearStorageData({ storages: ["indexdb"] }),
 );
@@ -1285,6 +1344,8 @@ ipcMain.on("widget:hide", (e) => {
   settings = { ...settings, hiddenWidgets: [...new Set([...settings.hiddenWidgets, w.id])] };
   save();
   reconcileWidgets();
+  // Ajustes lists it as hidden, and one press there shows it again.
+  broadcast({ type: "settings", settings: clientSettings() });
 });
 
 // ---------- first run of this client: what the old one left ----------
@@ -1343,6 +1404,8 @@ function start() {
     }
     updateTray();
     reconcileWidgets();
+    for (const e of ["display-added", "display-removed", "display-metrics-changed"])
+      screen.on(e, screensChanged);
     // The peek is made ahead (hidden), so "Abrir en Boni" shows a note at once.
     if (settings.serverUrl && settings.token && !process.env.BONI_SCREENSHOT)
       setTimeout(() => void makePeek(), 4000);

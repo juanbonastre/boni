@@ -1745,9 +1745,12 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
       setInterval(() => void sendUnsent(), 60_000);
     }
   } else {
-    void loadCharts().catch(() => undefined);
+    chartsRead = loadCharts().catch(() => undefined);
   }
 }
+
+/** The charts as the server has them now (or not to be had), for a widget that is drawn once (Picture.tsx). */
+export let chartsRead: Promise<unknown> = Promise.resolve();
 
 /**
  * What a plain browser's address asks for, once (`?open=proposal:<id>`, Boni Calendar's button in a proposal; task
@@ -2107,6 +2110,24 @@ async function readAppsState() {
 /** «Las apps de este ordenador» is on the screen (AppsUpdate.tsx). */
 export const appsRow = { shown: false };
 
+/**
+ * The money changed. What the window shows of it is asked again by itself, and only that (A-63); all of it, at most once
+ * a minute however often it changes.
+ */
+const ALL_EVERY_MS = 60_000;
+let allAt = Number.NEGATIVE_INFINITY;
+let allTimer: ReturnType<typeof setTimeout> | undefined;
+function refreshInTime() {
+  allTimer ??= setTimeout(
+    () => {
+      allTimer = undefined;
+      allAt = performance.now();
+      if (!away) refresh();
+    },
+    Math.max(0, allAt + ALL_EVERY_MS - performance.now()),
+  );
+}
+
 /** The server said something changed (live), or everything after a (re)connection. */
 async function onChanged(what: string, role: "main" | "widget") {
   if (away || !configured(get().settings)) return;
@@ -2116,10 +2137,12 @@ async function onChanged(what: string, role: "main" | "widget") {
     charts.invalidate();
     refresh();
   } else if (what === "widgets") {
-    if (role === "main") await loadWidgets().catch(() => undefined);
+    // With Boni only in the tray nobody else hears it (a chart deleted on the phone takes its widget).
+    if (role === "main" || hostRef.desktop) await loadWidgets().catch(() => undefined);
   } else if (what === "data") {
     charts.invalidate();
-    refresh();
+    if (role === "widget") refresh();
+    else refreshInTime();
   } else if (what === "shortcuts") {
     if (role === "main") await loadShortcuts().catch(() => undefined);
   } else if (role === "main") {
@@ -2127,6 +2150,7 @@ async function onChanged(what: string, role: "main" | "widget") {
     void lookApps().catch(() => undefined);
     await reloadAll();
   } else {
+    if (hostRef.desktop) await loadWidgets().catch(() => undefined);
     await loadCharts().catch(() => undefined);
     charts.invalidate();
     refresh();
@@ -2147,7 +2171,6 @@ async function onTick(minute: number, role: "main" | "widget", withQueue = true)
   if (role === "main" && !ownWindow && configured(get().settings)) void loadInbox();
   if (!get().settings.live && minute % RELOAD_EVERY_MINUTES === 0) {
     await onChanged("all", role);
-    if (role === "widget") await loadWidgets().catch(() => undefined);
   }
 }
 
@@ -3204,12 +3227,17 @@ export async function removeWidget(id: string) {
       });
     }
   } catch (e) {
-    toast(errorText(t, e));
+    const undone = e instanceof OfflineError && !(e instanceof TimeoutError);
+    toast(undone ? t("db.offline") : errorText(t, e));
   }
 }
 
+/** One widget hidden or shown on this computer; shown with all of them switched off, they are on again. */
 export const setWidgetHidden = (id: string, hidden: boolean) =>
-  saveSettings({ widgetHidden: { id, hidden } });
+  saveSettings({
+    widgetHidden: { id, hidden },
+    ...(hidden || get().settings.showWidgets ? {} : { showWidgets: true }),
+  });
 
 // ---------- settings and account ----------
 export async function saveSettings(patch: SettingsPatch) {
@@ -3231,14 +3259,20 @@ export async function login(form: LoginForm): Promise<LoginAnswer> {
 
 /** How long signing out waits for what was just typed to reach the server; later, it waits for the next sign-in. */
 const LAST_SAVES_MS = 2000;
+/** How many pages and rows wait, written in any window of Boni on this device: they all leave the account. */
+async function waitsInAll(): Promise<number> {
+  const kept = await hostRef.everyUnsent?.().catch(() => null);
+  madeHere.read();
+  const { mine } = ofAccount(parseUnsent(kept ?? null), account);
+  return waitingIn({ unsent: [...unsent, ...mine], made: madeHere.entries }).length;
+}
 export async function logout() {
   leaveTyping();
   flushPage();
   const saves = Promise.all([flushRowBody(), ...pageSaves.values()]);
   await Promise.race([saves, new Promise((r) => setTimeout(r, LAST_SAVES_MS))]);
   // What the server does not have yet waits here for this account: said before leaving it (DT-50).
-  const { waits } = get();
-  const n = waitingIn(waits).length;
+  const n = await waitsInAll();
   if (n) {
     const go = await new Promise<boolean>((answer) => set({ leaving: { n, answer } }));
     set({ leaving: null });
@@ -10003,6 +10037,9 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
       throw e;
     }
     unreachable = false;
+    // Answered and not on the server: until it is, joined and sent again maybe, it is nowhere but here. The app killed
+    // before that answer would lose it (task 320); what is let go of below leaves the device then.
+    if (all.kind === "row" && unsent.some((x) => x.path === w.path)) keepUnsent();
     if (isGone(e) && holdGone(all, e)) throw e;
     if (all.kind === "page") {
       // Kept and said on the page (core/pageSend.ts), unless there is no such page: then it went.
@@ -10261,6 +10298,7 @@ const pageSends = pageSender({
     return page?.id === id ? sideOf(page) : null;
   },
   pending: (id) => (pending?.id === id ? pending.patch : null),
+  keep: () => keepUnsent(),
   merged: (id, got, changed) => {
     // What waited for its pause is in the merge: sent with it, never again over it.
     if (pending?.id === id) {

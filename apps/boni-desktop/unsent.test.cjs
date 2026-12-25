@@ -446,6 +446,11 @@ test("what waits with no window to send it: this account's, of the shared list a
   const a = w.open();
   a.keep(JSON.stringify([{ ...row("r2", 42, { lugar: "Patio" }), by: "ejemplo" }]));
   assert.equal(w.waiting("ejemplo"), "", "its window is open and sends it");
+  // Signing out counts it all the same (DT-50, task 320).
+  assert.deepEqual(
+    JSON.parse(w.every()).map((x) => x.id),
+    ["p1", "r1", "r2"],
+  );
   a.close();
   assert.match(w.waiting("ejemplo"), /Patio/);
   assert.doesNotMatch(w.waiting("ejemplo"), /De otra|Sala/);

@@ -9,8 +9,11 @@ export interface ChartState {
   loading: boolean;
   /** The data comes from the device because the server could not be reached. */
   offline: boolean;
-  /** "timeout": the server took longer than its limit (task 175), said as that, not as offline. */
-  error: "offline" | "timeout" | "not-configured" | string | null;
+  /**
+   * "timeout": the server took longer than its limit (task 175), said as that, not as offline. "gone": the chart was
+   * deleted; "signed-out": the session is over. Of neither is an older copy shown.
+   */
+  error: "offline" | "timeout" | "not-configured" | "gone" | "signed-out" | string | null;
 }
 
 export const emptyState = (data: ChartData | null = null): ChartState => ({
@@ -19,6 +22,9 @@ export const emptyState = (data: ChartData | null = null): ChartState => ({
   offline: false,
   error: null,
 });
+
+/** What asking again does not change. */
+const FINAL: ReadonlySet<string> = new Set(["gone", "signed-out", "not-configured"]);
 
 /** Same file names as the first client: chart-<id>.json, chart-<id>--<drill>.json. */
 export const cacheName = (chartId: string, drill?: string | null) =>
@@ -39,6 +45,10 @@ export class ChartRepository {
   private inFlight = new Map<string, { generation: number; job: Promise<ChartState> }>();
   /** The answers kept on the device in this run, by file. */
   private written = new Set<string>();
+  /** Goes up when the account leaves: what was asked for it is not kept when it comes. */
+  private era = 0;
+  /** Those whose last answer did not come, by file. */
+  private missed = new Set<string>();
   /** How many requests were actually sent (for tests). */
   requests = 0;
 
@@ -61,6 +71,8 @@ export class ChartRepository {
     // One asked for before what changed may not have it.
     if (running && running.generation >= generation) return running.job;
     const job = this.fetch(chartId, drill, key).then((state) => {
+      if (state.error && !FINAL.has(state.error)) this.missed.add(key);
+      else this.missed.delete(key);
       if (
         state.data &&
         !state.offline &&
@@ -77,6 +89,11 @@ export class ChartRepository {
     } finally {
       if (this.inFlight.get(key)?.job === job) this.inFlight.delete(key);
     }
+  }
+
+  /** Some chart's last answer did not come: asking again may bring it. */
+  get behind(): boolean {
+    return this.missed.size > 0;
   }
 
   /** The quiet ones on their way (`newer`), by file. */
@@ -118,25 +135,36 @@ export class ChartRepository {
     const base = { loading: false, offline: false };
     if (!api) return { ...base, data: await this.cached(chartId, drill), error: "not-configured" };
     this.requests++;
+    const { era } = this;
     try {
       const data = await api.chartData(chartId, drill, formatLanguage());
+      if (era !== this.era) return { ...base, data: null, error: "signed-out" };
       this.written.add(key);
       await this.store.write(key, JSON.stringify(data));
       return { ...base, data, error: null };
     } catch (e) {
+      const over = e instanceof ApiError && (e.status === 404 || e.status === 401);
+      if (over) {
+        // Deleted, or no longer this account's to see: its last numbers would look like today's.
+        if (e.status === 404) await this.store.remove(key).catch(() => undefined);
+        return { ...base, data: null, error: e.status === 404 ? "gone" : "signed-out" };
+      }
       const data = await this.cached(chartId, drill);
       if (e instanceof TimeoutError) return { ...base, data, error: "timeout" };
       if (e instanceof OfflineError) return { ...base, data, offline: true, error: "offline" };
       if (e instanceof NotConfiguredError) return { ...base, data, error: "not-configured" };
+      // 502 to 504: the network answered, and Boni's server behind it did not.
       if (e instanceof ApiError)
-        return { ...base, data, offline: e.status >= 500, error: e.message };
+        return { ...base, data, offline: e.status > 501 && e.status < 505, error: e.message };
       throw e;
     }
   }
 
   /** The account left: what the device keeps of its charts goes (`ids`: those it had). */
   async forgetAll(ids: readonly string[]) {
+    this.era++;
     this.fresh.clear();
+    this.missed.clear();
     const files = new Set([...this.written, ...ids.map((id) => cacheName(id))]);
     this.written.clear();
     await Promise.all([...files].map((f) => this.store.remove(f).catch(() => undefined)));

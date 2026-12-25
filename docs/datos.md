@@ -1350,6 +1350,14 @@ cambio.
   números se repiten, y el mismo puede ser de otro.
 - **Un id cogido se cambia también en lo que espera en `unsent.json`**: una fila del servidor cambiada aquí puede
   nombrar la nueva.
+- **Conocido y dejado así**: si él vuelve a un valor de antes en una fila hecha aquí, y una petición vieja con otra
+  palabra suya llega al servidor después que la nueva, queda la vieja. Es suya, está en el historial, y con red pasa lo
+  mismo; distinguirla pediría un número de orden en cada petición.
+- **«Cerrar sesión» cuenta lo que espera en todas las ventanas** (tarea 320), cada página o fila una vez: se van todas
+  con la cuenta. Se lee de la lista de cada una en el equipo (`everyUnsent`).
+- **Lo que el servidor rechaza está en el equipo antes de volver a enviarse** (D-65, tarea 320): entre un choque y la
+  respuesta de lo ya juntado, un cierre de golpe lo perdía. Lo que aún no tiene ninguna respuesta se guarda a los dos
+  segundos, como antes.
 - **La respuesta que llega con otra cuenta dentro** no se pone en esa cuenta; lo que esperaba sigue siendo de la suya.
 - **Un fichero que esta vez no se pudo leer** se deja como está y no se empieza de cero.
 - **Una fila nueva rechazada** se dice en la lista de lo pendiente, y no en el aviso de arriba, con «Restaurar» si lo que

@@ -531,7 +531,7 @@ export function makeApp(opts: ServerOptions): App {
     }
   };
   flush();
-  const timers = [setInterval(flush, 60_000), setInterval(() => v1.checkData(), 60_000)];
+  const timers = [setInterval(flush, 60_000), setInterval(() => v1.checkData(), 4000)];
   for (const t of timers) t.unref();
 
   const authed = (req: IncomingMessage, res: ServerResponse): User | null => {

@@ -94,6 +94,19 @@ object Launcher {
         }
     }
 
+    /**
+     * The account left the phone: its shortcuts' and charts' names leave the launcher with it (A-61). What was pinned
+     * stays where it was put, greyed out as «Boni», and is itself again when its account signs in (`setTargets`).
+     */
+    fun signedOut(context: Context) {
+        ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+        val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
+            .mapNotNull { s -> targetOf(s.id)?.let { info(context, JSONObject().put("target", it)) } }
+        if (pinned.isEmpty()) return
+        ShortcutManagerCompat.updateShortcuts(context, pinned)
+        ShortcutManagerCompat.disableShortcuts(context, pinned.map { it.id }, context.getString(R.string.widget_signed_out))
+    }
+
     /** A round icon in the entry's colour with its initial (charts get a small bar mark under it). */
     private fun icon(label: String, color: String?, chart: Boolean): Bitmap {
         val size = 216 // adaptive icon: 108 dp at 2x; the visible part is the middle 66 %

@@ -113,13 +113,13 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
     const value = word();
     say(`writes ${row.id} ${field} ${value}`);
     const type = w.store.get(row.id)?.entity.type;
-    // With network, a column its collection of now has not is refused at once, with him in front.
     const unfit = !!type && w.store.misfit(type, field, value, row.id) !== null;
-    const refused = d.net === "up" && unfit;
-    if (!refused) l.wrote.push({ id: row.id, field, value, by: d.name });
+    l.wrote.push({ id: row.id, field, value, by: d.name });
     await app.editRowValue(w.T, row.id, field, value);
-    // The same with a network that let this one through.
-    if (unfit && !refused && d.net !== "down" && !keptBy(d).includes(value)) l.wrote.pop();
+    // With network, a column its collection of now has not is refused at once, with him in front: in the notice, or said
+    // and put back. What he had there before is his to replace, as ever.
+    if (unfit && d.net !== "down" && !keptBy(d).includes(value))
+      l.wrote = l.wrote.filter((x) => x.id !== row.id || x.field !== field || x.by !== d.name);
   } else if (p < 0.55) {
     const value = word();
     await app.openRow(w.T, row.id);

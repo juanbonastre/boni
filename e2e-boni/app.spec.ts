@@ -5,6 +5,7 @@ import {
   addFilter,
   EXAMPLES,
   emit,
+  fault,
   inFull,
   openApp,
   recorded,
@@ -768,7 +769,119 @@ test("a widget without network shows the last saved data", async ({ page }) => {
     files: { "chart-eating-out.json": EXAMPLES["chart-eating-out.json"]! },
   });
   await expect(page.locator(".card-title")).toHaveText("Comida fuera");
-  await expect(page.locator(".card-note")).toContainText("Sin conexión");
+  await expect(page.locator(".card-note")).toHaveText("Sin conexión · datos del 12 oct, 18:30");
+});
+
+test("the money changing again and again does not reload the whole window each time (A-63, task 317)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still");
+  await expect(page.locator(".doc-charts .chart-card")).toHaveCount(3);
+  const asked = async () =>
+    (await recorded(page)).requests.filter((r) => /^GET api\/v1\/charts\/[^/]+\/data/.test(r))
+      .length;
+  const before = await asked();
+  await emit(page, { type: "changed", what: "data" });
+  await expect.poll(asked).toBe(before + 3);
+  for (let i = 0; i < 5; i++) await emit(page, { type: "changed", what: "data" });
+  await page.waitForTimeout(500);
+  expect(await asked()).toBe(before + 3);
+});
+
+test("in English, on a phone-sized window, an old chart and a deleted one say so (task 317)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 220 });
+  await openApp(page, "/?widget=w-eating-out&chart=eating-out&still", { language: "en" });
+  await expect(page.locator(".widget .card-total")).toBeVisible();
+  await fault(page, { on: "GET api/v1/charts/eating-out/data" });
+  await emit(page, { type: "changed", what: "data" });
+  const note = page.locator(".card-note");
+  await expect(note).toHaveText(/^Offline · data from \w+ \w+, 18:30$/);
+  const box = (await note.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  await fault(page, { on: "GET api/v1/charts/eating-out/data", status: 404 });
+  await emit(page, { type: "changed", what: "data" });
+  await expect(page.locator(".widget")).toContainText("This chart no longer exists");
+});
+
+test("a widget whose server fails says so and since when its numbers are; of a deleted chart it shows none (task 317)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 220, height: 150 });
+  await openApp(page, "/?widget=w-monthly-spending&chart=monthly-spending&still");
+  const total = page.locator(".widget .card-total");
+  await expect(total).toBeVisible();
+  await expect(page.locator(".card-note")).toHaveCount(0);
+  await fault(page, { on: "GET api/v1/charts/monthly-spending/data", status: 500 });
+  await emit(page, { type: "changed", what: "data" });
+  const note = page.locator(".card-note");
+  await expect(note).toHaveText("No se ha podido actualizar · datos del 12 oct, 18:30");
+  await expect(total).toBeVisible();
+  // One this small has a line for it: since when its numbers are.
+  await expect(note.locator(".why")).toBeHidden();
+  expect((await note.boundingBox())!.height).toBeLessThan(20);
+  // Nor are the amounts of its axis written one over another.
+  const amounts = await page
+    .locator(".widget .chart text[text-anchor=end]")
+    .evaluateAll((all) => all.map((x) => x.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  amounts.sort((a, b) => a[0]! - b[0]!);
+  for (const [i, a] of amounts.entries())
+    if (i) expect(a[0]).toBeGreaterThan((amounts[i - 1]![0]! + amounts[i - 1]![1]!) / 2);
+  await page.screenshot({ path: `${SHOTS}/widget-old.png`, omitBackground: true });
+  await fault(page, { on: "GET api/v1/charts/monthly-spending/data", status: 404 });
+  await emit(page, { type: "changed", what: "data" });
+  await expect(page.locator(".widget")).toContainText("Esta gráfica ya no existe");
+  await expect(total).toHaveCount(0);
+});
+
+test("a widget nobody touches asks again on a new day, and after an answer that did not come (task 317)", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-22T23:50:00+01:00") });
+  await page.setViewportSize({ width: 380, height: 260 });
+  await openApp(page, "/?widget=w-monthly-spending&chart=monthly-spending&still");
+  await expect(page.locator(".widget .card-total")).toBeVisible();
+  const asked = async () =>
+    (await recorded(page)).requests.filter((r) =>
+      r.startsWith("GET api/v1/charts/monthly-spending/data"),
+    ).length;
+  const before = await asked();
+  await page.clock.runFor(5 * 60_000);
+  expect(await asked()).toBe(before);
+  await page.clock.runFor(6 * 60_000);
+  await expect.poll(asked).toBe(before + 1);
+  // An answer that did not come is asked for again, until it does.
+  await fault(page, { on: "GET api/v1/charts/monthly-spending/data", status: 500 });
+  await emit(page, { type: "changed", what: "data" });
+  const note = page.locator(".card-note");
+  await expect(note).toContainText("No se ha podido actualizar");
+  await fault(page, null);
+  await page.clock.runFor(61_000);
+  await expect(note).toHaveCount(0);
+  // One that never comes is cut at its limit: the server is slow, not «Sin conexión».
+  await fault(page, { on: "GET api/v1/charts/monthly-spending/data", cutAfter: 30_000 });
+  await emit(page, { type: "changed", what: "data" });
+  await page.clock.runFor(31_000);
+  await expect(note).toContainText("Tiempo de espera agotado");
+});
+
+test("a change a widget could not make is said in the widget itself (task 317)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 380, height: 260 });
+  await openApp(page, "/?widget=w-monthly-spending&chart=monthly-spending&still");
+  await expect(page.locator(".widget .card-total")).toBeVisible();
+  await fault(page, { on: "DELETE api/v1/widgets/" });
+  await page.mouse.click(190, 150, { button: "right" });
+  await page.getByRole("menuitem", { name: "Quitar este widget" }).click();
+  const toast = page.locator(".widget .toast");
+  await expect(toast).toHaveText("Sin conexión: no se ha hecho nada");
+  const box = (await toast.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(380);
+  expect(box.y + box.height).toBeLessThanOrEqual(260);
+  await page.screenshot({ path: `${SHOTS}/widget-toast.png`, omitBackground: true });
 });
 
 test("live changes: the server says the charts changed, the page loads them again", async ({

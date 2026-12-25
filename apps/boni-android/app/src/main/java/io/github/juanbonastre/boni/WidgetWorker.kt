@@ -3,10 +3,8 @@ package io.github.juanbonastre.boni
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -20,17 +18,15 @@ class WidgetWorker(context: Context, params: WorkerParameters) : Worker(context,
     override fun doWork(): Result {
         val ctx = applicationContext
         val main = Handler(Looper.getMainLooper())
-        for (id in ChartWidget.ids(ctx)) {
-            val chartId = ChartWidget.chartOf(ctx, id)
-            if (chartId == null) {
-                ChartWidget.show(ctx, id, null, null, ctx.getString(R.string.widget_pick))
-                continue
-            }
+        for (id in ChartWidget.turns(ctx)) {
+            // A newer round took its place.
+            if (isStopped) break
+            val t = ChartWidget.begin(ctx, id) ?: continue
             val (w, h) = ChartWidget.sizePx(ctx, id)
             val latch = CountDownLatch(1)
             main.post {
-                WidgetRenderer(ctx).render(chartId, w, h) { bmp ->
-                    ChartWidget.show(ctx, id, chartId, bmp, if (bmp == null) ctx.getString(R.string.widget_failed) else null)
+                WidgetRenderer(ctx).render(t.chartId, w, h) { picture, of ->
+                    ChartWidget.finish(ctx, id, t, picture, of)
                     latch.countDown()
                 }
             }
@@ -52,12 +48,14 @@ class WidgetWorker(context: Context, params: WorkerParameters) : Worker(context,
             WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request)
         }
 
-        /** Every 30 minutes while there are widgets (with network: the picture shows the server's numbers). */
+        /**
+         * Every 30 minutes while there are widgets, without network too: yesterday's picture, still there, says then
+         * since when its numbers are.
+         */
         fun schedulePeriodic(context: Context) {
             val request = PeriodicWorkRequestBuilder<WidgetWorker>(30, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
         fun cancelPeriodic(context: Context) {

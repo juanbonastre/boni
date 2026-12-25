@@ -724,9 +724,12 @@ function YAxis({
   ticks: number[];
   y: (v: number) => number;
 }) {
+  // A chart as low as a small widget's names the ticks that fit, always the lowest.
+  const apart = ticks.length > 1 ? Math.abs(y(ticks[0]!) - y(ticks[1]!)) : Number.POSITIVE_INFINITY;
+  const every = Math.max(1, Math.ceil(axisSize(c) / Math.max(apart, 0.1)));
   return (
     <g>
-      {ticks.map((tk) => (
+      {ticks.map((tk, i) => (
         <g key={tk}>
           {(tk === 0 || c.look.grid === "h" || c.look.grid === "both") && (
             <line
@@ -737,16 +740,18 @@ function YAxis({
               className={tk === 0 ? "baseline" : "grid"}
             />
           )}
-          <text
-            x={plot.left - 6}
-            y={y(tk)}
-            textAnchor="end"
-            dominantBaseline="middle"
-            className="t-axis"
-            fontSize={axisSize(c)}
-          >
-            {M.compact(tk, c.unit)}
-          </text>
+          {i % every === 0 && (
+            <text
+              x={plot.left - 6}
+              y={y(tk)}
+              textAnchor="end"
+              dominantBaseline="middle"
+              className="t-axis"
+              fontSize={axisSize(c)}
+            >
+              {M.compact(tk, c.unit)}
+            </text>
+          )}
         </g>
       ))}
     </g>

@@ -240,8 +240,11 @@ export interface PhoneHost {
   setTargets(entries: LaunchTarget[], menu: number): void;
   /** What a launcher entry opened when it started the app (once). Later ones arrive as "navigate" events. */
   takeLaunch(): Promise<string | null>;
-  /** A picture page (a home-screen widget) has drawn its chart: the app takes the picture now. */
-  pictureReady(): void;
+  /**
+   * A picture page (a home-screen widget) has drawn its chart: the app takes the picture now. `of`: when its numbers
+   * are from (epoch ms); null when it has none, and the last picture with them is worth more.
+   */
+  pictureReady(of: number | null): void;
 }
 
 export interface Host {
@@ -307,6 +310,8 @@ export interface Host {
    * it did not fit there.
    */
   keepUnsent?: (text: string) => unknown;
+  /** What every window or tab of Boni on this device keeps that way, open or gone (none: this is the only one). */
+  everyUnsent?: () => Promise<string | null>;
   /**
    * Changes the list of what was made and deleted without network (docs/datos.md §11.6), at once and one window's after
    * another's: the list as it stays, or null when it could not be written. Only the installed apps have it.
@@ -373,6 +378,7 @@ declare global {
       storeRead(name: string): Promise<string | null>;
       storeWrite(name: string, text: string): Promise<void>;
       storeRemove(name: string): Promise<void>;
+      storeNames?(): Promise<string[]>;
       dropDatabases?(): Promise<void>;
       getSettings(): Promise<ClientSettings>;
       setSettings(patch: SettingsPatch): Promise<ClientSettings>;
@@ -409,6 +415,7 @@ declare global {
         name?: string,
       ): Promise<UploadAnswer>;
       keepUnsent?(text: string): void;
+      everyUnsent?(): Promise<string | null>;
       changeMade?(ops: readonly MadeOp[]): readonly unknown[] | null;
     };
   }
@@ -421,6 +428,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       read: (name) => b.storeRead(name),
       write: (name, text) => b.storeWrite(name, text),
       remove: (name) => b.storeRemove(name),
+      names: async () => (await b.storeNames?.()) ?? [],
     },
     ...(b.dropDatabases ? { dropDatabases: () => b.dropDatabases?.() ?? Promise.resolve() } : {}),
     getSettings: () => b.getSettings(),
@@ -489,6 +497,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       : {}),
     // A shell from before 0.4.88 has none: the store's own write keeps the list then.
     ...(b.keepUnsent ? { keepUnsent: (text: string) => b.keepUnsent?.(text) } : {}),
+    ...(b.everyUnsent ? { everyUnsent: () => b.everyUnsent?.() ?? Promise.resolve(null) } : {}),
     ...(b.changeMade
       ? { changeMade: (ops: readonly MadeOp[]) => b.changeMade?.(ops) ?? null }
       : {}),
@@ -564,6 +573,13 @@ function tabsUnsent() {
         if (key !== mine && text !== null) read.set(key, text);
         return listOf(text);
       });
+      return list.length ? JSON.stringify(list) : null;
+    },
+    /** What every tab keeps, open or gone. */
+    every(): string | null {
+      const list = [UNSENT_KEY, ...storedNames(kept).map((id) => kept + id)].flatMap((key) =>
+        listOf(safeGet(key)),
+      );
       return list.length ? JSON.stringify(list) : null;
     },
     /** False when it did not fit, or the browser keeps nothing. */
@@ -738,6 +754,7 @@ export function browserHost(): Host {
       names: async () => storedNames(),
     },
     keepUnsent: unsent.keep,
+    everyUnsent: async () => unsent.every(),
     getSettings: async () => read(),
     async setSettings(patch) {
       const { resetWidgets: _reset, widgetHidden, ...rest } = patch;

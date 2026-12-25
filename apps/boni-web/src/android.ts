@@ -100,6 +100,7 @@ export function androidHost(native: AndroidNative): Host {
       read: (name) => call<string | null>("storeRead", name),
       write: (name, text) => call<null>("storeWrite", name, text).then(() => undefined),
       remove: (name) => call<null>("storeRemove", name).then(() => undefined),
+      names: () => call<string[]>("storeNames"),
     },
     dropDatabases: () => call<null>("dropDatabases").then(() => undefined),
     getSettings: () => call<ClientSettings>("getSettings"),
@@ -155,7 +156,7 @@ export function androidHost(native: AndroidNative): Host {
       setTargets: (entries, menu) =>
         void call("setTargets", JSON.stringify(entries), menu).catch(() => undefined),
       takeLaunch: () => call<string | null>("takeLaunch").catch(() => null),
-      pictureReady: () => void call("pictureReady").catch(() => undefined),
+      pictureReady: (of) => void call("pictureReady", of).catch(() => undefined),
     },
     live: true,
     recorder: {

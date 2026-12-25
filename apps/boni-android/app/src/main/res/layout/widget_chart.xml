@@ -23,4 +23,18 @@
         android:text="@string/widget_loading"
         android:textColor="#8B8F99"
         android:textSize="14sp" />
+
+    <!-- Over the foot of a picture that is not of today and could not be drawn again. -->
+    <TextView
+        android:id="@+id/widget_since"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/widget_background"
+        android:maxLines="1"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="6dp"
+        android:textColor="#8B8F99"
+        android:textSize="11sp"
+        android:visibility="gone" />
 </FrameLayout>

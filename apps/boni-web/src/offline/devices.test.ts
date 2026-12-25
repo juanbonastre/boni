@@ -566,6 +566,61 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
     expect(now(id)?.entity.deleted).toBeDefined();
   });
 
+  it("D-65 · task 320 · killed right after the server refused what another had changed, nothing typed is lost", async () => {
+    const id = await titled("Una", { [f("lugar")]: "Aquí" });
+    const d = w.device("portatil");
+    const app = await d.open();
+    await d.copied();
+    await app.loadRows(w.T);
+    await app.openRow(w.T, id);
+    await w.call("PUT", `data/rows/${id}`, { body: "De otro." }, "otro");
+    // The first is refused; the app goes as it sends it again, joined.
+    let puts = 0;
+    d.net = (m) => {
+      if (m !== "PUT" || ++puts === 1) return "up";
+      d.close();
+      return "down";
+    };
+    void type(app, "Mío.");
+    await until(() => expect(puts).toBe(2));
+    expect(d.waits()).toMatchObject([{ kind: "row", id }]);
+    d.net = "up";
+    await d.open();
+    await heard(d);
+    expect(lines(id).toSorted()).toEqual(["De otro.", "Mío."]);
+
+    // The same of a cell: it waits in the notice, where the app keeps it.
+    const again = d.app as App;
+    await again.loadRows(w.T);
+    await edit(id, { [f("lugar")]: "Allí" });
+    d.diesAt = "PUT";
+    void again.editRowValue(w.T, id, f("lugar"), "Lejos");
+    await until(() => expect(d.app).toBeNull());
+    await d.open();
+    await until(() => expect(JSON.stringify([d.waits(), d.state.held])).toContain("Lejos"));
+    expect(now(id)?.entity.values[f("lugar")]).toBe("Allí");
+  });
+
+  it("DT-50 · signing out counts what waits in every window, each page or row once", async () => {
+    const [a, b] = [await titled("Una"), await titled("Otra")];
+    const d = w.device("portatil");
+    const app = await away(d);
+    const own = await d.openOwn(w.T);
+    await own.loadRows(w.T);
+    await until(() => expect(own.useStore.getState().rows[w.T]?.rows).toHaveLength(2));
+    await app.editRowValue(w.T, a, f("titulo"), "Una mía");
+    await own.editRowValue(w.T, a, f("lugar"), "Horno");
+    await own.editRowValue(w.T, b, f("titulo"), "Otra mía");
+    await own.addRow(w.T, { [f("titulo")]: "Nueva" });
+    for (const x of [app, own]) {
+      const out = x.logout();
+      await until(() => expect(x.useStore.getState().leaving?.n).toBe(3));
+      x.useStore.getState().leaving?.answer(false);
+      await out;
+    }
+    expect(d.loggedOut).toBe(0);
+  });
+
   it("DT-50 · signing out with something to send asks first, and it waits for the same account", async () => {
     const d = w.device("movil");
     const app = await away(d);

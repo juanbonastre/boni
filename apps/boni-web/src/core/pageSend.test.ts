@@ -80,6 +80,8 @@ function windowOf(server: ReturnType<typeof serverOf>, kept: UnsentWrite[] = [],
     pending: null as PagePatch | null,
     held: {} as Readonly<Record<string, readonly unknown[]>>,
     merges: [] as boolean[],
+    /** The list as the device was last given it. */
+    kept: null as UnsentWrite[] | null,
     clock: 100,
   };
   let n = 0;
@@ -94,6 +96,9 @@ function windowOf(server: ReturnType<typeof serverOf>, kept: UnsentWrite[] = [],
     refused: (e) => (e instanceof Refused ? e.status : e instanceof Stale ? 409 : null),
     open: () => w.open,
     pending: () => w.pending,
+    keep: () => {
+      w.kept = structuredClone([...w.list]);
+    },
     merged: (_id, page, changed) => {
       w.pending = null;
       if (w.open) w.open = page;
@@ -489,6 +494,21 @@ describe("a page's saves, one at a time, each on the version the last left (task
     await save({ title: `${first.title} ` });
     expect(server.pages.get(ID)?.title).toBe("Reunión del jueves");
     expect(w.open.title).toBe("Reunión del jueves");
+  });
+
+  it("D-65 · task 320 · refused as stale, what is kept is on the device before it is sent again", async () => {
+    const server = serverOf(first);
+    const { w, sender } = windowOf(server);
+    server.write(ID, { title: "De otro" });
+    sender.add(pageWrite(ID, { icon: "🍞" }, ++w.clock));
+    const saves: unknown[] = [];
+    const update = server.update;
+    server.update = (id, body) => {
+      saves.push(w.kept && w.kept.map((x) => x.kind === "page" && x.patch.icon));
+      return update(id, body);
+    };
+    await sender.send(ID);
+    expect(saves).toEqual([null, ["🍞"]]);
   });
 
   it("11: stale against a page this version cannot read: held, with every block still there", async () => {
