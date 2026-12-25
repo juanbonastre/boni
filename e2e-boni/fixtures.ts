@@ -4283,6 +4283,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             404,
             JSON.stringify({ error: "not-found", ...(opts.purgeUnsaid ? {} : { purged: true }) }),
           ];
+        // What other devices said, asked every few seconds (task 324): a server from before, which knows no `since`, unless
+        // the test scripts it as "GET api/agent/conversations?since". It takes no turn of the list's own answers.
+        if (
+          p === "api/agent/conversations" &&
+          new URLSearchParams(path.split("?")[1]).has("since")
+        ) {
+          const said = opts.agent?.["GET api/agent/conversations?since"];
+          const n = agentCalls.since ?? 0;
+          agentCalls.since = n + 1;
+          return [
+            200,
+            JSON.stringify(said?.[Math.min(n, said.length - 1)] ?? { conversations: chats() }),
+          ];
+        }
         if (p === "api/agent/conversations" && method === "GET" && goneChats.size + purged.size)
           return [
             200,

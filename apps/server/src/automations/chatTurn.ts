@@ -426,7 +426,8 @@ export async function chatTurn(
   store: UserStore,
   c: ConversationInfo,
   text: string,
-  hand: RunHand,
+  /** `sent`: the id its device gave the message (`turnSent`). */
+  hand: RunHand & { sent?: string },
 ): Promise<{ result: TurnResult } | { status: number; body: unknown }> {
   const chat = chatAutomationOf(store, c.flow);
   if ("error" in chat) return { status: 409, body: { error: chat.error } };
@@ -457,6 +458,7 @@ export async function chatTurn(
     error: t.error,
     at: hand.now,
     device: hand.device,
+    ...(hand.sent ? { sent: hand.sent } : {}),
   });
   // Its conversation was deleted while it ran: what it asks goes to the Bandeja.
   if (!turn) askInInbox(store, r.run, hand.now);

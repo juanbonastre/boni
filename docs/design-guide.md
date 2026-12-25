@@ -1826,7 +1826,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   written in a new conversation waits there, and those of a conversation deleted become its draft. **A message that
   failed** has «Reintentar» (small button) under its error, unless the model's key has no credit or is refused: the same message again in its place, only the last try kept
   on screen (a failure that changed something stays, with its «Deshacer lo que hizo»); a correction is tried again as a
-  correction, and when only the answer was lost it is shown and nothing is sent. The model's menu closes with `Esc`, the phone's Back or a press
+  correction, and when only the answer was lost it is shown and nothing is sent; one that never arrived keeps it with
+  another device's messages under it, stays when another conversation is opened, and is in the bar when the app is opened
+  again. **On several devices** (task 324; `core/talk.ts`): what is said on another shows in seconds, with «Boni está
+  pensando…» while it is answered there; a question answered there goes, its half-written words to the bar. The
+  conversation follows its end only while he is at it or as he sends: reading further up, nothing moves. One deleted
+  there leaves a new one with what he was writing, and the notice «Esta conversación se ha eliminado en otro
+  dispositivo» with «Recuperar». The model's menu closes with `Esc`, the phone's Back or a press
   outside, and nothing else closes with it. The owner's turns on the right in an `--accent-soft` bubble; the answers are painted by the code from the reply components
   (text with slots, a big number in tabular figures, a list, a table, and a chart: bars across, label, bar and value on
   one line, or a line with its first and last values, of numbers the tools gave, never the model's). The planner is

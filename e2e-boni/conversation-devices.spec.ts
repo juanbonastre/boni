@@ -1,0 +1,160 @@
+import { expect, type Page, test } from "@playwright/test";
+import { openApp, recorded } from "./fixtures.ts";
+
+/**
+ * The conversation with Boni open on two devices, and when it is long (task 324): what the other one says comes by
+ * itself and moves nothing under who reads further up, a card answered there goes, and one deleted there says so with
+ * the way back. The devices themselves, over the real server: `apps/boni-web/src/offline/talk.test.ts`.
+ */
+
+const TALK = { id: "k_1", title: "Viaje a Lisboa", model: "", last: 1762900000000 };
+const text = (value: string) => ({
+  component: "text",
+  data: { template: { t: "v", value, integrity: "model", sensitivity: "public" } },
+});
+const turn = (n: number, more: Record<string, unknown> = {}) => ({
+  id: `t_${n}`,
+  run: `r_${n}`,
+  request: `Mensaje ${n}`,
+  at: 1762000000000 + n * 1000,
+  status: "done",
+  replies: [text(`Respuesta ${n}`)],
+  pending: null,
+  proposals: [],
+  notices: [],
+  pointed: [],
+  corrected: false,
+  ...more,
+});
+const talk = (turns: unknown[], since: unknown[]) => ({
+  "GET api/agent/conversations": [{ conversations: [TALK] }],
+  "GET api/agent/conversations/k_1": [{ conversation: TALK, version: 5, turns }],
+  "GET api/agent/conversations?since": since,
+});
+const thread = (page: Page) => page.locator(".chat-thread");
+const bar = (page: Page) => page.getByRole("textbox", { name: "Escribe a Boni…" });
+const top = (page: Page) => thread(page).evaluate((el) => el.scrollTop);
+const fromEnd = (page: Page) =>
+  thread(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+/** What the next look brings (a real one is every four seconds). */
+const look = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 780 } });
+
+  test("a conversation of 300 turns is found, opened and read upwards, and what comes from another device moves nothing", async ({
+    page,
+  }) => {
+    const all = Array.from({ length: 300 }, (_, i) => turn(i + 1));
+    await openApp(page, "/?still", {
+      agent: talk(all, [
+        { version: 5, conversations: [TALK] },
+        { version: 6, part: true, turns: [turn(301)] },
+        { version: 6 },
+      ]),
+    });
+    await page.getByRole("button", { name: "Boni", exact: true }).click();
+    await page
+      .getByRole("button", { name: /onversaciones/ })
+      .first()
+      .click();
+    await page.getByRole("searchbox", { name: "Buscar conversaciones" }).fill("lisboa");
+    await page.locator(".chat-item").getByRole("button").first().click();
+    await expect(page.locator(".turn-request")).toHaveCount(300);
+    await expect.poll(() => fromEnd(page)).toBeLessThan(5);
+    await thread(page).evaluate((el) => el.scrollTo(0, 2000));
+    await expect.poll(() => top(page)).toBe(2000);
+    await look(page);
+    await expect(page.locator(".turn-request")).toHaveCount(301);
+    expect(await top(page)).toBe(2000);
+    await thread(page).evaluate((el) => el.scrollTo(0, 0));
+    await expect(page.getByText("Mensaje 1", { exact: true })).toBeInViewport();
+  });
+});
+
+test("another device's message shows, at the end he is at, and what he is writing stays", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: talk(
+      Array.from({ length: 30 }, (_, i) => turn(i + 1)),
+      [
+        { version: 5, conversations: [TALK] },
+        {
+          version: 6,
+          part: true,
+          turns: [turn(31, { status: "waiting", replies: [], working: true })],
+        },
+        { version: 7, part: true, turns: [turn(31)] },
+      ],
+    ),
+  });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await page.locator(".chat-item").getByRole("button").first().click();
+  await expect(page.locator(".turn-request")).toHaveCount(30);
+  await bar(page).fill("a medias");
+  await look(page);
+  await expect(page.locator(".turn").last()).toContainText("Boni está pensando…");
+  // The next look comes by itself.
+  await expect(page.locator(".turn").last()).toContainText("Respuesta 31", { timeout: 15_000 });
+  await expect.poll(() => fromEnd(page)).toBeLessThan(5);
+  await expect(bar(page)).toHaveValue("a medias");
+});
+
+test("a question answered on another device goes, and the words half written in it are in the bar", async ({
+  page,
+}) => {
+  const pending = {
+    kind: "ask",
+    id: "q1",
+    control: "text",
+    prompt: { t: "v", value: "¿Qué día?", integrity: "model", sensitivity: "public" },
+    options: [],
+  };
+  await openApp(page, "/?still", {
+    agent: talk(
+      [turn(1, { status: "waiting", replies: [], pending })],
+      [
+        { version: 5, conversations: [TALK] },
+        { version: 6, part: true, turns: [turn(1)] },
+      ],
+    ),
+  });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await page.locator(".chat-item").getByRole("button").first().click();
+  await page.locator(".ask-text input").fill("el jueves");
+  await look(page);
+  await expect(page.locator(".turn").last()).toContainText("Respuesta 1");
+  await expect(page.locator(".ask-text")).toHaveCount(0);
+  await expect(bar(page)).toHaveValue("el jueves");
+});
+
+test("deleted on another device, it says so and comes back with what he was writing", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: talk(
+      [turn(1)],
+      [
+        { version: 5, conversations: [TALK] },
+        { version: 6, conversations: [], gone: true },
+        { version: 7 },
+      ],
+    ),
+  });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await page.locator(".chat-item").getByRole("button").first().click();
+  await bar(page).fill("a medias");
+  await look(page);
+  await expect(
+    page.getByText("Esta conversación se ha eliminado en otro dispositivo"),
+  ).toBeVisible();
+  await expect(page.locator(".turn-request")).toHaveCount(0);
+  await expect(bar(page)).toHaveValue("a medias");
+  await page.getByRole("button", { name: "Recuperar" }).click();
+  await expect(page.locator(".turn-request")).toHaveCount(1);
+  await expect(bar(page)).toHaveValue("a medias");
+  expect((await recorded(page)).requests.some((r) => r.startsWith("POST api/agent/turn"))).toBe(
+    false,
+  );
+});

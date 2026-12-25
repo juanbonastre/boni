@@ -2186,5 +2186,7 @@ export function ensureSystemTypes(store: UserStore): void {
     "pointed",
     "corrects",
     "corrected",
+    // The id the device gave the message, so the same one sent again is not done twice (task 324).
+    "sent",
   ]);
 }

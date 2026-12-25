@@ -74,6 +74,8 @@ export interface TurnView {
   corrected: boolean;
   /** The run of the turn it corrects, when it is a correction. */
   corrects: string | null;
+  /** The id its device sent it with (`recordTurn`), for the device to know it is its own; absent when it gave none. */
+  sent?: string;
 }
 
 const json = <T>(s: unknown, fallback: T): T => {
@@ -203,20 +205,25 @@ export function trashedTurns(store: UserStore, id: string): string[] {
     .map((t) => String(t.id));
 }
 
-function turnsOf(store: UserStore, id: string): StoredEntity[] {
+function turnsOf(store: UserStore, id: string, only?: ReadonlySet<string>): StoredEntity[] {
   if (!store.schema().types[TURN]) return [];
   // Only this conversation's turns are read, with their labels, never every turn of every conversation (A-15).
   // Turns of one instant keep the order they were written in: the store gives them so and the sort is stable (A-48).
-  return turnsWhere(store, "conversation", id).sort(
+  return turnsWhere(store, "conversation", id, only).sort(
     (a, b) => (Number(text(a, "at")) || 0) - (Number(text(b, "at")) || 0),
   );
 }
 
 /** The turns whose `key` holds `value`, found by one query and read one by one. */
-const turnsWhere = (store: UserStore, key: string, value: string): StoredEntity[] =>
+const turnsWhere = (
+  store: UserStore,
+  key: string,
+  value: string,
+  only?: ReadonlySet<string>,
+): StoredEntity[] =>
   store
     .findByValue(`f_${key}`, value)
-    .filter((x) => x.type === TURN)
+    .filter((x) => x.type === TURN && (!only || only.has(x.id)))
     .flatMap((x) => {
       const s = store.get(x.id);
       return s && alive(s) && text(s, key) === value ? [s] : [];
@@ -252,6 +259,20 @@ export function turnOfRun(
   return s
     ? { id: s.entity.id, corrected: text(s, "corrected") === "1", request: text(s, "request") }
     : null;
+}
+
+/**
+ * The turn a device sent as `sent`, as `turnViews` gives it, or null: the same message sent again (its answer was lost
+ * on the way) is given what came of the first, wherever its conversation is by now but the trash.
+ */
+export function turnSent(
+  store: UserStore,
+  sent: string,
+  undoable?: (run: string) => boolean,
+): TurnView | null {
+  if (!sent || !store.schema().types[TURN] || !hasField(store, TURN, "sent")) return null;
+  const s = turnsWhere(store, "sent", sent)[0];
+  return s ? viewOf(store, s, undoable) : null;
 }
 
 /** The turn of any conversation whose run is `run` (a page chat's automation run, AU-137), or null. */
@@ -296,43 +317,90 @@ export function markCorrected(store: UserStore, turn: string, device?: string, r
     store.update(turn, { f_corrected: v("1") }, { ...meta(device), ...(run ? { run } : {}) });
 }
 
-/** A conversation's turns as a device shows them (the replies painted). */
-/** `undoable`: a run's changes outside the store's log (AgentOptions.undoable). */
+/**
+ * A conversation's turns as a device shows them (the replies painted). `undoable`: a run's changes outside the store's
+ * log (AgentOptions.undoable). `only`: those turns alone, by their ids; the others are not read.
+ */
 export function turnViews(
   store: UserStore,
   id: string,
   undoable?: (run: string) => boolean,
+  only?: ReadonlySet<string>,
 ): TurnView[] {
-  return turnsOf(store, id).map((s) => {
-    const status = text(s, "status");
-    const instead = store.journal.standIns(text(s, "run"));
-    return {
-      id: s.entity.id,
-      request: text(s, "request"),
-      ...(instead.length ? { instead } : {}),
-      run: text(s, "run"),
-      status: status === "waiting" || status === "stopped" ? status : "done",
-      replies: json<HistoryTurn["replies"]>(s.entity.values.f_replies, []).map((r) => {
-        const rows = rowsOfKept(r.rows);
-        return {
-          component: r.component,
-          data: Object.fromEntries(
-            Object.entries(r.data).map(([k, x]): [string, Painted] => [k, paint(x)]),
-          ),
-          ...(rows ? { rows } : {}),
-        };
-      }),
-      pending: json<Pending | null>(s.entity.values.f_pending, null),
-      error: text(s, "error") || null,
-      changed:
-        text(s, "run") !== "" &&
-        (store.runUndoable(text(s, "run")) || !!undoable?.(text(s, "run"))),
-      at: Number(text(s, "at")) || 0,
-      pointed: json<TurnChip[]>(s.entity.values.f_pointed, []).slice(0, 20),
-      corrected: text(s, "corrected") === "1",
-      corrects: text(s, "corrects") || null,
-    };
-  });
+  return turnsOf(store, id, only).map((s) => viewOf(store, s, undoable));
+}
+
+/** One turn as a device shows it. */
+function viewOf(store: UserStore, s: StoredEntity, undoable?: (run: string) => boolean): TurnView {
+  const status = text(s, "status");
+  const instead = store.journal.standIns(text(s, "run"));
+  return {
+    id: s.entity.id,
+    request: text(s, "request"),
+    ...(instead.length ? { instead } : {}),
+    run: text(s, "run"),
+    status: status === "waiting" || status === "stopped" ? status : "done",
+    replies: json<HistoryTurn["replies"]>(s.entity.values.f_replies, []).map((r) => {
+      const rows = rowsOfKept(r.rows);
+      return {
+        component: r.component,
+        data: Object.fromEntries(
+          Object.entries(r.data).map(([k, x]): [string, Painted] => [k, paint(x)]),
+        ),
+        ...(rows ? { rows } : {}),
+      };
+    }),
+    pending: json<Pending | null>(s.entity.values.f_pending, null),
+    error: text(s, "error") || null,
+    changed:
+      text(s, "run") !== "" && (store.runUndoable(text(s, "run")) || !!undoable?.(text(s, "run"))),
+    at: Number(text(s, "at")) || 0,
+    pointed: json<TurnChip[]>(s.entity.values.f_pointed, []).slice(0, 20),
+    corrected: text(s, "corrected") === "1",
+    corrects: text(s, "corrects") || null,
+    ...(text(s, "sent") ? { sent: text(s, "sent") } : {}),
+  };
+}
+
+/** More changes than this since a device last asked: it reads its conversation whole. */
+const TALK_CHANGES = 2000;
+/**
+ * What changed in the conversations since the store's version `since` (task 324), from its log and nothing else, so a
+ * device may ask it every few seconds (A-15): whether the list did, and the turns made or changed; null when it is to
+ * be read whole: too long ago, a version this store never had (a copy put back), or something undone, which may be
+ * what any of the turns did.
+ */
+export function talkSince(
+  store: UserStore,
+  since: number,
+): { list: boolean; turns: ReadonlySet<string> } | null {
+  const now = store.version();
+  if (since === now) return { list: false, turns: new Set() };
+  if (since > now || now - since > TALK_CHANGES) return null;
+  const { changes } = store.changes({ after: since, limit: TALK_CHANGES });
+  if (changes.some((c) => c.undoes !== null)) return null;
+  const of = (type: string) => changes.filter((c) => c.type === type);
+  return { list: of(CONVERSATION).length > 0, turns: new Set(of(TURN).map((c) => c.target)) };
+}
+
+/**
+ * The turns a server that stopped was doing: nothing goes on with them, so each ends saying so (`cut-short`), and can
+ * be tried again. Told as the store opens, before any turn of this server. `goesOn`: the turns that wait for an answer
+ * (their state is in the journal), or for an automation, which go on.
+ */
+export function endCutTurns(store: UserStore, goesOn: (run: string) => boolean): number {
+  if (!store.schema().types[TURN]) return 0;
+  let n = 0;
+  for (const s of turnsWhere(store, "status", "waiting")) {
+    if (goesOn(text(s, "run"))) continue;
+    store.update(
+      s.entity.id,
+      { f_status: v("stopped"), f_pending: v(""), f_error: v("cut-short") },
+      meta(),
+    );
+    n++;
+  }
+  return n;
 }
 
 /**
@@ -363,10 +431,11 @@ export function recordTurn(
      * brings that turn back: task 120); never changed after.
      */
     corrects?: string;
+    /** The id its device gave the message (`turnSent`): written when the turn is first kept, never changed after. */
+    sent?: string;
   },
 ): string | null {
   const c = conversation(store, t.conversation);
-  if (!c) return null;
   const writes = {
     f_request: v(t.request),
     f_conversation: v(t.conversation),
@@ -376,6 +445,11 @@ export function recordTurn(
     f_pending: v(t.pending ? JSON.stringify(t.pending) : ""),
     f_error: v(t.error ?? ""),
   };
+  // Deleted while it ran: its turn ends in the trash as it would have there, so back from it nothing is missing.
+  if (!c) {
+    if (t.id && store.get(t.id)) store.update(t.id, writes, meta(t.device));
+    return null;
+  }
   let id = t.id;
   store.batch(() => {
     const was = id ? store.get(id) : null;
@@ -398,6 +472,7 @@ export function recordTurn(
             ? { f_pointed: v(JSON.stringify(t.chips)) }
             : {}),
           ...(t.corrects && hasField(store, TURN, "corrects") ? { f_corrects: v(t.corrects) } : {}),
+          ...(t.sent && hasField(store, TURN, "sent") ? { f_sent: v(t.sent) } : {}),
         },
         meta(t.device),
       ).entity.id;
