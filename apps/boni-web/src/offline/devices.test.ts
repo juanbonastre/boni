@@ -484,6 +484,29 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
     expect([a, b].map((id) => now(id)?.entity.values[f("titulo")])).toEqual(["Una", "Otra"]);
   });
 
+  it("DT-49 · a value and a text of a window that closed, with that note open in the other: its column deleted since, the value stays in sight", async () => {
+    const id = await titled("Una");
+    const d = w.device("portatil");
+    const app = await away(d);
+    await app.openRow(w.T, id);
+    const own = await d.openOwn(w.T);
+    await own.loadRows(w.T);
+    await until(() => expect(own.useStore.getState().rows[w.T]?.rows).toHaveLength(1));
+    await own.editRowValue(w.T, id, f("lugar"), "Horno");
+    await own.openRow(w.T, id);
+    await type(own, "Texto.");
+    await w.call("DELETE", `data/types/${w.T}/fields/${f("lugar")}`);
+    // The main window knows of it, and nothing of the other's has gone when that one closes.
+    d.net = (m) => (m === "GET" ? "up" : "down");
+    await app.loadDataTypes();
+    expect(waitingIn(d.state.waits)).toEqual([]);
+    d.net = "up";
+    d.own?.close();
+    await heard(d);
+    await until(() => expect(JSON.stringify(d.state.held)).toContain("Horno"));
+    expect(lines(id)).toEqual(["Texto."]);
+  });
+
   it("DT-49 · «Descartar» lets go of what was written with the device's clock ahead", async () => {
     const id = await titled("Una");
     const d = w.device("movil");

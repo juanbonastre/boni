@@ -9434,7 +9434,7 @@ async function sendBody(pending: { id: string; blocks: readonly Block[] }): Prom
   if (longJoined.delete(pending.id))
     unsent = unsent.flatMap((w) => {
       if (w.kind !== "row" || w.id !== pending.id) return [w];
-      const rest = rowWrite(w.id, w.values, undefined, w.at, w.was);
+      const rest = { ...rowWrite(w.id, w.values, undefined, w.at, w.was), ...lateOf(w) };
       return Object.keys(w.values).length ? [rest] : [];
     });
   const p = { id: pending.id, body };
@@ -9514,9 +9514,10 @@ function takeLeft(text: string | null) {
     if (waitsItsTurn(w) || leftTexts.some((x) => x.w.path === w.path)) continue;
     let but: "body" | undefined;
     if (w.kind === "row" && w.body !== undefined && w.bodyMade && !w.gone && openNote(w.id)) {
-      leftTexts.push({ file, w: rowWrite(w.id, {}, w.body, w.at, undefined, w.bodyMade) });
+      const text = rowWrite(w.id, {}, w.body, w.at, undefined, w.bodyMade);
+      leftTexts.push({ file, w: { ...text, ...lateOf(w) } });
       if (!Object.keys(w.values).length) continue;
-      w = rowWrite(w.id, w.values, undefined, w.at, w.was);
+      w = { ...rowWrite(w.id, w.values, undefined, w.at, w.was), ...lateOf(w) };
       but = "body";
     }
     takeUnsent([w]);
@@ -9612,8 +9613,9 @@ function takeUnsent(list: readonly UnsentWrite[]) {
     if (w.kind === "row" && w.body !== undefined && w.bodyMade && !w.gone) {
       const { path, id, at, body, bodyMade } = w;
       if (openNote(id) || unsent.some((x) => x.path === path)) {
-        leftNotes.push(rowWrite(id, {}, body, at, undefined, bodyMade));
-        w = rowWrite(id, w.values, undefined, at, w.was);
+        const late = lateOf(w);
+        leftNotes.push({ ...rowWrite(id, {}, body, at, undefined, bodyMade), ...late });
+        w = { ...rowWrite(id, w.values, undefined, at, w.was), ...late };
         if (!Object.keys(w.values).length) continue;
       }
     }
@@ -9969,14 +9971,19 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     if (made) return made;
     // The server has it since: its text is made on the one that went (`madeChanged`).
     if (w.body !== undefined)
-      w = rowWrite(w.id, w.values, w.body, w.at, w.was, noteMade.get(w.id) ?? w.bodyMade);
+      w = {
+        ...rowWrite(w.id, w.values, w.body, w.at, w.was, noteMade.get(w.id) ?? w.bodyMade),
+        ...lateOf(w),
+      };
   }
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
   const kept = unsent.find((x) => x.path === w.path) ?? w;
   // Its text waits to be made to fit: only its values go.
   const held = kept.kind === "row" && kept.body !== undefined && longJoined.has(kept.id);
-  const all = held ? rowWrite(kept.id, kept.values, undefined, kept.at, kept.was) : kept;
+  const all = held
+    ? { ...rowWrite(kept.id, kept.values, undefined, kept.at, kept.was), ...lateOf(kept) }
+    : kept;
   if (held && !Object.keys(kept.values).length) return null;
   // It names a row that is not on the server yet: after it.
   const waitsForRow = all.kind === "row" && madeHere.namesOne(all.values);
