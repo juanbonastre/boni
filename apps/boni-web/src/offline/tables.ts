@@ -54,7 +54,13 @@ function opened(): Promise<IDBDatabase> {
         if (name === "rows" || name === "titles") s.createIndex("type", ["of", "type"]);
       }
     };
-    r.onsuccess = () => ok(r.result);
+    r.onsuccess = () => {
+      const db = r.result;
+      if (TABLES.every((t) => db.objectStoreNames.contains(t))) return ok(db);
+      // Begun and never finished: it opens, and has nowhere to put anything.
+      db.close();
+      no(new Error("the copy has no tables"));
+    };
     r.onerror = () => no(r.error);
   });
 }
@@ -93,7 +99,13 @@ export function deviceTables(of: () => string): Tables {
     fn: (tx: Tx) => Promise<T>,
   ): Promise<T> => {
     const mine = of();
-    const tx = (await open()).transaction([...tables], mode);
+    const begin = async () => (await open()).transaction([...tables], mode);
+    const tx = await begin().catch((e) => {
+      // Closed under it (its files were taken away) before this page was told: opened again.
+      if ((e as Error)?.name !== "InvalidStateError") throw e;
+      db = null;
+      return begin();
+    });
     const ended = new Promise<void>((ok, no) => {
       tx.oncomplete = () => ok();
       tx.onerror = tx.onabort = () => no(tx.error ?? new Error("the copy was not written"));

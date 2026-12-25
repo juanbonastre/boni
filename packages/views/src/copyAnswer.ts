@@ -42,6 +42,8 @@ export interface CopyAnswer<T = unknown> {
   reset?: true;
   /** Each collection the device may read, with its mark: what is not here leaves the copy, and with another mark is asked whole. */
   scope: Record<string, string>;
+  /** The collections it may read that were deleted: of their rows, in the trash, only how they are called stays. */
+  deleted?: string[];
   /** The print of `names`, which come only when it is not the one the device said. */
   look: string;
   names?: CopyNames<T>;

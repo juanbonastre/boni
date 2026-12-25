@@ -94,7 +94,9 @@ const copyOf = (w: Page): Promise<Record<string, number>> =>
         r.onsuccess = () => {
           const db = r.result;
           const names = [...db.objectStoreNames];
-          const out: Record<string, number> = {};
+          // Its files taken away: this one is another, just made, with no tables; the app makes it again when it needs it.
+          const none = { rows: 0, sent: 0, state: 0, texts: 0, titles: 0 };
+          const out: Record<string, number> = { ...none };
           if (!names.length) {
             db.close();
             return ok(out);
@@ -114,6 +116,36 @@ const copyOf = (w: Page): Promise<Record<string, number>> =>
       }),
   );
 const EMPTY = { rows: 0, sent: 0, state: 0, texts: 0, titles: 0 };
+/** Which of `words` can still be read in some file of this computer: also in what a database left behind when emptied. */
+const legible = (words: string[]): string[] => {
+  const left: string[] = [];
+  for (const word of words) {
+    const wide = [...Buffer.from(word, "utf16le")].map(
+      (b) => `\\x${b.toString(16).padStart(2, "0")}`,
+    );
+    for (const how of [
+      ["-rlaF", word],
+      ["-rlaP", wide.join("")],
+    ])
+      try {
+        const where = ["electron", "data", "config", "tmp"].map((d) => join(dir, d));
+        const env = { ...process.env, LC_ALL: "C" };
+        const files = execFileSync("grep", ["-s", ...how, ...where], { encoding: "utf8", env });
+        left.push(
+          ...files
+            .trim()
+            .split("\n")
+            .map((f) => `${word} · ${f.slice(dir.length)}`),
+        );
+      } catch {
+        // None has it.
+      }
+  }
+  return left;
+};
+const TEXTS = ["Batir", "huevos", "Tortilla de ejemplo", "Llevar la gu", "Texto de Plan"];
+/** Of those, what only the copy has while the account is in: the page seen last is kept apart, with its text. */
+const BODIES = ["Batir", "Llevar la gu"];
 /** The collections here whole, by their keys in the copy. */
 const wholeIn = (w: Page): Promise<number> =>
   w.evaluate(
@@ -122,7 +154,10 @@ const wholeIn = (w: Page): Promise<number> =>
         const r = indexedDB.open("boni-copy");
         r.onsuccess = () => {
           const db = r.result;
-          if (!db.objectStoreNames.contains("state")) return ok(-1);
+          if (!db.objectStoreNames.contains("state")) {
+            db.close();
+            return ok(-1);
+          }
           const all = db.transaction("state").objectStore("state").getAll();
           all.onsuccess = () => {
             db.close();
@@ -624,6 +659,7 @@ test("DT-42 · DT-44 · a device that is no longer personal keeps nothing, and s
   trust("shared");
   await w.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => copyOf(w), { timeout: 15_000 }).toEqual(EMPTY);
+  await expect.poll(() => legible(BODIES)).toEqual([]);
   const dialog = await openData(w);
   await expect(dialog.getByText("Solo en un dispositivo personal")).toBeVisible();
   await w.screenshot({ path: join(SHOTS, "offline-shared.png") });
@@ -644,6 +680,7 @@ test("DT-44 · the session ended from another device empties the copy too", asyn
   });
   await w.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => copyOf(w), { timeout: 15_000 }).toEqual(EMPTY);
+  await expect.poll(() => legible(TEXTS)).toEqual([]);
   await w.keyboard.press("Control+,");
   await signIn(w);
   await expect.poll(() => wholeIn(w), { timeout: 30_000 }).toBeGreaterThan(2);
@@ -674,13 +711,22 @@ test("DT-44 · ended from another device with Boni only in the tray, the copy le
 test("DT-44 · signing out leaves nothing of the account on this computer, in any window; signing in brings it again", async () => {
   const w = await main();
   await expect.poll(() => wholeIn(w)).toBeGreaterThan(2);
-  const dialog = w.getByRole("dialog", { name: "Ajustes" });
-  await w.keyboard.press("Control+,");
+  expect(legible(BODIES)).not.toEqual([]);
+  // Switched off, its texts leave the disk too; on again, it is brought again.
+  const dialog = await openData(w);
+  const on = dialog.getByRole("checkbox", { name: "Disponible sin conexión" });
+  await on.click();
+  await expect.poll(() => copyOf(w)).toEqual(EMPTY);
+  await expect.poll(() => legible(BODIES)).toEqual([]);
+  await on.click();
+  await expect.poll(() => wholeIn(w), { timeout: 30_000 }).toBeGreaterThan(2);
+  await dialog.getByRole("tab", { name: "Cuenta" }).click();
   await dialog.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect.poll(() => copyOf(w)).toEqual(EMPTY);
   // Nor does a pass that was on its way put anything back.
   await w.waitForTimeout(3_000);
   expect(await copyOf(w)).toEqual(EMPTY);
+  expect(legible(TEXTS)).toEqual([]);
   const file = join(dir, "data", "boni", "store", "offline.json");
   if (existsSync(file)) expect(readFileSync(file, "utf8")).not.toMatch(/Recetas|receta|ejemplo/i);
   await signIn(w);

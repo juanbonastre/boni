@@ -281,7 +281,7 @@ import {
   type SettingsPatch,
 } from "./host.ts";
 import { type T, translator } from "./i18n.ts";
-import { OFFLINE_FILE, OfflineCopy } from "./offline/device.ts";
+import { MADE_FILE, OFFLINE_FILE, OfflineCopy } from "./offline/device.ts";
 import type { Wrote } from "./offline/reader.ts";
 import { pageValues } from "./offline/sent.ts";
 
@@ -895,6 +895,7 @@ export const offlineCopy = new OfflineCopy({
   user: () => useStore.getState().settings.user,
   read: (name) => hostRef.store.read(name),
   write: (name, text) => hostRef.store.write(name, text),
+  wipe: async () => hostRef.dropDatabases?.(),
   waiting: () => unsent.filter((w) => !w.gone).flatMap(wroteOf),
   seen: () => !hostRef.phone || document.visibilityState !== "hidden",
   upToDate: () => copyReadAgain(),
@@ -1964,7 +1965,8 @@ async function nobodyIn(user: string) {
 /** The device's copies of an account, off it: all but what was typed and waits (`charted`: its charts). */
 async function forgetDevice(charted: readonly string[]) {
   const names = (await store.names?.()) ?? [];
-  const waits = [UNSENT_FILE, HELD_FILE, ASIDE_FILE, "queue.json", OFFLINE_FILE];
+  // Of `made-offline.json`, what the server took goes with the copy (`clear`); what it did not waits, as the rest here.
+  const waits = [UNSENT_FILE, HELD_FILE, ASIDE_FILE, "queue.json", OFFLINE_FILE, MADE_FILE];
   await Promise.all(
     names.filter((n) => !waits.includes(n)).map((n) => store.remove(n).catch(() => undefined)),
   );

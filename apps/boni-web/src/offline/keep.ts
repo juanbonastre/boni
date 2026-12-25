@@ -36,6 +36,8 @@ export interface CopyState extends Kept {
   look: string;
   /** What the device may read, by collection, with the mark each had. */
   scope: Record<string, string>;
+  /** Those that were deleted: what their rows are called stays, and nothing else. */
+  deleted?: string[];
   types: Record<string, TypeKept>;
   /** How much each collection takes, also those not kept, as the server said it. */
   sizes: Record<string, Size>;
@@ -196,14 +198,18 @@ export async function keepAnswer(
       s.sizes = {};
     }
     // Everything the device may have is said each time: what is not there leaves, also how its records were called. One
-    // whose mark is another is brought again from the first, and what points to it goes on saying how they are called.
+    // whose mark is another is brought again from the first, and what points to it goes on saying how they are called;
+    // so does what points to one that was deleted, its rows in the trash: not deleted for good.
     const named = await namedIn(tx);
-    for (const type of new Set([...Object.keys(s.scope), ...Object.keys(s.types)]))
-      if (a.scope[type] !== s.scope[type]) {
+    const deleted = s.deleted ?? [];
+    const calls = (type: string) => a.scope[type] !== undefined || !!a.deleted?.includes(type);
+    for (const type of new Set([...Object.keys(s.scope), ...Object.keys(s.types), ...deleted]))
+      if (a.scope[type] !== s.scope[type] || !calls(type)) {
         changed = true;
-        await dropType(tx, s, type, a.scope[type] === undefined ? undefined : named);
+        await dropType(tx, s, type, calls(type) ? named : undefined);
       }
     s.scope = a.scope;
+    s.deleted = a.deleted ?? [];
     s.since = a.version;
     s.mark = a.mark;
     s.look = a.look;

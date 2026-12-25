@@ -208,11 +208,12 @@ export class Look {
     left = [...ids].filter((id) => !this.byId.has(id) && !now.get(id));
     const titles = new Map<string, Pick<Entity, "type" | "values"> & { deleted?: number }>();
     for (const t of await titlesById(this.tables, left)) {
-      const field = t && this.schema.types[t.type]?.titleField;
-      if (t && field)
+      // Of a collection that was deleted: as one of another that has a title, which is all there is of it.
+      const def = t && (this.schema.types[t.type] ?? Object.values(this.schema.types)[0]);
+      if (t && def)
         titles.set(t.id, {
-          type: t.type,
-          values: { [field]: t.title },
+          type: def.id,
+          values: { [def.titleField]: t.title },
           ...(t.trashed ? { deleted: 1 } : {}),
         });
     }

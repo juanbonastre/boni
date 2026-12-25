@@ -13,6 +13,7 @@ import { BODY, type CopyRecord, openUserStore, type UserStore } from "@boni/stor
 import type { CopyAnswer as Answer } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
+import { recordCopy } from "./audit.ts";
 import { addUser } from "./auth.ts";
 import { type CopyAsked, copyRead, type NamedType } from "./copy.ts";
 import { type Db, openDb } from "./db.ts";
@@ -75,6 +76,8 @@ const add = (s: UserStore, type: string, title: string, more: Record<string, Val
     },
     me,
   ).entity.id;
+
+const FIRST: CopyAsked = { since: null, mark: "", look: "", types: [], whole: null, after: null };
 
 /** A device: what it keeps, brought up to date by the answers alone, as the app does. */
 class Device {
@@ -337,6 +340,72 @@ describe("a device's copy", () => {
     s.applySchema({ op: "archive_type", type: "t_tarea", archived: true }, me);
     await d.sync();
     expect([d.scope.t_tarea, d.rows.size]).toEqual([undefined, 0]);
+    s.close();
+  });
+
+  it("DT-43 · DT-44 · a deleted collection is said apart, with how its rows are called, and only to whom may read it", async () => {
+    const s = filled();
+    const project = add(s, "t_proyecto", "Casa");
+    const d = new Device((q) => copyRead(s, q, who), ["t_tarea"]);
+    await d.sync();
+    expect(copyRead(s, asked(d), who).deleted).toBeUndefined();
+    s.remove(project, me);
+    s.applySchema({ op: "archive_type", type: "t_proyecto", archived: true }, me);
+    const q = asked(d);
+    const a = copyRead(s, q, who);
+    expect([a.deleted, a.scope.t_proyecto, a.rows]).toEqual([["t_proyecto"], undefined, []]);
+    expect(a.titles[project]).toMatchObject({ title: "Casa", trashed: true });
+    vi.spyOn(s.access, "granted").mockReturnValue("know");
+    const less = copyRead(s, q, who);
+    expect([less.deleted, less.titles]).toEqual([undefined, {}]);
+    s.close();
+  });
+
+  it("DT-44 · a series of what Boni records by itself is never in a copy", async () => {
+    const s = filled();
+    s.observations.open("location", {
+      name: "Sitios",
+      kind: "location",
+      columns: [{ id: "lat", name: "Latitud", type: "number" }],
+      roles: {},
+      source: "user:movil",
+      integrity: "own",
+      sensitivity: "sensitive",
+      thirdParty: false,
+      keepMonths: null,
+      places: [{ id: "p1", name: "Sitio reservado", lat: 40, lon: -3 }],
+    });
+    s.observations.append("location", [{ at: 1_000, n: 0, values: { lat: 41.234567 } }]);
+    const d = new Device((q) => copyRead(s, q, who), ["t_tarea", "page"]);
+    const all: CopyAnswer[] = [];
+    const ask = d.ask;
+    d.ask = async (q) => {
+      const a = await ask(q);
+      all.push(a);
+      return a;
+    };
+    await d.sync();
+    all.push(copyRead(s, { ...asked(d), whole: "location" }, who));
+    expect(JSON.stringify(all)).not.toMatch(/location|Sitio|41\.23/);
+    s.close();
+  });
+
+  it("DT-44 · a whole collection asked from halfway is in the audit too, once", () => {
+    const s = filled();
+    for (let i = 0; i < 5; i++) add(s, "t_tarea", `Una ${i}`);
+    const line = (whole: string | null, after: string | null, now: number) =>
+      recordCopy(s, "portatil", { ...FIRST, whole, after }, 5, now);
+    const lines = () => s.audit.actions({ limit: 50 }).filter((a) => a.tool === "data.copy").length;
+    line("t_tarea", "a", 1_000);
+    expect(lines()).toBe(1);
+    line("t_tarea", "b", 2_000);
+    expect(lines()).toBe(1);
+    // From the first each time it is; its next parts say no more, and another collection says its own.
+    line("t_tarea", null, 3_000);
+    line("t_tarea", "a", 4_000);
+    expect(lines()).toBe(2);
+    line("t_correo", "a", 5_000);
+    expect(lines()).toBe(3);
     s.close();
   });
 });

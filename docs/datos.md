@@ -1066,7 +1066,8 @@ contesta  version, mark: hasta dónde llega esta respuesta · reset: ese número
 - **Con Boni solo en la bandeja del sistema**, si la sesión se cerró desde otro sitio la copia se borra entonces, sin
   esperar a que alguien abra la ventana.
 - **En Auditoría**, bajar la copia es una línea propia («Copia para usar sin conexión») y no una lectura de cada
-  registro: no los ha mirado. Lo que se lee sin red no se anota.
+  registro: no los ha mirado. Lo que se lee sin red no se anota. Una colección pedida desde la mitad sin haberla
+  empezado se anota también: desde dónde sigue lo dice el dispositivo.
 
 **DT-35 por estado y no por aviso.** Decirle a un dispositivo «olvida esto» falla si no lo oye. Aquí cada respuesta dice
 **todo** lo que ese dispositivo puede tener:
@@ -1076,6 +1077,14 @@ contesta  version, mark: hasta dónde llega esta respuesta · reset: ese número
   está en `scope` se borra de la copia; si la marca cambió, esa colección se tira y se pide entera. El nivel es el del actor del dispositivo (`user:<dispositivo>`) y sale de
   `access.granted`, aunque hoy a una persona no se le pueda bajar. Nunca de `access.as`, `access.level` ni `aiAccess`:
   esos dicen lo que ven los modelos, y una colección cerrada a la IA faltaría en la copia de su dueño.
+  - **Vaciar no es borrar.** Un IndexedDB vaciado, o borrado con `deleteDatabase`, deja los textos legibles en sus
+    ficheros (LevelDB los quita cuando le toca). Al cerrar la sesión, apagarla, terminar la sesión desde otro sitio o
+    dejar el equipo de ser personal, la app vacía la copia y después quita los ficheros: `clearStorageData` en el
+    escritorio, `WebStorage.deleteOrigin` en Android, donde también lo hace la app cerrada si se entera ella. Una
+    colección que solo se desmarca sale de la copia al momento, pero sus textos pueden quedar un tiempo en esos ficheros,
+    en un equipo donde la cuenta sigue abierta.
+  - `deleted` nombra las colecciones borradas que el dispositivo podría leer: de ellas solo queda cómo se llama cada fila,
+    para que lo que la señala no diga «borrada para siempre» cuando está en la papelera.
 
 Es lo que hace Linear al salir alguien de un equipo: quita sus registros de la copia ([estudio de su
 motor](https://github.com/wzhudev/reverse-linear-sync-engine)).

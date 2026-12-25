@@ -82,6 +82,7 @@ class AndroidBridge(
         "storeRead" -> shell.storeRead(a.getString(0))
         "storeWrite" -> shell.storeWrite(a.getString(0), a.getString(1)).let { null }
         "storeRemove" -> shell.storeRemove(a.getString(0)).let { null }
+        "dropDatabases" -> shell.dropDatabases().let { null }
         "getSettings" -> shell.clientSettings()
         "setSettings" -> shell.setSettings(JSONObject(a.getString(0)))
         // After a login the phone gets its address for Boni's notices; after a logout it lets it go (task 62).

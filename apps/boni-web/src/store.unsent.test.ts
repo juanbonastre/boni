@@ -100,6 +100,7 @@ async function open(o: {
       read: async (n: string) => read(n),
       write: async (n: string, t: string) => void files.set(n, t),
       remove: async (n: string) => void files.delete(n),
+      names: async () => [...files.keys()],
     },
     keepUnsent: (text: string) => {
       if (!device.room) return false;
@@ -132,6 +133,7 @@ async function open(o: {
     /** What the device does: whether it has room, and what it tells the page. */
     device: device,
     kept: () => JSON.parse(read("unsent.json") ?? "[]") as KeptWrite[],
+    files,
     cells: () => JSON.parse(files.get("held-cells.json") ?? "[]") as { typed: unknown }[],
   };
 }
@@ -293,6 +295,16 @@ describe("what one account typed on a device another one uses (task 211)", () =>
     await vi.waitFor(() => expect(app.kept()).toEqual([]));
     expect(app.asked.slice(second).map((a) => a.path)).toEqual([ROW]);
     await vi.waitFor(() => expect(state().held).toEqual([held]));
+  });
+
+  it("DT-44 · DT-50 · signing out takes the account's files, and leaves what was made here and the server has not", async () => {
+    const mine = { kind: "row", by: "ejemplo.uno", id: "x" };
+    const app = await open({
+      files: { "made-offline.json": [mine], "charts.json": [{ name: "Apuntes" }] },
+    });
+    await boni.logout();
+    await vi.waitFor(() => expect(app.files.has("charts.json")).toBe(false));
+    expect(app.files.get("made-offline.json")).toBe(JSON.stringify([mine]));
   });
 
   it("a start as another account leaves them on the device, unseen", async () => {

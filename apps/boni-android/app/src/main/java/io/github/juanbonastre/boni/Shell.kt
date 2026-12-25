@@ -2,7 +2,10 @@ package io.github.juanbonastre.boni
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.webkit.WebStorage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -20,7 +23,12 @@ class Shell private constructor(context: Context) {
     private val tokens = TokenVault(app)
     private val storeDir = File(app.filesDir, "store").apply { mkdirs() }
 
+    /** Learnt with the app closed, no page is there to take its copy off the phone (docs/datos.md DT-44): it goes from here. */
     @Volatile var sessionEnded = false
+        set(over) {
+            field = over
+            if (over && !foreground) dropDatabases()
+        }
     @Volatile var liveUnsupported = false
 
     /** Events for the page (`window.__boniEvent`), set while the activity is there. */
@@ -50,6 +58,14 @@ class Shell private constructor(context: Context) {
         },
         onState = { emitSettings() },
     )
+
+    /** The files of the page's databases: emptied, they still have what was in them (docs/datos.md DT-44). */
+    fun dropDatabases() {
+        Handler(Looper.getMainLooper()).post {
+            // A phone whose WebView is being updated has none to ask: the page erases its copy when it opens.
+            runCatching { WebStorage.getInstance().deleteOrigin(ORIGIN) }
+        }
+    }
 
     private fun str(key: String, default: String = "") = prefs.getString(key, default) ?: default
 
@@ -398,6 +414,8 @@ class Shell private constructor(context: Context) {
     }
 
     companion object {
+        /** Where the page is served from (MainActivity): its databases are of it. */
+        private const val ORIGIN = "https://appassets.androidplatform.net"
         const val QUEUE_FILE = "queue.json"
         /** What was typed and has no answer yet (the page's `core/unsent.ts`), kept at once by `keepUnsent`. */
         const val UNSENT_FILE = "unsent.json"

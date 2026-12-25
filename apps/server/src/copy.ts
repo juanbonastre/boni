@@ -104,6 +104,11 @@ const titleIn = (
 export function copyRead(store: UserStore, q: CopyAsked, o: CopyFor): CopyAnswer<NamedType> {
   const types = copied(store, o.device);
   const readable = new Set(types.map((t) => t.id));
+  // Deleted, its rows in the trash: what points to one still says how it is called.
+  const deleted = Object.values(store.schema().types)
+    .filter((t) => t.archived && !t.system)
+    .map((t) => t.id)
+    .filter((t) => reaches(store.access.granted([`user:${o.device}`], t), "read"));
   const recast = recastOf(store);
   const scope = Object.fromEntries(
     types.map((t) => [t.id, markOf(store, t, o.device, recast[t.id] ?? 0)]),
@@ -114,6 +119,7 @@ export function copyRead(store: UserStore, q: CopyAsked, o: CopyFor): CopyAnswer
   const at = (version: number) => ({ version, mark: store.changeMark(version) ?? "" });
   const said = {
     scope,
+    ...(deleted.length ? { deleted } : {}),
     look,
     ...(look === q.look ? {} : { names }),
     // What this server does with what was written without network (§11.6): nothing yet.
@@ -177,7 +183,8 @@ export function copyRead(store: UserStore, q: CopyAsked, o: CopyFor): CopyAnswer
     // how it is called where the device may read it.
     if (store.schema().types[type]?.system && !readable.has(type)) continue;
     gone.push(t.id);
-    if (readable.has(type)) titles[t.id] = titleIn(store, t.record, !!t.trashed);
+    if (readable.has(type) || deleted.includes(type))
+      titles[t.id] = titleIn(store, t.record, !!t.trashed);
   }
   name(rows);
   return { ...at(upto), ...said, rows, titles, gone, next: upto < now ? "more" : null };

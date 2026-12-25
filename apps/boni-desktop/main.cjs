@@ -1155,6 +1155,9 @@ ipcMain.on("unsent:took", (e, done) => {
 ipcMain.handle("store:remove", (_e, name) => {
   fs.rmSync(storeFile(name), { force: true });
 });
+ipcMain.handle("store:drop-databases", () =>
+  session.defaultSession.clearStorageData({ storages: ["indexdb"] }),
+);
 
 // ---------- «Actualizar» of the desktop apps (A-52) ----------
 const updates = createUpdates({

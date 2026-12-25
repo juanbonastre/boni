@@ -4,7 +4,7 @@
  * the way, what is read and found on the device is what the server says, or it is said that it is not here.
  */
 import { textMark } from "@boni/views";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OfflineCopy } from "./device.ts";
 import {
   begun,
@@ -159,6 +159,7 @@ async function same(d: Device, s: Store, words: string[]) {
     notes: byId(tree.notes),
   });
   for (const type of ["t_proyecto", "t_obra", "t_tarea", "t_correo"]) {
+    if (s.schema().types[type].archived) continue;
     const { ghosts: _, ...there } = plain(data.listRows(s, type));
     const got = await d.read("GET", `api/data/types/${type}/rows`);
     expect({ rows: got.rows, titles: got.titles, total: got.total }).toEqual({
@@ -220,13 +221,24 @@ describe("the copy of a device", () => {
       const next = random(seed * 6151);
       const pick = <T>(of: readonly T[]) => of[Math.floor(next() * of.length)] as T;
       const d = device(() => s);
-      const types = ["t_tarea", "t_tarea", "t_proyecto", "t_obra", "t_correo"];
+      const every = ["t_tarea", "t_tarea", "t_proyecto", "t_obra", "t_correo"];
+      let types = every;
       const all = () => [...new Set(types)].flatMap((t) => s.list(t, { includeDeleted: true }));
       const live = () => all().filter((e: Store) => e.entity.deleted === undefined);
       const said = () => `${pick(WORDS)} ${pick(WORDS)} ${Math.floor(next() * 4)}`;
       const projects = () =>
         live().filter((e: Store) => ["t_proyecto", "t_obra"].includes(e.entity.type));
       for (let turn = 0; turn < 10; turn++) {
+        // One is deleted, its rows in the trash and still pointed to, or comes back.
+        if (next() < 0.3) {
+          const type = pick(["t_obra", "t_correo"]);
+          if (s.schema().types[type].archived) data.restoreCollection(s, type, "portatil");
+          else {
+            for (const e of s.list(type)) data.removeRow(s, e.entity.id, "portatil");
+            data.deleteCollection(s, type, "portatil");
+          }
+          types = every.filter((t) => !s.schema().types[t].archived);
+        }
         for (let i = 0; i < 12; i++) {
           const some = live().length ? pick<Store>(live()).entity : null;
           const n = next();
@@ -245,7 +257,8 @@ describe("the copy of a device", () => {
           else if (n < 0.78) {
             s.remove(some.id, me);
             s.purge([some.id], me);
-          } else if (n < 0.86) s.retype(some.id, pick(["t_proyecto", "t_obra"]), me);
+          } else if (n < 0.86)
+            s.retype(some.id, pick(types.filter((t) => /proyecto|obra/.test(t))), me);
           else if (n < 0.92) {
             const gone = all().filter((e: Store) => e.entity.deleted !== undefined);
             if (gone.length) s.restore(pick<Store>(gone).entity.id, me);
@@ -255,19 +268,20 @@ describe("the copy of a device", () => {
           }
         }
         if (next() < 0.25) data.setNotesInTree(s, pick(types), next() < 0.5);
-        if (next() < 0.2)
+        const mail = types.includes("t_correo");
+        if (mail && next() < 0.2)
           s.applySchema(
             { op: "rename_type", type: "t_correo", key: "correo", name: said(), label: L },
             me,
           );
-        if (next() < 0.2) {
+        if (mail && next() < 0.2) {
           const f = s.schema().types.t_correo.fields.find((x: { id: string }) => x.id === "f_de");
           const to = f.type === "text" ? "longtext" : "text";
           s.applySchema({ op: "change_field_type", type: "t_correo", field: "f_de", to }, me);
         }
         // Columns come and go, also in a mother: her daughters have them too.
         if (next() < 0.3) {
-          const type = pick(["t_correo", "t_proyecto", "t_tarea"]);
+          const type = pick(["t_correo", "t_proyecto", "t_tarea"].filter((t) => types.includes(t)));
           const made = field(`f_c${seed}_${turn}`, said(), "text");
           s.applySchema({ op: "add_field", type, field: made }, me);
           const some = live().find((e: Store) => e.entity.type === type);
@@ -375,6 +389,34 @@ describe("the copy of a device", () => {
     await d.sync.run();
     expect((await d.read("GET", "api/data/types/t_proyecto/rows")).total).toBe(1);
     expect(await titlesById(d.tables, [project])).toEqual([undefined]);
+    s.close();
+  });
+
+  it("DT-44 · DT-46 · what points to a row of a deleted collection still says how it is called; one it may no longer read, not", async () => {
+    copy.COPY_PART.records = 500;
+    const s = filled();
+    const project = add(s, "t_proyecto", "Casa");
+    const mail = add(s, "t_correo", "Aviso");
+    add(s, "t_tarea", "Pintar", { f_proyecto: project });
+    const d = device(() => s);
+    await d.sync.run();
+    s.remove(project, me);
+    s.applySchema({ op: "archive_type", type: "t_obra", archived: true }, me);
+    s.applySchema({ op: "archive_type", type: "t_proyecto", archived: true }, me);
+    expect(await d.sync.run()).toBe("done");
+    const read = () => d.read("GET", "api/data/types/t_tarea/rows");
+    const { titles, purged } = plain(data.listRows(s, "t_tarea"));
+    expect(titles[project]).toContain("Casa");
+    expect([(await read()).titles, (await read()).purged ?? []]).toEqual([titles, purged ?? []]);
+    await expect(d.read("GET", "api/data/types/t_proyecto/rows")).rejects.toThrow();
+    // Its level taken away, not even its name stays, deleted or not (D6: what the store would say is said here).
+    vi.spyOn(s.access, "granted").mockImplementation(((_: unknown, type: string) =>
+      type === "t_proyecto" || type === "t_correo" ? "know" : "admin") as never);
+    await d.sync.run();
+    expect(await titlesById(d.tables, [project, mail])).toEqual([undefined, undefined]);
+    expect(JSON.stringify(await d.tables.read(TABLES, (tx) => tx.all("titles")))).not.toMatch(
+      /Casa|Aviso/,
+    );
     s.close();
   });
 
@@ -628,14 +670,23 @@ describe("the copy of a device", () => {
   });
 
   /** A window of the app over the server's `copyRead`, with the files and the copy the other windows share. */
-  function appWindow(s: Store, files: Map<string, string>, tables: Tables, line = () => true) {
+  function appWindow(
+    s: Store,
+    files: Map<string, string>,
+    tables: Tables,
+    line = () => true,
+    status = () => 200,
+  ) {
     const asked: string[] = [];
+    /** How much there was in the copy each time its files were taken off the device. */
+    const wiped: number[] = [];
     const kept = new OfflineCopy({
       tables,
       transport: {
         request: async (_m, path) => {
           asked.push(path);
           if (!line()) return { ok: false, offline: true, message: "" };
+          if (status() !== 200) return { ok: true, status: status(), body: "{}" };
           const q = copy.copyAsked(new URL(path, "http://boni.invalid").searchParams);
           return { ok: true, status: 200, body: JSON.stringify(copy.copyRead(s, q, who)) };
         },
@@ -644,6 +695,10 @@ describe("the copy of a device", () => {
       user: () => "ejemplo",
       read: async (n) => files.get(n) ?? null,
       write: async (n, text) => void files.set(n, text),
+      wipe: async () => {
+        const left = await Promise.all(TABLES.map((t) => tables.read([t], (tx) => tx.all(t))));
+        wiped.push(left.flat().length);
+      },
       waiting: () => [],
       seen: () => true,
       upToDate: () => undefined,
@@ -656,7 +711,7 @@ describe("the copy of a device", () => {
       await expect.poll(() => kept.get().ended).not.toBeNull();
       return kept.get().ended;
     };
-    return { kept, asked, pass };
+    return { kept, asked, wiped, pass };
   }
 
   it("DT-42 · DT-44 · what he takes out or switches off in one window stays so in the other, and leaves without network too", async () => {
@@ -698,6 +753,48 @@ describe("the copy of a device", () => {
     expect([await stateOf(tables), two.kept.get().on]).toEqual([null, false]);
     await one.kept.switchOn(true);
     expect(one.kept.isOut("t_tarea")).toBe(true);
+    s.close();
+  });
+
+  it("DT-44 · signed out, switched off or the session over, the files it was in go too, once it is empty; nothing else takes them", async () => {
+    copy.COPY_PART.records = 500;
+    const s = filled();
+    add(s, "t_tarea", "Una");
+    const a = appWindow(s, new Map(), memoryTables());
+    await a.kept.look();
+    expect(await a.pass()).toBe("done");
+    await a.kept.keepType("t_correo", false);
+    expect([await a.pass(), a.wiped]).toEqual(["done", []]);
+    await a.kept.switchOn(false);
+    expect(a.wiped).toEqual([0]);
+    for (const refused of [401, 403]) {
+      let status = 200;
+      const tables = memoryTables();
+      const b = appWindow(
+        s,
+        new Map(),
+        tables,
+        () => true,
+        () => status,
+      );
+      await b.kept.look();
+      expect(await b.pass()).toBe("done");
+      status = refused;
+      expect([await b.pass(), b.wiped]).toEqual(["out", [0]]);
+      // Also when emptying it fails.
+      vi.spyOn(tables, "write").mockRejectedValue(new Error("damaged"));
+      await b.kept.clear();
+      expect(b.wiped).toHaveLength(2);
+    }
+    s.close();
+  });
+
+  it("DT-44 · DT-50 · a file of what was sent that was cut halfway is not kept with what it says", async () => {
+    const s = filled();
+    const files = new Map([["made-offline.json", '[{"kind":"sent","by":"ejemplo","body":"tex']]);
+    const { kept } = appWindow(s, files, memoryTables(), () => false);
+    await kept.clear();
+    expect(files.get("made-offline.json")).toBe("[]");
     s.close();
   });
 

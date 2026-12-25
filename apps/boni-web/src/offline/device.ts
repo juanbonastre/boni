@@ -15,7 +15,7 @@ import { deviceTables, type Tables } from "./tables.ts";
 /** What he chose on this device: a file that stays when the account leaves, so what he took out does not come back. */
 export const OFFLINE_FILE = "offline.json";
 /** What the app sent with no page to note it (the desktop's unsent.cjs, Android's `UnsentLogic.withSent`). */
-const MADE_FILE = "made-offline.json";
+export const MADE_FILE = "made-offline.json";
 /** A change is asked for after this pause: there may be more (§11.4). */
 const SOON_MS = 2_000;
 /** And with nothing to say so, this often. */
@@ -44,6 +44,8 @@ export interface DeviceOver {
   user(): string;
   read(name: string): Promise<string | null>;
   write(name: string, text: string): Promise<void>;
+  /** What the page's database left on the disk goes too: emptied, its files still have the texts (DT-44). */
+  wipe?(): Promise<unknown>;
   /** What is typed here and waits to be sent. */
   waiting(): Wrote[];
   /** The page can be seen; hidden on a phone, nothing is brought. */
@@ -214,6 +216,9 @@ export class OfflineCopy {
     if (turn !== this.turn) return;
     const ended = await this.sync.run();
     if (turn !== this.turn) return;
+    // Emptied in the pass itself: the files it was in go too.
+    if (ended === "out") await this.o.wipe?.().catch(() => undefined);
+    if (turn !== this.turn) return;
     this.set({
       ended,
       part: null,
@@ -257,6 +262,9 @@ export class OfflineCopy {
         await cleared(this.tables);
         await this.made((sent) => sent.length > 0);
       })
+      .catch(() => undefined)
+      // Whatever failed before it: the last thing that leaves the texts nowhere.
+      .then(() => this.o.wipe?.())
       .catch(() => undefined);
     await this.writes;
   }
@@ -298,7 +306,13 @@ export class OfflineCopy {
   /** What the app noted as sent; `fn` says whether it leaves the file, whose other kinds stay. */
   private async made(fn: (sent: Record<string, unknown>[]) => boolean | Promise<boolean>) {
     const text = await this.o.read(MADE_FILE);
-    const list: unknown = text ? JSON.parse(text) : [];
+    let list: unknown = [];
+    try {
+      list = JSON.parse(text || "[]");
+    } catch {
+      // Cut halfway by whoever wrote it: nothing in it can be taken, and it may have texts of the account (DT-44).
+      await this.o.write(MADE_FILE, "[]");
+    }
     const all = Array.isArray(list) ? list : [];
     const sent = all.filter((x) => x?.kind === "sent");
     if (sent.length && (await fn(sent)))

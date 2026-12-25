@@ -4,7 +4,7 @@
   equipo hoy, 18:40»), and what is not there says «No está en este equipo».
 - **Ajustes → Tus datos → «Disponible sin conexión»** says when it was last updated and what it takes, and lets you take
   a collection out of that device. It is on by itself; a browser or a shared device keeps nothing, and signing out, there
-  or from another device, erases it.
+  or from another device, erases it, also from the files on the disk.
 - Making or deleting a row without a connection is the next part: for now it still says that nothing was done.
 
 Needs:
