@@ -56,6 +56,7 @@ export {
   type CheckedField,
   checkValue,
   convertValue,
+  LINK_OR_HTML,
   MAX_LONGTEXT,
   MAX_NAME,
   MAX_OPTIONS,

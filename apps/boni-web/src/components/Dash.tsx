@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
 import { actorKind } from "../core/audit.ts";
-import type { ChartData } from "../core/contract.ts";
 import { modelName } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
-import { Chart } from "./Chart.tsx";
 
 /**
  * The pieces of Boni's dashboards (decided 2026-10-24: «Modelos», «Actividad», «Colecciones»: numbers and charts
@@ -128,33 +126,6 @@ export function BarList({
   );
 }
 
-/** One of Boni's charts at the dashboard's height, with its legend in HTML above it. */
-export function DashChart({
-  data,
-  legend,
-}: {
-  data: ChartData;
-  legend?: { name: string; color: string }[];
-}) {
-  return (
-    <div className="dash-chart-box">
-      {legend && legend.length > 1 && (
-        <div className="dash-legend">
-          {legend.map((l) => (
-            <span key={l.name}>
-              <span className="dash-swatch" style={{ background: l.color }} />
-              {l.name}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="dash-chart">
-        <Chart data={data} style={{ labels: false, reference: "none" }} />
-      </div>
-    </div>
-  );
-}
-
 /** The categorical colours, in order (Boni's tokens). */
 export const COLORS = [
   "var(--c1)",
@@ -214,29 +185,6 @@ export function daysOf(from: number, to: number): { key: string; label: string }
     out.push({ key, label: String(Number(key.slice(8, 10))) });
   }
   return out.slice(-366);
-}
-
-/** A chart's data of one or more daily series (Boni's ChartData, drawn by Chart.tsx). */
-export function dailyChart(
-  id: string,
-  kind: "stacked_bar" | "line" | "bar",
-  days: { key: string; label: string }[],
-  series: { name: string; values: Record<string, number> }[],
-  unit = "",
-): ChartData {
-  return {
-    chart_id: id,
-    title: "",
-    kind,
-    unit,
-    computed_at: "",
-    series: series.map((s, i) => ({
-      name: s.name,
-      key: `s${i}`,
-      role: series.length > 1 ? "split" : "main",
-      points: days.map((d) => ({ key: d.key, label: d.label, value: s.values[d.key] ?? 0 })),
-    })),
-  };
 }
 
 /** Bytes in words (KB, MB, GB). */

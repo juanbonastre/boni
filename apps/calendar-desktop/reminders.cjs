@@ -17,6 +17,19 @@ const MAX = 500;
 /** One handed over this late for the first time still shows: the app was busy, or it is asked for at this minute. */
 const JUST = 60_000;
 
+/**
+ * A reminder's text as a notification's body. On Linux the notification server may read markup in it (bold, links), and
+ * it holds an event's place, which may come from a calendar of someone else: &, < and > go as entities and show as
+ * they are, as Boni's own notices do (apps/boni-desktop/notices.cjs, `noticeBody`; task 287).
+ */
+const bodyText = (text, platform = process.platform) =>
+  platform === "linux"
+    ? String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+    : String(text ?? "");
+
 /** A reminder as the file knows it: not its id, which names an event of the account. */
 const markOf = (id) => createHash("sha256").update(id).digest("hex").slice(0, 24);
 
@@ -113,4 +126,4 @@ function createReminders({
   return { schedule, run };
 }
 
-module.exports = { createReminders, LOOK_EVERY };
+module.exports = { bodyText, createReminders, LOOK_EVERY };

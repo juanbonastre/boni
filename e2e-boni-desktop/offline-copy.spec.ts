@@ -519,6 +519,8 @@ test("DT-46 · on a phone's size, and in English", async () => {
   await w.screenshot({ path: join(SHOTS, "offline-phone-settings.png") });
   await w.keyboard.press("Escape");
   await w.setViewportSize({ width: 1280, height: 860 });
+  // The keys are the desktop's: once it is drawn.
+  await signedIn(w);
   const language = async (name: string) => {
     await w.keyboard.press("Control+,");
     await w.getByRole("tab", { name: /Apariencia|Appearance/ }).click();

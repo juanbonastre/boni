@@ -206,7 +206,7 @@ test("with a server, an event opens its note where the device opens notes", asyn
   await expect(page.locator(".modal")).toContainText("En directo");
   await page.keyboard.press("Escape");
   await page.locator(".ev", { hasText: "Clase del servidor" }).click();
-  await page.locator(".popover").getByRole("button", { name: "Abrir nota en Obsidian" }).click();
+  await page.locator(".popover").getByRole("button", { name: "Abrir en Boni" }).click();
   // By its record's id (notes have no paths).
   const id = await idOf("agenda/docencia/2025-09-17 Clase del servidor.md");
   expect(id).toMatch(/^e_/);

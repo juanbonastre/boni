@@ -23,8 +23,8 @@ export interface NotesBridge {
    * out too (task 280). None: a desktop app from before 0.8.37, and where there is no small window.
    */
   signedOut?(server: string): Promise<NotesResult<null>>;
-  /** Where `openNote` opens a note; Obsidian when not said. */
-  noteApp?: "boni" | "obsidian";
+  /** Where `openNote` opens a note: Boni, in every shell that opens them. */
+  noteApp?: "boni";
   /** Whether a note can open in a peek (a double click; the desktop): not on a phone, where it opens in Boni. */
   peek?: boolean;
 }

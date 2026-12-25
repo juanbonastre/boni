@@ -1034,10 +1034,20 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
       { pointed: [{ kind: "step", flow: "f" }] },
       { visible: [{ kind: "row" }] },
       { focus: { kind: "otra", id: "x" } },
-      { panel: { kind: "otro" } },
+      { panel: { kind: "Otro panel" } },
+      { panel: { kind: "row", ref: 3 } },
       { panel: { kind: "row", ref: { kind: "row" } } },
     ])
       expect(screenRefs(bad)).toBeNull();
+    // Every panel the app can have open, and one of a newer app: said without it, never refused.
+    for (const kind of ["row", "opening", "chartRows"])
+      expect(screenRefs({ panel: { kind } })?.panel).toEqual({ kind });
+    expect(
+      screenRefs({ focus: { kind: "row", id: "x" }, panel: { kind: "otro" } }),
+    ).not.toHaveProperty("panel");
+    expect(screenRefs({ focus: { kind: "row", id: "x" }, panel: { kind: "otro" } })).toMatchObject({
+      focus: { kind: "row", id: "x" },
+    });
     const many = screenRefs({
       visible: Array.from({ length: 80 }, (_, i) => ({ kind: "row", id: `e${i}` })),
     });

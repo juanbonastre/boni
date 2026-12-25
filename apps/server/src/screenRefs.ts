@@ -14,7 +14,18 @@ export const MAX_VISIBLE = 30;
 /** The most controls in view given with a message; the app says how many more there were. */
 export const MAX_CONTROLS = 20;
 /** What may be open in the right panel (the app's `Panel`). */
-const PANELS = new Set(["screen", "edit", "shortcut", "block", "rows", "row"]);
+const PANELS = new Set([
+  "screen",
+  "edit",
+  "shortcut",
+  "block",
+  "opening",
+  "rows",
+  "chartRows",
+  "row",
+]);
+/** A kind the app may have and this server not know yet: said as nothing, never the message refused for it (task 287). */
+const KIND = /^[A-Za-z]{1,40}$/;
 /** A node of the map that is none of the account's records: a connector, a piece of Boni, someone, the devices. */
 const MAP_NODE = /^(conn|boni|actor|dev)(:[A-Za-z0-9_.-]{1,60}){0,2}$/;
 /** What may be open (the app's views). */
@@ -187,14 +198,14 @@ export function screenRefs(b: unknown): ScreenRefs | null {
   if (b.focus !== undefined && b.focus !== null && !focus) return null;
   const p = b.panel;
   const panelRef = isObj(p) && p.ref !== undefined ? pointedRef(p.ref) : null;
+  if (p !== undefined && p !== null) {
+    if (!isObj(p) || typeof p.kind !== "string" || !KIND.test(p.kind)) return null;
+    if (p.ref !== undefined && !panelRef) return null;
+  }
   const panel =
-    isObj(p) &&
-    typeof p.kind === "string" &&
-    PANELS.has(p.kind) &&
-    (p.ref === undefined || panelRef)
-      ? { kind: p.kind, ...(panelRef ? { ref: panelRef } : {}) }
+    isObj(p) && PANELS.has(p.kind as string)
+      ? { kind: p.kind as string, ...(panelRef ? { ref: panelRef } : {}) }
       : null;
-  if (p !== undefined && p !== null && !panel) return null;
   return {
     open,
     inbox,

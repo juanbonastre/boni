@@ -28,7 +28,7 @@ const {
   setAutostart,
   writeWhole,
 } = require("./desktop-prefs.cjs");
-const { createReminders } = require("./reminders.cjs");
+const { bodyText, createReminders } = require("./reminders.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
 const DEV_UI = path.join(__dirname, "..", "calendar-web", "dist", "index.html");
@@ -266,9 +266,14 @@ ipcMain.handle("net:fetch-text", async (_e, url) => {
 // notification, and a click brings the window up on that event (`reminders.cjs`).
 let noticePage = null;
 let reminders = null;
+/** The notifications on screen, kept until clicked or closed (Electron drops the events of one it collected). */
+const notifications = new Set();
 function showNotice(n) {
-  const note = new Notification({ title: n.title, body: n.body });
+  const note = new Notification({ title: n.title, body: bodyText(n.body) });
+  notifications.add(note);
+  note.on("close", () => notifications.delete(note));
   note.on("click", () => {
+    notifications.delete(note);
     showWindow();
     if (noticePage && !noticePage.isDestroyed()) noticePage.send("notify:open", n.eventId);
   });

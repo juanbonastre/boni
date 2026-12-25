@@ -26,7 +26,12 @@ export function relatedTo(
   const e = store.get(id)?.entity;
   const own = e && userTypes(store).find((t) => t.id === e.type);
   if (!e || e.deleted !== undefined || !own) throw new DataError("not-found");
-  const groups = relatedGroups(store.schema(), e, (type) => store.entities(type));
+  // Only the collections with a record that points here are read, and without their texts: opening a row never costs
+  // what every collection that could point to it holds (A-15, A-49).
+  const from = new Set(store.linksTo(id).map((l) => l.type));
+  const groups = relatedGroups(store.schema(), e, (type) =>
+    from.has(type) ? store.entities(type, { body: false }) : [],
+  );
   const { rows: _, ...named } = asShown(store, own, [e]);
   return { groups, ...named };
 }

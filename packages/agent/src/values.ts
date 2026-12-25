@@ -1,4 +1,4 @@
-import { atLeast, join, type Label, label, type SourceRef } from "@boni/entities";
+import { join, type Label, label, type SourceRef } from "@boni/entities";
 
 /**
  * The values a plan works with (docs/nucleo.md, 4.2): every one carries its label, and lists and
@@ -81,15 +81,10 @@ export function plain(v: Val): Json {
   return Object.fromEntries(Object.entries(v.fields).map(([k, f]) => [k, plain(f)]));
 }
 
-/** Whether anything in `v` is below `min` integrity. */
-export const anyBelow = (v: Val, min: Parameters<typeof atLeast>[1]) => !atLeast(deepLabel(v), min);
-
 /** The code's own label for what it computes from trusted inputs. */
 export const codeLabel = (id: string): Label => label("own", "public", [{ kind: "code", id }]);
 export const modelLabel = (run: string): Label =>
   label("model", "public", [{ kind: "model", id: run }]);
-export const userLabel = (turn: string): Label =>
-  label("user", "public", [{ kind: "turn", id: turn }]);
 /** What the user wrote in a flow he saved (docs/flujos.md, D-41): its literals are his, as a turn's quotes are. */
 export const flowLabel = (flow: string): Label =>
   label("user", "public", [{ kind: "flow", id: flow }]);

@@ -229,9 +229,3 @@ export function resolveOccurrence(events: readonly CalEvent[], id: string): CalE
   const days = occurrenceDays(master, p.day, p.day);
   return days.includes(p.day) ? makeOccurrence(master, p.day) : null;
 }
-
-export function describeRecurrence(r: Recurrence | null | undefined): string {
-  if (!r) return "";
-  const n = r.interval > 1 ? `${r.interval}` : "";
-  return `${r.freq}${n}${r.byWeekday?.length ? `:${[...r.byWeekday].sort().join("")}` : ""}`;
-}

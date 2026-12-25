@@ -4,7 +4,6 @@ import {
   type Budget,
   codeLabel,
   EndRun,
-  FILL_LIMITS,
   type FillField,
   type From,
   GUIDE_LIMITS,
@@ -14,7 +13,6 @@ import {
   plain,
   type ReadingGuide,
   readMessagePrompt,
-  readStore,
   rec,
   resolveModules,
   ToolError,
@@ -78,6 +76,7 @@ import {
   fromItsSender,
   type MailHooks,
   mailLabel,
+  panelCollections,
   senderOf,
 } from "./automations/mailPieces.ts";
 import {
@@ -152,7 +151,7 @@ import {
   ruleCandidates,
   type Suggestion,
 } from "./mailReview.ts";
-import { dueField, fillFields, type Target, TargetMemo } from "./mailTargets.ts";
+import { dueField, type Target, TargetMemo } from "./mailTargets.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { timed } from "./perf.ts";
 import { type MailPieces, PIECES } from "./pieces.ts";
@@ -1608,6 +1607,13 @@ export class Mails {
     return g.instructions || g.examples.length ? guideOf(g) : null;
   }
 
+  /** The collections «Leer correo» chooses among once it is an automation, by key, from its published panel; null before. */
+  readingCollections(account: number): string[] | null {
+    const store = this.o.host.store(account);
+    if (!onNewEngine(store, MAIL_FLOW)) return null;
+    return panelCollections(publishedOf(store, MAIL_FLOW)?.automation);
+  }
+
   /**
    * «Autenticación» (AU-250; the owner chose to pick it himself): the servers that wrote the topmost
    * Authentication-Results of his last `AUTHSERV.scan` mails, each with how many, the most first, at most
@@ -2757,7 +2763,8 @@ export class Mails {
 
   /**
    * What a mail's plan needs, made once for the mail read in a row: the collections it may propose into (marked,
-   * and those a route names), the agent, the owner's guide and what code binds. Null without a collection.
+   * and those a route names), the agent, the owner's guide and what code binds. Null without a collection, unless
+   * «Leer correo» is an automation.
    */
   private planContext(account: number, s: MailSettings): PlanContext | null {
     const store = this.o.host.store(account);
@@ -2768,7 +2775,9 @@ export class Mails {
       "propose" in r && r.propose !== "chosen" ? [r.propose.collection] : [],
     );
     const fixed = this.targetsFor(store, fixedIds);
-    if (!targets.length && !fixed.length) return null;
+    // As an automation it reads with the collections of its own panel (AU-249): these, marked before it was one, may be
+    // gone, and its mail is still read and still goes through his automations (AU-220; task 287).
+    if (!targets.length && !fixed.length && !onNewEngine(store, MAIL_FLOW)) return null;
     const guide = this.guide(account);
     const withGuide = !!(guide.instructions || guide.examples.length);
     const bound: Record<string, Val> = {
@@ -3375,7 +3384,7 @@ export class Mails {
     const st = this.state(account);
     if (!s || !st.type) return null;
     const c = this.planContext(account, s);
-    if (!c) return null;
+    if (!c || (!c.targets.length && !c.fixed.length)) return null;
     const e = mail
       ? c.store.get(mail)
       : (c.store
