@@ -1679,7 +1679,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Señalar» in the window's bar (a 28 px icon button beside the model, `--accent` on a 14 % tint while it is on; not on
   the phone, where the conversation covers the screen),
   makes the pointer one that marks what the next message is about: a block of a page, a row in any view, a card of
-  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of a flow's canvas, a
+  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of an automation's or a flow's canvas («Paso: …», «Disparador: …»), a
   paragraph of a note («Párrafo: …»), the chart on its own screen, an open record's header and the sidebar's rows.
   - **A mode, shown twice.** Nielsen Norman Group, «Modes in User Interfaces: When They Help and When They Hurt»:
     the active mode must be clearly indicated, with at least two visual indicators (a highlighted mode control and
@@ -2079,7 +2079,7 @@ AU-222). Who answers it or puts it away is what the server
   runs) or «Con cambios»; «Guardado» and the whole of it are its tooltip. Then,
   once published, the switch «Encendida» / «Apagada» (the app's `.switch`), and «Publicar», a small primary button
   with the upload icon. «⋯» gains «Ejecutar» (published only) and «Ajustes» above a separator, then Duplicar and
-  Eliminar. The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
+  Eliminar; under «Versiones», published only as it, «Ver en el mapa» (I-25, task 292). The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
   own line and they go under it, the tabs on the left and the switch and «Ejecutar» on the right (AU-74, decision 15:
   there it is looked at, tested, run and turned off or on, never edited or published; one tap on the switch is all it
   takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
@@ -2724,13 +2724,14 @@ AU-222). Who answers it or puts it away is what the server
   on a step opens its own panel: its name, «Paso de «Leer correo»», what it does, its model and «42 llamadas · 0,21 US$
   en 7 días». The map fits what it shows whenever its
   boxes move, never on a hover. **«Ver en el mapa»** (I-25), in the right-click menus of a collection, a page, a row,
-  a block over a collection and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
+  a block over a collection, an automation and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
   a chart, a table, or a «Control» some block reads; §4.6 point 7) goes in the centre itself: a card with its kind's
   icon (a hash, bars, a table, sliders), its title (or its kind, «Cifra», when it has none) and its page's name under
   it, and before it the values that control it («controla»), the collection it paints («muestra») and who writes there;
   blocks are drawn only around one of their page in the centre, and «Abrir» on one opens its page (an Inbox card's menu has
   «Abrir propuesta» and «Recorrido»; text chosen in the card keeps the browser's own menu); a page put in the centre shows the pages while it is there; what the map does not have
-  (a page none of whose blocks shows a collection) says «No sale en el mapa» and opens it whole. **A run's
+  (a page none of whose blocks shows a collection) says «No sale en el mapa» and opens it whole, and an automation
+  never published, or deleted meanwhile, «No sale en el mapa: sin publicar o eliminada». **A run's
   «Recorrido» is the map** (I-25, task 90; decided 2026-11-06: with the map, a separate route view makes no
   sense): from the Registro, an Inbox card's menu, a proposal's page and a turn of the conversation, the run is
   drawn on it, its whole way on the map whatever the depth, over the version of its flow it ran (an earlier one when

@@ -109,6 +109,8 @@ describe("the map, a flow's steps, a note's paragraphs and what is in view (F9, 
       { kind: "chart", id: "spending-by-category" },
       { kind: "node", id: "conn:mail" },
       { kind: "step", flow: "apuntar-x1", step: "crear" },
+      { kind: "flow", id: "apuntar-x1", automation: true },
+      { kind: "step", flow: "apuntar-x1", step: "s_1", automation: true },
     ];
     for (const r of ok) expect(readRef(JSON.stringify(r))).toEqual(r);
     for (const r of [
@@ -120,11 +122,22 @@ describe("the map, a flow's steps, a note's paragraphs and what is in view (F9, 
       expect(readRef(JSON.stringify(r))).toBeNull();
     expect(pointKey({ kind: "step", flow: "f", step: "s" })).toBe("step:f/s");
     expect(pointKey({ kind: "part", id: "e1", part: "0a1b2c3d", n: 1 })).toBe("part:e1/0a1b2c3d/1");
+    // An automation and the flow it was converted from share an id: never a place (task 292).
+    expect(pointKey({ kind: "flow", id: "f" })).toBe("flow:f");
+    expect(pointKey({ kind: "flow", id: "f", automation: true })).toBe("automation:f");
+    expect(pointKey({ kind: "step", flow: "f", step: "s", automation: true })).toBe(
+      "step:auto:f/s",
+    );
   });
 
   it("a node of the map is what its id stands for", () => {
     expect(mapRef("col:t_01abc")).toEqual({ kind: "collection", id: "t_01abc" });
     expect(mapRef("flow:leer-correo")).toEqual({ kind: "flow", id: "leer-correo" });
+    expect(mapRef("auto:leer-correo")).toEqual({
+      kind: "flow",
+      id: "leer-correo",
+      automation: true,
+    });
     expect(mapRef("page:e_01p")).toEqual({ kind: "row", id: "e_01p" });
     expect(mapRef("step:flow:leer-correo:clasificar")).toEqual({
       kind: "step",

@@ -63,6 +63,7 @@ import { collectionKeysOf, nodesOf, stepsOf, typeKeysOf } from "./flows.ts";
 import type { MoneyReads } from "./money/book.ts";
 import { pendingFacts } from "./origin.ts";
 import { getPage } from "./pages.ts";
+import { automationReader } from "./screenAutomation.ts";
 import {
   controlAt,
   isObj,
@@ -138,8 +139,8 @@ const GROUP_TIME: Record<string, string> = { "@day": "day", "@week": "week", "@m
  * those; a block of a page as what it is (its kind, its title, the collection it shows), what it counts (its
  * measure, its field, its group, its period, its filter, by the keys the planner knows) and its numbers, computed
  * here over the rows the models may read; a paragraph of a note as its words; a node of the map or a step of a flow
- * as what it stands for (the flow, the step, the collection, the connector); something closed to the models says
- * only that it is closed. Without pointing: the view of the open collection with its filters, what is in view,
+ * as what it stands for (the automation, the flow, the step, the collection, the connector); something closed to the
+ * models says only that it is closed. Without pointing: the view of the open collection with its filters, what is in view,
  * what had the focus and what the right panel shows, resolved the same way, leaving out what is closed or gone. And
  * the controls in view (task 167), each by its action's name, its words and what it is in.
  */
@@ -148,6 +149,8 @@ export function screenOf(
   refs: ScreenRefs,
   o: {
     mailAccount: string | null;
+    /** The collection his mail comes into, by its id: an automation started by a mail reads it. */
+    mailType?: string | null;
     today?: string;
     /** The owner's IANA zone: their «hoy» when it is not given, and the day a date-time counts in. */
     zone?: string;
@@ -211,24 +214,34 @@ export function screenOf(
     const flow = run?.flow ? store.journal.flow(run.flow) : null;
     if (flow)
       out.flow = rec({ id: leaf(flow.id, code), name: leaf(flow.name, flowLabel(flow.id)) }, code);
+    // An automation's question says which one asks; its run is not one of the engine's of before (task 292).
+    const asked = reader.automations.asks(q.view, reader.mayHide);
+    if (asked?.ref) out.automation = asked.ref;
     // The record that started its run (the mail being read), by reference, as a row.
     const about = run?.input ? record(run.input) : null;
     if (about) out.about = about;
     // What it asks and its options, with the labels they were painted with (a mail's words reach the planner as a
     // handle). Its words were made from what its run read: when that was a collection the models may not read whole
     // (closed, opaque, a rule keeping rows from them), or a record they may not read, it does not say them.
-    const kept =
-      !run ||
-      collectionKeysOf(run.plan).some((k) => {
-        const def = Object.values(visible).find((t) => t.key === k);
-        return !def || !reader.open(def.id) || reader.mayHide(def.id);
-      }) ||
-      (!!run.input && !about);
+    const kept = asked
+      ? !asked.told
+      : !run ||
+        collectionKeysOf(run.plan).some((k) => {
+          const def = Object.values(visible).find((t) => t.key === k);
+          return !def || !reader.open(def.id) || reader.mayHide(def.id);
+        }) ||
+        (!!run.input && !about);
     const v = q.view as { kind?: unknown; control?: unknown; prompt?: unknown; options?: unknown };
     if (!kept && v?.kind === "ask") {
       const prompt = paintedLeaf(v.prompt);
       if (prompt) out.prompt = prompt;
-      if (v.control === "choice" || v.control === "text") out.control = leaf(v.control, code);
+      // An automation's asks in more ways («Sí o no», a number, a date), each a word of the code's own.
+      if (
+        v.control === "choice" ||
+        v.control === "text" ||
+        (asked && typeof v.control === "string")
+      )
+        out.control = leaf(v.control as string, code);
       const options = (Array.isArray(v.options) ? v.options : []).slice(0, 20).flatMap((x) => {
         const l = paintedLeaf(x);
         return l ? [l] : [];
@@ -245,14 +258,22 @@ export function screenOf(
     const s = store.get(id);
     return !!s && s.entity.deleted === undefined;
   };
+  /** The automation open in the editor: he sees its draft there, and elsewhere what runs. */
+  const inEditor = refs.open?.automation;
   const resolve = (p: PointedRef): Val | Missing => {
     if (p.kind === "block") return reader.block(p.page, p.block);
     if (p.kind === "proposal") return card(p.id) ?? (facts.has(p.id) ? "closed" : "gone");
     if (p.kind === "question") return question(p.id) ?? "gone";
     if (p.kind === "part") return reader.part(p.id, p.part, p.n);
     if (p.kind === "collection") return reader.collection(p.id);
-    if (p.kind === "flow") return reader.flow(p.id);
-    if (p.kind === "step") return reader.step(p.flow, p.step);
+    if (p.kind === "flow")
+      return p.automation
+        ? (reader.automations.automation(p.id, p.id === inEditor) ?? "gone")
+        : reader.flow(p.id);
+    if (p.kind === "step")
+      return p.automation
+        ? (reader.automations.step(p.flow, p.step, p.flow === inEditor) ?? "gone")
+        : reader.step(p.flow, p.step);
     if (p.kind === "chart") return reader.chart(p.id);
     if (p.kind === "node") return reader.node(p.id);
     const r = record(p.id);
@@ -274,7 +295,9 @@ export function screenOf(
   const placed = (p: PointedRef): Val | Missing => {
     const v = once(p);
     // A node's id past its code is outside text (an MCP client's name): such a node is said without its place.
-    const outside = p.kind === "node" && p.id.split(":").length > 2;
+    const outside =
+      (p.kind === "node" && p.id.split(":").length > 2) ||
+      (p.kind === "step" && p.automation && !reader.automations.placeable(p.flow, p.step));
     return typeof v !== "string" && v.t === "rec" && !outside
       ? rec({ ...v.fields, at: leaf(screenAt(p), code) }, v.label)
       : v;
@@ -304,6 +327,8 @@ export function screenOf(
       const f = reader.flow(open.id);
       if (typeof f !== "string") what.flow = f;
     }
+    const a = open.automation ? reader.automations.automation(open.automation, true) : null;
+    if (a) what.automation = a;
     if (open.kind === "chart" && open.id) {
       const c = reader.chart(open.id);
       if (typeof c !== "string") what.chart = c;
@@ -478,6 +503,7 @@ function screenReader(
   code: Label,
   record: (id: string) => Val | null,
   o: {
+    mailType?: string | null;
     today?: string;
     zone?: string;
     chart?: (id: string) => SavedChart | null;
@@ -1106,7 +1132,20 @@ function screenReader(
     );
   };
 
-  return { block, chart, part, collection, flow, step, node, view: viewOf, open, mayHide };
+  const automations = automationReader(store, open, o.mailType ?? null);
+  return {
+    block,
+    chart,
+    part,
+    collection,
+    flow,
+    step,
+    automations,
+    node,
+    view: viewOf,
+    open,
+    mayHide,
+  };
 }
 
 /**

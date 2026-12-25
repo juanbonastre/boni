@@ -1743,7 +1743,7 @@ function ReplyView({ reply }: { reply: Reply }) {
             ? target.type.name
             : target.kind === "run"
               ? t("chat.aRun")
-              : target.kind === "flow"
+              : target.kind === "flow" || target.kind === "automation"
                 ? t("chat.aFlow")
                 : (target.title ?? t("inbox.element"));
       return what ? (

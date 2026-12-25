@@ -12,11 +12,11 @@ import {
   type FilterGroup,
   type FilterItem,
   filterRulesOf,
-  flowRowTarget,
   isDayRange,
   isFilterGroup,
   isoWeekday,
   liveRules,
+  mapNodeOfRow,
   matchesFilters,
   PAGE_LIMITS,
   rulesWithValues,
@@ -583,11 +583,11 @@ export function DatabaseBlock({
         ) : null}
         <TableFiles type={source} />
         {view.layout === "diagram" && flows ? (
-          // «Flujos»: Boni's map; the flows its filter or its search leaves out are not on it.
+          // «Automatizaciones»: Boni's map; the ones its filter or its search leaves out are not on it.
           <FlowMap
             only={
               data && (view.filter?.length || q)
-                ? new Set(sorted.flatMap((r) => flowRowTarget(r.id) ?? []))
+                ? new Set(sorted.flatMap((r) => mapNodeOfRow(r.id) ?? []))
                 : undefined
             }
           />

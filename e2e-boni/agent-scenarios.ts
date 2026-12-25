@@ -2,7 +2,7 @@
  * What the agent's API answers in the conversation tests (apps/server/src/agent.ts): invented values only.
  * `{RTL}` and `{ZW}` stand for a right-to-left override and a zero-width space.
  */
-const v = (value: unknown, integrity: string, sensitivity = "public") => ({
+export const v = (value: unknown, integrity: string, sensitivity = "public") => ({
   t: "v",
   value,
   integrity,
@@ -3632,7 +3632,7 @@ export const FLOW_CHANGE = {
 };
 
 /** The screen acts of a turn (F9, docs/sistema.md §4.7): what `screen.filter`, `screen.highlight` and `screen.open` give. */
-const screenTurn = (run: string, replies: unknown[]) => ({
+export const screenTurn = (run: string, replies: unknown[]) => ({
   run,
   status: "done",
   replies,

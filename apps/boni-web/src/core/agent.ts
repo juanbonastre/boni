@@ -2619,8 +2619,8 @@ export const parseDecisions = (b: unknown): DecisionsView => ({
  * from what the store holds, through the models' view.
  */
 export interface ScreenRefs {
-  /** What is open, and of a collection, the view (its tab) it shows. */
-  open: { kind: string; id: string | null; view?: string } | null;
+  /** What is open; of a collection, the view (its tab) it shows; of «Automatizaciones», the automation open, by its id. */
+  open: { kind: string; id: string | null; view?: string; automation?: string } | null;
   inbox: { kind: "proposal" | "question"; id: string }[];
   chosen: string[];
   /** What the owner pointed at for this message (`Ctrl+Shift+E`): blocks, rows, cards, paragraphs, nodes, steps. */

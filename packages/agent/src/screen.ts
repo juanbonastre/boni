@@ -177,18 +177,27 @@ export function withScreenActions(r: ToolRegistry): ToolRegistry {
     area: "screen",
     title: "Abrir",
     describe:
-      'Open ONE thing on the user\'s screen, lit: a collection (its key from "schema"), a record (a record a tool or "screen" gave, whole), a place ("inbox", "flows", "log" or "data"), a run (a run\'s id as a tool gave it) or a flow (its id); map: true opens it on the map of «Automatizaciones» («Ver en el mapa»: a run drawn on it with the step that stopped it lit). When he asks to open, show or go to something',
+      'Open ONE thing on the user\'s screen, lit: a collection (its key from "schema"), a record (a record a tool or "screen" gave, whole), a place ("inbox", "flows", "log" or "data"), a run (a run\'s id as a tool gave it), an automation (its id) or a flow of before (its id); map: true opens it on the map of «Automatizaciones» («Ver en el mapa»: a run drawn on it with the step that stopped it lit). When he asks to open, show or go to something',
     args: {
       collection: { role: "type", describe: "a collection's key" },
       record: { role: "entity", describe: "a record a tool or the screen gave, whole" },
       place: { role: "option", describe: '"inbox", "flows", "log" or "data"' },
       run: { role: "target", describe: "a run's id, as a tool gave it" },
-      flow: { role: "option", describe: 'a flow\'s id (input "flows", a tool or the screen)' },
+      automation: {
+        role: "option",
+        describe: 'an automation\'s id (input "automations", a tool or the screen)',
+      },
+      flow: {
+        role: "option",
+        describe: 'a flow of before\'s id (input "flows", a tool or the screen)',
+      },
       map: { role: "value", describe: "true: on the map («Ver en el mapa»)" },
       caption,
     },
     run(c, a) {
-      const named = ["collection", "record", "place", "run", "flow"].filter((k) => a[k]);
+      const named = ["collection", "record", "place", "run", "automation", "flow"].filter(
+        (k) => a[k],
+      );
       if (named.length !== 1) throw new ToolError("open-one-thing");
       const out: Record<string, Val> = {};
       if (a.collection) {
@@ -212,11 +221,13 @@ export function withScreenActions(r: ToolRegistry): ToolRegistry {
         if (!own(a.run)) throw new ToolError("run-not-from-a-tool");
         out.run = a.run;
       }
-      if (a.flow) {
-        const id = plain(a.flow);
+      for (const k of ["automation", "flow"] as const) {
+        const given = a[k];
+        if (!given) continue;
+        const id = plain(given);
         if (typeof id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id))
           throw new ToolError("bad-argument");
-        out.flow = a.flow;
+        out[k] = given;
       }
       if (a.map) {
         const m = plain(a.map);

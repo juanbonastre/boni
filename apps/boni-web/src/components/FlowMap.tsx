@@ -1211,7 +1211,9 @@ function Canvas({
     if (!asked) return;
     // Something the map does not have (a page no block of which shows a collection): the map, and it says so.
     const known = !asked.center || map.nodes.some((n) => n.id === asked.center);
-    if (!known) toast(t("map.notOnIt"));
+    // Of an automation it draws what runs (AU-47): one never published is not there for that.
+    const automation = asked.center?.startsWith("auto:");
+    if (!known) toast(t(automation ? "map.notPublished" : "map.notOnIt"));
     setCenter(known ? asked.center : null);
     // A run is told in its own card: no node's panel over it.
     setSelected(known && !asked.run ? asked.center : null);
@@ -1252,10 +1254,12 @@ function Canvas({
   const keyName = (key: string) =>
     map.nodes.find((n) => n.kind === "collection" && n.key === key)?.name ?? undefined;
   const pageName = (id: string) => map.nodes.find((n) => n.id === id)?.name ?? undefined;
-  // What «Flujos»' filter or search leaves out is not on the map.
+  // What the filter or the search of «Automatizaciones» leaves out is not on the map.
   const base = useMemo(() => {
     if (!only) return map;
-    const nodes = map.nodes.filter((n) => n.kind !== "flow" || only.has(n.id.slice(5)));
+    const nodes = map.nodes.filter(
+      (n) => (n.kind !== "flow" && n.kind !== "automation") || only.has(n.id),
+    );
     const ids = new Set(nodes.map((n) => n.id));
     return { ...map, nodes, edges: map.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
   }, [map, only]);

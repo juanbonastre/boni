@@ -71,12 +71,13 @@ describe("principles (docs/principios.md)", () => {
   });
 
   it("I-25: «Ver en el mapa» is in the menus of what the map knows; a run's «Recorrido» is that run on the map", () => {
-    // A collection and a page in the sidebar, a row, a block, a flow's «⋯».
+    // A collection and a page in the sidebar, a row, a block, an automation's and a flow's «⋯».
     for (const file of [
       "components/CollectionTree.tsx",
       "components/Sidebar.tsx",
       "components/DatabaseBlock.tsx",
       "components/PageView.tsx",
+      "components/AutomationEditor.tsx",
       "components/FlowEditor.tsx",
     ])
       expect(readFileSync(join(SRC, file), "utf8"), file).toContain('t("map.show")');
