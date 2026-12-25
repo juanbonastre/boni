@@ -44,6 +44,25 @@ const fresh = () => {
   s.applySchema({ op: "create_type", type: nota() }, { actor: "system" });
   return { s, path };
 };
+/** A run of an automation, and how what it writes is kept. */
+const automated = (s: UserStore): OpMeta => {
+  s.journal.createAutomationRun({
+    id: "r-auto",
+    automation: "a-pedidos",
+    version: 1,
+    test: false,
+    state: "running",
+    trigger: "t",
+    fields: "{}",
+    startedBy: "schedule",
+    device: null,
+    retryOf: null,
+    at: clock,
+    started: clock,
+    doc: null,
+  });
+  return { actor: "user", run: "r-auto" };
+};
 const t = (v: string, l = OWNER) => ({ value: v, label: l });
 const DAY_AHEAD = 86_400_000;
 
@@ -322,22 +341,7 @@ describe("the audit", () => {
 
   it("says which writes an automation's run made, asked whole or since the last", () => {
     const { s } = fresh();
-    s.journal.createAutomationRun({
-      id: "r-auto",
-      automation: "a-pedidos",
-      version: 1,
-      test: false,
-      state: "running",
-      trigger: "t",
-      fields: "{}",
-      startedBy: "schedule",
-      device: null,
-      retryOf: null,
-      at: clock,
-      started: clock,
-      doc: null,
-    });
-    const its = { actor: "user" as const, run: "r-auto" };
+    const its = automated(s);
     const one = s.create("t_nota", { f_titulo: t("Una") }, its).entity.id;
     s.create("t_nota", { f_titulo: t("Suya") }, me);
     const bare = ({ q: _, ...x }: { q: number; by: string }) => Object.values(x);
@@ -358,6 +362,93 @@ describe("the audit", () => {
     expect(who({})).toEqual([gone, his, made]);
     expect(who({ byPrefix: "user:" })).toEqual([his]);
     expect(who({ byPrefix: "automation:" })).toEqual([gone, made]);
+    // A record's system columns too (task 313): made by it, then changed by him; what is kept is as it was.
+    const two = s.create("t_nota", { f_titulo: t("Dos") }, its).entity.id;
+    const his1 = s.create("t_nota", { f_titulo: t("Tres") }, me).entity.id;
+    s.update(two, { f_titulo: t("Cambiada") }, me);
+    const both = ["automation:a-pedidos", "user:portatil"];
+    expect([...s.audit.metaByRuns([his1, two, one, "no-hay"])]).toEqual([
+      [two, { createdBy: both[0], updatedBy: both[1], editors: both }],
+      [one, { createdBy: both[0], updatedBy: both[0], editors: [both[0]] }],
+    ]);
+    expect(s.audit.meta([two]).get(two)).toMatchObject({
+      createdBy: "user:?",
+      updatedBy: "user:portatil",
+      editors: ["user:?", "user:portatil"],
+    });
+  });
+
+  it("follows who wrote each record as the log grows: its run, a write gone back, one deleted for good and brought back (task 313)", () => {
+    const { s } = fresh();
+    const its = automated(s);
+    const who = (id: string) => s.audit.metaByRuns([id]).get(id);
+    const one = s.create("t_nota", { f_titulo: t("Una") }, me).entity.id;
+    expect(who(one)).toBeUndefined();
+    // Read inside a write that goes back: nothing of it stays.
+    expect(() =>
+      s.batch(() => {
+        s.update(one, { f_titulo: t("No") }, its);
+        expect(who(one)?.updatedBy).toBe("automation:a-pedidos");
+        throw new Error("back");
+      }),
+    ).toThrow("back");
+    s.update(one, { f_titulo: t("Suya") }, { ...me, device: "movil" });
+    expect(who(one)).toBeUndefined();
+    s.update(one, { f_titulo: t("De ella") }, its);
+    const editors = ["user:portatil", "user:movil", "automation:a-pedidos"];
+    const now = { createdBy: editors[0], updatedBy: editors[2], editors };
+    expect(who(one)).toEqual(now);
+    s.remove(one, me);
+    expect(who(one)).toEqual({ ...now, updatedBy: editors[0] });
+    s.purge([one], me);
+    s.create("t_nota", { f_titulo: t("Vuelve") }, { actor: "import" }, one);
+    // As its kept columns: only what came after, and no automation did.
+    expect(s.audit.meta([one]).get(one)?.editors).toEqual(["import"]);
+    expect(who(one)).toBeUndefined();
+    s.update(one, { f_titulo: t("Otra vez") }, its);
+    expect(who(one)).toEqual({
+      createdBy: "import",
+      updatedBy: editors[2],
+      editors: ["import", editors[2]],
+    });
+  });
+
+  it("who wrote each record costs little at his volume: 2,800 of them, one changed every hour for a year (A-15, task 313)", {
+    ...TIMED,
+    timeout: 120_000,
+  }, () => {
+    const { s, path } = fresh();
+    const its = automated(s);
+    // Its many writes do not move the clock of the other tests.
+    const at = clock;
+    const ids = s.batch(() =>
+      Array.from(
+        { length: 2800 },
+        (_, i) => s.create("t_nota", { f_titulo: t(`Nota ${i}`) }, i % 2 ? me : its).entity.id,
+      ),
+    );
+    const hourly = ids[0] as string;
+    s.batch(() => {
+      for (let i = 0; i < 8760; i++) s.update(hourly, { f_titulo: t(`Vez ${i}`) }, its);
+      for (let i = 0; i < 20_000; i++)
+        s.update(ids[1 + (i % 2799)] as string, { f_estado: t(`${i}`) }, me);
+    });
+    clock = at;
+    const again = openUserStore(path);
+    stores.push(again);
+    const took = (of: string[]) => {
+      const from = cpu();
+      expect(again.audit.metaByRuns(of).size).toBeGreaterThan(0);
+      return cpu() - from;
+    };
+    const first = took(ids);
+    // The next ask reads only what came after.
+    const next = took(ids);
+    s.update(hourly, { f_titulo: t("Una más") }, its);
+    const one = took([hourly]);
+    under(first, 400, "cpu");
+    under(next, 100, "cpu");
+    under(one, 15, "cpu");
   });
 
   it("problem 339 · gives the calls to a model that failed in a period, and no other action", () => {

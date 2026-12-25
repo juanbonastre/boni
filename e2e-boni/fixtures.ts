@@ -4093,7 +4093,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                     created: Date.UTC(2026, 9, 1 + i, 9),
                     updated: r.updated > 1000 ? r.updated : Date.UTC(2026, 9, 20, 9),
                     version: 2,
-                    createdBy: i === 0 ? "import" : "user:portatil",
+                    // The third, made by an automation (task 313).
+                    createdBy: ["import", "", "automation:au_libros"][i] || "user:portatil",
+                    ...(i === 2 ? { automations: { "automation:au_libros": "Leer libros" } } : {}),
                     updatedBy: i === 1 ? "mcp:claude-ejemplo" : "user:portatil",
                     editors: ["user:portatil"],
                     viewers: i === 1 ? ["mcp:claude-ejemplo"] : [],

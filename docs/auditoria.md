@@ -24,7 +24,9 @@ sobre todo, pero también el MCP, las extensiones, Boni y las personas) y qué d
   Lo que escribió la ejecución de una automatización se dice por su nombre, no por el de quien la publicó (`automation:<id>`,
   DT-19): se sabe por la ejecución al leerlo, el cambio guarda el actor que tenía, y si la automatización ya no está
   en ningún sitio se dice «Una automatización» (task 312). «Actividad de Boni» cuenta igual, y también lo que cambió
-  en una página, que en «Auditoría» no sale.
+  en una página, que en «Auditoría» no sale. El «Historial» de un registro y sus columnas «Creado por», «Modificado
+  por» y «Editores» lo dicen igual (task 313): `entity_meta` guarda lo de siempre, y lo de las automatizaciones se saca al
+  leer de los cambios de cada registro, la vez siguiente solo de los que llegaron después.
 
 ## Por qué así
 

@@ -1671,6 +1671,7 @@ export function systemText(
 ): string {
   if (!c) return "";
   const date = (at: number | null) => (at ? moment(at, locale) : "");
+  const who = (by: string) => whoName(t, by, c.automations?.[by]);
   switch (col) {
     case "created":
       return date(c.created);
@@ -1679,13 +1680,13 @@ export function systemText(
     case "seenAt":
       return date(c.seenAt);
     case "createdBy":
-      return c.createdBy ? whoName(t, c.createdBy) : "";
+      return c.createdBy ? who(c.createdBy) : "";
     case "updatedBy":
-      return c.updatedBy ? whoName(t, c.updatedBy) : "";
+      return c.updatedBy ? who(c.updatedBy) : "";
     case "editors":
-      return c.editors.map((b) => whoName(t, b)).join(", ");
+      return c.editors.map(who).join(", ");
     case "viewers":
-      return c.viewers.map((b) => whoName(t, b)).join(", ");
+      return c.viewers.map(who).join(", ");
     case "origin":
       return c.origin ? t(`sys.origin.${c.origin}`) : "";
     case "version":
