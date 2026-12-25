@@ -18,7 +18,6 @@ import {
   PinOff,
   Smartphone,
   Trash2,
-  WifiOff,
   X,
   Zap,
 } from "lucide-react";
@@ -51,6 +50,7 @@ import { EditorPanel } from "./components/SidePanel.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
+import { barSays, LeavingDialog, OfflineBar } from "./components/Waits.tsx";
 import { inAccount, signedOut } from "./core/account.ts";
 import { useBackLayer } from "./core/back.ts";
 import * as B from "./core/chartBuilder.ts";
@@ -76,7 +76,6 @@ import {
   errorText,
   goBack,
   inboxCount,
-  isOffline,
   keepEditing,
   loadScreen,
   markPanelEdited,
@@ -184,6 +183,7 @@ export function MobileApp() {
       {trashOpen && <TrashDialog />}
       <MovePage />
       <FileUseDialog />
+      <LeavingDialog />
       {fileChoice && <FileChoiceSheet />}
       {menu && <ActionSheet menu={menu} close={() => setMenu(null)} />}
       {discardAsk && (
@@ -238,7 +238,7 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
       ? s.dataTypes?.find((x) => x.id === (s.view as { type: string }).type)?.name
       : undefined,
   );
-  const offline = useStore(isOffline);
+  const says = useStore(barSays);
   const deep =
     (tab === "pages" && view.kind !== "home") ||
     (tab === "inbox" && view.kind === "proposal") ||
@@ -246,7 +246,7 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
   const status = (
     <>
       <Unsent className="m-status" />
-      <OfflineStatus />
+      <OfflineBar className="m-status" size={16} />
     </>
   );
   if (tab === "boni" && !deep)
@@ -277,8 +277,7 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
         </button>
       </header>
     );
-  if (!deep)
-    return pending > 0 || offline ? <header className="m-top slim">{status}</header> : null;
+  if (!deep) return pending > 0 || says ? <header className="m-top slim">{status}</header> : null;
   return (
     <header className="m-top slim">
       <button
@@ -294,18 +293,6 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
       {status}
       {(view.kind === "row" || view.kind === "page") && <MoreButton openMenu={openMenu} />}
     </header>
-  );
-}
-
-/** The one word for it, wherever the phone is, for as long as it lasts. */
-function OfflineStatus() {
-  const t = useStore((s) => s.t);
-  if (!useStore(isOffline)) return null;
-  return (
-    <span className="m-status" title={t("top.offlineHelp")}>
-      <WifiOff size={16} strokeWidth={1.8} />
-      {t("top.offline")}
-    </span>
   );
 }
 
@@ -557,7 +544,7 @@ function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void
         </button>
         <h1 className="m-title">{spec.title}</h1>
         <span className="spacer" />
-        <OfflineStatus />
+        <OfflineBar className="m-status" size={16} />
         <button
           type="button"
           className="m-icon"

@@ -114,6 +114,13 @@ export type UnsentWrite = {
        * written here since. The server writes the field only over one of them. None for a field: written as it is.
        */
       was?: Record<string, DataValue[]>;
+      /**
+       * It did not get to the server as it was written (docs/datos.md DT-48): it goes to be joined with what the row
+       * is by then, what clashes to the Bandeja, and not to be refused for having changed.
+       */
+      late?: true;
+      /** Which write it is to the server, sent more than once: the same while anything of it waits. */
+      entry?: string;
     }
   | { kind: "new-page"; parent: string | null }
 );
@@ -178,6 +185,20 @@ export const rowWrite = (
   ...(was && Object.keys(was).length ? { was } : {}),
 });
 
+/** What a row's write has beside what it writes, for what is left of it or takes its place. */
+export const lateOf = (...of: RowWrite[]): Pick<RowWrite, "late" | "entry"> => {
+  const entry = of.find((w) => w.entry)?.entry;
+  return { ...(of.some((w) => w.late) ? { late: true } : {}), ...(entry ? { entry } : {}) };
+};
+/**
+ * A write kept for later, or that the device had from before. Of the user's own rows alone: Boni's, which stand for
+ * something else, are not in its copy nor joined.
+ */
+export const lateWrite = <W extends UnsentWrite>(w: W): W =>
+  w.kind === "row" && /^e_/.test(w.id)
+    ? { ...w, late: true, entry: w.entry ?? `${w.id}@${w.at}` }
+    : w;
+
 /**
  * An answer that says no to the write itself: sent again it would be refused again. The session gone, a forbidden or
  * timed-out request, too many requests, a server failing: not taken, so what was typed stays kept and goes later.
@@ -212,7 +233,7 @@ export function partsOf(w: UnsentWrite): UnsentWrite[] {
       rowWrite(w.id, { [f]: v }, undefined, w.at, wasFor(w.was, { [f]: v })),
     ),
     ...(w.body !== undefined ? [rowWrite(w.id, {}, w.body, w.at, undefined, w.bodyMade)] : []),
-  ];
+  ].map((x) => ({ ...x, ...lateOf(w) }));
 }
 
 /** Whether `w` writes something of what `part` does. */
@@ -261,7 +282,8 @@ export function withoutFields(w: UnsentWrite, fields: readonly string[]): Unsent
   if (w.kind !== "row") return w;
   const values = Object.fromEntries(Object.entries(w.values).filter(([f]) => !fields.includes(f)));
   if (!Object.keys(values).length && w.body === undefined) return null;
-  return rowWrite(w.id, values, w.body, w.at, wasFor(w.was, values), w.bodyMade);
+  const left = rowWrite(w.id, values, w.body, w.at, wasFor(w.was, values), w.bodyMade);
+  return { ...left, ...lateOf(w) };
 }
 
 /** A page's write as one of a page that is not in the trash. */
@@ -284,14 +306,17 @@ export function merged(list: readonly UnsentWrite[], w: UnsentWrite): UnsentWrit
         // trash (`gone`), only if the later one says so.
         { ...inPlace(a), ...w, patch: { ...a.patch, ...w.patch } }
       : a.kind === "row" && w.kind === "row"
-        ? rowWrite(
-            w.id,
-            { ...a.values, ...w.values },
-            w.body ?? a.body,
-            w.at,
-            wasOf(a, w),
-            madeOf(a, w),
-          )
+        ? {
+            ...rowWrite(
+              w.id,
+              { ...a.values, ...w.values },
+              w.body ?? a.body,
+              w.at,
+              wasOf(a, w),
+              madeOf(a, w),
+            ),
+            ...lateOf(a, w),
+          }
         : w;
   return list.map((x, j) => (j === i ? next : x));
 }
@@ -344,7 +369,8 @@ function only(w: UnsentWrite, k: UnsentWrite): UnsentWrite | null {
     const values = Object.fromEntries(Object.entries(w.values).filter(([f]) => f in k.values));
     const body = k.body === undefined ? undefined : w.body;
     if (!Object.keys(values).length && body === undefined) return null;
-    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values), w.bodyMade);
+    const left = rowWrite(w.id, values, body, w.at, wasFor(w.was, values), w.bodyMade);
+    return { ...left, ...lateOf(w) };
   }
   return w;
 }
@@ -361,7 +387,8 @@ function without(w: UnsentWrite, c: UnsentWrite): UnsentWrite | null {
     const values = Object.fromEntries(Object.entries(w.values).filter(([k]) => !(k in c.values)));
     const body = c.body === undefined ? w.body : undefined;
     if (!Object.keys(values).length && body === undefined) return null;
-    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values), w.bodyMade);
+    const left = rowWrite(w.id, values, body, w.at, wasFor(w.was, values), w.bodyMade);
+    return { ...left, ...lateOf(w) };
   }
   return w;
 }

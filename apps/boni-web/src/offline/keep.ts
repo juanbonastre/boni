@@ -48,6 +48,8 @@ export interface CopyState extends Kept {
    * do not fit would be brought in turns.
    */
   order: Record<string, number>;
+  /** What the server said it does with what is written without network (§11.6); none, of one of before. */
+  can?: string[];
   /** When the server last said that this is what it has (epoch ms). */
   at: number;
   /** Goes up with each change: what was read before it is read again. */
@@ -83,6 +85,8 @@ export interface Sent extends Kept {
   version?: number;
   updated?: number;
   text?: string;
+  /** The changes of the log that are it: this device's own, for a deletion made here after (DT-48). */
+  own?: number[];
   /** It went to the trash. */
   gone?: true;
   /** It was made, or came back from the trash: in which collection. */
@@ -210,6 +214,7 @@ export async function keepAnswer(
       }
     s.scope = a.scope;
     s.deleted = a.deleted ?? [];
+    s.can = a.can ?? [];
     s.since = a.version;
     s.mark = a.mark;
     s.look = a.look;

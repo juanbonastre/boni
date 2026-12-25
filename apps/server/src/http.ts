@@ -11,7 +11,7 @@ import {
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
 import { assistantSession } from "@boni/identity";
-import { setLanguage } from "@boni/store";
+import { setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, flowRowTarget } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
@@ -56,12 +56,13 @@ import {
   storedCalendarDefs,
   windowsOf,
 } from "./calendarStore.ts";
-import { copyAsked } from "./copy.ts";
+import { COPY_CAN, copyAsked } from "./copy.ts";
 import {
   addColumn,
   addFile,
   changeColumn,
   changedRows,
+  collectionGone,
   copyRow,
   createCollection,
   createRow,
@@ -117,6 +118,7 @@ import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts
 import { Keeper } from "./observations/keeper.ts";
 import { ObsError, Observations, spanOf } from "./observations/service.ts";
 import { calendarDated } from "./observations/timeline.ts";
+import { dropRow, makeRow, offerRow } from "./offlineWrites.ts";
 import {
   copyPage,
   createPage,
@@ -341,6 +343,17 @@ const CONFLICTS = new Set([
   "stale",
   "unreadable",
 ]);
+
+/** The changes a request has just made, for the device to know them as its own when it deletes (DT-48). */
+const madeSince = (store: UserStore, from: number) =>
+  Array.from({ length: store.version() - from }, (_, i) => from + 1 + i);
+
+/** What is not there, or is in the trash. */
+const STATUS: Record<string, number> = {
+  "not-found": 404,
+  deleted: 410,
+  "collection-deleted": 410,
+};
 
 /** The series of an agent's accounts, with an analysis process of their own (it starts when it is needed). */
 export function observationsOf(
@@ -1305,6 +1318,9 @@ export function makeApp(opts: ServerOptions): App {
         }
         // What a device keeps to open and search without network (copy.ts, DT-43), in parts and compressed.
         if (route === "GET /api/data/copy") {
+          // Only what this server does with what waits on the device, before it is sent (§11.6).
+          if (url.searchParams.has("can"))
+            return send(res, 200, { version: store.version(), can: COPY_CAN });
           const asked = copyAsked(url.searchParams);
           if (!asked) return send(res, 400, { error: "bad-request" });
           const ask = {
@@ -1340,7 +1356,12 @@ export function makeApp(opts: ServerOptions): App {
           });
         }
         if (route === "POST /api/data/types/:type/rows") {
-          const b = (await bodyOf(req)) as { values?: unknown; copy?: unknown; title?: unknown };
+          const b = (await bodyOf(req)) as Record<string, unknown>;
+          // Made on the device, with its own id: once, however many times it is sent (DT-47).
+          if (b.id !== undefined) {
+            const made = makeRow(store, params.type ?? "", b, s.device, now());
+            return send(res, 200, { ...(made ?? { row: null, gone: true }), seq: store.version() });
+          }
           return send(res, 200, {
             // `copy`: a row's duplicate, named `title`.
             row:
@@ -1495,7 +1516,15 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "PUT /api/data/rows/:id") {
           const b = await bodyOf(req);
           const id = params.id ?? "";
-          if (inTrash(store, id)) return send(res, 410, { error: "deleted" });
+          if (inTrash(store, id))
+            return send(res, 410, { error: "deleted", ...collectionGone(store, id) });
+          // Written without network: what does not clash goes in, and the rest is told or waits in the Bandeja (DT-48).
+          if (b.offer === true)
+            return send(res, 200, {
+              ...offerRow(store, id, b, s.device, now()),
+              seq: store.version(),
+            });
+          const from = store.version();
           const row = updateRow(
             store,
             id,
@@ -1506,15 +1535,32 @@ export function makeApp(opts: ServerOptions): App {
             b.bodyPart,
             b.bodyWas,
           );
-          return send(res, 200, { row, seq: store.version() });
+          return send(res, 200, { row, seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "DELETE /api/data/rows/:id") {
+          const q = url.searchParams;
+          const seen = q.get("seen");
+          // Deleted without network: only what nobody changed since (DT-48).
+          if (seen !== null) {
+            if (!/^\d{1,15}$/.test(seen)) return send(res, 400, { error: "bad-request" });
+            const own = (q.get("own") ?? "").split(",").filter(Boolean).map(Number);
+            const drop = {
+              seen: Number(seen),
+              mark: q.get("mark") ?? "",
+              own,
+              entry: q.get("entry") ?? "",
+            };
+            const done = dropRow(store, params.id ?? "", drop, s.device, now());
+            return send(res, 200, { ...done, seq: store.version() });
+          }
+          const from = store.version();
           removeRow(store, params.id ?? "", s.device);
-          return send(res, 200, { seq: store.version() });
+          return send(res, 200, { seq: store.version(), own: madeSince(store, from) });
         }
         if (route === "POST /api/data/rows/:id/restore") {
           if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
           const id = params.id ?? "";
+          const from = store.version();
           const back = restoreRow(store, id, s.device);
           // Whole, for the device's copy, that may have seen it go (DT-45).
           const now = store.get(id)?.entity;
@@ -1526,7 +1572,8 @@ export function makeApp(opts: ServerOptions): App {
             updated: now.updated,
             body: now.body ?? "",
           };
-          return send(res, 200, { ...back, row, seq: store.version() });
+          const own = madeSince(store, from);
+          return send(res, 200, { ...back, row, seq: store.version(), own });
         }
         if (route === "PUT /api/data/types/:type/row-ui") {
           const r = setRowUi(store, params.type ?? "", await bodyOf(req));
@@ -1598,7 +1645,7 @@ export function makeApp(opts: ServerOptions): App {
         )
           return send(res, 404, missing(store, params.id ?? ""));
         if (e instanceof DataError)
-          return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
+          return send(res, STATUS[e.code] ?? (CONFLICTS.has(e.code) ? 409 : 400), {
             error: e.code,
             ...e.detail,
           });
@@ -1707,7 +1754,7 @@ export function makeApp(opts: ServerOptions): App {
         if (e instanceof PageError && e.code === "not-found" && route === "PUT /api/pages/:id")
           return send(res, 404, missing(store, id));
         if (e instanceof PageError)
-          return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
+          return send(res, STATUS[e.code] ?? (CONFLICTS.has(e.code) ? 409 : 400), {
             error: e.code,
             // A save made on an older version: the page as it is now, for the app to merge with (task 209).
             ...(e.code === "stale" ? { page: getPage(store, id) } : {}),

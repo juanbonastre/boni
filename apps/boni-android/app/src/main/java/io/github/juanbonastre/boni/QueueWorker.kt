@@ -258,12 +258,14 @@ class QueueWorker(context: Context, params: WorkerParameters) : Worker(context, 
         }
 
         /**
-         * Whether nothing is left for this worker to send, from both files' texts: no capture waits, and nothing is
+         * Whether nothing is left for this worker to send, from the files' texts: no capture waits, and nothing is
          * kept but what the server refused or has in the trash, which waits for the app (tasks 209 and 211: the backstop
          * would send it again, to be refused again, every 15 minutes).
          */
-        internal fun idle(book: UnsentLogic.Book, unsent: String?, queue: String?): Boolean =
-            UnsentLogic.parse(unsent).all { it.optBoolean("gone") || book.isRefused(it) } && !QueueLogic.waiting(queue)
+        internal fun idle(book: UnsentLogic.Book, unsent: String?, queue: String?, made: String? = null): Boolean =
+            UnsentLogic.parse(unsent).all { it.optBoolean("gone") || book.isRefused(it) } &&
+                MadeLogic.parse(made).all { it.opt("kind") == "sent" || it.has("why") || MadeLogic.isRefused(book, it) } &&
+                !QueueLogic.waiting(queue)
 
         /** Nothing left to send (`idle`): the backstop goes. Under both files' locks, as their writers take them. */
         private fun settled(context: Context, shell: Shell) {
@@ -271,7 +273,8 @@ class QueueWorker(context: Context, params: WorkerParameters) : Worker(context, 
                 synchronized(Shell.UNSENT_LOCK) {
                     val unsent = shell.storeFile(Shell.UNSENT_FILE).takeIf { it.exists() }?.readText()
                     val queue = shell.storeFile(Shell.QUEUE_FILE).takeIf { it.exists() }?.readText()
-                    if (!idle(shell.unsentBook, unsent, queue)) return
+                    val made = shell.storeFile(Shell.MADE_FILE).takeIf { it.exists() }?.readText()
+                    if (!idle(shell.unsentBook, unsent, queue, made)) return
                     WorkManager.getInstance(context).cancelUniqueWork(BACKSTOP)
                 }
             }

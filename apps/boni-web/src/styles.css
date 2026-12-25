@@ -4096,6 +4096,60 @@ span.page-icon {
   min-height: 44px;
   min-width: 44px;
 }
+/* What waits to be sent (docs/datos.md §11.2): the bar's words are its button, and its list, each page or row. */
+.waits-button {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.waits-button:hover {
+  background: var(--hover);
+}
+.m-app .waits-button {
+  min-height: 44px;
+}
+.waits-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: min(26rem, 60cqh);
+  overflow: auto;
+}
+.waits-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px 6px 8px;
+}
+.waits-item + .waits-item {
+  border-top: 1px solid var(--line);
+}
+.waits-said {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.waits-said strong {
+  font-weight: 600;
+}
+.waits-why {
+  color: var(--now);
+}
+.m-app .waits-item button {
+  min-height: 44px;
+  min-width: 44px;
+}
+/* A narrow phone keeps the count, which is what is pressed; the icon says the rest. */
+@media (max-width: 420px) {
+  .waits-word {
+    display: none;
+  }
+}
 .slow-notice-wrap.phone .slow-notice {
   font-size: 13px;
 }

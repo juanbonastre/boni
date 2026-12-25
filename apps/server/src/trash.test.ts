@@ -415,6 +415,7 @@ describe("D-73 · «Borrar para siempre» and «Vaciar» leave nothing of it, on
         collection: "Recetas 2",
         row: expect.objectContaining({ id: ids[0] }),
         seq: expect.any(Number),
+        own: expect.any(Array),
       },
     });
     const rows = (await call("GET", `data/types/${type}/rows`)).body.rows as { id: string }[];

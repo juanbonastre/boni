@@ -80,6 +80,17 @@ class AndroidBridge(
     @JavascriptInterface
     fun keepUnsent(text: String) = shell.keepUnsent(text)
 
+    /**
+     * Changes what was made and deleted without network (`made-offline.json`, docs/datos.md §11.6) before it returns, as
+     * `keepUnsent`: the list as it stays, or "" when it could not be written, and then nothing was done.
+     */
+    @JavascriptInterface
+    fun changeMade(ops: String): String = try {
+        shell.changeMade(JSONArray(ops))
+    } catch (e: Exception) {
+        ""
+    }
+
     private fun ok(value: Any?): String =
         JSONObject().put("ok", true).put("value", value ?: JSONObject.NULL).toString()
 

@@ -734,6 +734,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "records.take_other": {
     why: "The owner's touch: two values for one field are his card in the Bandeja, accepted from a personal device (DT-16)",
   },
+  "records.drop_anyway": {
+    why: "The owner's touch: what he deleted without network and somebody changed is his card in the Bandeja (DT-48)",
+  },
   "records.follow_invitation": {
     why: "The owner's touch: an event moved or called off by its invitation is his card in the Bandeja, accepted from a personal device (D-101)",
   },

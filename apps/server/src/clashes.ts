@@ -19,6 +19,7 @@ import { MS_DAY } from "@boni/calendar";
 import type { Label, TypeDef } from "@boni/entities";
 import {
   BODY,
+  byOf,
   type Clash,
   type OpMeta,
   StoreError,
@@ -42,6 +43,27 @@ export interface ClashView {
   run?: string;
   /** What each field holds, painted as the proposal's own rows. */
   kept: ConfirmView["rows"];
+  /** What the device wrote without network it came from (docs/datos.md §11.6): sent twice, it asks once. */
+  entry?: string;
+}
+
+/**
+ * What a device deleted without network and somebody changed meanwhile (docs/datos.md §11.6): it stays, and waits in the
+ * Bandeja as a proposal made by code: «Borrar» or «Dejar».
+ */
+export const DROP_ANYWAY = "records.drop_anyway";
+
+/** The questions of this file, which code makes and no model has to answer. */
+export const isClash = (tool: string | undefined): boolean =>
+  tool === TAKE_OTHER || tool === DROP_ANYWAY;
+
+/** What a question about a deletion says of it (`view.drop`). */
+export interface DropView {
+  /** The device that deleted it. */
+  who: string;
+  /** Who changed it since, the last one. */
+  by?: string;
+  entry: string;
 }
 
 /** How a record's own text is called in a proposal's arguments: never as a column, whose key may be «body». */
@@ -63,7 +85,7 @@ export function nameOfRun(store: UserStore, run: string): string {
 
 /** The title of the record a proposal of these is about, or null for any other proposal. */
 export function takenTitle(p: { tool: string; view: unknown }): string | null {
-  if (p.tool !== TAKE_OTHER) return null;
+  if (!isClash(p.tool)) return null;
   const rows = (p.view as { rows?: { arg: string; detail?: unknown }[] } | null)?.rows;
   const title = rows?.find((r) => r.arg === "id")?.detail;
   return typeof title === "string" ? title : "";
@@ -106,10 +128,21 @@ const argsOf = (args: unknown): TakeArgs | null => {
   };
 };
 
+/** The person's own Bandeja: each value by its name, as the app paints it, also of a record closed to the models. */
+const byHand = (store: UserStore): ReadStore => ({
+  schema: () => store.schema(),
+  get: (x) => store.get(x),
+  getMany: (ids) => ids.map((x) => store.get(x)),
+  list: (type, o) => store.list(type, o),
+  search: (text, o) => store.search(text, o),
+});
+
 /**
  * Puts in the Bandeja what did not stay of a write (`merge`), in the caller's transaction. `meta`: who wrote it, when
  * the value left out is the write's own. The same value over the same one is asked once: not while it waits, nor again
- * once refused; another value of the same author for the same fields takes the place of the one that waited.
+ * once refused; another value of the same author for the same fields takes the place of the one that waited. What a
+ * person wrote without network (`entry`: from which write waiting on the device it came) is its author's alone: only
+ * another sending of the same write takes its place or is the same question (docs/datos.md §11.6).
  */
 export function offerClashes(
   store: UserStore,
@@ -117,6 +150,7 @@ export function offerClashes(
   clashes: readonly Clash[],
   meta: Pick<OpMeta, "actor" | "device" | "run" | "by">,
   now: number = Date.now(),
+  entry?: string,
 ): string[] {
   if (!clashes.length) return [];
   const stored = store.get(id);
@@ -133,13 +167,32 @@ export function offerClashes(
     const who = auto
       ? `automation:${auto.automation}`
       : c.mine
-        ? (meta.by ?? meta.actor)
+        ? (meta.by ?? (entry !== undefined ? byOf(meta.actor, meta.device) : meta.actor))
         : c.other.by;
     by.set(who, [...(by.get(who) ?? []), c]);
     run.set(who, r);
   }
   const made: string[] = [];
-  for (const [who, list] of by) {
+  const viewOf = (p: { view: unknown }) => (p.view as { clash?: ClashView } | null)?.clash ?? null;
+  for (const [who, all] of by) {
+    const waits = store.journal
+      .proposals("pending")
+      .filter((p) => p.tool === TAKE_OTHER && argsOf(p.args)?.id === id);
+    // Asked already of this very write, whatever was answered: its answer to the device was lost.
+    const before =
+      entry === undefined
+        ? []
+        : [...waits, ...store.journal.decidedOf(TAKE_OTHER, 0, ASKED)].filter(
+            (p) => argsOf(p.args)?.id === id && viewOf(p)?.entry === entry,
+          );
+    const list = all.filter((c) => {
+      const key = keyOf(def, c.field);
+      return !before.some((p) => {
+        const said = argsOf(p.args)?.values ?? {};
+        return key !== null && Object.hasOwn(said, key) && print(said[key]) === print(c.left);
+      });
+    });
+    if (!list.length) continue;
     const fields: Record<string, Val> = {};
     const stays: Record<string, Val> = {};
     const kept: Record<string, string> = {};
@@ -159,10 +212,9 @@ export function offerClashes(
       kept: leaf(kept, code),
       ...(open.length ? { open: leaf(open, code) } : {}),
     };
-    const waits = store.journal
-      .proposals("pending")
-      .filter((p) => p.tool === TAKE_OTHER && argsOf(p.args)?.id === id);
-    const same = (p: { args: unknown }) => {
+    const same = (p: { args: unknown; view: unknown }) => {
+      // Two writes of a person's are two questions.
+      if (entry !== undefined || viewOf(p)?.entry !== undefined) return false;
       const a = argsOf(p.args);
       return (
         !!a &&
@@ -176,18 +228,16 @@ export function offerClashes(
     if ([...waits, ...refused].some(same)) continue;
     for (const p of waits) {
       const a = argsOf(p.args);
-      const from = (p.view as { clash?: ClashView } | null)?.clash?.who;
-      if (from === who && a && Object.keys(a.values).every((k) => k in fields))
+      const from = viewOf(p);
+      if (
+        from?.who === who &&
+        from.entry === entry &&
+        a &&
+        Object.keys(a.values).every((k) => k in fields)
+      )
         store.journal.setProposal(p.id, "stale", now);
     }
-    // The person's own Bandeja: each value by its name, as the app paints it, also of a record closed to the models.
-    const hand: ReadStore = {
-      schema: () => store.schema(),
-      get: (x) => store.get(x),
-      getMany: (ids) => ids.map((x) => store.get(x)),
-      list: (type, o) => store.list(type, o),
-      search: (text, o) => store.search(text, o),
-    };
+    const hand = byHand(store);
     const shown = confirmView(
       TAKE_DEF,
       { type: values.type, id: values.id, values: values.values },
@@ -219,31 +269,72 @@ export function offerClashes(
         { type: values.type, values: rec(stays, code) },
         hand,
       ).rows.filter((r) => r.arg !== "type"),
+      ...(entry !== undefined ? { entry } : {}),
     };
-    const at = now;
-    const agentRun = randomUUID();
-    const proposal = randomUUID();
-    store.journal.startRun({
-      id: agentRun,
-      turn: null,
-      origin: "clash",
-      device: null,
-      started: at,
-    });
-    store.journal.addProposal({
-      id: proposal,
-      run: agentRun,
-      tool: TAKE_OTHER,
-      args: { values, origins: [] },
-      view: { ...shown, title: TAKE_DEF.title, clash },
-      sources: [...new Set(list.flatMap((c) => c.label.sources.map((s) => `${s.kind}:${s.id}`)))],
-      created: at,
-    });
-    store.journal.finishRun(agentRun, "proposed", null, at);
-    made.push(proposal);
+    made.push(
+      ask(
+        store,
+        TAKE_OTHER,
+        values,
+        { ...shown, title: TAKE_DEF.title, clash },
+        list.flatMap((c) => c.label.sources.map((s) => `${s.kind}:${s.id}`)),
+        now,
+      ),
+    );
   }
   if (made.length) told.get(store)?.();
   return made;
+}
+
+/** One question of these in the Bandeja, made by code. */
+function ask(
+  store: UserStore,
+  tool: string,
+  values: Record<string, Val>,
+  view: unknown,
+  sources: readonly string[],
+  at: number,
+): string {
+  const run = randomUUID();
+  const id = randomUUID();
+  store.journal.startRun({ id: run, turn: null, origin: "clash", device: null, started: at });
+  store.journal.addProposal({
+    id,
+    run,
+    tool,
+    args: { values, origins: [] },
+    view,
+    sources: [...new Set(sources)],
+    created: at,
+  });
+  store.journal.finishRun(run, "proposed", null, at);
+  return id;
+}
+
+/**
+ * Asks whether what `device` deleted without network goes to the trash, somebody having changed it since (`by`), in the
+ * caller's transaction. The same deletion (`entry`) asks once, whatever was answered.
+ */
+export function offerDrop(
+  store: UserStore,
+  id: string,
+  drop: DropView,
+  now: number = Date.now(),
+): void {
+  const stored = store.get(id);
+  const def = stored ? store.schema().types[stored.entity.type] : undefined;
+  if (!stored || !def) return;
+  const asked = [
+    ...store.journal.proposals("pending").filter((p) => p.tool === DROP_ANYWAY),
+    ...store.journal.decidedOf(DROP_ANYWAY, 0, ASKED),
+  ].some((p) => (p.view as { drop?: DropView } | null)?.drop?.entry === drop.entry);
+  if (asked) return;
+  const code = codeLabel("clashes");
+  const l = closedRecords(store)(stored) ? closedLabel(code) : code;
+  const values = { type: leaf(def.key, l), id: leaf(id, l) };
+  const shown = confirmView(DROP_DEF, values, byHand(store));
+  ask(store, DROP_ANYWAY, values, { ...shown, title: DROP_DEF.title, drop }, [], now);
+  told.get(store)?.();
 }
 
 /** What the server gives the action (agent.ts `service`, "clashes"): the store and who writes, in the acceptance's run. */
@@ -305,8 +396,35 @@ const TAKE_DEF: ToolDef<"write"> = {
   },
 };
 
-/** `records.take_other`, added to a registry. */
+const DROP_DEF: ToolDef<"write"> = {
+  name: DROP_ANYWAY,
+  icon: "Trash",
+  effect: "write",
+  area: "data",
+  service: "clashes",
+  acceptedOnly: true,
+  undo: ["run"],
+  title: "Borrar",
+  describe:
+    "Move to the trash a record a device deleted without network and somebody changed meanwhile: only the owner's acceptance of its proposal in the inbox calls it",
+  args: {
+    type: { role: "type", required: true, describe: "the record's collection" },
+    id: { role: "entity", required: true, describe: "the record" },
+  },
+  run(c, a) {
+    const s = c.service as ClashesService | null | undefined;
+    if (!s || typeof s !== "object" || !s.store) throw new ToolError("not-available");
+    const id = a.id ? String(plain(a.id)) : "";
+    const e = s.store.get(id, { body: false });
+    if (!e || e.entity.deleted !== undefined) throw new ToolError("stale");
+    s.store.remove(id, s.meta);
+    return leaf(true, codeLabel("clashes"));
+  },
+};
+
+/** `records.take_other` and `records.drop_anyway`, added to a registry. */
 export function withClashes(r: ToolRegistry): ToolRegistry {
   r.register(TAKE_DEF);
+  r.register(DROP_DEF);
   return r;
 }

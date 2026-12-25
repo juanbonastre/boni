@@ -7,7 +7,7 @@ import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { calendarDefs, taskDoneField } from "./calendarStore.ts";
-import { TAKE_OTHER, takenTitle } from "./clashes.ts";
+import { DROP_ANYWAY, TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import {
   type FollowCard,
@@ -838,7 +838,7 @@ export function inboxCard(
       ? "create"
       : p.tool === "entities.update" || p.tool === TAKE_OTHER || (follow && !follow.off)
         ? "update"
-        : p.tool === "entities.delete" || follow?.off
+        : p.tool === "entities.delete" || p.tool === DROP_ANYWAY || follow?.off
           ? "delete"
           : "other";
   const { day, times } = follow

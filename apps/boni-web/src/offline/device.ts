@@ -5,7 +5,16 @@
  */
 import { textMark } from "@boni/views";
 import type { Transport, TransportAnswer } from "../core/api.ts";
-import { type CopyState, cleared, keepSent, leaveOut, noteOpened, stateOf } from "./keep.ts";
+import type { DropRow, MadeOp } from "../core/made.ts";
+import {
+  type CopyState,
+  cleared,
+  copyNow,
+  keepSent,
+  leaveOut,
+  noteOpened,
+  stateOf,
+} from "./keep.ts";
 import { fromCopy, NotHere, Reader, type Wrote } from "./reader.ts";
 import { CopySearch, type FoundHere } from "./search.ts";
 import { sentBy } from "./sent.ts";
@@ -14,7 +23,7 @@ import { deviceTables, type Tables, within } from "./tables.ts";
 
 /** What he chose on this device: a file that stays when the account leaves, so what he took out does not come back. */
 export const OFFLINE_FILE = "offline.json";
-/** What the app sent with no page to note it (the desktop's unsent.cjs, Android's `UnsentLogic.withSent`). */
+/** What was made here, and what the app sent with no page to note it (made.cjs, Android's MadeLogic.kt). */
 export const MADE_FILE = "made-offline.json";
 /** A change is asked for after this pause: there may be more (§11.4). */
 const SOON_MS = 2_000;
@@ -24,6 +33,19 @@ const EVERY_MS = 300_000;
 const LATER_MS = 3_600_000;
 /** The copy is emptied in this long (ms), or its files are taken away as they are. */
 const CLEAR_MS = 3_000;
+
+interface SentHere {
+  kind: "sent";
+  by?: string;
+  method: string;
+  path: string;
+  body: unknown;
+  answer: { seq: number };
+}
+const isSent = (x: unknown): x is SentHere => {
+  const s = x as Partial<SentHere> | null;
+  return s?.kind === "sent" && typeof s.path === "string" && typeof s.answer?.seq === "number";
+};
 
 export interface DeviceCopy {
   /** Whether this device keeps a copy at all: the installed apps, with an account in (DT-42). */
@@ -50,6 +72,13 @@ export interface DeviceOver {
   wipe?(): Promise<unknown>;
   /** What is typed here and waits to be sent. */
   waiting(): Wrote[];
+  /**
+   * The list of what was made here and of what the app sent with no page to note it, which its own process keeps
+   * (apps/boni-desktop/made.cjs): changed there, and as it stays. None where it keeps none, or could not.
+   */
+  change(ops: readonly MadeOp[]): readonly unknown[] | null;
+  /** These changes of the server's log are this device's own (DT-48). */
+  own(row: string, own: readonly number[]): void;
   /** The page can be seen; hidden on a phone, nothing is brought. */
   seen(): boolean;
   /** A pass ended with everything here: what was shown from the copy can be read from the server again. */
@@ -259,13 +288,12 @@ export class OfflineCopy {
     this.finder.forget();
     this.set({ state: null, part: null, ended: null, shared: false });
     // What the app noted for it (`takeSent`), which needs nothing of the copy.
-    const noted = this.made((sent) => sent.length > 0).catch(() => undefined);
+    this.o.change([{ do: "forget" }]);
     // Also what is on its way in. It may never be answered (tables.ts): the last thing, which leaves the texts nowhere,
     // is done whatever became of what was before it.
     const before = this.writes.then(() => cleared(this.tables));
     this.writes = within(before, CLEAR_MS)
       .catch(() => undefined)
-      .then(() => noted)
       .then(() => this.o.wipe?.())
       .catch(() => undefined);
     await this.writes;
@@ -277,15 +305,36 @@ export class OfflineCopy {
     if (!this.able() || !this.now.on || this.now.shared) return;
     this.wake();
     if (!answer.includes('"seq":')) return;
-    this.writes = this.writes
-      .then(async () => {
-        const list = sentBy(method, path, body, JSON.parse(answer));
-        // A long text goes as what changed in it: here it is needed whole.
-        const [first] = list;
-        if (first && whole !== undefined) first.text = whole;
-        if (list.length) await keepSent(this.tables, list);
-      })
-      .catch(() => undefined);
+    let list: ReturnType<typeof sentBy>;
+    try {
+      list = sentBy(method, path, body, JSON.parse(answer));
+    } catch {
+      return;
+    }
+    // A long text goes as what changed in it: here it is needed whole.
+    const [first] = list;
+    if (first && whole !== undefined) first.text = whole;
+    for (const x of list) if (x.own) this.o.own(x.row, x.own);
+    if (list.length)
+      this.writes = this.writes.then(() => keepSent(this.tables, list)).catch(() => undefined);
+  }
+  /**
+   * Whether a row can be made and deleted here without network (DT-42, DT-47): this device keeps its copy, and its
+   * server said that it knows what to do with them.
+   */
+  makes(): boolean {
+    const { on, shared, state, ended } = this.now;
+    const can = state?.can ?? [];
+    const knows = state?.since != null && can.includes("id") && can.includes("seen");
+    return this.able() && on && !shared && ended !== "old" && knows;
+  }
+  /** Until where the copy has everything, and which changes of `row` since are this device's own: null with no copy. */
+  async point(row: string): Promise<Pick<DropRow, "seen" | "mark" | "own"> | null> {
+    await this.writes;
+    const now = await copyNow(this.tables).catch(() => null);
+    if (now?.state.since == null) return null;
+    const own = now.sent.filter((x) => x.row === row).flatMap((x) => x.own ?? []);
+    return { seen: now.state.since, mark: now.state.mark, own };
   }
   /** What the app sent with its page gone goes over the copy too, and leaves its file. */
   takeSent() {
@@ -293,32 +342,17 @@ export class OfflineCopy {
     const { turn } = this;
     this.writes = this.writes
       .then(async () => {
-        await this.made(async (all) => {
-          if (turn !== this.turn) return false;
-          const sent = all
-            .filter((x) => x.by === this.o.user())
-            .flatMap((x) => sentBy(String(x.method), String(x.path), x.body, x.answer));
-          if (sent.length && this.now.on) await keepSent(this.tables, sent);
-          return true;
-        });
+        const sent = (this.o.change([]) ?? []).filter(isSent);
+        if (!sent.length || turn !== this.turn) return;
+        const mine = sent
+          .filter((x) => x.by === this.o.user())
+          .flatMap((x) => sentBy(x.method, x.path, x.body, x.answer));
+        if (mine.length && this.now.on) await keepSent(this.tables, mine);
+        const took = sent.map(({ path, answer }) => ({ path, seq: answer.seq }));
+        this.o.change([{ do: "took", sent: took }]);
       })
       .catch(() => undefined);
     return this.writes;
-  }
-  /** What the app noted as sent; `fn` says whether it leaves the file, whose other kinds stay. */
-  private async made(fn: (sent: Record<string, unknown>[]) => boolean | Promise<boolean>) {
-    const text = await this.o.read(MADE_FILE);
-    let list: unknown = [];
-    try {
-      list = JSON.parse(text || "[]");
-    } catch {
-      // Cut halfway by whoever wrote it: nothing in it can be taken, and it may have texts of the account (DT-44).
-      await this.o.write(MADE_FILE, "[]");
-    }
-    const all = Array.isArray(list) ? list : [];
-    const sent = all.filter((x) => x?.kind === "sent");
-    if (sent.length && (await fn(sent)))
-      await this.o.write(MADE_FILE, JSON.stringify(all.filter((x) => !sent.includes(x))));
   }
   opened(type: string) {
     if (this.may() && type) void noteOpened(this.tables, type, Date.now()).catch(() => undefined);

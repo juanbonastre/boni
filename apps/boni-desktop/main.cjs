@@ -32,14 +32,8 @@ const BK = require("./backup.cjs");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
-const {
-  createUnsentWindows,
-  dropSent,
-  noteSent,
-  FILE: UNSENT_FILE,
-  OWN: OWN_UNSENT,
-  taken,
-} = require("./unsent.cjs");
+const { createUnsentWindows, FILE: UNSENT_FILE, OWN: OWN_UNSENT, taken } = require("./unsent.cjs");
+const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
 
@@ -345,7 +339,9 @@ let triedWaiting = { what: "", at: 0 };
 function waitingText() {
   const queued = readJson(path.join(P.store, "queue.json"));
   const captures = Array.isArray(queued) ? queued.filter((q) => q && !q.error) : [];
-  return unsent.waiting(settings.user) + (captures.length ? JSON.stringify(captures) : "");
+  const { user } = settings;
+  const typed = unsent.waiting(user) + madeWaiting(P.store, user);
+  return typed + (captures.length ? JSON.stringify(captures) : "");
 }
 function sendWaiting() {
   if (quitting || mainWindow || sessionEnded || !settings.token || !live.live) return;
@@ -1091,7 +1087,11 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
       (mainWindow?.webContents.id === sender.id || ownWindows.has(sender.id));
     if (method !== "GET" && reached && !puts && settings.token === token) {
       const text = body?.bodyPart ? list.textOf(apiPath) : undefined;
-      noteSent(P.store, { by: user, method, path: apiPath, body, answer, text });
+      try {
+        noteSent(P.store, { by: user, method, path: apiPath, body, answer, text });
+      } catch {
+        // Not kept: the copy has it when it next talks to the server. What waits is told that it was answered.
+      }
     }
     list.answered(ticket, reached, answer);
   }
@@ -1204,6 +1204,17 @@ ipcMain.on("unsent:keep", (e, text) => {
   } finally {
     e.returnValue = null;
   }
+});
+// What was made and deleted without network (docs/datos.md §11.6): changed here, one window's change after another's,
+// and on the disk before the page goes on. The page is given the list as it stays.
+ipcMain.on("made:change", (e, ops) => {
+  let list = null;
+  try {
+    list = changeMade(P.store, Array.isArray(ops) ? ops : []);
+  } catch {
+    // It could not be written: the page says that nothing was done.
+  }
+  e.returnValue = list;
 });
 ipcMain.on("unsent:took", (e, done) => {
   if (e.sender === mainWindow?.webContents) unsent.took(done);

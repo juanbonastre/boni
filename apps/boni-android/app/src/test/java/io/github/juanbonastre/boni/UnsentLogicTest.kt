@@ -41,7 +41,7 @@ class UnsentLogicTest {
         expected.indices.forEach { assertTrue("$it: ${actual[it]}", expected[it].similar(actual[it])) }
     }
 
-    private fun assertBody(expected: String, actual: JSONObject) = assertTrue("$actual", JSONObject(expected).similar(actual))
+    private fun assertBody(expected: String, actual: JSONObject?) = assertTrue("$actual", JSONObject(expected).similar(actual))
 
     /** A server that answers each request as `answer` says, recording what it was sent. */
     private class Server(val answer: (UnsentLogic.Request) -> HttpAnswer?) {
@@ -53,7 +53,7 @@ class UnsentLogicTest {
     }
 
     private fun ok(r: UnsentLogic.Request) =
-        if (r.method == "POST") HttpAnswer(201, pageAnswer(r.body.getString("id"))) else HttpAnswer(200, "{}")
+        if (r.method == "POST") HttpAnswer(201, pageAnswer(r.body!!.getString("id"))) else HttpAnswer(200, "{}")
 
     @Test
     fun onlyAPagesOrARowsWriteIsKeptUntilAnswered() {
@@ -416,28 +416,41 @@ class UnsentLogicTest {
         )
     }
 
+    private val R1 = "e_01kccccccccccccccccccccccc"
+
     @Test
-    fun whatTheWorkerSentWaitsForThePageToPutItOverItsCopy() {
-        // docs/datos.md DT-45: without this, a note typed as the app closed shows as it was, without network.
-        val r = UnsentLogic.requestOf(row("r1", 1, JSONObject().put("a", 1)))!!
-        assertNull(UnsentLogic.withSent(null, "ejemplo", r, """{"ok":true}"""))
-        assertNull(UnsentLogic.withSent(null, "ejemplo", r, "<html>"))
-        var text = UnsentLogic.withSent(null, "ejemplo", r, """{"ok":true,"seq":7}""")!!
-        val one = UnsentLogic.parse(text).single()
-        assertEquals("sent", one.getString("kind"))
-        assertEquals("ejemplo", one.getString("by"))
-        assertEquals("PUT", one.getString("method"))
-        assertEquals("api/data/rows/r1", one.getString("path"))
-        assertEquals(1, one.getJSONObject("body").getJSONObject("values").getInt("a"))
-        assertEquals(7, one.getJSONObject("answer").getInt("seq"))
-        for (i in 8..260) text = UnsentLogic.withSent(text, "ejemplo", r, """{"seq":$i}""")!!
-        val all = UnsentLogic.parse(text)
-        assertEquals(200, all.size)
-        assertEquals(260, all.last().getJSONObject("answer").getInt("seq"))
-        // What another version keeps in that file is not this one's to take out.
-        val later = """[{"kind":"new-row","id":"n1"}]"""
-        val both = org.json.JSONArray(UnsentLogic.withSent(later, "ejemplo", r, """{"seq":1}""")!!)
-        assertEquals(2, both.length())
-        assertEquals("n1", both.getJSONObject(0).getString("id"))
+    fun whatIsKeptOfARowGoesToBeJoinedWithWhatItIsNow() {
+        // docs/datos.md DT-48: it did not arrive as it was written, so what clashes waits in the Bandeja.
+        val w = row(R1, 7, JSONObject().put("a", "1")).put("was", JSONObject().put("a", JSONArray(listOf("0"))))
+        assertBody("""{"values":{"a":"1"},"was":{"a":["0"]},"offer":true,"entry":"$R1@7"}""", UnsentLogic.requestOf(w, true)!!.body)
+        w.put("entry", "$R1@3")
+        assertEquals("$R1@3", UnsentLogic.requestOf(w, true)!!.body!!.getString("entry"))
+        // A server that does not know how, or a row that stands for something else: as always.
+        assertFalse(UnsentLogic.requestOf(w)!!.body!!.has("offer"))
+        assertFalse(UnsentLogic.requestOf(row("sys_a", 7, JSONObject().put("a", "1")), true)!!.body!!.has("offer"))
+        // Written again, it is still the same one to the server.
+        assertEquals("$R1@3", UnsentLogic.joined(w, row(R1, 9, JSONObject().put("a", "2")).put("entry", "$R1@9")).getString("entry"))
+    }
+
+    @Test
+    fun whatAnAnswerSaysDidNotGoInStaysKeptForThePage() {
+        val book = UnsentLogic.Book { 100 }
+        val list = listOf(row(R1, 7, JSONObject().put("a", "1").put("b", "2"), "Texto"))
+        val said = """{"row":{},"not":{"fields":["b"],"name":"Evento"},"text":{"now":"Otro"},"seq":5}"""
+        val server = Server { HttpAnswer(200, said) }
+        assertEquals(
+            UnsentLogic.Flushed(1, false),
+            UnsentLogic.flush(list, book, { false }, server::send, offers = true),
+        )
+        val left = book.left(list)
+        assertSameList(listOf(row(R1, 7, JSONObject().put("b", "2"), "Texto")), left)
+        // This process does not send it again: the page joins the text and says the rest.
+        UnsentLogic.flush(left, book, { false }, server::send, offers = true)
+        assertEquals(1, server.sent.size)
+        // The same answer to the page's own request.
+        val other = UnsentLogic.Book { 100 }
+        val ticket = other.sending("PUT", "api/data/rows/$R1", UnsentLogic.requestOf(list[0], true)!!.body)
+        assertTrue(other.answered(ticket, true, said))
+        assertEquals(listOf("values.b", "body"), UnsentLogic.fieldsOf(other.left(list)[0]))
     }
 }

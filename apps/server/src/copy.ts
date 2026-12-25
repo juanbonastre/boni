@@ -14,6 +14,12 @@ import { typesShown } from "./typeList.ts";
 /** At most so many records, or so many characters, in one answer (§11.4). */
 export const COPY_PART = { records: 500, chars: 1_000_000 };
 
+/**
+ * What this server does with what was written without network (§11.6): makes a row with the device's id, joins field by
+ * field, and deletes only what nobody changed.
+ */
+export const COPY_CAN = ["id", "offer", "seen"];
+
 export interface CopyAsked {
   /** Until which change the device has everything; null with no copy yet. */
   since: number | null;
@@ -122,8 +128,7 @@ export function copyRead(store: UserStore, q: CopyAsked, o: CopyFor): CopyAnswer
     ...(deleted.length ? { deleted } : {}),
     look,
     ...(look === q.look ? {} : { names }),
-    // What this server does with what was written without network (§11.6): nothing yet.
-    can: [] as string[],
+    can: COPY_CAN,
   };
   const nothing = { rows: [], titles: {}, gone: [], next: null };
   // A copy that is of another history: the server went back to a backup, and wrote on from there.

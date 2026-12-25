@@ -27,6 +27,8 @@ export interface AndroidNative {
   take(id: string): string;
   /** Writes `unsent.json` before it returns (task 106); an app built before it has none. */
   keepUnsent?(text: string): void;
+  /** Changes `made-offline.json` before it returns: its list as it stays, or "" when it could not be written. */
+  changeMade?(ops: string): string;
 }
 
 type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
@@ -86,6 +88,14 @@ export function androidHost(native: AndroidNative): Host {
     },
     // What was typed and has no answer yet, on the phone before the page goes on: the system may end a hidden app.
     ...(native.keepUnsent ? { keepUnsent: (text: string) => native.keepUnsent?.(text) } : {}),
+    ...(native.changeMade
+      ? {
+          changeMade: (ops) => {
+            const list = native.changeMade?.(JSON.stringify(ops));
+            return list ? JSON.parse(list) : null;
+          },
+        }
+      : {}),
     store: {
       read: (name) => call<string | null>("storeRead", name),
       write: (name, text) => call<null>("storeWrite", name, text).then(() => undefined),
