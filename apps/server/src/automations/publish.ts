@@ -88,6 +88,7 @@ import {
 } from "./calls.ts";
 import { changedRow, typeOfKey } from "./changedRow.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
+import { failureNames } from "./failures.ts";
 import { pausedDoc } from "./learning.ts";
 import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
 import { cancelWaits } from "./runs.ts";
@@ -106,6 +107,7 @@ import {
   sha256,
   testedFields,
 } from "./service.ts";
+import { entering, rowLabelled } from "./words.ts";
 
 /** The print of a document as a version keeps it: its JSON with `version` 0, so a draft and a version compare. */
 export const docHash = (a: Automation): string => sha256(JSON.stringify({ ...a, version: 0 }));
@@ -654,15 +656,22 @@ export async function runPublished(
         trigger: request.trigger,
         // Typed by his hand, or the hour a «Programada» was due: the code's, not his device's; Boni's, as its code
         // made it.
-        fields: start
-          ? start.row
-          : (changed ??
-            chat?.fields ?? {
-              json: request.fields,
-              label: given?.label ?? button?.label ?? startLabel(startedBy, hand),
-              ...(button?.fields ? { fields: passedNow(store, button) } : {}),
-              ...(given ? { fields: given.fields, path: given.path } : {}),
-            }),
+        // What a package's words made reads here as it does to any step of this one (words.ts).
+        fields: rowLabelled(
+          start
+            ? start.row
+            : (changed ??
+                chat?.fields ?? {
+                  json: request.fields,
+                  label: given?.label ?? button?.label ?? startLabel(startedBy, hand),
+                  ...(button?.fields ? { fields: passedNow(store, button) } : {}),
+                  ...(startedBy === "failure"
+                    ? { fields: failureNames(store, request.fields) }
+                    : {}),
+                  ...(given ? { fields: given.fields, path: given.path } : {}),
+                }),
+          entering(store, id),
+        ),
         test: false,
         startedBy,
       },
@@ -790,14 +799,20 @@ export async function resumePublished(
     {
       automation,
       trigger: request.trigger,
-      fields: {
-        json: request.fields,
-        label: own,
-        // A chat's run that waited (AU-137): the store keeps its row, not the labels its values and its last messages
-        // had, so they go on as from outside (a model does not see them, and nothing of theirs is saved alone).
-        ...(chatRun ? { fields: RESUMED_CHAT } : button?.fields ? { fields: button.fields } : {}),
-        ...(given ? { fields: given.fields, path: given.path } : {}),
-      },
+      fields: rowLabelled(
+        {
+          json: request.fields,
+          label: own,
+          // A chat's run that waited (AU-137): the store keeps its row, not the labels its values and its last messages
+          // had, so they go on as from outside (a model does not see them, and nothing of theirs is saved alone).
+          ...(chatRun ? { fields: RESUMED_CHAT } : button?.fields ? { fields: button.fields } : {}),
+          ...(request.startedBy === "failure"
+            ? { fields: failureNames(store, request.fields) }
+            : {}),
+          ...(given ? { fields: given.fields, path: given.path } : {}),
+        },
+        entering(store, id),
+      ),
       test: false,
       startedBy: request.startedBy,
     },

@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { type Decision, decide, leaf, type Origin, readStore, type ToolDef } from "@boni/agent";
 import {
   type FieldDef,
+  type Integrity,
   integrityRank,
   join,
   type Label,
@@ -163,10 +164,13 @@ export function inputFor(
 
 /** The label of what a function makes: what it read, its integrity at most `model`, and the function among its sources. */
 export function derivedLabel(from: Label, ext: string, fn: string): Label {
-  const capped =
-    integrityRank(from.integrity) > integrityRank("model")
-      ? { ...from, integrity: "model" as const }
-      : from;
+  const cap = (i: Integrity): Integrity =>
+    integrityRank(i) > integrityRank("model") ? "model" : i;
+  const capped = {
+    ...from,
+    integrity: cap(from.integrity),
+    ...(from.within ? { within: cap(from.within) } : {}),
+  };
   return join(capped, { ...capped, sources: [{ kind: "extension", id: `${ext}/${fn}` }] });
 }
 

@@ -50,8 +50,8 @@ import {
   duplicateAutomation,
   keepDraft,
   setDeleted,
-  wordsOfPackage,
 } from "./service.ts";
+import { wordsOfPackage } from "./words.ts";
 
 const files = folder("paquetes");
 afterAll(() => files.done());

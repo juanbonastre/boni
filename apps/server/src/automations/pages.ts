@@ -47,6 +47,7 @@ import { closedLabel } from "./closed.ts";
 import { collectionNamed } from "./collections.ts";
 import { controlsPort } from "./controls.ts";
 import { publishedOf } from "./service.ts";
+import { entering, leaving } from "./words.ts";
 
 // ---------------------------------------------------------------- what a run started by a button keeps
 
@@ -134,7 +135,13 @@ export function pagesPort(
 ): PagesPort {
   const mayRead = (type: string) => reaches(store.access.granted(actors, type), "read");
   return {
-    controls: controlsPort(store, run ? pageStartOf(store, run) : null, device, mayRead),
+    controls: controlsPort(
+      store,
+      run ? pageStartOf(store, run) : null,
+      device,
+      mayRead,
+      entering(store, id),
+    ),
     blocks: (page) => pageTargets(store, page),
     show(s: BlockShow) {
       if (!run || !pageTargets(store, s.page)?.some((b) => b.id === s.block)) return false;
@@ -147,7 +154,7 @@ export function pagesPort(
         run,
         at: Date.now(),
         content: JSON.stringify(said.content),
-        label: JSON.stringify(said.labels.length ? join(s.label, ...said.labels) : s.label),
+        label: JSON.stringify(leaving(store)(join(s.label, ...said.labels))),
         held: heldBy(start?.page === s.page ? start.held : undefined, s),
       });
       return true;

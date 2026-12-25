@@ -72,6 +72,7 @@ import { type FilterItem, filterRulesOf, isFilterGroup, matchesFilters } from "@
 import { offerClashes } from "../clashes.ts";
 import { closedLabel, closedRecords } from "./closed.ts";
 import type { ReachStore } from "./policy.ts";
+import { automationOfLabel, entering, leaving } from "./words.ts";
 
 export interface CollectionsFor {
   /** Who writes: the owner's hand on a test never does; a run for real is F14d's. */
@@ -259,10 +260,12 @@ export function storeCollections(
   const mayRead = (type: string) => reaches(store.access.granted(who.actors ?? [], type), "read");
   const keyOfType = (id: string) => store.schema().types[id]?.key;
 
+  // What a package's automation saved, as this one reads it (words.ts, task 302).
+  const enters = entering(store, automationOfLabel(who.own));
   /** A record as a row: its fields by key; the record's label, and each field's own where it differs. */
   const rowOf = (t: TypeDef, e: StoredEntity, closed = closedRecords(store)): StoredRow => {
     // One the owner keeps from the models says so in all it gives (AU-166): code computes with it, no model gets it.
-    const as = closed(e) ? closedLabel : (l: Label) => l;
+    const as = closed(e) ? (l: Label) => closedLabel(enters(l)) : enters;
     const record = intern(as(entityLabel(e) ?? who.own));
     const json: Record<string, Cell> = {};
     const fields: Record<string, FieldLabel> = {};
@@ -358,17 +361,19 @@ export function storeCollections(
     // «Sí» in the Bandeja: his, whatever he lets the automation do by itself since (DT-21).
     ...(who.strict ? { accepted: true as const } : {}),
   });
+  /** What it saves is read by the models later: a package's words are saved as from outside (words.ts, task 302). */
+  const leaves = leaving(store);
   const writesOf = (t: TypeDef, fields: Record<string, Cell>, values: Labelled): Writes => {
     const out: Writes = {};
     for (const [key, value] of Object.entries(fields)) {
       if (key === BODY && who.body) {
-        out[BODY] = { value, label: values[key]?.label ?? who.own };
+        out[BODY] = { value, label: leaves(values[key]?.label ?? who.own) };
         continue;
       }
       const f = live(t).find((x) => x.key === key);
       refused(t, [key]);
       if (!f) throw new StepFault(`the collection has no field ${key}`, { code: "other" });
-      out[f.id] = { value, label: values[key]?.label ?? who.own };
+      out[f.id] = { value, label: leaves(values[key]?.label ?? who.own) };
     }
     return out;
   };
@@ -536,7 +541,7 @@ export function storeCollections(
         const labels = members.flatMap((e) => {
           const record = entityLabel(e) ?? who.own;
           const labels = read.length ? read.map((f) => e.labels[f] ?? record) : [record];
-          return closed(e) ? labels.map(closedLabel) : labels;
+          return labels.map((l) => (closed(e) ? closedLabel(enters(l)) : enters(l)));
         });
         return {
           ...(q.groupBy === undefined ? {} : { group: JSON.parse(g) as Cell }),

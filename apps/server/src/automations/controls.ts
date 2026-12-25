@@ -105,6 +105,8 @@ export function controlsPort(
   start: { page: string; now?: Record<string, HeldValue> } | null,
   device: string | null,
   mayRead: (type: string) => boolean = () => true,
+  /** What a package's words are to who reads them (words.ts). */
+  enters: (l: Label) => Label = (l) => l,
 ): ControlsPort {
   const of = (page: string) => {
     const p = getPage(store, page);
@@ -128,7 +130,7 @@ export function controlsPort(
         }
         const words = heldWords(store, c, v, mayRead);
         json[c.id] = words.value;
-        if (words.label) fields[c.id] = { label: join(said, words.label), derived: false };
+        if (words.label) fields[c.id] = { label: join(said, enters(words.label)), derived: false };
       }
       return { json, label: said, fields, held: heldNow(at.controls) };
     },

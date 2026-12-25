@@ -829,6 +829,32 @@ describe("the agent, with a planner that behaves", () => {
     expect(() => tool.run(caps as never, { id: other }, codeLabel("prueba"))).toThrow(ToolError);
   });
 
+  it("what an action saves takes the label the server gives it: whose words an automation says is its to know (AU-145, task 302)", async () => {
+    env = makeEnv([]);
+    const tool = env.registry.get("entities.create");
+    if (!tool) throw new Error("entities.create is registered");
+    const code = codeLabel("prueba");
+    const theirs = label("user", "personal", [{ kind: "user-edit", id: "automation:a_ajena" }]);
+    const caps = makeCaps({
+      store: env.store,
+      run: "r-accion",
+      now: () => Date.UTC(2026, 9, 20, 10),
+      zone: "Europe/Madrid",
+      leaves: (l) =>
+        l.sources.includes(theirs.sources[0] as never) ? { ...l, integrity: "external" } : l,
+    });
+    const values = rec({ titulo: leaf("Una tarea ajena", theirs) }, code);
+    await tool.run(
+      caps[tool.effect as "write"] as never,
+      { type: leaf("tarea", code), values },
+      code,
+    );
+    const made = env.store
+      .list("t_tarea")
+      .find((e) => e.entity.values.f_titulo === "Una tarea ajena");
+    expect(made?.labels.f_titulo?.integrity).toBe("external");
+  });
+
   it("DT-15 · DT-16 · a turn's change goes in beside what the person changed since it read the record; over his own value, his stays and it is offered, at its next step too", async () => {
     env = makeEnv([]);
     const { store } = env;

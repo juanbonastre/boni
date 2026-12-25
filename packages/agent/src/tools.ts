@@ -1428,6 +1428,8 @@ export interface CapsContext {
   /** The owner's IANA zone: the day a protection rule's «hoy» is. */
   zone: string;
   notify?: (text: string, l: Label) => void;
+  /** The label a value is saved with, given its own: the server's, which knows whose words an automation says. */
+  leaves?: (l: Label) => Label;
   /**
    * Offers in the Bandeja what did not stay of a write, a person having written the same field meanwhile (DT-16).
    * Without it such a write is refused.
@@ -1732,11 +1734,12 @@ export function makeCaps(c: CapsContext): Caps {
     ...(c.device ? { device: c.device } : {}),
     ...(c.action !== undefined ? { action: c.action } : {}),
   };
+  const leaves = c.leaves ?? ((l: Label) => l);
   const toWrites = (def: TypeDef, values: Val, extra: Label, had?: string) => {
     if (values.t !== "rec") throw new ToolError("values-not-a-record");
     const writes: Record<string, { value: unknown; label: Label }> = {};
     for (const [k, v] of Object.entries(values.fields)) {
-      const l = join(deepLabel(v), extra);
+      const l = leaves(join(deepLabel(v), extra));
       let value: unknown = plain(v);
       const text = k === "body" || k === "$body";
       if (typeof value === "string" && lowIntegrity(l))

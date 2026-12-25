@@ -4,12 +4,19 @@
  * failed; for «Probar», of the last failure that this trigger would have heard, or a sample when there is none.
  */
 import { codeLabel } from "@boni/agent";
-import { type Automation, type Cell, FAILURE_ROW, FAILURE_TYPE } from "@boni/automations";
-import type { Label } from "@boni/entities";
+import {
+  type Automation,
+  type Cell,
+  FAILURE_ROW,
+  FAILURE_TYPE,
+  type FieldLabel,
+} from "@boni/automations";
+import { type Label, label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { hearsOf, mayHear } from "./calls.ts";
 import { noRoom } from "./mailAgain.ts";
 import { failureOf, NOTICE_REASONS } from "./notices.ts";
+import { packaged, wordsSource } from "./words.ts";
 
 /** How many of an automation's last failures «Probar» looks through for one this trigger would have heard. */
 const LOOKED = 20;
@@ -27,13 +34,25 @@ export function failureRow(store: UserStore, r: AutomationRunRow): Record<string
   };
 }
 
+/** The names in that row that a package wrote (its automation's and its step's), as from outside (task 302). */
+export function failureNames(
+  store: UserStore,
+  row: Readonly<Record<string, unknown>>,
+): Record<string, FieldLabel> {
+  const id = row[FAILURE_ROW.automation];
+  if (typeof id !== "string" || !packaged(store, id)) return {};
+  // The one that hears it reads them as any step does a package's words (`entering`, at its start).
+  const theirs = { label: label("own", "personal", [wordsSource(id)]), derived: false };
+  return { [FAILURE_ROW.name]: theirs, [FAILURE_ROW.step]: theirs };
+}
+
 /** What `trigger` of `a` is tried with, when it is a «Falla una automatización»; null for any other. */
 export function failureTestRow(
   store: UserStore,
   a: Automation,
   trigger: string,
   now: number,
-): { json: Record<string, Cell>; label: Label } | null {
+): { json: Record<string, Cell>; label: Label; fields?: Record<string, FieldLabel> } | null {
   const step = a.steps.find((s) => s.id === trigger);
   if (step?.type !== FAILURE_TYPE) return null;
   const of = hearsOf(step);
@@ -55,5 +74,5 @@ export function failureTestRow(
         [FAILURE_ROW.date]: now,
         [FAILURE_ROW.run]: "",
       };
-  return { json, label: codeLabel("failure") };
+  return { json, label: codeLabel("failure"), fields: failureNames(store, json) };
 }
