@@ -9,6 +9,7 @@ import {
   conversation,
   conversationByKey,
   createConversation,
+  endCutTurns,
   ensureSystemTypes,
   KIND_OF_ROLE,
   type LiveEvent,
@@ -24,8 +25,10 @@ import {
   ToolError,
   type ToolRegistry,
   type Trust,
+  talkSince,
   turnByRun,
   turnOfRun,
+  turnSent,
   turnViews,
   undecidedBy,
   updateConversation,
@@ -226,9 +229,10 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/runs/:id/undo            -> { undone } every operation of that run
  *   POST /api/agent/runs/:id/automation      { name } -> { automation } «Guardar como automatización»: the turn's
  *                                               plan as a draft, its «Sí» lowered (AU-143; a personal device)
- *   GET  /api/agent/conversations            -> { conversations } the owner's conversations, the latest first
+ *   GET  /api/agent/conversations            -> { conversations } the owner's conversations, the latest first;
+ *                            ?since=&open=&turns= -> { version, conversations?, turns?, part?, gone? } what changed (`talkNews`)
  *   POST /api/agent/conversations            { title? } -> { conversation } a new one
- *   GET  /api/agent/conversations/:id        -> { conversation, turns } its turns as the devices show them
+ *   GET  /api/agent/conversations/:id        -> { conversation, version, turns } its turns as the devices show them
  *   PUT  /api/agent/conversations/:id        { title?, model?, pinned? } -> { conversation } (model: one of
  *                                               /planners; pinned: on top of the list, on every device)
  *   DELETE /api/agent/conversations/:id      to the trash, with its turns
@@ -353,6 +357,8 @@ export class AgentHost {
   plannerFor: ((account: number, id: string) => ModelProvider | null) | null = null;
   /** Turns going on, as their devices watch them, by the id the device gave (a quarter of an hour at most). */
   private lives = new Map<string, Live>();
+  /** The messages being answered now, by the id their device gave them (`turnAsked`). */
+  readonly sends = new Map<string, Promise<{ status: number; body: unknown }>>();
 
   constructor(o: AgentHostOptions) {
     this.o = o;
@@ -453,6 +459,15 @@ export class AgentHost {
       // A run of an automation still marked as running when its store is first opened was cut by a restart: it is
       // closed as interrupted and never run again (AU-190, decision 12). No run of this process can be in it yet.
       interruptRuns(s);
+      // The same for the turns of the conversation it was doing: each says so and may be tried again (task 324).
+      const { journal } = s;
+      endCutTurns(
+        s,
+        (run) =>
+          !!journal.automationRun(run) ||
+          journal.runState(run) !== null ||
+          journal.run(run)?.finished !== null,
+      );
       // What is no longer kept whole of each automation's runs goes, in short writes (AU-103, automations/keep.ts).
       const pruning = s;
       setImmediate(() =>
@@ -1461,6 +1476,57 @@ async function serveFlows(
   }
 }
 
+/** A conversation's turns for the device that asks; `working`, one Boni is on right now, here or for another device. */
+function turnsShown(
+  host: AgentHost,
+  who: { account: number; trust: "personal" | "shared" | "ambient" },
+  id: string,
+  only?: ReadonlySet<string>,
+) {
+  const store = host.store(who.account);
+  const agent = host.agent(who.account, true);
+  return mayAnswerHere(
+    store,
+    turnViews(store, id, (run) => host.keptUndoable(who.account, run), only),
+    who.trust,
+  ).map((t) =>
+    t.status === "waiting" && !t.pending && agent.busy(t.run) ? { ...t, working: true } : t,
+  );
+}
+
+/**
+ * What changed in his conversations since a device last looked, which it asks every few seconds with one in sight (task
+ * 324): `since`, the store's version it read the list at; `open`, the conversation it shows, and `turns`, the version
+ * it read that one at. The list and the turns come only when they changed, and only the turns that did (`part`), so
+ * what is nearly always answered is one number (A-15); `gone`, the open one is in the trash.
+ */
+function talkNews(
+  host: AgentHost,
+  who: { account: number; trust: "personal" | "shared" | "ambient" },
+  q: URLSearchParams,
+) {
+  const store = host.store(who.account);
+  const version = store.version();
+  const at = (k: string) => {
+    const n = Number(q.get(k) || Number.NaN);
+    return Number.isInteger(n) && n >= 0 ? n : -1;
+  };
+  const news = (since: number) => (since < 0 ? null : talkSince(store, since));
+  const lists = news(at("since"));
+  const id = q.get("open") ?? "";
+  const open = id ? conversation(store, id) : null;
+  const changed = open ? news(at("turns")) : null;
+  return {
+    version,
+    ...(!lists || lists.list ? { conversations: listConversations(store) } : {}),
+    ...(id && !open ? { gone: true } : {}),
+    ...(open && !changed ? { turns: turnsShown(host, who, id) } : {}),
+    ...(open && changed?.turns.size
+      ? { turns: turnsShown(host, who, id, changed.turns), part: true }
+      : {}),
+  };
+}
+
 /** The owner's conversations (docs/conversacion.md 3.1) and the turns he watches live (3.5). */
 async function serveConversations(
   host: AgentHost,
@@ -1473,8 +1539,11 @@ async function serveConversations(
   const store = host.store(who.account);
   const id = params.id ?? "";
   switch (route) {
-    case "GET /api/agent/conversations":
-      return send(res, 200, { conversations: listConversations(store) });
+    case "GET /api/agent/conversations": {
+      const q = new URL(req.url ?? "", "http://x").searchParams;
+      if (!q.has("since")) return send(res, 200, { conversations: listConversations(store) });
+      return send(res, 200, talkNews(host, who, q));
+    }
     case "POST /api/agent/conversations": {
       const b = ((await bodyOf(req)) ?? {}) as { title?: unknown; flow?: unknown };
       const title = b.title === undefined ? "" : str(b.title, 120);
@@ -1520,14 +1589,12 @@ async function serveConversations(
     case "GET /api/agent/conversations/:id": {
       const c = conversation(store, id);
       if (!c) return send(res, 404, { error: "not-found" });
-      host.agent(who.account, true).expireTurns();
+      const agent = host.agent(who.account, true);
+      agent.expireTurns();
       return send(res, 200, {
         conversation: c,
-        turns: mayAnswerHere(
-          store,
-          turnViews(store, id, (run) => host.keptUndoable(who.account, run)),
-          who.trust,
-        ),
+        version: store.version(),
+        turns: turnsShown(host, who, id),
       });
     }
     case "PUT /api/agent/conversations/:id": {
@@ -1620,6 +1687,109 @@ function askAnswered(
     : send(res, 200, { run: r.run, ...turn, ...(given === null ? { dismissed: true } : {}) });
 }
 
+const NOT_ASKED = { status: 400, body: { error: "bad-request" } };
+/**
+ * A message of the owner's, run as a turn of its conversation. `sent`: the id its device gave it, kept with the turn
+ * so the same message sent again finds it (task 324). `told`: what else the answer says of what it did.
+ */
+async function turnAsked(
+  host: AgentHost,
+  agent: Agent,
+  who: { account: number; device: string; trust: "personal" | "shared" | "ambient" },
+  b: Record<string, unknown>,
+  sent: string,
+  told: (r: { run: string; proposals: string[]; changed?: boolean }) => object,
+): Promise<{ status: number; body: unknown }> {
+  const text = str(b.text, 8000);
+  if (!text) return NOT_ASKED;
+  const asked = b.conversation === undefined ? "" : str(b.conversation, 80);
+  if (asked === null) return NOT_ASKED;
+  const store = host.store(who.account);
+  // Deleted on another device meanwhile (task 324): it goes to no other conversation behind his back.
+  if (asked && !conversation(store, asked) && (store.get(asked) || purged(store, asked)))
+    return { status: 409, body: { error: "conversation-gone" } };
+  // One of the list's; a device that predates the list keeps one of its own, as before.
+  const c =
+    (asked && conversation(store, asked)) ||
+    conversation(
+      store,
+      conversationByKey(store, `${who.device}:${asked}`, {
+        device: who.device,
+        now: Date.now(),
+      }),
+    );
+  if (!c) return NOT_ASKED;
+  // A page's chat that is an automation now (AU-137): its message is a run of its published version, read from
+  // what is stored; the engine of before does not see it. A correction takes back an engine of before's turn.
+  // A chat made since the store opened is converted at its first message, as the others were when it opened
+  // (`convertFlow` does nothing to one reached before: converted, kept or sent back).
+  if (c.flow && !chatIsAutomation(store, c.flow) && b.corrects === undefined)
+    convertFlow(store, c.flow, Date.now());
+  if (chatIsAutomation(store, c.flow)) {
+    if (b.corrects !== undefined) return { status: 409, body: { error: "chat-is-automation" } };
+    const r = await chatTurn(store, c, text, {
+      device: who.device,
+      now: Date.now(),
+      trust: who.trust,
+      zone: host.tz,
+      ...(sent ? { sent } : {}),
+    });
+    return "result" in r ? { status: 200, body: told(r.result) } : r;
+  }
+  // Off while it cannot be converted (AU-150): the engine of before answers no message of its chat.
+  if (c.flow && store.journal.flowOff(c.flow))
+    return { status: 409, body: { error: "flow-unconvertible" } };
+  // A page's chat (D-61): its mode read from what is saved now; its screen is its page, whatever window it is
+  // written from.
+  const chat = c.flow ? chatTurnOf(store, c.flow) : null;
+  if (chat && "error" in chat) return { status: 409, body: { error: chat.error } };
+  // What is on the owner's screen as he writes (F9): the app's references, made into values by the server.
+  const asSent = b.screen === undefined || b.screen === null ? null : screenRefs(b.screen);
+  if (b.screen !== undefined && b.screen !== null && !asSent) return NOT_ASKED;
+  const refs = chat ? pageScreen(store, chat.page) : asSent;
+  const screen = refs
+    ? screenOf(store, refs, {
+        mailAccount: host.mailAccountOf?.(who.account) ?? null,
+        mailType: host.mailTypeOf?.(who.account) ?? null,
+        today: host.today(),
+        zone: host.tz,
+        chart: (id) => host.savedChart?.(who.account, id) ?? null,
+        toolTitle: (tool) => host.toolTitle(tool),
+      })
+    : null;
+  // What the owner pointed at, as its chips said it, kept with his message for him to see (I-33): never the planner's.
+  const chips = chipsOf(b.chips);
+  // A correction (§3.1): the turn whose message the owner edited, of this conversation, is taken back before the new
+  // words run, as its «Deshacer» would (the store's log, then what it changed beside it); a later change of his
+  // in the way of either stops it with nothing done.
+  let corrects: string | undefined;
+  if (b.corrects !== undefined) {
+    const run = str(b.corrects, 80);
+    // What an automation did is undone from a personal device alone (AU-18), with its turn too.
+    if (run && who.trust !== "personal" && startedInTheWay(store, run))
+      return { status: 409, body: { error: "cannot-undo" } };
+    const back = run ? host.correctTurn(who.account, c.id, run, who.device) : "not-found";
+    if (back === "not-found") return { status: 404, body: { error: "not-found" } };
+    if (typeof back === "string") return { status: 409, body: { error: back } };
+    corrects = run as string;
+  }
+  const planner = c.model ? (host.plannerFor?.(who.account, c.model) ?? undefined) : undefined;
+  const live = liveId(b.live);
+  const r = await agent.turn({
+    text,
+    origin: { kind: "turn", trust: who.trust, device: who.device },
+    conversation: c.id,
+    ...(live ? { live: host.liveStart(who.account, live) } : {}),
+    ...(planner ? { planner } : {}),
+    ...(screen ? { screen } : {}),
+    ...(chips.length ? { chips } : {}),
+    ...(corrects ? { corrects } : {}),
+    ...(sent ? { sent } : {}),
+    ...(chat ? { chat } : {}),
+  });
+  return { status: 200, body: told(r) };
+}
+
 async function answerAgent(
   host: AgentHost,
   req: IncomingMessage,
@@ -1668,89 +1838,23 @@ async function answerAgent(
     }
     case "POST /api/agent/turn": {
       const b = await bodyOf(req);
-      const text = str(b.text, 8000);
-      if (!text) return bad();
-      const asked = b.conversation === undefined ? "" : str(b.conversation, 80);
-      if (asked === null) return bad();
+      const sent = liveId(b.sent) ?? "";
       const store = host.store(who.account);
-      // One of the list's; a device that predates the list keeps one of its own, as before.
-      const c =
-        (asked && conversation(store, asked)) ||
-        conversation(
-          store,
-          conversationByKey(store, `${who.device}:${asked}`, {
-            device: who.device,
-            now: Date.now(),
-          }),
-        );
-      if (!c) return bad();
-      // A page's chat that is an automation now (AU-137): its message is a run of its published version, read from
-      // what is stored; the engine of before does not see it. A correction takes back an engine of before's turn.
-      // A chat made since the store opened is converted at its first message, as the others were when it opened
-      // (`convertFlow` does nothing to one reached before: converted, kept or sent back).
-      if (c.flow && !chatIsAutomation(store, c.flow) && b.corrects === undefined)
-        convertFlow(store, c.flow, Date.now());
-      if (chatIsAutomation(store, c.flow)) {
-        if (b.corrects !== undefined) return send(res, 409, { error: "chat-is-automation" });
-        const r = await chatTurn(store, c, text, {
-          device: who.device,
-          now: Date.now(),
-          trust: who.trust,
-          zone: host.tz,
-        });
-        return "result" in r ? send(res, 200, told(r.result)) : send(res, r.status, r.body);
+      // The same message again: its answer was lost on the way, or it was only slow. What came of the first, or is
+      // coming, is its answer; nothing runs twice.
+      const key = `${who.account} ${sent}`;
+      const going = sent ? host.sends.get(key) : undefined;
+      const had =
+        going || !sent ? null : turnSent(store, sent, (run) => host.keptUndoable(who.account, run));
+      if (had) return send(res, 200, mayAnswerHere(store, [had], who.trust)[0]);
+      const asked = going ?? turnAsked(host, agent, who, b, sent, told);
+      if (sent && !going) host.sends.set(key, asked);
+      try {
+        const r = await asked;
+        return send(res, r.status, r.body);
+      } finally {
+        if (!going) host.sends.delete(key);
       }
-      // Off while it cannot be converted (AU-150): the engine of before answers no message of its chat.
-      if (c.flow && store.journal.flowOff(c.flow))
-        return send(res, 409, { error: "flow-unconvertible" });
-      // A page's chat (D-61): its mode read from what is saved now; its screen is its page, whatever window it is
-      // written from.
-      const chat = c.flow ? chatTurnOf(store, c.flow) : null;
-      if (chat && "error" in chat) return send(res, 409, { error: chat.error });
-      // What is on the owner's screen as he writes (F9): the app's references, made into values by the server.
-      const asSent = b.screen === undefined || b.screen === null ? null : screenRefs(b.screen);
-      if (b.screen !== undefined && b.screen !== null && !asSent) return bad();
-      const refs = chat ? pageScreen(store, chat.page) : asSent;
-      const screen = refs
-        ? screenOf(store, refs, {
-            mailAccount: host.mailAccountOf?.(who.account) ?? null,
-            mailType: host.mailTypeOf?.(who.account) ?? null,
-            today: host.today(),
-            zone: host.tz,
-            chart: (id) => host.savedChart?.(who.account, id) ?? null,
-            toolTitle: (tool) => host.toolTitle(tool),
-          })
-        : null;
-      // What the owner pointed at, as its chips said it, kept with his message for him to see (I-33): never the planner's.
-      const chips = chipsOf(b.chips);
-      // A correction (§3.1): the turn whose message the owner edited, of this conversation, is taken back before the new
-      // words run, as its «Deshacer» would (the store's log, then what it changed beside it); a later change of his
-      // in the way of either stops it with nothing done.
-      let corrects: string | undefined;
-      if (b.corrects !== undefined) {
-        const run = str(b.corrects, 80);
-        // What an automation did is undone from a personal device alone (AU-18), with its turn too.
-        if (run && who.trust !== "personal" && startedInTheWay(store, run))
-          return send(res, 409, { error: "cannot-undo" });
-        const back = run ? host.correctTurn(who.account, c.id, run, who.device) : "not-found";
-        if (back === "not-found") return send(res, 404, { error: "not-found" });
-        if (typeof back === "string") return send(res, 409, { error: back });
-        corrects = run as string;
-      }
-      const planner = c.model ? (host.plannerFor?.(who.account, c.model) ?? undefined) : undefined;
-      const live = liveId(b.live);
-      const r = await agent.turn({
-        text,
-        origin: { kind: "turn", trust: who.trust, device: who.device },
-        conversation: c.id,
-        ...(live ? { live: host.liveStart(who.account, live) } : {}),
-        ...(planner ? { planner } : {}),
-        ...(screen ? { screen } : {}),
-        ...(chips.length ? { chips } : {}),
-        ...(corrects ? { corrects } : {}),
-        ...(chat ? { chat } : {}),
-      });
-      return send(res, 200, told(r));
     }
     case "POST /api/agent/answer": {
       const b = await bodyOf(req);

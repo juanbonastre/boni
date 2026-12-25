@@ -263,6 +263,41 @@ export interface TurnView extends TurnResult {
   pointed: Pointed[];
   /** The owner edited its message (§3.1): its run was taken back and a later turn redid it. */
   corrected: boolean;
+  /** The id its device sent it with; none from an older server. */
+  sent?: string;
+  /** Boni is on it now. */
+  working?: boolean;
+}
+/** The turns of a conversation as the server sent them, whole however long it is. */
+const parseTurns = (x: unknown): TurnView[] =>
+  (Array.isArray(x) ? x : []).filter(isObj).flatMap((t) => {
+    const id = str(t.id, 80);
+    const sent = str(t.sent, 80);
+    if (!id) return [];
+    return [
+      {
+        ...parseTurn(t),
+        id,
+        request: typeof t.request === "string" ? t.request.slice(0, 8000) : "",
+        at: typeof t.at === "number" ? t.at : 0,
+        pointed: parsePointed(t.pointed),
+        corrected: t.corrected === true,
+        ...(sent ? { sent } : {}),
+        ...(t.working === true ? { working: true } : {}),
+      },
+    ];
+  });
+const parseConversations = (x: unknown): ConversationSummary[] =>
+  (Array.isArray(x) ? x : []).slice(0, 500).flatMap((c) => parseConversation(c) ?? []);
+/** What changed in the conversations since this device last looked (the server's `talkNews`). */
+export interface TalkNews {
+  version: number;
+  conversations?: ConversationSummary[];
+  /** The open one's turns: all, or with `part` only those that changed. */
+  turns?: TurnView[];
+  part: boolean;
+  /** The open one is in the trash. */
+  gone: boolean;
 }
 /** A sent message's chips as the server kept them: only references, each with its words cut to a chip's. */
 export function parsePointed(x: unknown): Pointed[] {
@@ -4395,6 +4430,8 @@ export class AgentApi {
     chips?: readonly Pointed[],
     /** The run of an earlier turn whose message the owner edited (§3.1): taken back first, or 409 «cannot-undo». */
     corrects?: string,
+    /** The id of this message: the same one sent again is answered with what came of the first. */
+    sent?: string,
   ) =>
     parseTurn(
       await this.call("POST", "turn", {
@@ -4404,6 +4441,7 @@ export class AgentApi {
         ...(screen ? { screen } : {}),
         ...(chips?.length ? { chips } : {}),
         ...(corrects ? { corrects } : {}),
+        ...(sent ? { sent } : {}),
       }),
     );
   /** `seen`: what the card showed (rule 3a): the server checks the question again before it takes the answer. */
@@ -4421,12 +4459,26 @@ export class AgentApi {
     parseTurn(await this.call("POST", "confirm", { run, confirmation, ...(live ? { live } : {}) }));
   async conversations(): Promise<ConversationSummary[]> {
     const b = await this.call("GET", "conversations");
-    return (isObj(b) && Array.isArray(b.conversations) ? b.conversations : [])
-      .slice(0, 500)
-      .flatMap((c) => {
-        const s = parseConversation(c);
-        return s ? [s] : [];
-      });
+    return parseConversations(isObj(b) ? b.conversations : null);
+  }
+  /** What other devices did in the list and in the open conversation; null, a server from before. */
+  async talk(since: number, open: string | null, turns: number): Promise<TalkNews | null> {
+    const q = new URLSearchParams({ since: String(since) });
+    if (open) {
+      q.set("open", open);
+      q.set("turns", String(turns));
+    }
+    const b = await this.call("GET", `conversations?${q}`, undefined, undefined, true);
+    if (!isObj(b) || typeof b.version !== "number") return null;
+    return {
+      version: b.version,
+      ...(Array.isArray(b.conversations)
+        ? { conversations: parseConversations(b.conversations) }
+        : {}),
+      ...(Array.isArray(b.turns) ? { turns: parseTurns(b.turns) } : {}),
+      part: b.part === true,
+      gone: b.gone === true,
+    };
   }
   async newConversation(o: { flow?: string } = {}): Promise<ConversationSummary> {
     const b = await this.call("POST", "conversations", o.flow ? { flow: o.flow } : {});
@@ -4436,25 +4488,15 @@ export class AgentApi {
   }
   async conversation(
     id: string,
-  ): Promise<{ conversation: ConversationSummary; turns: TurnView[] }> {
+  ): Promise<{ conversation: ConversationSummary; turns: TurnView[]; version?: number }> {
     const b = await this.call("GET", `conversations/${encodeURIComponent(id)}`);
     const c = isObj(b) ? parseConversation(b.conversation) : null;
     if (!c || !isObj(b)) throw new ApiError(0, "bad-answer", "bad answer");
-    const turns: TurnView[] = [];
-    for (const t of Array.isArray(b.turns) ? b.turns.slice(-200) : []) {
-      if (!isObj(t)) continue;
-      const id = str(t.id, 80);
-      if (!id) continue;
-      turns.push({
-        ...parseTurn(t),
-        id,
-        request: typeof t.request === "string" ? t.request.slice(0, 8000) : "",
-        at: typeof t.at === "number" ? t.at : 0,
-        pointed: parsePointed(t.pointed),
-        corrected: t.corrected === true,
-      });
-    }
-    return { conversation: c, turns };
+    return {
+      conversation: c,
+      turns: parseTurns(b.turns),
+      ...(typeof b.version === "number" ? { version: b.version } : {}),
+    };
   }
   async updateConversation(
     id: string,

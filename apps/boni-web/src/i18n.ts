@@ -4469,6 +4469,7 @@ const es = {
   "chats.deletedAsks":
     "Conversación en la papelera · Lo que pregunta su automatización está en la Bandeja",
   "chats.restored": "Conversación restaurada",
+  "chats.goneElsewhere": "Esta conversación se ha eliminado en otro dispositivo",
   "chats.when.today": "Hoy",
   "chats.when.yesterday": "Ayer",
   "chats.when.week": "Los últimos 7 días",
@@ -4905,6 +4906,7 @@ const es = {
   "agent.error.limit.bytes": "Demasiado texto de vuelta para una petición",
   "agent.error.limit.tokens": "Demasiado texto para una petición",
   "agent.error.notSaved": "No se ha guardado nada.",
+  "agent.error.cutShort": "El servidor se reinició mientras Boni contestaba.",
   "agent.error.turnCannotUndo":
     "No se puede deshacer lo que hizo ese mensaje: algo ha cambiado después. No se ha hecho nada.",
   "agent.error.turnBusy": "Ese mensaje aún se está haciendo. No se ha hecho nada.",
@@ -9604,6 +9606,7 @@ const en: Record<Key, string> = {
   "chats.deleted": "Conversation moved to the trash",
   "chats.deletedAsks": "Conversation moved to the trash · What its automation asks is in the Inbox",
   "chats.restored": "Conversation restored",
+  "chats.goneElsewhere": "This conversation was deleted on another device",
   "chats.when.today": "Today",
   "chats.when.yesterday": "Yesterday",
   "chats.when.week": "Previous 7 days",
@@ -10039,6 +10042,7 @@ const en: Record<Key, string> = {
   "agent.error.limit.bytes": "Too much text back for one request",
   "agent.error.limit.tokens": "Too much text for one request",
   "agent.error.notSaved": "Nothing was saved.",
+  "agent.error.cutShort": "The server restarted while Boni was answering.",
   "agent.error.turnCannotUndo":
     "What that message did can't be undone: something changed since. Nothing was done.",
   "agent.error.turnBusy": "That message is still being done. Nothing was done.",

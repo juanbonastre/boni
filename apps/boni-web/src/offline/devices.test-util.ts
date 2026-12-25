@@ -65,11 +65,12 @@ export interface World {
   end(): Promise<void>;
 }
 
-export async function world(): Promise<World> {
+/** `providers`: the models of a world where Boni answers in the conversation (talk.test-util.ts); none, he is off. */
+export async function world(o: { providers?: Any } = {}): Promise<World> {
   const dir = mkdtempSync(join(tmpdir(), "boni-devices-"));
   const db = openDb(join(dir, "system.db"));
   addUser(db, "ejemplo", "clave larga de ejemplo");
-  const host = new AgentHost({ dataDir: dir, providers: null });
+  const host = new AgentHost({ dataDir: dir, providers: o.providers ?? null });
   const store = host.store(1);
   seed(
     store,

@@ -274,7 +274,11 @@ describe("«Papelera»: what is deleted waits there and comes back as it was", (
 
     const back = await call("POST", `agent/conversations/${id}/restore`);
     expect(back.body.conversation).toEqual(was.conversation);
-    expect((await call("GET", `agent/conversations/${id}`)).body).toEqual(was);
+    // The version is the store's, which has written since.
+    expect((await call("GET", `agent/conversations/${id}`)).body).toEqual({
+      ...was,
+      version: expect.any(Number),
+    });
     expect(kinds(await trash(call))).toEqual(["conversation Recetas", "row Llamar al taller"]);
     expect((await call("POST", `agent/conversations/${id}/restore`)).status).toBe(404);
   });
