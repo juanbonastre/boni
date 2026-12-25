@@ -1,4 +1,4 @@
-import type { CollectionSnapshot, Row, RowChange } from "@boni/calendar";
+import { type CollectionSnapshot, type Row, type RowChange, RULES_READ } from "@boni/calendar";
 import { openTab } from "@boni/calendar/tabs";
 import type { DefinitionEdit } from "./definitionEdits.ts";
 import type { ExternalCal } from "./external.ts";
@@ -177,7 +177,7 @@ export class Remote {
    * Writes row changes; `base` is the version this device had. New rows come back with their path, and what the server
    * could not keep of a row it took comes in `left` (a server before task 215 does not say). `by`: the windows that made
    * them; to a server before task 245, every window of the session is the same one. `over`: those whose changes were
-   * under these (`Outbox`).
+   * under these (`Outbox`). `rules`: the repetitions the app that made them reads (D-107).
    */
   apply(
     base: number,
@@ -185,8 +185,9 @@ export class Remote {
     signal?: AbortSignal,
     by: readonly string[] = [WINDOW],
     over: readonly string[] = [],
+    rules = RULES_READ,
   ): Promise<{ version: number; aliases: Record<string, string>; left?: LeftOut[] }> {
-    const body = JSON.stringify({ base, changes, by, ...(over.length ? { over } : {}) });
+    const body = JSON.stringify({ base, changes, by, rules, ...(over.length ? { over } : {}) });
     const sent = request<Awaited<ReturnType<Remote["apply"]>>>(`${this.url}/api/apply`, {
       method: "POST",
       headers: { ...this.auth(), "content-type": "application/json" },
@@ -429,6 +430,8 @@ export interface Outbox {
   by?: string;
   /** The other windows whose changes, not in `base`, were under them: made knowing those, they are no conflict with them. */
   over?: string[];
+  /** The repetitions the app that made them reads (`RULES_READ`); none in a queue from before task 306. */
+  rules?: number;
 }
 const WINDOW_KEY = "boni-calendar:window";
 /** With it, this window had changes waiting as it went. */

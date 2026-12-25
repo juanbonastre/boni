@@ -70,7 +70,14 @@ import { dayText, stampText } from "../dateText.ts";
 import { useCalendarMap, useTouch } from "../hooks.ts";
 import { appRect, appRoot, findInApp, focusedInApp, openUrl } from "../host.ts";
 import { t } from "../i18n.ts";
-import { presetOf, type RecPreset, recurrenceLabel, ruleOf } from "../recurrence.ts";
+import {
+  monthlyChoices,
+  nthText,
+  presetOf,
+  type RecPreset,
+  recurrenceLabel,
+  ruleOf,
+} from "../recurrence.ts";
 import { firstId, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
 import {
@@ -677,8 +684,8 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
   // A series kept as separate notes carries its rule on every note; otherwise the event is the master.
   const asNotes = useApp((s) => s.supportsSeries(ev.calendarId));
   const rule = asNotes ? (ev.series?.rule ?? null) : (ev.recurrence ?? null);
-  const preset = presetOf(rule);
   const startDay = whenStartDay(ev.when);
+  const preset = presetOf(rule, startDay);
   const seriesId = ev.seriesId ?? ev.id;
 
   const apply = (rule: Recurrence | null) => {
@@ -688,12 +695,19 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
     // The event's id changes shape when it becomes (or stops being) a series: follow it.
     if (!asNotes) app.select(rule ? occurrenceId(seriesId, day) : seriesId, true);
   };
+  // «Cada mes, el segundo martes», and «el último martes» too on the last one: by the day it is on.
+  const byWeekday = monthlyChoices(startDay)
+    .filter((x) => x.nth)
+    .map((x) => ({
+      id: (x.nth ?? 1) < 0 ? "last" : "nth",
+      label: `${t("rec.monthly")}, ${nthText(x, locale)}`,
+    }));
   const choices = (
     ["none", "daily", "weekly", "monthly", "yearly", "weekdays", "custom"] as const
-  ).map((p) => ({
-    id: p,
-    label: p === "custom" ? t("rec.custom") : t(`rec.${p}` as "rec.none"),
-  }));
+  ).flatMap((p) => [
+    { id: p, label: p === "custom" ? t("rec.custom") : t(`rec.${p}` as "rec.none") },
+    ...(p === "monthly" ? byWeekday : []),
+  ]);
 
   return (
     <>
@@ -717,7 +731,7 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
               // The one it has, picked again, comes as none picked: it is no wish to end it («No se repite» is).
               const p = (ids[0] ?? preset) as RecPreset;
               if (p === "custom") setCustom(true);
-              else if (p !== preset) apply(ruleOf(p));
+              else if (p !== preset) apply(ruleOf(p, startDay));
             }}
           />
         </div>

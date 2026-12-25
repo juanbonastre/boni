@@ -74,9 +74,9 @@ const FEED = [
   "BEGIN:VEVENT",
   "DTSTART;TZID=Europe/Madrid:20261013T180000",
   "DTEND;TZID=Europe/Madrid:20261013T190000",
-  "RRULE:FREQ=MONTHLY;BYDAY=2TU",
+  "RRULE:FREQ=MONTHLY;BYDAY=TU,WE",
   "UID:mensual@example.com",
-  "SUMMARY:Segundo martes",
+  "SUMMARY:Martes y miércoles",
   "END:VEVENT",
   "END:VCALENDAR",
 ].join("\r\n");
@@ -91,8 +91,8 @@ describe("parseIcal", () => {
       "Clase de ejemplo (cambiada)",
       "Clase de ejemplo, grupo A",
       "Fiesta de ejemplo",
+      "Martes y miércoles",
       "Reunión con un título muy largo que Google parte en dos líneas al exportarlo al formato iCal",
-      "Segundo martes",
     ]);
     expect(r.events.every((e) => e.calendarId === "ejemplo" && !e.isTask)).toBe(true);
     expect(byTitle("Fiesta de ejemplo")?.id).toBe("ext:ejemplo:fiesta-1@example.com");
@@ -150,7 +150,7 @@ describe("parseIcal", () => {
 
   it("shows a rule it cannot repeat once, and says so", () => {
     expect(r.unsupported).toBe(1);
-    expect(byTitle("Segundo martes")?.recurrence).toBeUndefined();
+    expect(byTitle("Martes y miércoles")?.recurrence).toBeUndefined();
   });
 
   it("gives the same ids on every read, and survives an empty or broken feed", () => {
@@ -190,6 +190,9 @@ describe("a feed's rule is repeated only as it says (task 254)", () => {
   it.each([
     "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
     "FREQ=MONTHLY;BYDAY=TH",
+    "FREQ=MONTHLY;BYDAY=1TH,3TH",
+    "FREQ=MONTHLY;BYDAY=2TU",
+    "FREQ=MONTHLY;BYDAY=1TH;BYMONTH=10",
     "FREQ=MONTHLY;BYMONTHDAY=1,15",
     "FREQ=MONTHLY;BYMONTHDAY=-1",
     "FREQ=YEARLY;BYMONTH=1,10",
@@ -216,6 +219,34 @@ describe("a feed's rule is repeated only as it says (task 254)", () => {
     expect(kept("FREQ=MONTHLY;BYMONTHDAY=-1", "20261031T093000")).toEqual(last);
     const week = [thursday, thursday + 1, thursday + 4];
     expect(kept("FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR")).toEqual(week);
+  });
+
+  it("follows «the first Thursday» and «the last Friday», however they are written, with a changed day", () => {
+    const kept = (rule: string, start?: string, ...more: string[][]) => {
+      const r = read(at(rule, start), ...more);
+      expect(r.unsupported).toBe(0);
+      return shown(r, thursday)
+        .sort((a, b) => a - b)
+        .slice(0, 3);
+    };
+    const first = [thursday, day(2026, 11, 5), day(2026, 12, 3)];
+    expect(kept("FREQ=MONTHLY;BYDAY=1TH")).toEqual(first);
+    expect(kept("FREQ=MONTHLY;BYDAY=TH;BYSETPOS=1;BYHOUR=9;WKST=MO")).toEqual(first);
+    const last = [day(2026, 10, 30), day(2026, 11, 27), day(2026, 12, 25)];
+    expect(kept("FREQ=MONTHLY;BYDAY=-1FR", "20261030T093000")).toEqual(last);
+    // The month without a fifth has none, and does not count.
+    const fifth = [day(2026, 10, 29), day(2026, 12, 31)];
+    expect(kept("FREQ=MONTHLY;BYDAY=5TH;COUNT=2", "20261029T093000")).toEqual(fifth);
+    const changed = [
+      `DTSTART;TZID=${TZ}:20261106T120000`,
+      `RECURRENCE-ID;TZID=${TZ}:20261105T093000`,
+      "UID:a@example.com",
+    ];
+    expect(kept("FREQ=MONTHLY;BYDAY=1TH", undefined, changed)).toEqual([
+      thursday,
+      day(2026, 11, 6),
+      day(2026, 12, 3),
+    ]);
   });
 
   it("one written in UTC says its parts by UTC, on another day than the event's own", () => {
@@ -270,7 +301,7 @@ describe("a feed's rule is repeated only as it says (task 254)", () => {
       `RECURRENCE-ID;TZID=${TZ}:20261001T093000`,
       "UID:a@example.com",
     ];
-    const r = read(at("FREQ=MONTHLY;BYDAY=1TH"), changed);
+    const r = read(at("FREQ=MONTHLY;BYDAY=1TH,3TH"), changed);
     expect(r.events).toHaveLength(1);
     expect(toLocal((r.events[0] as { when: { start: number } }).when.start, TZ).minute).toBe(720);
   });

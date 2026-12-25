@@ -1,4 +1,10 @@
-import type { CollectionProvider, CollectionSnapshot, Row, RowChange } from "@boni/calendar";
+import {
+  type CollectionProvider,
+  type CollectionSnapshot,
+  type Row,
+  type RowChange,
+  RULES_READ,
+} from "@boni/calendar";
 import { type LeftOut, type Outbox, type Remote, RemoteError, WINDOW } from "./remote.ts";
 
 /** Ids the app gave to rows before the server made them, and the id the server gave them (a note's path). */
@@ -116,7 +122,13 @@ export class ServerWriter implements CollectionProvider {
       of.set(base, [...(of.get(base) ?? []), c]);
     }
     for (const [base, list] of of)
-      this.outbox.push({ base, changes: list, by: WINDOW, ...(over.length ? { over } : {}) });
+      this.outbox.push({
+        base,
+        changes: list,
+        by: WINDOW,
+        rules: RULES_READ,
+        ...(over.length ? { over } : {}),
+      });
     // The request leaves at once and the queue is kept on the device meanwhile: a window closed right after a
     // change (2026-11-04: an event made and the app closed within seconds was gone) must have done one or the other.
     const kept = this.hooks.save(this.outbox);
@@ -239,9 +251,13 @@ export class ServerWriter implements CollectionProvider {
       // the other's without a word instead of being refused as a conflict (D-75).
       const [maker = "", ...over] = windowsOf(this.outbox[0] as Outbox);
       // Nor two versions': of a change made on what this window had read by then, the server would think that it had not.
-      const { base } = this.outbox[0] as Outbox;
+      const { base, rules = 1 } = this.outbox[0] as Outbox;
+      // Nor what this device kept waiting while its app was an older one (D-107).
       const other = this.outbox.findIndex(
-        (b) => b.base !== base || windowsOf(b).join() !== [maker, ...over].join(),
+        (b) =>
+          b.base !== base ||
+          (b.rules ?? 1) !== rules ||
+          windowsOf(b).join() !== [maker, ...over].join(),
       );
       const n = this.alone > 0 ? 1 : other < 0 ? this.outbox.length : other;
       const batches = this.outbox.slice(0, n);
@@ -251,7 +267,7 @@ export class ServerWriter implements CollectionProvider {
       const late = setTimeout(() => ctrl.abort(), ANSWER_MS);
       let left: readonly LeftOut[] = [];
       try {
-        const r = await remote.apply(base, changes, ctrl.signal, [maker], over);
+        const r = await remote.apply(base, changes, ctrl.signal, [maker], over, rules);
         left = r.left ?? [];
         for (const [id, path] of Object.entries(r.aliases)) aliases.set(id, path);
         this.taken.push({ version: r.version, base, changes, windows: [maker, ...over] });

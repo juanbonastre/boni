@@ -18,6 +18,7 @@ import {
   parseCollectionDef,
   type Row,
   type RowChange,
+  RULES_READ,
   reconcileRows,
   rowToEvent,
   type SeriesMade,
@@ -53,6 +54,7 @@ import { textMark } from "@boni/views";
 import { keyOf, optionIn } from "./byName.ts";
 import { offerClashes } from "./clashes.ts";
 import { ghostRows } from "./data.ts";
+import { type KeptRules, keepRules } from "./olderApps.ts";
 import { timed } from "./perf.ts";
 
 /**
@@ -962,6 +964,24 @@ export function taskDoneField(store: UserStore, type: string): FieldDef | null {
   return f?.type === "checkbox" ? f : null;
 }
 
+/** The field of `type` that each column of its calendar is, by the column's id; null when it has no calendar. */
+function calendarColumns(store: UserStore, type: string) {
+  const schema = store.schema();
+  const p = calendarDefs(store).find(
+    (x) => x.type === type || (x.where && branch(schema, x.type).includes(type)),
+  );
+  if (!p) return null;
+  const of = (col: string | undefined, types: readonly FieldType[]): FieldDef | null => {
+    if (!col) return null;
+    const name = p.def.columns.find((c) => c.id === col)?.name ?? col;
+    const f = schema.types[type]?.fields.find(
+      (x) => (x.name === name || x.key === col) && !x.archived && types.includes(x.type),
+    );
+    return f ?? null;
+  };
+  return { mapping: p.def.mapping, of };
+}
+
 /**
  * The columns where the calendar of a collection keeps a series, one record per event: the name they share and their
  * rule (docs/agents/calendar.md). Null when it keeps none.
@@ -970,20 +990,39 @@ export function seriesFields(
   store: UserStore,
   type: string,
 ): { id: FieldDef; rule: FieldDef } | null {
-  const schema = store.schema();
-  const p = calendarDefs(store).find(
-    (x) => x.type === type || (x.where && branch(schema, x.type).includes(type)),
-  );
-  const m = p?.def.mapping.series;
-  if (!p || !m) return null;
-  const of = (col: string) => {
-    const name = p.def.columns.find((c) => c.id === col)?.name ?? col;
-    return schema.types[type]?.fields.find(
-      (x) => (x.name === name || x.key === col) && !x.archived && x.type === "text",
-    );
-  };
-  const [id, rule] = [of(m.id), of(m.rule)];
+  const c = calendarColumns(store, type);
+  const [id, rule] = [
+    c?.of(c.mapping.series?.id, ["text"]),
+    c?.of(c.mapping.series?.rule, ["text"]),
+  ];
   return id && rule ? { id, rule } : null;
+}
+
+/** The columns where the calendar of a collection keeps a series in one record: its rule and the days taken out. */
+export function ruleFields(
+  store: UserStore,
+  type: string,
+): { rule: string; out: string | null } | null {
+  const c = calendarColumns(store, type);
+  const rule = c?.of(c.mapping.recurrence, ["text"]);
+  return rule ? { rule: rule.id, out: c?.of(c.mapping.exdates, ["dates"])?.id ?? null } : null;
+}
+
+const WORDS: readonly FieldType[] = ["text", "longtext"];
+/**
+ * The columns where the calendar of a collection says where an event is, and its description (`BODY`: the record's text;
+ * null: it shows none).
+ */
+export function placeColumns(
+  store: UserStore,
+  type: string,
+): { place: string | null; note: string | null } {
+  const c = calendarColumns(store, type);
+  const { location, description } = c?.mapping ?? {};
+  return {
+    place: c?.of(location, WORDS)?.id ?? null,
+    note: description === BODY ? BODY : (c?.of(description, WORDS)?.id ?? null),
+  };
 }
 
 /** A collection Boni Calendar may add as a calendar. */
@@ -1318,6 +1357,7 @@ export interface CalendarSource {
     who: string | readonly string[],
     device?: string,
     over?: readonly string[],
+    reads?: number,
   ): Promise<ApplyResult>;
   setReminders(
     collectionId: string,
@@ -2169,6 +2209,7 @@ export class StoreCalendar implements CalendarSource {
    * those whose changes go together (two tabs are two, task 245). `device` is only its name in the log, and every
    * browser has the same one. `over`: the windows whose changes these were made on top of (task 246): what those wrote
    * is no conflict, and the record is not theirs from then on, so one of them that comes back does not write over it.
+   * `reads`: the repetitions the device's app understands; one it does not is kept as it was (olderApps.ts, D-107).
    */
   async apply(
     base: number,
@@ -2176,6 +2217,7 @@ export class StoreCalendar implements CalendarSource {
     who: string | readonly string[],
     device = [who].flat()[0] ?? "",
     over: readonly string[] = [],
+    reads = RULES_READ,
   ): Promise<ApplyResult> {
     const makers = [who].flat();
     const seen = [...makers, ...over];
@@ -2208,7 +2250,8 @@ export class StoreCalendar implements CalendarSource {
       const e = this.store.get(id)?.entity;
       return !e || e.deleted !== undefined;
     };
-    const batch = [...last.values()].filter((c) => !gone(c));
+    const sent = [...last.values()].filter((c) => !gone(c));
+    const batch = reads < RULES_READ ? keepRules(sent, reads, this.rulesKept(idOf, base)) : sent;
     // The version its copy of a row is of: one it changed again before it read what its last change was joined with
     // still lacks that, whatever version it had by then.
     const baseOf = (id: string) =>
@@ -2467,6 +2510,21 @@ export class StoreCalendar implements CalendarSource {
       dropped = true;
     }
     if (dropped) this.store.setSetting(SERIES_MADE, JSON.stringify(made));
+  }
+
+  /** What `keepRules` reads of the calendar for the changes a device made on version `base`. */
+  private rulesKept(idOf: (c: RowChange) => string, base: number): KeptRules {
+    return {
+      idOf,
+      was: (id) => {
+        const row = this.rows.get(id);
+        const e = row ? undefined : this.store.get(id)?.entity;
+        const p = e?.deleted === undefined ? undefined : this.placedOf(e);
+        return row ?? (e && p ? this.rowOf(e, p) : null);
+      },
+      rows: () => [...this.rows.values()].filter((r) => !this.toppedUpSince(r.id, base)),
+      mapping: (id) => this.placed.find((p) => p.def.id === id)?.def.mapping,
+    };
   }
 
   /** Whether row `id` is one that a series got from the server after `base`, and nobody has touched. */

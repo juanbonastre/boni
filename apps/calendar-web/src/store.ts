@@ -1011,7 +1011,8 @@ export const useApp = create<AppState>((set, get) => {
   const daysOf = ({ recurrence: r, when }: CalEvent): string => {
     if (!r) return "";
     const week = r.freq === "weekly" ? [...(r.byWeekday ?? [weekday(whenStartDay(when))])] : [];
-    return JSON.stringify([r.freq, r.interval, week.sort(), r.offset ?? 0]);
+    const month = r.nth ? [r.nth, ...(r.byWeekday ?? [])] : [];
+    return JSON.stringify([r.freq, r.interval, week.sort(), month, r.offset ?? 0]);
   };
   /**
    * A series that ended, or ends sooner: how many of its events went, with «Deshacer», as a deletion says it (task 258).

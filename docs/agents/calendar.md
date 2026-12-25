@@ -52,9 +52,9 @@ tests guard most of them.
     with hysteresis). Edits and deletions go through `editOccurrence` with a scope (`this` / `following` / `all`) via
     the store (`editEvents`, `removeEvents`, `finishDrag`), which ask the user. Never write to `data.events` with an
     occurrence id; keep occurrence objects stable (`OccurrenceCache`): segments and layouts are cached on identity.
-  - A rule chosen by one zone's clock and kept in another's says how many days apart the two are (`Recurrence.offset`,
-    `rule.ts`; in the text `WKST` for the weeks, `X-OFFSET` for months and years, task 245): «every month on the 1st» in
-    Tokyo is, in Madrid, the day before each 1st, never the 28th it began on. An app from before reads the rule without it.
+  - A rule kept in another zone's clock says how many days apart the two are (`Recurrence.offset`, `rule.ts`; `WKST`,
+    `X-OFFSET`, task 245). Move a rule with `moveRule`: «the second Tuesday» (`nth`) does not move all its days alike. A
+    new kind of rule goes up in `RULES_READ`, and the server guards it from older apps (`olderApps.ts`, D-107).
   - A series kept as one row per occurrence (`series: { id, rule }`, `series.ts`), made up to 12 months ahead
     (`makeSeries`). The server tops up open-ended ones (`extendSeries`, no gap refilled) on the days their last rows
     follow (`goesOn`); a device's change that reaches the last row it knew takes the newer ones (`dropToppedUp`, D-82).
