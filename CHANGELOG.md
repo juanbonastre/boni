@@ -7,6 +7,118 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-25 (seventieth) — server 0.8.146 · Boni desktop 0.4.111 · Boni Calendar desktop 0.8.40 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, working without a connection whole: rows are made, changed and deleted on the computer and the
+phone, and joined on return with what others wrote meanwhile. Besides, the month's spending as the providers charge it,
+a budget that holds, and signing out leaving nothing of the account on the device. Who comes from release 67 or 68 gets the
+ones between with it: their own entries, the next ones, say what they bring.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day. With an
+  older server the new apps make and delete nothing without a connection, as until now.
+- **It goes straight over 0.8.143 (release 67), 0.8.144 (68) and 0.8.145 (69)**: there is no need to install any between.
+  What follows is what all of them need. From an earlier one it was not tried.
+- The apps go straight to these from the ones of release 60 or 66 to 69. Until they are updated, those work with this
+  server. What waits until every app is updated is as in release 67: «Al cambiar», «Al abrir», the blocks fed by an
+  automation, the names given to tables and «Paquetes», which an app before release 62 may spoil.
+- The server, 0.8.146. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
+  one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- Over 0.8.145 its first start changes nothing in the database. Over the other two it adds tables and columns, with none of
+  the owner's data changed, and makes the search index again while it answers: seconds or, on a slow disk, a few minutes. Over
+  0.8.143 its image takes about 120 MB more.
+- **A script that shares its key with an assistant stops with «mcp-only»**, from the first time the assistant uses that key
+  (since release 68). Give the script its own, made with `node src/cli.ts token <name> <device> --app`. Going back does not
+  open the old key again.
+- **A call to the MCP with an argument that the tool does not know is refused** (since release 69), and nothing of it is done.
+  The answer names the argument. A script that sends one too many stops working until it is taken out.
+- **Look once at the rules of a collection whose column was made another kind before release 68** («Partes con otro nivel»,
+  in what the AI sees of it). One that asks something the column cannot answer closes everything and says so. One that reads well in
+  both kinds («no está vacía») cannot be told from a good one.
+- The seven days of the history go on as they were: this release neither starts them again nor needs them ended.
+- **Going back to any of the three is possible at any time**, and nothing written is lost. What changes
+  while 0.8.145 runs is this:
+  - a row made or deleted without a connection waits on its device, in sight, and goes when this release is back. A change
+    does go; if it clashes, the app says so, and not the Bandeja;
+  - the Bandeja's question about a row deleted without a connection does nothing when accepted, and goes on waiting;
+  - the budget may be passed for up to half a minute, and what is charged for a failed call is not counted.
+- Going back to 0.8.144 or 0.8.143 changes this
+  besides:
+  - an event that repeats on «the second Tuesday» shows without its repetition, and changing it there takes it away;
+  - a card of an accepted invitation does not change the place or the link. In 0.8.143 it does nothing;
+  - «Buscar» finds by its old rule, until this release is back.
+- Going back to 0.8.143 changes this
+  as well:
+  - limits by field or by record do not hold: what they hide is read again. To keep a part hidden, set the whole collection
+    to «Nada» for that one before. A rule of «Partes con otro nivel» stops hiding if its column changes there;
+  - the phone keeps for a day what «Dónde has estado» goes on recording, and then stops.
+- Before putting an older app back, let it send what waits. An older desktop app does not show the rows made or deleted
+  without a connection, but keeps them for when the new one is back. On Android an older app needs this one uninstalled, and
+  what waited goes with it.
+- To go back to Boni desktop 0.4.108, turn off «Disponible sin conexión» in «Ajustes → Tus datos» first, or sign out. That
+  version would leave the copy on the computer's disk.
+- Boni desktop 0.4.111 and Boni Calendar's 0.8.40, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». An AppImage goes on being replaced by hand.
+- Boni Android 0.2.648 and Boni Calendar's 0.1.234, from main, through Obtainium, on the same day. Boni for Android asks
+  for the phone's location only when «Dónde has estado» is turned on.
+
+Not verified: the apps on a real phone, and so what the phone sends with Boni closed; a real model or its bill; a real
+mailbox; the owner's own store and disk.
+
+What it brings:
+- **Without a connection you can now make and delete rows too**, on the computer and on the phone, as you do with one. «Nuevo»
+  leaves the row in its table and you go on writing in it; a deleted one goes, with «Deshacer». Before, both said «no se ha hecho
+  nada».
+  - The bar says «Sin conexión · 3 cambios por enviar»: press it for the list, each with «Copiar» and «Descartar».
+  - Back with a connection you do nothing: «Enviados 12 cambios». The phone sends them with Boni closed too.
+- **What you wrote without a connection never takes the place of what was written meanwhile on another device.** Different
+  columns, or different paragraphs of a note, both stay. The same column keeps what is there, and yours waits in the Bandeja
+  («Dos valores a la vez»). A row you deleted and somebody changed since is not deleted: the Bandeja asks.
+- **What could not be sent says why and stays**: its collection is in the trash, or its row is now in another one, with «Restaurar» or
+  «Copiar lo escrito». Signing out with something to send asks first.
+- To try it: put the phone in airplane mode, change a date, make a row and delete another, change the title of the first
+  on the computer, and turn the network on again.
+- **What you type is safe also when Boni is closed by force just after a clash.** If another device had changed the same
+  note, page or cell, yours was joined and sent again, and until the answer came it was only in memory: a crash or a power cut in
+  that moment lost it. Now it is on the device first.
+- **«Cerrar sesión» counts what is still to send in every window of Boni**, not only in the one where you press it.
+- **The month's spending in «Ajustes → Modelos» counts everything a provider charges.** Answers cut short, refused or of no
+  use, and an evaluation that stopped halfway, were paid for and not counted. A call you stop with «Parar», or that took too
+  long, is counted once with no price, and the page says how many of those there are («3 llamadas sin precio conocido, sin
+  sumar») instead of leaving them out in silence. Each model shows its own spending again: many said «—».
+- **The budget holds with several automations at once.** They could go well past it for up to half a minute; now only the
+  calls already on their way can. Raising or lowering it counts at once, and it warns again for the new amount.
+- **A refused key says so beside it**, in «Claves», and why. A new key is used from that moment, also by what was already
+  running, and judged anew: if it is refused too, you are told.
+- **A row «De la cuenta» whose label has no model left is «Sin modelo» in the conversation too**, and says where to choose
+  one. Before, the server's model answered in its place without saying it.
+- «Ajustes → Modelos», left open on the computer or the phone, shows by itself what the other one changes, and what it
+  refuses is said in words, never as a code such as «bad-key».
+- Widgets, on the computer and the phone:
+  - Signing out on the phone takes the chart off the home screen's widget («Entra en Boni para ver tu gráfica») and the
+    names off the pinned shortcuts; before, the last figures stayed there. Signing in again brings them back. The same
+    happens when the session is closed from another device, on the phone and on the computer.
+  - The phone's widget keeps its last good picture when a new one cannot be drawn, and says when its numbers are from if
+    they are not of today. It is drawn again as you leave Boni.
+  - An expense added on the phone is in the computer's widgets in about four seconds; before, up to a minute.
+  - Each widget keeps its place on the computer when you hide others, start Boni again or unplug a screen.
+  - A chart with older numbers says since when («Sin conexión · datos de hoy, 14:30»), and a deleted one says that it no
+    longer exists instead of showing its last numbers.
+- Signing out takes the account's notifications away, in Boni and in Boni Calendar, on the phone and on the computer:
+  those on the screen or in the system's list go, and a reminder already set for later does not come. Before, on the
+  phone they stayed until you swiped them away. The same happens when the session is closed from another device:
+  on the computer in about half a minute, on the phone the next time the app asks the server (Boni Calendar does about
+  every three hours while the phone is awake, Boni when you open it or its widget is drawn again).
+- A device whose session was closed from another one stops hearing from the account at once. Before, a computer with
+  Boni in the tray could go on receiving notices until it lost its connection.
+- **What a device keeps for working offline always leaves it** when you sign out or switch «Disponible sin conexión» off.
+  Very rarely, with something of Boni reading that copy at that very moment, it could stay on the computer, or stop being
+  updated until Boni was started again. Boni on the desktop and on the phone.
+- **«Unir» works again on the cards of «Leer correo»**, when the possible duplicate is an entry of yours: the entry takes the
+  end, the place or any other property it lacked, nothing you wrote in it changes, and no second one is made. Since the mail
+  is read by an automation the server refused it («No se ha podido hacer»). The notice says which entry it joined, and
+  «Deshacer lo que hizo» of that run takes it back.
+
 ## 2026-12-25 (sixty-ninth) — server 0.8.145 · Boni desktop 0.4.110 · Boni Calendar desktop 0.8.39 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, the automations by their names and their steps on the map, in «Mis datos», in «Auditoría» and in
