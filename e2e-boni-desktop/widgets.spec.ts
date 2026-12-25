@@ -93,11 +93,16 @@ async function mainPage(): Promise<Page> {
   await expect.poll(() => Boolean(find()), { timeout: 30_000 }).toBe(true);
   return find() as Page;
 }
-/** The widgets on the screen: their chart and where each is. */
+/** The widgets on the screen: their chart and where each is. A window that closes loses its page before it goes. */
 const shown = () =>
   shell().evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
-      .filter((b) => !b.isDestroyed() && b.webContents.getURL().includes("widget="))
+      .filter(
+        (b) =>
+          !b.isDestroyed() &&
+          !b.webContents.isDestroyed() &&
+          b.webContents.getURL().includes("widget="),
+      )
       .map((b) => ({
         id: new URL(b.webContents.getURL()).searchParams.get("widget") as string,
         chart: new URL(b.webContents.getURL()).searchParams.get("chart") as string,
@@ -137,14 +142,22 @@ async function add(w: Page, ...charts: string[]) {
 async function onlyTray() {
   await shell().evaluate(({ BrowserWindow }) => {
     for (const b of BrowserWindow.getAllWindows())
-      if (!b.isDestroyed() && b.webContents.getURL().endsWith("index.html")) b.close();
+      if (
+        !b.isDestroyed() &&
+        !b.webContents.isDestroyed() &&
+        b.webContents.getURL().endsWith("index.html")
+      )
+        b.close();
   });
   await expect
     .poll(() =>
       shell().evaluate(
         ({ BrowserWindow }) =>
           BrowserWindow.getAllWindows().filter(
-            (b) => !b.isDestroyed() && b.webContents.getURL().endsWith("index.html"),
+            (b) =>
+              !b.isDestroyed() &&
+              !b.webContents.isDestroyed() &&
+              b.webContents.getURL().endsWith("index.html"),
           ).length,
       ),
     )
