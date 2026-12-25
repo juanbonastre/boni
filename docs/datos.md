@@ -1334,6 +1334,10 @@ cambio.
 - **Mover una fila** le cambia las columnas, y una que ya no está da hoy `bad-field` para toda la escritura. Con `offer`
   entra lo que cabe y se dice lo que no.
 - **Escribir en IndexedDB con la ventana cerrándose no está garantizado.** Nada que no se pueda volver a bajar va ahí.
+- **Chromium puede no contestar nunca a lo que tenía la copia abierta cuando se le quitan los ficheros**
+  (`clearStorageData`): una transacción acaba sin más aviso que el `close` de su conexión, y una apertura, sin ninguno.
+  Nada espera a la copia sin límite (`tables.ts`), y al cerrar sesión o apagarla sus ficheros se quitan conteste o no
+  (DT-44; tarea 318).
 
 ### 11.8 Volver a una versión anterior
 
