@@ -481,11 +481,13 @@ test("D-107 · every third Monday on a real server: refused it goes back and is 
   await page.unroute("**/api/apply");
   await page.reload();
   await expect.poll(async () => JSON.stringify(await inBoni())).toContain("BYDAY=3MO");
-  const sid = await page.evaluate(() => {
+  // What waited goes out as the page starts, before main.tsx gives the hook and paints.
+  const made = await page.waitForFunction(() => {
     // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
-    const events = (window as any).__app.getState().data.events as any[];
-    return events.find((e) => e.title === "Guardia" && e.series)?.series.id as string;
+    const events = (window as any).__app?.getState().data.events as any[] | undefined;
+    return events?.find((e) => e.title === "Guardia" && e.series)?.series.id as string | undefined;
   });
+  const sid = (await made.jsonValue()) as string;
   const days = async () => (await seriesOf(page, sid)).notes.slice(0, 4).map((n) => n.at);
   const all = ["2025-09-15 10:00", "2025-10-20 10:00", "2025-11-17 10:00", "2025-12-15 10:00"];
   await expect.poll(days).toEqual(all);
