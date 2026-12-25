@@ -576,7 +576,8 @@ Cuando falla, lo que ve el dueño:
 - **Vacío**: sin versión nueva, dice que tiene la última y cuándo miró; sin la pieza, que se actualiza a mano.
 - **Móvil**: la misma pantalla en una columna, con teclado de números.
 
-Los archivos de las cuentas (`users/<id>/files`) no se copian: se llaman por su contenido y una versión no los cambia. Una
+Los archivos de las cuentas (`users/<id>/files`) no se copian, ni la última copia de sus calendarios externos
+(`users/<id>/feeds`), que se vuelve a descargar. Los primeros: se llaman por su contenido y una versión no los cambia. Una
 versión que necesite algo hecho a mano antes (una variable nueva, un volumen) lo dice en «Needs:», que la app enseña
 antes de actualizar.
 

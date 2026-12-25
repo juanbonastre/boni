@@ -32,7 +32,13 @@ const BK = require("./backup.cjs");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
-const { createUnsentWindows, noteSent, FILE: UNSENT_FILE, taken } = require("./unsent.cjs");
+const {
+  createUnsentWindows,
+  dropSent,
+  noteSent,
+  FILE: UNSENT_FILE,
+  taken,
+} = require("./unsent.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
 
@@ -116,6 +122,7 @@ function broadcast(event, except) {
  */
 function dropCopy() {
   if (mainWindow || ownWindows.size) return;
+  dropSent(P.store);
   void session.defaultSession.clearStorageData({ storages: ["indexdb"] });
 }
 
@@ -1021,8 +1028,12 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
   } catch (err) {
     return { ok: false, offline: true, message: String(err.message ?? err) };
   } finally {
-    // Its window has gone: nobody else puts it over this device's copy. Not once the session it went with is over.
-    if (method !== "GET" && reached && sender.isDestroyed() && settings.token === token) {
+    // Its window has gone, or it keeps no copy (the peek, a widget): nobody else puts it over this device's. Not once
+    // the session it went with is over.
+    const puts =
+      !sender.isDestroyed() &&
+      (mainWindow?.webContents.id === sender.id || ownWindows.has(sender.id));
+    if (method !== "GET" && reached && !puts && settings.token === token) {
       const text = body?.bodyPart ? list.textOf(apiPath) : undefined;
       noteSent(P.store, { by: user, method, path: apiPath, body, answer, text });
     }

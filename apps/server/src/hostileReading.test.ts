@@ -150,6 +150,19 @@ const FEEDS: Record<string, () => string> = {
     events(() => event("DTSTART:19000101", "DTEND:29000101", "RRULE:FREQ=DAILY")),
   "a zone of its own for each event": () =>
     events((i) => event(`DTSTART;TZID=Zone/${i}:20261223T100000`)),
+  "series that add one day at the other end of time": () =>
+    events((i) =>
+      event(`UID:${i}`, "DTSTART:00010101", "RRULE:FREQ=DAILY", "RDATE;VALUE=DATE:99991230"),
+    ),
+  "one identifier for every event, each with its title and version": () =>
+    events((i) =>
+      event(
+        "UID:a",
+        `SUMMARY:Reunión del grupo ${i}`,
+        `DTSTART:${ymd(10_957 + (i % 20_000))}`,
+        `SEQUENCE:${i}`,
+      ),
+    ),
   "a reminder for each of 140,000 events": () =>
     events((i) =>
       event(`UID:${i}`, "SUMMARY:a", `DTSTART:20261224T1010${String(i % 60).padStart(2, "0")}Z`),

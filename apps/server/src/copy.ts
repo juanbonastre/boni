@@ -67,14 +67,10 @@ function recastOf(store: UserStore): Record<string, number> {
 
 /**
  * A collection's mark: when it changes, what the device has of it is not what it would be given now, and it asks for
- * it whole. Its level and what its columns hold; a name or a view comes with `look`.
+ * it whole. Its level and what its columns hold; a column made or taken out changes no record, and comes with `look`.
  */
 const markOf = (store: UserStore, t: TypeDef, device: string, recast: number) =>
-  print([
-    store.access.granted([`user:${device}`], t.id),
-    recast,
-    t.fields.map((f) => [f.id, f.type, f.relation?.target ?? null, !!f.archived]),
-  ]);
+  print([store.access.granted([`user:${device}`], t.id), recast]);
 
 /** The names, columns, views and tree, which change without the number of the last change moving (§11.4). */
 function looks(store: UserStore, types: readonly TypeDef[], o: CopyFor) {

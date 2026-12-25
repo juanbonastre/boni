@@ -9,8 +9,6 @@ import {
   type Page,
   type PageBlock,
   type PageInfo,
-  type PageSpec,
-  type PageTemplate,
   pageErrors,
   pageInfoOf,
   pageOfRecord,

@@ -231,6 +231,24 @@ describe("a device's copy", () => {
     s.close();
   });
 
+  it("DT-43 · a column made, or taken out, comes with the names and no record is brought again", async () => {
+    const s = filled();
+    add(s, "t_tarea", "Una");
+    const d = new Device((q) => copyRead(s, q, who), ["t_tarea"]);
+    await d.sync();
+    const scope = { ...d.scope };
+    const field = { id: "f_lugar", key: "lugar", name: "Lugar", type: "text" as const, label: L };
+    for (const op of [
+      { op: "add_field", type: "t_tarea", field },
+      { op: "archive_field", type: "t_tarea", field: "f_minutos", archived: true },
+    ] as const) {
+      s.applySchema(op, me);
+      const a = await d.one();
+      expect([a.rows, a.scope, !!a.names]).toEqual([[], scope, true]);
+    }
+    s.close();
+  });
+
   it("DT-43 · what points to a collection the device does not keep says how it is called, also when that changes", async () => {
     const s = filled();
     const project = add(s, "t_proyecto", "Casa");
@@ -451,6 +469,40 @@ describe("GET /api/data/copy", () => {
       for (const x of read) x.mockRestore();
     },
   );
+
+  it("DT-45 · what the server takes says its number, and what comes back or is doubled comes whole, with its text", async () => {
+    const send = async (method: string, path: string, body: unknown = {}) =>
+      (await (
+        await fetch(`${base}/api/${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      ).json()) as { seq?: number; row?: Record<string, unknown>; page?: { id: string } };
+    const rows = "data/types/t_tarea/rows";
+    const made = await send("POST", rows, { values: { f_titulo: "Pintar" } });
+    const id = String(made.row?.id);
+    const put = await send("PUT", `data/rows/${id}`, { values: {}, body: "de blanco" });
+    const gone = await send("DELETE", `data/rows/${id}`);
+    const back = await send("POST", `data/rows/${id}/restore`);
+    expect(back.row).toMatchObject({
+      id,
+      type: "t_tarea",
+      values: { f_titulo: "Pintar" },
+      body: "de blanco",
+      created: store.get(id)?.entity.created,
+    });
+    const twin = await send("POST", rows, { copy: id, title: "Pintar (copia)" });
+    expect(twin.row).toMatchObject({ values: { f_titulo: "Pintar (copia)" }, body: "de blanco" });
+    const page = await send("POST", "pages", { title: "Casa" });
+    const pageGone = await send("DELETE", `pages/${page.page?.id}`);
+    const pageBack = await send("POST", `pages/${page.page?.id}/restore`);
+    expect(pageBack.page).toEqual(page.page && expect.objectContaining({ id: page.page.id }));
+    const seqs = [made, put, gone, back, twin, page, pageGone, pageBack].map((x) => x.seq ?? 0);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(seqs.at(-1)).toBe(store.version());
+  });
 
   it("DT-42 · a shared device gets none, nor does one signed out; a request that makes no sense is refused", async () => {
     expect((await get("copy?since=x")).status).toBe(400);

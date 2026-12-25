@@ -83,6 +83,19 @@ describe("an account's external calendars by day, for the inbox's cards (task 51
     // The copy is parsed once per download, not per request.
     expect(downloads).toBe(1);
   });
+
+  it("says whether a calendar still has an event, one day of a series included (task 278)", async () => {
+    const ext = new ExternalItems(new Feeds(async () => FEED), "Europe/Madrid");
+    ext.items(1, CAMPUS, ["2025-09-18"]);
+    await new Promise((r) => setTimeout(r, 0));
+    const day = dayOf("2025-09-18") as number;
+    const has = (id: string) => ext.has(1, CAMPUS, id);
+    expect(has("ext:campus:fiesta@example.com")).toBe(true);
+    expect(has(`ext:campus:taller@example.com~${day}`)).toBe(true);
+    expect(has(`ext:campus:taller@example.com~${day + 1}`)).toBe(false);
+    expect(has("ext:campus:otra@example.com")).toBe(false);
+    expect(has("ext:otro:fiesta@example.com")).toBe(false);
+  });
 });
 
 it("tells an outside event's hours in the account's zone, not in the one its file says (task 239)", async () => {

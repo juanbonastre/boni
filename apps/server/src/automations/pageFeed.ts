@@ -13,17 +13,19 @@
  *   takes the server from the rest.
  */
 import type { Automation, Cell } from "@boni/automations";
-import { fedContent, PeopleFault, rowsAtEnd } from "@boni/automations";
+import { abilities, fedContent, PeopleFault, rowsAtEnd } from "@boni/automations";
 import { join } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { controlsOf, feedsOf, MAX_FEEDS, type PageFeed, shownAs } from "@boni/views";
 import { passedTo } from "../buttons.ts";
+import { madeOf } from "../data.ts";
 import { getPage } from "../pages.ts";
+import { collectionNamed } from "./collections.ts";
 import { passLabel } from "./controls.ts";
 import { FED, inHisWords, shownOn, startableOf } from "./pages.ts";
 import { type FedRun, runToFeed } from "./publish.ts";
 import type { RunHand } from "./runs.ts";
-import { automationLabel } from "./service.ts";
+import { automationLabel, publishedOf } from "./service.ts";
 
 /** How long a result with nothing changed since is good for: what an automation says of «now» goes on. */
 const GOOD_MS = 60_000;
@@ -82,9 +84,21 @@ export async function feedPage(
   id: string,
   hand: RunHand,
   late = tooLate(),
-): Promise<(ReturnType<typeof shownOn> & { problems: FeedProblem[] }) | null> {
+  /** Only these of its blocks (what changed elsewhere is of theirs alone, task 279); the rest stay as they were. */
+  only?: readonly string[],
+): Promise<
+  | (ReturnType<typeof shownOn> & {
+      problems: FeedProblem[];
+      version: number;
+      reads: Record<string, string[]>;
+    })
+  | null
+> {
   const page = getPage(store, id);
   if (!page) return null;
+  // What each block is made of, at the version the first began to be read (task 279): what changes meanwhile is asked.
+  const version = store.version();
+  const reads: Record<string, string[]> = {};
   const controls = controlsOf(page.spec.blocks);
   const said = passLabel(store, id);
   const problems: FeedProblem[] = [];
@@ -144,10 +158,35 @@ export async function feedPage(
   for (const { block, feed } of feedsOf(page.spec.blocks)) {
     const as = shownAs(block);
     if (!as || as === "text") continue;
+    if (only && !only.includes(block.id)) {
+      n++;
+      continue;
+    }
+    if (n < MAX_FEEDS) reads[block.id] = madeOf(store, readBy(store, feed.flow), version).reads;
     if (n++ < MAX_FEEDS) await one(block.id, as, feed);
     else problems.push({ block: block.id, error: "many", detail: String(MAX_FEEDS) });
   }
-  return { ...shownOn(store, id), problems };
+  return { ...shownOn(store, id), problems, version, reads };
+}
+
+/**
+ * The collections the version that runs reads, as «Mapa» draws them, those of the rows the page passes to it, and those
+ * either names: a record is drawn by its title, and «Incluir relacionadas» reads what it says.
+ */
+function readBy(store: UserStore, id: string): string[] {
+  const doc = publishedOf(store, id)?.automation;
+  if (!doc) return [];
+  const named = collectionNamed(store);
+  const keys = [
+    ...abilities(doc, { collectionNamed: named }).flatMap((a) =>
+      a.action === "read" ? a.collection : [],
+    ),
+    ...(startableOf(store, id)?.inputs ?? []).flatMap((i) => i.collection ?? []),
+  ];
+  const types = Object.values(store.schema().types);
+  const read = keys.flatMap((k) => types.find((t) => t.key === k && !t.archived) ?? []);
+  const pointed = read.flatMap((t) => t.fields.flatMap((f) => f.relation?.target ?? []));
+  return [...read.map((t) => t.id), ...pointed];
 }
 
 /** Why `id` gives a block nothing now; null when it does: published, on, and only reading. */

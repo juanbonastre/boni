@@ -11,6 +11,8 @@ import {
   keepAnswer,
   keepSize,
   leaveOut,
+  namesOf,
+  noteOrder,
 } from "./keep.ts";
 import type { Tables } from "./tables.ts";
 
@@ -30,6 +32,8 @@ export type Told =
 export interface SyncOver {
   tables: Tables;
   ask(query: string): Promise<Told>;
+  /** What he chose on this device, read again before each pass: another window may have changed it. */
+  chosen?(): Promise<void>;
   /** Whether this device keeps a copy now: signed in, a personal device, not switched off. Asked at every step. */
   may(): boolean;
   /** The collections he took out on this device. */
@@ -76,7 +80,6 @@ const noRoom = (e: unknown) =>
 export function toKeep(
   s: CopyState,
   o: { out(type: string): boolean; name(type: string): string; now: number; most?: typeof MOST },
-  opened: Record<string, number> = s.opened,
 ): { keep: string[]; over: string[] } {
   const most = o.most ?? MOST;
   const order = Object.keys(s.scope)
@@ -84,7 +87,7 @@ export function toKeep(
     .sort(
       (a, b) =>
         Number(b === "page") - Number(a === "page") ||
-        (opened[b] ?? 0) - (opened[a] ?? 0) ||
+        (s.order[b] ?? 0) - (s.order[a] ?? 0) ||
         o.name(a).localeCompare(o.name(b)),
     );
   let records = 0;
@@ -118,8 +121,8 @@ export class Sync {
   private readonly o: SyncOver;
   private running: Promise<Ended> | null = null;
   private again = false;
-  /** The order of the collections as this window opened: changed on the way, two that do not fit would take turns. */
-  private opened: Record<string, number> | null = null;
+  /** His last openings give the order anew: at this window's first pass, and never on the way (`CopyState.order`). */
+  private anew = true;
 
   constructor(o: SyncOver) {
     this.o = o;
@@ -147,15 +150,27 @@ export class Sync {
 
   /** The order is his last openings again: he took one out, or put one back. */
   reorder() {
-    this.opened = null;
+    this.anew = true;
   }
 
   private async pass(): Promise<Ended> {
     const { o } = this;
     if (!o.may()) return "stopped";
     let s = await begun(o.tables);
-    this.opened ??= s.opened;
-    const names = new Map<string, string>();
+    // After it is begun: switched off in another window from here on, what this one began is no more.
+    await o.chosen?.();
+    if (!o.may()) {
+      if (s.since === null) await cleared(o.tables);
+      return "stopped";
+    }
+    if (this.anew) {
+      const now = await noteOrder(o.tables, s.epoch);
+      if (!now) return "stopped";
+      s = now;
+      this.anew = false;
+    }
+    // Always by their names: by something else when they did not come this time, the order would be another.
+    const names = new Map((await namesOf(o.tables)).map((t) => [t.id, t.name]));
     /** One question and its answer put away; `fits`, what may stay of a collection's first part. */
     const step = async (
       whole: string | null,
@@ -201,11 +216,12 @@ export class Sync {
     const most = o.most ?? MOST;
     const tried = new Set<string>();
     for (;;) {
-      const { keep, over } = toKeep(
-        s,
-        { out: o.out, name: (t) => names.get(t) ?? t, now: o.now(), most },
-        this.opened,
-      );
+      const { keep, over } = toKeep(s, {
+        out: o.out,
+        name: (t) => names.get(t) ?? t,
+        now: o.now(),
+        most,
+      });
       const leave = Object.keys(s.types).filter((t) => !keep.includes(t));
       if (leave.length) {
         const now = await leaveOut(o.tables, s.epoch, leave, o.now());

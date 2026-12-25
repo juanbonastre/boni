@@ -1340,7 +1340,13 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
             state={r.status === "waiting" ? r.error : null}
           />
         )}
-        {r?.pending?.kind === "confirm" && <ConfirmCard entryId={entry.id} view={r.pending.view} />}
+        {r?.pending?.kind === "confirm" && (
+          <ConfirmCard
+            entryId={entry.id}
+            view={r.pending.view}
+            state={r.status === "waiting" ? r.error : null}
+          />
+        )}
         {/* It waits, and for no answer of his: an hour or another automation (AU-112, AU-119). Its answer comes here. */}
         {r?.status === "waiting" && !r.pending && (
           <p className="turn-stopped">{t("chat.runWaits")}</p>
@@ -2613,7 +2619,16 @@ export function CallRows({ view }: { view: ConfirmView }) {
  * A confirmation: on its own surface with only the code's components; the accept button changes side every
  * time and only answers after a moment, so it is not accepted out of habit (docs/nucleo.md, 7.5).
  */
-function ConfirmCard({ entryId, view }: { entryId: string; view: ConfirmView }) {
+function ConfirmCard({
+  entryId,
+  view,
+  state,
+}: {
+  entryId: string;
+  view: ConfirmView;
+  /** Why it is asked again: nothing was done with the answer he gave (task 276). */
+  state: string | null;
+}) {
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
   const flip = useStore((s) => s.confirmFlip);
@@ -2647,7 +2662,20 @@ function ConfirmCard({ entryId, view }: { entryId: string; view: ConfirmView }) 
   );
   return (
     <section className="confirm-card" aria-label={t("confirm.label")}>
-      <h3>{t("confirm.title", { action: view.title })}</h3>
+      <h3>
+        {t("confirm.title", { action: view.title })}
+        {state === "changed" && <span className="turn-state ask-state">{t("ask.changed")}</span>}
+      </h3>
+      {state === "card-expired" && (
+        <p className="turn-error" role="status">
+          {t("confirm.expired")}
+        </p>
+      )}
+      {state === "confirm-on-a-personal-device" && (
+        <p className="turn-error" role="status">
+          {t("mail.error.personal-device-only")}
+        </p>
+      )}
       <CallRows view={view} />
       <div className={`confirm-actions${flip ? " flipped" : ""}`}>
         {flip ? [cancel, accept] : [accept, cancel]}

@@ -50,6 +50,10 @@ async function boot() {
   );
   const { useApp } = await import("./store.ts");
   (window as unknown as { __app: unknown }).__app = useApp;
+  if (w.boniAndroid) {
+    const { phoneBack } = await import("./back.ts");
+    (window as unknown as { __boniBack: () => boolean }).__boniBack = phoneBack;
+  }
   if (params.has("bench")) {
     const { autoBench, runBench } = await import("./bench.ts");
     (window as unknown as { __runBench: unknown }).__runBench = runBench;

@@ -134,7 +134,7 @@ const CardView = memo(function CardView({ data }: NodeProps<CardNode>) {
         <span className="dg-level" title={t(`ai.level.${card.level}`)}>
           {LEVEL_ICONS[card.level]}
         </span>
-        <span className="dg-count">{number(card.count)}</span>
+        {card.count !== undefined && <span className="dg-count">{number(card.count)}</span>}
       </div>
       {!card.related && (
         <ul className="dg-fields">
@@ -761,7 +761,9 @@ function CollectionPanel({
           ×
         </button>
       </div>
-      <p className="muted">{t("data.records", { n: number(type.count) })}</p>
+      {type.count !== undefined && (
+        <p className="muted">{t("data.records", { n: number(type.count) })}</p>
+      )}
       {!type.system && (
         <div className="data-panel-level">
           <span className="flow-setting-name">{t("data.level")}</span>

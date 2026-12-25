@@ -4,6 +4,8 @@ import type { Sent } from "./keep.ts";
 
 const ROW = /^api\/data\/rows\/([^/?]+)$/;
 const NEW_ROW = /^api\/data\/types\/([^/?]+)\/rows$/;
+const ROW_BACK = /^api\/data\/rows\/([^/?]+)\/restore$/;
+const PAGE_BACK = /^api\/pages\/([^/?]+)\/restore$/;
 const PAGE = /^api\/pages\/([^/?]+)$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -52,20 +54,28 @@ export function sentBy(
     ];
   }
   const made = NEW_ROW.exec(path);
-  if (made && method === "POST" && isObj(answer.row) && typeof answer.row.id === "string")
+  // Back from the trash it comes whole, as one that is new: the copy may have seen it go already.
+  if ((made || ROW_BACK.test(path)) && method === "POST" && isObj(answer.row)) {
+    const now = answer.row;
+    const type = made ? id(made) : now.type;
+    if (typeof now.id !== "string" || typeof type !== "string") return [];
     return [
       {
         seq,
-        row: answer.row.id,
-        made: id(made),
-        values: values(answer.row.values),
-        ...(typeof answer.row.updated === "number" ? { updated: answer.row.updated } : {}),
+        row: now.id,
+        made: type,
+        values: values(now.values),
+        ...(typeof now.created === "number" ? { created: now.created } : {}),
+        ...(typeof now.updated === "number" ? { updated: now.updated } : {}),
+        ...(typeof now.body === "string" ? { text: now.body } : {}),
       },
     ];
+  }
   const page = PAGE.exec(path);
   if (page && method === "DELETE") return [{ seq, row: id(page), gone: true }];
   if (
-    ((page && method === "PUT") || (path === "api/pages" && method === "POST")) &&
+    ((page && method === "PUT") ||
+      ((path === "api/pages" || PAGE_BACK.test(path)) && method === "POST")) &&
     isObj(answer.page)
   ) {
     const p = answer.page as unknown as Page & { updated?: number };

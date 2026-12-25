@@ -60,7 +60,7 @@ function over(r: Shown | undefined, w: Wrote): Shown | undefined {
           id: w.row,
           type: w.made,
           values: {},
-          created: w.updated ?? 0,
+          created: w.created ?? w.updated ?? 0,
           updated: 0,
           version: 0,
           note: false,
@@ -274,16 +274,20 @@ async function listed(l: Look, def: TypeDef, rows: readonly Shown[]) {
   return { ...rest, ...(sure && purged ? { purged } : {}), columns: columnsOf(rows) };
 }
 
-const count = async (l: Look, type: string) => {
+/** How many records it has, hers and of those inside her: nothing when it is not known of one that is not here. */
+const count = async (l: Look, type: string): Promise<{ count?: number }> => {
   let n = 0;
-  for (const t of branch(l.schema, type))
-    n += l.whole(t) ? (await l.own(t)).length : (l.read.state.sizes[t]?.records ?? 0);
-  return n;
+  for (const t of branch(l.schema, type)) {
+    const of = l.whole(t) ? (await l.own(t)).length : l.read.state.sizes[t]?.records;
+    if (of === undefined) return {};
+    n += of;
+  }
+  return { count: n };
 };
 
 async function types(l: Look) {
   const out = [];
-  for (const t of l.read.names.types) out.push({ ...t, count: await count(l, t.id) });
+  for (const t of l.read.names.types) out.push({ ...t, ...(await count(l, t.id)) });
   return { types: out };
 }
 
@@ -298,7 +302,7 @@ async function tree(l: Look) {
       ...(def.parent ? { parent: def.parent } : {}),
       name: def.name,
       icon: def.icon ?? "",
-      count: await count(l, def.id),
+      ...(await count(l, def.id)),
       notes: notes.has(def.id),
     });
     if (notes.has(def.id) && l.whole(def.id)) shown.push(...(await notesOf(l, def)));

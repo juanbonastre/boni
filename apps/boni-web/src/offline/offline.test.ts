@@ -213,7 +213,7 @@ describe("the copy of a device", () => {
   it.todo("DT-52 · with network, what is kept shows while the server's comes, and nothing jumps");
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8])(
-    "D-95 · DT-34 · DT-41 · DT-43 · DT-45 · after any life, what it reads and finds is what the server has (%i)",
+    "D-101 · DT-34 · DT-41 · DT-43 · DT-45 · after any life, what it reads and finds is what the server has (%i)",
     async (seed) => {
       copy.COPY_PART.records = 7;
       const s = filled();
@@ -264,6 +264,16 @@ describe("the copy of a device", () => {
           const f = s.schema().types.t_correo.fields.find((x: { id: string }) => x.id === "f_de");
           const to = f.type === "text" ? "longtext" : "text";
           s.applySchema({ op: "change_field_type", type: "t_correo", field: "f_de", to }, me);
+        }
+        // Columns come and go, also in a mother: her daughters have them too.
+        if (next() < 0.3) {
+          const type = pick(["t_correo", "t_proyecto", "t_tarea"]);
+          const made = field(`f_c${seed}_${turn}`, said(), "text");
+          s.applySchema({ op: "add_field", type, field: made }, me);
+          const some = live().find((e: Store) => e.entity.type === type);
+          if (some) s.update(some.entity.id, { [made.id]: w(said()) }, me);
+          if (next() < 0.5)
+            s.applySchema({ op: "archive_field", type, field: made.id, archived: true }, me);
         }
         // Cut anywhere now and then: what is missing comes the next time.
         d.net.line = () => next() > 0.35;
@@ -368,6 +378,132 @@ describe("the copy of a device", () => {
     s.close();
   });
 
+  it("DT-43 · DT-45 · a column made leaves the copy as it was; one that changes what is written brings it again, and the names stay", async () => {
+    copy.COPY_PART.records = 7;
+    const s = filled();
+    const [house, gone] = [add(s, "t_proyecto", "Casa"), add(s, "t_proyecto", "Huerto")];
+    add(s, "t_tarea", "Pintar", { f_proyecto: house });
+    add(s, "t_tarea", "Regar", { f_proyecto: gone });
+    s.remove(gone, me);
+    const d = device(() => s);
+    await d.sync.run();
+    d.net.asked.length = 0;
+    s.applySchema(
+      { op: "add_field", type: "t_proyecto", field: field("f_lugar", "Lugar", "text") },
+      me,
+    );
+    await d.sync.run();
+    expect(d.net.asked.filter((q) => q.includes("whole="))).toEqual([]);
+    await same(d, s, ["Casa"]);
+    // Cut right after the change is known: the collection is not here, and what points to it says the same as before.
+    s.update(house, { f_lugar: w("12") }, me);
+    s.applySchema(
+      { op: "change_field_type", type: "t_proyecto", field: "f_lugar", to: "number" },
+      me,
+    );
+    let answers = 0;
+    d.net.line = () => ++answers < 2;
+    expect(await d.sync.run()).toBe("offline");
+    await expect(d.read("GET", "api/data/types/t_proyecto/rows")).rejects.toThrow(NotHere);
+    const tasks = await d.read("GET", "api/data/types/t_tarea/rows");
+    expect(Object.values(tasks.titles)).toContain("Casa");
+    expect(tasks.purged).toBeUndefined();
+    d.net.line = () => true;
+    await d.sync.run();
+    await same(d, s, ["Casa", "Huerto"]);
+    s.close();
+  });
+
+  it("DT-43 · DT-45 · halfway through what changed, what was written here still shows and the copy is of before", async () => {
+    copy.COPY_PART.records = 3;
+    const s = filled();
+    const a = add(s, "t_tarea", "Una");
+    const rest = Array.from({ length: 8 }, (_, i) => add(s, "t_tarea", `Tarea ${i}`));
+    let now = NOW;
+    const d = device(() => s, { now: () => now });
+    await d.sync.run();
+    const row = data.updateRow(s, a, { f_titulo: "Mía" }, "portatil");
+    const path = `api/data/rows/${a}`;
+    const body = { values: { f_titulo: "Mía" } };
+    await keepSent(d.tables, sentBy("PUT", path, body, plain({ row, seq: s.version() })));
+    for (const id of rest) s.update(id, { f_nota: w("de otro") }, me);
+    // Changed again, last of all: it comes in the last part.
+    s.update(a, { f_nota: w("de otro") }, me);
+    now += 60_000;
+    let answers = 0;
+    d.net.line = () => ++answers < 3;
+    expect(await d.sync.run()).toBe("offline");
+    expect((await d.read("GET", path)).row.values.f_titulo).toBe("Mía");
+    expect((await stateOf(d.tables))?.at).toBe(NOW);
+    d.net.line = () => true;
+    await d.sync.run();
+    const state = await copyNow(d.tables);
+    expect([state?.sent, state?.state.at]).toEqual([[], now]);
+    await same(d, s, ["Mía"]);
+    copy.COPY_PART.records = 500;
+    s.close();
+  });
+
+  it("DT-45 · DT-46 · a row back from the trash is there again, and a duplicate has its text", async () => {
+    const s = filled();
+    const a = add(s, "t_tarea", "Una", { text: "dentista" });
+    const b = add(s, "t_tarea", "Dos", { text: "pingüino" });
+    const d = device(() => s);
+    await d.sync.run();
+    const took = (method: string, path: string, body: unknown, answer: object) =>
+      keepSent(d.tables, sentBy(method, path, body, plain({ ...answer, seq: s.version() })));
+    const whole = (id: string) => ({ ...s.get(id).entity, body: s.get(id).entity.body ?? "" });
+    // One that the copy saw go, and one that it did not.
+    data.removeRow(s, a, "portatil");
+    await d.sync.run();
+    data.removeRow(s, b, "portatil");
+    await took("DELETE", `api/data/rows/${b}`, undefined, {});
+    await expect(d.read("GET", `api/data/rows/${b}`)).rejects.toThrow(NotHere);
+    for (const id of [a, b]) {
+      data.restoreRow(s, id, "portatil");
+      await took("POST", `api/data/rows/${id}/restore`, {}, { row: whole(id) });
+    }
+    const row = data.copyRow(s, "t_tarea", a, "Una (copia)", "portatil");
+    await took("POST", "api/data/types/t_tarea/rows", { copy: a, title: "Una (copia)" }, { row });
+    await same(d, s, ["dentista", "pinguino", "copia"]);
+    await d.sync.run();
+    await same(d, s, ["dentista", "pinguino", "copia"]);
+    s.close();
+  });
+
+  it("DT-46 · how many a collection has is not said when it is not known", async () => {
+    const s = filled();
+    add(s, "t_correo", "Una");
+    const d = device(() => s, { out: (t) => t === "t_correo" });
+    await d.sync.run();
+    const of = async (id: string) =>
+      (await d.read("GET", "api/data/types")).types.find((t: { id: string }) => t.id === id).count;
+    expect([await of("t_correo"), await of("t_tarea")]).toEqual([undefined, 0]);
+    s.close();
+  });
+
+  it("DT-42 · with no room for all, two windows keep the same ones and bring nothing in turns", async () => {
+    copy.COPY_PART.records = 500;
+    const s = filled();
+    for (let i = 0; i < 6; i++)
+      for (const t of ["t_tarea", "t_correo", "t_proyecto"]) add(s, t, `${t} ${i}`);
+    const most = { ...MOST, records: 14 };
+    const one = device(() => s, { most });
+    await one.sync.run();
+    await noteOpened(one.tables, "t_tarea", NOW);
+    // The second opens later, and the last opened go first from then on: for both.
+    const two = device(() => s, { most, tables: one.tables });
+    await two.sync.run();
+    const kept = async () => Object.keys((await stateOf(one.tables))?.types ?? {}).sort();
+    const now = await kept();
+    expect(now).toContain("t_tarea");
+    for (const d of [one, two]) d.net.asked.length = 0;
+    for (let i = 0; i < 3; i++) for (const d of [one, two]) await d.sync.run();
+    expect([one.net.asked.length, two.net.asked.length]).toEqual([3, 3]);
+    expect(await kept()).toEqual(now);
+    s.close();
+  });
+
   it("DT-42 · with no room for all, his pages and the last collections he opened stay, by whole collections", async () => {
     copy.COPY_PART.records = 500;
     const s = filled();
@@ -396,7 +532,7 @@ describe("the copy of a device", () => {
     s.close();
   });
 
-  it("D-95 · DT-35 · DT-44 · a session over, or a device no longer personal, leaves nothing; an answer on its way adds nothing", async () => {
+  it("D-101 · DT-35 · DT-44 · a session over, or a device no longer personal, leaves nothing; an answer on its way adds nothing", async () => {
     const s = filled();
     add(s, "t_tarea", "Una");
     for (const status of [401, 403]) {
@@ -488,6 +624,98 @@ describe("the copy of a device", () => {
     expect((await d.find("pinguino")).rows.map((r) => r.title)).toEqual(["Sin enviar"]);
     const { row } = await d.read("GET", `api/data/rows/${a}`);
     expect([row.values.f_titulo, textMark(row.body)]).toEqual(["Una más", textMark("dentista")]);
+    s.close();
+  });
+
+  /** A window of the app over the server's `copyRead`, with the files and the copy the other windows share. */
+  function appWindow(s: Store, files: Map<string, string>, tables: Tables, line = () => true) {
+    const asked: string[] = [];
+    const kept = new OfflineCopy({
+      tables,
+      transport: {
+        request: async (_m, path) => {
+          asked.push(path);
+          if (!line()) return { ok: false, offline: true, message: "" };
+          const q = copy.copyAsked(new URL(path, "http://boni.invalid").searchParams);
+          return { ok: true, status: 200, body: JSON.stringify(copy.copyRead(s, q, who)) };
+        },
+      },
+      whose: () => "https://boni.invalid|ejemplo|personal",
+      user: () => "ejemplo",
+      read: async (n) => files.get(n) ?? null,
+      write: async (n, text) => void files.set(n, text),
+      waiting: () => [],
+      seen: () => true,
+      upToDate: () => undefined,
+    });
+    /** Brought up to date, or not reached. */
+    const pass = async () => {
+      const from = asked.length;
+      kept.again();
+      await expect.poll(() => [asked.length > from, kept.get().ended !== null]).toContain(true);
+      await expect.poll(() => kept.get().ended).not.toBeNull();
+      return kept.get().ended;
+    };
+    return { kept, asked, pass };
+  }
+
+  it("DT-42 · DT-44 · what he takes out or switches off in one window stays so in the other, and leaves without network too", async () => {
+    copy.COPY_PART.records = 500;
+    const s = filled();
+    add(s, "t_correo", "Una");
+    add(s, "t_tarea", "Otra");
+    const files = new Map<string, string>();
+    const tables = memoryTables();
+    let line = true;
+    const [one, two] = [1, 2].map(() => appWindow(s, files, tables, () => line)) as [
+      ReturnType<typeof appWindow>,
+      ReturnType<typeof appWindow>,
+    ];
+    await one.kept.look();
+    await two.kept.look();
+    expect([await one.pass(), await two.pass()]).toEqual(["done", "done"]);
+    const kept = async () => Object.keys((await stateOf(tables))?.types ?? {});
+    expect(await kept()).toContain("t_correo");
+    // Without network it leaves at once.
+    line = false;
+    await one.kept.keepType("t_correo", false);
+    expect(await kept()).not.toContain("t_correo");
+    expect(tables.count("rows")).toBe(1);
+    line = true;
+    // The other window had read the choice of before.
+    expect(await two.pass()).toBe("done");
+    expect(await kept()).not.toContain("t_correo");
+    expect(two.kept.isOut("t_correo")).toBe(true);
+    // Its own choice goes over that one, and does not undo it.
+    await two.kept.keepType("t_tarea", false);
+    expect([one.kept.isOut("t_tarea"), await kept()]).toEqual([
+      false,
+      expect.not.arrayContaining(["t_tarea", "t_correo"]),
+    ]);
+    await one.kept.switchOn(false);
+    expect(await stateOf(tables)).toBeNull();
+    expect(await two.pass()).toBe("stopped");
+    expect([await stateOf(tables), two.kept.get().on]).toEqual([null, false]);
+    await one.kept.switchOn(true);
+    expect(one.kept.isOut("t_tarea")).toBe(true);
+    s.close();
+  });
+
+  it("DT-44 · signed out, what the app noted as sent leaves too; before the first copy, it is this device that has nothing", async () => {
+    const s = filled();
+    const files = new Map([
+      ["made-offline.json", JSON.stringify([{ kind: "sent", by: "ejemplo" }, { kind: "otra" }])],
+    ]);
+    const { kept } = appWindow(s, files, memoryTables(), () => false);
+    expect(await kept.transport.request("GET", "api/pages")).toMatchObject({
+      ok: false,
+      notHere: [],
+    });
+    await kept.clear();
+    expect(JSON.parse(files.get("made-offline.json") as string)).toEqual([{ kind: "otra" }]);
+    // Switched off, nothing is said of this device: it is only without connection.
+    await kept.switchOn(false);
+    expect(await kept.transport.request("GET", "api/pages")).not.toHaveProperty("notHere");
     s.close();
   });
 

@@ -434,5 +434,10 @@ class UnsentLogicTest {
         val all = UnsentLogic.parse(text)
         assertEquals(200, all.size)
         assertEquals(260, all.last().getJSONObject("answer").getInt("seq"))
+        // What another version keeps in that file is not this one's to take out.
+        val later = """[{"kind":"new-row","id":"n1"}]"""
+        val both = org.json.JSONArray(UnsentLogic.withSent(later, "ejemplo", r, """{"seq":1}""")!!)
+        assertEquals(2, both.length())
+        assertEquals("n1", both.getJSONObject(0).getString("id"))
     }
 }

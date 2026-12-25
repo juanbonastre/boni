@@ -6,6 +6,7 @@ const path = require("node:path");
 const {
   createUnsent,
   createUnsentWindows,
+  dropSent,
   noteSent,
   taken,
   FILE,
@@ -493,4 +494,14 @@ test("DT-45 · a write answered with its window gone waits for the page to put i
     noteSent(dir, { ...put, method: "DELETE", body: undefined, answer: `{"seq":${8 + i}}` });
   assert.equal(made().length, 200);
   assert.equal(made().at(-1).answer.seq, 257);
+  // Back from the trash too; and what another version keeps in that file is not this one's to take out.
+  fs.writeFileSync(path.join(dir, MADE_FILE), '[{"kind":"new-row","id":"n1"}]');
+  const back = { ...put, method: "POST", path: "api/data/rows/r1/restore", body: {} };
+  noteSent(dir, { ...back, text: undefined, answer: '{"seq":300}' });
+  assert.deepEqual(
+    made().map((x) => x.kind),
+    ["new-row", "sent"],
+  );
+  dropSent(dir);
+  assert.deepEqual(made(), [{ kind: "new-row", id: "n1" }]);
 });

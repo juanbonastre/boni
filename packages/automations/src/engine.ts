@@ -3964,7 +3964,8 @@ const rowLabels = (row: Row): Label[] => [
  * (`CHOSEN.values`); the engine creates it through the gate, where the collection's «Crear» cell, as saved, decides:
  * «Preguntar» proposes it, «Sí» goes to the policy as a «Colección» write (P28), «No» creates nothing. Every value
  * carries the whole label of the row, so what came by mail is saved as from outside. «Solo conocidos» only narrows a
- * «Sí»: a sender Boni's code does not know is asked. What is saved, or would be in «Probar», passes on.
+ * «Sí»: a sender Boni's code does not know is asked. So does a row that changes something already asked or made
+ * (`CHOSEN.before`): saved alone, it would be there twice. What is saved, or would be in «Probar», passes on.
  */
 async function chosenUnit(ctx: StepContext, rows: readonly Row[]): Promise<StepOutput> {
   const step = ctx.step;
@@ -3987,7 +3988,9 @@ async function chosenUnit(ctx: StepContext, rows: readonly Row[]): Promise<StepO
       }
     const change = { kind: "create" as const, collection, fields };
     const narrowed =
-      mode === "yes" && onlyKnown && !(await (ctx.known?.(row, collection) ?? false));
+      mode === "yes" &&
+      (!!row.json[CHOSEN.before] ||
+        (onlyKnown && !(await (ctx.known?.(row, collection) ?? false))));
     // A gate that cannot propose cannot narrow: refused, never written as the «Sí» it narrowed.
     if (narrowed && !ctx.gate.propose)
       throw new StepFault("this gate cannot ask for a row it narrowed", { code: "other" });

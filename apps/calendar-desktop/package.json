@@ -28,6 +28,7 @@
       "preload.cjs",
       "peek-preload.cjs",
       "desktop-prefs.cjs",
+      "reminders.cjs",
       "icon.png",
       "web/**/*"
     ],

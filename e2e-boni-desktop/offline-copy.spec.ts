@@ -2,6 +2,7 @@ import { type ChildProcess, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   type ElectronApplication,
   _electron as electron,
@@ -10,11 +11,12 @@ import {
   test,
 } from "@playwright/test";
 import { seed } from "../apps/server/src/seed.test-util.ts";
-import { openUserStore } from "../packages/store/src/index.ts";
+import { label } from "../packages/entities/src/index.ts";
+import { BODY, openUserStore } from "../packages/store/src/index.ts";
 import { startServer } from "./server.ts";
 
 /**
- * Opening and searching the collections with the server off, from this computer's copy (docs/datos.md §11, D-95): the
+ * Opening and searching the collections with the server off, from this computer's copy (docs/datos.md §11, D-101): the
  * app, its IndexedDB and the server for real, an invented account.
  */
 const ROOT = join(import.meta.dirname, "..");
@@ -37,12 +39,14 @@ const serverEnv = () => ({
   ANTHROPIC_API_KEY: "",
 });
 async function serverUp() {
+  if (server) return;
   const started = await startServer(serverEnv(), SERVER ? Number(new URL(SERVER).port) : undefined);
   server = started.process;
   SERVER = started.url;
 }
 async function serverDown() {
-  const s = server as ChildProcess;
+  const s = server;
+  if (!s) return;
   const gone = new Promise<void>((resolve) => s.once("exit", () => resolve()));
   s.kill();
   await gone;
@@ -209,6 +213,23 @@ test.beforeAll(async () => {
       body: JSON.stringify({ title, spec }),
     });
   }
+  const { types } = (await (await fetch(`${SERVER}/api/data/types`, { headers })).json()) as {
+    types: { id: string; key: string }[];
+  };
+  const count = {
+    id: "n1",
+    type: "number",
+    title: "Cuántas",
+    period: "all",
+    collection: types.find((t) => t.key === "receta")?.id,
+    measure: "count",
+  };
+  const made = await fetch(`${SERVER}/api/pages`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title: "Cifras de ejemplo", spec: { version: 1, blocks: [count] } }),
+  });
+  expect(made.status).toBe(200);
   const w = await launch();
   await w.getByRole("button", { name: "Configurar servidor" }).click();
   await signIn(w);
@@ -327,6 +348,133 @@ test("DT-42 · a collection taken out leaves this computer at once, and says it 
   await w.keyboard.press("Escape");
 });
 
+test("DT-42 · taken out with the server off it leaves at once, and another window does not bring it back", async () => {
+  const w = await main();
+  await expect.poll(() => wholeIn(w)).toBeGreaterThan(2);
+  const before = (await copyOf(w)).rows ?? 0;
+  await collection(w, "Plan de ejemplo").click();
+  const [own] = await Promise.all([
+    (app as ElectronApplication).waitForEvent("window"),
+    w.locator(".topbar").getByRole("button", { name: "Abrir en una ventana" }).click(),
+  ]);
+  await expect(own.locator(".doc-blocks")).toContainText("Texto de Plan de ejemplo.");
+  await serverDown();
+  const dialog = await openData(w);
+  await dialog.getByRole("button", { name: /Colecciones en este equipo/ }).click();
+  await dialog.getByRole("checkbox", { name: /Recetas/ }).uncheck();
+  await expect.poll(async () => (await copyOf(w)).rows).toBe(before - 1);
+  await serverUp();
+  // The other window had read what was chosen before; what it brings next is a change made elsewhere.
+  await add("Sopa de ejemplo", "receta");
+  await add("Apunte de más", "apunte");
+  await own.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(async () => (await copyOf(w)).rows, { timeout: 20_000 }).toBe(before);
+  await own.close();
+  await dialog.getByRole("checkbox", { name: /Recetas/ }).check();
+  await expect.poll(async () => (await copyOf(w)).rows, { timeout: 20_000 }).toBe(before + 2);
+  await w.keyboard.press("Escape");
+});
+
+test("DT-45 · what changed elsewhere while there was no network takes the place of what was open, and then the notice goes", async () => {
+  const w = await main();
+  await expect.poll(() => wholeIn(w)).toBeGreaterThan(2);
+  await serverDown();
+  await collection(w, "Recetas").click();
+  await w.keyboard.press("Control+k");
+  await w.keyboard.type("Tortilla de ejemplo");
+  await w
+    .getByRole("dialog")
+    .getByRole("option", { name: /Tortilla de ejemplo/ })
+    .first()
+    .click();
+  await expect(w.locator(".doc-blocks")).toContainText("Batir los huevos.");
+  await expect(kept(w)).toBeVisible();
+  const store = openUserStore(join(dir, "users", "1.db"));
+  const type = Object.values(store.schema().types).find((t) => t.key === "receta");
+  const row = store
+    .entities(type?.id ?? "")
+    .find((e) => e.values[type?.titleField ?? ""] === "Tortilla de ejemplo");
+  const said = label("user", "personal", [{ kind: "user-edit", id: "movil-ejemplo" }]);
+  store.update(
+    row?.id ?? "",
+    { [BODY]: { value: "Batir seis huevos.\n", label: said } },
+    { actor: "user", device: "movil-ejemplo" },
+  );
+  store.close();
+  await serverUp();
+  await expect(w.locator(".doc-blocks")).toContainText("Batir seis huevos.", { timeout: 20_000 });
+  await expect(kept(w)).toHaveCount(0);
+});
+
+test("DT-45 · DT-46 · a figure and the list of what it counts are the copy's without the server, and its own when it is back", async () => {
+  const w = await main();
+  await expect.poll(() => wholeIn(w)).toBeGreaterThan(2);
+  await serverDown();
+  await collection(w, "Cifras de ejemplo").click();
+  const figure = w.locator(".kpi").first();
+  const store = openUserStore(join(dir, "users", "1.db"));
+  const type = Object.values(store.schema().types).find((t) => t.key === "receta");
+  const had = store.entities(type?.id ?? "").length;
+  await expect(figure).toContainText(String(had), { timeout: 15_000 });
+  await figure.click();
+  const panel = w.locator(".rows-panel");
+  await expect(panel).toContainText("Tortilla de ejemplo");
+  await expect(kept(w)).toBeVisible();
+  const said = label("user", "personal", [{ kind: "user-edit", id: "movil-ejemplo" }]);
+  store.create(
+    type?.id ?? "",
+    { [type?.titleField ?? ""]: { value: "Caldo de ejemplo", label: said } },
+    { actor: "user", device: "movil-ejemplo" },
+  );
+  store.close();
+  await serverUp();
+  await expect(panel).toContainText("Caldo de ejemplo", { timeout: 20_000 });
+  await expect(figure).toContainText(String(had + 1));
+  await expect(kept(w)).toHaveCount(0);
+  await w.keyboard.press("Escape");
+});
+
+test("DT-45 · a note written in the peek, which keeps no copy, is over the copy of the window opened later", async () => {
+  const w = await main();
+  const a = app as ElectronApplication;
+  const { types } = (await (await fetch(`${SERVER}/api/data/types`, { headers })).json()) as {
+    types: { id: string; key: string; titleField: string }[];
+  };
+  const type = types.find((t) => t.key === "apunte");
+  const { rows } = (await (
+    await fetch(`${SERVER}/api/data/types/${type?.id}/rows`, { headers })
+  ).json()) as { rows: { id: string; values: Record<string, unknown> }[] };
+  const id = rows.find((r) => r.values[type?.titleField ?? ""] === "Visita de ejemplo")?.id;
+  // As the system hands a link to the Boni that is open.
+  const link = (url: string) =>
+    a.evaluate(({ app: e }, u) => void e.emit("second-instance", {}, ["boni", u], ""), url);
+  await link(`boni://note?id=${id}&peek=1`);
+  await expect
+    .poll(() => a.windows().some((p) => p.url().includes("peek=1")), { timeout: 20_000 })
+    .toBe(true);
+  const peek = a.windows().find((p) => p.url().includes("peek=1")) as Page;
+  await w.close();
+  const text = peek.locator(".row-doc .blk-input").first();
+  await text.click();
+  await peek.keyboard.press("Control+End");
+  await peek.keyboard.type(" Y una linterna.");
+  const file = join(dir, "data", "boni", "store", "made-offline.json");
+  await expect.poll(() => existsSync(file) && readFileSync(file, "utf8")).toContain("linterna");
+  await serverDown();
+  await quit();
+  const again = await launch();
+  await signedIn(again);
+  await again.keyboard.press("Control+k");
+  await again.keyboard.type("linterna");
+  await expect(
+    again.getByRole("dialog").getByRole("option", { name: /Visita de ejemplo/ }),
+  ).toBeVisible();
+  await again.keyboard.press("Escape");
+  await expect.poll(() => readFileSync(file, "utf8")).toBe("[]");
+  await serverUp();
+  await expect(kept(again)).toHaveCount(0, { timeout: 20_000 });
+});
+
 test("DT-46 · on a phone's size, and in English", async () => {
   const w = await main();
   await expect.poll(() => wholeIn(w), { timeout: 30_000 }).toBeGreaterThan(2);
@@ -344,9 +492,32 @@ test("DT-46 · on a phone's size, and in English", async () => {
   await expect(kept(w)).toBeVisible();
   await w.screenshot({ path: join(SHOTS, "offline-phone-list.png") });
   await w.getByText("Tortilla de ejemplo").click();
-  await expect(w.locator(".doc-blocks")).toContainText("Batir los huevos.");
+  await expect(w.locator(".doc-blocks")).toContainText("huevos.");
   await expect(kept(w)).toBeVisible();
   await w.screenshot({ path: join(SHOTS, "offline-phone-row.png") });
+  await w
+    .getByRole("navigation", { name: "Secciones" })
+    .getByRole("button", { name: "Páginas" })
+    .click();
+  await w.locator(".m-searchbar").click();
+  await w.keyboard.type("texto de plan");
+  await w.locator(".find-row", { hasText: "Plan de ejemplo" }).first().click();
+  await expect(w.locator(".doc-blocks")).toContainText("Texto de Plan de ejemplo.");
+  await expect(kept(w)).toBeVisible();
+  await w.screenshot({ path: join(SHOTS, "offline-phone-page.png") });
+  await w
+    .getByRole("navigation", { name: "Secciones" })
+    .getByRole("button", { name: "Inicio" })
+    .click();
+  await w.getByRole("button", { name: "Ajustes" }).first().click();
+  await w.getByRole("tab", { name: "Tus datos" }).click();
+  await expect(w.getByText(/^Actualizado hoy, /)).toBeVisible();
+  await w.getByRole("button", { name: /Colecciones en este equipo/ }).click();
+  await expect(w.getByRole("checkbox", { name: /Recetas/ })).toBeVisible();
+  // Nothing of it wider than the phone.
+  expect(await w.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await w.screenshot({ path: join(SHOTS, "offline-phone-settings.png") });
+  await w.keyboard.press("Escape");
   await w.setViewportSize({ width: 1280, height: 860 });
   const language = async (name: string) => {
     await w.keyboard.press("Control+,");
@@ -358,11 +529,25 @@ test("DT-46 · on a phone's size, and in English", async () => {
   await expect(w.getByText("Available offline")).toBeVisible();
   await expect(w.getByText(/^Updated today, .* · \d+ KB$/)).toBeVisible();
   await w.screenshot({ path: join(SHOTS, "offline-settings-en.png") });
+  await w.getByRole("button", { name: /Collections on this device/ }).click();
+  await w.getByRole("checkbox", { name: /Recetas/ }).uncheck();
   await w.keyboard.press("Escape");
+  await w.keyboard.press("Control+k");
+  await w.keyboard.type("huevos");
+  await expect(w.getByText(/Without Recetas: not on this device/)).toBeVisible();
+  await w.keyboard.press("Escape");
+  await w
+    .locator(".sidebar")
+    .getByRole("button", { name: "Plan de ejemplo", exact: true })
+    .first()
+    .click();
   await expect(
     w.getByRole("status").filter({ hasText: "Saved on this device today," }),
   ).toBeVisible();
   await language("Español");
+  await w.getByRole("tab", { name: "Tus datos" }).click();
+  await w.getByRole("button", { name: /Colecciones en este equipo/ }).click();
+  await w.getByRole("checkbox", { name: /Recetas/ }).check();
   await w.keyboard.press("Escape");
   await serverUp();
   await expect(kept(w)).toHaveCount(0, { timeout: 20_000 });
@@ -424,6 +609,28 @@ test("DT-46 · a window of its own opens what is here too, and what is typed in 
   await signedIn(again);
   await expect(collection(again, "Otra con más")).toBeVisible();
   await serverUp();
+});
+
+test("DT-42 · DT-44 · a device that is no longer personal keeps nothing, and says why", async () => {
+  const w = await main();
+  await expect.poll(() => wholeIn(w), { timeout: 30_000 }).toBeGreaterThan(2);
+  const trust = (to: string) => {
+    const db = new DatabaseSync(join(dir, "system.db"));
+    db.prepare("UPDATE devices SET trust = ? WHERE name = 'portatil-ejemplo'").run(to);
+    db.close();
+  };
+  trust("shared");
+  await w.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => copyOf(w), { timeout: 15_000 }).toEqual(EMPTY);
+  const dialog = await openData(w);
+  await expect(dialog.getByText("Solo en un dispositivo personal")).toBeVisible();
+  await w.screenshot({ path: join(SHOTS, "offline-shared.png") });
+  await w.keyboard.press("Escape");
+  trust("personal");
+  await quit();
+  const again = await launch();
+  await signedIn(again);
+  await expect.poll(() => wholeIn(again), { timeout: 30_000 }).toBeGreaterThan(2);
 });
 
 test("DT-44 · the session ended from another device empties the copy too", async () => {

@@ -245,6 +245,10 @@ slate `#94a3b8`.
   scrolls, sideways goes to another week; a tap on the date opens that day with its hours; a long press on a day offers
   «Nuevo evento aquí», at 09:00. Nothing is dragged there: the day and the hour are changed in the detail. Turned wide it is
   the seven columns again, on the same week. The other views (day, N days, month) are as they were.
+- **In the hand** (task 273): the drawer, the search and a calendar's colours are for fingers too (48 px; a day of the small
+  month 40, a colour 36), and the search says no keys. Android's Back closes the thing on top, a menu and the drawer
+  included, and only with nothing open leaves the app (`back.ts`). Over the hours the zone's name is read whole
+  («GMT+5:30»), its «+» above it. On its side with the keyboard up, the detail being written stays in sight, over the bar.
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
@@ -253,6 +257,9 @@ slate `#94a3b8`.
   (a click brings the window up on that event; with Settings → Desktop → "Keep running in the background", on by
   default, closing the window leaves it in the system tray, and "Open at login" starts it there); the Android app as notifications even when closed (exact alarms; a tap
   opens the calendar on that event; it asks for the notification permission the first time there is something to remind).
+  One that came due while the computer or the phone was off or asleep, or with the app closed, shows on coming back while its
+  event has not ended, and never twice (task 278). A record linked to an external event, in a calendar with no reminders,
+  keeps the external calendar's: its «Same as the calendar» says them.
 - **A new event is a draft until it has a title** (like Notion Calendar): however it is made (drag, double click, menu,
   the phone's button), the grid shows only its range, lightly tinted in its calendar's colour with no text, and its detail
   opens on the title (it looks like that from the first moment of the drag). It can be moved or resized with the detail
@@ -337,7 +344,8 @@ slate `#94a3b8`.
   other services' calendars (Google Calendar...) by their iCal address, read-only, in their own sidebar group with
   colour and eye like any other. Each row in Settings shows how many events came and when, or why the download
   failed (refresh, edit, remove next to it); the sidebar has a warning beside its name that leads there. The reason is in
-  words («no se encuentra example.com»), never a code (`problems.ts`, task 218). The last copy shows without a connection; they are downloaded anew when
+  words («no se encuentra example.com»), never a code (`problems.ts`, task 218). The last copy shows without a connection, and when the service
+  fails or answers something that is no calendar (task 278); they are downloaded anew when
   the app opens, every ten minutes while it is open, and when its window comes back after five minutes away (the
   desktop window hides in the tray); a calendar's context menu has «Actualizar» and the state of its copy (task 60).
   The address of a private calendar is a secret: it stays on the device or in the account,
@@ -483,7 +491,7 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     cause («El agente está apagado…» only when the server says it), nor «Sin resultados». A page already seen
     opens as the device has it (this window's, or the last one opened), is written in as usual and is read again when the
     server is back. A row made or deleted is not kept for later: «Sin conexión: no se ha hecho nada».
-  - **What is kept on the device** (task 284, D-95; the desktop app and Android, never a browser). Without the server, a
+  - **What is kept on the device** (task 284, D-101; the desktop app and Android, never a browser). Without the server, a
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
@@ -499,7 +507,12 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     **Deleted for good** (task 244), it says «Página borrada para siempre» or «Fila borrada para siempre», with no
     «Restaurar»: «Guardar como página nueva», and of a row «Copiar lo escrito» (each property by its name, then its
     text). «Restaurar» in «Papelera» saves what was typed meanwhile too. An open table shows
-    what changes elsewhere within 4 s (and as the window comes back), never while a cell is being written in.
+    what changes elsewhere within 4 s (and as the window comes back), never while a cell is being written in. So do a
+    page's numbers, bars and charts, its blocks fed by an automation and the list of what one counts, open beside it
+    (task 279; `core/screenReads.ts`, `components/useOnScreen.ts`), with no sign that they are asked: no spinner, no
+    word, no movement but the new value's; when that fails they keep what they had, say nothing and ask again later, further apart
+    each time. The field being written in stays at the same height on the screen, with its caret, whatever grows or shrinks above it; with words
+    of a figure or a list selected, nothing changes until they are let go.
     **The rest is learnt as the window comes back to the front** (task 220): one question says whether anything changed
     since, and only then the names of pages and collections, what is new or deleted, «Recientes», «Papelera» and the
     open page or row are read again; never over what is being typed (an open page is joined by its blocks). What is
@@ -691,7 +704,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     the account's language; one chart on the whole screen with period chips; a tap on a chart shows the value and a
     second tap opens the detail. Same tokens and card recipe; written deviation for the thumb: 16 px text (a row's second line and a label, 13 to 14), 48 px touch targets (what is drawn smaller, a box or a circle, takes
     the finger as far, a to-do in a page included: its line is 48 px too), 20 to
-    24 px icons. Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
+    24 px icons. A computer's small button, tab, filter or switch is that tall here too (task 273); an option to choose, an
+    automation's name and a page's button are read whole, in the lines they take, since no pointer rests on them; no block
+    shows its handle over a button (held down, it opens its menu); what a keyboard leaves of the screen holds the box
+    being written in, its list and its button («Probar» of an automation asks its fields in a sheet), and on its side,
+    with some 170 px left, a form's buttons scroll with its fields. Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
     left (its scroll, its filter), passing over what was deleted; one of the four places by its button starts afresh,
     with Inicio behind it (`core/places.ts`, task 221). A record Boni Calendar opened goes back to it.
     In a phone's browser its own Back does the same, by the same path («¿Descartar lo que has escrito?» included), and
@@ -948,7 +965,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it has none behind it. A notice «Calcular: …» with «Ver» comes only when the run wrote, replied, failed or waits
   for an answer, or did not start («Automatización apagada», «la página había cambiado en otro sitio», «la página tiene
   cambios sin guardar»): what is seen in the page is not said again. Back in front, the page
-  asks for its results again only when the one question the window asks says that some result changed (A-15). In the editor,
+  asks for its results again only when the one question the window asks says that some result changed (A-15); with figures,
+  charts or fed blocks on it, also while it is open (task 279). In the editor,
   «Disparado por el usuario» has «La pueden iniciar» («Páginas») with «La inician desde tus páginas» under it, each a link to
   its page; «Mostrar en un bloque» (`PanelTop`, in «Actuar en una página») has «Página», «Bloque» and only what that
   block takes, its card says «Gastos · Gasto por tipo», and a test says «Mostraría en «…»». On the phone the buttons
@@ -1406,7 +1424,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Boni's address (Settings → Escritorio) or, with none, from the calendar's own server. It asks once for the user and
   password (no address field: it is the page's own) and hides at once on a click in the calendar, and with it; it sits
   above the calendar's window only, never over other apps. A page that does not load is said («No se pudo abrir la nota»). Signed out of the calendar's server, or
-  with another account in it, the peek asks for its user and password again (A-61). A single click waits 300 ms before the event's detail where a double click
+  with another account in it, the peek asks for its user and password again (A-63). A single click waits 300 ms before the event's detail where a double click
   opens the peek, so a double click never flashes the detail. It shows in a small frameless
   window, centred where the pointer is: a thin head (its collection, "Abrir en Boni" to take it to the main window,
   ×) that moves the window, and the row as a page below. Esc, × or a click in Boni Calendar put it away (it stays,
@@ -1792,7 +1810,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), where it came from ("Viene de fuera · un correo")
   and its warnings in `--bad` (invisible or direction-changing characters, shown as `⟦U+202E⟧`, as in a file's name wherever it is read, `core/fileName.ts`, mixed alphabets, an
   international domain with its real name, long text). Its accept button waits 0.7 s and changes side with every
-  confirmation, so nothing is accepted out of habit. **Questions from background work** (decided 2026-10-24, the panel of
+  confirmation, so nothing is accepted out of habit. One asked again (task 276) says why: «Modificada» after its title when
+  what it shows changed; under the title, in `--bad`, «Esta confirmación había caducado. Revísala y responde otra vez.» or
+  «Solo desde un dispositivo personal.». One that can no longer be done leaves the turn's line «Lo que iba a tocar ha cambiado
+  o ya no está, así que no lo ha hecho. Pídeselo otra vez.» in its place. **Questions from background work** (decided 2026-10-24, the panel of
   requests, option A) share the inbox's one queue, in the order things arrived; every card says what it is on a small
   muted line on top ("Pregunta · caduca en 7 días", "Propuesta"). A question card: the prompt as its title, where it
   came from (the mailbox, the sender and the subject, outside text with its mark, and the mail's two icons), its options as
@@ -2339,7 +2360,7 @@ AU-222). Who answers it or puts it away is what the server
   **On the phone** (under 640 px, the app's phone layout; F14b G, AU-74; `PhoneContext` in `AutomationTest.tsx`) an
   automation is looked at and tested, never changed. The header is its name as text (the app's own bar goes back; no
   «Guardado», no «⋯»); the canvas fills what is left above the tab bar and opens never smaller than 80 %, so its
-  names are read (task 222; its middle, the rest a finger away). One finger moves it, two zoom it, a finger on a step moves the canvas and not the
+  names are read (task 222; its middle, the rest a finger away). One finger moves it, two zoom it (two quick taps do not: task 273), a finger on a step moves the canvas and not the
   step, and a tap on a step opens its view. Nothing that changes is drawn: no «+», no step bar, no arrow's bar, no
   «Ordenar», no menus. At the bottom «Probar» and «Registro» take the whole width, the zoom's three buttons just above
   them on the left. The step's view covers the canvas, one column with three tabs, «Entrada | Parámetros | Salida»

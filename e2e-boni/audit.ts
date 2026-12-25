@@ -10,8 +10,9 @@ const SURFACES =
   ".sidebar, .topbar, .chart-card, .card-controls, .pop-box, .side-panel, .modal, .toast, .empty-state, " +
   ".doc, .slash-menu, .db, .find-box, .protect-menu, .cols-table, " +
   ".m-top, .m-scroll, .m-tabs, .m-sheet, .m-action-sheet, .m-periods, .chat, .agent-page";
+/** One line each, but the options of a question, which the phone shows whole in the lines they take (task 273). */
 const SINGLE_LINE =
-  "button, .btn, .pill, .ctl, .choice, .menu-item, .segmented > *, .picked-chip, .card-title, .nav-name, " +
+  "button:not(.m-app .ask-options *), .btn, .pill:not(.m-app .ask-options *), .ctl, .choice, .menu-item, .segmented > *, .picked-chip, .card-title, .nav-name, " +
   ".m-title, .m-shortcut-name, .m-shortcut-sub, .m-chart-row-name, .m-chart-row-sub, .m-tab-label, .link-btn, .confirm-row dt";
 
 export async function audit(page: Page, where: string): Promise<string[]> {

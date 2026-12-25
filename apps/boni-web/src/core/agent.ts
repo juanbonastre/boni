@@ -42,6 +42,7 @@ import {
   pageShownOf,
 } from "./pageLinks.ts";
 import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
+import { type MadeOf, madeIn } from "./screenReads.ts";
 import { tracked } from "./wait.ts";
 
 /**
@@ -3412,6 +3413,15 @@ function rowList(b: unknown) {
 const versionIn = (b: unknown) =>
   isObj(b) && typeof b.version === "number" && Number.isInteger(b.version) ? b.version : undefined;
 
+/** What each of an answer's blocks was made of (task 279), by block. */
+const madeParts = (b: unknown, blocks: readonly { id: string }[]) =>
+  new Map(
+    blocks.flatMap(({ id }) => {
+      const m = madeIn(b, id);
+      return m ? [[id, m] as const] : [];
+    }),
+  );
+
 /** What changed in some collections since a version: each one's rows made or changed, and the ids that left it. */
 export interface RowChanges {
   version: number;
@@ -3420,6 +3430,8 @@ export interface RowChanges {
   types: Record<string, ReturnType<typeof rowList> & { gone: string[] }>;
   /** Another one when what the automations show in the pages changed (AU-134); none with nothing shown. */
   shown?: string;
+  /** Every collection with a record changed, and its last change (task 279); none from a server before it. */
+  touched?: Record<string, number>;
 }
 
 /** The server refused a row's write because these fields changed since they were read, and the row as it is now. */
@@ -3476,7 +3488,8 @@ export interface TreeCollection {
   parent?: string;
   name: string;
   icon: string;
-  count: number;
+  /** None, when it is not known (as in `DataType`). */
+  count?: number;
   notes: boolean;
 }
 export interface TreeNote {
@@ -3504,7 +3517,8 @@ export interface DataType {
   fields: DataField[];
   /** The keys of the fields it has and no screen shows (an older server sends none). */
   hiddenKeys?: string[];
-  count: number;
+  /** How many rows it has; none, when it is not known: read from this device's copy, which does not have it. */
+  count?: number;
   /** How much the models may see of it. */
   level: AiLevel;
   /** The vault zone it came from, if any. */
@@ -3614,7 +3628,7 @@ function parseDataType(v: unknown): DataType | null {
     icon: str(v.icon, 16) ?? "",
     titleField: str(v.titleField, 80) ?? "",
     ...(typeof v.key === "string" && v.key ? { key: v.key.slice(0, 60) } : {}),
-    count: typeof v.count === "number" ? v.count : 0,
+    ...(typeof v.count === "number" ? { count: v.count } : {}),
     level: levelOf(v.level),
     ...(v.system === true ? { system: true as const } : {}),
     ...(Array.isArray(v.editable)
@@ -4486,9 +4500,29 @@ export class AgentApi {
       throw e;
     }
   };
-  /** The page's blocks that take their data from an automation, run now with what the saved page holds (AU-135). */
-  feedPage = async (page: string): Promise<PageShown & { problems: FeedProblem[] }> =>
-    pageFedOf(await this.call("POST", `/${encodeURIComponent(page)}/feed`, {}, "api/pages"));
+  /**
+   * The page's blocks that take their data from an automation, run now with what the saved page holds (AU-135); with
+   * `blocks`, only those.
+   */
+  feedPage = async (
+    page: string,
+    blocks?: readonly string[],
+  ): Promise<PageShown & { problems: FeedProblem[]; made: Map<string, MadeOf> }> => {
+    const b = await this.call(
+      "POST",
+      `/${encodeURIComponent(page)}/feed`,
+      blocks ? { blocks } : {},
+      "api/pages",
+    );
+    const parts = isObj(b) && isObj(b.reads) ? Object.keys(b.reads) : [];
+    return {
+      ...pageFedOf(b),
+      made: madeParts(
+        b,
+        parts.map((id) => ({ id })),
+      ),
+    };
+  };
   /** «Quitar» of a result: its block goes back to its own data. */
   dropPageShown = async (page: string, block: string) =>
     void (await this.call(
@@ -4834,7 +4868,7 @@ export class AgentApi {
     controls: readonly ControlBlock[] = [],
     /** The language of the months and of what the server words; Spanish when not said. */
     lang?: string,
-  ): Promise<Record<string, BlockResult>> => {
+  ): Promise<{ results: Record<string, BlockResult>; made: Map<string, MadeOf> }> => {
     // The page's values go with its blocks: the server reads them into the filters (D-59).
     const b = await this.call(
       "POST",
@@ -4846,7 +4880,7 @@ export class AgentApi {
       },
       "api/data/blocks",
     );
-    return parseBlockResults(b);
+    return { results: parseBlockResults(b), made: madeParts(b, blocks) };
   };
   /** The rows a data block counts (or one of its bars or points: `drill`), as its collection's table lists them. */
   blockRows = async (
@@ -4859,8 +4893,9 @@ export class AgentApi {
         total: number;
         titles: Record<string, string>;
         columns: Record<string, SystemColumns>;
+        made: MadeOf | null;
       }
-    | { problems: unknown[] }
+    | { problems: unknown[]; made: MadeOf | null }
   > => {
     const b = await this.call(
       "POST",
@@ -4872,8 +4907,12 @@ export class AgentApi {
       },
       "api/data/blocks/rows",
     );
-    if (isObj(b) && Array.isArray(b.problems)) return { problems: b.problems };
-    return { ...rowList(b), total: isObj(b) && typeof b.total === "number" ? b.total : 0 };
+    if (isObj(b) && Array.isArray(b.problems)) return { problems: b.problems, made: madeIn(b) };
+    return {
+      ...rowList(b),
+      total: isObj(b) && typeof b.total === "number" ? b.total : 0,
+      made: madeIn(b),
+    };
   };
   /**
    * A page's table's rows, picked by the server with its rules and the page's values (docs/sistema.md §4.6, point 3;
@@ -4916,7 +4955,7 @@ export class AgentApi {
                 ...(typeof c.parent === "string" ? { parent: c.parent } : {}),
                 name: str(c.name, 200) ?? c.id,
                 icon: str(c.icon, 16) ?? "",
-                count: typeof c.count === "number" ? c.count : 0,
+                ...(typeof c.count === "number" ? { count: c.count } : {}),
                 notes: c.notes === true,
               },
             ]
@@ -5159,6 +5198,15 @@ export class AgentApi {
     return {
       version,
       ...(typeof b.shown === "string" ? { shown: b.shown } : {}),
+      ...(isObj(b.touched)
+        ? {
+            touched: Object.fromEntries(
+              Object.entries(b.touched).filter(
+                (x): x is [string, number] => typeof x[1] === "number",
+              ),
+            ),
+          }
+        : {}),
       full: b.full === true,
       types: Object.fromEntries(
         by.map(([type, c]) => [

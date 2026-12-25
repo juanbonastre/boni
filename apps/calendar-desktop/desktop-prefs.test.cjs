@@ -11,6 +11,7 @@ const {
   autostartDir,
   setAutostart,
   ENTRY,
+  writeWhole,
 } = require("./desktop-prefs.cjs");
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "boni-desktop-"));
@@ -27,6 +28,21 @@ test("prefs default to running in the background, not starting with the session"
   });
   fs.writeFileSync(file, "{broken");
   assert.deepEqual(loadPrefs(file), { background: true, autostart: false, boniUrl: "" });
+});
+
+test("a file is written whole or stays as it was: never cut, for whoever reads it meanwhile (task 278)", () => {
+  const file = path.join(tmp(), "kept.json");
+  writeWhole(file, "uno");
+  // A reader that opened it before goes on with the one it opened: the new one is another file in its place.
+  const open = fs.openSync(file, "r");
+  writeWhole(file, "dos");
+  assert.equal(fs.readFileSync(open, "utf8"), "uno");
+  assert.equal(fs.readFileSync(file, "utf8"), "dos");
+  fs.closeSync(open);
+  // What cannot be written leaves the one there was.
+  fs.mkdirSync(`${file}.tmp`);
+  assert.throws(() => writeWhole(file, "tres"));
+  assert.equal(fs.readFileSync(file, "utf8"), "dos");
 });
 
 test("Boni's address for the peek: an https origin, or http only on this computer", () => {

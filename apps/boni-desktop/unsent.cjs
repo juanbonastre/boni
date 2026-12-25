@@ -22,7 +22,8 @@ const QUIT_WAIT_MS = 1000;
 /** The paths whose writes the page keeps until they are answered: a page and a row. */
 const KEPT = /^api\/(pages|data\/rows)\/[^/?]+$/;
 /** The paths whose writes the page puts over its copy (`sentBy`, offline/sent.ts). */
-const WRITTEN = /^api\/(pages(\/[^/?]+)?|data\/rows\/[^/?]+|data\/types\/[^/?]+\/rows)$/;
+const WRITTEN =
+  /^api\/(pages(\/[^/?]+)?|data\/rows\/[^/?]+|data\/types\/[^/?]+\/rows|(pages|data\/rows)\/[^/?]+\/restore)$/;
 const kept = (method, apiPath) => method === "PUT" && KEPT.test(apiPath);
 /** The id a create of a page made here carries (task 109), or null. */
 const madeHere = (method, apiPath, body) =>
@@ -86,20 +87,37 @@ function noteSent(dir, { by, method, path: apiPath, body, answer, text }) {
     return;
   }
   if (!WRITTEN.test(apiPath) || typeof said?.seq !== "number") return;
+  const { bodyPart: _, ...rest } = body && typeof body === "object" ? body : {};
+  const whole = text === undefined ? rest : { ...rest, body: text };
+  const one = { kind: "sent", by, method, path: apiPath, body: whole, answer: said };
+  changeMade(dir, (list) => {
+    const sent = list.filter((x) => x?.kind === "sent");
+    const old = new Set(sent.slice(0, Math.max(0, sent.length + 1 - MOST_MADE)));
+    return [...list.filter((x) => !old.has(x)), one];
+  });
+}
+
+/** `MADE_FILE` with what `fn` makes of its list, whose other kinds are not this version's to take out. */
+function changeMade(dir, fn) {
   const file = path.join(dir, MADE_FILE);
   let list = [];
   try {
-    list = parse(fs.readFileSync(file, "utf8"));
+    const kept = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (Array.isArray(kept)) list = kept;
   } catch {
     // None yet.
   }
-  const { bodyPart: _, ...rest } = body && typeof body === "object" ? body : {};
-  const whole = text === undefined ? rest : { ...rest, body: text };
-  list.push({ kind: "sent", by, method, path: apiPath, body: whole, answer: said });
+  const now = fn(list);
+  if (now.length === list.length && now.every((x, i) => x === list[i])) return;
   fs.mkdirSync(dir, { recursive: true });
   const tmp = path.join(dir, `.${MADE_FILE}.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(list.slice(-MOST_MADE)));
+  fs.writeFileSync(tmp, JSON.stringify(now));
   fs.renameSync(tmp, file);
+}
+
+/** What `noteSent` left, off this computer: the session is over (DT-44). */
+function dropSent(dir) {
+  changeMade(dir, (list) => list.filter((x) => x?.kind !== "sent"));
 }
 
 /** `w` without the fields `gone`; null when nothing of it is left. */
@@ -442,6 +460,7 @@ function createUnsentWindows(dir, now = Date.now) {
 module.exports = {
   createUnsent,
   createUnsentWindows,
+  dropSent,
   noteSent,
   taken,
   FILE,

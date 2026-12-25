@@ -20,6 +20,9 @@ export interface ChartRows {
   rows: DataRow[];
   total: number;
   titles: Record<string, string>;
+  /** What they were made of, as a chart's. */
+  version?: number;
+  reads?: string[];
 }
 /** What the server says of a chart it deleted; sent back as it came to have it again. */
 export type DeletedChart = Record<string, unknown>;

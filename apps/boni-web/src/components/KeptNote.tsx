@@ -7,6 +7,8 @@ import { whenWords } from "../automations/runWords.ts";
 import { deviceZone } from "../core/clock.ts";
 import { askAgain, useStore } from "../store.ts";
 
+const ofRow = (key: string, id: string) => key === `row:${id}` || key === `related:${id}`;
+
 /** Of when the oldest of what is on the screen is, among what was shown from the copy; null with none. */
 function shownFrom(s: ReturnType<typeof useStore.getState>): number | null {
   const { view: v, side } = s;
@@ -15,9 +17,9 @@ function shownFrom(s: ReturnType<typeof useStore.getState>): number | null {
       ? key === `page:${v.id}` || key.startsWith(`table:${v.id}/`) || key.startsWith("blocks:")
       : v.kind === "collection"
         ? key === `rows:${v.type}`
-        : v.kind === "row" && key === `row:${v.id}`;
+        : v.kind === "row" && ofRow(key, v.id);
   const at = Object.entries(s.fromCopy)
-    .filter(([key]) => on(key) || (side && key === `row:${side.id}`))
+    .filter(([key]) => on(key) || (side && ofRow(key, side.id)))
     .map(([, ms]) => ms);
   return at.length ? Math.min(...at) : null;
 }

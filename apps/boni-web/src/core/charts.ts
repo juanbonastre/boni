@@ -79,6 +79,40 @@ export class ChartRepository {
     }
   }
 
+  /** The quiet ones on their way (`newer`), by file. */
+  private asking = new Map<string, Promise<ChartState>>();
+  /**
+   * An answer newer than the one of version `have` (its rows changed elsewhere, task 279): the one another card already
+   * got, or the server's, one request for every card of the chart. It fails when it does not come: what is shown stays.
+   */
+  async newer(chartId: string, drill: string | null, have: number): Promise<ChartState> {
+    const key = cacheName(chartId, drill);
+    const f = this.fresh.get(key);
+    if (f && (f.state.data?.version ?? have) > have) return f.state;
+    const running = this.asking.get(key);
+    if (running) return running;
+    const job = this.fetch(chartId, drill, key).then((state) => {
+      if (!state.data || state.offline || state.error) throw new Error(state.error ?? "no data");
+      // A refresh went by meanwhile, and what it got is as new or newer.
+      const now = this.fresh.get(key);
+      if (now && now !== f && (now.state.data?.version ?? 0) >= (state.data.version ?? 0))
+        return now.state;
+      // Of the refresh there is: a later one asks again as ever.
+      this.fresh.set(key, {
+        generation: this.fresh.get(key)?.generation ?? 0,
+        at: this.now(),
+        state,
+      });
+      return state;
+    });
+    this.asking.set(key, job);
+    try {
+      return await job;
+    } finally {
+      this.asking.delete(key);
+    }
+  }
+
   private async fetch(chartId: string, drill: string | null, key: string): Promise<ChartState> {
     const api = this.api();
     const base = { loading: false, offline: false };

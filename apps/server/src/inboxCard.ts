@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@boni/agent";
-import { fromLocal, isoToDay, likeTitle, todayIn } from "@boni/calendar";
+import { EXAMPLE_SOURCE } from "@boni/automations";
+import { fromLocal, isoToDay, likeTitle, occurrenceKey, todayIn } from "@boni/calendar";
 import { branch, rolesOf, type Schema, type TypeDef } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
@@ -9,6 +10,9 @@ import { calendarDefs, taskDoneField } from "./calendarStore.ts";
 import { TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import { mailOfRun } from "./mailReview.ts";
+
+/** The source of the «Ejemplos» of a «Lectora» (packages/automations ai.ts), as a proposal keeps it. */
+export const EXAMPLE = `${EXAMPLE_SOURCE.kind}:${EXAMPLE_SOURCE.id}`;
 
 /**
  * What the inbox shows of a proposal, made by code from its real arguments (decided 2026-10-22): what it does in
@@ -206,6 +210,7 @@ interface TimeDetail {
   startKey: string;
   endKey: string | null;
 }
+/** The decision of a suggested time on a proposal, or null. */
 const timeDecisionOf = (store: UserStore, p: ProposalRow) =>
   store.journal
     .decisionsOf(p.run)
@@ -267,6 +272,13 @@ export function timeOnAccept<E extends { values?: Record<string, Json | null> }>
       ...(det.endKey ? { [det.endKey]: det.end } : {}),
     },
   };
+}
+
+/** The values by field key a time suggested on a proposal would set: taking it corrects nothing of it. */
+export function timeSuggested(store: UserStore, p: ProposalRow): Record<string, string> {
+  const det = timeDecisionOf(store, p)?.detail as TimeDetail | null | undefined;
+  if (!det) return {};
+  return { [det.startKey]: det.start, ...(det.endKey ? { [det.endKey]: det.end } : {}) };
 }
 
 /** What the owner made of the suggested time, once he accepted the proposal: kept or taken is right; else wrong. */
@@ -331,6 +343,10 @@ type Item = {
   /** A task's box (task 73): its collection keeps tasks; absent for the rest. */
   done?: boolean;
 };
+/** One of his own records, with the external event it is linked to (task 50): never on a card, only to join the two. */
+type OwnItem = Item & { link?: string };
+/** What a day holds: a record of his, or an external calendar's event (`external`, with its calendar's name). */
+export type DayItem = Item & { external?: string; calendar?: string };
 /** An entry at the same time as a proposal might be: half an hour away at most (task 58). */
 const SAME_GAP = 30;
 
@@ -350,7 +366,7 @@ const overlapsHm = (a: Item, b: Item): boolean => {
  */
 export function crossCalendar(
   p: Item,
-  items: readonly (Item & { external?: string; calendar?: string })[],
+  items: readonly DayItem[],
 ): NonNullable<InboxCard["calendar"]> {
   const already =
     items.find((i) => likeTitle(i.title, p.title) && (!p.start || !i.start || overlapsHm(p, i))) ??
@@ -393,6 +409,8 @@ interface ItemSpec {
   title: string;
   /** The field of a task's box (`taskDoneField`), when its collection keeps tasks. */
   done?: string;
+  /** The field of the link to an external event. */
+  link?: string;
 }
 interface ByDay {
   version: number;
@@ -400,8 +418,8 @@ interface ByDay {
   /** Per collection read, how its records give an item (the first calendar that read it). */
   spec: Map<string, ItemSpec>;
   /** Each record's item and the day it is in, to take it out when it changes. */
-  items: Map<string, { day: string; item: Item }>;
-  byDay: Map<string, Item[]>;
+  items: Map<string, { day: string; item: OwnItem }>;
+  byDay: Map<string, OwnItem[]>;
 }
 
 /**
@@ -419,9 +437,10 @@ const itemOf = (
   spec: ItemSpec,
   values: Record<string, unknown>,
   id: string,
-): { day: string; item: Item } | null => {
+): { day: string; item: OwnItem } | null => {
   const day = values[spec.date];
   if (typeof day !== "string") return null;
+  const link = spec.link ? textOf(values[spec.link]) : "";
   return {
     day,
     item: {
@@ -430,6 +449,7 @@ const itemOf = (
       start: spec.start ? textOf(values[spec.start]) || null : null,
       end: spec.end ? textOf(values[spec.end]) || null : null,
       ...(spec.done ? { done: values[spec.done] === true } : {}),
+      ...(link ? { link } : {}),
     },
   };
 };
@@ -470,7 +490,7 @@ function updateByDay(
  * Every calendar collection's entries by day, by their mapping (made once for all the cards of a request): each
  * record once, a split calendar's from its whole branch (its parts share the mapping), each collection read once.
  */
-function calendarByDay(store: UserStore): Map<string, Item[]> {
+function calendarByDay(store: UserStore): Map<string, OwnItem[]> {
   const defs = calendarDefs(store);
   const version = store.version();
   const was = byDayMemo.get(store);
@@ -499,10 +519,13 @@ function calendarByDay(store: UserStore): Map<string, Item[]> {
     const start = when.startTime ? fieldOfProp(def, p.def.columns, when.startTime) : undefined;
     const end = when.endTime ? fieldOfProp(def, p.def.columns, when.endTime) : undefined;
     if (!date) continue;
+    const { external } = p.def.mapping;
+    const link = external ? fieldOfProp(def, p.def.columns, external) : undefined;
     const spec: ItemSpec = {
       date: date.id,
       ...(start ? { start: start.id } : {}),
       ...(end ? { end: end.id } : {}),
+      ...(link ? { link: link.id } : {}),
       title: def.titleField,
     };
     for (const t of p.where ? branch({ types: schema }, p.type) : [p.type]) {
@@ -532,9 +555,10 @@ function calendarByDay(store: UserStore): Map<string, Item[]> {
  * seconds on the NAS): the calendar by day, and how many proposals like each one the owner accepted.
  */
 export interface InboxContext {
-  calendar: () => Map<string, Item[]>;
-  /** A day's entries from the account's external calendars (externalItems.ts; task 51), once per day. */
-  external: (day: string) => ExternalItem[];
+  /** His own records by day, as they are kept. */
+  calendar: () => Map<string, OwnItem[]>;
+  /** What a day holds: his own records and, with them, the external calendars' events (task 51), once per day. */
+  day: (day: string) => DayItem[];
   accepted: () => Map<string, number>;
   /** The owner's decisions on proposals like each one, oldest first (autoAccept.ts). */
   history: () => Map<string, boolean[]>;
@@ -544,30 +568,58 @@ export interface InboxContext {
 }
 export function inboxContext(
   store: UserStore,
-  o: { external?: (day: string) => ExternalItem[]; now?: number; tz?: string } = {},
+  o: {
+    /** A day's events from the account's external calendars (externalItems.ts). */
+    external?: (day: string) => ExternalItem[];
+    /** Whether one of them has that event now, whatever its day. */
+    hasExternal?: (id: string) => boolean;
+    now?: number;
+    tz?: string;
+  } = {},
 ): InboxContext {
-  let calendar: Map<string, Item[]> | null = null;
+  let calendar: Map<string, OwnItem[]> | null = null;
+  const own = () => {
+    calendar ??= calendarByDay(store);
+    return calendar;
+  };
+  let linked: Map<string, OwnItem> | null = null;
   let accepted: Map<string, number> | null = null;
   let history: Map<string, boolean[]> | null = null;
-  const externalByDay = new Map<string, ExternalItem[]>();
+  const days = new Map<string, DayItem[]>();
+  /**
+   * A record linked to an external event and that event are one, at the event's hour, as Boni Calendar shows them
+   * (`linkExternals`): the card said both, the record at its old hour once the event had moved (task 278).
+   */
+  const read = (day: string): DayItem[] => {
+    if (!linked) {
+      linked = new Map();
+      for (const list of own().values())
+        for (const i of list) if (i.link) linked.set(occurrenceKey(i.link), i);
+    }
+    const mine = (own().get(day) ?? [])
+      .filter((i) => !i.link || !o.hasExternal?.(i.link))
+      .map(({ link: _, ...i }) => i);
+    const outside = (o.external?.(day) ?? []).map((e): DayItem => {
+      const { link: _, ...record } = linked?.get(occurrenceKey(e.external)) ?? {};
+      return "id" in record ? { ...record, start: e.start, end: e.end } : e;
+    });
+    return outside.length ? sortDay([...mine, ...outside]) : mine;
+  };
   return {
     now: o.now ?? Date.now(),
     tz: o.tz ?? "Europe/Madrid",
-    external: (day) => {
-      let items = externalByDay.get(day);
+    calendar: own,
+    day: (day) => {
+      let items = days.get(day);
       if (!items) {
-        items = o.external?.(day) ?? [];
-        externalByDay.set(day, items);
+        items = read(day);
+        days.set(day, items);
       }
       return items;
     },
     history: () => {
       if (!history) history = decisionHistory(store);
       return history;
-    },
-    calendar: () => {
-      if (!calendar) calendar = calendarByDay(store);
-      return calendar;
     },
     accepted: () => {
       if (!accepted) {
@@ -593,10 +645,11 @@ function assistantOf(store: UserStore, p: ProposalRow): string | null {
 /**
  * The proposal's source as a key ("mail:<sender>"): what "like it" compares. A mail's proposal carries other sources
  * before its sender's (the reading's extension, the code: 2026-11-05, F7, its first source was the extension's, so
- * every mail's proposals of a collection were "like" each other and «Solo» never found the owner's decisions).
+ * every mail's proposals of a collection were "like" each other and «Solo» never found the owner's decisions). The
+ * «Ejemplos» of the «Lectora»'s panel are a source from outside too, and name no sender: passed over.
  */
 const sourceKey = (p: ProposalRow) =>
-  (p.sources.find((s) => s.startsWith("mail:")) ?? p.sources[0] ?? "").replace(
+  (p.sources.find((s) => s.startsWith("mail:") && s !== EXAMPLE) ?? p.sources[0] ?? "").replace(
     /@[0-9a-f]{12}$/,
     "",
   );
@@ -766,14 +819,9 @@ export function inboxCard(
   const { day, times } = whenOf(p, def, rows);
   const title = takenTitle(p) ?? titleOf(row, def);
   const kind: InboxCard["kind"] = times.length ? "event" : day ? "task" : "item";
-  // What a day holds: his own records and, with them, the external calendars' events (task 51).
-  const dayItems = (d: string): Item[] => {
-    const own = ctx.calendar().get(d) ?? [];
-    const ext = ctx.external(d);
-    return ext.length
-      ? sortDay([...own, ...ext.map(({ title, start, end }) => ({ title, start, end }))])
-      : own;
-  };
+  // An external event is an item only: its title and its hours.
+  const dayItems = (d: string): Item[] =>
+    ctx.day(d).map(({ external: _e, calendar: _c, ...i }) => i);
   // A task with a day and no time, in a collection that keeps times: the first free hour, as a decision.
   let suggestedTime: SuggestedTime | null = null;
   const keys = def && action === "create" ? timeKeysOf(store.schema(), def) : null;
@@ -822,10 +870,11 @@ export function inboxCard(
   const end = times[1] ?? alone?.end ?? null;
   const calendar =
     action === "create" && day && title
-      ? crossCalendar({ title, start: times[0] ?? null, end: times[1] ?? null }, [
-          ...(ctx.calendar().get(day) ?? []),
-          ...ctx.external(day),
-        ])
+      ? crossCalendar(
+          { title, start: times[0] ?? null, end: times[1] ?? null },
+          // His own first: a record of his says more than an outside event like it.
+          [...ctx.day(day)].sort((a, b) => Number(!!a.external) - Number(!!b.external)),
+        )
       : null;
   return {
     action,

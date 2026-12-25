@@ -5,7 +5,7 @@
  */
 import { textMark } from "@boni/views";
 import type { Transport, TransportAnswer } from "../core/api.ts";
-import { type CopyState, cleared, keepSent, noteOpened, stateOf } from "./keep.ts";
+import { type CopyState, cleared, keepSent, leaveOut, noteOpened, stateOf } from "./keep.ts";
 import { fromCopy, NotHere, Reader, type Wrote } from "./reader.ts";
 import { CopySearch, type FoundHere } from "./search.ts";
 import { sentBy } from "./sent.ts";
@@ -73,6 +73,8 @@ export class OfflineCopy {
   /** The collections taken out here, by a mark that says nothing of them. */
   private out = new Set<string>();
   private chosen: Promise<void> | null = null;
+  /** His choices go in and out of their file one after another. */
+  private choices: Promise<void> = Promise.resolve();
   private soon: ReturnType<typeof setTimeout> | null = null;
   private notBefore = 0;
   /** Goes up as the account leaves: a pass of before does nothing more. */
@@ -89,6 +91,7 @@ export class OfflineCopy {
     this.sync = new Sync({
       tables: this.tables,
       ask: (query) => this.ask(query),
+      chosen: () => this.choose(),
       may: () => this.may(),
       out: (type) => this.isOut(type),
       now: () => Date.now(),
@@ -113,7 +116,7 @@ export class OfflineCopy {
   }
   /** Another window may have brought it: what there is now. */
   async look() {
-    await this.choice();
+    await this.choose();
     const state = this.able() ? await stateOf(this.tables).catch(() => null) : null;
     this.set({ able: this.able(), state });
   }
@@ -121,35 +124,59 @@ export class OfflineCopy {
   // ---------------------------------------------------------------- his choice on this device
   private mark = (type: string) => textMark(`${this.o.whose()}|${type}`);
   isOut = (type: string) => this.out.has(this.mark(type));
+  /** What he chose, for what cannot wait to read it again. */
   private choice() {
-    this.chosen ??= (async () => {
-      const kept: unknown = await this.o
-        .read(OFFLINE_FILE)
-        .then((t) => (t ? JSON.parse(t) : null))
-        .catch(() => null);
-      const c = (kept ?? {}) as { on?: unknown; out?: unknown };
-      if (Array.isArray(c.out)) this.out = new Set(c.out.filter((x) => typeof x === "string"));
-      this.set({ on: c.on !== false });
-    })();
+    this.chosen ??= this.choose();
     return this.chosen;
   }
-  private save = () =>
-    this.o.write(OFFLINE_FILE, JSON.stringify({ on: this.now.on, out: [...this.out] }));
+  /**
+   * What the file says now, as another window may have left it, with what he changes here (`change`) over it and saved.
+   * What could not be read or saved stays as it was in this window.
+   */
+  private choose(change?: () => void): Promise<void> {
+    this.choices = this.choices.then(async () => {
+      const text = await this.o.read(OFFLINE_FILE).catch(() => null);
+      let kept: { on?: unknown; out?: unknown } | null = null;
+      try {
+        kept = text ? JSON.parse(text) : null;
+      } catch {
+        // Broken: this window's stands.
+      }
+      if (kept) {
+        const out = Array.isArray(kept.out) ? kept.out : [];
+        this.out = new Set(out.filter((x) => typeof x === "string"));
+        this.set({ on: kept.on !== false });
+      }
+      if (!change) return;
+      change();
+      this.set({});
+      const now = JSON.stringify({ on: this.now.on, out: [...this.out] });
+      await this.o.write(OFFLINE_FILE, now).catch(() => undefined);
+    });
+    return this.choices;
+  }
   async switchOn(on: boolean) {
-    await this.choice();
-    this.set({ on, part: null, ended: null });
-    await this.save().catch(() => undefined);
+    await this.choose(() => this.set({ on, part: null, ended: null }));
+    this.notBefore = 0;
     if (on) return this.wake(0);
     await this.clear();
   }
-  /** One collection in or out of this device: out, it leaves it at once (DT-42). */
+  /** One collection in or out of this device: out, it leaves it at once, also without network (DT-42). */
   async keepType(type: string, on: boolean) {
-    await this.choice();
-    if (on) this.out.delete(this.mark(type));
-    else this.out.add(this.mark(type));
+    await this.choose(() => {
+      if (on) this.out.delete(this.mark(type));
+      else this.out.add(this.mark(type));
+    });
     this.sync.reorder();
-    this.set({});
-    await this.save().catch(() => undefined);
+    this.notBefore = 0;
+    if (!on) {
+      const { turn } = this;
+      const was = await stateOf(this.tables).catch(() => null);
+      const state =
+        was?.types[type] &&
+        (await leaveOut(this.tables, was.epoch, [type], Date.now()).catch(() => null));
+      if (state && turn === this.turn) this.set({ state });
+    }
     this.wake(0);
   }
   /** Those that do not fit, by the same rule that leaves them out. */
@@ -182,6 +209,9 @@ export class OfflineCopy {
   }
   private async pass() {
     const { turn } = this;
+    // What another window sent and could not put over the copy itself: before what it waits for is asked.
+    await this.takeSent();
+    if (turn !== this.turn) return;
     const ended = await this.sync.run();
     if (turn !== this.turn) return;
     this.set({
@@ -221,7 +251,14 @@ export class OfflineCopy {
     this.reader.forget();
     this.finder.forget();
     this.set({ state: null, part: null, ended: null, shared: false });
-    await cleared(this.tables).catch(() => undefined);
+    // Also what is on its way in, and what the app noted for it (`takeSent`).
+    this.writes = this.writes
+      .then(async () => {
+        await cleared(this.tables);
+        await this.made((sent) => sent.length > 0);
+      })
+      .catch(() => undefined);
+    await this.writes;
   }
 
   // ---------------------------------------------------------------- what is written here
@@ -246,18 +283,26 @@ export class OfflineCopy {
     const { turn } = this;
     this.writes = this.writes
       .then(async () => {
-        const text = await this.o.read(MADE_FILE);
-        if (!text || turn !== this.turn) return;
-        const list: unknown = JSON.parse(text);
-        const all = Array.isArray(list) ? list : [];
-        const sent = all
-          .filter((x) => x?.kind === "sent" && x.by === this.o.user())
-          .flatMap((x) => sentBy(String(x.method), String(x.path), x.body, x.answer));
-        if (sent.length && this.now.on) await keepSent(this.tables, sent);
-        const rest = all.filter((x) => x?.kind !== "sent");
-        if (rest.length !== all.length) await this.o.write(MADE_FILE, JSON.stringify(rest));
+        await this.made(async (all) => {
+          if (turn !== this.turn) return false;
+          const sent = all
+            .filter((x) => x.by === this.o.user())
+            .flatMap((x) => sentBy(String(x.method), String(x.path), x.body, x.answer));
+          if (sent.length && this.now.on) await keepSent(this.tables, sent);
+          return true;
+        });
       })
       .catch(() => undefined);
+    return this.writes;
+  }
+  /** What the app noted as sent; `fn` says whether it leaves the file, whose other kinds stay. */
+  private async made(fn: (sent: Record<string, unknown>[]) => boolean | Promise<boolean>) {
+    const text = await this.o.read(MADE_FILE);
+    const list: unknown = text ? JSON.parse(text) : [];
+    const all = Array.isArray(list) ? list : [];
+    const sent = all.filter((x) => x?.kind === "sent");
+    if (sent.length && (await fn(sent)))
+      await this.o.write(MADE_FILE, JSON.stringify(all.filter((x) => !sent.includes(x))));
   }
   opened(type: string) {
     if (this.may() && type) void noteOpened(this.tables, type, Date.now()).catch(() => undefined);
@@ -282,7 +327,11 @@ export class OfflineCopy {
         this.at = at;
         return { ok: true, status: 200, body: "", json };
       } catch (e) {
-        const none = !(e instanceof NotHere) || !(await this.any());
+        // Also before the first copy: it is this device that has nothing yet. Where none is kept, or the server is one of
+        // before that gives none, it is only offline.
+        const never =
+          !this.able() || !this.now.on || (this.now.ended === "old" && !this.now.state?.since);
+        const none = !(e instanceof NotHere) || never;
         return {
           ok: false,
           offline: true,
@@ -292,8 +341,6 @@ export class OfflineCopy {
       }
     },
   };
-  /** There is a copy, whatever it has. */
-  private any = async () => this.able() && !!(await stateOf(this.tables).catch(() => null))?.since;
 
   async find(q: string, told: (f: FoundHere & { at: number }) => void, still: () => boolean) {
     const { turn } = this;

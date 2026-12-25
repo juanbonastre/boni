@@ -1,13 +1,15 @@
 import type { ChartStyle } from "@boni/views";
 import { ChevronLeft } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import * as M from "../core/chartMath.ts";
 import { type ChartState, emptyState } from "../core/charts.ts";
 import type { ChartData } from "../core/contract.ts";
 import { toneOf } from "../core/palette.ts";
+import { madeIn, remade } from "../core/screenReads.ts";
 import { charts, openChartRows, setChartDrill, showChart, useStore } from "../store.ts";
 import { CardControls } from "./CardControls.tsx";
 import { ACCENT, Chart, seriesColors } from "./Chart.tsx";
+import { putQuietly, useOnScreen } from "./useOnScreen.ts";
 
 /**
  * A chart card that loads its own data (the home screen, a chart on its own, a desktop widget). Its controls show
@@ -82,16 +84,38 @@ export function useChartData(chartId: string, drill: string | null = null): Char
   // Which rows a chart reads only the server knows: any row edited here asks for it again.
   const tick = useStore((s) => s.refreshTick + (s.rowTicks[""] ?? 0));
   const [state, setState] = useState<ChartState>(emptyState());
+  const asked = useRef(0);
+  const busy = useRef(false);
+  // The device's copy too says what it was made of: a chart the server did not give comes as something changes.
+  const said = (data: unknown) => {
+    const m = madeIn(data);
+    remade(made.current, ["chart"], new Map(m ? [["chart", m]] : []));
+  };
+  const put = (s: ChartState) => {
+    said(s.data);
+    setState(s);
+  };
+  // What changes elsewhere in the rows it counts moves it by itself (task 279).
+  const made = useOnScreen(async () => {
+    if (busy.current) return;
+    const n = asked.current;
+    const s = await charts.newer(chartId, drill, made.current.get("chart")?.version ?? 0);
+    if (n === asked.current) putQuietly(() => put(s));
+  });
 
   useEffect(() => {
     let live = true;
+    asked.current++;
+    busy.current = true;
     // The last saved answer at once, then the server's (shared with every other card of this chart).
     void charts.cached(chartId, drill).then((data) => {
       if (live && data)
         setState((s) => (s.data && s.data.drill === drill ? s : { ...emptyState(data) }));
     });
     void charts.load(chartId, drill, tick).then((s) => {
-      if (live) setState(s);
+      if (!live) return;
+      busy.current = false;
+      put(s);
     });
     return () => {
       live = false;

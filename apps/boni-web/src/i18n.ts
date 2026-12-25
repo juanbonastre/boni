@@ -4334,6 +4334,7 @@ const es = {
   "confirm.label": "Confirmación",
   "confirm.title": "¿{action}?",
   "confirm.accept": "Sí, {action}",
+  "confirm.expired": "Esta confirmación había caducado. Revísala y responde otra vez.",
   "confirm.empty": "Sin valor",
   "confirm.cancel": "No",
   "confirm.asks.more": "y {n} más",
@@ -4721,6 +4722,9 @@ const es = {
   "agent.error.declined": "Cancelado.",
   "agent.error.cardGone":
     "Esa pregunta ya no espera respuesta: ya se contestó, pasó demasiado tiempo o Boni se reinició. Antes de repetirlo, mira si llegó a hacerse.",
+  "agent.error.chatOff": "Este chat ya no contesta: está apagado o no está en su página.",
+  "agent.error.cardStale":
+    "Lo que iba a tocar ha cambiado o ya no está, así que no lo ha hecho. Pídeselo otra vez.",
   "agent.error.planInvalid": "Boni no ha sabido cómo hacerlo. Prueba a decirlo de otra forma.",
   "agent.error.model": "El modelo no ha respondido. Inténtalo otra vez en un momento.",
   "agent.error.rule": "Boni no lo ha hecho: una regla de seguridad lo impide ({rule}).",
@@ -9284,6 +9288,7 @@ const en: Record<Key, string> = {
   "confirm.label": "Confirmation",
   "confirm.title": "{action}?",
   "confirm.accept": "Yes, {action}",
+  "confirm.expired": "This confirmation had expired. Check it and answer again.",
   "confirm.empty": "No value",
   "confirm.cancel": "No",
   "confirm.asks.more": "and {n} more",
@@ -9670,6 +9675,9 @@ const en: Record<Key, string> = {
   "agent.error.declined": "Cancelled.",
   "agent.error.cardGone":
     "That question is no longer waiting: it was answered, it took too long, or Boni was restarted. Before asking again, see whether it was done.",
+  "agent.error.chatOff": "This chat no longer answers: it is off or not on its page.",
+  "agent.error.cardStale":
+    "What it was going to touch has changed or is gone, so it didn't do it. Ask again.",
   "agent.error.planInvalid": "Boni didn't know how to do it. Try saying it another way.",
   "agent.error.model": "The model didn't answer. Try again in a moment.",
   "agent.error.rule": "Boni didn't do it: a safety rule prevents it ({rule}).",

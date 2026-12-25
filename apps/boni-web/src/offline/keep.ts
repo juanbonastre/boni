@@ -41,6 +41,11 @@ export interface CopyState extends Kept {
   sizes: Record<string, Size>;
   /** When each collection was last opened here (epoch ms): with no room for all, the last ones stay (DT-42). */
   opened: Record<string, number>;
+  /**
+   * `opened` as it was when a window last took it: what is kept goes by it. Every window by the same one, or two that
+   * do not fit would be brought in turns.
+   */
+  order: Record<string, number>;
   /** When the server last said that this is what it has (epoch ms). */
   at: number;
   /** Goes up with each change: what was read before it is read again. */
@@ -78,8 +83,9 @@ export interface Sent extends Kept {
   text?: string;
   /** It went to the trash. */
   gone?: true;
-  /** It was made: in which collection. */
+  /** It was made, or came back from the trash: in which collection. */
   made?: string;
+  created?: number;
 }
 
 const blank = (epoch: string): CopyState => ({
@@ -92,6 +98,7 @@ const blank = (epoch: string): CopyState => ({
   types: {},
   sizes: {},
   opened: {},
+  order: {},
   at: 0,
   rev: 0,
 });
@@ -110,6 +117,13 @@ export const begun = (tables: Tables): Promise<CopyState> =>
 
 export const stateOf = (tables: Tables): Promise<CopyState | null> =>
   tables.read(["state"], async (tx) => (await tx.get<CopyState>("state", "state")) ?? null);
+
+/** The collections the copy knows, with their names. */
+export const namesOf = (tables: Tables): Promise<Names["types"]> =>
+  tables.read(
+    ["state"],
+    async (tx) => (await tx.get<NamesKept>("state", "names"))?.names.types ?? [],
+  );
 
 /** All of it off the device: signed out, the session over, or the device no longer a personal one (DT-44). */
 export const cleared = (tables: Tables): Promise<void> =>
@@ -133,6 +147,12 @@ async function change<T>(
 
 /** What a collection's records are called here from now on, when they leave the device but something points to them. */
 type Named = (r: RowKept) => string | null;
+/** As the columns the device has say it. */
+const namedIn = async (tx: Tx): Promise<Named> => {
+  const defs = (await tx.get<NamesKept>("state", "names"))?.names.defs ?? [];
+  const field = new Map(defs.map((d) => [d.id, d.titleField]));
+  return (r) => String(r.values[field.get(r.type) ?? ""] ?? "");
+};
 
 async function dropType(tx: Tx, s: CopyState, type: string, named?: Named) {
   for (const r of await tx.ofType<RowKept>("rows", type)) {
@@ -175,12 +195,13 @@ export async function keepAnswer(
       s.types = {};
       s.sizes = {};
     }
-    // Everything the device may have is said each time: what is not there leaves, also how its records were called; and
-    // one whose mark is another is brought again from the first.
+    // Everything the device may have is said each time: what is not there leaves, also how its records were called. One
+    // whose mark is another is brought again from the first, and what points to it goes on saying how they are called.
+    const named = await namedIn(tx);
     for (const type of new Set([...Object.keys(s.scope), ...Object.keys(s.types)]))
       if (a.scope[type] !== s.scope[type]) {
         changed = true;
-        await dropType(tx, s, type);
+        await dropType(tx, s, type, a.scope[type] === undefined ? undefined : named);
       }
     s.scope = a.scope;
     s.since = a.version;
@@ -213,7 +234,12 @@ export async function keepAnswer(
     for (const [id, title] of Object.entries(a.titles)) tx.put("titles", { id, ...title });
     for (const r of a.rows) {
       const t = s.types[r.type];
-      if (!t) continue;
+      if (!t) {
+        // Taken out of the device since it was asked for: only how it is called.
+        if (a.scope[r.type])
+          tx.put("titles", { id: r.id, type: r.type, title: named(rowKept(r)) } as TitleKept);
+        continue;
+      }
       await out(r.id);
       const row = rowKept(r);
       tx.put("rows", row);
@@ -227,13 +253,15 @@ export async function keepAnswer(
       t.after = a.next;
       t.whole = a.next === null;
     }
-    if (whole === null)
+    // Only with nothing more to come: a record changed twice comes with its last change, which may be in a later part.
+    if (whole === null && a.next === null) {
       for (const x of await tx.all<Sent>("sent"))
         if (x.seq <= a.version) {
           tx.drop("sent", x.id);
           changed = true;
         }
-    s.at = now;
+      s.at = now;
+    }
     if (changed) s.rev++;
     return true;
   });
@@ -264,12 +292,11 @@ export const keepSize = (tables: Tables, epoch: string, type: string, size: Size
 /** Collections off this device, because he took them out or they do not fit: what points to them still says how they are called. */
 export const leaveOut = (tables: Tables, epoch: string, types: readonly string[], now: number) =>
   change(tables, epoch, async (s, tx) => {
-    const defs = (await tx.get<NamesKept>("state", "names"))?.names.defs ?? [];
+    const named = await namedIn(tx);
     for (const type of types) {
-      const field = defs.find((d) => d.id === type)?.titleField ?? "";
       const had = s.types[type];
       if (had?.whole) s.sizes[type] = { records: had.records, bytes: had.bytes, at: now };
-      await dropType(tx, s, type, (r) => String(r.values[field] ?? ""));
+      await dropType(tx, s, type, named);
     }
     s.rev++;
   }).then((x) => x?.state ?? null);
@@ -280,6 +307,12 @@ export const noteOpened = (tables: Tables, type: string, now: number) =>
     const s = await tx.get<CopyState>("state", "state");
     if (s) tx.put("state", { ...s, opened: { ...s.opened, [type]: now } } as CopyState);
   });
+
+/** What is kept goes by his last openings from now on. */
+export const noteOrder = (tables: Tables, epoch: string) =>
+  change(tables, epoch, async (s) => {
+    s.order = s.opened;
+  }).then((x) => x?.state ?? null);
 
 let sentN = 0;
 /** What was just written here, until the copy has it. With no copy there is nothing to show it over. */

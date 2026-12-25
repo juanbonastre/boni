@@ -204,6 +204,7 @@ import {
   withPart,
 } from "./core/rowParts.ts";
 import { whyText } from "./core/runText.ts";
+import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
@@ -921,13 +922,13 @@ const unanswered = (e: unknown) =>
   e instanceof OfflineError ||
   (e instanceof ApiError && e.status >= 502 && e.status <= 504 && e.code.startsWith("http_"));
 
-const sayFromCopy = (what: string, at: number | null) => {
+export const sayFromCopy = (what: string, at: number | null) => {
   const { [what]: was, ...rest } = get().fromCopy;
   if (at !== null) set({ fromCopy: { ...rest, [what]: at } });
   else if (was !== undefined) set({ fromCopy: rest });
 };
 /** It is on the screen from this device's copy, not from the server. */
-const isKept = (what: string) => get().fromCopy[what] !== undefined;
+export const isKept = (what: string) => get().fromCopy[what] !== undefined;
 
 /**
  * Something to show, asked of the server; when it does not answer, of this device's copy (docs/datos.md §11.5), and
@@ -988,11 +989,12 @@ function copyReadAgain() {
     else if (kind === "row" && (side?.id === id || (v.kind === "row" && v.id === id))) {
       const type = side?.id === id ? side.type : v.kind === "row" ? v.type : "";
       if (type) void rowAgain(type, id);
+    } else if (kind === "related" && (side?.id === id || (v.kind === "row" && v.id === id)))
       void askRelated(id);
-    } else {
-      numbers ||= kind === "blocks";
-      sayFromCopy(what, null);
-    }
+    else if (kind === "title") void loadRecordTitle(id, true);
+    // Each says itself that it is the server's again, and leaves with what shows it.
+    else if (kind === "blocks") numbers = true;
+    else sayFromCopy(what, null);
   }
   if (numbers) refresh();
 }
@@ -3184,8 +3186,15 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "page-changed") return t("button.start.page-changed");
   if (code === "declined") return t("agent.error.declined");
   // A card that waited too long, or that a server started since no longer has: what it asked is asked again.
-  if (code === "nothing-pending" || code === "run-expired" || code === "confirmation-invalid")
+  if (
+    code === "nothing-pending" ||
+    code === "run-expired" ||
+    code === "confirmation-invalid" ||
+    code === "turn-answer-refused"
+  )
     return t("agent.error.cardGone");
+  // His «Sí» was to rows that changed, went or were closed to the models while the card waited (task 276).
+  if (code === "card-stale" || code === "engine-row.changed") return t("agent.error.cardStale");
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");
@@ -3232,6 +3241,8 @@ export function agentErrorText(t: T, code: string): string {
       why: said(t, "failure", refusalFailure(code.slice("automation-failed:".length)), "es-ES"),
     });
   if (code === "automation-cancelled") return t("agent.error.automation.cancelled");
+  // A question of a page's chat answered once it had been switched off or taken off its page (task 276).
+  if (code === "no-chat" || code === "chat-off") return t("agent.error.chatOff");
   if (code === "chat-is-automation") return t("agent.error.chatIsAutomation");
   if (
     code === "undo-after-writes" ||
@@ -8025,11 +8036,14 @@ export async function openFile(sha256: string, name: string) {
 }
 
 /** A record's title for a filter that names it, when its collection's rows are not on the screen. */
-export async function loadRecordTitle(id: string) {
+export async function loadRecordTitle(id: string, again = false) {
   const s = get();
-  if (s.recordTitles[id] || Object.values(s.rows).some((r) => r.rows.some((x) => x.id === id)))
+  if (
+    !again &&
+    (s.recordTitles[id] || Object.values(s.rows).some((r) => r.rows.some((x) => x.id === id)))
+  )
     return;
-  const row = await orKept(null, (a) => a.dataRow(id)).catch(() => null);
+  const row = await orKept(`title:${id}`, (a) => a.dataRow(id)).catch(() => null);
   const field = get().dataTypes?.find((d) => d.id === row?.type)?.titleField;
   const title = field && row?.values[field];
   if (typeof title === "string" && title)
@@ -8636,7 +8650,7 @@ export async function openRow(
 
 /** What points to a row that is open, or beside its table. */
 async function askRelated(id: string) {
-  const related = await orKept(null, (a) => a.dataRelated(id)).catch(() => null);
+  const related = await orKept(`related:${id}`, (a) => a.dataRelated(id)).catch(() => null);
   if (!related) return;
   const { view: v, side } = get();
   if (side?.id === id) set({ side: { ...side, related } });
@@ -10229,6 +10243,9 @@ const CHANGES_EVERY_MS = 4000;
 /** The collections on the screen (a page may show one several times), and the version each one's rows were read at. */
 const watched = new Map<string, number>();
 const readVersions = new Map<string, number>();
+/** What else on the screen is made of collections' rows (task 279), and what each was made of. */
+const screenReads = new ScreenReads();
+let screenParts = 0;
 let changesTimer: ReturnType<typeof setInterval> | null = null;
 let askingChanges = false;
 let askChangesAgain = false;
@@ -10258,21 +10275,55 @@ export function watchRows(type: string): () => void {
   const again = !watched.has(type) && readVersions.has(type);
   watched.set(type, (watched.get(type) ?? 0) + 1);
   if (again) askNow();
-  if (!changesTimer) {
-    changesTimer = setInterval(askNow, CHANGES_EVERY_MS);
-    document.addEventListener("visibilitychange", askNow);
-    window.addEventListener("focus", askNow);
-  }
+  startAsking();
   return () => {
     const n = (watched.get(type) ?? 1) - 1;
     if (n > 0) watched.set(type, n);
     else watched.delete(type);
-    if (watched.size || !changesTimer) return;
-    clearInterval(changesTimer);
-    changesTimer = null;
-    document.removeEventListener("visibilitychange", askNow);
-    window.removeEventListener("focus", askNow);
+    stopAsking();
   };
+}
+
+function startAsking() {
+  if (changesTimer) return;
+  changesTimer = setInterval(askNow, CHANGES_EVERY_MS);
+  document.addEventListener("visibilitychange", askNow);
+  window.addEventListener("focus", askNow);
+}
+function stopAsking() {
+  if (watched.size || screenParts || !changesTimer) return;
+  clearInterval(changesTimer);
+  changesTimer = null;
+  document.removeEventListener("visibilitychange", askNow);
+  window.removeEventListener("focus", askNow);
+}
+
+/**
+ * Figures, charts, fed blocks or a list of what one counts are on the screen (core/screenReads.ts): what changes elsewhere in the
+ * collections they are made of asks for them again, by the same question as the tables', and only for those it changes.
+ * Not in a widget: it is always in sight, and the live connection tells it. The answer is how to stop.
+ */
+export function watchScreen(s: OnScreen): () => void {
+  if (pageRole !== "main") return () => undefined;
+  const off = screenReads.add(s);
+  screenParts++;
+  startAsking();
+  return () => {
+    off();
+    screenParts--;
+    stopAsking();
+  };
+}
+
+/** What those are drawn in. */
+const DRAWN = ".kpi, .data-blk-bars, .chart-card, .blk-shown, .rows-panel";
+/** Some of their words are being selected: nothing changes under the selection, it comes once that is let go. */
+export function selectingDrawn(): boolean {
+  const s = document.getSelection();
+  if (!s || s.isCollapsed) return false;
+  return [s.anchorNode, s.focusNode].some(
+    (n) => !!(n instanceof Element ? n : n?.parentElement)?.closest(DRAWN),
+  );
 }
 
 /**
@@ -10309,13 +10360,20 @@ async function askChanges() {
   if (!configured(get().settings)) return;
   // A server from before says no version, and Boni's own collections have none: nothing is asked for them.
   const types = [...watched.keys()].filter((x) => readVersions.has(x));
-  if (!types.length) return;
+  const drawn = screenReads.since();
+  if (!types.length && drawn === null) return;
   askingChanges = true;
   try {
-    const since = Math.min(...types.map((x) => readVersions.get(x) as number));
+    const since = Math.min(
+      ...types.map((x) => readVersions.get(x) as number),
+      ...(drawn === null ? [] : [drawn]),
+    );
     const got = await agent.dataChanges(types, since);
     if (!got || typingInCell()) return;
     for (const type of types) if (watched.has(type)) readVersions.set(type, got.version);
+    screenReads.heard(got);
+    if (!selectingDrawn()) screenReads.ask();
+    if (drawn !== null) shownIn(got);
     if (got.full) {
       await loadDataTypes();
       for (const type of types) {
@@ -10326,8 +10384,13 @@ async function askChanges() {
       if (side) await rowAgain(side.type, side.id);
       return;
     }
-    if (Object.values(got.types).some((c) => c.rows.length + c.gone.length)) offlineCopy.wake();
-    for (const [type, c] of Object.entries(got.types)) takeChanges(type, c);
+    if (
+      Object.keys(got.touched ?? {}).length ||
+      Object.values(got.types).some((c) => c.rows.length + c.gone.length)
+    )
+      offlineCopy.wake();
+    for (const [type, c] of Object.entries(got.types))
+      takeChanges(type, c, got.touched === undefined);
     // The row beside its table says what the table does.
     const { side } = get();
     const c = side && got.types[side.type];
@@ -10344,8 +10407,11 @@ async function askChanges() {
   }
 }
 
-/** What changed in a collection put in its loaded rows; a page's tables of it are asked again, filtered there. */
-function takeChanges(type: string, c: RowChanges["types"][string]) {
+/**
+ * What changed in a collection put in its loaded rows; a page's tables of it are asked again, filtered there. `all`: a
+ * server from before does not say what else is made of it, and the numbers and charts are all asked again.
+ */
+function takeChanges(type: string, c: RowChanges["types"][string], all: boolean) {
   // This tab's own writes come back too: it has them already.
   const news = c.rows.filter((r) => {
     const mine = rowOf(type, r.id);
@@ -10383,7 +10449,7 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
   }
   reloadTables(type);
   // The numbers and charts beside the table say the same as it.
-  rowsChanged(type);
+  if (all) rowsChanged(type);
 }
 
 // ---------- a tab that comes back learns of what changed elsewhere (task 220, problem 105) ----------
@@ -10397,6 +10463,13 @@ let listsMissed = false;
 let catchingUp = false;
 /** It came to the front once more while it was catching up. */
 let frontAgain = false;
+
+/** What the automations show in the pages changed (AU-134): the open one asks for its own again. */
+function shownIn(got: RowChanges) {
+  if (got.shown === shownMark) return;
+  shownMark = got.shown;
+  set((s) => ({ shownTick: s.shownTick + 1 }));
+}
 
 /** The version as the lists are about to be read, for what changes from then on. A server from before says none. */
 async function learnVersion() {
@@ -10422,10 +10495,7 @@ async function catchUp() {
   try {
     const rows = get().recent.filter((r) => r.kind === "row");
     const got = await agent.dataChanges([...new Set(rows.map((r) => r.type))], listsAt);
-    if (got && got.shown !== shownMark) {
-      shownMark = got.shown;
-      set((s) => ({ shownTick: s.shownTick + 1 }));
-    }
+    if (got) shownIn(got);
     if (!got || (got.version === listsAt && !listsMissed)) return;
     listsAt = got.version;
     listsMissed = false;
@@ -10533,16 +10603,19 @@ async function rowAgain(type: string, id: string) {
     got = await agent.dataRow(id);
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 404)) listsMissed = true;
-    else if (open()) showAway("row", id, isPurged(e));
+    else {
+      sayFromCopy(`row:${id}`, null);
+      if (open()) showAway("row", id, isPurged(e));
+    }
     return;
   }
-  sayFromCopy(`row:${id}`, null);
   const row = openedRow(id);
-  if (!open() || !got || !row) return;
+  if (!open() || !got || !row) return sayFromCopy(`row:${id}`, null);
   // Restored elsewhere: what was typed while it was in the trash goes, as when it is opened again.
   void backAgain(id);
   if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id);
-  if (got.updated === row.updated || typingInCell()) return;
+  // From this device's copy (DT-45): its notice stays until what is there is the server's, whatever their dates say.
+  if (typingInCell() || (got.updated === row.updated && !isKept(`row:${id}`))) return;
   const writing = bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
   // Read before a text of here got there: it is not what the server has now (task 248: the words just typed left the
   // screen, and Undo with them).
@@ -10559,6 +10632,7 @@ async function rowAgain(type: string, id: string) {
   const { side } = get();
   if (side && beside()) set({ side: { ...side, row: now, ...(doc ? { doc } : {}) } });
   else set({ row: now, ...(doc ? { rowDoc: doc } : {}) });
+  sayFromCopy(`row:${id}`, null);
 }
 
 /** What is open here is in the trash, and nothing typed is kept for it: the notice says so while it is open. */

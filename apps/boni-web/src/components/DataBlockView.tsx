@@ -13,15 +13,25 @@ import * as M from "../core/chartMath.ts";
 import type { ChartData } from "../core/contract.ts";
 import { blockTitle, isOwnType, pointLabel } from "../core/ownNames.ts";
 import { PALETTE } from "../core/palette.ts";
+import { remade } from "../core/screenReads.ts";
 import { catText, type T } from "../i18n.ts";
-import { openBlockPanel, openRowsPanel, orKept, useStore } from "../store.ts";
+import {
+  agentApi,
+  openBlockPanel,
+  openRowsPanel,
+  orKept,
+  sayFromCopy,
+  useStore,
+} from "../store.ts";
 import { ChartCardContent } from "./ChartCard.tsx";
 import { BarList, Kpi } from "./Dash.tsx";
+import { putQuietly, useOnScreen } from "./useOnScreen.ts";
 
 /**
  * A page's data blocks (the block catalogue's number, bar list and chart), computed by the server from the user's
  * collections. They are asked for together, again when one changes, when a row they read is edited here and whenever
- * the app refreshes (a capture saved, the window back in front). A block whose settings are not valid says so; it never
+ * the app refreshes (a capture saved, the window back in front); and only those it changes when it is edited elsewhere,
+ * with nothing on the screen that says they are waiting (task 279). A block whose settings are not valid says so; it never
  * shows another chart.
  * A click on a bar or a chart's point lists the rows it counts (`openRowsPanel`; a click on the block, all of them, as
  * its title does, which the keyboard and a screen reader reach: task 242).
@@ -65,28 +75,60 @@ export function useBlockResults(
     controls.map(({ name: _n, ...rest }) => ({ ...rest, at: undefined })),
   ]);
   const asked = useRef(0);
+  const busy = useRef(false);
+  const ask = (some: readonly DataBlock[], a = agentApi) =>
+    a.blocks(
+      some.map(({ at: _a, ...b }) => b),
+      controls,
+      lang,
+    );
+  const made = useOnScreen(async (parts) => {
+    // One on its way brings them all; without those that never came, all of them.
+    if (busy.current) return;
+    const n = asked.current;
+    const its = failure ? blocks : blocks.filter((b) => parts.includes(b.id));
+    const r = await ask(its);
+    if (n !== asked.current) return;
+    putQuietly(() => {
+      setResults((was) => ({ ...was, ...r.results }));
+      setFailure(null);
+    });
+    remade(made.current, [...parts, ...its.map((b) => b.id)], r.made);
+  });
+  const from = `blocks:${blocks[0]?.id}`;
+  // They leave the screen, and with them what is said of where they came from.
+  const here = useRef("");
   useEffect(() => {
-    if (!blocks.length) return;
+    here.current = from;
+    return () => {
+      here.current = "";
+      sayFromCopy(from, null);
+    };
+  }, [from]);
+  useEffect(() => {
+    if (!blocks.length) {
+      made.current.clear();
+      return;
+    }
     const n = ++asked.current;
+    busy.current = true;
     setPending(true);
     const timer = setTimeout(() => {
-      orKept(`blocks:${blocks[0]?.id}`, (a) =>
-        a.blocks(
-          blocks.map(({ at: _a, ...b }) => b),
-          controls,
-          lang,
-        ),
-      )
+      orKept(from, (a) => ask(blocks, a))
+        .finally(() => here.current !== from && sayFromCopy(from, null))
         .then((r) => {
           if (n !== asked.current) return;
+          busy.current = false;
+          made.current = r.made;
           // From this device's copy, one of a collection that is not in it has none: the last ones it had stay.
-          setResults((was) => ({ ...was, ...r }));
-          setAway(new Set(blocks.filter((b) => !r[b.id]).map((b) => b.id)));
+          setResults((was) => ({ ...was, ...r.results }));
+          setAway(new Set(blocks.filter((b) => !r.results[b.id]).map((b) => b.id)));
           setFailure(null);
           setPending(false);
         })
         .catch((e) => {
           if (n !== asked.current) return;
+          busy.current = false;
           setPending(false);
           setFailure(
             e instanceof TimeoutError

@@ -52,14 +52,16 @@ object UnsentLogic {
     fun ofAccount(list: List<JSONObject>, user: String) = list.filter { !it.has("by") || it.optString("by") == user }
 
     /** The list as the page wrote it; anything else is no list. */
-    fun parse(text: String?): List<JSONObject> {
+    fun parse(text: String?): List<JSONObject> = objects(text).filter { it.opt("path") is String }
+
+    private fun objects(text: String?): List<JSONObject> {
         if (text.isNullOrEmpty()) return emptyList()
         val a = try {
             JSONArray(text)
         } catch (e: Exception) {
             return emptyList()
         }
-        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.opt("path") is String }
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
     }
 
     fun text(list: List<JSONObject>): String = JSONArray().also { a -> list.forEach { a.put(it) } }.toString()
@@ -217,7 +219,11 @@ object UnsentLogic {
         if (said.opt("seq") !is Number) return null
         val one = JSONObject().put("kind", "sent").put("by", by).put("method", r.method).put("path", r.path)
             .put("body", r.body).put("answer", said)
-        return text((parse(had) + one).takeLast(MOST_MADE))
+        // Its other kinds are not this version's to take out.
+        val list = objects(had)
+        val sent = list.filter { it.opt("kind") == "sent" }
+        val old = sent.take(maxOf(0, sent.size + 1 - MOST_MADE))
+        return text(list.filter { x -> old.none { it === x } } + one)
     }
 
     /** A request leaving, to give back with its answer: a create of a page made here, or a kept write's fields. */
