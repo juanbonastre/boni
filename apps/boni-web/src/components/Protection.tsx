@@ -300,6 +300,7 @@ function RulesDialog({
               <li key={r.id} className="rule-row">
                 <span className="rule-when">
                   {r.filter.map((f) => filterText(type, f, t)).join(t("rules.and"))}
+                  {r.holds && <span className="muted small">{t(`rules.holds.${r.holds}`)}</span>}
                 </span>
                 <span className={`protect-pill static level-${r.level}`}>
                   {LEVEL_ICONS[r.level]}

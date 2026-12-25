@@ -27,6 +27,12 @@ import type { LogRow, OpMeta, StoredEntity, UserStore, Writes } from "./store.ts
 /** A record's text, as the store names it among its fields (store.ts `BODY`). */
 const TEXT = "$body";
 
+/**
+ * The kind each column of a filter had when it was set. A change of the column that changed values of its records since
+ * leaves its mark, «select#12» (`markKinds`): the kind may be the same again and an option be back, not what they held.
+ */
+export type Kinds = Record<FieldId, string>;
+
 /** One part the owner limited: of its two, `field` (`$body`: its text) or `filter`, the other is null. */
 export interface Part {
   id: string;
@@ -36,7 +42,7 @@ export interface Part {
   /** The views' filter: the records it matches. */
   filter: unknown[] | null;
   /** The kind each column of the filter had when it was set: of another now, it no longer says what it said. */
-  kinds: Record<FieldId, string> | null;
+  kinds: Kinds | null;
   level: PartLevel;
   at: number;
 }
@@ -88,6 +94,99 @@ const conditionsOf = (
       : [r as { field: string; op: string }],
   );
 
+/** The kind each column a filter asks for has: what `filterReads` looks at later. */
+export const kindsOf = (filter: readonly unknown[], def: TypeDef | undefined): Kinds =>
+  Object.fromEntries(
+    conditionsOf(filter).map((r) => [r.field, def?.fields.find((f) => f.id === r.field)?.type]),
+  ) as Kinds;
+
+/**
+ * The kinds of a filter set over another, `was`: a column asked for in the same words keeps what it had, its marks too,
+ * so what is changed in the rest of the filter does not say that this one reads again.
+ */
+export function kindsOver(
+  filter: readonly unknown[],
+  def: TypeDef | undefined,
+  was: { filter: readonly unknown[]; kinds: Kinds | null } | undefined,
+): Kinds {
+  const kinds = kindsOf(filter, def);
+  if (!was?.kinds) return kinds;
+  const before = new Set(conditionsOf(was.filter).map((r) => JSON.stringify(r)));
+  for (const r of conditionsOf(filter)) {
+    const had = was.kinds[r.field];
+    if (had !== undefined && before.has(JSON.stringify(r))) kinds[r.field] = had;
+  }
+  return kinds;
+}
+
+/**
+ * What a change of a column does to the filters that ask for it, the models' rules' and the parts' (`filterReads`): one
+ * that changed values, or took the column out, marks them with its operation, and its undo takes that mark away.
+ */
+export function markKinds(
+  db: DatabaseSync,
+  types: readonly TypeId[],
+  field: FieldId,
+  { seq, undoes, changed }: { seq: number; undoes?: number; changed: boolean },
+): void {
+  for (const table of ["ai_rules", "grant_parts"]) {
+    const rows = db.prepare(`SELECT id, type, kinds FROM ${table} WHERE kinds IS NOT NULL`).all();
+    for (const r of rows as { id: string; type: TypeId; kinds: string }[]) {
+      const kinds = JSON.parse(r.kinds) as Kinds;
+      const had = kinds[field];
+      if (had === undefined) continue;
+      const [kind, ...marks] = had.split("#");
+      if (marks.includes(String(undoes))) marks.splice(marks.indexOf(String(undoes)), 1);
+      else if (changed && types.includes(r.type)) marks.push(String(seq));
+      const now = [kind, ...marks].join("#");
+      if (now === had) continue;
+      db.prepare(`UPDATE ${table} SET kinds = ? WHERE id = ?`).run(
+        JSON.stringify({ ...kinds, [field]: now }),
+        r.id,
+      );
+    }
+  }
+}
+
+/**
+ * Whether a filter still says what the owner chose: every column it asks for is there and of the kind it was (its values
+ * are others otherwise: an option's name, not its id), no change of it changed what its records hold, and every option it asks for is still in its list.
+ */
+export function filterReads(
+  filter: readonly unknown[],
+  kinds: Kinds | null | undefined,
+  def: TypeDef | undefined,
+): boolean {
+  if (!filter.length || filterErrors(filter).length) return false;
+  return conditionsOf(filter).every(({ field, value }) => {
+    const f = def?.fields.find((x) => x.id === field);
+    // One in the trash is not there either: a record made since has no way to say what the filter asks for.
+    if (!f || f.archived || (kinds && kinds[field] !== f.type)) return false;
+    const list = f.type === "select" || f.type === "multiselect";
+    // One still without its value asks for no option.
+    if (!list || typeof value !== "string" || !value) return true;
+    return !!f.options?.some((o) => o.id === value);
+  });
+}
+
+/**
+ * The models' rules with no kinds, set by a server from before they were kept: those their columns have now. A value that
+ * is an option's id, or a record's, in a column that holds none says that it was made another kind since.
+ */
+export function fillKinds(db: DatabaseSync, schema: Schema): void {
+  const rows = db.prepare("SELECT id, type, filter FROM ai_rules WHERE kinds IS NULL").all();
+  for (const r of rows as { id: string; type: TypeId; filter: string }[]) {
+    const filter = JSON.parse(r.filter) as unknown[];
+    const kinds = kindsOf(filter, schema.types[r.type]);
+    for (const { field, value } of conditionsOf(filter)) {
+      if (typeof value !== "string") continue;
+      if (/^o_/.test(value) && !/select$/.test(kinds[field] ?? "")) kinds[field] = "select";
+      if (/^e_/.test(value) && kinds[field] !== "relation") kinds[field] = "relation";
+    }
+    db.prepare("UPDATE ai_rules SET kinds = ? WHERE id = ?").run(JSON.stringify(kinds), r.id);
+  }
+}
+
 /**
  * Which records a part's filter holds for: `match`, those it matches; or every one. `unread`, for its filter no longer
  * says what the owner chose: a column of it went or was made another kind (its values are others: an option's name, not
@@ -100,15 +199,8 @@ export function partHolds(
   def: TypeDef | undefined,
   hidden: ReadonlySet<string>,
 ): "match" | "unread" | "unseen" {
-  if (!p.filter?.length || filterErrors(p.filter).length) return "unread";
+  if (!p.filter || !filterReads(p.filter, p.kinds, def)) return "unread";
   const asked = conditionsOf(p.filter);
-  const reads = asked.every(({ field, value }) => {
-    const f = def?.fields.find((x) => x.id === field);
-    if (!f || (p.kinds && p.kinds[field] !== f.type)) return false;
-    const list = f.type === "select" || f.type === "multiselect";
-    return !list || typeof value !== "string" || !!f.options?.some((o) => o.id === value);
-  });
-  if (!reads) return "unread";
   return p.level !== "none" && asked.some((r) => hidden.has(r.field)) ? "unseen" : "match";
 }
 
@@ -748,7 +840,7 @@ export function openParts(
     return {
       ...p,
       filter: filter === null ? null : (JSON.parse(filter) as unknown[]),
-      kinds: kinds === null ? null : (JSON.parse(kinds) as Record<FieldId, string>),
+      kinds: kinds === null ? null : (JSON.parse(kinds) as Kinds),
     };
   };
   const COLUMNS = "id, actor, type, field, filter, kinds, level, at";
@@ -815,8 +907,10 @@ export function openParts(
         if (missing && !p.kinds) throw new StoreError("not-found", "no such field in a filter");
       }
       const was = p.id
-        ? (db.prepare("SELECT actor, type FROM grant_parts WHERE id = ?").get(p.id) as
-            | { actor: string; type: string }
+        ? (db
+            .prepare("SELECT actor, type, filter, kinds FROM grant_parts WHERE id = ?")
+            .get(p.id) as
+            | { actor: string; type: string; filter: string | null; kinds: string | null }
             | undefined)
         : p.field !== null
           ? (db
@@ -829,6 +923,10 @@ export function openParts(
           : undefined;
       if (p.id && (was?.actor !== p.actor || was.type !== p.type))
         throw new StoreError("not-found", `no part ${p.id}`);
+      const over =
+        was && "filter" in was && was.filter && was.kinds
+          ? { filter: JSON.parse(was.filter) as unknown[], kinds: JSON.parse(was.kinds) as Kinds }
+          : undefined;
       const id =
         p.id ?? (was as { id?: string } | undefined)?.id ?? `g${newId("o", o.now()).slice(1)}`;
       db.prepare(
@@ -842,16 +940,7 @@ export function openParts(
         p.type,
         p.field,
         p.filter && JSON.stringify(p.filter),
-        p.filter &&
-          JSON.stringify(
-            p.kinds ??
-              Object.fromEntries(
-                conditionsOf(p.filter).map((r) => [
-                  r.field,
-                  t.fields.find((f) => f.id === r.field)?.type,
-                ]),
-              ),
-          ),
+        p.filter && JSON.stringify(p.kinds ?? kindsOver(p.filter, t, over)),
         p.level,
         o.now(),
         by,

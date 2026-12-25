@@ -106,6 +106,94 @@ test("task 287 · unlocking a private collection and its parts' levels keep Tab 
   await expect(pill).toBeFocused();
 });
 
+/** A collection whose two rules lost their column: one closes, the other opened a part of it. */
+const RECETAS = {
+  type: {
+    id: "t_receta",
+    key: "receta",
+    name: "Recetas",
+    icon: "",
+    titleField: "f_nombre",
+    count: 1,
+    level: "opaque",
+    fields: [
+      { id: "f_nombre", key: "nombre", name: "Nombre", type: "text" },
+      { id: "f_tipo", key: "tipo", name: "Tipo de plato", type: "text" },
+    ],
+    rowUi: { open: true, hidden: [] },
+    rules: [
+      {
+        id: "r_1",
+        filter: [{ field: "f_tipo", op: "is", value: "o_familia" }],
+        level: "restricted",
+        holds: "all",
+      },
+      {
+        id: "r_2",
+        filter: [{ field: "f_quitada", op: "is", value: "x" }],
+        level: "visible",
+        holds: "none",
+      },
+      { id: "r_3", filter: [{ field: "f_tipo", op: "is", value: "Postre" }], level: "visible" },
+    ],
+  },
+  rows: [{ id: "rec1", values: { f_nombre: "Tarta de ejemplo", f_tipo: "Postre" } }],
+  inTree: true,
+};
+const SAID = {
+  es: [
+    "Una columna suya ha cambiado: vale para todos los elementos",
+    "no abre ningún elemento hasta",
+  ],
+  en: ["A column of it has changed: it holds for every item", "it opens no item until"],
+} as const;
+for (const [language, width] of [
+  ["es", 1280],
+  ["es", 390],
+  ["en", 390],
+] as const)
+  test(`D-100 · a rule of «Partes con otro nivel» whose column changed says whole what it does now (${language}, ${width} px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const table = {
+      id: "b_t",
+      type: "database",
+      source: "t_receta",
+      view: { layout: "table" },
+    };
+    const cocina = { id: "cocina", title: "Cocina", spec: { version: 1, blocks: [table] } };
+    await openApp(page, "/?still", { language, collections: [RECETAS], pages: [cocina] });
+    // A phone has the level's button in a page's table.
+    if (width === 390) {
+      await page
+        .locator(".m-tabs")
+        .getByRole("button", { name: /^(Páginas|Pages)$/ })
+        .click();
+      await page.locator(".m-item-main", { hasText: "Cocina" }).click();
+    } else await openInTree(page, "Recetas");
+    await page.locator(".protect-pill").click();
+    await page.getByRole("menuitem", { name: /^(Partes con otro|Parts with)/ }).click();
+    const rows = page.locator(".rules-box .rule-row");
+    await expect(rows).toHaveCount(3);
+    for (const i of [0, 1] as const) {
+      const said = rows.nth(i).locator(".rule-when > span");
+      await expect(said).toContainText(SAID[language][i]);
+      const cut = await said.evaluate((e) => {
+        const box = e.getBoundingClientRect();
+        const around = (e.closest(".rules-box") as HTMLElement).getBoundingClientRect();
+        return e.scrollWidth > e.clientWidth || box.right > around.right || box.width < 100;
+      });
+      expect(cut).toBe(false);
+    }
+    // What it asked for has no word of his any more: never its id.
+    await expect(rows.nth(0)).toContainText(
+      language === "es" ? "algo que ya no está" : "something no longer there",
+    );
+    await expect(rows.nth(0)).not.toContainText("o_familia");
+    await expect(rows.nth(2).locator(".rule-when > span")).toHaveCount(0);
+  });
+
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("problem 261 · a sheet takes the focus and keeps Tab; Esc in «¿En qué colección?» goes back to «Crear»", async ({

@@ -7364,6 +7364,19 @@ textarea.db-input {
   white-space: nowrap;
   font-size: 13px;
 }
+.rule-when > span {
+  display: block;
+  white-space: normal;
+}
+/* On a phone, a rule's words over its controls, as an actor's parts. */
+.m-app .rules-box .rule-row {
+  flex-wrap: wrap;
+  padding-block: 8px;
+}
+.m-app .rules-box .rule-when {
+  flex-basis: 100%;
+  white-space: normal;
+}
 .rule-editor {
   display: flex;
   flex-direction: column;

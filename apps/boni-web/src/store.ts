@@ -6509,7 +6509,8 @@ export async function changeColumnKind(
         return "done";
       }
     }
-    toast(columnError(e));
+    // The one kind the menu offers to change only while it is empty: a column that links.
+    toast(e instanceof ApiError && e.code === "in-use" ? t("db.col.hasLinks") : columnError(e));
     return "failed";
   }
 }

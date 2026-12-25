@@ -876,9 +876,19 @@ exportación las lleva y la importación las repone.
 - El título no puede estar en «nada»: un registro sin título no es nada que enseñar. Para eso está el nivel de la colección.
 - No hay «sabe que existe» para una parte: diría cuántos registros hay y qué filtros cumplen.
 - Si se borra la columna de un filtro, se convierte en otro tipo o pierde la opción por la que pregunta, la parte vale para
-  todos los registros hasta que el dueño la edite o la quite: cierra de más, nunca de menos. Para saberlo, cada parte guarda
+  todos los registros hasta que el dueño cambie esa condición o la quite: cierra de más, nunca de menos. Para saberlo, cada parte guarda
   el tipo que tenían sus columnas cuando se puso. La lista lo dice («Una columna suya ha cambiado: limita todos los
-  registros…»).
+  registros…»). Una columna en la papelera cuenta como borrada: un registro nuevo ya no puede decir lo que el filtro
+  pregunta. Si sale de la papelera, o se deshace el cambio, la parte vuelve a ser la que era. Convertirla otra vez a mano,
+  o volver a crear la opción con el mismo nombre, no basta: los registros ya no guardan lo que guardaban. Por eso, un
+  cambio de la columna que cambió algún valor deja su marca en el tipo guardado, y solo la quitan su «Deshacer» o cambiar
+  esa condición. Así tampoco se abre un filtro como «no está vacía» al quitar una opción que no nombra.
+- Las reglas de los modelos («Partes con otro nivel», `docs/nucleo.md` §7) hacen lo mismo desde la tarea 298. Una regla que
+  cierra más que la colección vale entonces para todos sus elementos; una que abre una parte de una colección cerrada no
+  abre ninguno, y si limitaba lo que otra regla abre, lo sigue limitando. La ventana de las reglas lo dice debajo de cada
+  una. Cambiar su nivel u otra de sus condiciones no la arregla: hay que cambiar esa condición o quitar la regla. A las reglas de antes se les apunta el
+  tipo de sus columnas al abrir el almacén; si preguntan por una opción en una columna que ya no es una lista, o por un
+  registro en una que ya no enlaza, se dan por cambiadas.
 - Un filtro en «lee» o «propone» que pregunta por un campo oculto para el mismo actor, o por una relación con una
   colección donde tiene registros ocultos, vale también para todos los registros: si no, qué registros rechazan un cambio
   diría lo que guarda ese campo, o cuáles enlazan con lo oculto. La lista lo dice.
@@ -918,7 +928,7 @@ exportación las lleva y la importación las repone.
 - **Conflicto**: se lee en cada llamada y en cada paso, como el nivel de la colección. Cambiada en dos dispositivos, vale la
   última, y cada uno lo ve al cambiar algo o al abrir Privacidad. No es un cambio de los datos, así que no se deshace
   con «Deshacer»: se quita o se cambia ahí mismo. Volver a un servidor anterior a este conserva los niveles de las colecciones pero no sabe de las partes: mientras
-  corra, no limitan. Al volver a este siguen donde estaban; lo que el anterior haya copiado mientras tanto (una columna o una
+  corra, no limitan, y las reglas de los modelos vuelven a leerse sin mirar si su columna cambió. Al volver a este siguen donde estaban; lo que el anterior haya copiado mientras tanto (una columna o una
   automatización duplicada) no lleva los suyos.
 - **Vacío**: sin ninguna parte, el botón dice «Partes…» y nada cambia para nadie; tampoco lo que tarda.
 - **Móvil**: el mismo diálogo a pantalla completa, con cada parte sobre sus controles.

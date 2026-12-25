@@ -50,6 +50,8 @@ export type SchemaOp =
       field: string;
       to: FieldType;
       options?: SelectOption[];
+      /** What a column that becomes a relation links to: given by the inverse, to put back one that was. */
+      relation?: FieldDef["relation"];
     }
   | { op: "set_options"; type: TypeId; field: string; options: SelectOption[] }
   | { op: "archive_field"; type: TypeId; field: string; archived: boolean }
@@ -344,8 +346,14 @@ export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {})
         def,
         (d) =>
           mapField(d, field.id, (f) => {
-            const { options: _o, ...rest } = f;
-            return options ? { ...rest, type: op.to, options } : { ...rest, type: op.to };
+            const { options: _o, relation: was, ...rest } = f;
+            const relation = op.to === "relation" ? (op.relation ?? was) : undefined;
+            return {
+              ...rest,
+              type: op.to,
+              ...(options ? { options } : {}),
+              ...(relation ? { relation } : {}),
+            };
           }),
         {
           op: "change_field_type",
@@ -353,6 +361,7 @@ export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {})
           field: field.id,
           to: field.type,
           ...(field.options ? { options: field.options } : {}),
+          ...(field.relation ? { relation: field.relation } : {}),
         },
       );
     }
