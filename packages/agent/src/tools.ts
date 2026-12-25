@@ -33,6 +33,7 @@ import {
 import { type DatabaseFilter, matchesFilters, wallClock } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
 import { type MemoryPart, memoryPart } from "./memories.ts";
+import { namedAddresses } from "./namedAddresses.ts";
 import { type OwnRecords, ownRecords } from "./ownRecords.ts";
 import { withScreenActions } from "./screen.ts";
 import {
@@ -1375,8 +1376,6 @@ const VOID_TAG = /^<(?:img|embed|link|source|meta|base)\b(?:[^<>"'\n]|"[^"\n]*"|
 /** An image as it is almost always written, whole in one line; and Obsidian's `![[note]]`, which is of his own. */
 const PLAIN_IMAGE = /^!\[[^[\]\n]*\]\([^()\n]*\)/;
 const EMBED = /^!\[\[[^[\]\n]*\]\](?![([])/;
-/** Where an address is given a name (`[name]: https://…`) that an image may use (`![x][name]`). */
-const NAMED_ADDRESS = /^[ \t>*+\-\d.)]*\[(?:[^\]\\]|\\.){1,999}\]:/gm;
 
 /**
  * The images written in the other ways Markdown has: with brackets in their words, over several lines, or with their
@@ -1385,10 +1384,10 @@ const NAMED_ADDRESS = /^[ \t>*+\-\d.)]*\[(?:[^\]\\]|\\.){1,999}\]:/gm;
  */
 function unloadOddImages(text: string, lines: ReadonlySet<string>): string {
   if (!text.includes("![")) return text;
-  const names = [...text.matchAll(NAMED_ADDRESS)].map((m) => {
-    const end = text.indexOf("\n", m.index + m[0].length);
-    const line = text.slice(m.index, end < 0 ? text.length : end);
-    return lines.has(line) && line.slice(m[0].length).trim() !== "";
+  const names = namedAddresses(text).map((name) => {
+    const end = text.indexOf("\n", name.end);
+    const line = text.slice(name.index, end < 0 ? text.length : end);
+    return lines.has(line) && line.slice(name.end - name.index).trim() !== "";
   });
   const known = names.every(Boolean);
   return text

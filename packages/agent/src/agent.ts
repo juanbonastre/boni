@@ -90,7 +90,7 @@ import {
   type Origin,
   type Call as PolicyRequest,
 } from "./policy.ts";
-import type { ModelProvider, ModelRequest, Usage } from "./providers.ts";
+import type { ModelProvider, ModelRequest } from "./providers.ts";
 import {
   checkReader,
   delimit,

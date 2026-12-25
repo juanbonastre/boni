@@ -511,7 +511,8 @@ prueba. El estado es una fila de la base (`history_store`: `ops`, `converting`, 
 | El de una nota de 95 KB con 400 ediciones | 450 ms | 130 ms | 130 ms |
 
 Convertir y comprobar, unos 25 s (con un corte a medias con SIGKILL, y sigue donde iba); vaciar, 5 s; compactar,
-0,2 s. Ningún tramo retuvo el bucle más de 50 ms ni pasó de 370 MB de memoria. Una escritura cuesta unos 0,3 ms más que
+0,2 s. Ningún tramo retuvo el bucle más de 50 ms (aparte, el primero tras cada vuelco del WAL espera además al disco,
+A-60: en el CI, hasta 0,2 s; tarea 321) ni pasó de 370 MB de memoria. Una escritura cuesta unos 0,3 ms más que
 antes: un guardado suelto sigue por debajo de su cota (`store.test.ts`, A-15).
 
 **Para desplegarlo**: nada que hacer a mano. El log lo cuenta (`history 1: …`, una línea por paso con lo que tardó). El
