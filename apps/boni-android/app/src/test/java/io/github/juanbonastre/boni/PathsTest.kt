@@ -33,6 +33,9 @@ class PathsTest {
         assertTrue(Paths.apiRequest("GET", "api/data/types/t_docencia/rows"))
         assertTrue(Paths.apiRequest("GET", "api/data/fields-trash"))
         assertTrue(Paths.apiRequest("GET", "api/mail"))
+        // What Boni records by itself (docs/datos.md §6.5).
+        assertTrue(Paths.apiRequest("GET", "api/observations"))
+        assertTrue(Paths.apiRequest("POST", "api/observations/location/rows"))
         // A file dropped on Boni's window (A-24, desktop and browser for now), its name escaped strictly.
         assertTrue(Paths.apiRequest("POST", "api/data/files/upload?name=Factura%20FAC-2026-0142%20%28taller%29.pdf"))
         assertFalse(Paths.apiRequest("POST", "api/data/files/upload?name=Factura (taller).pdf"))

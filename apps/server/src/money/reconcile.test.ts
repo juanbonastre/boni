@@ -194,6 +194,33 @@ describe("importing statements", () => {
     expect(book.fm(id).currency).toBe("JPY");
   });
 
+  it("a line in another currency is not joined with a note of the same figure: it is a new movement, and the report says which note it was not joined with (task 285)", () => {
+    const [head] = REVOLUT_EN.split("\n");
+    const line =
+      "CARD_PAYMENT,Current,2026-09-05 21:45:00,2026-09-05 21:45:00,Tokyo Metro,-60,0.00,JPY,COMPLETED,0.00";
+    const statement = [csv("viaje.csv", `${head}\n${line}\n`)];
+    const book = new RecordsBook();
+    const res = run(book, statement);
+    expect([res.joined, res.unclear]).toEqual([[], []]);
+    expect(book.fm(book.byBank("Tokyo Metro"))).toMatchObject({ amount: -60, currency: "JPY" });
+    const said = res.report.filter((l) => l.includes("OTRA MONEDA"));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("-60.00 JPY Tokyo Metro  nueva, sin unir a: Cena cumple 60,00 EUR");
+    // One noted in that currency is that one, whatever the note in euros says; so is one said in words.
+    for (const currency of ["jpy", "yenes"]) {
+      const both = new RecordsBook();
+      both.records.set("m_yenes", {
+        kind: "movement",
+        title: "Metro 60 JPY",
+        fm: { ...CENA, currency, concept: "Metro" },
+        body: "",
+      });
+      const joined = run(both, statement);
+      expect([joined.created, joined.joined]).toEqual([[], ["Metro 60 JPY"]]);
+      expect(joined.report.join("\n")).not.toContain("OTRA MONEDA");
+    }
+  });
+
   it("is idempotent: the same lines in an overlapping statement change nothing", () => {
     const book = new RecordsBook();
     run(book, [csv("2026-09-revolut.csv", REVOLUT_EN)]);

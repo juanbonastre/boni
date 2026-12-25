@@ -2,7 +2,8 @@
   Privacidad, «Quién llega» has a button «Partes…» for each assistant, automation, extension and the mail. There you choose
   a field, or the records that match a filter, and give it «Nada», «Lee» or «Propone». Nobody has any until you add one.
   - With «Nada», for that one the field or the records do not exist: not in a search, a filter, a sum, a chart, a
-    function, an error or the Bandeja.
+    function, an error or the Bandeja. Nor does it read your conversations with Boni or the extensions' own records,
+    which may tell of it, and a page's block that uses it says only its kind.
   - An assistant with a part limited can no longer change that collection's columns. The list says so.
   - For the mail, a field at «Nada» is left empty, and a mail that matches the filter is not saved: it stays in your mailbox.
   - If the column of a filter is deleted, or made another kind, or loses the option the filter asks for, that part limits
@@ -19,4 +20,5 @@ Needs:
   with `node src/cli.ts token <name> <device> --app`.
 - The server first. The apps from before it go on working and do not show «Partes…».
 - Going back to an earlier server keeps the levels of whole collections, but that server knows nothing of their parts: while
-  it runs, what you hid by parts can be read again.
+  it runs, what you hid by parts can be read again. Back in this one they hold as before, except for a column or an
+  automation duplicated meanwhile: look at its levels.

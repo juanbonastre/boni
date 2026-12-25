@@ -3604,13 +3604,16 @@ export class Agent {
     if (!access.limited(as)) return true;
     const need = tool.effect === "read" ? "read" : "propose";
     const types = Object.values(this.o.store.schema().types);
+    // The store as the assistants among them have it: a record or a field hidden from one of them (§6.6) is judged as
+    // one that is not there, since a refusal of its own would tell that it is.
+    const theirs = access.as(as.filter((a) => kindOf(a) === "assistant"));
     const named = Object.entries(args).flatMap(([k, v]): string[] => {
       const role = tool.args[k]?.role;
       const x = plain(v);
       const at = role === "definition" && x && typeof x === "object" && !Array.isArray(x);
       const word = at ? x.collection : x;
       if (typeof word !== "string") return [];
-      if (role === "entity") return [this.o.store.get(word)?.entity.type ?? []].flat();
+      if (role === "entity") return [theirs.get(word)?.entity.type ?? []].flat();
       if (role !== "type" && !at) return [];
       return types.filter((t) => [t.id, t.key, typeName(t)].includes(word)).map((t) => t.id);
     });
@@ -3619,11 +3622,11 @@ export class Agent {
       as.some((a) => kindOf(a) === "assistant" && access.granted([a], type) === "none");
     if (!named.every((type) => unknown(type) || reaches(access.granted(as, type), need)))
       return false;
-    // The parts a change touches (§6.5): the record it is of, and the fields it writes.
+    // The parts a change touches (§6.6): the record it is of, and the fields it writes.
     const said = args.values ? plain(args.values) : null;
     const [type] = named;
     if (need === "read" || !type || unknown(type)) return true;
-    const def = this.o.store.schema().types[type];
+    const def = theirs.schema().types[type];
     const id = args.id ? plain(args.id) : undefined;
     const writes = Object.fromEntries(
       Object.entries(said && typeof said === "object" && !Array.isArray(said) ? said : {}).map(

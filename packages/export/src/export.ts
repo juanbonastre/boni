@@ -2,6 +2,7 @@ import { dayToIso, formatNote, todayIn } from "@boni/calendar";
 import type { FieldDef, Label, TypeDef, Value } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 import { type Links, notDevice, render, safeName } from "./markdown.ts";
+import { OBSERVATIONS_FOLDER, observationFiles } from "./observations.ts";
 import { PAGES_FOLDER, pageNote, pagePaths } from "./pages.ts";
 import { writeZip, type ZipEntry, type ZipLimits, zipChunks } from "./zip.ts";
 
@@ -16,6 +17,7 @@ import { writeZip, type ZipEntry, type ZipLimits, zipChunks } from "./zip.ts";
  *   paginas/<title>.md       the user's pages, one Markdown file each (pages.ts)
  *   csv/<type>.csv           for a spreadsheet
  *   files/<sha256>           the attachments (`file` values), their types in schema.json
+ *   observaciones/           what Boni records by itself, in series (observations.ts)
  *   views.json               the account's charts and shortcuts (what the server passes)
  *   log.ndjson               the operation log, when asked for
  * Boni's own types (memory, jobs) go only to json/, but for the pages. Entities in the trash are left out. Text from a model or
@@ -23,7 +25,7 @@ import { writeZip, type ZipEntry, type ZipLimits, zipChunks } from "./zip.ts";
  */
 export const FORMAT = "boni-export";
 export const VERSION = 1;
-const RESERVED = new Set(["json", "csv", "files", PAGES_FOLDER]);
+const RESERVED = new Set(["json", "csv", "files", PAGES_FOLDER, OBSERVATIONS_FOLDER]);
 
 export interface ExportOptions {
   /** The account's charts, shortcuts and the like (they live in system.db, not in the store). */
@@ -177,6 +179,7 @@ const README = (
   types: { key: string; name: string; n: number }[],
   pages: number,
   log: boolean,
+  series: string[],
 ) => `# Exportación de Boni
 
 Exportada el ${exported}. Son tus datos, en formatos abiertos: puedes abrirlos sin Boni.
@@ -192,7 +195,13 @@ Exportada el ${exported}. Son tus datos, en formatos abiertos: puedes abrirlos s
 - \`files/\`: tus archivos, cada uno una vez, con la huella de su contenido (sha256) por nombre y sin extensión. La nota
   y el \`csv\` de cada uno dicen su nombre y cuál es; para abrirlo, cópialo con ese nombre.
 - \`views.json\`: tus gráficas y atajos.
-${log ? "- `log.ndjson`: el registro de operaciones (qué cambió, cuándo y quién).\n" : ""}
+${
+  series.length
+    ? `- \`observaciones/\`: lo que Boni recoge solo (${series.join(", ")}): un archivo Parquet por mes cerrado y, en
+  \`abierto.ndjson\`, lo de los últimos días. Un tramo que borraste hace menos de 30 días puede seguir en el archivo de su
+  mes: \`series.json\` dice cuál, y Boni lo vuelve a borrar al importarlo.\n`
+    : ""
+}${log ? "- `log.ndjson`: el registro de operaciones (qué cambió, cuándo y quién).\n" : ""}
 No van tus automatizaciones, los ajustes, ni lo que está en la papelera.
 
 Tipos:
@@ -292,6 +301,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
           },
         });
       }
+  out.push(...observationFiles(store));
   const names = new Map(store.access.actors().map((a) => [a.id, a.name]));
   out.push({
     path: "schema.json",
@@ -347,6 +357,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
           .map((t) => ({ key: t.key, name: t.name, n: lists.get(t.id)?.length ?? 0 })),
         pages.length,
         !!o.log,
+        store.observations.series().map((s) => s.name),
       ),
     ),
   });

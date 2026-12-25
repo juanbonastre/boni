@@ -95,7 +95,7 @@ export function inputFor(
   /** The extension, and who calls it: what the owner keeps from any of them is not given (DT-21). */
   actors: readonly string[] = [],
 ): { ok: true; input: FunctionInput; label: Label; read: Read } | Failure {
-  // Without what the owner keeps from any of them by parts, as if it were not there (§6.5).
+  // Without what the owner keeps from any of them by parts, as if it were not there (§6.6).
   const view = readStore(store.access.as(actors, store));
   const visible = view.schema().types;
   const rows: FunctionInput["rows"] = {};

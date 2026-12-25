@@ -1281,6 +1281,90 @@ select,
   outline-offset: -2px;
   z-index: 5;
 }
+/* Where he was (where.ts), at the left of the day: the events keep the rest of it. A stay is a block, a trip a line. */
+.where-lane {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--where);
+}
+/* Its text at the top, where a button's own is in the middle. */
+.where-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  min-height: 3px;
+  overflow: hidden;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 18%, var(--bg));
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 15px;
+  text-align: left;
+  container-type: size;
+}
+.where-bar.trip {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--text) 38%, var(--bg)),
+      color-mix(in srgb, var(--text) 38%, var(--bg))
+    )
+    3px 0 / 2px 100% no-repeat;
+  padding-left: 10px;
+}
+.where-bar.named {
+  background-color: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  color: var(--text);
+}
+.where-bar:hover {
+  background-color: color-mix(in srgb, var(--text) 28%, var(--bg));
+}
+.where-bar:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  z-index: 5;
+}
+.where-name {
+  transform: scaleY(var(--inv, 1));
+  transform-origin: 0 0;
+  display: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (min-height: 14px) and (min-width: 40px) {
+  .where-name {
+    display: block;
+  }
+}
+.where-swatch {
+  --c: color-mix(in srgb, var(--text) 45%, var(--bg));
+}
+.where-at {
+  margin: 0 0 14px;
+}
+.where-form {
+  display: grid;
+  gap: 8px;
+}
+.where-form + .where-form {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+.where-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.where-form > .btn {
+  justify-self: end;
+}
+
 /* The events at once that do not fit side by side: how many, in the last column, and a list with all of them. */
 .ev-crowd {
   position: absolute;
@@ -2684,7 +2768,8 @@ textarea.field-input {
 }
 .ext-form .field-input,
 .server-form .field-input,
-.desktop-settings .field-input {
+.desktop-settings .field-input,
+.where-form .field-input {
   border-color: var(--line-strong);
   background: var(--surface-2);
 }
@@ -2887,7 +2972,8 @@ textarea.field-input {
 }
 
 /* ---------------------------------------------------------------- phone layout (.app.compact)
-   For fingers: what is touched is 48 px tall and text is 16 px (smaller, a phone zooms the page into the field). */
+   For fingers: what is touched is 48 px tall and text is 16 px (smaller, a phone zooms the page into the field). The
+   rules of both, `.app:is(.compact, .touch)`, are for a finger on a wider window too: the phone on its side, a tablet. */
 .app.compact,
 .app.compact.no-sidebar,
 .app.compact.with-panel {
@@ -2915,11 +3001,11 @@ textarea.field-input {
   height: 56px;
   padding: 0 4px;
 }
-.app.compact .topbar .icon-btn {
+.app:is(.compact, .touch) .topbar .icon-btn {
   width: 44px;
   height: 48px;
 }
-.app.compact .topbar .pill {
+.app:is(.compact, .touch) .topbar .pill {
   height: 48px;
   padding: 0 10px;
   border-color: transparent;
@@ -2993,107 +3079,107 @@ textarea.field-input {
   border-radius: 2px;
   background: var(--line-strong);
 }
-.app.compact .detail-kind {
+.app:is(.compact, .touch) .detail-kind {
   font-size: 16px;
 }
-.app.compact :is(.detail-head, .modal-head, .selbar) .icon-btn {
+.app:is(.compact, .touch) :is(.detail-head, .modal-head, .selbar) .icon-btn {
   width: 48px;
   height: 48px;
 }
-.app.compact .task-toggle {
+.app:is(.compact, .touch) .task-toggle {
   width: 48px;
   height: 48px;
   margin: 0 -10px 0 -14px;
 }
-.app.compact :is(.prop-row, .when-row, .toggle-row) {
+.app:is(.compact, .touch) :is(.prop-row, .when-row, .toggle-row) {
   min-height: 48px;
   font-size: 16px;
 }
-.app.compact .prop-row.top {
+.app:is(.compact, .touch) .prop-row.top {
   padding-top: 0;
 }
-.app.compact .prop-row.top > :is(.prop-icon, .prop-name) {
+.app:is(.compact, .touch) .prop-row.top > :is(.prop-icon, .prop-name) {
   height: 48px;
   line-height: 48px;
 }
-.app.compact .prop-name {
+.app:is(.compact, .touch) .prop-name {
   width: 116px;
   font-size: 16px;
 }
-.app.compact .prop-value.ro {
+.app:is(.compact, .touch) .prop-value.ro {
   font-size: 15px;
 }
-.app.compact .when-row .time-input {
+.app:is(.compact, .touch) .when-row .time-input {
   width: 84px;
 }
 /* On one line also at 360 px. */
-.app.compact .flags {
+.app:is(.compact, .touch) .flags {
   gap: 0;
   padding-right: 0;
   white-space: nowrap;
 }
-.app.compact .flags .tz-chip {
+.app:is(.compact, .touch) .flags .tz-chip {
   padding: 0 4px;
   font-size: 13px;
 }
 /* The name over its lines. */
-.app.compact .prop-row:has(+ .when-row) {
+.app:is(.compact, .touch) .prop-row:has(+ .when-row) {
   min-height: 36px;
 }
-.app.compact .detail .chip {
+.app:is(.compact, .touch) .detail .chip {
   height: auto;
   font-size: 15px;
   line-height: 24px;
 }
-.app.compact .duration {
+.app:is(.compact, .touch) .duration {
   font-size: 15px;
 }
-.app.compact
+.app:is(.compact, .touch)
   :is(.field-input, .choice-btn, .date-btn, .tz-chip, .select, .btn, .mini-btn, .link-pill) {
   min-height: 48px;
   font-size: 16px;
 }
-.app.compact textarea.field-input {
+.app:is(.compact, .touch) textarea.field-input {
   padding: 12px 6px;
 }
-.app.compact :is(.toggle-row input, .check) {
+.app:is(.compact, .touch) :is(.toggle-row input, .check) {
   width: 22px;
   height: 22px;
 }
-.app.compact .segmented :is(button, label) {
+.app:is(.compact, .touch) .segmented :is(button, label) {
   height: 48px;
   font-size: 16px;
 }
-.app.compact :is(.menu, .ctx) .menu-item {
+.app:is(.compact, .touch) :is(.menu, .ctx) .menu-item {
   height: auto;
   min-height: 48px;
   font-size: 16px;
 }
-.app.compact .menu-item.custom input {
+.app:is(.compact, .touch) .menu-item.custom input {
   width: 60px;
   height: 40px;
 }
 /* The calendars to move to open inside the menu: there is no room beside it. */
-.app.compact .ctx {
+.app:is(.compact, .touch) .ctx {
   max-height: calc(100cqh - 16px);
   overflow: auto;
 }
-.app.compact .ctx-sub {
+.app:is(.compact, .touch) .ctx-sub {
   position: static;
   margin: 0 0 0 18px;
   padding: 0;
   border: 0;
   box-shadow: none;
 }
-.app.compact .ctx-colors {
+.app:is(.compact, .touch) .ctx-colors {
   gap: 4px;
 }
-.app.compact .ctx-colors .swatch {
+.app:is(.compact, .touch) .ctx-colors .swatch {
   width: 36px;
   height: 36px;
 }
 /* No keys to press. */
-.app.compact :is(.menu, .ctx) kbd {
+.app:is(.compact, .touch) :is(.menu, .ctx) kbd {
   display: none;
 }
 .app.compact .modal-head {
@@ -3113,17 +3199,17 @@ textarea.field-input {
 .app.compact .modal-body {
   padding-inline: 16px;
 }
-.app.compact :is(.modal, .tabs button) {
+.app:is(.compact, .touch) :is(.modal, .tabs button) {
   font-size: 16px;
 }
-.app.compact .setting {
+.app:is(.compact, .touch) .setting {
   min-height: 56px;
 }
 /* A short name keeps its control beside it; a field takes the whole line under its name. */
 .app.compact .setting-label {
   flex-basis: auto;
 }
-.app.compact .setting-control:has(> .field-input) {
+.app.compact .setting-control:has(> .field-input, > .field-limited) {
   flex: 1 1 100%;
 }
 .app.compact .setting-control > .field-input:not(.num) {
@@ -3139,7 +3225,7 @@ textarea.field-input {
   padding: 0 6px;
 }
 /* A phone's day of the month has room for the title or for the hour: the title says more. */
-.app.compact .modal :is(small, .small) {
+.app:is(.compact, .touch) .modal :is(small, .small) {
   font-size: 14px;
   line-height: 1.4;
 }
@@ -3163,13 +3249,13 @@ textarea.field-input {
   flex: 1;
   padding: 12px 0;
 }
-.app.compact .toast button {
+.app:is(.compact, .touch) .toast button {
   flex: none;
   min-width: 48px;
   height: 48px;
   padding: 0 12px;
 }
-.app.compact .toast .toast-close {
+.app:is(.compact, .touch) .toast .toast-close {
   padding: 0;
 }
 /* The week's number and «1 sept» fit side by side in the narrowest day, with air between them. */
@@ -3188,12 +3274,14 @@ textarea.field-input {
   font-size: 12px;
 }
 /* The whole corner is its button, for the time zones. */
-.app.compact .gutter-head {
+.app:is(.compact, .touch) .gutter-head {
   position: relative;
+}
+.app.compact .gutter-head {
   padding-right: 6px;
   font-size: 12px;
 }
-.app.compact .gutter-head .icon-btn::after {
+.app:is(.compact, .touch) .gutter-head .icon-btn::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -3218,7 +3306,7 @@ textarea.field-input {
   flex: 1;
   font-size: 16px;
 }
-.app.compact .selbar-btn {
+.app:is(.compact, .touch) .selbar-btn {
   height: 48px;
   font-size: 16px;
 }
@@ -3332,70 +3420,70 @@ textarea.field-input {
 }
 
 /* The drawer, the search and the colours at a finger's size too (task 273). */
-.app.compact .sidebar {
+.app:is(.compact, .touch) .sidebar {
   padding-top: 4px;
 }
-.app.compact :is(.sidebar-top, .mini-head) {
+.app:is(.compact, .touch) :is(.sidebar-top, .mini-head) {
   height: 48px;
   margin: 0;
   padding: 0 2px;
 }
-.app.compact :is(.sidebar-top, .mini-actions) .icon-btn {
+.app:is(.compact, .touch) :is(.sidebar-top, .mini-actions) .icon-btn {
   width: 48px;
   height: 48px;
 }
-.app.compact .mini {
+.app:is(.compact, .touch) .mini {
   padding: 0 2px 6px;
 }
-.app.compact .mini-title {
+.app:is(.compact, .touch) .mini-title {
   font-size: 16px;
 }
-.app.compact .mini-day,
-.app.compact .mini-week {
+.app:is(.compact, .touch) .mini-day,
+.app:is(.compact, .touch) .mini-week {
   height: 40px;
   line-height: 40px;
   font-size: 14px;
 }
-.app.compact .mini-grid {
+.app:is(.compact, .touch) .mini-grid {
   row-gap: 0;
 }
-.app.compact :is(.account-head, .cal-row, .cal-main, .cal-group-row, .add-account) {
+.app:is(.compact, .touch) :is(.account-head, .cal-row, .cal-main, .cal-group-row, .add-account) {
   min-height: 48px;
 }
-.app.compact .account-head {
+.app:is(.compact, .touch) .account-head {
   padding-block: 0;
   font-size: 14px;
 }
-.app.compact :is(.cal-main, .add-account) {
+.app:is(.compact, .touch) :is(.cal-main, .add-account) {
   font-size: 16px;
 }
-.app.compact .add-account {
+.app:is(.compact, .touch) .add-account {
   margin-top: 0;
 }
-.app.compact :is(.row-btn, .task-offer .icon-btn) {
+.app:is(.compact, .touch) :is(.row-btn, .task-offer .icon-btn) {
   width: 44px;
   height: 48px;
 }
-.app.compact .sidebar-foot {
+.app:is(.compact, .touch) .sidebar-foot {
   padding: 2px 0 0;
 }
-.app.compact .foot-btn {
+.app:is(.compact, .touch) .foot-btn {
   min-width: 48px;
   min-height: 48px;
   justify-content: center;
   font-size: 15px;
 }
-.app.compact .palette-item {
+.app:is(.compact, .touch) .palette-item {
   min-height: 48px;
   font-size: 16px;
 }
-.app.compact .palette kbd {
+.app:is(.compact, .touch) .palette kbd {
   display: none;
 }
-.app.compact .swatches {
+.app:is(.compact, .touch) .swatches {
   gap: 4px;
 }
-.app.compact .swatches .swatch.pick {
+.app:is(.compact, .touch) .swatches .swatch.pick {
   width: 36px;
   height: 36px;
   border-radius: 8px;
@@ -3408,4 +3496,44 @@ textarea.field-input {
   gap: 2px;
   padding-right: 4px;
   font-size: 11px;
+}
+
+/* A finger on a wider window (a phone on its side, a tablet; task 286): the desktop's layout with controls to press. */
+.app.touch:not(.compact) .topbar {
+  height: 56px;
+  gap: 4px;
+  padding: 0 8px;
+}
+/* The month's name fits beside its three buttons. */
+.app.touch:not(.compact) .mini-actions .icon-btn {
+  width: 40px;
+}
+.app.touch:not(.compact) .mini-title {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.app.touch:not(.compact) .segmented > label {
+  min-width: 44px;
+  text-align: center;
+  justify-content: center;
+}
+/* A month's row is low there: the button is taller than its line, not the line. */
+.app.touch:not(.compact) .more {
+  position: relative;
+}
+.app.touch:not(.compact) .more::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+/* With so little height the sidebar's month leaves its calendars no room: all of it scrolls. */
+@container (max-height: 560px) {
+  .app.touch .sidebar {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .app.touch .sidebar-scroll {
+    flex: none;
+    overflow: visible;
+  }
 }

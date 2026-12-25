@@ -733,7 +733,7 @@ class Reshape {
           this.grantsMade.push({ actor, type: t, level: own });
           access.setGrant(actor, t, was, `user:${this.meta.device ?? "reshape"}`);
         }
-      // Nor more of one of its parts (§6.5).
+      // Nor more of one of its parts (§6.6).
       for (const t of alt ? [to, alt] : [to])
         this.partsMade.push(...access.carryParts(from, t, `user:${this.meta.device ?? "reshape"}`));
       const count = new Map<string, number>();

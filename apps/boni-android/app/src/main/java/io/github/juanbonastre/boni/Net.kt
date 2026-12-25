@@ -8,10 +8,10 @@ import java.net.URL
 
 /** Pure rules about addresses and paths (unit-tested): the same as the desktop shell's (paths.cjs, settings.cjs). */
 object Paths {
-    // v1 (charts, capture), the agent's conversation and inbox, the pages, the collections as databases and the
-    // mailbox: what the page uses (apps/boni-desktop/paths.cjs). Nothing else on the server.
+    // v1 (charts, capture), the agent's conversation and inbox, the pages, the collections as databases, the
+    // mailbox and what Boni records by itself: what the page uses (apps/boni-desktop/paths.cjs). Nothing else on the server.
     private val API_PATH =
-        Regex("^api/(v1|agent|pages|pages-trash|data|mail)(/[A-Za-z0-9_\\-./%]*)?(\\?[A-Za-z0-9_\\-.=&%+]*)?$")
+        Regex("^api/(v1|agent|pages|pages-trash|data|mail|observations)(/[A-Za-z0-9_\\-./%]*)?(\\?[A-Za-z0-9_\\-.=&%+]*)?$")
     private val STORE_NAME = Regex("^[A-Za-z0-9._-]+\\.json$")
     val METHODS = setOf("GET", "POST", "PUT", "DELETE")
 

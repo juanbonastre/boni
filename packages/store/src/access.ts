@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { ancestors, type Schema, type TypeId, type Value } from "@boni/entities";
 import { StoreError } from "./errors.ts";
 import { LEVELS, type Level, least, type PartLevel, reaches } from "./levels.ts";
+import { type ObservationStore, seriesOf } from "./observations.ts";
 import { type Limits, openParts, type Part, seenBy } from "./parts.ts";
 import type { AiLevel, OpMeta, UserStore } from "./store.ts";
 
@@ -9,7 +10,7 @@ import type { AiLevel, OpMeta, UserStore } from "./store.ts";
  * Who reaches what (docs/datos.md §4.5 and §6.4, phase D4): the actors, one row each, and the permissions, each
  * (actor, collection, level). The owner sets them from a personal device; no tool of a model can.
  *
- * A row may also be of one part of a collection (parts.ts, §6.5): a field, or the records a filter matches.
+ * A row may also be of one part of a collection (parts.ts, §6.6): a field, or the records a filter matches.
  *
  * What the models see (`ai_access`, `ai_rules`, `zones`) stays where it was, so a server from before goes on reading
  * and writing it; the view `permissions` gives it with the rest as one list, as the actor `models`. What is written in
@@ -32,7 +33,7 @@ export interface ActorRow {
   /** The person it acts for; null for the person. */
   owner: string | null;
 }
-/** What the owner set for one actor in one collection. */
+/** What the owner set for one actor in one collection, or in one series (`seriesScope`: `series:<id>`). */
 export interface Grant {
   actor: string;
   type: TypeId;
@@ -122,6 +123,10 @@ const WHOLE = Symbol("whole");
 /** The owner's own store, of one `access.as` gave; itself, when it is that one. For code that decides, never to show. */
 export const wholeOf = (store: UserStore): UserStore =>
   (store as UserStore & { [WHOLE]?: UserStore })[WHOLE] ?? store;
+const HIDES = Symbol("hides");
+/** Whether the owner keeps some collection, field or record from whom `access.as` gave this store to; as it is now. */
+export const hidesSome = (store: UserStore): boolean =>
+  (store as UserStore & { [HIDES]?: () => boolean })[HIDES]?.() ?? false;
 
 export interface Access {
   /** Every actor there has been, by id; one that a server from before wrote as is there too (DT-19). */
@@ -136,7 +141,7 @@ export interface Access {
   grants(): Grant[];
   /** Sets an actor's level in a collection; null, or `admin`, takes its row away: it reaches what it did before. */
   setGrant(actor: string, type: TypeId, level: Level | null, by: string): void;
-  /** The parts of collections the owner limited, one row for each actor and part (parts.ts, §6.5). */
+  /** The parts of collections the owner limited, one row for each actor and part (parts.ts, §6.6). */
   parts(): Part[];
   /**
    * Limits a part for an actor: a new one, or (`id`, or the same field) one there is. A part only lowers: the least of
@@ -211,6 +216,7 @@ export function openAccess(
     schema: () => Schema;
     readOnly: boolean;
     store: () => UserStore;
+    observations: ObservationStore;
   },
 ) {
   const known = new Set<string>();
@@ -363,8 +369,10 @@ export function openAccess(
         throw new StoreError("invalid", `bad level ${level}`);
       o.tx(() => {
         const t = o.schema().types[type];
-        if (!t) throw new StoreError("not-found", `no type ${type}`);
-        if (t.system) throw new StoreError("invalid", `"${type}" is one of Boni's own types`);
+        const series = seriesOf(type);
+        if (series === null ? !t : !o.observations.one(series))
+          throw new StoreError("not-found", `no type ${type}`);
+        if (t?.system) throw new StoreError("invalid", `"${type}" is one of Boni's own types`);
         add(actor);
         if (level === null || level === "admin")
           db.prepare("DELETE FROM grants WHERE actor = ? AND type = ?").run(actor, type);
@@ -431,9 +439,14 @@ export function openAccess(
       parts.of(actors).length > 0,
     granted: (actors, type) => least(...actors.map((a) => own(a)(type))),
     level(actors, type) {
-      const ceiling = actors.some((a) => kindOf(a) === "assistant")
-        ? fromAi(o.store().aiAccess()[type])
-        : "admin";
+      const series = seriesOf(type);
+      const ceiling = !actors.some((a) => kindOf(a) === "assistant")
+        ? "admin"
+        : fromAi(
+            series === null
+              ? o.store().aiAccess()[type]
+              : (o.observations.one(series)?.ai ?? "restricted"),
+          );
       return least(ceiling, api.granted(actors, type));
     },
     as(actors, over) {
@@ -465,7 +478,13 @@ export function openAccess(
         Object.create(store) as UserStore,
         parts.of(actors).length ? seenBy(store, () => parts.moment(actors)) : {},
         seen,
-        { [WHOLE]: o.store() },
+        {
+          [WHOLE]: o.store(),
+          [HIDES]: () =>
+            hidesSome(store) ||
+            parts.of(actors).some((p) => p.level === "none") ||
+            Object.keys(o.schema().types).some((t) => actors.some((a) => asAi(own(a)(t)))),
+        },
       );
     },
   };

@@ -3125,7 +3125,7 @@ test("D-100: a refused part leaves the list as it was, one whose column is gone 
     ]);
   // One that holds for every record says so, and why.
   await expect(rows.nth(2)).toContainText("Una columna suya ha cambiado: limita todos");
-  await expect(rows.nth(3)).toContainText("Pregunta por un campo que no ve: limita todos");
+  await expect(rows.nth(3)).toContainText("Pregunta por algo que no ve: limita todos");
   await page.screenshot({ path: `${SHOTS}/access-parts-all.png` });
   await rows
     .first()

@@ -2795,6 +2795,15 @@ export const ORIGIN_USER = {
   input: null,
   proposal: null,
 };
+/** An event made from a stay (docs/datos.md DT-28). */
+export const ORIGIN_STAY = {
+  ...ORIGIN_USER,
+  series: {
+    id: "location",
+    from: Date.UTC(2026, 9, 21, 15, 15),
+    to: Date.UTC(2026, 9, 21, 16, 30),
+  },
+};
 /** After «Guardar»: the user's version, Boni's still in the history. */
 export const FLOW_DETAIL_SAVED = {
   ...FLOW_DETAIL,

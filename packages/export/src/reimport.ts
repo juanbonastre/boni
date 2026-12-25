@@ -21,12 +21,14 @@ import {
   PART_LEVELS,
   type PartLevel,
   StoreError,
+  seriesOf,
   type UserStore,
   type Writes,
 } from "@boni/store";
 import { isPageTemplate, type PageTemplate, templatePage } from "@boni/views";
 import { type ExportRecord, FORMAT } from "./export.ts";
 import { notDevice } from "./markdown.ts";
+import { importObservations } from "./observations.ts";
 import { type ZipArchive, ZipError } from "./zip.ts";
 
 /**
@@ -65,6 +67,8 @@ export interface ReimportReport {
   failed: { id: string; error: string }[];
   /** The attachments: brought back (in a dry run, to bring), already here, and those that do not come back. */
   files: { added: number; present: number; missing: MissingFile[] };
+  /** What Boni records by itself: each series of the export, and how many rows came. */
+  series: { id: string; rows: number; state: "created" | "existing" }[];
 }
 
 /** An attachment of the export that does not come back, and the records whose values name it. */
@@ -143,8 +147,19 @@ export function importExport(
     existing: [],
     failed: [],
     files: { added: 0, present: 0, missing: [] },
+    series: [],
   };
   const missing = importFiles(schema, zip, store, !!o.apply, report);
+  // Before the records, so that what was chosen for the assistants finds them; each series on its own.
+  importObservations(
+    zip,
+    store,
+    {
+      apply: !!o.apply,
+      labelOf: (l) => (o.trustLabels ? l : join(l, label("imported", l.sensitivity, []))),
+    },
+    report,
+  );
   if (o.apply) store.batch(() => importRecords(schema, zip, store, o, report, missing));
   else importRecords(schema, zip, store, o, report, missing);
   report.files.missing = [...missing.values()];
@@ -414,7 +429,9 @@ function importRecords(
   if (apply) {
     const chosen = new Set(store.access.grants().map((g) => `${g.type} ${g.actor}`));
     for (const { actor, name, type, level } of schema.access ?? []) {
-      if (!have()[type] || chosen.has(`${type} ${actor}`)) continue;
+      const series = seriesOf(type);
+      const here = series === null ? have()[type] : store.observations.one(series);
+      if (!here || chosen.has(`${type} ${actor}`)) continue;
       if (!canLimit(actor) || !(LEVELS as readonly string[]).includes(level)) continue;
       store.access.setGrant(actor, type, level as Level, "import");
       if (name) store.access.nameActor(actor, name);

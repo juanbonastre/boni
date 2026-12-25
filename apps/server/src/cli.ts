@@ -31,6 +31,7 @@ import { diagnose } from "./diagnose.ts";
 import { embedCounts, embedDoubts } from "./embeds.ts";
 import { checkConciliacion } from "./money/check.ts";
 import { storeFiles } from "./money/storeFiles.ts";
+import { removeDerived } from "./observations/derived.ts";
 import { planFromNote, reshape, undoReshape } from "./reshape.ts";
 import { applyRoles, rolesLines, rolesToSet, undoRoles } from "./roles.ts";
 import { codeHash, runInSandbox, sandboxSocket } from "./sandbox.ts";
@@ -185,6 +186,8 @@ try {
     try {
       const key = wrappedKeyProvider(master, wrapped).dataKey(String(user.id));
       r = restoreBackup(sealed, key, out, files);
+      // What was worked out for the store that was there is not this one's (docs/datos.md DT-29).
+      removeDerived(out);
     } catch (e) {
       throw new Error(`${sealed}: ${opensNot(e)}`);
     }
@@ -270,6 +273,12 @@ try {
           `${r.created} entities to create, ${r.existing.length} already here, ${r.failed.length} failed`,
         );
         for (const f of r.failed.slice(0, 20)) console.log(`  ${f.id}: ${f.error}`);
+        for (const s of r.series)
+          console.log(
+            s.state === "existing"
+              ? `Series ${s.id}: already here, left as it is`
+              : `Series ${s.id}: ${s.rows} rows`,
+          );
         const { added, present, missing } = r.files;
         const verb = r.applied ? "brought back" : "to bring back";
         console.log(`${added} files ${verb}, ${present} already here, ${missing.length} missing`);

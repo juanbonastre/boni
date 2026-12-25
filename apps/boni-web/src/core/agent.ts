@@ -32,6 +32,7 @@ import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { formatLanguage } from "./format.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
+import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
 import {
   type FeedProblem,
@@ -807,7 +808,7 @@ export interface Reached {
   set: AccessLevel | null;
   level: AccessLevel;
   options: AccessLevel[];
-  /** The parts of the collection where it does less (docs/datos.md §6.5), and how many come from the ones above. */
+  /** The parts of the collection where it does less (docs/datos.md §6.6), and how many come from the ones above. */
   parts: AccessPart[];
   above: number;
   /** What it can be let do in a part; none from a server before 0.8.144, which has no parts. */
@@ -987,6 +988,8 @@ export interface Origin {
   /** It came through the Bandeja: what was proposed (its title, outside text), when, and accepted (by the user, or
    * by Boni alone). */
   proposal: { title: string; created: number; decided: number | null; alone: boolean } | null;
+  /** It was made from a stretch of what Boni records (docs/datos.md DT-28): the series and from when to when. */
+  series: { id: string; from: number; to: number } | null;
 }
 const ORIGIN_BY: readonly Origin["by"][] = [
   "flow",
@@ -1004,6 +1007,7 @@ export function parseOrigin(b: unknown): Origin | null {
   const r = isObj(b.run) ? b.run : null;
   const i = isObj(b.input) ? b.input : null;
   const p = isObj(b.proposal) ? b.proposal : null;
+  const o = isObj(b.series) ? b.series : null;
   const s = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
   return {
     by,
@@ -1035,6 +1039,10 @@ export function parseOrigin(b: unknown): Origin | null {
             decided: typeof p.decided === "number" ? p.decided : null,
             alone: p.alone === true,
           }
+        : null,
+    series:
+      o && typeof o.id === "string" && typeof o.from === "number" && typeof o.to === "number"
+        ? { id: o.id.slice(0, 80), from: o.from, to: o.to }
         : null,
   };
 }
@@ -5489,6 +5497,28 @@ export class AgentApi {
     const b = await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, part });
     return parseReached(isObj(b) ? b.actors : null);
   }
+
+  /** What Boni records by itself (docs/datos.md §6.5): his series, and each change, which answers the series after it. */
+  recorded = async () => parseRecorded(await this.call("GET", "", undefined, "api/observations"));
+  private oneSeries = async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {
+    const s = parseSeries(await this.call(method, path, body, "api/observations"));
+    if (!s) throw new ApiError(500, "bad-answer", "bad-answer");
+    return s;
+  };
+  recordHere = (series: string) => this.oneSeries("POST", "", { series });
+  setSeries = (
+    id: string,
+    patch: { on?: false; ai?: "visible" | "restricted"; keepMonths?: number | null },
+  ) => this.oneSeries("PUT", `/${encodeURIComponent(id)}`, patch);
+  async recordedIn(id: string, from: number, to: number): Promise<number> {
+    const path = `/${encodeURIComponent(id)}/count?from=${from}&to=${to}`;
+    const b = await this.call("GET", path, undefined, "api/observations", true);
+    return isObj(b) && typeof b.rows === "number" ? b.rows : 0;
+  }
+  cutSeries = (id: string, from: number, to: number) =>
+    this.oneSeries("POST", `/${encodeURIComponent(id)}/cuts`, { from, to });
+  restoreCut = (cut: number) => this.oneSeries("POST", `/cuts/${cut}/restore`);
+  purgeCut = (cut: number) => this.oneSeries("DELETE", `/cuts/${cut}`);
   async runDetail(id: string): Promise<RunDetail | null> {
     const b = await this.call("GET", `runs/${encodeURIComponent(id)}`);
     if (!isObj(b) || !Array.isArray(b.steps)) return null;

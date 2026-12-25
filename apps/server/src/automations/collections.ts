@@ -95,7 +95,7 @@ export interface CollectionsFor {
   strict?: true;
   /**
    * The store whose collections `shape` says, when it is not the one it reads: with the fields the owner keeps from the
-   * automation (docs/datos.md §6.5), so a step that names one is refused as he let it, and not as a field that is gone.
+   * automation (docs/datos.md §6.6), so a step that names one is refused as he let it, and not as a field that is gone.
    */
   known?: UserStore;
   /**
@@ -252,7 +252,7 @@ export function storeCollections(
   };
   const live = (t: TypeDef): FieldDef[] => t.fields.filter((f) => !f.archived);
   /**
-   * The fields the owner keeps from who it is for (§6.5), which the store it reads is without: a step that names one is
+   * The fields the owner keeps from who it is for (§6.6), which the store it reads is without: a step that names one is
    * told no. Left out in silence, a condition on it would let every row through.
    */
   const kept = wholeOf(store);

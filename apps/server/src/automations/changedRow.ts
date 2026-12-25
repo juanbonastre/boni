@@ -46,7 +46,7 @@ export const typeOfKey = (store: UserStore, key: string): TypeDef | undefined =>
 export const liveFields = (t: TypeDef): FieldDef[] => t.fields.filter((f) => !f.archived);
 
 /**
- * Whether a record is one a trigger hears. One whose filter goes by a field its automation may not know of (§6.5) hears
+ * Whether a record is one a trigger hears. One whose filter goes by a field its automation may not know of (§6.6) hears
  * none: that field left out, it would hear them all.
  */
 export function passesOf(store: UserStore, w: Watch, zone: string): (e: StoredEntity) => boolean {

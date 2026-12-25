@@ -30,6 +30,7 @@ import {
   partsIn,
   reaches,
   StoreError,
+  seriesScope,
   type UserStore,
 } from "@boni/store";
 import { filterErrors } from "@boni/views";
@@ -54,7 +55,7 @@ export interface Reached {
   level: Level;
   /** The levels below `most` he can choose. */
   options: Level[];
-  /** The parts of this collection he limited for it (§6.5), and how many more it has from the collections above. */
+  /** The parts of this collection he limited for it (§6.6), and how many more it has from the collections above. */
   parts: (Pick<Part, "id" | "field" | "filter" | "level"> & {
     /** Its filter holds for every record, and why (`partHolds`). */
     all?: "unread" | "unseen";
@@ -277,7 +278,12 @@ function sourcesOf(store: UserStore, around: Around): Source[] {
 const listed = (t: TypeDef) => !t.system && !t.archived;
 
 /** The list of each of his collections, by its id. */
-export function accessList(store: UserStore, around: Around): { id: string; actors: Reached[] }[] {
+export function accessList(
+  store: UserStore,
+  around: Around,
+  /** Whether it is his own device that asks: one he lent is not told what Boni records of him. */
+  personal = true,
+): { id: string; actors: Reached[] }[] {
   const sources = sourcesOf(store, around);
   // A collection the models do not see is given to no extension either (E5), whatever was chosen for it.
   const models = store.aiAccess();
@@ -285,7 +291,32 @@ export function accessList(store: UserStore, around: Around): { id: string; acto
   const rows = new Map(store.access.grants().map((g) => [`${g.type} ${g.actor}`, g.level]));
   const parts = store.access.parts();
   const schema = store.schema();
-  return Object.values(schema.types)
+  // What Boni records by itself (docs/datos.md DT-20, D5): only an assistant can ask for it, and it is only read.
+  const series = (personal ? store.observations.series() : []).map((s) => {
+    const id = seriesScope(s.id);
+    return {
+      id,
+      actors: sources
+        .filter((x) => x.kind === "assistant")
+        .map((x) => ({
+          actor: x.actor,
+          kind: x.kind,
+          name: x.name,
+          most: "read" as const,
+          set: rows.get(`${id} ${x.actor}`) ?? null,
+          level: reaches(store.access.level([x.actor], id), "read")
+            ? ("read" as const)
+            : ("none" as const),
+          options: ["none" as const],
+          // Seen whole or not at all.
+          parts: [],
+          above: 0,
+          partOptions: [],
+          needs: [],
+        })),
+    };
+  });
+  const types = Object.values(schema.types)
     .filter(listed)
     .map((t) => ({
       id: t.id,
@@ -311,7 +342,7 @@ export function accessList(store: UserStore, around: Around): { id: string; acto
             options: optionsOf(s.kind, top),
             parts: here.map((p) => {
               const { id, field, filter, level } = p;
-              const holds = field === null && partHolds(p, t, hiddenBy(partsIn(its, schema, t.id)));
+              const holds = field === null && partHolds(p, t, hiddenBy(its, schema, t.id));
               return {
                 id,
                 field,
@@ -327,6 +358,7 @@ export function accessList(store: UserStore, around: Around): { id: string; acto
         ];
       }),
     }));
+  return [...types, ...series];
 }
 
 /**

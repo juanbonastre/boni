@@ -110,9 +110,9 @@ import { optionColor } from "../core/optionColor.ts";
 import { isOwnType } from "../core/ownNames.ts";
 import { firstRows, phoneSections } from "../core/phoneList.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { keepOrder, sortRows } from "../core/rowOrder.ts";
+import { sortRows } from "../core/rowOrder.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
-import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
+import { type CalcResult, calcValue, currencyIn, groupable, groupRows } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
 import { phoneLayout } from "../host.ts";
@@ -179,6 +179,7 @@ import { RowStartList, useRowStarts } from "./RowStart.tsx";
 import { useReorder } from "./reorder.ts";
 import { SortEditor, sortWords } from "./SortEditor.tsx";
 import { MoreRight, SideScroll, StickyHead } from "./StickyHead.tsx";
+import { useSteadyRows } from "./steadyRows.ts";
 import { TableFiles, useFileDrop } from "./TableFiles.tsx";
 import { type TableLine, TableLines } from "./TableLines.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -208,29 +209,6 @@ const LAYOUTS: Layouts = [
 const NO_CONTROLS: readonly ControlBlock[] = [];
 const isList = (layout: DatabaseView["layout"]) => layout === "table" || layout === "list";
 export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
-
-/** What opens over a table while it is used, drawn elsewhere on the page: pressing in it is not leaving the table. */
-const OVER = ".pop-box, .modal, .toast, .db-selinfo";
-/** Its head and the bar of what it asks: going there is leaving its rows, and puts them in order. */
-const HEAD = ".db-head, .db-bar";
-/** Whether the person is in its rows: the last thing pressed, or that took the focus, is of them. */
-function useInUse(ref: React.RefObject<HTMLElement | null>): boolean {
-  const [inUse, setInUse] = useState(false);
-  useEffect(() => {
-    const at = (e: Event) => {
-      const el = e.target;
-      if (!(el instanceof Element) || el.closest(OVER)) return;
-      setInUse(!!ref.current?.contains(el) && !el.closest(HEAD));
-    };
-    document.addEventListener("pointerdown", at, true);
-    document.addEventListener("focusin", at, true);
-    return () => {
-      document.removeEventListener("pointerdown", at, true);
-      document.removeEventListener("focusin", at, true);
-    };
-  }, []);
-  return inUse;
-}
 
 export function DatabaseBlock({
   source,
@@ -359,17 +337,7 @@ export function DatabaseBlock({
   // value («mayor que 10») would hide it, and an order could leave it below the rows loaded.
   const asks = JSON.stringify([source, view.filter, view.sort, view.layout, q, ask]);
   const [added, setAdded] = useState<{ asks: string; ids: string[] }>({ asks, ids: [] });
-  // While it is being used, its rows stay where they were seen: one edited in the column it goes by would leave from
-  // under the next click (task 277). It is put in order again when the person goes elsewhere, or asks it another thing.
-  const inUse = useInUse(section);
-  const seen = useRef<{ asks: string; ids: string[] }>({ asks, ids: [] });
-  const steady = useMemo(
-    () => (inUse && seen.current.asks === asks ? keepOrder(kept, seen.current.ids) : kept),
-    [kept, inUse, asks],
-  );
-  useLayoutEffect(() => {
-    seen.current = { asks, ids: steady.map((r) => r.id) };
-  }, [steady, asks]);
+  const steady = useSteadyRows(section, kept, asks);
   const sorted = useMemo(() => {
     const news = (added.asks === asks ? added.ids : []).flatMap(
       (id) => found.find((r) => r.id === id) ?? [],
@@ -1515,6 +1483,7 @@ function ViewOptions({
       className="icon-btn"
       title={t("db.settings")}
       width={panel === "filter" ? 420 : 260}
+      sheet="fit"
       label={<SlidersHorizontal size={15} strokeWidth={1.8} />}
       onOpenChange={(open) => {
         if (!open) setPanel("main");
@@ -1989,7 +1958,7 @@ function TableView({
     for (const k of calcs) {
       const f = ordered.find((x) => x.id === k);
       const c = view.calc?.[k];
-      if (f && c) out[k] = calcText(calcValue(c, f, kept), f, locale, t);
+      if (f && c) out[k] = calcText(calcValue(c, f, kept, currencyIn(type, f)), f, locale, t);
     }
     return out;
   }, [kept, calcs.join(","), JSON.stringify(view.calc), locale]);

@@ -419,7 +419,7 @@ class Stopped extends Error {
 
 /**
  * One that comes again in a package of the same name is let do no more than the owner let the one of before, deleted or
- * not (docs/datos.md §6.5): to take a package away and install it again opens nothing.
+ * not (docs/datos.md §6.6): to take a package away and install it again opens nothing.
  */
 function heldAsBefore(store: UserStore, name: string, doc: Automation, by: string): void {
   const j = store.journal;

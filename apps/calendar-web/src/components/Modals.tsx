@@ -47,12 +47,13 @@ import { Segmented, Setting, SettingSelect } from "./Setting.tsx";
 import { useDialog } from "./useDialog.ts";
 import { openByKeys } from "./useEventKeys.ts";
 
-function Modal({
+export function Modal({
   title,
   onClose,
   children,
   tabs,
   wide = false,
+  small = false,
 }: {
   title: string;
   onClose: () => void;
@@ -60,6 +61,8 @@ function Modal({
   /** Between the head and what scrolls. */
   tabs?: ReactNode;
   wide?: boolean;
+  /** As the boxes that ask one thing. */
+  small?: boolean;
 }) {
   const box = useDialog(onClose);
   // The press closes it before the field being typed in is left: left first, so that its text is saved.
@@ -72,7 +75,7 @@ function Modal({
     <div className="scrim" onMouseDown={onDown}>
       <div
         ref={box}
-        className={`modal ${wide ? "wide" : ""}`}
+        className={`modal ${wide ? "wide" : ""} ${small ? "scope" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

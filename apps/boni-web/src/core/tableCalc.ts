@@ -1,6 +1,6 @@
 // A table's calculation under a column and its rows grouped by a column (task 76; Notion's «Calcular» and «Agrupar»): what each kind of column can calculate, the result over the rows the view shows, and the groups in their order.
-import { type Calc, type DayGroup, isDay, periodOf, wallClock } from "@boni/views";
-import type { DataField, DataRow, DataValue } from "./agent.ts";
+import { type Calc, currencyOf, type DayGroup, isDay, periodOf, wallClock } from "@boni/views";
+import type { DataField, DataRow, DataType, DataValue } from "./agent.ts";
 import { deviceZone } from "./clock.ts";
 
 const NUMBERS = new Set(["number", "money", "duration"]);
@@ -47,8 +47,22 @@ const least = (xs: number[]) => xs.reduce((a, b) => (b < a ? b : a), Number.POSI
 const timeOf = (field: DataField, v: string) =>
   Date.parse(field.type === "date" ? `${v.slice(0, 10)}T12:00:00Z` : v);
 
-/** A column's calculation over the rows (in one pass for counts; numbers and dates sorted once). Null: nothing. */
-export function calcValue(calc: Calc, field: DataField, rows: readonly DataRow[]): CalcResult {
+/** The currency of each row's amount, when the column is the plain number that is the collection's amount. */
+export const currencyIn = (type: DataType, field: DataField) =>
+  field.type === "number" && field.id === type.roles?.amount
+    ? (r: DataRow) => currencyOf(type.fields, r.values, r.values[field.id])
+    : undefined;
+
+/**
+ * A column's calculation over the rows (in one pass for counts; numbers and dates sorted once). Null: nothing.
+ * `currency`: a row's, when another column says it (`currencyIn`).
+ */
+export function calcValue(
+  calc: Calc,
+  field: DataField,
+  rows: readonly DataRow[],
+  currency?: (r: DataRow) => string,
+): CalcResult {
   const total = rows.length;
   const values = rows.map((r) => r.values[field.id]);
   const pct = (n: number) => ({ kind: "percent" as const, n: total ? (n / total) * 100 : 0 });
@@ -107,19 +121,24 @@ export function calcValue(calc: Calc, field: DataField, rows: readonly DataRow[]
     return { kind: "days", n: Math.round((most(times) - least(times)) / DAY) };
   }
   const nums: number[] = [];
-  let currency: string | undefined;
-  for (const v of values) {
+  let own: string | undefined;
+  let said: string | undefined;
+  for (const [i, v] of values.entries()) {
     const n = amountOf(v);
     if (n === null) continue;
     nums.push(n);
+    // Euros and yen together add up to nothing (task 257), also when the currency is another column's (task 285).
     if (v && typeof v === "object" && !Array.isArray(v)) {
-      currency ??= v.currency;
-      // Euros and yen together add up to nothing (task 257).
-      if (v.currency !== currency) return null;
+      own ??= v.currency;
+      if (v.currency !== own) return null;
+    } else if (currency) {
+      const is = currency(rows[i] as DataRow);
+      said ??= is;
+      if (is !== said) return null;
     }
   }
   if (!nums.length) return null;
-  const num = (n: number) => ({ kind: "number" as const, n, ...(currency ? { currency } : {}) });
+  const num = (n: number) => ({ kind: "number" as const, n, ...(own ? { currency: own } : {}) });
   const sum = nums.reduce((a, b) => a + b, 0);
   switch (calc) {
     case "sum":

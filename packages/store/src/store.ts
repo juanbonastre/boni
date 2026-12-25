@@ -65,6 +65,8 @@ import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealedHash, sealFile } from "./keys.ts";
 import { type Merger, openMerger } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
+import { type ObservationStore, openObservations } from "./observations.ts";
+import { withoutChange } from "./options.ts";
 import { searchTerms, searchText } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
@@ -218,6 +220,10 @@ const without = (v: Value, options: readonly string[]): Value => {
   const left = (v as string[]).filter((x) => !options.includes(x));
   return left.length ? left : null;
 };
+
+/** The options of a list's value that are not among `ids`. */
+const unknownIn = (v: Value, ids: readonly string[]): string[] =>
+  [v].flat().filter((x): x is string => typeof x === "string" && !ids.includes(x));
 
 /** Whether a schema operation is about that field (a role it plays counts; the collection's name does not). */
 const touches = (op: SchemaOp, field: string): boolean =>
@@ -389,6 +395,8 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
   aiFloor(): Record<TypeId, AiLevel>;
   /** Who reaches what: the actors and their permissions (access.ts, DT-19 to DT-22). */
   readonly access: Access;
+  /** What Boni records by itself, in series (observations.ts, docs/datos.md §4.6). */
+  readonly observations: ObservationStore;
   /**
    * When the owner last closed something of each type to the models: its level, its mother's, or a rule on either
    * (epoch ms). Only the types with something closed now: what was read before that instant was read open.
@@ -619,7 +627,15 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 
   const history = openHistory(db, { now, tx, mode: opts.history, readOnly });
   catchUp = history.catchUp;
-  const access = openAccess(db, { now, tx, schema: fresh, readOnly, store: () => store });
+  const observations = openObservations(db, { now, tx, files });
+  const access = openAccess(db, {
+    now,
+    tx,
+    schema: fresh,
+    readOnly,
+    store: () => store,
+    observations,
+  });
 
   /** `left`: for a collection's change, the values it left in its records (`before` says those they had). */
   function logOp(
@@ -1184,13 +1200,20 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
    * with itself, and an undo never silently throws away a change made after it. A field's change of kind, or of its
    * options, is only in the way of later ones of that field (`kindOf`), not of another's (tasks 209 and 219).
    */
-  function laterInEffect(op: OpRow, kindOf: string | null): boolean {
+  function laterInEffect(
+    op: OpRow,
+    kindOf: string | null,
+    but: (later: SchemaOp) => boolean = () => false,
+  ): boolean {
     const later = db
       .prepare("SELECT seq FROM ops WHERE target = ? AND seq > ? AND undoes IS NULL")
       .all(op.target, op.seq) as { seq: number }[];
-    return later.some(
-      (l) => active(l.seq) && (kindOf === null || touches(schemaOp(l.seq), kindOf)),
-    );
+    return later.some((l) => {
+      if (!active(l.seq)) return false;
+      if (kindOf === null) return true;
+      const by = schemaOp(l.seq);
+      return touches(by, kindOf) && !but(by);
+    });
   }
 
   const schemaOp = (seq: number): SchemaOp =>
@@ -1210,19 +1233,27 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   /**
    * A change of a list's options taken back (task 219): the value each record it touched goes back to, or the record in
    * its way, which chose since an option that goes with it. One written since is not in the way (task 277): it stays as
-   * it is, and in a list of several the options that come back join it.
+   * it is, and in a list of several the options that come back join it. What the list was changed in since stays too (task
+   * 285), unless both changed the same.
    */
-  function optionsBack(op: OpRow, before: SchemaBefore): { way: string } | SchemaBefore["values"] {
-    const back = before.op as Extract<SchemaOp, { op: "set_options" }>;
-    const field = schema.types[back.type]?.fields.find((f) => f.id === back.field);
-    if (!field) return before.values;
+  function optionsBack(
+    op: OpRow,
+    before: SchemaBefore,
+  ): { way: string } | { op: SchemaOp; values: SchemaBefore["values"] } {
+    const then = before.op as Extract<SchemaOp, { op: "set_options" }>;
+    const field = schema.types[then.type]?.fields.find((f) => f.id === then.field);
+    if (!field) return before;
+    const made = schemaOp(op.seq) as typeof then;
+    const options = withoutChange(then.options, made.options, field.options ?? []);
+    if (!options) return { way: op.target };
+    const back = { ...then, options };
     const ids = (o: readonly { id: string }[] | undefined) => (o ?? []).map((x) => x.id);
-    const [had, has] = [ids(back.options), ids(field.options)];
-    const [coming, going] = [
-      had.filter((id) => !has.includes(id)),
-      has.filter((id) => !had.includes(id)),
-    ];
-    if (!going.length && !Object.keys(before.values).length) return before.values;
+    const [had, has, left] = [ids(back.options), ids(field.options), ids(made.options)];
+    // Those it took from the rows, also one made again since: the rows are still without it.
+    const coming = ids(then.options).filter((id) => !left.includes(id) && had.includes(id));
+    const going = has.filter((id) => !had.includes(id));
+    if (!going.length && !Object.keys(before.values).length)
+      return { op: back, values: before.values };
     // An undo itself: the values it put back are what the change it undid had kept.
     const undid =
       op.undoes === null
@@ -1242,14 +1273,15 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         if (was === undefined) continue;
         const mine = put !== undefined && JSON.stringify(v) === JSON.stringify(put);
         if (mine || JSON.stringify(v) === JSON.stringify(without(was, coming)))
-          out[e.id] = { [field.id]: was };
+          // Not one that a later change took out of the list.
+          out[e.id] = { [field.id]: without(was, unknownIn(was, had)) };
         else if (Array.isArray(was)) {
           const now = Array.isArray(v) ? (v as string[]) : [];
           const more = (was as string[]).filter((x) => coming.includes(x) && !now.includes(x));
           if (more.length) out[e.id] = { [field.id]: [...now, ...more] };
         }
       }
-    return out;
+    return { op: back, values: out };
   }
 
   /**
@@ -1363,18 +1395,23 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const back = op.kind === "schema" ? (before as unknown as SchemaBefore).op : null;
     const kindOf =
       back?.op === "change_field_type" || back?.op === "set_options" ? back.field : null;
-    const later = laterInEffect(op, kindOf);
+    const later = laterInEffect(
+      op,
+      kindOf,
+      (by) => back?.op === "set_options" && by.op === "set_options",
+    );
     const options =
       !later && back?.op === "set_options"
         ? optionsBack(op, before as unknown as SchemaBefore)
         : null;
     const changed = later
       ? op.target
-      : options && typeof options.way === "string"
+      : options && "way" in options
         ? options.way
         : kindOf !== null && writtenSince(op, before as unknown as SchemaBefore);
     if (changed)
       throw new StoreError("conflict", `"${changed}" changed since operation ${seq}`, changed);
+    const put = options && "op" in options ? options : null;
     switch (op.kind) {
       case "create":
         return doDelete(op.target, meta, true, seq);
@@ -1390,10 +1427,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
       case "schema":
         return doSchema(
-          (before as unknown as SchemaBefore).op,
+          (put ?? (before as unknown as SchemaBefore)).op,
           meta,
           seq,
-          (options as SchemaBefore["values"] | null) ?? (before as unknown as SchemaBefore).values,
+          (put ?? (before as unknown as SchemaBefore)).values,
         );
       case "purge":
         throw new StoreError("undo", `"${op.target}" was deleted for good`, op.target);
@@ -2191,7 +2228,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         }),
     ...changesOf(db, history, version),
     journal: openJournal(db),
-    audit: openAudit(db, tx, history, readOnly),
+    observations,
+    audit: openAudit(db, tx, history, readOnly, observations.storage),
     onClose: (fn) => {
       if (closing) return () => false;
       closers.add(fn);

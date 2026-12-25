@@ -59,7 +59,7 @@ export const firstOf = (run: string): string => run.split(".")[0] as string;
 
 /** An automation among the actors (DT-19). */
 export const actorOfAutomation = (id: string): string => `automation:${id}`;
-/** Whether these may read the record `id`, by what the owner lets them in its collection (DT-21) and in the part of it that it is of (§6.5); one not there, yes. */
+/** Whether these may read the record `id`, by what the owner lets them in its collection (DT-21) and in the part of it that it is of (§6.6); one not there, yes. */
 export function mayRead(store: UserStore, actors: readonly string[], id: string): boolean {
   const type = store.typesOf([id]).get(id);
   if (!type) return true;

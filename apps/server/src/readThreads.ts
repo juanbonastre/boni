@@ -177,8 +177,9 @@ export class ReadThreads {
     res: ServerResponse,
     head: () => void,
   ): Promise<void> {
-    // The files its records name stay until it has read them.
-    const release = this.stores.store(account).files.hold();
+    // The files its records name stay until it has read them, and no month of what Boni records closes meanwhile.
+    const store = this.stores.store(account);
+    const holds = [store.files.hold(), store.observations.hold()];
     const worker = this.longRead(account, { read: "export", ...o });
     const gone = () => void worker.terminate();
     res.once("close", gone);
@@ -219,7 +220,7 @@ export class ReadThreads {
     } finally {
       clearTimeout(stalled);
       res.off("close", gone);
-      release();
+      for (const release of holds) release();
       void worker.terminate();
     }
   }

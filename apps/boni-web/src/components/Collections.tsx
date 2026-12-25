@@ -148,6 +148,15 @@ export function CollectionsUsage() {
                   label: t("cols.kpi.modelTexts"),
                   values: [st.modelCalls.bytes],
                 },
+                ...(st.observations
+                  ? [
+                      {
+                        key: "observations",
+                        label: t("obs.title"),
+                        values: [st.observations],
+                      },
+                    ]
+                  : []),
                 { key: "audit", label: t("cols.audit"), values: [st.audit.bytes] },
                 { key: "other", label: t("cols.other"), values: [st.other] },
               ]}

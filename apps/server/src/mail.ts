@@ -2277,7 +2277,7 @@ export class Mails {
     folder: string,
   ): Promise<void> {
     const ids = new Set<string>();
-    // One the owner does not let the mail write any more (§6.5) is not asked about.
+    // One the owner does not let the mail write any more (§6.6) is not asked about.
     const mayWrite = (id: string) =>
       reaches(store.access.reach([CONNECTION], def.id, { id, writes: { f_leido: true } }), "write");
     for (const p of store.journal.proposals("pending")) {
@@ -2317,7 +2317,7 @@ export class Mails {
 
   /**
    * One message as an entity: every value the sender's (external), the body as its text, its original a file. Null for
-   * one of a part of the collection where the owner lets the mail save nothing (docs/datos.md §6.5): it stays in the
+   * one of a part of the collection where the owner lets the mail save nothing (docs/datos.md §6.6): it stays in the
    * mailbox, looked at.
    */
   private keep(

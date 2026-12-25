@@ -1,5 +1,5 @@
 /**
- * What one of those who reach a collection may do in parts of it (Ajustes → Privacidad, docs/datos.md §6.5): a field, or
+ * What one of those who reach a collection may do in parts of it (Ajustes → Privacidad, docs/datos.md §6.6): a field, or
  * the records a filter matches, each with less than the collection. What is at «Nada» is for it as if it did not exist.
  * Names come from the store: plain text.
  */

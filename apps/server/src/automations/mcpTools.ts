@@ -43,7 +43,7 @@ export function hidden(
   return { ids: new Set(shut.map((t) => t.id)), keys: new Set(shut.map((t) => t.key)) };
 }
 
-/** Whether a document names, as a whole word, a field that a collection it uses keeps from who asks (§6.5). */
+/** Whether a document names, as a whole word, a field that a collection it uses keeps from who asks (§6.6). */
 export function namesHidden(c: McpAutomationsCtx, doc: unknown, types: Iterable<string>): boolean {
   const schema = c.store.schema().types;
   let text: string | null = null;

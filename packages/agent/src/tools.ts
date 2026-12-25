@@ -25,6 +25,7 @@ import {
 import { type DatabaseFilter, filterErrors, matchesFilters, wallClock } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
 import { type MemoryPart, memoryPart } from "./memories.ts";
+import { type OwnRecords, ownRecords } from "./ownRecords.ts";
 import { withScreenActions } from "./screen.ts";
 import {
   asKey,
@@ -1361,10 +1362,12 @@ interface Access {
   floor: Record<string, AiLevel>;
   types: Record<string, TypeDef>;
   /**
-   * The owner's own store, when this one is without some of its fields (`access.as`, §6.5): his rules for the models go
+   * The owner's own store, when this one is without some of its fields (`access.as`, §6.6): his rules for the models go
    * by a record as it is, also by a field the reader does not know of.
    */
   whole: { store: UserStore; types: Record<string, TypeDef> } | null;
+  /** Boni's own records, as they are told to whom the owner keeps something from. */
+  own: OwnRecords;
   today: string;
   zone: string;
 }
@@ -1377,6 +1380,7 @@ const accessNow = (store: UserStore, now: () => number = Date.now, zone = store.
     wholeOf(store) === store
       ? null
       : { store: wholeOf(store), types: wholeOf(store).schema().types },
+  own: ownRecords(store),
   today: wallClock(new Date(now()).toISOString(), zone).day,
   zone,
 });
@@ -1504,7 +1508,7 @@ export function readStore(
     if (!s) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
-    if (level === "visible") return s;
+    if (level === "visible") return v.own.told(s);
     const labels: Record<string, Label> = {};
     for (const k of [...Object.keys(s.entity.values), ...Object.keys(s.labels), BODY])
       labels[k] = kept(s.labels[k]);
@@ -1540,7 +1544,7 @@ export function readStore(
     search: (text, o) => {
       const v = snapshot();
       if (o?.type && !typeShown(o.type, v)) return [];
-      return searchOnly(store, text, o, (s) => found(s, v) !== null);
+      return searchOnly(store, text, o, (s) => found(s, v) !== null && v.own.says(s, text));
     },
   };
 }
@@ -1604,8 +1608,9 @@ export function readWhole(
       return list.map((s) => s.entity);
     },
     search: (text, o) => {
-      const seen = moment();
-      return searchOnly(store, text, o, (s) => seen(s) !== null);
+      const v = accessNow(store, now, zone);
+      const seen = whole(v);
+      return searchOnly(store, text, o, (s) => seen(s) !== null && v.own.says(s, text));
     },
     findByValue: (field, value) => known(store.findByValue(field, value)),
     findByTitle: (title) => known(store.findByTitle(title)),

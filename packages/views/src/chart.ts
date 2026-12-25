@@ -758,8 +758,10 @@ export function computeChart<R>(
     if (spec.sort === "label")
       xKeys.sort((a, b) => byText(fold(labels.get(a)), fold(labels.get(b))));
     else {
-      // A ring of negative values goes by their size: «Resto» gathers its smallest slices, as in any other (task 277).
-      const under = spec.kind === "donut" && xKeys.every((k) => mv(byX.get(k) as R[]) < 0);
+      // A ring or horizontal bars with negative values only go by their size: the largest first, and «Resto» gathers the
+      // smallest (tasks 277 and 285). Bars asked for from the lowest value already have the largest first.
+      const bySize = spec.kind === "donut" || (spec.kind === "hbar" && spec.sort !== "value_asc");
+      const under = bySize && xKeys.every((k) => mv(byX.get(k) as R[]) < 0);
       const asc = (spec.sort === "value_asc") !== under;
       xKeys.sort((a, b) =>
         asc

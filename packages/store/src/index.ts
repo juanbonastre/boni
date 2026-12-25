@@ -6,6 +6,7 @@ export {
   CONNECTION,
   canLimit,
   type Grant,
+  hidesSome,
   kindOf,
   MODELS,
   type Permission,
@@ -63,6 +64,7 @@ export type {
 } from "./conversions.ts";
 export {
   compactStore,
+  diskChunks,
   FILES_PHASES,
   type FileStore,
   type FilesMode,
@@ -125,9 +127,34 @@ export {
   type Writer,
 } from "./merge.ts";
 export { MIGRATIONS, migrate } from "./migrations.ts";
+export {
+  type Appended,
+  type ClosedMonth,
+  type Cut,
+  MAX_OBS_ROWS,
+  monthOf,
+  monthPlus,
+  monthSpan,
+  type ObsColumn,
+  type ObsColumnType,
+  type ObservationStore,
+  type ObsInput,
+  type ObsMark,
+  type ObsPlace,
+  type ObsRole,
+  type ObsRow,
+  type ObsStorage,
+  type ObsValue,
+  type Series,
+  type SeriesDef,
+  type SeriesUsage,
+  seriesOf,
+  seriesScope,
+} from "./observations.ts";
 export type { PageShownRow } from "./pageShown.ts";
 export { hiddenBy, type Limits, type Part, partHolds, partsIn } from "./parts.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
+export { saysIt, searchText } from "./searchText.ts";
 export {
   type Actor,
   AI_LEVELS,

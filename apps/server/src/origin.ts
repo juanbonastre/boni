@@ -43,7 +43,14 @@ export interface Origin {
   /** It came through the Bandeja: what was proposed (its title as proposed), when it was proposed and accepted, and
    * whether Boni accepted it alone. */
   proposal: { title: string; created: number; decided: number | null; alone: boolean } | null;
+  /** It was made from a stretch of what Boni records (docs/datos.md DT-28): the series and from when to when. */
+  series: { id: string; from: number; to: number } | null;
 }
+
+/** A stretch of a series as a label's source names it, and back. */
+export const seriesSource = (id: string, from: number, to: number) =>
+  ({ kind: "series", id: `${id}/${from}-${to}` }) as const;
+const SERIES_SOURCE = /^([a-z0-9-]+)\/(\d+)-(\d+)$/;
 
 const text = (v: unknown, max = 120): string =>
   typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -125,6 +132,7 @@ export function recordOrigin(
   o: { mailAccount: string | null },
 ): Origin | null {
   if (!store.get(id)) return null;
+  const now = store.get(id);
   const ops = store.log({ target: id });
   const made = ops.find((x) => x.kind === "create") ?? ops[0];
   if (!made) return null;
@@ -150,6 +158,10 @@ export function recordOrigin(
   };
   const who = by();
   const flow = ran?.flow ?? null;
+  const stretch = Object.values(now?.labels ?? {})
+    .flatMap((l) => l.sources)
+    .flatMap((x) => (x.kind === "series" ? [SERIES_SOURCE.exec(x.id)] : []))
+    .find((m) => m !== null);
   const input = (() => {
     const at = ran?.input ?? null;
     const s = at ? store.get(at) : null;
@@ -183,6 +195,9 @@ export function recordOrigin(
           decided: proposal.decided,
           alone,
         }
+      : null,
+    series: stretch
+      ? { id: stretch[1] as string, from: Number(stretch[2]), to: Number(stretch[3]) }
       : null,
   };
 }

@@ -60,7 +60,7 @@ export function heldWords(
   }
   const f = c.collection ? types[c.collection]?.fields.find((x) => x.id === c.field) : undefined;
   // A record that went is nobody's name.
-  // For one the owner limited (§6.5) it keeps its id, whether it went or is one of those kept from it: neither tells
+  // For one the owner limited (§6.6) it keeps its id, whether it went or is one of those kept from it: neither tells
   // which, and nothing would be every row to a condition.
   if (f?.type === "relation") return { value: wholeOf(store) === store ? "" : v };
   const name = f?.options?.find((o) => o.id === v)?.name;

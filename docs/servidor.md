@@ -324,6 +324,9 @@ le da su ruta detrás.
 **Volver una cuenta a un día anterior**, en el servidor de siempre: el paso 4 con el servidor parado, después de apartar (sin
 borrar) `users/<id>.db`, `users/<id>.db-wal`, `users/<id>.db-shm` y la carpeta `users/<id>`. Se pierde lo escrito desde ese día.
 
+`users/<id>/derived.db` (las estancias y trayectos, `docs/datos.md` DT-29) no está en las copias: `restore` quita la que haya y el
+servidor la rehace. Los meses cerrados de lo que Boni recoge solo son archivos de la cuenta y vuelven con ellos.
+
 Una copia se abre con la versión que la hizo o con una más nueva, que pone el almacén al día al arrancar; con una anterior, no.
 
 **Cuando falla**

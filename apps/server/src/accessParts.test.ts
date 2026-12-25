@@ -1,5 +1,5 @@
 /**
- * What an owner hides of a collection, a field or the records a filter matches, over the server (docs/datos.md §6.5,
+ * What an owner hides of a collection, a field or the records a filter matches, over the server (docs/datos.md §6.6,
  * D-100): two copies of an account that differ only in what is hidden from a connected assistant answer it the same,
  * whatever it calls. Then the list of Ajustes → Privacidad and the actors that are not assistants. Invented data only.
  */
@@ -152,7 +152,7 @@ const plainly = () => {
       .replace(/\b[a-z]{1,4}[_-][0-9a-zA-Z-]{12,}\b/g, (id) => named(id))
       .replace(/20\d\d-\d\d-\d\dT[\d:.]+Z/g, "TIME")
       .replace(/\b1[78]\d{11}\b/g, "MS")
-      // How much is written in the whole account is known, whoever wrote it and wherever (§6.5).
+      // How much is written in the whole account is known, whoever wrote it and wherever (§6.6).
       .replace(/"(change|changes|converted|total|storage|turns)": ?[\d.]+/g, "$1")
       .replace(/"(took|worst|bytes|rest|ms|slow|db|disk)": ?[\d.]+/g, "$1");
 };
@@ -282,6 +282,16 @@ beforeAll(async () => {
     enabled: false,
     created: 1,
   } as never);
+  // Boni's own records tell of what is hidden: what it answered him, a page's block, an extension's manifest.
+  const system = { actor: "system" as const };
+  const boni = (values: Record<string, string>) =>
+    Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, label: HIS }]));
+  const talk = s.create("conversation", boni({ f_title: "horas de Alfa oculto" }), system).entity
+    .id;
+  const replies = JSON.stringify([{ text: "Alfa oculto: 3 horas; huerto, a la vista" }]);
+  const turn = { f_request: "¿Y el huerto?", f_conversation: talk, f_replies: replies };
+  ids.turn = s.create("turn", boni(turn), system).entity.id;
+  ids.talk = talk;
   // What waits in the Bandeja: about the one hidden, about the other one, and one that would be hidden.
   s.access.setGrant("mcp:otro", PLAN, "propose", "user:portatil");
   await setup("create", {
@@ -303,6 +313,7 @@ beforeAll(async () => {
     await propose(s, manifest(id, [...fields]) as never, "mcp:otro", {} as never);
     expect(activate(s, id, "portatil")).toBe(true);
   }
+  ids.extension = s.list("extension")[0]?.entity.id as string;
   for (const steps of [
     find([]),
     find([{ field: "horas", op: "is", value: 3 }]),
@@ -346,6 +357,16 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** An automation of the assistant's that asks Boni for one action, tried without saving. */
+const boniDoes = (
+  action: string,
+  args: Record<string, unknown>,
+): [string, Record<string, unknown>] => {
+  const said = Object.entries(args).map(([key, value]) => ({ key, value }));
+  const steps = [START, ["Hacer", "boni.action", { action, args: said }]];
+  return ["automations_test", { automation: docOf(steps as never, new Map()) }];
+};
+
 /** Every tool, asked for what is there and for what is not, by one who may do anything else. */
 function calls(): [string, Record<string, unknown>][] {
   const horas = (value: number, op = "is") => [{ property: "horas", op, value }];
@@ -381,10 +402,28 @@ function calls(): [string, Record<string, unknown>][] {
     ["read", { ...plan, title: "Alfa cambiado" }],
     ["origin", { id: ids.kept }],
     ["origin", { id: ids.seen }],
+    ...[ids.page, ids.turn, ids.talk, ids.extension].flatMap(
+      (id): [string, Record<string, unknown>][] => [
+        ["read", { id }],
+        ["origin", { id }],
+      ],
+    ),
+    ["search", { query: "horas" }],
+    boniDoes("entities.search", { text: "huerto" }),
+    boniDoes("entities.get", { id: ids.kept }),
+    boniDoes("entities.update", { id: ids.kept, values: { dia: "2026-03-03" } }),
+    boniDoes("entities.update", { id: ids.seen, values: { horas: 3 } }),
+    boniDoes("entities.update", { id: ids.seen, values: { sueldo: 3 } }),
+    boniDoes("entities.update", { id: ids.ofKept, values: { de: ids.kept } }),
+    boniDoes("entities.create", { type: "plan", values: { title: "x", horas: 3 } }),
+    boniDoes("entities.create", { type: "plan", values: { title: "x", sueldo: 3 } }),
+    boniDoes("entities.move", { id: ids.kept, type: "paso" }),
+    boniDoes("entities.delete", { id: ids.kept }),
     ["inbox", {}],
     ["inbox", { text: "alfa" }],
     ["recent_changes", {}],
     ["recent_changes", { limit: 2 }],
+    ["timeline", { from: "2026-12-01", to: "2026-12-31" }],
     ["automations_describe", {}],
     ["automations_runs", {}],
     ["automations_propose", { automation: cond(3) }],
@@ -497,7 +536,7 @@ function calls(): [string, Record<string, unknown>][] {
 type Twin = {
   limit: (s: UserStore) => void;
   /**
-   * What is hidden, in the first copy and in the second. That a record of its own changed, and when, is known (§6.5): a
+   * What is hidden, in the first copy and in the second. That a record of its own changed, and when, is known (§6.6): a
    * hidden field is written as often in both.
    */
   differ: (s: UserStore, second: boolean) => void | Promise<unknown>;
@@ -634,6 +673,27 @@ describe("what a limited assistant could work out", () => {
       ).length;
     // One for each plan there is.
     expect([await cards("otro"), await cards("lector")]).toEqual([2, 0]);
+    await at.close();
+  });
+
+  it("D-100: where his calendars place a record does not say a field hidden from who asks for some days", async () => {
+    const at = await copy();
+    const ask = async (from: string) => {
+      const said = await at.tool("timeline", { from, to: "2026-12-31" });
+      return (JSON.parse(said).notes as { start: string; end?: string; title: string }[]).filter(
+        (n) => n.title === "Alfa visible",
+      );
+    };
+    const hasta = { id: "f_hasta", key: "hasta", name: "hasta", type: "date", label: HIS } as const;
+    at.store.applySchema({ op: "add_field", type: PLAN, field: hasta }, BY);
+    await at.tool("set_roles", { type: "plan", roles: { endDate: "hasta" } }, "otro");
+    at.store.update(ids.seen as string, writes(at.store, PLAN, { hasta: "2026-12-28" }), BY);
+    expect(await ask("2026-12-27")).toMatchObject([{ start: "2026-12-25", end: "2026-12-28" }]);
+    const part = { actor: LECTOR, type: PLAN, field: hasta.id, level: "none" } as const;
+    at.store.access.setPart(part, "t");
+    expect(await ask("2026-12-27")).toEqual([]);
+    const [seen, ...more] = await ask("2026-12-01");
+    expect([seen?.start, seen && "end" in seen, more]).toEqual(["2026-12-25", false, []]);
     await at.close();
   });
 });

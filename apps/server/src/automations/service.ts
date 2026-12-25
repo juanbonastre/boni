@@ -826,7 +826,7 @@ export function runDeps(
   const ai = aiFor(store, run ?? `test:${id}`, !run, cap ?? undefined);
   // It does no more than the owner lets it, nor than he lets any that called it.
   const actors = [actorOfAutomation(id), ...(run ? callersOfRun(store, run) : (hand.as ?? []))];
-  // What it finds is without the fields and the rows he keeps from any of them (§6.5). For a test for a model, without
+  // What it finds is without the fields and the rows he keeps from any of them (§6.6). For a test for a model, without
   // the rows kept from the models either, whose number would say what they hold.
   const lent = store.access.as(actors);
   const seen = hand.whole ? readWhole(lent, undefined, hand.zone) : lent;

@@ -55,7 +55,7 @@ import { rolesToSet } from "./roles.ts";
 /** What the server gives a data action for its run (`ToolDef.service` "data"): the store, and the run's meta. */
 export interface DataService {
   store: UserStore;
-  /** The same as who asks has it (docs/datos.md §6.5), when `store` is the whole one: what it is told comes from here. */
+  /** The same as who asks has it (docs/datos.md §6.6), when `store` is the whole one: what it is told comes from here. */
   seen?: UserStore;
   meta: OpMeta;
 }
@@ -328,7 +328,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
     area: "data",
     service: "data",
     title: "Papeles",
-    describe: `Give a collection's fields the roles the apps use it by (docs/clases.md §6: Calendario, Tareas, Dinero), or take them away: roles {role: the field's key, or null to take it away}; roles: ${ROLES.join(", ")}. A day ("date") or an instant ("start"), not both; "time", "endTime" and "endDate" go with "date", "end" with "start"; "done" is a checkbox; "amount" a number and, with a day, makes it money. A role its mother gives stays hers`,
+    describe: `Give a collection's fields the roles the apps use it by (docs/clases.md §6: Calendario, Tareas, Dinero, Lugar, Personas), or take them away: roles {role: the field's key, or null to take it away}; roles: ${ROLES.join(", ")}. A day ("date") or an instant ("start"), not both; "time", "endTime" and "endDate" go with "date", "end" with "start"; "done" is a checkbox; "amount" a number and, with a day, makes it money; "lat" and "lon" (numbers) go together, "accuracy" (metres) with them; "who" is a relation, a text, an email or a phone. A role its mother gives stays hers`,
     args: {
       type,
       roles: { role: "definition", required: true, describe: "{role: field key or null}" },

@@ -349,6 +349,9 @@ function ChangeRow({
 const failure = (a: AuditAction): string | null =>
   a.result && "error" in a.result && a.result.error ? String(a.result.error) : null;
 
+/** The months kept that made Boni take old points away (`observations.expire` in the server's keeper.ts); 0: not that. */
+const keptMonths = (a: AuditAction) => Number(/^keep (\d+) months$/.exec(a.rule ?? "")?.[1] ?? 0);
+
 /** What an action was, in words: «Buscó «dentista»», «Leyó un correo», «Creó», «Descargó una web». */
 export function actionTitle(t: T, a: AuditAction): string {
   const verb = t(`audit.tool.${a.tool}`);
@@ -505,6 +508,7 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
               {a.decision === "deny"
                 ? t("audit.denied", { rule: a.rule ?? "" })
                 : t("audit.allowed")}
+              {keptMonths(a) ? ` · ${t("audit.kept", { n: keptMonths(a) })}` : ""}
               {failure(a) ? ` · ${t("audit.failed", { error: whyText(t, failure(a) ?? "") })}` : ""}
             </p>
             {a.run && (

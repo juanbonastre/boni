@@ -24,12 +24,13 @@ export function AccessList({
   part,
 }: {
   collection: string;
-  type: string;
+  /** Its id, and how one of its parts is limited; neither for a series, seen whole or not at all. */
+  type?: string;
   /** What the AI sees of it: the ceiling of the assistants and the extensions. */
   seen: AiLevel;
   actors: readonly Reached[];
   choose: (actor: string, level: AccessLevel | null) => void;
-  part: (actor: string, edit: AccessPartEdit) => Promise<boolean>;
+  part?: (actor: string, edit: AccessPartEdit) => Promise<boolean>;
 }) {
   const t = useStore((s) => s.t);
   const [parts, setParts] = useState<string | null>(null);
@@ -96,7 +97,7 @@ export function AccessList({
           </div>
         );
       })}
-      {open && (
+      {open && type && part && (
         <AccessParts
           collection={collection}
           type={type}

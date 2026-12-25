@@ -106,7 +106,7 @@ const counts = (c: Change): boolean =>
   !c.moved &&
   c.kind !== "restore";
 
-/** `type`, and `seen`: the collection and the store without what the owner keeps from this automation (§6.5). */
+/** `type`, and `seen`: the collection and the store without what the owner keeps from this automation (§6.6). */
 type Watching = ReturnType<typeof watchesOf>[number] & { type: TypeDef; seen: UserStore };
 
 const nothingIn = (v: unknown) =>

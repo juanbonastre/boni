@@ -926,6 +926,33 @@ function undoneBy(b: Rec): Answer | null {
   return known && past ? null : badRequest();
 }
 
+/** A series' settings and a stretch deleted (apps/server/src/observations/service.ts, the store's `checkKeep`). */
+function askedSeries(method: string, p: string, b: Record<string, unknown>): Answer | null {
+  const [, series, what] = p.split("/");
+  if (!series || series === "cuts") return null;
+  if (method === "PUT" && !what) {
+    const fits = (k: string, v: unknown) =>
+      k === "on"
+        ? v === false
+        : k === "ai"
+          ? v === "visible" || v === "restricted"
+          : k === "keepMonths" && (v === null || typeof v === "number");
+    const all = Object.entries(b);
+    if (!all.length || !all.every(([k, v]) => fits(k, v))) return badRequest();
+    const n = b.keepMonths;
+    return typeof n !== "number" || (Number.isInteger(n) && n >= 1 && n <= 1200)
+      ? null
+      : bad("invalid");
+  }
+  if (method === "POST" && what === "cuts") {
+    const instant = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
+    return instant(b.from) && instant(b.to) && (b.from as number) < (b.to as number)
+      ? null
+      : badRequest();
+  }
+  return null;
+}
+
 /** The server's refusal of a request, or null when it would take it. `path` as the app asks it, «api/…». */
 export function refusal(method: string, path: string, body: unknown, held: Held): Answer | null {
   if (method === "GET") return null;
@@ -952,6 +979,7 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   if (p.startsWith("data/")) return askedData(method, p.slice("data/".length), b, held);
   if (p === "mail/guide") return method === "PUT" ? changedGuide(b) : null;
   if (p === "mail") return method === "PUT" ? changedMail(b) : null;
+  if (p.startsWith("observations")) return askedSeries(method, p, b);
   if (p.startsWith("v1/")) return askedV1(`${method} ${p.slice("v1/".length)}`, b);
   if (!p.startsWith("agent/")) return null;
   const rest = p.slice("agent/".length);

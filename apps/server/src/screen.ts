@@ -391,7 +391,7 @@ const briefly = (f: Readonly<Record<string, Val>>): Record<string, Val> =>
   );
 
 /**
- * Whether a block uses a field that `store`, as whoever asks has it, is without (`access.as`, docs/datos.md §6.5): with
+ * Whether a block uses a field that `store`, as whoever asks has it, is without (`access.as`, docs/datos.md §6.6): with
  * that condition or that sum left out its numbers would be others, so it gives none.
  */
 function namesKept(store: UserStore, page: string, block: string): boolean {

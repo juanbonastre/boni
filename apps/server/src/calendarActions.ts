@@ -58,7 +58,7 @@ const told = (s: DataService) => s.seen ?? s.store;
 
 /**
  * The calendars the models may see: each one's collection open to them, and not one made of a field that whoever asks
- * does not know of (docs/datos.md §6.5): its name is one of that field's values.
+ * does not know of (docs/datos.md §6.6): its name is one of that field's values.
  */
 function seen(s: DataService, store: ReadStore) {
   const schema = store.schema();

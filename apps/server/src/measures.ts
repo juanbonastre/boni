@@ -150,6 +150,16 @@ export type ModelMeasures = Omit<MeasuresView, "size" | "copies"> & {
   copies: Omit<KeptCopy, "lost">[] | null;
 };
 
+/** The routes and files of what Boni records by itself (observations/): a slow one of them would say that it does (D-99). */
+const RECORDED = /\/api\/observations|\b(?:observations|keeper|derived|segments|analysis)\.ts\b/;
+const unrecorded = (slow: SlowView): SlowView => ({
+  ...slow,
+  days: slow.days.flatMap((d) => {
+    const [work, held] = [d.work, d.held].map((l) => l.filter((x) => !RECORDED.test(x.name)));
+    return work?.length || held?.length ? [{ ...d, work: work ?? [], held: held ?? [] }] : [];
+  }),
+});
+
 /**
  * `measuresView` for a model. `nameOf` gives only the names it may see whole. The files and the database are never
  * told apart from the rest: how many files there are, or their size, would say something of a closed collection's
@@ -161,7 +171,7 @@ export function modelMeasures(
   copies: KeptCopy[] | null,
   nameOf: (type: string) => string | null,
 ): ModelMeasures {
-  const { size, ...v } = measuresView(m, slow, copies, nameOf);
+  const { size, ...v } = measuresView(m, slow && unrecorded(slow), copies, nameOf);
   const { files, database: _, ...said } = size;
   return {
     ...v,
