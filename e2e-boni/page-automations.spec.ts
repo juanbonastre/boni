@@ -764,6 +764,49 @@ test("AU-134 · more rows than a block shows are said, amounts of several curren
 
 test.describe("on the phone", () => {
   test.use({ hasTouch: true, isMobile: true });
+  test("AU-131 · an automation that asks says it waits; «Ver» opens its question, answered there, and Back returns to the page (task 301)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const until = Date.now() + 20 * 3_600_000;
+    await open(page, {
+      automations: [
+        calculating({
+          run: {
+            gives: {
+              state: "waiting",
+              until,
+              asks: [
+                {
+                  step: "s_01jmostrar",
+                  answer: "yesNo",
+                  until,
+                  mayAnswer: true,
+                  questions: [{ text: "¿Cuento también los fijos?", options: [], answered: false }],
+                },
+              ],
+            },
+          },
+        }),
+        telling(),
+      ],
+    });
+    await page.getByRole("button", { name: "Páginas" }).tap();
+    await page.getByText("Gastos", { exact: true }).first().tap();
+    await page.getByRole("button", { name: "Calcular" }).tap();
+    const toast = page.locator(".toast");
+    await expect(toast).toContainText("Calcular: Esperando respuesta");
+    await toast.getByRole("button", { name: "Ver" }).tap();
+    const question = page.locator(".auto-run-asks .auto-ask-question");
+    await expect(question).toContainText("¿Cuento también los fijos?");
+    await expect(question).toBeInViewport();
+    await page.screenshot({ path: "e2e-boni/screenshots/page-automation-asks-phone.png" });
+    await question.getByRole("button", { name: "Sí", exact: true }).tap();
+    await question.getByRole("button", { name: "Enviar" }).tap();
+    await expect(question.locator(".auto-ask-done")).toHaveText("Respondida");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Calcular" })).toBeVisible();
+  });
   test("AU-131 · AU-134 · both buttons are pressed with a finger and their results read whole within the screen", async ({
     page,
   }) => {

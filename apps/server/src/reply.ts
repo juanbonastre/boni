@@ -104,7 +104,15 @@ export class TooLarge extends Error {
   }
 }
 
-export async function bodyOf(req: IncomingMessage): Promise<Record<string, unknown>> {
+/** A body that is not what every route takes, an object in JSON: answered 400 `bad-body` (http.ts), never as a failure. */
+export class BadBody extends Error {
+  constructor() {
+    super("bad body");
+  }
+}
+
+/** A request's body as JSON, whatever it is; nothing sent is an empty object. */
+export async function jsonOf(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   // To its end even when it is over: cut in the middle, the connection closes and the device sees no answer.
@@ -116,7 +124,19 @@ export async function bodyOf(req: IncomingMessage): Promise<Record<string, unkno
   }
   if (size > MAX_BODY) throw new TooLarge();
   const text = Buffer.concat(chunks).toString("utf8");
-  return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BadBody();
+  }
+}
+
+/** A request's body, an object (`null` is an empty one); anything else is `BadBody`. */
+export async function bodyOf(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const b = (await jsonOf(req)) ?? {};
+  if (typeof b !== "object" || Array.isArray(b)) throw new BadBody();
+  return b as Record<string, unknown>;
 }
 
 export const header = (req: IncomingMessage, name: string): string | undefined => {

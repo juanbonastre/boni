@@ -3,6 +3,7 @@
  * automations, the extensions and the mail's connection, each with what the owner let it do and what it can do now. What
  * the models see is not here: it is the collection's own level, beside this list, and every assistant's ceiling.
  */
+import { typesCalled } from "@boni/agent";
 import {
   AGENT_PARAMS,
   type Automation,
@@ -120,7 +121,7 @@ function ofAction(store: UserStore, params: Record<string, unknown>): [string, L
     if (!NAMES.has(key)) return [];
     if (typeof value !== "string") return value === null || value === undefined ? [] : all();
     if (key === "type" || key === "parent")
-      return types.filter((t) => t.key === value || t.id === value).map((t) => [t.id, level]);
+      return typesCalled(types, value).map((t) => [t.id, level]);
     if (key === "page")
       return pageTypes(store, getPage(store, value)?.spec.blocks ?? []).map((id) => [id, "read"]);
     if (key === "funcion") {
@@ -442,7 +443,8 @@ function setPart(
       `user:${device}`,
     );
   } catch (e) {
-    if (e instanceof StoreError) return bad(field !== null ? "bad-field" : "bad-filter");
+    if (e instanceof StoreError && e.code !== "broken")
+      return bad(field !== null ? "bad-field" : "bad-filter");
     throw e;
   }
   return at() as { id: string; actors: Reached[] };

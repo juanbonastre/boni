@@ -12,3 +12,6 @@
 - A rule set before release 68 on a column that was made another kind since closes every item when it asks something the
   column cannot answer («contiene» in a number, «mayor que» in a text), and the list says so. One that reads well in both
   kinds («no está vacía») cannot be told from a good one: if you changed the kind of a column with rules, look at them once.
+- **An automation at «Nada» in a collection leaves no card in the Bandeja for it**, also when its Boni step calls the
+  collection by its name instead of its key: the step fails saying it has no permission. «Quién llega» lists such an automation too, so
+  its level can be chosen.

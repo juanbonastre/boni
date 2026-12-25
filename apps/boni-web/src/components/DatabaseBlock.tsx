@@ -2538,7 +2538,8 @@ function TableView({
       {colMenu && (
         <ColumnMenu
           type={type}
-          field={colMenu.field}
+          // As it is now: an answer on its way when the menu opened, or another device, may have changed it since.
+          field={type.fields.find((f) => f.id === colMenu.field.id) ?? colMenu.field}
           view={view}
           onView={onView}
           onFilter={onFilter}

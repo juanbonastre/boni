@@ -4,6 +4,7 @@ import {
   type Day,
   dayOf,
   diffDays,
+  isDay,
   isoWeek,
   isoWeekday,
   lastDay,
@@ -451,8 +452,7 @@ export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
   if (per.kind === "last_days" && !((per.days || 0) >= 1 && (per.days || 0) <= 731))
     errors.push("Últimos días: entre 1 y 731");
   if (per.kind === "range") {
-    const ok = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
-    if (!ok(per.start) || !ok(per.end)) errors.push("Fechas del periodo no válidas");
+    if (!isDay(per.start) || !isDay(per.end)) errors.push("Fechas del periodo no válidas");
     else if (String(per.start) > String(per.end))
       errors.push("La fecha de inicio es posterior a la de fin");
   }

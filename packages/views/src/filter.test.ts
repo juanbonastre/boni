@@ -37,6 +37,7 @@ describe("filters", () => {
       ["datetime", "is", "this_week"],
       ["date", "before", "today"],
       ["checkbox", "unchecked", undefined],
+      ["relation", "contains", "e_1"],
       ["number", "is", undefined],
     ] as const)
       expect([kind, op, value, fits(kind, op, value)]).toEqual([kind, op, value, true]);

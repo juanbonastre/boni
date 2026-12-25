@@ -489,20 +489,33 @@ describe("the export comes back", () => {
     for (const level of ["opaque", "private"] as const)
       a.setAiRule({ type: "t_persona", filter: some, level }, "user:portatil", { unlock: true });
     a.access.setGrant("mcp:lector", "t_persona", "none", "user:portatil");
+    const part = { actor: "mcp:otro", type: "t_persona", filter: some } as const;
+    a.access.setPart({ ...part, level: "none" }, "user:portatil");
     const files = filesOf(a);
     // Here he had it at «restringida», and lets that assistant read it.
     const b = store();
     importExport(bare, b, { apply: true, trustLabels: true });
     b.setAiAccess("t_persona", "restricted", "user:portatil");
     b.access.setGrant("mcp:lector", "t_persona", "read", "user:portatil");
+    b.access.setPart({ ...part, level: "propose" }, "user:portatil");
+    // And a rule of his that opens a part of it, which the export does not know of.
+    const own = [{ field, op: "is", value: "Ana" }];
+    b.setAiRule({ type: "t_persona", filter: own, level: "visible" }, "user:portatil");
     const r = importExport(files, b, { apply: true });
     expect(b.aiAccess()).toEqual({ t_persona: "restricted" });
-    expect(levelsOf(b).map((x) => x[1])).toEqual(["private"]);
+    expect(
+      levelsOf(b)
+        .map((x) => x[1])
+        .sort(),
+    ).toEqual(["private", "visible"]);
+    expect(b.access.parts().map((p) => p.level)).toEqual(["propose"]);
     expect(b.access.grants().map((g) => g.level)).toEqual(["read"]);
     expect(r.limits.map((l) => l.id)).toEqual([
       "persona",
       "persona (opaque)",
+      "persona",
       expect.stringMatching(/^persona .*lector/),
+      expect.stringMatching(/^persona\.filter .*otro/),
     ]);
     // An export from before says nothing of its rules, and so does the report, in a dry run too.
     const old = new Map(files);

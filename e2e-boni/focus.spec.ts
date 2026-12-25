@@ -3,6 +3,7 @@ import { CARD_DETAILED } from "./agent-scenarios.ts";
 import { sent } from "./automations-kit.ts";
 import {
   elsewhere,
+  fault,
   inBrowser,
   type Options,
   openApp,
@@ -249,6 +250,31 @@ test("D-100 · another condition of a private rule asks to unlock it, says what 
   expect(await sent(page, saved)).toEqual([
     { filter: [{ ...LONG_ONES.filter[0], value: 500 }], level: "private", unlock: true },
   ]);
+});
+
+test("D-100 · a rule made private elsewhere, or no connection: its new condition is not saved, it says so and stays in the form; a reload halfway saves nothing", async ({
+  page,
+}) => {
+  const box = await partsOfBooks(page, [LONG_ONES]);
+  await box.getByRole("button", { name: "Editar" }).click();
+  const pages = box.locator('.db-filters input[type="number"]');
+  await pages.fill("500");
+  const save = box.getByRole("button", { name: "Guardar regla" });
+  const toast = page.locator(".toast");
+  await fault(page, { on: "PUT api/data/rules/" });
+  await save.click();
+  await expect(toast).toContainText("No se pudo guardar");
+  await expect(pages).toHaveValue("500");
+  await fault(page, null);
+  // Another device made it private: the server refuses the new condition, which this window did not know to ask for.
+  await elsewhere(page, "PUT", "api/data/rules/r_b0", { ...LONG_ONES, level: "private" });
+  await save.click();
+  await expect(toast).toContainText("Está bloqueada");
+  await expect(pages).toHaveValue("500");
+  await page.reload();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await expect(box).toHaveCount(0);
+  expect(await sent(page, "PUT api/data/rules/r_b0 ")).toEqual([]);
 });
 
 test("D-100 · from a page's table, on a phone in English, a private rule keeps its condition and it says where to unlock it", async ({

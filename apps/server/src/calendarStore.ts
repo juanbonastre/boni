@@ -34,18 +34,23 @@ import {
   type Entity,
   type FieldDef,
   type FieldType,
+  isDay,
   join,
   type Label,
   label,
   MAX_TEXT,
+  plainTitle,
   rolesOf,
   type Schema,
   type SchemaOp,
+  sameName,
   type TypeDef,
+  theCalled,
   type Value,
 } from "@boni/entities";
 import { BODY, SERVER_DEVICE, StoreError, type UserStore, type Writes } from "@boni/store";
 import { textMark } from "@boni/views";
+import { keyOf, optionIn } from "./byName.ts";
 import { offerClashes } from "./clashes.ts";
 import { ghostRows } from "./data.ts";
 import { timed } from "./perf.ts";
@@ -762,7 +767,6 @@ export function fieldsRead(schema: Schema, p: Pick<Placed, "type" | "where">): F
 
 /** An id the app made for a property («Propiedades del calendario»): the name of nothing. */
 const PROPERTY = /^p-[a-z0-9]+$/;
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** Whether a column and a field hold the same kind of value (a property of the app's takes its field's). */
 const sameKind = (c: Column, f: FieldDef) =>
   PROPERTY.test(c.id) || c.type === f.type || c.type === kindOf(f.type);
@@ -1357,16 +1361,6 @@ const sameColumn = (a: Column, b: Column) =>
 const isSet = (v: PropValue | undefined) =>
   v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0);
 const sorted = (v: PropValue | undefined) => [v ?? []].flat().map(String).sort();
-const keyOf = (name: string) => {
-  const k = name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 36);
-  return /^[a-z]/.test(k) ? k : `p-${k || "x"}`;
-};
 
 export class StoreCalendar implements CalendarSource {
   readonly writable: boolean;
@@ -1450,18 +1444,14 @@ export class StoreCalendar implements CalendarSource {
 
   /** The entity of `type` that `[[name]]` (or a plain name) names: by its title (any case). */
   private linked(type: string, link: string): string | null {
-    const name = (/^\[\[([^\]|#]+)/.exec(link.trim())?.[1] ?? link)
-      .trim()
-      .split("/")
-      .pop()
-      ?.toLowerCase();
+    const name = (/^\[\[([^\]|#]+)/.exec(link.trim())?.[1] ?? link).trim().split("/").pop();
     if (!name) return null;
     const tf = this.store.schema().types[type]?.titleField;
-    for (const s of this.store.list(type)) {
-      const title = tf ? String(s.entity.values[tf] ?? "") : "";
-      if (title.trim().toLowerCase() === name) return s.entity.id;
-    }
-    return null;
+    const want = plainTitle(name);
+    const [one, ...more] = this.store
+      .list(type, { body: false })
+      .filter((s) => tf && plainTitle(String(s.entity.values[tf] ?? "")) === want);
+    return one && !more.length ? one.entity.id : null;
   }
 
   /** Titles of the records relations point to, once per poll (3,000 rows asked for the same areas again and again). */
@@ -1813,30 +1803,17 @@ export class StoreCalendar implements CalendarSource {
   /** A property's value as the field keeps it (options by id; a new option is added to the field). */
   private fromProp(type: string, f: FieldDef, v: PropValue, device: string): unknown {
     if (v === null || v === undefined || v === "") return null;
-    const optionId = (name: string) => {
-      const def = this.store.schema().types[type];
-      const field = def?.fields.find((x) => x.id === f.id);
-      const o = field?.options?.find((x) => x.name === name || x.id === name);
-      if (o) return o.id;
-      const id = `o_${keyOf(name).replace(/-/g, "_").slice(0, 40)}_${Date.now().toString(36)}_${field?.options?.length ?? 0}`;
-      this.store.applySchema(
-        {
-          op: "set_options",
-          // An inherited field is changed in the collection it comes from.
-          type: field?.from ?? type,
-          field: f.id,
-          options: [...(field?.options ?? []), { id, name, label: this.labelFor(type, f, device) }],
-        },
-        { actor: "user", device },
-      );
-      return id;
-    };
+    const optionId = (name: string) =>
+      optionIn(this.store, type, f, name, () => this.labelFor(type, f, device), {
+        actor: "user",
+        device,
+      });
     switch (f.type) {
       case "select": {
         // A link (the area its collection gives new rows) is the option of its name, never a new one of its own.
-        const link = LINK.exec(String(v))?.[1]?.trim().toLowerCase();
+        const link = LINK.exec(String(v))?.[1];
         if (link === undefined) return optionId(String(v));
-        return f.options?.find((x) => x.name.trim().toLowerCase() === link)?.id;
+        return theCalled(f.options ?? [], link, (o) => ({ name: o.name }))?.id;
       }
       case "multiselect":
         return (Array.isArray(v) ? v : [v]).map((x) => optionId(String(x)));
@@ -2011,7 +1988,7 @@ export class StoreCalendar implements CalendarSource {
           ? "checkbox"
           : typeof v === "number"
             ? "number"
-            : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)
+            : isDay(v)
               ? "date"
               : typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
                 ? "time"

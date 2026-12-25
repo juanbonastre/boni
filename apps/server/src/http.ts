@@ -127,9 +127,11 @@ import { ReadThreads } from "./readThreads.ts";
 import { foundRows, relatedTo, titledRows } from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
 import {
+  BadBody,
   bodyOf,
   CORS,
   header,
+  jsonOf,
   KEPT,
   MAX_BODY,
   SAFE,
@@ -974,8 +976,10 @@ export function makeApp(opts: ServerOptions): App {
         );
       let body: unknown;
       try {
-        body = await bodyOf(req);
-      } catch {
+        body = await jsonOf(req);
+      } catch (e) {
+        // Too large is said as that (413), never as JSON that does not read.
+        if (!(e instanceof BadBody)) throw e;
         return send(res, 400, {
           jsonrpc: "2.0",
           id: null,
@@ -2206,6 +2210,7 @@ export function makeApp(opts: ServerOptions): App {
       handle.catch((e) => {
         if (e instanceof TooLarge && !res.headersSent)
           return send(res, 413, { error: "too-large", max: MAX_BODY });
+        if (e instanceof BadBody && !res.headersSent) return send(res, 400, { error: "bad-body" });
         console.error(e);
         if (!res.headersSent) send(res, 500, { error: "server" });
         else res.end();

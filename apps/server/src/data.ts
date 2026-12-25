@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   branch,
@@ -7,6 +7,7 @@ import {
   type Entity,
   type FieldDef,
   type FieldType,
+  freeId,
   join,
   type Label,
   label,
@@ -14,6 +15,8 @@ import {
   MAX_NAME,
   MAX_OPTIONS,
   MAX_TEXT,
+  nameKey,
+  nameTaken,
   nameWith,
   ROLE_TYPES,
   ROLES,
@@ -263,6 +266,20 @@ export class RowChanged extends DataError {
 /** Whether something is in the trash: a write to it is answered apart (410 «deleted»), so an app offers «Restaurar». */
 export const inTrash = (store: UserStore, id: string) =>
   store.get(id, { body: false })?.entity.deleted !== undefined;
+
+/**
+ * What the store refused of what it was asked, as `code`. Anything else (a full disk, a store that does not read, a
+ * fault of Boni's) goes on as the failure it is: the answer is the server's 500 with its line in the log, never "that
+ * value is not valid" (task 294).
+ */
+const refusedAs = <T>(code: string | (() => DataError), f: () => T): T => {
+  try {
+    return f();
+  } catch (e) {
+    if (!(e instanceof StoreError) || e.code === "broken") throw e;
+    throw typeof code === "string" ? new DataError(code) : code();
+  }
+};
 
 export const userTypes = (store: UserStore) =>
   Object.values(store.schema().types).filter((t) => !t.system && !t.archived);
@@ -728,6 +745,9 @@ export interface DataWho {
   knows?: (type: string) => boolean;
 }
 type Who = string | DataWho | undefined;
+/** Which collections whoever asks knows of: all of them, the owner. */
+const knownTo = (who: Who): ((type: string) => boolean) =>
+  (typeof who === "object" && who.knows) || (() => true);
 const meta = (who?: Who): OpMeta =>
   typeof who === "object" ? who.meta : { actor: "user" as const, ...(who ? { device: who } : {}) };
 /** What a change to a collection is labelled with: the owner's edit, or what the run was given (at least as sensitive). */
@@ -737,13 +757,13 @@ const editLabel = (who: Who, sensitivity: TypeDef["sensitivity"]): Label =>
     : label("user", sensitivity, [{ kind: "user-edit", id: who ?? "?" }]);
 
 export function createRow(store: UserStore, type: string, values: unknown, device?: string) {
-  try {
-    const e = store.create(type, writesOf(store, type, values, device), meta(device));
-    return { id: e.entity.id, values: e.entity.values, updated: e.entity.updated };
-  } catch (err) {
-    if (err instanceof DataError) throw err;
-    throw refusedValues(store.schema().types[type], values);
-  }
+  return refusedAs(
+    () => refusedValues(store.schema().types[type], values),
+    () => {
+      const e = store.create(type, writesOf(store, type, values, device), meta(device));
+      return { id: e.entity.id, values: e.entity.values, updated: e.entity.updated };
+    },
+  );
 }
 
 /**
@@ -1045,7 +1065,7 @@ export function updateRow(
       ...(text !== undefined && u.entity.body === text ? markOf(text as string) : {}),
     };
   } catch (err) {
-    if (err instanceof DataError) throw err;
+    if (!(err instanceof StoreError) || err.code === "broken") throw err;
     throw refusedValues(store.schema().types[e.entity.type], values);
   }
 }
@@ -1158,51 +1178,105 @@ export function setNotesInTree(store: UserStore, type: string, on: boolean): voi
   store.setSetting(`${TREE_UI}${type}`, on ? "1" : "0");
 }
 
-/** A collection's name as a key (ASCII, for ids and exports). */
+/**
+ * A name as a key (ASCII, for ids and exports); "" when nothing of it is left. A key starts with a letter: one that would
+ * not («2026») has one before it.
+ */
 export const keyFrom = (name: string) =>
-  name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "")
-    .slice(0, 30) || "coleccion";
+  nameKey(name)
+    .replace(/^(?=\d)/, "n_")
+    .slice(0, 30);
+
+/** A column a new collection comes with. */
+export interface NewColumn {
+  name: string;
+  type: FieldType;
+  /** A list's options, by their names. */
+  options?: readonly string[];
+}
 
 /**
  * A new collection of the user's (docs/clases.md): at the root, with a title of its own; inside another (`parent`),
- * with her fields and her title. Its name is used once.
+ * with her fields and her title. Its name is used once, and so is each of its columns' (`more`: what an assistant makes
+ * at once, D-103).
  */
-export function createCollection(store: UserStore, body: unknown, device?: string): { id: string } {
+export function createCollection(
+  store: UserStore,
+  body: unknown,
+  who?: Who,
+  more: { title?: string; description?: string; columns?: readonly NewColumn[] } = {},
+): { id: string } {
   const b = (body && typeof body === "object" ? body : {}) as { name?: unknown; parent?: unknown };
   const name = nameOf(b.name);
   if (!name) throw new DataError("bad-body");
   const types = userTypes(store);
   const mother = typeof b.parent === "string" ? types.find((t) => t.id === b.parent) : undefined;
   if (b.parent !== undefined && b.parent !== null && !mother) throw new DataError("not-found");
-  if (types.some((t) => sameName(t.name, name))) throw new DataError("taken");
+  const knows = knownTo(who);
+  if (
+    nameTaken(
+      types.filter((t) => knows(t.id)),
+      name,
+    )
+  )
+    throw new DataError("taken");
   const all = store.schema().types;
-  let key = keyFrom(name);
-  for (let n = 2; all[`t_${key}`]; n++) key = `${keyFrom(name).slice(0, 26)}_${n}`;
-  const l = label("user", "personal", [{ kind: "user-edit", id: device ?? "?" }]);
+  const key = keyFrom(name) || "coleccion";
+  // Its key is said later (automations_describe): with a collection whoever asks does not know of, a number after the
+  // name would tell that there is one of that name, so then every key gets letters of its own (DT-22).
+  const id = Object.keys(all).some((t) => !knows(t))
+    ? `t_${key.slice(0, 28)}_${randomUUID().slice(0, 4)}`
+    : freeId(`t_${key}`, (x) => !!all[x], `t_${key.slice(0, 26)}`);
+  const l = editLabel(who, "personal");
+  const own: FieldDef[] = mother
+    ? []
+    : [
+        {
+          id: "f_titulo",
+          key: "titulo",
+          name: nameOf(more.title) || titleColumn(store),
+          type: "text",
+          label: l,
+        },
+      ];
+  for (const c of more.columns ?? []) {
+    const column = nameOf(c.name);
+    const had = [...(mother?.fields ?? []).filter((f) => !f.archived), ...own];
+    if (!column) throw new DataError("bad-body");
+    if (nameTaken(had, column)) throw new DataError("column-taken", { name: column });
+    const used = [...(mother?.fields ?? []), ...own];
+    const fid = freeId(`f_${keyFrom(column) || "col"}`, (x) => used.some((f) => f.id === x));
+    own.push({
+      id: fid,
+      key: fid.slice(2),
+      name: column,
+      type: c.type,
+      ...(c.options
+        ? {
+            options: optionsFrom(
+              c.options.map((o) => ({ name: o })),
+              [],
+              l,
+            ),
+          }
+        : {}),
+      label: l,
+    });
+  }
   const def: TypeDef = {
-    id: `t_${key}`,
-    key: key.replace(/_/g, "-"),
+    id,
+    key: id.slice(2).replace(/_/g, "-"),
     name,
     ...(mother ? { parent: mother.id } : {}),
-    fields: mother
-      ? []
-      : [{ id: "f_titulo", key: "titulo", name: titleColumn(store), type: "text", label: l }],
+    fields: own,
     titleField: mother ? mother.titleField : "f_titulo",
     sensitivity: mother?.sensitivity ?? "personal",
     schemaVersion: 1,
     label: l,
+    ...(more.description ? { description: { text: more.description, label: l } } : {}),
   };
-  try {
-    store.applySchema({ op: "create_type", type: def }, meta(device));
-  } catch {
-    throw new DataError("bad-body");
-  }
-  return { id: def.id };
+  refusedAs("bad-body", () => store.applySchema({ op: "create_type", type: def }, meta(who)));
+  return { id };
 }
 
 // ------------------------------------------------------------------ columns (task 40: as Notion's properties)
@@ -1239,7 +1313,11 @@ function nameOf(v: unknown): string {
   return name;
 }
 const taken = (def: TypeDef, name: string, but?: string) =>
-  def.fields.some((f) => !f.archived && f.id !== but && sameName(f.name, name));
+  nameTaken(
+    def.fields.filter((f) => !f.archived),
+    name,
+    but,
+  );
 /** The colours an option may have, by name: the app's palette (its `--opt-…`). */
 const OPTION_COLORS: ReadonlySet<unknown> = new Set([
   "gray",
@@ -1384,8 +1462,7 @@ export function addColumn(
   );
   for (let m = def.parent; m; m = schema.types[m]?.parent)
     for (const f of schema.types[m]?.fields ?? []) all.add(f.id);
-  let id = `f_${keyFrom(name) || "col"}`;
-  for (let n = 2; all.has(id); n++) id = `f_${keyFrom(name) || "col"}_${n}`;
+  const id = freeId(`f_${keyFrom(name) || "col"}`, (x) => all.has(x));
   const field: FieldDef = {
     id,
     key: id.slice(2),
@@ -1405,7 +1482,7 @@ export function addColumn(
       ? { relation: { target: target.id, many: from ? !!from.relation?.many : b.many === true } }
       : {}),
   };
-  try {
+  refusedAs("bad-body", () =>
     store.batch(() => {
       store.applySchema(
         { op: "add_field", type, field, ...(at === undefined ? {} : { at }) },
@@ -1422,10 +1499,8 @@ export function addColumn(
           const was = labels[from.id];
           store.update(e.id, { [id]: { value: v, label: was ? join(was, l) : l } }, meta(device));
         }
-    });
-  } catch {
-    throw new DataError("bad-body");
-  }
+    }),
+  );
   return { id };
 }
 
@@ -1532,15 +1607,13 @@ export function changeColumn(
     ops.push({ op: "set_options", type, field: f.id, options: next });
   }
   let undo: number | undefined;
-  try {
+  refusedAs("bad-body", () => {
     for (const op of ops) {
       const seq = store.applySchema(op, meta(device));
       if (op.op === "change_field_type" || (op.op === "set_options" && undo === undefined))
         undo = seq;
     }
-  } catch {
-    throw new DataError("bad-body");
-  }
+  });
   return undo === undefined ? {} : { undo, ...(emptied ? { emptied } : {}) };
 }
 
@@ -1579,13 +1652,9 @@ export function restoreColumn(
       after.field !== field
     )
       throw new DataError("not-found");
-    try {
-      store.undo(undo, meta(device));
-    } catch {
-      // Undone already, or the column changed since: its kind again, its name, or a value of it written, which taking
-      // the change back would overwrite or empty (the store refuses it).
-      throw new DataError("changed");
-    }
+    // Undone already, or the column changed since: its kind again, its name, or a value of it written, which taking
+    // the change back would overwrite or empty (the store refuses it).
+    refusedAs("changed", () => store.undo(undo, meta(device)));
     return;
   }
   const def = columnOwner(store, type);
@@ -1662,11 +1731,9 @@ export function moveCollection(store: UserStore, type: string, body: unknown, de
   if (!mine.some((t) => t.id === type)) throw new DataError("not-found");
   if (parent !== null && (typeof parent !== "string" || !mine.some((t) => t.id === parent)))
     throw new DataError("bad-body");
-  try {
-    store.applySchema({ op: "set_parent", type, parent: parent ?? null }, meta(device));
-  } catch {
-    throw new DataError("bad-body");
-  }
+  refusedAs("bad-body", () =>
+    store.applySchema({ op: "set_parent", type, parent: parent ?? null }, meta(device)),
+  );
 }
 
 /**
@@ -1686,7 +1753,7 @@ export function renameCollection(
   const name = nameOf(raw);
   if (!name) throw new DataError("bad-body");
   if (name === def.name) return;
-  const knows = (typeof device === "object" && device.knows) || (() => true);
+  const knows = knownTo(device);
   if (mine.some((t) => t.id !== type && knows(t.id) && sameName(t.name, name)))
     throw new DataError("taken");
   const l = editLabel(device, def.sensitivity);

@@ -1,3 +1,4 @@
+import { MAX_NAME, optionsCalled } from "./names.ts";
 import type { FieldDef, Money, Value } from "./schema.ts";
 
 /**
@@ -13,22 +14,6 @@ const bad = (error: string): ValueResult => ({ ok: false, error });
 /** The longest text of a field, in characters: the app says it before sending (its cells, a row's title). */
 export const MAX_TEXT = 10_000;
 export const MAX_LONGTEXT = 1_000_000;
-/** The longest name of a collection, a column or an option: over it, it is refused, never cut (task 217). */
-export const MAX_NAME = 80;
-/** The most options a list keeps. */
-export const MAX_OPTIONS = 200;
-
-/**
- * Whether two names are the same one for a person: capitals and accents aside («Categorias», «categorías»). An «ñ» is
- * a letter of its own.
- */
-export const sameName = (a: string, b: string) => plainName(a) === plainName(b);
-/** A name as `sameName` compares it: without case or accents. */
-export const plainName = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/(n\u0303)|\p{M}/gu, "$1");
 
 /**
  * A link, HTML or Markdown's link: what a text a model wrote never holds, or it is refused (A-01). One place for the
@@ -49,8 +34,9 @@ export type CheckedField = Pick<FieldDef, "type"> & {
   relation?: { many?: boolean };
 };
 
-function isDate(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+/** Whether something is a civil day that exists ("2026-02-30" is not one): `Date.parse` takes that one for March. */
+export function isDay(s: unknown): s is string {
+  const m = typeof s === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(s) : null;
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   if (mo < 1 || mo > 12 || d < 1) return false;
@@ -78,7 +64,7 @@ function isInstant(s: string): boolean {
     /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/.exec(
       s,
     );
-  return !!m?.[1] && isDate(m[1]);
+  return !!m?.[1] && isDay(m[1]);
 }
 
 function isHttpUrl(s: string): boolean {
@@ -131,7 +117,7 @@ export function checkValue(field: CheckedField, raw: unknown): ValueResult {
     case "checkbox":
       return typeof raw === "boolean" ? ok(raw) : bad("expected true or false");
     case "date":
-      return typeof raw === "string" && isDate(raw) ? ok(raw) : bad("expected YYYY-MM-DD");
+      return isDay(raw) ? ok(raw) : bad("expected YYYY-MM-DD");
     case "time":
       return typeof raw === "string" && isTime(raw) ? ok(raw) : bad("expected HH:MM");
     case "datetime":
@@ -139,9 +125,8 @@ export function checkValue(field: CheckedField, raw: unknown): ValueResult {
         ? ok(raw)
         : bad("expected an ISO instant with Z or an offset");
     case "dates": {
-      if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string" || !isDate(x)))
-        return bad("expected a list of YYYY-MM-DD");
-      return ok([...new Set(raw as string[])].sort());
+      if (!Array.isArray(raw) || !raw.every(isDay)) return bad("expected a list of YYYY-MM-DD");
+      return ok([...new Set(raw)].sort());
     }
     case "duration":
       return typeof raw === "number" && Number.isInteger(raw) && raw >= 0
@@ -175,10 +160,11 @@ export function checkValue(field: CheckedField, raw: unknown): ValueResult {
   }
 }
 
-/** By its name as it is, else by one that is the same name (`sameName`: «Cafe», «café»). */
-const optionNamed = (f: FieldDef, name: string | null) =>
-  f.options?.find((o) => o.name === name || o.id === name) ??
-  (name === null ? undefined : f.options?.find((o) => sameName(o.name, name)));
+/** The one option a word means (names.ts); none when it means several, as when it means none. */
+const optionNamed = (f: FieldDef, name: string | null) => {
+  const [one, ...more] = name === null ? [] : optionsCalled(f.options, name);
+  return more.length ? undefined : one;
+};
 
 /**
  * The number a text says, with either decimal mark («1.234,56», «1,234.56», «12,5»); NaN when it says none, or when

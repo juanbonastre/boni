@@ -1,13 +1,20 @@
 import {
   ancestors,
+  called,
   type FieldDef,
   type FieldType,
   join,
   type Label,
   label,
+  nameTaken,
   newId,
+  newOption,
   plannerMaySee,
+  relationIds,
+  relationTargets,
+  sameName,
   type TypeDef,
+  theCalled,
 } from "@boni/entities";
 import {
   type AiLevel,
@@ -548,37 +555,152 @@ export function entityVal(s: StoredEntity, def: TypeDef | undefined): Val {
 export const fieldName = (f: FieldDef) => (plannerMaySee(f.label) ? f.key : `field_${f.id}`);
 export const typeName = (t: TypeDef) => (plannerMaySee(t.label) ? t.key : `type_${t.id}`);
 const KEY = /^[a-z][a-z0-9_]{0,40}$/;
-/** By its exact name, else by the key it would have (only for names the planner may see). */
-const byName = <T>(all: T[], name: string, nameOf: (x: T) => string, key: (x: T) => string) =>
-  all.find((x) => nameOf(x) === name) ??
-  all.find((x) => nameOf(x) === key(x) && key(x) === asKey(name));
+/**
+ * What the planner calls a field or a collection, for `called` (D-103): the key it is shown, and the name the owner
+ * reads; one from outside, whose name it may not see, only by its id.
+ */
+const asPlanned = (x: FieldDef | TypeDef, shown: string) =>
+  plannerMaySee(x.label) ? { name: shown, also: [x.name], key: x.key } : { name: shown };
 /** A field by its name; "title" is the type's title field when no field is called that (models write it). */
 export const fieldByName = (def: TypeDef, name: string) =>
-  byName(
+  theCalled(
     def.fields.filter((f) => !f.archived && !f.hidden),
     name,
-    fieldName,
-    (f) => f.key,
+    (f) => asPlanned(f, fieldName(f)),
   ) ??
   (name === "title" ? def.fields.find((f) => f.id === def.titleField && !f.archived) : undefined);
 
-/** A select's value by its option id, or by the option's name as a model writes it ("Leído", "leido"). */
-export const optionFor = (f: FieldDef, v: unknown): unknown => {
-  if (typeof v !== "string" || f.options?.some((o) => o.id === v)) return v;
-  return f.options?.find((o) => asKey(o.name) === asKey(v))?.id ?? v;
+/**
+ * A select's value by its option id, or by the option's name as a model writes it ("Leído", "leido"). One that is none of
+ * them, or may be several, stays as it is: the store refuses it.
+ */
+export const optionFor = (f: FieldDef, v: unknown): unknown =>
+  typeof v === "string" ? (theCalled(f.options ?? [], v, (o) => ({ name: o.name }))?.id ?? v) : v;
+
+/**
+ * A relation's value by the record's id, or by its title, among those the models read whole (D-103). One that is none
+ * of them, or that several have, stays as it is: the store refuses it.
+ */
+const recordFor = (store: ReadStore, f: FieldDef, v: unknown): unknown => {
+  if (typeof v !== "string" || !f.relation || store.get(v)) return v;
+  const [id, ...more] = recordsNamed(store, f, v);
+  return id && !more.length ? id : v;
 };
+
+/** The records a relation's value names, by id or title, among those the models read whole (`relationIds`). */
+export function recordsNamed(store: ReadStore, f: FieldDef, v: string): readonly string[] {
+  const targets = relationTargets(store.schema(), f.relation?.target ?? "", (t) =>
+    store
+      .list(t, { body: false })
+      .filter((s) => !Object.values(s.labels).some((l) => l.noModel))
+      .map((s) => s.entity),
+  );
+  return relationIds(targets, v);
+}
+
+/** A value the planner gives a field, as the store keeps it: options and records it names, by their ids. */
+export function namedValue(store: ReadStore, f: FieldDef, v: unknown): unknown {
+  const one = (x: unknown) => (f.type === "relation" ? recordFor(store, f, x) : optionFor(f, x));
+  if (f.type !== "select" && f.type !== "multiselect" && f.type !== "relation") return v;
+  return Array.isArray(v) ? v.map(one) : one(v);
+}
 
 /** A collection the models may see, by the name they know it by (its key, or `type_<id>`). */
 export const typeByKey = (store: ReadStore, key: string): TypeDef => {
-  const def = byName(
+  const def = theCalled(
     Object.values(store.schema().types).filter((t) => !t.system && !t.archived),
     key,
-    typeName,
-    (t) => t.key,
+    (t) => asPlanned(t, typeName(t)),
   );
   if (!def) throw new ToolError("unknown-type");
   return def;
 };
+
+/**
+ * Every collection a word may mean, whoever may know of it: for what the owner lets do there, asked before the tool
+ * looks for it in what is left to whom it is for.
+ */
+export const typesCalled = (types: readonly TypeDef[], said: string): TypeDef[] => [
+  ...new Set([
+    ...types.filter((t) => t.key === said || t.id === said),
+    // Among those a tool would look in: one in the trash with that very name hides none of them.
+    ...called(
+      types.filter((t) => !t.system && !t.archived),
+      said,
+      (t) => asPlanned(t, typeName(t)),
+    ),
+  ]),
+];
+
+/** A collection's name as `typeName`, however it was said; as it came when it is none, or may be several. */
+export function typeSaid(store: ReadStore, said: string): string {
+  try {
+    return typeName(typeByKey(store, said));
+  } catch {
+    return said;
+  }
+}
+/** The same for a field of `def` (`fieldName`); "title", "body" and an id stay. */
+export function fieldSaid(def: TypeDef, said: string): string {
+  if (said === "title" || said === "body" || said === "$body") return said;
+  if (def.fields.some((f) => !f.archived && (f.id === said || f.key === said))) return said;
+  const f = fieldByName(def, said);
+  return f ? fieldName(f) : said;
+}
+
+/**
+ * A call's arguments with the collection and the fields they name by the names the tools go by, however they were said
+ * (D-103): done once, before anything judges the call, keeps it or shows it, so what is asked for «Libros leídos» is
+ * asked for `libro` to the policy, to what the owner lets do there and on the card. A name that is none, or may be
+ * several, stays as it came: the tool refuses it.
+ */
+export function asNamed(
+  store: ReadStore,
+  tool: Pick<ToolDef, "args">,
+  args: Record<string, Val>,
+): Record<string, Val> {
+  const out = { ...args };
+  const types = store.schema().types;
+  const word = (v: Val | undefined) =>
+    v?.t === "v" && typeof v.value === "string" ? v.value : null;
+  const said = (v: Val, name: string): Val => (v.t === "v" ? { ...v, value: name } : v);
+  let def: TypeDef | undefined;
+  for (const [k, v] of Object.entries(args)) {
+    const role = tool.args[k]?.role;
+    const type = role === "type" ? word(v) : null;
+    if (type !== null) {
+      const name = typeSaid(store, type);
+      def ??= Object.values(types).find((t) => typeName(t) === name);
+      if (name !== type) out[k] = said(v, name);
+    }
+    if (role === "entity") {
+      const of = store.get(word(v) ?? "")?.entity.type;
+      if (of) def ??= types[of];
+    }
+    // A block of a page names its collection inside.
+    if (role === "definition" && v.t === "rec") {
+      const at = v.fields.collection;
+      const type = word(at);
+      if (at && type !== null)
+        out[k] = { ...v, fields: { ...v.fields, collection: said(at, typeSaid(store, type)) } };
+    }
+  }
+  if (!def) return out;
+  for (const [k, v] of Object.entries(args)) {
+    const role = tool.args[k]?.role;
+    const field = role === "field" ? word(v) : null;
+    if (field !== null) out[k] = said(v, fieldSaid(def, field));
+    if (k !== "values" || v.t !== "rec") continue;
+    const fields: Record<string, Val> = {};
+    for (const [name, x] of Object.entries(v.fields)) {
+      const now = fieldSaid(def, name);
+      // Said twice, each its way, both stay as they came: the write refuses them (`toWrites`).
+      fields[now in fields || (now !== name && now in v.fields) ? name : now] = x;
+    }
+    out[k] = { ...v, fields };
+  }
+  return out;
+}
 /**
  * A call in the owner's words while it runs (docs/conversacion.md §3.5): each argument by its role, as the owner named what it
  * points at (a collection's name, a record's title, a field's name) or as the text it is. Data that each app words in
@@ -681,7 +803,7 @@ function matching(
   const f = fieldByName(def, key);
   if (!f) throw new ToolError("unknown-field");
   const given = equals ? plain(equals) : null;
-  const want = JSON.stringify(f.type === "select" ? optionFor(f, given) : given);
+  const want = JSON.stringify(namedValue(store, f, given));
   const read: Label[] = [];
   const kept = all.filter((s) => {
     const l = s.labels[f.id];
@@ -1487,7 +1609,7 @@ export function closedNow(store: UserStore): Closed {
       const types = [...store.aiClosedAt()].flatMap(([id, at]) =>
         at >= since && v.types[id] ? [v.types[id]] : [],
       );
-      return words.some((w) => byName(types, w, typeName, (t) => t.key) !== undefined);
+      return words.some((w) => called(types, w, (t) => asPlanned(t, typeName(t))).length > 0);
     },
   };
 }
@@ -1681,10 +1803,9 @@ export function makeCaps(c: CapsContext): Caps {
       }
       const f = fieldByName(def, k);
       if (!f) throw new ToolError("unknown-field");
-      if (f.type === "select") value = optionFor(f, value);
-      if (f.type === "multiselect" && Array.isArray(value))
-        value = value.map((x) => optionFor(f, x));
-      writes[f.id] = { value, label: l };
+      // Named twice, each its own way: neither is taken.
+      if (writes[f.id]) throw new ToolError("bad-argument");
+      writes[f.id] = { value: namedValue(ro, f, value), label: l };
     }
     return writes;
   };
@@ -1782,18 +1903,20 @@ export function makeCaps(c: CapsContext): Caps {
       if (typeof n !== "string" || !n.trim()) throw new ToolError("bad-option-name");
       const ol = join(deepLabel(item), l);
       const shown = (lowIntegrity(ol) ? neutralize(n.trim()) : n.trim()).slice(0, 80);
-      const base = `o_${asKey(shown) || "x"}`.slice(0, 40);
-      let id = base;
-      for (let i = 2; def.options.some((o) => o.id === id); i++) id = `${base}_${i}`;
-      if (def.options.some((o) => asKey(o.name) === asKey(shown))) continue;
-      def.options.push({ id, name: shown, label: ol });
+      const made = nameTaken(def.options, shown) ? null : newOption(def.options, shown, ol);
+      if (made) def.options.push(made);
     }
     return def;
   };
   const schema: SchemaWriter = {
     createType(raw, name, l) {
       const key = keyFor(raw, name);
-      if (Object.values(c.store.schema().types).some((t) => t.key === key))
+      // Its name is used once too, among those the models know of: one they do not is not told by this (DT-22).
+      const known = Object.values(ro.schema().types).filter((t) => !t.system && !t.archived);
+      if (
+        Object.values(c.store.schema().types).some((t) => t.key === key) ||
+        nameTaken(known, name)
+      )
         throw new ToolError("type-exists");
       const title = fieldDef("titulo", titleColumn(c.store), "text", l);
       const def: TypeDef = {
@@ -1812,7 +1935,9 @@ export function makeCaps(c: CapsContext): Caps {
     addField(typeKey, raw, name, kind, l, options) {
       const def = typeByKey(ro, typeKey);
       const key = keyFor(raw, name);
-      const same = def.fields.find((f) => f.key === key || fieldName(f) === key);
+      const same =
+        def.fields.find((f) => f.key === key || fieldName(f) === key) ??
+        def.fields.find((f) => !f.archived && sameName(f.name, name));
       // Asking again for a field it already has, of the same kind (the title of a new type), is done.
       if (
         same &&

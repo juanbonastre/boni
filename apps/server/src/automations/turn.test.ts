@@ -2568,6 +2568,7 @@ describe("a turn on the new engine (F16)", () => {
     expect(firstOf(after.store, "Uno").entity.values.f_nota).toBe("primero");
   });
 
+  const HIS_PAGE = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
   it("D-100: a plan a model wrote cannot change what a rule asks for so that a record it only knows to exist opens, on either engine; the rest of that record it can, and a saved flow of his can do both", async () => {
     const change = (id: string, field: string, value: string) =>
       plan({
@@ -2600,6 +2601,12 @@ describe("a turn on the new engine (F16)", () => {
       const his = await agent.turn({ text: "«Abrir»", origin: TURN, flow });
       expect([isNew, his.status]).toEqual([isNew, "done"]);
       expect(seen()).not.toBeNull();
+      // And a button of a page he presses.
+      s.update(dos, { f_nota: { value: "segundo", label: HIS_PAGE } }, { actor: "user" });
+      expect(seen()).toBeNull();
+      const button = { plan: opens, bind: {}, lit: HIS_PAGE };
+      const press = await agent.turn({ text: "«Abrir»", origin: TURN, button });
+      expect([isNew, press.status, seen() === null]).toEqual([isNew, "done", false]);
     }
   });
 

@@ -512,7 +512,8 @@ type Expr =
   preguntar por un campo que la IA puede escribir (casi todos lo son: prohibirlo dejaría sin reglas), así que lo que se
   vigila es la escritura (tarea 303, D-100): un cambio de un plan escrito por un modelo que dejaría un registro más
   abierto de lo que estaba se rechaza entero (`keepsClosed`), en los dos motores. Las herramientas del MCP no cambian uno
-  del que solo saben que existe. Lo que el dueño hace con su mano, un botón suyo o una automatización suya sí puede.
+  del que solo saben que existe. Deshacer un turno anterior, que puede devolver un valor de antes, espera siempre su
+  «Sí» (P21). Lo que el dueño hace con su mano, un botón suyo o una automatización suya sí puede.
 - **Lo que no recibe:** nada con integridad `external` ni `ambient` sin confirmar. En su lugar recibe **asas opacas**
   con la forma del valor ("lista de 5 tareas, externo, campos: título, fecha"). Tampoco recibe secretos ni tokens.
 - **Una sola frontera hacia el planificador.** Todo lo que entra en su contexto pasa por una única función,

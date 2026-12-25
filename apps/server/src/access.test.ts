@@ -217,6 +217,18 @@ describe("a connected assistant, at each level", () => {
       expect(await mcp(tool, { id: e.id })).toEqual(await mcp(tool, { id: "e_nadie" }));
   });
 
+  it("D-103: an automation whose Boni step names the collection by its name is in its list, as one that says its key", async () => {
+    for (const type of ["plan", "Planes", "planes"]) {
+      const action = "entities.create";
+      const args = [{ key: "type", value: type }];
+      const asks = made(store, [START, ["Crear", "boni.action", { action, args }]] as never, {
+        at: Date.now(),
+      });
+      const mine = (await lists()).get(PLAN)?.find((a) => a.actor === `automation:${asks.id}`);
+      expect([type, mine?.most]).toEqual([type, "propose"]);
+    }
+  });
+
   it("DT-22: what the models do not see is not named by what lists automations and extensions either", async () => {
     const find = { collection: "plan", action: "find" };
     const uses = made(store, [START, ["Buscar", "collection", find]], { at: Date.now() });

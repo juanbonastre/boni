@@ -3919,6 +3919,7 @@ export async function pressButton(page: string, block: string, name: string, as?
 }
 async function pressed(page: string, block: string, name: string, as?: string) {
   const t = get().t;
+  const from = whereNow();
   await pageSaved(page);
   const request = `«${name}»`;
   const entry = newId();
@@ -3954,7 +3955,8 @@ async function pressed(page: string, block: string, name: string, as?: string) {
   }
   // Another conversation opened meanwhile: the answer was said there (`sayAnswered`), and that one stays.
   if (conversation && get().conversationId !== conversation) return;
-  showAnswered();
+  if (phoneLayout()) answeredOnPhone(from, name);
+  else showAnswered();
 }
 /**
  * The open conversation's answer, in Boni's window. From a window of its own (task 170) the main one opens it; one that
@@ -3964,6 +3966,30 @@ function showAnswered() {
   if (ownWindow && get().chat.at(-1)?.error) set({ view: { kind: "chat" } });
   else openBoniWindow("float");
 }
+/** The open conversation on the phone, which has no window: in «Boni», and Back returns to where he was (task 297). */
+const inBoni = () => set({ tab: "boni", view: { kind: "chat" } });
+/**
+ * The same for a turn that took its time (task 301): in front of him if he is still where he pressed (`from`) and is not
+ * writing; anywhere else, said, with the way to it. Nothing when he has it in front already.
+ */
+function answeredOnPhone(from: string, name: string) {
+  const { tab, view, chat, conversationId, t } = get();
+  if (tab === "boni" && (view.kind === "chat" || view.kind === "home")) return;
+  if (whereNow() === from && !isWriting()) return inBoni();
+  toast(t(chat.at(-1)?.error ? "chats.notAnswered" : "chats.answered", { name }), {
+    label: t("chats.openIt"),
+    run: () =>
+      conversationId && conversationId !== get().conversationId
+        ? void openConversation(conversationId)
+        : inBoni(),
+  });
+}
+/** Where he is, to know whether he is still there when something he started ends. */
+export const whereNow = (): string => JSON.stringify([get().tab, get().view, get().panel]);
+export const isWriting = () =>
+  document.activeElement?.matches(
+    "textarea, [contenteditable='true'], input:not([type='checkbox'], [type='radio'])",
+  ) === true;
 /**
  * The server's page is not what he was looking at as he pressed: nothing ran. Said why, and the page read again: a change
  * of his that is not saved, or one made elsewhere (another device, an automation).
@@ -4141,7 +4167,10 @@ export async function reloadModelChoices() {
     (Object.keys(get().modelChoices) as ModelKind[]).map((kind) => loadModelChoices(kind)),
   );
 }
-/** A conversation of the list, its turns as the server keeps them. `over`: in Boni's window, over what is open. */
+/**
+ * A conversation of the list, its turns as the server keeps them. `over`: in Boni's window, over what is open. On the
+ * phone it is always in «Boni», whichever tab it was opened from.
+ */
 export async function openConversation(id: string, over = false) {
   if (toMain(`conversation:${id}`) || !canLeaveChat()) return;
   // Left while Boni answered in it: as it goes on, or as it failed; done, the server has it.
@@ -4151,7 +4180,8 @@ export async function openConversation(id: string, over = false) {
     conversationId: id,
     chat: away ?? (id === s.conversationId && s.chatBusy ? s.chat : []),
     pointing: false,
-    ...(over && s.view.kind !== "chat"
+    ...(phoneLayout() ? { tab: "boni" as const } : {}),
+    ...(over && s.view.kind !== "chat" && !phoneLayout()
       ? { boniWindow: s.boniWindow === "right" ? ("right" as const) : ("float" as const) }
       : { view: { kind: "chat" } as const }),
   }));
@@ -6212,7 +6242,7 @@ export async function sendInPageChat(flow: string, text: string): Promise<boolea
   }));
   // From a window of its own (task 170) the turn runs here, and the main window opens its conversation as it ends.
   if (ownWindow) toast(get().t("window.asked"));
-  else if (phoneLayout()) set({ tab: "boni", view: { kind: "chat" } });
+  else if (phoneLayout()) inBoni();
   else if (get().view.kind !== "chat") openBoniWindow();
   await turnOf(request, []);
   if (ownWindow) showAnswered();

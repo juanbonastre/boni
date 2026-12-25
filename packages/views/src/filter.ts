@@ -98,7 +98,9 @@ const NUMERIC: ReadonlySet<string> = new Set(["number", "money", "duration"]);
  * and a value that reads well in both kinds, tell nothing.
  */
 export function ruleFits({ op, value }: DatabaseFilter, kind: string): boolean {
-  if (!opsOf(kind).includes(op)) return false;
+  // The app does not offer «contains» of a column that links, but it reads one: whether it links to that record.
+  const links = kind === "relation" && (op === "contains" || op === "not_contains");
+  if (!links && !opsOf(kind).includes(op)) return false;
   if (NO_VALUE.has(op) || value === undefined || value === "") return true;
   if (NUMERIC.has(kind)) {
     const figure = kind === "money" ? String(value).replace(/ [A-Z]{3}$/, "") : value;

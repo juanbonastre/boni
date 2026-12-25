@@ -401,7 +401,9 @@ function RulesDialog({
                 ? "protect.unlockRuleHelp"
                 : "protect.unlockHelp"
           }
-          levels={unlock.kind === "remove" || asksOther(unlock.rule) ? null : [unlock.rule.level]}
+          levels={
+            unlock.kind === "remove" || unlock.rule.level === "private" ? null : [unlock.rule.level]
+          }
           onConfirm={async () => {
             const ok =
               unlock.kind === "remove"

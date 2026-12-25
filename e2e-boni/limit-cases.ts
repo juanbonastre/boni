@@ -8,7 +8,8 @@ import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
 import { PACKAGE_LIMITS } from "../packages/automations/src/packages.ts";
 import { FUNCTION_LIMITS } from "../packages/automations/src/savedFunctions.ts";
-import { MAX_LONGTEXT, MAX_NAME, MAX_OPTIONS, MAX_TEXT } from "../packages/entities/src/values.ts";
+import { MAX_NAME, MAX_OPTIONS } from "../packages/entities/src/names.ts";
+import { MAX_LONGTEXT, MAX_TEXT } from "../packages/entities/src/values.ts";
 import { MAX_DATA_BLOCKS, MAX_VIEWS, PAGE_LIMITS } from "../packages/views/src/page.ts";
 
 export interface LimitCase {
@@ -398,6 +399,18 @@ export function limitCases(automation: string): LimitCase[] {
     "a part by a column there is not",
     { filter: [{ field: "f_nada", op: "not_empty" }], level: "restricted" },
     no("bad-filter"),
+  )(
+    "a part with more conditions than a filter has",
+    { filter: Array(21).fill(long[0]), level: "restricted" },
+    no("bad-filter"),
+  );
+  add("POST", "data/types/t_private_documentos/rules")(
+    "a part of a private one opened",
+    {
+      filter: [{ field: "f_title", op: "not_empty" }],
+      level: "visible",
+    },
+    no("locked", 409),
   );
   add("PUT", "data/types/t_libro/roles")("roles that are none", { roles: [] }, no("bad-request"))(
     "a role there is not",

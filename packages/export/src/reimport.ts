@@ -1,5 +1,6 @@
 import { ensureSystemTypes } from "@boni/agent";
 import {
+  ancestors,
   branch,
   type FieldDef,
   INTEGRITY_ORDER,
@@ -386,8 +387,10 @@ function importRules(
   const has = store.schema();
   const key = (r: { type: string; filter: unknown; level: string }) =>
     JSON.stringify([r.type, r.filter, r.level]);
-  const already = new Set(store.aiRules().map(key));
+  const here = store.aiRules();
+  const already = new Set(here.map(key));
   const levels = store.aiAccess();
+  const mine = (t: string) => [t, ...ancestors(has, t)].some((x) => chose.has(x));
   for (const r of schema.aiRules ?? []) {
     const type = has.types[r.type];
     if (!type || already.has(key(r))) continue;
@@ -398,7 +401,7 @@ function importRules(
       continue;
     }
     const opens = branch(has, r.type).filter((t) => levelRank(levels[t]) > levelRank(level));
-    if (opens.some((t) => chose.has(t))) {
+    if (opens.some(mine)) {
       lacks(
         id,
         "it opens a part of what was already more closed here: set it again if it is wanted",
@@ -412,6 +415,18 @@ function importRules(
       if (!(e instanceof StoreError)) throw e;
       lacks(id, e.message);
     }
+  }
+  // And one that was here opens a part of what the export kept closed: it stays, for he set it.
+  const came = new Set((schema.aiRules ?? []).map(key));
+  const was = (t: string) => {
+    const level = schema.aiAccess?.[t];
+    return levelRank(level === "hidden" ? "restricted" : (level as AiLevel | undefined));
+  };
+  for (const r of here) {
+    if (came.has(key(r))) continue;
+    const opens = branch(has, r.type).filter((t) => was(t) > levelRank(r.level));
+    for (const t of opens)
+      lacks(has.types[t]?.key ?? t, `a rule that was already here makes a part of it ${r.level}`);
   }
 }
 
@@ -431,6 +446,9 @@ function importRecords(
     const base = isLabel(l) ? l : from;
     return o.trustLabels && isLabel(l) ? base : join(base, { ...from, sensitivity: t.sensitivity });
   };
+
+  // Before what the import itself makes or sets: the owner's own choices here.
+  const chose = new Set(Object.keys(store.aiAccess()));
 
   // Types: what is missing, first without relations (a target always exists by then).
   const have = () => store.schema().types;
@@ -471,8 +489,6 @@ function importRecords(
 
   for (const t of own) report.types.push({ key: t.key, name: t.name, created: false, entities: 0 });
 
-  // Before what the import itself sets: the owner's own choices here.
-  const chose = new Set(Object.keys(store.aiAccess()));
   const lacks = (id: string, why: string) => report.limits.push({ id, why });
   const nameOf = (type: string) => have()[type]?.key ?? type;
   if (!schema.aiRules)
@@ -521,14 +537,22 @@ function importRecords(
       if (name) store.access.nameActor(actor, name);
     }
     // The parts only take away, so they come beside what was chosen here.
-    const parts = new Set(
-      store.access.parts().map((p) => JSON.stringify([p.type, p.actor, p.field, p.filter])),
+    const parts = new Map(
+      store.access
+        .parts()
+        .map((p) => [JSON.stringify([p.type, p.actor, p.field, p.filter]), p.level]),
     );
     for (const { actor, name, type, field, filter, kinds, level } of schema.accessParts ?? []) {
-      if (!have()[type] || parts.has(JSON.stringify([type, actor, field, filter]))) continue;
+      if (!have()[type]) continue;
       const id = `${nameOf(type)}.${field ?? "filter"} ${name ?? actor}`;
       if (!canLimit(actor) || !(PART_LEVELS as readonly string[]).includes(level)) {
         lacks(id, `no level ${level}`);
+        continue;
+      }
+      const now = parts.get(JSON.stringify([type, actor, field, filter]));
+      if (now) {
+        if (now !== level && least(now, level as PartLevel) === level)
+          lacks(id, `it was ${level}; here it was already ${now}`);
         continue;
       }
       try {
