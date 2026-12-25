@@ -2134,7 +2134,7 @@ AU-222). Who answers it or puts it away is what the server
   takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
   owed, then opens a 600 px modal titled «Publicar «nombre»»: «Será la versión 5.» («Será la versión 1 y quedará
   encendida.» the first time); «Qué cambia respecto a la versión 4», one line per change (a step added or changed is
-  a link that closes the modal and opens it); «Antes de publicar», what stops it first in `--bad`, then what is worth
+  a link that closes the modal and opens it, in the editor's tab when «Ejecuciones» was open); «Antes de publicar», what stops it first in `--bad`, then what is worth
   a look, each with its step as a link («Sin problemas» with nothing); «Lo que podrá hacer», one line per collection and
   action («Crea filas en Tareas · las guarda · con datos de fuera»; «Nada» with no step that reads or writes). Opening
   it marks the empty required parameters on the cards, as a test that could not start. The button says «Publicar

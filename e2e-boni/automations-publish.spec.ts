@@ -424,6 +424,24 @@ test.describe("the header and «Publicar»", () => {
     await expect(screen(page)).toHaveCount(0);
     await expect(view(page)).toHaveAttribute("data-step", "s_01jmodificar");
   });
+  test("AU-96 · a step pressed in «Publicar» with «Ejecuciones» open is shown in the editor's tab, its view open (task 311)", async ({
+    page,
+  }) => {
+    const looks = [{ code: "step.untested", step: "s_01jcombinar" }];
+    await openApp(page, "/?still", {
+      automations: [{ ...PUBLISHED, publish: { looks } }],
+      agent: BEFORE(),
+    });
+    await openCanvas(page, PUBLISHED.name);
+    const tab = (name: string) => head(page).getByRole("tab", { name });
+    await tab("Ejecuciones").click();
+    await publishButton(page).click();
+    await part(page, "Antes de publicar").getByRole("button", { name: "Combinar" }).click();
+    await expect(screen(page)).toHaveCount(0);
+    await expect(tab("Editor")).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
+    await expect(view(page)).toHaveAccessibleName("Combinar");
+  });
+
   test("AU-96 AU-83 · opening «Publicar» marks every empty required parameter of the steps a trigger reaches, on the parameter and on its card, and with one of them «Publicar» cannot be pressed", async ({
     page,
   }) => {
