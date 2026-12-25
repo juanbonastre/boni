@@ -1,4 +1,4 @@
-import type { CategoryKind } from "@boni/views";
+import { type CategoryKind, currencyCode } from "@boni/views";
 import { readRows } from "./sheets.ts";
 import { asciiLow, type BankLine, parseStatement } from "./statements.ts";
 
@@ -162,15 +162,23 @@ function minutesApart(aDate: string, aTime: string, bDate: string, bTime: string
   return m;
 }
 
+/** Whether a note may be in a line's currency: one said in other words than a code («yenes») is not told apart. */
+const sameCurrency = (ln: BankLine, n: MoneyNote) => {
+  const noted = currencyCode(n.fm.currency);
+  return !/^[A-Z]{3}$/.test(noted) || noted === currencyCode(ln.currency);
+};
+
 /**
- * Each bank line with at most one app note (same account or none, same amount, at most MATCH_DAYS apart), the
- * closest first; a tie for the best pair makes both sides unclear (never a guess, never a possible duplicate).
+ * Each bank line with at most one app note (same account or none, same amount and currency, at most MATCH_DAYS apart), the
+ * closest first; a tie for the best pair makes both sides unclear (never a guess, never a possible duplicate). `other`:
+ * the notes each line would have been joined with if they were in its currency.
  */
 export function joinCandidates(
   lines: BankLine[],
   notes: MoneyNote[],
-): { joined: Map<number, string>; unclear: Map<number, string[]> } {
+): { joined: Map<number, string>; unclear: Map<number, string[]>; other: Map<number, string[]> } {
   const pairs: [number, number, string][] = [];
+  const other = new Map<number, string[]>();
   lines.forEach((ln, i) => {
     for (const n of notes) {
       const acc = String(n.fm.account ?? "");
@@ -183,7 +191,10 @@ export function joinCandidates(
       } catch {
         continue;
       }
-      if (gap <= MATCH_DAYS * 1440) pairs.push([gap, i, n.id]);
+      if (gap > MATCH_DAYS * 1440) continue;
+      // 1.500 yen are not the 1.500 euros noted: joined, the bank's would count as euros (task 285).
+      if (sameCurrency(ln, n)) pairs.push([gap, i, n.id]);
+      else other.set(i, [...(other.get(i) ?? []), n.id]);
     }
   });
   pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
@@ -223,7 +234,7 @@ export function joinCandidates(
       if (!list.includes(p)) list.push(p);
       unclear.set(i, list);
     }
-  return { joined, unclear };
+  return { joined, unclear, other };
 }
 
 function newMovement(ln: BankLine, rule: Rule | null, created: string) {
@@ -340,7 +351,7 @@ export function planImport(
           ? -1
           : 1,
   );
-  const { joined, unclear } = joinCandidates(fresh, openApp);
+  const { joined, unclear, other } = joinCandidates(fresh, openApp);
   const byId = new Map(openApp.map((n) => [n.id, n]));
   const edits = new Map<
     string,
@@ -379,6 +390,13 @@ export function planImport(
     const ln = fresh[i] as BankLine;
     out(
       `  DUDOSA  ${ln.date} ${fmt(ln.amount)} ${ln.text} [${ln.ref}]  posibles notas: ${cands.map(named).join(", ")}`,
+    );
+  }
+  for (const [i, notes] of other) {
+    if (joined.has(i) || unclear.has(i)) continue;
+    const ln = fresh[i] as BankLine;
+    out(
+      `  OTRA MONEDA  ${ln.date} ${fmt(ln.amount)} ${ln.currency} ${ln.text}  nueva, sin unir a: ${notes.map(named).join(", ")}`,
     );
   }
   if (unclear.size)

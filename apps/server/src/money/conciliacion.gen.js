@@ -506,6 +506,15 @@ var conciliacion = (() => {
     return out.slice(0, n);
   }
 
+  // ../../../../packages/views/src/currency.ts
+  var EURO = "EUR";
+  var EUROS = /* @__PURE__ */ new Set(["", "eur", "euro", "euros", "€"]);
+  function currencyCode(v) {
+    const text2 = typeof v === "string" ? v.trim() : "";
+    if (EUROS.has(text2.toLowerCase())) return EURO;
+    return /^[a-z]{3}$/i.test(text2) ? text2.toUpperCase() : text2;
+  }
+
   // sheets.ts
   function parseNum(v) {
     if (typeof v === "number") return v;
@@ -1187,8 +1196,13 @@ ${preview.join("\n")}`
     }
     return m;
   }
+  var sameCurrency = (ln, n) => {
+    const noted = currencyCode(n.fm.currency);
+    return !/^[A-Z]{3}$/.test(noted) || noted === currencyCode(ln.currency);
+  };
   function joinCandidates(lines, notes) {
     const pairs = [];
+    const other = /* @__PURE__ */ new Map();
     lines.forEach((ln, i) => {
       for (const n of notes) {
         const acc = String(n.fm.account ?? "");
@@ -1201,7 +1215,9 @@ ${preview.join("\n")}`
         } catch {
           continue;
         }
-        if (gap <= MATCH_DAYS * 1440) pairs.push([gap, i, n.id]);
+        if (gap > MATCH_DAYS * 1440) continue;
+        if (sameCurrency(ln, n)) pairs.push([gap, i, n.id]);
+        else other.set(i, [...other.get(i) ?? [], n.id]);
       }
     });
     pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
@@ -1240,7 +1256,7 @@ ${preview.join("\n")}`
         if (!list.includes(p)) list.push(p);
         unclear.set(i, list);
       }
-    return { joined, unclear };
+    return { joined, unclear, other };
   }
   function newMovement(ln, rule, created) {
     const merchant = rule?.[1] || prettyMerchant(ln.text) || "Movimiento";
@@ -1311,7 +1327,7 @@ ${preview.join("\n")}`
     fresh.sort(
       (a, b) => a.date !== b.date ? a.date < b.date ? -1 : 1 : a.time !== b.time ? a.time < b.time ? -1 : 1 : a.ref < b.ref ? -1 : 1
     );
-    const { joined, unclear } = joinCandidates(fresh, openApp);
+    const { joined, unclear, other } = joinCandidates(fresh, openApp);
     const byId = new Map(openApp.map((n) => [n.id, n]));
     const edits = /* @__PURE__ */ new Map();
     const creates = [];
@@ -1347,6 +1363,13 @@ ${preview.join("\n")}`
       const ln = fresh[i];
       out(
         `  DUDOSA  ${ln.date} ${fmt(ln.amount)} ${ln.text} [${ln.ref}]  posibles notas: ${cands.map(named).join(", ")}`
+      );
+    }
+    for (const [i, notes] of other) {
+      if (joined.has(i) || unclear.has(i)) continue;
+      const ln = fresh[i];
+      out(
+        `  OTRA MONEDA  ${ln.date} ${fmt(ln.amount)} ${ln.currency} ${ln.text}  nueva, sin unir a: ${notes.map(named).join(", ")}`
       );
     }
     if (unclear.size)

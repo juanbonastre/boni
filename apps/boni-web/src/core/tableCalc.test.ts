@@ -2,8 +2,8 @@
 
 import { measure, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
-import type { DataField, DataRow } from "./agent.ts";
-import { calcsFor, calcValue, groupRows } from "./tableCalc.ts";
+import type { DataField, DataRow, DataType } from "./agent.ts";
+import { calcsFor, calcValue, currencyIn, groupRows } from "./tableCalc.ts";
 
 const estado: DataField = {
   id: "f_estado",
@@ -181,6 +181,27 @@ describe("a table's rows grouped by a column (task 76)", () => {
     );
     under(round, 250, "3,000 tasks grouped and calculated");
     expect(groupRows(many, estado).map((g) => g.rows.length)).toEqual([2000, 1000]);
+  });
+
+  it("amounts in several currencies add up to nothing, also when another column says each one's (task 285)", () => {
+    const amount = { id: "f_importe", name: "Importe", type: "number" };
+    const share = { id: "f_parte", name: "Mi parte", type: "number" };
+    const type = {
+      fields: [amount, share, { id: "f_moneda", key: "currency", name: "Moneda", type: "text" }],
+      roles: { amount: "f_importe" },
+    } as unknown as DataType;
+    const of = (...currencies: string[]) =>
+      currencies.map((c, i) => row(i, { f_importe: i + 1, f_parte: 1, f_moneda: c }));
+    const sum = (rows: DataRow[], f = amount) => calcValue("sum", f, rows, currencyIn(type, f));
+    // Nothing said is euros.
+    expect(sum(of("EUR", "", "eur"))).toEqual({ kind: "number", n: 6 });
+    expect(sum(of("JPY", "JPY"))).toEqual({ kind: "number", n: 3 });
+    expect(sum(of("EUR", "JPY"))).toBeNull();
+    // A row with no amount has no currency to mix; a column that is not the amount adds up as ever.
+    const none = row(9, { f_importe: null, f_moneda: "JPY" });
+    expect(sum([...of("EUR"), none])).toEqual({ kind: "number", n: 1 });
+    expect(sum(of("EUR", "JPY"), share)).toEqual({ kind: "number", n: 2 });
+    expect(calcValue("count", amount, of("EUR", "JPY"))).toEqual({ kind: "count", n: 2 });
   });
 
   it("measures a list too long to spread into Math.max (a stack's worth of values)", () => {

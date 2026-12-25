@@ -346,6 +346,46 @@ test("task 277 · a cell edited in the column a table goes by leaves its row und
   }
 });
 
+test("task 285 · the foot of a table adds up no euros with yen when the currency is a column of its own, in English too", async ({
+  page,
+}) => {
+  const of = (id: string, name: string, type: string, key: string) => ({ id, key, name, type });
+  const collection = (currencies: string[]) => ({
+    inTree: true,
+    type: {
+      id: "t_01m7viaje",
+      key: "viaje",
+      name: "Gastos del viaje",
+      titleField: "f_t",
+      roles: { amount: "f_a" },
+      fields: [
+        of("f_t", "Título", "text", "titulo"),
+        of("f_a", "Importe", "number", "importe"),
+        of("f_m", "Moneda", "text", "currency"),
+      ],
+      rowUi: {
+        open: false,
+        hidden: [],
+        views: [{ id: "v_uno", name: "Todo", layout: "table", calc: { f_a: "sum" } }],
+      },
+    },
+    rows: currencies.map((c, i) => ({
+      id: `g${i}`,
+      values: { f_t: `Gasto ${i}`, f_a: -100 * (i + 1), f_m: c },
+    })),
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const [language, currencies, sum] of [
+    ["es", ["EUR", "", "EUR"], "-600"],
+    ["es", ["EUR", "JPY", "EUR"], "—"],
+    ["en", ["EUR", "JPY", "EUR"], "—"],
+  ] as const) {
+    await openApp(page, "/?still", { language, collections: [collection([...currencies])] });
+    await openInTree(page, "Gastos del viaje");
+    await expect(page.locator(".db-calc-value")).toHaveText(sum);
+  }
+});
+
 test("problems 175, 177 and 275 · in a list each value is whole and has its column, and the head stays where it was from layout to layout", async ({
   page,
 }) => {
