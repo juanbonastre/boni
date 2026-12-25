@@ -95,6 +95,7 @@ export {
   dataRowFixed,
   dataRowTarget,
   flowRowTarget,
+  mapNodeOfRow,
   resolveTemplateLinks,
   runRowTarget,
   SYS,

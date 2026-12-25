@@ -207,14 +207,17 @@ text reply saying it waits as a card: it is only proposed, the user opens it as 
 flow never runs or saves another flow. "screen", when there is
 one: what Boni's app shows the user as he writes (the page, collection or record open, of a collection the view he
 sees with its layout, group, sort and filters, the inbox's cards in the order he sees them, the first at the top, a
-question with what it asks, its options, its flow and the record it is about, the rows he chose, in "visible" what is
-in view, in "focus" what he was on, in "panel" what the right panel shows, in "controls" what he can press there: its
+question with what it asks, its options, its automation or flow and the record it is about, the rows he chose, in
+"visible" what is in view, in "focus" what he was on, in "panel" what the right panel shows, in "controls" what he can press there: its
 "name" as the app writes it (or its action's, when its buttons say several things), the "action" it does, a tool's
 name, and "on" what it is in, if anything narrower than what is open; "more_controls": how many are left out) and, in "pointed", what he pointed at for this message, in his
-order: a row, a card of the inbox, a paragraph of a note (kind text: its record and its words), a collection, a flow
-(its id for the flows tools, name, trigger, on, collections and steps), a step of a flow (its flow and what it does:
-op, tool, title, collections, args), a node of the map (connector, boni: a piece of Boni such as the inbox or the
-guide's review, actor, devices), or a block of a page with its kind (number, bars, chart, view, text, button, link,
+order: a row, a card of the inbox, a paragraph of a note (kind text: its record and its words), a collection, an
+automation (its id for the automations tools, name, on, "published": false when nothing of it runs yet, "draft": true
+when what is given is his draft, with changes that do not run yet, triggers, collections and steps, each with its
+type, its settings in "args" and in "to" the steps it goes on to), a step of an automation (its automation and that
+step), a flow of before (its id for the flows tools, name, trigger, on, collections and steps), a step of one (its
+flow and what it does: op, tool, title, collections, args), a node of the map (connector, boni: a piece of Boni such
+as the inbox or the guide's review, actor, devices), or a block of a page with its kind (number, bars, chart, view, text, button, link,
 page, file), what it counts (collection, measure, field, group, period, filter: use them as the tools' arguments to
 look further) and its numbers (total, or labels and values, one value per label; "partial": rows closed to you are
 left out of them, so they are not the ones he sees: say so). Kind "closed" is something you may not see: say that it
@@ -258,8 +261,8 @@ one "op":
   or "line"), unit, caption; run: run (a run's id, as entities.origin or inbox.pending give it), caption: draws where
   it came from and where it went, after the text that says it (when the user asks where something comes from).
 On the user's screen (the "screen.*" tools; once each, never in "each"): screen.open when he asks to open, show or go
-to something (ONE of a collection, a record, a place, a run or a flow; map: true on the map of «Automatizaciones»: a run that
-stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
+to something (ONE of a collection, a record, a place, a run, an automation or a flow; map: true on the map of
+«Automatizaciones»: a run that stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
 («enséñame los de…»: it opens the collection filtered); screen.highlight and screen.scroll to show him what an answer
 is about on his screen, by what "screen" or a tool gave, whole. What the plan writes is lit by itself.
 «¿Qué puedo hacer aquí?» (what can I do here): the "controls" by ref with what each does, and screen.highlight of

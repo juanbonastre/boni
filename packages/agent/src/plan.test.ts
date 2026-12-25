@@ -3,7 +3,7 @@ import { type PlanCatalog, validatePlan } from "./plan.ts";
 
 const SCREEN: Record<string, { names: string[]; required: string[]; objects?: string[] }> = {
   "screen.open": {
-    names: ["collection", "record", "place", "run", "flow", "map", "caption"],
+    names: ["collection", "record", "place", "run", "automation", "flow", "map", "caption"],
     required: [],
   },
   "screen.highlight": { names: ["target"], required: ["target"] },

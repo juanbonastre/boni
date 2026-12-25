@@ -6,11 +6,15 @@ import {
   FLOW_CHECK,
   FLOW_DETAIL,
   FLOWS,
+  litTurn,
   MAP,
   MODELS,
+  v as painted,
+  screenTurn,
+  TEXT_REPLY,
 } from "./agent-scenarios.ts";
 import { ALL_DONE, arrow, step, TESTED, testOf, withRuns } from "./automation-data.ts";
-import { emit, fault, openApp } from "./fixtures.ts";
+import { emit, fault, openApp, recorded as saw } from "./fixtures.ts";
 
 /**
  * Publishing in «Automatizaciones» on the screen, F14d (docs/automatizaciones.md §5.8, §5.9, §5.10, §6): the header
@@ -699,6 +703,37 @@ test.describe("the header and «Publicar»", () => {
 
 test.describe("the header on a phone", () => {
   test.use({ hasTouch: true, isMobile: true });
+  test("A-23 · on the phone, in English, Boni opens an automation and shows it on the map; one not published is on no map, and it says so (task 292)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const onMap = (run: string, id: string) =>
+      screenTurn(run, [
+        {
+          component: "open",
+          data: { automation: painted(id, "own"), map: painted(true, "own") },
+        },
+      ]);
+    await openApp(page, "/?still", {
+      language: "en",
+      automations: [WITH_RUNS, NEVER],
+      agent: {
+        ...BEFORE(),
+        "GET api/agent/map": [mapWith([AUTO_NODE])],
+        "POST api/agent/turn": [onMap("run-1", TESTED.id), onMap("run-2", NEVER.id)],
+      },
+    });
+    const say = async (text: string) => {
+      await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).tap();
+      const box = page.getByRole("textbox", { name: "Write to Boni…" });
+      await box.fill(text);
+      await box.press("Enter");
+    };
+    await say("show me the pending ones on the map");
+    await expect(page.locator(".mp-panel")).toContainText(PUBLISHED.name);
+    await say("and the new books one?");
+    await expect(page.locator(".toast")).toContainText("Not on the map: not published, or deleted");
+  });
   test("AU-95 AU-74 AU-97 AU-194 · on the phone the header has no «Publicar» and has the switch (decision 15): it is looked at, tested, turned off or on and, published, run there", async ({
     page,
   }) => {
@@ -798,6 +833,7 @@ test.describe("«Ejecutar»", () => {
       "Ajustes",
       "Funciones",
       "Versiones",
+      "Ver en el mapa",
       "Duplicar",
       "Eliminar",
     ]);
@@ -1845,6 +1881,249 @@ test.describe("«Fijar» and «Programada»", () => {
     await node.click();
     await page.locator(".mp-panel").getByRole("button", { name: "Abrir", exact: true }).click();
     await expect(nameBox(page)).toHaveValue(PUBLISHED.name);
+  });
+  test("I-25 · «Ver en el mapa» of an automation, in its row's menu and in its editor's «⋯», puts it in the centre of the map with its panel open; one not published is on no map, and the map says so (task 292)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "/?still", {
+      automations: [WITH_RUNS, NEVER],
+      agent: { ...BEFORE(), "GET api/agent/map": [mapWith([AUTO_NODE, OFF_NODE])] },
+    });
+    const tab = page.getByRole("tab", { name: "Mapa" });
+    const panel = page.locator(".mp-panel");
+    const fromRow = async (name: string) => {
+      await openList(page);
+      // The page opens in the view it was left in.
+      await page.getByRole("tab", { name: "Tabla" }).click();
+      await page
+        .locator(".db-table tbody tr")
+        .getByText(name, { exact: true })
+        .click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Ver en el mapa" }).click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+    };
+    await fromRow(PUBLISHED.name);
+    await expect(panel).toContainText(PUBLISHED.name);
+    // In the centre, only what it touches is drawn: the other automation is not.
+    await expect(page.locator(".mp-stage .mp-card.automation")).toHaveCount(1);
+    await fromRow(NEVER.name);
+    await expect(page.locator(".toast")).toContainText(
+      "No sale en el mapa: sin publicar o eliminada",
+    );
+    // From its editor. One never published has no such line: there is nothing of it on the map.
+    await page.getByRole("tab", { name: "Tabla" }).click();
+    await openCanvas(page, NEVER.name);
+    expect(await menuItems(page)).not.toContain("Ver en el mapa");
+    await openCanvas(page, PUBLISHED.name);
+    await more(page, "Ver en el mapa");
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toContainText(PUBLISHED.name);
+    await expect(page.locator(".mp-stage .mp-card.automation")).toHaveCount(1);
+  });
+  test("AU-61 · what the search of «Automatizaciones» leaves out is not on its «Mapa», an automation as a flow of before (task 292)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "/?still", {
+      automations: [WITH_RUNS],
+      agent: { ...BEFORE(), "GET api/agent/map": [mapWith([AUTO_NODE, OFF_NODE])] },
+    });
+    await openList(page);
+    const search = page.locator(".db-head").getByRole("textbox");
+    await page.locator(".db-head").getByRole("button", { name: "Buscar" }).click();
+    await search.fill("pendientes");
+    await expect(page.locator(".db-table tbody tr")).toHaveCount(1);
+    await page.getByRole("tab", { name: "Mapa" }).click();
+    const cards = page.locator(".mp-stage .mp-card.automation, .mp-stage .mp-card.flow");
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText(PUBLISHED.name);
+    // The other way: the flow of before stays, and the automation goes.
+    await page.getByRole("tab", { name: "Tabla" }).click();
+    await page.locator(".db-head").getByRole("textbox").fill("correo");
+    await expect(page.locator(".db-table tbody tr")).toHaveCount(1);
+    await page.getByRole("tab", { name: "Mapa" }).click();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("Leer correo");
+  });
+  test("A-22 · «Señalar» takes an automation on the map and a step of its canvas; each goes with the message by its own reference, and the one open in the editor as what is open (task 292)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const account = {
+      automations: [WITH_RUNS],
+      agent: {
+        ...BEFORE(),
+        "GET api/agent/map": [mapWith([AUTO_NODE])],
+        "POST api/agent/turn": [TEXT_REPLY],
+      },
+    };
+    await openApp(page, "/?still", account);
+    await openList(page);
+    await page.getByRole("tab", { name: "Mapa" }).click();
+    const node = page.locator(".mp-stage .mp-card.automation", { hasText: PUBLISHED.name });
+    await expect(node).toBeVisible();
+    await page.keyboard.press("Control+Shift+e");
+    await node.click();
+    const win = page.getByRole("dialog", { name: "Boni" });
+    const chips = win.locator(".chat-pointed:not(.turn-pointed) .chat-chip");
+    await expect(chips).toHaveText([`Automatización: ${PUBLISHED.name}`]);
+    // A step of its canvas, not opened by the click that takes it.
+    await page.getByRole("tab", { name: "Tabla" }).click();
+    await openCanvas(page, PUBLISHED.name);
+    const step = (id: string) => page.locator(`.auto-card[data-step="${id}"]`);
+    await page.keyboard.press("Control+Shift+e");
+    // Esc leaves the pointer with what was taken, and the canvas as it was.
+    await page.keyboard.press("Escape");
+    await expect(nameBox(page)).toHaveValue(PUBLISHED.name);
+    await expect(chips).toHaveCount(1);
+    await page.keyboard.press("Control+Shift+e");
+    await step("s_01jbuscar").click();
+    await expect(chips).toHaveCount(2);
+    await expect(chips.last()).toHaveText(/^Paso: /);
+    await expect(page.locator(".auto-step")).toHaveCount(0);
+    // The app opened again before it is sent, with what the device kept: what he pointed at is there, each as it was.
+    const kept = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { boniDesktop: { storeRead: (n: string) => Promise<string | null> } }
+        ).boniDesktop.storeRead("boni-window.json"),
+      );
+    await expect
+      .poll(async () => JSON.parse((await kept()) ?? "{}").drafts?.new?.pointed?.length)
+      .toBe(2);
+    await openApp(page, "/?still", {
+      ...account,
+      files: { "boni-window.json": (await kept()) ?? "" },
+    });
+    await openCanvas(page, PUBLISHED.name);
+    if (!(await win.isVisible())) await page.keyboard.press("Control+e");
+    await expect(chips).toHaveCount(2);
+    const box = win.getByRole("textbox", { name: "Escribe a Boni…" });
+    await box.fill("¿qué hace esto?");
+    await box.press("Enter");
+    await expect(win.locator(".turn-answer")).toHaveCount(1);
+    const asked = "POST api/agent/turn ";
+    const turn = async () =>
+      (await saw(page)).requests.find((r) => r.startsWith(asked))?.slice(asked.length) ?? "";
+    await expect.poll(turn).not.toBe("");
+    expect(JSON.parse(await turn()).screen).toMatchObject({
+      open: { kind: "flows", id: null, automation: TESTED.id },
+      pointed: [
+        { kind: "flow", id: TESTED.id, automation: true },
+        { kind: "step", flow: TESTED.id, step: "s_01jbuscar", automation: true },
+      ],
+    });
+  });
+  test("I-25 A-22 · refused by the server, or with no network, the map says so and the message keeps what was pointed at; an automation deleted in another tab is not on the map, and it says so (task 292)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "/?still", {
+      automations: [WITH_RUNS],
+      agent: {
+        ...BEFORE(),
+        // Deleted elsewhere since the list was read: the map no longer has it.
+        "GET api/agent/map": [mapWith([OFF_NODE])],
+        "POST api/agent/turn": [TEXT_REPLY],
+      },
+    });
+    await openCanvas(page, PUBLISHED.name);
+    const step = page.locator('.auto-card[data-step="s_01jbuscar"]');
+    const win = page.getByRole("dialog", { name: "Boni" });
+    const turn = "POST api/agent/turn";
+    for (const broken of [{ on: turn, status: 400, error: "bad-request" }, { on: turn }]) {
+      await fault(page, broken);
+      await page.keyboard.press("Control+Shift+e");
+      await step.click();
+      const box = win.getByRole("textbox", { name: "Escribe a Boni…" });
+      await box.fill("status" in broken ? "¿qué hace?" : "¿y ahora?");
+      await box.press("Enter");
+      await expect(win.getByRole("button", { name: "Reintentar" }).last()).toBeVisible();
+      await expect(win.locator(".turn-pointed").last()).toContainText("Paso: ");
+      await expect(nameBox(page)).toHaveValue(PUBLISHED.name);
+    }
+    await page.keyboard.press("Escape");
+    const map = "GET api/agent/map";
+    for (const broken of [{ on: map, status: 500, error: "internal" }, { on: map }]) {
+      await fault(page, broken);
+      await more(page, "Ver en el mapa");
+      await expect(page.locator(".flows-page .form-error, .content .form-error")).toBeVisible();
+      await page.getByRole("tab", { name: "Tabla" }).click();
+      await openCanvas(page, PUBLISHED.name);
+    }
+    await fault(page, null);
+    await more(page, "Ver en el mapa");
+    await expect(page.locator(".toast")).toContainText("sin publicar o eliminada");
+  });
+  test("I-25 A-22 · in English: «Show on the map» in the editor's «⋯», and a step taken by its kind and name (task 292)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "/?still", {
+      language: "en",
+      automations: [WITH_RUNS],
+      agent: { ...BEFORE(), "GET api/agent/map": [mapWith([AUTO_NODE])] },
+    });
+    await page
+      .locator(".sidebar")
+      .getByRole("button", { name: "Automations", exact: true })
+      .click();
+    await page.locator(".db-table tbody tr").getByText(PUBLISHED.name, { exact: true }).click();
+    const step = page.locator('.auto-card[data-step="s_01jbuscar"]');
+    await expect(step).toBeVisible();
+    // With the keyboard, as anything on the screen: Tab until the step, Enter takes it.
+    await page.keyboard.press("Control+Shift+e");
+    await expect(page.locator("html")).toHaveAttribute("data-boni-pointing", "");
+    const lit = page.locator('.auto-card[data-step="s_01jbuscar"][data-boni-pointed]');
+    for (let i = 0; i < 60 && !(await lit.count()); i++) await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".chat-pointed .chat-chip")).toHaveText(/^Step: /);
+    await page.keyboard.press("Escape");
+    await head(page).getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Show on the map" }).click();
+    await expect(page.locator(".mp-panel")).toContainText(PUBLISHED.name);
+  });
+  test("A-23 · Boni opens an automation in its editor, or on the map with it in the centre, and lights it by the key the server gives (task 292)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const opened = (run: string, more: Record<string, unknown>) =>
+      screenTurn(run, [
+        { component: "open", data: { automation: painted(TESTED.id, "own"), ...more } },
+      ]);
+    const lit = litTurn("run-3", `automation:${TESTED.id}`);
+    await openApp(page, "/?still", {
+      automations: [WITH_RUNS],
+      agent: {
+        ...BEFORE(),
+        "GET api/agent/map": [mapWith([AUTO_NODE, OFF_NODE])],
+        "POST api/agent/turn": [
+          opened("run-1", {}),
+          opened("run-2", { map: painted(true, "own") }),
+          lit,
+        ],
+      },
+    });
+    const win = page.getByRole("dialog", { name: "Boni" });
+    const say = async (text: string, answers: number) => {
+      const box = win.getByRole("textbox", { name: "Escribe a Boni…" });
+      await box.fill(text);
+      await box.press("Enter");
+      await expect(win.locator(".turn-answer")).toHaveCount(answers);
+      await expect(win.getByRole("button", { name: "Enviar" })).toBeVisible();
+    };
+    await page.getByRole("button", { name: /^Conversación/ }).click();
+    const first = page.getByRole("textbox", { name: "Escribe a Boni…" });
+    await first.fill("ábreme la de los pendientes");
+    await first.press("Enter");
+    await expect(nameBox(page)).toHaveValue(PUBLISHED.name);
+    await expect(win.locator(".reply-opened")).toHaveText("Abierto: una automatización");
+    await say("enséñamela en el mapa", 2);
+    await expect(page.getByRole("tab", { name: "Mapa" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".mp-panel")).toContainText(PUBLISHED.name);
+    await say("¿cuál es?", 3);
+    await expect(page.locator(".mp-card.automation[data-boni-lit]")).toContainText(PUBLISHED.name);
   });
   test("AU-47 · A-15 · the «Mapa» with 200 automations, one with a year of hourly runs, is drawn within its time", async ({
     page,

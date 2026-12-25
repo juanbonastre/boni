@@ -11,6 +11,7 @@ import {
   liveRules,
   MAX_VIEWS,
   type MarkdownSource,
+  mapNodeOfRow,
   PAGE_LIMITS,
   type PageBlock,
   type PageEvent,
@@ -3647,7 +3648,13 @@ const SAID_AS: Readonly<Record<string, string>> = { today: "home", memory: "chat
  */
 export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   const s = get();
-  const v = s.view as { kind: string; id?: string; type?: string; flow?: string };
+  const v = s.view as {
+    kind: string;
+    id?: string;
+    type?: string;
+    flow?: string;
+    automation?: string | null;
+  };
   const id =
     v.kind === "collection"
       ? (v.type ?? null)
@@ -3663,7 +3670,13 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   return {
     // «Hoy» is Inicio's list, and «Memoria» is opened from the conversation: said as those, which every server knows
     // (0.8.133 refuses a kind it does not).
-    open: { kind: SAID_AS[v.kind] ?? v.kind, id, ...(view ? { view } : {}) },
+    // An automation goes in a field of its own, not as the flow whose id it may keep: a server from before leaves it out.
+    open: {
+      kind: SAID_AS[v.kind] ?? v.kind,
+      id,
+      ...(view ? { view } : {}),
+      ...(v.kind === "flows" && v.automation ? { automation: v.automation } : {}),
+    },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
       s.inboxOpen || v.kind === "inbox"
@@ -3691,6 +3704,7 @@ export type OpenTarget = (
   | { kind: "record"; id: string; title: string | null; type: string | null }
   | { kind: "run"; run: string }
   | { kind: "flow"; flow: string }
+  | { kind: "automation"; automation: string }
 ) & {
   /** «Ver en el mapa» (F8 with F9): on the map of «Flujos», a run drawn on it with the step that stopped it lit. */
   map: boolean;
@@ -3727,6 +3741,10 @@ export function openTarget(r: Reply, types: readonly DataType[] | null): OpenTar
   if (d.flow) {
     const flow = text(d.flow);
     return flow && !outside(d.flow) ? { kind: "flow", flow, map } : null;
+  }
+  if (d.automation) {
+    const automation = text(d.automation);
+    return automation && !outside(d.automation) ? { kind: "automation", automation, map } : null;
   }
   const rec = d.record?.t === "rec" && !outside(d.record) ? d.record : null;
   const id = rec?.fields.id;
@@ -3797,7 +3815,8 @@ function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
 }
 
 /**
- * What an «open» reply opens, once (F9): a place, a collection, a record, a flow or a run, on the map if asked; the
+ * What an «open» reply opens, once (F9): a place, a collection, a record, an automation, a flow or a run, on the map
+ * if asked; the
  * whole area lit only when nothing in it is (`area`).
  */
 function openOnScreen(target: OpenTarget, area = true) {
@@ -3811,6 +3830,8 @@ function openOnScreen(target: OpenTarget, area = true) {
   } else if (target.kind === "run") showRun(target.run);
   else if (target.kind === "flow")
     target.map ? showMap(`flow:${target.flow}`) : showFlow(target.flow);
+  else if (target.kind === "automation")
+    target.map ? showMap(`auto:${target.automation}`) : showAutomation(target.automation);
   else if (target.kind === "collection")
     target.map ? showMap(`col:${target.type.id}`) : openCollection(target.type.id);
   else if (target.map && target.type) showMapOf(target.type, target.id);
@@ -6821,14 +6842,13 @@ export const showAutomation = (
   });
 let mapAsks = 0;
 /**
- * «Ver en el mapa» of a row: a flow's row its flow, a row of «Mis datos» what it is (Boni's own records are on no
- * map), any other its collection.
+ * «Ver en el mapa» of a row: an automation's or a flow's row that one, a row of «Mis datos» what it is (Boni's own
+ * records are on no map), any other its collection.
  */
 export function showMapOf(type: string, row: string) {
   if (type === SYS.flows.id) {
-    // An automation of the new format is on no map until it is published (AU-61, F14d).
-    const flow = flowRowTarget(row);
-    return showMap(flow ? `flow:${flow}` : null);
+    // An automation not published yet is on no map (AU-47): the map opens and says so.
+    return showMap(mapNodeOfRow(row));
   }
   if (type === SYS.data.id) {
     const id = dataRowTarget(row);
@@ -6841,7 +6861,7 @@ export function showMapOf(type: string, row: string) {
 }
 /**
  * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Flujos» on its map, with this in the centre (a map node's id:
- * `col:<collection>`, `flow:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
+ * `col:<collection>`, `auto:<id>`, `flow:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
  * `run`: that run drawn on it.
  */
 export const showMap = (

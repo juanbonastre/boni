@@ -8,15 +8,17 @@
 /**
  * Something pointed at: a block of a page, a row, a card of the Bandeja, a paragraph of a note (its words' key and
  * which of the identical ones it is, `@boni/views` partOf), a collection, a flow, a chart on its own screen, a node of
- * the map that is none of these (a connector, a piece of Boni) and a step of a flow.
+ * the map that is none of these (a connector, a piece of Boni) and a step of a flow. An automation and a step of one are
+ * a flow's reference with the mark `automation` (apps/server/src/screenRefs.ts says why; task 292).
  */
 export type PointedRef =
   | { kind: "block"; page: string; block: string }
   | { kind: "row"; id: string }
   | { kind: "proposal" | "question"; id: string }
   | { kind: "part"; id: string; part: string; n: number }
-  | { kind: "collection" | "flow" | "chart" | "node"; id: string }
-  | { kind: "step"; flow: string; step: string };
+  | { kind: "collection" | "chart" | "node"; id: string }
+  | { kind: "flow"; id: string; automation?: true }
+  | { kind: "step"; flow: string; step: string; automation?: true };
 
 /** A reference with the words its chip says («Gráfica: Gasto por día»). */
 export interface Pointed {
@@ -36,10 +38,12 @@ export const pointKey = (r: PointedRef): string =>
   r.kind === "block"
     ? `block:${r.page}/${r.block}`
     : r.kind === "step"
-      ? `step:${r.flow}/${r.step}`
+      ? `step:${r.automation ? "auto:" : ""}${r.flow}/${r.step}`
       : r.kind === "part"
         ? `part:${r.id}/${r.part}/${r.n}`
-        : `${r.kind}:${r.id}`;
+        : r.kind === "flow" && r.automation
+          ? `automation:${r.id}`
+          : `${r.kind}:${r.id}`;
 
 /** What a component that can be pointed at carries: its reference and its chip's words. */
 export const pointAttrs = (ref: PointedRef, title: string) => ({
@@ -64,8 +68,10 @@ export function readRef(raw: string | null | undefined): PointedRef | null {
   const r = x as Record<string, unknown>;
   if (r.kind === "block")
     return id(r.page) && id(r.block) ? { kind: "block", page: r.page, block: r.block } : null;
+  const mark = r.automation === true ? { automation: true as const } : {};
   if (r.kind === "step")
-    return id(r.flow) && id(r.step) ? { kind: "step", flow: r.flow, step: r.step } : null;
+    return id(r.flow) && id(r.step) ? { kind: "step", flow: r.flow, step: r.step, ...mark } : null;
+  if (r.kind === "flow") return id(r.id) ? { kind: "flow", id: r.id, ...mark } : null;
   if (r.kind === "part")
     return id(r.id) &&
       typeof r.part === "string" &&
@@ -81,7 +87,6 @@ export function readRef(raw: string | null | undefined): PointedRef | null {
     r.kind === "proposal" ||
     r.kind === "question" ||
     r.kind === "collection" ||
-    r.kind === "flow" ||
     r.kind === "chart"
   )
     return id(r.id) ? { kind: r.kind, id: r.id } : null;
@@ -90,7 +95,8 @@ export function readRef(raw: string | null | undefined): PointedRef | null {
 }
 
 /**
- * What a node of «Flujos» → «Mapa» stands for, from its id (FlowMap's): a collection, a flow, a page as a row, a
+ * What a node of «Automatizaciones» → «Mapa» stands for, from its id (FlowMap's): a collection, a flow, an automation
+ * (`auto:<id>`), a page as a row, a
  * flow's step (`step:flow:<id>:<step>`, its trigger as the step «trigger», which the server tells as what starts it) and any other as a node; null for none.
  */
 export function mapRef(nodeId: string): PointedRef | null {
@@ -98,6 +104,7 @@ export function mapRef(nodeId: string): PointedRef | null {
   const tail = rest.join(":");
   if (head === "col" && id(tail)) return { kind: "collection", id: tail };
   if (head === "flow" && id(tail)) return { kind: "flow", id: tail };
+  if (head === "auto" && id(tail)) return { kind: "flow", id: tail, automation: true };
   if (head === "page" && id(tail)) return { kind: "row", id: tail };
   if (head === "step" && rest[0] === "flow" && rest.length >= 3) {
     const step = rest[rest.length - 1] ?? "";

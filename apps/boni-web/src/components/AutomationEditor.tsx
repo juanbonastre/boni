@@ -74,6 +74,7 @@ import {
   loadRows,
   showAutomation,
   showFlows,
+  showMap,
   toast,
   useStore,
 } from "../store.ts";
@@ -1291,6 +1292,16 @@ function Header({
                     onClick={() => {
                       close();
                       onVersions();
+                    }}
+                  />
+                )}
+                {/* On the map once it is published (AU-47), as a flow of before from its «⋯» (I-25). */}
+                {isPublished && state?.id && (
+                  <MenuRow
+                    label={t("map.show")}
+                    onClick={() => {
+                      close();
+                      showMap(`auto:${state.id}`);
                     }}
                   />
                 )}

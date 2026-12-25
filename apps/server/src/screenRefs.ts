@@ -48,14 +48,19 @@ const KINDS = new Set([
  * Something on the screen, by reference: a block of a page, a row (a record, a page), a card of the Bandeja, a
  * paragraph of a note's text (`part`: its words' key and which of them, `@boni/views` partKey), a collection, a flow,
  * a step of a flow, a chart on its own screen, or another node of the map (a connector, a piece of Boni).
+ *
+ * An automation, and a step of one, is a flow's reference that says so (`automation`; task 292): the two may share an
+ * id (one converted keeps its flow's). A mark and not a kind of its own, as a server up to 0.8.143 refuses the whole
+ * message for a kind it does not know.
  */
 export type PointedRef =
   | { kind: "block"; page: string; block: string }
   | { kind: "row"; id: string }
   | { kind: "proposal" | "question"; id: string }
   | { kind: "part"; id: string; part: string; n: number }
-  | { kind: "collection" | "flow" | "chart" | "node"; id: string }
-  | { kind: "step"; flow: string; step: string };
+  | { kind: "collection" | "chart" | "node"; id: string }
+  | { kind: "flow"; id: string; automation?: true }
+  | { kind: "step"; flow: string; step: string; automation?: true };
 
 /**
  * Where a thing is on the screen, as the app finds it (`data-boni-ref`, apps/boni-web `pointKey`): what Boni's screen
@@ -65,15 +70,17 @@ export const screenAt = (r: PointedRef): string =>
   r.kind === "block"
     ? `block:${r.page}/${r.block}`
     : r.kind === "step"
-      ? `step:${r.flow}/${r.step}`
+      ? `step:${r.automation ? "auto:" : ""}${r.flow}/${r.step}`
       : r.kind === "part"
         ? `part:${r.id}/${r.part}/${r.n}`
-        : `${r.kind}:${r.id}`;
+        : r.kind === "flow" && r.automation
+          ? `automation:${r.id}`
+          : `${r.kind}:${r.id}`;
 
 /** The app's references to what is on its screen. */
 export interface ScreenRefs {
-  /** What is open, and of a collection, the view (its tab) it shows. */
-  open: { kind: string; id: string | null; view?: string } | null;
+  /** What is open; of a collection, the view (its tab) it shows; of «Automatizaciones», the automation open, by its id. */
+  open: { kind: string; id: string | null; view?: string; automation?: string } | null;
   /** The Bandeja's cards in the order it shows them: a proposal or a question, by id. */
   inbox: { kind: "proposal" | "question"; id: string }[];
   /** Rows the owner chose (a table's selection), by id. */
@@ -110,6 +117,10 @@ const id80 = (x: unknown): string | null =>
 export const isObj = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object" && !Array.isArray(x);
 
+/** A flow's reference that is an automation's. */
+const marked = (x: Record<string, unknown>): { automation?: true } =>
+  x.automation === true ? { automation: true } : {};
+
 export function pointedRef(x: unknown): PointedRef | null {
   if (!isObj(x)) return null;
   if (x.kind === "block") {
@@ -120,7 +131,7 @@ export function pointedRef(x: unknown): PointedRef | null {
   if (x.kind === "step") {
     const flow = id80(x.flow);
     const step = id80(x.step);
-    return flow && step ? { kind: "step", flow, step } : null;
+    return flow && step ? { kind: "step", flow, step, ...marked(x) } : null;
   }
   if (x.kind === "part") {
     const id = id80(x.id);
@@ -140,7 +151,7 @@ export function pointedRef(x: unknown): PointedRef | null {
   ) {
     const id = id80(x.id);
     if (!id || (x.kind === "node" && !MAP_NODE.test(id))) return null;
-    return { kind: x.kind, id };
+    return x.kind === "flow" ? { kind: "flow", id, ...marked(x) } : { kind: x.kind, id };
   }
   return null;
 }
@@ -172,9 +183,15 @@ export function screenRefs(b: unknown): ScreenRefs | null {
   if (!isObj(b)) return null;
   const o = b.open;
   const view = isObj(o) ? id80(o.view) : null;
+  const automation = isObj(o) && o.kind === "flows" ? id80(o.automation) : null;
   const open =
     isObj(o) && typeof o.kind === "string" && KINDS.has(o.kind)
-      ? { kind: o.kind, id: id80(o.id), ...(view ? { view } : {}) }
+      ? {
+          kind: o.kind,
+          id: id80(o.id),
+          ...(view ? { view } : {}),
+          ...(automation ? { automation } : {}),
+        }
       : null;
   if (o !== undefined && o !== null && !open) return null;
   const inbox: ScreenRefs["inbox"] = [];
