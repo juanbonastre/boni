@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { answered, CHAT_CHOICE_ASK } from "./agent-scenarios.ts";
+import { answered, CHAT_CHOICE_ASK, MODELS, MODELS_LIST } from "./agent-scenarios.ts";
 import { TESTED, withRuns } from "./automation-data.ts";
 import { BEFORE } from "./automations-agent-kit.ts";
 import { type FakePage, openApp, recorded } from "./fixtures.ts";
@@ -321,4 +321,85 @@ test("the settings' tabs are for a finger", async ({ page }) => {
   const tabs = page.locator(".settings-nav button");
   await expect(tabs.first()).toBeVisible();
   expect(await small(tabs)).toEqual([]);
+});
+
+test("a collection's view and its filter open as sheets, a rule's parts read whole", async ({
+  page,
+}) => {
+  const view = { layout: "table", filter: [{ field: "f_titulo", op: "contains", value: "ray" }] };
+  await openApp(page, "/?still", {
+    pages: [
+      {
+        id: "lecturas",
+        title: "Lecturas",
+        spec: { version: 1, blocks: [{ id: "db1", type: "database", source: "t_libro", view }] },
+      },
+    ],
+  });
+  await tab(page, "Páginas");
+  await page.locator(".m-item-main", { hasText: "Lecturas" }).tap();
+  /** At the foot of the screen, as wide as it, with its close button. */
+  const asSheet = async (box: Locator) => {
+    await expect
+      .poll(async () => {
+        const r = await rect(box);
+        return [r.left, r.right, Math.round(r.bottom)];
+      })
+      .toEqual([0, TALL.width, TALL.height]);
+    await expect(box.getByRole("button", { name: "Cerrar" })).toBeVisible();
+  };
+  await page.getByRole("button", { name: "Ajustes de la vista" }).tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes de la vista" });
+  await asSheet(settings);
+  // What a row opens stays in the sheet.
+  await settings.getByRole("menuitem", { name: /^Diseño/ }).tap();
+  await expect(settings.getByText("Tablero")).toBeVisible();
+  await asSheet(settings);
+  await settings.getByRole("button", { name: "Cerrar" }).tap();
+  await expect(settings).toHaveCount(0);
+
+  await page.locator(".db-bar .db-chip.on").tap();
+  const filter = page.locator(".pop-box.as-sheet");
+  await asSheet(filter);
+  const parts = filter.locator(".db-filter-row :is(select, input)");
+  expect(await parts.count()).toBeGreaterThan(2);
+  expect(
+    await parts.evaluateAll((els) =>
+      els.map((e) => e.getBoundingClientRect().width).filter((w) => w < 110),
+    ),
+  ).toEqual([]);
+  expect(await small(parts)).toEqual([]);
+  // The value, the longest, shares its line only with the button that removes the rule.
+  const value = await rect(filter.locator(".db-filter-row .input").last());
+  expect(value.right - value.left).toBeGreaterThan(TALL.width * 0.7);
+  // The keyboard leaves the text being written in sight.
+  const words = filter.locator(
+    '.db-filter-row input[type="text"], .db-filter-row input:not([type])',
+  );
+  await words.first().tap();
+  await page.setViewportSize(TYPING);
+  await expect.poll(async () => (await rect(words.first())).bottom).toBeLessThan(TYPING.height);
+});
+
+test("the models' names are read whole in Ajustes", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openApp(page, "/?still", {
+    agent: {
+      ...BEFORE(),
+      "GET api/agent/models": [MODELS],
+      "GET api/agent/models/list": [MODELS_LIST],
+    },
+  });
+  await page
+    .getByRole("button", { name: /^Ajustes$/ })
+    .first()
+    .tap();
+  await page.locator(".modal").getByRole("tab", { name: "Modelos" }).tap();
+  const names = page.locator(".models-account-value, .models-name");
+  await expect(names.first()).toBeVisible();
+  expect(
+    await names.evaluateAll((els) =>
+      els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+    ),
+  ).toEqual([]);
 });

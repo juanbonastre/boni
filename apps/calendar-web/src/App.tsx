@@ -18,6 +18,7 @@ import { TimeGrid } from "./components/TimeGrid.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { WeekList } from "./components/WeekList.tsx";
 import { EXTERNAL_EVERY_MS, needsRefresh } from "./external.ts";
+import { useTouch } from "./hooks.ts";
 import {
   appRoot,
   eventTarget,
@@ -539,6 +540,7 @@ export function App() {
   const listed = useApp(weekIsList);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const compact = useApp((s) => s.compact);
+  const touch = useTouch();
   const detailMode = useApp((s) => s.detailMode);
   const selectedId = useApp((s) => s.selectedId);
   const popoverId = useApp((s) => s.popoverId);
@@ -554,7 +556,7 @@ export function App() {
 
   return (
     <div
-      className={`app ${sidebarOpen ? "" : "no-sidebar"} ${detailMode === "panel" && selectedId ? "with-panel" : ""} ${compact ? "compact" : ""}`}
+      className={`app ${sidebarOpen ? "" : "no-sidebar"} ${detailMode === "panel" && selectedId ? "with-panel" : ""} ${compact ? "compact" : ""} ${touch ? "touch" : ""}`}
     >
       {sidebarOpen && <Sidebar />}
       {compact && sidebarOpen && (

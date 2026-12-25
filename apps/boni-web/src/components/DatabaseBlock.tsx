@@ -1480,6 +1480,7 @@ function ViewOptions({
       className="icon-btn"
       title={t("db.settings")}
       width={panel === "filter" ? 420 : 260}
+      sheet="fit"
       label={<SlidersHorizontal size={15} strokeWidth={1.8} />}
       onOpenChange={(open) => {
         if (!open) setPanel("main");

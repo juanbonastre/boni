@@ -7,12 +7,15 @@ import android.os.Build
 import org.json.JSONObject
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -58,6 +61,10 @@ class MainActivity : ComponentActivity() {
             // Links never navigate the calendar away.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.url.host != "appassets.androidplatform.net"
+
+            // Android ended the page's process: the window is made again, or the whole app would close (Renderer.kt).
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
+                pageGone(detail.didCrash())
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
@@ -85,7 +92,9 @@ class MainActivity : ComponentActivity() {
         // Light icons on the graphite bars.
         WindowCompat.getInsetsController(window, frame).isAppearanceLightStatusBars = false
 
-        if (Launch.fresh(savedInstanceState != null, intent.flags)) pendingOpen = intent.getStringExtra(EXTRA_OPEN_EVENT)
+        remadeAt = savedInstanceState?.takeIf { it.containsKey(REMADE) }?.getLong(REMADE)
+        pendingOpen = if (Launch.fresh(savedInstanceState != null, intent.flags)) intent.getStringExtra(EXTRA_OPEN_EVENT)
+        else savedInstanceState?.getString(PENDING)
         val query = intent.getStringExtra("query")?.let { "?$it" } ?: ""
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html$query")
 
@@ -104,13 +113,67 @@ class MainActivity : ComponentActivity() {
 
     fun takeOpenEvent(): String? = pendingOpen.also { pendingOpen = null }
 
+    /** What the page was told to open and has not answered: its process may be gone before Android says so. */
+    private var asked: String? = null
+
     /** A notification tapped while the app was running: the page shows that event. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val id = intent.getStringExtra(EXTRA_OPEN_EVENT) ?: return
+        if (gone) {
+            pendingOpen = id
+            return
+        }
+        asked = id
         web.evaluateJavascript(
             "window.__boniOpenNotice ? (window.__boniOpenNotice(${JSONObject.quote(id)}), true) : false",
-        ) { done -> if (done != "true") pendingOpen = id }
+        ) { done ->
+            asked = null
+            if (done != "true") pendingOpen = id
+        }
+    }
+
+    /** Whether the page's process is gone, and with it the page: nothing is asked of it until the window is made again. */
+    private var gone = false
+    private var visible = false
+
+    /** When this window was last made again because its page's process was gone (it goes with the window made after it). */
+    private var remadeAt: Long? = null
+
+    /** False leaves the app to close. What was typed and not saved is in the page's own store, and comes back with it. */
+    private fun pageGone(broke: Boolean): Boolean {
+        val then = Renderer.gone(broke, visible, remadeAt?.let { SystemClock.elapsedRealtime() - it })
+        Log.w(TAG, "the page's process is gone: broke=$broke visible=$visible then=$then")
+        if (then == Renderer.Then.CLOSE) return false
+        gone = true
+        asked?.let { pendingOpen = it }
+        (web.parent as? ViewGroup)?.removeView(web)
+        web.destroy()
+        if (then == Renderer.Then.NOW) remake()
+        return true
+    }
+
+    private fun remake() {
+        remadeAt = SystemClock.elapsedRealtime()
+        recreate()
+    }
+
+    /** What was to be opened goes to the window made after this one; not while the page lives, which may still take it. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (gone) pendingOpen?.let { outState.putString(PENDING, it) }
+        remadeAt?.let { outState.putLong(REMADE, it) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        if (gone) remake()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        visible = false
     }
 
     /** Notifications need the user's yes since Android 13 (asked once, when there is something to remind). */
@@ -127,7 +190,7 @@ class MainActivity : ComponentActivity() {
     /** Coming back to the app: the page looks for changes (the server's, when the stream was cut). */
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) web.evaluateJavascript("window.dispatchEvent(new Event('focus'))", null)
+        if (::web.isInitialized && !gone) web.evaluateJavascript("window.dispatchEvent(new Event('focus'))", null)
     }
 
     /** What the page can ask of the app (the same names as the desktop shell's `hostBridge`). */
@@ -143,5 +206,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val TAG = "BoniCalendar"
         const val EXTRA_OPEN_EVENT = "openEvent"
+        private const val PENDING = "pendingOpen"
+        private const val REMADE = "remadeAt"
     }
 }
