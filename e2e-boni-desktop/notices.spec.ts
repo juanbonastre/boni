@@ -81,7 +81,7 @@ const desktopLog = () => {
 
 type Shown = { title: string; body: string };
 /** What the test keeps of the notifications the app makes (in its main process). */
-type Kept = { shown: Shown[]; last: { emit(event: string): boolean } | null };
+type Kept = { shown: Shown[]; closed: number; last: { emit(event: string): boolean } | null };
 
 test("a notice with the window closed: a system notification from the tray, its text as text; a click opens Boni", async () => {
   const a = app as ElectronApplication;
@@ -101,6 +101,10 @@ test("a notice with the window closed: a system notification from the tray, its 
     const g = globalThis as unknown as Kept;
     g.shown = [];
     g.last = null;
+    g.closed = 0;
+    Notification.prototype.close = () => {
+      g.closed++;
+    };
     Notification.isSupported = () => true;
     Notification.prototype.show = function (this: Shown & { emit(event: string): boolean }) {
       g.shown.push({ title: this.title, body: this.body });
@@ -125,12 +129,16 @@ test("a notice with the window closed: a system notification from the tray, its 
     body: JSON.stringify({ user: "ejemplo", password: PASSWORD, device: "movil-ejemplo" }),
   });
   const { token } = (await login.json()) as { token: string };
-  const run = await fetch(`${SERVER}/api/agent/flows/aviso/run`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}` },
-    body: "{}",
-  });
-  expect(run.status).toBe(200);
+  const headers = { authorization: `Bearer ${token}` };
+  const aviso = async () => {
+    const run = await fetch(`${SERVER}/api/agent/flows/aviso/run`, {
+      method: "POST",
+      headers,
+      body: "{}",
+    });
+    expect(run.status).toBe(200);
+  };
+  await aviso();
   const shown = () => a.evaluate(() => (globalThis as unknown as Kept).shown);
   // Markup in a notice shows as it is: never bold, never a link.
   await expect
@@ -141,4 +149,22 @@ test("a notice with the window closed: a system notification from the tray, its 
   // A click on it opens Boni.
   await a.evaluate(() => (globalThis as unknown as Kept).last?.emit("click"));
   await expect.poll(mainWindows).toBe(1);
+
+  // A-61 · another notice on the screen, Boni only in the tray, and its session closed from the phone: it goes (task 319).
+  await aviso();
+  await expect.poll(async () => (await shown()).length).toBe(2);
+  await a.evaluate(({ BrowserWindow }) => {
+    for (const b of BrowserWindow.getAllWindows()) if (b.getMinimumSize()[0] === 640) b.close();
+  });
+  await expect.poll(mainWindows).toBe(0);
+  const closed = () => a.evaluate(() => (globalThis as unknown as Kept).closed);
+  expect(await closed()).toBe(0);
+  execFileSync("node", ["apps/server/src/cli.ts", "revoke", "ejemplo", "portatil-ejemplo"], {
+    cwd: ROOT,
+    env: { ...process.env, BONI_DB: join(dir, "boni-calendar.db") },
+  });
+  // Told with the next thing the server has to say, which this computer no longer hears.
+  await aviso();
+  await expect.poll(closed, { timeout: 40_000 }).toBe(1);
+  expect(await shown()).toHaveLength(2);
 });

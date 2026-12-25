@@ -10,7 +10,7 @@ class AnswerWorkerTest {
     @Test
     fun anAnswerGoesAtOnceAndWithoutANetworkItSaysSoInsteadOfWaiting() {
         val notice = Notice("n1", "¿Sigo?", 5L, About("a_1", "r_1"), Ask("s_1", 0, null, "Revisar facturas", false))
-        val r = AnswerWorker.request(notice, 1).workSpec
+        val r = AnswerWorker.request(notice, 1, "https://boni.example.ts.net ejemplo").workSpec
         assertTrue(r.expedited)
         assertEquals(0L, r.initialDelay)
         // Kept until there is a network, it would go when he may have answered elsewhere.
@@ -19,5 +19,6 @@ class AnswerWorkerTest {
         val json = r.input.getString(AnswerReceiver.NOTICE) ?: ""
         assertEquals(notice, NoticeRules.parse(json.toByteArray(Charsets.UTF_8), true))
         assertEquals(1, r.input.getInt(AnswerReceiver.CHOICE, -1))
+        assertEquals("https://boni.example.ts.net ejemplo", r.input.getString(AnswerWorker.ACCOUNT))
     }
 }

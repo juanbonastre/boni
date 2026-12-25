@@ -160,7 +160,7 @@ import { type ChatEdit, chatTurnOf, chatView, createChat, updateChat } from "./p
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
-import { bodyOf, CORS, SAFE, send } from "./reply.ts";
+import { bodyOf, send } from "./reply.ts";
 import {
   mailWhat,
   proposalsByRun,
@@ -182,6 +182,7 @@ import {
   screenOf,
   screenRefs,
 } from "./screen.ts";
+import { openStream } from "./streams.ts";
 import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
 
@@ -1122,7 +1123,13 @@ export async function serveAgent(
   res: ServerResponse,
   route: string,
   params: Record<string, string>,
-  who: { account: number; device: string; trust: "personal" | "shared" | "ambient" },
+  who: {
+    account: number;
+    device: string;
+    trust: "personal" | "shared" | "ambient";
+    /** Whether its session still stands (streams.ts). */
+    stands: () => boolean;
+  },
 ): Promise<void> {
   // «Modelos» works with the agent off: a key can be given there.
   if (route.includes(" /api/agent/models")) {
@@ -1171,29 +1178,11 @@ export async function serveAgent(
     // What the account's agent tells its devices, while it is open: with the models off too, since the desktop app
     // keeps it for Boni's notices (task 62).
     case "GET /api/agent/events": {
-      res.writeHead(200, {
-        ...CORS,
-        ...SAFE,
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
-        connection: "keep-alive",
-      });
-      res.write(": connected\n\n");
-      const off = host.subscribe(who.account, (event, data) =>
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
-      );
+      const stream = openStream(res, who.stands);
+      stream.closed(host.subscribe(who.account, (event, data) => stream.say(event, data)));
       // How an automation's run goes (AU-97): its start, each step that ends with its counts, its end; never a row.
-      const offRuns = host.hasData
-        ? onRunEvent(host.store(who.account), (e) =>
-            res.write(`event: run\ndata: ${JSON.stringify(e)}\n\n`),
-          )
-        : () => {};
-      const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
-      req.on("close", () => {
-        off();
-        offRuns();
-        clearInterval(ping);
-      });
+      if (host.hasData)
+        stream.closed(onRunEvent(host.store(who.account), (e) => stream.say("run", e)));
       return;
     }
   }

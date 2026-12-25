@@ -62,6 +62,8 @@ export interface Host {
    */
   notify?: {
     schedule(list: Notice[]): void;
+    /** The account left: those on the screen go, and those set for later (A-61). */
+    clear?(): void;
     onOpen?(cb: (eventId: string) => void): void;
     /**
      * A host that can ask the server for the reminders itself, also with the app closed (Android, by

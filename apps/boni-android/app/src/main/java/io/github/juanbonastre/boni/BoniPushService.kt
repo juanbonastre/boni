@@ -16,7 +16,7 @@ class BoniPushService : PushService() {
 
     override fun onMessage(message: PushMessage, instance: String) {
         val notice = NoticeRules.parse(message.content, message.decrypted) ?: return
-        Notices.show(this, notice)
+        Notices.of(this) { Notices.show(this, notice) }
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {

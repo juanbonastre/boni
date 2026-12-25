@@ -53,6 +53,18 @@ class NoticeRulesTest {
         assertEquals(emptySet<String>(), NoticeRules.needless(emptyList()))
     }
 
+    /** A-61: signed out, or another account in; not another language, which is the same session. */
+    @Test
+    fun theRemindersLeaveWithTheirSession() {
+        val ana = "https://boni.example.ts.net" to "token-de-ana"
+        assertTrue(NoticeRules.leaves(ana, null))
+        assertTrue(NoticeRules.leaves(ana, "https://boni.example.ts.net" to "token-de-bea"))
+        assertFalse(NoticeRules.leaves(ana, ana))
+        // No server from before: what the phone has is the page's own.
+        assertFalse(NoticeRules.leaves(null, null))
+        assertFalse(NoticeRules.leaves(null, ana))
+    }
+
     @Test
     fun theServerIsAskedAgainSoonAndLessAndLess() {
         assertEquals(

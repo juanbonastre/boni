@@ -463,7 +463,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
           out,
           route,
           { id: q.id ?? BUDGET_FLOW },
-          { account: 1, device: "portatil-ejemplo", trust: "personal" },
+          { account: 1, device: "portatil-ejemplo", trust: "personal", stands: () => true },
         );
         return { status: res.status, json: JSON.parse(res.body || "null") as unknown };
       },
