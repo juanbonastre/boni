@@ -128,6 +128,14 @@ export interface Audit {
   /** Who saw an entity, newest first. */
   seenBy(entity: string, limit?: number): AccessRow[];
   meta(ids: string[]): Map<string, EntityMeta>;
+  /**
+   * Who made, last changed and edited each of these records with an automation's own writes as the automation's
+   * (`automation:<id>`), whoever `meta` keeps (DT-19): found by the run of each operation. Only the records an
+   * automation wrote in; what is kept does not change.
+   */
+  metaByRuns(
+    ids: readonly string[],
+  ): Map<string, Pick<EntityMeta, "createdBy" | "updatedBy" | "editors">>;
   /** Counts per UTC day and actor: what was read and what was changed (the «Actividad» charts). */
   activity(from: number, to: number): { day: string; by: By; reads: number; writes: number }[];
   /** The last action's number (0 with none): it changes whenever one is recorded. */
@@ -346,6 +354,9 @@ export function auditWriter(db: DatabaseSync) {
     },
   };
 }
+
+/** Records whose writers are kept in memory at most (`metaByRuns`); past it, it starts again. */
+const WRITERS_KEPT = 50_000;
 
 export function openAudit(
   db: DatabaseSync,
@@ -597,6 +608,72 @@ export function openAudit(
   /** Who made an operation, as its row says it. */
   const WHO =
     "coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END)";
+  // Each record's operations after one, by their index: a loop by record, never the log whole.
+  const byRuns = db.prepare(
+    `SELECT i.key AS id, ${WHO} AS who, r.automation AS automation, max(o.seq) AS last,
+            min(CASE o.kind WHEN 'create' THEN o.seq END) AS made,
+            max(CASE o.kind WHEN 'purge' THEN o.seq END) AS purged
+     FROM json_each(?) i CROSS JOIN ops o INDEXED BY ops_target ON o.target = i.key AND o.seq > i.value
+       LEFT JOIN automation_runs r ON r.id = o.run
+     WHERE o.kind != 'schema' GROUP BY i.key, 2, 3 ORDER BY i.key, min(o.seq)`,
+  );
+  /**
+   * Who wrote each record, up to its operation `last`: the log only grows, so the next ask reads what came after (a
+   * record an automation changes every hour has thousands).
+   */
+  type Writers = {
+    createdBy: By | null;
+    updatedBy: By | null;
+    editors: By[];
+    automated: boolean;
+    last: number;
+  };
+  const writers = new Map<string, Writers>();
+  const writersOf = (from: ReadonlyMap<string, number>): Map<string, Writers> => {
+    const out = new Map<string, Writers>();
+    const made = new Map<string, number>();
+    const purged = new Map<string, number>();
+    for (const r of byRuns.all(JSON.stringify(Object.fromEntries(from))) as {
+      id: string;
+      who: string;
+      automation: string | null;
+      last: number;
+      made: number | null;
+      purged: number | null;
+    }[]) {
+      const by = r.automation === null ? r.who : `automation:${r.automation}`;
+      let m = out.get(r.id);
+      if (!m) {
+        // What was known of it, when only what came after was asked.
+        const known = from.get(r.id) ? writers.get(r.id) : undefined;
+        m = known
+          ? { ...known, editors: [...known.editors] }
+          : { createdBy: null, updatedBy: null, editors: [], automated: false, last: 0 };
+        out.set(r.id, m);
+      }
+      m.automated ||= r.automation !== null;
+      if (!m.editors.includes(by)) m.editors.push(by);
+      const before = made.get(r.id) ?? (m.createdBy === null ? Number.POSITIVE_INFINITY : 0);
+      if (r.made !== null && r.made < before) {
+        made.set(r.id, r.made);
+        m.createdBy = by;
+      }
+      if (r.last > m.last) {
+        m.last = r.last;
+        m.updatedBy = by;
+      }
+      if (r.purged !== null) purged.set(r.id, Math.max(r.purged, purged.get(r.id) ?? 0));
+    }
+    // One deleted for good and brought back by an import starts again, as its kept columns do.
+    if (purged.size) {
+      for (const id of purged.keys()) {
+        out.delete(id);
+        writers.delete(id);
+      }
+      for (const [id, m] of writersOf(purged)) out.set(id, m);
+    }
+    return out;
+  };
   /** The collection of an operation's record; of one deleted for good, the one its deletion says. */
   const TYPE = `coalesce(e.type, (SELECT json_extract(p.after, '$.type') FROM ops p
     WHERE p.target = o.target AND p.kind = 'purge'))`;
@@ -829,6 +906,24 @@ export function openAudit(
           tool: r.tool as string,
           run: (r.run as string | null) ?? null,
         })),
+    metaByRuns: (ids) => {
+      const news = writersOf(new Map(ids.map((id) => [id, writers.get(id)?.last ?? 0])));
+      type Kept = Pick<EntityMeta, "createdBy" | "updatedBy" | "editors">;
+      const out = new Map(
+        ids.flatMap((id) => {
+          const m = news.get(id) ?? writers.get(id);
+          if (!m?.automated) return [];
+          const { createdBy, updatedBy, editors } = m;
+          return [[id, { createdBy, updatedBy, editors: [...editors] }]] as [string, Kept][];
+        }),
+      );
+      // Not from inside a write that may still go back.
+      if (!db.isTransaction) {
+        if (writers.size + news.size > WRITERS_KEPT) writers.clear();
+        for (const [id, m] of news) writers.set(id, m);
+      }
+      return out;
+    },
     meta: (ids) => {
       const out = new Map<string, EntityMeta>();
       const q = db.prepare("SELECT * FROM entity_meta WHERE entity = ?");

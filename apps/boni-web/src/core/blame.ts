@@ -13,6 +13,8 @@ export interface HistoryMark {
   by: string;
   at: number;
   others: string[];
+  /** The names of the automations among them, by who. */
+  names?: Record<string, string>;
 }
 
 type Block = Page["spec"]["blocks"][number];
@@ -20,7 +22,8 @@ type Block = Page["spec"]["blocks"][number];
 /** Each property by who changed it last (the changes come oldest first). */
 export function fieldMarks(d: RowHistory): Record<string, HistoryMark> {
   const out: Record<string, HistoryMark> = {};
-  for (const c of d.changes) for (const f of c.fields) out[f] = { by: c.by, at: c.at, others: [] };
+  for (const c of d.changes)
+    for (const f of c.fields) out[f] = { by: c.by, at: c.at, others: [], names: d.automations };
   return out;
 }
 
@@ -41,6 +44,7 @@ const bare = (s: string) =>
 export function alignBlame(
   blocks: readonly Block[],
   blame: RowHistory["blame"],
+  names: Record<string, string> = {},
 ): Record<string, HistoryMark> {
   const out: Record<string, HistoryMark> = {};
   let p = 0;
@@ -59,6 +63,7 @@ export function alignBlame(
       by: last.by,
       at: last.at,
       others: [...new Set(mine.map((x) => x.by))].filter((x) => x !== last.by),
+      names,
     };
   }
   return out;

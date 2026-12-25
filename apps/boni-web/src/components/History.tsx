@@ -75,7 +75,10 @@ export function HistoryPanel({
   // The page in the colours of who wrote it while the panel is open (its text as it was when it opened).
   useEffect(() => {
     if (!d || mobile) return;
-    setHistoryMarks({ blocks: alignBlame(doc?.spec.blocks ?? [], d.blame), fields: fieldMarks(d) });
+    setHistoryMarks({
+      blocks: alignBlame(doc?.spec.blocks ?? [], d.blame, d.automations),
+      fields: fieldMarks(d),
+    });
     return () => setHistoryMarks(null);
   }, [d, doc?.id, mobile]);
   const when = (at: number) => moment(at, locale);
@@ -94,7 +97,7 @@ export function HistoryPanel({
                 <li key={c.seq}>
                   <span>
                     <i className="who-dot" style={{ background: historyColor(c.by) }} />
-                    {whoName(t, c.by)} · {t(`activity.kind.${c.kind}`)}
+                    {whoName(t, c.by, d.automations[c.by])} · {t(`activity.kind.${c.kind}`)}
                   </span>
                   <span className="muted small">
                     {when(c.at)}
@@ -339,7 +342,7 @@ function Legend({
         const what = (
           <>
             <i className="who-dot" />
-            <span className="who-chip-name">{whoName(t, by)}</span>
+            <span className="who-chip-name">{whoName(t, by, d.automations[by])}</span>
             <span className="muted small">
               {[
                 n ? t(n === 1 ? "history.line" : "history.lines", { n }) : "",
@@ -389,12 +392,14 @@ function Legend({
 export function historyColor(by: string): string {
   if (by.startsWith("user:")) return "var(--c6)";
   if (by === "import") return "var(--compare)";
+  if (by.startsWith("automation:")) return "var(--c5)";
   return whoColor(by);
 }
 
 /** «Who · when», for the label a coloured block shows under the pointer. */
 export function whoLabel(t: T, m: HistoryMark, locale: string): string {
   const at = moment(m.at, locale);
-  const also = m.others.length ? ` (+ ${m.others.map((o) => whoName(t, o)).join(", ")})` : "";
-  return `${whoName(t, m.by)}${also} · ${at}`;
+  const who = (by: string) => whoName(t, by, m.names?.[by]);
+  const also = m.others.length ? ` (+ ${m.others.map(who).join(", ")})` : "";
+  return `${who(m.by)}${also} · ${at}`;
 }
