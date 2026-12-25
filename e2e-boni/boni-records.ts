@@ -86,6 +86,8 @@ function fakeStore(today: string, types: Record<string, TypeDef>, none = false) 
           ? [{ id: "p_2", view: { rows: BOOK, run: { automation: ASKING, run: "x_ejemplo" } } }]
           : [],
       proposalCounts: () => [],
+      // Its activity has no automation's (`automated` below).
+      automationNamesMark: () => 0,
       lastRun: () => runs.length + Math.max(...runs.map((r) => r.finished)),
       // What systemCollections asks since task 168: the runs after a mark, as gists (the rowid is the place + 1).
       runsSince: (mark: { rowid: number; finished: number }, ids: string[] = []) => {

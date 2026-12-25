@@ -3,6 +3,7 @@ import { type AiLevel, BODY, blame, entityLabel, type Seen, type UserStore } fro
 import { aloneRuns } from "./autoAccept.ts";
 import { cellWords, LEARN_TOOL } from "./automations/learning.ts";
 import { userTypes } from "./data.ts";
+import { automationIn } from "./systemCollections.ts";
 
 /**
  * The audit as the app shows it (decided 2026-10-24; the store's audit.ts keeps it): who did and saw what, each
@@ -287,12 +288,14 @@ export function auditSummary(store: UserStore, url: URL, now: number) {
   };
 }
 
-/** What a person changed by hand, as one line: the saves of one sitting in a record are one change. */
+/** What a person changed by hand, or an automation by its run, as one line: the saves of one sitting in a record are one change. */
 interface HandChange {
   /** Its operations, newest first: what undoing it takes back. */
   seqs: number[];
   at: number;
   by: string;
+  /** An automation's (`by` is `automation:<id>`): how it is named. */
+  name?: string;
   kind: string;
   target: string;
   type: string;
@@ -307,7 +310,7 @@ interface HandChange {
 const SITTING_MS = 10 * 60_000;
 
 /**
- * The changes no action tells of, a person's by hand, newest first, before operation `before`: at most `limit` lines. `upTo`: the time of the
+ * The changes no action tells of, a person's by hand, an import's and an automation's, newest first, before operation `before`: at most `limit` lines. `upTo`: the time of the
  * last operation read, when there may be more before it (null: all were read).
  */
 function handChanges(
@@ -330,6 +333,18 @@ function handChanges(
   const types = store.typesOf([...new Set(ops.map((o) => o.target))]);
   const schema = store.schema().types;
   const out: HandChange[] = [];
+  const automations = new Map<string, string | null>();
+  /** An automation's name, asked once. */
+  const nameOf = (by: string) => {
+    const id = automationIn(by);
+    if (id === null) return {};
+    let name = automations.get(id);
+    if (name === undefined) {
+      name = store.journal.automationName(id);
+      automations.set(id, name);
+    }
+    return name ? { name } : {};
+  };
   for (const o of ops) {
     const type = o.kind === "schema" ? o.target : (types.get(o.target) ?? "");
     // A page is said whole: its fields are Boni's own (its blocks, its place), not the owner's.
@@ -360,6 +375,7 @@ function handChanges(
       seqs: [o.seq],
       at: o.at,
       by: o.by,
+      ...nameOf(o.by),
       kind: o.schema === "create_type" ? "schema-create" : o.kind,
       target: o.target,
       type,

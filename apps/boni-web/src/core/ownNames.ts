@@ -67,10 +67,13 @@ function own(t: T, text: string, among: readonly Kind[]): string | null {
 export const ownName = (t: T, text: string, ...among: Kind[]): string =>
   own(t, text, among) ?? text;
 
-/** «Tú · portatil», «Agente · un-modelo»: who, and the device or the model as it is called. */
+const AUTOMATION = new Set(LANGS.map((t) => t("own.who.automation")));
+/** «Tú · portatil», «Agente · un-modelo»: who, and the device or the model as it is called; an automation, by its name. */
 const whoWords = (t: T, text: string) => {
   const [who = "", ...rest] = text.split(" · ");
-  return [ownName(t, who, "who"), ...rest.map(calledModel)].join(" · ");
+  return [ownName(t, who, "who"), ...(AUTOMATION.has(who) ? rest : rest.map(calledModel))].join(
+    " · ",
+  );
 };
 /** An automation's hours: one sentence each. */
 const startWords = (t: T, text: string) =>

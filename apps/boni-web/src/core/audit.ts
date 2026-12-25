@@ -32,11 +32,13 @@ export interface AuditAction {
   /** The automation's cell an answer or a pause was about, in words (AU-209, AU-210). */
   on?: string;
 }
-/** What a person changed by hand: the saves of one sitting in a record are one (apps/server/src/audit.ts). */
+/** What a person changed by hand, or an automation by its run: the saves of one sitting in a record are one (apps/server/src/audit.ts). */
 export interface HandChange {
   seqs: number[];
   at: number;
   by: string;
+  /** An automation's (`by` is `automation:<id>`): how it is named. */
+  name?: string;
   kind: string;
   target: string;
   type: string;
@@ -216,6 +218,7 @@ export function parseActions(b: unknown): {
         seqs: (Array.isArray(c.seqs) ? c.seqs : []).filter((x): x is number => Number.isInteger(x)),
         at: num(c.at),
         by: str(c.by, 200),
+        ...(str(c.name) ? { name: str(c.name) } : {}),
         kind: str(c.kind, 20),
         target: str(c.target, 80),
         type: str(c.type, 80),

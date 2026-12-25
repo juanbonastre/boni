@@ -33,6 +33,7 @@ const WHO = [
   { key: "models", by: { who: "model:" } },
   { key: "mcp", by: { who: "mcp:" } },
   { key: "boni", by: { by: "agent" } },
+  { key: "automations", by: { who: "automation:" } },
   { key: "people", by: { who: "user:" } },
 ] as const;
 const PAGE = 50;
@@ -260,7 +261,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
   );
 }
 
-/** A change a person made by hand: what, on which record and in what of it, and «Deshacer» while it can be. */
+/** A change a person made by hand, or an automation by its run: what, on which record and in what of it, and «Deshacer» while it can be. */
 function ChangeRow({
   t,
   c,
@@ -292,7 +293,7 @@ function ChangeRow({
       <span className="muted">{when}</span>
       <span className="audit-who">
         <span className="audit-dot" style={{ background: whoColor(c.by) }} />
-        <span className="audit-ellipsis">{whoName(t, c.by)}</span>
+        <span className="audit-ellipsis">{whoName(t, c.by, c.name)}</span>
       </span>
       <span className="audit-change-what" title={all}>
         <span className="audit-ellipsis">

@@ -3062,14 +3062,15 @@ AU-222). Who answers it or puts it away is what the server
   his own changes.
 - **Auditoría** (Boni, from the conversation; crumbs «Registro / Auditoría»): as a collection, where only a change by hand is taken back: «Comprobar
   registro» (then `--good` «Registro intacto» or `--bad` «Registro alterado a mano»), filters (a segmented Todos / Modelos /
-  MCP / Boni / Personas and a select of collections; «Una ejecución ✕» when it shows one run), and a table of actions
+  MCP / Boni / Automatizaciones / Personas and a select of collections; «Una ejecución ✕» when it shows one run), and a table of actions
   (Cuándo, Quién with its colour dot, Acción in words — «Buscó «dentista»», «Leyó», «Descargó una web», a refused one
   in `--bad` «Intentó: …» — and Sobre: the collections and records it saw, «con la nota» when the text reached it, what
   it changed). **What a person changed by hand** is among them, by when, from the records' own history
   (tasks 220 and 222): «Creó», «Cambió · Título, Fecha»,
   «Borró», «Recuperó» or «Deshizo», the collection and the record (a link to it), and «Deshacer» at the end of the line
   while nothing changed it since; one undone says «(deshecho)» in `--muted`, never cut. The saves of one sitting are one
-  line, unless Boni changed the record between them. What an import wrote is there too, with no «Deshacer». A page («Páginas · «Título»») and a collection («Cambió la
+  line, unless Boni changed the record between them. What an import wrote is there too, with no «Deshacer», and what an automation's run
+  wrote, under its name («Automatización · Cierre del mes»; «Una automatización» when it is gone for good) and never as «Tú» (task 312). A page («Páginas · «Título»») and a collection («Cambió la
   colección · Libros») are said whole, open their own place, and are undone there, not here. A proposal accepted says by whom («Creó,
   aceptado por ti», «aceptado por Boni solo»); an action that failed says it in its row in `--bad`, with why in words
   («Planificó: falló, el modelo no respondió»), never a code, nor a record's id for a title («Un registro»).
@@ -3084,7 +3085,7 @@ AU-222). Who answers it or puts it away is what the server
   Fifty at a time, «Cargar más». A row opens its panel: who and when, «Lo que le llegó» (each record's
   title, its collection and fields, «con la nota» in amber or «sin la nota» in `--good`, the fields seen only as their
   shape), «Lo que escribió» (a model's own answer as plain text, or the records it changed), «Argumentos», whether it
-  was allowed, and «Ver toda la ejecución». On the phone the five filters are read whole and each row says what was done
+  was allowed, and «Ver toda la ejecución». On the phone the six filters are read whole and each row says who, whole (an automation's name may be long), and what was done
   and on what on lines of their own, whole (task 221).
 - **«Mis datos»** (Boni, the sidebar's top; decided 2026-10-28: everything, with every way to manage it; «Todas las
   páginas» until 2026-11-04; a collection since 2026-11-05, F6b: the section behaves as a collection's
