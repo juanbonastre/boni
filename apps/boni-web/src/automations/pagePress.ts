@@ -26,6 +26,7 @@ import {
   errorText,
   inPages,
   isNote,
+  isWriting,
   oncePageRead,
   openBlockPanel,
   openPage,
@@ -41,6 +42,7 @@ import {
   toast,
   useStore,
   whenAnswered,
+  whereNow,
 } from "../store.ts";
 import { automationsClient, type RunView } from "./client.ts";
 import { draftFromPage, draftFromRow } from "./edit.ts";
@@ -109,7 +111,7 @@ export async function pressPageButton(page: string, b: Button): Promise<void> {
 async function start(page: string, b: Button, as?: string) {
   try {
     await pageSaved(page);
-    const from = placeNow();
+    const from = whereNow();
     const made = await agentApi.startAutomation(page, b.id, as);
     if (!made) return;
     const view = await seen(page, made.id, made.run);
@@ -123,13 +125,6 @@ async function start(page: string, b: Button, as?: string) {
     if (at) await seen(page, at.automation, at.run).catch(() => {});
   }
 }
-
-/** Where he is, to know whether he is still there when a run ends. */
-const placeNow = (): string => JSON.stringify([get().tab, get().view, get().panel]);
-const writing = () =>
-  document.activeElement?.matches(
-    "textarea, [contenteditable='true'], input:not([type='checkbox'], [type='radio'])",
-  ) === true;
 
 /** A run he started that opens a page and waits first, for his answer, for its hour or for another automation. */
 interface ToOpen {
@@ -249,7 +244,7 @@ function opens(view: RunView, from: string, by: string, since = Date.now()): boo
     });
     void (phoneLayout() ? inPages(() => openPage(page)) : openPage(page));
   };
-  if (placeNow() === from && document.visibilityState === "visible" && !writing()) go();
+  if (whereNow() === from && document.visibilityState === "visible" && !isWriting()) go();
   else
     toast(
       t("auto.page.ready", {
@@ -381,7 +376,7 @@ async function startEvent(a: Ask): Promise<void> {
     }
     for (let turn = 1; ; turn++) {
       try {
-        const from = placeNow();
+        const from = whereNow();
         const made = await agentApi.startByPage(a.page, a.block);
         const view = made && (await seen(a.page, made.id, made.run));
         if (view && !opens(view, from, a.page)) say(a.label, a.page, made.id, view, true);
@@ -543,7 +538,7 @@ export async function startWithRow(
   try {
     // What the server would read is the row as it was: what he has just written in it goes first (task 258).
     if (!(await rowStored(row))) return toast(t("row.start.not-saved", { name: a.name }));
-    const from = placeNow();
+    const from = whereNow();
     const r = await client.run(a.id, { trigger: a.trigger, fields });
     if ("refused" in r) {
       const code = String(r.refused);
