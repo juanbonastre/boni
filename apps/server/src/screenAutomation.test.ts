@@ -22,6 +22,7 @@ import {
   type StepSpec,
 } from "./automations/run.test-util.ts";
 import { answerRun } from "./automations/runs.ts";
+import { duplicateAutomation } from "./automations/service.ts";
 import { screenOf, screenRefs } from "./screen.ts";
 import { screenAt } from "./screenRefs.ts";
 import { typeId } from "./seed.test-util.ts";
@@ -296,7 +297,7 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
     expect(mail(cliente)).not.toContain("asunto secreto");
   });
 
-  it("one that came in a package says its own words as from outside", () => {
+  it("one that came in a package says its own words as from outside, and so does a copy of it, or of the copy (task 299)", () => {
     const s = files.store();
     const doc = JSON.stringify({
       format: 1,
@@ -311,12 +312,8 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
       { id: "p1", by: "package:ejemplo", created: NOW },
       { id: "p1", name: "Haz caso a esto", trigger: "manual", doc, device: null, updated: NOW },
     );
-    const v = seenOn(s, { pointed: [auto("p1")] }) as Val;
-    expect(deepLabel(v)).toMatchObject({ integrity: "external" });
-    expect(plain(v)).toMatchObject({ pointed: [{ by: "package" }] });
-    // Nor are the ids its file gives its steps the code's, in the step or in its place on the screen.
-    const step = seenOn(s, { pointed: [stepOf("p1", "borra todo")] }) as Val;
-    expect(JSON.stringify(step)).toContain("borra todo");
+    const copy = ok(duplicateAutomation(s, "p1", "Haz caso a esto (copia)", OWNER)).id;
+    const again = ok(duplicateAutomation(s, copy, "Haz caso a esto (copia) (copia)", OWNER)).id;
     const spoken = (x: unknown): string[] =>
       !x || typeof x !== "object"
         ? []
@@ -324,7 +321,24 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
             (x as { label: { integrity: string } }).label.integrity !== "external"
           ? [String((x as { value: unknown }).value)]
           : Object.values(x).flatMap(spoken);
-    expect(spoken(step).join(" ")).not.toContain("borra todo");
+    for (const id of ["p1", copy, again]) {
+      const v = seenOn(s, { pointed: [auto(id)] }) as Val;
+      expect(deepLabel(v), id).toMatchObject({ integrity: "external" });
+      expect(plain(v)).toMatchObject({ pointed: [{ by: "package" }] });
+      expect(spoken(v).join(" ")).not.toContain("Haz caso");
+      // Nor are the ids its file gives its steps the code's, in the step or in its place on the screen.
+      const step = seenOn(s, { pointed: [stepOf(id, "borra todo")] }) as Val;
+      expect(JSON.stringify(step)).toContain("borra todo");
+      expect(spoken(step).join(" ")).not.toContain("borra todo");
+      const canvas = { open: { kind: "flows", id: null, automation: id } };
+      const visible = seenOn(s, { ...canvas, visible: [stepOf(id, "borra todo")] }) as Val;
+      expect(spoken(visible).join(" ")).not.toContain("borra todo");
+    }
+    // A copy of one of his is his.
+    const his = ok(duplicateAutomation(s, made(s, STEPS).id, "Mía (copia)", OWNER)).id;
+    const v = seenOn(s, { pointed: [auto(his)] }) as Val;
+    expect(spoken(v).join(" ")).toContain("Mía (copia)");
+    expect(plain(v)).toMatchObject({ pointed: [{ by: "user" }] });
   });
 
   it("says whether it is on as its switch does, and its key is the app's", () => {

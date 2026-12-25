@@ -27,7 +27,7 @@ import { boniOwn } from "./automations/boni.ts";
 import { runReadClosed } from "./automations/closed.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { publishedOf } from "./automations/published.ts";
-import { automationLabel, PACKAGE_BY } from "./automations/service.ts";
+import { automationLabel, wordsOfPackage } from "./automations/service.ts";
 import { askPlace } from "./automations/waits.ts";
 
 /** The most steps of an automation, and lines of a step's settings, given with it. */
@@ -45,10 +45,11 @@ interface Seen {
   published: boolean;
   /** The document is his draft and says other than the version that runs. */
   draft: boolean;
+  /** `package`: it came in one, or is a copy of one that did (`wordsOfPackage`). */
   by: "boni" | "package" | "user";
   /** One of Boni's own: its steps' settings are never said, as its rules and examples quote his mail (`boniOwn`). */
   own: boolean;
-  /** Whose words its names and settings are: his, or from outside when it came in a package someone else made. */
+  /** Whose words its names and settings are: his, or from outside when a package someone else made wrote them. */
   words: Label;
 }
 
@@ -80,7 +81,7 @@ function seen(store: UserStore, id: string, asDraft: boolean): Seen | null {
   }
   const doc = draft ?? runs;
   if (!doc) return null;
-  const packed = row.by.startsWith(PACKAGE_BY);
+  const packed = wordsOfPackage(row.by) !== null;
   return {
     id,
     doc,
@@ -302,6 +303,6 @@ export function automationReader(
   };
   /** Whether a step's place on the screen may be said: its id is part of it, and a package's may be words. */
   const placeable = (id: string, stepId: string): boolean =>
-    MADE.test(stepId) || !store.journal.automation(id)?.by.startsWith(PACKAGE_BY);
+    MADE.test(stepId) || wordsOfPackage(store.journal.automation(id)?.by ?? "") === null;
   return { automation, step, asks, placeable };
 }
