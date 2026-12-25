@@ -365,6 +365,15 @@ export interface Journal
     from: number,
     to: number,
   ): { run: string; type: string | null; status: string; n: number }[];
+  /**
+   * The same of the automations (AU-193), whose card says its changes and not a collection of its own: how many cards of
+   * `tool` each automation asked with in a period, by the collections they change (their keys, sorted) and their state.
+   */
+  proposalsByAutomation(
+    tool: string,
+    from: number,
+    to: number,
+  ): { automation: string; types: string[]; status: string; n: number }[];
   /** Each model call in a period (oldest first): what Boni shows as its read-only collection «Llamadas a modelos». */
   modelCallsIn(from: number, to: number): ModelCallUse[];
   /**
@@ -1129,6 +1138,36 @@ export function openJournal(db: DatabaseSync): Journal {
           status: r.status as string,
           n: Number(r.n),
         })),
+    proposalsByAutomation: (tool, from, to) =>
+      db
+        .prepare(
+          // Where the user moved it to as he accepted it, else what its changes name.
+          `SELECT json_extract(args, '$.values.automation.value') AS automation, status,
+             coalesce(
+               CASE WHEN status = 'accepted' THEN json_array(json_extract(edits, '$.type.to')) END,
+               '[]') AS moved,
+             (SELECT json_group_array(k) FROM (
+                SELECT DISTINCT json_extract(value, '$.collection') AS k
+                FROM json_each(proposals.view, '$.run.counts') ORDER BY k)) AS types,
+             count(*) AS n
+           FROM proposals WHERE created >= ? AND created < ? AND tool = ?
+           GROUP BY automation, status, moved, types`,
+        )
+        .all(from, to, tool)
+        .flatMap((r) => {
+          if (typeof r.automation !== "string") return [];
+          const keys = (x: unknown) =>
+            (JSON.parse(String(x)) as unknown[]).filter((k): k is string => !!k);
+          const moved = keys(r.moved);
+          return [
+            {
+              automation: r.automation,
+              types: moved.length ? moved : keys(r.types),
+              status: r.status as string,
+              n: Number(r.n),
+            },
+          ];
+        }),
     runsAccepting: (id, decided) =>
       db
         .prepare(

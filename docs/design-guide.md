@@ -2144,8 +2144,8 @@ AU-222). Who answers it or puts it away is what the server
   view arrives from the server, and an Esc pressed right then is still its own (task 186; the listener is put in the
   same commit as the window, `useLayoutEffect`, not in an effect the browser may run after the key).
 - **«Versiones»** (F14d P3b, `AutomationVersions.tsx`, `automations/versions.ts`; AU-98, decision 12; the sketch's
-  screen 8 as a model). «⋯» has «Versiones» under «Ajustes» once it is published (not on the phone). It takes the
-  canvas's place, laid out as «Ejecuciones»: on the left, 330 px, «Volver al editor» (a button of one line) over the versions, the newest
+  screen 8 as a model). «⋯» has «Versiones» under «Ajustes» once it is published (not on the phone); pressed in the tab «Ejecuciones», it goes to
+  the editor's (task 311). It takes the canvas's place, laid out as «Ejecuciones»: on the left, 330 px, «Volver al editor» (a button of one line) over the versions, the newest
   first, each a row of two lines: «Versión 3 · hace 2 días» and whose, «Tú» or «De Boni», with «La que corre» in a pill
   of `--accent-soft` on the one that runs. On the right the one chosen (the one that runs at first): a bar with «Versión 3»,
   its date in full · whose, «Comparar con» (a small select, «Ninguna» and the other versions) and «Volver a esta» (not
@@ -2745,7 +2745,7 @@ AU-222). Who answers it or puts it away is what the server
   beside it, the deepest as «5 (máx.)» (arrows back and forth at once, dbt's `+model+`; task 90, 2026-11-06: a single
   slider, instead of «Antes» and «Después»; task 91: the number with a maximum; a depth saved by «Antes»
   is read as one);
-  **«Agrupar»** (Sin agrupar; Por disparador, frames «Llega a Correos», «Disparado por el usuario», «De Boni»; Por
+  **«Agrupar»** (Sin agrupar; Por disparador, frames «Llega a Correos», «Disparado por el usuario», «De Boni», and an automation's by its trigger's name, «Varios disparadores» when its triggers are of several types (task 311); Por
   flujo, every flow unfolded into its steps; Por colección, a frame for each collection that holds others; Por paquete,
   «Correo» round its connector, collection, flow and reviewer); **«Filtros»** (Solo con IA, Solo lo que escribe, Solo
   lo encendido, Solo lo que pasó, an arrow with a number in the period; Con páginas), with a count on the button when

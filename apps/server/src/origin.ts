@@ -16,6 +16,7 @@ import { languageOf, type ProposalRow, type RunRow, type UserStore } from "@boni
 import { aloneByProposal, aloneRuns } from "./autoAccept.ts";
 import { changeStartOf } from "./automations/calls.ts";
 import { type RunProposalView, triggerMail } from "./automations/proposal.ts";
+import { packaged } from "./automations/words.ts";
 import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
 import { MAIL_FLOW } from "./flows.ts";
@@ -243,9 +244,22 @@ export function recordOrigin(
   };
 }
 
+/** An automation as a model is told of it, in a flow's place: its name from outside when a package's (AU-145). */
+const automationFact = (
+  store: UserStore,
+  id: string,
+  name: string,
+  version: number | null,
+): NonNullable<RecordOrigin["flow"]> => ({
+  id,
+  name: text(name),
+  version,
+  ...(packaged(store, id) ? { outside: true as const } : {}),
+});
+
 /**
  * The same, for a model (the planner's `entities.origin`, the MCP's `origin`; task 86: asked «¿De dónde viene?» in the
- * conversation, the planner could only look for mails with that name): the flow by its name, and the record that started
+ * conversation, the planner could only look for mails with that name): the flow or the automation by its name, and the record that started
  * the run by its id alone, so that whoever reads it reads it as the models may see it.
  */
 export function originFacts(
@@ -256,13 +270,17 @@ export function originFacts(
   const x = recordOrigin(store, id, o);
   if (!x) return null;
   const flow = x.run?.flow ? store.journal.flow(x.run.flow) : null;
+  // An automation's (task 311): its log may say the owner, who started it or accepted it; what made it is asked.
+  const a = x.automation;
   return {
-    by: x.by,
+    by: a ? "flow" : x.by,
     at: x.at,
-    device: x.device,
+    device: a ? null : x.device,
     flow: x.run?.flow
       ? { id: x.run.flow, name: flow?.name ?? x.run.flow, version: x.run.flowVersion }
-      : null,
+      : a
+        ? automationFact(store, a.id, a.name, store.journal.automationRun(a.run)?.version ?? null)
+        : null,
     input: x.input?.id ?? null,
     proposal: x.proposal
       ? { created: x.proposal.created, decided: x.proposal.decided, alone: x.proposal.alone }
@@ -308,12 +326,15 @@ export function pendingFacts(
         ...(when.day ? { day: when.day } : {}),
         ...(when.day && when.times[0] ? { start: when.times[0] } : {}),
         created: p.created,
-        by: ran?.by ?? "boni",
+        by: asked ? "flow" : (ran?.by ?? "boni"),
         flow: ran?.flow
           ? { id: ran.flow, name: flow?.name ?? ran.flow, version: run?.flowVersion ?? null }
-          : null,
+          : asked
+            ? automationFact(store, asked.automation, asked.name, asked.version)
+            : null,
         input: ran?.input ?? null,
-        run: run?.id ?? null,
+        // The run its card hangs from draws nothing: the automation's own is on the map.
+        run: asked ? null : (run?.id ?? null),
         // Of a memory, also what was closed since it was asked: its title is its words, whole.
         ...(hidden || closedToModels(p, p.tool === "memory.save" ? store : undefined)
           ? { closed: true as const }

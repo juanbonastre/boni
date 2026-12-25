@@ -20,6 +20,7 @@ import {
   isTrigger,
   NOTIFY_PARAMS,
   NOTIFY_TYPE,
+  OUTSIDE_SOURCES,
   type PageAct,
   type PageDoes,
   pageActsOf,
@@ -28,10 +29,12 @@ import {
   startersOf,
   viaOf,
   watchOf,
+  writesByMode,
 } from "@boni/automations";
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
 import { AUTO_AREA } from "./autoAccept.ts";
+import { ACCEPT_RUN } from "./automations/acceptRunName.ts";
 import { boniOf } from "./automations/boni.ts";
 import { hearsOf } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
@@ -421,6 +424,18 @@ function makeMap(
       add(`|${type}`, p.status, p.n);
     }
   }
+  // What the automations asked (task 311): a card of a run says its changes, by collection, and its automation.
+  for (const p of j.proposalsByAutomation(ACCEPT_RUN, from, to)) {
+    const who = `auto:${p.automation}`;
+    add(`${who}|`, p.status, p.n);
+    add("|", p.status, p.n);
+    for (const key of p.types) {
+      const type = byKey.get(key);
+      if (!type) continue;
+      add(`${who}|${type}`, p.status, p.n);
+      add(`|${type}`, p.status, p.n);
+    }
+  }
   /** The collections each one's proposals went to (or its plan says they would), and those a mail's words reach. */
   const into = new Map<string, Set<string>>();
   const intoOf = (who: string) => {
@@ -623,6 +638,7 @@ function makeMap(
       continue;
     }
     const id = `auto:${a.id}`;
+    const asked = proposed.get(`${id}|`);
     node({
       id,
       kind: "automation",
@@ -635,6 +651,8 @@ function makeMap(
       // What starts it, as its published version says: each trigger step, by id and kind.
       trigger: doc.steps.filter(isTrigger).map((s) => ({ step: s.id, type: s.type })),
       pack: packOf(a),
+      proposals: asked?.made ?? 0,
+      accepted: asked?.accepted ?? 0,
       graph: graphOf(doc),
     });
     // The mail, as the flows had it: what a mail starts, by its collection; and «Traer correo», which the connector
@@ -714,18 +732,54 @@ function makeMap(
         outside: t === mailCol,
       });
     }
-    for (const l of abilities(doc, { collectionNamed: named })) {
+    const can = abilities(doc, { collectionNamed: named });
+    for (const l of can) {
       const t = byKey.get(l.collection);
-      const read = l.action === "read";
-      if (!t || (read && l.steps.every((s) => hearing.has(s)))) continue;
+      if (l.action !== "read" || !t || l.steps.every((s) => hearing.has(s))) continue;
       edge({
-        from: read ? colId(t) : id,
-        to: read ? id : colId(t),
-        kind: read ? "reads" : "writes",
+        from: colId(t),
+        to: id,
+        kind: "reads",
         n: null,
         steps: l.steps.filter((s) => !hearing.has(s)),
         outside: !!l.outside,
       });
+    }
+    // What it saves by itself goes straight in; what it asks, through the Bandeja, as a flow's (task 311).
+    const asking = new Set<string>();
+    for (const w of writesByMode(doc, { collectionNamed: named })) {
+      const t = byKey.get(w.collection);
+      if (!t) continue;
+      if (w.saves.length)
+        edge({
+          from: id,
+          to: colId(t),
+          kind: "writes",
+          n: null,
+          steps: w.saves,
+          outside: can.some((l) => l.collection === w.collection && !!l.outside),
+        });
+      if (w.asks.length) intoOf(id).add(t);
+      for (const s of w.asks) asking.add(s);
+    }
+    const goes = into.get(id);
+    if (goes?.size) {
+      // What a mail or a file started carries its words.
+      const outside = doc.steps.some(
+        (s) => (!!mailCol && s.type === BONI_TRIGGERS.mail) || OUTSIDE_SOURCES.has(s.type),
+      );
+      const ordered = doc.steps.filter((s) => asking.has(s.id)).map((s) => s.id);
+      edge({
+        from: id,
+        to: INBOX,
+        kind: "proposes",
+        n: asked?.made ?? 0,
+        ...(ordered.length ? { steps: ordered } : {}),
+        outside,
+        into: [...goes].map(colId).sort(),
+        per: perOf(id, goes),
+      });
+      if (outside) for (const t of goes) outsideInto.add(t);
     }
   }
   // Boni's own work that is not a flow yet (docs/sistema.md §4.2): the conversation and the guide's reviewer.

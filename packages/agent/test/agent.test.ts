@@ -815,12 +815,24 @@ describe("the agent, with a planner that behaves", () => {
       zone: "Europe/Madrid",
       origin,
     }).read;
-    const id = leaf(task, codeLabel("prueba"));
-    expect(plain(await tool.run(caps as never, { id }, codeLabel("prueba")))).toMatchObject({
+    const code = codeLabel("prueba");
+    const id = leaf(task, code);
+    expect(plain(await tool.run(caps as never, { id }, code))).toMatchObject({
       by: "flow",
       input: null,
       accepted: "2026-10-19T09:05:00.000Z",
     });
+    // The name of a package's automation is of whoever made it, never the owner's words (AU-145, task 311).
+    const from = origin.of(task);
+    const who = async (outside: object) => {
+      const of = () => from && { ...from, flow: { ...from.flow, ...outside }, run: null };
+      const r = (await tool.run({ ...caps, origin: { ...origin, of } } as never, { id }, code)) as {
+        fields: Record<string, { label: { integrity: string } }>;
+      };
+      return r.fields.who?.label.integrity;
+    };
+    expect(await who({ outside: true })).toBe("external");
+    expect(await who({})).toBe("user");
     // A record the models may not see has no origin for them; nor one Boni cannot trace.
     env.store.setAiAccess("t_tarea", "restricted", "portatil");
     expect(() => tool.run(caps as never, { id }, codeLabel("prueba"))).toThrow(ToolError);
