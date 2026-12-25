@@ -334,8 +334,11 @@ describe("A-51 · an assistant asks for the update through the MCP, with the own
     expect((await tool("server_update", ASK)).error).toMatch(/^another update is under way/);
     expect(existsSync(asked())).toBe(false);
     const byHand = await listen({ agent: host });
-    for (const name of ["server_status", "server_update"])
-      expect((await tool(name, ASK, token, byHand)).error).toMatch(/no updater beside it/);
+    for (const [name, args] of [
+      ["server_status", {}],
+      ["server_update", ASK],
+    ] as const)
+      expect((await tool(name, args, token, byHand)).error).toMatch(/no updater beside it/);
   });
 
   it("an assistant that may only read sees how it goes and cannot ask for it", async () => {

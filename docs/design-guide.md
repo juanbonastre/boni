@@ -2144,7 +2144,7 @@ AU-222). Who answers it or puts it away is what the server
   takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
   owed, then opens a 600 px modal titled «Publicar «nombre»»: «Será la versión 5.» («Será la versión 1 y quedará
   encendida.» the first time); «Qué cambia respecto a la versión 4», one line per change (a step added or changed is
-  a link that closes the modal and opens it); «Antes de publicar», what stops it first in `--bad`, then what is worth
+  a link that closes the modal and opens it, in the editor's tab when «Ejecuciones» was open); «Antes de publicar», what stops it first in `--bad`, then what is worth
   a look, each with its step as a link («Sin problemas» with nothing); «Lo que podrá hacer», one line per collection and
   action («Crea filas en Tareas · las guarda · con datos de fuera»; «Nada» with no step that reads or writes). Opening
   it marks the empty required parameters on the cards, as a test that could not start. The button says «Publicar
@@ -3173,14 +3173,16 @@ AU-222). Who answers it or puts it away is what the server
   `--good`) and «Ver la auditoría de la colección». While it is open the page itself shows who wrote what (decided
   2026-10-30): each block of the text, the title and each property carry a 3 px bar in the margin and a 9 % tint in
   the colour of who wrote it last (the owner on any device green, an MCP client violet, Boni's agents in their role's
-  colour, the import grey); under the pointer a small label says who and when (and who else wrote part of it).
+  colour, the import grey, an automation pink, `--c5`, and named «Automatización · name», task 313); under the pointer a small label says who and when (and who else wrote part of it).
   «Quién hizo qué» lists each one with their colour and how much is theirs («4 líneas · 1 propiedad»); a click on one
   lights only theirs and brings it into view, a second click all again. Closing the panel leaves the page as it was.
   On the phone it is a sheet over the whole screen, with its own scroll and its Back (`Esc`, Android's button); the
   record behind keeps its shape and is not coloured, so «Quién hizo qué» only says how much is each one's.
 - **System columns** (any table; decided 2026-10-24): Creado, Creado por, Modificado, Modificado por, Editores, Visto
   por, Último acceso de una IA, Origen, Versión, Tamaño. None shown by default; the view's settings have a «Columnas
-  de sistema» panel to show each. Their cells are muted 12.5 px text, ellipsized (full text on hover), never editable.
+  de sistema» panel to show each. Nothing filters, groups or sorts by them, so whom they name changes no view's
+  rows. «Creado por», «Modificado por» and «Editores» say «Automatización · name» for what an automation wrote (task
+  313). Their cells are muted 12.5 px text, ellipsized (full text on hover), never editable.
 - **«Mis datos»** (under its block) ends with the tiles Registros, Almacenamiento, Ficheros (what the files weigh, on
   disk or still inside the database: docs/datos.md DT-06), Historial and Textos de los modelos (five across; three, then
   two, on narrower screens), Boni's storage advice when something grows (an amber-tinted line with a bulb; nothing is

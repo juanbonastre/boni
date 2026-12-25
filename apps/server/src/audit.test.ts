@@ -4,11 +4,11 @@ import type { Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { label } from "@boni/entities";
+import { label, type TypeDef } from "@boni/entities";
 import { BODY } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
-import { auditActions } from "./audit.ts";
+import { auditActions, auditRow, systemColumns } from "./audit.ts";
 import { addUser } from "./auth.ts";
 import { AUTO_AREA } from "./autoAccept.ts";
 import {
@@ -621,5 +621,48 @@ describe("what an automation did, in «Auditoría» (task 312)", () => {
     expect(list("automation:")).toEqual([its]);
     // What its rows keep is as it was.
     expect(s.log({ target: row })[0]).toMatchObject({ actor: "user" });
+  });
+
+  it("is named in a record's «Historial» and in its «Creado por», and what is kept stays (task 313)", async () => {
+    const s = files.store(() => Date.now());
+    const def = s.schema().types[typeId("pedido")] as TypeDef;
+    const a = made(s, [SCHEDULE(), CREATE("sola")]);
+    const { name } = s.journal.automationDraft(a.id) as { name: string };
+    ok(a.publish());
+    await scheduler(s).at(RUNS_AT + 60 * 60_000);
+    const row = s.recentOps(1)[0]?.target as string;
+    const its = `automation:${a.id}`;
+    const his = "user:portatil";
+    updateRow(s, row, { [def.titleField]: "Suya" }, "portatil");
+    const run = s.log({ target: row })[0]?.run as string;
+    s.update(
+      row,
+      { [BODY]: { value: "Una línea", label: label("user", "personal", []) } },
+      { actor: "user", run },
+    );
+    const of = auditRow(s, row);
+    expect(of?.changes.map((c) => c.by)).toEqual([its, his, its]);
+    expect(of?.blame).toMatchObject([{ text: "Una línea", by: its }]);
+    expect(of?.automations).toEqual({ [its]: name });
+    const who = {
+      createdBy: its,
+      updatedBy: its,
+      editors: [its, his],
+      automations: { [its]: name },
+    };
+    expect(of?.columns).toMatchObject(who);
+    expect(systemColumns(s, [row])[row]).toMatchObject(who);
+    expect(s.log({ target: row }).every((o) => o.by.startsWith("user:"))).toBe(true);
+    expect(
+      s.audit
+        .meta([row])
+        .get(row)
+        ?.editors.every((x) => x.startsWith("user:")),
+    ).toBe(true);
+    // One no automation wrote is as it was, with no names.
+    const mine = createRow(s, def.id, { [def.titleField]: "Otra" }, "portatil").id;
+    const own = systemColumns(s, [mine])[mine];
+    expect(own).toMatchObject({ createdBy: his, updatedBy: his, editors: [his] });
+    expect(own).not.toHaveProperty("automations");
   });
 });

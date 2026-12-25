@@ -5409,8 +5409,11 @@ async function startPages() {
   // reading everything again (the live connection opening as the app comes back, or as it floats as Android's bubble)
   // never puts the start page under it, with a page's Back and «…» over the conversation (task 115).
   if (v.kind === "home" && phoneLayout() && get().tab !== "home") return;
-  // One deleted elsewhere with something typed in it stays under its notice (task 244): it is where that text is.
-  const written = v.kind === "page" && get().page?.id === v.id && unsent.some((w) => w.id === v.id);
+  // One deleted elsewhere with something typed in it stays under its notice (task 244): it is where that text is. Also
+  // what waits for its pause to be sent, or is on its way: it is not among the unsent yet (task 307).
+  const typed = (id: string) =>
+    pending?.id === id || pageSaves.has(id) || unsent.some((w) => w.id === id);
+  const written = v.kind === "page" && get().page?.id === v.id && typed(v.id);
   if (v.kind === "home" || (v.kind === "page" && !written && !pages?.some((p) => p.id === v.id)))
     await openStart(v);
   else if (v.kind === "page") await openPage(v.id, v);

@@ -102,6 +102,12 @@ const fieldOf = (def: TypeDef, v: Val | undefined) => {
 const optionsOf = (def: TypeDef, field: string, v: Val): { id?: string; name: string }[] => {
   const was = def.fields.find((f) => f.id === field)?.options ?? [];
   const raw = plain(v);
+  // Cut at its commas, an option whose name has one would be taken out and two put in its place (task 307).
+  if (typeof raw === "string" && was.some((o) => /[,;\n]/.test(o.name)))
+    throw new ToolError("options-need-a-list");
+  // One that is no text was left out of the list, and so taken from the ones there were.
+  if (Array.isArray(raw) && raw.some((x) => typeof x !== "string" || !x.trim()))
+    throw new ToolError("options-need-a-list");
   const names = (
     Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[,;\n]/) : []
   ).filter((x): x is string => typeof x === "string" && !!x.trim());
@@ -309,7 +315,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
         if (at < 0) throw new ToolError("no-such-view");
         next = views.filter((_, i) => i !== at);
       } else {
-        const view = viewOf(def, raw);
+        const view = viewOf(def, raw, false, c.store);
         const id = views[at]?.id ?? `v_${Date.now().toString(36)}${views.length}`;
         const saved = { ...view, id, name };
         next = at < 0 ? [...views, saved] : views.map((v, i) => (i === at ? saved : v));

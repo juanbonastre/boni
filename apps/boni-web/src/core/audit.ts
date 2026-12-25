@@ -88,6 +88,8 @@ export interface SystemColumns {
   seenAt: number | null;
   origin: string | null;
   size: number;
+  /** The automations' names among them, by who (`automation:<id>`); none from a server before it. */
+  automations?: Record<string, string>;
 }
 export interface RowHistory {
   columns: SystemColumns | null;
@@ -104,6 +106,8 @@ export interface RowHistory {
   }[];
   blame: { text: string; by: string; at: number; seq: number }[];
   names: AuditNames;
+  /** The names of the automations that wrote here, by who (`automation:<id>`). */
+  automations: Record<string, string>;
 }
 export interface Storage {
   types: { type: string; name: string; rows: number; bytes: number; history: number }[];
@@ -271,6 +275,7 @@ export const parseColumns = (c: unknown): SystemColumns | null =>
         seenAt: typeof c.seenAt === "number" ? c.seenAt : null,
         origin: typeof c.origin === "string" ? c.origin : null,
         size: num(c.size),
+        ...(isObj(c.automations) ? { automations: map(c.automations) } : {}),
       }
     : null;
 export function parseHistory(b: unknown): RowHistory | null {
@@ -306,6 +311,7 @@ export function parseHistory(b: unknown): RowHistory | null {
         seq: num(l.seq),
       })),
     names: parseNames(b.names),
+    automations: map(b.automations),
   };
 }
 export function parseStorage(b: unknown): Storage {

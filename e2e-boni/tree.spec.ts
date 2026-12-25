@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { AUDIT_SUMMARY, ROW_HISTORY, STORAGE } from "./agent-scenarios.ts";
+import { AUDIT_SUMMARY, ROW_HISTORY, ROW_HISTORY_AUTOMATION, STORAGE } from "./agent-scenarios.ts";
 import {
   addFilter,
   emit,
@@ -436,6 +436,40 @@ test("a note is a page: the full editor, and what Markdown cannot say saved as a
   expect(body).toContain('"type":"number"');
 });
 
+test("task 313 · a note's history names the automation that wrote in it, in its changes, its columns and the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    agent: { ...AGENT, "GET api/data/audit/rows/:id": [ROW_HISTORY_AUTOMATION] },
+  });
+  await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Libros", exact: true })
+    .click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
+  await inFull(page);
+  await page.getByRole("button", { name: "Historial" }).click();
+  const h = page.locator(".history-panel");
+  const who =
+    "Automatización · Apuntar cada mañana lo que cambió en el plan y avisar a quien lo lleva";
+  await expect(h.locator(".who-chip").first()).toContainText(who);
+  await expect(h.locator(".audit-seen li", { hasText: "Crear" })).toContainText(who);
+  await expect(h.locator(".history-cols")).toContainText(`Creado por${who}`);
+  await expect(h.locator(".history-cols")).toContainText(`Editores${who}, MCP · claude-ejemplo`);
+  await expect(h).not.toContainText("Tú");
+  // Its name whole, however long.
+  const name = h.locator(".who-chip-name").first();
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // In the page, under the pointer.
+  await expect(page.locator(".row-doc .blk-who", { hasText: who }).first()).toBeAttached();
+  await page.screenshot({ path: `${SHOTS}/history-automation.png` });
+});
+
 test("system columns in a table: none by default, chosen from the view's options, never editable", async ({
   page,
 }) => {
@@ -460,6 +494,9 @@ test("system columns in a table: none by default, chosen from the view's options
   );
   await expect(table.locator("tbody tr").nth(1).locator("td.sys-col").last()).toHaveText(
     "MCP · claude-ejemplo",
+  );
+  await expect(table.locator("tbody tr").nth(2).locator("td.sys-col").first()).toHaveText(
+    "Automatización · Leer libros",
   );
   await page.screenshot({ path: `${SHOTS}/system-columns.png` });
 });

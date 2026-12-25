@@ -20,7 +20,10 @@ import {
   controlsOf,
   controlValueOk,
   DATA_BLOCKS,
+  DATABASE_LAYOUTS,
   databaseViewOk,
+  FILTER_OPS,
+  filterErrors,
   heldValue,
   type PageBlock,
   type PageSpec,
@@ -28,6 +31,7 @@ import {
   refTo,
 } from "@boni/views";
 import { leaving } from "./automations/words.ts";
+import { unknownIn } from "./mcpArgs.ts";
 import {
   createPage,
   getPage,
@@ -85,10 +89,112 @@ const pageVal = (p: Page) =>
     code,
   );
 
-const TEXT_KINDS = ["heading", "text", "bullet", "numbered", "todo", "quote", "callout", "divider"];
 const isObj = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object" && !Array.isArray(x);
 
+/** A block or a view that does not fit, with why in words of the code's own (what the MCP says beside the code). */
+export class UnfitError extends ToolError {
+  why: string | undefined;
+  constructor(code: string, why?: string) {
+    super(code);
+    this.why = why;
+  }
+}
+
+/** The operators of a rule that ask for no value. */
+export const NO_VALUE: ReadonlySet<string> = new Set([
+  "empty",
+  "not_empty",
+  "checked",
+  "unchecked",
+]);
+
+const VIEW_KEYS = [
+  "layout",
+  "sort",
+  "group",
+  "groupSpan",
+  "date",
+  "span",
+  "hide",
+  "order",
+  "filter",
+  "calc",
+  "pin",
+  "wrap",
+];
+const DATA_KEYS = [
+  "type",
+  "collection",
+  "title",
+  "measure",
+  "field",
+  "groupBy",
+  "period",
+  "date",
+  "shape",
+  "filterField",
+  "filterValue",
+];
+const BLOCK_KEYS: Record<string, readonly string[]> = {
+  database: ["type", "collection", "view"],
+  control: ["type", "name", "kind", "collection", "field", "value"],
+  ...Object.fromEntries(DATA_BLOCKS.map((k) => [k, DATA_KEYS])),
+};
+
+/** A rule or a group of a view's filter: a name it does not have, or a rule with no value, which filters nothing. */
+function leftOfRule(r: unknown): string | null {
+  if (!isObj(r)) return "a rule is an object: {field, op, value}";
+  if ("rules" in r) {
+    const inner = Array.isArray(r.rules) ? r.rules : [];
+    return (
+      unknownIn(r, ["join", "rules"], "a group of rules") ??
+      inner.map(leftOfRule).find((x) => x !== null) ??
+      null
+    );
+  }
+  const odd = unknownIn(r, ["field", "op", "value", "from"], "a rule");
+  if (odd) return odd;
+  const asks = (FILTER_OPS as readonly unknown[]).includes(r.op) && !NO_VALUE.has(String(r.op));
+  const none = (r.value === undefined || r.value === null) && r.from === undefined;
+  return asks && none ? `the rule of ${String(r.field)} (${String(r.op)}) has no value` : null;
+}
+
+/**
+ * What of a view as a model writes it the page would leave out in silence (a `filters`, a `sort` that is a list): why,
+ * or null when all of it is read (D-108).
+ */
+export function leftOfView(raw: unknown): string | null {
+  if (!isObj(raw)) return null;
+  const odd = unknownIn(raw, VIEW_KEYS, "a view");
+  if (odd) return odd;
+  // A null is one not given, as in the rest of a call.
+  const given = (x: unknown) => x !== undefined && x !== null;
+  for (const k of ["hide", "order", "wrap", "filter"])
+    if (given(raw[k]) && !Array.isArray(raw[k])) return `${k} is a list`;
+  for (const k of ["sort", "calc"]) if (given(raw[k]) && !isObj(raw[k])) return `${k} is an object`;
+  for (const r of Array.isArray(raw.filter) ? raw.filter : []) {
+    const wrong = leftOfRule(r);
+    if (wrong) return wrong;
+  }
+  if (!isObj(raw.sort)) return null;
+  if (given(raw.sort.more) && !Array.isArray(raw.sort.more)) return "sort.more is a list";
+  const by = unknownIn(raw.sort, ["field", "desc", "more"], "sort");
+  const more = (Array.isArray(raw.sort.more) ? raw.sort.more : []).filter(isObj);
+  return (
+    by ??
+    more.map((m) => unknownIn(m, ["field", "desc"], "sort.more")).find((x) => x !== null) ??
+    null
+  );
+}
+/** The same for a block; a text's own is said by the page's check. */
+export function leftOfBlock(raw: unknown): string | null {
+  if (!isObj(raw) || typeof raw.type !== "string") return null;
+  const keys = Object.hasOwn(BLOCK_KEYS, raw.type) ? BLOCK_KEYS[raw.type] : undefined;
+  return (keys && unknownIn(raw, keys, `a block "${raw.type}"`)) ?? leftOfView(raw.view);
+}
+
+const TEXT_KINDS = ["heading", "text", "bullet", "numbered", "todo", "quote", "callout", "divider"];
 /**
  * A block as a model writes it, as the page keeps it: a fresh id, its collection and fields by id. Only texts, a
  * page's value (a «Control», D-59) and what reads a collection (a number, a bar list, a chart, a table); a link to a
@@ -124,6 +230,8 @@ export function blockFrom(ro: ReadStore, raw: unknown): PageBlock {
       const f = field(d, raw[k]);
       if (f) out[k] = f;
     }
+    if (typeof out.filterField === "string")
+      out.filterValue = askedValue(ro, d, out.filterField, out.filterValue);
     return out as PageBlock;
   }
   if (type === "database") {
@@ -132,7 +240,7 @@ export function blockFrom(ro: ReadStore, raw: unknown): PageBlock {
       id,
       type,
       source: d.id,
-      view: viewFrom(d, raw.view ?? { layout: "table" }, field, true),
+      view: viewFrom(d, raw.view ?? { layout: "table" }, field, true, ro),
     };
   }
   if (type === "control") {
@@ -227,12 +335,28 @@ export function withValue(p: Page, ro: ReadStore, control: string, raw: unknown)
   return spec;
 }
 
+/**
+ * What a rule asks a field for, as the page keeps it: an option or a record is compared by its id, and a model knows it
+ * by its name (D-103). Kept by name, the table was empty and nothing said why (task 307). A control's (`$<id>`) is its own.
+ */
+function askedValue(ro: ReadStore, d: TypeDef, id: string, v: unknown): unknown {
+  const f = d.fields.find((x) => x.id === id);
+  if (typeof v !== "string" || v === "" || v.startsWith("$")) return v;
+  if (!f || (f.type !== "select" && f.type !== "multiselect" && f.type !== "relation")) return v;
+  const [one, ...more] =
+    f.type === "relation" ? recordsNamed(ro, f, v) : optionsCalled(f.options, v).map((o) => o.id);
+  if (!one || more.length) throw new ToolError(one ? "ambiguous-value" : "no-such-value");
+  return one;
+}
+
 /** A table's view as a model writes it (its fields by name), as the page keeps it (by id). */
 function viewFrom(
   d: TypeDef,
   raw: unknown,
   field: (d: TypeDef, name: unknown) => string | undefined,
   refs = false,
+  /** Where the options and records a rule names are looked for; none: they come by id. */
+  ro?: ReadStore,
 ): Extract<PageBlock, { type: "database" }>["view"] {
   if (!isObj(raw)) throw new ToolError("bad-view");
   const out: Record<string, unknown> = { layout: raw.layout };
@@ -262,20 +386,40 @@ function viewFrom(
   if (raw.pin !== undefined) out.pin = field(d, raw.pin);
   if (Array.isArray(raw.wrap)) out.wrap = raw.wrap.map((w) => field(d, w));
   // A rule, or an advanced filter: its join and its rules, each by field (D-58).
-  const rule = (r: unknown) => (isObj(r) ? { ...r, field: field(d, r.field) } : r);
+  const rule = (r: unknown) => {
+    if (!isObj(r)) return r;
+    const f = field(d, r.field);
+    if (!f) return { ...r, field: f };
+    return {
+      ...r,
+      field: f,
+      ...(ro && r.value !== undefined ? { value: askedValue(ro, d, f, r.value) } : {}),
+    };
+  };
   if (Array.isArray(raw.filter))
     out.filter = raw.filter.map((r) =>
       isObj(r) && Array.isArray(r.rules) ? { ...r, rules: r.rules.map(rule) } : rule(r),
     );
   // A page's table may take a rule's value `from` one of the page's controls (D-59).
-  if (!databaseViewOk(out, refs)) throw new ToolError("bad-view");
+  if (!databaseViewOk(out, refs))
+    throw new UnfitError(
+      "bad-view",
+      (out.filter !== undefined &&
+        filterErrors(out.filter, refs)[0]?.concat(
+          `; a rule is {field, op, value} (a number or a text), a group {join: "and" | "or", rules}; op: ${FILTER_OPS.join(", ")}`,
+        )) ||
+        ((DATABASE_LAYOUTS as readonly unknown[]).includes(out.layout)
+          ? undefined
+          : `layout is one of ${DATABASE_LAYOUTS.join(", ")}`),
+    );
   return out as Extract<PageBlock, { type: "database" }>["view"];
 }
 
 /** The page with one more block, at the end; checked whole as the app's editor would save it. */
 export function withBlock(p: Page, block: PageBlock): PageSpec {
   const spec: PageSpec = { ...p.spec, blocks: [...p.spec.blocks, block] };
-  if (pageErrors(spec).length) throw new ToolError("bad-block");
+  const [wrong] = pageErrors(spec);
+  if (wrong) throw new UnfitError("bad-block", wrong.replace(/^blocks\[\d+\]: /, ""));
   return spec;
 }
 
@@ -288,8 +432,8 @@ const viewField = (d: TypeDef, name: unknown) => {
 };
 
 /** A view of a collection as a model writes it (its fields by name), as a table or a saved view keeps it (by id). */
-export const viewOf = (def: TypeDef, raw: unknown, refs = false) =>
-  viewFrom(def, raw, viewField, refs);
+export const viewOf = (def: TypeDef, raw: unknown, refs = false, ro?: ReadStore) =>
+  viewFrom(def, raw, viewField, refs, ro);
 
 /** A table's block with its view changed. */
 export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown): PageSpec {
@@ -300,7 +444,7 @@ export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown):
   const spec: PageSpec = {
     ...p.spec,
     blocks: p.spec.blocks.map((x) =>
-      x.id === blockId ? { ...b, view: viewOf(def, raw, true) } : x,
+      x.id === blockId ? { ...b, view: viewOf(def, raw, true, ro) } : x,
     ),
   };
   if (pageErrors(spec).length) throw new ToolError("bad-view");

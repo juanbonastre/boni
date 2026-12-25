@@ -167,26 +167,60 @@ export interface SystemColumns {
   origin: string | null;
   /** Bytes of its values and text. */
   size: number;
+  /** The names of the automations among them, by how they are written here (`automation:<id>`); none, left out. */
+  automations?: Record<string, string>;
 }
 
+/** An automation's name by how who did something is written (`automation:<id>`), asked once each. */
+function automationNamer(store: UserStore): (by: string | null) => string | null {
+  const known = new Map<string, string | null>();
+  return (by) => {
+    const id = by === null ? null : automationIn(by);
+    if (id === null) return null;
+    let name = known.get(id);
+    if (name === undefined) {
+      name = store.journal.automationName(id);
+      known.set(id, name);
+    }
+    return name;
+  };
+}
+/** The names of the automations among those who did something; one with no name is left out. */
+const automationNames = (bys: Iterable<string>, nameOf: (by: string) => string | null) =>
+  Object.fromEntries(
+    [...new Set(bys)].flatMap((by) => {
+      const name = nameOf(by);
+      return name ? [[by, name] as const] : [];
+    }),
+  );
+
+/**
+ * Who made, changed and edited each record: what an automation's run wrote is the automation's (DT-19, task 313),
+ * whatever name is kept with it.
+ */
 export function systemColumns(store: UserStore, ids: string[]): Record<string, SystemColumns> {
   const meta = store.audit.meta(ids);
+  const runs = store.audit.metaByRuns(ids);
+  const nameOf = automationNamer(store);
   const out: Record<string, SystemColumns> = {};
   for (const id of ids) {
     const s = store.get(id);
     if (!s) continue;
     const m = meta.get(id);
+    const who = runs.get(id) ?? m;
+    const automations = runs.has(id) ? automationNames(who?.editors ?? [], nameOf) : {};
     out[id] = {
       created: s.entity.created,
       updated: s.entity.updated,
       version: s.entity.version,
-      createdBy: m?.createdBy ?? null,
-      updatedBy: m?.updatedBy ?? null,
-      editors: m?.editors ?? [],
+      createdBy: who?.createdBy ?? null,
+      updatedBy: who?.updatedBy ?? null,
+      editors: who?.editors ?? [],
       viewers: m?.viewers ?? [],
       seenAt: m?.seenAt ?? null,
       origin: entityLabel(s)?.integrity ?? null,
       size: JSON.stringify(s.entity.values).length + (s.entity.body?.length ?? 0),
+      ...(Object.keys(automations).length ? { automations } : {}),
     };
   }
   return out;
@@ -333,16 +367,9 @@ function handChanges(
   const types = store.typesOf([...new Set(ops.map((o) => o.target))]);
   const schema = store.schema().types;
   const out: HandChange[] = [];
-  const automations = new Map<string, string | null>();
-  /** An automation's name, asked once. */
+  const named = automationNamer(store);
   const nameOf = (by: string) => {
-    const id = automationIn(by);
-    if (id === null) return {};
-    let name = automations.get(id);
-    if (name === undefined) {
-      name = store.journal.automationName(id);
-      automations.set(id, name);
-    }
+    const name = named(by);
     return name ? { name } : {};
   };
   for (const o of ops) {
@@ -631,7 +658,14 @@ export function auditRow(store: UserStore, id: string) {
   if (!s) return null;
   const seenBy = store.audit.seenBy(id, 200);
   const def = store.schema().types[s.entity.type];
-  const changes = store.log({ target: id }).map((o) => {
+  const log = store.log({ target: id });
+  const actors = store.access.actorsOf(log.map((o) => o.seq));
+  /** Who made a change: its run's automation, else who its row keeps. */
+  const whoDid = (o: { seq: number; by: string }) => {
+    const actor = actors.get(o.seq);
+    return actor !== undefined && automationIn(actor) !== null ? actor : o.by;
+  };
+  const changes = log.map((o) => {
     const after = (o.after ?? {}) as {
       values?: Record<string, unknown>;
       entity?: { values?: Record<string, unknown> };
@@ -647,7 +681,7 @@ export function auditRow(store: UserStore, id: string) {
       seq: o.seq,
       at: o.at,
       kind: o.kind,
-      by: o.by,
+      by: whoDid(o),
       run: o.run,
       fields,
       body,
@@ -665,7 +699,11 @@ export function auditRow(store: UserStore, id: string) {
     columns: systemColumns(store, [id])[id],
     seenBy,
     changes,
-    blame: blame(store.bodyVersions(id)),
+    blame: blame(store.bodyVersions(id).map((v) => ({ ...v, by: whoDid(v) }))),
+    automations: automationNames(
+      changes.map((c) => c.by),
+      automationNamer(store),
+    ),
     names: names(store, [
       ...seenBy,
       seenAs(id, s.entity.type, def?.fields.map((f) => f.id) ?? []),

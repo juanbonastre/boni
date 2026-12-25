@@ -63,6 +63,7 @@ import {
 import {
   appendMarkdown,
   type DatabaseFilter,
+  FILTER_OPS,
   type FilterItem,
   filterErrors,
   filterRulesOf,
@@ -92,6 +93,7 @@ import { MAX_RUNS, runFacts } from "./flowActions.ts";
 import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
 import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
+import { fitArgs, unknownIn } from "./mcpArgs.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
 import { BOOK, CATEGORIES } from "./money/book.ts";
 import { RULES } from "./money/collections.ts";
@@ -101,10 +103,11 @@ import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } fr
 import type { SeriesTold } from "./observations/service.ts";
 import { type Dated, localText, rolesDated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, runOf } from "./origin.ts";
+import { leftOfBlock, leftOfView, NO_VALUE, UnfitError } from "./pageActions.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
 import type { McpRead } from "./reads.ts";
-import { keptTypes, undoKept } from "./runUndo.ts";
+import { keptTypes, undoable, undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
@@ -210,7 +213,8 @@ class ToolFail extends Error {}
 
 const str = (v: unknown, name: string, max = 2000): string => {
   if (typeof v !== "string" || !v.trim()) throw new ToolFail(`${name}: expected text`);
-  if (v.length > max) throw new ToolFail(`${name}: too long`);
+  if (v.length > max)
+    throw new ToolFail(`${name}: too long (${v.length} characters, at most ${max})`);
   return v;
 };
 /** This assistant among the actors (DT-19). */
@@ -405,6 +409,26 @@ function view(c: Ctx) {
       title: opaque ? undefined : String(s.entity.values[t.titleField] ?? ""),
     };
   };
+  /**
+   * What a call says of the note beside its id has to be so (D-108): a title that is not its own was one the assistant
+   * meant to give it, or the id is another note's. One it may not read is not told whether it has that title.
+   */
+  const sameNote = (s: StoredEntity, title: string | undefined, collection: unknown) => {
+    const t = c.store.schema().types[s.entity.type];
+    const read = !Object.values(s.labels).some((l) => l.noModel);
+    const its = t && String(s.entity.values[t.titleField] ?? "");
+    if (title !== undefined && (!read || plainTitle(its ?? "") !== plainTitle(title)))
+      throw new ToolFail(
+        "title: not the title of the note with that id. Give the id alone; to change a title, set_properties. Nothing was done",
+      );
+    if (collection !== undefined) {
+      const said = typeNamed(String(collection));
+      if (!branch(c.store.schema(), said.id).includes(s.entity.type))
+        throw new ToolFail(
+          `collection: the note with that id is not in ${said.name}. Give the id alone. Nothing was done`,
+        );
+    }
+  };
   const find = (ref: Args): StoredEntity => {
     const id = optStr(ref.id, "id", 80);
     const title = optStr(ref.title, "title", 300);
@@ -424,6 +448,8 @@ function view(c: Ctx) {
     // Nor one of a collection he lets this assistant know only that exists (DT-22).
     if (!s || s.entity.deleted !== undefined || c.store.aiFloor()[s.entity.type])
       throw new ToolFail("not found (or not for a model)");
+    // After it: of one that is not there for it, nothing else is said.
+    if (id) sameNote(s, title, ref.collection);
     return s;
   };
   /** What goes in a collection, as its description says (none yet: undefined). */
@@ -533,8 +559,10 @@ function writeNote(
   id: string,
   writes: Writes,
   read?: number,
+  /** The version it says it read, for a change made on the text as it is now. */
+  known?: number,
 ) {
-  const last = read ?? readLast(c, id);
+  const last = read ?? known ?? readLast(c, id);
   const itself = (x: { by: string }) => x.by === w.meta.by;
   const t = c.store.schema().types[c.store.typesOf([id]).get(id) ?? ""] as TypeDef;
   if (may(c, t, "write", { id, writes }) === "propose") {
@@ -544,6 +572,7 @@ function writeNote(
       c.store.unseen(id, { version: last }, itself).some((f) => f in writes)
     )
       throw new ToolFail("changed since you read it: read again");
+    w.noneMade();
     return proposed(c, "entities.update", t, id, writes);
   }
   const over = read ?? c.store.get(id, { body: false })?.entity.version ?? 0;
@@ -569,6 +598,7 @@ function writeNote(
   return {
     id,
     run: w.run,
+    ...w.made(),
     // The one to write over next: the one read, while there is something of others it has not seen.
     version: unseen.length ? (last ?? over) : done.stored.entity.version,
     ...(unseen.length ? { changed_by_others: unseen.map(nameOf) } : {}),
@@ -579,6 +609,28 @@ function writeNote(
         }
       : {}),
   };
+}
+
+/** How long after it a note made again with the same title and text is told as the same call sent twice. */
+const SAME_CALL_MS = 10 * 60_000;
+
+/**
+ * What is said of a note this same assistant made some minutes ago in this collection with this title and this text: a
+ * call it sends again because the answer to the first was lost makes a second note (D-108). Only its own last writes
+ * are looked at (their heads, never the whole collection), and only what it still sees.
+ */
+function madeJustNow(c: Ctx, t: TypeDef, title: string, body: string): { twice?: string } {
+  for (const op of c.store.recentOps(100)) {
+    if (op.at < Date.now() - SAME_CALL_MS) break;
+    if (op.kind !== "create" || op.by !== `mcp:${c.device}`) continue;
+    const e = c.store.get(op.target)?.entity;
+    if (!e || e.deleted !== undefined || e.type !== t.id) continue;
+    if (e.values[t.titleField] === title && (e.body ?? "") === body)
+      return {
+        twice: `you made the note ${e.id} with this same title and text a moment ago, and now there are two: if this was the same call again, undo this run`,
+      };
+  }
+  return {};
 }
 
 /** A change left for the owner (`may` said «propose»): its values checked as the store would, by their columns' keys. */
@@ -657,7 +709,15 @@ function writer(c: Ctx) {
       [{ kind: "model", id: `mcp:${c.device}` }],
       Boolean(def(t).thirdParty),
     );
+  /** The options this call made in a list, by the property: a word said another way makes one, and it is told. */
+  const fresh: Record<string, string[]> = {};
+  const made = () => (Object.keys(fresh).length ? { new_options: fresh } : {});
   const option = (t: string, f: FieldDef, name: string) => {
+    if (
+      !optionsCalled(c.store.schema().types[t]?.fields.find((x) => x.id === f.id)?.options, name)
+        .length
+    )
+      fresh[f.name] = [...(fresh[f.name] ?? []), name.trim()];
     try {
       return optionIn(c.store, t, f, name, (x) => lbl(x.from ?? t, x), meta, {
         ambiguous: "refuse",
@@ -684,6 +744,32 @@ function writer(c: Ctx) {
       throw e;
     }
   };
+  // What names an option or a note is a text: anything else would be written as one («[object Object]», D-108).
+  const texts = (f: FieldDef, raw: unknown): string[] =>
+    [raw].flat().map((x) => {
+      if (typeof x !== "string" && typeof x !== "number")
+        throw new ToolFail(`${f.name}: expected names (or ids) as texts, or null for none`);
+      return String(x);
+    });
+  const one = (f: FieldDef, raw: unknown, what: string): string => {
+    const [x, ...more] = texts(f, raw);
+    if (x === undefined || !x.trim() || more.length)
+      throw new ToolFail(`${f.name}: it holds one ${what}, or null for none`);
+    return x;
+  };
+  /** The options of a list; several in one text are not one option whose name has commas. */
+  const words = (f: FieldDef, raw: unknown): string[] => {
+    const all = texts(f, raw);
+    if (
+      !Array.isArray(raw) &&
+      /[,;\n]/.test(all[0] ?? "") &&
+      !optionsCalled(f.options, all[0] ?? "").length
+    )
+      throw new ToolFail(
+        `${f.name}: give its options as a list, one text each (["…", "…"]); one whose name has a comma, too`,
+      );
+    return all;
+  };
   // A relation names a note of its target's branch by id or title; never one kept from the models.
   const open = readWhole(c.store, c.now, c.tz);
   /** Properties by their names into the type's fields (an unknown name is an error, never a new field). */
@@ -696,35 +782,56 @@ function writer(c: Ctx) {
       if (raw !== null)
         switch (f.type) {
           case "select":
-            v = option(t.id, f, String(raw));
+            v = option(t.id, f, one(f, raw, "option by its name"));
             break;
           case "multiselect":
-            v = (Array.isArray(raw) ? raw : [raw]).map((x) => option(t.id, f, String(x)));
+            v = words(f, raw).map((x) => option(t.id, f, x));
             break;
           case "relation": {
             const targets = relationTargets(c.store.schema(), f.relation?.target ?? "", (k) =>
               open.entities(k),
             );
-            const ids = (Array.isArray(raw) ? raw : [raw]).map((x) => {
-              const [id, ...more] = relationIds(targets, x);
-              if (!id) throw new ToolFail(`${name}: no "${x}" to point to`);
-              if (more.length)
-                throw new ToolFail(
-                  `${name}: ${more.length + 1} notes have the title "${x}" (${listed([id, ...more])}): use the id`,
-                );
-              return id;
-            });
-            v = f.relation?.many ? ids : ids[0];
+            const many = f.relation?.many;
+            const none = Array.isArray(raw) && !raw.length;
+            const ids = (many || none || raw === "" ? texts(f, raw) : [one(f, raw, "note")]).map(
+              (x) => {
+                const [id, ...more] = relationIds(targets, x);
+                if (!id)
+                  throw new ToolFail(
+                    `${name}: no "${x}" to point to (a note by its title or its id; null for none)`,
+                  );
+                if (more.length)
+                  throw new ToolFail(
+                    `${name}: ${more.length + 1} notes have the title "${x}" (${listed([id, ...more])}): use the id`,
+                  );
+                return id;
+              },
+            );
+            v = many ? ids : (ids[0] ?? null);
             break;
           }
           case "file":
             throw new ToolFail(`${name}: files are not written here`);
+          case "text":
+          case "longtext":
+            break;
+          default:
+            if (raw === "")
+              throw new ToolFail(`${name}: "" is no value of it: null leaves it empty`);
         }
       out[f.id] = { value: v, label: lbl(t.id, f) };
     }
     return out;
   };
-  return { run, meta, lbl, writes };
+  /** What waits for the owner's «Sí» leaves nothing written on the way: nor an option (its batch takes it back). */
+  const noneMade = () => {
+    const [name, made] = Object.entries(fresh)[0] ?? [];
+    if (name)
+      throw new ToolFail(
+        `${name}: no option "${made?.join('", "')}", and this change only waits for the owner: use one there is, or ask him to add it`,
+      );
+  };
+  return { run, meta, lbl, writes, made, noneMade };
 }
 
 // ------------------------------------------------------------------ the tools
@@ -906,6 +1013,8 @@ const ACTION_TOOLS: readonly {
   required: string[];
   /** Arguments that may be null (to the top). */
   nullable?: string[];
+  /** What an argument may come as, when it is not a text alone. */
+  kinds?: Record<string, readonly string[]>;
 }[] = [
   {
     name: "pages_create",
@@ -935,6 +1044,7 @@ const ACTION_TOOLS: readonly {
       "Changes what one of a page's controls holds (control: its block id or its name; value: an option's name, a record's title for a relation, YYYY-MM, YYYY-MM-DD/YYYY-MM-DD for a period, a number or a text; null: none). The page's numbers, charts and tables follow it.",
     required: ["page", "control", "value"],
     nullable: ["value"],
+    kinds: { value: ["string", "number"] },
   },
   {
     name: "pages_update",
@@ -942,6 +1052,7 @@ const ACTION_TOOLS: readonly {
     description:
       "Renames a page, changes its icon (one emoji) or moves it under another page (parent: its id; null: to the top).",
     required: ["page"],
+    nullable: ["parent"],
   },
   {
     name: "rename_collection",
@@ -955,15 +1066,17 @@ const ACTION_TOOLS: readonly {
     action: "schema.move_type",
     description:
       "Moves one of the owner's collections inside another (parent: that one's key; null: to the top), with what is inside it.",
-    required: ["type"],
+    // Left out, or said another way («inside»), it went to the top in silence (D-108).
+    required: ["type", "parent"],
     nullable: ["parent"],
   },
   {
     name: "change_property",
     action: "schema.update_field",
     description:
-      "Changes a property of a collection (field: its key): its name, its kind (its values are converted) or a list's options (comma-separated, all of them). A kind its values do not fit, or an option left out that is in use, is refused with how many values it would empty (would-empty-3): ask the owner, then call it again with that number in empty; undo of its run brings them back.",
+      "Changes a property of a collection (field: its key): its name, its kind (its values are converted) or a list's options (all of them, as a list of their names). A kind its values do not fit, or an option left out that is in use, is refused with how many values it would empty (would-empty-3): ask the owner, then call it again with that number in empty; undo of its run brings them back.",
     required: ["type", "field"],
+    kinds: { options: ["array", "string"], empty: ["number", "string"] },
   },
   {
     name: "move_note",
@@ -979,6 +1092,7 @@ const ACTION_TOOLS: readonly {
       'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [properties], "order": [properties], "filter": [{"field", "op", "value"}], "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
     required: ["type", "name"],
     nullable: ["view"],
+    kinds: { remove: ["boolean"] },
   },
   {
     name: "notes_in_tree",
@@ -986,6 +1100,7 @@ const ACTION_TOOLS: readonly {
     description:
       'Shows a collection\'s notes under it in Boni\'s sidebar tree (on: "true") or only the collection ("false").',
     required: ["type", "on"],
+    kinds: { on: ["boolean", "string"] },
   },
   {
     name: "set_roles",
@@ -1013,7 +1128,7 @@ const ACTION_TOOLS: readonly {
     action: "calendars.split",
     description:
       "Splits a calendar (its id, as calendars gives it) into one per value of a property of its collection (field: its key), or makes it whole again (field null).",
-    required: ["calendar"],
+    required: ["calendar", "field"],
     nullable: ["field"],
   },
   {
@@ -1135,6 +1250,54 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
   return out;
 }
 
+/** What to do about an action's refusal, by its code: the code alone told an assistant nothing (D-108). */
+const TO_DO: Record<string, string> = {
+  "unknown-type":
+    "there is no such collection for you: its key or its name, as collections gives it",
+  "unknown-field": "that collection has no such property: see collections",
+  "bad-argument": "an argument is missing, empty or of another kind: see what the tool takes",
+  "bad-block": "it is not a block a page takes: see pages_add_block",
+  "bad-view": "it is not a view as pages_add_block says it",
+  "bad-value": "that control does not hold a value like that",
+  "no-such-value": "there is no option or note of that name in that property",
+  "ambiguous-value": "several have that name: give its exact name, or its id",
+  "no-such-page": "there is no such page, or it is one of Boni's own: the id pages_create gave",
+  "no-such-block": "that page has no such block or control",
+  "no-such-view": "that collection has no tab of that name",
+  "no-such-calendar": "there is no such calendar: its id, as calendars gives it",
+  "bad-reminders":
+    'timed as "10m, 1h, 2d", all_day as "0d@09:00, 1d@18:00", or "none": nothing was changed',
+  "bad-color": "#rrggbb",
+  "bad-field": "a calendar is not split by that property: one of its lists or its relations",
+  "bad-option": "not a kind of property",
+  "options-need-a-list":
+    "give options as a list of texts, all of them, each by its name (one there is may have a comma in its own)",
+  "select-needs-options": "a list needs 1 to 50 options",
+  "bad-role": "not one of the roles",
+  "bad-roles": "those properties do not fit those roles together",
+  "not-a-candidate": "it has no day or instant to be a calendar by, or it is one already",
+  "not-found": "there is nothing with that id for you",
+  "not-writable": "it is not writable for a model",
+  "in-use": "it is used elsewhere, and was not changed",
+  taken: "there is another of that name",
+  "plays-role": "that property has a role (a day, an hour, a state) its new kind cannot have",
+  "bad-body": "a name, a property or a value of it does not fit: see what the tool takes",
+  "not-available": "that is not there for an assistant",
+};
+/** An action's refusal with what to do about it, its code first. */
+function saidCode(e: { code: string }): string {
+  const count = /^would-empty-(\d+)$/.exec(e.code)?.[1];
+  const why =
+    e instanceof UnfitError && e.why !== undefined
+      ? e.why
+      : count
+        ? `it would leave ${count} values empty and nothing was changed: ask the owner, then again with empty: ${count}`
+        : Object.hasOwn(TO_DO, e.code)
+          ? TO_DO[e.code]
+          : "it was refused, and nothing was changed";
+  return `${e.code}: ${why}`;
+}
+
 function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
   const def = ACTIONS.get(t.action);
   if (!def) throw new Error(`no action ${t.action}`);
@@ -1143,8 +1306,10 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
       k,
       a.role === "definition"
         ? { type: t.nullable?.includes(k) ? ["object", "null"] : "object" }
-        : a.role === "page" || t.nullable?.includes(k)
-          ? { type: ["string", "null"] }
+        : t.kinds?.[k] || t.nullable?.includes(k)
+          ? {
+              type: [...(t.kinds?.[k] ?? ["string"]), ...(t.nullable?.includes(k) ? ["null"] : [])],
+            }
           : { type: "string" },
     ]),
   );
@@ -1163,6 +1328,11 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
     argsOf,
     async call(c, a) {
       const said = saidBy(c);
+      // What the page would leave out of a block or a view is said, and nothing is made (D-108).
+      const left = leftOfBlock(a.block) ?? leftOfView(a.view);
+      if (left) throw new ToolFail(`${a.view === undefined ? "bad-block" : "bad-view"}: ${left}`);
+      if (t.action === "schema.set_view" && (a.view === undefined) !== (a.remove === true))
+        throw new ToolFail("give view, or remove: true (or view: null) to take the tab out");
       const open = openToModels(c, def, a);
       const args = argsOf(c, open);
       if (def.name === "schema.update_field") keepsLinks(c, open);
@@ -1180,7 +1350,7 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
         const did = plain(out);
         return { ...(typeof did === "string" ? { key: did } : (did as object)), run: c.run };
       } catch (e) {
-        if (e instanceof ToolError) throw new ToolFail(e.message);
+        if (e instanceof ToolError) throw new ToolFail(saidCode(e));
         throw e;
       }
     },
@@ -1202,7 +1372,7 @@ function keepsLinks(c: Ctx, a: Args): void {
     to &&
     branch({ types }, to).some((x) => c.base.access.limits([whoOf(c)], x)?.hidesRows)
   )
-    throw new ToolFail("in-use");
+    throw new ToolFail(saidCode(new ToolError("in-use")));
 }
 
 /** The record the user keeps as instructions for assistants: the one the setting names. */
@@ -1405,8 +1575,19 @@ const TOOLS: Tool[] = [
       const v = view(c);
       const t = v.typeNamed(String(a.collection));
       const raw = Array.isArray(a.filter) ? (a.filter as Args[]) : [];
-      if (raw.some((r) => typeof r !== "object" || r === null)) throw new ToolFail("bad filter");
+      const bad = (why: string) =>
+        new ToolFail(
+          `bad filter: ${why}. A rule is {property, op, value}, or {or: [rules]} or {and: [rules]}; op: ${FILTER_OPS.join(", ")}`,
+        );
       const ruleOf = (r: Args): DatabaseFilter => {
+        // A rule read without a part of it would give other notes than those asked for (D-108).
+        const odd = unknownIn(r, ["property", "op", "value"], "a rule");
+        if (odd) throw bad(odd);
+        if (typeof r.property !== "string") throw bad("a rule without its property");
+        if (!(FILTER_OPS as readonly unknown[]).includes(r.op))
+          throw bad(`no op "${String(r.op).slice(0, 40)}"`);
+        if (!NO_VALUE.has(String(r.op)) && (r.value === undefined || r.value === null))
+          throw bad(`${r.property}, ${String(r.op)}: without its value`);
         const f = propertyOf(t, String(r.property));
         return {
           field: f.id,
@@ -1419,11 +1600,13 @@ const TOOLS: Tool[] = [
         const join = Array.isArray(r.or) ? "or" : Array.isArray(r.and) ? "and" : null;
         if (!join) return ruleOf(r);
         const inner = (join === "or" ? r.or : r.and) as unknown[];
+        if (Object.keys(r).length > 1) throw bad("a group has only its rules");
         if (!inner.every((x) => x && typeof x === "object" && !Array.isArray(x)))
-          throw new ToolFail("bad filter");
+          throw bad("each rule is an object");
         return { join, rules: (inner as Args[]).map(ruleOf) };
       });
-      if (filterErrors(items).length) throw new ToolFail("bad filter");
+      const wrong = filterErrors(items)[0];
+      if (wrong) throw bad(wrong);
       const rules = filterRulesOf(items);
       const typeOf = (id: string) => t.fields.find((f) => f.id === id || words(f.id) === id)?.type;
       const on = { today: dayToIso(todayIn(c.tz, c.now())), zone: c.tz };
@@ -1641,13 +1824,20 @@ const TOOLS: Tool[] = [
       // The options it makes and the note, or nothing: a property refused later leaves no option behind.
       return c.store.batch(() => {
         const writes = w.writes(t, (a.properties as Args) ?? {});
-        writes[t.titleField] = { value: str(a.title, "title", 300), label: w.lbl(t.id, null) };
-        const body = optStr(a.body, "body");
+        const title = str(a.title, "title", 300);
+        const twice = writes[t.titleField]?.value;
+        if (twice !== undefined && twice !== title)
+          throw new ToolFail("title: given twice, and not the same: give it in title alone");
+        writes[t.titleField] = { value: title, label: w.lbl(t.id, null) };
+        const body = a.body === "" ? undefined : optStr(a.body, "body");
         if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null) };
-        if (may(c, t, "write", { writes }) === "propose")
+        if (may(c, t, "write", { writes }) === "propose") {
+          w.noneMade();
           return proposed(c, "entities.create", t, null, writes);
+        }
+        const again = madeJustNow(c, t, title, body ?? "");
         const made = c.store.create(t.id, writes, w.meta);
-        return { id: made.entity.id, run: w.run };
+        return { id: made.entity.id, run: w.run, ...w.made(), ...again };
       });
     },
   },
@@ -1679,8 +1869,21 @@ const TOOLS: Tool[] = [
       const taken = c.store
         .entities(t.id)
         .some((e) => e.values[FOLDER_FIELD] === folder && e.values[t.titleField] === name);
-      if (taken) throw new ToolFail("path: taken");
-      const raw = str(a.content_base64, "content_base64", Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4);
+      if (taken)
+        throw new ToolFail(
+          "path: taken, there is a file of that name in that folder: give it another name",
+        );
+      const most = Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4;
+      // In lines, or in the alphabet of addresses, as some write it, it is the same; anything else is not base64, and would be kept as another file.
+      const raw = str(a.content_base64, "content_base64", most)
+        .replace(/[\r\n]/g, "")
+        .replaceAll("-", "+")
+        .replaceAll("_", "/");
+      const letters = raw.length - (raw.endsWith("==") ? 2 : raw.endsWith("=") ? 1 : 0);
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(raw) || letters % 4 === 1)
+        throw new ToolFail(
+          'content_base64: not base64: only the file\'s bytes in it, without "data:…" before them',
+        );
       const bytes = Buffer.from(raw, "base64");
       if (!bytes.length) throw new ToolFail("content_base64: empty");
       const w = writer(c);
@@ -1716,6 +1919,8 @@ const TOOLS: Tool[] = [
         throw new ToolFail("not writable for a model");
       const now = s.entity.body ?? "";
       let next: string;
+      if (a.body !== undefined && (a.old_text !== undefined || a.new_text !== undefined))
+        throw new ToolFail("give old_text and new_text, or body and version, not both");
       if (a.body !== undefined) {
         // Whole text only over a text read whole (task 112, A-30): a long note is read in parts, so a body written
         // from them would drop what was not read; its changes go by old_text or append.
@@ -1725,15 +1930,29 @@ const TOOLS: Tool[] = [
             `this note has ${long} characters, more than read gives whole (${PART}): change it with old_text and new_text, or append`,
           );
         if (typeof a.version !== "number")
-          throw new ToolFail("changed since you read it: read again");
-        next = optStr(a.body, "body") ?? "";
+          throw new ToolFail("version: missing. Give the one read gave with the text you changed");
+        next = a.body === "" ? "" : str(a.body, "body", MAX_TEXT);
       } else {
-        const old = str(a.old_text, "old_text", MAX_TEXT);
-        const n = now.split(old).length - 1;
-        if (n !== 1) throw new ToolFail(n ? `old_text appears ${n} times` : "old_text not found");
-        // A function as the replacement: a string one gives "$`", "$&", "$'", "$$" and "$1" a meaning (A-25).
-        const neu = String(a.new_text ?? "");
-        next = now.replace(old, () => neu);
+        if (a.old_text === undefined)
+          throw new ToolFail(
+            "give body (the whole text, with its version) or old_text and new_text",
+          );
+        const said = str(a.old_text, "old_text", MAX_TEXT);
+        // Left out, it would take old_text away and say it was done (D-108).
+        if (typeof a.new_text !== "string")
+          throw new ToolFail('new_text: missing ("" takes old_text away)');
+        // A text kept with the ends of line of another system is found by what it says, and keeps them.
+        const windows = now.includes("\r\n");
+        const ends = (x: string) => x.replace(/\r?\n/g, "\r\n");
+        const old = windows && !now.includes(said) ? ends(said) : said;
+        const at = now.indexOf(old);
+        if (at < 0)
+          throw new ToolFail("old_text not found: read the note again and copy it exactly");
+        // One that overlaps itself («- a\n- a» in three equal lines) is in two places as well.
+        if (now.indexOf(old, at + 1) >= 0)
+          throw new ToolFail("old_text appears more than once: give more of the text around it");
+        const neu = windows ? ends(a.new_text) : a.new_text;
+        next = now.slice(0, at) + neu + now.slice(at + old.length);
       }
       const w = writer(c);
       const writes = { [BODY]: { value: next || null, label: w.lbl(t.id, null) } };
@@ -1743,6 +1962,7 @@ const TOOLS: Tool[] = [
         s.entity.id,
         writes,
         a.body !== undefined ? textRead(c, s.entity.id, Number(a.version)) : undefined,
+        typeof a.version === "number" ? a.version : undefined,
       );
     },
   },
@@ -1765,7 +1985,17 @@ const TOOLS: Tool[] = [
       if (may(c, t, "write", { id: s.entity.id, writes }) === "propose")
         return proposed(c, "entities.update", t, s.entity.id, writes);
       c.store.update(s.entity.id, writes, w.meta);
-      return { id: s.entity.id, run: w.run };
+      const [before, added] = [`\n${now.trimEnd()}`, text.trim()];
+      return {
+        id: s.entity.id,
+        run: w.run,
+        ...(added && before.endsWith(`\n${added}`)
+          ? {
+              twice:
+                "the note ended with this same text already, and now has it twice: if this was the same call again, undo this run",
+            }
+          : {}),
+      };
     },
   },
   {
@@ -1782,6 +2012,8 @@ const TOOLS: Tool[] = [
       const t = c.store.schema().types[s.entity.type] as TypeDef;
       if (v.level(t.id) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
         throw new ToolFail("not writable for a model");
+      if (!Object.keys(a.properties as Args).length)
+        throw new ToolFail("properties: none given: say each by its name, {name: value}");
       const w = writer(c);
       const read = typeof a.version === "number" ? a.version : readLast(c, s.entity.id);
       return c.store.batch(() =>
@@ -1949,6 +2181,8 @@ const TOOLS: Tool[] = [
       const v = view(c);
       let targets: StoredEntity[];
       if (Array.isArray(a.ids)) {
+        if (a.id !== undefined || a.title !== undefined || a.collection !== undefined)
+          throw new ToolFail("give ids alone, or one note by its reference: nothing was trashed");
         const ids = [...new Set(a.ids.map((x) => str(x, "ids", 80)))];
         if (!ids.length || ids.length > MAX_BATCH) throw new ToolFail(`ids: 1 to ${MAX_BATCH}`);
         targets = ids.map((id) => v.find({ id }));
@@ -2031,12 +2265,20 @@ const TOOLS: Tool[] = [
       if (props.some((p) => typeof p !== "object" || p === null))
         throw new ToolFail("properties: each is {name, type, options}");
       if (props.length > 60) throw new ToolFail("properties: at most 60");
+      for (const p of props) {
+        const odd = unknownIn(p, ["name", "type", "options"], "properties: one of them");
+        if (odd) throw new ToolFail(`${odd}. Nothing was done`);
+      }
       const columns = props.map((p): NewColumn => {
         const pname = str(p.name, "properties.name", 80).trim();
         const type = String(p.type ?? "text") as FieldType;
         if (!NEW_FIELD_TYPES.includes(type))
           throw new ToolFail(`${pname}: type is one of ${NEW_FIELD_TYPES.join(", ")}`);
-        if (type !== "select" && type !== "multiselect") return { name: pname, type };
+        if (type !== "select" && type !== "multiselect") {
+          if (p.options !== undefined && p.options !== null)
+            throw new ToolFail(`${pname}: only a select or a multiselect has options`);
+          return { name: pname, type };
+        }
         // The same option said twice is one.
         const options: string[] = [];
         for (const o of Array.isArray(p.options) ? p.options : []) {
@@ -2066,7 +2308,7 @@ const TOOLS: Tool[] = [
         if (e.code === "taken") throw new ToolFail(`there is a collection "${name}" already`);
         if (e.code === "column-taken")
           throw new ToolFail(`two properties named "${String(e.detail?.name)}"`);
-        throw new ToolFail(e.code);
+        throw new ToolFail(saidCode(e));
       }
     },
   },
@@ -2604,15 +2846,39 @@ const TOOLS: Tool[] = [
       if (!run.startsWith("mcp-")) throw new ToolFail("only this server's runs");
       // One that wrote a record it does not know of (§6.6) is, for it, no run at all.
       const kept = (id: string) => !!c.base.get(id, { body: false }) && !c.store.get(id);
-      if (c.base.runOps(run).some((o) => kept(o.target))) return { undone: 0 };
+      const nothing = {
+        undone: 0,
+        why: "there is nothing of that run to take back: it changed nothing (what it wrote was so already, or waits for the owner in his Bandeja), it was undone already, or no run of this server's has that name",
+      };
+      if (c.base.runOps(run).some((o) => kept(o.target))) return nothing;
       // A collection's tabs, tree or calendar it takes back only while it may change the collection.
       for (const id of keptTypes(c.base, run))
         mustDo(c, c.base.schema().types[id] as TypeDef, "admin");
       // Its operations, then the settings it rewrote (a calendar, a collection's tabs or tree: runUndo.ts).
-      const ops = c.base.runUndoable(run)
-        ? c.base.undoRun(run, { actor: "agent", device: c.device, by: `mcp:${c.device}` }).length
-        : 0;
-      return { undone: ops + undoKept(c.base, run) };
+      let ops = 0;
+      try {
+        if (c.base.runUndoable(run))
+          ops = c.base.undoRun(run, {
+            actor: "agent",
+            device: c.device,
+            by: `mcp:${c.device}`,
+          }).length;
+      } catch (e) {
+        if (!(e instanceof StoreError) || e.code !== "conflict") throw e;
+        // What stands in the way may be a record it does not know of (D-100): that one is not named.
+        const named = e.target && (c.store.get(e.target) || c.store.schema().types[e.target]);
+        throw new ToolFail(
+          `nothing was undone: ${named ? `"${e.target}"` : "what it changed"} has changed since that run, and undoing it would take that away too. Undo the later change first if it is yours, or put back only what you wrote`,
+        );
+      }
+      const undone = ops + undoKept(c.base, run);
+      // A calendar's or a view's setting changed again since stays as it is now.
+      if (undoable(c.base, run))
+        return {
+          undone,
+          left: "a setting it changed (calendars, a collection's views or its notes in the tree) was changed again since, and stays as it is now: undo the later change first if it is yours",
+        };
+      return undone ? { undone } : nothing;
     },
   },
 ];
@@ -2715,7 +2981,10 @@ export function mcpRead(
   }
 }
 
-async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
+async function answer(c: Ctx, said: unknown): Promise<unknown | null> {
+  if (!said || typeof said !== "object" || Array.isArray(said))
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
+  const m = said as Rpc;
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: m.id ?? null, result });
   const fail = (code: number, message: string) => ({
     jsonrpc: "2.0",
@@ -2751,7 +3020,14 @@ async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
           content: [{ type: "text", text: `this session may not ${scopeOf(tool.name)}` }],
           isError: true,
         });
-      const args = (m.params?.arguments as Args) ?? {};
+      const fit = fitArgs(tool.name, tool.inputSchema, m.params?.arguments, !!tool.audited);
+      const raw = m.params?.arguments;
+      const args =
+        "args" in fit
+          ? fit.args
+          : raw && typeof raw === "object" && !Array.isArray(raw)
+            ? (raw as Args)
+            : {};
       c.run = `mcp-${randomUUID()}`;
       c.seen = [];
       // Every call is in the audit: who (this device's MCP), what with which arguments (no long texts), what
@@ -2784,6 +3060,11 @@ async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
           seen: [],
         });
         return reply({ content: [{ type: "text", text: why }], isError: true });
+      }
+      // Done whole or refused: nothing it was told is left out in silence (D-108).
+      if ("refused" in fit) {
+        record({ error: fit.refused.slice(0, 200) });
+        return reply({ content: [{ type: "text", text: fit.refused }], isError: true });
       }
       let said: Awaited<ReturnType<typeof answered>>;
       try {
@@ -2850,12 +3131,12 @@ export async function mcpAnswer(
   if (Array.isArray(body)) {
     const out: unknown[] = [];
     for (const m of body) {
-      const a = await answer(c, m as Rpc);
+      const a = await answer(c, m);
       if (a !== null) out.push(a);
     }
     return out.length ? out : null;
   }
   if (!body || typeof body !== "object")
     return { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } };
-  return answer(c, body as Rpc);
+  return answer(c, body);
 }

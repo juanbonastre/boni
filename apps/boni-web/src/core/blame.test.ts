@@ -20,6 +20,7 @@ describe("who wrote each block of a record's page", () => {
     "unas cuatro horas y media.",
   ].join("\n");
   const blocks = markdownToBlocks(body);
+  const names = { "automation:a1": "Apuntar el plan" };
   const marks = alignBlame(
     blocks,
     blamed([
@@ -33,6 +34,7 @@ describe("who wrote each block of a record's page", () => {
       ["Subida por el barranco,", "import", 1],
       ["unas cuatro horas y media.", "model:planner:anthropic/claude-opus-5-5", 4],
     ]),
+    names,
   );
   const by = (text: string) => {
     const b = blocks.find((x) => (x as { text?: string }).text === text);
@@ -52,6 +54,8 @@ describe("who wrote each block of a record's page", () => {
       by: "model:planner:anthropic/claude-opus-5-5",
       at: 4,
       others: ["import"],
+      // The automations' names go with each mark: its label says them (task 313).
+      names,
     });
   });
 

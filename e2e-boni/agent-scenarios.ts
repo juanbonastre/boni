@@ -1995,6 +1995,23 @@ export const ROW_HISTORY = {
     titles: { e_p1: "Plan de ejemplo" },
   },
 };
+/** That history with an automation in it (task 313), its name as long as a person may write. */
+const AUTO_BY = "automation:au_resumen";
+const AUTO_NAMES = {
+  [AUTO_BY]: "Apuntar cada mañana lo que cambió en el plan y avisar a quien lo lleva",
+};
+export const ROW_HISTORY_AUTOMATION = {
+  ...ROW_HISTORY,
+  columns: {
+    ...ROW_HISTORY.columns,
+    createdBy: AUTO_BY,
+    editors: [AUTO_BY, "mcp:claude-ejemplo"],
+    automations: AUTO_NAMES,
+  },
+  changes: ROW_HISTORY.changes.map((c, i) => (i === 0 ? { ...c, by: AUTO_BY } : c)),
+  blame: ROW_HISTORY.blame.map((l) => (l.seq === 1 ? { ...l, by: AUTO_BY } : l)),
+  automations: AUTO_NAMES,
+};
 export const STORAGE = {
   types: [
     { type: "t_libro", name: "Libros", rows: 3, bytes: 4200, history: 9100 },

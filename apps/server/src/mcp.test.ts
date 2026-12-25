@@ -435,8 +435,8 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       (await tool("edit", { id: plan.id, old_text: "Empezado.", new_text: "Empezado de nuevo." }))
         .error,
     ).toBe(false);
-    expect((await tool("edit", { id: plan.id, old_text: "no está", new_text: "x" })).text).toBe(
-      "old_text not found",
+    expect((await tool("edit", { id: plan.id, old_text: "no está", new_text: "x" })).text).toMatch(
+      /^old_text not found/,
     );
     expect((await tool("edit", { id: plan.id, body: "todo nuevo", version: 1 })).text).toContain(
       "read again",
@@ -552,7 +552,7 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
           block: { type: "database", collection: "Diario" },
         })
       ).text,
-    ).toBe("unknown-type");
+    ).toMatch(/^unknown-type: /);
     const icon = await tool("pages_update", { page: id, icon: "🚧" });
     expect(getPage(store, id)?.icon).toBe("🚧");
     // Newest first: a change made after it keeps a call from being undone under it.

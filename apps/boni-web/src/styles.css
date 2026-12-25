@@ -10503,12 +10503,11 @@ body.dragging-image * {
 .who-chip.off {
   opacity: 0.55;
 }
+/* Whole, in as many lines as it takes: an automation's name can be long, and it is what tells them apart. */
 .who-chip-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* An extension proposed through the MCP, as the card the owner activates it from (SettingsModal.tsx, E3). */

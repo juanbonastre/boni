@@ -389,7 +389,6 @@ function calls(): [string, Record<string, unknown>][] {
   return [
     ["guide", {}],
     ["collections", {}],
-    ["collections", plan],
     ["search", { query: "alfa" }],
     ["search", { query: "huerto" }],
     ["search", { query: "oculto", ...plan }],
@@ -398,16 +397,17 @@ function calls(): [string, Record<string, unknown>][] {
     ["query", { ...plan, filter: horas(77) }],
     ["query", { ...plan, filter: horas(4, "gt") }],
     ["query", { ...plan, filter: [{ property: "estado", op: "is", value: "Hecho" }] }],
-    ["query", { ...plan, sort: "horas" }],
-    ["query", { ...plan, sort: { property: "horas", desc: true } }],
     ["query", { ...plan, limit: 1 }],
     ["query", { collection: "Pasos" }],
     [
       "query",
       { collection: "Pasos", filter: [{ property: "de", op: "is", value: "Alfa oculto" }] },
     ],
-    ["query", { collection: "Pasos", filter: [{ property: "de", op: "isEmpty" }] }],
+    ["query", { collection: "Pasos", filter: [{ property: "de", op: "empty" }] }],
     ["read", { id: ids.kept }],
+    // Said with a title that is not its own (D-108), a hidden one is still one that does not exist.
+    ["read", { id: ids.kept, title: "Otro título" }],
+    ["append", { id: ids.kept, title: "Otro título", text: "x" }],
     ["read", { id: ids.seen }],
     ["read", { id: ids.ofKept }],
     ["read", { ...plan, title: "Alfa oculto" }],
@@ -512,7 +512,10 @@ function calls(): [string, Record<string, unknown>][] {
     ["upload_file", { path: "notas/plan.txt", content_base64: "aG9sYQ==" }],
     ["extensions_test", { manifest: manifest("nueva", ["horas"]) }],
     ["set_roles", { type: "plan", roles: { date: "dia" } }],
-    ["collection_view", { type: "plan", name: "V", view: { layout: "table", sort: "horas" } }],
+    [
+      "collection_view",
+      { type: "plan", name: "V", view: { layout: "table", sort: { field: "horas" } } },
+    ],
     ["change_property", { type: "plan", field: "horas", kind: "text" }],
     ["change_property", { type: "plan", field: "estado", options: "Abierto" }],
     ["change_property", { type: "paso", field: "luego", kind: "text" }],
@@ -676,7 +679,7 @@ describe("what a limited assistant could work out", () => {
     expect([its.includes("Alfa visible"), its.includes("Alfa oculto")]).toEqual([true, false]);
     expect(whole).toContain("Alfa oculto");
     const runsOf = async (device: string) =>
-      JSON.parse(await at.tool("automations_runs", { automation: ids.each }, device)).runs[0];
+      JSON.parse(await at.tool("automations_runs", { id: ids.each }, device)).runs[0];
     expect(JSON.stringify(await runsOf("otro"))).toContain('"n":2');
     expect(JSON.stringify(await runsOf("lector"))).not.toContain('"n":');
     const cards = async (device: string) =>
@@ -811,6 +814,11 @@ describe("two copies that differ only in what is hidden", () => {
       const [a, b] = [await answers(false), await answers(true)];
       expect(b).toEqual(a);
       for (const { asked, told, never } of a) {
+        // A call refused for how it is written asks nothing of the data (D-108): it would prove nothing here.
+        expect([asked, told]).not.toEqual([
+          asked,
+          expect.stringMatching(/: it takes |^ERROR bad filter/),
+        ]);
         expect([asked, never ?? told]).toEqual([asked, told]);
         // What it said itself may come back to it in an error.
         const said = twin.never.exec(told)?.[0];

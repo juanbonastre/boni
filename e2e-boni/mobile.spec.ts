@@ -12,6 +12,7 @@ import {
   MODELS,
   PROPOSALS,
   ROW_HISTORY,
+  ROW_HISTORY_AUTOMATION,
 } from "./agent-scenarios.ts";
 import { audit } from "./audit.ts";
 import { EXAMPLES, emit, iconsWhole, openApp, recorded, touch } from "./fixtures.ts";
@@ -416,6 +417,30 @@ test("a note's «Historial» on the phone is a sheet over the whole screen: it s
   await last.tap();
   await expect(history).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Auditoría" })).toBeVisible();
+});
+
+test("task 313 · on a small phone, in English, a note's history names the automation that wrote in it, whole", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: { "GET api/data/audit/rows/:id": [ROW_HISTORY_AUTOMATION] },
+  });
+  await tab(page, "Pages");
+  await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+  await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
+  await page.locator(".m-top").getByRole("button", { name: "More" }).tap();
+  await page.getByRole("menuitem", { name: "History" }).tap();
+  const history = page.getByRole("dialog", { name: "History" });
+  const who = "Automation · Apuntar cada mañana lo que cambió en el plan y avisar a quien lo lleva";
+  await expect(history.locator(".who-chip").first()).toContainText(who);
+  await expect(history.locator(".history-cols")).toContainText(`Created by${who}`);
+  await expect(history).not.toContainText("You ·");
+  const name = history.locator(".who-chip-name").first();
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await audit(page, "history")).toEqual([]);
+  await page.screenshot({ path: `${SHOTS}/phone-history-automation.png` });
 });
 
 test("a note's history in English on a small phone, and one the server does not give: the sheet fits and closes the same", async ({
