@@ -203,6 +203,8 @@ async function openAndroid(
           case "storeRemove":
             files.delete(a[0] as string);
             return null;
+          case "storeNames":
+            return [...files.keys()];
           case "getSettings":
             return settings;
           case "setSettings":
@@ -243,7 +245,7 @@ async function openAndroid(
           case "openPermissions":
             return null;
           case "pictureReady":
-            w.__pictureReady = ((w.__pictureReady as number | undefined) ?? 0) + 1;
+            w.__pictureReady = [...((w.__pictureReady as unknown[] | undefined) ?? []), a[0]];
             return null;
           case "takeLaunch": {
             const l = launch;
@@ -358,6 +360,10 @@ async function openAndroid(
 
 const calls = (page: Page) =>
   page.evaluate(() => (window as unknown as { __androidCalls: string[] }).__androidCalls);
+
+/** What the app was told each time a picture was drawn: when its numbers are from, or null. */
+const pictures = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __pictureReady?: unknown[] }).__pictureReady);
 
 test("in the Android app the page talks only to the app: requests, files, settings", async ({
   page,
@@ -751,15 +757,46 @@ test("a home-screen widget's picture: the chart card alone, and the app is told 
   await expect(card).toBeVisible();
   await expect(card.locator(".card-title")).toHaveText("Gasto por mes");
   await expect(card.locator(".chart svg")).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { __pictureReady?: number }).__pictureReady),
-    )
-    .toBe(1);
+  // Told once, with when the numbers of the picture are from (the example's).
+  await expect.poll(() => pictures(page)).toEqual([Date.parse("2026-10-12T18:30:00+02:00")]);
   const box = (await card.boundingBox())!;
   expect(box.width).toBeGreaterThan(350);
   expect(box.height).toBeGreaterThan(210);
   await page.screenshot({ path: "e2e-boni/screenshots/phone-widget.png" });
+});
+
+test("a home-screen widget's picture with nothing new to show: the app is told that it has no numbers, or that the chart is gone (task 317)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 220 });
+  await openAndroid(page, { url: "/?picture=monthly-spending&still", offline: true });
+  await expect.poll(() => pictures(page)).toEqual([null]);
+  // A chart that was deleted takes the place of its last picture.
+  const other = await page.context().newPage();
+  await openAndroid(other, {
+    url: "/?picture=monthly-spending&still",
+    missing: ["/charts/monthly-spending/data"],
+  });
+  await expect(other.locator(".picture")).toContainText("Esta gráfica ya no existe");
+  await expect.poll(async () => typeof (await pictures(other))?.[0]).toBe("number");
+});
+
+test("signing out on the phone leaves no file of the account in the app (A-61, task 317)", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  await expect(page.locator(".m-chart-row").first()).toBeVisible();
+  const files = () =>
+    page.evaluate(() => [
+      ...(window as unknown as { __androidFiles: Map<string, string> }).__androidFiles.keys(),
+    ]);
+  await expect.poll(files).toContain("charts.json");
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  await page
+    .getByRole("dialog", { name: "Ajustes" })
+    .getByRole("button", { name: "Cerrar sesión" })
+    .tap();
+  await expect.poll(files).toEqual([]);
 });
 
 test("a server older than a feature says so instead of showing its raw answer", async ({

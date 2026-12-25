@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   request: (method, path, body) => ipcRenderer.invoke("api:request", method, path, body),
   storeRead: (name) => ipcRenderer.invoke("store:read", name),
   storeWrite: (name, text) => ipcRenderer.invoke("store:write", name, text),
+  storeNames: () => ipcRenderer.invoke("store:names"),
   storeRemove: (name) => ipcRenderer.invoke("store:remove", name),
   // The files of the page's databases: emptied, they still have what was in them (docs/datos.md DT-44).
   dropDatabases: () => ipcRenderer.invoke("store:drop-databases"),

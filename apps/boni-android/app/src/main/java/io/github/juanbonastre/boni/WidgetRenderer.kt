@@ -18,25 +18,38 @@ import androidx.webkit.WebViewClientCompat
 /**
  * Draws one chart as a picture: the app's own page (`?picture=<chart id>`) in a WebView that is never shown, sized to
  * the widget. The page draws the card from the device's last copy and then the server's, and says when it is ready
- * (`pictureReady`); a time limit takes the picture anyway. Main thread only.
+ * (`pictureReady`) and when its numbers are from; at the time limit, longer than a request's, there is no picture.
+ * Main thread only.
  */
 class WidgetRenderer(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun render(chartId: String, width: Int, height: Int, done: (Bitmap?) -> Unit) {
-        val web = WebView(context)
+    fun render(chartId: String, width: Int, height: Int, done: (Bitmap?, Long?) -> Unit) {
+        val web = try {
+            WebView(context)
+        } catch (e: Exception) {
+            // The phone is updating its WebView.
+            return done(null, null)
+        }
         var finished = false
-        val finish = Runnable {
+        lateinit var bridge: AndroidBridge
+        val end = { picture: Bitmap?, of: Long? ->
+            finished = true
+            web.destroy()
+            bridge.close()
+            done(picture, of)
+        }
+        val finish = { of: Long? ->
             if (!finished) {
-                finished = true
-                val bmp = try {
+                val bmp = if (of == null) null else try {
                     Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { web.draw(Canvas(it)) }
                 } catch (e: Exception) {
                     null
+                } catch (e: OutOfMemoryError) {
+                    null
                 }
-                web.destroy()
-                done(bmp)
+                end(bmp, of)
             }
         }
         val assets = WebViewAssetLoader.Builder()
@@ -58,18 +71,12 @@ class WidgetRenderer(private val context: Context) {
 
             // Every page of the app is drawn by one process: with it gone there is no picture, and the app goes on.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                if (!finished) {
-                    finished = true
-                    web.destroy()
-                    done(null)
-                }
+                if (!finished) end(null, null)
                 return true
             }
         }
-        web.addJavascriptInterface(
-            AndroidBridge(context, web, Shell.get(context), null) { main.postDelayed(finish, 150) },
-            "boniAndroid",
-        )
+        bridge = AndroidBridge(context, web, Shell.get(context), null) { of -> main.postDelayed({ finish(of) }, 150) }
+        web.addJavascriptInterface(bridge, "boniAndroid")
         web.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
@@ -77,10 +84,10 @@ class WidgetRenderer(private val context: Context) {
         web.layout(0, 0, width, height)
         val id = java.net.URLEncoder.encode(chartId, "UTF-8")
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html?picture=$id&still")
-        main.postDelayed(finish, TIME_LIMIT_MS)
+        main.postDelayed({ finish(null) }, TIME_LIMIT_MS)
     }
 
     companion object {
-        const val TIME_LIMIT_MS = 25_000L
+        const val TIME_LIMIT_MS = 60_000L
     }
 }

@@ -428,5 +428,6 @@ module.exports = {
   createUnsentWindows,
   taken,
   FILE,
+  OWN,
   QUIT_WAIT_MS,
 };

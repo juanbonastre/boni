@@ -7,7 +7,7 @@ export interface TextStore {
   read(name: string): Promise<string | null>;
   write(name: string, text: string): Promise<void>;
   remove(name: string): Promise<void>;
-  /** The names of all there are, where the host can say (a browser). */
+  /** The names of all there are: what is not to stay on the device when the account leaves it. */
   names?(): Promise<string[]>;
 }
 
