@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -54,6 +55,16 @@ class WidgetRenderer(private val context: Context) {
                 assets.shouldInterceptRequest(request.url)
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+            // Every page of the app is drawn by one process: with it gone there is no picture, and the app goes on.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (!finished) {
+                    finished = true
+                    web.destroy()
+                    done(null)
+                }
+                return true
+            }
         }
         web.addJavascriptInterface(
             AndroidBridge(context, web, Shell.get(context), null) { main.postDelayed(finish, 150) },

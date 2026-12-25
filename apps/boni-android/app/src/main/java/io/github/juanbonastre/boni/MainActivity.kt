@@ -10,10 +10,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.ConsoleMessage
 import android.webkit.ValueCallback
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -116,6 +119,10 @@ class MainActivity : ComponentActivity() {
             // Links never navigate the app away.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.url.host != "appassets.androidplatform.net"
+
+            // Android ended the page's process: the window is made again, or the whole app would close (Renderer.kt).
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
+                pageGone(detail.didCrash())
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
@@ -160,8 +167,10 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, frame).isAppearanceLightStatusBars = false
         // Boni open as one of Android's bubbles (its circle on the phone, task 115) opens on the conversation.
         bubbled = inBubble(resources.configuration)
-        val asked = if (Launcher.fresh(savedInstanceState != null, intent.flags)) intent.launchTarget() else null
-        pendingLaunch = asked ?: if (bubbled) Launcher.CHAT else null
+        remadeAt = savedInstanceState?.takeIf { it.containsKey(REMADE) }?.getLong(REMADE)
+        val target = if (Launcher.fresh(savedInstanceState != null, intent.flags)) intent.launchTarget()
+        else savedInstanceState?.getString(PENDING)
+        pendingLaunch = target ?: if (bubbled) Launcher.CHAT else null
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
         // Boni's notices reach the phone with the app closed (task 62): its address, once per start with a session.
         // Not in the test copy (the debug build, beside the real app): it never asks for the permission nor registers.
@@ -176,6 +185,40 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
+    }
+
+    /** Whether the page's process is gone, and with it the page: nothing is asked of it until the window is made again. */
+    private var gone = false
+    private var visible = false
+
+    /** When this window was last made again because its page's process was gone (it goes with the window made after it). */
+    private var remadeAt: Long? = null
+
+    /** False leaves the app to close. What was typed and not saved is in the page's own store, and comes back with it. */
+    private fun pageGone(broke: Boolean): Boolean {
+        val then = Renderer.gone(broke, visible, remadeAt?.let { SystemClock.elapsedRealtime() - it })
+        Log.w(TAG, "the page's process is gone: broke=$broke visible=$visible then=$then")
+        if (then == Renderer.Then.CLOSE) return false
+        gone = true
+        asked?.let { pendingLaunch = it }
+        // A picker still open answers a page that is no longer there.
+        choosing = null
+        (web.parent as? ViewGroup)?.removeView(web)
+        web.destroy()
+        if (then == Renderer.Then.NOW) remake()
+        return true
+    }
+
+    private fun remake() {
+        remadeAt = SystemClock.elapsedRealtime()
+        recreate()
+    }
+
+    /** What was to be opened goes to the window made after this one; not while the page lives, which may still take it. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (gone) pendingLaunch?.let { outState.putString(PENDING, it) }
+        remadeAt?.let { outState.putLong(REMADE, it) }
     }
 
     /** Android 13 and later ask before an app notifies: once, the first time there may be a notice (Boni Calendar's way). */
@@ -199,12 +242,23 @@ class MainActivity : ComponentActivity() {
     private fun Intent.launchTarget(): String? =
         getStringExtra(Launcher.EXTRA_TARGET)?.takeIf { Launcher.opens(it) } ?: Links.target(dataString)
 
+    /** What the page was told to open and has not answered: its process may be gone before Android says so. */
+    private var asked: String? = null
+
     /** A home-screen shortcut or a notice tapped, or a link followed, while the app was running: the page opens it. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val target = intent.launchTarget() ?: return
+        if (gone) {
+            pendingLaunch = target
+            return
+        }
         // Android had ended the app: it starts the window again and gives the tap at once, before the page listens.
-        send(JSONObject().put("type", "navigate").put("screen", target)) { heard -> if (!heard) pendingLaunch = target }
+        asked = target
+        send(JSONObject().put("type", "navigate").put("screen", target)) { heard ->
+            asked = null
+            if (!heard) pendingLaunch = target
+        }
     }
 
     /** Whether the window is one of Android's bubbles (Bubble), said in the log with what decided it. */
@@ -240,6 +294,7 @@ class MainActivity : ComponentActivity() {
 
     /** One event for the page (`ShellEvent` in host.ts), and whether it was there to hear it. */
     private fun send(event: JSONObject, then: (heard: Boolean) -> Unit = {}) {
+        if (gone) return then(false)
         web.evaluateJavascript(
             "window.__boniEvent ? window.__boniEvent(${JSONObject.quote(event.toString())}) === true : false",
         ) { heard -> then(heard == "true") }
@@ -247,6 +302,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        visible = true
+        if (gone) remake()
         Shell.foreground = true
         shell.emit = { e -> main.post { send(e) } }
         if (shell.configured()) {
@@ -266,6 +323,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        visible = false
         Shell.foreground = false
         main.removeCallbacks(tick)
         shell.live.stop()
@@ -285,5 +343,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val TAG = "Boni"
+        private const val PENDING = "pendingLaunch"
+        private const val REMADE = "remadeAt"
     }
 }

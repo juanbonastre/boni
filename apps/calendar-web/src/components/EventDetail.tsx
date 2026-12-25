@@ -67,7 +67,7 @@ import {
   useState,
 } from "react";
 import { dayText, stampText } from "../dateText.ts";
-import { useCalendarMap } from "../hooks.ts";
+import { useCalendarMap, useTouch } from "../hooks.ts";
 import { appRect, appRoot, findInApp, focusedInApp, openUrl } from "../host.ts";
 import { t } from "../i18n.ts";
 import { notesBridge } from "../notesBridge.ts";
@@ -91,6 +91,8 @@ import { placeMenus } from "./useMenuPlace.ts";
 import { type SheetDrag, useSheet } from "./useSheet.ts";
 
 const DETAIL_W = 340;
+/** With a finger its controls are larger, and so is it. */
+const TOUCH_DETAIL_W = 380;
 
 /** The event the detail shows: the selected one in the panel, the popover's own otherwise. */
 const shownId = (s: { detailMode: string; selectedId: string | null; popoverId: string | null }) =>
@@ -148,6 +150,7 @@ const LOW_HEIGHT = 300;
 function Popover({ ev }: { ev: CalEvent }) {
   const vp = useViewport();
   const compact = useApp((s) => s.compact);
+  const width = useTouch() ? TOUCH_DETAIL_W : DETAIL_W;
   const ref = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState(true);
   const sheet = useSheet(ref, ev, compact);
@@ -189,9 +192,9 @@ function Popover({ ev }: { ev: CalEvent }) {
       low && pop.contains(focusedInApp()) && focusedInApp()?.matches("input, textarea");
     const minTop = (low ? box.top : (body?.top ?? box.top)) + 8;
     let left = a.right + 10;
-    if (left + DETAIL_W > box.right - 8) left = a.left - DETAIL_W - 10;
+    if (left + width > box.right - 8) left = a.left - width - 10;
     if (left < box.left + 8)
-      left = Math.max(box.left + 8, Math.min(box.right - DETAIL_W - 8, a.left + 12));
+      left = Math.max(box.left + 8, Math.min(box.right - width - 8, a.left + 12));
     let top = a.top;
     if (top + h > maxBottom) top = maxBottom - h;
     top = Math.max(minTop, top);
@@ -199,7 +202,7 @@ function Popover({ ev }: { ev: CalEvent }) {
     pop.style.top = `${Math.round(top - box.top)}px`;
     setHidden(offscreen && !written);
     placeMenus();
-  }, [ev.id]);
+  }, [ev.id, width]);
 
   useLayoutEffect(() => {
     place();
@@ -227,7 +230,7 @@ function Popover({ ev }: { ev: CalEvent }) {
       role="dialog"
       aria-label={ev.title || t("event.untitled")}
       className={`popover ${hidden ? "is-hidden" : ""}`}
-      style={{ width: compact ? undefined : DETAIL_W }}
+      style={{ width: compact ? undefined : width }}
     >
       <DetailBody key={firstId(ev.id)} ev={ev} drag={sheet} />
     </div>

@@ -17542,3 +17542,25 @@ button.auto-log-line {
 .m-app .auto-conditions .db-filter-row > .icon-btn {
   margin-block: 0;
 }
+
+/* A collection's view, order and filter in the phone's sheet (task 286): a rule's parts in the lines they need. */
+.pop-box.as-sheet > .pop-section {
+  min-height: 0;
+  padding: 8px 0 calc(16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.pop-box.as-sheet .db-filter-row {
+  flex-wrap: wrap;
+}
+.pop-box.as-sheet .db-filter-row :is(select, input).input:not(.db-filter-lead) {
+  flex: 1 1 40%;
+}
+/* The value has a line of its own beside the button that removes the rule: it is the longest. */
+.pop-box.as-sheet .db-filter-row :is(select, input).input:not(.db-filter-lead):has(+ .icon-btn) {
+  flex-basis: calc(100% - 60px);
+}
+/* The models' names whole, in the lines they take. */
+.m-app :is(.models-account-value, .models-name) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

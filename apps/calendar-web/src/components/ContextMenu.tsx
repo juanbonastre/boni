@@ -171,8 +171,8 @@ export function ContextMenu() {
       left: Math.max(8, Math.min(menu.x - box.left, box.right - box.left - w - 8)),
       top: Math.max(8, Math.min(menu.y - box.top, box.bottom - box.top - h - 8)),
     });
-    // On a phone the calendars to move to open inside the menu, which grows.
-    if (!el || !useApp.getState().compact) return;
+    // With a finger the calendars to move to open inside the menu, which grows.
+    if (!el) return;
     const ro = new ResizeObserver(() =>
       setPos(
         (p) =>

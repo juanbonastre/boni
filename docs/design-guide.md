@@ -249,6 +249,11 @@ slate `#94a3b8`.
   month 40, a colour 36), and the search says no keys. Android's Back closes the thing on top, a menu and the drawer
   included, and only with nothing open leaves the app (`back.ts`). Over the hours the zone's name is read whole
   («GMT+5:30»), its «+» above it. On its side with the keyboard up, the detail being written stays in sight, over the bar.
+  Wider than 640 px but under a finger (a phone on its side, a tablet; `.app.touch`, task 286) it keeps the computer's
+  layout, the week's seven columns too, with these same sizes, a detail of 380 px, no keys said and the
+  calendars to move an event to inside its menu; with little height
+  the sidebar scrolls whole. If Android ends the process that draws the page, the app makes its window again when it is
+  looked at instead of closing (`Renderer.kt`, in Boni too).
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
@@ -702,7 +707,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     automation's name and a page's button are read whole, in the lines they take, since no pointer rests on them; no block
     shows its handle over a button (held down, it opens its menu); what a keyboard leaves of the screen holds the box
     being written in, its list and its button («Probar» of an automation asks its fields in a sheet), and on its side,
-    with some 170 px left, a form's buttons scroll with its fields. Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
+    with some 170 px left, a form's buttons scroll with its fields. A collection's view settings, layout, order and
+    filters are sheets as tall as what they hold, a rule's value on a line of its own (task 286). Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
     left (its scroll, its filter), passing over what was deleted; one of the four places by its button starts afresh,
     with Inicio behind it (`core/places.ts`, task 221). A record Boni Calendar opened goes back to it.
     In a phone's browser its own Back does the same, by the same path («¿Descartar lo que has escrito?» included), and

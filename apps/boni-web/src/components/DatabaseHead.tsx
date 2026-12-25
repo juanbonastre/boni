@@ -86,6 +86,7 @@ export function LayoutTab({
         title={t("db.layout")}
         align="start"
         width={260}
+        sheet="fit"
         label={
           <>
             {layouts.find((l) => l.id === view.layout)?.icon}
@@ -187,6 +188,7 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
         title={t("db.view.add")}
         align="start"
         width={260}
+        sheet="fit"
         label={<Plus size={14} strokeWidth={1.8} />}
       >
         {(close) => (
@@ -330,6 +332,7 @@ export function ViewBar({
             title={t("db.opt.sort")}
             align="start"
             width={240}
+            sheet="fit"
             initialOpen={focus.what === "sort"}
             onOpenChange={done}
             label={
@@ -361,6 +364,7 @@ export function ViewBar({
               title={itemText(type, r, t, controls)}
               align="start"
               width={isFilterGroup(r) ? 480 : 420}
+              sheet="fit"
               initialOpen={fresh === i || asked}
               onOpenChange={(open) => {
                 if (open) return;
@@ -400,6 +404,7 @@ export function ViewBar({
           title={t("db.filterAdd")}
           align="start"
           width={240}
+          sheet="fit"
           initialOpen={focus.what === "filter"}
           onOpenChange={done}
           label={
