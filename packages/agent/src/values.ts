@@ -1,4 +1,4 @@
-import { join, type Label, label, type SourceRef } from "@boni/entities";
+import { join, type Label, label, nameKey, type SourceRef } from "@boni/entities";
 
 /**
  * The values a plan works with (docs/nucleo.md, 4.2): every one carries its label, and lists and
@@ -191,15 +191,7 @@ export const sizeOf = (v: Val) => JSON.stringify(plain(v)).length;
  * The ASCII key a model meant: "Valoración" or "fecha fin" is "valoracion", "fecha_fin" (a model writes
  * keys like names, and that slip is not worth failing a request over). Empty when nothing is left.
  */
-export function asKey(s: string): string {
-  return s
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "")
-    .slice(0, 41);
-}
+export const asKey = (s: string): string => nameKey(s).slice(0, 41);
 
 /** A value as the interface paints it: the data and how far to trust it (model or external text is
  * painted as plain text, never Markdown or HTML). */

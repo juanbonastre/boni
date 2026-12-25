@@ -360,7 +360,9 @@ export function validatePlan(
     if (inEach) errors.push(`${where}: screen-in-each`);
     if (tool === "screen.open") {
       if (opens++ > 0) errors.push(`${where}: open-once`);
-      const named = ["collection", "record", "place", "run", "flow"].filter((k) => k in a);
+      const named = ["collection", "record", "place", "run", "automation", "flow"].filter(
+        (k) => k in a,
+      );
       if (named.length !== 1) errors.push(`${where}.args: open-one-thing`);
       const place = a.place;
       if (

@@ -415,7 +415,6 @@ test("on the phone too, a figure's rows are listed with the values it was read w
   await page.locator(".m-tabs").getByRole("button", { name: "Páginas" }).click();
   await page.locator(".m-item-main").filter({ hasText: "Gastos" }).first().click();
   await page.locator(".pchat").getByRole("button", { name: "El súper" }).click();
-  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
   const figure = page.locator(".reply-figure-rows").last();
   await figure.click();
   const sheet = page.getByRole("dialog", { name: "Lo que cuenta" });
@@ -520,4 +519,69 @@ test("a block the chat would add is shown on a card first, by what it counts, an
   await expect
     .poll(async () => (await sent(page, "POST api/agent/confirm ")).at(-1))
     .toContain('"confirmation":"c_block"');
+});
+
+test.describe("on the phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const openPage = async (page: Page, names: { pages: string }) => {
+    await page.locator(".m-tabs").getByRole("button", { name: names.pages }).tap();
+    await page.locator(".m-item-main").filter({ hasText: "Gastos" }).first().tap();
+  };
+  const answer = turnOf({
+    replies: [{ component: "text", data: { template: v("Gastaste poco.", "model") } }],
+  });
+
+  test("what is written in a page's chat opens its conversation in «Boni», where the answer comes; Back returns to the page (task 297)", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      money: true,
+      pages: [gastosPage],
+      agent: { ...chatRoutes, "POST api/agent/turn": [answer] },
+    });
+    await openPage(page, { pages: "Páginas" });
+    const block = page.locator(".pchat");
+    await block.getByRole("textbox").fill("¿cuánto gasté?");
+    await block.getByRole("button", { name: "Enviar" }).tap();
+    const boni = page.locator(".m-tabs").getByRole("button", { name: /^Boni/ });
+    await expect(boni).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".chat-mode-chip")).toContainText("Chat de «Gastos»");
+    await expect(page.getByText("¿cuánto gasté?", { exact: true }).first()).toBeVisible();
+    await expect(page.locator(".reply-text")).toHaveText("Gastaste poco.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await page.screenshot({ path: "e2e-boni/screenshots/page-chat-phone.png" });
+    // Android's Back is Esc.
+    await page.keyboard.press("Escape");
+    await expect(block).toBeVisible();
+    await expect(block.getByRole("textbox")).toHaveValue("");
+  });
+
+  for (const [what, way] of [
+    ["the server refuses it", { status: 500, error: "disk" }],
+    ["no connection", {}],
+  ] as const)
+    test(`${what}: what was written in a page's chat stays in it, on the page, and goes when sent again, in English (task 297)`, async ({
+      page,
+    }) => {
+      await openApp(page, "/?still", {
+        language: "en",
+        money: true,
+        pages: [gastosPage],
+        agent: { ...chatRoutes, "POST api/agent/turn": [answer] },
+      });
+      await openPage(page, { pages: "Pages" });
+      const box = page.locator(".pchat").getByRole("textbox");
+      const send = page.locator(".pchat").getByRole("button", { name: "Send" });
+      await fault(page, { on: "POST api/agent/conversations", ...way });
+      await box.fill("how much?");
+      await send.tap();
+      await expect(page.locator(".toast")).toBeVisible();
+      await expect(box).toHaveValue("how much?");
+      await fault(page, null);
+      await send.tap();
+      await expect(page.locator(".reply-text")).toHaveText("Gastaste poco.");
+      await expect(page.locator(".chat-mode-chip")).toContainText("Gastos");
+    });
 });

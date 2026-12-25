@@ -26,17 +26,15 @@ import {
   functionProblems,
   parseFunctionDoc,
 } from "../packages/automations/src/savedFunctions.ts";
+import { MAX_NAME, MAX_OPTIONS, sameName } from "../packages/entities/src/names.ts";
 import { ROLE_TYPES, ROLES, type Role, rolesProblem } from "../packages/entities/src/roles.ts";
 import type { FieldType } from "../packages/entities/src/schema.ts";
 import {
   type CheckedField,
   checkValue,
   MAX_LONGTEXT,
-  MAX_NAME,
-  MAX_OPTIONS,
   MAX_TEXT,
   nameWith,
-  sameName,
 } from "../packages/entities/src/values.ts";
 import { LEVELS as LEVELS_OF_ACCESS, PART_LEVELS } from "../packages/store/src/levels.ts";
 import { type ButtonBlock, buttonDoes, pressedAs } from "../packages/views/src/buttons.ts";

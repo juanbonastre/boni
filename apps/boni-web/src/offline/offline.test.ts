@@ -214,7 +214,7 @@ describe("the copy of a device", () => {
   it.todo("DT-52 · with network, what is kept shows while the server's comes, and nothing jumps");
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8])(
-    "D-103 · DT-34 · DT-41 · DT-43 · DT-45 · after any life, what it reads and finds is what the server has (%i)",
+    "D-104 · DT-34 · DT-41 · DT-43 · DT-45 · after any life, what it reads and finds is what the server has (%i)",
     async (seed) => {
       copy.COPY_PART.records = 7;
       const s = filled();
@@ -574,7 +574,7 @@ describe("the copy of a device", () => {
     s.close();
   });
 
-  it("D-103 · DT-35 · DT-44 · a session over, or a device no longer personal, leaves nothing; an answer on its way adds nothing", async () => {
+  it("D-104 · DT-35 · DT-44 · a session over, or a device no longer personal, leaves nothing; an answer on its way adds nothing", async () => {
     const s = filled();
     add(s, "t_tarea", "Una");
     for (const status of [401, 403]) {

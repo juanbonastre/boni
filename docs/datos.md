@@ -1023,7 +1023,7 @@ La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo q
 
 ## 11. D7: la copia en el dispositivo (diseño del 2026-12-24, tarea 282)
 
-La parte 1 (leer y buscar, §11.9) está construida (tarea 284, D-103); las otras dos, no. Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
+La parte 1 (leer y buscar, §11.9) está construida (tarea 284, D-104); las otras dos, no. Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
 y no en §6 porque se escribió mientras se construían otras fases. Desarrolla DT-34 y DT-35 (§4.4).
 
 ### 11.1 Lo que hay hoy (T-05)

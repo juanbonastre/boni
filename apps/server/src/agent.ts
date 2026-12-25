@@ -1722,6 +1722,7 @@ async function answerAgent(
       const screen = refs
         ? screenOf(store, refs, {
             mailAccount: host.mailAccountOf?.(who.account) ?? null,
+            mailType: host.mailTypeOf?.(who.account) ?? null,
             today: host.today(),
             zone: host.tz,
             chart: (id) => host.savedChart?.(who.account, id) ?? null,

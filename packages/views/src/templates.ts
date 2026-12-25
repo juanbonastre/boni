@@ -137,6 +137,12 @@ export const runRowTarget = (row: string): { automation?: string; run: string } 
 /** The automation of the new format a row of «Automatizaciones» is (AU-151), or null for a flow of before. */
 export const automationRowTarget = (row: string): string | null =>
   row.startsWith(SYS.flows.automation) ? row.slice(SYS.flows.automation.length) : null;
+/** A row of «Automatizaciones» as its node of the map: an automation's or a flow's of before; null for any other row. */
+export const mapNodeOfRow = (row: string): string | null => {
+  const automation = automationRowTarget(row);
+  const flow = flowRowTarget(row);
+  return automation ? `auto:${automation}` : flow ? `flow:${flow}` : null;
+};
 
 const at = (row: string, col: number, w: number, h?: "s" | "m" | "l") => ({
   row,

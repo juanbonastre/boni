@@ -7,7 +7,7 @@
 // provider (A-02) or that package. The call's types mirror its own, field by field. Nothing a model writes chooses
 // what is allowed (A-01): every read goes through the step's connection and the policy, and every write is checked
 // against the connection as saved now and decided again, with the rest of the step's, when the step ends.
-import { join, type Label, type Labeled, plannerMaySee } from "@boni/entities";
+import { isDay, join, type Label, type Labeled, plannerMaySee } from "@boni/entities";
 import { AiFault, type Instead, RETRY_PARAM, type ReaderField } from "./ai.ts";
 import type { CodeRead, Reader } from "./box.ts";
 import { CodeFault } from "./code.ts";
@@ -149,7 +149,7 @@ export function inputFits(type: AgentCodeTool["inputs"][number]["type"], v: Cell
     case "boolean":
       return typeof v === "boolean";
     case "date":
-      return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+      return isDay(v);
     default:
       return v !== undefined;
   }

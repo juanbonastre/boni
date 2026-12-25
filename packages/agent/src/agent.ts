@@ -15,7 +15,16 @@ import {
   type Labelled,
   type Row,
 } from "@boni/automations";
-import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
+import {
+  type FieldDef,
+  isDay,
+  join,
+  type Label,
+  label,
+  modelMaySee,
+  type TypeDef,
+  theCalled,
+} from "@boni/entities";
 import {
   BODY,
   type Clash,
@@ -106,6 +115,7 @@ import {
 } from "./reading.ts";
 import { type Instead, stoodIn } from "./standby.ts";
 import {
+  asNamed,
   type Caps,
   EndRun,
   entityVal,
@@ -116,6 +126,7 @@ import {
   makeCaps,
   type Net,
   NOT_LET,
+  namedValue,
   neutralize,
   type OriginReader,
   queryLabel,
@@ -148,7 +159,6 @@ import {
 import { withOrigins } from "./turnRows.ts";
 import { TURN_ITEM, TURN_PART } from "./turnSteps.ts";
 import {
-  asKey,
   at,
   atOrNull,
   codeLabel,
@@ -207,14 +217,17 @@ text reply saying it waits as a card: it is only proposed, the user opens it as 
 flow never runs or saves another flow. "screen", when there is
 one: what Boni's app shows the user as he writes (the page, collection or record open, of a collection the view he
 sees with its layout, group, sort and filters, the inbox's cards in the order he sees them, the first at the top, a
-question with what it asks, its options, its flow and the record it is about, the rows he chose, in "visible" what is
-in view, in "focus" what he was on, in "panel" what the right panel shows, in "controls" what he can press there: its
+question with what it asks, its options, its automation or flow and the record it is about, the rows he chose, in
+"visible" what is in view, in "focus" what he was on, in "panel" what the right panel shows, in "controls" what he can press there: its
 "name" as the app writes it (or its action's, when its buttons say several things), the "action" it does, a tool's
 name, and "on" what it is in, if anything narrower than what is open; "more_controls": how many are left out) and, in "pointed", what he pointed at for this message, in his
-order: a row, a card of the inbox, a paragraph of a note (kind text: its record and its words), a collection, a flow
-(its id for the flows tools, name, trigger, on, collections and steps), a step of a flow (its flow and what it does:
-op, tool, title, collections, args), a node of the map (connector, boni: a piece of Boni such as the inbox or the
-guide's review, actor, devices), or a block of a page with its kind (number, bars, chart, view, text, button, link,
+order: a row, a card of the inbox, a paragraph of a note (kind text: its record and its words), a collection, an
+automation (its id for the automations tools, name, on, "published": false when nothing of it runs yet, "draft": true
+when what is given is his draft, with changes that do not run yet, triggers, collections and steps, each with its
+type, its settings in "args" and in "to" the steps it goes on to), a step of an automation (its automation and that
+step), a flow of before (its id for the flows tools, name, trigger, on, collections and steps), a step of one (its
+flow and what it does: op, tool, title, collections, args), a node of the map (connector, boni: a piece of Boni such
+as the inbox or the guide's review, actor, devices), or a block of a page with its kind (number, bars, chart, view, text, button, link,
 page, file), what it counts (collection, measure, field, group, period, filter: use them as the tools' arguments to
 look further) and its numbers (total, or labels and values, one value per label; "partial": rows closed to you are
 left out of them, so they are not the ones he sees: say so). Kind "closed" is something you may not see: say that it
@@ -258,8 +271,8 @@ one "op":
   or "line"), unit, caption; run: run (a run's id, as entities.origin or inbox.pending give it), caption: draws where
   it came from and where it went, after the text that says it (when the user asks where something comes from).
 On the user's screen (the "screen.*" tools; once each, never in "each"): screen.open when he asks to open, show or go
-to something (ONE of a collection, a record, a place, a run or a flow; map: true on the map of «Automatizaciones»: a run that
-stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
+to something (ONE of a collection, a record, a place, a run, an automation or a flow; map: true on the map of
+«Automatizaciones»: a run that stopped, with its step lit, or "where is this"); screen.filter when he asks to see some of a collection's records
 («enséñame los de…»: it opens the collection filtered); screen.highlight and screen.scroll to show him what an answer
 is about on his screen, by what "screen" or a tool gave, whole. What the plan writes is lit by itself.
 «¿Qué puedo hacer aquí?» (what can I do here): the "controls" by ref with what each does, and screen.highlight of
@@ -731,13 +744,6 @@ class LeftWaiting extends Error {
   }
 }
 const BLOCKED = Symbol("blocked");
-/** A civil day as YYYY-MM-DD that is a real day of the calendar (an answer to a question with a date). */
-const civilDay = (d: unknown): boolean => {
-  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
-  const [y, m, day] = d.split("-").map(Number) as [number, number, number];
-  const t = new Date(Date.UTC(y, m - 1, day));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === day;
-};
 
 interface PendingState {
   kind: "ask" | "confirm";
@@ -992,7 +998,6 @@ const whichOf = (v: Val, beside?: Val): string => {
  * carries dates as values (`fill`, `extract_tasks`, `read_message`): they could copy the note into one.
  */
 const PROSE_READERS = new Set(["summarize", "summarize_each", "answer_about"]);
-const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /**
@@ -1026,17 +1031,21 @@ export function dayName(day: string): string {
  */
 export function withDays(v: Json, today: string, tz: string): Json {
   if (typeof v === "string") {
-    const day = DAY_ONLY.test(v)
-      ? v
-      : INSTANT.test(v) && Number.isFinite(Date.parse(v))
-        ? new Intl.DateTimeFormat("en-CA", {
-            timeZone: tz,
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-          }).format(Date.parse(v))
-        : null;
-    if (!day || !Number.isFinite(Date.parse(`${day}T12:00:00Z`))) return v;
+    // One the calendar does not have is told as it came, never as the day it would roll over to.
+    const civil = v.slice(0, 10);
+    const day = !isDay(civil)
+      ? null
+      : v === civil
+        ? v
+        : INSTANT.test(v) && Number.isFinite(Date.parse(v))
+          ? new Intl.DateTimeFormat("en-CA", {
+              timeZone: tz,
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).format(Date.parse(v))
+          : null;
+    if (!day) return v;
     const when = dayFromToday(day, today);
     return `${v} (${when ? `${when}: ` : ""}${dayName(day)})`;
   }
@@ -3425,9 +3434,13 @@ export class Agent {
     const raw: Record<string, Val> =
       preset ??
       Object.fromEntries(Object.entries(step.args).map(([k, e]) => [k, this.evalExpr(st, e)]));
-    let args = control
-      ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, taint(v, control)]))
-      : raw;
+    let args = this.named(
+      st,
+      tool,
+      control
+        ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, taint(v, control)]))
+        : raw,
+    );
     const rows = tool?.rows?.(args);
     const request: PolicyRequest = {
       tool,
@@ -3596,6 +3609,17 @@ export class Agent {
     }
   }
 
+  /** A call's arguments by the names the tools go by (`asNamed`), among what whoever it is for knows of (D-100). */
+  private named(
+    st: RunState,
+    tool: ToolDef | null | undefined,
+    args: Record<string, Val>,
+  ): Record<string, Val> {
+    if (!tool) return args;
+    const { store } = this.o;
+    return asNamed(readStore(store.access.as(st.as ?? [], store)), tool, args);
+  }
+
   /**
    * Whether the owner lets the actors a step is for (`st.as`) do this to the collections it names, by itself or by one
    * of its records (DT-21): read them, or propose a change. One that is not there is the tool's to say.
@@ -3630,9 +3654,14 @@ export class Agent {
     if (need === "read" || !type || unknown(type)) return true;
     const def = theirs.schema().types[type];
     const id = args.id ? plain(args.id) : undefined;
+    // Each value as the tool will write it, an option or a record by its id: a filter's limit goes by those.
+    const lent = readStore(access.as(as, this.o.store));
     const writes = Object.fromEntries(
       Object.entries(said && typeof said === "object" && !Array.isArray(said) ? said : {}).map(
-        ([k, x]) => [(def && fieldByName(def, k)?.id) ?? BODY, x],
+        ([k, x]) => {
+          const f = def && fieldByName(def, k);
+          return [f?.id ?? BODY, f ? namedValue(lent, f, x) : x];
+        },
       ),
     );
     const change = { ...(typeof id === "string" ? { id } : {}), writes };
@@ -3678,10 +3707,11 @@ export class Agent {
     st: RunState,
     step: string,
     tool: ToolDef,
-    args: Record<string, Val>,
+    given: Record<string, Val>,
     why: Val | null,
   ): string {
     const id = randomUUID();
+    const args = this.named(st, tool, given);
     const origins = originsFor(tool, args, readStore(this.o.store));
     this.o.store.journal.addProposal({
       id,
@@ -4793,7 +4823,7 @@ export class Agent {
       const all = field.f.options ?? [];
       const named = items.map((i) => {
         const v = plain(i);
-        return all.find((o) => typeof v === "string" && asKey(o.name) === asKey(v));
+        return typeof v === "string" ? theCalled(all, v, (o) => ({ name: o.name })) : undefined;
       });
       if (named.some((o) => !o)) throw new Stop("ask-bad-options");
       items = (items.length ? (named as typeof all) : all.length <= 8 ? all : []).map((o) =>
@@ -5469,7 +5499,7 @@ export class Agent {
         return wrong();
       v = leaf(a.number, his);
     } else if ("date" in a) {
-      if (control !== "date" || !civilDay(a.date)) return wrong();
+      if (control !== "date" || !isDay(a.date)) return wrong();
       v = leaf(a.date, his);
     } else if ("yes" in a) {
       if (control !== "yesno" || typeof a.yes !== "boolean") return wrong();

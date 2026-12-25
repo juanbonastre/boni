@@ -5,7 +5,7 @@
 # suppression comment naming them included) becomes the real element, and date math
 # outside packages/calendar/src/time.ts moves into a helper there. One line per count, with
 # a stamp, so that two PRs that change the same count conflict in git instead of merging into a wrong number.
-rules 97 A-05 A-10 A-19 A-20 A-21 A-23 A-31 A-32 A-33 A-35 A-37 A-38 A-39 A-40 A-41 A-42 A-43 A-44 D-01 D-03 D-07 D-09 D-15 D-19 D-21 D-26 D-27 D-28 D-29 D-30 D-31 D-32 D-33 D-34 D-35 D-36 D-37 D-38 D-39 D-40 D-42 D-43 D-44 D-45 D-46 D-47 D-49 D-54 D-56 D-57 D-63 D-65 D-68 D-69 D-72 I-01 I-03 I-04 I-05 I-06 I-07 I-08 I-09 I-10 I-11 I-12 I-13 I-14 I-16 I-18 I-19 I-20 I-22 I-23 I-24 I-26 I-28 I-30 I-31 I-34 I-37 I-38 I-39 I-40 I-41 I-42 I-43 T-01 T-02 T-03 T-04 T-05 T-06 T-07 T-08 T-09 T-10
+rules 96 A-05 A-10 A-19 A-20 A-21 A-31 A-32 A-33 A-35 A-37 A-38 A-39 A-40 A-41 A-42 A-43 A-44 D-01 D-03 D-07 D-09 D-15 D-19 D-21 D-26 D-27 D-28 D-29 D-30 D-31 D-32 D-33 D-34 D-35 D-36 D-37 D-38 D-39 D-40 D-42 D-43 D-44 D-45 D-46 D-47 D-49 D-54 D-56 D-57 D-63 D-65 D-68 D-69 D-72 I-01 I-03 I-04 I-05 I-06 I-07 I-08 I-09 I-10 I-11 I-12 I-13 I-14 I-16 I-18 I-19 I-20 I-22 I-23 I-24 I-26 I-28 I-30 I-31 I-34 I-37 I-38 I-39 I-40 I-41 I-42 I-43 T-01 T-02 T-03 T-04 T-05 T-06 T-07 T-08 T-09 T-10
 a11y apps/boni-web/src/MobileApp.tsx 1 b535bc25
 a11y apps/boni-web/src/Widget.tsx 2 1b7fa884
 a11y apps/boni-web/src/components/Audit.tsx 1 2964073a
@@ -79,7 +79,7 @@ date-math apps/server/src/v1/finanzas.ts 2 592e7304
 date-math apps/server/src/v1/http.ts 4 f5f9fd90
 date-math apps/server/src/v1/service.ts 2 a692e2fd
 date-math packages/agent/eval/lib/planner.ts 2 456fde30
-date-math packages/agent/src/agent.ts 6 77e002ea
+date-math packages/agent/src/agent.ts 2 34f46596
 date-math packages/agent/src/models.ts 1 3e330a62
 date-math packages/agent/src/reading.ts 1 04a0952f
 date-math packages/agent/src/tools.ts 1 1bc75b79

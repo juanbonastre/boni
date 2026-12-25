@@ -631,7 +631,8 @@ y «Uso de la IA» sigue como página. En el teléfono, el mapa se ve y un flujo
 
 **«Ver en el mapa»** entra en el menú del clic derecho (I-17) de una colección, una fila, una página, un bloque, un
 botón, un flujo y un turno de la conversación; el de una tarjeta de la Bandeja tiene «Recorrido», que es su ejecución en
-el mapa (la 90).
+el mapa (la 90). Una automatización lo tiene como un flujo desde la 292: en su fila de la lista y en el «⋯» de su
+editor, este con una publicada (el mapa dibuja lo que corre). La lista, con «Mapa», enseña las que dejan sus filtros, de las dos clases.
 
 **Para que el mapa no mienta** (lo que le pasa a «Relacionado» de Home Assistant, que no ve lo que pasa por una
 variable): la colección en la que lee o escribe un paso es un literal, o una de una lista literal («Tarea o Evento»).
@@ -1021,6 +1022,39 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     nombre), con la etiqueta con la que se pintó; si su ejecución nombra una colección cerrada, opaca o con reglas, o
     su registro no se puede leer, solo de dónde viene;
   - nunca se manda una captura.
+- **Las automatizaciones (2026-12-25, tarea 292; A-22, I-25):** desde la F16 lo que hay en el mapa y en los lienzos
+  son automatizaciones, y todo lo anterior valía solo para flujos: señalar una daba nada. Ahora:
+  - una automatización se señala en el mapa (`auto:<id>`), y cada paso, con su disparador, en su lienzo. La
+    referencia es la de un flujo con una marca, `{kind: "flow", id, automation: true}` y `{kind: "step", flow, step,
+    automation: true}`, y no una clase nueva: un servidor anterior rechaza el mensaje entero por una clase que no
+    conoce, y una app nueva puede hablar con él (ese la busca como flujo, y dice el que fue o que ya no está). La
+    marca hace falta también porque una convertida conserva el id de su flujo. Su sitio en la pantalla es
+    `automation:<id>` y `step:auto:<id>/<paso>`;
+  - la que está abierta en su editor va en `open` (`{kind: "flows", automation: <id>}`);
+  - el servidor la dice con lo que hay en el almacén (`apps/server/src/screenAutomation.ts`): su nombre, si está
+    encendida, si tiene algo publicado, qué la empieza, sus colecciones y sus pasos en el orden en que corren, cada
+    uno con su tipo, sus ajustes y a qué pasos sigue. Da lo que corre; su borrador solo si está abierta en el editor
+    o si nunca se publicó, y entonces lo dice (`draft`, `published: false`). Cuarenta pasos y ocho ajustes por paso
+    como mucho;
+  - si trabaja con una colección cerrada u opaca (también la del correo que la empieza, una relacionada o las de una
+    página: lo mismo que «Quién lee y escribe», `declared`), no la nombra ni da los ajustes de ninguno de sus pasos: las
+    expresiones de uno citan los campos que leyó otro. De las propias de Boni nunca da los ajustes: sus reglas y sus
+    ejemplos citan el correo; de una copia, todos menos esos. Las palabras de una que vino en un paquete, o de una copia
+    suya (tarea 299), llegan como de fuera, como asa, y los ids de sus pasos también;
+  - en el lienzo de una ejecución o de una versión de antes sus pasos no se señalan: Boni recibiría el paso de hoy, no
+    el que se ve;
+  - la tarjeta de su pregunta en la Bandeja dice qué automatización pregunta, y lo que pregunta solo si nada de lo que
+    su ejecución leyó está cerrado;
+  - `screen.open` abre una (`automation`, en su editor, o en el mapa con `map: true`), y lo señalado se resalta en su
+    sitio;
+  - Cuando falla, **Límites**: cuarenta pasos, ocho ajustes por paso y doscientos caracteres por ajuste; lo demás no
+    llega, y el mensaje sale igual.
+  - Cuando falla, **Errores**: una versión o un borrador que este servidor no sabe leer se dice como lo que ya no está,
+    sin parar el mensaje; un mensaje que el servidor rechaza, o sin red, se queda escrito, como cualquiera.
+  - Cuando falla, **Conflicto**: vale lo que hay en el almacén al llegar el mensaje; una borrada en otra pestaña
+    llega como `gone`, y un paso que ya no está, también.
+  - Cuando falla, **Vacío**: una sin publicar no está en el mapa, y «Ver en el mapa» dice «sin publicar o eliminada».
+  - Cuando falla, **Móvil**: no se señala ni hay «⋯» en el editor; Boni sí abre una y la enseña en el mapa.
 - **Quinta parte (2026-11-12; A-23, I-34):**
   - **las acciones de pantalla**, en la lista única (F10, área `screen`), que la app hace como hace sus controles,
     nunca con clics simulados (`packages/agent/src/screen.ts`):
@@ -1029,7 +1063,7 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
       turno, F8). El plan viejo `reply open` se convierte en esta acción;
     - `screen.highlight` y `screen.scroll`: resaltan o llevan hasta filas, bloques, pasos o párrafos, solo los que dio
       la pantalla (`$screen…`) o una herramienta (`$q`): el servidor da su clave (`row:<id>`, `block:…`, `step:…`,
-      `part:…`), y una que escribe el modelo se rechaza. Veinte como mucho;
+      `part:…`, `automation:<id>`), y una que escribe el modelo se rechaza. Veinte como mucho;
     - `screen.filter`: filtra la colección abierta, o la abre filtrada, con reglas por los nombres de sus campos que
       el servidor convierte en las de la vista por ids (una opción por la suya, una relación por sus registros); un
       valor que la colección no tiene se rechaza, nunca se adivina. `"or": [{campo: valor}, …]` da un filtro avanzado

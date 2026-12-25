@@ -506,7 +506,7 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     cause («El agente está apagado…» only when the server says it), nor «Sin resultados». A page already seen
     opens as the device has it (this window's, or the last one opened), is written in as usual and is read again when the
     server is back. A row made or deleted is not kept for later: «Sin conexión: no se ha hecho nada».
-  - **What is kept on the device** (task 284, D-103; the desktop app and Android, never a browser). Without the server, a
+  - **What is kept on the device** (task 284, D-104; the desktop app and Android, never a browser). Without the server, a
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
@@ -914,7 +914,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Flujo» button is dimmed with a small spinner in its place until the server answers (I-15), and while Boni is busy
   with another turn it is disabled («Boni está con otra cosa»); a flow's button has a small play icon, a page's an
   arrow. Done at once, the notice says ««Café» hecho» with «Deshacer»; a confirmation (deleting), a question, a reply
-  or an error opens Boni's floating window on it, a new conversation named after the button.
+  or an error opens Boni's floating window on it, a new conversation named after the button. The phone has no window
+  (task 301): the conversation opens in «Boni», as the «Chat» block's does, and Back returns to the page; somewhere
+  else or writing by then, nothing is put before him and a notice says it («Boni ha contestado en «Resumir»», «Abrir»).
+  An automation that asks says so in a notice there too, and its «Ver» opens the run with the question.
 - **A page's values** (task 87, F11, D-59; `components/ControlView.tsx`, `components/DataBlockView.tsx`,
   `components/BoniBlocks.tsx` `LinkBlock`, `components/BlockPanel.tsx` `PassControl`, `components/DatabaseBlock.tsx`
   `PageControls`; `docs/sistema.md` §4.6): a «Control» block (in «Cifras y gráficas» of «/» and «+») is one value of
@@ -1023,8 +1026,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
   wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it
   computes), its buttons in a row (each writes its text as the owner's message; the text is its tooltip) and a bar with
-  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window,
-  in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
+  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window (on the
+  phone, which has no window, in «Boni»: Back returns to the page; task 297; one that could not be sent stays written
+  in the block), in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
   conversation goes on there. Its panel («Modificar…» in the block's handle, as any
   block's) has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
   botón»), «Instrucciones del agente» («Restablecer las de Boni» once changed) and «Lo que puede hacer» (the fixed
@@ -1695,7 +1699,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Señalar» in the window's bar (a 28 px icon button beside the model, `--accent` on a 14 % tint while it is on; not on
   the phone, where the conversation covers the screen),
   makes the pointer one that marks what the next message is about: a block of a page, a row in any view, a card of
-  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of a flow's canvas, a
+  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of an automation's or a flow's canvas («Paso: …», «Disparador: …»), a
   paragraph of a note («Párrafo: …»), the chart on its own screen, an open record's header and the sidebar's rows.
   - **A mode, shown twice.** Nielsen Norman Group, «Modes in User Interfaces: When They Help and When They Hurt»:
     the active mode must be clearly indicated, with at least two visual indicators (a highlighted mode control and
@@ -2106,7 +2110,7 @@ AU-222). Who answers it or puts it away is what the server
   runs) or «Con cambios»; «Guardado» and the whole of it are its tooltip. Then,
   once published, the switch «Encendida» / «Apagada» (the app's `.switch`), and «Publicar», a small primary button
   with the upload icon. «⋯» gains «Ejecutar» (published only) and «Ajustes» above a separator, then Duplicar and
-  Eliminar. The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
+  Eliminar; under «Versiones», published only as it, «Ver en el mapa» (I-25, task 292). The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
   own line and they go under it, the tabs on the left and the switch and «Ejecutar» on the right (AU-74, decision 15:
   there it is looked at, tested, run and turned off or on, never edited or published; one tap on the switch is all it
   takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
@@ -2760,13 +2764,14 @@ AU-222). Who answers it or puts it away is what the server
   on a step opens its own panel: its name, «Paso de «Leer correo»», what it does, its model and «42 llamadas · 0,21 US$
   en 7 días». The map fits what it shows whenever its
   boxes move, never on a hover. **«Ver en el mapa»** (I-25), in the right-click menus of a collection, a page, a row,
-  a block over a collection and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
+  a block over a collection, an automation and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
   a chart, a table, or a «Control» some block reads; §4.6 point 7) goes in the centre itself: a card with its kind's
   icon (a hash, bars, a table, sliders), its title (or its kind, «Cifra», when it has none) and its page's name under
   it, and before it the values that control it («controla»), the collection it paints («muestra») and who writes there;
   blocks are drawn only around one of their page in the centre, and «Abrir» on one opens its page (an Inbox card's menu has
   «Abrir propuesta» and «Recorrido»; text chosen in the card keeps the browser's own menu); a page put in the centre shows the pages while it is there; what the map does not have
-  (a page none of whose blocks shows a collection) says «No sale en el mapa» and opens it whole. **A run's
+  (a page none of whose blocks shows a collection) says «No sale en el mapa» and opens it whole, and an automation
+  never published, or deleted meanwhile, «No sale en el mapa: sin publicar o eliminada». **A run's
   «Recorrido» is the map** (I-25, task 90; decided 2026-11-06: with the map, a separate route view makes no
   sense): from the Registro, an Inbox card's menu, a proposal's page and a turn of the conversation, the run is
   drawn on it, its whole way on the map whatever the depth, over the version of its flow it ran (an earlier one when

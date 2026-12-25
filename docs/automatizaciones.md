@@ -3865,7 +3865,14 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   página. Tampoco vale con nombres que esconden caracteres de control o dan la vuelta al texto, ni con listas anidadas sin fin. Antes
   de aceptar se ve también qué cambian los botones de cada página y si una automatización usa una «Acción de Boni». Se instala entero o nada, cada «Sí» llega bajado (AU-188) y
   ninguna página que trae inicia una automatización sin su palabra (AU-116). Los textos del paquete llevan la etiqueta
-  de fuera, y una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
+  de fuera, también los de una copia hecha con «Duplicar», y los de una copia de esa copia (tarea 299): su autor recuerda
+  el paquete (`package-copy:`, `wordsOfPackage`), y donde un modelo la lee se trata como la original. En lo demás la
+  copia es suya. La columna «De» no dice el paquete, el Mapa no la agrupa con él y «Quitar» no se la lleva. No lo recuerdan
+  una copia de antes de la tarea 299, la que un asistente propone escribiendo los mismos pasos, ni un paso pegado en otra
+  automatización o tomado de una plantilla del paquete. En la original y en la copia, la etiqueta la pone lo que Boni ve de
+  la pantalla (`docs/sistema.md` §4.7); la lista de automatizaciones que recibe cada turno da su nombre sin ella, y en una
+  ejecución lo escrito en sus pasos cuenta como del dueño, que la publicó.
+  Una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
   **Quitar** se lleva lo que trajo: las automatizaciones a «Eliminadas» y las páginas a la papelera, con lo que él les
   cambió (el aviso dice dónde están), las funciones que no cambió y las colecciones vacías. No se lleva nada que use algo
   suyo o de otro paquete: una automatización que otra suya llama, una colección que su página enseña. Eso se queda, con lo
@@ -4304,18 +4311,65 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   la tarea 184 (§5.18): tampoco puede salir mientras un turno pueda ir al motor de antes; lo que tiene que ser
   verdad antes de empezarlo son las seis condiciones de AU-266. Se van: el editor de
   antes (`FlowEditor.tsx`, `FlowStepPanel.tsx`, `ExprField.tsx`, `FlowPreview.tsx`, `core/flowLayout.ts`,
-  `core/flowEdit.ts`, de donde antes salen las dos esperas del borrador que usa el editor nuevo), el intérprete de
-  listas de `packages/agent/src/agent.ts` (`turn`, `dryRun` y `background` quedan como entradas que traducen y llaman
-  al motor nuevo), el catálogo y `checkFlow` de `apps/server/src/flows.ts`, `flowScheduler.ts`, las rutas y las
+  `core/flowEdit.ts`), las entradas del motor de antes que ya nadie llama (`turn` con `flow` o con el chat de una
+  página, `dryRun` de un flujo y el segundo plano de los programados), el catálogo y `checkFlow` de
+  `apps/server/src/flows.ts`, `flowScheduler.ts`, las rutas y las
   acciones `flows.*`, la clave «Formato anterior» y las pruebas de todo ello. Se quedan: el lenguaje de planes con
-  `validatePlan` y `checkPlan` (es lo que escribe el modelo, A-01), `rounds.ts`, los lectores, el código de las
-  piezas, las tablas `flows` y `flow_drafts` como archivo, y `runs` y `run_steps` para los turnos. El mapa
+  `validatePlan` y `checkPlan` (es lo que escribe el modelo, A-01), sus funciones, el traductor de los turnos,
+  `rounds.ts`, los lectores, el código de las piezas, el ejecutor de los pasos (abajo), las tablas `flows` y
+  `flow_drafts` como archivo cuando ya nada escriba en ellas (abajo), y `runs` y `run_steps` para los turnos. El mapa
   (`flowMap.ts`, `FlowMap.tsx`) se calcula solo de automatizaciones, y gana la flecha «avisa» (de la tarea 83). En el
   mismo PR se reescriben los principios que hablan de flujos (D-41, D-43, D-44, D-47 a D-53, D-55, D-61, A-16, A-19,
   I-24, I-27), cada uno con su prueba apuntando a la del motor nuevo, `docs/flujos.md` y `docs/sistema.md` dicen
   arriba que los sustituye este documento, y la guía de diseño pierde el editor de antes. La prueba:
   `e2e-boni/automations-before.spec.ts` (ningún «Formato anterior») y `apps/server/src/automations/convert.test.ts`
   (nada importa lo que se fue).
+  **Plan corregido el 2026-12-25 (tarea 292)**, tras leer el código entero en la revisión de la tarea 287: tal como
+  estaba escrito, quitarlo habría parado el motor nuevo. Nada de esto está construido, y empezarlo sigue siendo
+  decisión del dueño (AU-266).
+  - **`advance` y `runSteps` no son solo del motor de antes: se quedan.** El motor nuevo corre con ellos cada
+    «Acción de Boni»: `Agent.boniCall` hace un plan de un paso y llama a `runBackground` o a `runDry`, que van a
+    `advance` y de ahí a `runSteps`. Por ahí pasan también aceptar una propuesta, seguir tras una respuesta o una
+    confirmación, y el ensayo de un turno. Decir que `turn`, `dryRun` y `background` «traducen y llaman al motor
+    nuevo» sería un círculo: el motor nuevo volvería a llamarlos. Lo que se va es quien les da un flujo entero;
+    ellos quedan como el ejecutor de un paso, con sus etiquetas, su diario, su auditoría y sus tarjetas, y su nombre
+    y su comentario lo dicen. Sacar de ellos el camino de un solo paso es otra tarea, después y solo si se ve útil.
+  - **La tabla `flows` aún no es un archivo.** `ensureFlow` escribe en ella los flujos de Boni en cada mirada al
+    correo (`mail.ts`: «Traer correo» y la revisión siempre, «Leer correo» mientras no esté convertido), en cada aviso
+    del gasto (`models.ts`), al abrir la cuenta y al pedir la lista o el mapa (`boniFlowsCurrent`), cuando falta la fila
+    o cambió el plan de Boni. El aviso, además, sigue a su flujo (`followBoniFlow` traduce la versión de la tabla);
+    «Leer correo» y la revisión siguen ya a su dibujo (`followDrawn`), y «Traer correo» se queda como se convirtió.
+    Antes, los cuatro salen del código sin pasar por un plan, y `mail.ts` y `models.ts` dejan de pedir la fila, también
+    para saber si está encendida.
+  - **`onNewEngine` pide una fila de conversión, y solo la escribe convertir un flujo.** Una cuenta nueva sin fila en
+    `flows` no la tendría nunca, y su correo no correría como automatización. El mismo PR que deja de escribir la
+    tabla crea las de Boni directamente y cambia esa pregunta por la de si la automatización existe y es suya.
+  - **Un flujo de Boni puede seguir en el motor de antes sin fecha de salida.** «Traer correo» y «Leer correo» se
+    convierten juntos o ninguno, y una versión que el dueño guardó de «Leer correo» no se convierte nunca (`his`), se
+    traduzca o no: los dos se quedan. La revisión se queda por la suya o mientras «Leer correo» se quede, y «Traer correo» y el aviso del gasto por una
+    que no se traduzca entera. Lo mismo hace «Volver al formato anterior» en uno de Boni. Al quitar el motor, su correo
+    dejaría de leerse. Es una decisión del dueño antes de empezar. Lo recomendado: corre la versión de Boni, y la suya
+    queda en el archivo, dicha en «Conversión» con su nombre.
+  - **Un flujo creado con el servidor en marcha no se convierte hasta la apertura siguiente** (`convertFlows` corre al
+    abrir la cuenta; el chat de una página, además, en su primer mensaje). Primero se cierran las puertas que crean
+    flujos (`POST /api/agent/flows`, las filas de la colección, la propuesta del asistente y el chat de una página,
+    que nace y se cambia como flujo: `createChat` y `updateChat` de `pageChat.ts`), y el PR de la retirada
+    llega después de una apertura con ellas cerradas.
+  - **Lo que las piezas nuevas toman prestado sale antes a un sitio suyo:** `MAIL_FLOW` y `REVIEW_FLOW`
+    (`flows.ts`, que importan `automations/runs.ts`, `notices.ts`, `mailAgain.ts`, `agentReview.ts`, `accuracy.ts` y
+    `origin.ts`); `lastSlot`, `graceOf` y `Schedule` (`flowScheduler.ts`, que importa `automations/scheduler.ts`); y, en la app,
+    las dos esperas del borrador de `core/flowEdit.ts` (el editor nuevo) con lo que usan de él `DeciderFacts.tsx` y
+    `FlowMap.tsx`, y lo que `FlowMap.tsx` y `core/agent.ts` usan de `core/flowLayout.ts`. Con eso corre la prueba
+    pendiente de AU-228 y se cumple la condición (5) de AU-266.
+  - **El orden, en cinco PR.** (1) Mudar lo prestado, sin que cambie nada, con la prueba de AU-228. (2) Los documentos
+    de Boni desde el código y la decisión de la versión propia; `flows` deja de escribirse, y una prueba lo guarda:
+    abrir la cuenta, la lista, el mapa, una mirada al correo y un aviso del gasto no tocan la tabla. (3) Cerrar las puertas que crean flujos. (4) Tras
+    una entrega con lo anterior, ninguno de Boni en el motor de antes y la palabra del dueño, quitar el editor, las rutas, las acciones, el programador y
+    las entradas; lo que aún espere se cierra como «Caducada» (AU-226). (5) Los principios, la guía y los documentos,
+    si no cupieron en el (4). El mapa, «Ver en el mapa», señalar y lo que Boni ve de la pantalla ya conocen las
+    automatizaciones (tarea 292): el (4) solo les quita los flujos.
+  - **Lo que lo prueba, además:** con lo de antes fuera, una «Acción de Boni» corre de verdad y en «Probar», una
+    propuesta se acepta, y una respuesta y una confirmación siguen su ejecución.
 - **AU-229** (F16, en parte) · El teléfono, el escritorio y el MCP no se quedan atrás. El teléfono ve, ejecuta,
   enciende y apaga las convertidas como cualquier otra (AU-74), ve el aviso de la conversión y sigue sin editar. Una
   app anterior al despliegue no se rompe: cuando el motor de antes se quita (AU-152), `GET /api/agent/flows` contesta
@@ -5688,7 +5742,7 @@ Flow» (1977).
   motor de antes desde el despliegue que trae lo anterior, y su registro no tiene ninguna línea «on before» en ese
   tiempo; (3) los resultados fijos de AU-265 están en `main` y la prueba pasa contra ellos; (4) lo que este
   apartado deja sin hacer está apagado o rechazado, no corriendo a medias; (5) la prueba pendiente de AU-228 corre
-  (los ficheros mudados no importan el motor de antes); y (6) `BONI_TURN_ENGINE` sigue existiendo hasta ese PR, que
+  (los ficheros mudados no importan el motor de antes; qué hay que sacar antes, en AU-152); y (6) `BONI_TURN_ENGINE` sigue existiendo hasta ese PR, que
   es quien lo quita: la vuelta atrás dura hasta el final. AU-152 no empieza hasta que las seis se cumplen, y lo
   decide el dueño. En parte (tarea 184, 2026-12-24): se cumplen la (1), la (3) y la (6), y la
   prueba lo guarda (`turn.test.ts`, «AU-266 · …»). Faltan la (2), con la entrega que lleva esto en su servidor: como ya

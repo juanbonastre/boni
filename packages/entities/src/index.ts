@@ -19,6 +19,24 @@ export {
   type SourceRef,
   sensitivityRank,
 } from "./label.ts";
+export {
+  type Called,
+  called,
+  freeId,
+  MAX_NAME,
+  MAX_OPTIONS,
+  nameKey,
+  nameTaken,
+  newOption,
+  optionsCalled,
+  plainName,
+  plainTitle,
+  relationIds,
+  relationTargets,
+  sameName,
+  type Targets,
+  theCalled,
+} from "./names.ts";
 export { applySchemaOp, type OpContext, type OpResult, type SchemaOp } from "./ops.ts";
 export {
   type Interface,
@@ -56,13 +74,10 @@ export {
   type CheckedField,
   checkValue,
   convertValue,
+  isDay,
   LINK_OR_HTML,
   MAX_LONGTEXT,
-  MAX_NAME,
-  MAX_OPTIONS,
   MAX_TEXT,
   nameWith,
-  plainName,
-  sameName,
   type ValueResult,
 } from "./values.ts";

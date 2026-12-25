@@ -366,6 +366,18 @@ export const PAGE_BY = "page:";
 /** Which package an automation came in (AU-145), in its `by`: this and the package's id. */
 export const PACKAGE_BY = "package:";
 
+/**
+ * Which package the one it is a copy of came in (task 299), in its `by`: this and the package's id. The copy is his, not
+ * the package's (its «De», the map, «Quitar»), but its words are still the ones someone else wrote.
+ */
+export const PACKAGE_COPY_BY = "package-copy:";
+
+/** The package whose file wrote its words, by its `by`: the one it came in, or its original did; null, his own. */
+export const wordsOfPackage = (by: string): string | null => {
+  const from = [PACKAGE_BY, PACKAGE_COPY_BY].find((x) => by.startsWith(x));
+  return from ? by.slice(from.length) : null;
+};
+
 /** The first step added to a new canvas: the automation and its first draft. The id is made here, unless `of` says it. */
 export function createAutomation(
   store: UserStore,
@@ -373,8 +385,11 @@ export function createAutomation(
   hand: Hand,
   /** The page of his it is made from (AU-133): what «De» says. */
   page?: string,
-  /** The id it is given: by the package it comes in (AU-145), or by the app's word (`automationOf`). */
-  of?: { id: string; package?: string },
+  /**
+   * The id it is given, by the package it comes in (AU-145) or by the app's word (`automationOf`); `copied`, the package
+   * whose words a copy carries (`wordsOfPackage`).
+   */
+  of?: { id?: string; package?: string; copied?: string },
 ): AutomationView | ServiceError {
   const id = of?.id ?? automationId();
   const a = draftOf(doc, id, true);
@@ -384,9 +399,11 @@ export function createAutomation(
       id,
       by: of?.package
         ? `${PACKAGE_BY}${of.package}`
-        : page && getPage(store, page)
-          ? `${PAGE_BY}${page}`
-          : "user",
+        : of?.copied
+          ? `${PACKAGE_COPY_BY}${of.copied}`
+          : page && getPage(store, page)
+            ? `${PAGE_BY}${page}`
+            : "user",
       created: hand.now,
     },
     {
@@ -581,7 +598,8 @@ const COPY_ASKS: Readonly<Record<string, { key: string; name: string; type: stri
  * «Duplicar» (AU-62): a new automation named «<name> (copia)» with the same steps, arrows and places; no tests. A
  * trigger that exists only in one automation of Boni's («Llega correo al buzón», «Cuando tus decisiones lo piden»,
  * «El gasto llega al aviso») is born «Disparado por el usuario» in the copy, with its id, so its arrows stay (AU-220),
- * and what cites it cites the new one, which asks for what it gave.
+ * and what cites it cites the new one, which asks for what it gave. One of a package's, or of a copy of it, remembers
+ * whose words it carries (task 299).
  */
 export function duplicateAutomation(
   store: UserStore,
@@ -606,7 +624,10 @@ export function duplicateAutomation(
       ),
     };
   }
-  const made = createAutomation(store, { ...doc, name: copyName.trim() }, hand);
+  const copied = wordsOfPackage(store.journal.automation(id)?.by ?? "") ?? undefined;
+  const made = createAutomation(store, { ...doc, name: copyName.trim() }, hand, undefined, {
+    copied,
+  });
   if (isError(made)) return made;
   store.journal.placeAutomationSteps(made.id, store.journal.automationLayout(id));
   // Held to what the owner let the one it is a copy of: a copy is no way round a level (DT-21, D-92).

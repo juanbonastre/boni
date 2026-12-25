@@ -533,7 +533,8 @@ export async function acceptRun(
     );
   } catch (e) {
     // A row changed or gone since it was asked (`current`, collections.ts), or the store refusing it: nothing saved.
-    if (e instanceof StoreError || e instanceof StepFault || e instanceof PageStale)
+    const broken = e instanceof StoreError && e.code === "broken";
+    if (!broken && (e instanceof StoreError || e instanceof StepFault || e instanceof PageStale))
       throw new ToolError("stale");
     throw e;
   }

@@ -7,6 +7,7 @@ import {
   guideValue,
   MODULES,
   modulesOf,
+  readGuide,
   readMessagePrompt,
   readMessageSchema,
   resolveModules,
@@ -91,6 +92,7 @@ describe("reading a message by modules (docs/nucleo.md 7.4b)", () => {
       { items: [item("boss", "task", "Enviar")] },
       { items: [item("recipient", "task", "Enviar", "mañana")] },
       { items: [item("recipient", "task", "Enviar", "2026-02-30x")] },
+      { items: [item("recipient", "task", "Enviar", "2026-02-30")] },
       { items: [{ ...item("recipient", "task", "Enviar"), send_to: "a@example.com" }] },
       { items: [item("recipient", "task", "   ")] },
       { items: [{ ...item("recipient", "task", "Enviar"), quote: "x".repeat(201) }] },
@@ -99,6 +101,17 @@ describe("reading a message by modules (docs/nucleo.md 7.4b)", () => {
       null,
     ];
     for (const b of bad) expect(checkReadMessage(b, MODULES)).toBeNull();
+  });
+
+  it("a guide's example with a day that does not exist is not taken (task 294)", () => {
+    const guide = (due: string | null) =>
+      readGuide({
+        instructions: "",
+        rules: [],
+        examples: [{ mail: "Un correo", want: [{ module: "tasks", title: "Enviar", due }] }],
+      });
+    expect(guide("2024-02-29")).not.toBeNull();
+    expect(guide("2026-02-30")).toBeNull();
   });
 
   it("the prompt and the schema are the base plus each module's part, nothing of anyone's domain", () => {

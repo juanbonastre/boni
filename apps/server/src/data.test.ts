@@ -2065,3 +2065,72 @@ describe("the fields no screen shows", () => {
     }
   });
 });
+
+describe("what went wrong is said as what it is (task 294)", () => {
+  it("a failure of the store is the server's (500), never a value or a request that is not valid", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const meta = { actor: "user" as const };
+    const row = store.create("t_libro", { f_titulo: { value: "Prueba", label: L } }, meta).entity;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = () => {
+      throw Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 10 });
+    };
+    const writes = [
+      vi.spyOn(store, "create").mockImplementation(broken),
+      vi.spyOn(store, "update").mockImplementation(broken),
+      vi.spyOn(store, "merge").mockImplementation(broken),
+      vi.spyOn(store, "applySchema").mockImplementation(broken),
+    ];
+    try {
+      for (const [method, path, body] of [
+        ["POST", "/api/data/types/t_libro/rows", { values: { f_titulo: "Otra" } }],
+        ["PUT", `/api/data/rows/${row.id}`, { values: { f_titulo: "Otra" } }],
+        ["POST", "/api/data/types", { name: "Discos" }],
+        ["POST", "/api/data/types/t_libro/fields", { name: "Sello", type: "text" }],
+        ["PUT", "/api/data/types/t_libro/fields/f_paginas", { name: "Hojas" }],
+        ["PUT", "/api/data/types/t_libro/parent", { parent: null }],
+      ] as const)
+        expect(await call(t, method, path, body), `${method} ${path}`).toEqual({
+          status: 500,
+          body: { error: "server" },
+        });
+      expect(log).toHaveBeenCalledTimes(6);
+    } finally {
+      for (const w of [...writes, log]) w.mockRestore();
+    }
+    // What is refused is still said as that.
+    expect(
+      await call(t, "POST", "/api/data/types/t_libro/rows", { values: { f_paginas: "muchas" } }),
+    ).toMatchObject({ status: 400, body: { error: "bad-values" } });
+  });
+
+  it("a body that is no object in JSON is the request's fault (400), and one too long says so, to the MCP too", async () => {
+    const t = await token();
+    // Of its own: a key that has spoken to the MCP is good for nothing else (A-10).
+    const assistant = await token("asistente-ejemplo");
+    const post = async (path: string, body: string) => {
+      const r = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${path === "/api/mcp" ? assistant : t}` },
+        body,
+      });
+      return { status: r.status, body: await r.json() };
+    };
+    for (const body of ["{", "[]", "3", '"x"'])
+      expect(await post("/api/data/types", body), body).toEqual({
+        status: 400,
+        body: { error: "bad-body" },
+      });
+    expect(await post("/api/mcp", "{")).toMatchObject({
+      status: 400,
+      body: { error: { code: -32700 } },
+    });
+    const long = JSON.stringify({ name: "x".repeat(8_000_000) });
+    for (const path of ["/api/data/types", "/api/mcp"])
+      expect(await post(path, long), path).toMatchObject({
+        status: 413,
+        body: { error: "too-large" },
+      });
+  });
+});

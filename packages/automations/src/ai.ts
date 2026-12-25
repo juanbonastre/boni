@@ -4,7 +4,7 @@
 // The port is the server's (S1: providers, «Modelos», the month's budget, the readers of packages/agent and their
 // schemas); a test gives a scripted one. Nothing here imports a provider of models (A-02), and nothing a reader answers
 // is trusted: the engine checks it again against the step's own closed shape (`answerOf`).
-import { join, type Label, LINK_OR_HTML, label as makeLabel } from "@boni/entities";
+import { isDay, join, type Label, LINK_OR_HTML, label as makeLabel } from "@boni/entities";
 import type { AgentCall, AgentReply } from "./agent.ts";
 import {
   BONI_LIMITS,
@@ -381,7 +381,6 @@ const plain = (v: unknown, max: number): v is string =>
 /** The rule a text that is not `plain` broke: `link` when that is what it has, or else `other`. */
 const notPlain = (v: unknown, other: string): string =>
   typeof v === "string" && LINK_OR_HTML.test(v) ? "link" : other;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const fits = (f: ReaderField, v: unknown): boolean =>
   v === null ||
   (f.type === "text"
@@ -389,7 +388,7 @@ const fits = (f: ReaderField, v: unknown): boolean =>
     : f.type === "number"
       ? typeof v === "number" && Number.isFinite(v)
       : f.type === "date"
-        ? typeof v === "string" && DAY.test(v) && !Number.isNaN(Date.parse(v))
+        ? isDay(v)
         : f.type === "boolean"
           ? typeof v === "boolean"
           : typeof v === "string" && (f.options ?? []).includes(v));

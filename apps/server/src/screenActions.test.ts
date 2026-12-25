@@ -470,6 +470,50 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
     expect(replyOf(lit2, "highlight")?.data).toMatchObject({ at: [`step:${made.id}/trigger`] });
   });
 
+  it("an automation opens in its editor or on the map, and a plan acts on the one he points at (task 292)", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const id = "resumen-x1";
+    const doc = JSON.stringify({
+      format: 1,
+      id,
+      version: 0,
+      name: "Resumen de ejemplo",
+      steps: [{ id: "s_a", name: "Inicio", type: "manual", params: { fields: [] } }],
+      arrows: [],
+      settings: {},
+    });
+    store.journal.createAutomation(
+      { id, by: "user", created: NOW },
+      { id, name: "Resumen de ejemplo", trigger: "manual", doc, device: null, updated: NOW },
+    );
+    const screen = { pointed: [{ kind: "flow", id, automation: true }] };
+    const it = ref("$screen.pointed[0].id");
+    const open = (args: Record<string, unknown>) =>
+      turnOf(token, "ábremela", [{ id: "o", op: "call", tool: "screen.open", args }], screen);
+    const editor = await open({ automation: it });
+    expect([editor.status, editor.error]).toEqual(["done", null]);
+    expect(replyOf(editor, "open")?.data).toEqual({ automation: id });
+    expect(replyOf(await open({ automation: it, map: lit(true) }), "open")?.data).toEqual({
+      automation: id,
+      map: true,
+    });
+    // One thing at a time, and an id that is none is refused.
+    expect(replyOf(await open({ automation: it, flow: it }), "open")).toBeUndefined();
+    expect(replyOf(await open({ automation: lit("../otro") }), "open")).toBeUndefined();
+    // Lit where he pointed, by the app's own key.
+    const lit2 = await turnOf(
+      token,
+      "señálamela",
+      [{ id: "h", op: "call", tool: "screen.highlight", args: { target: ref("$screen.pointed") } }],
+      screen,
+    );
+    expect(replyOf(lit2, "highlight")?.data).toMatchObject({
+      at: [`automation:${id}`],
+      names: ["Resumen de ejemplo"],
+    });
+  });
+
   it("only his own turn moves his screen: never what Boni does on its own (P22)", async () => {
     const bg = await host.agent(1).background({
       version: 1,

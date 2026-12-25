@@ -6,7 +6,7 @@
  * recipient and its kind belongs to an active module. Nothing here names anything of the owner's: the
  * examples are generic.
  */
-import { LINK_OR_HTML, label as makeLabel } from "@boni/entities";
+import { isDay, LINK_OR_HTML, label as makeLabel } from "@boni/entities";
 import { type Json, leaf, list, rec, type Val } from "./values.ts";
 
 export interface ReadingModule {
@@ -167,7 +167,6 @@ export function readMessageSchema(mods: readonly ReadingModule[]): object {
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const okText = (v: unknown, max: number) =>
   typeof v === "string" && [...v].length <= max && !LINK_OR_HTML.test(v);
@@ -210,13 +209,7 @@ export function checkReadMessage(out: unknown, mods: readonly ReadingModule[]): 
     if (!ACTORS.includes(i.actor as (typeof ACTORS)[number])) return null;
     if (i.kind !== NOTICE && !kinds.has(i.kind as string)) return null;
     if (!okText(i.title, 200) || !(i.title as string).trim()) return null;
-    if (
-      !(
-        i.due === null ||
-        (typeof i.due === "string" && DAY.test(i.due) && !Number.isNaN(Date.parse(i.due)))
-      )
-    )
-      return null;
+    if (i.due !== null && !isDay(i.due)) return null;
     const module = kinds.get(i.kind as string);
     if (i.actor !== "recipient" || !module) continue;
     const title = (i.title as string).trim();
@@ -294,7 +287,7 @@ export function readGuide(v: Json): ReadingGuide | null {
     const want: ReadingGuide["examples"][number]["want"] = [];
     for (const w of e.want) {
       if (!isObj(w) || typeof w.module !== "string" || typeof w.title !== "string") return null;
-      if (!(w.due === null || (typeof w.due === "string" && DAY.test(w.due)))) return null;
+      if (w.due !== null && !isDay(w.due)) return null;
       want.push({ module: w.module, title: w.title.slice(0, 200), due: w.due });
     }
     examples.push({ mail: e.mail, want });

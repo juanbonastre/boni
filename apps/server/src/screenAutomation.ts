@@ -1,0 +1,308 @@
+/**
+ * An automation on the owner's screen, as the planner gets it (docs/sistema.md §4.7, task 292): what screen.ts says of a
+ * flow of before, said of an automation. Its name, whether it is on, what starts it, the collections it works with
+ * and its steps, each with its settings and the steps it goes on to; and a step alone. Read from what the store
+ * holds: his draft where he has it open or it was never published, else the version that runs.
+ */
+import { codeLabel, leaf, list, rec, typeName, type Val } from "@boni/agent";
+import {
+  type Automation,
+  abilities,
+  BONI_PARAMS,
+  callsOf,
+  type Execution,
+  executionOrder,
+  isBoniType,
+  isTrigger,
+  MAIN,
+  parseAutomation,
+  type Step,
+  stepType,
+  watchOf,
+} from "@boni/automations";
+import type { Label, TypeDef } from "@boni/entities";
+import type { UserStore } from "@boni/store";
+import { declared } from "./accessList.ts";
+import { boniOwn } from "./automations/boni.ts";
+import { runReadClosed } from "./automations/closed.ts";
+import { collectionNamed } from "./automations/collections.ts";
+import { publishedOf } from "./automations/published.ts";
+import { automationLabel, wordsOfPackage } from "./automations/service.ts";
+import { askPlace } from "./automations/waits.ts";
+
+/** The most steps of an automation, and lines of a step's settings, given with it. */
+const MAX_STEPS = 40;
+const MAX_ARGS = 8;
+const MAX_ARG = 200;
+
+const code = codeLabel("screen");
+
+/** An automation as it is said: its document, and where it stands. */
+interface Seen {
+  id: string;
+  doc: Automation;
+  on: boolean;
+  published: boolean;
+  /** The document is his draft and says other than the version that runs. */
+  draft: boolean;
+  /** `package`: it came in one, or is a copy of one that did (`wordsOfPackage`). */
+  by: "boni" | "package" | "user";
+  /** One of Boni's own: its steps' settings are never said, as its rules and examples quote his mail (`boniOwn`). */
+  own: boolean;
+  /** Whose words its names and settings are: his, or from outside when a package someone else made wrote them. */
+  words: Label;
+}
+
+/** What it does, without its version: whether a draft says other than what runs. */
+const does = (a: Automation) => JSON.stringify([a.name, a.steps, a.arrows, a.settings]);
+
+/** A step's id as the editor makes it (`newStepId`): no sentence fits. One in a package's file may be any text. */
+const MADE = /^s_[0-9a-z]{1,8}$/;
+
+/** What a reader's step holds of his mail: its rules (senders) and its examples, also in a copy of Boni's own. */
+const ofMail = (s: Step, param: string) =>
+  isBoniType(s.type) && (param === BONI_PARAMS.rules || param === BONI_PARAMS.examples);
+
+function seen(store: UserStore, id: string, asDraft: boolean): Seen | null {
+  const row = store.journal.automation(id);
+  if (!row || row.deleted) return null;
+  let runs: Automation | null = null;
+  try {
+    runs = publishedOf(store, id)?.automation ?? null;
+  } catch {
+    // As the draft below: the message goes on without it.
+  }
+  const kept = asDraft || !runs ? store.journal.automationDraft(id) : null;
+  let draft: Automation | null = null;
+  try {
+    draft = kept && parseAutomation(JSON.parse(kept.doc));
+  } catch {
+    // A draft this version of Boni cannot read: what runs is said, if anything does.
+  }
+  const doc = draft ?? runs;
+  if (!doc) return null;
+  const packed = wordsOfPackage(row.by) !== null;
+  return {
+    id,
+    doc,
+    on: row.enabled,
+    published: runs !== null,
+    draft: !!draft && !!runs && does(draft) !== does(runs),
+    by: boniOwn(row.by) ? "boni" : packed ? "package" : "user",
+    own: boniOwn(row.by),
+    words: { ...automationLabel(id), ...(packed ? { integrity: "external" as const } : {}) },
+  };
+}
+
+/** Its steps in the order they run; the ones no trigger reaches, or that go in a circle, after. */
+function ordered(doc: Automation): Step[] {
+  const ids: string[] = [];
+  for (const t of doc.steps.filter(isTrigger)) {
+    try {
+      ids.push(...executionOrder(doc, t.id));
+    } catch {
+      // A draft may hold a circle: its steps are said as they were saved.
+    }
+  }
+  const at = new Map([...new Set(ids)].map((id, i) => [id, i]));
+  const place = (s: Step) => at.get(s.id) ?? at.size;
+  return [...doc.steps].sort((a, b) => place(a) - place(b));
+}
+
+/**
+ * How the screen says automations, over the collections the models may read whole (`open`); `mailType`, the one the
+ * account's mail comes into, which «Llega un correo» reads without naming it. What names a collection
+ * they may not is left out: its key, its name, and the settings of every step of an automation that works with one,
+ * whose expressions name that collection's fields.
+ */
+export function automationReader(
+  store: UserStore,
+  open: (id: string) => TypeDef | null,
+  mailType: string | null,
+) {
+  const types = Object.values(store.schema().types);
+  const byKey = new Map(types.map((t) => [t.key, t]));
+  const closed = types.filter((t) => !open(t.id));
+  /** Whether a text names a collection closed to the models, by its key as a word or by its name. */
+  const names = (text: string) =>
+    closed.some(
+      (t) =>
+        new RegExp(`(^|[^A-Za-z0-9_])${t.key}([^A-Za-z0-9_]|$)`).test(text) ||
+        (t.name.length > 2 && text.toLowerCase().includes(t.name.toLowerCase())),
+    );
+
+  /** The collections each step works with, by key: what it reads or writes, and what it hears (AU-47, AU-113). */
+  const works = (doc: Automation): Map<string, Set<string>> => {
+    const out = new Map<string, Set<string>>();
+    const add = (step: string, key: string) =>
+      out.set(step, (out.get(step) ?? new Set<string>()).add(key));
+    for (const l of abilities(doc, { collectionNamed: collectionNamed(store) }))
+      for (const s of l.steps) add(s, l.collection);
+    for (const s of doc.steps) {
+      const w = watchOf(s);
+      if (w) add(s.id, w.collection);
+    }
+    return out;
+  };
+  /** Every collection it reaches (`declared`), and those of the ones it calls, whose rows go on into its steps. */
+  const reached = (doc: Automation): Set<string> => {
+    const out = new Set<string>();
+    const asked = new Set<string>();
+    const add = (a: Automation) => {
+      for (const id of declared(store, a, mailType).keys()) out.add(id);
+      for (const id of callsOf(a)) {
+        if (asked.has(id)) continue;
+        asked.add(id);
+        const called = seen(store, id, false);
+        if (called) add(called.doc);
+      }
+    };
+    add(doc);
+    return out;
+  };
+  const readable = (keys: Iterable<string>): Val[] =>
+    [...keys].flatMap((k) => {
+      const t = byKey.get(k);
+      const def = t && open(t.id);
+      return def ? [leaf(typeName(def), code)] : [];
+    });
+
+  /** A word of the document's structure: the code's, but in a package's, whose file may say anything there. */
+  const part = (a: Seen, text: string, made: boolean) =>
+    leaf(text, a.by === "package" && !made ? a.words : code);
+
+  const stepsOf = (a: Seen): { step: Step; value: Val }[] => {
+    const at = works(a.doc);
+    // One closed collection in it, also one no step names (the mail, a related one, a page's figures): no step says
+    // its settings, as what one reads goes on to the next.
+    const shut = a.own || [...reached(a.doc)].some((id) => !open(id));
+    return ordered(a.doc).map((step) => {
+      const into = readable(at.get(step.id) ?? []);
+      const args = shut
+        ? []
+        : Object.entries(step.params)
+            .filter(([k]) => !ofMail(step, k))
+            .filter(([, v]) => v !== null && v !== "" && v !== undefined)
+            .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+            .filter((x) => !names(x))
+            .slice(0, MAX_ARGS)
+            .map((x) => leaf(x.slice(0, MAX_ARG), a.words));
+      const to = a.doc.arrows
+        .filter((x) => x.from.step === step.id)
+        .map((x) =>
+          x.from.output === MAIN
+            ? part(a, x.to.step, MADE.test(x.to.step))
+            : part(a, `${x.from.output}: ${x.to.step}`, false),
+        );
+      return {
+        step,
+        value: rec(
+          {
+            id: part(a, step.id, MADE.test(step.id)),
+            type: part(a, step.type, stepType(step.type) !== undefined),
+            ...(step.name && !names(step.name) ? { name: leaf(step.name, a.words) } : {}),
+            ...(into.length ? { collections: list(into, code) } : {}),
+            ...(step.settings?.off ? { off: leaf(true, code) } : {}),
+            ...(args.length ? { args: list(args, a.words) } : {}),
+            ...(to.length ? { to: list(to, code) } : {}),
+          },
+          code,
+        ),
+      };
+    });
+  };
+  const named = (a: Seen): Record<string, Val> => ({
+    id: leaf(a.id, code),
+    name: leaf(a.doc.name, a.words),
+  });
+
+  /** Whether what is said runs: nothing published yet, or his draft with changes. */
+  const stands = (a: Seen): Record<string, Val> => ({
+    published: leaf(a.published, code),
+    ...(a.draft ? { draft: leaf(true, code) } : {}),
+  });
+
+  /** An automation, by reference: `asDraft` where he has it open. Null when it is gone. */
+  const automation = (id: string, asDraft: boolean): Val | null => {
+    const a = seen(store, id, asDraft);
+    if (!a) return null;
+    const steps = stepsOf(a);
+    const cols = readable(new Set([...works(a.doc).values()].flatMap((keys) => [...keys])));
+    const triggers = steps.filter((x) => isTrigger(x.step));
+    const rest = steps.filter((x) => !isTrigger(x.step)).slice(0, MAX_STEPS);
+    return rec(
+      {
+        kind: leaf("automation", code),
+        ...named(a),
+        on: leaf(a.on, code),
+        ...stands(a),
+        by: leaf(a.by, code),
+        triggers: list(
+          triggers.slice(0, MAX_STEPS).map((x) => x.value),
+          code,
+        ),
+        ...(cols.length ? { collections: list(cols, code) } : {}),
+        steps: list(
+          rest.map((x) => x.value),
+          code,
+        ),
+      },
+      code,
+    );
+  };
+  /** A step pointed at on its canvas or lit there, its trigger as one more; null when it is gone. */
+  const step = (id: string, stepId: string, asDraft: boolean): Val | null => {
+    // On the canvas of a run or of a version of before, a step his draft may not have any more.
+    for (const from of asDraft ? [true, false] : [false]) {
+      const a = seen(store, id, from);
+      const found = a && stepsOf(a).find((x) => x.step.id === stepId);
+      if (a && found)
+        return rec(
+          {
+            kind: leaf(isTrigger(found.step) ? "trigger" : "step", code),
+            automation: rec({ ...named(a), ...stands(a) }, code),
+            step: found.value,
+          },
+          code,
+        );
+    }
+    return null;
+  };
+  /** `runReadClosed`; a run of a version this server cannot read counts as closed. */
+  const readClosed = (run: string): boolean => {
+    try {
+      return runReadClosed(store, run);
+    } catch {
+      return true;
+    }
+  };
+  /**
+   * The one whose run asks in a card of the Bandeja, by its id and name; null when the card is no automation's. `told`:
+   * whether what it asks may be said. It was made from what the run read, so it is kept when any of that is closed to
+   * the models: a collection it works with (closed, opaque, or one that may keep rows from them, `mayHide`), a record it
+   * read, or what another automation handed it, which its label says.
+   */
+  const asks = (
+    card: unknown,
+    mayHide: (type: string) => boolean,
+  ): { ref: Val | null; told: boolean } | null => {
+    const place = askPlace(card);
+    if (!place) return null;
+    const a = seen(store, place.automation, false);
+    if (!a) return { ref: null, told: false };
+    const wait = store.journal.automationWait(place.run);
+    const asked = wait && (JSON.parse(wait.execution) as Execution).steps[place.step]?.ask;
+    const q = asked ? asked.questions[place.i] : undefined;
+    const told =
+      !!q &&
+      !q.label.noModel &&
+      !(q.options ?? []).some((o) => o.label.noModel) &&
+      !readClosed(place.run) &&
+      [...reached(a.doc)].every((id) => !!open(id) && !mayHide(id));
+    return { ref: rec(named(a), code), told };
+  };
+  /** Whether a step's place on the screen may be said: its id is part of it, and a package's may be words. */
+  const placeable = (id: string, stepId: string): boolean =>
+    MADE.test(stepId) || wordsOfPackage(store.journal.automation(id)?.by ?? "") === null;
+  return { automation, step, asks, placeable };
+}

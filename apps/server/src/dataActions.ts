@@ -22,6 +22,7 @@ import {
   ROLES,
   type Role,
   type TypeDef,
+  theCalled,
 } from "@boni/entities";
 import { type OpMeta, StoreError, type UserStore } from "@boni/store";
 import { BY_ROLES, byRoles } from "./calendarStore.ts";
@@ -107,7 +108,7 @@ const optionsOf = (def: TypeDef, field: string, v: Val): { id?: string; name: st
   if (!names.length || names.length > 50) throw new ToolError("select-needs-options");
   return names.map((n) => {
     const name = low(deepLabel(v)) ? neutralize(n.trim()) : n.trim();
-    const old = was.find((o) => o.name.toLowerCase() === name.toLowerCase());
+    const old = theCalled(was, name, (o) => ({ name: o.name }));
     return old ? { id: old.id, name: old.name } : { name };
   });
 };
