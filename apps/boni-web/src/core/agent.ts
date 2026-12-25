@@ -1618,7 +1618,13 @@ export interface ModelSpendRow {
 }
 export interface ModelsView {
   roles: ModelRoleView[];
-  connections: { connection: ModelConnection; mine: boolean; server: boolean }[];
+  /** `refused`: the code its provider refused that key or its account with, in its last call. */
+  connections: {
+    connection: ModelConnection;
+    mine: boolean;
+    server: boolean;
+    refused?: string;
+  }[];
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -2546,7 +2552,17 @@ export function parseModels(b: unknown): ModelsView | null {
     roles,
     connections: (Array.isArray(b.connections) ? b.connections : []).filter(isObj).flatMap((c) => {
       const connection = oneOf(MODEL_CONNECTIONS, c.connection);
-      return connection ? [{ connection, mine: c.mine === true, server: c.server === true }] : [];
+      if (!connection) return [];
+      const refused =
+        typeof c.refused === "string" && /^[a-z0-9-]{1,30}$/.test(c.refused) ? c.refused : null;
+      return [
+        {
+          connection,
+          mine: c.mine === true,
+          server: c.server === true,
+          ...(refused ? { refused } : {}),
+        },
+      ];
     }),
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,

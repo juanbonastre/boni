@@ -44,7 +44,8 @@ export function stepDesc(t: T, s: Pick<RunStep, "op" | "what">): string | null {
 export function whyText(t: T, code: string): string {
   // Stopped by the owner, by shape: runs kept from before task 193 carry an older spelling of the same code.
   if (code.startsWith("stopped-by-")) return t("run.why.stopped-by-owner");
-  // The day's budget for models (P13) and a request's own limits (P12) are limits, not safety rules.
+  // The month's budget (Ajustes → Modelos), a day's own (P13) and a request's limits (P12) are limits, not safety rules.
+  if (code === "P13-month-budget") return t("run.why.monthBudget");
   if (/^P13(-|$)/.test(code)) return t("run.why.budget");
   if (/^P12(-|$)/.test(code)) return t("run.why.limit");
   // A reader whose answer the code refused twice, the second time with its input shortened (AU-59, task 124): which
@@ -55,6 +56,8 @@ export function whyText(t: T, code: string): string {
       reader: or(t, `flow.node.${reader[1]}`, reader[1] ?? ""),
       why: or(t, `run.why.reader.${reader[2]}`, t("run.why.reader.shape")),
     });
+  // A row «De la cuenta» left «Sin modelo»: no model was asked, so none failed to answer.
+  if (code === "model-none-left") return t("run.why.noneLeft");
   // A model call that failed or that the provider refused (task 124): the reason from the provider's closed list
   // (`refusedCode`), and anything else (`model-http-400-invalid-request`, `model-failed`) as «refused» with no words of
   // the provider's.

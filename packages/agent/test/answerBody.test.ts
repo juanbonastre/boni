@@ -62,10 +62,9 @@ describe("A-55 · a model's answer is read up to a size", () => {
   it("the decider gives up on one too", async () => {
     const { sent, f } = endless();
     const jev = new JevProvider({ apiKey: KEY, via: "typesafe", fetch: f });
-    const e = await jev
-      .complete({ ...req, input: { state: "hola", questions: {} } })
-      .catch((x: unknown) => x);
-    expect(isTooLong(e)).toBe(true);
+    await expect(
+      jev.complete({ ...req, input: { state: "hola", questions: {} } }),
+    ).rejects.toMatchObject({ code: "bad-body" });
     expect(sent.stopped).toBe(true);
   });
 

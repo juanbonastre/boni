@@ -3185,7 +3185,9 @@ export const showLog = () => {
 /** Whether a turn stopped because the model did not answer, so asking again may work (a key with no credit does not). */
 export const modelSilent = (code: string): boolean =>
   code.startsWith("model-") &&
-  !/^model-(?:no-credit|spend-limit|too-long|bad-option|no-model|bad-key|forbidden)$/.test(code);
+  !/^model-(?:no-credit|spend-limit|too-long|bad-option|no-model|none-left|bad-key|forbidden)$/.test(
+    code,
+  );
 
 /** Why a run stopped, in words: a fixed code from the server, never its data. */
 export function agentErrorText(t: T, code: string): string {

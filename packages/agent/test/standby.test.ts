@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ProviderError } from "../src/anthropic.ts";
 import { JevProvider } from "../src/decider.ts";
 import type { ModelProvider, ModelRequest } from "../src/providers.ts";
-import { stoodIn, withStandby } from "../src/standby.ts";
+import { countOf, stoodIn, withStandby } from "../src/standby.ts";
 import { traceOf } from "../src/trace.ts";
 import { type Env, makeEnv, PERSONAL } from "./fixture.ts";
 
@@ -102,6 +102,18 @@ describe("when a provider refuses the account, another admitted model answers (A
       expect(stoodIn(e)).toBeUndefined();
       expect([asked, down.calls()]).toEqual([1, 1]);
     }
+    // Too late, it fails as the first did too; the one that was asked and may charge it is still counted (D-109).
+    const slow = model("dos", { fail: () => new ProviderError("timeout") });
+    const lost = await withStandby(refused.p, "m-uno", () => ({ provider: slow.p, model: "m-dos" }))
+      .complete(req)
+      .catch((x: unknown) => x);
+    expect(lost).toMatchObject({ code: "no-credit" });
+    expect(stoodIn(lost)).toBeUndefined();
+    expect(countOf(lost, req, { provider: "uno", model: "m-uno" })).toMatchObject({
+      provider: "dos",
+      model: "m-dos",
+      charged: false,
+    });
     // Jev's own bad answer, or a body nobody can read: it did answer.
     for (const code of ["bad-answer", "bad-body"]) {
       const odd = model("dos", { fail: () => new ProviderError(code) });

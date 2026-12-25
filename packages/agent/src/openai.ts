@@ -199,21 +199,6 @@ export class OpenAIProvider implements ModelProvider {
       // The provider's body, not the model's answer (task 132): the evaluation says it under «Proveedor».
       throw new ProviderError("bad-body", text.slice(0, 500));
     }
-    // OpenRouter can answer 200 with an error from the provider it routed to.
-    if (data.error)
-      throw new ProviderError("failed", String(data.error.message ?? "").slice(0, 500));
-    const choice = data.choices?.[0];
-    if (choice?.finish_reason === "length") {
-      // How many tokens it wrote, and how many of them went to reasoning: numbers, never what it said.
-      const e = new ProviderError("max-tokens");
-      e.tokens = {
-        output: data.usage?.completion_tokens ?? 0,
-        reasoning: data.usage?.completion_tokens_details?.reasoning_tokens ?? 0,
-      };
-      throw e;
-    }
-    if (choice?.message?.refusal) throw new ProviderError("refusal");
-    const content = choice?.message?.content ?? "";
     const usage = {
       input: data.usage?.prompt_tokens ?? 0,
       output: data.usage?.completion_tokens ?? 0,
@@ -222,6 +207,23 @@ export class OpenAIProvider implements ModelProvider {
         ? { cost: data.usage.cost }
         : {}),
     };
+    // What came back is charged, whatever is wrong with it (D-109); without its count, nothing says it was.
+    const paid = (e: ProviderError) => (data.usage ? charged(e, usage) : e);
+    // OpenRouter can answer 200 with an error from the provider it routed to.
+    if (data.error)
+      throw paid(new ProviderError("failed", String(data.error.message ?? "").slice(0, 500)));
+    const choice = data.choices?.[0];
+    if (choice?.finish_reason === "length") {
+      // How many tokens it wrote, and how many of them went to reasoning: numbers, never what it said.
+      const e = new ProviderError("max-tokens");
+      e.tokens = {
+        output: data.usage?.completion_tokens ?? 0,
+        reasoning: data.usage?.completion_tokens_details?.reasoning_tokens ?? 0,
+      };
+      throw paid(e);
+    }
+    if (choice?.message?.refusal) throw paid(new ProviderError("refusal"));
+    const content = choice?.message?.content ?? "";
     let json: unknown;
     try {
       // A reader's as before; the planner's JSON object read whole first, like a reader's schema.
