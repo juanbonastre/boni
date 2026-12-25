@@ -996,6 +996,7 @@ export function makeApp(opts: ServerOptions): App {
           inboxContext((opts.agent as AgentHost).store(s.user.id), {
             external: (day) => opts.agent?.externalItems?.(s.user.id, [day]) ?? [],
             hasExternal: (id) => opts.agent?.hasExternal?.(s.user.id, id) ?? false,
+            known: () => (opts.agent as AgentHost).mailsKnown(s.user.id),
             now: (opts.now ?? Date.now)(),
             tz: (opts.agent as AgentHost).tz,
           }),

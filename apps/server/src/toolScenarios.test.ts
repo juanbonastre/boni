@@ -293,6 +293,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "DT-16 · D-88 · the same field: the person's stays in both orders, and the automation's waits in the Bandeja, once",
     },
   ],
+  "records.follow_invitation": [
+    {
+      file: "apps/server/src/mail.test.ts",
+      test: "D-101 · an event he accepted that its invitation moves waits as a change to it, and changes with his «Sí» alone",
+    },
+  ],
   "automations.accept_run": [
     {
       file: "apps/server/src/automations/proposal.test.ts",

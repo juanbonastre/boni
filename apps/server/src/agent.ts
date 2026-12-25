@@ -143,6 +143,12 @@ import {
   stateNow,
   timeOnAccept,
 } from "./inboxCard.ts";
+import {
+  FOLLOW,
+  type InvitationsService,
+  type MailsKnown,
+  stillThere,
+} from "./invitationEvents.ts";
 import { learningOn, setLearning } from "./learning.ts";
 import type { Mails } from "./mail.ts";
 import { mailOfRun } from "./mailReview.ts";
@@ -581,6 +587,7 @@ export class AgentHost {
         // To this account's devices only: the recipient is the code's (7.9).
         notify: (text, l) => this.notify(account, text, l.integrity),
         onRequest: () => this.emit(account, "requests", {}),
+        accepted: (p, run) => this.mails?.accepted(account, p, run),
         clashed: (id, clashes, meta) => offerClashes(this.store(account), id, clashes, meta),
         // The services an action's area needs (F10): the pages' and the data's writer, with the run it belongs to
         // (its Undo); the flows' and the Bandeja's code, as their routes run it.
@@ -704,6 +711,18 @@ export class AgentHost {
           ...(run.action !== undefined ? { action: run.action } : {}),
         },
       } satisfies ClashesService;
+    const known = name === "invitations" ? this.mails?.knownOf(account, store) : null;
+    if (known)
+      return {
+        store,
+        known,
+        meta: {
+          actor: "agent",
+          run: run.run,
+          ...(run.device ? { device: run.device } : {}),
+          ...(run.action !== undefined ? { action: run.action } : {}),
+        },
+      } satisfies InvitationsService;
     if (name === "turns") {
       // A turn of this run's own conversation only, in the owner's own turn (the policy asked him on a card, P21).
       const conversation = run.conversation;
@@ -991,9 +1010,14 @@ export class AgentHost {
     return inboxContext(this.store(account), {
       external: (day) => this.externalItems?.(account, [day]) ?? [],
       hasExternal: (id) => this.hasExternal?.(account, id) ?? false,
+      known: () => this.mailsKnown(account),
       now: this.now(),
       tz: this.tz,
     });
+  }
+  /** What the mail connector knows of the account's mails (invitationEvents.ts); null without one. */
+  mailsKnown(account: number): MailsKnown | null {
+    return this.mails?.knownOf(account, this.store(account)) ?? null;
   }
   /** The server's clock (epoch ms): tests set it. */
   now(): number {
@@ -1206,10 +1230,10 @@ const OFF_ROUTES = new Set([
 
 /**
  * Whether deciding a proposal needs none of Boni's models (`OFF_ROUTES`): code made it, of an automation's run or of a
- * clash (clashes.ts), or an assistant that is not Boni's did, through the MCP (`proposeFor`).
+ * clash (clashes.ts), of an invitation that changed (invitationEvents.ts), or an assistant that is not Boni's did, through the MCP (`proposeFor`).
  */
 const isRunProposal = (store: UserStore, p: { tool: string; run: string } | null): boolean =>
-  p?.tool === ACCEPT_RUN || p?.tool === TAKE_OTHER || fromAssistant(store, p);
+  p?.tool === ACCEPT_RUN || p?.tool === TAKE_OTHER || p?.tool === FOLLOW || fromAssistant(store, p);
 const fromAssistant = (store: UserStore, p: { run: string } | null): boolean =>
   !!p && store.journal.run(p.run)?.origin === ASSISTANT_RUN;
 
@@ -1862,7 +1886,7 @@ async function answerAgent(
       return send(res, 200, {
         proposals: store.journal
           .proposals("pending")
-          .filter((p) => !off || isRunProposal(store, p))
+          .filter((p) => (!off || isRunProposal(store, p)) && stillThere(store, p))
           .map((p) => {
             let card: InboxCard | null = null;
             try {
@@ -2081,7 +2105,7 @@ async function answerAgent(
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const store = host.store(who.account);
       const was = store.journal.proposal(params.id ?? "");
-      if (off && was?.tool !== TAKE_OTHER && !fromAssistant(store, was))
+      if (off && was?.tool !== TAKE_OTHER && was?.tool !== FOLLOW && !fromAssistant(store, was))
         return send(res, 503, { error: "agent-off" });
       const b = ((await bodyOf(req)) ?? {}) as { run?: unknown };
       const r = agent.restoreProposal(

@@ -626,6 +626,8 @@ export interface AgentOptions {
    * proposal goes on waiting. The server's: what a collection's fields mean together is not the core's (A-02).
    */
   acceptCheck?: (tool: string, args: Record<string, Json>, into: string | null) => string | null;
+  /** A proposal was accepted and `run` did what it said, whoever accepted it: before the answer is given. */
+  accepted?: (p: ProposalRow, run: string) => void;
   /**
    * What an action that declares a service gets (`ToolDef.service`; the server's pages, docs/sistema.md §4.1), made
    * for its run: what it writes carries the run, its audit action and the device, so Undo takes it back.
@@ -5878,6 +5880,7 @@ export class Agent {
       this.o.store.journal.reopenProposal(id);
       return r;
     }
+    if (r.status !== "stopped" && !r.pending) this.o.accepted?.(p, run);
     if (o.judge !== false) this.judge(p.run, changed);
     return r;
   }

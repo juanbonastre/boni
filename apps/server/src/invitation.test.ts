@@ -1,5 +1,13 @@
+import { formatRule, isoToDay } from "@boni/calendar";
 import { describe, expect, it } from "vitest";
-import { calledOffIn, feedHas, invitationLine, invitationOf } from "./invitation.ts";
+import {
+  calledOffIn,
+  feedHas,
+  invitationLine,
+  invitationOf,
+  ruleIn,
+  spansOf,
+} from "./invitation.ts";
 
 /** Invented invitations only, shaped like the ones calendars send. */
 const google = (o: { method?: string; start?: string; end?: string; uid?: string } = {}) =>
@@ -132,5 +140,72 @@ describe("a calendar invitation read by code (task 45)", () => {
     expect(feedHas(feed, "0123abcd")).toBe(false);
     expect(feedHas(feed, "")).toBe(false);
     expect(feedHas("", "0123abcd@example.com")).toBe(false);
+  });
+});
+
+describe("an invitation of more than one day (task 288, D-102)", () => {
+  const tz = "Europe/Madrid";
+  const repeating = (...lines: string[]) =>
+    google().replace("SEQUENCE:0", () => lines.join("\r\n"));
+  const days = (text: string, from: string, to: string, zone = tz) => {
+    const r = invitationOf(text, zone)?.repeats;
+    const day = (iso: string) => isoToDay(iso) as number;
+    return r ? spansOf(r, zone, day(from), day(to)).map((s) => `${s.day} ${s.start}`) : null;
+  };
+
+  it("says the day it ends when it is another, past midnight or of whole days", () => {
+    const night = invitationOf(google({ start: "20261113T220000", end: "20261114T013000" }), tz);
+    expect(night).toMatchObject({ day: "2026-11-13", start: "22:00", end: null });
+    expect(night?.until).toBe("2026-11-14 01:30");
+    expect(invitationLine(night as NonNullable<typeof night>)).toContain(
+      "2026-11-13 22:00 – 2026-11-14 01:30",
+    );
+    const whole = google()
+      .replace("DTSTART;TZID=Europe/Madrid:20261111T170000", "DTSTART;VALUE=DATE:20261111")
+      .replace("DTEND;TZID=Europe/Madrid:20261111T180000", "DTEND;VALUE=DATE:20261114");
+    expect(invitationOf(whole, tz)).toMatchObject({
+      day: "2026-11-11",
+      start: null,
+      until: "2026-11-13",
+    });
+    expect(invitationOf(google(), tz)).toMatchObject({ until: null, repeats: null });
+  });
+
+  it("says each day it repeats: the ones taken out, the ones given apart, and the clock changes with the user's", () => {
+    const out = repeating("RRULE:FREQ=WEEKLY;COUNT=4", "EXDATE;TZID=Europe/Madrid:20261118T170000");
+    expect(days(out, "2026-11-01", "2027-11-01")).toEqual([
+      "2026-11-11 17:00",
+      "2026-11-25 17:00",
+      "2026-12-02 17:00",
+    ]);
+    expect(invitationLine(invitationOf(out, tz) as never)).toContain("se repite");
+    const apart = repeating("RDATE;TZID=Europe/Madrid:20261113T170000,20261116T170000");
+    expect(days(apart, "2026-11-01", "2026-12-01")).toEqual([
+      "2026-11-11 17:00",
+      "2026-11-13 17:00",
+      "2026-11-16 17:00",
+    ]);
+    // Late on Wednesday in New York is Thursday here: the rule's day of the week too.
+    const far = repeating("RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=3").replaceAll(
+      "Europe/Madrid:20261111T1",
+      "America/New_York:20261111T2",
+    );
+    const r = invitationOf(far.replace("T270000", "T210000").replace("T280000", "T220000"), tz);
+    expect(r).toMatchObject({ day: "2026-11-12", start: "03:00" });
+    const rule = (x: ReturnType<typeof invitationOf>) =>
+      formatRule(ruleIn(x?.repeats as never, tz) as never);
+    expect(rule(r)).toMatch(/BYDAY=TH.*2026-11-26/);
+    // A number of times ends on its last one, also when the first day is not one of the rule's; one too far, never.
+    const times = (x: string) => rule(invitationOf(repeating(`RRULE:${x}`), tz));
+    expect(times("FREQ=WEEKLY;BYDAY=MO;COUNT=3")).toMatch(/UNTIL=2026-11-(23|30)/);
+    expect(times("FREQ=YEARLY;COUNT=90")).toBe("FREQ=YEARLY");
+  });
+
+  it("names the first day still to come when the mail came later, and says when it cannot follow the rule", () => {
+    const weekly = repeating("RRULE:FREQ=WEEKLY");
+    expect(invitationOf(weekly, tz, Date.UTC(2026, 10, 20, 9))?.day).toBe("2026-11-25");
+    const lost = invitationOf(repeating("RRULE:FREQ=HOURLY;INTERVAL=5"), tz);
+    expect(lost?.repeats).toMatchObject({ rule: null, lost: true });
+    expect(lost?.day).toBe("2026-11-11");
   });
 });

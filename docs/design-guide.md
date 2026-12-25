@@ -2284,6 +2284,15 @@ AU-222). Who answers it or puts it away is what the server
   tuyo» and «Lo suyo», a long text scrolling in its box and an empty one saying «Vacío» in `--muted`. «Poner lo suyo»
   (primary) writes it, «Dejar lo mío» takes the card away; both have «Deshacer» in their toast. Changed again since, the refusal
   under it says so and the card stays.
+- **An invitation that changed** (task 288, `FollowCard` in `InboxCards.tsx`; D-101). A later mail moves or calls off
+  an event he already has: «Invitación cambiada» or «Invitación cancelada» as its kind, the event's title (a link to
+  it), one sentence with the collection it is in, and the two boxes of «Two values at once»: «Como lo tienes» and «Como
+  quedaría» (only the first when it is called off; the old and the new title in them when it changes too). For a whole
+  series, a line with how many days move, are removed or added. Then the mail it comes from and the days around it.
+  «Cambiarlo» or «Quitarlo» (primary) does it and «Dejarlo como está» takes the card away; both have «Deshacer».
+- **An invitation of several days or that repeats** (task 288, D-102), on the card to create: its line goes on to the day
+  it ends («jue 12 nov, 22:00 – vie 13 nov, 01:30»), and under it, muted, how it repeats and what the collection does
+  not keep («Esta colección no guarda series: solo se guarda el primer día.»).
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a

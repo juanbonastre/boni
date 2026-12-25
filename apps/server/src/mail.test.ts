@@ -83,7 +83,8 @@ import { SHEET_READ_MAX } from "./fileReading.ts";
 import { flowMap } from "./flowMap.ts";
 import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW, revertFlow, saveUserFlow } from "./flows.ts";
 import { type App, makeApp, serve } from "./http.ts";
-import { inboxCard } from "./inboxCard.ts";
+import { type InboxCard, inboxCard, inboxContext, proposalNamed } from "./inboxCard.ts";
+import { stillThere } from "./invitationEvents.ts";
 import { DAY, setLearning } from "./learning.ts";
 import { LoginGuard } from "./limits.ts";
 import {
@@ -101,6 +102,7 @@ import { xlsx } from "./money/xlsx.test-util.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 import { flate, pdf } from "./pdf.test-util.ts";
 import { acceptEdits } from "./proposalEdits.ts";
+import { calendarDef, seed } from "./seed.test-util.ts";
 
 /** The mail a reading's run read (the run's input, bound to the flow as `$mail`), as mail.ts tells a mail's proposals apart. */
 const mailOfRun = (
@@ -1798,6 +1800,731 @@ describe("an invitation sent again or called off (task 278, D-98)", () => {
       expect(await m.proposeFor(1, second?.entity.id ?? "")).toMatchObject({ already: 0 });
       expect(waiting()).toEqual(now);
     }));
+});
+
+describe("an invitation he accepted (task 288, D-101, D-102)", () => {
+  interface Agenda {
+    m: Mails;
+    h: AgentHost;
+    store: UserStore;
+    /** What waits in the Bandeja: what it does, its title and when it is. */
+    waiting: () => string[];
+    /** What his calendar has, by day. */
+    has: () => string[];
+    put: (uid: number, mail: string) => Promise<string[]>;
+    /** His «Sí» on the only card that waits; the run that applied it. */
+    yes: (edits?: object) => Promise<string>;
+    cards: () => InboxCard[];
+  }
+  /** An account whose agenda is a calendar of Boni Calendar's (hours, a day it ends, a series) or, `plain`, one day. */
+  async function agenda(
+    run: (a: Agenda) => Promise<void>,
+    o: { plain?: boolean; items?: object[]; clock?: () => number } = {},
+  ) {
+    const now = o.clock ?? (() => NOW);
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-his-"));
+    const sdb = openDb(join(d, "system.db"));
+    addUser(sdb, "elena", PASSWORD);
+    const reader = new ScriptedProvider("fake", (req) =>
+      /find what it asks of the user/.test(req.system)
+        ? { items: JSON.stringify(req.input).includes("Hay que preparar") ? (o.items ?? []) : [] }
+        : { values: { f0: null, f1: null }, note: null },
+    );
+    const h = new AgentHost({ dataDir: d, now, providers: { planner: reader, reader } });
+    const store = h.store(1);
+    const def = calendarDef("agenda", "Agenda", "agenda");
+    const { series: _s, ...mapping } = def.mapping;
+    const calendar = o.plain ? { ...def, mapping } : def;
+    seed(store, [{ key: "agenda", name: "Agenda", folder: "", calendar }], {});
+    const f = (name: string) =>
+      store.schema().types.t_agenda?.fields.find((x) => x.name === name)?.id as string;
+    const roles = { date: f("Fecha"), time: f("Inicio"), endTime: f("Fin") };
+    store.applySchema(
+      {
+        op: "set_roles",
+        type: "t_agenda",
+        roles: o.plain ? roles : { ...roles, endDate: f("Fecha de fin") },
+      },
+      { actor: "user" },
+    );
+    const quiet = (["log", "warn"] as const).map((k) =>
+      vi.spyOn(console, k).mockImplementation(() => {}),
+    );
+    const failed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const m = new Mails({
+      db: sdb,
+      key,
+      host: h,
+      now,
+      tz: "Europe/Madrid",
+      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+    });
+    h.mails = m;
+    const cards = () =>
+      store.journal.proposals("pending").map((p) =>
+        inboxCard(
+          store,
+          p,
+          {},
+          inboxContext(store, {
+            now: now(),
+            tz: "Europe/Madrid",
+            known: () => m.knownOf(1, store),
+          }),
+        ),
+      );
+    const waiting = () =>
+      cards()
+        .map((c) => `${c.action} ${c.title} ${c.day} ${c.start}`)
+        .sort();
+    const has = () =>
+      store
+        .list("t_agenda")
+        .map((e) => e.entity.values)
+        .map((v) =>
+          ["Título", "Fecha", "Inicio", "Fecha de fin", "Fin"]
+            .map((n) => v[f(n)])
+            .filter(Boolean)
+            .join(" "),
+        )
+        .sort((a, b) =>
+          (/\d{4}-.*/.exec(a)?.[0] ?? "") < (/\d{4}-.*/.exec(b)?.[0] ?? "") ? -1 : 1,
+        );
+    box.mails = new Map();
+    box.uidValidity = 28800 + accounts++;
+    await m.save(1, {
+      host: "imap.example.com",
+      user: "elena@example.com",
+      password: APP_PASSWORD,
+      collections: ["t_agenda"],
+    });
+    try {
+      await run({
+        m,
+        h,
+        store,
+        waiting,
+        has,
+        cards,
+        put: async (uid, mail) => {
+          box.mails.set(uid, mail);
+          expect((await m.check(1)).lastError).toBeNull();
+          return waiting();
+        },
+        yes: async (edits) => {
+          const [p, ...more] = store.journal.proposals("pending");
+          expect(more).toEqual([]);
+          const r = await h.agent(1).acceptProposal(p?.id as string, "personal", edits as never);
+          expect(r.error).toBeNull();
+          return r.run;
+        },
+      });
+      expect(failed.mock.calls).toEqual([]);
+    } finally {
+      for (const x of [...quiet, failed]) x.mockRestore();
+      h.close();
+      sdb.close();
+      rmSync(d, { recursive: true, force: true });
+    }
+  }
+  let accounts = 0;
+  /** The mail `n` of the invitation `uid`, sent `n` minutes after the first. */
+  const sent = (n: number, uid: string, o: Parameters<typeof invitationMail>[2] = {}) =>
+    invitationMail(n, `${uid}@example.com`, { title: "Visita", ...o }).replace(
+      "10:00:00 +0100",
+      () => `10:${String(n).padStart(2, "0")}:00 +0100`,
+    );
+  const later = {
+    start: "20261112T100000",
+    end: "20261112T113000",
+    lines: ["SEQUENCE:1"],
+  };
+  const off = { method: "CANCEL", lines: ["SEQUENCE:5", "STATUS:CANCELLED"] };
+  const FIRST = "Visita 2026-11-11 17:00 18:00";
+  const MOVED = "Visita 2026-11-12 10:00 11:30";
+
+  it("D-101 · an event he accepted that its invitation moves waits as a change to it, and changes with his «Sí» alone", () =>
+    agenda(async ({ h, m, put, store, waiting, has, yes, cards }) => {
+      expect(await put(1, sent(1, "a"))).toEqual(["create Visita 2026-11-11 17:00"]);
+      await yes();
+      expect(has()).toEqual([FIRST]);
+      const id = store.list("t_agenda")[0]?.entity.id;
+      // Sent again the same: nothing to say.
+      expect(await put(2, sent(2, "a"))).toEqual([]);
+      expect(await put(3, sent(3, "a", later))).toEqual(["update Visita 2026-11-12 10:00"]);
+      expect(cards()[0]?.follow).toEqual({
+        renamed: null,
+        open: { type: "t_agenda", id },
+        off: false,
+        all: null,
+        was: { day: "2026-11-11", start: "17:00", end: "18:00", endDay: null },
+        now: { day: "2026-11-12", start: "10:00", end: "11:30", endDay: null },
+      });
+      expect(cards()[0]?.source?.from).toBe("Secretaría Ejemplo");
+      expect(has()).toEqual([FIRST]);
+      // Boni's «Solo» does not take it either: it is no proposal to create.
+      setAutoState(store, AUTO_AREA, true, "owner", NOW);
+      // «Volver a leer» makes the same one again.
+      expect(await m.reread(1, 30)).toMatchObject({ withdrawn: 1 });
+      await m.check(1);
+      expect(waiting()).toEqual(["update Visita 2026-11-12 10:00"]);
+      const run = await yes();
+      expect(has()).toEqual([MOVED]);
+      expect(store.list("t_agenda")[0]?.entity.id).toBe(id);
+      // «Deshacer» brings the event back, and its card.
+      const p = store.journal.proposals("accepted").find((x) => x.tool.endsWith("invitation"));
+      expect(h.agent(1).restoreProposal(p?.id as string, run)).toBe("ok");
+      expect(has()).toEqual([FIRST]);
+      expect(waiting()).toEqual(["update Visita 2026-11-12 10:00"]);
+    }));
+
+  it("D-101 · called off, it asks to take his event away; his «No» leaves it and is not asked again", () =>
+    agenda(async ({ h, put, store, waiting, has, yes }) => {
+      await put(1, sent(1, "b"));
+      await yes();
+      expect(await put(2, sent(2, "b", off))).toEqual(["delete Visita 2026-11-11 17:00"]);
+      expect(has()).toEqual([FIRST]);
+      h.agent(1).rejectProposal(store.journal.proposals("pending")[0]?.id as string);
+      expect(await put(3, sent(3, "b", off))).toEqual([]);
+      expect(has()).toEqual([FIRST]);
+      await put(4, sent(4, "c", { title: "Claustro" }));
+      await yes();
+      await put(5, sent(5, "c", { title: "Claustro", ...off }));
+      await yes();
+      expect(has()).toEqual([FIRST]);
+      expect(waiting()).toEqual([]);
+    }));
+
+  it("D-101 · what a mail in between said gives way: back at his hour, nothing waits; moved twice, one card", () =>
+    agenda(async ({ put, has, yes }) => {
+      await put(1, sent(1, "d"));
+      await yes();
+      await put(2, sent(2, "d", later));
+      const other = { start: "20261113T090000", end: "20261113T100000", lines: ["SEQUENCE:2"] };
+      expect(await put(3, sent(3, "d", other))).toEqual(["update Visita 2026-11-13 09:00"]);
+      expect(await put(4, sent(4, "d", { lines: ["SEQUENCE:3"] }))).toEqual([]);
+      expect(await put(5, sent(5, "d", { ...later, title: "Visita guiada" }))).toEqual([
+        "update Visita guiada 2026-11-12 10:00",
+      ]);
+      await yes();
+      expect(has()).toEqual(["Visita guiada 2026-11-12 10:00 11:30"]);
+      // Moved, accepted, and moved again.
+      expect(await put(6, sent(6, "d", { ...other, title: "Visita guiada" }))).toEqual([
+        "update Visita guiada 2026-11-13 09:00",
+      ]);
+    }));
+
+  it("D-101 · nobody but who sent it moves or takes away his event, and one he deleted comes back as a new one", () =>
+    agenda(async ({ put, store, has, yes }) => {
+      await put(1, sent(1, "e"));
+      await yes();
+      const stranger = (x: string) => x.replace("secretaria.ejemplo@", "otra.persona@");
+      expect(await put(2, stranger(sent(2, "e", off)))).toEqual([]);
+      expect(await put(3, stranger(sent(3, "e", later)))).toEqual([
+        "create Visita 2026-11-12 10:00",
+      ]);
+      store.journal.setProposal(store.journal.proposals("pending")[0]?.id ?? "", "rejected", NOW);
+      store.remove(store.list("t_agenda")[0]?.entity.id as string, { actor: "user" });
+      expect(await put(4, sent(4, "e", { ...later, lines: ["SEQUENCE:2"] }))).toEqual([
+        "create Visita 2026-11-12 10:00",
+      ]);
+      await put(5, sent(5, "e", off));
+      expect(has()).toEqual([]);
+    }));
+
+  it("D-102 · one that ends another day is saved with that day, and its card says so before", () =>
+    agenda(async ({ put, store, has, yes, cards }) => {
+      await put(1, sent(1, "f", { start: "20261111T220000", end: "20261112T013000" }));
+      expect(cards()[0]).toMatchObject({
+        end: null,
+        invitation: { until: "2026-11-12 01:30", endKept: true, repeats: null },
+      });
+      const run = await yes();
+      expect(has()).toEqual(["Visita 2026-11-11 22:00 2026-11-12 01:30"]);
+      // Only its end moves: that is a change too.
+      await put(
+        2,
+        sent(2, "f", { start: "20261111T220000", end: "20261113T013000", lines: ["SEQUENCE:1"] }),
+      );
+      expect(cards()[0]?.follow?.now).toMatchObject({ endDay: "2026-11-13", end: "01:30" });
+      await yes();
+      expect(has()).toEqual(["Visita 2026-11-11 22:00 2026-11-13 01:30"]);
+      expect(run).toBeTruthy();
+      expect(store.list("t_agenda")).toHaveLength(1);
+    }));
+
+  it("D-102 · one that repeats is saved as its series, all of one «Deshacer»; what he corrected goes for every day", () =>
+    agenda(async ({ h, put, store, has, yes, cards, waiting }) => {
+      const rule = "RRULE:FREQ=WEEKLY;COUNT=4";
+      const out = "EXDATE;TZID=Europe/Madrid:20261118T170000";
+      await put(1, sent(1, "g", { lines: [rule, out] }));
+      expect(cards()[0]?.invitation).toEqual({
+        until: null,
+        endKept: true,
+        repeats: {
+          rule: { freq: "weekly", interval: 1, byWeekday: [], until: "2026-12-02" },
+          lost: false,
+          kept: true,
+        },
+      });
+      const run = await yes();
+      const days = ["2026-11-11", "2026-11-25", "2026-12-02"];
+      expect(has()).toEqual(days.map((x) => `Visita ${x} 17:00 18:00`));
+      const f = store.schema().types.t_agenda?.fields.filter((x) => /Serie|Regla/.test(x.name));
+      const kept = store.list("t_agenda").map((e) => f?.map((x) => e.entity.values[x.id]));
+      expect(new Set(kept.map((x) => JSON.stringify(x))).size).toBe(1);
+      expect(kept[0]?.[1]).toContain("FREQ=WEEKLY");
+      h.agent(1).undoRun(run);
+      expect(has()).toEqual([]);
+      expect(waiting()).toHaveLength(1);
+      await yes({ values: { starttime: "16:00" } });
+      expect(has()).toEqual(days.map((x) => `Visita ${x} 16:00 18:00`));
+    }));
+
+  it("D-101 · a series that moves, loses a day or is called off changes his from today on, with one «Sí»", () =>
+    agenda(async ({ put, store, has, yes, cards }) => {
+      const weekly = (n: number, o: object = {}) =>
+        sent(n, "h", { lines: ["RRULE:FREQ=WEEKLY;UNTIL=20261202T160000Z"], ...o });
+      await put(1, weekly(1));
+      await yes();
+      const at = (hours: string, ...days: string[]) => days.map((x) => `Visita ${x} ${hours}`);
+      const all = ["2026-11-11", "2026-11-18", "2026-11-25", "2026-12-02"];
+      expect(has()).toEqual(at("17:00 18:00", ...all));
+      // One day of it moved, another called off.
+      const day = (iso: string) => `RECURRENCE-ID;TZID=Europe/Madrid:${iso}T170000`;
+      await put(
+        2,
+        sent(2, "h", {
+          start: "20261119T170000",
+          end: "20261119T180000",
+          lines: [day("20261118"), "SEQUENCE:1"],
+        }),
+      );
+      expect(cards()[0]?.follow).toMatchObject({ all: null, was: { day: "2026-11-18" } });
+      await yes();
+      expect(
+        await put(3, sent(3, "h", { ...off, lines: [day("20261125"), "STATUS:CANCELLED"] })),
+      ).toEqual(["delete Visita 2026-11-25 17:00"]);
+      await yes();
+      expect(has()).toEqual(at("17:00 18:00", "2026-11-11", "2026-11-19", "2026-12-02"));
+      // All of it an hour later: the day that mail moved is again one of the series, and the one called off does not
+      // come back.
+      await put(
+        4,
+        weekly(4, {
+          start: "20261111T180000",
+          end: "20261111T190000",
+          lines: ["RRULE:FREQ=WEEKLY;UNTIL=20261202T170000Z", "SEQUENCE:2"],
+        }),
+      );
+      expect(cards()[0]?.follow).toMatchObject({ off: false, all: { move: 3, take: 0, add: 0 } });
+      await yes();
+      expect(has()).toEqual([
+        "Visita 2026-11-11 18:00 19:00",
+        "Visita 2026-11-18 18:00 19:00",
+        "Visita 2026-12-02 18:00 19:00",
+      ]);
+      await put(5, weekly(5, { ...off }));
+      expect(cards()[0]?.follow).toMatchObject({ off: true, all: { take: 3 } });
+      await yes();
+      expect(store.list("t_agenda")).toEqual([]);
+    }));
+
+  const RULE = "RRULE:FREQ=WEEKLY;UNTIL=20261202T160000Z";
+  const weekly = (n: number, uid: string, o: Parameters<typeof invitationMail>[2] = {}) =>
+    sent(n, uid, { lines: [RULE], ...o });
+  const DAYS = ["2026-11-11", "2026-11-18", "2026-11-25", "2026-12-02"];
+  const at = (hours: string, ...days: string[]) => days.map((x) => `Visita ${x} ${hours}`);
+  const day = (iso: string) => `RECURRENCE-ID;TZID=Europe/Madrid:${iso}T170000`;
+  const hours = { start: "20261111T180000", end: "20261111T190000" };
+  const hourLater = { ...hours, lines: ["RRULE:FREQ=WEEKLY;UNTIL=20261202T170000Z", "SEQUENCE:2"] };
+  const field = (store: UserStore, name: string) =>
+    store.schema().types.t_agenda?.fields.find((x) => x.name === name)?.id as string;
+  const on = (store: UserStore, iso: string) =>
+    store.list("t_agenda").find((e) => e.entity.values[field(store, "Fecha")] === iso)?.entity
+      .id as string;
+  /** He changes an event of his by hand. */
+  const hand = (store: UserStore, id: string, values: Record<string, string | null>) =>
+    store.update(
+      id,
+      Object.fromEntries(
+        Object.entries(values).map(([k, value]) => [
+          field(store, k),
+          { value, label: label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]) },
+        ]),
+      ),
+      { actor: "user" },
+    );
+
+  it("D-101 · a day of the series he took out stays out: a mail about it touches no other day", () =>
+    agenda(async ({ put, store, has, yes }) => {
+      await put(1, weekly(1, "j"));
+      await yes();
+      store.remove(on(store, "2026-11-18"), { actor: "user" });
+      const left = at("17:00 18:00", "2026-11-11", "2026-11-25", "2026-12-02");
+      const o = { ...off, lines: [day("20261118"), "STATUS:CANCELLED"] };
+      expect(await put(2, sent(2, "j", o))).toEqual([]);
+      // Nor does the whole of it moved bring it back.
+      await put(3, weekly(3, "j", hourLater));
+      await yes();
+      expect(has()).toEqual(left.map((x) => x.replace("17:00 18:00", () => "18:00 19:00")));
+    }));
+
+  it("D-101 · a day he put elsewhere himself is found by its history when a mail calls it off", () =>
+    agenda(async ({ put, store, has, yes }) => {
+      await put(1, weekly(1, "k"));
+      await yes();
+      hand(store, on(store, "2026-11-18"), { Fecha: "2026-11-20" });
+      const o = { ...off, lines: [day("20261118"), "STATUS:CANCELLED"] };
+      expect(await put(2, sent(2, "k", o))).toEqual(["delete Visita 2026-11-20 17:00"]);
+      await yes();
+      expect(has()).toEqual(at("17:00 18:00", "2026-11-11", "2026-11-25", "2026-12-02"));
+    }));
+
+  it("D-102 · a series whose first day was called off while it waited is saved without that day", () =>
+    agenda(async ({ h, put, has, yes }) => {
+      await put(1, weekly(1, "l"));
+      const o = { ...off, lines: [day("20261111"), "STATUS:CANCELLED"] };
+      expect(await put(2, sent(2, "l", o))).toEqual(["create Visita 2026-11-11 17:00"]);
+      const run = await yes();
+      expect(has()).toEqual(at("17:00 18:00", ...DAYS.slice(1)));
+      h.agent(1).undoRun(run);
+      expect(has()).toEqual([]);
+    }));
+
+  it("D-101 · one day's change and all the series' wait apart, and all of it called off leaves one card", () =>
+    agenda(async ({ put, yes }) => {
+      await put(1, weekly(1, "m"));
+      await yes();
+      const one = { start: "20261119T170000", end: "20261119T180000" };
+      await put(2, sent(2, "m", { ...one, lines: [day("20261118"), "SEQUENCE:1"] }));
+      expect(await put(3, weekly(3, "m", hourLater))).toEqual([
+        "update Visita 2026-11-11 18:00",
+        "update Visita 2026-11-19 17:00",
+      ]);
+      expect(await put(4, weekly(4, "m", off))).toEqual(["delete Visita 2026-11-11 17:00"]);
+    }));
+
+  it("D-101 · a day moved inside its series is his same event moved, and one moved already is not made twice", () =>
+    agenda(async ({ h, put, store, has, yes, cards }) => {
+      await put(1, weekly(1, "n"));
+      await yes();
+      const id = on(store, "2026-11-18");
+      const swap = (out: string, into: string) => [
+        `EXDATE;TZID=Europe/Madrid:${out}T170000`,
+        `RDATE;TZID=Europe/Madrid:${into}T170000`,
+      ];
+      const lines = [RULE, ...swap("20261118", "20261119"), "SEQUENCE:1"];
+      await put(2, weekly(2, "n", { lines }));
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 1, take: 0, add: 0 } });
+      const run = await yes();
+      const now = at("17:00 18:00", "2026-11-11", "2026-11-19", "2026-11-25", "2026-12-02");
+      expect(has()).toEqual(now);
+      expect(on(store, "2026-11-19")).toBe(id);
+      h.agent(1).undoRun(run);
+      expect(has()).toEqual(at("17:00 18:00", ...DAYS));
+      hand(store, id, { Fecha: "2026-11-19" });
+      expect(await put(3, weekly(3, "n", { lines: [...lines, "SEQUENCE:2"] }))).toEqual([]);
+      expect(has()).toEqual(now);
+    }));
+
+  it("D-101 · what he changed in his event stays: only what the invitation changed does", () =>
+    agenda(async ({ put, store, has, yes }) => {
+      await put(1, sent(1, "o"));
+      // He corrects its name and its hour on the card itself.
+      await yes({ values: { title: "Cita", starttime: "16:00" } });
+      expect(has()).toEqual(["Cita 2026-11-11 16:00 18:00"]);
+      expect(await put(2, sent(2, "o", { title: "Visita guiada", lines: ["SEQUENCE:1"] }))).toEqual(
+        [],
+      );
+      const next = { start: "20261112T170000", end: "20261112T180000", lines: ["SEQUENCE:2"] };
+      expect(await put(3, sent(3, "o", next))).toEqual(["update Cita 2026-11-12 16:00"]);
+      await yes();
+      expect(has()).toEqual(["Cita 2026-11-12 16:00 18:00"]);
+      hand(store, on(store, "2026-11-12"), { Fin: "20:00" });
+      await put(4, sent(4, "o", { ...next, start: "20261112T190000", end: "20261112T200000" }));
+      await yes();
+      expect(has()).toEqual(["Cita 2026-11-12 19:00 20:00"]);
+    }));
+
+  it("D-101 · in a series too: the end he lengthened stays, and a series he ended is not made longer", () =>
+    agenda(async ({ put, store, has, yes, cards }) => {
+      await put(1, weekly(1, "p"));
+      await yes({ values: { endtime: "18:30" } });
+      expect(has()).toEqual(at("17:00 18:30", ...DAYS));
+      hand(store, on(store, "2026-11-11"), { Fin: "20:00" });
+      store.remove(on(store, "2026-12-02"), { actor: "user" });
+      for (const e of store.list("t_agenda"))
+        hand(store, e.entity.id, { Regla: "FREQ=WEEKLY;UNTIL=20261125" });
+      const lines = ["RRULE:FREQ=WEEKLY;UNTIL=20261216T163000Z", "SEQUENCE:1"];
+      await put(2, weekly(2, "p", { start: "20261111T173000", end: "20261111T180000", lines }));
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 3, take: 0, add: 0 } });
+      await yes();
+      expect(has()).toEqual([
+        "Visita 2026-11-11 17:30 20:00",
+        ...at("17:30 18:30", "2026-11-18", "2026-11-25"),
+      ]);
+      const rules = store.list("t_agenda").map((e) => e.entity.values[field(store, "Regla")]);
+      expect(new Set(rules)).toEqual(new Set(["FREQ=WEEKLY;UNTIL=2026-11-25"]));
+    }));
+
+  it("D-101 · a «No» is to that change: other news of the event is asked, and so is the same after a «Sí»", () =>
+    agenda(async ({ h, put, store, yes }) => {
+      const no = () =>
+        h.agent(1).rejectProposal(store.journal.proposals("pending")[0]?.id as string);
+      await put(1, sent(1, "q"));
+      await yes();
+      await put(2, sent(2, "q", later));
+      no();
+      expect(await put(3, sent(3, "q", { ...later, lines: ["SEQUENCE:2"] }))).toEqual([]);
+      const other = { start: "20261113T090000", end: "20261113T100000", lines: ["SEQUENCE:3"] };
+      expect(await put(4, sent(4, "q", other))).toEqual(["update Visita 2026-11-13 09:00"]);
+      await yes();
+      expect(await put(5, sent(5, "q", { ...later, lines: ["SEQUENCE:4"] }))).toEqual([
+        "update Visita 2026-11-12 10:00",
+      ]);
+    }));
+
+  it("D-101 · a move read after the cancellation does not take the place of its card", () =>
+    agenda(async ({ put, yes }) => {
+      await put(1, sent(1, "r"));
+      await yes();
+      const gone = ["delete Visita 2026-11-11 17:00"];
+      expect(await put(2, sent(9, "r", off))).toEqual(gone);
+      expect(await put(3, sent(5, "r", later))).toEqual(gone);
+    }));
+
+  it("D-101 · one accepted once that repeats now grows into its series on the event he has, with his «Sí»", () =>
+    agenda(async ({ h, put, store, has, yes, cards }) => {
+      await put(1, sent(1, "s"));
+      await yes();
+      const id = on(store, "2026-11-11");
+      expect(await put(2, weekly(2, "s"))).toEqual(["update Visita 2026-11-11 17:00"]);
+      expect(cards()[0]?.follow).toMatchObject({ off: false, all: { move: 0, take: 0, add: 3 } });
+      const run = await yes();
+      expect(has()).toEqual(at("17:00 18:00", ...DAYS));
+      expect(on(store, "2026-11-11")).toBe(id);
+      // And from then on it is a series like any other.
+      await put(3, weekly(3, "s", hourLater));
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 4, take: 0, add: 0 } });
+      const moved = await yes();
+      h.agent(1).undoRun(moved);
+      h.agent(1).undoRun(run);
+      expect(has()).toEqual([FIRST]);
+    }));
+
+  it("D-101 · his «Sí» undone takes the later change with it, which waits again once he accepts it again", () =>
+    agenda(async ({ h, put, store, has, yes, waiting }) => {
+      await put(1, sent(1, "t"));
+      const run = await yes();
+      const [p] = store.journal.proposals("accepted");
+      await put(2, sent(2, "t", later));
+      expect(h.agent(1).restoreProposal(p?.id as string, run)).toBe("ok");
+      expect(has()).toEqual([]);
+      const shown = store.journal.proposals("pending").filter((x) => stillThere(store, x));
+      expect(shown.map((x) => x.id)).toEqual([p?.id]);
+      const r = await h.agent(1).acceptProposal(p?.id as string, "personal");
+      expect(r.error).toBeNull();
+      expect(waiting()).toEqual(["update Visita 2026-11-12 10:00"]);
+    }));
+
+  it("D-101 · a series he put on another day of the week follows its invitation there, and no second one is offered", () =>
+    agenda(async ({ put, has, yes, cards }) => {
+      await put(1, weekly(1, "u"));
+      await yes({ values: { date: "2026-11-12" } });
+      const mine = ["2026-11-12", "2026-11-19", "2026-11-26", "2026-12-03"];
+      expect(has()).toEqual(at("17:00 18:00", ...mine));
+      expect(await put(2, weekly(2, "u", hourLater))).toEqual(["update Visita 2026-11-12 18:00"]);
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 4, take: 0, add: 0 } });
+      await yes();
+      expect(has()).toEqual(at("18:00 19:00", ...mine));
+      // One of its days called off is his of that week.
+      const o = { ...off, lines: ["RECURRENCE-ID;TZID=Europe/Madrid:20261118T180000"] };
+      expect(await put(3, sent(3, "u", o))).toEqual(["delete Visita 2026-11-19 18:00"]);
+      await yes();
+      expect(await put(4, weekly(4, "u", off))).toEqual(["delete Visita 2026-11-12 18:00"]);
+      await yes();
+      expect(has()).toEqual([]);
+    }));
+
+  it("D-101 · a series he took apart, day by day, is held: no second one is offered", () =>
+    agenda(async ({ put, store, yes }) => {
+      await put(1, weekly(1, "v"));
+      await yes();
+      const far = ["2027-01-04", "2027-01-15", "2027-02-02", "2027-02-20"];
+      for (const [i, x] of DAYS.entries()) hand(store, on(store, x), { Fecha: far[i] as string });
+      expect(await put(2, weekly(2, "v", hourLater))).toEqual([]);
+      expect(store.list("t_agenda")).toHaveLength(4);
+    }));
+
+  it("D-101 · in a series, an hour he had corrected gives way when the invitation changes that hour", () =>
+    agenda(async ({ put, has, yes }) => {
+      await put(1, weekly(1, "w"));
+      await yes({ values: { starttime: "16:00", endtime: "17:00" } });
+      expect(has()).toEqual(at("16:00 17:00", ...DAYS));
+      expect(await put(2, weekly(2, "w", hourLater))).toEqual(["update Visita 2026-11-11 18:00"]);
+      await yes();
+      expect(has()).toEqual(at("18:00 19:00", ...DAYS));
+    }));
+
+  it("D-101 · a day a mail of its own moved is compared with what that mail said", () =>
+    agenda(async ({ put, store, has, yes, cards }) => {
+      await put(1, weekly(1, "x"));
+      await yes();
+      const id = on(store, "2026-11-18");
+      const one = { start: "20261119T170000", end: "20261119T180000" };
+      await put(2, sent(2, "x", { ...one, lines: [day("20261118"), "SEQUENCE:1"] }));
+      await yes();
+      const now = ["2026-11-11", "2026-11-19", "2026-11-25", "2026-12-02"];
+      expect(has()).toEqual(at("17:00 18:00", ...now));
+      // The whole of it with another name, that day as it was: it stays where that mail put it.
+      await put(3, weekly(3, "x", { title: "Visita guiada", lines: [RULE, "SEQUENCE:2"] }));
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 0, take: 0, add: 0 } });
+      await yes();
+      const named = at("17:00 18:00", ...now).map((s) =>
+        s.replace("Visita", () => "Visita guiada"),
+      );
+      expect(has()).toEqual(named);
+      // Told with the whole series, on another day still: the same event, and only once.
+      const lines = [
+        RULE,
+        "EXDATE;TZID=Europe/Madrid:20261118T170000",
+        "RDATE;TZID=Europe/Madrid:20261120T170000",
+        "SEQUENCE:3",
+      ];
+      await put(4, weekly(4, "x", { title: "Visita guiada", lines }));
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 1, take: 0, add: 0 } });
+      await yes();
+      expect(has()).toEqual(named.map((s) => s.replace("2026-11-19", () => "2026-11-20")));
+      expect(on(store, "2026-11-20")).toBe(id);
+    }));
+
+  it("D-101 · D-102 · two of a series on one day are both saved, and both follow it", () =>
+    agenda(async ({ put, has, yes, cards }) => {
+      const twice = (hour: string, extra: string) => [
+        `RRULE:FREQ=WEEKLY;UNTIL=20261202T${hour}0000Z`,
+        `RDATE;TZID=Europe/Madrid:20261125T${extra}0000`,
+      ];
+      await put(1, weekly(1, "y", { lines: twice("16", "20") }));
+      await yes();
+      const both = [...at("17:00 18:00", ...DAYS), "Visita 2026-11-25 20:00 21:00"].sort();
+      expect(has().sort()).toEqual(both);
+      await put(2, weekly(2, "y", { ...hours, lines: [...twice("17", "21"), "SEQUENCE:1"] }));
+      expect(cards()[0]?.follow).toMatchObject({ all: { move: 5, take: 0, add: 0 } });
+      await yes();
+      expect(has().sort()).toEqual(
+        [...at("18:00 19:00", ...DAYS), "Visita 2026-11-25 21:00 22:00"].sort(),
+      );
+    }));
+
+  it("D-101 · called off, taken away and sent again the same, it is a new event; one he already has is not", () =>
+    agenda(async ({ put, store, has, yes }) => {
+      await put(1, sent(1, "z"));
+      await yes();
+      await put(2, sent(2, "z", off));
+      await yes();
+      expect(has()).toEqual([]);
+      const again = ["create Visita 2026-11-11 17:00"];
+      expect(await put(3, sent(3, "z", { lines: ["SEQUENCE:6"] }))).toEqual(again);
+      await yes();
+      expect(await put(4, sent(4, "z", { lines: ["SEQUENCE:7"] }))).toEqual([]);
+      store.remove(on(store, "2026-11-11"), { actor: "user" });
+      expect(await put(5, sent(5, "z", { lines: ["SEQUENCE:8"] }))).toEqual(again);
+    }));
+
+  it("D-101 · the card of a series says what its «Sí» will do, also when he changed it while it waited", () =>
+    agenda(async ({ put, store, has, yes, cards }) => {
+      await put(1, weekly(1, "aa"));
+      await yes();
+      await put(2, weekly(2, "aa", hourLater));
+      hand(store, on(store, "2026-11-11"), { Fecha: "2026-11-13" });
+      expect(cards()[0]?.follow).toMatchObject({
+        open: { id: on(store, "2026-11-18") },
+        all: { move: 3 },
+        was: { day: "2026-11-18", start: "17:00" },
+        now: { day: "2026-11-18", start: "18:00" },
+      });
+      // The one it was shown on goes away: the change is still for the others.
+      store.remove(on(store, "2026-11-13"), { actor: "user" });
+      expect(cards()).toHaveLength(1);
+      await yes();
+      expect(has()).toEqual(at("18:00 19:00", ...DAYS.slice(1)));
+    }));
+
+  it("D-101 · a series undone and accepted again asks again for the day that a mail had moved", () =>
+    agenda(async ({ h, put, store, has, yes, waiting }) => {
+      await put(1, weekly(1, "bb"));
+      const run = await yes();
+      const [p] = store.journal.proposals("accepted");
+      const one = { start: "20261119T170000", end: "20261119T180000" };
+      const moves = ["update Visita 2026-11-19 17:00"];
+      expect(await put(2, sent(2, "bb", { ...one, lines: [day("20261118")] }))).toEqual(moves);
+      expect(h.agent(1).restoreProposal(p?.id as string, run)).toBe("ok");
+      const r = await h.agent(1).acceptProposal(p?.id as string, "personal");
+      expect(r.error).toBeNull();
+      expect(has()).toEqual(at("17:00 18:00", ...DAYS));
+      expect(waiting()).toEqual(moves);
+    }));
+
+  it("D-102 · a task the same mail asks for is not the event: it is not repeated, moved nor taken away with it", () =>
+    agenda(
+      async ({ put, store, has, yes, waiting }) => {
+        const task = "create Preparar visita 2026-11-10 null";
+        const asks = "Hay que preparar la visita antes del martes.";
+        const mail = weekly(1, "cc").replace("5pm – 6pm\r\n", () => `5pm – 6pm\r\n${asks}\r\n`);
+        await put(1, mail);
+        expect(waiting()).toEqual([task, "create Visita 2026-11-11 17:00"]);
+        const event = store.journal
+          .proposals("pending")
+          .find((p) => proposalNamed(store, p).title === "Visita");
+        store.journal.setProposal(event?.id as string, "rejected", NOW);
+        await yes();
+        expect(has()).toEqual(["Preparar visita 2026-11-10"]);
+        await put(2, weekly(2, "cc", off));
+        expect(waiting()).toEqual([]);
+      },
+      {
+        items: [
+          {
+            quote: "Hay que preparar la visita antes del martes.",
+            actor: "recipient",
+            kind: "task",
+            title: "Preparar visita",
+            due: "2026-11-10",
+          },
+        ],
+      },
+    ));
+
+  it("D-101 · called off with days behind, those stay and the series ends there; with nothing ahead nothing is asked", () => {
+    let now = NOW;
+    return agenda(
+      async ({ put, store, has, yes, waiting }) => {
+        await put(1, weekly(1, "dd"));
+        await yes();
+        now = Date.UTC(2026, 10, 20, 9);
+        await put(2, weekly(2, "dd", off));
+        await yes();
+        expect(has()).toEqual(at("17:00 18:00", "2026-11-11", "2026-11-18"));
+        const last = store.get(on(store, "2026-11-18"))?.entity.values[field(store, "Regla")];
+        expect(last).toBe("FREQ=WEEKLY;UNTIL=2026-11-18");
+        await put(3, weekly(3, "dd", { ...off, lines: ["SEQUENCE:9", "STATUS:CANCELLED"] }));
+        expect(waiting()).toEqual([]);
+      },
+      { clock: () => now },
+    );
+  });
+
+  it("D-102 · where the collection keeps no series, its card says so and only the first day is saved", () =>
+    agenda(
+      async ({ put, has, yes, cards }) => {
+        await put(1, sent(1, "i", { end: "20261112T013000", lines: ["RRULE:FREQ=DAILY"] }));
+        expect(cards()[0]?.invitation).toMatchObject({ endKept: false, repeats: { kept: false } });
+        await yes();
+        expect(has()).toEqual(["Visita 2026-11-11 17:00"]);
+      },
+      { plain: true },
+    ));
 });
 
 describe("a thread of mail (task 46)", () => {
@@ -6130,6 +6857,127 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       expect(await retryRun(a.store, MAIL_FLOW, failed?.id as string, {}, hand)).toEqual({
         error: "not-found",
       });
+    } finally {
+      a.done();
+    }
+  });
+
+  it("D-101 D-102 · with «Leer correo» as an automation: the event of its card or of its «Sí» gets its days, and a later mail changes it", async () => {
+    const a = await clocked({ answers: () => ({ items: [] }) });
+    try {
+      a.host.mails = a.m;
+      const l = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+      const add = (key: string, name: string, type: FieldDef["type"]) =>
+        a.store.applySchema(
+          {
+            op: "add_field",
+            type: "t_agenda",
+            field: { id: `t_agenda_${key}`, key, name, type, label: l } as FieldDef,
+          },
+          { actor: "user" },
+        );
+      add("hora", "Inicio", "time");
+      add("fin", "Fin", "time");
+      add("hasta", "Fecha de fin", "date");
+      add("serie", "Serie", "text");
+      add("regla", "Regla", "text");
+      a.store.applySchema(
+        {
+          op: "set_roles",
+          type: "t_agenda",
+          roles: { time: "t_agenda_hora", endTime: "t_agenda_fin", endDate: "t_agenda_hasta" },
+        },
+        { actor: "user" },
+      );
+      saveCalendarDefs(a.store, [
+        { type: "t_agenda", raw: calendarDef("agenda", "Agenda", "agenda") },
+      ]);
+      const has = () =>
+        a.store
+          .list("t_agenda")
+          .map(({ entity: { values: v } }) =>
+            [v.t_agenda_t, v.t_agenda_d, v.t_agenda_hora, v.t_agenda_hasta, v.t_agenda_fin]
+              .filter(Boolean)
+              .join(" "),
+          )
+          .sort();
+      const only = () => {
+        const [p, ...more] = a.store.journal.proposals("pending");
+        expect(more).toEqual([]);
+        return p as NonNullable<typeof p>;
+      };
+      const card = () => {
+        const known = () => a.m.knownOf(1, a.store);
+        const o = { now: NOW, tz: "Europe/Madrid", known };
+        return inboxCard(a.store, only(), {}, inboxContext(a.store, o));
+      };
+      const night = { start: "20261111T220000", end: "20261112T010000" };
+      const twice = { title: "Guardia", ...night, lines: ["RRULE:FREQ=WEEKLY;COUNT=2"] };
+      box.mails.set(1, invitationMail(301, "g@example.com", twice));
+      await a.checkAt(NOW);
+      expect(card()).toMatchObject({
+        action: "create",
+        title: "Guardia",
+        invitation: { until: "2026-11-12 01:00", endKept: true, repeats: { kept: true } },
+      });
+      expect((await a.host.agent(1).acceptProposal(only().id, "personal")).error).toBeNull();
+      const guards = [
+        "Guardia 2026-11-11 22:00 2026-11-12 01:00",
+        "Guardia 2026-11-18 22:00 2026-11-19 01:00",
+      ];
+      expect(has()).toEqual(guards);
+      // An hour later, all of it.
+      const moved = { ...twice, start: "20261111T230000", lines: [...twice.lines, "SEQUENCE:1"] };
+      box.mails.set(2, invitationMail(302, "g@example.com", moved));
+      await a.checkAt(NOW + 1000);
+      expect(card()).toMatchObject({ action: "update", follow: { all: { move: 2 } } });
+      expect((await a.host.agent(1).acceptProposal(only().id, "personal")).error).toBeNull();
+      expect(has()).toEqual(guards.map((x) => x.replace("22:00", "23:00")));
+
+      // With his «Sí» on the step's cell it is saved alone, whole.
+      const doc = publishedOf(a.store, MAIL_FLOW)?.automation as Automation;
+      const steps = doc.steps.map((x) => ({
+        ...x,
+        params: { ...x.params, ...("onlyKnown" in x.params ? { onlyKnown: false } : {}) },
+        connections: x.connections?.map((c) =>
+          c.create ? { ...c, create: { mode: "yes" as const } } : c,
+        ),
+      }));
+      const { rev } = ok(keepDraft(a.store, MAIL_FLOW, { ...doc, steps } as Automation, OWNER));
+      ok(publish(a.store, MAIL_FLOW, { rev }, OWNER));
+      const trip = { title: "Viaje", start: "20261214T090000", end: "20261216T200000" };
+      box.mails.set(3, invitationMail(303, "v@example.com", trip));
+      await a.checkAt(NOW + 2000);
+      expect(a.store.journal.proposals("pending")).toEqual([]);
+      expect(has()).toContain("Viaje 2026-12-14 09:00 2026-12-16 20:00");
+      box.mails.set(4, invitationMail(304, "v@example.com", { ...trip, method: "CANCEL" }));
+      await a.checkAt(NOW + 3000);
+      expect(card()).toMatchObject({ action: "delete", title: "Viaje", day: "2026-12-14" });
+      expect(has()).toContain("Viaje 2026-12-14 09:00 2026-12-16 20:00");
+      await a.host.agent(1).acceptProposal(only().id, "personal");
+
+      // One whose name and hour he corrects on its card is still the invitation's event.
+      ok(
+        publish(
+          a.store,
+          MAIL_FLOW,
+          { rev: ok(keepDraft(a.store, MAIL_FLOW, doc, OWNER)).rev },
+          OWNER,
+        ),
+      );
+      const talk = { title: "Charla", start: "20261215T100000", end: "20261215T110000" };
+      box.mails.set(5, invitationMail(305, "c@example.com", talk));
+      await a.checkAt(NOW + 4000);
+      const values = { titulo: "Cita", hora: "09:30" };
+      const r = await a.host.agent(1).acceptProposal(only().id, "personal", { values } as never);
+      expect(r.error).toBeNull();
+      expect(has()).toContain("Cita 2026-12-15 09:30 11:00");
+      const next = { ...talk, start: "20261217T100000", end: "20261217T110000" };
+      box.mails.set(6, invitationMail(306, "c@example.com", { ...next, lines: ["SEQUENCE:1"] }));
+      await a.checkAt(NOW + 5000);
+      expect(card()).toMatchObject({ action: "update", title: "Cita", day: "2026-12-17" });
+      expect((await a.host.agent(1).acceptProposal(only().id, "personal")).error).toBeNull();
+      expect(has()).toContain("Cita 2026-12-17 09:30 11:00");
     } finally {
       a.done();
     }
