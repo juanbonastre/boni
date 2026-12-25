@@ -33,6 +33,8 @@ import {
   BODY,
   type Clash,
   closedToAi,
+  filterReads,
+  levelRank,
   type OpMeta,
   StoreError,
   titleColumn,
@@ -94,7 +96,8 @@ export interface DataType {
   /** The vault zone it came from, if any. */
   zone?: Zone;
   /** Parts of it with their own level (Notion's filters). */
-  rules: { id: string; filter: unknown[]; level: AiLevel }[];
+  /** `holds`: its filter no longer says what he chose, so it holds for every record or for none (`listTypes`). */
+  rules: { id: string; filter: unknown[]; level: AiLevel; holds?: "all" | "none" }[];
   /** A collection a connector fills (the mail's): the apps show it, never edit it (D-22). */
   readOnly?: boolean;
   /** How its rows open: as a mail (who, to whom, when, the text), instead of as a page. */
@@ -350,7 +353,18 @@ export function listTypes(store: UserStore, sys?: SystemCollections): DataType[]
       ...(zones[t.id] ? { zone: zones[t.id] } : {}),
       rules: rules
         .filter((r) => r.type === t.id)
-        .map((r) => ({ id: r.id, filter: r.filter, level: r.level })),
+        .map((r) => {
+          const closes = levelRank(r.level) > levelRank(levels[t.id]);
+          return {
+            id: r.id,
+            filter: r.filter,
+            level: r.level,
+            // It no longer says what he chose (`filterReads`): it holds for every record when it closes, or for none.
+            ...(filterReads(r.filter, r.kinds, t)
+              ? {}
+              : { holds: closes ? ("all" as const) : ("none" as const) }),
+          };
+        }),
       rowUi: rowUiOf(store, t.id),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
@@ -410,7 +424,9 @@ export function setRule(
     if (!Array.isArray(filter) || !filter.length || filterErrors(filter).length)
       return { status: 400, error: "bad-filter" };
     const fields = new Set(type.fields.map((f) => f.id));
-    if (!filter.every((r) => fields.has((r as { field: string }).field)))
+    // As it was, only its level changes: also when a column of it is gone.
+    const same = was && JSON.stringify(was.filter) === JSON.stringify(filter);
+    if (!same && !filter.every((r) => fields.has((r as { field: string }).field)))
       return { status: 400, error: "bad-filter" };
     const id = store.setAiRule(
       { ...(was ? { id: was.id } : {}), type: type.id, filter, level },

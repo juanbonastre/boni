@@ -1187,7 +1187,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   it, its name in place, and ✕, which takes it out of the rows that have it too, «Valor «Leyendo» quitado de 3 filas»
   with «Deshacer»; «Añadir un valor» at the end; a name empty or already there goes back to the one it had, saying
   why) and «Cambiar tipo» (the kinds: Texto, Texto largo, Número, Lista, Lista múltiple, Fecha, Fecha y hora, Casilla,
-  Enlace, Correo, Teléfono); a line; what this view does with it, saved with the view (on the server, the same on
+  Enlace, Correo, Teléfono; also for a relation while it is empty, trash included: with links it says «No se puede: la
+  columna tiene enlaces. Vacíala antes, también en la papelera», task 298); a line; what this view does with it, saved with the view (on the server, the same on
   every device): «Filtrar» (a rule on the column in the bar, its editor open for its value; the column's rule if it
   has one, moved last, never a second), «Ordenar» (Ascendente, Descendente, the empty ones last in both, task 220;
   Quitar orden), «Agrupar» (the rows under each of its values, in a list's order, a ticked box first, the empty last
@@ -1282,7 +1283,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (its name in the tree) "Desbloquear…" opens a dialog that asks for the new level and its name typed. A collection's
   page shows its mother above its name and in the crumbs; Esc goes up to the mother (from the top, to «Mis datos»).
   "Una parte con otro nivel…" (in the pill's menu) opens the collection's rules: each is Notion's filter editor and a
-  level, listed in words ("Título contiene Tutoría · Restringida"); the pill shows "+N" when there are rules. Whatever
+  level, listed in words ("Título contiene Tutoría · Restringida"); the pill shows "+N" when there are rules. One whose
+  column was deleted, made another kind or lost the option it asks for says under its words, small and muted, never cut,
+  what it does until it is changed: «Una columna suya ha cambiado: vale para todos los elementos hasta que cambies esa
+  condición o quites la regla.», or «…: no abre ningún elemento…» for one that opened a part (task 298); an option or a record that is gone
+  reads «algo que ya no está», never its id. On a phone each rule's words go over its controls. Whatever
   would lower something private asks for the collection's name, and only on its own page.
   Beside the pill, a collection's page shows what it can do as tags (2026-11-13, `docs/clases.md` §6): Calendario,
   Tareas, Dinero, one word each, filled when it has it and faint (an outline) when it only could (it has a date, a
@@ -1997,7 +2002,7 @@ AU-222). Who answers it or puts it away is what the server
   condition says what it compares with). The title has no «Nada». A part counts in «1 con menos», and one that takes away the
   right to change columns is said in the second line («Ahora: Escribe, porque tiene partes limitadas»). A filter that holds
   for every record says so under its words, in the small muted text («Una columna suya ha cambiado: limita todos los
-  registros hasta que lo edites o lo quites.», «Pregunta por algo que no ve: limita todos los registros.»). Esc closes the dialog
+  registros hasta que cambies esa condición o quites la parte.», «Pregunta por algo que no ve: limita todos los registros.»). Esc closes the dialog
   alone and the focus goes back to its button. On a phone it fills the screen, each part's words over its controls, 44 px
   high.
   First of all in it, the disclosure «Lo que Boni recoge solo» (docs/datos.md §6.5), whose summary names what is being

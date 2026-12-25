@@ -1208,6 +1208,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           type: string;
           /** A list's values as they were, when the change was one of them out (task 219). */
           options?: { id: string; name: string }[];
+          /** What it linked to, when it was a relation (task 298). */
+          relation?: unknown;
           values: [number, unknown][];
           /** The column's values as the change left them: one written since refuses the undo. */
           left: string;
@@ -3562,6 +3564,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             name: string;
             type: string;
             options?: { id: string; name: string }[];
+            relation?: unknown;
           };
           const cols = libros.fields as Col[];
           const want = (body ?? {}) as {
@@ -3612,6 +3615,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             u.done = true;
             c.type = u.type;
             if (u.options) c.options = u.options;
+            if (u.relation) c.relation = u.relation;
             for (const [r, v] of u.values) {
               const row = rows[r];
               if (row) row.values[c.id] = v;
@@ -3678,6 +3682,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             });
             if (emptied.length) kindEmptied = emptied.length;
             col.type = want.type;
+            // One that linked has no target in another kind.
+            const undone = kindUndos.get(undo);
+            if (undone && col.relation) undone.relation = col.relation;
+            delete col.relation;
           }
           if (want.options) {
             const next = want.options.map((o) => ({

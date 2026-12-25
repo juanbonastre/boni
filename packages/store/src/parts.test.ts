@@ -2,10 +2,15 @@
  * A part of a collection with a level of its own (parts.ts, docs/datos.md §6.6): the store as somebody with a field or
  * some records hidden has it says nothing of them, what they may change of the rest, and what keeps those parts.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as path } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { label, type SchemaOp, type TypeDef } from "@boni/entities";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PartLevel } from "./levels.ts";
-import { type Part, partHolds } from "./parts.ts";
+import { MIGRATIONS } from "./migrations.ts";
+import { filterReads, type Part, partHolds } from "./parts.ts";
 import { type OpMeta, openUserStore, StoreError, type UserStore } from "./store.ts";
 
 const OWNER = label("user", "public", [{ kind: "turn", id: "t1" }]);
@@ -299,6 +304,42 @@ describe("the records a filter matches", () => {
     expect(mine.list("t_nota")).toEqual([]);
   });
 
+  it("D-100: a models' rule from a server before its columns' kinds were kept gets them when the store opens, and one that already read nothing says so", () => {
+    const dir = mkdtempSync(path(tmpdir(), "boni-rules-"));
+    const file = path(dir, "store.db");
+    try {
+      const s = openUserStore(file);
+      const estado = field("estado", "text");
+      const nota = type("nota", [field("titulo", "text"), estado]);
+      s.applySchema({ op: "create_type", type: nota }, hand);
+      // «o_gone», «e_gone»: what it asked for when the column was a list, or linked.
+      for (const value of ["Uno", "o_gone", "e_gone"])
+        s.setAiRule(
+          {
+            type: "t_nota",
+            filter: [{ field: "f_estado", op: "is", value }],
+            level: "restricted",
+          },
+          "portatil",
+        );
+      s.close();
+      const db = new DatabaseSync(file);
+      db.exec(
+        `ALTER TABLE ai_rules DROP COLUMN kinds; PRAGMA user_version = ${MIGRATIONS.length - 1}`,
+      );
+      db.close();
+      const again = openUserStore(file);
+      const def = again.schema().types.t_nota;
+      const reads = again
+        .aiRules()
+        .map((r) => `${r.kinds?.f_estado} ${filterReads(r.filter, r.kinds, def)}`);
+      again.close();
+      expect(reads.sort()).toEqual(["relation false", "select false", "text true"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("D-100: a filter whose column was made another kind, or lost the option it asks for, holds for every record until he sets it again", () => {
     const s = seeded();
     s.create("t_nota", w({ f_titulo: "suya", f_estado: "o1" }), hand, "n1");
@@ -310,7 +351,8 @@ describe("the records a filter matches", () => {
     const holds = () => partHolds(part(), s.schema().types.t_nota, new Set());
     expect([seen(), holds()]).toEqual([["n2"], "match"]);
     // Its values are the options' names from now on, which the filter does not know.
-    s.applySchema({ op: "change_field_type", type: "t_nota", field: "f_estado", to: "text" }, hand);
+    const to = { op: "change_field_type", type: "t_nota", field: "f_estado", to: "text" } as const;
+    const first = s.applySchema(to, hand);
     expect([seen(), holds()]).toEqual([[], "unread"]);
     // A copy of it, and one brought from an export, are as closed.
     s.access.copyGrants(BOT, "mcp:otro", "user:portatil");
@@ -319,18 +361,16 @@ describe("the records a filter matches", () => {
     const brought = { actor: "mcp:tres", type: "t_nota", level: "none", filter, kinds } as never;
     s.access.setPart(brought, "import");
     expect(s.access.as(["mcp:tres"]).list("t_nota")).toEqual([]);
-    // Back as it was, so is the part.
-    s.applySchema(
-      {
-        op: "change_field_type",
-        type: "t_nota",
-        field: "f_estado",
-        to: "select",
-        options: [{ id: "o1", name: "Uno", label: OWNER }],
-      },
-      hand,
-    );
-    expect(holds()).toBe("match");
+    // Undone, so is the part; done again and made a list by hand, its values may be others: it stays.
+    s.undo(first, hand);
+    expect([seen(), holds()]).toEqual([["n2"], "match"]);
+    const again = s.applySchema(to, hand);
+    const uno = [{ id: "o1", name: "Uno", label: OWNER }];
+    const back = s.applySchema({ ...to, to: "select", options: uno }, hand);
+    expect([seen(), holds()]).toEqual([[], "unread"]);
+    s.undo(back, hand);
+    s.undo(again, hand);
+    expect([seen(), holds()]).toEqual([["n2"], "match"]);
     const options = [{ id: "o2", name: "Dos", label: OWNER }];
     s.applySchema({ op: "set_options", type: "t_nota", field: "f_estado", options }, hand);
     expect([seen(), holds()]).toEqual([[], "unread"]);
@@ -394,21 +434,20 @@ describe("what keeps the parts", () => {
     s.access.setGrant(AUTO, "t_nota", "read", "user:portatil");
     s.access.setGrant(AUTO, "t_hija", "propose", "user:portatil");
     s.setAiAccess("t_nota", "restricted", "user:portatil");
-    const before = JSON.stringify(
+    const seen = () =>
       s.access
         .as([BOT])
         .list("t_hija")
-        .map((x) => x.entity),
-    );
+        .map((x) => x.entity);
+    const before = seen();
+    expect(before.map((e) => e.id)).toEqual(["n2"]);
     s.applySchema({ op: "set_parent", type: "t_hija", parent: null }, hand);
-    expect(
-      JSON.stringify(
-        s.access
-          .as([BOT])
-          .list("t_hija")
-          .map((x) => x.entity),
-      ),
-    ).toBe(before);
+    // The column its filter asks for stays with the mother, and in this one's trash: the part holds for every record.
+    expect(seen()).toEqual([]);
+    const rows = s.access.parts().find((p) => p.type === "t_hija" && p.filter);
+    s.access.removePart(rows?.id as string);
+    expect(seen().find((e) => e.id === "n2")).toEqual(before[0]);
+    expect(seen().every((e) => !("f_clave" in e.values))).toBe(true);
     expect(s.access.granted([AUTO], "t_hija")).toBe("read");
     expect(s.aiAccess().t_hija).toBe("restricted");
   });

@@ -287,10 +287,10 @@ export function ColumnMenu({
                 void rename();
               }}
             />
-            {!title && isKind(field.type) && (
+            {!title && (isKind(field.type) || !!field.relation) && (
               <NextRow
                 label={t("db.col.kind")}
-                value={t(`db.col.kinds.${field.type}`)}
+                value={t(field.relation ? "data.kind.relation" : `db.col.kinds.${field.type}`)}
                 onClick={() => setPanel("kind")}
               />
             )}
@@ -426,7 +426,7 @@ export function ColumnMenu({
                 onClick={() => setPanel("edit")}
               />
             )}
-            {mine && !title && isKind(field.type) && (
+            {mine && !title && (isKind(field.type) || !!field.relation) && (
               <MenuRow
                 icon={<Repeat {...I} />}
                 label={t("db.col.changeKind")}

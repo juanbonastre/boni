@@ -3705,6 +3705,8 @@ export interface ProtectionRule {
   id: string;
   filter: DatabaseFilter[];
   level: AiLevel;
+  /** A column of its filter changed: it holds for every record, or for none, until he edits it. */
+  holds?: "all" | "none";
 }
 export type DataValue =
   | string
@@ -3800,7 +3802,14 @@ function parseDataType(v: unknown): DataType | null {
     rules: Array.isArray(v.rules)
       ? v.rules.flatMap((r): ProtectionRule[] =>
           isObj(r) && typeof r.id === "string" && filterErrors(r.filter).length === 0
-            ? [{ id: r.id, filter: r.filter as DatabaseFilter[], level: levelOf(r.level) }]
+            ? [
+                {
+                  id: r.id,
+                  filter: r.filter as DatabaseFilter[],
+                  level: levelOf(r.level),
+                  ...(r.holds === "all" || r.holds === "none" ? { holds: r.holds } : {}),
+                },
+              ]
             : [],
         )
       : [],

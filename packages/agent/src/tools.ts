@@ -21,6 +21,7 @@ import {
   BODY,
   type Clash,
   closedToAi,
+  filterReads,
   levelRank,
   type OpMeta,
   type StoredEntity,
@@ -29,7 +30,7 @@ import {
   type UserStore,
   wholeOf,
 } from "@boni/store";
-import { type DatabaseFilter, filterErrors, matchesFilters, wallClock } from "@boni/views";
+import { type DatabaseFilter, matchesFilters, wallClock } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
 import { type MemoryPart, memoryPart } from "./memories.ts";
 import { type OwnRecords, ownRecords } from "./ownRecords.ts";
@@ -1464,6 +1465,8 @@ const lowIntegrity = (l: Label) => l.integrity === "model" || l.integrity === "e
 interface Access {
   levels: Record<string, AiLevel>;
   rules: ReturnType<UserStore["aiRules"]>;
+  /** Whether each rule still says what the owner chose (`filterReads`), by its id and a collection's: looked at once. */
+  reads: Map<string, boolean>;
   /** What no rule opens: the levels of the assistant the store is for (`access.as`). */
   floor: Record<string, AiLevel>;
   types: Record<string, TypeDef>;
@@ -1480,6 +1483,7 @@ interface Access {
 const accessNow = (store: UserStore, now: () => number = Date.now, zone = store.zone): Access => ({
   levels: store.aiAccess(),
   rules: store.aiRules(),
+  reads: new Map(),
   floor: store.aiFloor(),
   types: store.schema().types,
   whole:
@@ -1507,15 +1511,19 @@ function openedTo(s: StoredEntity, v: Access): AiLevel {
   const { values } = v.whole?.store.get(s.entity.id, { body: false })?.entity ?? s.entity;
   const typeOf = (id: string) => def?.fields.find((f) => f.id === id)?.type;
   let out: AiLevel | null = null;
+  // The most closed of those that no longer say what he chose: they hold for every record, only to close it.
+  let unread: AiLevel = "visible";
   for (const r of mine) {
-    const closes = levelRank(r.level) > levelRank(typeLevel);
-    const ok = filterErrors(r.filter).length === 0;
-    const hit = ok
-      ? matchesFilters(values, typeOf, r.filter as DatabaseFilter[], v, closes ? "match" : "fail")
-      : closes;
-    if (hit && (out === null || levelRank(r.level) > levelRank(out))) out = r.level;
+    const key = `${r.id} ${s.entity.type}`;
+    const ok = v.reads.get(key) ?? filterReads(r.filter, r.kinds, def);
+    v.reads.set(key, ok);
+    if (!ok) {
+      if (levelRank(r.level) > levelRank(unread)) unread = r.level;
+    } else if (matchesFilters(values, typeOf, r.filter as DatabaseFilter[], v))
+      if (out === null || levelRank(r.level) > levelRank(out)) out = r.level;
   }
-  return out ?? typeLevel;
+  const open = out ?? typeLevel;
+  return levelRank(unread) > levelRank(open) ? unread : open;
 }
 
 /**
@@ -1596,8 +1604,9 @@ export function closedNow(store: UserStore): Closed {
  * rules (`store.aiRules()`, Notion's filters), the most closed of the rules it matches. A `restricted` or
  * `private` entity does not exist here (not found, not listed, not in a search), and a collection whose every
  * row is closed is not in the schema; an `opaque` one is there, but every value carries `noModel`, so the planner
- * gets handles, no reader gets them, and only code computes with them. A rule that closes and cannot be read
- * (a field gone, a bad shape) closes every row; one that opens and cannot be read opens nothing.
+ * gets handles, no reader gets them, and only code computes with them. A rule that closes and no longer
+ * says what he chose (a column gone or made another kind, an option taken out, a bad shape) closes every row; one that
+ * opens then opens nothing.
  * A collection is at least as closed as its mother, and her rules reach her daughters' records (A-06): a list of a
  * mother never gives, nor counts, a record of a daughter closed to the models. A rule's «hoy», and the day of a
  * date-time it asks for, are the owner's in `zone` (the store's own when not given).

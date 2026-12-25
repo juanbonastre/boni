@@ -209,11 +209,16 @@ describe("reshaping an account's tree (docs/clases.md §7, step 5)", () => {
     const filter = [{ field: field?.id as string, op: "not_empty" }];
     store.access.setPart({ ...about, filter }, "user:portatil");
     const was = store.access.parts();
+    // The models' own rule too, as it was set: with the kinds its columns had then.
+    const rule = { type: "t_trabajo", filter, level: "restricted" as const };
+    const kinds = { [field?.id as string]: "select" };
+    store.setAiRule({ ...rule, kinds }, "portatil");
     const r = reshape(store, PLAN, { apply: true });
     expect(r.problems).toEqual([]);
     const id = (name: string) =>
       Object.values(store.schema().types).find((t) => t.name === name)?.id as string;
     for (const name of ["Evento", "Tarea"]) {
+      expect(store.aiRules().find((x) => x.type === id(name))?.kinds).toEqual(kinds);
       const limits = store.access.limits(["mcp:lector"], id(name));
       expect([name, limits?.hidesRows, limits?.field(field?.id as string)]).toEqual([
         name,

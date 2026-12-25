@@ -129,6 +129,10 @@ interface Schema {
   files?: Record<string, string>;
 }
 
+/** A changed column's marks name operations of the store it comes from: here it stays changed, and no undo clears it. */
+const brought = (kinds: Record<string, string> | null | undefined) =>
+  kinds && Object.fromEntries(Object.entries(kinds).map(([f, k]) => [f, k.replace(/#.*/, "#0")]));
+
 export function importExport(
   source: ExportSource,
   store: UserStore,
@@ -447,7 +451,13 @@ function importRecords(
         store.access.setPart(
           field !== null
             ? { actor, type, field, level: level as PartLevel }
-            : { actor, type, filter: filter ?? [], kinds, level: level as PartLevel },
+            : {
+                actor,
+                type,
+                filter: filter ?? [],
+                kinds: brought(kinds),
+                level: level as PartLevel,
+              },
           "import",
         );
         if (name) store.access.nameActor(actor, name);

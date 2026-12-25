@@ -521,6 +521,67 @@ describe("collections as databases (plan PR 19)", () => {
     expect((await call(t, "PUT", "/api/data/rules/r_nada", rule)).status).toBe(404);
   });
 
+  it("D-100: a rule whose column changed says that it holds for every record, and only its level changes until its filter is set again", async () => {
+    const t = await token();
+    const at = "/api/data/types/t_libro";
+    const was = host.store(1).aiAccess().t_libro ?? "visible";
+    host.store(1).setAiAccess("t_libro", "visible", "portatil", { unlock: true });
+    const made = await call(t, "POST", `${at}/fields`, { name: "Tema", type: "text" });
+    const field = made.body.id as string;
+    const filter = [{ field, op: "is", value: "Casa" }];
+    const id = (await call(t, "POST", `${at}/rules`, { filter, level: "restricted" })).body.id;
+    const rule = async () => {
+      const { types } = (await call(t, "GET", "/api/data/types")).body as {
+        types: { id: string; rules: { id: string; level: string; holds?: string }[] }[];
+      };
+      return types.find((x) => x.id === "t_libro")?.rules.find((r) => r.id === id);
+    };
+    expect(await rule()).toEqual({ id, filter, level: "restricted" });
+    await call(t, "PUT", `${at}/fields/${field}`, { type: "number" });
+    expect(await rule()).toEqual({ id, filter, level: "restricted", holds: "all" });
+    // Gone, its filter names no column: it can be made more closed as it is, and not given another like it.
+    expect((await call(t, "DELETE", `${at}/fields/${field}`)).status).toBe(200);
+    const put = (body: unknown) => call(t, "PUT", `/api/data/rules/${id}`, body);
+    expect((await put({ filter, level: "opaque" })).status).toBe(200);
+    expect(await rule()).toEqual({ id, filter, level: "opaque", holds: "all" });
+    host.store(1).applySchema({ op: "remove_field", type: "t_libro", field }, { actor: "user" });
+    expect((await put({ filter, level: "restricted" })).status).toBe(200);
+    expect((await put({ filter, level: "opaque" })).status).toBe(200);
+    const other = [{ field, op: "is", value: "Otra" }];
+    expect((await put({ filter: other, level: "opaque" })).status).toBe(400);
+    const right = [{ field: "f_titulo", op: "is", value: "Casa" }];
+    expect((await put({ filter: right, level: "opaque" })).status).toBe(200);
+    expect(await rule()).toEqual({ id, filter: right, level: "opaque" });
+    expect((await call(t, "DELETE", `/api/data/rules/${id}`)).status).toBe(200);
+    host.store(1).setAiAccess("t_libro", was, "portatil");
+  });
+
+  it("a column that links and is empty becomes another kind, and back; with a link it is refused, saying so", async () => {
+    const t = await token();
+    const at = "/api/data/types/t_libro";
+    const store = host.store(1);
+    const saga = { name: "Saga vacía", type: "relation", target: "t_libro", many: true };
+    const id = (await call(t, "POST", `${at}/fields`, saga)).body.id as string;
+    const field = () => store.schema().types.t_libro?.fields.find((f) => f.id === id);
+    const done = await call(t, "PUT", `${at}/fields/${id}`, { type: "text" });
+    expect(done.status).toBe(200);
+    expect([field()?.type, field()?.relation]).toEqual(["text", undefined]);
+    const undo = { undo: done.body.undo };
+    expect((await call(t, "POST", `${at}/fields/${id}/restore`, undo)).status).toBe(200);
+    expect([field()?.type, field()?.relation]).toEqual([
+      "relation",
+      { target: "t_libro", many: true },
+    ]);
+    const row = (await call(t, "POST", `${at}/rows`, { values: { f_titulo: "Sola" } })).body
+      .row as { id: string };
+    await call(t, "PUT", `/api/data/rows/${row.id}`, { values: { [id]: [row.id] } });
+    const refused = await call(t, "PUT", `${at}/fields/${id}`, { type: "text" });
+    expect([refused.status, refused.body.error]).toEqual([409, "in-use"]);
+    expect(field()?.type).toBe("relation");
+    await call(t, "DELETE", `/api/data/rows/${row.id}`);
+    await call(t, "DELETE", `${at}/fields/${id}`);
+  });
+
   it("computes a page's numbers and charts from a collection, and says what is wrong with a block", async () => {
     const t = await token();
     for (const [titulo, estado, paginas] of [
