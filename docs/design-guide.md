@@ -908,7 +908,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Flujo» button is dimmed with a small spinner in its place until the server answers (I-15), and while Boni is busy
   with another turn it is disabled («Boni está con otra cosa»); a flow's button has a small play icon, a page's an
   arrow. Done at once, the notice says ««Café» hecho» with «Deshacer»; a confirmation (deleting), a question, a reply
-  or an error opens Boni's floating window on it, a new conversation named after the button.
+  or an error opens Boni's floating window on it, a new conversation named after the button. The phone has no window
+  (task 301): the conversation opens in «Boni», as the «Chat» block's does, and Back returns to the page; somewhere
+  else or writing by then, nothing is put before him and a notice says it («Boni ha contestado en «Resumir»», «Abrir»).
+  An automation that asks says so in a notice there too, and its «Ver» opens the run with the question.
 - **A page's values** (task 87, F11, D-59; `components/ControlView.tsx`, `components/DataBlockView.tsx`,
   `components/BoniBlocks.tsx` `LinkBlock`, `components/BlockPanel.tsx` `PassControl`, `components/DatabaseBlock.tsx`
   `PageControls`; `docs/sistema.md` §4.6): a «Control» block (in «Cifras y gráficas» of «/» and «+») is one value of

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { confirmTurn } from "./agent-scenarios.ts";
-import { type FakePage, openApp, recorded } from "./fixtures.ts";
+import { type FakePage, fault, openApp, recorded } from "./fixtures.ts";
 import { CATS, F, MOV } from "./money-records.ts";
 
 /**
@@ -249,4 +249,94 @@ test("a button's panel: what it does, the flow it starts and where each input co
   await panel.getByRole("combobox", { name: "Hace" }).selectOption({ label: "Acción" });
   await expect(panel.getByRole("combobox", { name: "Acción" })).toHaveValue("entities.create");
   await expect(panel.getByRole("combobox", { name: "Al pulsarlo" })).toHaveCount(0);
+});
+
+test.describe("on the phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const boni = (page: Page) => page.locator(".m-tabs").getByRole("button", { name: /^Boni/ });
+  const tab = (page: Page, name: string) => page.locator(".m-tabs").getByRole("button", { name });
+  const openPage = async (page: Page, pages = "Páginas") => {
+    await tab(page, pages).tap();
+    await page.locator(".m-item-main").filter({ hasText: "Gastos del mes" }).first().tap();
+  };
+  const said = turn("run-b1", {
+    replies: [{ component: "text", data: { template: v("Resumen hecho.", "model") } }],
+  });
+
+  test("a button that answers or waits for a «Sí» opens its conversation in «Boni», and Back returns to the page (task 301)", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      money: true,
+      pages: [gastos, detalle],
+      agent: {
+        "POST api/agent/press": [said, confirmTurn("c-b3"), turn("run-b2", { changed: true })],
+        "GET api/agent/flows": [flows],
+      },
+    });
+    await openPage(page);
+    await page.getByLabel("Categoría", { exact: true }).selectOption({ label: "bebida/cafe" });
+    await page.getByRole("button", { name: "Resumir" }).tap();
+    await expect(boni(page)).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".reply-text")).toHaveText("Resumen hecho.");
+    // Android's Back is Esc.
+    await page.keyboard.press("Escape");
+    const quitar = page.getByRole("button", { name: "Quitar categoría" });
+    await quitar.tap();
+    const card = page.locator(".confirm-card");
+    await expect(card).toBeVisible();
+    await expect(boni(page)).toHaveAttribute("aria-current", "page");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await page.screenshot({ path: "e2e-boni/screenshots/page-button-phone.png" });
+    await page.keyboard.press("Escape");
+    // Done at once, it is said where he is, as on the computer.
+    await page.getByRole("button", { name: "Café", exact: true }).tap();
+    await expect(page.locator(".toast")).toContainText("«Café» hecho");
+    await expect(quitar).toBeVisible();
+  });
+
+  test("somewhere else by the time a button answers, nothing is put before him: a notice says it and opens it (task 301)", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      money: true,
+      pages: [gastos, detalle],
+      slow: { path: "api/agent/press", ms: 2500 },
+      agent: { "POST api/agent/press": [said], "GET api/agent/flows": [flows] },
+    });
+    await openPage(page);
+    await page.getByRole("button", { name: "Resumir" }).tap();
+    await expect(page.locator(".blk-action .decide-btn.busy")).toHaveText("Resumir");
+    await tab(page, "Inicio").tap();
+    const toast = page.locator(".toast");
+    await expect(toast).toContainText("Boni ha contestado en «Resumir»");
+    await expect(tab(page, "Inicio")).toHaveAttribute("aria-current", "page");
+    await toast.getByRole("button", { name: "Abrir" }).tap();
+    await expect(boni(page)).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".reply-text")).toHaveText("Resumen hecho.");
+  });
+
+  for (const [what, way, why] of [
+    ["the server refuses it", { status: 500, error: "disk" }, "disk"],
+    ["no connection", {}, "Offline"],
+  ] as const)
+    test(`${what}: a button that fails says why in «Boni», in English (task 301)`, async ({
+      page,
+    }) => {
+      await openApp(page, "/?still", {
+        language: "en",
+        money: true,
+        pages: [gastos, detalle],
+        agent: { "GET api/agent/flows": [flows] },
+      });
+      await openPage(page, "Pages");
+      await fault(page, { on: "POST api/agent/press", ...way });
+      await page.getByRole("button", { name: "Resumir" }).tap();
+      await expect(boni(page)).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(".turn-error")).toContainText(why);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: "Resumir" })).toBeVisible();
+    });
 });
