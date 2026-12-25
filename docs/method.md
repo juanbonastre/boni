@@ -81,6 +81,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-24 · project · docs/agents/calendar.md · the calendar never sends two batches made on different versions in one request (task 264)
 - 2026-12-24 · project · docs/agents/calendar.md · where late reminders and the last copy of an external calendar are kept (task 278)
 - 2026-12-25 · project · packages/pace/src/pace.test.ts · the measured half of the test takes one round and three by turns, so a load that comes or goes between them does not fail it (task 304)
+- 2026-12-25 · project · docs/agents/calendar.md · a repetition is moved with `moveRule`, and a new kind of rule goes up in `RULES_READ` and is guarded from older apps in `olderApps.ts` (D-107).
 
 ## Last audit
 

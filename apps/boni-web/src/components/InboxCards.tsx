@@ -903,6 +903,27 @@ function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
   );
 }
 
+/** One thing of an event as he has it and as it would be; said once when it stays the same. */
+function WasNow(o: { name: string; was: string; now: string; off?: boolean }) {
+  const t = useStore((s) => s.t);
+  const changes = o.was !== o.now;
+  return (
+    <dl className="clash-field">
+      <dt className="clash-name">{o.name}</dt>
+      <dd>
+        {(changes || o.off) && <span className="muted">{t("inbox.follow.was")}</span>}
+        <span className="clash-value">{o.was}</span>
+      </dd>
+      {changes && (
+        <dd>
+          <span className="muted">{t("inbox.follow.now")}</span>
+          <span className="clash-value">{o.now}</span>
+        </dd>
+      )}
+    </dl>
+  );
+}
+
 /**
  * An event he already has that a later mail of its invitation moves or calls off (task 288, D-101): as he has it and
  * as it would be, one beside the other, and the mail that says it. Every value is painted as plain text.
@@ -916,6 +937,10 @@ function FollowCard({ p, card, follow }: { p: Proposal; card: InboxCard; follow:
   const title = card.title || t("audit.oneRecord");
   const collection = `«${card.collection ?? ""}»`;
   const [before, after] = [spanText(long, was), spanText(long, now)];
+  const said = (a: (string | null | false)[]) => a.filter(Boolean).join(" · ");
+  const when = [said([follow.renamed, before]), said([follow.renamed && title, after])] as const;
+  const nowhere = t("inbox.follow.nowhere");
+  const { where } = follow;
   return (
     <section
       className="card proposal inbox-card detailed follow-proposal"
@@ -941,23 +966,14 @@ function FollowCard({ p, card, follow }: { p: Proposal; card: InboxCard; follow:
       <p className="inbox-what">
         {t(off ? "inbox.follow.off" : "inbox.follow.moved", { collection })}
       </p>
-      <dl className="clash-field">
-        <dt className="clash-name">{t("inbox.follow.when")}</dt>
-        <dd>
-          <span className="muted">{t("inbox.follow.was")}</span>
-          <span className="clash-value">
-            {[follow.renamed, before].filter(Boolean).join(" · ")}
-          </span>
-        </dd>
-        {!off && (
-          <dd>
-            <span className="muted">{t("inbox.follow.now")}</span>
-            <span className="clash-value">
-              {[follow.renamed && title, after].filter(Boolean).join(" · ")}
-            </span>
-          </dd>
-        )}
-      </dl>
+      <WasNow name={t("inbox.follow.when")} was={when[0]} now={off ? when[0] : when[1]} off={off} />
+      {where && (
+        <WasNow
+          name={t("inbox.follow.where")}
+          was={where.was || nowhere}
+          now={where.now || nowhere}
+        />
+      )}
       {all && <p className="inbox-what">{seriesText(t, all)}</p>}
       {card.source && <MailSource source={card.source} earlier={card.earlier} />}
       {!off && now.day && card.context.length > 0 && (

@@ -92,7 +92,7 @@ export function formatRule(r: Recurrence): string {
   if (r.interval > 1) parts.push(`INTERVAL=${Math.floor(r.interval)}`);
   if (r.byWeekday?.length) {
     const days = [...new Set(r.byWeekday)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-    parts.push(`BYDAY=${days.map((d) => DAY_CODES[d]).join(",")}`);
+    parts.push(`BYDAY=${days.map((d) => `${r.nth ?? ""}${DAY_CODES[d]}`).join(",")}`);
   }
   if (r.count != null) parts.push(`COUNT=${r.count}`);
   if (r.until != null) parts.push(`UNTIL=${dayToIso(r.until)}`);
@@ -104,7 +104,22 @@ export function formatRule(r: Recurrence): string {
   return parts.join(";");
 }
 
-/** Inverse of `formatRule`. Null for anything outside the supported subset (e.g. "BYDAY=2TU"). */
+/**
+ * What an app reads of a repetition (`parseRule`): 2 since «the second Tuesday of the month» (task 306). It says so with
+ * the changes it sends (D-107): an older one shows such an event with no repetition, and writes it so.
+ */
+export const RULES_READ = 2;
+
+/** «2TU», or «TU» with `BYSETPOS=2`, of a monthly rule: that one weekday of the month; null for any other. */
+function nthDay(codes: readonly string[], setpos: string | undefined): [number, number] | null {
+  const m = codes.length === 1 && /^([+-]?\d)?([A-Z]{2})$/.exec(codes[0] as string);
+  if (!m || (m[1] && setpos !== undefined)) return null;
+  const nth = Number(m[1] ?? setpos);
+  const day = DAY_CODES.indexOf(m[2] as string);
+  return day >= 0 && [1, 2, 3, 4, 5, -1].includes(nth) ? [day, nth] : null;
+}
+
+/** Inverse of `formatRule`. Null for anything outside the supported subset (e.g. "BYDAY=2TU,4TU"). */
 export function parseRule(s: unknown): Recurrence | null {
   if (typeof s !== "string") return null;
   const body = s.trim().replace(/^RRULE:/i, "");
@@ -124,13 +139,15 @@ export function parseRule(s: unknown): Recurrence | null {
   const out: Recurrence = { freq, interval };
   const byday = kv.get("BYDAY");
   if (byday) {
-    const days: number[] = [];
-    for (const code of byday.split(",")) {
-      const i = DAY_CODES.indexOf(code.trim().toUpperCase());
-      if (i < 0) return null;
-      days.push(i);
-    }
+    // Its days by some other part too: not all of them are the ones it would show.
+    const other = ["BYMONTH", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO"].some((k) => kv.has(k));
+    const codes = byday.split(",").map((c) => c.trim().toUpperCase());
+    const nth = freq === "monthly" ? nthDay(codes, kv.get("BYSETPOS")) : null;
+    const days = nth ? [nth[0]] : codes.map((c) => DAY_CODES.indexOf(c));
+    if (days.includes(-1)) return null;
+    if (nth && other) return null;
     out.byWeekday = days;
+    if (nth) out.nth = nth[1];
   }
   const count = kv.get("COUNT");
   if (count !== undefined) {
@@ -147,5 +164,8 @@ export function parseRule(s: unknown): Recurrence | null {
   }
   const first = DAY_CODES.indexOf(kv.get("WKST")?.toUpperCase() ?? "");
   const offset = freq === "weekly" ? (first < 0 ? 0 : first - 1) : Number(kv.get("X-OFFSET") ?? 0);
-  return Number.isInteger(offset) && Math.abs(offset) < 7 ? withOffset(out, offset) : out;
+  // An event put some days after «the second Tuesday» goes on so; the other rules count another clock's day at most.
+  return Number.isInteger(offset) && Math.abs(offset) < (out.nth ? 400 : 7)
+    ? withOffset(out, offset)
+    : out;
 }

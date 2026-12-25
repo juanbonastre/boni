@@ -1985,6 +1985,11 @@ select,
 .prop-value > .choice > .choice-btn {
   padding-inline: 7px;
 }
+/* What it is worth said in words («every month, on the third Thursday»): whole, on two lines where one is not enough. */
+.prop-value > .choice > .choice-btn > span:not(.chip) {
+  min-width: 0;
+  white-space: normal;
+}
 /* Whose reminders, and under it which: each whole on its line. */
 .prop-value .reminders-picker .choice-btn {
   flex-direction: column;

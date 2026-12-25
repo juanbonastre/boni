@@ -1707,12 +1707,48 @@ function mailWaitsAgain(store: UserStore): void {
   if (cuts <= CUTS) store.journal.waitAutomationRunAgain(r.id, JSON.stringify({ ...e, cuts }));
 }
 
-/** The runs of «Leer correo» over one of `mails` that wait for his answer. */
-export const mailWaits = (store: UserStore, mails: ReadonlySet<string>): AutomationRunRow[] =>
+/** The runs of «Leer correo» that wait for his answer, over the mails (by id) that `of` says. */
+const mailWaitsOf = (store: UserStore, of: (mail: string) => boolean): AutomationRunRow[] =>
   store.journal.waitingAutomationRuns(MAIL_FLOW).filter((r) => {
     const id = (JSON.parse(r.fields) as { id?: unknown }).id;
-    return typeof id === "string" && mails.has(id);
+    return typeof id === "string" && of(id);
   });
+/** The runs of «Leer correo» over one of `mails` that wait for his answer. */
+export const mailWaits = (store: UserStore, mails: ReadonlySet<string>): AutomationRunRow[] =>
+  mailWaitsOf(store, (id) => mails.has(id));
+
+/**
+ * Puts away what «Leer correo» still asks of the invitation in a mail that was called off since (`off`, by its id):
+ * answered, it would make a card of an event that is not. The other questions of its run go on waiting. How many.
+ */
+export function putAwayInvitations(
+  store: UserStore,
+  off: (mail: string) => boolean,
+  now: number,
+  zone: string,
+): number {
+  let n = 0;
+  const { box } = laneOf(store).with ?? {};
+  for (const r of mailWaitsOf(store, off)) {
+    const w = store.journal.automationWait(r.id);
+    const e = w && (JSON.parse(w.execution) as Execution);
+    const arrows = docOf(store, r)?.arrows ?? [];
+    for (const [step, ask] of e ? waitingAsks(e) : []) {
+      const rows = arrows
+        .filter((a) => a.to.step === step)
+        .flatMap((a) => e?.steps[a.from.step]?.out[a.from.output] ?? []);
+      if (ask.mode !== "perRow" || rows.length !== ask.questions.length) continue;
+      rows.forEach((row, i) => {
+        if (row.json.invitation !== true) return;
+        const place = { automation: r.automation, run: r.id, step, i, answer: ask.answer };
+        const hand = { ...scheduledHand(zone), now };
+        const done = answerPlace(store, place, null, hand, box);
+        if ("run" in done) n++;
+      });
+    }
+  }
+  return n;
+}
 
 /** Withdraws the questions of `mails`, which are to be read again: read twice, each would be asked twice. How many. */
 export function withdrawMailWaits(store: UserStore, mails: ReadonlySet<string>, now: number) {

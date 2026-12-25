@@ -72,6 +72,11 @@ export interface Recurrence {
   interval: number;
   /** Weekly only: weekdays (0 = Sunday .. 6 = Saturday). Defaults to the start day's weekday. */
   byWeekday?: number[];
+  /**
+   * Monthly only, with one weekday in `byWeekday`: which of the month's it is («the second Tuesday»: 2; 1 to 5), or -1,
+   * the last one. A month with no fifth has none.
+   */
+  nth?: number;
   /** Last day (inclusive) an occurrence may start on. */
   until?: CivilDay | null;
   /** Total number of occurrences, deleted ones included. */

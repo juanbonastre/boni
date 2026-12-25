@@ -1,4 +1,4 @@
-import type { Row, RowChange } from "@boni/calendar";
+import { type Row, type RowChange, RULES_READ } from "@boni/calendar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Outbox, type Remote, RemoteError, WINDOW } from "./remote.ts";
 import {
@@ -94,6 +94,27 @@ describe("ServerWriter", () => {
     await w.flush();
     expect(sent().at(-1)).toEqual([7, [WINDOW], []]);
     expect(WINDOW).toMatch(/^\w{3,40}$/);
+  });
+
+  it("D-107 · says which repetitions this app reads, and sends apart what waited since its app was an older one", async () => {
+    const { remote } = fakeServer(() => ({ version: 8, aliases: {} }));
+    const hooks: WriterHooks = {
+      remote: () => remote,
+      version: () => 7,
+      save: async () => {},
+      sent: () => {},
+      rejected: () => {},
+    };
+    const w = new ServerWriter(hooks, [
+      { base: 7, changes: [up(row("a.md", "De la app de antes"))], by: WINDOW },
+    ]);
+    await w.apply([up(row("b.md", "De esta"))]);
+    await w.flush();
+    const calls = vi.mocked(remote.apply).mock.calls;
+    expect(calls.map((c) => [c[1].length, c[5]])).toEqual([
+      [1, 1],
+      [1, RULES_READ],
+    ]);
   });
 
   it("sends what a closed window left as that window's, after its own; the same event changed in both is refused, not written over (task 246)", async () => {

@@ -562,6 +562,27 @@ describe("reconcileRows", () => {
     expect(out[3]?.values.title).toBe("Nuevo");
   });
 
+  it("D-107 · keeps a repetition that it cannot read: the event shows none, and no edit of it takes it away", () => {
+    const rule = "FREQ=MONTHLY;BYDAY=2TU,4TU";
+    const kept = row("agenda", "s9", {
+      title: "Claustro",
+      date: "2026-10-05",
+      startTime: "09:00",
+      endTime: "10:00",
+      timezone: TZ,
+      recurrence: rule,
+    });
+    const ev = rowToEvent(model, kept) as CalEvent;
+    expect(ev.recurrence).toBeUndefined();
+    expect(eventToRow(model, kept, { ...ev, title: "Otro" }).values).toMatchObject({
+      title: "Otro",
+      recurrence: rule,
+    });
+    // One given on purpose does go in its place.
+    const weekly = { ...ev, recurrence: { freq: "weekly" as const, interval: 1 } };
+    expect(eventToRow(model, kept, weekly).values.recurrence).toBe("FREQ=WEEKLY");
+  });
+
   it("turns edits of recurring events into row changes (all, this, following)", () => {
     const series = row("agenda", "s1", {
       title: "Clase semanal",
@@ -765,6 +786,17 @@ describe("series kept as separate notes", () => {
     // a note that never had a series gets no empty keys
     const fresh = eventToRow(m, null, { ...ev, series: undefined });
     expect("series" in fresh.values).toBe(false);
+  });
+
+  it("D-107 · keeps a series' rule that it cannot read", () => {
+    const rule = "FREQ=MONTHLY;BYDAY=2TU,4TU";
+    const odd = { ...r, values: { ...r.values, series_rule: rule } };
+    const ev = rowToEvent(m, odd) as CalEvent;
+    expect(eventToRow(m, odd, { ...ev, title: "Otro" }).values).toMatchObject({
+      title: "Otro",
+      series: "s-1",
+      series_rule: rule,
+    });
   });
 
   it("is validated: both columns must be text, and it excludes a master recurrence", () => {

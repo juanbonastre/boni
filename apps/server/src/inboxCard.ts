@@ -16,6 +16,7 @@ import {
   invitationCard,
   type MailsKnown,
 } from "./invitationEvents.ts";
+import { clockRows } from "./invitationWhen.ts";
 import { mailOfRun } from "./mailReview.ts";
 
 /** The source of the «Ejemplos» of a «Lectora» (packages/automations ai.ts), as a proposal keeps it. */
@@ -313,7 +314,7 @@ type Row = { arg: string; value?: unknown; detail?: unknown; role?: string };
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EXCERPT = 1200;
 
-const rowsOf = (p: ProposalRow): Row[] =>
+export const rowsOf = (p: ProposalRow): Row[] =>
   ((p.view as { rows?: Row[] } | null)?.rows ?? []) as Row[];
 const textOf = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 /** Text compared for a quote: lower case, one space, no quote marks or ellipses around. */
@@ -750,7 +751,7 @@ export function whenOf(
   p: ProposalRow,
   def: { fields: readonly { key: string; id: string; type: string }[] } | undefined,
   /** Its rows, when the caller read them already. */
-  rows: ReturnType<typeof rowsOf> = rowsOf(p),
+  rows: readonly { arg: string; value?: unknown }[] = rowsOf(p),
 ): { day: string | null; times: string[] } {
   let day: string | null = null;
   const times: string[] = [];
@@ -813,7 +814,7 @@ export function proposalSays(store: UserStore, p: ProposalRow) {
   const rows = rowsOf(p);
   const key = textOf(rows.find((r) => r.arg === "type")?.value);
   const def = Object.values(store.schema().types).find((t) => t.key === key || t.id === key);
-  const { day, times } = whenOf(p, def, rows);
+  const { day, times } = whenOf(p, def, clockRows(store, def, rows));
   return { title: proposalNamed(store, p).title, day, start: times[0] ?? null };
 }
 
@@ -845,7 +846,7 @@ export function inboxCard(
         day: follow.now.day || null,
         times: [follow.now.start, follow.now.end].filter((x) => x !== null),
       }
-    : whenOf(p, def, rows);
+    : whenOf(p, def, clockRows(store, def, rows));
   const title = follow?.title ?? takenTitle(p) ?? titleOf(row, def);
   const kind: InboxCard["kind"] = times.length ? "event" : day ? "task" : "item";
   // An external event is an item only: its title and its hours.
@@ -933,7 +934,7 @@ export function inboxCard(
     before: p.before ? { day: p.before.day, start: p.before.start, end: p.before.end } : null,
     invitation:
       m && def && title && action === "create"
-        ? invitationCard(store, m, { title, day, start: times[0] ?? null }, def.id, ctx.tz)
+        ? invitationCard(store, m, { title, day, start: times[0] ?? null }, def.id, ctx.tz, ctx.now)
         : null,
     follow: follow && (({ title: _t, ...f }) => f)(follow),
     earlier: earlierMails(store, p, mail),

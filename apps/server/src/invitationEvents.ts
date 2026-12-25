@@ -30,9 +30,8 @@ import {
   shiftRule,
   todayIn,
 } from "@boni/calendar";
-import { rolesOf, type TypeDef } from "@boni/entities";
+import type { TypeDef } from "@boni/entities";
 import {
-  BODY,
   type OpMeta,
   type ProposalRow,
   StoreError,
@@ -40,7 +39,7 @@ import {
   type Writes,
 } from "@boni/store";
 import { ACCEPT_RUN } from "./automations/acceptRunName.ts";
-import { seriesFields, taskDoneField } from "./calendarStore.ts";
+import { seriesFields } from "./calendarStore.ts";
 import {
   callsOff,
   dayOfSeries,
@@ -55,81 +54,49 @@ import {
   spanOn,
   spansOf,
 } from "./invitation.ts";
+import {
+  placeIn,
+  placeSaid,
+  placeWrites,
+  samePlace,
+  whereText,
+  withWrites,
+} from "./invitationPlace.ts";
+import {
+  changeOfOne,
+  copyOn,
+  FOLLOW,
+  followOne,
+  growInOne,
+  inOneRecord,
+  keptInOne,
+  looseAhead,
+  NEAR,
+  nextOfOne,
+  shiftOf,
+  wholeSeries,
+} from "./invitationSeries.ts";
+import {
+  alike,
+  daysFrom,
+  fit,
+  held,
+  keepsEndDay,
+  keepsHour,
+  merged,
+  momentOf,
+  moved,
+  nights,
+  spanIn,
+  unlike,
+  type WhenFields,
+  whenFields,
+} from "./invitationWhen.ts";
 
 type Mail = NonNullable<ReturnType<UserStore["get"]>>;
 type Values = Readonly<Record<string, unknown>>;
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const titleOf = (mail: Mail) => text(mail.entity.values.f_evento_titulo);
-/** The day `iso` moved by some days. */
-const moved = (iso: string, days: number) => dayToIso((isoToDay(iso) ?? 0) + days);
-const daysFrom = (a: string, b: string) => (isoToDay(b) ?? 0) - (isoToDay(a) ?? 0);
-
-/** The fields that say when a record is; its day, in a collection with no role for it, is the one that held `day`. */
-function whenFields(store: UserStore, type: string, values: Values, day: string) {
-  const roles = rolesOf(store.schema(), type);
-  const dates = store.schema().types[type]?.fields.filter((f) => f.type === "date" && !f.archived);
-  return {
-    day: roles.date ?? dates?.find((f) => values[f.id] === day)?.id ?? null,
-    start: roles.time ?? null,
-    end: roles.endTime ?? null,
-    endDay: roles.endDate ?? null,
-  };
-}
-type WhenFields = ReturnType<typeof whenFields>;
-
-/** When a record is, as those fields say it. */
-const spanIn = (f: WhenFields, v: Values): Span => ({
-  day: text(f.day && v[f.day]),
-  start: text(f.start && v[f.start]) || null,
-  end: text(f.end && v[f.end]) || null,
-  endDay: text(f.endDay && v[f.endDay]) || null,
-});
-
-/** What those fields hold for a moment; an end on another day is left out where there is no field for that day. */
-function held(f: WhenFields, s: Span): Record<string, string | null> {
-  const lost = s.endDay !== null && !f.endDay;
-  return {
-    ...(f.day ? { [f.day]: s.day } : {}),
-    ...(f.start ? { [f.start]: s.start } : {}),
-    ...(f.end ? { [f.end]: lost ? null : s.end } : {}),
-    ...(f.endDay ? { [f.endDay]: s.endDay } : {}),
-  };
-}
-
-/** A moment as those fields can hold it. */
-const fit = (f: WhenFields, s: Span): Span => ({
-  day: s.day,
-  start: f.start ? s.start : null,
-  end: f.end && (f.endDay || !s.endDay) ? s.end : null,
-  endDay: f.endDay ? s.endDay : null,
-});
-
-/** How many days after it begins it ends. */
-const nights = (s: Span) => (s.endDay ? daysFrom(s.day, s.endDay) : 0);
-const alike = (a: Span, b: Span | undefined) => JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * His event `his`, which the invitation said was `before` and now is `to`, on the day `day`: only what the invitation
- * changed changes.
- */
-function merged(his: Span, before: Span, to: Span, day: string): Span {
-  const pick = <T>(h: T, b: T, t: T): T => (b === t ? h : t);
-  const at = (start: string | null, end: string | null, n: number): Span => ({
-    day,
-    start,
-    end,
-    endDay: n > 0 ? moved(day, n) : null,
-  });
-  const n = pick(nights(his), nights(before), nights(to));
-  const s = at(pick(his.start, before.start, to.start), pick(his.end, before.end, to.end), n);
-  // His end would come before the new start: the invitation's hours, whole.
-  return n <= 0 && s.start && s.end && s.end <= s.start ? at(to.start, to.end, nights(to)) : s;
-}
-
-/** What of those fields a record does not hold yet. */
-const unlike = (v: Values, next: Record<string, string | null>) =>
-  Object.fromEntries(Object.entries(next).filter(([id, value]) => (v[id] ?? null) !== value));
-
 /**
  * Whether what a proposal or a record says is the event of the invitation in `mail`: its name, on its day and at its
  * hour, as its collection keeps them. A task the same mail asks for («Preparar la reunión») has a name alike.
@@ -293,7 +260,9 @@ export function completeEvent(
 ): number {
   const v = mail.entity.values;
   const said = spanKept(v);
-  if (!said.endDay && !repeatsKept(v)) return 0;
+  const place = placeSaid(v);
+  if (!said.endDay && !repeatsKept(v) && !whereText(place)) return 0;
+  if (p?.edits?.into) return placeInto(store, mail, run, k, p, p.edits.into);
   const id = madeOf(store, k, mail, run, p);
   const e = id && alive(store, id);
   const did = store.log({ run }).filter((x) => x.target === id);
@@ -308,20 +277,50 @@ export function completeEvent(
     accepted: true,
   };
   const f = whenFields(store, e.entity.type, e.entity.values, said.day);
-  if (!f.day) return 0;
+  const where = placeWrites(store, e, null, place);
   let at = spanIn(f, e.entity.values);
+  if (!at.day) {
+    if (Object.keys(where).length)
+      store.update(e.entity.id, writing(where, placeLabel(mail)), meta);
+    return 0;
+  }
   // Its end, which the card could not hold; on the days after the one he corrected it to.
-  if (said.endDay && f.endDay && !at.endDay && !at.end && !!at.start === !!said.start)
+  if (said.endDay && keepsEndDay(f) && !at.endDay && !at.end && !!at.start === !!said.start)
     at = {
       ...at,
-      end: f.end ? said.end : null,
+      end: f.end || f.to ? said.end : null,
       // A night whose start he put after midnight ends that same day.
       endDay:
         at.day === said.endDay && at.start && said.end && at.start < said.end
           ? null
           : moved(at.day, nights(said)),
     };
-  return store.batch(() => asSeries(store, e, mail, at, fit(f, said), k, meta));
+  return store.batch(() => asSeries(store, e, mail, at, fit(f, said), k, meta, 0, where));
+}
+
+/** Values to write, all from one source. */
+const writing = (values: Record<string, unknown>, label: Writes[string]["label"]): Writes =>
+  Object.fromEntries(Object.entries(values).map(([id, value]) => [id, { value, label }]));
+const placeLabel = (mail: Mail) =>
+  mail.labels.f_evento_lugar ??
+  mail.labels.f_evento_enlace ??
+  mail.labels.f_evento_uid ??
+  codeLabel("invitation");
+
+/** «Es el mismo»: the event he already had gets the place and the link of the invitation, where it says none. */
+function placeInto(
+  store: UserStore,
+  mail: Mail,
+  run: string,
+  k: MailsKnown,
+  p: ProposalRow,
+  into: string,
+): number {
+  const e = isEventOf(mail, k.saysOf(p)) ? alive(store, into) : null;
+  const where = e && placeWrites(store, e, null, placeSaid(mail.entity.values));
+  if (!e || !where || !Object.keys(where).length) return 0;
+  store.update(into, writing(where, placeLabel(mail)), { actor: "user", run, accepted: true });
+  return 0;
 }
 
 /**
@@ -359,6 +358,8 @@ function asSeries(
   k: MailsKnown,
   meta: OpMeta,
   since = 0,
+  /** What it gets beside: its place. */
+  also: Record<string, unknown> = {},
 ): number {
   const f = whenFields(store, e.entity.type, e.entity.values, before.day);
   const l = mail.labels.f_evento_dia ?? codeLabel("invitation");
@@ -367,6 +368,8 @@ function asSeries(
   const on = (s: Span) => merged(at, before, s, moved(s.day, by));
   const next: Record<string, unknown> = {};
   let more = beside?.more ?? [];
+  const one = beside ? null : besideInOne(store, e, mail, at, before, k, since);
+  if (one) Object.assign(next, one.writes);
   if (beside && more.length) {
     const rule = ruleIn(beside.repeats, k.tz);
     next[beside.series.id.id] = `s-${randomUUID()}`;
@@ -377,19 +380,35 @@ function asSeries(
       more = more.slice(1);
     }
   }
-  const writes = Object.entries({ ...unlike(e.entity.values, held(f, at)), ...next });
-  if (!writes.length) return 0;
-  const first = store.update(
-    e.entity.id,
-    Object.fromEntries(writes.map(([id, value]) => [id, { value, label: l }])),
-    meta,
-  );
-  for (const s of more) copyOn(store, first, held(f, on(s)), meta);
-  return more.length;
+  const writes = { ...unlike(f, e.entity.values, held(f, at)), ...next, ...also };
+  const others = one?.more ?? more.map((s) => held(f, on(s)));
+  if (!Object.keys(writes).length && !others.length) return 0;
+  const first = Object.keys(writes).length
+    ? store.update(e.entity.id, writing(writes, l), meta)
+    : e;
+  for (const when of others) copyOn(store, first, when, meta);
+  return others.length;
 }
 
-/** Which event of a series one is: its day and its hour. */
-const momentOf = (s: Span) => `${s.day} ${s.start ?? ""}`;
+/** The same, where his calendar keeps a series in one record. */
+function besideInOne(
+  store: UserStore,
+  e: Mail,
+  mail: Mail,
+  at: Span,
+  before: Span,
+  k: MailsKnown,
+  since = 0,
+) {
+  const r = repeatsKept(mail.entity.values);
+  if (!r || r.lost || !inOneRecord(store, e.entity.type) || wholeSeries(store, e)) return null;
+  const from = Math.max(since, isoToDay(spanKept(mail.entity.values).day) ?? 0);
+  const apart = daysApart(store, mail, k);
+  const days = spansOf(r, k.tz, from, seriesHorizon(todayIn(k.tz, k.now)));
+  const own = days.filter((s) => !apart.has(momentOf(s)));
+  const past = (isoToDay(at.day) ?? 0) < since;
+  return growInOne(store, e, r, own, at, before, past);
+}
 
 /** The moments of the series in `mail` that have a mail of their own, by the clock of `tz`. */
 function daysApart(store: UserStore, mail: Mail, k: MailsKnown): Set<string> {
@@ -409,29 +428,9 @@ function daysApart(store: UserStore, mail: Mail, k: MailsKnown): Set<string> {
   return out;
 }
 
-/** Another record like `like` at another moment: not done, and linked to no outside event, which is that one's. */
-function copyOn(
-  store: UserStore,
-  like: Mail,
-  when: Record<string, string | null>,
-  meta: OpMeta,
-): void {
-  const { type, values, body } = like.entity;
-  const done = taskDoneField(store, type)?.id;
-  const label = (id: string) => like.labels[id] ?? codeLabel("invitation");
-  const writes: Writes = {};
-  for (const [id, value] of Object.entries({ ...values, ...when })) {
-    if (value === null || value === undefined) continue;
-    if (typeof value === "string" && value.startsWith("ext:")) continue;
-    writes[id] = { value: id === done && value === true ? false : value, label: label(id) };
-  }
-  if (body) writes[BODY] = { value: body, label: label(BODY) };
-  store.create(type, writes, meta);
-}
-
 // ---- a later mail that moves it or calls it off ----
 
-export const FOLLOW = "records.follow_invitation";
+export { FOLLOW };
 
 interface FollowArgs {
   id: string;
@@ -444,6 +443,8 @@ interface FollowArgs {
   all: boolean;
   /** It repeats now, and did not when he accepted it: his event becomes a series. */
   grow: boolean;
+  /** Its place or its video-call link changes: worked out when it is accepted, over what he has then. */
+  where: boolean;
 }
 function argsOf(args: unknown): FollowArgs | null {
   const v = (args as { values?: Record<string, Val> } | null)?.values;
@@ -456,6 +457,7 @@ function argsOf(args: unknown): FollowArgs | null {
     off: v.off ? plain(v.off) === true : false,
     all: v.all ? plain(v.all) === true : false,
     grow: v.grow ? plain(v.grow) === true : false,
+    where: v.where ? plain(v.where) === true : false,
   };
 }
 
@@ -470,9 +472,6 @@ interface SeriesChange {
   add: Span[];
 }
 
-/** How far a day may go from another to be that one moved, when the invitation gives the one and not the other. */
-const NEAR = 6;
-
 /** An event he has of a series. */
 interface OwnDay {
   id: string;
@@ -482,16 +481,6 @@ interface OwnDay {
    * still holds with the series as it is now.
    */
   apart?: { of: Span; before: Span; holds: boolean };
-}
-
-/** By how many days he put a whole series elsewhere: none while one of its events is on a day of the series. */
-function shiftOf(days: readonly string[], series: ReadonlySet<string>): number {
-  if (days.some((d) => series.has(d))) return 0;
-  const on = (n: number) => days.filter((d) => series.has(moved(d, -n))).length;
-  let best = 0;
-  for (const n of Array.from({ length: NEAR }, (_, i) => [i + 1, -i - 1]).flat())
-    if (on(n) > (best ? on(best) : 0)) best = n;
-  return best;
 }
 
 /** The events of a series by their day and their place in it: more than one may be on a day. */
@@ -517,14 +506,16 @@ export function seriesChange(
   was: { first: string; days: readonly Span[] },
   now: { first: string; days: readonly Span[] },
   ends: string | null = null,
-): SeriesChange & { known: boolean } {
+  monthly = false,
+): SeriesChange & { known: boolean; his: number } {
   const old = places(was.days);
   const next = new Map(places(now.days).map((x) => [placeOf(x.s.day, x.i), x.s]));
   const elsewhere = shiftOf(
     notes.flatMap((n) => (n.apart ? [] : [n.at.day])),
     new Set(was.days.map((s) => s.day)),
   );
-  // Which of the series each of his is: at its very hour first, then the nearest of its day.
+  // Which of the series each of his is: at its very hour first, then the nearest of its day. Told by the weekday of the
+  // month, his second Wednesday for its second Tuesday is some days away, before it or after.
   const mine: { n: OwnDay; day: string; i: number; before: Span }[] = [];
   const free = new Set(notes);
   const taken = new Set<string>();
@@ -552,6 +543,15 @@ export function seriesChange(
         .sort((a, b) => apartFrom(a, x.s) - apartFrom(b, x.s));
       if (n) give(n, x, x.s);
     }
+  if (monthly && elsewhere)
+    for (const x of old) {
+      if (taken.has(placeOf(x.s.day, x.i))) continue;
+      const far = (o: OwnDay) => Math.abs(daysFrom(x.s.day, o.at.day));
+      const [n] = [...free]
+        .filter((o) => !o.apart && far(o) <= NEAR)
+        .sort((a, b) => far(a) - far(b));
+      if (n) give(n, x, x.s);
+    }
   // Moved as its first day was, or to another day of the week with its first one renewed, or on the same days.
   const by = daysFrom(was.first, now.first);
   const week = (((by + 3) % 7) + 7) % 7;
@@ -567,13 +567,14 @@ export function seriesChange(
   const lost: typeof mine = [];
   for (const m of mine) {
     const to = next.get(placeOf(moved(m.day, shift), m.i));
-    if (to) go(m, to, moved(to.day, his));
+    // The same day of it is where he has it, unless a mail of its own had moved it.
+    if (to) go(m, to, his && !m.n.apart ? m.n.at.day : moved(to.day, his));
     else lost.push(m);
   }
   const had = new Set(old.map((x) => placeOf(moved(x.s.day, shift), x.i)));
   const stay = new Set([...free].map((n) => n.at.day));
   let add = [...next].flatMap(([place, s]) => (had.has(place) ? [] : [s]));
-  add = add.filter((s) => !stay.has(s.day) && (ends === null || s.day <= ends));
+  add = add.filter((s) => !stay.has(s.day) && (ends === null || moved(s.day, his) <= ends));
   // One day of it moved, told with the whole series: the event is that one, and not another.
   for (const m of lost) {
     const far = (s: Span) => Math.abs(daysFrom(m.n.at.day, s.day));
@@ -588,7 +589,7 @@ export function seriesChange(
     day: moved(s.day, his),
     endDay: s.endDay && moved(s.endDay, his),
   }));
-  return { ...out, known: mine.length > 0 || notes.some((n) => n.apart) };
+  return { ...out, his, known: mine.length > 0 || notes.some((n) => n.apart) };
 }
 
 /** What the mail `mail` does to the series of `e` from today on, or null when it keeps none. */
@@ -624,14 +625,36 @@ function changeOfSeries(store: UserStore, e: Mail, was: Mail, mail: Mail, k: Mai
     days: x.days.map((d) => fit(f, d)),
   })) as [{ first: string; days: Span[] }, { first: string; days: Span[] }];
   // Where he ended it himself, before the invitation did, it goes on ending.
-  const end = lastOf(f, all) && parseRule(lastOf(f, all)?.entity.values[series.rule.id])?.until;
-  const told = a.r && ruleIn(a.r, k.tz)?.until;
-  const ends = end != null && (told == null || end < told) ? dayToIso(end) : null;
-  const change = seriesChange(notes, old, next, ends);
+  const own = parseRule(lastOf(f, all)?.entity.values[series.rule.id]);
+  const [ruleWas, ruleNow] = [a, b].map((x) => x.r && ruleIn(x.r, k.tz)) as [
+    Recurrence | null,
+    Recurrence | null,
+  ];
+  const monthly = !!own?.nth;
+  const by = shiftOf(
+    notes.flatMap((n) => (n.apart ? [] : [n.at.day])),
+    new Set(old.days.map((s) => s.day)),
+  );
+  const told = ruleWas?.until == null ? null : ruleWas.until + by - (monthly && by ? 27 : 0);
+  const ends = own?.until != null && (told === null || own.until < told) ? own.until : null;
+  const change = seriesChange(notes, old, next, ends === null ? null : dayToIso(ends), monthly);
   const place = new Map(notes.map((n) => [n.id, n.at]));
   const day = (id: string) => momentOf(place.get(id) as Span);
   change.move.sort((x, y) => (day(x.id) < day(y.id) ? -1 : 1));
-  return { series, f, all, notes, change, ends, rule: b.r && ruleIn(b.r, k.tz) };
+  // What he made of the rule stays while the invitation's is the same.
+  const pattern = (r: Recurrence | null) => r && formatRule({ ...r, until: null });
+  const goesOn = !!own && !!ruleWas && pattern(ruleWas) === pattern(ruleNow);
+  const next1 = ruleNow && shiftRule(ruleNow, change.his);
+  const { count: _c, ...kept } = own ?? {};
+  const rule =
+    next1 &&
+    (goesOn
+      ? ({
+          ...kept,
+          until: ruleWas?.until === ruleNow?.until ? own.until : next1.until,
+        } as Recurrence)
+      : next1);
+  return { series, f, all, notes, change, ends: ends === null ? null : dayToIso(ends), rule };
 }
 
 /**
@@ -791,19 +814,23 @@ function propose(
   const repeats = repeatsKept(v);
   const had = day ? null : repeatsKept(w);
   const change = had && !repeats?.lost ? changeOfSeries(store, e, was, mail, k) : null;
-  const say = (target: Mail, values: Record<string, unknown>, grow = false) =>
+  const one = had && !repeats?.lost ? wholeSeries(store, e) : null;
+  const place = (n: Mail) =>
+    !off && Object.keys(placeWrites(store, n, placeSaid(w), placeSaid(v))).length > 0;
+  const say = (target: Mail, values: Record<string, unknown>, grow = false, where = false) =>
     offer(store, mail, was, target, {
       off,
-      all: !!change,
+      all: !!change || !!one,
       grow,
+      where,
       values,
       now: k.now,
       notes: change?.all ?? [],
     });
   const title = (store.schema().types[e.entity.type] as TypeDef).titleField;
   // As he has it already: what waited of a mail in between is no longer so.
-  if (!off && day === occurrenceOf(w) && sameMoments(w, v) && titleOf(was) === titleOf(mail))
-    return say(e, {});
+  const again = day === occurrenceOf(w) && sameMoments(w, v) && samePlace(w, v);
+  if (!off && again && titleOf(was) === titleOf(mail)) return say(e, {});
   const old = (n: Mail) =>
     titleOf(was) !== titleOf(mail) && n.entity.values[title] === titleOf(was);
   const today = dayToIso(todayIn(k.tz, k.now));
@@ -819,19 +846,40 @@ function propose(
     const { move, take, add } = change.change;
     const [first] = move;
     const named = notes.map((n) => get(n.id)).find(old);
-    const target = first ? get(first.id) : (named ?? get(next.id));
+    const placed = notes.map((n) => get(n.id)).find(place);
+    const target = first ? get(first.id) : (named ?? placed ?? get(next.id));
     const at = spanIn(change.f, target.entity.values);
     const moves = move.length + take.length + add.length > 0;
-    return say(target, {
+    const values = {
       ...(moves ? held(change.f, first?.to ?? at) : {}),
       ...(named ? { [title]: titleOf(mail) } : {}),
-    });
+    };
+    return say(target, values, false, !!placed);
+  }
+  if (one) {
+    // Nothing of it ahead: as with a series of many records.
+    if (!nextOfOne(store, e, todayIn(k.tz, k.now))) return { held: off, changed: false };
+    if (off) return say(e, {});
+    const c = changeOfOne(store, e, was, mail, k.now);
+    if (!c) return nothing;
+    const f = whenFields(store, e.entity.type, e.entity.values, "");
+    const loose = c.loose.flatMap((l) => store.get(l.id) ?? []);
+    const moves =
+      Object.keys(c.writes).length + c.more.length + c.take.length > 0 ||
+      c.loose.some((l) => Object.keys(l.writes).length > 0);
+    const values = {
+      ...(moves ? held(f, c.now) : {}),
+      ...(old(e) ? { [title]: titleOf(mail) } : {}),
+    };
+    return say(e, values, false, [e, ...loose].some(place));
   }
   if (off) return say(e, {});
   const series = seriesFields(store, e.entity.type);
   // His series, and a rule Boni cannot follow: which of its days it changes is not known.
   if (had && series && e.entity.values[series.id.id]) return nothing;
   const f = whenFields(store, e.entity.type, e.entity.values, spanKept(w).day);
+  // Nor which record is one day of a series he keeps in one.
+  if (wholeSeries(store, e)) return nothing;
   const his = spanIn(f, e.entity.values);
   // One day of a series he has whole: what it was is that day of it.
   const whole = day && !occurrenceOf(w) ? repeatsKept(w) : null;
@@ -841,15 +889,18 @@ function propose(
   // Only the first day of a series, and past: what comes is another day of it.
   if (past && had) return nothing;
   const beside = !had && daysBeside(store, e, mail, past ? before : to, k, todayIn(k.tz, k.now));
-  const grow = !!beside && beside.more.length > 0;
+  const inOne =
+    !had && besideInOne(store, e, mail, his, past ? before : to, k, todayIn(k.tz, k.now));
+  const grow = (!!beside && beside.more.length > 0) || !!inOne;
   const at = past ? his : merged(his, before, to, before.day === to.day ? his.day : to.day);
   return say(
     e,
     {
-      ...unlike(e.entity.values, held(f, at)),
+      ...unlike(f, e.entity.values, held(f, at)),
       ...(old(e) ? { [title]: titleOf(mail) } : {}),
     },
     grow,
+    place(e),
   );
 }
 
@@ -858,7 +909,7 @@ function noteOn(store: UserStore, id: string, whole: Mail, day: string, tz: stri
   const r = repeatsKept(whole.entity.values);
   const at = r && spanOn(r, tz, day);
   const first = at && store.get(id);
-  if (!at || !first) return null;
+  if (!at || !first || wholeSeries(store, first)) return null;
   const type = first.entity.type;
   const f = whenFields(store, type, first.entity.values, at.day);
   const series = seriesFields(store, type);
@@ -901,6 +952,7 @@ function offer(
     off: boolean;
     all: boolean;
     grow: boolean;
+    where: boolean;
     values: Record<string, unknown>;
     now: number;
     notes: readonly Mail[];
@@ -929,6 +981,8 @@ function offer(
   const same = ({ a }: { a: FollowArgs }) => {
     if (a.off !== o.off || a.all !== o.all || a.grow !== o.grow || !mine.has(a.id)) return false;
     const from = store.get(a.mail);
+    if (a.where !== o.where) return false;
+    if (o.where && !(from && samePlace(from.entity.values, mail.entity.values))) return false;
     // Of a series, the note it is shown on is another each week: the same days and name say it is the same.
     if (o.all || o.grow)
       return (
@@ -938,7 +992,7 @@ function offer(
       );
     return a.id === e.entity.id && JSON.stringify(a.values) === JSON.stringify(keyed);
   };
-  const changes = o.off || o.grow || Object.keys(keyed).length > 0;
+  const changes = o.off || o.grow || o.where || Object.keys(keyed).length > 0;
   if (changes && waits.some(same)) return { held: true, changed: false };
   for (const { p } of waits) j.setProposal(p.id, "stale", o.now);
   // What he refused is not asked again, unless he accepted another change of it since.
@@ -969,6 +1023,7 @@ function offer(
         }),
     ...(o.all ? { all: leaf(true, code) } : {}),
     ...(o.grow ? { grow: leaf(true, code) } : {}),
+    ...(o.where ? { where: leaf(true, code) } : {}),
     mail: leaf(mail.entity.id, code),
     was: leaf(was.entity.id, code),
   };
@@ -1016,7 +1071,7 @@ const FOLLOW_DEF: ToolDef<"write"> = {
   service: "invitations",
   acceptedOnly: true,
   undo: ["run"],
-  hide: ["mail", "was", "off", "all", "grow"],
+  hide: ["mail", "was", "off", "all", "grow", "where"],
   title: "Seguir la invitación",
   describe:
     "Move the owner's event, or take it to the trash, as a later mail of its invitation says: only the owner's acceptance of its proposal in the inbox calls it",
@@ -1027,6 +1082,7 @@ const FOLLOW_DEF: ToolDef<"write"> = {
     off: { role: "option", describe: "true when the invitation was called off" },
     all: { role: "option", describe: "true for every event of its series from today on" },
     grow: { role: "option", describe: "true when it repeats now and did not before" },
+    where: { role: "option", describe: "true when its place or its link changes" },
     mail: { role: "option", required: true, describe: "the mail that changes it" },
     was: { role: "option", required: true, describe: "the mail that said what it was" },
   },
@@ -1042,7 +1098,7 @@ const FOLLOW_DEF: ToolDef<"write"> = {
         if (said.all) followSeries(s, said, e);
         else if (said.off) s.store.remove(said.id, s.meta);
         else {
-          const writes = writesOf(s.store, e, a.values);
+          const writes = { ...writesOf(s.store, e, a.values), ...newPlace(s.store, said, e) };
           const now = Object.keys(writes).length ? s.store.update(said.id, writes, s.meta) : e;
           if (said.grow) growEvent(s, said, now);
         }
@@ -1068,6 +1124,14 @@ function writesOf(store: UserStore, e: Mail, values: Val | undefined): Writes {
   return out;
 }
 
+/** What his event gets of the place and the link that change, over what it says now. */
+function newPlace(store: UserStore, said: FollowArgs, e: Mail): Writes {
+  const [was, mail] = [store.get(said.was), store.get(said.mail)];
+  if (!said.where || !was || !mail) return {};
+  const [a, b] = [placeSaid(was.entity.values), placeSaid(mail.entity.values)];
+  return writing(placeWrites(store, e, a, b), placeLabel(mail));
+}
+
 /** His event, already as the mail says it, becomes the series it repeats as now. */
 function growEvent(s: InvitationsService, said: FollowArgs, e: Mail): void {
   const mail = s.store.get(said.mail);
@@ -1091,11 +1155,14 @@ function growsFrom(store: UserStore, e: Mail, mail: Mail, was: Mail | null, k: M
 function followSeries(s: InvitationsService, said: FollowArgs, e: Mail): void {
   const { store, meta } = s;
   const [was, mail] = [store.get(said.was), store.get(said.mail)];
+  if (was && mail && wholeSeries(store, e)) {
+    followInOne(s, said, e, was, mail);
+    return;
+  }
   const c = was && mail && changeOfSeries(store, e, was, mail, s.known);
   if (!c || !was || !mail) throw new ToolError("stale");
   const l = mail.labels.f_evento_uid ?? mail.labels.f_evento_cancelado ?? codeLabel("invitation");
-  const label = (values: Record<string, unknown>): Writes =>
-    Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, label: l }]));
+  const label = (values: Record<string, unknown>) => writing(values, l);
   const { series, f } = c;
   const future = new Set(c.notes.map((n) => n.id));
   const gone = new Set(said.off ? future : c.change.take);
@@ -1111,7 +1178,8 @@ function followSeries(s: InvitationsService, said: FollowArgs, e: Mail): void {
       const next: Record<string, unknown> = { ...to.get(n.entity.id) };
       if (titleOf(was) !== titleOf(mail) && n.entity.values[title] === titleOf(was))
         next[title] = titleOf(mail);
-      if (Object.keys(next).length) store.update(n.entity.id, label(next), meta);
+      const writes = { ...label(next), ...newPlace(store, said, n) };
+      if (Object.keys(writes).length) store.update(n.entity.id, writes, meta);
     }
     const like = now() ?? e;
     for (const day of c.change.add) copyOn(store, like, held(f, day), meta);
@@ -1138,6 +1206,39 @@ function followSeries(s: InvitationsService, said: FollowArgs, e: Mail): void {
   }
 }
 
+/** The same change to a series he keeps in one record. */
+function followInOne(
+  s: InvitationsService,
+  said: FollowArgs,
+  e: Mail,
+  was: Mail,
+  mail: Mail,
+): void {
+  const { store, meta, known } = s;
+  const l = mail.labels.f_evento_uid ?? mail.labels.f_evento_cancelado ?? codeLabel("invitation");
+  const title = store.schema().types[e.entity.type]?.titleField ?? "";
+  // Its name and its place, in the series and in each of its events that is a record of its own.
+  const also = (n: Mail): Writes => {
+    const named = titleOf(was) !== titleOf(mail) && n.entity.values[title] === titleOf(was);
+    return {
+      ...(named ? writing({ [title]: titleOf(mail) }, l) : {}),
+      ...newPlace(store, said, n),
+    };
+  };
+  const apart = !said.off && Object.keys(also(e)).length > 0;
+  const c = said.off ? null : changeOfOne(store, e, was, mail, known.now, apart);
+  if ((!c && !said.off) || !nextOfOne(store, e, todayIn(known.tz, known.now)))
+    throw new ToolError("stale");
+  const gone = said.off ? looseAhead(store, e, was, known.now) : undefined;
+  followOne(store, e, c, meta, known.now, l, gone);
+  if (!c) return;
+  for (const id of [e.entity.id, ...c.loose.map((x) => x.id)]) {
+    const n = alive(store, id);
+    const writes = n ? also(n) : {};
+    if (Object.keys(writes).length) store.update(id, writes, meta);
+  }
+}
+
 /** `records.follow_invitation`, added to a registry. */
 export function withInvitations(r: ToolRegistry): ToolRegistry {
   r.register(FOLLOW_DEF);
@@ -1151,9 +1252,20 @@ export interface InvitationCard {
   /** When it ends another day («2026-11-14 01:00»), and whether his collection keeps that day. */
   until: string | null;
   endKept: boolean;
+  /** Its place and its video-call link, which go with it wherever it is saved («Sala 2.3 · https://…»). */
+  where: string | null;
+  /** Its hour, when his collection keeps none. */
+  hourLost: string | null;
   /** How it repeats (`rule` null: on days given one by one), and whether his collection keeps it as a series. */
   repeats: {
-    rule: { freq: string; interval: number; byWeekday: number[]; until: string | null } | null;
+    rule: {
+      freq: string;
+      interval: number;
+      byWeekday: number[];
+      /** Monthly: which of the month's `byWeekday` it is, -1 the last. */
+      nth: number | null;
+      until: string | null;
+    } | null;
     /** In a way Boni cannot follow: only its first day is proposed. */
     lost: boolean;
     kept: boolean;
@@ -1167,19 +1279,27 @@ export function invitationCard(
   said: { title: string; day: string | null; start: string | null },
   type: string,
   tz: string,
+  now: number,
 ): InvitationCard | null {
   const v = mail.entity.values;
   if (!v.f_evento_uid || !isEventOf(mail, said)) return null;
   const until = text(v.f_evento_hasta) || null;
   const r = repeatsKept(v);
-  if (!until && !r) return null;
+  const f = whenFields(store, type, {}, "");
+  const span = spanKept(v);
+  const where = whereText(placeSaid(v)) || null;
+  const hour = [span.start, span.end].filter(Boolean).join("–");
+  const hourLost = hour && !keepsHour(f) ? hour : null;
+  if (!until && !r && !where && !hourLost) return null;
   return {
     until,
-    endKept: !!rolesOf(store.schema(), type).endDate,
+    endKept: keepsEndDay(f),
+    where,
+    hourLost,
     repeats: r && {
       rule: ruleSaid(ruleIn(r, tz)),
       lost: !!r.lost,
-      kept: !r.lost && !!seriesFields(store, type),
+      kept: !r.lost && (!!seriesFields(store, type) || keptInOne(store, type, r, now)),
     },
   };
 }
@@ -1188,6 +1308,8 @@ const ruleSaid = (rule: Recurrence | null) =>
     freq: rule.freq,
     interval: rule.interval || 1,
     byWeekday: [...(rule.byWeekday ?? [])],
+    // «The day after the second Tuesday» is said as each month, no more.
+    nth: rule.offset ? null : (rule.nth ?? null),
     until: rule.until != null ? dayToIso(rule.until) : null,
   };
 
@@ -1203,6 +1325,8 @@ export interface FollowCard {
   all: { move: number; take: number; add: number } | null;
   was: Span;
   now: Span;
+  /** Where it says it is, as he has it and as it would be, when that changes. */
+  where: { was: string; now: string } | null;
 }
 export function followCard(
   store: UserStore,
@@ -1214,15 +1338,27 @@ export function followCard(
   const def = kept && store.schema().types[kept.entity.type];
   if (!a || !kept || !def) return null;
   const f = whenFields(store, def.id, kept.entity.values, "");
-  const known = (a.all || a.grow) && p.status === "pending" ? (o.known?.() ?? null) : null;
-  const [from, mail] = known ? [store.get(a.was), store.get(a.mail)] : [];
-  const c = known && a.all && from && mail ? changeOfSeries(store, kept, from, mail, known) : null;
+  const pending = p.status === "pending";
+  const known = (a.all || a.grow) && pending ? (o.known?.() ?? null) : null;
+  const [from, mail] = pending ? [store.get(a.was), store.get(a.mail)] : [];
+  const one = a.all && wholeSeries(store, kept) ? kept : null;
+  const c =
+    known && a.all && !one && from && mail ? changeOfSeries(store, kept, from, mail, known) : null;
   // Of a series, the first of its events that changes, worked out now as his «Sí» will: he may have moved it since, or
   // its day may be past.
   const first = c && !a.off ? c.change.move[0] : undefined;
-  const shown = (c && (first ?? c.notes[0])?.id) || kept.entity.id;
+  const places = a.where && from && mail ? [from, mail].map((m) => placeSaid(m.entity.values)) : [];
+  const [oldPlace, newPlace] = places;
+  const moves = (n: Mail) =>
+    !!oldPlace && !!newPlace && Object.keys(placeWrites(store, n, oldPlace, newPlace)).length > 0;
+  const ahead = new Set(c?.notes.map((n) => n.id));
+  const placed = c?.all.find((n) => ahead.has(n.entity.id) && moves(n))?.entity.id;
+  const shown = (c && (first?.id ?? placed ?? c.notes[0]?.id)) || kept.entity.id;
   const e = store.get(shown) ?? kept;
-  const was = spanIn(f, e.entity.values);
+  const inOne = one && from && mail && !a.off ? changeOfOne(store, one, from, mail, o.now) : null;
+  const gone = one && from && a.off ? looseAhead(store, one, from, o.now).length : 0;
+  const next = one && nextOfOne(store, one, todayIn(o.tz, o.now));
+  const was = next?.at ?? spanIn(f, e.entity.values);
   const values: Record<string, unknown> = { ...e.entity.values };
   if (!c)
     for (const [key, value] of Object.entries(a.values)) {
@@ -1239,13 +1375,23 @@ export function followCard(
     known && grown && mail
       ? daysBeside(store, kept, mail, grown.before, known, todayIn(o.tz, o.now))
       : null;
+  const grownInOne =
+    known && grown && mail && !more
+      ? besideInOne(store, kept, mail, grown.his, grown.before, known, todayIn(o.tz, o.now))
+      : null;
   const n = c
     ? {
         move: c.change.move.length,
         take: a.off ? c.notes.length : c.change.take.length,
         add: c.change.add.length,
       }
-    : { move: 0, take: 0, add: more ? more.more.length - Number(more.gone) : 0 };
+    : {
+        move: inOne?.loose.filter((l) => Object.keys(l.writes).length > 0).length ?? 0,
+        take: gone + (inOne ? inOne.take.length + inOne.days.take : 0),
+        add: more
+          ? more.more.length - Number(more.gone)
+          : ((grownInOne ?? inOne)?.more.length ?? 0) + (inOne?.days.add ?? 0),
+      };
   const title = text(values[def.titleField]);
   const had = text(e.entity.values[def.titleField]);
   return {
@@ -1255,7 +1401,17 @@ export function followCard(
     off: a.off,
     all: a.all || a.grow ? n : null,
     was,
-    now: a.off ? was : spanIn(f, values),
+    now: a.off ? was : (inOne?.now ?? (one ? was : spanIn(f, values))),
+    where:
+      oldPlace && newPlace
+        ? {
+            was: placeIn(store, e, [oldPlace, newPlace]),
+            now: placeIn(store, withWrites(e, placeWrites(store, e, oldPlace, newPlace)), [
+              newPlace,
+              oldPlace,
+            ]),
+          }
+        : null,
   };
 }
 /** Its title with the invitation's change, unless he gave it his own. */

@@ -1,7 +1,7 @@
 import type { CalEvent, Recurrence } from "./model.ts";
 import { occurrenceDays } from "./recurrence.ts";
 import { type EventChange, moveSeriesWhen, type Scope } from "./recurrenceEdit.ts";
-import { shiftRule } from "./rule.ts";
+import { moveRule } from "./rule.ts";
 import { shiftWhenByDays, whenStartDay } from "./shift.ts";
 import { addMonths, type CivilDay, weekday } from "./time.ts";
 
@@ -273,8 +273,13 @@ export function editSeries(
     const next: CalEvent = { ...e, ...generic, updated: ctx.now };
     if (newWhen) next.when = e === target ? newWhen : moveSeriesWhen(e.when, target.when, newWhen);
     // Its rule goes to the days it moved to, or the notes made later would fall on the old ones.
-    if (e.series?.rule && scope !== "this" && (dayDelta || change.turned))
-      next.series = { ...e.series, rule: shiftRule(e.series.rule, dayDelta, change.turned) };
+    if (e.series?.rule && scope !== "this" && (dayDelta || change.turned)) {
+      const to = moveRule(e.series.rule, day, day + dayDelta, change.turned);
+      next.series = { ...e.series, rule: to.rule };
+      // «The second Tuesday» put on a Wednesday: each month's own.
+      const own = to.day(startDay(e)) - (startDay(e) + dayDelta);
+      if (e !== target) next.when = shiftWhenByDays(next.when, own);
+    }
     if (changedProps) {
       const props = { ...e.props, ...changedProps };
       for (const k of removedProps) delete props[k];
@@ -288,10 +293,13 @@ export function editSeries(
 /** Whether two rules, each counted from its day, repeat on the same days, whenever each ends. */
 function sameDays(a: Recurrence, aDay: CivilDay, b: Recurrence, bDay: CivilDay): boolean {
   const days = (r: Recurrence, day: CivilDay) =>
-    r.freq === "weekly" ? [...new Set(r.byWeekday?.length ? r.byWeekday : [weekday(day)])] : [];
+    r.freq === "weekly" || r.nth
+      ? [...new Set(r.byWeekday?.length ? r.byWeekday : [weekday(day)])]
+      : [];
   const told = (r: Recurrence, day: CivilDay) => [
     r.freq,
     r.interval,
+    r.nth ?? 0,
     r.offset ?? 0,
     days(r, day).sort(),
   ];

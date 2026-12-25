@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import { dayText } from "../dateText.ts";
 import { t } from "../i18n.ts";
+import { type MonthlyOn, monthlyChoices, nthText, sameOn } from "../recurrence.ts";
 import { useApp } from "../store.ts";
 import { DateField, fromIso, toIso } from "./fields.tsx";
 import { useDialog } from "./useDialog.ts";
@@ -93,6 +94,10 @@ export function RecurrenceModal({
   const [days, setDays] = useState<number[]>(
     initial?.byWeekday?.length ? initial.byWeekday : [startWd],
   );
+  const monthly = monthlyChoices(startDay, initial);
+  const [on, setOn] = useState<MonthlyOn>(
+    () => monthly.find((x) => initial && sameOn(x, initial)) ?? {},
+  );
   const [end, setEnd] = useState<End>(
     initial?.until != null ? "date" : initial?.count != null ? "count" : "never",
   );
@@ -109,13 +114,14 @@ export function RecurrenceModal({
     if (early) return setSaid(true);
     const rule: Recurrence = { freq, interval: Math.max(1, Math.floor(interval) || 1) };
     if (freq === "weekly") rule.byWeekday = days.length ? [...days].sort() : [startWd];
+    if (freq === "monthly") Object.assign(rule, on);
     if (end === "date") rule.until = until;
     if (end === "count") rule.count = Math.max(1, Math.floor(count) || 1);
     // Only its end changed: its days are the ones it had, also when another clock counts them.
     const pattern = (r: Recurrence) =>
       `${r.freq} ${r.interval} ${[...(r.byWeekday ?? [])].sort().join()}`;
     onSave(
-      initial?.offset && pattern(initial) === pattern(rule)
+      initial?.offset && !initial.nth && !rule.nth && pattern(initial) === pattern(rule)
         ? withOffset(rule, initial.offset)
         : rule,
     );
@@ -178,6 +184,26 @@ export function RecurrenceModal({
                   >
                     {names[d]?.slice(0, 2)}
                   </button>
+                ))}
+              </span>
+            </div>
+          )}
+          {freq === "monthly" && (
+            <div className="setting top">
+              <span className="rec-name">{t("rec.monthOn")}</span>
+              <span className="rec-ends">
+                {monthly.map((x) => (
+                  <label key={JSON.stringify(x)}>
+                    <input
+                      type="radio"
+                      name="monthly"
+                      checked={sameOn(x, on)}
+                      onChange={() => setOn(x)}
+                    />{" "}
+                    {x.nth
+                      ? nthText(x, locale)
+                      : t("rec.monthDay", { n: civilFromDays(startDay).d })}
+                  </label>
                 ))}
               </span>
             </div>

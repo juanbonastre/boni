@@ -4,8 +4,8 @@
  */
 import type { CalEvent, When } from "./model.ts";
 import { makeOccurrence, occurrencesBefore, parseOccurrenceId } from "./recurrence.ts";
-import { shiftRule } from "./rule.ts";
-import { timedSpan, whenStartDay } from "./shift.ts";
+import { moveRule } from "./rule.ts";
+import { shiftWhenByDays, timedSpan, whenStartDay } from "./shift.ts";
 import { type CivilDay, fromLocal, toLocal } from "./time.ts";
 
 export type Scope = "this" | "following" | "all";
@@ -97,23 +97,25 @@ export function editOccurrence(
   const { when: newWhen, ...rest } = change.patch ?? {};
   const target = newWhen ?? occ.when;
   const dayDelta = whenStartDay(target) - whenStartDay(occ.when);
+  const going = moveRule(r, day, day + dayDelta, change.turned);
   const replace = (next: CalEvent[]) => events.filter((e) => e.id !== master.id).concat(next);
 
   const asAll = (): CalEvent[] => {
     if (change.remove) return events.filter((e) => e.id !== master.id);
+    // The other days of a rule such as «the second Tuesday» do not all move the same, nor does its first.
+    const apart = "recurrence" in rest ? 0 : going.day(startDay) - (startDay + dayDelta);
     return events.map((e) =>
       e.id !== master.id
         ? e
         : {
             ...e,
             ...rest,
-            when: newWhen ? moveSeriesWhen(e.when, occ.when, newWhen) : e.when,
-            recurrence:
-              "recurrence" in rest
-                ? (rest.recurrence ?? null)
-                : shiftRule(r, dayDelta, change.turned),
+            when: newWhen
+              ? shiftWhenByDays(moveSeriesWhen(e.when, occ.when, newWhen), apart)
+              : e.when,
+            recurrence: "recurrence" in rest ? (rest.recurrence ?? null) : going.rule,
             // The days taken out of it go with it, or they would come back.
-            ...(e.exdates ? { exdates: e.exdates.map((d) => d + dayDelta) } : {}),
+            ...(e.exdates ? { exdates: e.exdates.map(going.day) } : {}),
             updated: ctx.now,
           },
     );
@@ -155,8 +157,8 @@ export function editOccurrence(
     ...rest,
     id: ctx.newId(),
     when: target,
-    recurrence: shiftRule({ ...r, count: remaining }, dayDelta, change.turned),
-    exdates: (master.exdates ?? []).filter((d) => d >= day).map((d) => d + dayDelta),
+    recurrence: { ...going.rule, count: remaining },
+    exdates: (master.exdates ?? []).filter((d) => d >= day).map(going.day),
     created: ctx.now,
     updated: ctx.now,
   };
