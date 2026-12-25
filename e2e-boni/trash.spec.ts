@@ -216,8 +216,9 @@ test("AU-222 · a file asked for in a conversation deleted for good is given on 
   await fault(page, null);
   await give(page, card, "Extracto.pdf");
   await expect(card).toHaveCount(0);
+  // Given again because the answer did not go in, the file is the one already kept (task 315).
   expect((await answersSent(page)).at(-1)).toBe(
-    'POST api/agent/requests/q_2/answer {"file":"e_01drop2"}',
+    'POST api/agent/requests/q_2/answer {"file":"e_01drop1"}',
   );
 });
 

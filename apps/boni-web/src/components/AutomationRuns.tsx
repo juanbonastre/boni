@@ -655,6 +655,7 @@ function RunDetail({
         <RunQuestions
           t={t}
           lang={lang}
+          run={r.id}
           asks={view.asks}
           nameOf={(step) => stepName(step) ?? ""}
           answer={answerAsk}

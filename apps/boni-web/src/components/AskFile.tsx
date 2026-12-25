@@ -17,11 +17,14 @@ import {
 import { FileButton } from "./FileButton.tsx";
 
 export function AskFile({
+  question,
   busy,
   answer,
   boniAction,
   children,
 }: {
+  /** Which question it answers: the same file given to it again is the same one (task 315). */
+  question: string;
   busy: boolean;
   answer: (row: string) => Promise<unknown>;
   boniAction?: string;
@@ -38,7 +41,7 @@ export function AskFile({
     if (!f || busy || up) return;
     setWord(null);
     setUp({ sent: 0, size: f.size });
-    const r = await uploadToAnswer(f, (sent) => setUp({ sent, size: f.size }));
+    const r = await uploadToAnswer(question, f, (sent) => setUp({ sent, size: f.size }));
     if ("row" in r) await answer(r.row);
     else setWord(t(`drop.state.${r.failed}`));
     setUp(null);

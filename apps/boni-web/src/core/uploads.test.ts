@@ -12,6 +12,7 @@ import {
   uploadPath,
   uploadPlace,
   uploadsIn,
+  withId,
   withUploads,
 } from "./uploads.ts";
 
@@ -118,6 +119,9 @@ describe("a file added to a collection of files (task 213)", () => {
       "api/data/files/upload?name=acta.pdf&into=t_01archivos&values=%7B%22f_folder%22%3A%22actas%20%2824%29%22%7D",
     );
     expect(uploadPlace("t_01archivos")).toBe("&into=t_01archivos");
+    expect(uploadPath("acta.pdf", withId(uploadPlace("t_01"), "e_01jd"))).toBe(
+      "api/data/files/upload?name=acta.pdf&into=t_01&id=e_01jd",
+    );
   });
 
   it("is refused at once with why, or ends in its row, or in why it did not go in", () => {

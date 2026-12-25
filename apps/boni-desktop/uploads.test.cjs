@@ -20,7 +20,24 @@ test("a file added to a collection says it as the page writes it, and nothing el
   const p = uploadPath("acta.pdf", place);
   assert.equal(p, `api/data/files/upload?name=acta.pdf${place}`);
   assert.equal(allowedPath(p), true);
-  for (const bad of ["&into=", "&name=otro.pdf", "&into=t_01&otro=1", "/../x", "&into=t 1", 42])
+  // With the id its row will have, alone or after its collection (task 315).
+  const id = "&id=e_01jd3v8k6m2q9r4t7w0x5y1z3a";
+  for (const end of [id, place + id]) {
+    const path = uploadPath("acta.pdf", end);
+    assert.equal(path, `api/data/files/upload?name=acta.pdf${end}`);
+    assert.equal(allowedPath(path), true);
+  }
+  for (const bad of [
+    "&into=",
+    "&name=otro.pdf",
+    "&into=t_01&otro=1",
+    "/../x",
+    "&into=t 1",
+    "&id=",
+    "&id=../x",
+    `${id}&into=t_01`,
+    42,
+  ])
     assert.equal(uploadPath("acta.pdf", bad), null, String(bad));
 });
 

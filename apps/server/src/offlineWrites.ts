@@ -13,6 +13,7 @@ import {
   DataError,
   markOf,
   meta,
+  ROW_ID,
   removeRow,
   trashTypes,
   userTypes,
@@ -20,8 +21,6 @@ import {
   writesOf,
 } from "./data.ts";
 
-/** The id a device gives a row it makes: as the store's own (`newId("e")`). */
-const ROW_ID = /^e_[0-9a-hjkmnp-tv-z]{26}$/;
 /** «Cuándo» is one: a day that clashed never goes in with the hour of another. */
 const WHEN = ["date", "time", "endTime", "endDate", "start", "end"] as const;
 

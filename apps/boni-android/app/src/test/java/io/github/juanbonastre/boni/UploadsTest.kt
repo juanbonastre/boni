@@ -39,7 +39,17 @@ class UploadsTest {
         val p = Uploads.path("acta.pdf", place)
         assertEquals("api/data/files/upload?name=acta.pdf$place", p)
         assertTrue(Paths.apiRequest("POST", p!!))
-        for (bad in listOf("&into=", "&name=otro.pdf", "&into=t_01&otro=1", "/../x", "&into=t 1")) {
+        // With the id its row will have, alone or after its collection (task 315).
+        val id = "&id=e_01jd3v8k6m2q9r4t7w0x5y1z3a"
+        for (end in listOf(id, place + id)) {
+            val path = Uploads.path("acta.pdf", end)
+            assertEquals("api/data/files/upload?name=acta.pdf$end", path)
+            assertTrue(Paths.apiRequest("POST", path!!))
+        }
+        val refused = listOf(
+            "&into=", "&name=otro.pdf", "&into=t_01&otro=1", "/../x", "&into=t 1", "&id=", "&id=../x", "$id&into=t_01",
+        )
+        for (bad in refused) {
             assertNull(bad, Uploads.path("acta.pdf", bad))
         }
     }

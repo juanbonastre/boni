@@ -393,8 +393,14 @@ export interface Options {
   treeNotes?: { id: string; type: string; title: string }[];
   /** The title of a file of «Archivos» in place of its own, by its id (`a1`…; task 225). */
   fileTitles?: Record<string, string>;
-  /** What the shell answers when a file of this name goes up, instead of keeping it (task 213). */
-  uploadAnswers?: Record<string, { status: number; body: string } | { error: string }>;
+  /**
+   * What the shell answers when a file of this name goes up, instead of keeping it (task 213); `lost`: it is kept the
+   * first time and its answer is lost (task 315).
+   */
+  uploadAnswers?: Record<
+    string,
+    { status: number; body: string } | { error: string } | { lost: true }
+  >;
   /** The desktop shell opens a note in its peek window, a window of its own (Boni desktop 0.4.65; task 30). */
   peek?: boolean;
   /** The desktop shell opens a page or a collection in a window of its own (Boni desktop 0.4.104; task 170). */
@@ -563,6 +569,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       };
       const listeners = new Set<(e: unknown) => void>();
       let uploads = 0;
+      /** The files kept by the id they came with: sent again, the same one (`fileMade`, apps/server/src/data.ts). */
+      const filesMade = new Map<string, string>();
       let settings = {
         serverUrl: opts.configured === false ? "" : "https://boni.example.ts.net",
         hasToken: opts.configured !== false,
@@ -4242,8 +4250,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
         // A file pasted or dropped into a page (`addFile`, apps/server/src/data.ts): the account has one place for them.
         if (method === "POST" && p === "api/data/files") {
-          const f = body as { name: string };
-          return [200, JSON.stringify({ id: `i_nuevo_${++rowSeq}`, name: f.name })];
+          const f = body as { name: string; id?: string };
+          const kept =
+            filesMade.get(f.id ?? "") ??
+            JSON.stringify({ id: `i_nuevo_${++rowSeq}`, name: f.name });
+          if (f.id) filesMade.set(f.id, kept);
+          return [200, kept];
         }
         if (p === "api/data/files/uses") {
           const ids = ((body ?? {}) as { ids?: string[] }).ids ?? [];
@@ -5039,13 +5051,15 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           : {}),
         // A file dropped on Boni's window (0.4.86, A-24): it goes up in steps and the server keeps it as a row of
         // his files, answering as `POST api/data/files/upload` does (apps/server/src/drops.ts).
-        // `place`: the collection it is added to and its row's first values, as the page writes them.
+        // `at`: the collection it is added to and its row's first values, and the id its row will have, as the page
+        // writes them; what is recorded leaves out the id, another each time.
         async uploadFile(
           file: File,
           progress: (sent: number, size: number) => void,
-          place?: string,
+          at?: string,
           name = file.name,
         ) {
+          const [place, own] = (at ?? "").split("&id=") as [string, string?];
           record("__calls", `upload ${name} ${file.size}${place ? ` ${place}` : ""}`);
           const steps = 6;
           for (let i = 1; i < steps; i++) {
@@ -5058,8 +5072,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             : ["jpg", "jpeg", "png"].includes(ext)
               ? "image"
               : "unreadable";
-          const refused = opts.uploadAnswers?.[name];
-          if (refused) return refused;
+          const told = opts.uploadAnswers?.[name];
+          if (told && !("lost" in told)) return told;
+          const before = filesMade.get(own ?? "");
+          if (before) return { status: 200, body: before };
+          const keep = (body: string) => {
+            if (own) filesMade.set(own, body);
+            if (!told) return { status: 200, body };
+            delete opts.uploadAnswers?.[name];
+            return { error: "offline" };
+          };
           uploads += 1;
           if (place) {
             const given = JSON.parse(new URLSearchParams(place).get("values") ?? "{}");
@@ -5069,14 +5091,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               updated: Date.now(),
             };
             fileRows.unshift(row);
-            return {
-              status: 200,
-              body: JSON.stringify({ ...row, name, type: "t_archivo", state }),
-            };
+            return keep(JSON.stringify({ ...row, name, type: "t_archivo", state }));
           }
-          return {
-            status: 200,
-            body: JSON.stringify({
+          return keep(
+            JSON.stringify({
               id: `e_01drop${uploads}`,
               name,
               type: "t_01archivos",
@@ -5085,7 +5103,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               folder: "conversación/2026-11",
               state,
             }),
-          };
+          );
         },
       };
     },

@@ -44,8 +44,11 @@ object Uploads {
         return out.toString()
     }
 
-    /** The collection a file is added to and its row's first values, as the page writes them (uploads.ts `uploadPlace`). */
-    private val PLACE = Regex("^&into=[A-Za-z0-9\\-_.%]+(&values=[A-Za-z0-9\\-_.%]+)?$")
+    /**
+     * The collection a file is added to and its row's first values, and the id its row will have, as the page writes
+     * them (uploads.ts `uploadPlace` and `withId`).
+     */
+    private val PLACE = Regex("^(&into=[A-Za-z0-9\\-_.%]+(&values=[A-Za-z0-9\\-_.%]+)?)?(&id=e_[0-9a-z]+)?$")
 
     /**
      * The upload's path for a name, or null when the name is not one a file may have (as the server's `dropName`), or
@@ -133,8 +136,8 @@ object Uploads {
 }
 
 /**
- * The files chosen with the phone's picker and not yet sent, by the key the page knows them by. A key is sent once:
- * the page can only send what the owner chose, never name a file of the phone.
+ * The files chosen with the phone's picker, by the key the page knows them by: the page can only send what the owner
+ * chose, never name a file of the phone. A key may go twice, when the server says its row's id is another's (task 315).
  */
 class Chosen(private val resolver: ContentResolver) {
     private class Picked(val uri: Uri, val name: String, val size: Long)
@@ -154,9 +157,9 @@ class Chosen(private val resolver: ContentResolver) {
         return out
     }
 
-    /** The chosen file `key`, taken off the list, opened: its name, size and bytes; null when there is none. */
+    /** The chosen file `key`, opened: its name, size and bytes; null when there is none. */
     fun take(key: String): Triple<String, Long, () -> InputStream>? {
-        val p = files.remove(key) ?: return null
+        val p = files[key] ?: return null
         val open: () -> InputStream = {
             resolver.openInputStream(p.uri) ?: throw Uploads.Unreadable("Nothing to read")
         }
