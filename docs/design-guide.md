@@ -1678,6 +1678,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     rules in the view's own words, its caption in `--muted`, «Guardar en la vista» (a link button) and × («Quitar el
     filtro de Boni»). It is temporary: it leaves the view as it was, goes with ×, or when the collection changes, and
     «Guardar en la vista» adds its rules to the view through the owner's own action.
+    On the phone the same bar goes under the list's search (`BoniFilterBar.tsx`, task 293): what it says on its own
+    line, its two controls under it, 48 px high. The list shows the rows the computer's table would: «Por hacer»,
+    «Hechas» and «Todas» wait while it is on, every row of a large collection is looked at, and a record opened from it
+    comes back to it (there it covers the list, where the computer has it beside).
 - **Pointing** (F9, task 85; `ScreenPointer.tsx`, `core/pointing.ts`; docs/sistema.md §4.7; I-31): `Ctrl+Shift+E`, or
   «Señalar» in the window's bar (a 28 px icon button beside the model, `--accent` on a 14 % tint while it is on; not on
   the phone, where the conversation covers the screen),

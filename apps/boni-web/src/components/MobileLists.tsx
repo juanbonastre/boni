@@ -20,6 +20,7 @@ import {
   useViews,
   watchRows,
 } from "../store.ts";
+import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
 import { filterRows, RowsLeftLine } from "./DatabaseBlock.tsx";
 import { ViewBar } from "./DatabaseHead.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
@@ -153,7 +154,8 @@ const NO_FOCUS = { what: null, n: 0 } as const;
 /**
  * A collection as a list for a thumb (PhoneRows.tsx): its search, its filter, its saved views when it has several (each
  * with its filter and its order), chips to see what is to do, done or all (with a done box) unless the view says so itself.
- * Without an order of the view's own it opens at today, or goes by title (core/phoneList.ts).
+ * Without an order of the view's own it opens at today, or goes by title (core/phoneList.ts). Boni's filter goes over
+ * the view's, as in the table: every row it takes shows, to do or done.
  */
 export function MobileList({ type }: { type: string }) {
   const t = useStore((s) => s.t);
@@ -174,27 +176,31 @@ export function MobileList({ type }: { type: string }) {
   const titles = data?.titles ?? NO_TITLES;
   const left = data?.left;
   const looking = !!query.trim();
-  // A search looks in every row, not only in the first ones here.
-  const rest = looking && !!left?.next && !left.loading;
+  const boni = useBoniFilter(type);
+  // A search and Boni's filter look in every row, not only in the first ones here. Asked for once: what stops it (no
+  // connection) is said under the list, with «Cargar el resto».
+  const rest = (looking || !!boni) && !!left?.next;
   useEffect(() => {
-    if (rest) void loadRest(type);
+    if (rest && !left?.loading) void loadRest(type);
   }, [rest, type]);
   const done = def && doneOf(def);
-  const boxed = !!done && !filterRulesOf(view.filter ?? []).some((r) => r.field === done.id);
+  const boxed =
+    !!done && !boni && !filterRulesOf(view.filter ?? []).some((r) => r.field === done.id);
   const show = boxed ? filter : "all";
   // In the view's order, or null when it has none; one ticked in a list that goes by its box stays under the finger.
   const list = useRef<HTMLElement>(null);
   const [inOrder, own] = useMemo((): [DataRow[], PhoneSection[] | null] => {
     if (!def) return [NO_ROWS, []];
-    const kept = filterRows(rows, def, view.filter).filter(
+    const rules = boni ? [...(view.filter ?? []), ...boni.rules] : view.filter;
+    const kept = filterRows(rows, def, rules).filter(
       (r) => show === "all" || !done || (r.values[done.id] === true) === (show === "done"),
     );
     const found = foundRows(def, kept, titles, query, lang);
     return view.sort
       ? [sortRows(found, def, view, titles), null]
       : [NO_ROWS, phoneSections(def, found, { lang, todo: show === "todo" })];
-  }, [def, rows, titles, view.filter, view.sort, done, show, query, lang]);
-  const asks = JSON.stringify([type, view.filter, view.sort, show, query]);
+  }, [def, rows, titles, view.filter, view.sort, boni, done, show, query, lang]);
+  const asks = JSON.stringify([type, view.filter, view.sort, boni?.n, show, query]);
   const steady = useSteadyRows(list, inOrder, asks);
   const sections = useMemo(() => own ?? [{ key: "all" as const, rows: steady }], [own, steady]);
   const failed = useStore((s) =>
@@ -224,6 +230,10 @@ export function MobileList({ type }: { type: string }) {
   const search = (q: string) => {
     listSearches.set(type, q);
     setQuery(q);
+  };
+  const filterBy = (f: Filter) => {
+    listFilters.set(type, f);
+    setFilter(f);
   };
   const none = sections.every((s) => !s.rows.length);
   return (
@@ -266,6 +276,8 @@ export function MobileList({ type }: { type: string }) {
           </button>
         </div>
       )}
+      {/* Kept in the view, its rows stay the ones that were here, to do or done. */}
+      <BoniFilterBar type={def} view={view} onView={onView} onKept={() => filterBy("all")} />
       {/* The view's filter and order, as on the computer: they are the view's, there too. */}
       {filtering && (
         <ViewBar type={def} view={view} onView={onView} focus={NO_FOCUS} onDone={() => undefined} />
@@ -295,10 +307,7 @@ export function MobileList({ type }: { type: string }) {
               role="tab"
               aria-selected={filter === f}
               className={`m-chip${filter === f ? " on" : ""}`}
-              onClick={() => {
-                listFilters.set(type, f);
-                setFilter(f);
-              }}
+              onClick={() => filterBy(f)}
             >
               {t(`list.filter.${f}`)}
             </button>
@@ -306,7 +315,7 @@ export function MobileList({ type }: { type: string }) {
         </div>
       )}
       {none ? (
-        <p className="m-hint">{t(looking ? "find.none" : "mobile.rowsEmpty")}</p>
+        <p className="m-hint">{t(looking || boni ? "find.none" : "mobile.rowsEmpty")}</p>
       ) : (
         <PhoneRows def={def} sections={sections} titles={titles} hide={view.hide} />
       )}
@@ -314,7 +323,7 @@ export function MobileList({ type }: { type: string }) {
         <RowsLeftLine
           here={rows.length}
           left={left}
-          looked={looking || show !== "all" || !!view.filter?.length}
+          looked={looking || !!boni || show !== "all" || !!view.filter?.length}
           onRest={() => void loadRest(type)}
         />
       )}

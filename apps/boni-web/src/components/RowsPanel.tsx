@@ -13,11 +13,22 @@ import {
   loadDataTypes,
   openBlockPanel,
   openRowHere as openRow,
+  type Panel,
   useEditing,
   useStore,
 } from "../store.ts";
 import { showValue } from "./DatabaseBlock.tsx";
 import { putQuietly, useOnScreen } from "./useOnScreen.ts";
+
+/** The rows a panel lists, a block's or a chart point's: the same in the side panel and in the phone's sheet. */
+export function RowsOfPanel({ panel }: { panel: Extract<Panel, { kind: "rows" | "chartRows" }> }) {
+  const key = `${panel.id}:${panel.drill ?? ""}`;
+  return panel.kind === "rows" ? (
+    <RowsPanel key={`${key}:${JSON.stringify(panel.values ?? null)}`} {...panel} />
+  ) : (
+    <ChartRowsPanel key={`${key}:${panel.point}`} {...panel} />
+  );
+}
 
 /**
  * What a click on a number or a chart opens (design audit, decided 2026-10-25): the rows it counts, with its filter and
@@ -25,7 +36,7 @@ import { putQuietly, useOnScreen } from "./useOnScreen.ts";
  * with the same engine as the number (packages/views `blockRows`), so the list always adds up to it. A row of the
  * user's opens as its page and a run as what it did; Boni's other records are read only. The block's menu stays on its handle.
  */
-export function RowsPanel({
+function RowsPanel({
   id,
   drill,
   label,
@@ -114,7 +125,7 @@ export function RowsPanel({
 }
 
 /** What one point of a chart's detail counts (problem 459): the movements, as a block's rows are listed. */
-export function ChartRowsPanel({
+function ChartRowsPanel({
   id,
   drill,
   point,

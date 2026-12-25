@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { fault, openApp, recorded, TEMPLATE, touch } from "./fixtures.ts";
+import { FILTER_REPLY, filterTurn } from "./agent-scenarios.ts";
+import { elsewhere, fault, openApp, recorded, TEMPLATE, touch } from "./fixtures.ts";
 
 /**
  * The phone's lists and what is around them (task 221; docs/design-guide.md, «El móvil»): what each record says, their
@@ -430,4 +431,134 @@ test("a task ticked in the phone's list that the server refuses is not left tick
   await expect(page.locator(".toast")).toBeVisible();
   await expect(row.locator(".m-item-title.done")).toHaveCount(0);
   await expect(tick).toBeVisible();
+});
+
+/** Asked in «Boni», the phone's third tab; the collection it filters opens in «Páginas». */
+async function askBoni(page: Page, text: string) {
+  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).tap();
+  const box = page.locator("textarea").first();
+  await box.fill(text);
+  await box.press("Enter");
+}
+const DONE_REPLY = filterTurn("tarea", [{ field: "f_h", op: "checked" }], "Terminadas");
+
+test("«enséñame las terminadas» (F9, task 293): the phone's list is what Boni filters, as the computer's table; the bar says it, a record opened comes back to it, × takes it off and «Guardar en la vista» keeps it", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(NOW);
+  await openApp(page, "/?still", {
+    collections,
+    agent: { "POST api/agent/turn": [DONE_REPLY, DONE_REPLY] },
+  });
+  await askBoni(page, "enséñame las terminadas");
+  const bar = page.locator(".boni-filter");
+  const chips = page.getByRole("tablist", { name: "Qué ver" });
+  await expect(bar).toContainText("Filtrado por Boni: Hecha");
+  // What is to do, the list's own first choice, would leave it empty.
+  await expect(titles(page)).toHaveText(["Pagar la luz"]);
+  await expect(chips).toHaveCount(0);
+  const [off, keep] = ["Quitar el filtro de Boni", "Guardar en la vista"].map((name) =>
+    bar.getByRole("button", { name }),
+  ) as [Locator, Locator];
+  expect(await height(off)).toBeGreaterThanOrEqual(48);
+  expect(await height(keep)).toBeGreaterThanOrEqual(48);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "e2e-boni/screenshots/phone-boni-filter.png" });
+  // A record opens over its list, and Back finds it as it was.
+  await titles(page).first().tap();
+  await expect(titles(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Atrás" }).tap();
+  await expect(bar).toBeVisible();
+  await expect(titles(page)).toHaveText(["Pagar la luz"]);
+  // Temporary, never in the view: off, the list is the one before.
+  const kept = async () =>
+    (await recorded(page)).requests.filter((r) => /PUT .*row-ui/.test(r)).length;
+  expect(await kept()).toBe(0);
+  await off.tap();
+  await expect(bar).toHaveCount(0);
+  await expect(chips).toBeVisible();
+  await expect(titles(page)).toHaveText(["Llamar a Ana", "Vallar el huerto", "Agua del huerto"]);
+  // Kept, it is the view's, with the same rows.
+  await askBoni(page, "enséñame las terminadas");
+  await keep.tap();
+  await expect(bar).toHaveCount(0);
+  await expect(titles(page)).toHaveText(["Pagar la luz"]);
+  await expect.poll(kept).toBe(1);
+  // Somewhere else, it is over.
+  await page.getByRole("button", { name: "Atrás" }).tap();
+  await expect(bar).toHaveCount(0);
+});
+
+test("what Boni filters on the phone is looked for in every row of a large collection, in English too (task 293)", async ({
+  page,
+}) => {
+  const late = filterTurn(
+    "libros",
+    [{ field: "f_titulo", op: "contains", value: "ejemplo 4999" }],
+    "The last one",
+  );
+  await openApp(page, "/?still", {
+    language: "en",
+    books: 4997,
+    agent: { "POST api/agent/turn": [late] },
+  });
+  await askBoni(page, "show me the last one");
+  await expect(page.locator(".boni-filter")).toContainText("Filtered by Boni:");
+  await expect(titles(page)).toHaveText(["Libro de ejemplo 4999"]);
+  await expect(page.locator(".db-left")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Boni's filter" })).toBeVisible();
+});
+
+test("no connection halfway: the list Boni filters says where it looked, asks once, and «Cargar el resto» goes on (task 293)", async ({
+  page,
+}) => {
+  const late = filterTurn(
+    "libros",
+    [{ field: "f_titulo", op: "contains", value: "ejemplo 4999" }],
+    "El último",
+  );
+  await openApp(page, "/?still", { books: 4997, agent: { "POST api/agent/turn": [late] } });
+  const parts = (how: "cut" | null) =>
+    page.evaluate((h) => {
+      (window as unknown as Record<string, unknown>).__parts = h;
+    }, how);
+  const asked = async () =>
+    (await recorded(page)).requests.filter((r) => r.includes("rows?after=")).length;
+  await parts("cut");
+  await askBoni(page, "enséñame el último");
+  const left = page.locator(".db-left");
+  await expect(left).toContainText("Cargar el resto");
+  await expect(page.locator(".m-hint")).toHaveText("Sin resultados");
+  // Without a connection it does not go on asking by itself: once for the filter, once for the button.
+  expect(await asked()).toBe(1);
+  const rest = left.getByRole("button", { name: "Cargar el resto" });
+  await rest.tap();
+  await expect.poll(asked).toBe(2);
+  await expect(rest).toBeVisible();
+  await parts(null);
+  await rest.tap();
+  await expect(titles(page)).toHaveText(["Libro de ejemplo 4999"]);
+  await expect(left).toHaveCount(0);
+});
+
+test("a book read on another device joins the list Boni filters, and a filter the server does not keep says so and stays (task 293)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    changes: true,
+    agent: { "POST api/agent/turn": [FILTER_REPLY] },
+  });
+  await askBoni(page, "enséñame los leídos");
+  await expect(titles(page)).toHaveText(["Ficciones"]);
+  await elsewhere(page, "POST", "api/data/types/t_libro/rows", {
+    values: { f_titulo: "Zama", f_estado: "o_leido" },
+  });
+  await elsewhere(page, "POST", "api/data/types/t_libro/rows", {
+    values: { f_titulo: "Otro sin leer", f_estado: "o_pendiente" },
+  });
+  await expect(titles(page)).toHaveText(["Ficciones", "Zama"], { timeout: 15_000 });
+  await fault(page, { on: "PUT api/data/types/t_libro/row-ui", status: 500, error: "disk" });
+  await page.getByRole("button", { name: "Guardar en la vista" }).tap();
+  await expect(page.locator(".toast")).toContainText("No se pudo guardar el cambio");
+  await expect(titles(page)).toHaveText(["Ficciones", "Zama"]);
 });

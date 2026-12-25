@@ -3641,18 +3641,25 @@ const screenTurn = (run: string, replies: unknown[]) => ({
   notices: [],
   error: null,
 });
-/** «Enséñame los libros leídos»: Libros filtered by Boni, by the ids the server made from the store, and it says so. */
-export const FILTER_REPLY = screenTurn("r40", [
-  { component: "text", data: { template: v("Te enseño los leídos.", "model") } },
-  {
-    component: "filter",
-    data: {
-      collection: v("libros", "model"),
-      rules: v([{ field: "f_estado", op: "is", value: "o_leido" }], "own"),
-      caption: v("Leídos", "model"),
+/** A turn that filters a collection (its key) by these rules, by the ids the server made from the store. */
+export const filterTurn = (collection: string, rules: unknown[], caption: string) =>
+  screenTurn("r40", [
+    { component: "text", data: { template: v("Te lo enseño.", "model") } },
+    {
+      component: "filter",
+      data: {
+        collection: v(collection, "model"),
+        rules: v(rules, "own"),
+        caption: v(caption, "model"),
+      },
     },
-  },
-]);
+  ]);
+/** «Enséñame los libros leídos»: Libros filtered by Boni, and it says so. */
+export const FILTER_REPLY = filterTurn(
+  "libros",
+  [{ field: "f_estado", op: "is", value: "o_leido" }],
+  "Leídos",
+);
 /** «Ábreme Libros, lo pendiente»: Libros opened, the row the query found lit by the key the server gave it. */
 export const LIGHT_REPLY = screenTurn("r41", [
   { component: "open", data: { collection: v("libros", "model") } },

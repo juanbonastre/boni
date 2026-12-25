@@ -7007,10 +7007,13 @@ useStore.subscribe((s, prev) => {
     if (key !== openKey(prev.view) || (s.tree && !prev.tree) || (s.pages && !prev.pages))
       revealInTree();
   }
-  // Boni's filter lasts while its collection is on screen: going elsewhere takes it away.
+  // Boni's filter lasts while its collection is on screen: going elsewhere takes it away. On the phone a record opens
+  // over its list, where the computer has it beside: the way back finds the list as it was.
   const f = s.boniFilter;
-  if (f && s.view !== prev.view && !(s.view.kind === "collection" && s.view.type === f.type))
-    set({ boniFilter: null });
+  if (f && s.view !== prev.view) {
+    const there = s.view.kind === "collection" && s.view.type === f.type;
+    if (!there && !(s.view.kind === "row" && onPhone())) set({ boniFilter: null });
+  }
 });
 
 /**

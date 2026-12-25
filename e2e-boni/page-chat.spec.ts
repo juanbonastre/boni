@@ -334,10 +334,8 @@ const chatRoutes = {
   ],
 };
 
-test("the chat's figure says how many movements it is, and a click lists them with the values it was read with (§4.6 point 7, D-08)", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 860 });
+/** The page with a chat whose answer is a figure read with other values than the page holds now, a way to its rows. */
+async function openFigure(page: Page) {
   const { today, last, superId } = asked();
   const controls = [
     { ...control, value: superId },
@@ -374,6 +372,22 @@ test("the chat's figure says how many movements it is, and a click lists them wi
       ],
     },
   });
+  return { count, controls };
+}
+/** The controls of the last request for a figure's rows, and its block. */
+const askedRows = async (page: Page) => {
+  const last = (await sent(page, "POST api/data/blocks/rows ")).at(-1) ?? "";
+  return JSON.parse(last.split(" ").slice(2).join(" ") || "{}") as {
+    block?: { id: string };
+    controls?: Record<string, unknown>[];
+  };
+};
+
+test("the chat's figure says how many movements it is, and a click lists them with the values it was read with (§4.6 point 7, D-08)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const { count, controls } = await openFigure(page);
   await page.locator(".pchat").getByRole("button", { name: "El súper" }).click();
   const win = page.getByRole("dialog", { name: "Boni" });
   // The number of movements is the code's, and both figures are a way to their rows.
@@ -387,14 +401,34 @@ test("the chat's figure says how many movements it is, and a click lists them wi
   const panel = page.locator(".side-panel .rows-panel");
   await expect(panel.locator(".rows-panel-count")).toContainText(`${count} fila`);
   await expect(panel.locator(".rows-panel-list li")).toHaveCount(Math.min(count, 50));
-  const sentRows = (await sent(page, "POST api/data/blocks/rows ")).at(-1) ?? "";
-  const body = JSON.parse(sentRows.split(" ").slice(2).join(" ")) as {
-    block: { id: string };
-    controls: Record<string, unknown>[];
-  };
-  expect(body.block.id).toBe("b_total");
+  const body = await askedRows(page);
+  expect(body.block?.id).toBe("b_total");
   expect(body.controls).toEqual(controls);
   await page.screenshot({ path: "e2e-boni/screenshots/page-chat-rows.png" });
+});
+
+test("on the phone too, a figure's rows are listed with the values it was read with, not the page's now (D-08, task 293)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { count, controls } = await openFigure(page);
+  await page.locator(".m-tabs").getByRole("button", { name: "Páginas" }).click();
+  await page.locator(".m-item-main").filter({ hasText: "Gastos" }).first().click();
+  await page.locator(".pchat").getByRole("button", { name: "El súper" }).click();
+  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
+  const figure = page.locator(".reply-figure-rows").last();
+  await figure.click();
+  const sheet = page.getByRole("dialog", { name: "Lo que cuenta" });
+  await expect(sheet.locator(".rows-panel-count")).toContainText(`${count} fila`);
+  await expect(sheet.locator(".rows-panel-list li")).toHaveCount(Math.min(count, 50));
+  const body = await askedRows(page);
+  expect(body.block?.id).toBe("b_total");
+  expect(body.controls).toEqual(controls);
+  await page.screenshot({ path: "e2e-boni/screenshots/page-chat-rows-phone.png" });
+  // Closed, the answer is there again.
+  await sheet.getByRole("button", { name: "Cerrar" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(figure).toBeVisible();
 });
 
 test("AU-112 · AU-119 · a turn whose automation waits for an hour or for another one says so, with nothing to press", async ({
