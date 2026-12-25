@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openApp, openInTree } from "./fixtures.ts";
 
 /**
@@ -118,6 +118,33 @@ test("task 309 · Boni's answer writes its numbers and its amounts as the tables
   ]);
 });
 
+const books = [rec({ libro: "Rayuela", leido: 2026 }), rec({ libro: "Zama", leido: 1956 })];
+const list = { t: "list", integrity: "own", items: books };
+const YEARS = {
+  ...FIGURES,
+  replies: [
+    { component: "text", data: { template: v("En {a} gastaste {b} €."), a: v(2026), b: v(2000) } },
+    { component: "number", data: { value: v(1492), caption: v("Año de publicación") } },
+    { component: "number", data: { value: v(2000), unit: v("€") } },
+    { component: "table", data: { rows: list } },
+    { component: "list", data: { items: list } },
+  ],
+};
+const yearsAsYears = async (answer: Locator, text: string, amount: string) => {
+  await expect(answer.locator(".reply-text")).toHaveText(text);
+  await expect(answer.locator(".reply-figure")).toHaveText(["1492", amount]);
+  await expect(answer.locator(".reply-table td:last-child")).toHaveText(["2026", "1956"]);
+  await expect(answer.locator(".reply-list li")).toHaveText(["Rayuela · 2026", "Zama · 1956"]);
+};
+test("task 309 · a year in Boni's answer is written as a year, and an amount beside it as an amount", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agent: { "POST api/agent/turn": [YEARS] } });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  const answer = await answered(page, "Escribe a Boni…");
+  await yearsAsYears(answer, "En 2026 gastaste 2.000 €.", "2.000 €");
+});
+
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -146,5 +173,15 @@ test.describe("on the phone", () => {
       "1,234.5",
       "€1,234.50",
     ]);
+  });
+
+  test("task 309 · a year, in English, is not «2,026» either", async ({ page }) => {
+    await openApp(page, "/?still", {
+      agent: { "POST api/agent/turn": [YEARS] },
+      language: "en",
+    });
+    await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).tap();
+    const answer = await answered(page, "Write to Boni…");
+    await yearsAsYears(answer, "En 2026 gastaste 2,000 €.", "2,000 €");
   });
 });

@@ -4,4 +4,4 @@
 - **The same order.** A table's groups follow the order of its rows («Álgebra» goes before «Zoo», not after), and «Tema 2» goes
   before «Tema 10» everywhere.
 - **Boni writes numbers in its answers as the tables do:** «2.805», «1.234,5», and an amount as «1.234,50 €» instead of as it is
-  stored. A yes or no among the values of an answer is «✓» or «✗», as in the map, whose values have the same numbers now.
+  stored. A year stays «2026». A yes or no among the values of an answer is «✓» or «✗», as in the map, whose values have the same numbers now.

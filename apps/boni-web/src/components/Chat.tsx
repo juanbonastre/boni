@@ -57,6 +57,7 @@ import { pointKey } from "../core/pointing.ts";
 import { moneyText, refusedWhy, runCopy, runWords, valueText } from "../core/runText.ts";
 import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { percent } from "../core/uploads.ts";
+import { maybeYear, yearColumn, yearFigure, yearInText } from "../core/years.ts";
 import { phoneLayout } from "../host.ts";
 import { catText, type T } from "../i18n.ts";
 import {
@@ -1084,7 +1085,7 @@ function StepFound({ s }: { s: LiveStep }) {
     return (
       <span className="step-found">
         {" · "}
-        {number(s.value, 2, localeOf(lang))}
+        {maybeYear(s.value) ? s.value : number(s.value, 2, localeOf(lang))}
       </span>
     );
   return null;
@@ -1464,9 +1465,18 @@ function Notices({ t, result }: { t: T; result: NonNullable<ChatEntry["result"]>
 
 /**
  * A value as text, with a mark when it came from outside (an e-mail, a page) or from a model; `plain` when the block
- * around it already carries the mark (a list, a table or a chart of outside values: once, not on every cell).
+ * around it already carries the mark (a list, a table or a chart of outside values: once, not on every cell); `year`:
+ * whether its number is known to be a year, or not to be (core/years.ts).
  */
-export function ValueText({ p, plain = false }: { p: Painted; plain?: boolean }) {
+export function ValueText({
+  p,
+  plain = false,
+  year = null,
+}: {
+  p: Painted;
+  plain?: boolean;
+  year?: boolean | null;
+}) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   if (isProposal(p)) return <span className="val-proposal">{t("chat.inInbox")}</span>;
@@ -1475,7 +1485,7 @@ export function ValueText({ p, plain = false }: { p: Painted; plain?: boolean })
     integrity === "external" && !plain ? "val-ext" : integrity === "model" ? "val-model" : "val";
   return (
     <span className={cls} title={integrity === "external" ? t("chat.fromOutside") : undefined}>
-      {textOf(p, (v) => valueText(v, lang))}
+      {textOf(p, (v) => valueText(v, lang, year))}
     </span>
   );
 }
@@ -1487,16 +1497,24 @@ export function ValueText({ p, plain = false }: { p: Painted; plain?: boolean })
 export const labelOf = (p: Painted): Painted =>
   p.t === "v" && typeof p.value === "number" ? { ...p, value: String(p.value) } : p;
 
-/** A figure as a table's foot writes it («1.234,5», two decimals at most); anything else as text. `plain`: the block carries the outside mark. */
-function NumberText({ p, plain = false }: { p: Painted; plain?: boolean }) {
+/** A figure as a table's foot writes it («1.234,5», two decimals at most), a year as it is; the rest, as `ValueText`. */
+function NumberText({
+  p,
+  plain = false,
+  year = null,
+}: {
+  p: Painted;
+  plain?: boolean;
+  year?: boolean | null;
+}) {
   const lang = useStore((s) => s.settings.language);
   if (p.t === "v" && typeof p.value === "number")
     return (
       <span className={lowest(p) === "external" && !plain ? "val-ext" : "val"}>
-        {number(p.value, 2, localeOf(lang))}
+        {(year ?? maybeYear(p.value)) ? p.value : number(p.value, 2, localeOf(lang))}
       </span>
     );
-  return <ValueText p={p} plain={plain} />;
+  return <ValueText p={p} plain={plain} year={year} />;
 }
 
 const fieldsOf = (spec: Painted | undefined): string[] | null => {
@@ -1541,6 +1559,17 @@ function recordOf(item: Painted): { type: string; id: string } | null {
   return { type: type.value, id: id.value };
 }
 
+/** Of each field of a list's or a table's records, whether its numbers are years: worked out once for the whole column. */
+function yearsOf(items: Painted[], types: readonly DataType[] | null) {
+  const at = items.map(recordOf).find((x) => x !== null)?.type;
+  const type = types?.find((x) => at !== undefined && (x.key === at || x.id === at));
+  const known = new Map<string, boolean | null>();
+  return (f: string): boolean | null => {
+    if (!known.has(f)) known.set(f, yearColumn(items, f, type));
+    return known.get(f) ?? null;
+  };
+}
+
 /**
  * A list item: its shown fields as text, « · » between them (not the group's); one that points to a record gets a
  * small ↗ button after its text that opens it (decided 2026-11-02: not the whole line as a link), and a mail also one
@@ -1551,11 +1580,13 @@ function ListItem({
   fields,
   group,
   plain,
+  yearOf,
 }: {
   item: Painted;
   fields: string[] | null;
   group: string;
   plain: boolean;
+  yearOf: (field: string) => boolean | null;
 }) {
   const t = useStore((s) => s.t);
   const at = recordOf(item);
@@ -1574,7 +1605,7 @@ function ListItem({
         .map((f, i) => (
           <span key={f}>
             {i > 0 && <span className="reply-sep"> · </span>}
-            <ValueText p={item.fields[f] as Painted} plain={plain} />
+            <ValueText p={item.fields[f] as Painted} plain={plain} year={yearOf(f)} />
           </span>
         ))
     ) : (
@@ -1652,32 +1683,45 @@ function ReplyView({ reply }: { reply: Reply }) {
         (Object.keys(slots) as (keyof typeof slots)[]).find((k) => slots[k] === p);
       return (
         <p className="reply-text">
-          {fillTemplate(template, slots).map((part, i) => {
+          {fillTemplate(template, slots).map((part, i, parts) => {
             if ("text" in part) return <span key={i}>{part.text}</span>;
             const k = slotKey(part.slot);
             const of = k ? reply.rows?.[k] : undefined;
+            const [last, next] = [parts[i - 1], parts[i + 1]];
+            const year = yearInText(part.slot, {
+              before: last && "text" in last ? last.text : "",
+              after: next && "text" in next ? next.text : "",
+              counted: Boolean(of),
+            });
             return of ? (
               <FigureRows key={i} of={of}>
-                <ValueText p={part.slot} />
+                <ValueText p={part.slot} year={year} />
               </FigureRows>
             ) : (
-              <ValueText key={i} p={part.slot} />
+              <ValueText key={i} p={part.slot} year={year} />
             );
           })}
         </p>
       );
     }
-    case "number":
+    case "number": {
+      const year = d.value
+        ? yearFigure(d.value, {
+            unit: d.unit && textOf(d.unit),
+            title: d.caption && textOf(d.caption),
+            counted: Boolean(reply.rows?.value),
+          })
+        : null;
       return (
         <div className="reply-number">
           {caption}
           <span className="reply-figure">
             {d.value && reply.rows?.value ? (
               <FigureRows of={reply.rows.value}>
-                <NumberText p={d.value} />
+                <NumberText p={d.value} year={year} />
               </FigureRows>
             ) : d.value ? (
-              <NumberText p={d.value} />
+              <NumberText p={d.value} year={year} />
             ) : (
               "—"
             )}
@@ -1685,11 +1729,13 @@ function ReplyView({ reply }: { reply: Reply }) {
           </span>
         </div>
       );
+    }
     case "list": {
       const items = d.items?.t === "list" ? d.items.items : d.items ? [d.items] : [];
       const group = d.group ? textOf(d.group) : "";
       const fields = fieldsOf(d.fields);
       const outside = allOutside(items, fields);
+      const yearOf = yearsOf(items, dataTypes);
       // One section per value of the group field, in the items' order (what came first matters most).
       const sections: { key: string; items: Painted[] }[] = [];
       for (const item of items) {
@@ -1714,7 +1760,14 @@ function ReplyView({ reply }: { reply: Reply }) {
               )}
               <ul>
                 {s.items.map((item, i) => (
-                  <ListItem key={i} item={item} fields={fields} group={group} plain={outside} />
+                  <ListItem
+                    key={i}
+                    item={item}
+                    fields={fields}
+                    group={group}
+                    plain={outside}
+                    yearOf={yearOf}
+                  />
                 ))}
               </ul>
             </div>
@@ -1839,6 +1892,7 @@ function ReplyView({ reply }: { reply: Reply }) {
           ? Object.keys(first.fields).filter((k) => k !== "id" && k !== "type")
           : []);
       const outside = allOutside(rows);
+      const yearOf = yearsOf(rows, dataTypes);
       return (
         <div
           className={`reply-table${outside ? " reply-ext" : ""}`}
@@ -1861,7 +1915,11 @@ function ReplyView({ reply }: { reply: Reply }) {
                       fields.map((f) => (
                         <td key={f}>
                           {r.fields[f] ? (
-                            <ValueText p={r.fields[f] as Painted} plain={outside} />
+                            <ValueText
+                              p={r.fields[f] as Painted}
+                              plain={outside}
+                              year={yearOf(f)}
+                            />
                           ) : null}
                         </td>
                       ))
@@ -3085,12 +3143,14 @@ function ReplyChart({ d, plain = false }: { d: Record<string, Painted>; plain?: 
         <div className="reply-line-ends">
           {first && (
             <span>
-              <ValueText p={first.label} plain={plain} /> · <NumberText p={first.p} plain={plain} />
+              <ValueText p={first.label} plain={plain} /> ·{" "}
+              <NumberText p={first.p} plain={plain} year={false} />
             </span>
           )}
           {last && (
             <span>
-              <ValueText p={last.label} plain={plain} /> · <NumberText p={last.p} plain={plain} />
+              <ValueText p={last.label} plain={plain} /> ·{" "}
+              <NumberText p={last.p} plain={plain} year={false} />
               {unit && ` ${unit}`}
             </span>
           )}
@@ -3112,7 +3172,7 @@ function ReplyChart({ d, plain = false }: { d: Record<string, Painted>; plain?: 
             />
           </span>
           <span className="reply-bar-value">
-            <NumberText p={x.p} plain={plain} />
+            <NumberText p={x.p} plain={plain} year={false} />
             {unit && ` ${unit}`}
           </span>
         </li>
