@@ -38,9 +38,9 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-function env(): UserStore {
+function env(calendar: Record<string, unknown> = RAW): UserStore {
   const store = openUserStore(":memory:");
-  seed(store, [{ key: "docencia", name: "Docencia", folder: "agenda/docencia/", calendar: RAW }], {
+  seed(store, [{ key: "docencia", name: "Docencia", folder: "agenda/docencia/", calendar }], {
     "agenda/docencia/2026-10-28 Clase.md":
       '---\ntitle: "Clase de ejemplo"\ndate: "2026-10-28"\nstartTime: "10:00"\n---\n',
     "agenda/docencia/2026-10-29 Tutoría.md":
@@ -212,6 +212,71 @@ describe("the inbox's card for a proposal", () => {
       ["2026-10-29", ["Tutoría"]],
       ["2026-10-30", []],
     ]);
+  });
+
+  it("a record linked to an external event and that event are one, at the event's hour and day (task 278)", () => {
+    const store = env({
+      ...RAW,
+      columns: [...RAW.columns, { id: "enlace", name: "Enlace", type: "text" }],
+      mapping: { ...RAW.mapping, external: "enlace" },
+    });
+    const [own] = store.list("t_docencia").filter((x) => x.entity.values.f_date === "2026-10-28");
+    const field = store.schema().types.t_docencia?.fields.find((f) => f.name === "Enlace")?.id;
+    const id = own?.entity.id as string;
+    store.update(
+      id,
+      {
+        [field as string]: { value: "ext:campus:u1", label: label("user", "personal", []) },
+      } as never,
+      {
+        actor: "user",
+      },
+    );
+    const card = (name: string, at: string | null) =>
+      inboxCard(
+        store,
+        proposalAt(store, name, {
+          title: "Revisión",
+          day: "2026-10-29",
+          start: "12:00",
+          end: "13:00",
+        }),
+        {},
+        inboxContext(store, {
+          hasExternal: (x) => at !== null && x === "ext:campus:u1",
+          external: (day) =>
+            day === at
+              ? [
+                  {
+                    title: "Clase IPM",
+                    start: "12:00",
+                    end: "13:30",
+                    external: "ext:campus:u1",
+                    calendar: "Campus",
+                  },
+                ]
+              : [],
+        }),
+      );
+    const held = (c: ReturnType<typeof card>) =>
+      c.context.map((d) => d.items.map((i) => `${i.title} ${i.start}`));
+    // Its external event moved a day on: there once, with his title, and it is what the proposal meets.
+    const moved = card("a", "2026-10-29");
+    expect(held(moved)).toEqual([[], ["Tutoría 09:00", "Clase de ejemplo 12:00"], []]);
+    expect(moved.context[1]?.items[1]).toEqual({
+      id,
+      title: "Clase de ejemplo",
+      start: "12:00",
+      end: "13:30",
+    });
+    expect(moved.calendar?.same).toMatchObject({ id, external: null, start: "12:00" });
+    // On its own day, once; gone from the calendar, his record stays at its own hour.
+    expect(held(card("b", "2026-10-28"))).toEqual([
+      ["Clase de ejemplo 12:00"],
+      ["Tutoría 09:00"],
+      [],
+    ]);
+    expect(held(card("c", null))).toEqual([["Clase de ejemplo 10:00"], ["Tutoría 09:00"], []]);
   });
 
   it("says what the calendar already has of a proposal, own or external, and what it overlaps (task 51)", () => {

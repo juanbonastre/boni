@@ -1204,6 +1204,8 @@ function Canvas({
             panOnScroll
             zoomOnScroll={false}
             zoomOnPinch
+            // On the phone the tap that opens the automation and the next one, on a step, count as a double click.
+            zoomOnDoubleClick={!phone}
             minZoom={0.2}
             maxZoom={1.6}
             proOptions={{ hideAttribution: true }}

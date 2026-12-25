@@ -5,8 +5,9 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import type { AutomationRan, TurnAutomations } from "../src/agent.ts";
+import { createConversation, turnViews } from "../src/conversations.ts";
 import { fakePlanner } from "../src/providers.ts";
-import { ToolRegistry } from "../src/tools.ts";
+import { ensureSystemTypes, ToolRegistry } from "../src/tools.ts";
 import { codeLabel, deepLabel, leaf, plain, type Val } from "../src/values.ts";
 import { type Env, makeEnv, PERSONAL, testRegistry } from "./fixture.ts";
 
@@ -246,18 +247,22 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect(deepLabel(started[0]?.val as Val).integrity).toBe("model");
   });
 
-  it("AU-142 · D-89 · his yes is to the version the card was about: with another one since, the same values ask him again", async () => {
+  it("AU-142 · D-89 · his yes is to the version the card was about: with another one since, the same values ask him again, also after a restart (A-62)", async () => {
     env = makeEnv();
     let version = "1";
     const { automations, started } = port({ version: () => version });
-    const agent = env.agent(fakePlanner([plan()]), undefined, {
-      automations,
-      registry: registry(),
-    });
-    const first = await agent.turn(ASK);
+    const server = () =>
+      env.agent(fakePlanner([plan()]), undefined, { automations, registry: registry() });
+    const first = await server().turn(ASK);
     version = "2";
+    // Said to a server started since (A-62), as after an update: its card says that it changed.
+    const agent = server();
     const again = await agent.confirm(first.run, idOf(first), "personal");
-    expect(again).toMatchObject({ status: "waiting", pending: { kind: "confirm" } });
+    expect(again).toMatchObject({
+      status: "waiting",
+      error: "changed",
+      pending: { kind: "confirm" },
+    });
     expect(idOf(again)).not.toBe(idOf(first));
     expect(started).toEqual([]);
     expect((await agent.confirm(again.run, idOf(again), "personal")).status).toBe("done");
@@ -279,7 +284,9 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
       automations,
       registry: registry(),
     });
-    const asked = await agent.turn(ASK);
+    ensureSystemTypes(env.store);
+    const conversation = createConversation(env.store, { now: Date.now() });
+    const asked = await agent.turn({ ...ASK, conversation });
     const r = await agent.confirm(asked.run, idOf(asked), "personal");
     expect(r).toMatchObject({ status: "waiting", pending: { id: "r_ejemplo/pregunta:0" } });
     expect(env.store.journal.run(r.run)?.status).toBe("done");
@@ -287,6 +294,10 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect((await agent.answer(r.run, "r_ejemplo/pregunta:0", { yes: true })).error).toBe(
       "nothing-pending",
     );
+    expect(turnViews(env.store, conversation)[0]).toMatchObject({
+      status: "waiting",
+      pending: { id: "r_ejemplo/pregunta:0" },
+    });
   });
 
   it("AU-142 · one that fails says so, with what it had answered and what it proposed; what the turn did before stays", async () => {

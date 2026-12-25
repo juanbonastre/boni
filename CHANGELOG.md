@@ -7,6 +7,155 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-25 (sixty-seventh) — server 0.8.143 · Boni desktop 0.4.108 · Boni Calendar desktop 0.8.37 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, who reaches each collection and up to where, said by you for each assistant and automation;
+saves that no longer wait for a slow disk; and many small faults found by trying Boni until it broke, on the desktop, on the
+phone, in money and tables, in the mail and in the search.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day.
+- **It goes straight over 0.8.142 (release 66)**, and also over 0.8.136 (release 60), 0.8.140 or 0.8.141. Coming from one of
+  those three, what release 66 says under «Needs» about the history's move holds here too.
+- The apps go straight to these from the ones of release 60 or 66, with nothing in between. Until they are updated, those
+  work with this server, and do not show «Quién llega».
+- What waits until every app is updated, also those of a computer or a phone used little: «Al cambiar», «Al abrir», the
+  blocks fed by an automation, the names given to tables and «Paquetes». An app before release 62 shows a page with them
+  empty, and what is written in it there replaces the page.
+- The server, 0.8.143. It replaces any from 0.8.133. From «Ajustes → Servidor», also on the phone, or by asking an assistant
+  for it, with the owner's one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- Its first start indexes the search again: under a second with 1,500 people and 120 pages. Coming from 0.8.142 nothing else
+  is moved, and it starts as any other day.
+- **The seven days of the history go on as they were**: they count from the first start with 0.8.140 or later, and this
+  release does not start them again. At their end, at night, the old form is emptied; from then on there is no going back to
+  0.8.139 or before.
+- **Going back to 0.8.142 is possible before and after that night**, and nothing written is lost. While 0.8.142 runs it
+  knows nothing of «Quién llega»: every assistant and automation reaches what it did before, and one left at «Nada» reads
+  and writes again. The levels are kept and hold again when this release is back. To keep one out there, close the
+  collection to the AI in «Privacidad», turn the automation off, or revoke the assistant's token before going back.
+- What is written while 0.8.142 runs is searched as there, also once this release is back, until it is edited: a phone or a
+  web may not be found.
+- Before the update, answer what a conversation has asked and is waiting for: 0.8.142 keeps it only in memory, and it is
+  lost this once. From this release on it waits through a restart. One that waits here does nothing in 0.8.142, and
+  goes on again when this release is back.
+- Going back to 0.8.141 or before, also what release 66 says to undo first.
+- Boni desktop 0.4.108 and Boni Calendar's 0.8.37, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». Until then an amount in another currency is shown without saying which, and the small window of notes of
+  Boni Calendar may leave behind what is typed just before closing it. An AppImage goes on being replaced by hand.
+- An open page moves by itself with what changes elsewhere only with the server and the app of this release together.
+- Boni Android 0.2.604 and Boni Calendar's 0.1.220, from main, through Obtainium, on the same day.
+
+Not verified: the apps on a real phone; a real model; a real mailbox; the owner's own store and disk, and so how much quicker
+the saves are there.
+
+What it brings:
+- **Who reaches each collection, and up to where** (task 266, fourth part of «Datos»). In Ajustes → Privacidad each collection
+  has «Quién llega»: the assistants connected to Boni, your automations, the extensions and the mail, each with its level:
+  «Nada», «Sabe que existe», «Lee», «Propone», «Escribe» or «Administra». Everyone starts as they were.
+  - With «Propone», what an assistant wants to change waits in the Bandeja, saying who proposes it, and an automation asks
+    before it saves.
+  - An automation that calls another, or an assistant that tries one, lends it no more than it has itself.
+  - What the AI sees of each collection stays as you left it, and is the most a connected assistant can reach.
+- An image that was already in a note stays an image when an assistant's change to that note is accepted.
+- **The levels of «Quién llega» hold by every way in.** An automation's «Acción de Boni» and «Función», an automation run
+  again after you lowered its level, and the copy «Duplicar» makes keep to it. At «Sabe que existe» an assistant is no longer
+  told of a record by its id or among the latest changes, and at «Nada» everything answers as if the collection were not there.
+- Privacidad also lists what an «Acción de Boni» reaches.
+- Saving is quicker on a slow disk. The first save after each pass to the disk, every fifteen seconds, waited for it, up to
+  a second and a half on a NAS; now about one save in 130 does. What was saved still reaches the disk within some fifteen
+  seconds, now also when little was written. «Ajustes → Servidor → Medidas» says how many saves were slow each day.
+- **The first key after coming into a text is never lost** (task 271): with ↓ from a page's name to its text and End, Home
+  or an arrow at once, the caret sometimes went back to where it was, and what you typed next went to the wrong place in
+  the line. Now that key always does its work. No letter was lost before, only put where it should not be.
+- «Buscar» finds more of what is written: a phone (with or without its spaces and its country), an address, a web, and
+  every word of a page, the ones after a line break and inside code too. A word said many times in conversations no
+  longer hides the notes that have it.
+- The copy of «Tus datos», imported on another server, brings back the pages, the conversations, what Boni remembers and
+  the extensions: until now they were in the zip and the import refused them. In the zip, a note that shows a file leads
+  to it, and the README says what is not there (automations, settings and the trash).
+- An image that first came without its extension, or from a mail that called it something else, is shown in the page
+  instead of a card; `.avif` images too.
+- In a browser, loading the page again or closing the tab while a file is still going up asks first. A pasted file is
+  no longer cut at thirty seconds on a slow connection, and an attachment that could not start no longer holds the
+  conversation's messages.
+- Automations, small faults: reloading right after choosing a template of «Nueva» keeps its steps on the canvas and makes
+  the automation once; a question that asks for a file is answered from the Bandeja and from «Ejecuciones» too, also when
+  its conversation was deleted for good; two cards that name the same proposal each keep their own word; a shared
+  device no longer shows, in a page's chat, the card of a question that only a personal device answers.
+- **Nothing written on the desktop is left behind** (task 280). What was typed in the small window of a note in Boni
+  Calendar just before closing the calendar, with «Seguir en segundo plano» off, was lost; now it is saved. What was typed in it
+  without connection stayed on the computer; now it goes when the server is back or when the calendar starts again. And
+  with Boni only in the tray, what was written without connection goes without opening its window.
+- **Signing out leaves nothing of the account** on the desktop: Boni's widgets, the small window of a note and the
+  copies of opened attachments go with it, and Boni Calendar signs its small window of notes out too, so the next account
+  is asked for its own password there. What was not sent yet waits, unseen, for its account.
+- A window whose page fails is loaded again by itself; before, it stayed blank until quitting the app. After a suspend or
+  a change of network, both apps notice within about a minute that the live connection is dead (Boni took seven). Boni
+  Calendar no longer opens on a screen that is not there any more.
+- Editing a cell of the column a table is sorted by no longer sends its row away from under the next click: the rows stay
+  where they were seen while the table is used, and are put in order when you press anywhere else.
+- A value deleted from a list comes back with «Deshacer» also when one of the rows that had it was edited afterwards: that
+  row keeps what was written in it.
+- Money says its own currency: a statement's movement kept in another one, and a page's numbers and charts, which go by the
+  currency most of their rows are in and say how many they leave out («sin contar 2 en otra moneda»).
+- In «Descargar .zip», the columns of each CSV are called as in the table.
+- A chart filtered by a group of categories («comida») follows it when all its categories are renamed to a new group; taken
+  into a group that was there already, it stays as it was.
+- A ring («Anillo») whose values are all negative is drawn.
+- A question or a confirmation waiting in a conversation outlives a restart of the server: update it with the card there,
+  answer later, and the turn goes on. It waits seven days instead of half an hour.
+- A «Sí» to a confirmation older than five minutes does nothing and brings the card back to look at again, saying so. If what
+  it was going to touch has changed or is gone, the turn ends and says that it did not do it.
+- An answer given on a shared device goes on with what that device may do, never with more.
+- A «Sí» is to what the card said: a proposal of the Bandeja that was corrected since is not accepted, and the
+  turn says that it changed.
+- What Boni saves by itself from the mail, with a collection's «Crear» in «Sí» in «Leer correo»:
+  - a reply that says the same again, or a mail read again («Volver a leer», a reading cut half way), no longer makes a
+    second row, also when you had deleted the first; a reply that moves the day, or moves it back, comes as a card
+    instead of a second row, and so does another thing whose title is only alike;
+  - a «Sí» you take back, an automation you turn off, or «Solo conocidos» ticked, while it is running stops at once: what is left is asked.
+- «Solo conocidos» counts what you really did: a card you accepted and then undid, corrected or deleted, and one whose
+  day or any other value you corrected, no longer make a sender known; nor does what was saved without asking you. With «Ejemplos» in the «Lectora», each sender has
+  its own count again, and the reader is told what that sender already has waiting, which it never was.
+- What Boni counts of your answers: correcting one row of a mail no longer counts against the others; «Deshacer» of a
+  «Rechazar» takes the «No» back; «Ya lo hice», «Enlazar» and the time Boni itself suggested are not corrections.
+- The mail's review suggests leaving a whole domain unread only after two of its senders: three refused from one person
+  no longer suggest it for everybody at the same provider.
+- «Ajustes › Decisiones» no longer shows «Solo» for the mail once «Leer correo» is an automation, where it did nothing;
+  with «Aprender» off, a suggestion already waiting in the Bandeja is not shown. On the reading of before («Volver al
+  formato anterior»), «Solo» accepts only mail your provider authenticated: choose it in «Ajustes › Correo»,
+  «Autenticación»; until then everything waits for you.
+- **Boni on the phone, fixed where the hand met it.** «Probar» of an automation asks its fields in a sheet that stays over the
+  keyboard; the buttons of its runs, its tabs, its switch and the options of a question are as tall as a finger, and its
+  name is read whole; two quick taps no longer zoom its canvas. A page's button with a long name takes the lines it needs, and one just pressed no longer leaves a
+  handle over the one before it. The options of a question are read whole in the Bandeja and in the conversation. In
+  «Apuntar gasto» the list of categories is seen with the keyboard up, and with the phone on its side a field is still
+  seen. «Auditoría» uses the width of the screen.
+- **A shortcut on the phone's home screen saves once.** When Android had ended Boni in the background and it was opened
+  again from the recent apps, the shortcut it had last been opened with was done again: one that saves an expense saved it
+  twice. And a shortcut or a notice pressed with Boni ended now does what it says, instead of only opening the app.
+- **Boni Calendar on the phone:** Android's Back closes an open menu and the calendars' drawer instead of leaving the app;
+  the drawer, the search and the colours are for fingers; the time zone over the hours is read whole; and an event being
+  written with the phone on its side is seen. The event of an old notice no longer opens again from the recent apps.
+- An open page shows by itself what changes elsewhere: with «Gastos» open on the computer, an expense added on the phone
+  moves its numbers, bars and charts, its blocks with data from an automation, and the list of what a number counts, in
+  a few seconds. Before, only the tables did. It asks only for what changed and only while the page is in sight, it
+  never moves the line being written, and with words of a number selected it waits.
+- To try: the page open on the computer, an expense added on the phone, without touching the computer.
+- Still only when the window comes back to the front: numbers over Boni's own records (runs, mail, changes), and in the
+  money's charts the new name of a person or a project.
+- External calendars, at the right hour and once: events from Outlook and Exchange are no longer an hour or more off, a
+  meeting that repeats keeps its hour when the clock changes, and an event that its service moved or cancelled is no longer
+  shown twice. When the service fails, or answers a page that is no calendar, the last good copy stays, also after the
+  server restarts.
+- Reminders: one that was due while the computer slept, the phone was off or the app was closed shows on coming back,
+  if its event has not ended, and never twice. A calendar that fails or is slow no longer takes away its own reminders or
+  the others', and an event moved in an external calendar reminds at its new hour with the apps closed.
+- An event of yours linked to one of an external calendar keeps that calendar's reminder, goes back to its own hour when
+  the other one is gone, and is no longer twice in a card of the Bandeja.
+- Invitations by mail: one sent again takes the place of the proposal that was waiting, also under another title, and
+  one that is called off takes it away. What you had already accepted stays as it is.
+
 ## 2026-12-24 (sixty-sixth) — server 0.8.142 · Boni desktop 0.4.107 · Boni Android
 
 What it brings is, above all, automations shared, installed and taken away as a package; notes and pages that lose nothing

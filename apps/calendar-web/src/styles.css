@@ -1776,7 +1776,8 @@ select,
 .popover {
   position: fixed;
   z-index: 50;
-  max-height: calc(100cqh - 90px);
+  /* Nearly the whole of a window left very low by a phone's keyboard. */
+  max-height: max(100cqh - 90px, min(100cqh - 16px, 160px));
   overflow: auto;
   background: var(--surface);
   border: 1px solid var(--line-strong);
@@ -3413,4 +3414,83 @@ textarea.field-input {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* The drawer, the search and the colours at a finger's size too (task 273). */
+.app.compact .sidebar {
+  padding-top: 4px;
+}
+.app.compact :is(.sidebar-top, .mini-head) {
+  height: 48px;
+  margin: 0;
+  padding: 0 2px;
+}
+.app.compact :is(.sidebar-top, .mini-actions) .icon-btn {
+  width: 48px;
+  height: 48px;
+}
+.app.compact .mini {
+  padding: 0 2px 6px;
+}
+.app.compact .mini-title {
+  font-size: 16px;
+}
+.app.compact .mini-day,
+.app.compact .mini-week {
+  height: 40px;
+  line-height: 40px;
+  font-size: 14px;
+}
+.app.compact .mini-grid {
+  row-gap: 0;
+}
+.app.compact :is(.account-head, .cal-row, .cal-main, .cal-group-row, .add-account) {
+  min-height: 48px;
+}
+.app.compact .account-head {
+  padding-block: 0;
+  font-size: 14px;
+}
+.app.compact :is(.cal-main, .add-account) {
+  font-size: 16px;
+}
+.app.compact .add-account {
+  margin-top: 0;
+}
+.app.compact :is(.row-btn, .task-offer .icon-btn) {
+  width: 44px;
+  height: 48px;
+}
+.app.compact .sidebar-foot {
+  padding: 2px 0 0;
+}
+.app.compact .foot-btn {
+  min-width: 48px;
+  min-height: 48px;
+  justify-content: center;
+  font-size: 15px;
+}
+.app.compact .palette-item {
+  min-height: 48px;
+  font-size: 16px;
+}
+.app.compact .palette kbd {
+  display: none;
+}
+.app.compact .swatches {
+  gap: 4px;
+}
+.app.compact .swatches .swatch.pick {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+/* The zone's name over the hours is read whole («GMT+5:30»): its «+» goes above it, not beside it. */
+.app.compact .gutter-head:not(:has(.tz-label ~ .tz-label)) {
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 2px;
+  padding-right: 4px;
+  font-size: 11px;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feedHas, invitationLine, invitationOf } from "./invitation.ts";
+import { calledOffIn, feedHas, invitationLine, invitationOf } from "./invitation.ts";
 
 /** Invented invitations only, shaped like the ones calendars send. */
 const google = (o: { method?: string; start?: string; end?: string; uid?: string } = {}) =>
@@ -80,6 +80,42 @@ describe("a calendar invitation read by code (task 45)", () => {
     expect(
       invitationOf("BEGIN:VEVENT\r\nDTSTART:garbage\r\nEND:VEVENT", "Europe/Madrid"),
     ).toBeNull();
+  });
+
+  it("reads its own identifier, not an alarm's, and says which event a cancellation calls off (task 278)", () => {
+    const alarm = google().replace(
+      /(UID:0123abcd@example\.com)/,
+      "BEGIN:VALARM\r\nUID:alarma@example.com\r\nEND:VALARM\r\n$1",
+    );
+    expect(invitationOf(alarm, "Europe/Madrid")?.uid).toBe("0123abcd@example.com");
+    const off = (text: string) => calledOffIn(text, "Europe/Madrid");
+    expect(off(google())).toBeNull();
+    expect(off(google({ method: "CANCEL" }))?.uid).toBe("0123abcd@example.com");
+    expect(off(google().replace("STATUS:CONFIRMED", "STATUS:CANCELLED"))).toMatchObject({
+      uid: "0123abcd@example.com",
+      occurrence: null,
+      version: 0,
+    });
+    // One day of a series called off, or changed, says which.
+    const day = "RECURRENCE-ID;TZID=Europe/Madrid:20261111T170000\r\nSEQUENCE:3";
+    expect(off(google({ method: "CANCEL" }).replace("SEQUENCE:0", () => day))).toMatchObject({
+      occurrence: "2026-11-11",
+      version: 3,
+    });
+    const one = invitationOf(
+      google().replace("SEQUENCE:0", () => day),
+      "Europe/Madrid",
+    );
+    expect([one?.uid, one?.occurrence]).toEqual(["0123abcd@example.com", "2026-11-11"]);
+  });
+
+  it("is at its hour when Outlook names the zone its own way (task 278)", () => {
+    const outlook = google().replaceAll("Europe/Madrid", "Pacific Standard Time");
+    expect(invitationOf(outlook, "Europe/Madrid")).toMatchObject({
+      day: "2026-11-12",
+      start: "02:00",
+      end: "03:00",
+    });
   });
 
   it("finds the event in a calendar's feed by its UID, folded lines included, never by a prefix", () => {

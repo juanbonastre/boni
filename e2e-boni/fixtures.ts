@@ -339,6 +339,8 @@ export interface Options {
    * 211, `GET api/data/changes`). What another tab does is asked of the same server from the test: `elsewhere`.
    */
   changes?: boolean;
+  /** With `changes`, a server from before task 279: a figure does not say what it was made of, nor a change of what. */
+  beforeMade?: boolean;
   /** One path answered after `ms` (the line at the top while the app waits, I-15); with `cut`, not answered but cut
    * then, as the desktop's main process does at its limit (task 175, I-44); with `method`, only its requests. */
   slow?: { path: string; ms: number; cut?: boolean; method?: string };
@@ -1008,6 +1010,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       // Each change of the books' rows, in order: how many there are is the version (`changesSince`). «$page» and
       // «$types» are a page's and a collection's, which are no row.
       const rowLog: string[] = [];
+      // What an answer about the books was made of (apps/server/src/data.ts, `madeOf`): with `blocks`, by block.
+      const madeOfBooks = (blocks?: string[]) =>
+        opts.changes && !opts.beforeMade
+          ? {
+              version: rowLog.length,
+              reads: blocks ? Object.fromEntries(blocks.map((b) => [b, ["t_libro"]])) : ["t_libro"],
+            }
+          : {};
       // «Memoria» as apps/server/src/memories.ts answers it; each change's «Deshacer» is what there was before it.
       type Memory = Record<string, unknown> & { id: string; version: number };
       let memories = (opts.memories === null ? null : structuredClone(opts.memories ?? [])) as
@@ -2170,7 +2180,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             });
         }
         const [, shown] = shownAnswer("GET", id);
-        return [200, JSON.stringify({ ...JSON.parse(shown), problems })];
+        const ids = (spec.blocks ?? []).flatMap((b) => (b.feed ? [String(b.id)] : []));
+        return [200, JSON.stringify({ ...JSON.parse(shown), problems, ...madeOfBooks(ids) })];
       };
       /** The results put away with «Quitar», by run and block. */
       const putAway = new Set<string>();
@@ -3885,7 +3896,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               return [x.id, { data }];
             }),
           );
-          return [200, JSON.stringify({ results })];
+          const books = list.flatMap((x) => (x.collection === "t_libro" ? String(x.id) : []));
+          return [200, JSON.stringify({ results, ...madeOfBooks(books) })];
         }
         const rowUi = /^api\/data\/types\/([^/]+)\/row-ui$/.exec(p);
         if (rowUi) {
@@ -4415,6 +4427,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             JSON.stringify({
               version: rowLog.length,
               types: ids.length ? { t_libro } : {},
+              ...(opts.beforeMade
+                ? {}
+                : {
+                    touched: ids.length
+                      ? { t_libro: rowLog.findLastIndex((id) => !id.startsWith("$")) + 1 }
+                      : {},
+                  }),
               ...shownMark(),
             }),
           ];
@@ -4633,6 +4652,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             examples["chart-rows.json"] ?? '{"type":"","rows":[],"total":0,"titles":{}}',
           ];
         if (p.includes("/data")) {
+          const ok = (file: string): [number, string] => [
+            200,
+            JSON.stringify({ ...JSON.parse(examples[file] as string), ...madeOfBooks() }),
+          ];
           if (p.includes("spending-by-category")) {
             return ok(
               path.includes("drill=")
@@ -4764,6 +4787,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               total: picked.length,
               titles: {},
               columns: {},
+              ...madeOfBooks(),
             }),
           ];
         }

@@ -258,7 +258,7 @@ describe("a stretch deleted (DT-26)", () => {
   });
 });
 
-describe("the places he named (DT-26, D-95)", () => {
+describe("the places he named (DT-26, D-99)", () => {
   it("one whose last stay was deleted for good goes with it, not while it can be taken back; the others stay", async () => {
     clock = JAN + 2 * DAY;
     const at = (from: number, lat: number) =>

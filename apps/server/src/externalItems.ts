@@ -14,6 +14,7 @@ import {
   isoToDay,
   linkExternals,
   parseIcal,
+  resolveOccurrence,
   toLocal,
 } from "@boni/calendar";
 import type { Feeds } from "./feeds.ts";
@@ -71,9 +72,14 @@ export function itemOn(
   };
 }
 
+/** At most once a minute (ms). */
+const ASK_EVERY = 60_000;
+
 export class ExternalItems {
   /** Each calendar's events as last parsed, by the copy's time: parsed again only after a new download. */
   private parsed = new Map<string, { at: number; events: CalEvent[] }>();
+  /** When each was last asked for: one that fails is not asked again for every card. */
+  private asked = new Map<string, number>();
   private readonly feeds: Feeds;
   private readonly tz: string;
 
@@ -108,6 +114,13 @@ export class ExternalItems {
     );
   }
 
+  /** Whether the account's calendars have that event now (`ext:<calendar>:<uid>`), from the copies the server has. */
+  has(account: number, calendars: readonly ExternalRef[], id: string): boolean {
+    const c = calendars.find((x) => x.id === externalCalendarOf(id));
+    const events = c ? this.eventsOf(account, c) : null;
+    return !!events && resolveOccurrence(events, id) !== null;
+  }
+
   /**
    * `own` (the user's events) at the time of the outside events they are linked to, as Boni Calendar shows them
    * (`linkExternals`), without the outside events. With no link among them nothing is read.
@@ -130,10 +143,13 @@ export class ExternalItems {
   private eventsOf(account: number, c: ExternalRef): CalEvent[] | null {
     const key = `${account}:${c.id}`;
     const copy = this.feeds.peek(account, c.id, c.url);
-    if (!copy) {
+    // An old copy serves now and is renewed for the next time: with no app open nobody else asks for it.
+    const now = Date.now();
+    if (now - (this.asked.get(key) ?? 0) > ASK_EVERY) {
+      this.asked.set(key, now);
       this.feeds.get(account, c.id, c.url).catch(() => {});
-      return null;
     }
+    if (!copy) return null;
     const was = this.parsed.get(key);
     if (was && was.at === copy.at) return was.events;
     const events = parseIcal(copy.text, { calendarId: c.id, defaultTz: this.tz }).events;

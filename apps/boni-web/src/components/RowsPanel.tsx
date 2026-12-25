@@ -1,10 +1,11 @@
 import { controlsOf, currencyOf, runRowTarget, withPassed } from "@boni/views";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DataRow, DataType, DataValue } from "../core/agent.ts";
 import type { ChartRows } from "../core/api.ts";
-import { isDataBlock } from "../core/blocks.ts";
+import { type DataBlock, isDataBlock } from "../core/blocks.ts";
 import { titleShown } from "../core/fileName.ts";
 import { localeOf } from "../core/format.ts";
+import { madeIn, remade } from "../core/screenReads.ts";
 import {
   agentApi,
   chartRows,
@@ -16,6 +17,7 @@ import {
   useStore,
 } from "../store.ts";
 import { showValue } from "./DatabaseBlock.tsx";
+import { putQuietly, useOnScreen } from "./useOnScreen.ts";
 
 /**
  * What a click on a number or a chart opens (design audit, decided 2026-10-25): the rows it counts, with its filter and
@@ -61,6 +63,24 @@ export function RowsPanel({
         ).blocks
       : blocks,
   );
+  const asked = useRef(0);
+  const ask = (block: DataBlock) => {
+    const { at: _a, ...b } = block;
+    return agentApi.blockRows(b, drill, controls);
+  };
+  // The list goes on adding up to its figure when that moves by itself (task 279).
+  const made = useOnScreen(async () => {
+    const n = asked.current;
+    const r = data && (await ask(data));
+    if (!r || n !== asked.current) return;
+    putQuietly(() => put(r));
+  });
+  const put = (r: Awaited<ReturnType<typeof ask>>) => {
+    remade(made.current, ["rows"], new Map(r.made ? [["rows", r.made]] : []));
+    const gone = "problems" in r;
+    setRows(gone ? null : r);
+    setError(gone ? t("block.problem.title") : null);
+  };
   const key = data
     ? JSON.stringify([{ ...data, at: undefined, bg: undefined, color: undefined }, controls])
     : "";
@@ -68,14 +88,11 @@ export function RowsPanel({
     if (!data) return;
     setRows(null);
     setError(null);
-    const { at: _a, ...b } = data;
-    agentApi
-      .blockRows(b, drill, controls)
-      .then((r) => {
-        if ("problems" in r) setError(t("block.problem.title"));
-        else setRows(r);
-      })
-      .catch((e) => setError(errorText(t, e)));
+    made.current.clear();
+    const n = ++asked.current;
+    ask(data)
+      .then((r) => n === asked.current && put(r))
+      .catch((e) => n === asked.current && setError(errorText(t, e)));
   }, [key, drill]);
   if (!data) return <p className="muted panel-body">{t("block.panel.gone")}</p>;
   return (
@@ -117,12 +134,36 @@ export function ChartRowsPanel({
   useEffect(() => {
     if (!types) void loadDataTypes();
   }, []);
+  const asked = useRef(0);
+  const busy = useRef(false);
+  const put = (r: ChartRows) => {
+    const m = madeIn(r);
+    remade(made.current, ["rows"], new Map(m ? [["rows", m]] : []));
+    setRows(r);
+    setError(null);
+  };
+  const made = useOnScreen(async () => {
+    if (busy.current) return;
+    const n = asked.current;
+    const r = await chartRows(id, drill, point);
+    if (n === asked.current) putQuietly(() => put(r));
+  });
   useEffect(() => {
     let live = true;
+    asked.current++;
+    busy.current = true;
     setError(null);
-    chartRows(id, drill, point)
-      .then((r) => live && setRows(r))
-      .catch((e) => live && setError(errorText(t, e)));
+    const its =
+      <T,>(then: (x: T) => void) =>
+      (x: T) => {
+        if (!live) return;
+        busy.current = false;
+        then(x);
+      };
+    chartRows(id, drill, point).then(
+      its(put),
+      its((e) => setError(errorText(t, e))),
+    );
     return () => {
       live = false;
     };

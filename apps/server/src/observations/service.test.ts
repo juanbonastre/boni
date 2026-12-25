@@ -204,7 +204,7 @@ describe("what Boni records, over HTTP", () => {
       status: 409,
       json: { error: "off" },
     });
-    // Only the phone that records it turns it on (D-95): not another device, nor its settings.
+    // Only the phone that records it turns it on (D-99): not another device, nor its settings.
     expect((await ask("PUT", "/location", { on: true }, "viejo")).status).toBe(400);
     expect((await ask("PUT", "/location", { on: true })).status).toBe(400);
     expect((await ask("POST", "", { series: "location" })).json).toMatchObject({ on: true });
@@ -238,7 +238,7 @@ describe("what Boni records, over HTTP", () => {
     await recorded();
   });
 
-  it("D-95: only his own device reads it: no other account, no device lent, no token of an assistant's", async () => {
+  it("D-99: only his own device reads it: no other account, no device lent, no token of an assistant's", async () => {
     expect((await ask("GET", "", undefined, "luis")).json).toMatchObject({ series: [] });
     expect((await ask("GET", `/location/count${day}`, undefined, "luis")).status).toBe(404);
     for (const as of ["prestado", "claude", "nadie"])

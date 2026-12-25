@@ -832,6 +832,81 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
     expect(words.replies.at(-1)?.component).toBe("asked");
   });
 
+  it("A-62 · over HTTP: a server started since shows the question and goes on with its answer, with no more than the device that gives it may do", async () => {
+    const token = await login(base, "elena");
+    const made = (await (await post(base, token, "/api/agent/conversations")).json()) as {
+      conversation: { id: string };
+    };
+    const { id } = made.conversation;
+    const titles = () =>
+      host
+        .store(1)
+        .list("t_tarea")
+        .map((e) => e.entity.values.f_titulo);
+    const question = {
+      version: 1,
+      steps: [
+        ...ask.steps,
+        {
+          id: "c",
+          op: "call",
+          tool: "entities.create",
+          args: {
+            type: lit("tarea"),
+            values: { fn: "obj", args: [lit("titulo"), { ref: "$q" }] },
+          },
+        },
+      ],
+    };
+    const planner = fakePlanner([]);
+    const restarted = async () => {
+      const next = new AgentHost({ dataDir: dir, providers: { planner, reader: planner } });
+      next.turnBox = jsBox();
+      const again = makeApp({
+        db,
+        key: randomBytes(32),
+        feeds: new Feeds(async () => ""),
+        guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
+        agent: next,
+      });
+      const server = serve(again, "tailnet");
+      return { url: await listen(server), stop: () => server.close() };
+    };
+    const device = sessionUser(db, token)?.device ?? "";
+    const trust = (t: string) =>
+      db.prepare("UPDATE devices SET trust = ? WHERE name = ?").run(t, device);
+    for (const [from, word] of [
+      ["personal", "Comprar tierra"],
+      ["shared", "Comprar abono"],
+    ] as const) {
+      plans.length = 0;
+      plans.push(question);
+      const asks = (await (
+        await post(base, token, "/api/agent/turn", { text: "apunta una", conversation: id })
+      ).json()) as { run: string; pending: { id: string } };
+      const now = await restarted();
+      trust(from);
+      try {
+        const answer = async () =>
+          (await (
+            await post(now.url, token, "/api/agent/answer", {
+              run: asks.run,
+              ask: asks.pending.id,
+              text: word,
+            })
+          ).json()) as { status: string; error: string | null; proposals: unknown[] };
+        const done = await answer();
+        expect(done).toMatchObject({ status: "done", error: null });
+        expect(done.proposals).toHaveLength(from === "shared" ? 1 : 0);
+        expect(await answer()).toMatchObject({ status: "stopped", error: "nothing-pending" });
+        expect(titles().filter((t) => t === word)).toHaveLength(from === "shared" ? 0 : 1);
+      } finally {
+        trust("personal");
+        now.stop();
+      }
+    }
+  });
+
   it("«antes te he dicho X, pero es Y»: the planner asks to take back that turn, the owner says yes on a card, and it is corrected as editing it would (C1)", async () => {
     const token = await login(base, "elena");
     const id = (

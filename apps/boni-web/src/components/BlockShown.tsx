@@ -24,6 +24,7 @@ import type { DataBlock } from "../core/blocks.ts";
 import { deviceZone } from "../core/clock.ts";
 import type { FeedProblem, PageShown } from "../core/pageLinks.ts";
 import { PALETTE } from "../core/palette.ts";
+import { remade } from "../core/screenReads.ts";
 import { host } from "../host.ts";
 import {
   agentApi,
@@ -38,6 +39,7 @@ import {
 import { ChartCardContent } from "./ChartCard.tsx";
 import { BarList, Kpi } from "./Dash.tsx";
 import { HEIGHTS } from "./DataBlockView.tsx";
+import { putQuietly, useOnScreen } from "./useOnScreen.ts";
 
 const NOTHING: PageShown = { shown: [], names: {} };
 /** Events that come together (each step of a run) are one request. */
@@ -135,7 +137,9 @@ const NO_PROBLEMS: ReadonlyMap<string, FeedProblem> = new Map();
 const FEED_MS = 250;
 /**
  * What feeds the page's blocks, asked as the page opens, and again when a control, the data or the block's own choice
- * changes. The server reads the page as it has it, so what he changed is stored first; one is asked at a time.
+ * changes. The server reads the page as it has it, so what he changed is stored first; one is asked at a time. What changes
+ * elsewhere in the collections its automation reads feeds a block again, that one alone, with the last it had until then
+ * and nothing that says it waits (task 279).
  */
 function usePageFeeds(
   page: string,
@@ -155,8 +159,35 @@ function usePageFeeds(
   const [state, setState] = useState({ problems: NO_PROBLEMS, feeding: false });
   const last = useRef<Promise<void>>(Promise.resolve());
   const opened = useRef("");
+  const asked = useRef(0);
+  const busy = useRef(false);
+  const made = useOnScreen(async (parts) => {
+    if (busy.current) return;
+    const n = asked.current;
+    const r = await agentApi.feedPage(page, parts);
+    if (n !== asked.current) return;
+    // Out of time, or the page was being saved: what it had stays, and it is asked again.
+    const its = r.problems.filter((p) => parts.includes(p.block));
+    if (its.some((p) => p.error === "late")) throw new Error("late");
+    putQuietly(() => {
+      put(r);
+      setState((s) => ({
+        ...s,
+        problems: new Map([
+          ...[...s.problems].filter(([id]) => !parts.includes(id)),
+          ...its.map((p) => [p.block, p] as const),
+        ]),
+      }));
+    });
+    remade(made.current, parts, r.made);
+  });
   useEffect(() => {
-    if (!key) return setState({ problems: NO_PROBLEMS, feeding: false });
+    asked.current++;
+    busy.current = !!key;
+    if (!key) {
+      made.current.clear();
+      return setState({ problems: NO_PROBLEMS, feeding: false });
+    }
     let live = true;
     const ids = feedsOf(blocks).map((f) => f.block.id);
     const ask = async () => {
@@ -165,17 +196,18 @@ function usePageFeeds(
       try {
         const stored = await pageStored(page);
         // Not kept by the server: offline says so itself, and one refused would be fed by what it held before.
-        const r = stored ? await agentApi.feedPage(page) : await agentApi.pageShown(page);
+        const fed = stored ? await agentApi.feedPage(page) : null;
+        const r = fed ?? (await agentApi.pageShown(page));
         if (!live) return;
         put(r);
-        problems =
-          "problems" in r
-            ? (r.problems as FeedProblem[])
-            : ids.map((block) => ({ block, error: "unsaved" }));
+        made.current = fed?.made ?? new Map();
+        problems = fed?.problems ?? ids.map((block) => ({ block, error: "unsaved" }));
       } catch (e) {
         problems = ids.map((block) => ({ block, error: whyUnfed(e) }));
       }
-      if (live) setState({ problems: new Map(problems.map((p) => [p.block, p])), feeding: false });
+      if (!live) return;
+      busy.current = false;
+      setState({ problems: new Map(problems.map((p) => [p.block, p])), feeding: false });
     };
     setState((s) => ({ ...s, feeding: true }));
     const timer = setTimeout(

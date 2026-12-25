@@ -160,7 +160,8 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, frame).isAppearanceLightStatusBars = false
         // Boni open as one of Android's bubbles (its circle on the phone, task 115) opens on the conversation.
         bubbled = inBubble(resources.configuration)
-        pendingLaunch = intent.launchTarget() ?: if (bubbled) Launcher.CHAT else null
+        val asked = if (Launcher.fresh(savedInstanceState != null, intent.flags)) intent.launchTarget() else null
+        pendingLaunch = asked ?: if (bubbled) Launcher.CHAT else null
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
         // Boni's notices reach the phone with the app closed (task 62): its address, once per start with a session.
         // Not in the test copy (the debug build, beside the real app): it never asks for the permission nor registers.
@@ -240,7 +241,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val target = intent.launchTarget() ?: return
-        send(JSONObject().put("type", "navigate").put("screen", target))
+        // Android had ended the app: it starts the window again and gives the tap at once, before the page listens.
+        send(JSONObject().put("type", "navigate").put("screen", target)) { heard -> if (!heard) pendingLaunch = target }
     }
 
     /** Whether the window is one of Android's bubbles (Bubble), said in the log with what decided it. */
@@ -274,9 +276,11 @@ class MainActivity : ComponentActivity() {
         windowChanged(newConfig)
     }
 
-    /** One event for the page (`ShellEvent` in host.ts). */
-    private fun send(event: JSONObject) {
-        web.evaluateJavascript("window.__boniEvent && window.__boniEvent(${JSONObject.quote(event.toString())})", null)
+    /** One event for the page (`ShellEvent` in host.ts), and whether it was there to hear it. */
+    private fun send(event: JSONObject, then: (heard: Boolean) -> Unit = {}) {
+        web.evaluateJavascript(
+            "window.__boniEvent ? window.__boniEvent(${JSONObject.quote(event.toString())}) === true : false",
+        ) { heard -> then(heard == "true") }
     }
 
     override fun onStart() {
