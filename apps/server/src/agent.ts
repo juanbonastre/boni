@@ -39,6 +39,7 @@ import { type Around, accessList, setAccess } from "./accessList.ts";
 import { areasView, setAuto } from "./accuracy.ts";
 import { serverRegistry } from "./actions.ts";
 import { aloneRuns, measure } from "./autoAccept.ts";
+import { runRowOf } from "./automations/acceptRunName.ts";
 import { reviewAfterAnswer } from "./automations/agentReview.ts";
 import {
   acceptAutomationProposal,
@@ -2429,7 +2430,8 @@ export async function acceptCorrected(
   if (into.id && p) {
     const merged = mergeInto(store, p, into.id, final.values ?? {});
     if ("error" in merged) return { error: merged.error };
-    final = { ...final, values: merged.values };
+    // Of a run's row, what goes in is worked out where it is saved (`acceptRun`): here, only what he corrected.
+    if (runRowOf(p) === null) final = { ...final, values: merged.values };
   }
   const r = await agent.acceptProposal(id, who.trust, final, {
     ...(into.id ? { into: into.id } : {}),

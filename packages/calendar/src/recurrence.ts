@@ -3,7 +3,7 @@
  * its occurrences in a window (`expandAll`) and their ids.
  */
 import type { CalEvent, Recurrence } from "./model.ts";
-import { shiftRule } from "./rule.ts";
+import { countedWeekday, nthWeekday, shiftRule } from "./rule.ts";
 import { shiftWhenByDays, whenEndDay, whenStartDay } from "./shift.ts";
 import {
   type CivilDay,
@@ -52,7 +52,7 @@ function* seriesDays(
   /** The step to begin at: the last one sure not to leave out a day from `from` on. */
   const skipTo = (steps: number) => (steps > 0 ? Math.min(Math.floor(steps), MAX_STEPS) : 0);
   /** Those skipped are not among its times: with a number of them, all are walked. */
-  const counts = !!r.skips && r.count != null;
+  const counts = (!!r.skips || !!r.nth) && r.count != null;
   let emitted = 0;
   const ok = (day: CivilDay) =>
     (r.until == null || day <= r.until) && (r.count == null || emitted < r.count);
@@ -88,6 +88,14 @@ function* seriesDays(
       const total = y * 12 + (m - 1) + k * interval;
       const ny = Math.floor(total / 12);
       const nm = (total % 12) + 1;
+      if (r.nth) {
+        const day = nthWeekday(total, countedWeekday(r), r.nth);
+        if (day === null || day < start) continue;
+        if (!ok(day)) return;
+        emitted++;
+        yield day;
+        continue;
+      }
       if (r.skips && d > daysInMonth(ny, nm)) continue;
       const day = daysFromCivil(ny, nm, Math.min(d, daysInMonth(ny, nm)));
       if (!ok(day)) return;

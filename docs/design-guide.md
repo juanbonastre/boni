@@ -315,6 +315,11 @@ slate `#94a3b8`.
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
   went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
   their series» move it once, by the earliest (task 244). A repetition cannot end before its event starts (task 224). Changing the repetition rule itself applies to the whole series.
+- **Every second Tuesday** (task 306): beside «Cada mes», «Repetir» offers the weekday of the month by the
+  event's own day: «Cada mes, el segundo martes», and «el último martes» when it is the last one (a fifth one only as
+  the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
+  on by the weekday and the week of that day, and one that is «the day after the second Tuesday» (another zone's clock)
+  says so and is kept. In the detail the repetition is read whole, on two lines where one is not enough (the phone).
 - **Tasks:** an event can be switched to Task in the detail or the context menu; tasks show a checkbox in the card,
   also a task of the whole day (its bar in the week's all-day row and in the month) and a month chip, where the box
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A
@@ -364,7 +369,7 @@ slate `#94a3b8`.
   the app opens, every ten minutes while it is open, and when its window comes back after five minutes away (the
   desktop window hides in the tray); a calendar's context menu has «Actualizar» and the state of its copy (task 60).
   The address of a private calendar is a secret: it stays on the device or in the account,
-  encrypted. A repetition the app cannot repeat (e.g. "second Tuesday") shows once and Settings says how many.
+  encrypted. A repetition the app cannot repeat (e.g. "second and fourth Tuesday") shows once and Settings says how many.
   An account takes 50 of them, with names of 200 characters and addresses of 2000: the form says the limit that is
   passed, under its field, and does not save; when the server refuses the list all the same, a toast says that the
   calendars are only on this device (task 216). «Añadir» can always be pressed and says what is missing; where to find the
@@ -1899,9 +1904,10 @@ AU-222). Who answers it or puts it away is what the server
   oct, 12:00» in `--muted` after the day: the earlier card is gone and this one says what it was, task 46; when the
   calendar already has the same thing, «En el calendario: Clase IPM, 17:00–18:00» in the text's colour and, if
   it is an external calendar's event, the primary button reads «Enlazar» and the record is made linked to it; an
-  entry at the same moment with another title may be it: «Posible duplicado: «Quedada cafe, 16:00–17:00»» and a button «Es el
-  mismo» before «Aceptar» that puts into that record what the proposal adds (nothing of it overwritten; an external
-  event's: the record linked to it), task 58; another entry at the same time is «Se solapa con X» in `--muted`,
+  entry at the same moment with another title may be it: «Posible duplicado: «Quedada cafe, 16:00–17:00»» and a button «Unir»
+  before «Aceptar» that puts into that record what the proposal adds (nothing of it overwritten; an external
+  event's: the record linked to it), and the toast says «Unida a «Quedada cafe»», task 58, also on the card of an
+  automation's row, whose toast opens its run (task 314); another entry at the same time is «Se solapa con X» in `--muted`,
   task 51). **The card is checked again each time it is seen** (task 73, D-57): its day by name and number, with
   «Hoy», «Mañana» or «Ayer» in front when it is one of those («Docencia · Hoy, jue, 29 oct, 12:00»), and one word
   in the text's colour when something changed since the mail: «Hecho: Clase IPM, 17:00–18:00» (the same task,
@@ -1941,7 +1947,7 @@ AU-222). Who answers it or puts it away is what the server
   view: a start that moves takes its end with it, seen at once, as in Boni Calendar, and an end before the start is
   not taken: the cell keeps what it had, with «Fin anterior al inicio» under it (`.field-error`); a proposal that came
   that way says it there and is not accepted until corrected (problem 26). In a card every correction not taken says why
-  under its cell, never in a toast, and while one is there «Aceptar», «Es el mismo» and «Hecha» accept nothing: the
+  under its cell, never in a toast, and while one is there «Aceptar», «Unir» and «Hecha» accept nothing: the
   focus goes to that cell. The end is moved from the last start and end he set or the proposal gave, so one cut at 23:59
   or a start emptied for a moment changes nothing of how long it lasts. **«Ver correo»** opens the mail as a mail client shows it
   (`MailView.tsx`; D-22): the subject as its title, under it «En Gmail» with Gmail's mark when the mailbox is Google's
@@ -2350,11 +2356,15 @@ AU-222). Who answers it or puts it away is what the server
   an event he already has: «Invitación cambiada» or «Invitación cancelada» as its kind, the event's title (a link to
   it), one sentence with the collection it is in, and the two boxes of «Two values at once»: «Como lo tienes» and «Como
   quedaría» (only the first when it is called off; the old and the new title in them when it changes too). For a whole
-  series, a line with how many days move, are removed or added. Then the mail it comes from and the days around it.
+  series, a line with how many days move, are removed or added. When its place or its link changes (task 306), a second pair of boxes, «Dónde
+  es», the place and the link in one line («Sala 4 · https://…», plain text, «Sin lugar» when there is none); what does
+  not change («Cuándo es») is said once, with no pair. Then the mail it comes from and the days around it.
   «Cambiarlo» or «Quitarlo» (primary) does it and «Dejarlo como está» takes the card away; both have «Deshacer».
 - **An invitation of several days or that repeats** (task 288, D-102), on the card to create: its line goes on to the day
   it ends («jue 12 nov, 22:00 – vie 13 nov, 01:30»), and under it, muted, how it repeats and what the collection does
-  not keep («Esta colección no guarda series: solo se guarda el primer día.»).
+  not keep («Esta colección no guarda series: solo se guarda el primer día.»). Before them, «Lugar: …» with its place and
+  its link as plain text, and the hour a collection of days alone loses («Esta colección no guarda la hora (17:00–18:00):
+  solo se guarda el día.», task 306).
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a

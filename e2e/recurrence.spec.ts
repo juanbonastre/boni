@@ -184,6 +184,52 @@ test("custom repetition: every 2 weeks", async ({ page }) => {
   await expectOnScreen(page, "Dentista", 1);
 });
 
+test("task 306 · every third weekday of the month, picked and changed", async ({ page }) => {
+  await open(page);
+  await evs(page, "Dentista").first().click();
+  const row = page.locator(".popover .prop-row", { hasText: "Repetir" });
+  const menu = page.locator(".choice-menu");
+  await row.locator(".choice-btn").click();
+  await menu.getByRole("menuitemradio", { name: /^Cada mes, el tercer lunes$/ }).click();
+  await expect(row).toContainText(/Cada mes, el tercer lunes$/);
+  // Picked again it is the same, and the others are offered by the day it is on.
+  await row.locator(".choice-btn").click();
+  await expect(menu.getByRole("menuitemradio", { name: /^Cada mes, el/ })).toHaveCount(1);
+  await page.screenshot({ path: "e2e/screenshots/recurrence-nth.png" });
+  await menu.getByRole("menuitemradio", { name: "Personalizado…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Repetición personalizada" });
+  await expect(dialog.getByRole("radio", { name: /^el tercer/ })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: /^el día 1\d$/ })).not.toBeChecked();
+  await page.screenshot({ path: "e2e/screenshots/recurrence-nth-custom.png" });
+  await dialog.locator("input[type=number]").first().fill("2");
+  // Its radios go with the arrows, after the fields before them. Esc leaves it as it was.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("radio", { name: /^el tercer/ })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(dialog.getByRole("radio", { name: /^el día 1\d$/ })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toContainText(/Cada mes, el tercer lunes$/);
+  await row.locator(".choice-btn").click();
+  await menu.getByRole("menuitemradio", { name: "Personalizado…" }).click();
+  await dialog.locator("input[type=number]").first().fill("2");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(row).toContainText(/Cada 2 meses, el tercer lunes/);
+  await row.locator(".choice-btn").click();
+  await menu.getByRole("menuitemradio", { name: /^Cada mes, el tercer/ }).click();
+  await expect(row).toContainText(/Cada mes, el tercer lunes/);
+  await page.keyboard.press("Escape");
+  // Five weeks later, the third Monday of October; not the week before, which has the same day of the month.
+  for (let i = 0; i < 4; i++) await nextWeek(page);
+  await expectOnScreen(page, "Dentista", 0);
+  await nextWeek(page);
+  await expectOnScreen(page, "Dentista", 1);
+  // Undone, the last thing picked: every two months, so not in October.
+  await page.keyboard.press("Control+z");
+  await expectOnScreen(page, "Dentista", 0);
+});
+
 test("duplicating an occurrence creates a single, non-recurring copy", async ({ page }) => {
   await open(page);
   await evs(page, "Clase IPM").first().click({ button: "right" });

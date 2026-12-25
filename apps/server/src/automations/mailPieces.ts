@@ -48,12 +48,14 @@ import {
   type PieceReply,
   type Row,
 } from "@boni/automations";
-import { join, type Label, label } from "@boni/entities";
+import { join, type Label, label, rolesOf } from "@boni/entities";
 import { type AuthResult, type AuthResults, authenticated } from "@boni/mail";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decidedLike, wouldAccept } from "../autoAccept.ts";
 import { EXAMPLE } from "../inboxCard.ts";
-import { beyondDay, sameInvitation } from "../invitation.ts";
+import { beyondDay, sameInvitation, spanKept } from "../invitation.ts";
+import { samePlace } from "../invitationPlace.ts";
+import { clockRows, instantsOf } from "../invitationWhen.ts";
 import { CELL_AREA } from "../learning.ts";
 import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
@@ -277,6 +279,12 @@ interface Item {
   collection: string;
 }
 
+const typeNamed = (store: UserStore, key: string) =>
+  Object.values(store.schema().types).find((t) => t.key === key);
+/** The rows of what goes to `collection`, with its day and its hour told apart. */
+const clocked = (store: UserStore, collection: string, rows: Item["rows"]) =>
+  clockRows(store, typeNamed(store, collection), rows);
+
 /** The things a proposal of a mail asks to create: the old engine's one, or the first of a run's. */
 function itemsOf(store: UserStore, p: ProposalRow): Item[] {
   if (p.tool === "entities.create") {
@@ -284,7 +292,15 @@ function itemsOf(store: UserStore, p: ProposalRow): Item[] {
     const t = rows.find((r) => r.arg === "values.title")?.value;
     const collection = String(rows.find((r) => r.arg === "type")?.value ?? "");
     return typeof t === "string" && t
-      ? [{ proposal: p, at: p.created, title: t, rows, collection }]
+      ? [
+          {
+            proposal: p,
+            at: p.created,
+            title: t,
+            rows: clocked(store, collection, rows),
+            collection,
+          },
+        ]
       : [];
   }
   if (p.tool !== ACCEPT_RUN) return [];
@@ -294,7 +310,8 @@ function itemsOf(store: UserStore, p: ProposalRow): Item[] {
     const key = titleKeyOf(store, a.collection);
     const t = key ? a.values[key]?.value : undefined;
     if (typeof t !== "string" || !t) return [];
-    const rows = Object.entries(a.values).map(([k, v]) => ({ arg: `values.${k}`, value: v.value }));
+    const own = Object.entries(a.values).map(([k, v]) => ({ arg: `values.${k}`, value: v.value }));
+    const rows = clocked(store, a.collection, own);
     return [{ proposal: p, at: p.created, title: t, rows, collection: a.collection }];
   });
 }
@@ -312,15 +329,19 @@ function savedBy(store: UserStore, run: string): Item[] {
     const def = made?.type ? types[made.type] : undefined;
     const title = def && made?.values?.[def.titleField];
     if (!def || typeof title !== "string" || !title) return [];
-    const rows = def.fields.map((f) => ({ arg: `values.${f.key}`, value: made?.values?.[f.id] }));
+    const own = def.fields.map((f) => ({ arg: `values.${f.key}`, value: made?.values?.[f.id] }));
+    const rows = clockRows(store, def, own);
     return [{ proposal: null, at: op.at, title, rows, collection: def.key }];
   });
 }
 
 /** What a row says of its day and hours, as far as `collection` can keep them: one with no hour says none. */
 function whenIn(store: UserStore, collection: string, rows: Item["rows"]): string {
-  const def = Object.values(store.schema().types).find((t) => t.key === collection);
-  const has = (type: string) => !def || def.fields.some((f) => f.type === type && !f.archived);
+  const def = typeNamed(store, collection);
+  // A day and its hour in one field say both.
+  const both = !!def && !!rolesOf(store.schema(), def.id).start;
+  const has = (type: string) =>
+    !def || both || def.fields.some((f) => f.type === type && !f.archived);
   const { day, start, end } = whenParts(rows);
   const said = [has("date") ? day : null, ...(has("time") ? [start, end] : [])];
   return whenOf(said.map((value) => ({ arg: "values.", value })));
@@ -624,6 +645,9 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     const sameWhen = (i: Item & { mail?: string }) => {
       const m = i.mail && again(i) ? store.get(i.mail) : null;
       const beyond = m && beyondDay(m.entity.values, e.entity.values);
+      // Another place or link is news only while its card waits: one he refused stays refused (task 306).
+      const waits = i.proposal?.status === "pending";
+      if (m && waits && !samePlace(m.entity.values, e.entity.values)) return false;
       return beyond === "same" || beyond === "other"
         ? beyond === "same"
         : whenIn(store, i.collection, own) === whenIn(store, i.collection, i.rows);
@@ -740,6 +764,9 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     if (t.date && due) values[t.date] = due;
     if (t.time && start) values[t.time] = start;
     if (t.endTime && end) values[t.endTime] = end;
+    // An invitation says exactly when: also where the collection keeps the day and the hour in one field.
+    const def = row.json.invitation === true ? typeNamed(store, key) : undefined;
+    if (def) Object.assign(values, instantsOf(store, def, spanKept(e.entity.values)));
     const fields = fillOf(store, key, t.fill);
     let lab = CODE_LABEL;
     if (fields.length) {

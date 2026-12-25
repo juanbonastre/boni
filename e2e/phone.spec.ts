@@ -182,6 +182,36 @@ test("the sheet's head pulled down closes it, with what was typed saved; a littl
   await expect.poll(async () => Math.round((await box(sheet)).y)).toBe(Math.round(y));
 });
 
+test("every third Thursday of the month is picked with a finger and fits, in English (task 306)", async ({
+  page,
+}) => {
+  await open(page, [morning], { settings: { locale: "en" } });
+  await ev(page, "Dentista").tap();
+  const row = page.locator(".popover .prop-row", { hasText: "Repeat" });
+  await row.locator(".choice-btn").tap();
+  const menu = page.locator(".choice-menu");
+  await menu.getByRole("menuitemradio", { name: "Every month, on the third Thursday" }).tap();
+  await expect(row).toContainText("Every month, on the third Thursday");
+  await row.locator(".choice-btn").tap();
+  await menu.getByRole("menuitemradio", { name: "Custom…" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Custom recurrence" });
+  await expect(dialog.getByRole("radio", { name: "on the third Thursday" })).toBeChecked();
+  for (const l of [dialog, row]) {
+    const b = await box(l);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.right).toBeLessThanOrEqual(390);
+    expect(await l.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await dialog.getByRole("button", { name: "Cancel" }).tap();
+  await expect(dialog).toHaveCount(0);
+  await page.screenshot({ path: "e2e/screenshots/recurrence-nth-phone.png" });
+  await row.locator(".choice-btn").tap();
+  await menu.getByRole("menuitemradio", { name: "Custom…" }).tap();
+  await dialog.getByRole("radio", { name: "on day 18" }).tap();
+  await dialog.getByRole("button", { name: "Save" }).tap();
+  await expect(row).toContainText(/Every month$/);
+});
+
 test("the month, the sheet, the selection and the server's notice, in English", async ({
   page,
 }) => {

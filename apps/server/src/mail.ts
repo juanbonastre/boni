@@ -100,7 +100,7 @@ import {
   withSuggestion,
 } from "./automations/review.ts";
 import { type AgentReviewCtx, agentReviewOf, setMailReviewing } from "./automations/reviewing.ts";
-import { mailWaits, runBoni, withdrawMailWaits } from "./automations/runs.ts";
+import { mailWaits, putAwayInvitations, runBoni, withdrawMailWaits } from "./automations/runs.ts";
 import { publishedOf } from "./automations/service.ts";
 import type { Db } from "./db.ts";
 import { extension, MAIL_EXTENSION } from "./extensions.ts";
@@ -135,6 +135,8 @@ import {
   type MailsKnown,
   runOfAccepted,
 } from "./invitationEvents.ts";
+import { samePlace } from "./invitationPlace.ts";
+import { clockRows } from "./invitationWhen.ts";
 import {
   GUIDE_AREA,
   GUIDE_COST,
@@ -1040,6 +1042,11 @@ const sentAt = (e: Pick<Kept, "entity">): number =>
 
 const rowsOf = (p: { view: unknown }) =>
   (p.view as { rows?: { arg: string; value?: unknown }[] }).rows ?? [];
+/** The collection a proposal writes in. */
+function proposedType(store: UserStore, p: { view: unknown }): TypeDef | undefined {
+  const type = rowsOf(p).find((r) => r.arg === "type")?.value;
+  return Object.values(store.schema().types).find((t) => t.key === type || t.id === type);
+}
 /**
  * The title of what a proposal makes: its collection's title field, whatever that field's name (as `inboxCard` reads
  * it): a row's card of a run (AU-251) names its values by the collection's own field names, «title» only when the
@@ -1048,8 +1055,7 @@ const rowsOf = (p: { view: unknown }) =>
 function proposedTitle(store: UserStore, p: { view: unknown }): string {
   const rows = rowsOf(p);
   const value = (arg: string) => rows.find((r) => r.arg === arg)?.value;
-  const type = value("type");
-  const def = Object.values(store.schema().types).find((t) => t.key === type || t.id === type);
+  const def = proposedType(store, p);
   const field = def?.fields.find((f) => f.id === def.titleField)?.key;
   const v = value("values.title") ?? (field ? value(`values.${field}`) : undefined);
   return typeof v === "string" ? v : "";
@@ -2263,9 +2269,17 @@ export class Mails {
       j.setProposal(p.id, "stale", this.now());
       n++;
     }
+    // «¿Dónde va…?» of it asks nothing any more (task 306).
+    const its = (id: string) => {
+      const from = store.get(id);
+      return !!from && this.calls(account, mail, from);
+    };
+    n += putAwayInvitations(store, its, this.now(), this.tz);
     if (!n) return;
     this.o.host.emit(account, "proposals", { n: 0 });
-    console.log(`mail ${account}: an invitation was called off: ${n} proposals withdrawn`);
+    console.log(
+      `mail ${account}: an invitation was called off: ${n} proposals or questions withdrawn`,
+    );
   }
 
   /**
@@ -2322,7 +2336,9 @@ export class Mails {
   accepted(account: number, p: ProposalRow, run: string): void {
     const store = this.o.host.store(account);
     if (p.tool !== "entities.create" && p.tool !== ACCEPT_RUN) return;
-    this.complete(account, store, mailOfProposal(store.journal, p), runOfAccepted(p, run), p);
+    // As it was accepted: «Es el mismo» is among what he changed in it, which the row of before does not say.
+    const now = { ...p, edits: store.journal.proposal(p.id)?.edits ?? p.edits };
+    this.complete(account, store, mailOfProposal(store.journal, p), runOfAccepted(p, run), now);
   }
 
   /** Whether a mail sent after the invitation `e` calls its event off. */
@@ -4112,6 +4128,7 @@ export class Mails {
     );
     const j = store.journal;
     const titleOf = (p: { view: unknown }) => proposedTitle(store, p);
+    const saysWhen = (p: { view: unknown }) => clockRows(store, proposedType(store, p), rowsOf(p));
     /** Whether a proposal is the event of its mail's invitation, whatever title the invitation has now. */
     const event = (p: { view: unknown }, from: Kept | null) =>
       !!from && likeTitle(titleOf(p), String(from.entity.values.f_evento_titulo ?? ""));
@@ -4147,7 +4164,7 @@ export class Mails {
         return its || likeTitle(titleOf(o), title);
       });
       if (!like.length) continue;
-      const when = whenOf(rowsOf(n));
+      const when = whenOf(saysWhen(n));
       // Another hour of the invitation that still waits was never his: back at the one he accepted, it is that one
       // again, and what was said in between is no longer so (task 278). Not what a later mail said, which is newer.
       // An invitation says more than a day and its hours: until what day it lasts, and on which it repeats.
@@ -4155,7 +4172,10 @@ export class Mails {
         const from = store.get(mailOfProposal(j, o));
         const both = again(from) && event(o, from) && event(n, e);
         const beyond = both && from ? beyondDay(from.entity.values, e.entity.values) : null;
-        return beyond === "same" ? when : `${whenOf(rowsOf(o))}${beyond === "other" ? " +" : ""}`;
+        // Another place or link is news only while its card waits: one he refused stays refused (task 306).
+        if (both && from && o.status === "pending" && beyond !== "other")
+          if (!samePlace(from.entity.values, e.entity.values)) return `${whenOf(saysWhen(o))} +`;
+        return beyond === "same" ? when : `${whenOf(saysWhen(o))}${beyond === "other" ? " +" : ""}`;
       };
       const between = like.filter((o) => {
         const from = mailOfProposal(j, o);
@@ -4194,10 +4214,10 @@ export class Mails {
       }
       const prev = [...like].sort((a, b) => b.created - a.created)[0] as (typeof like)[number];
       for (const o of like) if (o.status === "pending") j.setProposal(o.id, "stale", now);
-      j.setProposalBefore(id, { proposal: prev.id, ...whenParts(rowsOf(prev)) });
+      j.setProposalBefore(id, { proposal: prev.id, ...whenParts(saysWhen(prev)) });
       changed++;
       console.log(
-        `mail ${account}: «${title.slice(0, 60)}» changed in its thread (was ${whenOf(rowsOf(prev)) || "without a day"}): the earlier proposal gives way`,
+        `mail ${account}: «${title.slice(0, 60)}» changed in its thread (was ${whenOf(saysWhen(prev)) || "without a day"}): the earlier proposal gives way`,
       );
     }
     if (changed) this.o.host.emit(account, "proposals", { n: 0 });

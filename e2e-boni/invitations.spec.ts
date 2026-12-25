@@ -87,6 +87,42 @@ const NIGHTS = proposal("p-serie", "entities.create", {
     },
   },
 });
+const LINK = "https://example.zoom.us/j/98765432100?pwd=ejemplo-de-un-enlace-largo-de-verdad";
+/** Another place alone, and one to accept: a place, the weekday of the month and no hour kept (task 306). */
+const PLACE = proposal("p-lugar", FOLLOW, {
+  title: "Tutoría",
+  day: "2026-11-11",
+  start: "17:00",
+  end: "18:00",
+  follow: {
+    ...follow,
+    now: was,
+    where: { was: "Sala 2.3", now: `Sala 4 · ${LINK}` },
+  },
+});
+const NOWHERE = proposal("p-sin", FOLLOW, {
+  title: "Taller",
+  follow: { ...follow, now: was, where: { was: "", now: "Sala 4" } },
+});
+const SECOND = proposal("p-segundo", "entities.create", {
+  action: "create",
+  title: "Claustro",
+  day: "2026-11-10",
+  start: null,
+  end: null,
+  invitation: {
+    until: null,
+    endKept: true,
+    where: `Sala <b>de juntas</b> · ${LINK}`,
+    hourLost: "17:00–18:00",
+    repeats: {
+      rule: { freq: "monthly", interval: 1, byWeekday: [2], nth: 2, until: null },
+      lost: false,
+      kept: true,
+    },
+  },
+});
+const places = { "GET api/agent/proposals": [{ proposals: [PLACE, SECOND, NOWHERE] }] };
 const agent = {
   "GET api/agent/proposals": [{ proposals: [MOVED, OFF, NIGHTS] }],
   "POST api/agent/proposals/:id/accept": [{ run: "run-1", status: "done", replies: [] }],
@@ -181,6 +217,36 @@ test("D-102 · an invitation past midnight that repeats says its end, its days, 
   await page.screenshot({ path: `${SHOTS}/invitation-series.png` });
 });
 
+test("D-101 D-102 · another place of an invitation is shown as he has it and as it would be; one to accept says its place, the weekday of the month and that no hour is kept, all as plain text", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agent: { ...agent, ...places } });
+  await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Bandeja/ })
+    .click();
+  const panel = page.locator(".inbox-panel");
+  const place = panel.getByRole("region", { name: /^Invitación cambiada.*Tutoría/ });
+  // When it is does not change: said once.
+  await expect(place.locator(".clash-field").first()).toHaveText(
+    /^Cuándo es.*11 nov, 17:00–18:00$/,
+  );
+  await expect(place.locator(".clash-field").nth(1)).toHaveText(
+    /^Dónde es\s*Como lo tienes\s*Sala 2\.3\s*Como quedaría\s*Sala 4 · https:/,
+  );
+  const second = panel.locator(".proposal", { hasText: "Claustro" });
+  await expect(second).toContainText("Lugar: Sala <b>de juntas</b> · https://example.zoom.us");
+  await expect(second).toContainText("Se repite cada mes, el segundo martes");
+  await expect(second).toContainText("no guarda la hora (17:00–18:00)");
+  await expect(panel.locator("a")).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/invitation-place.png`, animations: "disabled" });
+  await place.getByRole("button", { name: "Cambiarlo" }).click();
+  await expect(place).toHaveCount(0);
+  expect(await requests(page, "POST api/agent/proposals")).toEqual([
+    "POST api/agent/proposals/p-lugar/accept",
+  ]);
+});
+
 test.describe("on a phone, in English", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("D-101 · the card of a changed invitation fits a phone, its buttons a finger's size, and says it in English", async ({
@@ -198,5 +264,28 @@ test.describe("on a phone, in English", () => {
     expect(box[0]).toBeLessThanOrEqual(box[1] as number);
     const button = moved.getByRole("button", { name: "Leave it as it is" });
     expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  });
+  test("D-101 · a long link fits a phone, and another place is said in English", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { language: "en", agent: { ...agent, ...places } });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Inbox/ })
+      .click();
+    const place = page.getByRole("region", { name: /^Invitation changed.*Tutoría/ });
+    const nowhere = page.getByRole("region", { name: /^Invitation changed.*Taller/ });
+    await expect(nowhere).toContainText(/Where it is.*As you have it.*No place.*Sala 4/s);
+    await expect(place).toContainText(
+      /Where it is.*As you have it.*Sala 2\.3.*As it would be.*Sala 4/s,
+    );
+    const second = page.locator(".proposal", { hasText: "Claustro" });
+    await expect(second).toContainText("on the second Tuesday");
+    await second.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/invitation-place-phone.png`, animations: "disabled" });
+    for (const c of [place, second]) {
+      const box = await c.evaluate((e) => [e.scrollWidth, e.clientWidth]);
+      expect(box[0]).toBeLessThanOrEqual(box[1] as number);
+    }
   });
 });

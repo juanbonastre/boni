@@ -266,8 +266,11 @@ export function learnAnswer(
       print: print(c.step),
     };
     const s = saved?.get(cellOf(c.collection, c.action));
-    // The last row the run's log has of its cell, just saved by this acceptance.
-    const made = s && row !== null ? [...s.rows.keys()].filter((r) => !kept.has(r)).at(-1) : null;
+    // The last row the run's log has of its cell, just saved by this acceptance; «Es el mismo» made none.
+    const made =
+      s && row !== null && !p.edits?.into
+        ? [...s.rows.keys()].filter((r) => !kept.has(r)).at(-1)
+        : null;
     const id = randomUUID();
     store.journal.addDecision({
       id,

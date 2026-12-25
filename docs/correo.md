@@ -246,19 +246,37 @@ si duda dónde va (tarea 253), «Sin tareas para ti» si el lector no encontró 
   se repite, el día propuesto es el primero desde que llegó el correo. Al aceptarla, el mismo «Sí» completa el
   registro: la fecha de fin si la colección tiene ese papel, y un registro por día, hasta un año, si su calendario
   guarda series (lo demás lo alarga el calendario, como cualquier serie). Si el dueño corrigió el día o la hora, el
-  resto va con él. Una regla que Boni no entiende (cada pocas horas o el segundo martes de cada mes, por ejemplo) o
-  una colección sin series dejan solo el primer día, y la tarjeta lo dice. No cubre los cambios de lugar o de enlace.
-- **Cuando falla** (tarea 288, D-101 y D-102):
+  resto va con él. Una regla que Boni no entiende (cada pocas horas, o el segundo y el cuarto martes de cada mes, por
+  ejemplo) o una colección sin series dejan solo el primer día, y la tarjeta lo dice.
+- **El lugar, el enlace y «el segundo martes de cada mes»** (2026-12-25, tarea 306; D-28, D-101, D-102 y D-107;
+  `invitationPlace.ts`, `invitationWhen.ts` e `invitationSeries.ts`, en `apps/server/src`):
+  - El lugar va a la columna que el calendario de la colección enseña como lugar, y el enlace a lo que enseña como
+    descripción (una columna o el texto del registro). Si no enseña descripción, van los dos juntos en el lugar, para que
+    ofrezca la videollamada; y si no tiene lugar, los dos en la descripción o en el texto. Se escriben con el mismo «Sí» y el mismo «Deshacer», también con «Es el
+    mismo». La tarjeta los dice antes, como texto y nunca como enlace. Lo que el dueño ya tenía escrito se queda.
+  - Un correo que solo cambia el lugar o el enlace deja en la Bandeja un cambio como los de la D-101. Se escribe sobre lo
+    que haya al aceptar: solo se sustituye lo que puso la invitación, y un lugar que el dueño corrigió se queda.
+  - Una colección que guarda el día y la hora en un campo, o la serie en un registro (su regla y los días que quita),
+    recibe lo mismo que las demás: aceptada, movida y cancelada. En un registro, lo que ya pasó se queda en uno
+    aparte, que acaba ayer, y lo que la regla no dice (un día añadido o a otra hora) es un registro suelto.
+  - Una colección que solo guarda el día lo dice en la tarjeta, con la hora que se pierde.
+  - «¿Dónde va…?» deja de preguntar por una invitación en cuanto llega su cancelación; las demás preguntas de ese correo
+    siguen.
+- **Cuando falla** (tareas 288 y 306, D-101 y D-102):
   - **Límites**: de una serie se guarda un año por delante, y de los días que quita o añade, los 400 primeros. Un día que
     la invitación cambia por otro es el mismo evento movido si está a 6 días o menos; si no, uno se quita y otro se
     añade. Si la serie cambia de día de la semana, uno que el dueño quitó puede volver en el día nuevo: la tarjeta lo
-    cuenta como añadido.
+    cuenta como añadido. En una serie de un solo registro, un correo sobre uno de sus días no cambia ese registro: movido,
+    se propone como evento aparte; cancelado, no pregunta nada. Y si de ella solo queda por delante un registro suelto, ya
+    no sigue los cambios. La tarjeta enseña el lugar y el enlace enteros (hasta
+    2.600 caracteres, más de lo que se guarda de un correo).
   - **Errores**: si el evento no se puede completar al aceptarlo, queda su primer día y el log lo dice. Un cambio se
     aplica entero o nada, y si el correo no se puede cruzar con lo que ya tiene, se lee igual.
   - **Conflicto**: el cambio de una serie se calcula otra vez al pintar la tarjeta y al aceptar, sobre los eventos como
     están entonces. Una serie que el dueño llevó día a día a otras fechas ya no se sigue, y tampoco se propone otra.
     Si el evento ya no está, la tarjeta deja de salir, y aceptada desde otra ventana dice que ya no vale. Un correo
-    leído tarde no pisa a uno posterior.
+    leído tarde no pisa a uno posterior. Un lugar o una descripción que él escribe mientras la tarjeta espera se
+    conservan al aceptarla.
   - **Vacío**: una serie cancelada a la que no le queda ningún día por delante no pregunta nada, y una invitación que
     vuelve a como el dueño la tiene retira lo que esperaba.
   - **Móvil**: la misma tarjeta y los mismos botones, a lo ancho; nada depende de pasar el ratón.

@@ -60,6 +60,11 @@ describe("repetition rule text", () => {
     { freq: "weekly", interval: 1, byWeekday: [6, 0], count: 8 },
     { freq: "monthly", interval: 3, until: D(2027, 1, 31) },
     { freq: "yearly", interval: 1, count: 5, until: D(2030, 6, 1) },
+    { freq: "monthly", interval: 1, byWeekday: [2], nth: 2 },
+    { freq: "monthly", interval: 2, byWeekday: [5], nth: -1, until: D(2027, 1, 31) },
+    // The day after each second Tuesday, and one put ten days after it.
+    { freq: "monthly", interval: 1, byWeekday: [3], nth: 2, offset: 1 },
+    { freq: "monthly", interval: 1, byWeekday: [5], nth: 2, offset: 10, count: 3 },
   ];
 
   it("round-trips every shape", () => {
@@ -83,7 +88,21 @@ describe("repetition rule text", () => {
       byWeekday: [1, 5],
       until: D(2026, 12, 31),
     });
-    expect(parseRule("FREQ=MONTHLY;BYDAY=2TU")).toBeNull();
+    const second = { freq: "monthly", interval: 1, byWeekday: [2], nth: 2 };
+    for (const day of ["BYDAY=2TU", "BYDAY=+2TU", "BYDAY=TU;BYSETPOS=2"])
+      expect(parseRule(`FREQ=MONTHLY;${day}`)).toEqual(second);
+    expect(parseRule("FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1")).toMatchObject({ nth: -1 });
+    for (const day of [
+      "BYDAY=2TU,4TU",
+      "BYDAY=6TU",
+      "BYDAY=-2TU",
+      "BYDAY=2TU;BYSETPOS=1",
+      "BYDAY=2TU;BYMONTH=10",
+      "BYDAY=2TU;BYMONTHDAY=8",
+    ])
+      expect(parseRule(`FREQ=MONTHLY;${day}`)).toBeNull();
+    expect(parseRule("FREQ=WEEKLY;BYDAY=2TU")).toBeNull();
+    expect(parseRule("FREQ=YEARLY;BYDAY=2TU")).toBeNull();
     expect(parseRule("FREQ=HOURLY")).toBeNull();
     expect(parseRule("INTERVAL=2")).toBeNull();
     expect(parseRule("FREQ=DAILY;INTERVAL=0")).toBeNull();

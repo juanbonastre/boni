@@ -31,16 +31,20 @@ export function repeatsText(t: T, day: Day, lang: string, r: RuleSaid | null): s
         new Date(`2023-01-0${d + 1}T12:00:00Z`),
       ),
     );
-  const on = r.freq === "weekly" ? new Intl.ListFormat(locale).format(names) : "";
+  const nth =
+    r.nth && t(`inbox.repeats.nth.${r.nth < 0 ? "last" : r.nth}`, { day: names[0] ?? "" });
+  const on = r.freq === "weekly" ? new Intl.ListFormat(locale).format(names) : nth;
   return [every, on, r.until ? t("inbox.repeats.until", { day: day(r.until) }) : ""]
     .filter(Boolean)
     .join(", ");
 }
 
-/** The lines a card to create adds: how it repeats, and what of the invitation is left out. */
+/** The lines a card to create adds: where it is, how it repeats, and what of the invitation is left out. */
 export function invitationLines(t: T, day: Day, lang: string, i: InvitationSaid): string[] {
-  const { repeats: r, until, endKept } = i;
+  const { repeats: r, until, endKept, where, hourLost } = i;
   return [
+    ...(where ? [t("inbox.where", { where })] : []),
+    ...(hourLost ? [t("inbox.hour.notKept", { hour: hourLost })] : []),
     ...(r ? [repeatsText(t, day, lang, r.lost ? null : r.rule)] : []),
     ...(r?.lost ? [t("inbox.repeats.lost")] : r && !r.kept ? [t("inbox.repeats.notKept")] : []),
     ...(until && !endKept ? [t("inbox.until.notKept")] : []),

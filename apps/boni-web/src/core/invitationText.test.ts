@@ -4,7 +4,7 @@ import { invitationLines, repeatsText, seriesText, spanText } from "./invitation
 
 const es = translator("es");
 const day = (d: string) => d.slice(5);
-const rule = { freq: "weekly" as const, interval: 1, byWeekday: [], until: null };
+const rule = { freq: "weekly" as const, interval: 1, byWeekday: [], nth: null, until: null };
 
 describe("what a card says of an invitation (task 288, D-101, D-102)", () => {
   it("from when to when, also past midnight and for whole days", () => {
@@ -29,15 +29,32 @@ describe("what a card says of an invitation (task 288, D-101, D-102)", () => {
     expect(repeatsText(es, day, "es", null)).toBe("Se repite varios días");
   });
 
+  it("task 306 · which weekday of the month, in both languages", () => {
+    const second = { ...rule, freq: "monthly" as const, byWeekday: [2], nth: 2 };
+    expect(repeatsText(es, day, "es", second)).toBe("Se repite cada mes, el segundo martes");
+    expect(repeatsText(es, day, "es", { ...second, interval: 2, nth: -1 })).toBe(
+      "Se repite cada 2 meses, el último martes",
+    );
+    expect(repeatsText(translator("en"), day, "en", { ...second, byWeekday: [5] })).toBe(
+      "Repeats every month, on the second Friday",
+    );
+  });
+
   it("what of it is left out, and what a change does to the series", () => {
     const lines = (i: object) =>
       invitationLines(es, day, "es", {
         until: { day: "2026-11-12", time: "01:30" },
         endKept: true,
+        where: null,
+        hourLost: null,
         repeats: { rule, lost: false, kept: true },
         ...i,
       });
     expect(lines({})).toEqual(["Se repite cada semana"]);
+    expect(lines({ where: "Sala 2.3", hourLost: "17:00–18:00", repeats: null })).toEqual([
+      "Lugar: Sala 2.3",
+      "Esta colección no guarda la hora (17:00–18:00): solo se guarda el día.",
+    ]);
     expect(lines({ endKept: false, repeats: { rule, lost: false, kept: false } })).toEqual([
       "Se repite cada semana",
       "Esta colección no guarda series: solo se guarda el primer día.",

@@ -2201,6 +2201,52 @@ test("AU-251 · each row of a run's proposal is a card of its own, from its mail
   await page.screenshot({ path: `${SHOTS}/inbox-run-rows.png` });
 });
 
+test("AU-251 · «Unir» on a row's card goes into the entry he had at that moment, and the toast says which (task 314)", async ({
+  page,
+}) => {
+  const p = rowCard("p_fila0", 0, "Tomar algo juntos");
+  const same = {
+    id: "e_01jquedada",
+    title: "Quedada de ejemplo",
+    start: "12:00",
+    end: null,
+    calendar: null,
+    external: null,
+    done: null,
+  };
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/proposals": [
+        {
+          proposals: [
+            { ...p, card: { ...p.card, calendar: { already: null, same, overlaps: [] } } },
+          ],
+        },
+      ],
+      "POST api/agent/proposals/:id/accept": [{ ...DONE, error: "end-before-start" }, DONE],
+    },
+  });
+  await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Bandeja/ })
+    .click();
+  const card = page.locator(".inbox-panel .inbox-card");
+  await expect(card).toContainText("Posible duplicado: «Quedada de ejemplo, 12:00»");
+  const join = card.getByRole("button", { name: "Unir", exact: true });
+  // Refused, the card stays with the reason under its buttons.
+  await join.click();
+  await expect(card.locator(".decide-error")).toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await join.click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("Unida a «Quedada de ejemplo»");
+  await expect(
+    page.locator(".toast").getByRole("button", { name: "Ver la ejecución" }),
+  ).toBeVisible();
+  const sent = 'POST api/agent/proposals/p_fila0/accept {"edits":{"into":"e_01jquedada"}}';
+  expect(await requests(page, "POST api/agent/proposals/")).toEqual([sent, sent]);
+});
+
 test("the inbox with the keyboard (213, 54): opened from its button it takes the focus; Esc inside closes it and gives the focus back, a menu or a field of a card first", async ({
   page,
 }) => {

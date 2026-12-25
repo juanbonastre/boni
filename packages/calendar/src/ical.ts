@@ -3,6 +3,7 @@ import { FeedZones, offsetOf, type ZoneText } from "./icalZones.ts";
 import type { CalEvent, Recurrence, When } from "./model.ts";
 import { plainText } from "./plainText.ts";
 import { occurrenceDays } from "./recurrence.ts";
+import { isNthDay } from "./rule.ts";
 import { shiftWhenByDays, whenStartDay } from "./shift.ts";
 import { likeTitle } from "./text.ts";
 import { type CivilDay, civilFromDays, daysFromCivil, fromLocal, MS_DAY, toLocal } from "./time.ts";
@@ -13,7 +14,7 @@ import { type CivilDay, civilFromDays, daysFromCivil, fromLocal, MS_DAY, toLocal
  * with TZID, floating or UTC), SUMMARY, LOCATION, DESCRIPTION, RRULE (the subset `ruleOf` follows),
  * EXDATE, RDATE, RECURRENCE-ID (a changed occurrence becomes its own event), STATUS:CANCELLED and SEQUENCE (of an
  * event said more than once, its last version). A zone may be named or described in any way `icalZones.ts` knows. A rule
- * outside the subset (e.g. "the second Tuesday") keeps only its first occurrence and is counted in
+ * outside the subset (e.g. "the last working day") keeps only its first occurrence and is counted in
  * `unsupported`, so nothing is silently wrong. A feed comes from outside: reading one takes time and memory in
  * proportion to its length, whatever it holds (A-55).
  */
@@ -134,7 +135,7 @@ function describe(z: ZoneText, part: string | null, p: Prop): void {
 }
 
 /**
- * A feed's rule as one `expandAll` repeats, or null when it cannot: a part left aside («the last weekday», «the 1st and
+ * A feed's rule as one `expandAll` repeats, or null when it cannot: a part left aside («the last working day», «the 1st and
  * the 15th») would put the event on days that are not its own, so a rule is taken only when every part is followed.
  */
 function ruleOf(value: string, when: When, tz: string): Recurrence | null {
@@ -154,12 +155,8 @@ function ruleOf(value: string, when: When, tz: string): Recurrence | null {
     !parts.has(name) ||
     (n !== undefined && parts.get(name) !== "" && Number(parts.get(name)) === n);
   const minute = start.minute;
-  if (
-    ["BYSETPOS", "BYYEARDAY", "BYWEEKNO", "BYSECOND"].some(
-      (p) => parts.has(p) && Number(parts.get(p)) !== 0,
-    )
-  )
-    return null;
+  const left = ["BYYEARDAY", "BYWEEKNO", "BYSECOND", ...(rule.nth ? [] : ["BYSETPOS"])];
+  if (left.some((p) => parts.has(p) && Number(parts.get(p)) !== 0)) return null;
   if (
     !says("BYHOUR", minute && Math.floor(minute / 60)) ||
     !says("BYMINUTE", minute && minute % 60)
@@ -175,13 +172,21 @@ function ruleOf(value: string, when: When, tz: string): Recurrence | null {
   )
     return null;
   if (rule.freq === "yearly" && parts.has("BYMONTHDAY") && !parts.has("BYMONTH")) return null;
-  if (rule.byWeekday && rule.freq !== "weekly") {
-    // Every day of those weekdays is the weekly rule; «the Tuesdays of the month» is not one of ours.
+  if (rule.nth) {
+    // One that begins on another day has an event more than its rule says.
+    if (!isNthDay(rule, start.day)) return null;
+  } else if (rule.byWeekday && rule.freq !== "weekly") {
+    // Every day of those weekdays is the weekly rule; «every Tuesday of the month» is not one of ours.
     if (rule.freq !== "daily" || rule.interval !== 1) return null;
     rule.freq = "weekly";
   }
   // Told by a day the shorter months lack, those have none.
-  if (d > 28 && (rule.freq === "monthly" || rule.freq === "yearly") && !(last && lastSaid))
+  if (
+    d > 28 &&
+    !rule.nth &&
+    (rule.freq === "monthly" || rule.freq === "yearly") &&
+    !(last && lastSaid)
+  )
     rule.skips = true;
   // An end at an instant is the last day whose occurrence has begun by then, by the event's clock and not by UTC's.
   const until = parts.get("UNTIL") ?? "";

@@ -6,6 +6,7 @@ import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { ACCEPT_RUN, askedRows } from "./automations/proposal.ts";
 import { TAKE_OTHER } from "./clashes.ts";
+import { lackedBy } from "./intoRecord.ts";
 import { FOLLOW } from "./invitationEvents.ts";
 import { END_BEFORE_START, whenKeys, whenParts } from "./proposalEdits.ts";
 
@@ -45,7 +46,7 @@ export function acceptProblem(
     return endsBeforeStart(now, tz);
   };
   let wrong = false;
-  if (into) wrong = updates(into, recordOf(args.values));
+  if (into && tool !== ACCEPT_RUN) wrong = updates(into, recordOf(args.values));
   else if (tool === "entities.create") wrong = creates(args.type, recordOf(args.values));
   else if (tool === "entities.update" || tool === TAKE_OTHER || tool === FOLLOW)
     wrong = updates(args.id, recordOf(args.values));
@@ -57,6 +58,7 @@ export function acceptProblem(
       const c = a.change;
       if (c.kind === "trash") return false;
       const fields = { ...c.fields, ...recordOf(args.edits) };
+      if (into) return updates(into, lackedBy(store, into, fields) ?? {});
       return c.kind === "create" ? creates(c.collection, fields) : updates(c.row.id, fields);
     });
   }

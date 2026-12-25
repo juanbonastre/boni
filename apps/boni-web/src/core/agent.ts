@@ -655,6 +655,9 @@ export interface InvitationSaid {
   /** When it ends another day, and whether the collection keeps that day. */
   until: { day: string; time: string | null } | null;
   endKept: boolean;
+  /** Its place and its video-call link, saved with it; and its hour, when the collection keeps none. */
+  where: string | null;
+  hourLost: string | null;
   /** How it repeats (no `rule`: on days given one by one); `lost`: in a way Boni cannot follow. */
   repeats: { rule: RuleSaid | null; lost: boolean; kept: boolean } | null;
 }
@@ -663,6 +666,8 @@ export interface RuleSaid {
   interval: number;
   /** Sunday is 0. */
   byWeekday: number[];
+  /** Monthly: which of the month's `byWeekday` it is (1 to 5), -1 the last. */
+  nth: number | null;
   until: string | null;
 }
 export interface FollowSaid {
@@ -674,6 +679,8 @@ export interface FollowSaid {
   all: { move: number; take: number; add: number } | null;
   was: SpanSaid;
   now: SpanSaid;
+  /** Its place and its link as he has them and as they would be, when they change. */
+  where: { was: string; now: string } | null;
 }
 /** A card's state word (task 73): the same task already done, already in the calendar, or its day or hour passed. */
 export type CardState = "done" | "calendar" | "past";
@@ -683,6 +690,8 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const optStr = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
 const optMatch = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : null);
 const timesOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
+/** The longest place and link of an event that a card paints. */
+const PLACE = 2600;
 function parseInvitation(v: unknown): InvitationSaid | null {
   if (!isObj(v)) return null;
   const [day, time] = (optStr(v.until, 16) ?? "").split(" ");
@@ -692,6 +701,8 @@ function parseInvitation(v: unknown): InvitationSaid | null {
   return {
     until: optMatch(day, DAY_RE) ? { day: day as string, time: optMatch(time, TIME_RE) } : null,
     endKept: v.endKept === true,
+    where: optStr(v.where, PLACE),
+    hourLost: optStr(v.hourLost, 20),
     repeats: r && {
       rule:
         rule && freq
@@ -701,6 +712,7 @@ function parseInvitation(v: unknown): InvitationSaid | null {
               byWeekday: (Array.isArray(rule.byWeekday) ? rule.byWeekday : []).filter(
                 (d): d is number => Number.isInteger(d) && d >= 0 && d < 7,
               ),
+              nth: [1, 2, 3, 4, 5, -1].find((n) => n === rule.nth) ?? null,
               until: optMatch(rule.until, DAY_RE),
             }
           : null,
@@ -730,6 +742,9 @@ function parseFollow(v: unknown): FollowSaid | null {
     all: all && { move: timesOf(all.move), take: timesOf(all.take), add: timesOf(all.add) },
     was: span(v.was),
     now: span(v.now),
+    where: isObj(v.where)
+      ? { was: optStr(v.where.was, PLACE) ?? "", now: optStr(v.where.now, PLACE) ?? "" }
+      : null,
   };
 }
 function parseCard(v: unknown): InboxCard | null {

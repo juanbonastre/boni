@@ -5215,8 +5215,10 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   calculado al pintar y siempre como texto), el cruce con el calendario de hoy (`inboxCard.ts`: «Ya está en el
   calendario», la hora libre, lo que se solapa), su «Antes» si el hilo la cambió, y [Aceptar] [Corregir]
   [Descartar]. Aceptar una fila guarda esa fila por `decide` con el origen aceptado, desde un dispositivo personal;
-  las demás siguen esperando; lo corregido es de su mano. Cada fila cuenta para su celda (AU-207): aceptada tal
-  cual, acierto; corregida, descartada o deshecha, fallo. Con más de cinco filas, o con algo que no es crear, es la
+  las demás siguen esperando; lo corregido es de su mano. «Unir» (la tarjeta dice «Posible duplicado») no crea la fila:
+  el registro que ya tenía recibe lo que le falta, cada valor con su etiqueta y de esa ejecución, y nada suyo cambia
+  (tarea 314; antes el servidor lo rechazaba en estas tarjetas). Cada fila cuenta para su celda (AU-207): aceptada tal
+  cual, acierto; corregida, unida a otra, descartada o deshecha, fallo. Con más de cinco filas, o con algo que no es crear, es la
   tarjeta resumen de AU-193, que se acepta entera. Vale para cualquier automatización, no solo para el correo: lo
   que era del correo se calcula del disparador. «Plegar hilo» retira la tarjeta anterior del hilo solo cuando la
   nueva ya está propuesta: una ejecución que falla no retira nada; la que propone tras una respuesta pliega también, y un

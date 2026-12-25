@@ -212,6 +212,9 @@ function writeWhen(view: CalendarView, when: When, values: Values): void {
   set(w.timezone, when.tz);
 }
 
+/** Whether a repetition is one this app cannot read: the event shows none, and it is not that it has none (D-107). */
+const unread = (v: PropValue | undefined): boolean => filled(v) && parseRule(v) === null;
+
 const emptyToNull = (s: string): PropValue => (s === "" ? null : s);
 
 /**
@@ -240,13 +243,14 @@ export function eventToRow(model: Model, prev: Row | null, event: CalEvent): Row
   if (m.task) {
     set(m.task.column, writeTask(m.task, columnOf(coll, m.task.column), ev.isTask, ev.done));
   }
-  if (m.recurrence) {
+  if (m.recurrence && (ev.recurrence || !unread(values[m.recurrence]))) {
     set(m.recurrence, ev.recurrence ? formatRule(ev.recurrence) : null);
     set(m.exdates, ev.recurrence && ev.exdates?.length ? ev.exdates.map(dayToIso) : null);
   }
   if (m.series) {
+    const kept = !!ev.series && !ev.series.rule && unread(values[m.series.rule]);
     set(m.series.id, ev.series?.id ?? null);
-    set(m.series.rule, ev.series?.rule ? formatRule(ev.series.rule) : null);
+    if (!kept) set(m.series.rule, ev.series?.rule ? formatRule(ev.series.rule) : null);
   }
   if (m.reminders) set(m.reminders, ev.reminders ? formatReminders(ev.reminders) : null);
   if (m.external) set(m.external, emptyToNull(ev.external ?? ""));

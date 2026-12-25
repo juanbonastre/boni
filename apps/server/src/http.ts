@@ -169,7 +169,7 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   GET  /api/changes?since=N -> rows changed or removed after version N (or { full: true })
  *   GET  /api/stream    -> Server-Sent Events: one "changes" event per new version
  *   POST /api/apply     { base, changes } -> { version, aliases, left? } (`left`: values left out) | 409 { conflict }
- *                       | 400 { error: "invalid", message } (with BONI_WRITE)
+ *                       | 400 { error: "invalid", message } (with BONI_WRITE); `rules`: the repetitions that app reads
  *   GET  /api/account   -> { prefs, externals, updated }: what the account shares among its devices
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
@@ -1984,6 +1984,8 @@ export function makeApp(opts: ServerOptions): App {
           windowsOf(tokenOf(req) ?? "", b.by),
           sessionUser(db, tokenOf(req))?.device,
           Array.isArray(b.over) && b.over.length ? windowsOf(tokenOf(req) ?? "", b.over) : [],
+          // An app from before task 306 does not say.
+          Number(b.rules) || 1,
         );
         if (r.ok) return send(res, 200, r);
         // A value over a limit is the device's to fix: a client error with the reason, nothing of it written.

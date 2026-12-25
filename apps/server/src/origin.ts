@@ -20,7 +20,8 @@ import { packaged } from "./automations/words.ts";
 import { takenTitle } from "./clashes.ts";
 import { mapOwnerOf } from "./flowMap.ts";
 import { MAIL_FLOW } from "./flows.ts";
-import { ASSISTANT_RUN, whenOf } from "./inboxCard.ts";
+import { ASSISTANT_RUN, rowsOf, whenOf } from "./inboxCard.ts";
+import { clockRows } from "./invitationWhen.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { whatOf } from "./runInfo.ts";
 
@@ -314,7 +315,7 @@ export function pendingFacts(
       const type =
         typeof key === "string" ? types.find((t) => t.key === key || t.id === key) : undefined;
       const flow = ran?.flow ? j.flow(ran.flow) : null;
-      const when = whenOf(p, type);
+      const when = whenOf(p, type, clockRows(store, type, rowsOf(p)));
       const asks = asked && asked.row === undefined ? runAsks(store, asked) : null;
       // It names collections: with one the models may not see, no model reads it.
       const hidden = !!asks?.counts.some((c) => c.collection !== "" && !seen.has(c.collection));
