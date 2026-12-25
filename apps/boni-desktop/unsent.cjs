@@ -464,6 +464,7 @@ module.exports = {
   noteSent,
   taken,
   FILE,
+  OWN,
   MADE_FILE,
   QUIT_WAIT_MS,
 };

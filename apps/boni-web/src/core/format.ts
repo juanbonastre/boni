@@ -94,6 +94,10 @@ export function dayAndTime(at: string | number, locale = here()): string {
 export const dayOfInstant = (ms: number, locale = here()): string =>
   dateFormat(locale, { dateStyle: "medium" }).format(ms);
 
+/** The hour of an instant, on the device's clock: «09:00». */
+export const hourOf = (ms: number, locale = here()): string =>
+  dateFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
+
 const todays = new Map<string, string>();
 /** «Hoy», «Today», made once for each language: a table asks it for every cell. */
 function todayWord(locale: string): string {
@@ -111,10 +115,8 @@ function todayWord(locale: string): string {
  * with its year only when it is not this one (`now`), as a list's days (core/recordLine.ts).
  */
 export function moment(ms: number, locale = here(), now = Date.now()): string {
-  if (dayOfInstant(ms, locale) === dayOfInstant(now, locale)) {
-    const hour = dateFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
-    return `${todayWord(locale)}, ${hour}`;
-  }
+  if (dayOfInstant(ms, locale) === dayOfInstant(now, locale))
+    return `${todayWord(locale)}, ${hourOf(ms, locale)}`;
   const year = dateFormat(locale, { year: "numeric" });
   if (year.format(ms) !== year.format(now)) return dayAndTime(ms, locale);
   const { year: _this, ...short } = DAY_AND_TIME;

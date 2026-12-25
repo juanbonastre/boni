@@ -4,6 +4,9 @@
     <string name="widget_description">A chart from Boni</string>
     <string name="widget_loading">Loading…</string>
     <string name="widget_failed">The chart could not be drawn</string>
+    <string name="widget_signed_out">Sign in to Boni to see your chart</string>
+    <!-- On a picture that could not be drawn again: when its numbers are from. -->
+    <string name="widget_since">Data from %1$s</string>
     <string name="widget_pick">Touch and hold to choose a chart</string>
     <string name="widget_pick_title">Choose a chart</string>
     <string name="widget_no_charts">Open Boni and sign in: your charts will show here.</string>

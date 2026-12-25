@@ -125,7 +125,8 @@ export class V1Service {
   private writable: boolean;
   private nowMs: () => number;
   private listeners = new Map<number, Set<(what: Change) => void>>();
-  private prints = new Map<number, string>();
+  /** Each account's money as it was last seen, and the store's last change then. */
+  private prints = new Map<number, { print: string; version: number | undefined }>();
   private intoBoni: V1Options["intoBoni"];
   private outOfBoni: V1Options["outOfBoni"];
   private moneyOf: V1Options["moneyOf"];
@@ -174,26 +175,39 @@ export class V1Service {
     const set = this.listeners.get(account) ?? new Set();
     this.listeners.set(account, set);
     set.add(l);
+    // What it hears of is what changes from now on.
+    if (!this.prints.has(account)) this.look(account);
     return () => set.delete(l);
   }
   publish(account: number, what: Change): void {
     for (const l of this.listeners.get(account) ?? []) l(what);
   }
-  /** Tells the listening accounts when their money changed (another device, the reconciliation). */
+  /**
+   * Tells the listening accounts when their money changed (another device, the reconciliation). Asked every few
+   * seconds, so that a widget hears as soon as an open page does (A-63): with nothing written in the store since the
+   * last time, it reads its last change's number and nothing else (A-15).
+   */
   checkData(): void {
     for (const [account, set] of this.listeners) {
       if (!set.size) continue;
-      let print: string;
-      try {
-        print = timed("the money's fingerprint", 200, () =>
-          this.fin({ account, device: "" }).fingerprint(),
-        );
-      } catch {
-        continue;
-      }
-      const before = this.prints.get(account);
-      this.prints.set(account, print);
-      if (before !== undefined && before !== print) this.publish(account, "data");
+      const before = this.prints.get(account)?.print;
+      const now = this.look(account);
+      // With none before (it could not be read when they began to listen), it may have changed since.
+      if (now !== undefined && before !== now) this.publish(account, "data");
+    }
+  }
+  /** The money's fingerprint now, kept for the next look; undefined when it cannot be read. */
+  private look(account: number): string | undefined {
+    try {
+      const fin = this.fin({ account, device: "" });
+      const version = fin.version?.();
+      const was = this.prints.get(account);
+      if (was && version !== undefined && was.version === version) return was.print;
+      const print = timed("the money's fingerprint", 200, () => fin.fingerprint());
+      this.prints.set(account, { print, version });
+      return print;
+    } catch {
+      return undefined;
     }
   }
 

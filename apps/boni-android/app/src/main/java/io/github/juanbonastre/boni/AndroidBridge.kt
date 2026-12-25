@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * What the page asks of the phone, as `window.boniAndroid` (the web side is `apps/boni-web/src/android.ts`), with Boni
@@ -26,8 +27,8 @@ class AndroidBridge(
     private val shell: Shell,
     /** The app's window (launcher entries that started it); null for a widget's picture page. */
     private val activity: MainActivity?,
-    /** A widget's picture page has drawn its chart. */
-    private val onPicture: (() -> Unit)? = null,
+    /** A widget's picture page has drawn its chart: when its numbers are from (epoch ms), null when it has none. */
+    private val onPicture: ((Long?) -> Unit)? = null,
 ) {
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newFixedThreadPool(4)
@@ -36,6 +37,11 @@ class AndroidBridge(
     private val sending = Executors.newSingleThreadExecutor()
     private val picking = Executors.newSingleThreadExecutor()
     private val answers = ConcurrentHashMap<String, String>()
+    /** Whose a picture page is: what it asked for is not kept once that account has left. */
+    private val account = shell.inAccount()
+
+    /** Its page is gone: a widget's picture is drawn often, and each one's threads end with it. */
+    fun close() = listOf(pool, sending, picking).forEach { it.shutdown() }
 
     @JavascriptInterface
     fun call(id: String, method: String, args: String) {
@@ -45,7 +51,7 @@ class AndroidBridge(
             "chooseFiles", "setRecorder" -> picking
             else -> pool
         }
-        runner.execute {
+        val work = Runnable {
             val out = try {
                 ok(dispatch(method, JSONArray(args)))
             } catch (e: Exception) {
@@ -55,6 +61,11 @@ class AndroidBridge(
             ui.post {
                 web.evaluateJavascript("window.__boniReply && window.__boniReply(${JSONObject.quote(id)})", null)
             }
+        }
+        try {
+            runner.execute(work)
+        } catch (e: RejectedExecutionException) {
+            // Its page is gone (`close`).
         }
     }
 
@@ -80,8 +91,12 @@ class AndroidBridge(
     private fun dispatch(method: String, a: JSONArray): Any? = when (method) {
         "request" -> shell.request(a.getString(0), a.getString(1), text(a, 2))
         "storeRead" -> shell.storeRead(a.getString(0))
-        "storeWrite" -> shell.storeWrite(a.getString(0), a.getString(1)).let { null }
+        "storeWrite" -> {
+            if (activity != null || shell.inAccount() == account) shell.storeWrite(a.getString(0), a.getString(1))
+            null
+        }
         "storeRemove" -> shell.storeRemove(a.getString(0)).let { null }
+        "storeNames" -> JSONArray(shell.storeNames())
         "dropDatabases" -> shell.dropDatabases().let { null }
         "getSettings" -> shell.clientSettings()
         "setSettings" -> shell.setSettings(JSONObject(a.getString(0)))
@@ -96,7 +111,10 @@ class AndroidBridge(
         "logout" -> shell.logout().also { Notices.stop(context) }
         "suggestedDevice" -> shell.suggestedDevice()
         "pin" -> Launcher.pin(context, JSONObject(a.getString(0)))
-        "setTargets" -> Launcher.setTargets(context, JSONArray(a.getString(0)), a.getInt(1)).let { null }
+        "setTargets" -> {
+            if (shell.inAccount() != null) Launcher.setTargets(context, JSONArray(a.getString(0)), a.getInt(1))
+            null
+        }
         "takeLaunch" -> activity?.takeLaunch()
         // «Adjuntar» in the conversation (task 114): the phone's picker, then each file chosen sent by its key.
         "chooseFiles" -> activity?.chooseFiles() ?: JSONArray()
@@ -114,7 +132,11 @@ class AndroidBridge(
             )
             null
         }
-        "pictureReady" -> onPicture?.let { ui.post(it) }.let { null }
+        "pictureReady" -> {
+            val of = if (a.isNull(0)) null else a.getLong(0)
+            onPicture?.let { ready -> ui.post { ready(of) } }
+            null
+        }
         // An outside address (a mail in its webmail, task 55): the phone's browser. A number or a mail address of a
         // record (task 219): the dialler, with the number written and nothing called, or the mail app.
         "openUrl" -> {

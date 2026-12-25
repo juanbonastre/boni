@@ -4,8 +4,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import * as M from "../core/chartMath.ts";
 import { type ChartState, emptyState } from "../core/charts.ts";
 import type { ChartData } from "../core/contract.ts";
+import { dayOfInstant, hourOf, moment } from "../core/format.ts";
 import { toneOf } from "../core/palette.ts";
 import { madeIn, remade } from "../core/screenReads.ts";
+import type { T } from "../i18n.ts";
 import { charts, openChartRows, setChartDrill, showChart, useStore } from "../store.ts";
 import { CardControls } from "./CardControls.tsx";
 import { ACCENT, Chart, seriesColors } from "./Chart.tsx";
@@ -157,14 +159,18 @@ export function ChartCardContent({
   const t = useStore((s) => s.t);
   const data = state.data;
   const sub = data?.subtitle ?? (state.loading ? t("chart.loading") : "");
-  const note =
-    state.error === "timeout" && data
-      ? t("chart.timeout")
-      : state.offline && data
-        ? t("chart.offline")
-        : data?.stale
-          ? t("chart.stale")
-          : null;
+  // Older than what the server would say now: why, and since when its numbers are.
+  const old = !data
+    ? null
+    : state.error === "timeout"
+      ? "chart.timeout"
+      : state.offline
+        ? "chart.offline"
+        : state.error
+          ? "chart.failed"
+          : data.stale
+            ? "chart.stale"
+            : null;
   const name = title || data?.title || "";
   return (
     <section
@@ -220,19 +226,34 @@ export function ChartCardContent({
                 ? t("chart.timeoutNoData")
                 : state.error === "not-configured"
                   ? t("chart.notConfigured")
-                  : (state.error ?? t("chart.loading"))}
+                  : state.error === "gone"
+                    ? t("chart.gone")
+                    : state.error === "signed-out"
+                      ? t("account.ended")
+                      : (state.error ?? t("chart.loading"))}
           </div>
         )}
       </div>
       {data && <Legend data={data} color={color} compact={compact} />}
-      {note && (
-        <div className="card-note">
+      {data && old && (
+        <div className="card-note" title={t(old)}>
           <span className="ring" />
-          {note}
+          <span>
+            <span className="why">{t(old)} · </span>
+            <span className="of">{dataOf(t, data)}</span>
+          </span>
         </div>
       )}
     </section>
   );
+}
+
+/** «datos de hoy, 14:30», «datos del 23 dic, 14:30»: when the server made them. */
+function dataOf(t: T, data: ChartData): string {
+  const at = Date.parse(data.computed_at);
+  if (Number.isNaN(at)) return t("chart.ofLast");
+  const today = dayOfInstant(at) === dayOfInstant(Date.now());
+  return today ? t("chart.ofToday", { hour: hourOf(at) }) : t("chart.ofDay", { when: moment(at) });
 }
 
 function Total({ data }: { data: ChartData }) {

@@ -1,11 +1,37 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChartCard } from "./components/ChartCard.tsx";
 import { MenuRow } from "./components/Popover.tsx";
+import { dayOfInstant } from "./core/format.ts";
 import { host } from "./host.ts";
-import { refresh, removeWidget, useStore } from "./store.ts";
+import { charts, isOffline, pressToast, refresh, removeWidget, useStore } from "./store.ts";
 import { useTheme } from "./theme.ts";
 
 const DRAG_THRESHOLD = 4;
+
+/**
+ * Nobody opens a widget again nor comes back to its window: it looks by itself, once a minute, whether what it shows is
+ * still of now. On a new day it asks again (this month is another one, with nothing written), and after an answer that
+ * did not come; without the server it asks once, so that it says since when its numbers are; and one with no live
+ * changes to hear, every quarter of an hour.
+ */
+function useKeepsUp() {
+  useEffect(() => {
+    let day = dayOfInstant(Date.now());
+    let alone = false;
+    let minutes = 0;
+    const timer = setInterval(() => {
+      const s = useStore.getState();
+      const today = dayOfInstant(Date.now());
+      const offline = isOffline(s);
+      minutes++;
+      const deaf = s.settings.liveUnsupported && minutes % 15 === 0;
+      if (today !== day || (offline ? !alone : charts.behind) || deaf) refresh();
+      day = today;
+      alone = offline;
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
+}
 
 /**
  * One desktop widget: a chart card in its own small window that sits on the desktop, below the other windows
@@ -15,7 +41,9 @@ const DRAG_THRESHOLD = 4;
  */
 export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: string }) {
   useTheme();
+  useKeepsUp();
   const t = useStore((s) => s.t);
+  const toast = useStore((s) => s.toast);
   const desk = host.desktop!;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean; resize: boolean } | null>(null);
@@ -37,7 +65,10 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
   // once it has moved a few pixels (a plain click stays a click on the chart).
   const onPointerDown = (e: React.PointerEvent, resize: boolean) => {
     if (e.button !== 0 || drag.current) return;
-    if (!resize && (e.target as HTMLElement).closest("button, .menu, .pop-box, .card-controls"))
+    if (
+      !resize &&
+      (e.target as HTMLElement).closest("button, .menu, .pop-box, .card-controls, .toast")
+    )
       return;
     drag.current = { x: e.clientX, y: e.clientY, moved: false, resize };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -107,6 +138,16 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
         onPointerUp={onPointerUp}
         aria-hidden="true"
       />
+      {toast && (
+        <div className="toast" role="status" key={toast.id}>
+          <span>{toast.text}</span>
+          {toast.action && (
+            <button type="button" onClick={() => pressToast()}>
+              {toast.action.label}
+            </button>
+          )}
+        </div>
+      )}
       {menu && <WidgetMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
     </div>
   );

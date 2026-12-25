@@ -38,13 +38,31 @@ function defaultPlacement(index, size, area) {
   };
 }
 
+const over = (a, b) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * The first place from the top right, down and then to the left, over none of `taken`, whatever their sizes; with the
+ * screen full, one on top of the others.
+ */
+function freePlacement({ width, height, size }, area, taken) {
+  const tops = [area.y + 24, ...taken.map((t) => t.y + t.height + 16)].sort((a, b) => a - b);
+  for (let x = area.x + area.width - (width + 24); x >= area.x; x -= width + 24)
+    for (const y of tops) {
+      const p = { x, y, width, height, size };
+      if (y >= area.y && y + height <= area.y + area.height && !taken.some((t) => over(p, t)))
+        return p;
+    }
+  return { ...defaultPlacement(taken.length, size, area), width, height };
+}
+
 /**
  * Where a widget goes: its saved place, except that a new size chosen in Boni resets the size it was dragged to
- * (keeping its position), and a place that is off every screen comes back to the default.
+ * (keeping its position), and one that is off every screen comes to a free place of this one.
  */
-function placementFor(widget, index, saved, area, onScreen = () => true) {
-  const d = defaultPlacement(index, widget.size, area);
-  if (!saved) return d;
+function placementFor(widget, saved, area, taken = [], onScreen = () => true) {
+  const d = { ...sizeOf(widget.size), size: widget.size };
+  if (!saved) return freePlacement(d, area, taken);
   const sameSize = saved.size == null || saved.size === widget.size;
   const p = {
     x: saved.x,
@@ -53,7 +71,38 @@ function placementFor(widget, index, saved, area, onScreen = () => true) {
     height: sameSize && saved.height ? clamp(saved.height, MIN.height, MAX.height) : d.height,
     size: widget.size,
   };
-  return onScreen(p) ? p : { ...d, width: p.width, height: p.height };
+  return onScreen(p) ? p : freePlacement(p, area, taken);
+}
+
+/**
+ * Where every widget goes, by its id (`widgets`: those on the screen already first, which keep theirs). One with no
+ * place of its own takes a free one, never the place another had until it was hidden; nor does one that comes back stay
+ * on top of whoever took its place meanwhile. `fresh`: the places to remember, so that each is there again at the next
+ * start, whichever are hidden then. One whose screen is not here is only lent a place: its own waits for that screen.
+ * `here`: where the windows already open are, by the widget's id; one that was lent its place stays in it.
+ */
+function placements(widgets, saved, area, onScreen = () => true, here = new Map()) {
+  const places = new Map();
+  const fresh = {};
+  const own = (w) => {
+    const s = saved[w.id];
+    if (!s) return null;
+    const p = placementFor(w, s, area, [], onScreen);
+    return p.x === s.x && p.y === s.y ? p : null;
+  };
+  for (const w of widgets) {
+    const p = own(w);
+    if (p && ![...places.values()].some((o) => o.x === p.x && o.y === p.y)) places.set(w.id, p);
+  }
+  for (const w of widgets) {
+    if (places.has(w.id)) continue;
+    const mine = own(w) ? undefined : saved[w.id];
+    const p =
+      (mine && here.get(w.id)) || placementFor(w, mine, area, [...places.values()], onScreen);
+    places.set(w.id, p);
+    if (!mine) fresh[w.id] = p;
+  }
+  return { places, fresh };
 }
 
 /** The widgets this computer shows now. */
@@ -105,7 +154,9 @@ module.exports = {
   sizeOf,
   clamp,
   defaultPlacement,
+  freePlacement,
   placementFor,
+  placements,
   visibleWidgets,
   layerTool,
   keepBelow,
