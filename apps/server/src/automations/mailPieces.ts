@@ -53,7 +53,7 @@ import { type AuthResult, type AuthResults, authenticated } from "@boni/mail";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decidedLike, wouldAccept } from "../autoAccept.ts";
 import { EXAMPLE } from "../inboxCard.ts";
-import { sameInvitation } from "../invitation.ts";
+import { beyondDay, sameInvitation } from "../invitation.ts";
 import { CELL_AREA } from "../learning.ts";
 import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
@@ -97,6 +97,8 @@ export interface MailHooks {
   threadMails(mail: string, days: number): Set<string>;
   /** The mail an old engine's proposal came from (its run's input), or "". */
   mailOfProposal(p: ProposalRow): string;
+  /** Whether his event of the invitation in a mail was taken away before `at` (epoch ms): invited again, it is new. */
+  eventGone?(mail: Mail, at: number): boolean;
 }
 
 /** The longest a pending title goes to the «Lectora», and how many (AU-255). */
@@ -613,14 +615,26 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
       )
       .flatMap((p) => itemsOf(store, p).map((i) => ({ ...i, mail: mailOfIt(p) })))
       .concat([...runs].flatMap(([run, mail]) => savedBy(store, run).map((i) => ({ ...i, mail }))))
-      .filter((i) => likeTitle(i.title, title) || again(i));
+      .filter((i) => {
+        if (!again(i)) return likeTitle(i.title, title);
+        const m = i.proposal?.status === "pending" ? null : store.get(i.mail ?? "");
+        return !m || !hooks.eventGone?.(m, e.entity.created);
+      });
     const own = ["due", "start", "end"].map((k) => ({ arg: `values.${k}`, value: row.json[k] }));
+    const sameWhen = (i: Item & { mail?: string }) => {
+      const m = i.mail && again(i) ? store.get(i.mail) : null;
+      const beyond = m && beyondDay(m.entity.values, e.entity.values);
+      return beyond === "same" || beyond === "other"
+        ? beyond === "same"
+        : whenIn(store, i.collection, own) === whenIn(store, i.collection, i.rows);
+    };
     const said = earlier.map((i) => ({
       ...i,
       mail: i.mail ?? "",
       at: store.get(i.mail ?? "", { body: false })?.entity.created ?? 0,
       // Compared as its collection keeps it: a task saved with no hour is the same as the mail's at ten.
-      when: whenIn(store, i.collection, own) === whenIn(store, i.collection, i.rows) ? when : null,
+      // An invitation says more than a day and its hours: until what day it lasts, and on which it repeats.
+      when: sameWhen(i) ? when : null,
       // This very mail said it, or its card waits.
       stands: i.mail === id || i.proposal?.status === "pending",
     }));

@@ -596,6 +596,10 @@ export interface InboxCard {
   } | null;
   /** What an earlier proposal of the same thread of mail said, when this one changed its day or hours (task 46). */
   before: { day: string | null; start: string | null; end: string | null } | null;
+  /** What the invitation it comes from says and its fields do not: until when it lasts, how it repeats (D-102). */
+  invitation?: InvitationSaid | null;
+  /** A change to an event he already has, as a later mail of its invitation says (D-101). */
+  follow?: FollowSaid | null;
   /** The earlier mails of its thread it also comes from (task 68), newest first; empty when it comes from one. */
   earlier: {
     from: string;
@@ -630,6 +634,37 @@ export interface InboxCard {
     overlaps: { title: string; start: string | null; end: string | null }[];
   } | null;
 }
+/** When an event is: `endDay` only when it ends another day. */
+export interface SpanSaid {
+  day: string;
+  start: string | null;
+  end: string | null;
+  endDay: string | null;
+}
+export interface InvitationSaid {
+  /** When it ends another day, and whether the collection keeps that day. */
+  until: { day: string; time: string | null } | null;
+  endKept: boolean;
+  /** How it repeats (no `rule`: on days given one by one); `lost`: in a way Boni cannot follow. */
+  repeats: { rule: RuleSaid | null; lost: boolean; kept: boolean } | null;
+}
+export interface RuleSaid {
+  freq: "daily" | "weekly" | "monthly" | "yearly";
+  interval: number;
+  /** Sunday is 0. */
+  byWeekday: number[];
+  until: string | null;
+}
+export interface FollowSaid {
+  /** Its title as he has it, when that changes too. */
+  renamed: string | null;
+  open: { type: string; id: string };
+  off: boolean;
+  /** For every event of the series from today on: how many are moved, taken away and added. */
+  all: { move: number; take: number; add: number } | null;
+  was: SpanSaid;
+  now: SpanSaid;
+}
 /** A card's state word (task 73): the same task already done, already in the calendar, or its day or hour passed. */
 export type CardState = "done" | "calendar" | "past";
 const CARD_STATES = ["done", "calendar", "past"] as const;
@@ -637,6 +672,56 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const optStr = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
 const optMatch = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : null);
+const timesOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
+function parseInvitation(v: unknown): InvitationSaid | null {
+  if (!isObj(v)) return null;
+  const [day, time] = (optStr(v.until, 16) ?? "").split(" ");
+  const r = isObj(v.repeats) ? v.repeats : null;
+  const rule = isObj(r?.rule) ? r.rule : null;
+  const freq = (["daily", "weekly", "monthly", "yearly"] as const).find((f) => f === rule?.freq);
+  return {
+    until: optMatch(day, DAY_RE) ? { day: day as string, time: optMatch(time, TIME_RE) } : null,
+    endKept: v.endKept === true,
+    repeats: r && {
+      rule:
+        rule && freq
+          ? {
+              freq,
+              interval: timesOf(rule.interval) || 1,
+              byWeekday: (Array.isArray(rule.byWeekday) ? rule.byWeekday : []).filter(
+                (d): d is number => Number.isInteger(d) && d >= 0 && d < 7,
+              ),
+              until: optMatch(rule.until, DAY_RE),
+            }
+          : null,
+      lost: r.lost === true,
+      kept: r.kept === true,
+    },
+  };
+}
+function parseFollow(v: unknown): FollowSaid | null {
+  if (!isObj(v) || !isObj(v.open)) return null;
+  const { type, id } = v.open;
+  if (typeof type !== "string" || typeof id !== "string") return null;
+  const span = (x: unknown): SpanSaid => {
+    const s = isObj(x) ? x : {};
+    return {
+      day: optMatch(s.day, DAY_RE) ?? "",
+      start: optMatch(s.start, TIME_RE),
+      end: optMatch(s.end, TIME_RE),
+      endDay: optMatch(s.endDay, DAY_RE),
+    };
+  };
+  const all = isObj(v.all) ? v.all : null;
+  return {
+    renamed: optStr(v.renamed, 200),
+    open: { type: type.slice(0, 100), id: id.slice(0, 100) },
+    off: v.off === true,
+    all: all && { move: timesOf(all.move), take: timesOf(all.take), add: timesOf(all.add) },
+    was: span(v.was),
+    now: span(v.now),
+  };
+}
 function parseCard(v: unknown): InboxCard | null {
   if (!isObj(v)) return null;
   const actions = ["create", "update", "delete", "other"] as const;
@@ -728,6 +813,8 @@ function parseCard(v: unknown): InboxCard | null {
             : [],
         )
       : [],
+    invitation: parseInvitation(v.invitation),
+    follow: parseFollow(v.follow),
     calendar: isObj(v.calendar)
       ? {
           already: isObj(v.calendar.already)

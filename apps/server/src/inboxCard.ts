@@ -9,6 +9,13 @@ import { runRowOf } from "./automations/acceptRunName.ts";
 import { calendarDefs, taskDoneField } from "./calendarStore.ts";
 import { TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
+import {
+  type FollowCard,
+  followCard,
+  type InvitationCard,
+  invitationCard,
+  type MailsKnown,
+} from "./invitationEvents.ts";
 import { mailOfRun } from "./mailReview.ts";
 
 /** The source of the «Ejemplos» of a «Lectora» (packages/automations ai.ts), as a proposal keeps it. */
@@ -79,6 +86,10 @@ export interface InboxCard {
   suggestedTime: SuggestedTime | null;
   /** What an earlier proposal of the same thread of mail said, when this one changed its day or hours (task 46). */
   before: { day: string | null; start: string | null; end: string | null } | null;
+  /** What the invitation it comes from says and its fields do not: until when it lasts and how it repeats (D-102). */
+  invitation: InvitationCard | null;
+  /** A change to an event he already has, as a later mail of its invitation says (D-101); null for any other. */
+  follow: Omit<FollowCard, "title"> | null;
   /**
    * The earlier mails of its thread it also comes from (task 68; decided 2026-11-05: a suggestion drawn from
    * several mails offers a way to unfold them and see the mails involved): newest first, at most
@@ -565,6 +576,8 @@ export interface InboxContext {
   /** The request's clock (epoch ms) and the zone the owner's days are in: what «now» is for the card (task 73). */
   now: number;
   tz: string;
+  /** What the mail connector knows of his mails (invitationEvents.ts): how many days an invitation adds. */
+  known: () => MailsKnown | null;
 }
 export function inboxContext(
   store: UserStore,
@@ -573,6 +586,7 @@ export function inboxContext(
     external?: (day: string) => ExternalItem[];
     /** Whether one of them has that event now, whatever its day. */
     hasExternal?: (id: string) => boolean;
+    known?: () => MailsKnown | null;
     now?: number;
     tz?: string;
   } = {},
@@ -631,6 +645,7 @@ export function inboxContext(
       }
       return accepted;
     },
+    known: o.known ?? (() => null),
   };
 }
 
@@ -794,6 +809,15 @@ export function proposalNamed(
   };
 }
 
+/** The record a proposal would make: its title, its day and its hour. */
+export function proposalSays(store: UserStore, p: ProposalRow) {
+  const rows = rowsOf(p);
+  const key = textOf(rows.find((r) => r.arg === "type")?.value);
+  const def = Object.values(store.schema().types).find((t) => t.key === key || t.id === key);
+  const { day, times } = whenOf(p, def, rows);
+  return { title: proposalNamed(store, p).title, day, start: times[0] ?? null };
+}
+
 export function inboxCard(
   store: UserStore,
   p: ProposalRow,
@@ -808,16 +832,22 @@ export function inboxCard(
   const typeKey = textOf(typeRow?.value);
   const def = Object.values(schema).find((t) => t.key === typeKey || t.id === typeKey);
   const collection = textOf(typeRow?.detail) || def?.name || null;
+  const follow = followCard(store, p, ctx);
   const action: InboxCard["action"] =
     p.tool === "entities.create" || runRowOf(p) !== null
       ? "create"
-      : p.tool === "entities.update" || p.tool === TAKE_OTHER
+      : p.tool === "entities.update" || p.tool === TAKE_OTHER || (follow && !follow.off)
         ? "update"
-        : p.tool === "entities.delete"
+        : p.tool === "entities.delete" || follow?.off
           ? "delete"
           : "other";
-  const { day, times } = whenOf(p, def, rows);
-  const title = takenTitle(p) ?? titleOf(row, def);
+  const { day, times } = follow
+    ? {
+        day: follow.now.day || null,
+        times: [follow.now.start, follow.now.end].filter((x) => x !== null),
+      }
+    : whenOf(p, def, rows);
+  const title = follow?.title ?? takenTitle(p) ?? titleOf(row, def);
   const kind: InboxCard["kind"] = times.length ? "event" : day ? "task" : "item";
   // An external event is an item only: its title and its hours.
   const dayItems = (d: string): Item[] =>
@@ -902,6 +932,11 @@ export function inboxCard(
       : [],
     suggestedTime,
     before: p.before ? { day: p.before.day, start: p.before.start, end: p.before.end } : null,
+    invitation:
+      m && def && title && action === "create"
+        ? invitationCard(store, m, { title, day, start: times[0] ?? null }, def.id, ctx.tz)
+        : null,
+    follow: follow && (({ title: _t, ...f }) => f)(follow),
     earlier: earlierMails(store, p, mail),
     calendar,
     // The mail's own hours decide when it passes, not a time Boni suggested.
