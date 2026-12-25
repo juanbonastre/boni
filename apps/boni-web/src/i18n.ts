@@ -447,7 +447,7 @@ const es = {
   "access.parts.text": "Texto de la página",
   "access.parts.strange": "Un filtro que esta versión de Boni no sabe leer",
   "access.parts.unread":
-    "Una columna suya ha cambiado: limita todos los registros hasta que lo edites o lo quites.",
+    "Una columna suya ha cambiado: limita todos los registros hasta que cambies esa condición o quites la parte.",
   "access.parts.unseen": "Pregunta por algo que no ve: limita todos los registros.",
   "access.parts.which": "Campo",
   "access.parts.level": "Qué puede hacer",
@@ -3458,6 +3458,10 @@ const es = {
     "Nivel de la colección: {level}. Los elementos que cumplan una regla tienen el nivel de la regla; si cumplen varias, gana la más cerrada.",
   "rules.none": "Ninguna regla: todos los elementos tienen el nivel de la colección.",
   "rules.and": " y ",
+  "rules.holds.all":
+    "Una columna suya ha cambiado: vale para todos los elementos hasta que cambies esa condición o quites la regla.",
+  "rules.holds.none":
+    "Una columna suya ha cambiado: no abre ningún elemento hasta que cambies esa condición o quites la regla.",
   "rules.edit": "Editar",
   "rules.remove": "Quitar regla",
   "rules.when": "Los elementos que cumplan:",
@@ -3949,6 +3953,7 @@ const es = {
   "db.left.loading": "Cargando: {n} de {all}",
   "db.left.rest": "Cargar el resto",
   "db.gone": "Esta colección ya no existe.",
+  "db.filter.valueGone": "algo que ya no está",
   "db.colGone": "Columna borrada",
   "db.rowTrashed": "Esa fila se borró. Si sigue en la papelera, se puede recuperar.",
   "db.layout": "Diseño",
@@ -3996,6 +4001,7 @@ const es = {
   "db.col.taken": "Ya hay una columna con ese nombre",
   "db.col.tooMany": "Máximo {n} valores en una lista",
   "db.col.inUse": "No se puede: está en uso",
+  "db.col.hasLinks": "No se puede: la columna tiene enlaces. Vacíala antes, también en la papelera",
   "db.col.playsRole":
     "No se puede: la colección usa esta columna como su día, su hora, su importe o su casilla. Cámbialo antes en sus etiquetas.",
   "db.col.failed": "No se pudo cambiar la columna",
@@ -5478,7 +5484,7 @@ const en: Record<Key, string> = {
   "access.parts.text": "Page text",
   "access.parts.strange": "A filter this version of Boni cannot read",
   "access.parts.unread":
-    "A column of it has changed: it limits every record until you edit it or remove it.",
+    "A column of it has changed: it limits every record until you change that condition or remove the part.",
   "access.parts.unseen": "It asks for something it does not see: it limits every record.",
   "access.parts.which": "Field",
   "access.parts.level": "What it can do",
@@ -8491,6 +8497,10 @@ const en: Record<Key, string> = {
     "The collection's level: {level}. Items that match a rule have the rule's level; if they match several, the most closed wins.",
   "rules.none": "No rules: every item has the collection's level.",
   "rules.and": " and ",
+  "rules.holds.all":
+    "A column of it has changed: it holds for every item until you change that condition or remove the rule.",
+  "rules.holds.none":
+    "A column of it has changed: it opens no item until you change that condition or remove the rule.",
   "rules.edit": "Edit",
   "rules.remove": "Remove rule",
   "rules.when": "Items that match:",
@@ -8981,6 +8991,7 @@ const en: Record<Key, string> = {
   "db.left.loading": "Loading: {n} of {all}",
   "db.left.rest": "Load the rest",
   "db.gone": "This collection no longer exists.",
+  "db.filter.valueGone": "something no longer there",
   "db.colGone": "Deleted column",
   "db.rowTrashed": "That row was deleted. If it is still in the trash, it can be brought back.",
   "db.layout": "Layout",
@@ -9028,6 +9039,7 @@ const en: Record<Key, string> = {
   "db.col.taken": "There is a column with that name already",
   "db.col.tooMany": "Maximum {n} values in a list",
   "db.col.inUse": "Not possible: it is in use",
+  "db.col.hasLinks": "Not possible: the column has links. Empty it first, in the trash too",
   "db.col.playsRole":
     "Not possible: the collection uses this column as its day, time, amount or tick box. Change that in its tags first.",
   "db.col.failed": "The column could not be changed",

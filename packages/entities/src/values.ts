@@ -196,6 +196,8 @@ function numberIn(text: string): number {
 export function convertValue(from: FieldDef, to: FieldDef, value: Value): ValueResult {
   if (value === null) return ok(null);
   if (from.type === to.type) return checkValue(to, value);
+  // A link's value is an id, which says nothing to anyone in another kind.
+  if (from.type === "relation") return bad("does not convert");
   const optionName = (id: string) => from.options?.find((o) => o.id === id)?.name ?? id;
   const asText = (): string | null => {
     if (typeof value === "string") return from.type === "select" ? optionName(value) : value;

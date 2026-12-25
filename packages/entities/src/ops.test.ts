@@ -88,6 +88,26 @@ describe("typeErrors", () => {
 });
 
 describe("applySchemaOp", () => {
+  it("a column that links becomes another kind without its target, and back with it", () => {
+    const saga = { target: "t_libro", many: true };
+    const apply = (schema: Schema, op: SchemaOp) => {
+      const r = applySchemaOp(schema, op);
+      if (!r.ok) throw new Error(r.error);
+      return r;
+    };
+    const added = apply(withLibro(), {
+      op: "add_field",
+      type: "t_libro",
+      field: { id: "f_s", key: "s", name: "S", type: "relation", relation: saga, label: L },
+    });
+    const to = { op: "change_field_type", type: "t_libro", field: "f_s", to: "text" } as const;
+    const text = apply(added.schema, to);
+    const field = (s: Schema) => s.types.t_libro?.fields.find((f) => f.id === "f_s");
+    expect([field(text.schema)?.type, field(text.schema)?.relation]).toEqual(["text", undefined]);
+    expect(typeErrors(text.schema.types.t_libro as TypeDef, text.schema)).toEqual([]);
+    expect(field(apply(text.schema, text.inverse).schema)).toEqual(field(added.schema));
+  });
+
   it("every change has an inverse that brings the schema back", () => {
     const types: FieldType[] = ["text", "number", "date", "checkbox", "select", "url"];
     for (let seed = 1; seed <= 150; seed++) {

@@ -607,6 +607,14 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   OBSERVATIONS_MIGRATION,
   // The parts of a collection with a level of their own for an actor (docs/datos.md §6.6, task 283).
   partsMigration,
+  // The kinds a rule's columns had when it was set (docs/datos.md §6.6, task 298): `openUserStore` fills those of before.
+  // It may run again on a database that has it: a test rewinds the version.
+  (db) => {
+    const has = db
+      .prepare("SELECT 1 FROM pragma_table_info('ai_rules') WHERE name = 'kinds'")
+      .get();
+    if (!has) db.exec("ALTER TABLE ai_rules ADD COLUMN kinds TEXT");
+  },
 ];
 
 const versionOf = (db: DatabaseSync): number =>

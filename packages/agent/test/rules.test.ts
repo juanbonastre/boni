@@ -113,6 +113,114 @@ describe("protection rules: a part of a collection with its own level", () => {
     expect(ids.medico).toBeTruthy();
   });
 
+  it("D-100: a rule whose column is made another kind, or whose option is taken out, closes every record, or opens none, until its filter is set again", () => {
+    const changes = {
+      kind: { op: "change_field_type", type: "t_mov", field: "f_cat", to: "text" },
+      option: {
+        op: "set_options",
+        type: "t_mov",
+        field: "f_cat",
+        options: MOV.fields[1]?.options?.slice(1) ?? [],
+      },
+      trash: { op: "archive_field", type: "t_mov", field: "f_cat", archived: true },
+      gone: { op: "remove_field", type: "t_mov", field: "f_cat" },
+    } as const;
+    for (const [name, op] of Object.entries(changes)) {
+      const { store, ids, ro } = env();
+      const id = store.setAiRule({ type: "t_mov", filter: salud, level: "restricted" }, "p");
+      expect([name, titles(ro)]).toEqual([name, ["Pan"]]);
+      const seq = store.applySchema(op, { actor: "user" });
+      expect([name, titles(ro), ro.get(ids.medico)]).toEqual([name, [], null]);
+      expect(ro.search("Médico")).toEqual([]);
+      expect(readWhole(store).list("t_mov")).toEqual([]);
+      // Another level alone does not make it read again; the change taken back does.
+      store.setAiRule({ id, type: "t_mov", filter: salud, level: "opaque" }, "p");
+      expect(ro.get(ids.pan)?.labels.f_concepto?.noModel).toBe(true);
+      store.setAiRule({ id, type: "t_mov", filter: salud, level: "restricted" }, "p");
+      expect([name, titles(ro)]).toEqual([name, []]);
+      store.undo(seq, { actor: "user" });
+      expect([name, titles(ro)]).toEqual([name, ["Pan"]]);
+      // One that opens a part of a closed collection opens nothing.
+      store.removeAiRule(id, "p");
+      store.setAiAccess("t_mov", "restricted", "p");
+      store.setAiRule({ type: "t_mov", filter: salud, level: "visible" }, "p");
+      expect([name, titles(ro)]).toEqual([name, ["Médico inventado"]]);
+      store.applySchema(op, { actor: "user" });
+      expect([name, titles(ro)]).toEqual([name, []]);
+    }
+    // One that kept something back from what another opens goes on doing it.
+    const two = env();
+    two.store.setAiAccess("t_mov", "restricted", "p");
+    const every = [{ field: "f_concepto", op: "not_empty" }];
+    two.store.setAiRule({ type: "t_mov", filter: every, level: "visible" }, "p");
+    two.store.setAiRule({ type: "t_mov", filter: salud, level: "opaque" }, "p");
+    const opaque = () => two.ro.get(two.ids.medico)?.labels.f_concepto?.noModel;
+    expect(opaque()).toBe(true);
+    two.store.applySchema(changes.kind, { actor: "user" });
+    expect(opaque()).toBe(true);
+    const { store, ro } = env();
+    const id = store.setAiRule({ type: "t_mov", filter: salud, level: "restricted" }, "p");
+    store.applySchema(changes.kind, { actor: "user" });
+    const words = [{ field: "f_cat", op: "is", value: "Salud" }];
+    store.setAiRule({ id, type: "t_mov", filter: words, level: "restricted" }, "p");
+    expect(titles(ro)).toEqual(["Pan"]);
+  });
+
+  it("D-100: a column that changed what its records hold keeps a rule closed: made another kind and back, an option it does not name taken out, one of the same name made again, or another condition of the rule edited", () => {
+    const by = { actor: "user" } as const;
+    const text = { op: "change_field_type", type: "t_mov", field: "f_cat", to: "text" } as const;
+    const all = MOV.fields[1]?.options ?? [];
+    const options = (of: typeof all) =>
+      ({ op: "set_options", type: "t_mov", field: "f_cat", options: of }) as const;
+    const some = [{ field: "f_cat", op: "not_empty" }];
+    const cases = [
+      // There and back by the menu: the values an option had are gone, though its kind and its options are the same.
+      [
+        salud,
+        [
+          { ...text, to: "number" },
+          { ...text, to: "select", options: all },
+        ],
+      ],
+      [some, [options(all.slice(1))]],
+      [salud, [options(all.slice(1)), options(all)]],
+    ] as const;
+    for (const [i, [filter, ops]] of cases.entries()) {
+      const { store, ro } = env();
+      const rule = { type: "t_mov", filter: [...filter], level: "restricted" as const };
+      const id = store.setAiRule(rule, "p");
+      const was = titles(ro);
+      const done = ops.map((op) => store.applySchema(op, by));
+      expect([i, titles(ro)]).toEqual([i, []]);
+      // Another condition, added or changed, does not say that this one reads again.
+      const more = { field: "f_concepto", op: "contains", value: "inventado" };
+      store.setAiRule({ ...rule, id, filter: [...filter, more] }, "p");
+      expect([i, titles(ro)]).toEqual([i, []]);
+      store.setAiRule({ ...rule, id }, "p");
+      expect([i, titles(ro)]).toEqual([i, []]);
+      // Undone, done again and undone: as it was each time.
+      const undone = done.reverse().map((seq) => store.undo(seq, by));
+      expect([i, titles(ro)]).toEqual([i, was]);
+      const redone = undone.reverse().map((seq) => store.undo(seq, by));
+      expect([i, titles(ro)]).toEqual([i, []]);
+      for (const seq of redone.reverse()) store.undo(seq, by);
+      expect([i, titles(ro)]).toEqual([i, was]);
+    }
+    // An option nobody had: nothing changed in any record, nor in the rule.
+    const { store, ro } = env();
+    store.applySchema(options([...all, { id: "o_viaje", name: "Viaje", label: L }]), by);
+    store.setAiRule({ type: "t_mov", filter: salud, level: "restricted" }, "p");
+    store.applySchema(options(all), by);
+    expect(titles(ro)).toEqual(["Pan"]);
+    // A rule of the collection it is in holds for the ones inside, broken or not.
+    const inside = { ...MOV, id: "t_dentro", key: "dentro", name: "Dentro", parent: "t_mov" };
+    store.applySchema({ op: "create_type", type: { ...inside, fields: [] } }, by);
+    store.create("t_dentro", { f_concepto: { value: "Suyo", label: L } }, by);
+    expect(ro.list("t_dentro")).toHaveLength(1);
+    store.applySchema(text, by);
+    expect(ro.list("t_dentro")).toEqual([]);
+  });
+
   it("whatever lowers something private needs an unlock", () => {
     const { store } = env();
     const id = store.setAiRule({ type: "t_mov", filter: salud, level: "private" }, "portatil");

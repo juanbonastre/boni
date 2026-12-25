@@ -725,7 +725,7 @@ class Reshape {
       for (const rule of this.store.aiRules().filter((r) => r.type === from))
         for (const t of alt ? [to, alt] : [to]) {
           const id = this.store.setAiRule(
-            { type: t, filter: rule.filter, level: rule.level },
+            { type: t, filter: rule.filter, level: rule.level, kinds: rule.kinds },
             this.meta.device ?? "reshape",
           );
           this.rulesMade.push(id);

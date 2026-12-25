@@ -13,7 +13,7 @@ import { label } from "@boni/entities";
 import { issueSession } from "@boni/identity";
 import { startBox } from "@boni/sandbox-runner/src/server.ts";
 import type { UserStore } from "@boni/store";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { wireBoni } from "./automations/boni.ts";
@@ -48,6 +48,18 @@ const writes = (s: UserStore, type: string, values: Record<string, unknown>) =>
   );
 const make = (s: UserStore, type: string, values: Record<string, unknown>) =>
   s.create(type, writes(s, type, values), BY).entity.id;
+
+// No two moments are the same one: two records written within a millisecond in one copy and not in the other would be
+// listed in another order, which tells nothing of what is hidden.
+const realNow = Date.now.bind(Date);
+let last = 0;
+vi.spyOn(Date, "now").mockImplementation(() => {
+  last = Math.max(realNow(), last + 1);
+  return last;
+});
+afterAll(() => {
+  vi.restoreAllMocks();
+});
 
 /** The account's server over a folder, and what a device calls in it. */
 async function boot(dir: string) {

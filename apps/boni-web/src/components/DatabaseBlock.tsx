@@ -1178,7 +1178,9 @@ export function filterText(
         ? dateWords(r.value, t)
         : f.type === "relation"
           ? recordTitle(f.relation?.target ?? "", String(r.value), t)
-          : (f.options?.find((o) => o.id === r.value)?.name ?? String(r.value));
+          : (f.options?.find((o) => o.id === r.value)?.name ??
+            // The id of an option that is no longer there, or of what a column that was a list or a link asked for.
+            (/^[oe]_/.test(String(r.value)) ? t("db.filter.valueGone") : String(r.value)));
   return [f.name, t(`db.ops.${r.op}`), value].filter(Boolean).join(" ");
 }
 
@@ -2559,7 +2561,8 @@ function TableView({
       {colMenu && (
         <ColumnMenu
           type={type}
-          field={colMenu.field}
+          // As it is now: an answer on its way when the menu opened, or another device, may have changed it since.
+          field={type.fields.find((f) => f.id === colMenu.field.id) ?? colMenu.field}
           view={view}
           onView={onView}
           onFilter={onFilter}

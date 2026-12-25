@@ -7,6 +7,7 @@ import {
   inFull,
   type Options,
   openApp,
+  openInTree,
   recorded,
   setLayout,
 } from "./fixtures.ts";
@@ -1307,6 +1308,57 @@ test("a column changed to «Correo» says first how many values it would empty, 
   );
 });
 
+/** The first book's links, changed as another device does it: the app on the screen is not told. */
+const linkBook = (page: Page, value: string[] | null) =>
+  page.evaluate(
+    (v) =>
+      (
+        window as unknown as {
+          boniDesktop: { request: (m: string, p: string, b: unknown) => unknown };
+        }
+      ).boniDesktop.request("PUT", "api/data/rows/r1", { values: { f_relacionado: v } }),
+    value,
+  );
+test("a column that links changes to another kind while it is empty, and «Deshacer» makes it link again; with a link made meanwhile elsewhere it says to empty it first (task 298)", async ({
+  page,
+}) => {
+  await libros(page);
+  await linkBook(page, null);
+  const head = page
+    .locator(".db-table thead")
+    .getByRole("button", { name: "Relacionado", exact: true });
+  const kinds = async () => {
+    await head.click();
+    await page.getByRole("menuitem", { name: "Cambiar tipo" }).click();
+  };
+  const kind = page.locator('[role="menuitemradio"][aria-checked="true"]');
+  const toast = page.locator(".toast");
+  await kinds();
+  await expect(kindRow(page, "Texto")).toBeVisible();
+  await expect(kind).toHaveCount(0);
+  // Another device links one while the menu is open.
+  await linkBook(page, ["r2"]);
+  await kindRow(page, "Texto").click();
+  await expect(toast).toContainText("la columna tiene enlaces. Vacíala antes");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(head).toBeFocused();
+  await linkBook(page, null);
+  await kinds();
+  await kindRow(page, "Texto").click();
+  await expect(toast).toContainText("Tipo cambiado");
+  await kinds();
+  await expect(kind).toHaveText(/^Texto\s*✓$/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expect(toast.getByRole("button", { name: "Deshacer" })).toHaveCount(0);
+  await kinds();
+  // (Its answer may still be on its way as the menu opens.)
+  await expect(kind).toHaveCount(0);
+  await expect(kindRow(page, "Texto")).toBeVisible();
+});
+
 const CONTACTO = "PUT api/data/types/t_libro/fields/f_contacto";
 /** Writes a text in the cell of row `row` of «Contacto». */
 const writeContact = async (page: Page, row: number, text: string) => {
@@ -1885,5 +1937,23 @@ test.describe("on a small tablet, in English", () => {
     await page.keyboard.press("Enter");
     // (The cells write dates in Spanish in both languages: older than this test, which does not hold it to that.)
     await expect(notice).toContainText(/24 de?i?c 2026/i);
+  });
+  test("a column with links says in English that it must be emptied first, whole on a narrow screen (task 298)", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { language: "en" });
+    await page.getByRole("button", { name: /^Show the sidebar/ }).tap();
+    await openInTree(page, "Libros");
+    await linkBook(page, ["r2"]);
+    const head = page.locator(".db-table thead");
+    await head.getByRole("button", { name: "Relacionado", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "Change type" }).tap();
+    await page.getByRole("menuitemradio", { name: "Text", exact: true }).tap();
+    const toast = page.locator(".toast");
+    await expect(toast).toContainText(
+      "Not possible: the column has links. Empty it first, in the trash too",
+    );
+    const at = await toast.boundingBox();
+    expect(at && at.x >= 0 && at.x + at.width <= 700).toBe(true);
   });
 });

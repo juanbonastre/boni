@@ -68,6 +68,7 @@ import { type Merger, openMerger } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
 import { type ObservationStore, openObservations } from "./observations.ts";
 import { withoutChange } from "./options.ts";
+import { fillKinds, type Kinds, kindsOver, markKinds } from "./parts.ts";
 import { searchTerms, searchText } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
@@ -125,6 +126,8 @@ export interface AiRule {
   /** DatabaseFilter[] (checked by the caller with @boni/views' `filterErrors`). */
   filter: unknown[];
   level: AiLevel;
+  /** The kind each of its columns had when its filter was set (`filterReads`). */
+  kinds: Kinds | null;
 }
 export const levelRank = (l: AiLevel | undefined) => LEVEL_RANK[l ?? "visible"];
 
@@ -412,7 +415,8 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
    * less closed, or a rule that opens part of a private collection.
    */
   setAiRule(
-    rule: Omit<AiRule, "id"> & { id?: string },
+    /** `kinds`: of one brought from another collection as it was set; else, those of now, or its own while its filter stays. */
+    rule: Omit<AiRule, "id" | "kinds"> & { id?: string; kinds?: Kinds | null },
     by: string,
     opts?: { unlock?: boolean },
   ): string;
@@ -528,6 +532,9 @@ export function cacheKiB(db: DatabaseSync, cap: number): number {
   return Math.max(2000, Math.floor(Math.min(pages * size, cap) / 1024));
 }
 
+/** The id of the field a change of columns is about: `add_field` brings it whole. */
+const fieldIdOf = (f: string | FieldDef): string => (typeof f === "string" ? f : f.id);
+
 /** What `backupTo` did with the store's files. */
 export interface BackupFiles {
   /** Files the copy names whose bytes are on disk. */
@@ -568,6 +575,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   const audited = auditWriter(db);
 
   let schema: Schema = loadSchema();
+  if (!readOnly) fillKinds(db, schema);
   // Another connection to this file (the vault import, `cli.ts mirror`, a second server process) may have
   // changed the schema: SQLite's data_version moves when someone else commits, and then it is read again.
   const versionQuery = db.prepare("PRAGMA data_version");
@@ -1057,13 +1065,14 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           "ON CONFLICT (type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by",
       ).run(to, was, now(), by);
     const rules = db.prepare(
-      "SELECT filter, level FROM ai_rules WHERE type = ? AND level <> 'visible'",
+      "SELECT filter, level, kinds FROM ai_rules WHERE type = ? AND level <> 'visible'",
     );
-    const had = new Set(rules.all(to).map((r) => `${r.level} ${r.filter}`));
+    const said = (r: Record<string, unknown>) => `${r.level} ${r.filter} ${r.kinds}`;
+    const had = new Set(rules.all(to).map(said));
     for (const r of rules.all(from))
-      if (!had.has(`${r.level} ${r.filter}`))
+      if (!had.has(said(r)))
         db.prepare(
-          "INSERT INTO ai_rules (id, type, filter, level, at, by) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO ai_rules (id, type, filter, level, at, by, kinds) VALUES (?, ?, ?, ?, ?, ?, ?)",
         ).run(
           `r${newId("o", now()).slice(1)}`,
           to,
@@ -1071,6 +1080,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           r.level as string,
           now(),
           by,
+          r.kinds as string | null,
         );
   }
 
@@ -1156,7 +1166,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         });
       }
     }
-    return logOp(
+    const seq = logOp(
       "schema",
       typeId,
       meta,
@@ -1166,6 +1176,18 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       undoes,
       left,
     );
+    const field = "field" in op ? op.field : undefined;
+    if (field !== undefined)
+      markKinds(db, [...ancestors(schema, typeId), ...branch(schema, typeId)], fieldIdOf(field), {
+        seq,
+        ...(undoes !== undefined ? { undoes } : {}),
+        changed:
+          op.op === "remove_field" ||
+          Object.keys(changed).some(
+            (id) => JSON.stringify(changed[id]) !== JSON.stringify(left[id]),
+          ),
+      });
+    return seq;
   }
 
   // ------------------------------------------------------------ undo
@@ -1931,13 +1953,14 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     access: access.api,
     aiRules() {
       return db
-        .prepare("SELECT id, type, filter, level FROM ai_rules ORDER BY at, id")
+        .prepare("SELECT id, type, filter, level, kinds FROM ai_rules ORDER BY at, id")
         .all()
         .map((r) => ({
           id: r.id as string,
           type: r.type as string,
           filter: JSON.parse(r.filter as string) as unknown[],
           level: r.level as AiLevel,
+          kinds: r.kinds === null ? null : (JSON.parse(r.kinds as string) as Kinds),
         }));
     },
     setAiRule(rule, by, opts = {}) {
@@ -1945,10 +1968,13 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         throw new StoreError("invalid", `bad level ${rule.level}`);
       if (!Array.isArray(rule.filter) || !rule.filter.length || rule.filter.length > 20)
         throw new StoreError("invalid", "a rule needs 1 to 20 conditions");
-      if (!fresh().types[rule.type]) throw new StoreError("not-found", `no type ${rule.type}`);
+      const def = fresh().types[rule.type];
+      if (!def) throw new StoreError("not-found", `no type ${rule.type}`);
       const was = rule.id
-        ? (db.prepare("SELECT type, level FROM ai_rules WHERE id = ?").get(rule.id) as
-            | { type: string; level: AiLevel }
+        ? (db
+            .prepare("SELECT type, level, filter, kinds FROM ai_rules WHERE id = ?")
+            .get(rule.id) as
+            | { type: string; level: AiLevel; filter: string; kinds: string | null }
             | undefined)
         : undefined;
       if (rule.id && (!was || was.type !== rule.type))
@@ -1964,10 +1990,19 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       if (lowers && !opts.unlock)
         throw new StoreError("locked", "it would lower something private: only an unlock does");
       const id = rule.id ?? `r${newId("o", now()).slice(1)}`;
+      const filter = JSON.stringify(rule.filter);
+      // Another level is no other filter, nor is another condition: a column that changed goes on closing until what is
+      // asked of it is changed.
+      const over = was && {
+        filter: JSON.parse(was.filter) as unknown[],
+        kinds: was.kinds === null ? null : (JSON.parse(was.kinds) as Kinds),
+      };
+      const kinds = JSON.stringify(rule.kinds ?? kindsOver(rule.filter, def, over));
       db.prepare(
-        "INSERT INTO ai_rules (id, type, filter, level, at, by) VALUES (?, ?, ?, ?, ?, ?) " +
-          "ON CONFLICT (id) DO UPDATE SET filter = excluded.filter, level = excluded.level, by = excluded.by",
-      ).run(id, rule.type, JSON.stringify(rule.filter), rule.level, now(), by);
+        "INSERT INTO ai_rules (id, type, filter, level, at, by, kinds) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT (id) DO UPDATE SET filter = excluded.filter, level = excluded.level, by = excluded.by, " +
+          "kinds = excluded.kinds",
+      ).run(id, rule.type, filter, rule.level, now(), by, kinds);
       return id;
     },
     removeAiRule(id, _by, opts = {}) {
