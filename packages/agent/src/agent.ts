@@ -2703,10 +2703,9 @@ export class Agent {
       effect: t.effect,
       describe: t.describe,
       args: Object.fromEntries(
-        Object.entries(t.args).map(([n, a]) => [
-          n,
-          { role: a.role, required: !!a.required, describe: a.describe },
-        ]),
+        Object.entries(t.args)
+          .filter(([, a]) => !a.acceptedOnly)
+          .map(([n, a]) => [n, { role: a.role, required: !!a.required, describe: a.describe }]),
       ),
     }));
     const turns = this.historyOf(st)
@@ -5922,11 +5921,13 @@ export class Agent {
       args.values = { ...args.values, fields };
       if (!changed.type && !changed.values) changed = null;
     }
-    // «Es el mismo» (task 58): the record named takes the proposal's fields; no new record is made.
+    // «Es el mismo» (task 58): the record named takes the proposal's fields; no new record is made. A run's row (AU-251)
+    // goes into it by the run's own action, which has the row's values.
     const into = o.into ?? null;
-    if (into && (tool.name !== "entities.create" || args.values?.t !== "rec"))
+    const ofRun = !!tool.acceptsRun && !!args.row;
+    if (into && !ofRun && (tool.name !== "entities.create" || args.values?.t !== "rec"))
       return empty("edit-not-allowed");
-    const call = into ? "entities.update" : tool.name;
+    const call = into && !ofRun ? "entities.update" : tool.name;
     if (into && !this.o.registry.get(call)) return empty("P0-unregistered-tool");
     if (into) changed = { ...(changed ?? {}), into };
     const problem = this.o.acceptCheck?.(
@@ -5955,7 +5956,11 @@ export class Agent {
       null,
     );
     if (o.part) st.memoryPart = o.part;
-    st.preset.set("accept", into ? { id: leaf(into, mine), values: args.values as Val } : args);
+    if (into && ofRun) args.into = leaf(into, mine);
+    st.preset.set(
+      "accept",
+      into && !ofRun ? { id: leaf(into, mine), values: args.values as Val } : args,
+    );
     this.o.store.journal.setProposal(id, "accepted", this.now(), changed);
     const r = await this.advance(st);
     // An accepted proposal is one that did what it says. Its run stopped with nothing done: what it would change

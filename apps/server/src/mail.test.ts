@@ -2381,7 +2381,7 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
   const dated = (date: string, mail: string) => mail.replace("Tue, 03 Nov 2026", () => date);
 
   it("D-102 · «Es el mismo» gives the event he had the place and the link, and a place of his own stays with the link in its text", () =>
-    agenda(async ({ h, put, store, yes }) => {
+    reads(async ({ h, put, store, yes }) => {
       const mine = store.create(
         "t_agenda",
         Object.fromEntries(
@@ -2406,6 +2406,33 @@ describe("an invitation he accepted (task 288, D-101, D-102)", () => {
       expect(says(store, "Lugar")).toEqual(["En mi despacho"]);
       expect(says(store, "$body")).toEqual([expect.stringContaining(OTHER)]);
       expect(says(store, "$body")).not.toEqual([expect.stringContaining(CALL)]);
+    }));
+
+  it("D-102 · «Es el mismo» on a card of «Leer correo» leaves alone what another card of the same run made (task 314)", () =>
+    reads(async ({ h, put, store }) => {
+      const field = (name: string) =>
+        store.schema().types.t_agenda?.fields.find((x) => x.name === name)?.id as string;
+      const entry = (title: string, hour: string, run?: string) =>
+        store.create(
+          "t_agenda",
+          Object.fromEntries(
+            Object.entries({ Título: title, Fecha: "2026-11-11", Inicio: hour }).map(
+              ([k, value]) => [field(k), { value, label: label("user", "personal", []) }],
+            ),
+          ),
+          { actor: "user", ...(run ? { run } : {}) },
+        ).entity.id;
+      const mine = entry("Viaje", "17:00");
+      // It repeats every week: what is made of it becomes a series.
+      await put(1, sent(1, "w", { lines: ["RRULE:FREQ=WEEKLY;COUNT=3"] }));
+      const [made] = store.journal.automationRunsSince(MAIL_FLOW, 0);
+      const tickets = entry("Comprar billetes", "10:00", made?.id);
+      const was = store.get(tickets)?.entity;
+      const [p] = store.journal.proposals("pending");
+      ok(await h.agent(1).acceptProposal(p?.id as string, "personal", {}, { into: mine }));
+      expect(store.get(tickets)?.entity).toEqual(was);
+      expect(store.get(mine)?.entity.values[field("Lugar")]).toBe(`Sala 2.3 · ${CALL}`);
+      expect(store.list("t_agenda")).toHaveLength(2);
     }));
 
   it("D-101 · another place is taken back whole by one «Deshacer», and back as it was it asks nothing", () =>

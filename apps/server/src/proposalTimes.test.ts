@@ -235,5 +235,15 @@ describe("problem 26 · a proposal's start and end", () => {
     expect(run({ row: "0" })).toBeNull();
     expect(run({ row: "1" })).toBe("end-before-start");
     expect(run({ row: "1", edits: { hasta: "13:00" } })).toBeNull();
+    // «Es el mismo» on a run's row (task 314): judged as the record would be, with only what it lacks.
+    const joined = (row: string, into: string) =>
+      acceptProblem(store, ACCEPT_RUN, { automation: "a1", run: "run1", row }, into, TZ);
+    expect(joined("1", made)).toBeNull();
+    const late = store.create(
+      "t_actos",
+      { [id("actos", "dia")]: v(TALK.dia), [id("actos", "hora")]: v("23:00") },
+      { actor: "user" },
+    ).entity.id;
+    expect(joined("0", late)).toBe("end-before-start");
   });
 });

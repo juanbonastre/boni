@@ -14,6 +14,7 @@ import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { taskDoneField } from "./calendarStore.ts";
 import { timeSuggested } from "./inboxCard.ts";
+import { lackedBy } from "./intoRecord.ts";
 import { dueField } from "./mailTargets.ts";
 
 /** What the server and the card say of a proposal whose end would be before its start: it is not accepted (problem 26). */
@@ -329,18 +330,14 @@ export function mergeInto(
   into: string,
   values: Record<string, Json | null>,
 ): { values: Record<string, Json | null> } | { error: string } {
-  const s = store.get(into);
-  if (!s || s.entity.deleted !== undefined) return { error: "no-such-record" };
-  const def = store.schema().types[s.entity.type];
-  if (!def || def.system) return { error: "no-such-record" };
   const stored = (p.args as { values?: { values?: Val } }).values ?? {};
-  const proposed = (stored.values ? plain(stored.values) : {}) as Record<string, Json>;
-  const empty = (v: unknown) =>
-    v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+  const all = {
+    ...((stored.values ? plain(stored.values) : {}) as Record<string, Json>),
+    ...values,
+  };
+  const goes = lackedBy(store, into, all);
+  if (!goes) return { error: "no-such-record" };
   const out: Record<string, Json | null> = {};
-  for (const [k, v] of Object.entries({ ...proposed, ...values })) {
-    const f = def.fields.find((x) => x.key === k);
-    out[k] = v !== null && f && empty(s.entity.values[f.id]) ? v : null;
-  }
+  for (const k of Object.keys(all)) out[k] = goes[k] ?? null;
   return { values: out };
 }
