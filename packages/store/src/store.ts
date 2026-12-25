@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHmac } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -62,7 +62,7 @@ import {
 } from "./files.ts";
 import { type Content, type HistoryMode, type HistoryStore, openHistory } from "./history.ts";
 import { type Journal, openJournal } from "./journal.ts";
-import { open, openFile, seal, sealedHash, sealFile } from "./keys.ts";
+import { openFile, sealedHash, sealFile } from "./keys.ts";
 import { type Merger, openMerger } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
 import { type ObservationStore, openObservations } from "./observations.ts";
@@ -307,7 +307,7 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
    * the search index's titles, never by reading every record (a mention `[[Título]]`, task 110).
    */
   findByTitle(title: string): { id: EntityId; type: TypeId; title: string }[];
-  linksTo(id: EntityId): { src: EntityId; field: string }[];
+  linksTo(id: EntityId): { src: EntityId; field: string; type: TypeId }[];
   /**
    * The entities (not in the trash) with every word of `text` as the start of a word of theirs, accents and case
    * aside: those with them all in the title first (task 169: a title with the words in its middle came after notes
@@ -1686,10 +1686,11 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         .map((r) => ({ id: r.id, type: r.type, title: String(r.title) }));
     },
     linksTo: (id) =>
-      db.prepare("SELECT src, field FROM links WHERE dst = ? ORDER BY src, pos").all(id) as {
-        src: string;
-        field: string;
-      }[],
+      db
+        .prepare(
+          "SELECT l.src, l.field, e.type FROM links l JOIN entities e ON e.id = l.src WHERE l.dst = ? AND e.deleted IS NULL ORDER BY l.src, l.pos",
+        )
+        .all(id) as { src: string; field: string; type: string }[],
     search(text, o = {}) {
       const terms = searchTerms(text);
       if (terms === null) return [];

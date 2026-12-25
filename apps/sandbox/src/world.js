@@ -319,8 +319,10 @@
   };
   const fromLocal = (day, minute) => {
     const guess = day * MS_DAY + minute * MS_MIN;
-    const first = guess - offsetAt(guess);
-    return guess - offsetAt(first);
+    const offset = offsetAt(guess - offsetAt(guess));
+    const before = offsetAt(day * MS_DAY - MS_DAY / 2);
+    // In the hour autumn repeats, the first of the two, as time.ts.
+    return before > offset && offsetAt(guess - before) === before ? guess - before : guess - offset;
   };
   const pad = (n, w) => String(n).padStart(w, "0");
   const dayText = (day) => {

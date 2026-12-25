@@ -5,9 +5,8 @@
  * before it runs (the analysis, an upper bound the engine enforces) and allowed by its connection (the permission,
  * checked again at run time). The box still has no way to the store: a request is data in what an evaluation gives.
  * Built in W1: the analysis (`readWrites`, `grantsOf`), what validation says of it (`writeProblems`, joined into
- * `codeProblems`) and what the step's view says (`connectionUses`). The rest are contracts (pending.ts), and these
- * lists stay apart from `CODE_LIMITS`, `CODE_FAILURES` and `CODE_PROBLEMS` until the PR that builds saving joins them
- * (the screen has words for each entry).
+ * `codeProblems`) and what the step's view says (`connectionUses`); its lists stay apart from `CODE_LIMITS`,
+ * `CODE_FAILURES` and `CODE_PROBLEMS` (the screen has words for each entry).
  */
 import type { Label, Labeled } from "@boni/entities";
 import { type DayClock, matchesFilters } from "@boni/views";
@@ -74,15 +73,6 @@ export interface WriteRequest {
   line?: number;
   /** In «Una vez por fila», the row of the step's input it was asked for (what «Si falla: seguir» drops by). */
   row?: number;
-}
-
-/**
- * What an evaluation that ended (`Evaluated`, state "done", in box.ts) gains: its requests, in the order asked, of
- * its last complete pass only (a pass stopped at a read it did not have is thrown away, AU-173). An evaluation of
- * expressions has none: one with any fails the step (AU-184).
- */
-export interface EvaluatedWrites {
-  writes: readonly WriteRequest[];
 }
 
 // ---------------------------------------------------------------- the limits, failures and problems

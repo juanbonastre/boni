@@ -1,6 +1,6 @@
 import { controlsOf, currencyOf, runRowTarget, withPassed } from "@boni/views";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { DataRow, DataType, DataValue } from "../core/agent.ts";
+import type { DataRow, DataType } from "../core/agent.ts";
 import type { ChartRows } from "../core/api.ts";
 import { type DataBlock, isDataBlock } from "../core/blocks.ts";
 import { titleShown } from "../core/fileName.ts";

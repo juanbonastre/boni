@@ -515,20 +515,6 @@ export const TEXT_BLOCKS = [
   "callout",
   "code",
 ] as const;
-export const PAGE_BLOCKS = [
-  ...TEXT_BLOCKS,
-  "divider",
-  "page",
-  "file",
-  "files",
-  "chart",
-  "database",
-  "action",
-  ...DATA_BLOCKS,
-  "control",
-  "chat",
-  ...BONI_BLOCKS,
-] as const;
 export const PAGE_LIMITS = {
   blocks: 1000,
   heading: 200,

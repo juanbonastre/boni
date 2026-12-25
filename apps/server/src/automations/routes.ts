@@ -216,28 +216,6 @@ export const FUNCTION_ACTIONS: Readonly<Record<string, AutomationAction>> = {
   },
 };
 
-/** Its routes, each with its action and the function of functions.ts it runs. */
-export const FUNCTION_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
-  "GET /api/agent/automations/functions": { action: "automations.read", runs: "functionsView" },
-  "POST /api/agent/automations/functions": { action: "automations.function", runs: "keepFunction" },
-  "POST /api/agent/automations/functions/test": {
-    action: "automations.test",
-    runs: "testFunction",
-  },
-  "PUT /api/agent/automations/functions/:fn": {
-    action: "automations.function",
-    runs: "keepFunction",
-  },
-  "DELETE /api/agent/automations/functions/:fn": {
-    action: "automations.function",
-    runs: "setFunctionDeleted",
-  },
-  "POST /api/agent/automations/functions/:fn/restore": {
-    action: "automations.function",
-    runs: "setFunctionDeleted",
-  },
-};
-
 /**
  * «Paquetes»' touch (packages.ts and packageExport.ts, AU-145, F19), from a personal device only: a file made of what he
  * chooses, one looked at, installed, taken away and brought back. What is installed is `automations.read`'s part
@@ -249,28 +227,6 @@ export const PACKAGE_ACTIONS: Readonly<Record<string, AutomationAction>> = {
     undo: "«Deshacer» in the notice of «Instalar» (do remove) and of «Quitar» (do restore); making a file and looking at one change nothing",
     control:
       "«Crear paquete», «Instalar» and «Quitar» in «Paquetes», and their notices' «Deshacer»",
-  },
-};
-
-/** Its routes, each with its action and the function it runs. */
-export const PACKAGE_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
-  "GET /api/agent/automations/packages": { action: "automations.read", runs: "packagesView" },
-  "POST /api/agent/automations/packages": { action: "automations.package", runs: "installPackage" },
-  "POST /api/agent/automations/packages/file": {
-    action: "automations.package",
-    runs: "exportPackage",
-  },
-  "POST /api/agent/automations/packages/preview": {
-    action: "automations.package",
-    runs: "previewPackage",
-  },
-  "DELETE /api/agent/automations/packages/:pack": {
-    action: "automations.package",
-    runs: "removePackage",
-  },
-  "POST /api/agent/automations/packages/:pack/restore": {
-    action: "automations.package",
-    runs: "restorePackage",
   },
 };
 

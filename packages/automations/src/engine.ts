@@ -659,16 +659,6 @@ export function runPlanned(
 export type Answers = Readonly<Record<string, readonly (GivenAnswer | null)[]>>;
 
 /**
- * The state of a run that ended, for a caller that gives no `PeoplePort`: without one «Preguntar» does not validate
- * (`step.unknownType`), so no run waits, and a waiting one here is a bug. F15 S2 gives the server its port and keeps
- * the waiting runs.
- */
-export function endedState(e: Pick<Execution, "state">): "done" | "failed" {
-  if (e.state === "waiting") throw new Error("a run waits for an answer with no people port");
-  return e.state;
-}
-
-/**
  * Goes on with a run that waits (AU-203): from each «Preguntar» answered or past its limit, with the outputs its
  * decided steps kept (`kept`, as the run left it, also after a restart), the version it started with (`input`'s
  * automation, the same id and version), its counts and its running time. It rejects with `CannotRun`, before any

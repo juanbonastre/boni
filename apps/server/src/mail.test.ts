@@ -5479,6 +5479,63 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     }
   });
 
+  it("AU-249 AU-220 · with the collections marked before the conversion gone, new mail is still read with the panel's, and what Ajustes kept from before is not written as if it did something (task 287)", async () => {
+    const a = await account();
+    try {
+      const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+      a.store.applySchema(
+        {
+          op: "create_type",
+          type: {
+            id: "t_vieja",
+            key: "vieja",
+            name: "Vieja",
+            fields: [{ id: "v_t", key: "titulo", name: "Título", type: "text", label: own }],
+            titleField: "v_t",
+            sensitivity: "personal",
+            schemaVersion: 1,
+            label: own,
+          },
+        },
+        { actor: "user" },
+      );
+      const read = a.m.readingCollections(1);
+      expect(read).toHaveLength(1);
+      await a.m.save(1, { collections: ["t_vieja"] });
+      a.store.applySchema(
+        { op: "archive_type", type: "t_vieja", archived: true },
+        { actor: "user" },
+      );
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.m.check(1);
+      expect(a.runs().map((r) => r.state)).toEqual(["done"]);
+      expect(a.pending()).toEqual([]);
+      expect(a.store.journal.proposals("pending")).toHaveLength(1);
+      // The assistant is told what it reads with, and sent to the automation for what lives there.
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const run = a.host.tools.get(name)?.run as (c: unknown, a: unknown) => unknown;
+        return run(
+          {
+            store: readStore(a.store, () => NOW),
+            service: { mails: a.m, account: 1, store: a.store, run: "r", inFlow: false },
+          },
+          Object.fromEntries(Object.entries(args).map(([k, v]) => [k, leaf(v as string, own)])),
+        );
+      };
+      expect(plain((await call("connectors.mail_view", {})) as never)).toMatchObject({
+        collections: read,
+      });
+      await expect(call("connectors.mail_guide", { instructions: "Solo tareas" })).rejects.toThrow(
+        "mail-automation",
+      );
+      await expect(call("connectors.mail_suggestion", { accept: true })).rejects.toThrow(
+        "mail-automation",
+      );
+    } finally {
+      a.done();
+    }
+  });
+
   it("off, the mail is not read and that is said once (AU-194)", async () => {
     const a = await account();
     try {

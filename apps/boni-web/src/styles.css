@@ -697,11 +697,6 @@ select.input {
   margin: 0;
   padding: 0;
 }
-.nav-hint {
-  color: var(--muted);
-  font-size: 11.5px;
-  padding: 2px 8px;
-}
 .chart-row {
   display: flex;
   align-items: center;
@@ -1451,10 +1446,6 @@ select.input {
 }
 
 /* ---------- forms ---------- */
-.form-card {
-  max-width: 560px;
-  padding: 20px;
-}
 .form {
   display: flex;
   flex-direction: column;
@@ -2406,12 +2397,6 @@ html.widget-page body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.m-section {
-  margin: 12px 4px 0;
-  color: var(--text-2);
-  font-size: 15px;
-  font-weight: 600;
-}
 .m-hint {
   padding: 0 4px;
   color: var(--muted);
@@ -2494,17 +2479,6 @@ html.widget-page body {
 .m-card h3 {
   margin-bottom: 6px;
   font-size: 15px;
-}
-.m-row-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.m-row-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 14px;
-  overflow-wrap: anywhere;
 }
 .m-chart-row {
   display: flex;
@@ -3689,13 +3663,6 @@ html.widget-page body {
 .log-step.failed .log-step-what {
   color: var(--bad);
 }
-.log-args {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
 /* «Recorrido» (task 52): the steps as nodes left to right, the verdict in the outline; then the blocks as text. */
 .trace-tools {
   display: flex;
@@ -3706,48 +3673,6 @@ html.widget-page body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-.trace-diagram {
-  overflow-x: auto;
-  margin: 4px 0 8px;
-}
-.trace-diagram svg {
-  display: block;
-}
-.trace-node {
-  cursor: pointer;
-}
-.trace-node rect {
-  fill: var(--surface-2);
-  stroke: var(--line-strong);
-  stroke-width: 1.5;
-}
-.trace-node:hover rect,
-.trace-node:focus-visible rect {
-  stroke: var(--accent);
-}
-.trace-node text {
-  fill: var(--text);
-  font-size: 11px;
-  font-family: inherit;
-}
-.trace-node.failed rect {
-  stroke: var(--bad);
-}
-.trace-node.proposed rect {
-  stroke: var(--accent);
-  stroke-dasharray: 4 3;
-}
-.trace-node.idle {
-  opacity: 0.5;
-}
-.trace-edge {
-  fill: none;
-  stroke: var(--line-strong);
-  stroke-width: 1.5;
-}
-.trace-deps {
-  font-size: 11px;
 }
 .trace-answer {
   margin: 2px 0 0;
@@ -3836,8 +3761,7 @@ html.widget-page body {
   opacity: 1;
 }
 .page-row .page-icon,
-.tree-row .page-icon,
-.all-row .page-icon {
+.tree-row .page-icon {
   flex: none;
   color: var(--muted);
 }
@@ -5489,13 +5413,11 @@ button.crumb:hover {
   transform: rotate(90deg);
 }
 .page-row:hover .page-toggle:not(.static) .page-icon-slot,
-.tree-row:hover .page-toggle:not(.static) .page-icon-slot,
-.all-row:hover .page-toggle:not(.static) .page-icon-slot {
+.tree-row:hover .page-toggle:not(.static) .page-icon-slot {
   display: none;
 }
 .page-row:hover .page-toggle:not(.static) .page-chev,
-.tree-row:hover .page-toggle:not(.static) .page-chev,
-.all-row:hover .page-toggle:not(.static) .page-chev {
+.tree-row:hover .page-toggle:not(.static) .page-chev {
   display: block;
 }
 /* A new collection's name, typed in place in the tree. */
@@ -7640,17 +7562,6 @@ textarea.db-input {
   color: var(--muted);
   font-size: 12px;
 }
-.cols-help {
-  margin: 0 0 18px;
-  color: var(--muted);
-}
-.cols-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
 .cols-search {
   display: inline-flex;
   align-items: center;
@@ -7672,117 +7583,7 @@ textarea.db-input {
   color: var(--text);
   font: inherit;
 }
-.cols-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.cols-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: 13px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-.cols-chip.on {
-  border-color: var(--text-2);
-  background: var(--hover);
-  color: var(--text);
-}
-.cols-chip-n {
-  color: var(--muted);
-}
-.cols-table {
-  width: 100%;
-}
-.cols-table th,
-.cols-table td {
-  height: 40px;
-  padding: 0 10px;
-  vertical-align: middle;
-}
-.cols-table td.num,
-.cols-table th.num {
-  text-align: right;
-  width: 90px;
-}
-.cols-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.cols-name span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cols-name:hover span:last-child {
-  text-decoration: underline;
-}
-.cols-origin {
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.cols-empty {
-  color: var(--muted);
-}
 /* «Todas las páginas»: the tree as a table, each line under its mother; a search lists it flat, with where. */
-.all-new {
-  margin-left: auto;
-}
-.all-name {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.all-name .page-toggle {
-  margin-left: 0;
-}
-.all-name .cols-name {
-  min-width: 0;
-}
-.all-note {
-  font-weight: 400;
-}
-.all-where {
-  min-width: 0;
-  margin-left: 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.all-table th.all-eye,
-.all-table td.all-eye {
-  width: 96px;
-  text-align: center;
-}
-.all-table th.all-act,
-.all-table td.all-act {
-  width: 44px;
-  text-align: right;
-}
-.all-move {
-  max-height: 320px;
-  overflow-y: auto;
-}
 .col-protect {
   display: flex;
   flex-wrap: wrap;
@@ -7827,12 +7628,6 @@ textarea.db-input {
 }
 .role-effect {
   margin: 0 10px 6px;
-}
-@container (max-width: 560px) {
-  .cols-origin,
-  .all-table .all-eye {
-    display: none;
-  }
 }
 .db-card-title:hover .db-open,
 .db-open:focus-visible {
@@ -8755,11 +8550,6 @@ button.ghost-open:hover {
   gap: 10px;
   padding-bottom: 32px;
 }
-.models-section {
-  margin: 14px 0 2px;
-  font-size: 15px;
-  font-weight: 600;
-}
 .models-card {
   overflow: hidden;
 }
@@ -8802,12 +8592,6 @@ button.ghost-open:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.models-route {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .models-amount {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -8826,29 +8610,6 @@ button.ghost-open:hover {
   color: var(--good);
 }
 .models-badge.may-keep {
-  color: var(--bad);
-}
-.models-bar {
-  flex: 1 1 120px;
-  height: 6px;
-  min-width: 80px;
-  border-radius: 3px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-.models-bar-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.models-bar-fill.warn {
-  background: var(--c4);
-}
-.models-bar-fill.over {
-  background: var(--bad);
-}
-.models-warn {
-  margin: 0 14px 12px;
   color: var(--bad);
 }
 .models-more {
@@ -8904,18 +8665,6 @@ button.ghost-open:hover {
   flex: 1 1 12rem;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.models-days {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 52px;
-}
-.models-day {
-  flex: 0 1 12px;
-  min-width: 3px;
-  border-radius: 2px 2px 0 0;
-  background: var(--accent);
 }
 .models-actions {
   display: flex;
@@ -9184,22 +8933,6 @@ button.kpi[aria-expanded="true"] {
   align-items: flex-start;
   gap: 8px;
 }
-.dash-chart-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.dash-chart {
-  position: relative;
-  display: flex;
-  height: 200px;
-  min-width: 0;
-}
-.dash-chart > * {
-  flex: 1;
-  min-width: 0;
-}
 .dash-legend {
   display: flex;
   flex-wrap: wrap;
@@ -9305,16 +9038,6 @@ button.barlist-row:hover .barlist-label {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.kind-value {
-  font-size: 22px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.dash-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 /* Auditoría: a read-only table of actions; a row opens its detail on the right. */
 .audit-chain {
@@ -9640,23 +9363,6 @@ button.audit-tr:hover {
   flex-direction: column;
   gap: 8px;
 }
-.blame-block {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 10px;
-  border-left: 3px solid var(--muted);
-}
-.blame-who {
-  font-size: 12px;
-  color: var(--muted);
-}
-.blame-text {
-  margin: 0;
-  font-size: 13.5px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 /* A table's system columns: Boni keeps them, nobody edits them. */
 .db-table .sys-col {
   color: var(--muted);
@@ -9691,71 +9397,6 @@ button.audit-tr:hover {
   flex: none;
   margin-top: 2px;
   color: var(--c4);
-}
-/* The notes explorer: the vault's tree, as Obsidian's. */
-.notes-search {
-  align-self: flex-start;
-  flex: none;
-  width: min(360px, 100%);
-}
-.notes-tree,
-.notes-tree ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.notes-tree {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 6px;
-}
-.notes-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-.notes-row:hover {
-  background: var(--hover);
-}
-.notes-row > svg {
-  flex: none;
-  color: var(--muted);
-}
-/* A page in «Todas las páginas» (its emoji, as the sidebar's): same slot as a note's file icon. */
-.notes-icon {
-  flex: none;
-  width: 18px;
-  text-align: center;
-  font-size: 14px;
-}
-.notes-folder {
-  font-weight: 500;
-}
-.notes-name {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.notes-ai {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  color: var(--accent);
-  font-size: 12px;
 }
 
 /* A page made from one of Boni's templates: «De Boni» or «Modificada» (with what changed) under its name. */
@@ -10587,76 +10228,6 @@ body.dragging-image * {
   flex-wrap: wrap;
   gap: 8px;
   margin: 0 14px 16px;
-}
-
-/* The phone's «Páginas» (decided 2026-10-30): the sidebar's tree with rows for a finger, and a collection as a list
-   of its records. */
-.m-pages {
-  padding: 8px 12px 24px;
-}
-.m-pages .chart-row,
-.m-pages .nav-row {
-  min-height: 46px;
-  font-size: 16px;
-}
-.m-pages .group-head {
-  margin-top: 14px;
-}
-.m-pages-search {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 48px;
-  margin: 4px 0 6px;
-  padding: 0 14px;
-  border: 1px solid var(--control-soft);
-  border-radius: 12px;
-  background: var(--hover);
-  color: var(--muted);
-  font: inherit;
-  font-size: 16px;
-  text-align: left;
-}
-.m-rows ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.m-rows-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 56px;
-  padding: 0 16px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 16px;
-  text-align: left;
-}
-.m-rows-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.m-rows-date {
-  flex: none;
-  color: var(--muted);
-  font-size: 13px;
-}
-.m-rows-row svg {
-  flex: none;
-  color: var(--muted);
-}
-.m-empty {
-  padding: 24px 16px;
-  color: var(--muted);
 }
 
 /* With a record's History open, what each one wrote in their colour (History.tsx, core/blame.ts). */
@@ -12081,14 +11652,6 @@ body.dragging-image * {
   padding: 6px 10px 8px;
   border-top: 1px solid var(--line);
 }
-.fl-model {
-  font-family: var(--mono, monospace);
-  font-size: 11px;
-  color: var(--text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* One row per line: the canvas places each box by its lines (the whole text is in its panel and its tooltip). */
 .fl-line {
   line-height: 18px;
@@ -12553,12 +12116,6 @@ body.dragging-image * {
 /* «Probar» and the Recorrido on the canvas (docs/flujos.md F3). */
 .fl-test {
   color: var(--text);
-}
-.fl-answer {
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .fl-card.idle {
   opacity: 0.55;

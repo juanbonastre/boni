@@ -5,7 +5,6 @@
  * Registro, the map's run card and «Copiar» say it so. Text from a mail or a model stays text.
  */
 import { changeWords, type MapNode, type RunDetail, type RunStep } from "./agent.ts";
-import { deviceZone } from "./clock.ts";
 import { dayAndTime } from "./format.ts";
 import { standInNames } from "./modelChoices.ts";
 

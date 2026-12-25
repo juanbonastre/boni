@@ -1,10 +1,11 @@
 import type { DatabaseFilter } from "@boni/views";
 import { Eye, EyeOff, Lock, Plus, ShieldHalf, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { AI_LEVELS, type AiLevel, type DataType } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { changeProtection, saveRule, toast, useStore } from "../store.ts";
 import { FilterEditor, filterText, opsFor } from "./DatabaseBlock.tsx";
+import { useDialogFocus } from "./dialogFocus.ts";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
 
 /**
@@ -136,17 +137,7 @@ function UnlockDialog({
   const [busy, setBusy] = useState(false);
   const ok = typed.trim() === type.name.trim() && !busy;
   useBackLayer();
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // First, and only this: Esc must not also leave the page under the dialog.
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", esc, true);
-    return () => window.removeEventListener("keydown", esc, true);
-  }, []);
+  const box = useDialogFocus<HTMLFormElement>(onClose);
   return (
     <div
       className="find-scrim"
@@ -155,8 +146,10 @@ function UnlockDialog({
       }}
     >
       <form
+        ref={box}
         className="find-box unlock-box"
         role="dialog"
+        aria-modal="true"
         aria-label={title}
         onSubmit={(e) => {
           e.preventDefault();
@@ -250,16 +243,7 @@ function RulesDialog({
     { kind: "save"; rule: Draft } | { kind: "remove"; id: string } | null
   >(null);
   useBackLayer();
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || unlock) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", esc, true);
-    return () => window.removeEventListener("keydown", esc, true);
-  }, [unlock]);
+  const box = useDialogFocus<HTMLDivElement>(onClose);
   const wasPrivate = (id?: string) => type.rules.find((r) => r.id === id)?.level === "private";
   /** Lowers something private: a private rule made less closed, or part of a private collection opened. */
   const lowers = (d: Draft) =>
@@ -290,8 +274,10 @@ function RulesDialog({
       }}
     >
       <div
+        ref={box}
         className="find-box rules-box"
         role="dialog"
+        aria-modal="true"
         aria-label={t("rules.title", { name: type.name })}
       >
         <div className="find-head">

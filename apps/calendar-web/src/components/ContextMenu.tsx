@@ -38,7 +38,6 @@ import { COLORS, colorName } from "../colors.ts";
 import { isExternalCalendar } from "../external.ts";
 import { appRect, eventTarget, findInApp, keyTarget, onKeys } from "../host.ts";
 import { t } from "../i18n.ts";
-import { notesBridge } from "../notesBridge.ts";
 import { type CtxTarget, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
 import { propertiesOf } from "./CalendarList.tsx";
@@ -359,7 +358,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
       )}
       {!multi && app.noteOfEvent(id) && (
         <Item icon={<ExternalLink size={14} />} onClick={run(() => void app.openNote(id))}>
-          {t(notesBridge()?.noteApp === "boni" ? "event.openInBoni" : "ctx.openNote")}
+          {t("event.openInBoni")}
         </Item>
       )}
       {canTask && tasks.length > 0 && (
