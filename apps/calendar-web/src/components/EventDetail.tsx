@@ -150,6 +150,8 @@ function Popover({ ev }: { ev: CalEvent }) {
   const vp = useViewport();
   const compact = useApp((s) => s.compact);
   const width = useTouch() ? TOUCH_DETAIL_W : DETAIL_W;
+  // The month with fewer weeks, or more, has moved its event: the detail is placed again.
+  useApp((s) => s.monthRows);
   const ref = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState(true);
   const sheet = useSheet(ref, ev, compact);

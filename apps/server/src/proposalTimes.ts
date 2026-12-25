@@ -6,6 +6,7 @@ import { rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { ACCEPT_RUN, askedRows } from "./automations/proposal.ts";
 import { TAKE_OTHER } from "./clashes.ts";
+import { FOLLOW } from "./invitationEvents.ts";
 import { END_BEFORE_START, whenKeys, whenParts } from "./proposalEdits.ts";
 
 type Values = Readonly<Record<string, unknown>>;
@@ -46,7 +47,7 @@ export function acceptProblem(
   let wrong = false;
   if (into) wrong = updates(into, recordOf(args.values));
   else if (tool === "entities.create") wrong = creates(args.type, recordOf(args.values));
-  else if (tool === "entities.update" || tool === TAKE_OTHER)
+  else if (tool === "entities.update" || tool === TAKE_OTHER || tool === FOLLOW)
     wrong = updates(args.id, recordOf(args.values));
   else if (tool === ACCEPT_RUN && typeof args.run === "string") {
     const all = askedRows(store, args.run);

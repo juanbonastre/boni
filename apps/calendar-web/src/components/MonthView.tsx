@@ -29,7 +29,14 @@ import { dayName, eventName } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useToday } from "../hooks.ts";
 import { elementsAt } from "../host.ts";
 import { t } from "../i18n.ts";
-import { monthMiddle, MONTH_ROWS as ROWS, useApp, useVisible } from "../store.ts";
+import {
+  alignForView,
+  monthMiddle,
+  monthRowsIn,
+  MONTH_ROWS as ROWS,
+  useApp,
+  useVisible,
+} from "../store.ts";
 import { useEventKeys } from "./useEventKeys.ts";
 import { NEW_ID } from "./useGridPointer.ts";
 import { dayAt, useMonthPointer } from "./useMonthPointer.ts";
@@ -67,7 +74,8 @@ export function MonthView() {
   const stripRef = useRef<HTMLDivElement>(null);
   const [rowH, setRowH] = useState(120);
   const w0 = startOfWeek(0, first);
-  const align = (day: CivilDay) => startOfWeek(startOfMonth(day), first);
+  const monthRows = useApp((s) => s.monthRows);
+  const align = (day: CivilDay) => alignForView(day, useApp.getState());
 
   // Position in days (float, civil day of the top row's first day).
   const pos = useRef({
@@ -100,7 +108,8 @@ export function MonthView() {
       blockRef.current = nb;
       setBlock(nb);
     }
-    const centerDay = monthMiddle(w0 + 7 * Math.round(wk));
+    const { monthRows } = useApp.getState();
+    const centerDay = monthMiddle(w0 + 7 * Math.round(wk), monthRows);
     const centerRowStart = centerDay - 3;
     if (centerDay !== lastVis.current) {
       lastVis.current = centerDay;
@@ -108,7 +117,7 @@ export function MonthView() {
     }
     // Where it is going, once the last navigation asked for is the one under way.
     if (navSeq.current !== useApp.getState().nav.seq) return;
-    const heading = monthMiddle(w0 + 7 * Math.round((pos.current.target - w0) / 7));
+    const heading = monthMiddle(w0 + 7 * Math.round((pos.current.target - w0) / 7), monthRows);
     if (heading !== useVisible.getState().heading) useVisible.setState({ heading });
   };
 
@@ -143,8 +152,11 @@ export function MonthView() {
     const measure = () => {
       const dpr = window.devicePixelRatio || 1;
       // Whole device pixels for rows and columns: fractional boxes soften the text inside them.
-      const room = body.clientHeight - (useApp.getState().compact ? FAB_ROOM : 0);
-      setRowH(Math.floor((room * dpr) / ROWS) / dpr);
+      const s = useApp.getState();
+      const room = body.clientHeight - (s.compact ? FAB_ROOM : 0);
+      const weeks = s.compact ? ROWS : monthRowsIn(room);
+      setRowH(Math.floor((room * dpr) / weeks) / dpr);
+      s.setMonthRows(weeks);
       (body.parentElement ?? body).style.setProperty(
         "--mcol",
         `${Math.floor((body.clientWidth * dpr) / 7) / dpr}px`,
@@ -169,7 +181,11 @@ export function MonthView() {
       return;
     }
     pos.current.target = target;
-    if (!nav.animate) pos.current.x = target;
+    if (!nav.animate) {
+      // At once, not in the next frame: what is placed beside an event finds it where it stays.
+      pos.current.x = target;
+      apply();
+    }
     kick();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav.seq]);
@@ -180,7 +196,7 @@ export function MonthView() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       if (e.ctrlKey || e.shiftKey) return;
-      const dy = wheelPixels(e.deltaY, e.deltaMode, rowHRef.current * ROWS);
+      const dy = wheelPixels(e.deltaY, e.deltaMode, rowHRef.current * useApp.getState().monthRows);
       const weeks = looksLikeNotch(dy) ? dy / 100 : dy / rowHRef.current;
       pos.current.target += weeks * 7;
       if (pos.current.snap) clearTimeout(pos.current.snap);
@@ -226,7 +242,7 @@ export function MonthView() {
     index,
     range: () => {
       const from = w0 + Math.round((pos.current.target - w0) / 7) * 7;
-      return [from, from + 7 * ROWS - 1];
+      return [from, from + 7 * monthRows - 1];
     },
   });
 
@@ -268,7 +284,7 @@ export function MonthView() {
               key={r}
               weekStart={w0 + 7 * r}
               top={r - epoch}
-              shown={r >= block && r < block + ROWS}
+              shown={r >= block && r < block + monthRows}
               rowH={rowH}
               today={today}
               index={index}

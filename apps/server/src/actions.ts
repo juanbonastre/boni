@@ -35,6 +35,7 @@ import { withFileActions } from "./fileActions.ts";
 import { withFlowActions } from "./flowActions.ts";
 import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
+import { withInvitations } from "./invitationEvents.ts";
 import { withPageActions } from "./pageActions.ts";
 import { withPieces } from "./pieces.ts";
 import { withKept } from "./runUndo.ts";
@@ -51,22 +52,24 @@ import { withTurnActions } from "./turnActions.ts";
 
 /** The server's registry: the planner's, the flow editor's catalogue (D-41) and the MCP's `flows_describe`. */
 export function serverRegistry(): ToolRegistry {
-  const all = withClashes(
-    withRunProposal(
-      withRunActions(
-        withConversionActions(
-          withPackageActions(
-            withFunctionActions(
-              withPublishActions(
-                withAutomationActions(
-                  withConnectorActions(
-                    withCalendarActions(
-                      withInboxActions(
-                        withFlowActions(
-                          withFileActions(
-                            withTurnActions(
-                              withDataActions(
-                                withPageActions(withFunctionSteps(withPieces(coreTools()))),
+  const all = withInvitations(
+    withClashes(
+      withRunProposal(
+        withRunActions(
+          withConversionActions(
+            withPackageActions(
+              withFunctionActions(
+                withPublishActions(
+                  withAutomationActions(
+                    withConnectorActions(
+                      withCalendarActions(
+                        withInboxActions(
+                          withFlowActions(
+                            withFileActions(
+                              withTurnActions(
+                                withDataActions(
+                                  withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                ),
                               ),
                             ),
                           ),
@@ -730,6 +733,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   },
   "records.take_other": {
     why: "The owner's touch: two values for one field are his card in the Bandeja, accepted from a personal device (DT-16)",
+  },
+  "records.follow_invitation": {
+    why: "The owner's touch: an event moved or called off by its invitation is his card in the Bandeja, accepted from a personal device (D-101)",
   },
   "schema.set_view": "collection_view",
   "schema.set_tree": "notes_in_tree",

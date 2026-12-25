@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { PAGE_TEMPLATES, pageErrors, withoutRetired } from "./page.ts";
-import { resolveTemplateLinks, templateChanges, templatePage } from "./templates.ts";
+import {
+  mapNodeOfRow,
+  resolveTemplateLinks,
+  SYS,
+  templateChanges,
+  templatePage,
+} from "./templates.ts";
 
 describe("Boni's template pages", () => {
   it("come valid and unchanged (their blocks against Boni's collections: apps/server data.test.ts)", () => {
@@ -76,5 +82,13 @@ describe("pages stored before the design audit", () => {
     // A page with nothing retired is the very same object.
     const fine = { version: 1, blocks: [{ id: "t", type: "text", text: "Hola" }] };
     expect(withoutRetired(fine)).toBe(fine);
+  });
+});
+
+describe("a row of «Automatizaciones» on the map (task 292)", () => {
+  it("is its own node, an automation's or a flow's of before", () => {
+    expect(mapNodeOfRow(`${SYS.flows.automation}leer-correo`)).toBe("auto:leer-correo");
+    expect(mapNodeOfRow(`${SYS.flows.row}leer-correo`)).toBe("flow:leer-correo");
+    expect(mapNodeOfRow("e_otra_cosa")).toBeNull();
   });
 });

@@ -9,7 +9,7 @@
  * test (E, AutomationTest.tsx) each arrow and each output left free says how many rows passed and each card how its
  * step ended (AU-67), and a step with a problem is marked (AU-64); dragging to cite (F) comes later.
  */
-import { type Arrow, inputsOf, MAIN, outputsOf, type Step } from "@boni/automations";
+import { type Arrow, inputsOf, isTrigger, MAIN, outputsOf, type Step } from "@boni/automations";
 import {
   Background,
   BackgroundVariant,
@@ -118,6 +118,7 @@ import {
   stepName,
   summaryWords,
 } from "../automations/words.ts";
+import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import type { T } from "../i18n.ts";
 import { toast, useStore } from "../store.ts";
 import { usePageFields, usePlaces } from "./AutomationPages.tsx";
@@ -235,6 +236,12 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
     pinned,
   } = data;
   const Icon = iconOf(step.type);
+  // Pointed at for Boni (`Ctrl+Shift+E`, docs/sistema.md §4.7): the step by its automation and its id. Not on a run's
+  // or a version's canvas: the server would say the step of the draft or of what runs, not the one seen there.
+  const look = useLook();
+  const automation = useStore((s) =>
+    !look && s.view.kind === "flows" ? (s.view.automation ?? null) : null,
+  );
   const off = step.settings?.off === true;
   const said = labels.shown.length > 0;
   const height = Math.max(
@@ -244,6 +251,15 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
   );
   return (
     <div
+      {...(automation
+        ? pointAttrs(
+            { kind: "step", flow: automation, step: step.id, automation: true },
+            chipTitle(
+              t(isTrigger(step) ? "point.kind.trigger" : "point.kind.step"),
+              stepName(t, step),
+            ),
+          )
+        : {})}
       className={`auto-card${selected ? " selected" : ""}${off ? " off" : ""}${problem ? " problem" : ""}${diff ? ` diff-${diff}` : ""}`}
       style={{ width: CARD.width, height: height + (mark?.why ? 30 : 0) }}
       data-step={step.id}

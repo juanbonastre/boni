@@ -36,8 +36,10 @@ import type {
   DataType,
   DataValue,
   FlowProposalView,
+  FollowSaid,
   InboxCard,
   InboxRequest,
+  InvitationSaid,
   Proposal,
   RunProposal,
 } from "../core/agent.ts";
@@ -54,6 +56,7 @@ import {
   useCorrectionOf,
 } from "../core/corrections.ts";
 import { triggerText } from "../core/flowText.ts";
+import { invitationLines, seriesText, spanText } from "../core/invitationText.ts";
 import { MAX_MEMORY, PARTS, pickPart, usePartPicked } from "../core/memories.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { dayText } from "../core/recordLine.ts";
@@ -681,6 +684,7 @@ export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean 
   if (p.automation) return <AutomationProposalCard p={p} auto={p.automation} />;
   if (p.tool === MEMORY) return <MemoryProposalCard p={p} />;
   if (p.clash) return <ClashCard p={p} clash={p.clash} />;
+  if (p.card?.follow) return <FollowCard p={p} card={p.card} follow={p.card.follow} />;
   return p.flow ? (
     <FlowProposalCard p={p} flow={p.flow} />
   ) : (
@@ -900,6 +904,83 @@ function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
 }
 
 /**
+ * An event he already has that a later mail of its invitation moves or calls off (task 288, D-101): as he has it and
+ * as it would be, one beside the other, and the mail that says it. Every value is painted as plain text.
+ */
+function FollowCard({ p, card, follow }: { p: Proposal; card: InboxCard; follow: FollowSaid }) {
+  const t = useStore((s) => s.t);
+  const name = useId();
+  const { long, short } = useDayFormat();
+  const { off, all, was, now, open } = follow;
+  const kind = t(off ? "inbox.kind.off" : "inbox.kind.moved");
+  const title = card.title || t("audit.oneRecord");
+  const collection = `«${card.collection ?? ""}»`;
+  const [before, after] = [spanText(long, was), spanText(long, now)];
+  return (
+    <section
+      className="card proposal inbox-card detailed follow-proposal"
+      // Also once the Bandeja names the card it takes the focus to (inboxFocus.ts).
+      aria-labelledby={`${name}-kind ${name}-title`}
+      {...pointAttrs({ kind: "proposal", id: p.id }, chipTitle(kind, title))}
+    >
+      <p className="inbox-kind" id={`${name}-kind`}>
+        <Inbox size={12} strokeWidth={1.8} aria-hidden="true" />
+        {kind}
+      </p>
+      <header className="inbox-card-head">
+        <h3 id={`${name}-title`}>
+          <button
+            type="button"
+            className="link-btn clash-title"
+            onClick={() => void openRow(open.type, open.id)}
+          >
+            {title}
+          </button>
+        </h3>
+      </header>
+      <p className="inbox-what">
+        {t(off ? "inbox.follow.off" : "inbox.follow.moved", { collection })}
+      </p>
+      <dl className="clash-field">
+        <dt className="clash-name">{t("inbox.follow.when")}</dt>
+        <dd>
+          <span className="muted">{t("inbox.follow.was")}</span>
+          <span className="clash-value">
+            {[follow.renamed, before].filter(Boolean).join(" · ")}
+          </span>
+        </dd>
+        {!off && (
+          <dd>
+            <span className="muted">{t("inbox.follow.now")}</span>
+            <span className="clash-value">
+              {[follow.renamed && title, after].filter(Boolean).join(" · ")}
+            </span>
+          </dd>
+        )}
+      </dl>
+      {all && <p className="inbox-what">{seriesText(t, all)}</p>}
+      {card.source && <MailSource source={card.source} earlier={card.earlier} />}
+      {!off && now.day && card.context.length > 0 && (
+        <MiniDays
+          days={card.context}
+          proposed={{ day: now.day, start: now.start, end: now.end, title }}
+          short={short}
+        />
+      )}
+      <div className="inbox-actions">
+        <DecideButtons
+          id={p.id}
+          accept={() => void acceptProposal(p.id)}
+          acceptLabel={t(off ? "inbox.follow.remove" : "inbox.follow.take")}
+          reject={() => void rejectProposal(p.id)}
+          rejectLabel={t("inbox.follow.keep")}
+        />
+      </div>
+    </section>
+  );
+}
+
+/**
  * A flow a model proposed (docs/flujos.md F5): its name, what starts it and what it changes, the flow drawn (what it
  * adds in `--accent`, what it takes away struck); «Activar» saves it as the user's and turns it on.
  */
@@ -1036,7 +1117,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
   const now = fix.said();
   const start = now?.start ?? taken?.start ?? null;
   const end = now?.end ?? taken?.end ?? null;
-  const when = now ? whenText(t, fmt.long, now, start, end) : null;
+  const when = now ? withEnd(whenText(t, fmt.long, now, start, end), fmt.long, now, c) : null;
   // What it was before a reply in the same thread moved it (task 46): the earlier card is gone, this one says it.
   const b = c?.before;
   const before =
@@ -1109,6 +1190,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
           )}
         </p>
       )}
+      {c?.invitation && <InvitationLines said={c.invitation} />}
       {c?.source?.kind === "mail" && <MailSource source={c.source} earlier={c.earlier} />}
     </>
   );
@@ -1618,6 +1700,30 @@ function whenText(
   return `${near ? `${near}, ` : ""}${long(c.day)}${start ? `, ${start}${end ? `–${end}` : ""}` : ""}`;
 }
 
+/** When it is, with the day it ends when that is another one; not while he corrects its day, whose end goes with it. */
+function withEnd(
+  when: string | null,
+  long: (day: string) => string,
+  now: InboxCard,
+  card: InboxCard | null,
+): string | null {
+  const until = card?.invitation?.until;
+  if (!when || !until || now.day !== card.day || now.end) return when;
+  return `${when} – ${long(until.day)}${until.time ? `, ${until.time}` : ""}`;
+}
+
+/** How an invitation repeats, and what of it his collection does not keep (D-102). */
+function InvitationLines({ said }: { said: InvitationSaid }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const { long } = useDayFormat();
+  return invitationLines(t, long, lang, said).map((x) => (
+    <p key={x} className="inbox-what muted">
+      {x}
+    </p>
+  ));
+}
+
 /**
  * The entry a proposal may be («Posible duplicado: «Quedada cafe, 16:00–17:00»», task 58) and how «Es el mismo» accepts it: linked
  * to the external event, or into the record (what the record lacks, the server decides).
@@ -1943,6 +2049,12 @@ export function ProposalPage({ id, onDone }: { id: string; onDone?: () => void }
         <ClashCard p={p} clash={p.clash} />
       </div>
     );
+  if (p.card?.follow)
+    return (
+      <div className="content proposal-page">
+        <FollowCard p={p} card={p.card} follow={p.card.follow} />
+      </div>
+    );
   if (p.runAsked)
     return (
       <div className="content proposal-page">
@@ -2015,7 +2127,7 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
         </div>
         {(c?.day || state) && (
           <p className="inbox-what">
-            {c && whenText(t, fmt.long, c, c.start, c.end)}
+            {c && withEnd(whenText(t, fmt.long, c, c.start, c.end), fmt.long, c, c)}
             {state && (
               <span className="inbox-already inbox-state" data-state={state.state}>
                 {c?.day ? " · " : ""}
@@ -2025,6 +2137,7 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
           </p>
         )}
         {same && <p className="inbox-same">{t("inbox.same", { what: same.text })}</p>}
+        {c?.invitation && <InvitationLines said={c.invitation} />}
       </header>
       {rows && rows.rows.length > 0 && (
         <section className="pp-section">

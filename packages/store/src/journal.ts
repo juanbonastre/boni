@@ -347,6 +347,8 @@ export interface Journal
   /** The proposal accepted closest to `at`, within `ms`: what an «accepted» run applied when it did not keep it (its
    * run starts as the proposal is decided). */
   proposalAcceptedNear(at: number, ms: number): ProposalRow | null;
+  /** The runs that applied a proposal accepted at `decided`, by the index of when they started. */
+  runsAccepting(id: string, decided: number): string[];
   /** The proposals decided in a period, by the run that made them and what was decided (whose decisions teach). */
   proposalsDecidedByRun(from: number, to: number): { run: string; status: string; n: number }[];
   /** A flow's model calls of a period by the step they answered in, with their cost (US dollars); no dry runs. */
@@ -1127,6 +1129,13 @@ export function openJournal(db: DatabaseSync): Journal {
           status: r.status as string,
           n: Number(r.n),
         })),
+    runsAccepting: (id, decided) =>
+      db
+        .prepare(
+          "SELECT id FROM runs WHERE started BETWEEN ? AND ? AND origin = 'accepted' AND proposal = ?",
+        )
+        .all(decided - 2000, decided + 2000, id)
+        .map((r) => r.id as string),
     proposalAcceptedNear: (at, ms) => {
       const r = db
         .prepare(

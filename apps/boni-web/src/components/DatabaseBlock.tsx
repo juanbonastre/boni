@@ -12,11 +12,11 @@ import {
   type FilterGroup,
   type FilterItem,
   filterRulesOf,
-  flowRowTarget,
   isDayRange,
   isFilterGroup,
   isoWeekday,
   liveRules,
+  mapNodeOfRow,
   matchesFilters,
   PAGE_LIMITS,
   rulesWithValues,
@@ -121,7 +121,6 @@ import {
   addFieldValue,
   addRow,
   agentApi,
-  clearBoniFilter,
   decideGhost,
   deleteRows,
   duplicateRow,
@@ -155,6 +154,7 @@ import {
   useStore,
   watchRows,
 } from "../store.ts";
+import { BoniFilterBar, useBoniFilter } from "./BoniFilterBar.tsx";
 import { useRowBeside } from "./beside.ts";
 import { RenameInput } from "./CollectionTree.tsx";
 import { AddColumn, ColumnMenu, columnsEditable, FocusSoon } from "./ColumnMenu.tsx";
@@ -275,8 +275,7 @@ export function DatabaseBlock({
   const drop = useFileDrop(source);
   const also = view.layout === "calendar" ? (view.also ?? []) : [];
   // Boni's filter (F9, `screen.filter`): over the view's while its collection is on screen, never saved.
-  const boni = useStore((s) => (s.boniFilter?.type === source ? s.boniFilter : null));
-  useFilterTitles(type, boni?.rules ?? []);
+  const boni = useBoniFilter(source);
   // What changes elsewhere shows while the table is open (task 211), its calendar's other collections' too.
   useEffect(() => {
     const stops = [source, ...also].map(watchRows);
@@ -541,33 +540,7 @@ export function DatabaseBlock({
             </button>
           )}
         </header>
-        {type && boni && (
-          <div className="boni-filter" role="status" key={boni.n}>
-            <span className="boni-filter-what">
-              {t("db.boniFilter")} {boni.rules.map((r) => itemText(type, r, t)).join(" · ")}
-              {boni.caption ? <span className="muted"> — {boni.caption}</span> : null}
-            </span>
-            <button
-              type="button"
-              className="link-btn small"
-              onClick={() => {
-                onView({ ...view, filter: [...(view.filter ?? []), ...boni.rules] });
-                clearBoniFilter();
-              }}
-            >
-              {t("db.boniFilterKeep")}
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title={t("db.boniFilterClear")}
-              aria-label={t("db.boniFilterClear")}
-              onClick={clearBoniFilter}
-            >
-              <X size={14} strokeWidth={1.8} />
-            </button>
-          </div>
-        )}
+        {type && <BoniFilterBar type={type} view={view} onView={onView} />}
         {type &&
         (view.filter?.length ||
           bar.what === "filter" ||
@@ -583,11 +556,11 @@ export function DatabaseBlock({
         ) : null}
         <TableFiles type={source} />
         {view.layout === "diagram" && flows ? (
-          // «Flujos»: Boni's map; the flows its filter or its search leaves out are not on it.
+          // «Automatizaciones»: Boni's map; the ones its filter or its search leaves out are not on it.
           <FlowMap
             only={
               data && (view.filter?.length || q)
-                ? new Set(sorted.flatMap((r) => flowRowTarget(r.id) ?? []))
+                ? new Set(sorted.flatMap((r) => mapNodeOfRow(r.id) ?? []))
                 : undefined
             }
           />

@@ -210,6 +210,81 @@ test("on its side an event moves to another calendar from its menu, whose list o
   await expect(menu).toHaveCount(0);
 });
 
+test("on its side the month shows its events, in the weeks that fit, and upright all of them", async ({
+  page,
+}) => {
+  const end: Ev = { title: "Cierre", day: "2025-09-30", from: "10:00", to: "11:00" };
+  const lunch: Ev = { ...late, title: "Comida", from: "14:00", to: "15:00" };
+  await open(page, [{ ...late, title: "Clase", from: "09:00", to: "10:00" }, lunch, late, end]);
+  await page.setViewportSize({ width: 800, height: 360 });
+  await page.locator(".app:not(.compact)").waitFor();
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    const s = (window as any).__app.getState();
+    if (s.sidebarOpen) s.toggleSidebar();
+    s.setView("month");
+  });
+  const title = page.locator(".topbar");
+  const chip = (name: string) => page.locator(".mchip", { hasText: name });
+  for (const name of ["Clase", "Comida", "Cena"])
+    await expect(chip(name)).toBeInViewport({ ratio: 1 });
+  await expect(chip("Cierre")).not.toBeInViewport();
+
+  // The last day of the month is seen without leaving the month.
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    (window as any).__app.getState().goTo(Date.parse("2025-09-30T00:00Z") / 86_400_000, false);
+  });
+  await expect(chip("Cierre")).toBeInViewport({ ratio: 1 });
+  await expect(title).toContainText("Septiembre");
+  await title.getByRole("button", { name: "Siguiente" }).tap();
+  await expect(title).toContainText("Octubre");
+  await title.getByRole("button", { name: "Anterior" }).tap();
+  await expect(title).toContainText("Septiembre");
+
+  await page.setViewportSize(PHONE.viewport);
+  await expect(page.locator(".app.compact")).toBeVisible();
+  await expect(chip("Cena")).toBeInViewport({ ratio: 1 });
+  await expect(chip("Cierre")).toBeInViewport({ ratio: 1 });
+  await expect(title).toContainText(/Sept/);
+});
+
+test("in the month, turning the phone on its side keeps the open event and its week", async ({
+  page,
+}) => {
+  await open(page, [{ title: "Cierre", day: "2025-09-30", from: "10:00", to: "11:00" }]);
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    (window as any).__app.getState().setView("month");
+  });
+  const chip = page.locator(".mchip", { hasText: "Cierre" });
+  await chip.tap();
+  const detail = page.locator(".popover:not(.is-hidden)");
+  await expect(detail).toBeVisible();
+  await page.setViewportSize({ width: 800, height: 360 });
+  await page.locator(".app:not(.compact)").waitFor();
+  await expect(chip).toBeInViewport();
+  await expect(detail).toBeVisible();
+  // The weeks that do not fit are a swipe away.
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    (window as any).__app.getState().goTo(Date.parse("2025-09-01T00:00Z") / 86_400_000, false);
+  });
+  await expect(chip).not.toBeInViewport();
+  const s = await page.context().newCDPSession(page);
+  const touch = (type: string, y?: number) =>
+    s.send("Input.dispatchTouchEvent", {
+      type: type as "touchStart",
+      touchPoints: y === undefined ? [] : [{ x: 400, y }],
+    });
+  await touch("touchStart", 340);
+  for (let y = 320; y >= 100; y -= 20) await touch("touchMove", y);
+  await touch("touchEnd");
+  await expect(chip).toBeInViewport();
+});
+
 test("an external calendar's fields take the whole line under their names", async ({ page }) => {
   await open(page);
   await page.evaluate(() => {

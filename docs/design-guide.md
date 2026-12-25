@@ -149,7 +149,9 @@ slate `#94a3b8`.
 - **Titles that do not fit:** an event so narrow that no word fits (several at once, under 56 px) has its title written down its
   card, under 110 px it takes up to three lines (the repeat icon goes to the card's corner), beside its hour the hour goes
   first, and every event has it whole in its tooltip; a bar that began before the days in view has its title where it starts being seen. In
-  the month a day shows what fits in its week and «+N más», whole-day events too (task 218).
+  the month a day shows what fits in its week and «+N más», whole-day events too (task 218). It shows six weeks, or in a
+  low window (a phone on its side) the three or four that leave each day up to three lines, with the day gone to among them;
+  the rest is a swipe away, and the arrows still go by months (`monthRowsIn`, task 291).
 - **Many events at once** (task 224): none is under 26 px wide; the ones that do not fit go in a «+N» box in the last
   column, whose menu lists them in time order; what is dragged, just made or selected keeps a column. **An event over midnight** has its real hours on both days, and on the second a
   bent arrow says that it goes on.
@@ -260,7 +262,8 @@ slate `#94a3b8`.
   layout, the week's seven columns too, with these same sizes, a detail of 380 px, no keys said and the
   calendars to move an event to inside its menu; with little height
   the sidebar scrolls whole. If Android ends the process that draws the page, the app makes its window again when it is
-  looked at instead of closing (`Renderer.kt`, in Boni too).
+  looked at instead of closing (`Renderer.kt`, in Boni too); after three times in two minutes it stops, and says what
+  happens and what helps, over «Volver a abrir» (`Stopped.kt`, task 291).
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
@@ -1014,8 +1017,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
   wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it
   computes), its buttons in a row (each writes its text as the owner's message; the text is its tooltip) and a bar with
-  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window,
-  in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
+  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window (on the
+  phone, which has no window, in «Boni»: Back returns to the page; task 297; one that could not be sent stays written
+  in the block), in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
   conversation goes on there. Its panel («Modificar…» in the block's handle, as any
   block's) has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
   botón»), «Instrucciones del agente» («Restablecer las de Boni» once changed) and «Lo que puede hacer» (the fixed
@@ -1680,11 +1684,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     rules in the view's own words, its caption in `--muted`, «Guardar en la vista» (a link button) and × («Quitar el
     filtro de Boni»). It is temporary: it leaves the view as it was, goes with ×, or when the collection changes, and
     «Guardar en la vista» adds its rules to the view through the owner's own action.
+    On the phone the same bar goes under the list's search (`BoniFilterBar.tsx`, task 293): what it says on its own
+    line, its two controls under it, 48 px high. The list shows the rows the computer's table would: «Por hacer»,
+    «Hechas» and «Todas» wait while it is on, every row of a large collection is looked at, and a record opened from it
+    comes back to it (there it covers the list, where the computer has it beside).
 - **Pointing** (F9, task 85; `ScreenPointer.tsx`, `core/pointing.ts`; docs/sistema.md §4.7; I-31): `Ctrl+Shift+E`, or
   «Señalar» in the window's bar (a 28 px icon button beside the model, `--accent` on a 14 % tint while it is on; not on
   the phone, where the conversation covers the screen),
   makes the pointer one that marks what the next message is about: a block of a page, a row in any view, a card of
-  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of a flow's canvas, a
+  the Bandeja; a row of «Mis datos» is the collection or the page it names; since the fourth part (A-22, I-33) also a card or a step of the map, a step of an automation's or a flow's canvas («Paso: …», «Disparador: …»), a
   paragraph of a note («Párrafo: …»), the chart on its own screen, an open record's header and the sidebar's rows.
   - **A mode, shown twice.** Nielsen Norman Group, «Modes in User Interfaces: When They Help and When They Hurt»:
     the active mode must be clearly indicated, with at least two visual indicators (a highlighted mode control and
@@ -2095,7 +2103,7 @@ AU-222). Who answers it or puts it away is what the server
   runs) or «Con cambios»; «Guardado» and the whole of it are its tooltip. Then,
   once published, the switch «Encendida» / «Apagada» (the app's `.switch`), and «Publicar», a small primary button
   with the upload icon. «⋯» gains «Ejecutar» (published only) and «Ajustes» above a separator, then Duplicar and
-  Eliminar. The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
+  Eliminar; under «Versiones», published only as it, «Ver en el mapa» (I-25, task 292). The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
   own line and they go under it, the tabs on the left and the switch and «Ejecutar» on the right (AU-74, decision 15:
   there it is looked at, tested, run and turned off or on, never edited or published; one tap on the switch is all it
   takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
@@ -2300,6 +2308,15 @@ AU-222). Who answers it or puts it away is what the server
   tuyo» and «Lo suyo», a long text scrolling in its box and an empty one saying «Vacío» in `--muted`. «Poner lo suyo»
   (primary) writes it, «Dejar lo mío» takes the card away; both have «Deshacer» in their toast. Changed again since, the refusal
   under it says so and the card stays.
+- **An invitation that changed** (task 288, `FollowCard` in `InboxCards.tsx`; D-101). A later mail moves or calls off
+  an event he already has: «Invitación cambiada» or «Invitación cancelada» as its kind, the event's title (a link to
+  it), one sentence with the collection it is in, and the two boxes of «Two values at once»: «Como lo tienes» and «Como
+  quedaría» (only the first when it is called off; the old and the new title in them when it changes too). For a whole
+  series, a line with how many days move, are removed or added. Then the mail it comes from and the days around it.
+  «Cambiarlo» or «Quitarlo» (primary) does it and «Dejarlo como está» takes the card away; both have «Deshacer».
+- **An invitation of several days or that repeats** (task 288, D-102), on the card to create: its line goes on to the day
+  it ends («jue 12 nov, 22:00 – vie 13 nov, 01:30»), and under it, muted, how it repeats and what the collection does
+  not keep («Esta colección no guarda series: solo se guarda el primer día.»).
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a
@@ -2740,13 +2757,14 @@ AU-222). Who answers it or puts it away is what the server
   on a step opens its own panel: its name, «Paso de «Leer correo»», what it does, its model and «42 llamadas · 0,21 US$
   en 7 días». The map fits what it shows whenever its
   boxes move, never on a hover. **«Ver en el mapa»** (I-25), in the right-click menus of a collection, a page, a row,
-  a block over a collection and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
+  a block over a collection, an automation and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
   a chart, a table, or a «Control» some block reads; §4.6 point 7) goes in the centre itself: a card with its kind's
   icon (a hash, bars, a table, sliders), its title (or its kind, «Cifra», when it has none) and its page's name under
   it, and before it the values that control it («controla»), the collection it paints («muestra») and who writes there;
   blocks are drawn only around one of their page in the centre, and «Abrir» on one opens its page (an Inbox card's menu has
   «Abrir propuesta» and «Recorrido»; text chosen in the card keeps the browser's own menu); a page put in the centre shows the pages while it is there; what the map does not have
-  (a page none of whose blocks shows a collection) says «No sale en el mapa» and opens it whole. **A run's
+  (a page none of whose blocks shows a collection) says «No sale en el mapa» and opens it whole, and an automation
+  never published, or deleted meanwhile, «No sale en el mapa: sin publicar o eliminada». **A run's
   «Recorrido» is the map** (I-25, task 90; decided 2026-11-06: with the map, a separate route view makes no
   sense): from the Registro, an Inbox card's menu, a proposal's page and a turn of the conversation, the run is
   drawn on it, its whole way on the map whatever the depth, over the version of its flow it ran (an earlier one when

@@ -13545,6 +13545,26 @@ body.dragging-image * {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* On the phone what it says has its own line, and the two controls a finger's size under it. */
+.m-app .boni-filter {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 0;
+  padding: 10px 4px 0 14px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.m-app .boni-filter-what {
+  flex: 1 0 100%;
+}
+.m-app .boni-filter .link-btn {
+  margin-right: auto;
+  min-height: 48px;
+}
+.m-app .boni-filter .icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
 
 /* Pointing (docs/sistema.md §4.7, F9; `Ctrl+Shift+E` or the bar's «Señalar»): over the screen the pointer is a
    crosshair (Boni's own window keeps its own), what it would take is outlined in the accent, and a drag draws its
