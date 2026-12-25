@@ -98,6 +98,7 @@ import {
   noticeText,
   onPeople,
 } from "./automations/waits.ts";
+import { leaving } from "./automations/words.ts";
 import { pressButton } from "./buttons.ts";
 import { type ClashesService, offerClashes, onClash, TAKE_OTHER } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
@@ -521,6 +522,7 @@ export class AgentHost {
         // What the engine does again on its own (a reader asked again, AU-59): codes only.
         log: (line) => console.log(`agent ${account}: ${line}`),
         registry: this.registry,
+        leaves: leaving,
         planner: p.planner,
         reader: p.reader,
         ...(p.decider ? { decider: p.decider } : {}),

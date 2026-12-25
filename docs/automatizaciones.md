@@ -3869,9 +3869,25 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   el paquete (`package-copy:`, `wordsOfPackage`), y donde un modelo la lee se trata como la original. En lo demás la
   copia es suya. La columna «De» no dice el paquete, el Mapa no la agrupa con él y «Quitar» no se la lleva. No lo recuerdan
   una copia de antes de la tarea 299, la que un asistente propone escribiendo los mismos pasos, ni un paso pegado en otra
-  automatización o tomado de una plantilla del paquete. En la original y en la copia, la etiqueta la pone lo que Boni ve de
-  la pantalla (`docs/sistema.md` §4.7); la lista de automatizaciones que recibe cada turno da su nombre sin ella, y en una
-  ejecución lo escrito en sus pasos cuenta como del dueño, que la publicó.
+  automatización o tomado de una plantilla del paquete.
+  Hecho en la tarea 302 (2026-12-25), para la original y la copia (`apps/server/src/automations/words.ts`): donde un modelo
+  lee lo que dice, cuenta como de fuera, y no solo en la pantalla (`docs/sistema.md` §4.7).
+  - **Un turno** no recibe su nombre ni los de los campos que pide: de cada uno, solo las palabras que la persona ha dicho
+    en esa conversación, como las dijo (`saidOf`), con las que Boni sabe cuál le pide, y los campos por su sitio
+    (`field1`). La tarjeta que confirma lo dice todo con sus nombres (AU-142).
+  - **Los asistentes** la leen entera por el MCP, con `outside: true` y lo que eso quiere decir (AU-144): ella, sus
+    ejecuciones y lo que pide en la Bandeja.
+  - **Lo que sale de una ejecución** y lleva palabras suyas, o lo que escribió un modelo en uno de sus pasos, sale con la
+    etiqueta de fuera (`leaving`): lo que guarda, lo que devuelve a la automatización que la llamó (AU-112), lo que contesta
+    y pregunta en una conversación, sus tarjetas de la Bandeja, lo que enseña en un bloque de una página, y su nombre y el
+    de su paso en «Falla una automatización». Una fila que solo lleva de un sitio a otro queda como estaba (AU-170).
+  - **Dentro de la ejecución**, y en otra del mismo paquete que lea lo que guardó, devolvió o le pasó (`entering`), todo vale
+    como se publicó: la etiqueta recuerda lo que valía (`within`), y lo pierde al juntarse con algo de fuera. Lo que pasa a
+    una automatización del dueño, o a la de otro paquete, le llega como de fuera.
+  Quedan como estaban, a propósito o porque piden un cambio mayor: las instrucciones de sus pasos de IA y las del chat de
+  una página, que son lo que el modelo sigue y con la etiqueta de fuera no las leería (AU-197; el dueño las ve antes de
+  publicarla); el texto que pone en un control de una página, porque la página tiene una sola etiqueta para todo y la del
+  paquete dejaría sin leer lo que el dueño escribió en ella; y las copias y los pasos que arriba se dice que no lo recuerdan.
   Una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
   **Quitar** se lleva lo que trajo: las automatizaciones a «Eliminadas» y las páginas a la papelera, con lo que él les
   cambió (el aviso dice dónde están), las funciones que no cambió y las colecciones vacías. No se lleva nada que use algo

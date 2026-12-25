@@ -117,6 +117,14 @@ import { publishedOf } from "./published.ts";
 import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts";
 import { cancelWaits } from "./runs.ts";
 import { peoplePort } from "./waits.ts";
+import {
+  entering,
+  PACKAGE_BY,
+  PACKAGE_COPY_BY,
+  rowLabelled,
+  wordsOfPackage,
+  wordsSource,
+} from "./words.ts";
 
 export { publishedOf };
 
@@ -267,8 +275,7 @@ export const automationOf = (once: string | undefined): string | null =>
   once && /^e_[0-9a-hjkmnp-tv-z]{26}$/.test(once) ? `a_${once.slice(2)}` : null;
 
 /** The label of what the owner wrote in an automation: its fixed values and the collection keys its steps name. */
-export const automationLabel = (id: string): Label =>
-  label("user", "personal", [{ kind: "user-edit", id: `automation:${id}` }]);
+export const automationLabel = (id: string): Label => label("user", "personal", [wordsSource(id)]);
 
 export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -362,21 +369,6 @@ export const DRAFT_WRITERS: Readonly<Record<string, "hand" | "outside">> = {
 
 /** Who made an automation from a page (AU-133), in its `by`: this and the page's id. */
 export const PAGE_BY = "page:";
-
-/** Which package an automation came in (AU-145), in its `by`: this and the package's id. */
-export const PACKAGE_BY = "package:";
-
-/**
- * Which package the one it is a copy of came in (task 299), in its `by`: this and the package's id. The copy is his, not
- * the package's (its «De», the map, «Quitar»), but its words are still the ones someone else wrote.
- */
-export const PACKAGE_COPY_BY = "package-copy:";
-
-/** The package whose file wrote its words, by its `by`: the one it came in, or its original did; null, his own. */
-export const wordsOfPackage = (by: string): string | null => {
-  const from = [PACKAGE_BY, PACKAGE_COPY_BY].find((x) => by.startsWith(x));
-  return from ? by.slice(from.length) : null;
-};
 
 /** The first step added to a new canvas: the automation and its first draft. The id is made here, unless `of` says it. */
 export function createAutomation(
@@ -947,7 +939,7 @@ export async function testAutomation(
   // «Falla una automatización» (AU-118): the last failure it would have heard, else a sample.
   // «Cuando cambia una colección» and «Al subir un archivo» (AU-113, AU-117): the row whose id the screen gave, else the
   // latest it would have heard.
-  const boniRow: TestInput["fields"] | null =
+  const givenRow =
     readable(store, id, hand.as, boniTestRow(store, id, triggerType, request.fields)) ??
     failureTestRow(store, a, request.trigger, hand.now) ??
     changeTestRow(
@@ -957,6 +949,8 @@ export async function testAutomation(
       request.fields,
       hand,
     );
+  const boniRow: TestInput["fields"] | null =
+    givenRow && rowLabelled(givenRow, entering(store, id));
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : scheduled && request.fields.date === undefined
@@ -1083,12 +1077,14 @@ export async function tryOnly(
   const triggerType = a.steps.find((s) => s.id === trigger)?.type;
   const lent = store.access.as([actorOfAutomation(id), ...(hand.as ?? [])]);
   const seen = readWhole(lent, undefined, hand.zone);
-  const boniRow: TestInput["fields"] | null =
+  const givenRow =
     (unsaved
       ? null
       : readable(store, id, hand.as, boniTestRow(store, id, triggerType, given), seen)) ??
     failureTestRow(store, a, trigger, hand.now) ??
     changeTestRow(seen, a, trigger, given, hand);
+  const boniRow: TestInput["fields"] | null =
+    givenRow && rowLabelled(givenRow, entering(store, id));
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : triggerType === "schedule" && given.date === undefined

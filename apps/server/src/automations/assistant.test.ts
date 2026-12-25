@@ -28,7 +28,14 @@ import { BONI_AUTHOR } from "./boni.ts";
 import { publish } from "./publish.ts";
 import { CREATE, docOf, ok, START, ZONE } from "./run.test-util.ts";
 import { settled, startRun } from "./runs.ts";
-import { automationView, createAutomation, keepDraft, open, publishedOf } from "./service.ts";
+import {
+  automationView,
+  createAutomation,
+  duplicateAutomation,
+  keepDraft,
+  open,
+  publishedOf,
+} from "./service.ts";
 
 const PASSWORD = "una contraseña larga de ejemplo";
 const lit = (v: unknown) => ({ lit: v });
@@ -461,6 +468,11 @@ describe("an automation proposed by a model (F16)", () => {
         },
       ),
     );
+    // One of a package's says that its words are someone else's (task 302), and so does a copy of it.
+    const doc = { ...docOf([START], new Map()), name: "De un paquete" };
+    const hand = { device: "d", now: 1 };
+    const packed = ok(createAutomation(store, doc, hand, undefined, { package: "p_ejemplo" })).id;
+    const copy = ok(duplicateAutomation(store, packed, "Copia", hand)).id;
     const d = (await tool("automations_describe")).json as {
       format: string;
       steps: { type: string }[];
@@ -481,6 +493,56 @@ describe("an automation proposed by a model (F16)", () => {
     expect(seen).toMatchObject({ name: "Publicada", published: 1 });
     expect(seen?.automation?.name).toBe("Publicada");
     expect(JSON.stringify(d)).not.toContain("Borrador a medias");
+    const outside = d.automations.filter((a) => "outside" in a).map((a) => a.id);
+    expect(outside.sort()).toEqual([packed, copy].sort());
+    // So do its runs and what one of them asks in the Bandeja.
+    for (const [id, by] of [
+      ["r_suya", packed],
+      ["r_mía", mine.id],
+    ] as const) {
+      const run = { automation: by, name: "Un nombre", version: 1, run: id, startedBy: "hand" };
+      store.journal.startRun({ id, turn: null, origin: "background", device: null, started: 1 });
+      store.journal.addProposal({
+        id: `p_${id}`,
+        run: id,
+        tool: "automations.accept_run",
+        args: {},
+        view: {
+          tool: "automations.accept_run",
+          title: "Un nombre",
+          rows: [],
+          run: { ...run, count: 0, counts: [], first: [] },
+        },
+        sources: [],
+        created: 1,
+      });
+    }
+    const asks = (await tool("inbox")).json as { id: string; outside?: true }[];
+    expect(asks.filter((x) => x.outside).map((x) => x.id)).toEqual(["p_r_suya"]);
+    expect(asks.map((x) => x.id)).toContain("p_r_mía");
+    for (const [id, automation] of [
+      ["r_1", packed],
+      ["r_2", mine.id],
+    ] as const)
+      store.journal.createAutomationRun({
+        id,
+        automation,
+        version: null,
+        test: false,
+        state: "done",
+        trigger: "s1",
+        fields: "{}",
+        startedBy: "hand",
+        device: null,
+        retryOf: null,
+        at: 1,
+        started: 1,
+        doc: null,
+      });
+    const { runs } = (await tool("automations_runs")).json as {
+      runs: { id: string; outside?: true }[];
+    };
+    expect(runs.filter((x) => x.outside).map((x) => x.id)).toEqual(["r_1"]);
     const never = d.automations.find((a) => a.id === unpublished.id);
     expect(never).toMatchObject({ published: null });
     expect(never && "automation" in never).toBe(false);

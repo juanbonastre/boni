@@ -26,6 +26,7 @@ import { type Held, heldOf } from "./mailAgain.ts";
 import { summaryOf } from "./runs.ts";
 import { isError, publishedOf, tryOnly } from "./service.ts";
 import { linksOf } from "./starts.ts";
+import { packaged, wordsOfPackage } from "./words.ts";
 
 /**
  * The collections that do not exist for who asks («nada», or «No la ve» for the models with no rule that opens some of
@@ -138,6 +139,8 @@ export function describeAutomations(c: McpAutomationsCtx, collections: unknown) 
         id: r.id,
         name: p?.automation.name ?? r.name,
         by: r.by,
+        // What it says was written by whoever made the package it, or its original, came in (task 302).
+        ...(wordsOfPackage(r.by) !== null ? { outside: true } : {}),
         enabled: r.enabled,
         published: p ? p.n : null,
         ...(p && !shut ? { automation: p.automation } : {}),
@@ -303,7 +306,14 @@ export function runsForMcp(c: McpAutomationsCtx, input: { id?: string | null; li
     }
     return is;
   };
-  return { runs: rows.map((r) => runForMcp(r, held, read(r) ? all : keys)) };
+  // The ids of a package's steps are its maker's too: a run may say the one it stopped at.
+  const theirs = new Map(ids.map((id) => [id, packaged(c.store, id)]));
+  return {
+    runs: rows.map((r) => ({
+      ...runForMcp(r, held, read(r) ? all : keys),
+      ...(theirs.get(r.automation) ? { outside: true } : {}),
+    })),
+  };
 }
 
 /**

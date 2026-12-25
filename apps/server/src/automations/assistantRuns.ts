@@ -62,6 +62,7 @@ import {
   undoWithTurn,
 } from "./runs.ts";
 import { linksOf, startKinds } from "./starts.ts";
+import { leaving, saidOf, valLeaving, wordsOfPackage } from "./words.ts";
 
 /** At most this many automations are told to the planner, those it may run first. */
 export const LISTED = 60;
@@ -89,6 +90,16 @@ export const asksInTurn = (store: UserStore, run: string): boolean =>
   turnFrom(store, store.journal.automationRun(run)) !== null;
 
 // ---------------------------------------------------------------- which ones, and whether this one
+
+/**
+ * The fields of a package's automation as the planner names them (task 302): by their place, from 1, as someone else
+ * wrote their keys. No name is also a key of one of them, so a call says the same before his yes and after it.
+ */
+function placeKeys(fields: Callable["fields"]): string[] {
+  let of = "field";
+  while (fields.some((f) => f.key.startsWith(of))) of += "_";
+  return fields.map((_f, i) => `${of}${i + 1}`);
+}
 
 /** Why a turn cannot run an automation, as the app words it (`tool-<code>`). */
 export type NotRun =
@@ -129,13 +140,18 @@ function checked(
   if (args.retry || args.undo) return { error: "automation-fields" };
   const given = args.fields;
   if (given && given.t !== "rec" && plain(given) !== null) return { error: "automation-fields" };
-  const asks = new Map(namedFields(trigger).map((f) => [f.key, f]));
+  const theirs = wordsOfPackage(row.by) !== null;
+  const named = namedFields(trigger);
+  const places = theirs ? placeKeys(named) : [];
+  const asks = new Map(
+    [...named.map((f) => f.key), ...places].map((k, i) => [k, named[i % named.length]]),
+  );
   const fields: Record<string, Val> = {};
   for (const [key, val] of Object.entries(given?.t === "rec" ? given.fields : {})) {
     const f = asks.get(key);
     const value = f ? fieldValue(store, f, val, zone) : undefined;
     if (value === undefined) return { error: "automation-fields" };
-    fields[key] = value;
+    fields[f?.key ?? key] = value;
   }
   // Last, so that he is told first what would refuse it at any other moment too.
   if (store.journal.openAutomationRun(id)) return { error: "automation-running" };
@@ -213,6 +229,14 @@ function proposalsOf(store: UserStore, run: string): string[] {
     .map((p) => p.id);
 }
 
+/** What a run answers, as his conversation keeps it: read by later turns, so a package's words are from outside. */
+const repliesOf = (store: UserStore, e: Stood | null) => replyOf(e).map((r) => leftRun(store, r));
+function leftRun(store: UserStore, r: HistoryTurn["replies"][number]) {
+  const leaves = leaving(store);
+  const data = Object.entries(r.data).map(([k, v]) => [k, valLeaving(v, leaves)]);
+  return { ...r, data: Object.fromEntries(data) as typeof r.data };
+}
+
 /** Why a run did not end well, in a code of its own: `run-failed` is a page chat's, and is worded so. */
 function failure(e: Stood | null): string {
   const why = refusalCode(e?.error);
@@ -278,7 +302,7 @@ export function turnAutomations(o: {
   box?: () => Box | null;
 }): TurnAutomations {
   return {
-    list() {
+    list(said) {
       const store = o.store();
       const links = linksOf(store);
       const all = published(store);
@@ -289,13 +313,24 @@ export function turnAutomations(o: {
           const v = all.get(a.id);
           if (!l || !v) return [];
           const trigger = assistantTrigger(v.doc);
-          const fields = namedFields(trigger);
+          const theirs = wordsOfPackage(a.by) !== null;
+          const named = namedFields(trigger);
+          const places = placeKeys(named);
+          const fields = theirs
+            ? named.map((f, i) => ({
+                key: places[i],
+                type: f.type,
+                ...(f.collection === undefined ? {} : { collection: f.collection }),
+                said: saidOf(f.name || f.key, said),
+              }))
+            : named;
           return [
             {
               mine: !!trigger,
               said: {
                 id: a.id,
-                name: v.name,
+                // One of a package's (task 302): of what someone else named it, only what he has said himself.
+                ...(theirs ? { from: "package", said: saidOf(v.name, said) } : { name: v.name }),
                 starts: startKinds(l),
                 ...(a.enabled ? {} : { off: true }),
                 // Only of those it may run: what the others ask for is his forms' and his pages'.
@@ -382,7 +417,7 @@ export function turnAutomations(o: {
       return {
         state,
         run,
-        replies: replyOf(e),
+        replies: repliesOf(store, e),
         proposals: proposalsOf(store, run),
         ask: state === "waiting" ? askOf(store, run) : null,
         error: state === "failed" ? failure(e) : null,
@@ -415,7 +450,7 @@ function keepTurn(
   const at = turnFrom(store, r);
   if (!at) return null;
   const state = store.journal.automationRun(r.id)?.state;
-  const ran = e ? replyOf(e) : [];
+  const ran = repliesOf(store, e);
   const same = new Set(ran.map((x) => JSON.stringify(x)));
   // What it had answered before it waited comes again with what it gives as it ends: said once, last.
   const replies = [
@@ -498,8 +533,9 @@ export async function turnAskAnswered(
   if ("refused" in done) return { status: 403, body: { error: done.refused } };
   if ("error" in done) return done.error === "not-found" ? missing : { status: 400, body: done };
   const gone = "gone" in done;
-  const asked =
+  const answered =
     !gone && shown?.view.id === on.ask ? askedOf(store, shown.view, shown.q, given, hand) : null;
+  const asked = answered && leftRun(store, answered);
   const e = !gone && done.going ? await done.going : waitingOf(store, r.id);
   if (gone && !e) {
     // It ended elsewhere, and its turn was kept as it ended: said as it stands, or as over if it still waits for it.

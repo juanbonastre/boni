@@ -27,8 +27,9 @@ import { boniOwn } from "./automations/boni.ts";
 import { runReadClosed } from "./automations/closed.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { publishedOf } from "./automations/published.ts";
-import { automationLabel, wordsOfPackage } from "./automations/service.ts";
+import { automationLabel } from "./automations/service.ts";
 import { askPlace } from "./automations/waits.ts";
+import { packaged, wordsOfPackage } from "./automations/words.ts";
 
 /** The most steps of an automation, and lines of a step's settings, given with it. */
 const MAX_STEPS = 40;
@@ -303,6 +304,6 @@ export function automationReader(
   };
   /** Whether a step's place on the screen may be said: its id is part of it, and a package's may be words. */
   const placeable = (id: string, stepId: string): boolean =>
-    MADE.test(stepId) || wordsOfPackage(store.journal.automation(id)?.by ?? "") === null;
+    MADE.test(stepId) || !packaged(store, id);
   return { automation, step, asks, placeable };
 }

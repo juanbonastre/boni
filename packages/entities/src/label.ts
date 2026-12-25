@@ -62,6 +62,12 @@ export interface Label {
    * Code may still compute with it and paint it for the owner. Set when it is read, never stored; inherited.
    */
   noModel?: true;
+  /**
+   * From outside only because it was made with words of a package's automation (docs/automatizaciones.md AU-145): the
+   * integrity it has inside a run of that package's, where its words work as the owner published them. What is joined with
+   * anything else from outside has none.
+   */
+  within?: Integrity;
 }
 
 export const integrityRank = (i: Integrity) => INTEGRITY_ORDER.indexOf(i);
@@ -106,7 +112,18 @@ export function join(first: Label, ...rest: Label[]): Label {
     thirdParty,
     sources: sorted.map(([, s]) => s),
     ...(noModel ? { noModel: true as const } : {}),
+    ...withinOf([first, ...rest]),
   };
+}
+
+/** What `join` keeps of `within`: the lowest of them all, when nothing else among them is from outside. */
+function withinOf(labels: readonly Label[]): Pick<Label, "within"> {
+  const outside = labels.filter((l) => l.integrity === "external");
+  if (!outside.length || outside.some((l) => l.within === undefined)) return {};
+  const [lowest] = labels
+    .map((l) => l.within ?? l.integrity)
+    .sort((a, b) => integrityRank(a) - integrityRank(b));
+  return lowest ? { within: lowest } : {};
 }
 
 /** The same label, at least this sensitive (it never goes down here: lowering is the owner's, in settings). */

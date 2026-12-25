@@ -26,6 +26,7 @@ import { FED, inHisWords, shownOn, startableOf } from "./pages.ts";
 import { type FedRun, runToFeed } from "./publish.ts";
 import type { RunHand } from "./runs.ts";
 import { automationLabel, publishedOf } from "./service.ts";
+import { leaving } from "./words.ts";
 
 /** How long a result with nothing changed since is good for: what an automation says of «now» goes on. */
 const GOOD_MS = 60_000;
@@ -146,7 +147,7 @@ export async function feedPage(
         run: FED,
         at: r.run.started,
         content: JSON.stringify(words.content),
-        label: JSON.stringify(join(drawn.label, ...words.labels)),
+        label: JSON.stringify(leaving(store)(join(drawn.label, ...words.labels))),
         held: JSON.stringify(passed.held),
       });
     } catch (e) {

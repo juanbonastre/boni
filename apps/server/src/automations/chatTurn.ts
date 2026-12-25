@@ -65,6 +65,7 @@ import {
   undoable,
 } from "./runs.ts";
 import { publishedOf } from "./service.ts";
+import { leaving } from "./words.ts";
 
 /**
  * How many earlier messages a chat's run receives in `$chat` when nothing says otherwise; its «Agente»'s «Memoria»
@@ -358,6 +359,7 @@ export function askCard(
   run: string,
   trust: RunHand["trust"],
 ): { view: AskView; q: RunQuestion } | null {
+  const leaves = leaving(store);
   for (const a of runAsks(store, run, trust)) {
     if (!a.mayAnswer) continue;
     const i = a.questions.findIndex((q) => !q.answered);
@@ -367,9 +369,9 @@ export function askCard(
       kind: "ask",
       id: `${a.step}:${i}`,
       control: ASK_CONTROL[a.answer],
-      prompt: paint(valOf(q.text, q.label)),
+      prompt: paint(valOf(q.text, leaves(q.label))),
       // «Una fila de…» shows each row by its title (AU-222); its value, the row's id, is what is answered.
-      options: (q.options ?? []).map((o) => paint(valOf(o.text ?? o.value, o.label))),
+      options: (q.options ?? []).map((o) => paint(valOf(o.text ?? o.value, leaves(o.label)))),
       closed: true,
     };
     return { view, q };

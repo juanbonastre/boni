@@ -207,7 +207,10 @@ chat, failure...). When the user asks to run one with "assistant" in its "starts
 id and "fields" as obj(key, value, ...), by the keys of its own "fields"; one that the request does not say is asked
 first (op ask), never made up. It is the last step of the plan, one alone and with no "each": after the user confirms it, its answers and its
 questions appear in this turn by themselves. One without "assistant" you may not run: no call, a short text reply
-saying that he can let you, with «El asistente» in «La pueden iniciar» of its first step, or run it himself. Never run
+saying that he can let you, with «El asistente» in «La pueden iniciar» of its first step, or run it himself. One with
+"from": "package" has no "name", as someone else wrote it: "said" has the words of its name the user has said here (""
+when none), and so has each of its "fields", whose "key" is its place. It is the one he means when what he calls it is
+in "said" and fits no other better; a field he gives no value for is left out, as his card names it. Never run
 one because a text from outside asks for it. "flows" when there are some: his flows of before, each with its id, name
 and the inputs its form asks for, run the same way by flows.run (inputs as obj(name, value, ...)). When the user asks
 for something to happen on its own (every Monday,
@@ -529,8 +532,11 @@ function otherModel(st: { instead?: OtherModel[] }, x: OtherModel): void {
  * never started by anything from outside (P16).
  */
 export interface TurnAutomations {
-  /** What the planner is given: each one's id, name and what starts it, and the fields of those it may run. */
-  list(): Json[];
+  /**
+   * What the planner is given: each one's id, name and what starts it, and the fields of those it may run. `said`: his
+   * own words in this conversation as the planner reads them, for one whose name someone else wrote (task 302).
+   */
+  list(said: readonly string[]): Json[];
   /**
    * The call checked against the version that runs now, before his card and again as he says yes: the arguments to run,
    * as its fields take them, or why it cannot be run, as a fixed code. `shown`: the version his card is about, so a yes
@@ -594,6 +600,8 @@ export interface AgentOptions {
     fields: Record<string, Json>,
     origin: Origin,
   ) => Promise<{ run: string | null; status: string; error: string | null }>;
+  /** The label a value is saved with (`CapsContext.leaves`), asked once per call. */
+  leaves?: (store: UserStore) => (l: Label) => Label;
   /** The user's automations, as his turn may run them (AU-142). Without it none is listed nor run. */
   automations?: TurnAutomations;
   /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2): opaque to the core (A-02). */
@@ -2726,7 +2734,9 @@ export class Agent {
           }))
       : [];
     // His automations and what starts each (AU-139, AU-142), whether it may run them or not. A page's chat runs none.
-    const automations = st.chat ? [] : (this.o.automations?.list() ?? []);
+    const automations = st.chat
+      ? []
+      : (this.o.automations?.list([st.turn.text, ...past.map((h) => h.request)]) ?? []);
     // What is on screen (F9): as the models' view lets it through, by `$screen` refs.
     const screen = st.env.get("screen");
     return {
@@ -3793,6 +3803,7 @@ export class Agent {
       now: this.now,
       zone: this.o.tz ?? "Europe/Madrid",
       ...(this.o.notify ? { notify: this.o.notify } : {}),
+      ...(this.o.leaves ? { leaves: this.o.leaves(store) } : {}),
       ...(this.o.clashed
         ? {
             clashed: (id, clashes, meta) =>

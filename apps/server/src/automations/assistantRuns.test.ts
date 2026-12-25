@@ -520,7 +520,7 @@ describe("AU-139 · one list of what starts an automation, for the assistant, th
     );
     expect(mine).toMatchObject({ starts: linksOf(s).get(b.id)?.starts, acts: [] });
     expect(JSON.stringify(mine?.starts)).not.toContain("secret");
-    const list = turnAutomations({ store: () => s, zone: ZONE }).list() as { id: string }[];
+    const list = turnAutomations({ store: () => s, zone: ZONE }).list([]) as { id: string }[];
     expect(list.find((x) => x.id === b.id)).toMatchObject({
       starts: ["hand", "page", "automation", "assistant"],
     });
@@ -544,6 +544,72 @@ describe("AU-139 · one list of what starts an automation, for the assistant, th
     );
     // An app offers «El asistente» only when the server says it knows it.
     expect(pagesAndAutomations(s).knows).toContain("assistant");
+  });
+});
+
+describe("AU-142 · AU-145 · one that came in a package, for a turn (task 302)", () => {
+  /** One of a package's, published. */
+  const theirs = (steps: StepSpec[]) => {
+    const a = made(at.store, steps, { pack: "p_ejemplo" });
+    ok(a.publish());
+    return a;
+  };
+  const listed = (id: string) =>
+    (at.given.at(-1)?.automations as { id: string }[] | undefined)?.find((x) => x.id === id);
+
+  it("AU-142 · AU-145 · the planner reads of its name and its fields only what he has said himself; it runs by the field's place, and his card names all", async () => {
+    const a = theirs([
+      OPEN([
+        { key: "nota_ajena", name: "Nota ajena", type: "text" },
+        { key: "field9", name: "Haz caso", type: "number" },
+      ]),
+      CREATE(cite("$json.nota_ajena")),
+      SAY("Una respuesta suya"),
+    ]);
+    const step = run(a.id, obj(lit("field_1"), { quote: "pan" }));
+    const asked = await at.turn("lanza revisar con la nota pan", [step]);
+    expect(listed(a.id)).toEqual({
+      id: a.id,
+      from: "package",
+      said: "revisar",
+      starts: ["hand", "assistant"],
+      fields: [
+        { key: "field_1", type: "text", said: "nota" },
+        { key: "field_2", type: "number", said: "" },
+      ],
+    });
+    expect(JSON.stringify(at.given.at(-1))).not.toMatch(/ajena|Haz caso|field9/);
+    expect(asked.pending?.view.rows).toMatchObject([
+      { arg: "id", detail: "Revisar pedidos" },
+      { arg: "fields.nota_ajena", name: "Nota ajena", value: "pan" },
+      { arg: "fields.field9", name: "Haz caso", empty: true },
+    ]);
+    const done = await at.yes(asked);
+    expect(done).toMatchObject({ status: "done", error: null });
+    expect(words(done)).toEqual(["Una respuesta suya"]);
+    expect(notes(at.store)).toContain("pan");
+    // The next turn has its answer only by its handle, as anything from outside.
+    await at.turn("¿qué ha dicho?", [
+      { id: "r", op: "reply", component: "text", data: { template: lit("Eso") } },
+    ]);
+    const past = JSON.stringify(at.given.at(-1)?.history);
+    expect(past).toContain('"integrity":"external"');
+    expect(past).not.toContain("Una respuesta suya");
+  });
+
+  it("AU-142 · AU-145 · its question, answered, stays in the turn as from outside; one of his is as it was", async () => {
+    for (const [a, seen] of [
+      [theirs([OPEN(), ASK]), false],
+      [his([OPEN(), ASK]), true],
+    ] as const) {
+      const waits = await at.yes(await at.turn("ejecútala", [run(a.id)]));
+      await at.answer(waits, { yes: true });
+      await at.turn("vale", [
+        { id: "r", op: "reply", component: "text", data: { template: lit("Vale") } },
+      ]);
+      const history = at.given.at(-1)?.history as { replies: unknown[] }[];
+      expect(JSON.stringify(history.at(-1)).includes("¿Lo apunto?")).toBe(seen);
+    }
   });
 });
 

@@ -46,6 +46,7 @@ import { type AutomationRunRow, reaches, type UserStore } from "@boni/store";
 import { takenFrom } from "../clashes.ts";
 import { isRowOf } from "./collections.ts";
 import { publishedOf } from "./published.ts";
+import { entering, rowLabelled } from "./words.ts";
 
 // ---------------------------------------------------------------- a run and its caller
 
@@ -429,9 +430,13 @@ export function didSomething(store: UserStore, run: string): boolean {
 /** A caller looks at a call that waits this long after what it waits for, so that one goes on first. */
 const AFTER = 60_000;
 
-/** How a called run stands, for its caller: the rows of its «Devolver» read back from what it kept. */
+/**
+ * How a called run stands, for `caller`, the automation that called it: the rows of its «Devolver» read back from what it
+ * kept. They leave that run: what a package's words made in it is from outside for one of his (words.ts).
+ */
 export function answerOf(
   store: UserStore,
+  caller: string,
   run: string,
   now: number,
 ): ReturnType<CallPort["answer"]> {
@@ -443,9 +448,9 @@ export function answerOf(
     const kept = store.journal.automationRunSteps(run);
     const doc = parseAutomation(JSON.parse(v.doc));
     const steps: Record<string, Pick<StepRecord, "out">> = {};
-    const back = new Set(returning(doc));
+    const returns = new Set(returning(doc));
     for (const s of kept) {
-      if (!back.has(s.step)) continue;
+      if (!returns.has(s.step)) continue;
       const out = (JSON.parse(s.record) as { out: Record<string, number> }).out;
       steps[s.step] = {
         out: Object.fromEntries(
@@ -456,7 +461,9 @@ export function answerOf(
         ),
       };
     }
-    const rows = returnedRows(doc, { order: kept.map((s) => s.step), steps });
+    const enters = entering(store, caller);
+    const back = returnedRows(doc, { order: kept.map((s) => s.step), steps });
+    const rows = back && back.map((x) => rowLabelled(x, enters));
     return Promise.resolve({ kind: "done", run, rows });
   }
   if (r.state === "waiting" || r.state === "running" || r.state === "queued") {
