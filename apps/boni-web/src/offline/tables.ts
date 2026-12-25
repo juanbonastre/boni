@@ -31,6 +31,21 @@ export interface Tables {
 }
 
 const NAME = "boni-copy";
+/**
+ * Emptying the copy takes its files away under whoever has them open (`store:drop-databases`), and Chromium then may never
+ * answer what was on its way: a transaction ends with no event but its connection's `close`, and one that was opening,
+ * with none. Waited for without end, nothing of the copy worked until the app was started again, nor was it taken away
+ * on signing out (DT-44). An opening that takes longer than this (ms) has failed, and the next use tries again.
+ */
+const OPEN_MS = 10_000;
+/** `p`, or a failure when it says nothing in `ms`. */
+export const within = <T>(p: Promise<T>, ms: number): Promise<T> => {
+  let t: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, no) => {
+    t = setTimeout(() => no(new Error("the copy does not answer")), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+};
 /** The copy's shape. Another number throws away what there is, and it is brought again (§11.8). */
 const SHAPE = 1;
 
@@ -73,25 +88,38 @@ const dropped = () =>
 
 /** The device's tables of `of` (whose copy it is); `of` is asked at each use, since the account may change. */
 export function deviceTables(of: () => string): Tables {
-  let db: Promise<IDBDatabase> | null = null;
+  type Open = { d: IDBDatabase; closed: Promise<never> };
+  let db: Promise<Open> | null = null;
   const open = () => {
-    db ??= opened()
-      // Made by a newer app, or damaged: thrown away.
-      .catch(() => dropped().then(opened))
-      .then((d) => {
-        const close = () => {
-          d.close();
-          db = null;
-        };
-        // Another window needs it closed (it is throwing it away), or the browser closed it.
-        d.onversionchange = close;
-        d.onclose = close;
-        return d;
-      });
-    db.catch(() => {
-      db = null;
+    if (db) return db;
+    const mine = within(
+      opened()
+        // Made by a newer app, or damaged: thrown away.
+        .catch(() => dropped().then(opened))
+        .then((d): Open => {
+          const close = () => {
+            d.close();
+            if (db === mine) db = null;
+          };
+          // Another window needs it closed (it is throwing it away): what is on its way ends first.
+          d.onversionchange = close;
+          // The browser closed it: what was on its way may never be answered.
+          const closed = new Promise<never>((_, no) => {
+            d.onclose = () => {
+              close();
+              no(new Error("the copy was closed"));
+            };
+          });
+          closed.catch(() => undefined);
+          return { d, closed };
+        }),
+      OPEN_MS,
+    );
+    db = mine;
+    mine.catch(() => {
+      if (db === mine) db = null;
     });
-    return db;
+    return mine;
   };
   const run = async <T>(
     tables: readonly TableName[],
@@ -99,8 +127,11 @@ export function deviceTables(of: () => string): Tables {
     fn: (tx: Tx) => Promise<T>,
   ): Promise<T> => {
     const mine = of();
-    const begin = async () => (await open()).transaction([...tables], mode);
-    const tx = await begin().catch((e) => {
+    const begin = async () => {
+      const { d, closed } = await open();
+      return { tx: d.transaction([...tables], mode), closed };
+    };
+    const { tx, closed } = await begin().catch((e) => {
       // Closed under it (its files were taken away) before this page was told: opened again.
       if ((e as Error)?.name !== "InvalidStateError") throw e;
       db = null;
@@ -114,7 +145,7 @@ export function deviceTables(of: () => string): Tables {
     ended.catch(() => undefined);
     const key = (id: string): Key => [mine, id];
     try {
-      const out = await fn({
+      const asked = fn({
         get: (t, id) => done(tx.objectStore(t).get(key(id))),
         all: (t) => done(tx.objectStore(t).getAll(IDBKeyRange.bound([mine], [mine, []]))),
         ofType: (t, type) => done(tx.objectStore(t).index("type").getAll([mine, type])),
@@ -123,7 +154,9 @@ export function deviceTables(of: () => string): Tables {
         // Whosever it is: only one account at a time has a copy here.
         empty: (t) => void tx.objectStore(t).clear(),
       });
-      await ended;
+      asked.catch(() => undefined);
+      const out = await Promise.race([asked, closed]);
+      await Promise.race([ended, closed]);
       return out;
     } catch (e) {
       try {
