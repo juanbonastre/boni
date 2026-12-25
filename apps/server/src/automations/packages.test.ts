@@ -44,7 +44,14 @@ import {
   type StepSpec,
   ZONE,
 } from "./run.test-util.ts";
-import { automationView, createAutomation, keepDraft, setDeleted } from "./service.ts";
+import {
+  automationView,
+  createAutomation,
+  duplicateAutomation,
+  keepDraft,
+  setDeleted,
+  wordsOfPackage,
+} from "./service.ts";
 
 const files = folder("paquetes");
 afterAll(() => files.done());
@@ -698,6 +705,38 @@ describe("AU-145: what is installed", () => {
     ok(removePackage(b, p.id, OWNER));
     const after = flowMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
     expect(after.packs).toEqual({});
+  });
+
+  it("AU-145 · AU-62 · D-91 · a copy of one of its automations is his, and what it says is still the package's (task 299)", () => {
+    const b = account();
+    const p = installed(b, file.text);
+    const from = named(b, "Revisar pedidos");
+    const copy = ok(duplicateAutomation(b, from, "Revisar pedidos (copia)", OWNER)).id;
+    const again = ok(duplicateAutomation(b, copy, "Otra (copia)", OWNER)).id;
+    const by = (id: string) => b.journal.automation(id)?.by ?? "";
+    for (const id of [from, copy, again]) expect(wordsOfPackage(by(id))).toBe(p.id);
+    // What an assistant connected to Boni is told of who made it (`automations_describe`).
+    expect([copy, again].map(by)).toEqual([`package-copy:${p.id}`, `package-copy:${p.id}`]);
+    // His in the rest: its «De», the map, what the package shows and what «Quitar» takes.
+    const list = flowsCollection(b);
+    const whose = (id: string) =>
+      list.rows.find((r) => r.id === SYS.flows.automation + id)?.values[SYS.flows.by];
+    expect([copy, again].map(whose)).toEqual([SYS.flows.user, SYS.flows.user]);
+    expect(whose(from)).not.toBe(SYS.flows.user);
+    ok(publish(b, copy, { rev: ok(automationView(b, copy)).rev }, OWNER));
+    const map = flowMap(b, { now: NOW, days: 7, tz: ZONE, mailType: null, mailAccount: null });
+    expect(map.nodes.find((n) => n.id === `auto:${copy}`)).toMatchObject({ pack: null });
+    expect(packagesView(b).packages[0]?.automations).toHaveLength(2);
+    ok(removePackage(b, p.id, OWNER));
+    expect(
+      b.journal
+        .automations()
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual([copy, again].sort());
+    // With the package gone, its words are no more his than before.
+    expect(wordsOfPackage(by(copy))).toBe(p.id);
+    expect(wordsOfPackage("user")).toBeNull();
   });
 
   it("AU-145 · AU-146 · its templates are offered while it is installed, and are no automation of his", () => {

@@ -3865,7 +3865,14 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   página. Tampoco vale con nombres que esconden caracteres de control o dan la vuelta al texto, ni con listas anidadas sin fin. Antes
   de aceptar se ve también qué cambian los botones de cada página y si una automatización usa una «Acción de Boni». Se instala entero o nada, cada «Sí» llega bajado (AU-188) y
   ninguna página que trae inicia una automatización sin su palabra (AU-116). Los textos del paquete llevan la etiqueta
-  de fuera, y una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
+  de fuera, también los de una copia hecha con «Duplicar», y los de una copia de esa copia (tarea 299): su autor recuerda
+  el paquete (`package-copy:`, `wordsOfPackage`), y donde un modelo la lee se trata como la original. En lo demás la
+  copia es suya. La columna «De» no dice el paquete, el Mapa no la agrupa con él y «Quitar» no se la lleva. No lo recuerdan
+  una copia de antes de la tarea 299, la que un asistente propone escribiendo los mismos pasos, ni un paso pegado en otra
+  automatización o tomado de una plantilla del paquete. En la original y en la copia, la etiqueta la pone lo que Boni ve de
+  la pantalla (`docs/sistema.md` §4.7); la lista de automatizaciones que recibe cada turno da su nombre sin ella, y en una
+  ejecución lo escrito en sus pasos cuenta como del dueño, que la publicó.
+  Una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
   **Quitar** se lleva lo que trajo: las automatizaciones a «Eliminadas» y las páginas a la papelera, con lo que él les
   cambió (el aviso dice dónde están), las funciones que no cambió y las colecciones vacías. No se lleva nada que use algo
   suyo o de otro paquete: una automatización que otra suya llama, una colección que su página enseña. Eso se queda, con lo

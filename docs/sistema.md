@@ -1039,8 +1039,8 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
   - si trabaja con una colección cerrada u opaca (también la del correo que la empieza, una relacionada o las de una
     página: lo mismo que «Quién lee y escribe», `declared`), no la nombra ni da los ajustes de ninguno de sus pasos: las
     expresiones de uno citan los campos que leyó otro. De las propias de Boni nunca da los ajustes: sus reglas y sus
-    ejemplos citan el correo; de una copia, todos menos esos. Las palabras de una que vino en un paquete llegan como de fuera, como asa, y los ids de
-    sus pasos también;
+    ejemplos citan el correo; de una copia, todos menos esos. Las palabras de una que vino en un paquete, o de una copia
+    suya (tarea 299), llegan como de fuera, como asa, y los ids de sus pasos también;
   - en el lienzo de una ejecución o de una versión de antes sus pasos no se señalan: Boni recibiría el paso de hoy, no
     el que se ve;
   - la tarjeta de su pregunta en la Bandeja dice qué automatización pregunta, y lo que pregunta solo si nada de lo que
