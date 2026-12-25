@@ -149,22 +149,25 @@ describe("the machine's pace (T-11, task 134)", () => {
     expect(CLOCK_CAP).toBeLessThan(3);
     expect(CPU_CAP).toBeLessThan(3);
     // And measured, on this machine now: the bound is one round's CPU time (what it takes on a free machine); three
-    // rounds go over it on the clock and in CPU time, whatever the load.
-    // One round is the median of five: a single round slowed by a pause would make the bound three rounds are held
-    // to as wide as they are, and nothing would fail (task 142).
+    // rounds go over it on the clock and in CPU time, whatever the load. Both are read by turns, for a load that comes
+    // or goes between them would change one and not the other (tasks 142 and 304): one round is the fastest, the one the
+    // rest of the machine slowed least, and three are the median.
     work(2);
-    const rounds: number[] = [];
-    for (let r = 0; r < 5; r++) {
+    const ones: number[] = [];
+    const threes: { cpu: number; clock: number }[] = [];
+    for (let r = 0; r < 7; r++) {
       const c0 = cpu();
       work(1);
-      rounds.push(cpu() - c0);
+      ones.push(cpu() - c0);
+      const w = clock();
+      const c = cpu();
+      work(3);
+      threes.push({ cpu: cpu() - c, clock: clock() - w });
     }
-    const one = rounds.sort((a, b) => a - b)[2]!;
-    const w = clock();
-    const c = cpu();
-    work(3);
-    const threeCpu = cpu() - c;
-    const threeClock = clock() - w;
+    const median = (of: number[]) => of.sort((a, b) => a - b)[of.length >> 1] as number;
+    const one = Math.min(...ones);
+    const threeCpu = median(threes.map((t) => t.cpu));
+    const threeClock = median(threes.map((t) => t.clock));
     const p = pace();
     expect(() => under(threeCpu, one, "cpu", "three rounds", p)).toThrow(/three rounds took/);
     expect(() => under(threeClock, one, "clock", "three rounds", p)).toThrow(/three rounds took/);

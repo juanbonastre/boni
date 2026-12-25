@@ -29,8 +29,8 @@ const shell = createRequire(import.meta.url)("../../boni-desktop/unsent.cjs") as
 };
 const LIBRO = "t_libro";
 /**
- * Until it holds, however long this machine takes: vitest's own limit is a second, which a loaded one goes over. Half
- * of a test's, so what did not hold is what the failure says.
+ * Until it holds, however long this machine takes: `waitFor` alone gives it one second. Half of a test's limit, so
+ * what did not hold is what the failure says.
  */
 const until = (holds: () => void) =>
   vi.waitFor(holds, { timeout: timeouts().testTimeout / 2, interval: 10 });
@@ -152,7 +152,8 @@ async function open(kind: "main" | "own", launch: string | null = null, user = "
       write: async (n: string, t: string) => void at(n).set(n, t),
       remove: async (n: string) => void at(n).delete(n),
     },
-    keepUnsent: (text: string) => list.keep(text),
+    // A page that is gone runs no more timers: its «no answer yet» (`KEPT_AFTER`) would put back what the next start sent.
+    keepUnsent: (text: string) => (gone ? undefined : list.keep(text)),
     getSettings: async () => settings,
     onEvent: (cb: typeof tell) => {
       tell = cb;
