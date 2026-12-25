@@ -37,7 +37,8 @@ class WidgetConfigActivity : Activity() {
         list.addView(text(getString(R.string.widget_pick_title), 20f, Color.parseColor("#E9EAED"), bold = true).apply {
             setPadding(0, 0, 0, dp(16))
         })
-        val charts = charts()
+        // With nobody in, none of the account that was.
+        val charts = if (Shell.get(this).inAccount() == null) emptyList() else charts()
         if (charts.isEmpty()) {
             list.addView(text(getString(R.string.widget_no_charts), 16f, Color.parseColor("#8B8F99")))
         }
@@ -77,7 +78,7 @@ class WidgetConfigActivity : Activity() {
 
     private fun pick(chartId: String) {
         ChartWidget.setChart(this, widgetId, chartId)
-        ChartWidget.show(this, widgetId, chartId, null, null)
+        ChartWidget.showText(this, widgetId, chartId, R.string.widget_loading)
         WidgetWorker.schedulePeriodic(this)
         WidgetWorker.refresh(this, 0)
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))

@@ -558,7 +558,7 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     them; it stays 2 s at least, then goes by itself when the last answers. A request cut at its limit (30 s; the
     hosts' `requestTimeout`, `timeoutFor`, `Paths.timeoutMs`) turns it into «Tiempo de espera agotado» / «El servidor
     no respondió en 30 s», with a «×», for 10 s; the place that asked says «El servidor no respondió en 30 s», not
-    «Sin conexión» (a chart or a page's data block: «Tiempo de espera agotado · últimos datos guardados»; what falls
+    «Sin conexión» (a chart: «Tiempo de espera agotado · datos de hoy, 14:30»; a page's data block: «… · últimos datos guardados»; what falls
     back to the device, the offline queue, still says «Sin conexión»). Long work that shows its own
     progress never raises it: a turn of the conversation, a page's button, a flow or an automation run or tried, the
     mailbox's check, review and reread, the models' evaluation, the server's measures, «Comprobar registro» (up to 180 s,
@@ -755,6 +755,18 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (`--surface`, 10 px radius, `--line-strong` border) and is fully interactive: hover for values, click for a detail;
   dragging anywhere moves it, the bottom-right corner resizes it; on hover it shows its period and its menu (the chart
   controls below, compact), and right click opens the same menu (open or edit in the app, refresh, hide here, remove).
+  Task 317: each keeps its place when others are hidden or Boni starts again, a new one goes where there is room, and
+  one on a screen that is unplugged comes to the one left and goes back with it. A change made elsewhere is in it in
+  about four seconds (A-63). What it could not do is said along its own foot, in a toast of its own.
+- **Numbers that are not of now** (task 317; a chart card, a widget, Android's): under the chart, in `--muted`, why and
+  since when: «Sin conexión · datos de hoy, 14:30», «No se ha podido actualizar · datos del 23 dic, 18:30». A widget
+  under 300 px wide has one line and says only since when, with the reason as its hint. A chart that was deleted shows
+  «Esta gráfica ya no existe», never its last numbers. A chart too low for the names of its axis shows those that fit.
+- **Android's chart widget** (`ChartWidget.kt`, `WidgetRules.kt`; task 317) is a picture of the same card, drawn again
+  on leaving Boni, on a change heard while it is open, and every 30 minutes, also without network. A drawing that fails
+  leaves the last good picture, with «Datos del 24 dic, 18:30» along its foot when it is not of today. Signed out, or
+  with the session closed from elsewhere, it says «Entra en Boni para ver tu gráfica» and keeps which chart it was;
+  pinned shortcuts are greyed out as «Boni» until their account is back (A-61).
 - **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (a flow's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
   so the summary of 08:00 is seen at 08:00. From Material 3 («Notifications»: short, timely information from an app

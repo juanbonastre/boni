@@ -27,7 +27,11 @@ class Shell private constructor(context: Context) {
     @Volatile var sessionEnded = false
         set(over) {
             field = over
-            if (over && !foreground) dropDatabases()
+            if (over && !foreground) {
+                dropDatabases()
+                storeNames().filter(WidgetRules::figures).forEach(::storeRemove)
+            }
+            if (over) clearHomeScreen()
         }
     @Volatile var liveUnsupported = false
 
@@ -59,6 +63,13 @@ class Shell private constructor(context: Context) {
         onState = { emitSettings() },
     )
 
+    /** Nobody is in: the home screen has nothing of the account that was (A-61). */
+    private fun clearHomeScreen() {
+        ChartWidget.signedOut(app)
+        // A launcher that refuses its entries does not keep the session open.
+        runCatching { Launcher.signedOut(app) }
+    }
+
     /** The files of the page's databases: emptied, they still have what was in them (docs/datos.md DT-44). */
     fun dropDatabases() {
         Handler(Looper.getMainLooper()).post {
@@ -79,6 +90,9 @@ class Shell private constructor(context: Context) {
 
     /** Whose session this is: the server and the user. Null once signed out. */
     fun account(): String? = str("user").takeIf { it.isNotEmpty() }?.let { "${str("serverUrl")} $it" }
+
+    /** The same, once its session is known to be over too: null, and nothing of it is drawn nor listed. */
+    fun inAccount(): String? = if (configured() && !sessionEnded) account() else null
 
     /** What the page may know (`ClientSettings` in host.ts): never the token. */
     fun clientSettings(): JSONObject = JSONObject()
@@ -103,10 +117,13 @@ class Shell private constructor(context: Context) {
 
     /** Theme and language (the rest of `SettingsPatch` is the desktop's). */
     fun setSettings(patch: JSONObject): JSONObject {
+        val before = str("theme") to str("language")
         val edit = prefs.edit()
         patch.optString("theme").takeIf { it in setOf("dark", "light", "system") }?.let { edit.putString("theme", it) }
         patch.optString("language").takeIf { it in setOf("es", "en") }?.let { edit.putString("language", it) }
         edit.apply()
+        // Its widgets are drawn in them.
+        if (before != str("theme") to str("language")) WidgetWorker.refresh(app)
         emitSettings()
         return clientSettings()
     }
@@ -155,6 +172,7 @@ class Shell private constructor(context: Context) {
         recorder.listen()
         live.start()
         QueueWorker.warm(app)
+        WidgetWorker.refresh(app)
         emitSettings()
         emit?.invoke(JSONObject().put("type", "changed").put("what", "all"))
         return JSONObject().put("ok", true).put("settings", clientSettings())
@@ -179,6 +197,7 @@ class Shell private constructor(context: Context) {
         tokens.write(null)
         prefs.edit().putString("user", "").apply()
         live.stop()
+        clearHomeScreen()
         emitSettings()
         return clientSettings()
     }
@@ -412,6 +431,9 @@ class Shell private constructor(context: Context) {
     fun storeRemove(name: String) {
         synchronized(lockFor(name)) { storeFile(name).delete() }
     }
+
+    /** All there are, for the page to take off the phone what is not to stay when the account leaves it. */
+    fun storeNames(): List<String> = storeDir.list().orEmpty().filter(Paths::storeName)
 
     companion object {
         /** Where the page is served from (MainActivity): its databases are of it. */

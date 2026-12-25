@@ -389,6 +389,8 @@ class MainActivity : ComponentActivity() {
         main.removeCallbacks(tick)
         shell.live.stop()
         shell.emit = null
+        // What was just written may not have been told yet, and the home screen is what is seen next.
+        WidgetWorker.refresh(this)
         // A job before onStop returns, after which the system may end the app at once: whatever the page left in the
         // queue and what was typed and kept unsent (task 109) go from it, with the network, even if the app is
         // closed. Always, as the page keeps its list just after this (its hide notice) and then only asks for a job

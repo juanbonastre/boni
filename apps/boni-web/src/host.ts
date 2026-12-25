@@ -239,8 +239,11 @@ export interface PhoneHost {
   setTargets(entries: LaunchTarget[], menu: number): void;
   /** What a launcher entry opened when it started the app (once). Later ones arrive as "navigate" events. */
   takeLaunch(): Promise<string | null>;
-  /** A picture page (a home-screen widget) has drawn its chart: the app takes the picture now. */
-  pictureReady(): void;
+  /**
+   * A picture page (a home-screen widget) has drawn its chart: the app takes the picture now. `of`: when its numbers
+   * are from (epoch ms); null when it has none, and the last picture with them is worth more.
+   */
+  pictureReady(of: number | null): void;
 }
 
 export interface Host {
@@ -367,6 +370,7 @@ declare global {
       storeRead(name: string): Promise<string | null>;
       storeWrite(name: string, text: string): Promise<void>;
       storeRemove(name: string): Promise<void>;
+      storeNames?(): Promise<string[]>;
       dropDatabases?(): Promise<void>;
       getSettings(): Promise<ClientSettings>;
       setSettings(patch: SettingsPatch): Promise<ClientSettings>;
@@ -414,6 +418,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       read: (name) => b.storeRead(name),
       write: (name, text) => b.storeWrite(name, text),
       remove: (name) => b.storeRemove(name),
+      names: async () => (await b.storeNames?.()) ?? [],
     },
     ...(b.dropDatabases ? { dropDatabases: () => b.dropDatabases?.() ?? Promise.resolve() } : {}),
     getSettings: () => b.getSettings(),

@@ -305,7 +305,7 @@ function DesktopWidgets() {
                 <button
                   type="button"
                   className={`icon-btn tiny eye${hidden ? " shown" : ""}`}
-                  onClick={() => void setWidgetHidden(w.id, !settings.hiddenWidgets.includes(w.id))}
+                  onClick={() => void setWidgetHidden(w.id, !hidden)}
                   title={hidden ? t("widgets.show") : t("widgets.hide")}
                   aria-label={`${hidden ? t("widgets.show") : t("widgets.hide")}: ${name}`}
                 >

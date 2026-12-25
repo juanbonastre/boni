@@ -1257,6 +1257,18 @@ select.input {
   color: var(--muted);
   font-size: 11px;
 }
+/* A small widget has one line for it: since when its numbers are (why is in its hint). */
+@media (max-width: 300px) {
+  .chart-card.compact .card-note .why {
+    display: none;
+  }
+  .chart-card.compact .card-note .of {
+    display: inline-block;
+  }
+  .chart-card.compact .card-note .of::first-letter {
+    text-transform: uppercase;
+  }
+}
 .ring {
   width: 7px;
   height: 7px;
@@ -2272,6 +2284,18 @@ html.widget-page body {
 }
 .widget:hover .widget-resize {
   opacity: 1;
+}
+/* What it has to say of a change made in it, along its foot. */
+.widget .toast {
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  justify-content: space-between;
+  max-width: none;
+  padding: 6px 10px;
+  transform: none;
+  font-size: 12px;
+  cursor: default;
 }
 .widget .menu {
   position: fixed;

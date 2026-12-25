@@ -4,6 +4,9 @@
     <string name="widget_description">Una gráfica de Boni</string>
     <string name="widget_loading">Cargando…</string>
     <string name="widget_failed">No se pudo dibujar la gráfica</string>
+    <string name="widget_signed_out">Entra en Boni para ver tu gráfica</string>
+    <!-- On a picture that could not be drawn again: when its numbers are from. -->
+    <string name="widget_since">Datos del %1$s</string>
     <string name="widget_pick">Mantén pulsado para elegir una gráfica</string>
     <string name="widget_pick_title">Elige una gráfica</string>
     <string name="widget_no_charts">Abre Boni y entra con tu usuario: aquí saldrán tus gráficas.</string>

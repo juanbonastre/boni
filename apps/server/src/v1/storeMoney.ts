@@ -37,6 +37,8 @@ export interface MoneySource {
   /** The title of a record a movement names, by its id: null when there is none. */
   title?(id: string): string | null;
   fingerprint(): string;
+  /** The store's last change of anything: while it is the same, so is the fingerprint. */
+  version?(): number | undefined;
   /** What its charts are made of, and at which version, for the app to ask one again only when that changes. */
   madeOf?(): { version: number; reads: string[] };
 }
@@ -88,8 +90,8 @@ const oldLink = (s: string) => /^\[\[([^\]|#]+)/.exec(s)?.[1]?.trim() ?? s;
  */
 export class StoreMoney implements MoneySource {
   // No parameter properties: the server runs TypeScript with Node's type stripping (AGENTS.md).
-  private store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log">>;
-  constructor(store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log">>) {
+  private store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log" | "version">>;
+  constructor(store: MoneyReads & Partial<Pick<UserStore, "stamp" | "log" | "version">>) {
     this.store = store;
   }
 
@@ -333,10 +335,14 @@ export class StoreMoney implements MoneySource {
 
   /**
    * Changes when a movement, a debt or a category does (how many, and the latest change), in the collections inside
-   * theirs too, asked every minute: counted by the store without reading them (task 43: reading them all held the NAS up to 0.7 s).
+   * theirs too, asked after each change of the store: counted by the store without reading them (task 43: reading them all held the NAS up to 0.7 s).
    */
   fingerprint(): string {
     return this.stamps([MOVEMENTS, DEBTS, CATEGORIES]);
+  }
+
+  version(): number | undefined {
+    return this.store.version?.();
   }
 
   /** The same three, as `fingerprint`: a person's or a project's own record is not the money's (task 279). */
