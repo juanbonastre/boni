@@ -34,6 +34,7 @@ import {
   useVisibleCharts,
 } from "../store.ts";
 import { useChartData } from "./ChartCard.tsx";
+import { MobileLeft } from "./LeftUndone.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
 import { RejectedList } from "./Rejected.tsx";
 import { SignedOut } from "./SignedOut.tsx";
@@ -189,6 +190,7 @@ export function MobileHome() {
           <CalendarLink className="m-off-home" />
         </section>
       )}
+      <MobileLeft day={day} />
       <section>
         <h2 className="m-label">{t("tab.charts")}</h2>
         {charts.length > 0 ? (

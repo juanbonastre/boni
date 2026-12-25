@@ -431,8 +431,9 @@ const undoableHand = (
   (o.next === null || (o.undoes === null && !store.changedSince(o.seq)));
 
 /**
- * A person's own change taken back from «Auditoría»: its operations, newest first. Only by hand and only while nothing
- * changed the record since, all of it or nothing; null when it cannot be (the app says so).
+ * A person's own change taken back from «Auditoría»: its operations, newest first, of one record or, where one press
+ * wrote several («Hoy», leftUndone.ts), of each. Only by hand and only while nothing changed any of them since, all of it
+ * or nothing; null when it cannot be (the app says so).
  */
 export function undoHand(store: UserStore, device: string, body: unknown): number | null {
   const seqs = (body as { seqs?: unknown } | null)?.seqs;
@@ -444,15 +445,17 @@ export function undoHand(store: UserStore, device: string, body: unknown): numbe
       .handOps({ before: (order[0] as number) + 1, limit: 1000 })
       .map((o) => [o.seq, o] as const),
   );
-  const newest = mine.get(order[0] as number);
-  if (!newest || !undoableHand(store, newest, store.typesOf([newest.target]).get(newest.target)))
-    return null;
-  // One change after another of the same record, with nobody else's between them.
-  const chained = order.every((s, i) => {
+  // Of each record one change after another, with nobody else's between them, the newest still there to take back.
+  const later = new Map<string, number>();
+  for (const s of order) {
     const o = mine.get(s);
-    return o?.target === newest.target && !o.undone && (i === 0 || o.next === order[i - 1]);
-  });
-  if (!chained) return null;
+    if (!o || o.undone) return null;
+    const after = later.get(o.target);
+    if (after !== undefined && o.next !== after) return null;
+    if (after === undefined && !undoableHand(store, o, store.typesOf([o.target]).get(o.target)))
+      return null;
+    later.set(o.target, s);
+  }
   try {
     store.batch(() => {
       for (const s of order) store.undo(s, { actor: "user", device });

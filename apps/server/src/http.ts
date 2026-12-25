@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join, normalize, resolve, sep } from "node:path";
 import type { ToolRegistry } from "@boni/agent";
 import {
+  type CalEvent,
   dayToIso,
   formatReminderDefaults,
   parseReminderDefaults,
@@ -106,6 +107,7 @@ import {
   withFlows,
 } from "./flowsCollection.ts";
 import { inboxContext } from "./inboxCard.ts";
+import { changeLeft } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
@@ -347,6 +349,9 @@ const CONFLICTS = new Set([
 /** The changes a request has just made, for the device to know them as its own when it deletes (DT-48). */
 const madeSince = (store: UserStore, from: number) =>
   Array.from({ length: store.version() - from }, (_, i) => from + 1 + i);
+
+/** Why a task left undone was not ticked nor put on today; any other: it is not as he saw it. */
+const LEFT_STATUS: Record<string, number> = { "bad-request": 400, "read-only": 403 };
 
 /** What is not there, or is in the trash. */
 const STATUS: Record<string, number> = {
@@ -1144,7 +1149,7 @@ export function makeApp(opts: ServerOptions): App {
         }).problems;
       };
       try {
-        if (route === "GET /api/data/today") {
+        if (route === "GET /api/data/today" || route === "POST /api/data/today") {
           // Inicio's «Hoy» on the phone (today.ts): the device's timezone says which day it is.
           const tz = url.searchParams.get("tz") ?? "UTC";
           try {
@@ -1153,19 +1158,23 @@ export function makeApp(opts: ServerOptions): App {
             return send(res, 400, { error: "tz" });
           }
           const calendar = calendarOf(s.user);
-          return send(
-            res,
-            200,
-            calendar
-              ? await todayOf(store, calendar, {
-                  tz,
-                  now: now(),
-                  device: s.device,
-                  linked: (own) =>
-                    external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
-                })
-              : { day: null, items: [], total: 0 },
-          );
+          const at = {
+            tz,
+            now: now(),
+            device: s.device,
+            linked: (own: CalEvent[]) =>
+              external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
+          };
+          if (route === "GET /api/data/today")
+            return send(
+              res,
+              200,
+              calendar ? await todayOf(store, calendar, at) : { day: null, items: [], total: 0 },
+            );
+          // A task left undone, ticked or put on today (leftUndone.ts, task 323).
+          const body = await bodyOf(req);
+          const r = await changeLeft(store, calendar, body, at);
+          return send(res, "error" in r ? (LEFT_STATUS[r.error] ?? 409) : 200, r);
         }
         // The app's language: what Boni writes on its own is in it (packages/store language.ts).
         if (route === "PUT /api/data/language")

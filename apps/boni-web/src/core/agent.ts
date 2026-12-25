@@ -3163,6 +3163,52 @@ export interface TodayItem {
   doneField: string | null;
 }
 
+/** A task whose day passed with its box unticked, under «Hoy» (task 323). */
+export interface LeftTask {
+  id: string;
+  type: string;
+  collection: string;
+  title: string;
+  /** Its day on this device's clock, the last one if it had several. */
+  day: string;
+  start: string | null;
+  /** Of a series kept in one record, which of its times. */
+  time: string | null;
+  /** Whether it can be put on today: one at the time of an outside event cannot. */
+  moves: boolean;
+}
+/** What the calendars hold today, and what was left undone before it. */
+export interface Today {
+  items: TodayItem[];
+  total: number;
+  left: LeftTask[];
+  leftTotal: number;
+}
+const DAY = /^\d{4}-\d\d-\d\d$/;
+const hourIn = (v: unknown): string | null =>
+  typeof v === "string" && /^\d\d:\d\d$/.test(v) ? v : null;
+const dayIn = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
+/** What was left undone, as «Hoy»'s answer says it; a server from before task 323 says none. */
+function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
+  if (!isObj(v) || !Array.isArray(v.items)) return { left: [], leftTotal: 0 };
+  const left = v.items.slice(0, 50).flatMap((x): LeftTask[] => {
+    if (!isObj(x)) return [];
+    const [id, type, day] = [str(x.id, 80), str(x.type, 80), dayIn(x.day)];
+    if (!id || !type || !day) return [];
+    return [
+      {
+        ...{ id, type, day },
+        collection: str(x.collection, 80) ?? "",
+        title: cut(x.title, 300),
+        start: hourIn(x.start),
+        time: dayIn(x.time),
+        moves: x.moves === true,
+      },
+    ];
+  });
+  return { left, leftTotal: typeof v.total === "number" ? v.total : left.length };
+}
+
 /** A step's words: the tool's name and up to 8 arguments, each a short text; its action's icon. */
 export interface StepWords {
   tool: string;
@@ -5421,7 +5467,7 @@ export class AgentApi {
    * empty with no calendar; `total`, how many there are, the ones it leaves out too (a server before 0.8.136 does not
    * say it). Null from a server older than it.
    */
-  today = async (tz: string): Promise<{ items: TodayItem[]; total: number } | null> => {
+  today = async (tz: string): Promise<Today | null> => {
     let b: unknown;
     try {
       b = await this.call("GET", `?tz=${encodeURIComponent(tz)}`, undefined, "api/data/today");
@@ -5429,7 +5475,8 @@ export class AgentApi {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     }
-    if (!isObj(b) || !Array.isArray(b.items)) return { items: [], total: 0 };
+    if (!isObj(b) || !Array.isArray(b.items))
+      return { items: [], total: 0, left: [], leftTotal: 0 };
     const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
       if (!isObj(x)) return [];
       const id = str(x.id, 80);
@@ -5441,14 +5488,23 @@ export class AgentApi {
           type,
           collection: str(x.collection, 80) ?? "",
           title: cut(x.title, 300),
-          start: typeof x.start === "string" && /^\d\d:\d\d$/.test(x.start) ? x.start : null,
+          start: hourIn(x.start),
           task: x.task === true,
           done: x.done === true,
           doneField: str(x.doneField, 80),
         },
       ];
     });
-    return { items, total: typeof b.total === "number" ? b.total : items.length };
+    const total = typeof b.total === "number" ? b.total : items.length;
+    return { items, total, ...parseLeft(b.left) };
+  };
+  /** One left undone ticked, or put on today where this device is; the changes it made, for its «Deshacer». */
+  changeLeft = async (x: LeftTask, to: "done" | "today", tz: string): Promise<number[]> => {
+    const what = { id: x.id, day: x.day, time: x.time, to };
+    const path = `?tz=${encodeURIComponent(tz)}`;
+    const b = await this.call("POST", path, what, "api/data/today");
+    const undo = isObj(b) && Array.isArray(b.undo) ? b.undo : [];
+    return undo.filter((n): n is number => Number.isInteger(n));
   };
   /** A collection's rows, the latest changed first: a part of them, `next` the `after` of the one that follows. */
   dataRows = async (type: string, after?: string) => {

@@ -7651,6 +7651,43 @@ textarea.db-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What was left undone, under it (LeftUndone.tsx): the same lines, with the day where the hour is. */
+.today-page {
+  outline: none;
+}
+.today-left {
+  margin-top: 32px;
+}
+.today-left h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.today-left .today-time {
+  white-space: nowrap;
+}
+/* Pressed, until the server has it. */
+:is(.today-left, .m-left) li[aria-busy="true"] {
+  opacity: 0.5;
+}
+.today-left .btn.small {
+  flex: none;
+  margin-left: 8px;
+}
+.today-left .link-btn {
+  margin-top: 10px;
+}
+.today-left .today-none {
+  margin-top: 10px;
+}
+.m-left-move {
+  flex: none;
+  min-height: 48px;
+  padding: 0 14px 0 6px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 500;
+}
 /* «Memoria» (MemoryView.tsx): each part with its things, each whole, with where it comes from under it. */
 .memory-page {
   outline: none;

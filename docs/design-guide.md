@@ -694,7 +694,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **Inicio is the day:** the date over its title, what waits in the Bandeja (an `--accent-soft` banner), «Seguir con»
     (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them:
     all day first, then by the hour, done last; a task with its box; at midnight it changes with the date on top, and
-    a list of another day never shows, task 220) and the charts kept on Inicio (each with its
+    a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
+    with its box, its day under its name and «Pasar a hoy» in `--accent`, 48 px high) and the charts kept on Inicio (each with its
     total; its menu takes it off or puts it back; those off it wait folded under «Fuera de Inicio (2)», each with a
     pin that brings it back).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
@@ -1617,6 +1618,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   first, then by the hour, done last, a task with its box; a row opens its record, and Esc or its crumb comes back.
   Empty says «Nada en tus calendarios para hoy.», only once it was read: a list that could not be
   read says so, with «Reintentar». What changes elsewhere while it is on the screen shows by itself in seconds.
+- **«Sin hacer de días anteriores»** (task 323, `LeftUndone.tsx`): under «Hoy», here and on the phone's Inicio, the tasks
+  of the calendars whose day passed with their box unticked, the latest first; never an event, nor a task with no day.
+  Each says its day where the hour is, and its hour by its collection; its box ticks it and «Pasar a hoy» puts it on
+  today at its hour, one press each, with «Deshacer», and the focus goes on to the next one. Pressed, its line dims and it leaves once the
+  server has it: refused or not reached it stays and says why, and one that changed elsewhere is read again. A task that
+  repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
+  rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
+  rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
