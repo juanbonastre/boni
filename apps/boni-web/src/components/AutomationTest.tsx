@@ -244,8 +244,8 @@ export function TrialFields({
 
 /**
  * Bottom centre of the canvas (AU-64): «Probar» and, folded beside it, the «Registro». With one trigger and no
- * fields it tests at once; with fields, they are asked in a small box with those of the last test; with several
- * triggers, a menu chooses which first. While it tests it says «Probando…» and cannot be pressed.
+ * fields it tests at once; with fields, they are asked in a small box with those of the last test (on the phone a sheet,
+ * which stays above the keyboard); with several triggers, a menu chooses which first. While it tests it says «Probando…» and cannot be pressed.
  */
 export function TestBar({
   state,
@@ -341,6 +341,7 @@ export function TestBar({
           title={t(DO.test)}
           className="btn primary auto-test-go"
           align="start"
+          sheet="fit"
           disabled={testing || !triggers.length}
           onOpenChange={(open) => {
             if (!open) setFrom(null);

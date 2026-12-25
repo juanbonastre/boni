@@ -13,7 +13,8 @@ import { type FieldDef, rolesOf, type Schema } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { taskDoneField } from "./calendarStore.ts";
-import { dueField } from "./mail.ts";
+import { timeSuggested } from "./inboxCard.ts";
+import { dueField } from "./mailTargets.ts";
 
 /** What the server and the card say of a proposal whose end would be before its start: it is not accepted (problem 26). */
 export const END_BEFORE_START = "end-before-start";
@@ -179,6 +180,35 @@ export function acceptEdits(
   return out;
 }
 
+/** An external calendar's event, as a record's link to it is written. */
+const LINK = /^ext:[^:\s]{1,80}:[^\s]{1,300}$/;
+
+/**
+ * Whether the owner corrected something of a proposal he accepted: its collection, or any value of it changed, taken out or
+ * added. What says nothing against the reading is no correction: the time Boni itself suggested, taken or set alone,
+ * «Ya lo hice» and «Enlazar» (docs/fiabilidad.md §3.3).
+ */
+export function corrected(store: UserStore, p: ProposalRow): boolean {
+  const e = p.edits;
+  if (!e) return false;
+  // «Es el mismo» too: a new record is not what he wanted.
+  if (e.type || e.into) return true;
+  const key = (p.view as { rows?: { arg: string; value?: unknown }[] } | null)?.rows?.find(
+    (r) => r.arg === "type",
+  )?.value;
+  const type = Object.values(store.schema().types).find((t) => t.key === key);
+  const done = type ? taskDoneField(store, type.id)?.key : undefined;
+  const changed = Object.entries(e.values ?? {}).filter(
+    ([k, { from, to }]) =>
+      !(k === done && to === true) && !(from === null && typeof to === "string" && LINK.test(to)),
+  );
+  if (!changed.length) return false;
+  // The suggested time is asked for only when it can be all that changed (A-15: a year of cards is read at once).
+  if (changed.some(([, { to }]) => typeof to !== "string" || !/^\d\d:\d\d$/.test(to))) return true;
+  const time = timeSuggested(store, p);
+  return changed.some(([k, { to }]) => to !== time[k]);
+}
+
 /**
  * The external calendar's event a proposal is accepted linked to (task 51: «Enlazar» on a card the calendar already
  * has): its id as the calendar app writes it, or an error when the request carries something else.
@@ -186,8 +216,7 @@ export function acceptEdits(
 export function linkOf(req: unknown): { id: string | null } | { error: string } {
   const v = req && typeof req === "object" ? (req as { link?: unknown }).link : undefined;
   if (v === undefined || v === null) return { id: null };
-  if (typeof v !== "string" || !/^ext:[^:\s]{1,80}:[^\s]{1,300}$/.test(v))
-    return { error: "bad-link" };
+  if (typeof v !== "string" || !LINK.test(v)) return { error: "bad-link" };
   return { id: v };
 }
 

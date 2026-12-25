@@ -197,6 +197,12 @@ acepta sola (hoy solo el Registro), y la corrección de lo creado (cambiar el t�
 borrar.
 | F4 | Los aprendices de la tarea 13 y las sugerencias de `docs/preferencias.md` sobre el procedimiento | P3 de `docs/preferencias.md` |
 
+Desde la tarea 281 (2026-12-24), «Solo» acepta únicamente lo de un remitente que su proveedor autenticó («Autenticación»
+en Ajustes › Correo, como AU-250): sin elegirla, todo espera. Tampoco acepta sola lo que cambia algo ya propuesto en su
+hilo ni lo de un correo leído otra vez después de decidir sobre él; apagar el interruptor para lo que quede de ese
+correo; y al encenderlo otra vez, los fallos por los que Boni lo apagó no vuelven a contar. «Tal cual» es sin corregir
+ningún valor (`corrected`, `proposalEdits.ts`), salvo la hora que propuso Boni, «Ya lo hice» y «Enlazar».
+
 Con la F16 de las automatizaciones (decidido el 2026-11-18, decisión 30; `docs/automatizaciones.md` §5.17, AU-250) el ámbito
 «Aceptar propuestas» (`mail.accept`) se va: lo que «Leer correo» guarda sin preguntar lo decide el «Permiso» de su
 paso, con la misma cuenta y la misma pausa, y las decisiones de antes cuentan.
@@ -208,7 +214,7 @@ aprendiz sobre el procedimiento, y cada aprendiz ajusta solo algo acotado:
 |---|---|---|---|
 | Deshacer (una propuesta aceptada sola, deshecha o borrada) | «Aceptar propuestas» (F3) | Apaga «Solo» (tres seguidas o una de cada cinco) | Ajustes › Decisiones («Apagado por Boni el…») |
 | Corregir al poco (la colección o un campo cambiados al aceptar) | La calibración (F2) | La `p` de ese nivel, desde 10 juzgadas | El Registro, «Por nivel» |
-| El mismo cambio repetido (un remitente siempre rechazado; lo de un remitente llevado siempre a la misma colección) | La revisora, **por código** (`apps/server/src/mailReview.ts`, `ruleCandidates`) | Propone una regla de la guía (catálogo cerrado), medida como las del modelo | Ajustes › Correo, la sugerencia |
+| El mismo cambio repetido (un remitente siempre rechazado; lo de un remitente llevado siempre a la misma colección) | La revisora, **por código** (`apps/server/src/mailReview.ts`, `ruleCandidates`) | Propone una regla de la guía (catálogo cerrado), medida como las del modelo; la de un dominio entero, solo con dos remitentes suyos o más (tarea 281) | Ajustes › Correo, la sugerencia |
 
 La revisora mira sola cuando `apps/server/src/learning.ts` lo permite: con «Aprender» encendido, sin otra sugerencia
 esperando, como mucho una al día, y solo cuando las decisiones del dueño suman las del manifiesto (`learning.every`) o

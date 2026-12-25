@@ -1,7 +1,7 @@
 // What is typed in Boni's desktop app and closed at once is not lost (task 100): each way of writing that saves on
 // its own path, typed and the app closed the moment after the last key, then opened again and read there.
 import { type ChildProcess, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -258,7 +258,15 @@ const WAYS: { how: Close; paces: readonly (typeof PACES)[number][] }[] = [
 /** A page's lines of text (TextRun.tsx): each block's text in the page's blocks (a page has no `.doc-editor`, a note's own). */
 const pageText = (w: Page) => w.locator(".doc-blocks .blk-input");
 const unsentFile = () => join(dir, "data", "boni", "store", "unsent.json");
-const unsentText = () => (existsSync(unsentFile()) ? readFileSync(unsentFile(), "utf8") : "");
+/** What waits to be sent; nothing without its file, which the app takes away as the last of it goes, at any moment. */
+const unsentText = () => {
+  try {
+    return readFileSync(unsentFile(), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw e;
+  }
+};
 
 async function openNote(w: Page, id = noteId) {
   openLink(`boni://note?id=${id}`);

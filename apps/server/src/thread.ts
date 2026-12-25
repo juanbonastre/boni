@@ -49,6 +49,27 @@ export function whenOf(rows: readonly { arg: string; value?: unknown }[]): strin
   return `${day}${times.length ? ` ${times.join("–")}` : ""}`.trim();
 }
 
+/**
+ * What was already said of the same thing (an alike title). `when`: the day and hours it says (null: others); `mail`:
+ * the one it came from, and `at`, when that mail came; `stands`: it counts whatever later mails said, as a card that
+ * still waits.
+ */
+export interface SaidBefore {
+  when: string | null;
+  mail: string;
+  at: number;
+  stands: boolean;
+}
+
+/**
+ * Which of what was said before `when` only repeats, or null: one that stands, or one of the last mail that said
+ * something of it. A day moved and then moved back is no repeat: the row may be on the other day.
+ */
+export function repeated<T extends SaidBefore>(alike: readonly T[], when: string): T | null {
+  const last = [...alike].sort((a, b) => b.at - a.at)[0];
+  return alike.find((x) => x.when === when && (x.stands || x.mail === last?.mail)) ?? null;
+}
+
 /** The same, in parts, for what a card says a proposal was before. */
 export function whenParts(rows: readonly { arg: string; value?: unknown }[]): {
   day: string | null;

@@ -74,6 +74,7 @@ import {
   learnAnswer,
   learnedCells,
   learningNotices,
+  unlearnAnswer,
 } from "./automations/learning.ts";
 import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
@@ -299,6 +300,8 @@ export class AgentHost {
   savedChart: ((account: number, id: string) => SavedChart | null) | null = null;
   /** The account's external calendars' events on some days (externalItems.ts), for the inbox's cards (task 51). */
   externalItems: ((account: number, days: readonly string[]) => ExternalItem[]) | null = null;
+  /** Whether one of them has that event now (its id, `ext:…`), whatever its day. */
+  hasExternal: ((account: number, id: string) => boolean) | null = null;
   /** The field a record of a collection keeps its link to an external event in, made if missing («Enlazar», task 51). */
   linkField:
     | ((account: number, typeId: string, device: string) => Promise<{ key: string } | null>)
@@ -603,6 +606,13 @@ export class AgentHost {
           : {}),
         undoable: (run) => this.keptUndoable(account, run),
         undoKept: (run) => this.undoKept(account, run),
+        chatNow: (flow) => {
+          const store = this.store(account);
+          if (chatIsAutomation(store, flow)) return { error: "chat-is-automation" };
+          return store.journal.flowOff(flow)
+            ? { error: "flow-unconvertible" }
+            : chatTurnOf(store, flow);
+        },
         // A file's images for a model that sees them, by the references `files.read` gave (A-24, P23).
         image: (ref) => imageOf(this.store(account), ref),
         // A file of his as the answer to a question with a file (§3.4): as the screen gives one he points at.
@@ -975,6 +985,7 @@ export class AgentHost {
   cardContext(account: number): InboxContext {
     return inboxContext(this.store(account), {
       external: (day) => this.externalItems?.(account, [day]) ?? [],
+      hasExternal: (id) => this.hasExternal?.(account, id) ?? false,
       now: this.now(),
       tz: this.tz,
     });
@@ -1488,6 +1499,7 @@ async function serveConversations(
     case "GET /api/agent/conversations/:id": {
       const c = conversation(store, id);
       if (!c) return send(res, 404, { error: "not-found" });
+      host.agent(who.account, true).expireTurns();
       return send(res, 200, {
         conversation: c,
         turns: mayAnswerHere(
@@ -1761,7 +1773,7 @@ async function answerAgent(
             run,
             ask,
             answer,
-            undefined,
+            { trust: who.trust },
             live ? host.liveStart(who.account, live, run) : undefined,
             seen,
           ),
@@ -2071,7 +2083,10 @@ async function answerAgent(
         params.id ?? "",
         typeof b.run === "string" ? b.run : undefined,
       );
-      if (r === "ok") return send(res, 200, {});
+      if (r === "ok") {
+        unlearnAnswer(host.store(who.account), params.id ?? "");
+        return send(res, 200, {});
+      }
       return send(res, r === "no-such-proposal" ? 404 : 409, { error: r });
     }
     case "GET /api/agent/decisions":

@@ -55,7 +55,7 @@ import { seed, typeId } from "../seed.test-util.ts";
 import { turnPolicy } from "./policy.ts";
 import { folder, OUTSIDE, seeded, ZONE } from "./run.test-util.ts";
 import { turnEngineFor, turnEngineOn } from "./turn.ts";
-import { type Case, fixedResults, lived, TURN } from "./turnLived.test-util.ts";
+import { type Case, fixedResults, lived, TURN, toldAfter, waits } from "./turnLived.test-util.ts";
 
 const files = folder("turn");
 const fixed = fixedResults("turn");
@@ -2028,7 +2028,7 @@ describe("a turn on the new engine (F16)", () => {
     }
   });
 
-  it("AU-143 · a turn's confirmation on the new engine is said no to, refused away from a personal device, invalid once expired and stopped past P5, as on the old one", async () => {
+  it("AU-143 · a turn's confirmation on the new engine is said no to, refused away from a personal device, asked again once expired and stopped past P5, as on the old one", async () => {
     const del = plan(
       {
         id: "q",
@@ -2068,7 +2068,7 @@ describe("a turn on the new engine (F16)", () => {
       expect(titles(after.store)).toEqual(titles(before.store));
       expect(titles(after.store)).not.toContain("Uno");
     }
-    // Its card expired: his «Sí» no longer counts, as before.
+    // Its card expired: his «Sí» lets nothing through, and the card is made again (task 276).
     {
       const { before, after, ra, rb } = await both(del, "Borra el pedido Uno", undefined, {
         confirmTtlMs: -1,
@@ -2076,7 +2076,9 @@ describe("a turn on the new engine (F16)", () => {
       const eb = await before.agent.confirm(ra.run, id(ra), "personal");
       const ea = await after.agent.confirm(rb.run, id(rb), "personal");
       expect([ea.status, ea.error]).toEqual([eb.status, eb.error]);
-      expect(ea.status).toBe("stopped");
+      expect([ea.status, ea.error]).toEqual(["waiting", "card-expired"]);
+      expect(ea.pending).toMatchObject({ kind: "confirm" });
+      expect(id(ea)).not.toBe(id(rb));
       expect(titles(after.store)).toContain("Uno");
     }
     // P5: past the turn's count of cards it stops, with the old engine's code and journal.
@@ -2120,11 +2122,11 @@ describe("a turn on the new engine (F16)", () => {
       expect(wa.error).toBe("answered-in-words");
       expect(after.store.list(PEDIDO).length).toBe(before.store.list(PEDIDO).length);
     }
-    // The same wait as before: half an hour from the turn's start; within it, the answer goes on.
+    // The same wait as before: seven days from the card (task 276); within it, the answer goes on.
     {
       const start = Date.now();
       const { before, after, ra, rb } = await both(yesno.plan, yesno.text);
-      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 29 * 60_000);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 7 * 24 * 3_600_000 - 60_000);
       try {
         const lb = await before.agent.answer(ra.run, (ra.pending as AskView).id, yesno.answer);
         const la = await after.agent.answer(rb.run, (rb.pending as AskView).id, yesno.answer);
@@ -2138,7 +2140,7 @@ describe("a turn on the new engine (F16)", () => {
     {
       const start = Date.now();
       const { before, after, ra, rb } = await both(yesno.plan, yesno.text);
-      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 31 * 60_000);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 7 * 24 * 3_600_000 + 60_000);
       try {
         const lb = await before.agent.answer(ra.run, (ra.pending as AskView).id, yesno.answer);
         const la = await after.agent.answer(rb.run, (rb.pending as AskView).id, yesno.answer);
@@ -3962,6 +3964,24 @@ describe("every turn on the new engine (F16, task 184)", () => {
         expect(diff.now, c.name).toEqual(diff.was);
         expect(diff.looser, c.name).toEqual([]);
       }
+    },
+  );
+  it.each([0, 1, 2, 3])(
+    "A-62 · each turn of the differential that waits leaves the same with the server started again before each answer (part %i)",
+    async (part) => {
+      const waiting = FIXED.filter(waits);
+      expect(waiting.length).toBeGreaterThan(10);
+      for (const c of waiting.filter((_, i) => i % 4 === part))
+        for (const on of [false, true]) {
+          const [was, now] = await Promise.all([
+            lived(files.store(), c, on),
+            lived(files.store(), c, on, true),
+          ]);
+          if (!was || !now) throw new Error(c.name);
+          expect(toldAfter(now.all), `${c.name}, ${on ? "new" : "old"} engine`).toEqual(
+            toldAfter(was.all),
+          );
+        }
     },
   );
   it("AU-265 · the differential has a plan for every kind of turn, and its tolerated differences are a closed list of less trusted and never more", () => {

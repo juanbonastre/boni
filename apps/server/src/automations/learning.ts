@@ -40,12 +40,14 @@ import {
 import type { AutomationRunRow, DecisionRow, LogRow, UserStore } from "@boni/store";
 import { mailDecisions } from "../autoAccept.ts";
 import { CELL_AREA, DAY, learningOn, markSuggested, maySuggest } from "../learning.ts";
+import { corrected as correctedOn } from "../proposalEdits.ts";
 import { runRowOf } from "./acceptRunName.ts";
+import { type CellKey, cellArea, cellOfArea } from "./cells.ts";
 import type { AutomationNotice } from "./notices.ts";
 import { ACCEPT_RUN, type AskedCell, askedCells, type RunProposalView } from "./proposal.ts";
 import { publishedOf, sha256 } from "./service.ts";
 
-export { CELL_AREA };
+export { CELL_AREA, type CellKey, cellArea, cellOfArea };
 
 /** A cell's decisions are of class B (they write his data), as docs/fiabilidad.md counts them. */
 const CELL_COST = "B" as const;
@@ -58,38 +60,6 @@ const CATCH_UP = 30 * DAY;
 
 const STATE = "automations/learning";
 const JUDGED = "automations/learning-judged";
-
-/** A cell as the counts know it. */
-export interface CellKey {
-  automation: string;
-  step: string;
-  collection: string;
-  action: WriteAction;
-  /** The step's print (`cellPrint`): another one is another count. */
-  print: string;
-}
-
-export const cellArea = (c: CellKey): string =>
-  CELL_AREA + JSON.stringify([c.automation, c.step, c.collection, c.action, c.print]);
-
-export function cellOfArea(area: string): CellKey | null {
-  if (!area.startsWith(CELL_AREA)) return null;
-  try {
-    const v = JSON.parse(area.slice(CELL_AREA.length)) as unknown;
-    if (!Array.isArray(v) || v.length !== 5 || !v.every((x) => typeof x === "string")) return null;
-    const [automation, step, collection, action, print] = v as string[];
-    if (action !== "create" && action !== "update" && action !== "remove") return null;
-    return {
-      automation: automation as string,
-      step: step as string,
-      collection: collection as string,
-      action,
-      print: print as string,
-    };
-  } catch {
-    return null;
-  }
-}
 
 /** What is kept of a cell beside its decisions. */
 interface CellState extends CellKey {
@@ -260,7 +230,8 @@ export function recordRun(store: UserStore, run: string, ran: Execution): void {
 /**
  * The owner answered a run's proposal (AU-207): on a personal device, each cell it asked for is one decision, right when
  * accepted and wrong when rejected. Only his act counts, whatever the rows say (P9). An answer already counted, a
- * shared device, or a proposal that is not a run's count nothing.
+ * shared device, or a proposal that is not a run's count nothing; one he took back («Deshacer» of a «Rechazar»,
+ * `unlearnAnswer`) is judged by what he answers after.
  */
 export function learnAnswer(
   store: UserStore,
@@ -274,18 +245,16 @@ export function learnAnswer(
   if (p.status !== "accepted" && p.status !== "rejected") return [];
   const run = (p.view as { run?: { run?: unknown } } | null)?.run?.run;
   if (typeof run !== "string") return [];
-  if (
-    store.journal
-      .decisionsOf(run)
-      .some((d) => (d.detail as { proposal?: unknown } | null)?.proposal === proposal)
-  )
-    return [];
+  const before = store.journal.decisionsOf(run);
+  if (before.some((d) => detailOf(d).proposal === proposal && d.result !== null)) return [];
   const x = ranOf(store, run);
   if (!x) return [];
   // One row's card (AU-251) is one decision of its own cell: accepted as it was, right; corrected or discarded, wrong.
+  // It keeps the row it made, so what he does later to another of the run's says nothing of this one.
+  const kept = new Set(before.map((d) => detailOf(d).made));
   const row = runRowOf(p);
-  const right = p.status === "accepted" && (row === null || !p.edits);
-  const saved = right ? savedOf(store, run) : null;
+  const right = p.status === "accepted" && (row === null || !correctedOn(store, p));
+  const saved = p.status === "accepted" ? savedOf(store, run) : null;
   const print = printer(x.doc);
   const notices: AutomationNotice[] = [];
   for (const c of askedCells(store, run, row ?? undefined)) {
@@ -296,6 +265,9 @@ export function learnAnswer(
       action: c.action,
       print: print(c.step),
     };
+    const s = saved?.get(cellOf(c.collection, c.action));
+    // The last row the run's log has of its cell, just saved by this acceptance.
+    const made = s && row !== null ? [...s.rows.keys()].filter((r) => !kept.has(r)).at(-1) : null;
     const id = randomUUID();
     store.journal.addDecision({
       id,
@@ -304,8 +276,8 @@ export function learnAnswer(
       cost: CELL_COST,
       p: 1,
       outcome: "ask",
-      detail: { version: x.r.version, proposal },
-      at: saved?.get(cellOf(c.collection, c.action))?.at ?? now,
+      detail: { version: x.r.version, proposal, ...(made ? { made } : {}) },
+      at: s?.at ?? now,
     });
     store.journal.setDecisionResult(id, right ? "right" : "wrong", now);
     const n = right ? suggest(store, key, run, now) : pause(store, key, run, now);
@@ -314,12 +286,28 @@ export function learnAnswer(
   return notices;
 }
 
+/** What an answer's decision keeps: the proposal, and the row it made when it is one card's. */
+const detailOf = (d: DecisionRow) => (d.detail ?? {}) as { proposal?: string; made?: string };
+
+/** «Deshacer» of a «Rechazar»: the card waits again, and his «No» counts no more; his next answer is what does. */
+export function unlearnAnswer(store: UserStore, proposal: string): void {
+  const p = store.journal.proposal(proposal);
+  if (p?.status !== "pending" || p.tool !== ACCEPT_RUN) return;
+  const run = (p.view as { run?: { run?: unknown } } | null)?.run?.run;
+  if (typeof run !== "string") return;
+  for (const d of store.journal.decisionsOf(run))
+    if (d.area.startsWith(CELL_AREA) && detailOf(d).proposal === proposal)
+      store.journal.unjudgeDecision(d.id);
+}
+
 /** «Deshacer lo que hizo» (AU-207): every decision of the run is wrong, the last of his acts being what counts. */
 export function learnUndo(store: UserStore, run: string, now: number): AutomationNotice[] {
   const notices: AutomationNotice[] = [];
   const areas = new Set<string>();
   for (const d of store.journal.decisionsOf(run)) {
     if (!d.area.startsWith(CELL_AREA) || d.result === "wrong") continue;
+    // An answer he took back, whose card still waited: he said nothing of it.
+    if (d.outcome === "ask" && d.result === null) continue;
     store.journal.reviseDecision(d.id, "wrong", now);
     areas.add(d.area);
   }
@@ -363,15 +351,17 @@ export function judgeCells(
       if (byHand(op, personal)) byRow.set(op.target, [...(byRow.get(op.target) ?? []), op]);
     return byRow;
   };
-  /** When his hand first corrected what was saved, after `from` and up to `to`, or null. */
+  /** When his hand first corrected what was saved (`ofIt`: the rows of the decision), after `from` and up to `to`, or null. */
   const corrected = (
     s: Saved,
     hand: Map<string, LogRow[]>,
     from: number,
     to: number,
+    ofIt: (row: string) => boolean,
   ): number | null => {
     let first: number | null = null;
     for (const [row, ops] of hand) {
+      if (!ofIt(row)) continue;
       const w = s.rows.get(row);
       if (!w) continue;
       for (const op of ops) {
@@ -390,13 +380,23 @@ export function judgeCells(
   let judged = 0;
   const notices: AutomationNotice[] = [];
   for (const [run, ds] of byRun) {
-    const saved = savedOf(store, run);
     const hand = handOn(run);
+    // A run he did not touch, as nearly all are, needs nothing more read (A-15).
+    const saved = hand.size ? savedOf(store, run) : new Map<string, Saved>();
+    // A card's decision is of the row it made; the others, what a «Sí» saved, of the rest.
+    let cards: Set<string | undefined> | null = null;
+    const ofCard = (row: string) => {
+      cards ??= new Set(store.journal.decisionsOf(run).map((d) => detailOf(d).made));
+      return cards.has(row);
+    };
     for (const d of ds) {
       const key = cellOfArea(d.area);
       if (!key) continue;
       const s = saved.get(cellOf(key.collection, key.action));
-      const hit = s ? corrected(s, hand, d.at, Math.min(d.at + CORRECTED_WITHIN, now)) : null;
+      const { made } = detailOf(d);
+      const ofIt = (row: string) => (made ? row === made : !ofCard(row));
+      const until = Math.min(d.at + CORRECTED_WITHIN, now);
+      const hit = s ? corrected(s, hand, d.at, until, ofIt) : null;
       if (hit !== null) {
         store.journal.reviseDecision(d.id, "wrong", hit);
         judged++;
@@ -719,7 +719,8 @@ export interface LearningNotice extends Omit<CellKey, "print"> {
 /**
  * The pauses and the suggestions that still wait (AU-209, AU-210): a pause while the published cell is still «Sí»
  * for the same step, a suggestion not answered «No» while it is still «Preguntar». Once he publishes the cell
- * changed (his «Sí», from a personal device), lifts the pause or says «No», it is not listed. The newest first.
+ * changed (his «Sí», from a personal device), lifts the pause or says «No», it is not listed; nor is a suggestion
+ * while «Aprender» is off (AU-212), which comes back with it. The newest first.
  * One version read per automation that has one, whatever its cells.
  */
 type Kept = { n: number; a: Automation; print: (step: string) => string };
@@ -760,9 +761,10 @@ export function learningNotices(store: UserStore): LearningNotice[] {
   // The collections' names once for the list, not once per notice.
   const types = Object.values(store.schema().types);
   const nameOf = (key: string) => types.find((t) => t.key === key)?.name ?? key;
+  const learns = learningOn(store);
   const out: LearningNotice[] = [];
   for (const [area, s] of Object.entries(stateOf(store))) {
-    const kind = s.paused ? "paused" : s.suggested && !s.declined ? "suggested" : null;
+    const kind = s.paused ? "paused" : learns && s.suggested && !s.declined ? "suggested" : null;
     if (!kind) continue;
     const pub = pubOf(s.automation);
     const cell = pub && stepCell(pub.a, s.step, s.collection, s.action);

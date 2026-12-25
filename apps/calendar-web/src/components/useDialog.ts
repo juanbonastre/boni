@@ -7,6 +7,8 @@ import { appRoot, focusedInApp, onKeys } from "../host.ts";
 
 /** The boxes open now, the last one on top. */
 const layers: { dialog: boolean }[] = [];
+/** Whether there is one: the phone's Back closes it before leaving the app (back.ts). */
+export const layerOpen = () => layers.length > 0;
 
 /** Esc, while `open`, closes this box if it is the one on top; with `dialog`, Tab does not leave it either. */
 export function useLayer(

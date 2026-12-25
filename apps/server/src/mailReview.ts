@@ -154,6 +154,13 @@ const matches = (rule: string, sender: string) =>
   rule.startsWith("@") ? sender.endsWith(rule) : sender === rule;
 
 /**
+ * Whether his decisions speak for the whole of `from`: a domain needs two senders of it, for what he made of one says
+ * nothing of the others (one person's mail refused must not leave everybody at the same provider unread).
+ */
+const spokenFor = (from: string, mine: readonly Decision[]) =>
+  !from.startsWith("@") || new Set(mine.map((d) => d.sender)).size > 1;
+
+/**
  * A rule the reviewer suggested, kept only if the owner's decisions show it: "skip" when at least 3 decisions
  * match the sender and he rejected every one of them; "collection" when he accepted at least 2 of its
  * proposals and the collection is one of those marked. Never one the guide already has.
@@ -168,6 +175,7 @@ export function checkRule(
   const from = r.from.trim().toLowerCase();
   if (guide.rules.some((g) => g.from === from) || excluded.has(from)) return null;
   const mine = ds.filter((d) => matches(from, d.sender));
+  if (!spokenFor(from, mine)) return null;
   if (r.action === "skip") {
     if (mine.length < 3 || mine.some((d) => d.accepted)) return null;
     return { id: `s-${from}`, from, action: "skip" };
@@ -182,7 +190,7 @@ export function checkRule(
  * repeated): a sender, or its domain, whose proposals he rejected three or more times and never accepted is
  * skipped; one whose proposals he moved to the same collection twice or more, and never kept elsewhere, goes
  * there. Each passes `checkRule` like a rule the model proposes, and is measured the same way before it is
- * suggested. A domain's rule covers its senders' own.
+ * suggested. A domain's rule, which needs two of its senders, covers their own.
  */
 export function ruleCandidates(
   ds: readonly Decision[],

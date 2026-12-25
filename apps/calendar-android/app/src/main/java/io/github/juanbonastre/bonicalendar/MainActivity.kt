@@ -85,14 +85,14 @@ class MainActivity : ComponentActivity() {
         // Light icons on the graphite bars.
         WindowCompat.getInsetsController(window, frame).isAppearanceLightStatusBars = false
 
-        pendingOpen = intent.getStringExtra(EXTRA_OPEN_EVENT)
+        if (Launch.fresh(savedInstanceState != null, intent.flags)) pendingOpen = intent.getStringExtra(EXTRA_OPEN_EVENT)
         val query = intent.getStringExtra("query")?.let { "?$it" } ?: ""
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html$query")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            // Back is Escape for the calendar (closes what is open); with nothing open the app goes to the background.
+            // Back closes what is open in the calendar (back.ts); with nothing open the app goes to the background.
             override fun handleOnBackPressed() {
-                web.evaluateJavascript(BACK_JS) { handled ->
+                web.evaluateJavascript("window.__boniBack ? window.__boniBack() : false") { handled ->
                     if (handled != "true") moveTaskToBack(true)
                 }
             }
@@ -143,14 +143,5 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val TAG = "BoniCalendar"
         const val EXTRA_OPEN_EVENT = "openEvent"
-
-        /** True when something was open (and Escape closed it): then Back stays in the app. */
-        private const val BACK_JS = """(() => {
-            const s = window.__app?.getState();
-            const open = !!s && !!(s.popoverId || s.settingsOpen || s.paletteOpen || s.helpOpen ||
-                s.schemaCalendarId || s.scopePrompt || s.ctxMenu || s.selectedIds.length);
-            if (open) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-            return open;
-        })()"""
     }
 }

@@ -124,6 +124,34 @@ describe("a mail as text", () => {
     ]);
   });
 
+  it("an invitation with no plain text keeps the words of its HTML (task 278)", () => {
+    const m = parseMessage(
+      Buffer.from(
+        CRLF(`From: Ana Ejemplo <ana.ejemplo@example.com>
+Subject: Tutoría
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/html; charset="UTF-8"
+
+<p>Trae el borrador.</p>
+--alt
+Content-Type: text/calendar; charset="UTF-8"; method=REQUEST
+
+BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:abc@example
+END:VEVENT
+END:VCALENDAR
+--alt--
+`),
+        "utf-8",
+      ),
+    );
+    expect(m.text).toBe("Trae el borrador.");
+    expect(m.calendar).toContain("UID:abc@example");
+  });
+
   it("an invitation's calendar part is read beside the text (task 45), and is a file only when it came as one", () => {
     const ics = [
       "BEGIN:VCALENDAR",

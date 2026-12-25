@@ -28,7 +28,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import { serverRegistry } from "../actions.ts";
 import { folder, NOW, OUTSIDE, PEDIDO, ZONE } from "./run.test-util.ts";
 import { turnEngineFor } from "./turn.ts";
-import { type Case, fixedResults, lived as livedOver, TURN } from "./turnLived.test-util.ts";
+import {
+  type Case,
+  fixedResults,
+  lived as livedOver,
+  TURN,
+  toldAfter,
+  waits,
+} from "./turnLived.test-util.ts";
 
 /** What a page's button says: its page's words, his. */
 const PAGE = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
@@ -41,10 +48,10 @@ afterAll(() => {
 });
 
 /** One engine's turn of `c` over a store of its own, his «Dos» with a note from outside. */
-const lived = (c: Case, onNew: boolean) => {
+const lived = (c: Case, onNew: boolean, restarts = false) => {
   const store = files.store();
   prepared(store);
-  return livedOver(store, c, onNew);
+  return livedOver(store, c, onNew, restarts);
 };
 
 const lit = (v: unknown) => ({ lit: v });
@@ -1162,6 +1169,22 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     "AU-261 · a rehearsal on the new engine runs the rest dry there, writes nothing, shows what it would do and calls no reader twice: the same as on the old one, labels and all (%s)",
     async (half) => {
       await same(CASES.filter(rehearses).filter((_, i) => (i % 2 === 0) === (half === "one half")));
+    },
+  );
+  // Every turn above that waits for him, with a server started again before each thing he does (task 276).
+  it.each([0, 1, 2, 3])(
+    "A-62 · a turn step by step that waits leaves the same with the server started again before each answer, on both engines (part %i)",
+    async (part) => {
+      const waiting = CASES.filter(waits);
+      expect(waiting.length).toBeGreaterThan(20);
+      for (const c of waiting.filter((_, i) => i % 4 === part)) {
+        const [was, ...now] = await Promise.all([
+          lived(c, true),
+          lived(c, false, true),
+          lived(c, true, true),
+        ]);
+        for (const x of now) expect(toldAfter(x.all), c.name).toEqual(toldAfter(was.all));
+      }
     },
   );
   it("AU-261 · at a rehearsal's card only what was before it is done, and what is read is read once, on both engines", async () => {

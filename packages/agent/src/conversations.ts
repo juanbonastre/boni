@@ -408,6 +408,29 @@ export function recordTurn(
   return id;
 }
 
+/**
+ * A turn that shows a question or a card nothing waits on any more (its server stopped halfway, or what was kept of it
+ * is gone) ends for him too, saying why: `card`, the one he answered; none, whichever it shows. Whether it did.
+ */
+export function endWaitingTurn(
+  store: UserStore,
+  run: string,
+  error: string,
+  card?: string,
+): boolean {
+  if (!run || !store.schema().types[TURN]) return false;
+  const s = turnsWhere(store, "run", run)[0];
+  if (!s || text(s, "status") !== "waiting") return false;
+  const pending = json<Pending | null>(s.entity.values.f_pending, null);
+  if (!pending || (card !== undefined && pending.id !== card)) return false;
+  store.update(
+    s.entity.id,
+    { f_status: v("stopped"), f_pending: v(""), f_error: v(error) },
+    meta(),
+  );
+  return true;
+}
+
 /** A turn's kept figure rows, read back: only what still says a page and a block (AU-137). */
 function rowsOfKept(v: unknown): Record<string, RowsOf> | null {
   if (!v || typeof v !== "object") return null;

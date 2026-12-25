@@ -1772,6 +1772,30 @@ describe("collections as classes (docs/clases.md; D-11, D-12, A-06)", () => {
     expect(back?.labels.f_hecha?.integrity).toBe("user");
   });
 
+  it("A-63 · says which collections changed since a version, and when each did last", () => {
+    const { store } = fresh();
+    const { tarea } = make(store);
+    const id = tarea.entity.id;
+    const from = store.version();
+    expect(store.touchedSince(from)).toEqual({});
+    store.update(id, { f_titulo: { value: "Actas", label: OWNER } }, me);
+    expect(store.touchedSince(from)).toEqual({ t_tarea: from + 1 });
+    // Moved, it left the one it was in; back with Undo, the other.
+    store.retype(id, "t_evento", me);
+    expect(store.touchedSince(from + 1)).toEqual({ t_tarea: from + 2, t_evento: from + 2 });
+    store.undo(from + 2, me);
+    expect(store.touchedSince(from + 2)).toEqual({ t_tarea: from + 3, t_evento: from + 3 });
+    // To the trash, back, and there for good.
+    store.remove(id, me);
+    store.restore(id, me);
+    store.remove(id, me);
+    const gone = store.version();
+    expect(store.touchedSince(from + 3)).toEqual({ t_tarea: gone });
+    store.purge([id], me);
+    expect(store.touchedSince(gone)).toEqual({ t_tarea: store.version() });
+    expect(store.touchedSince(store.version())).toEqual({});
+  });
+
   it("a batch is one transaction: another connection sees all of it at once, and an error takes all of it back", () => {
     const { store, dir } = fresh();
     const { tarea } = make(store);

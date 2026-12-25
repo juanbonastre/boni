@@ -358,6 +358,8 @@ export function makeApp(opts: ServerOptions): App {
     }
     return c;
   };
+  // An outside event that moved is another reminder: the phones ask for theirs again (task 278).
+  feeds.onChange = (account) => push?.changed([account]);
   if (push) {
     // Each calendar watched from the start: a change tells the account's devices (and its series are topped up).
     for (const u of listUsers(db)) {
@@ -401,6 +403,8 @@ export function makeApp(opts: ServerOptions): App {
     agentHost.mails = opts.mails ?? null;
     agentHost.externalItems = (account, days) =>
       external.items(account, readAccount(db, key, account).externals, days);
+    agentHost.hasExternal = (account, id) =>
+      external.has(account, readAccount(db, key, account).externals, id);
     agentHost.linkField = async (account, typeId, device) =>
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
     // Task 62: a notice of Boni's also goes by UnifiedPush to the account's devices with Boni closed.
@@ -913,6 +917,7 @@ export function makeApp(opts: ServerOptions): App {
         () =>
           inboxContext((opts.agent as AgentHost).store(s.user.id), {
             external: (day) => opts.agent?.externalItems?.(s.user.id, [day]) ?? [],
+            hasExternal: (id) => opts.agent?.hasExternal?.(s.user.id, id) ?? false,
             now: (opts.now ?? Date.now)(),
             tz: (opts.agent as AgentHost).tz,
           }),
@@ -1518,12 +1523,10 @@ export function makeApp(opts: ServerOptions): App {
           : send(res, 404, missing(store, id));
       // The automations its blocks take their data from, run now only to read (AU-135).
       if (route === "POST /api/pages/:id/feed") {
-        const fed = await feedPage(store, id, {
-          device: s.device,
-          now: Date.now(),
-          trust: s.trust,
-          zone: opts.agent.tz,
-        });
+        const { blocks } = (await bodyOf(req)) as { blocks?: unknown };
+        const hand = { device: s.device, now: Date.now(), trust: s.trust, zone: opts.agent.tz };
+        const only = Array.isArray(blocks) ? blocks.map(String) : undefined;
+        const fed = await feedPage(store, id, hand, undefined, only);
         return fed ? send(res, 200, fed) : send(res, 404, missing(store, id));
       }
       if (route === "DELETE /api/pages/:id/shown/:block")
@@ -1851,6 +1854,9 @@ export function makeApp(opts: ServerOptions): App {
             );
           return send(res, 200, copy);
         } catch (e) {
+          // A device with none of its own gets the last good one; asked for a fresh one, it is told what failed.
+          const kept = url.searchParams.has("fresh") ? null : feeds.peek(user.id, cal.id, cal.url);
+          if (kept) return send(res, 200, kept);
           return send(res, 502, {
             error: "feed",
             message: e instanceof Error ? e.message : String(e),
