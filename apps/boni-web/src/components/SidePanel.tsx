@@ -30,7 +30,7 @@ import { FormView } from "./FormView.tsx";
 import { OpeningPanel } from "./PageEventPanel.tsx";
 import { RowPanel } from "./RowPanel.tsx";
 import { RowSide } from "./RowSide.tsx";
-import { ChartRowsPanel, RowsPanel } from "./RowsPanel.tsx";
+import { RowsOfPanel } from "./RowsPanel.tsx";
 
 /**
  * The right side panel (Boni Calendar's side panel): what is being captured or edited, next to the charts, which
@@ -103,16 +103,8 @@ export function SidePanel() {
         <OpeningPanel />
       ) : panel.kind === "row" ? (
         <RowPanel key={panel.id} type={panel.type} id={panel.id} />
-      ) : panel.kind === "rows" ? (
-        <RowsPanel
-          key={`${panel.id}:${panel.drill ?? ""}:${JSON.stringify(panel.values ?? null)}`}
-          id={panel.id}
-          drill={panel.drill}
-          label={panel.label}
-          {...(panel.values ? { values: panel.values } : {})}
-        />
-      ) : panel.kind === "chartRows" ? (
-        <ChartRowsPanel key={`${panel.id}:${panel.drill ?? ""}:${panel.point}`} {...panel} />
+      ) : panel.kind === "rows" || panel.kind === "chartRows" ? (
+        <RowsOfPanel panel={panel} />
       ) : screen ? (
         <ScreenPanel screen={screen} />
       ) : (
