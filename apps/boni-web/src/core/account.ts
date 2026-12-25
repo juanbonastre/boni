@@ -49,6 +49,7 @@ export const nobody = (): Partial<State> => ({
   modelChoices: {},
   chatList: false,
   today: null,
+  todayLeft: [],
   rowHistory: false,
   longNotes: {},
   held: [],

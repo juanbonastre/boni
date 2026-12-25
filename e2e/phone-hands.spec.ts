@@ -19,9 +19,14 @@ async function inAndroid(page: Page) {
     };
   });
 }
-/** What the app asks when Back is pressed (MainActivity.kt); false sends it to the background. */
-const back = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __boniBack: () => boolean }).__boniBack());
+/**
+ * What the app asks when Back is pressed (MainActivity.kt); false sends it to the background. The page sets it last, a
+ * little after its grid is there.
+ */
+const back = async (page: Page) => {
+  await page.waitForFunction(() => "__boniBack" in window);
+  return page.evaluate(() => (window as unknown as { __boniBack: () => boolean }).__boniBack());
+};
 
 test("Back closes the menu, the drawer, a dialog and the detail, and only then leaves", async ({
   page,

@@ -938,6 +938,18 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-request"),
   )("a run that is not one of these, taken back", { back: "r_otra" }, no("bad-request"));
 
+  // ------------------------------------------------------------------ «Hoy»
+  const undone = { id: "r1", day: "2026-10-21", time: null, to: "done" };
+  add("POST", "data/today")(
+    "a task left undone asked something there is not",
+    { ...undone, to: "delete" },
+    no("bad-request"),
+  )("one that says no day", { ...undone, day: "ayer" }, no("bad-request"))(
+    "one of a series at a time that is no day",
+    { ...undone, time: 3 },
+    no("bad-request"),
+  );
+
   // ------------------------------------------------------------------ the charts and the money
   const v1 = (name: string, method: "POST" | "PUT", path: string, body: unknown) =>
     add(method, path)(name, body, [422, { error: { code: "bad_request" } }]);

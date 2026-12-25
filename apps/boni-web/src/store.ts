@@ -61,6 +61,7 @@ import {
   isPurged,
   type LearnedCell,
   type LearningCard,
+  type LeftTask,
   type LiveEvent,
   type MailAuthserv,
   type MailGuide,
@@ -661,6 +662,9 @@ export interface State {
   todayTotal: number;
   /** The device's day that list is of. */
   todayDay: string | null;
+  /** What was left undone before that day (task 323), the latest first, and how many there are, the ones not sent too. */
+  todayLeft: LeftTask[];
+  todayLeftTotal: number;
   /**
    * «Memoria»: what Boni remembers, and whose it is (the server and the account); null until it is read. `gone`: what
    * was taken out elsewhere while he was writing on it.
@@ -1223,6 +1227,8 @@ export const useStore = create<State>(() => ({
   today: null,
   todayTotal: 0,
   todayDay: null,
+  todayLeft: [],
+  todayLeftTotal: 0,
   memories: null,
   rowHistory: false,
   longNotes: {},
@@ -11475,17 +11481,29 @@ export const toggleChatList = (open = !get().chatList) => set({ chatList: open }
 export async function loadToday(): Promise<NotLoaded | null> {
   if (!configured(get().settings)) return null;
   const day = today();
+  const asked = ++todayAsked;
   try {
     const got = await agent.today(deviceZone());
-    // Asked before midnight and answered after: that list is yesterday's, and another is on its way.
-    if (day === today())
-      set({ today: got?.items ?? null, todayTotal: got?.total ?? 0, todayDay: day });
+    // Asked before midnight and answered after: that list is yesterday's, and another is on its way. So is one asked
+    // for before a task was taken out of it.
+    if (day === today() && asked >= todayFrom)
+      set({
+        today: got?.items ?? null,
+        todayTotal: got?.total ?? 0,
+        todayDay: day,
+        todayLeft: got?.left ?? [],
+        todayLeftTotal: got?.leftTotal ?? 0,
+      });
     return null;
   } catch (e) {
     // Offline or a server that failed: the last list stays.
     return failedOf(e);
   }
 }
+
+/** The times «Hoy» was asked for, and the first of them whose answer still says how it is. */
+let todayAsked = 0;
+let todayFrom = 0;
 
 /** Whose what Boni remembers is, so another account's never shows. */
 export const memoriesKey = (s: Pick<State, "settings">) =>
@@ -11626,6 +11644,60 @@ export async function tickToday(item: TodayItem, undo = false) {
     flip(item.done);
     toast(whyNot(e, "row"));
   }
+}
+
+/** What tells one left undone from another: a series kept in one record has its times apart. */
+export const leftKey = (x: Pick<LeftTask, "id" | "time">) => `${x.id} ${x.time ?? ""}`;
+/**
+ * One left undone, ticked or put on today (task 323): out of its list once the server has it, with «Deshacer». Refused
+ * or not reached it stays, and it says why; one that changed elsewhere is read again. Whether it was done.
+ */
+export async function changeLeft(x: LeftTask, to: "done" | "today"): Promise<boolean> {
+  const of = memoriesKey(get());
+  const place = placeNow();
+  const t = get().t;
+  const title = x.title || t("page.untitled");
+  try {
+    const undo = await agent.changeLeft(x, to, deviceZone());
+    if (of !== memoriesKey(get())) return false;
+    todayFrom = todayAsked + 1;
+    const rest = get().todayLeft.filter((y) => leftKey(y) !== leftKey(x));
+    const gone = get().todayLeft.length - rest.length;
+    set((s) => ({ todayLeft: rest, todayLeftTotal: s.todayLeftTotal - gone }));
+    rowsChanged(x.type);
+    toastUndo(
+      t(to === "done" ? "today.done" : "today.moved", { title }),
+      () => undoLeft(of, undo, x.type, place),
+      place,
+    );
+    void loadToday();
+    return true;
+  } catch (e) {
+    if (of !== memoriesKey(get())) return false;
+    const changed = e instanceof ApiError && e.status === 409;
+    toast(changed ? t("memory.changed") : whyNot(e, "row"));
+    if (changed) void loadToday();
+    return false;
+  }
+}
+/** Back undone on the day it was; not reached, its «Deshacer» is still there. */
+async function undoLeft(of: string, seqs: number[], type: string, place: string) {
+  // The notice outlives a change of account: another's store has another change under that number.
+  if (of !== memoriesKey(get())) return;
+  const t = get().t;
+  try {
+    await agent.undoHand(seqs);
+  } catch (e) {
+    if (of !== memoriesKey(get())) return;
+    if (e instanceof ApiError && e.status < 500)
+      toast(e.status === 409 ? t("log.cannotUndo") : errorText(t, e));
+    else toastUndo(errorText(t, e), () => undoLeft(of, seqs, type, place), place);
+    return;
+  }
+  if (of !== memoriesKey(get())) return;
+  todayFrom = todayAsked + 1;
+  rowsChanged(type);
+  await loadToday();
 }
 
 /** A record by its id alone (a file just kept, something of «Hoy»): its page in «Páginas». */

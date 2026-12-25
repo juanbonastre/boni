@@ -1,6 +1,7 @@
 /**
  * «Hoy» on the computer (task 236, problem 303): what the owner's calendars hold today, one click from anywhere, as
- * Inicio says it on the phone; in a browser, also the way to Boni Calendar's page (problem 425).
+ * Inicio says it on the phone, and under it what was left undone (LeftUndone.tsx); in a browser, also the way to Boni
+ * Calendar's page (problem 425).
  */
 import { CalendarDays } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -10,6 +11,7 @@ import type { NotLoaded } from "../core/notLoaded.ts";
 import { host } from "../host.ts";
 import type { Lang } from "../i18n.ts";
 import { loadToday, openRowHere, tickToday, useStore, watchDay } from "../store.ts";
+import { LeftUndone } from "./LeftUndone.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeHeading } from "./titleInView.tsx";
 
@@ -85,7 +87,7 @@ export function TodayView() {
   const lang = useStore((s) => s.settings.language);
   const { day, items, failed, again } = useToday();
   return (
-    <div className="content page-doc today-page">
+    <div className="content page-doc today-page" tabIndex={-1}>
       <div className="doc">
         <div className="today-head">
           <LargeHeading>{t("home.today")}</LargeHeading>
@@ -134,6 +136,7 @@ export function TodayView() {
         ) : (
           <div className="find-loading" aria-hidden="true" />
         )}
+        <LeftUndone day={day} />
       </div>
     </div>
   );

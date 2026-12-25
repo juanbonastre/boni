@@ -26,6 +26,7 @@ import {
   functionProblems,
   parseFunctionDoc,
 } from "../packages/automations/src/savedFunctions.ts";
+import { isoToDay } from "../packages/calendar/src/codec.ts";
 import { MAX_NAME, MAX_OPTIONS, sameName } from "../packages/entities/src/names.ts";
 import { ROLE_TYPES, ROLES, type Role, rolesProblem } from "../packages/entities/src/roles.ts";
 import type { FieldType } from "../packages/entities/src/schema.ts";
@@ -892,6 +893,15 @@ function changedMemory(id: string, b: Rec, held: Held): Answer | null {
   return b.text === undefined || str(trimmed(b.text), MEMORY_MAX) ? null : bad("bad-text");
 }
 
+// ------------------------------------------------------------------ «Hoy» (apps/server/src/leftUndone.ts)
+
+/** One left undone, ticked or put on today: which it is, by its day, and what is asked of it. */
+const asksLeft = (b: Rec) => {
+  const day = (v: unknown) => typeof v === "string" && isoToDay(v) !== null;
+  const which = typeof b.id === "string" && day(b.day) && (b.time == null || day(b.time));
+  return which && (b.to === "done" || b.to === "today");
+};
+
 // ------------------------------------------------------------------ every request
 
 function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
@@ -910,6 +920,7 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
       : badRequest();
   if (method === "PUT" && p === "language")
     return b.language === "es" || b.language === "en" ? null : badRequest();
+  if (method === "POST" && p === "today") return asksLeft(b) ? null : badRequest();
   const memory = at(/^memories\/([^/]+)$/);
   if (memory && method === "PUT") return changedMemory(memory[1] as string, b, held);
   const ui = at(/^types\/([^/]+)\/row-ui$/);
