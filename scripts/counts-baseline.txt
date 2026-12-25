@@ -45,13 +45,12 @@ alone apps/sandbox/test/box.test.ts 1 31a38a24
 alone apps/server/src/perf.test.ts 1 a188da67
 date-math apps/boni-desktop/backup.cjs 3 54b57b16
 date-math apps/boni-desktop/main.cjs 1 947e26e5
-date-math apps/boni-web/src/components/Chat.tsx 3 0e423762
+date-math apps/boni-web/src/components/Chat.tsx 2 301f2a9d
 date-math apps/boni-web/src/components/Collections.tsx 1 5ec5464d
 date-math apps/boni-web/src/components/Dash.tsx 2 e2ce73d9
 date-math apps/boni-web/src/components/InboxCards.tsx 1 95f7bd5c
 date-math apps/boni-web/src/core/clock.ts 1 de2420f2
 date-math apps/boni-web/src/core/formLogic.ts 2 a8b35059
-date-math apps/boni-web/src/core/runText.ts 1 d8137539
 date-math apps/boni-web/src/core/tableCalc.ts 1 e0cdc20a
 date-math apps/calendar-web/src/embed.tsx 2 01e77306
 date-math apps/calendar-web/src/main.tsx 2 df70c6b8

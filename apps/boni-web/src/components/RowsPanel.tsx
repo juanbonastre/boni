@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DataRow, DataType } from "../core/agent.ts";
 import type { ChartRows } from "../core/api.ts";
 import { type DataBlock, isDataBlock } from "../core/blocks.ts";
+import { showValue } from "../core/cellText.ts";
 import { titleShown } from "../core/fileName.ts";
 import { localeOf } from "../core/format.ts";
 import { madeIn, remade } from "../core/screenReads.ts";
@@ -20,7 +21,6 @@ import {
   useEditing,
   useStore,
 } from "../store.ts";
-import { showValue } from "./DatabaseBlock.tsx";
 import { putQuietly, useOnScreen } from "./useOnScreen.ts";
 
 /** What it lists, among what is shown from this device's copy (`fromCopy`). */

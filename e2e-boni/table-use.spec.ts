@@ -188,7 +188,7 @@ test("problem 169 · a search finds a name whatever its accents, in the table an
     /^Pedro Páramo/,
     /^Rayuela/,
   ]);
-  await page.getByRole("textbox", { name: "Buscar por título" }).fill("lucia");
+  await page.getByRole("textbox", { name: "Buscar por título" }).fill("lucia nunez");
   await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Núñez y Lucía"]);
 });
 

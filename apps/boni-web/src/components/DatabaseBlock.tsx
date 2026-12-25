@@ -80,7 +80,7 @@ import {
   isGone,
   isPurged,
 } from "../core/agent.ts";
-import { durationText, numberText } from "../core/answers.ts";
+import { numberText } from "../core/answers.ts";
 import type { SystemColumns } from "../core/audit.ts";
 import { useBackLayer } from "../core/back.ts";
 import { rowDays } from "../core/calendarDays.ts";
@@ -92,30 +92,24 @@ import {
   readDay,
   withCentury,
 } from "../core/cellInput.ts";
+import { showValue } from "../core/cellText.ts";
 import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
 import { titleShown } from "../core/fileName.ts";
-import {
-  dateFormat,
-  day,
-  dayAndTime,
-  localeOf,
-  moment,
-  money,
-  number as numberIn,
-} from "../core/format.ts";
-import { fold } from "../core/formLogic.ts";
+import { dateFormat, day, localeOf, moment, money, tidy, wholeNumber } from "../core/format.ts";
+import { fold, hasWords, wordsOf } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { mothersFor } from "../core/mothers.ts";
 import { newRowValues } from "../core/newRow.ts";
 import { optionColor } from "../core/optionColor.ts";
 import { isOwnType } from "../core/ownNames.ts";
-import { firstRows, phoneSections } from "../core/phoneList.ts";
+import { firstRows, foundRows, phoneSections } from "../core/phoneList.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { sortRows } from "../core/rowOrder.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, currencyIn, groupable, groupRows } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
+import { compareWords } from "../core/wordOrder.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import {
@@ -321,11 +315,8 @@ export function DatabaseBlock({
   const titles = data?.titles;
   // Once per change of what decides it, not at every render: with hundreds of rows it is felt (problem 96).
   const found = useMemo(
-    () =>
-      q && type
-        ? (all ?? []).filter((r) => rowText(type, r, titles ?? {}).includes(q))
-        : (all ?? []),
-    [all, titles, q, type],
+    () => (q && type ? foundRows(type, all ?? [], titles ?? NO_TITLES, q, lang) : (all ?? [])),
+    [all, titles, q, type, lang],
   );
   // A rule from a control takes what it holds now; one holding nothing filters nothing (D-59).
   const own = view.filter && controls ? rulesWithValues(view.filter, controls) : view.filter;
@@ -588,7 +579,7 @@ export function DatabaseBlock({
           <PhoneRows
             def={type}
             sections={firstRows(
-              view.sort ? [{ key: "all", rows: sorted }] : phoneSections(type, sorted, { lang }),
+              view.sort ? [{ key: "all", rows: sorted }] : phoneSections(type, sorted),
               limit,
             )}
             titles={data.titles}
@@ -693,18 +684,6 @@ export function DatabaseBlock({
       </section>
     </PageControls.Provider>
   );
-}
-
-/** A row's values as «Buscar» reads them: what its cells show, without capitals or accents. Kept while it is the same. */
-const rowTexts = new WeakMap<DataRow, { type: DataType; titles: object; text: string }>();
-function rowText(type: DataType, row: DataRow, titles: Record<string, string>): string {
-  const known = rowTexts.get(row);
-  if (known?.type === type && known.titles === titles) return known.text;
-  const text = fold(
-    type.fields.map((f) => shownText(f, row.values[f.id] ?? null, titles)).join("\n"),
-  );
-  rowTexts.set(row, { type, titles, text });
-  return text;
 }
 
 /**
@@ -1716,6 +1695,7 @@ const widthOf = (f: DataField, title: boolean) => (title ? 280 : (WIDTH_OF[f.typ
 /** A table's column: never narrower than its own name, up to what a text's is (problem 486: «En la …»). */
 const columnWidth = (f: DataField, title: boolean) =>
   Math.max(widthOf(f, title), Math.min(200, f.name.length * 8 + 8));
+const NO_TITLES = {};
 const SEL = 36;
 const TOOLS = 44;
 
@@ -2946,7 +2926,7 @@ export function ghostText(
   if (f.type === "checkbox") return v === true ? "✓" : "";
   if (typeof v === "number")
     return grouped
-      ? numberIn(tidy(v), 15, locale, decimals)
+      ? wholeNumber(v, locale, decimals)
       : numberText(tidy(v), locale === "en-GB" ? "en" : "es", decimals);
   if (typeof v === "object" && !Array.isArray(v))
     return money(v.amount, { currency: v.currency, locale });
@@ -3429,8 +3409,6 @@ function periodText(key: string, locale: string): string {
 }
 
 const NUMERIC = new Set(["number", "money", "duration"]);
-/** A number without the dust of binary sums (57,56999999999999 is 57,57). */
-const tidy = (n: number) => Number(n.toPrecision(15));
 /** The most decimals among a column's numbers, up to four: a longer one shows its own. */
 export const decimalsOf = (values: readonly (DataValue | undefined)[]): number =>
   values.reduce<number>((most, v) => {
@@ -3438,37 +3416,6 @@ export const decimalsOf = (values: readonly (DataValue | undefined)[]): number =
     const n = numberText(tidy(v), "en").split(".")[1]?.length ?? 0;
     return n > most ? Math.min(n, 4) : most;
   }, 0);
-
-/** A value as the search reads it: an option by its name, a relation by its records' titles. */
-function shownText(f: DataField, v: DataValue, titles: Record<string, string>): string {
-  if (f.type === "file" || f.type === "checkbox") return "";
-  const ids = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
-  if (f.type === "select" || f.type === "multiselect")
-    return ids.map((id) => f.options?.find((o) => o.id === id)?.name ?? "").join(" ");
-  if (f.relation) return ids.map((id) => titles[id] ?? "").join(" ");
-  return showValue(f, v, "es-ES");
-}
-
-export function showValue(
-  field: DataField,
-  value: DataValue,
-  locale: string,
-  decimals = 0,
-): string {
-  if (value == null) return "";
-  if (typeof value === "object" && !Array.isArray(value))
-    return money(value.amount, { currency: value.currency, locale });
-  if (field.type === "datetime" && typeof value === "string") return dayAndTime(value, locale);
-  if (field.type === "date" && typeof value === "string") return day(value, locale);
-  if (field.type === "dates" && Array.isArray(value))
-    return value.map((d) => day(d, locale)).join(", ");
-  if (field.type === "duration" && typeof value === "number") return durationText(value);
-  // Its decimal sign is the language's, as it is typed («2,5»): «1.234» would read back as a thousand.
-  if (typeof value === "number")
-    return numberText(tidy(value), locale === "en-GB" ? "en" : "es", decimals);
-  if (Array.isArray(value)) return value.join(", ");
-  return String(value);
-}
 
 /**
  * Several days in a cell (task 223): a click opens a box with one field for each, a cross that takes it out and
@@ -3648,10 +3595,9 @@ function RelationPicker({
           const v = x.values[titleField];
           return { id: x.id, title: typeof v === "string" ? v : "" };
         });
-      const by = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
       // Before the list shows: what is picked from then on is sent without what a server would refuse.
       setGone(many ? await goneOf(picked.filter((id) => !r.rows.some((x) => x.id === id))) : []);
-      setRows(list.sort((a, b) => by.compare(a.title, b.title)));
+      setRows(list.sort((a, b) => compareWords(a.title, b.title)));
       setKnown((k) => ({
         ...k,
         ...Object.fromEntries(list.filter((x) => x.title).map((x) => [x.id, x.title])),
@@ -3684,7 +3630,8 @@ function RelationPicker({
     ];
   };
   const needle = fold(q.trim());
-  const shown = (rows ?? []).filter((r) => !needle || fold(r.title).includes(needle)).slice(0, 50);
+  const sought = wordsOf(q);
+  const shown = (rows ?? []).filter((r) => hasWords(r.title, sought)).slice(0, 50);
   const pick = (r: { id: string; title: string }, close: () => void) => {
     if (!many) close();
     if (r.title) onNamed?.({ [r.id]: r.title });

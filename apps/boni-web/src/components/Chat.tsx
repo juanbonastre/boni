@@ -50,12 +50,14 @@ import { useBackLayer } from "../core/back.ts";
 import { focusAtEnd } from "../core/caret.ts";
 import { today } from "../core/clock.ts";
 import { fileName } from "../core/fileName.ts";
-import { dayAndTime, localeOf, moment } from "../core/format.ts";
+import { dayAndTime, localeOf, moment, number } from "../core/format.ts";
+import { hasWords, wordsOf } from "../core/formLogic.ts";
 import { modelOptions, standInNames } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
-import { moneyText, refusedWhy, runCopy, runWords } from "../core/runText.ts";
+import { moneyText, refusedWhy, runCopy, runWords, valueText } from "../core/runText.ts";
 import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { percent } from "../core/uploads.ts";
+import { maybeYear, yearColumn, yearFigure, yearInText } from "../core/years.ts";
 import { phoneLayout } from "../host.ts";
 import { catText, type T } from "../i18n.ts";
 import {
@@ -133,7 +135,6 @@ import { InstructionsCard } from "./InstructionsCard.tsx";
 import { useCardFocus } from "./inboxFocus.ts";
 import { LearningCard } from "./LearningCard.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
-import { fold } from "./MailToTry.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { RunPath } from "./RunPath.tsx";
 import { wantsWords } from "./RunProposalCard.tsx";
@@ -472,9 +473,9 @@ function ConversationList({
   const [editing, setEditing] = useState<{ id: string; typed?: string } | null>(null);
   const groups = useMemo(() => {
     const now = today();
-    const q = fold(query.trim());
+    const words = wordsOf(query);
     const out = new Map<string, typeof shown>();
-    const shown = (all ?? []).filter((c) => !q || fold(c.title || "").includes(q));
+    const shown = (all ?? []).filter((c) => hasWords(c.title || "", words));
     // The pinned on top (task 63, point 7), then the rest by when they were last used.
     const pinned = shown.filter((c) => c.pinned);
     if (pinned.length) out.set("pinned", pinned);
@@ -1073,14 +1074,18 @@ function wordsText(t: T, w: StepWords): string | null {
 function StepFound({ s }: { s: LiveStep }) {
   const t = useStore((x) => x.t);
   const lang = useStore((x) => x.settings.language);
-  if (s.n !== undefined) return <span className="step-found"> · {t("chat.w.n", { n: s.n })}</span>;
+  if (s.n !== undefined)
+    return (
+      <span className="step-found">
+        {" · "}
+        {t("chat.w.n", { n: number(s.n, 0, localeOf(lang)) })}
+      </span>
+    );
   if (s.value !== undefined)
     return (
       <span className="step-found">
         {" · "}
-        {new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", {
-          maximumFractionDigits: 2,
-        }).format(s.value)}
+        {maybeYear(s.value) ? s.value : number(s.value, 2, localeOf(lang))}
       </span>
     );
   return null;
@@ -1458,30 +1463,20 @@ function Notices({ t, result }: { t: T; result: NonNullable<ChatEntry["result"]>
   );
 }
 
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
-const CIVIL_DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** An instant or a day as a value reads as a date in the owner's language and zone, never in ISO form (decided 2026-11-02). */
-function readable(v: unknown, lang: string): string | null {
-  if (typeof v !== "string") return null;
-  const locale = lang === "en" ? "en-GB" : "es-ES";
-  if (INSTANT.test(v)) {
-    const ms = Date.parse(v);
-    return Number.isNaN(ms) ? null : dayAndTime(ms, locale);
-  }
-  if (CIVIL_DAY.test(v)) {
-    const [y, m, d] = v.split("-").map(Number);
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
-      Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1),
-    );
-  }
-  return null;
-}
-
 /**
  * A value as text, with a mark when it came from outside (an e-mail, a page) or from a model; `plain` when the block
- * around it already carries the mark (a list, a table or a chart of outside values: once, not on every cell).
+ * around it already carries the mark (a list, a table or a chart of outside values: once, not on every cell); `year`:
+ * whether its number is known to be a year, or not to be (core/years.ts).
  */
-export function ValueText({ p, plain = false }: { p: Painted; plain?: boolean }) {
+export function ValueText({
+  p,
+  plain = false,
+  year = null,
+}: {
+  p: Painted;
+  plain?: boolean;
+  year?: boolean | null;
+}) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   if (isProposal(p)) return <span className="val-proposal">{t("chat.inInbox")}</span>;
@@ -1490,23 +1485,36 @@ export function ValueText({ p, plain = false }: { p: Painted; plain?: boolean })
     integrity === "external" && !plain ? "val-ext" : integrity === "model" ? "val-model" : "val";
   return (
     <span className={cls} title={integrity === "external" ? t("chat.fromOutside") : undefined}>
-      {(p.t === "v" ? readable(p.value, lang) : null) ?? textOf(p)}
+      {textOf(p, (v) => valueText(v, lang, year))}
     </span>
   );
 }
 
-/** A number in the owner's locale ("42,5"); anything else as text. `plain`: the block carries the outside mark. */
-function NumberText({ p, plain = false }: { p: Painted; plain?: boolean }) {
+/**
+ * A number that is a name (a chart's label, a group's heading, an option to choose: a year) is written as it is, «2026»
+ * (AU-222).
+ */
+export const labelOf = (p: Painted): Painted =>
+  p.t === "v" && typeof p.value === "number" ? { ...p, value: String(p.value) } : p;
+
+/** A figure as a table's foot writes it («1.234,5», two decimals at most), a year as it is; the rest, as `ValueText`. */
+function NumberText({
+  p,
+  plain = false,
+  year = null,
+}: {
+  p: Painted;
+  plain?: boolean;
+  year?: boolean | null;
+}) {
   const lang = useStore((s) => s.settings.language);
   if (p.t === "v" && typeof p.value === "number")
     return (
       <span className={lowest(p) === "external" && !plain ? "val-ext" : "val"}>
-        {new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", {
-          maximumFractionDigits: 2,
-        }).format(p.value)}
+        {(year ?? maybeYear(p.value)) ? p.value : number(p.value, 2, localeOf(lang))}
       </span>
     );
-  return <ValueText p={p} plain={plain} />;
+  return <ValueText p={p} plain={plain} year={year} />;
 }
 
 const fieldsOf = (spec: Painted | undefined): string[] | null => {
@@ -1551,6 +1559,17 @@ function recordOf(item: Painted): { type: string; id: string } | null {
   return { type: type.value, id: id.value };
 }
 
+/** Of each field of a list's or a table's records, whether its numbers are years: worked out once for the whole column. */
+function yearsOf(items: Painted[], types: readonly DataType[] | null) {
+  const at = items.map(recordOf).find((x) => x !== null)?.type;
+  const type = types?.find((x) => at !== undefined && (x.key === at || x.id === at));
+  const known = new Map<string, boolean | null>();
+  return (f: string): boolean | null => {
+    if (!known.has(f)) known.set(f, yearColumn(items, f, type));
+    return known.get(f) ?? null;
+  };
+}
+
 /**
  * A list item: its shown fields as text, « · » between them (not the group's); one that points to a record gets a
  * small ↗ button after its text that opens it (decided 2026-11-02: not the whole line as a link), and a mail also one
@@ -1561,11 +1580,13 @@ function ListItem({
   fields,
   group,
   plain,
+  yearOf,
 }: {
   item: Painted;
   fields: string[] | null;
   group: string;
   plain: boolean;
+  yearOf: (field: string) => boolean | null;
 }) {
   const t = useStore((s) => s.t);
   const at = recordOf(item);
@@ -1584,7 +1605,7 @@ function ListItem({
         .map((f, i) => (
           <span key={f}>
             {i > 0 && <span className="reply-sep"> · </span>}
-            <ValueText p={item.fields[f] as Painted} plain={plain} />
+            <ValueText p={item.fields[f] as Painted} plain={plain} year={yearOf(f)} />
           </span>
         ))
     ) : (
@@ -1649,6 +1670,7 @@ function FigureRows({ of, children }: { of: RowsOf; children: ReactNode }) {
 
 function ReplyView({ reply }: { reply: Reply }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const dataTypes = useStore((s) => s.dataTypes);
   const d = reply.data;
   const caption = d.caption ? <div className="reply-caption">{textOf(d.caption)}</div> : null;
@@ -1661,32 +1683,45 @@ function ReplyView({ reply }: { reply: Reply }) {
         (Object.keys(slots) as (keyof typeof slots)[]).find((k) => slots[k] === p);
       return (
         <p className="reply-text">
-          {fillTemplate(template, slots).map((part, i) => {
+          {fillTemplate(template, slots).map((part, i, parts) => {
             if ("text" in part) return <span key={i}>{part.text}</span>;
             const k = slotKey(part.slot);
             const of = k ? reply.rows?.[k] : undefined;
+            const [last, next] = [parts[i - 1], parts[i + 1]];
+            const year = yearInText(part.slot, {
+              before: last && "text" in last ? last.text : "",
+              after: next && "text" in next ? next.text : "",
+              counted: Boolean(of),
+            });
             return of ? (
               <FigureRows key={i} of={of}>
-                <ValueText p={part.slot} />
+                <ValueText p={part.slot} year={year} />
               </FigureRows>
             ) : (
-              <ValueText key={i} p={part.slot} />
+              <ValueText key={i} p={part.slot} year={year} />
             );
           })}
         </p>
       );
     }
-    case "number":
+    case "number": {
+      const year = d.value
+        ? yearFigure(d.value, {
+            unit: d.unit && textOf(d.unit),
+            title: d.caption && textOf(d.caption),
+            counted: Boolean(reply.rows?.value),
+          })
+        : null;
       return (
         <div className="reply-number">
           {caption}
           <span className="reply-figure">
             {d.value && reply.rows?.value ? (
               <FigureRows of={reply.rows.value}>
-                <NumberText p={d.value} />
+                <NumberText p={d.value} year={year} />
               </FigureRows>
             ) : d.value ? (
-              <NumberText p={d.value} />
+              <NumberText p={d.value} year={year} />
             ) : (
               "—"
             )}
@@ -1694,16 +1729,18 @@ function ReplyView({ reply }: { reply: Reply }) {
           </span>
         </div>
       );
+    }
     case "list": {
       const items = d.items?.t === "list" ? d.items.items : d.items ? [d.items] : [];
       const group = d.group ? textOf(d.group) : "";
       const fields = fieldsOf(d.fields);
       const outside = allOutside(items, fields);
+      const yearOf = yearsOf(items, dataTypes);
       // One section per value of the group field, in the items' order (what came first matters most).
       const sections: { key: string; items: Painted[] }[] = [];
       for (const item of items) {
         const g = group && item.t === "rec" ? item.fields[group] : undefined;
-        const key = g ? textOf(g) : "";
+        const key = g ? textOf(labelOf(g), (x) => valueText(x, lang)) : "";
         const s = sections.find((x) => x.key === key);
         if (s) s.items.push(item);
         else sections.push({ key, items: [item] });
@@ -1723,7 +1760,14 @@ function ReplyView({ reply }: { reply: Reply }) {
               )}
               <ul>
                 {s.items.map((item, i) => (
-                  <ListItem key={i} item={item} fields={fields} group={group} plain={outside} />
+                  <ListItem
+                    key={i}
+                    item={item}
+                    fields={fields}
+                    group={group}
+                    plain={outside}
+                    yearOf={yearOf}
+                  />
                 ))}
               </ul>
             </div>
@@ -1848,6 +1892,7 @@ function ReplyView({ reply }: { reply: Reply }) {
           ? Object.keys(first.fields).filter((k) => k !== "id" && k !== "type")
           : []);
       const outside = allOutside(rows);
+      const yearOf = yearsOf(rows, dataTypes);
       return (
         <div
           className={`reply-table${outside ? " reply-ext" : ""}`}
@@ -1870,7 +1915,11 @@ function ReplyView({ reply }: { reply: Reply }) {
                       fields.map((f) => (
                         <td key={f}>
                           {r.fields[f] ? (
-                            <ValueText p={r.fields[f] as Painted} plain={outside} />
+                            <ValueText
+                              p={r.fields[f] as Painted}
+                              plain={outside}
+                              year={yearOf(f)}
+                            />
                           ) : null}
                         </td>
                       ))
@@ -2064,7 +2113,7 @@ function Choices({
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [rows, setRows] = useState<{ id: string; title: string }[]>([]);
   const [names, setNames] = useState<string[]>([]);
-  const shown = pending.options.map(textOf);
+  const shown = pending.options.map((o) => textOf(o));
   // An automation's question (AU-222) takes only its own options: no way out.
   const closed = pending.closed === true;
   const others = (closed ? [] : (pending.field?.names ?? [])).filter(
@@ -2126,7 +2175,7 @@ function Choices({
                 disabled={busy}
                 onChange={() => toggle(i)}
               />
-              <ValueText p={o} />
+              <ValueText p={labelOf(o)} />
             </label>
           ))}
           {rows.map((r) => (
@@ -2188,7 +2237,7 @@ function Choices({
               disabled={busy}
               onClick={() => void answerAsk(entryId, { choice: i })}
             >
-              <ValueText p={o} />
+              <ValueText p={labelOf(o)} />
             </button>
           ))
         )}
@@ -2235,9 +2284,8 @@ function Choices({
 
 /** A property's other options that hold what the owner typed (any case, any accent), the first twelve. */
 function findNames(names: readonly string[], text: string): string[] {
-  const fold = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-  const q = fold(text.trim());
-  return names.filter((n) => !q || fold(n).includes(q)).slice(0, 12);
+  const words = wordsOf(text);
+  return names.filter((n) => hasWords(n, words)).slice(0, 12);
 }
 
 /** Yes or no (§3.4): two buttons and no free way out (rule 2). */
@@ -3073,7 +3121,7 @@ function ReplyChart({ d, plain = false }: { d: Record<string, Painted>; plain?: 
   const points = labels.slice(0, 40).flatMap((label, i) => {
     const p = values[i];
     const v = numberIn(p);
-    return v === null || !p ? [] : [{ label, p, v }];
+    return v === null || !p ? [] : [{ label: labelOf(label), p, v }];
   });
   if (!points.length) return null;
   const max = Math.max(...points.map((x) => Math.abs(x.v)), 0) || 1;
@@ -3095,12 +3143,14 @@ function ReplyChart({ d, plain = false }: { d: Record<string, Painted>; plain?: 
         <div className="reply-line-ends">
           {first && (
             <span>
-              <ValueText p={first.label} plain={plain} /> · <NumberText p={first.p} plain={plain} />
+              <ValueText p={first.label} plain={plain} /> ·{" "}
+              <NumberText p={first.p} plain={plain} year={false} />
             </span>
           )}
           {last && (
             <span>
-              <ValueText p={last.label} plain={plain} /> · <NumberText p={last.p} plain={plain} />
+              <ValueText p={last.label} plain={plain} /> ·{" "}
+              <NumberText p={last.p} plain={plain} year={false} />
               {unit && ` ${unit}`}
             </span>
           )}
@@ -3122,7 +3172,7 @@ function ReplyChart({ d, plain = false }: { d: Record<string, Painted>; plain?: 
             />
           </span>
           <span className="reply-bar-value">
-            <NumberText p={x.p} plain={plain} />
+            <NumberText p={x.p} plain={plain} year={false} />
             {unit && ` ${unit}`}
           </span>
         </li>

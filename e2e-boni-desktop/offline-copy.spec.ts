@@ -89,13 +89,14 @@ const copyOf = (w: Page): Promise<Record<string, number>> =>
   w.evaluate(
     () =>
       new Promise((ok, no) => {
+        const none = { rows: 0, sent: 0, state: 0, texts: 0, titles: 0 };
         const r = indexedDB.open("boni-copy");
-        r.onerror = () => no(r.error);
+        // Its files taken away: opening it here would make another with no tables, in the way of the app's own.
+        r.onupgradeneeded = () => r.transaction?.abort();
+        r.onerror = () => (r.error?.name === "AbortError" ? ok(none) : no(r.error));
         r.onsuccess = () => {
           const db = r.result;
           const names = [...db.objectStoreNames];
-          // Its files taken away: this one is another, just made, with no tables; the app makes it again when it needs it.
-          const none = { rows: 0, sent: 0, state: 0, texts: 0, titles: 0 };
           const out: Record<string, number> = { ...none };
           if (!names.length) {
             db.close();
@@ -152,6 +153,9 @@ const wholeIn = (w: Page): Promise<number> =>
     () =>
       new Promise((ok) => {
         const r = indexedDB.open("boni-copy");
+        // Not there: looking never makes one (see `copyOf`).
+        r.onupgradeneeded = () => r.transaction?.abort();
+        r.onerror = () => ok(-1);
         r.onsuccess = () => {
           const db = r.result;
           if (!db.objectStoreNames.contains("state")) {
