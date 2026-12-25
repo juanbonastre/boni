@@ -141,6 +141,8 @@ export interface ArgSpec {
   role: ArgRole;
   required?: boolean;
   describe: string;
+  /** Only the owner's acceptance of a proposal gives it (`acceptsRun`, P28): it is told to no planner. */
+  acceptedOnly?: true;
 }
 
 /** The read-only view of the store every tool gets. */

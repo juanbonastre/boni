@@ -1894,9 +1894,10 @@ AU-222). Who answers it or puts it away is what the server
   oct, 12:00» in `--muted` after the day: the earlier card is gone and this one says what it was, task 46; when the
   calendar already has the same thing, «En el calendario: Clase IPM, 17:00–18:00» in the text's colour and, if
   it is an external calendar's event, the primary button reads «Enlazar» and the record is made linked to it; an
-  entry at the same moment with another title may be it: «Posible duplicado: «Quedada cafe, 16:00–17:00»» and a button «Es el
-  mismo» before «Aceptar» that puts into that record what the proposal adds (nothing of it overwritten; an external
-  event's: the record linked to it), task 58; another entry at the same time is «Se solapa con X» in `--muted`,
+  entry at the same moment with another title may be it: «Posible duplicado: «Quedada cafe, 16:00–17:00»» and a button «Unir»
+  before «Aceptar» that puts into that record what the proposal adds (nothing of it overwritten; an external
+  event's: the record linked to it), and the toast says «Unida a «Quedada cafe»», task 58, also on the card of an
+  automation's row, whose toast opens its run (task 314); another entry at the same time is «Se solapa con X» in `--muted`,
   task 51). **The card is checked again each time it is seen** (task 73, D-57): its day by name and number, with
   «Hoy», «Mañana» or «Ayer» in front when it is one of those («Docencia · Hoy, jue, 29 oct, 12:00»), and one word
   in the text's colour when something changed since the mail: «Hecho: Clase IPM, 17:00–18:00» (the same task,
@@ -1936,7 +1937,7 @@ AU-222). Who answers it or puts it away is what the server
   view: a start that moves takes its end with it, seen at once, as in Boni Calendar, and an end before the start is
   not taken: the cell keeps what it had, with «Fin anterior al inicio» under it (`.field-error`); a proposal that came
   that way says it there and is not accepted until corrected (problem 26). In a card every correction not taken says why
-  under its cell, never in a toast, and while one is there «Aceptar», «Es el mismo» and «Hecha» accept nothing: the
+  under its cell, never in a toast, and while one is there «Aceptar», «Unir» and «Hecha» accept nothing: the
   focus goes to that cell. The end is moved from the last start and end he set or the proposal gave, so one cut at 23:59
   or a start emptied for a moment changes nothing of how long it lasts. **«Ver correo»** opens the mail as a mail client shows it
   (`MailView.tsx`; D-22): the subject as its title, under it «En Gmail» with Gmail's mark when the mailbox is Google's

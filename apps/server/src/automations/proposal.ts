@@ -46,6 +46,7 @@ import {
 import { type Label, label } from "@boni/entities";
 import { StoreError, type UserStore } from "@boni/store";
 import { nameOfRun } from "../clashes.ts";
+import { lackedBy } from "../intoRecord.ts";
 import { getPage } from "../pages.ts";
 import { ACCEPT_RUN, ROWS_AS_CARDS } from "./acceptRunName.ts";
 import { storeCollections } from "./collections.ts";
@@ -486,6 +487,7 @@ class PageStale extends Error {}
  * Saves what a run asked (AU-193), all or nothing, with the run's id (AU-18) and each value's label (AU-170).
  * `row`: only that row of it, its proposal being one card of one row (AU-251); the others go on waiting. `edits`:
  * what the owner corrected of that row before accepting it, by field key (null takes a value out), saved as his.
+ * `into`: the record that row is the same thing as («Es el mismo», task 314): it takes what it lacks, none is made.
  * `stale`: the run was undone, or a row it changes changed since; nothing is saved.
  */
 export async function acceptRun(
@@ -493,7 +495,7 @@ export async function acceptRun(
   id: string,
   run: string,
   who: { device: string | null; zone: string },
-  o: { row?: number; edits?: Record<string, Json | null>; mine?: Label } = {},
+  o: { row?: number; edits?: Record<string, Json | null>; mine?: Label; into?: string } = {},
 ): Promise<{ saved: number }> {
   const r = store.journal.automationRun(run);
   if (!r || r.automation !== id || r.test) throw new ToolError("not-found");
@@ -503,8 +505,9 @@ export async function acceptRun(
     const one = asked[o.row];
     if (!one || isPageAsked(one) || one.change.kind !== "create") throw new ToolError("not-found");
     const mine = o.mine ?? label("user", "personal", [{ kind: "user-edit", id: run }]);
-    asked = [o.edits ? edited(store, one, o.edits, mine) : one];
-  } else if (o.edits) throw new ToolError("edit-not-allowed");
+    const row = o.edits ? edited(store, one, o.edits, mine) : one;
+    asked = o.into ? joined(store, row, o.into) : [row];
+  } else if (o.edits || o.into) throw new ToolError("edit-not-allowed");
   if (!asked.length) return { saved: 0 };
   const own = automationLabel(id);
   const collections = storeCollections(store, {
@@ -571,6 +574,21 @@ function edited(
   return { ...a, change: { ...a.change, fields }, values };
 }
 
+/**
+ * A row to create as the change it is in the record it is the same thing as («Es el mismo»): the values that record
+ * lacks, each with its label, whatever its collection (his choice, on his hand); none when it lacks nothing.
+ */
+function joined(store: UserStore, a: Asked, into: string): Asked[] {
+  if (a.change.kind !== "create") return [];
+  const e = store.get(into, { body: false });
+  const fields = lackedBy<Cell>(store, into, a.change.fields);
+  if (!e || !fields) throw new ToolError("stale");
+  if (!Object.keys(fields).length) return [];
+  const { id, type, version } = e.entity;
+  const collection = store.schema().types[type]?.key ?? "";
+  return [{ ...a, change: { kind: "update", row: { collection, id, version }, fields } }];
+}
+
 /** What the server gives `automations.accept_run` for its run (agent.ts `service`, "automation-runs"). */
 export interface RunsService {
   store: UserStore;
@@ -616,6 +634,12 @@ export function withRunProposal(r: ToolRegistry): ToolRegistry {
         describe:
           "what the owner corrected of that row on its card, by field key: only his acceptance sets it",
       },
+      into: {
+        role: "option",
+        acceptedOnly: true,
+        describe:
+          "the id of the record that row is the same thing as, which takes what it lacks: only his acceptance sets it",
+      },
     },
     async run(c, a) {
       const s = serviceOf(c.service);
@@ -634,6 +658,7 @@ export function withRunProposal(r: ToolRegistry): ToolRegistry {
           ...(row !== undefined ? { row } : {}),
           ...(edits ? { edits } : {}),
           ...(edits && a.edits?.t === "v" ? { mine: a.edits.label } : {}),
+          ...(a.into ? { into: textOf(a.into) } : {}),
         },
       );
       return leaf(done as never, codeLabel("automations"));

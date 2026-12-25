@@ -4778,10 +4778,15 @@ export function acceptProposal(
       else if (asked) {
         // What a run asked (AU-193) has no «Deshacer» of its own: it is undone with its run, which the toast opens.
         dropProposal(id);
-        toast(t("inbox.run.accepted", { name: asked.name }), {
-          label: t("inbox.run.open"),
-          run: () => showAutomation(asked.automation, { run: asked.run }),
-        });
+        toast(
+          opts.same
+            ? t("inbox.acceptedSame", { title: opts.same })
+            : t("inbox.run.accepted", { name: asked.name }),
+          {
+            label: t("inbox.run.open"),
+            run: () => showAutomation(asked.automation, { run: asked.run }),
+          },
+        );
       } else {
         const his = memoryWords(id);
         dropProposal(id);

@@ -949,6 +949,14 @@ describe("the proposal of a run (F14d)", () => {
       expect(summary.map((p) => p.id)).toEqual([q.proposal]);
       const view = summary[0]?.view as RunProposalView | undefined;
       expect(view?.run).toMatchObject({ count: many.length });
+      // Nothing of it goes into a record he had: that is of a card of one row (task 314).
+      const his = s.list(PEDIDO)[0]?.entity.id as string;
+      const joined = { edits: { into: his } };
+      expect(
+        (await routed(host, "POST /api/agent/proposals/:id/accept", q.proposal as string, joined))
+          .json.error,
+      ).toBe("edit-not-allowed");
+      expect(s.journal.proposal(q.proposal as string)?.status).toBe("pending");
       expect(view?.run.row).toBeUndefined();
     } finally {
       host.close();
@@ -1115,6 +1123,106 @@ describe("the proposal of a run (F14d)", () => {
       expect(view.run.first.map((x) => x.action).sort()).toEqual(
         ["create", name === "Modificar" ? "update" : "trash"].sort(),
       );
+    }
+  });
+
+  it("AU-251 · «Es el mismo» on a row's card puts into the record he had what it lacks, each value with its label, and makes none; it is undone with the run (task 314)", async () => {
+    const { host, s } = server();
+    try {
+      seed(
+        s,
+        [
+          {
+            key: "albaran",
+            name: "Albarán",
+            folder: "albaranes/",
+            fields: { nota: "text", importe: "date" },
+          },
+        ],
+        {},
+      );
+      const names = ["Uno", "Dos", "Tres", "Cuatro", "Cinco"];
+      const a = made(
+        s,
+        [
+          SCHEDULE(),
+          ...names.map((n, i): StepSpec => {
+            const [name, type, params] = CREATE(n.toLowerCase(), "ask", n);
+            const { fields } = params as { fields: { field: string; value: unknown }[] };
+            return [
+              name,
+              type,
+              { ...params, fields: [...fields, { field: "importe", value: i + 1 }] },
+            ];
+          }),
+        ],
+        { arrows: names.map((n) => ["A su hora", n] as [string, string]) },
+      );
+      ok(a.publish());
+      const [nota, importe] = ["nota", "importe"].map((k) => fieldOf(s, PEDIDO, k)) as [
+        string,
+        string,
+      ];
+      const mine = () =>
+        s.create(
+          PEDIDO,
+          { [nota]: { value: "mía", label: label("user", "personal", []) } },
+          { actor: "user" },
+        ).entity.id;
+      const [one, two, gone] = [mine(), mine(), mine()] as [string, string, string];
+      const orders = s.list(PEDIDO).length;
+      const r = await atItsHour(s, a.id);
+      const card = (text: string) =>
+        pending(s).find(
+          (p) => (p.view as RunProposalView).run.first[0]?.values.nota?.value === text,
+        )?.id as string;
+      const accept = async (id: string, edits: object) =>
+        (await routed(host, "POST /api/agent/proposals/:id/accept", id, { edits })).json.error;
+      const [uno, dos, tres, cuatro, cinco] = names.map((n) => card(n.toLowerCase())) as string[];
+
+      // The amount it lacked goes in as the run's; its own note stays, and no other order is made.
+      expect(await accept(uno as string, { into: one })).toBeNull();
+      const now = s.get(one);
+      expect([now?.entity.values[nota], now?.entity.values[importe]]).toEqual(["mía", 1]);
+      const byHand = (id: string) => ({ kind: "user-edit", id });
+      expect(now?.labels[importe]?.sources).not.toContainEqual(byHand(uno as string));
+      // The journal keeps where it went, and no correction he did not make.
+      expect(s.journal.proposal(uno as string)?.edits).toEqual({ into: one });
+      // What he corrected on the card goes in as his.
+      expect(await accept(dos as string, { values: { importe: 20 }, into: two })).toBeNull();
+      expect(s.get(two)?.entity.values[importe]).toBe(20);
+      expect(s.get(two)?.labels[importe]?.sources).toContainEqual(byHand(dos as string));
+      // A record that is gone is said, and the card goes on waiting; one that lacks nothing stays as it is.
+      s.remove(gone, { actor: "user" });
+      expect(await accept(tres as string, { into: gone })).toBe("no-such-record");
+      expect(s.journal.proposal(tres as string)?.status).toBe("pending");
+      const { version } = s.get(one)?.entity ?? {};
+      expect(await accept(tres as string, { into: one })).toBeNull();
+      expect(s.get(one)?.entity.version).toBe(version);
+      expect(s.list(PEDIDO)).toHaveLength(orders - 1);
+      expect(s.runOps(r.id).map((o) => o.kind)).toEqual(["update", "update"]);
+      // A new record is not what he wanted: a miss of its cell (AU-207), that names no row made.
+      const answers = s.journal.decisionsOf(r.id).filter((d) => d.area.startsWith(CELL_AREA));
+      expect(answers.map((d) => [d.result, Object.hasOwn(d.detail as object, "made")])).toEqual(
+        Array(3).fill(["wrong", false]),
+      );
+      // In another collection, what its field of that key does not take stays out, and the card is not lost for it.
+      const other = s.create("t_albaran", {}, { actor: "user" }).entity.id;
+      expect(await accept(cinco as string, { into: other })).toBeNull();
+      const got = s.get(other)?.entity.values ?? {};
+      expect([
+        got[fieldOf(s, "t_albaran", "nota")],
+        got[fieldOf(s, "t_albaran", "importe")],
+      ]).toEqual(["cinco", undefined]);
+      // The next card makes its own, and «Deshacer lo que hizo» takes all of it back.
+      expect(await accept(cuatro as string, {})).toBeNull();
+      expect(s.list(PEDIDO)).toHaveLength(orders);
+      ok(undoAutomationRun(s, a.id, r.id, OWNER));
+      expect(s.get(one)?.entity.values[importe] ?? null).toBeNull();
+      expect(s.get(two)?.entity.values[importe] ?? null).toBeNull();
+      expect(s.list(PEDIDO)).toHaveLength(orders - 1);
+    } finally {
+      host.close();
     }
   });
 
