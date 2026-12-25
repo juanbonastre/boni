@@ -12,3 +12,5 @@
   - Boni's own assistant, asked for a collection with the key of one hidden from it, makes it and is no longer told that
     there is one (left from task 294).
   - Not yet: an assistant that sends the same new page or block twice is not told so.
+- Boni no longer goes to another page when the one you are typing in was deleted for good elsewhere and the connection
+  comes back before your last words are sent: the page stays, under its notice (task 307).
