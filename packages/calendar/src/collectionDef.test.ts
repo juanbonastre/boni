@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import type { Row } from "./collections.ts";
 import {
   type CollectionDef,
   defsToModel,
-  frontmatterData,
-  liftTemplateLinks,
   makeModel,
   makeProjector,
-  noteFileName,
-  noteToRow,
   parseCollectionDef,
   parseNote,
-  uniqueNotePath,
-  unplaceableRows,
   validateModel,
-  withAreaLine,
   withMovedRowProperties,
   withNewRowProperties,
 } from "./index.ts";
@@ -52,10 +47,17 @@ collection:
 Notes live in agenda/docencia.
 `;
 
+/** The definition a note's properties hold, as plain data. */
+const inNote = (text: string) =>
+  (parse(text.split("---\n")[1] ?? "") as { collection: Record<string, unknown> }).collection;
+/** A row with the properties and the text of a note. */
+function noteRow(def: CollectionDef, id: string, text: string): Row {
+  const { values, body } = parseNote(text);
+  return { id, collectionId: def.id, values, body, created: 1, updated: 1 };
+}
+
 function load(text = definitionNote): CollectionDef {
-  const fm = frontmatterData(text);
-  if ("error" in fm) throw new Error(fm.error);
-  const r = parseCollectionDef(fm.data.collection);
+  const r = parseCollectionDef(inNote(text));
   if (!r.ok) throw new Error(r.errors.join("; "));
   return r.def;
 }
@@ -79,12 +81,7 @@ describe("collection definitions", () => {
   });
 
   it("explain what is wrong instead of failing silently", () => {
-    const bad = (patch: object) => {
-      const fm = frontmatterData(definitionNote);
-      if ("error" in fm) throw new Error("fixture");
-      const base = fm.data.collection as Record<string, unknown>;
-      return parseCollectionDef({ ...base, ...patch });
-    };
+    const bad = (patch: object) => parseCollectionDef({ ...inNote(definitionNote), ...patch });
     expect(bad({ id: "Docencia" })).toMatchObject({ ok: false });
     expect(bad({ color: "blue" })).toMatchObject({ ok: false });
     expect(bad({ folder: "../private" })).toMatchObject({ ok: false });
@@ -118,8 +115,7 @@ describe("notes as rows", () => {
   const m = defsToModel([def], { readOnly: false });
   const model = makeModel(m.collections, m.views, { defaultTz: "Europe/Madrid" });
 
-  const row = (path: string, text: string) =>
-    noteToRow(def, path, parseNote(text), 1_700_000_000_000);
+  const row = (id: string, text: string) => noteRow(def, id, text);
 
   it("keep every property and become events through the mapping", () => {
     const r = row(
@@ -144,68 +140,6 @@ describe("notes as rows", () => {
     );
     expect(task).toMatchObject({ isTask: true, done: false, props: { estimate_h: 1.5 } });
     expect(task?.when.kind).toBe("allday");
-  });
-
-  it("list the notes that have no usable date", () => {
-    const rows = [
-      row("agenda/docencia/a.md", '---\ntitle: "Con fecha"\ndate: "2026-12-22"\n---\n'),
-      row("agenda/docencia/b.md", '---\ntitle: "Sin fecha"\n---\n'),
-      row("agenda/docencia/c.md", '---\ntitle: "Fecha rota"\ndate: "pronto"\n---\n'),
-    ];
-    expect(unplaceableRows(model, rows)).toEqual([
-      { id: "agenda/docencia/b.md", reason: "no-date" },
-      { id: "agenda/docencia/c.md", reason: "no-date" },
-    ]);
-  });
-});
-
-describe("names of new notes", () => {
-  const def = load();
-
-  it("expand the pattern with the row's values and clean what files do not allow", () => {
-    expect(noteFileName(def, { date: "2026-12-22", title: "Clase de ejemplo" })).toBe(
-      "2026-12-22 Clase de ejemplo",
-    );
-    expect(noteFileName(def, { date: "2026-12-22", title: 'A/B: "C"? [x] #1' })).toBe(
-      "2026-12-22 A-B- -C-- x 1",
-    );
-    expect(noteFileName(def, { date: "2026-12-22", title: "  mucho   espacio.  " })).toBe(
-      "2026-12-22 mucho espacio",
-    );
-    expect(
-      noteFileName(def, { date: "2026-12-22", title: "x".repeat(300) }).length,
-    ).toBeLessThanOrEqual(120);
-    expect(noteFileName({ ...def, newNote: undefined }, { title: "Solo título" })).toBe(
-      "Solo título",
-    );
-  });
-
-  it("get a counter on the file name when the name is taken", () => {
-    const taken = new Set([
-      "agenda/docencia/2026-12-22 Clase.md",
-      "agenda/docencia/2026-12-22 Clase 2.md",
-    ]);
-    expect(uniqueNotePath("agenda/docencia", "2026-12-22 Clase", (p) => taken.has(p))).toBe(
-      "agenda/docencia/2026-12-22 Clase 3.md",
-    );
-    expect(uniqueNotePath("agenda/docencia", "2026-12-23 Otra", (p) => taken.has(p))).toBe(
-      "agenda/docencia/2026-12-23 Otra.md",
-    );
-    expect(uniqueNotePath("agenda/docencia", "", () => false)).toBe(
-      "agenda/docencia/Sin título.md",
-    );
-  });
-
-  it("switch the Area line when a note moves to another collection", () => {
-    expect(
-      withAreaLine("Area: [[docencia]]\n\n## Notas\nTexto\n", "Area: [[planes]]\n\n## Notas\n"),
-    ).toBe("Area: [[planes]]\n\n## Notas\nTexto\n");
-    expect(withAreaLine("Sin línea de área\n", "Area: [[planes]]\n")).toBe("Sin línea de área\n");
-    expect(withAreaLine("Area: [[docencia]]\n", "Sin área\n")).toBe("Area: [[docencia]]\n");
-    // The template's line lands as written: a dollar sign in it is text (A-25).
-    expect(withAreaLine("Area: [[docencia]]\n", "Area: [[a $& b $` c]]\n")).toBe(
-      "Area: [[a $& b $` c]]\n",
-    );
   });
 });
 
@@ -255,22 +189,6 @@ describe("properties of new notes (decided 2026-10-22: the area is a property)",
         .ok,
     ).toBe(false);
   });
-
-  it("the template's Key: [[link]] lines leave the text as properties", () => {
-    const template = "Area: [[docencia]]\n\n## Notas\n";
-    const none = () => false;
-    expect(liftTemplateLinks("Area: [[docencia]]\n\n## Notas\nTexto\n", template, none)).toEqual({
-      body: "## Notas\nTexto\n",
-      values: { area: "[[docencia]]" },
-    });
-    expect(liftTemplateLinks("Texto\nArea: [[planes]]", template, none)).toEqual({
-      body: "Texto\n",
-      values: { area: "[[planes]]" },
-    });
-    // Already a property, or a template without such lines: nothing moves.
-    expect(liftTemplateLinks("Area: [[x]]\n", template, (p) => p === "area").values).toEqual({});
-    expect(liftTemplateLinks("Area: [[x]]\n", "## Notas\n", none).body).toBe("Area: [[x]]\n");
-  });
 });
 
 describe("series in a definition", () => {
@@ -289,13 +207,10 @@ describe("series in a definition", () => {
     const { collections, views } = defsToModel([def], { readOnly: false });
     const model = makeModel(collections, views);
     const ev = makeProjector(model).event(
-      noteToRow(
+      noteRow(
         def,
         "agenda/docencia/a.md",
-        parseNote(
-          '---\ntitle: "X"\ndate: "2026-12-22"\nseries: "s-1"\nseries_rule: "FREQ=DAILY"\n---\n',
-        ),
-        1,
+        '---\ntitle: "X"\ndate: "2026-12-22"\nseries: "s-1"\nseries_rule: "FREQ=DAILY"\n---\n',
       ),
     );
     expect(ev?.series?.id).toBe("s-1");

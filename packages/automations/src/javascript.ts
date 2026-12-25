@@ -45,7 +45,6 @@ export const CODE_GLOBALS = [
   /** `console.log`, `.info`, `.warn`, `.error`: lines of «Consola» (AU-33). */
   "console",
 ] as const;
-export type CodeGlobal = (typeof CODE_GLOBALS)[number];
 
 /**
  * The dates' help, small and its own (AU-28): what `$now`, `$today` and `$date(…)` have. Wall-clock math is
@@ -60,22 +59,6 @@ export const DATE_HELP = {
   /** What `.format(…)` takes: these tokens and plain text between them. Month and day names in the run's language. */
   tokens: ["yyyy", "yy", "MMMM", "MMM", "MM", "M", "dd", "d", "EEEE", "EEE", "HH", "H", "mm"],
 } as const;
-
-/**
- * The help with text and lists is JavaScript's own (`String`, `Array`, `Object`, `Math`, `JSON`), which the box has
- * whole, and nothing added to their prototypes: n8n's extra methods on values are not promised (AU-24, AU-37).
- */
-export const OWN_HELP = [
-  "String",
-  "Array",
-  "Object",
-  "Math",
-  "JSON",
-  "Number",
-  "RegExp",
-  "Map",
-  "Set",
-] as const;
 
 /** A place in the source: offsets, and the line and column of `from` (1-based). */
 export interface Span {

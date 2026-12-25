@@ -136,7 +136,6 @@ export interface ConditionGroup {
   join: "and" | "or";
   rules: ConditionRule[];
 }
-export type ConditionItem = ConditionRule | ConditionGroup;
 
 /** One field of «the fields of a row» (create, modify, «Editar campos»): only the fields the owner adds (AU-121). */
 export interface FieldValue {

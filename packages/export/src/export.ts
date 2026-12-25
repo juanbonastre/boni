@@ -168,7 +168,8 @@ function cell(f: FieldDef, v: Value, title: (id: string) => string): string {
   else if (Array.isArray(v)) s = v.join("; ");
   else s = String(v);
   // A cell that starts like a formula is text, not a formula (CSV injection: outside text ends up here).
-  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // An amount or a number keeps its sign.
+  if (typeof v !== "number" && f.type !== "money" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r;]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

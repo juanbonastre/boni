@@ -1,3 +1,4 @@
+import { LINK_OR_HTML } from "@boni/entities";
 import type { DecisionAnswers, DecisionQuestion } from "./decider.ts";
 
 /**
@@ -118,7 +119,6 @@ export const fieldsForReader = (fields: readonly FillField[]) =>
     ...(f.kind === "check" ? { checkbox: true } : { options: optionNames(f) }),
   }));
 
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 /** A note as the code keeps it: plain text, no links or HTML (else none), at most `NOTE_MAX`. */
 export function cleanNote(v: unknown): string | null {
   if (typeof v !== "string") return null;

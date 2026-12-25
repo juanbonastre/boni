@@ -4,7 +4,7 @@
 // The port is the server's (S1: providers, «Modelos», the month's budget, the readers of packages/agent and their
 // schemas); a test gives a scripted one. Nothing here imports a provider of models (A-02), and nothing a reader answers
 // is trusted: the engine checks it again against the step's own closed shape (`answerOf`).
-import { join, type Label, label as makeLabel } from "@boni/entities";
+import { join, type Label, LINK_OR_HTML, label as makeLabel } from "@boni/entities";
 import type { AgentCall, AgentReply } from "./agent.ts";
 import {
   BONI_LIMITS,
@@ -375,8 +375,6 @@ export function fieldsOf(v: Cell): ReaderField[] | null {
   return new Set(out.map((f) => f.key)).size === out.length ? out : null;
 }
 
-/** A link or HTML: what a reader's text never holds (packages/agent's readers refuse it too). */
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 /** Plain text of at most `max` characters: no link, no HTML (painted as text anyway, never as HTML). */
 const plain = (v: unknown, max: number): v is string =>
   typeof v === "string" && [...v].length <= max && !LINK_OR_HTML.test(v);

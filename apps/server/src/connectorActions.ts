@@ -70,10 +70,15 @@ function mailFacts(m: MailService, ro: ReadStore) {
   if (!v) return { configured: false };
   const types = ro.schema().types;
   const s = v.state.suggestion;
+  // «Leer correo» as an automation reads with its own panel, not with what Ajustes kept from before (AU-249).
+  const read = m.mails.readingCollections(m.account);
+  const from = read
+    ? Object.values(types).filter((t) => read.includes(t.key))
+    : v.collections.flatMap((id) => types[id] ?? []);
   return {
     configured: true,
     on: v.on,
-    collections: v.collections.flatMap((id) => (types[id] ? [typeName(types[id])] : [])),
+    collections: from.map(typeName),
     lastCheck: v.state.lastCheck || null,
     lastError: v.state.lastError,
     brought: v.state.count,
@@ -89,6 +94,14 @@ function mailFacts(m: MailService, ro: ReadStore) {
         }
       : null,
   };
+}
+
+/**
+ * What «Leer correo» as an automation holds in its panels (the collections, the guide and what is suggested for it) is
+ * changed there: written in the mail's settings it would be said as saved and read by nothing (AU-249, task 287).
+ */
+function inSettings(m: MailService) {
+  if (m.mails.readingCollections(m.account)) throw new ToolError("mail-automation");
 }
 
 export function withConnectorActions(r: ToolRegistry): ToolRegistry {
@@ -124,6 +137,7 @@ export function withConnectorActions(r: ToolRegistry): ToolRegistry {
     async run(c, a) {
       const m = mailOf(c.service);
       const on = bool(a.on);
+      if (a.collections) inSettings(m);
       const old = m.mails.settings(m.account)?.collections ?? [];
       // The collections the models do not see stay as the owner set them.
       const hidden = old.filter((id) => !c.store.schema().types[id]);
@@ -225,6 +239,7 @@ export function withConnectorActions(r: ToolRegistry): ToolRegistry {
       const m = mailOf(c.service);
       const text = a.instructions ? plain(a.instructions) : null;
       if (typeof text !== "string") throw new ToolError("bad-argument");
+      inSettings(m);
       try {
         m.mails.saveGuide(m.account, { instructions: text });
       } catch (e) {
@@ -270,6 +285,7 @@ export function withConnectorActions(r: ToolRegistry): ToolRegistry {
       const accept = bool(a.accept);
       const s = m.mails.state(m.account).suggestion;
       if (accept === undefined) throw new ToolError("bad-argument");
+      inSettings(m);
       if (!s) throw new ToolError("no-suggestion");
       try {
         m.mails.answerSuggestion(m.account, s.id, accept);

@@ -9,15 +9,7 @@
  * test (E, AutomationTest.tsx) each arrow and each output left free says how many rows passed and each card how its
  * step ended (AU-67), and a step with a problem is marked (AU-64); dragging to cite (F) comes later.
  */
-import {
-  type Arrow,
-  CATALOGUE,
-  inputsOf,
-  isTrigger,
-  MAIN,
-  outputsOf,
-  type Step,
-} from "@boni/automations";
+import { type Arrow, inputsOf, MAIN, outputsOf, type Step } from "@boni/automations";
 import {
   Background,
   BackgroundVariant,
@@ -1550,8 +1542,3 @@ function AddPanel({
     </aside>
   );
 }
-
-/** For the tests of the page: every trigger the catalogue has. */
-export const TRIGGER_TYPES = CATALOGUE.filter((s) =>
-  isTrigger({ id: "", name: "", type: s.type, params: {} }),
-).map((s) => s.type);

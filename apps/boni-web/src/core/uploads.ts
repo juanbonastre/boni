@@ -36,9 +36,6 @@ export type UploadAnswer =
   | { status: number; body: string }
   | { error: "too-big" | "unreadable" | "bad-name" | "offline" };
 
-/** The word a dropped file's chip shows when a reader will not get it (the server's `state`): none when it will. */
-export type FileWord = "too-big" | "unreadable";
-
 const keyOf = (conversation: string | null) => conversation ?? "new";
 
 /** The same empty list for every conversation without uploads (a selector must not make a new one each time). */

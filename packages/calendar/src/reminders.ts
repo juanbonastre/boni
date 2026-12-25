@@ -1,5 +1,5 @@
 import type { CalEvent } from "./model.ts";
-import { fromLocal, toLocal } from "./time.ts";
+import { fromLocal } from "./time.ts";
 
 /**
  * Reminders (phase 5). A calendar has default reminders, one list for timed events and one for all-day
@@ -174,6 +174,3 @@ export function upcomingAlerts(
   }
   return out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 }
-
-/** The local day an alert's event starts on (for texts like "today at 10:00"). */
-export const alertDay = (a: Alert, tz: string) => toLocal(a.start, tz).day;

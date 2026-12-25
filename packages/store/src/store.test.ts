@@ -795,7 +795,9 @@ describe("the store", () => {
     expect(b.entity.values.f_titulo).toBe("Un libro inventado");
     expect(b.labels.f_precio?.sensitivity).toBe("sensitive"); // the field is sensitive whoever writes it
     expect(entityLabel(b)).toMatchObject({ integrity: "user", sensitivity: "sensitive" });
-    expect(store.linksTo(ana.entity.id)).toEqual([{ src: b.entity.id, field: "f_autor" }]);
+    expect(store.linksTo(ana.entity.id)).toEqual([
+      { src: b.entity.id, field: "f_autor", type: "t_libro" },
+    ]);
     // A field written from an e-mail stays external when another field changes.
     const u = store.update(
       b.entity.id,

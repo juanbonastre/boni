@@ -60,23 +60,6 @@ export function sendWritten(
 }
 
 /**
- * An attachment's bytes: always a download (never shown by a browser on this origin, where an SVG or an
- * HTML file could run script), in a sandbox if it is shown anyway.
- */
-export function sendFile(res: ServerResponse, mime: string, data: Uint8Array): void {
-  res.writeHead(200, {
-    ...CORS,
-    ...SAFE,
-    "content-type": mime,
-    "content-disposition": "attachment",
-    "content-security-policy": "sandbox; default-src 'none'",
-    "cache-control": "private, no-store",
-    "content-length": data.byteLength,
-  });
-  res.end(data);
-}
-
-/**
  * A file sent a part at a time, each written when the last has gone out (a dropped file may be 1 GB, A-24); stops
  * when the device goes away.
  */
