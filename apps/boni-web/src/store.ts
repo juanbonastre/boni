@@ -6190,17 +6190,18 @@ export async function savePageChat(
 }
 /**
  * A message written in a page's chat (D-61): a new conversation in that chat's mode, opened in Boni's window over
- * the page, where it goes on; the page's values and numbers change as its turn changes them.
+ * the page, where it goes on; the page's values and numbers change as its turn changes them. The phone has no window:
+ * the conversation opens in «Boni», and Back returns to the page. False when it could not be sent, and nothing opens.
  */
-export async function sendInPageChat(flow: string, text: string) {
+export async function sendInPageChat(flow: string, text: string): Promise<boolean> {
   const request = text.trim();
-  if (!request || get().chatBusy) return;
+  if (!request || get().chatBusy) return false;
   let made: ConversationSummary;
   try {
     made = await agent.newConversation({ flow });
   } catch (e) {
     toast(errorText(get().t, e));
-    return;
+    return false;
   }
   const title = request.length <= 60 ? request : `${request.slice(0, 57).trimEnd()}…`;
   set((s) => ({
@@ -6211,9 +6212,11 @@ export async function sendInPageChat(flow: string, text: string) {
   }));
   // From a window of its own (task 170) the turn runs here, and the main window opens its conversation as it ends.
   if (ownWindow) toast(get().t("window.asked"));
+  else if (phoneLayout()) set({ tab: "boni", view: { kind: "chat" } });
   else if (get().view.kind !== "chat") openBoniWindow();
   await turnOf(request, []);
   if (ownWindow) showAnswered();
+  return true;
 }
 /** Out of a page's chat's mode («×» on its label): the conversation goes on as an ordinary one. */
 export async function leavePageChat(id: string) {
