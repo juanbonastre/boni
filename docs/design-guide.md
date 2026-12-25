@@ -783,6 +783,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     a tap opens the run to answer there. «Viene de fuera» in its header when something of it did. The permission is asked once (Android 13 and later), the first time the app opens with a session.
   - **Desktop:** while Boni runs, its window open or only in the tray, «Boni» as the title and the text; a click opens
     the main window. Nothing inside the app: a notice is not a toast.
+  - **Signed out**, there or from another device, its notices leave the screen and the system's list, and so do Boni
+    Calendar's reminders, those set for later too (A-61). An answer that was on its way and could not go leaves one line
+    that names nothing: «Sin enviar: toca para entrar en Boni».
   - **The text is text:** at most 500 characters (the server cuts it), never bold or a link (on Linux its markup shows
     as it was typed), and it travels sealed for each device (the distributor never reads it).
 - **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in

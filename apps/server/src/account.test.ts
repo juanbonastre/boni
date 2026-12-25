@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { EXTERNAL_LIMITS } from "@boni/calendar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
-import { addUser } from "./auth.ts";
+import { addUser, tokenHash } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds, isPrivateAddress, makeFetcher } from "./feeds.ts";
 import { makeServer } from "./http.ts";
@@ -201,6 +201,16 @@ describe("the account on the server", () => {
     await until((s) => s.includes("event: account"));
     ctrl.abort();
     expect(text).toMatch(/event: account\ndata: \{"updated":\d+\}/);
+  });
+
+  it("A-61 · tells nothing more to a session closed from elsewhere: its stream ends (task 319)", async () => {
+    const t = await session();
+    const stream = await fetch(`${base}/api/stream`, { headers: { authorization: `Bearer ${t}` } });
+    const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(t));
+    await call(await session(), "PUT", "/api/account/prefs", { prefs: { firstDay: 1 } });
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
   });
 });
 

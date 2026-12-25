@@ -109,6 +109,19 @@ object NoticeRules {
         return o.toString()
     }
 
+    /** What may be said of an answer once it is known how it went. */
+    enum class Said { WHOLE, BARE, NOTHING }
+
+    /** `asked`: whose notice it was, touched; `now`: who is in. With nobody, only that it did not go; to another, nothing. */
+    fun said(asked: String?, now: String?): Said = when (now) {
+        null -> Said.BARE
+        asked -> Said.WHOLE
+        else -> Said.NOTHING
+    }
+
+    /** In the place of `n`, words of the app's own and nothing of the account's: a tap opens Boni. */
+    fun bare(n: Notice, text: String) = Notice(n.id, text, 0)
+
     /** What the buttons say, in the order of their numbers: the options, or `yes` and `no`. */
     fun labels(ask: Ask, yes: String, no: String): List<String> = ask.options ?: listOf(yes, no)
 
@@ -209,6 +222,29 @@ object Notices {
         } catch (e: Exception) {
             Log.w(MainActivity.TAG, "push not unregistered: ${e.message}")
         }
+    }
+
+    /** One that arrives: nothing of an account that has left the phone meanwhile (A-61). */
+    @Synchronized
+    fun of(ctx: Context, show: () -> Unit) {
+        if (Shell.get(ctx).inAccount() != null) show()
+    }
+
+    /** What is said of an answer to `n`, touched with `asked` in: `whole` while that account is still in. */
+    @Synchronized
+    fun answered(ctx: Context, asked: String?, n: Notice, whole: () -> Unit) {
+        when (NoticeRules.said(asked, Shell.get(ctx).inAccount())) {
+            NoticeRules.Said.WHOLE -> whole()
+            NoticeRules.Said.BARE -> show(ctx, NoticeRules.bare(n, ctx.getString(R.string.answer_signed_out)))
+            NoticeRules.Said.NOTHING -> Unit
+        }
+    }
+
+    /** The account left the phone: its notices leave the screen and the system's list. What is being sent goes on. */
+    @Synchronized
+    fun clear(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        for (n in nm.activeNotifications) if (n.notification.channelId == CHANNEL) nm.cancel(n.tag, n.id)
     }
 
     /**

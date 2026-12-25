@@ -8,7 +8,7 @@
 
 import type { RowChange } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ExternalCal } from "./external.ts";
 import type { HostStorage } from "./host.ts";
 
@@ -233,6 +233,47 @@ describe("external calendars and the account", () => {
     expect(signedOut.mock.calls).toEqual([[URL_]]);
     await app.getState().disconnectServer();
     expect(signedOut.mock.calls).toEqual([[URL_], [URL_]]);
+  });
+
+  it("A-61 · logging out, another account logging in or the session closed from elsewhere takes the reminders away (task 319)", async () => {
+    const server = fakeServer({ ana: [], bea: [] });
+    const { app, storage } = await start({}, [], server);
+    const clear = vi.fn();
+    const { setHost } = await import("./host.ts");
+    setHost({ notes: null, notify: { schedule: () => {}, clear }, storage, keys: "window" });
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    expect(clear).not.toHaveBeenCalled();
+    await app.getState().connectServer(URL_, "bea", PASSWORD);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(app.getState().accountLeft).toBe(false);
+    // Another tab logged out: this one finds its session gone.
+    await vi.waitFor(() => expect(app.getState().remote.status).toBe("live"));
+    storage.set("boni-calendar:server-token", "");
+    server.accountChanged();
+    await vi.waitFor(() => expect(app.getState().remote.status).toBe("login"));
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(app.getState().accountLeft).toBe(true);
+    await app.getState().connectServer(URL_, "bea", PASSWORD);
+    expect(clear).toHaveBeenCalledTimes(2);
+    await app.getState().disconnectServer();
+    expect(clear).toHaveBeenCalledTimes(3);
+  });
+
+  it("D-97 · in again and its events cannot be read then: they are asked for until they come, and remind again (task 319)", async () => {
+    const server = fakeServer({ ana: [], bea: [] });
+    const { app } = await start({}, [], server);
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    server.net.drop = "GET /api/snapshot";
+    const going = app.getState().connectServer(URL_, "bea", PASSWORD);
+    await vi.waitFor(() => expect(server.failed).toContain("GET /api/snapshot"));
+    expect(app.getState().accountLeft).toBe(true);
+    await going;
+    server.net.drop = undefined;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => expect(app.getState().accountLeft).toBe(false));
   });
 
   for (const [from, to, mine, theirs] of [

@@ -20,6 +20,9 @@ import java.util.concurrent.Executors
  * later. The page tells it how to reach the server (`serverSync`), or that there is none.
  */
 object ServerSync {
+    /** The server no longer takes the session (401). */
+    private class SessionOver : Exception()
+
     const val ACTION_SYNC = "io.github.juanbonastre.bonicalendar.SYNC"
     /** How many tries in a row failed before this one. */
     const val EXTRA_FAILED = "failed"
@@ -30,10 +33,17 @@ object ServerSync {
 
     private fun config(ctx: Context): JSONObject? = prefs(ctx).getString("config", null)?.let { JSONObject(it) }
 
+    /** Whose reminders a configuration asks for: the server and the session. */
+    private fun session(c: JSONObject?): Pair<String, String>? = c?.let { it.optString("url") to it.optString("token") }
+
     /** The page's server, or null (no server: the page itself hands over the notices). */
     fun configure(ctx: Context, json: String?) {
-        val before = prefs(ctx).getString("config", null)
-        prefs(ctx).edit().apply { if (json == null) remove("config") else putString("config", json) }.apply()
+        val before = config(ctx)
+        // Together: a list asked for by the session before never comes after it has gone.
+        synchronized(Notices) {
+            prefs(ctx).edit().apply { if (json == null) remove("config") else putString("config", json) }.apply()
+            if (NoticeRules.leaves(session(before), session(config(ctx)))) Notices.clear(ctx)
+        }
         if (json == null) {
             stop(ctx)
             if (before != null) {
@@ -111,8 +121,17 @@ object ServerSync {
                 "h24" to if (c.optBoolean("h24", true)) "1" else "0",
             ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
             val text = request(c, "GET", "/api/reminders?$q", null)
-            Notices.schedule(ctx, JSONObject(text).getJSONArray("notices").toString())
+            val list = JSONObject(text).getJSONArray("notices").toString()
+            synchronized(Notices) { if (session(config(ctx)) == session(c)) Notices.schedule(ctx, list) }
             ctx.getSystemService(AlarmManager::class.java).cancel(again(ctx, 0))
+        } catch (e: SessionOver) {
+            // Closed from elsewhere (A-61): with no session there is nothing to remind of, nor to ask until the next.
+            Log.i(MainActivity.TAG, "reminders: the session is over")
+            synchronized(Notices) {
+                if (session(config(ctx)) != session(c)) return
+                Notices.clear(ctx)
+                stop(ctx)
+            }
         } catch (e: Exception) {
             Log.w(MainActivity.TAG, "reminders not updated: ${e.message}")
             NoticeRules.retryIn(failed + 1)?.let { wait ->
@@ -143,6 +162,7 @@ object ServerSync {
             conn.outputStream.use { it.write(body.toByteArray()) }
         }
         try {
+            if (conn.responseCode == 401) throw SessionOver()
             if (conn.responseCode >= 400) throw IllegalStateException("HTTP ${conn.responseCode}")
             return conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         } finally {

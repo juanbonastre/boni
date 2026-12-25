@@ -4411,7 +4411,7 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       res,
       `POST /api/agent/proposals/:id/${how}`,
       { id },
-      { account: 1, device: "d_portatil", trust: "personal" },
+      { account: 1, device: "d_portatil", trust: "personal", stands: () => true },
     );
     return got.status;
   }

@@ -107,7 +107,14 @@ function hosted() {
     const req = Object.assign(Readable.from([Buffer.from("{}")]), {
       url: "/",
     }) as unknown as IncomingMessage;
-    await serveAgent(host, req, res, route, { id }, { account: 1, device: OWNER.device, trust });
+    await serveAgent(
+      host,
+      req,
+      res,
+      route,
+      { id },
+      { account: 1, device: OWNER.device, trust, stands: () => true },
+    );
     return { status: got.status, json: JSON.parse(got.body || "null") as Record<string, unknown> };
   };
   return {

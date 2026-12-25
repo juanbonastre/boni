@@ -31,7 +31,16 @@ import {
   systemColumns,
   undoHand,
 } from "./audit.ts";
-import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
+import {
+  listUsers,
+  login,
+  logout,
+  sessionUser,
+  standing,
+  tokenHash,
+  type User,
+  userOf,
+} from "./auth.ts";
 import { onceOf } from "./automations/once.ts";
 import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
@@ -144,6 +153,7 @@ import {
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
 import { staticFiles } from "./staticFiles.ts";
+import { openStream } from "./streams.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
 import { emptyTrash, fileUses, missing, purged, purgeOne, trashOf } from "./trash.ts";
@@ -905,6 +915,7 @@ export function makeApp(opts: ServerOptions): App {
         account: s.user.id,
         device: s.device,
         trust: s.trust,
+        stands: standing(db, tokenOf(req)),
       });
     }
     if (url.pathname.startsWith("/api/observations")) {
@@ -2128,29 +2139,13 @@ export function makeApp(opts: ServerOptions): App {
       }
       case "GET /api/stream": {
         await calendar.snapshot();
-        res.writeHead(200, {
-          ...CORS,
-          ...SAFE,
-          "content-type": "text/event-stream; charset=utf-8",
-          "cache-control": "no-store",
-          connection: "keep-alive",
-        });
-        res.write(": connected\n\n");
-        const off = calendar.subscribe((c) =>
-          res.write(`event: changes\ndata: ${JSON.stringify(c)}\n\n`),
-        );
-        const onAccount = (updated: number) =>
-          res.write(`event: account\ndata: ${JSON.stringify({ updated })}\n\n`);
+        const stream = openStream(res, standing(db, tokenOf(req)));
+        stream.closed(calendar.subscribe((c) => stream.say("changes", c)));
+        const onAccount = (updated: number) => stream.say("account", { updated });
         const mine = accountListeners.get(user.id) ?? new Set();
         accountListeners.set(user.id, mine);
         mine.add(onAccount);
-        // A comment now and then keeps proxies and phones from dropping a quiet connection.
-        const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
-        req.on("close", () => {
-          off();
-          mine.delete(onAccount);
-          clearInterval(ping);
-        });
+        stream.closed(() => mine.delete(onAccount));
         return;
       }
       default:

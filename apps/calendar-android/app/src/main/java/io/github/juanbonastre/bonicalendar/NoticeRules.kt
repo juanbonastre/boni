@@ -25,6 +25,12 @@ object NoticeRules {
     /** Whether a notice of a new list is one the phone has from now on: it came in time, or it had it already. */
     fun keeps(at: Long, now: Long, had: Boolean): Boolean = had || at >= now - MINUTE
 
+    /**
+     * Whether what the phone has of the server's leaves it as the page says another way to reach it: with no session, or
+     * with another one, whoever's it is. Another language or time zone is the same session.
+     */
+    fun leaves(before: Pair<String, String>?, now: Pair<String, String>?): Boolean = before != null && before != now
+
     /** How long until the server is asked again after `failed` tries in a row, or null: the usual look is near. */
     fun retryIn(failed: Int): Long? =
         if (failed in 1..TRIES) minOf(60 * MINUTE, 5 * MINUTE shl (failed - 1)) else null

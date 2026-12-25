@@ -352,6 +352,7 @@ async function serve(
     url: "/",
   }) as unknown as IncomingMessage;
   await serveAgent(host, req, res, route, o.id ? { id: o.id } : {}, {
+    stands: () => true,
     account: 1,
     device: OWNER.device,
     trust: o.trust ?? "personal",
@@ -2130,6 +2131,7 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
           url: "/",
         }) as unknown as IncomingMessage;
         await serveAgent(host, req, res, route, o.id ? { id: o.id } : {}, {
+          stands: () => true,
           account: 1,
           device: OWNER.device,
           trust: o.trust ?? "personal",

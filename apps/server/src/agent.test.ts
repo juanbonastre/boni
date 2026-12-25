@@ -11,7 +11,7 @@ import { clock, TIMED, under } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost, acceptCorrected } from "./agent.ts";
-import { addUser, sessionUser } from "./auth.ts";
+import { addUser, sessionUser, tokenHash } from "./auth.ts";
 import { convertFlow } from "./automations/convert.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
@@ -326,6 +326,27 @@ describe("the conversation API", () => {
     });
     expect(events.status).toBe(200);
     await events.body?.cancel();
+  });
+
+  it("A-61 · a session closed from elsewhere hears nothing more of the account, and its open stream ends (task 319)", async () => {
+    const token = await login(base, "otra");
+    const elsewhere = await login(base, "otra");
+    const open = async (t: string, path: string) => {
+      const r = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${t}` } });
+      const reader = (r.body as ReadableStream<Uint8Array>).getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe(": connected\n\n");
+      return reader;
+    };
+    const mine = await open(token, "/api/agent/events");
+    const other = await open(elsewhere, "/api/agent/events");
+    // As the command line does it, from another process: nobody tells the server.
+    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(token));
+    host.notify(2, "Aviso de ejemplo", "own");
+    const { done, value } = await mine.read();
+    expect([done, value]).toEqual([true, undefined]);
+    // The other device of the account goes on hearing.
+    expect(new TextDecoder().decode((await other.read()).value)).toContain("Aviso de ejemplo");
+    await other.cancel();
   });
 
   it("tells the account's devices what the agent notifies", async () => {

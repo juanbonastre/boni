@@ -9,6 +9,7 @@ import {
   type Scope,
   SESSION_IDLE_MS,
   sessionOf,
+  sessionStands,
   tokenHash,
   verifyPassword,
 } from "@boni/identity";
@@ -56,6 +57,10 @@ export function userOf(db: Db, token: string | null | undefined): User | null {
   const s = sessionOf(db, token);
   return s ? { id: s.account.id, name: s.account.name } : null;
 }
+
+/** Whether a stream's session still stands, asked each time it says something (streams.ts). */
+export const standing = (db: Db, token: string | null | undefined) => () =>
+  Boolean(token && sessionStands(db, token));
 
 /** The account and the device of a session (the Boni API v1 keeps widgets and preferences per device). */
 export function sessionUser(

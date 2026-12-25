@@ -149,6 +149,7 @@ const live = createLive({
     if (what === "session") {
       sessionEnded = true;
       reconcileWidgets();
+      closeNotices();
       broadcast({ type: "settings", settings: clientSettings() });
       dropCopy();
       return;
@@ -168,7 +169,8 @@ const live = createLive({
 const notifications = new Set();
 function showNotice(text, about) {
   const body = noticeBody(text);
-  if (!body || !Notification.isSupported()) return;
+  // Nobody in: nothing of the account is said, though its stream were still open.
+  if (!body || sessionEnded || !Notification.isSupported()) return;
   const n = new Notification({ title: "Boni", body, icon: ICON });
   notifications.add(n);
   n.on("click", () => {
@@ -179,6 +181,11 @@ function showNotice(text, about) {
   n.on("close", () => notifications.delete(n));
   n.show();
   log("notice shown");
+}
+/** Nobody is in: the notices still on the screen, or in the system's list, go (A-61). */
+function closeNotices() {
+  for (const n of notifications) n.close();
+  notifications.clear();
 }
 const notices = createNotices({
   fetch: (url, init) => net.fetch(url, init),
@@ -496,8 +503,7 @@ function accountOut() {
   }, 1500);
   widgetList = [];
   reconcileWidgets();
-  for (const n of notifications) n.close();
-  notifications.clear();
+  closeNotices();
   dropFiles();
   // The images kept for this session go with it (the server lets the device keep them, problem 165).
   void session.defaultSession.clearCache();
@@ -1054,7 +1060,7 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
     const r = await net.fetch(url.href, {
       method,
       headers: {
-        Authorization: `Bearer ${settings.token}`,
+        Authorization: `Bearer ${token}`,
         "X-Boni-Client": "boni-desktop",
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
@@ -1066,9 +1072,11 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
     const text = await r.text();
     answer = text;
     if (reached && method !== "GET" && ownWindows.size) tellElsewhere(sender);
-    if (r.status === 401 && !sessionEnded) {
+    // Of this session: a late answer to the one before says nothing of the one that is in now.
+    if (r.status === 401 && !sessionEnded && settings.token === token) {
       sessionEnded = true;
       reconcileWidgets();
+      closeNotices();
       broadcast({ type: "settings", settings: clientSettings() });
       dropCopy();
     }
