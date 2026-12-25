@@ -14,7 +14,7 @@ import {
   ROW_HISTORY,
 } from "./agent-scenarios.ts";
 import { audit } from "./audit.ts";
-import { EXAMPLES, emit, iconsWhole, openApp, recorded } from "./fixtures.ts";
+import { EXAMPLES, emit, iconsWhole, openApp, recorded, touch } from "./fixtures.ts";
 
 /**
  * The phone (narrower than 640 px; the Android app), made for the phone (docs/design-guide.md, «El móvil»): four
@@ -45,22 +45,6 @@ const create = async (page: Page) => {
 };
 const height = async (el: Locator) => (await el.boundingBox())!.height;
 const PERSON = JSON.parse(EXAMPLES["options-people.json"]!).options[0];
-
-/** A finger on the screen (the DevTools protocol's touches): it slides `dx` px, or stays `holdMs` and lifts. */
-async function touch(page: Page, el: Locator, o: { dx?: number; holdMs?: number }) {
-  const b = (await el.boundingBox())!;
-  const cdp = await page.context().newCDPSession(page);
-  const x = b.x + b.width - 40;
-  const y = b.y + b.height / 2;
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-  if (o.holdMs) await page.waitForTimeout(o.holdMs);
-  for (let i = 1; o.dx && i <= 10; i++)
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchMove",
-      touchPoints: [{ x: x + ((o.dx ?? 0) * i) / 10, y }],
-    });
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-}
 
 const TODAY = [
   {

@@ -1073,7 +1073,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   cross, and «Ordenar también por» for one more, which breaks the ties of those before (task 219); a list sorts by its
   values' own order. While its rows are being used they stay where they were seen, so one edited in a column of the order
   does not leave from under the next click: they are put in order on pressing anywhere else (its head and its bar
-  too; task 277). Filtro with «+ Filtro» open (the
+  too; task 277); in the phone's list, as well (a row ticked in one that goes by its box: task 285). Filtro with «+ Filtro» open (the
   properties): a property chosen adds its rule and opens its chip for the condition and the value; a rule without
   its value yet filters nothing. Under the properties, after a line, **«Filtro avanzado»** (Notion's «Add advanced
   filter»; task 75): a filter of several rules in one chip, «2 reglas» (its rules in words on hover and for a screen
@@ -1178,7 +1178,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   same view share it, and Shift takes a run of the rows as they are on the screen, group by group), «Calcular» (a panel with «Ninguno» and what its kind
   can calculate: every column counts — Contar todo, Con valor, Vacíos, Valores distintos and their percentages —;
   numbers sum, average, median, minimum, maximum and range; dates the oldest, the latest and their range in days;
-  boxes the ticked and unticked; the result at the table's foot, over every row the view keeps, its short name in
+  boxes the ticked and unticked; amounts in several currencies give «—», also when the currency is a column of its own and it is the collection's amount
+  (task 285); the result at the table's foot, over every row the view keeps, its short name in
   grey and the value; a click on the foot opens the same panel, and an empty foot says «Calcular» under the pointer),
   «Fijar» (the columns up to it stay while the rest scroll sideways; a line marks where they end), «Ocultar» and
   «Ajustar texto» (its values over several lines); a line; what the collection does, through the store with Undo:
@@ -1527,7 +1528,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   bars, with its value at the line's right; stacked under it in a stack, whose value is all it adds up to; task 245), a band behind
   the column under the pointer (no dimming of the rest), a 1.75 px line with a soft gradient under it, a thin donut
   ring with the total big in its centre (what is negative has no slice, unless nothing is over zero: then each has its own,
-  by its size; task 277). Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
+  by its size; task 277). Horizontal bars with nothing over zero go by their size too, the largest first (task 285). Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
   only when it differs from the defaults): height S/M/L/XL (240/340/440/560 px), grid lines (horizontal, vertical,
   both, none), axis names, data labels, colour (one from the palette, painted by its name's token, `--tone-amber`: the
   light theme has darker tones, 3 to 1 at least, and the picker shows them; or "Colorido", one per bar), running total

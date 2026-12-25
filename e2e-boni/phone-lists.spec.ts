@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { fault, openApp, recorded, TEMPLATE } from "./fixtures.ts";
+import { fault, openApp, recorded, TEMPLATE, touch } from "./fixtures.ts";
 
 /**
  * The phone's lists and what is around them (task 221; docs/design-guide.md, «El móvil»): what each record says, their
@@ -382,6 +382,41 @@ test("a list or a page's collection the server does not give says so in its plac
   await again.tap();
   await expect(titles(page).first()).toHaveText("Dentista");
   await expect(subs(page).first()).toHaveText("21 Dec");
+});
+
+test("task 285 · a row ticked in a list that goes by its box stays under the finger, also when it is refused, and is put in order on leaving the rows", async ({
+  page,
+}) => {
+  const views = [view("v_ejemplo1", "Todo", { sort: { field: "f_h", desc: false } })];
+  const tasks = { ...TASKS, type: { ...TASKS.type, rowUi: { ...TASKS.type.rowUi, views } } };
+  await openList(page, "Tareas", { collections: [tasks] });
+  const chips = page.getByRole("tablist", { name: "Qué ver" });
+  const all = chips.getByRole("tab", { name: "Todas" });
+  await all.tap();
+  const before = ["Agua del huerto", "Vallar el huerto", "Llamar a Ana", "Pagar la luz"];
+  await expect(titles(page)).toHaveText(before);
+  const first = page.locator(".m-swipe-row").first();
+  // Where the next tap goes: on the same row, to take it back.
+  await first.getByRole("button", { name: "Hecha" }).tap();
+  await expect(first.locator(".m-item-title.done")).toHaveText("Agua del huerto");
+  await expect(titles(page)).toHaveText(before);
+  for (const way of [{ status: 400, error: "bad-value" }, {}]) {
+    await fault(page, { on: "PUT api/data/rows/k2", ...way });
+    await page.locator(".m-swipe-row").nth(1).getByRole("button", { name: "Hecha" }).tap();
+    await expect(page.locator(".toast")).toBeVisible();
+    await expect(titles(page)).toHaveText(before);
+    await fault(page, null);
+  }
+  // Taken back and ticked again from the menu a long press opens, which is drawn over the list.
+  for (const said of ["Sin hacer", "Hecha"]) {
+    await touch(page, first, { holdMs: 700 });
+    const sheet = page.locator(".m-bottom-sheet");
+    await sheet.getByRole("button", { name: said }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(titles(page)).toHaveText(before);
+  }
+  await all.tap();
+  await expect(titles(page).first()).not.toHaveText("Agua del huerto");
 });
 
 test("a task ticked in the phone's list that the server refuses is not left ticked (254)", async ({

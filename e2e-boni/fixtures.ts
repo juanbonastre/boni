@@ -5253,3 +5253,19 @@ export async function openLog(page: Page, names = { chat: "Conversación", log: 
   await page.locator(".sidebar").getByRole("button", { name: names.chat }).click();
   await page.locator(".chat-tools").getByRole("button", { name: names.log }).click();
 }
+
+/** A finger on the screen (the DevTools protocol's touches): it slides `dx` px, or stays `holdMs` and lifts. */
+export async function touch(page: Page, el: Locator, o: { dx?: number; holdMs?: number }) {
+  const b = (await el.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const x = b.x + b.width - 40;
+  const y = b.y + b.height / 2;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  if (o.holdMs) await page.waitForTimeout(o.holdMs);
+  for (let i = 1; o.dx && i <= 10; i++)
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + ((o.dx ?? 0) * i) / 10, y }],
+    });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
