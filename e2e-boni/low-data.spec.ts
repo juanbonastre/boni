@@ -381,7 +381,7 @@ test.describe("on a computer", () => {
     }
   });
 
-  test("when who reads and writes cannot be read, refused or without network, the diagram and its panel open without it", async ({
+  test("when who reads and writes cannot be read, refused, without network or with no answer, the diagram and its panel open without it", async ({
     page,
   }) => {
     await openMine(page);
@@ -393,12 +393,51 @@ test.describe("on a computer", () => {
     await expect(panel.getByRole("button", { name: "Abrir" })).toBeVisible();
     await expect(page.locator(".dg-who")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await fault(page, { on: "GET api/data/usage", nothing: true });
-    await setLayout(page, page.locator(".db"), "Tabla");
-    await setLayout(page, page.locator(".db"), "Diagrama");
-    await card.click();
-    await expect(panel.getByRole("button", { name: "Abrir" })).toBeVisible();
+    for (const broken of [{}, { cutAfter: 300 }]) {
+      await fault(page, { on: "GET api/data/usage", ...broken });
+      await setLayout(page, page.locator(".db"), "Tabla");
+      await setLayout(page, page.locator(".db"), "Diagrama");
+      await card.click();
+      await expect(panel.getByRole("button", { name: "Abrir" })).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
   });
+});
+
+test("on a phone, in English · a page with a collection's diagram says in its panel each automation's state and its runs, whole", async ({
+  page,
+}) => {
+  const block = { id: "b1", type: "database", source: "t_libro", view: { layout: "diagram" } };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/?still", {
+    language: "en",
+    pages: [{ id: "lecturas", title: "Lecturas", spec: { version: 1, blocks: [block] } }],
+    usage: {
+      days: 30,
+      types: {
+        t_libro: {
+          writes: [
+            {
+              id: "a_1",
+              kind: "flow",
+              name: "Weekly reading summary",
+              n: 1234,
+              on: false,
+              gone: true,
+            },
+          ],
+          reads: [],
+        },
+      },
+    },
+  } as Options);
+  await page.locator(".m-tabs").getByRole("button", { name: "Pages" }).click();
+  await page.locator("main").getByRole("button", { name: "Lecturas" }).click();
+  await page.locator(".react-flow__node").filter({ hasText: "Libros" }).last().click();
+  const lines = page.locator(".data-panel .data-who-flow span");
+  await expect(lines).toHaveText(["automation deleted", "1,234 runs"]);
+  await lines.last().scrollIntoViewIfNeeded();
+  for (const l of await lines.all()) await expect(l).toBeInViewport({ ratio: 1 });
 });
 
 /** The canvas still: its zoom button moves it over a moment. */

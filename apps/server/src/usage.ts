@@ -6,10 +6,20 @@
  * one that no longer names it or was deleted. Code only; the names are Boni's words and the user's own. It names every
  * automation and collection there is, so only his own devices are told (http.ts), never an assistant (D-92, D-100).
  */
-import { type Automation, abilities, parseAutomation } from "@boni/automations";
+import {
+  AGENT_TYPE,
+  type Automation,
+  abilities,
+  BONI_ACTION_TYPE,
+  BONI_PARAMS,
+  BONI_TRIGGERS,
+  parseAutomation,
+  type Step,
+} from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { declared } from "./accessList.ts";
 import { collectionNamed } from "./automations/collections.ts";
+import { installed } from "./extensions.ts";
 import { stepsOf } from "./flows.ts";
 import { actorOf, automationIn, recentActivity } from "./systemCollections.ts";
 
@@ -46,19 +56,62 @@ const litOf = (v: unknown): string | null =>
 const KEEPS_MAIL = "boni.mailSave";
 
 /**
- * The collections an automation reads and those it writes, by id. `declared` says the most it does in each, and one that
- * does both must be in both lists: so it is asked step by step too, and a step that does both by itself, by its reads.
+ * An automation with only what its document says for sure. An «Acción de Boni» that takes its collection or its record
+ * from the rows, or that searches with no collection, may reach any: «Quién llega» lists it in all, as a limit must, but
+ * here it would say of every collection that it writes it. What it did write is known by its runs.
  */
-function usesOf(store: UserStore, a: Automation, mailType: string | null) {
+function certain(a: Automation): Automation {
+  return {
+    ...a,
+    steps: a.steps.flatMap((s) => {
+      if (s.type !== BONI_ACTION_TYPE) return [s];
+      const args = s.params[BONI_PARAMS.args];
+      const fixed = (Array.isArray(args) ? args : []).filter(
+        (x) => typeof (x as { value?: unknown } | null)?.value === "string",
+      );
+      const anywhere =
+        s.params[BONI_PARAMS.action] === "entities.search" &&
+        !fixed.some((x) => (x as { key?: unknown }).key === "type");
+      return anywhere ? [] : [{ ...s, params: { ...s.params, [BONI_PARAMS.args]: fixed } }];
+    }),
+  };
+}
+
+/** What an extension's function reads, by the keys of the collections: of an «Acción de Boni» that runs one. */
+function readByFunction(store: UserStore, s: Step): string[] {
+  const args = s.type === BONI_ACTION_TYPE ? s.params[BONI_PARAMS.args] : null;
+  const named = (Array.isArray(args) ? args : []).find(
+    (x) => (x as { key?: unknown } | null)?.key === "funcion",
+  ) as { value?: unknown } | undefined;
+  if (typeof named?.value !== "string") return [];
+  const [ext, name] = named.value.split("/");
+  const of = installed(store).find((i) => i.manifest.id === ext)?.manifest.functions ?? [];
+  return (of.find((f) => f.name === name)?.reads ?? []).map((r) => r.collection);
+}
+
+/**
+ * The collections an automation reads and those it writes, by id. `declared` says the most it does in each, and one that
+ * does both must be in both lists: so it is asked step by step too, a chat's page by what starts and answers it, and a
+ * step that does both by itself, by its reads.
+ */
+function usesOf(store: UserStore, whole: Automation, mailType: string | null) {
+  const a = certain(whole);
   const reads = new Set<string>();
   const writes = new Set<string>();
-  for (const part of [a, ...a.steps.map((s) => ({ ...a, steps: [s] }))])
+  const chat = a.steps
+    .filter((s) => s.type === BONI_TRIGGERS.chat || s.type === AGENT_TYPE)
+    .map((s) => ({ ...s, connections: [] }));
+  for (const part of [a, { ...a, steps: chat }, ...a.steps.map((s) => ({ ...a, steps: [s] }))])
     for (const [type, level] of declared(store, part, mailType))
       (level === "read" ? reads : writes).add(type);
   const byKey = new Map(Object.values(store.schema().types).map((t) => [t.key, t.id]));
   for (const x of abilities(a, { collectionNamed: collectionNamed(store) })) {
     const type = byKey.get(x.collection);
     if (type && x.action === "read") reads.add(type);
+  }
+  for (const key of a.steps.flatMap((s) => readByFunction(store, s))) {
+    const type = byKey.get(key);
+    if (type) reads.add(type);
   }
   if (mailType && a.steps.some((s) => s.type === KEEPS_MAIL)) writes.add(mailType);
   return { reads, writes };

@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Automation } from "@boni/automations";
+import { ensureSystemTypes } from "@boni/agent";
+import { type Automation, FORMAT, type Step } from "@boni/automations";
+import { label } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { drawReadMail } from "./automations/mailAutomation.ts";
@@ -9,6 +11,7 @@ import { setEnabled } from "./automations/publish.ts";
 import {
   CODE,
   CREATE,
+  cite,
   folder,
   made,
   OWNER,
@@ -23,6 +26,7 @@ import {
 } from "./automations/run.test-util.ts";
 import { setDeleted } from "./automations/service.ts";
 import { addColumn, createCollection, createRow, DataError } from "./data.ts";
+import { codeHash } from "./sandbox.ts";
 import { typeId } from "./seed.test-util.ts";
 import { usageOf, type Who } from "./usage.ts";
 
@@ -168,20 +172,88 @@ describe("the automations that read and write a collection (D-45)", () => {
     expect(of(s, "pedido", { later: 32 * 86_400_000 }).writes).toEqual([]);
   });
 
+  /** One in the store as it is, for steps a hand does not publish here. */
+  const published = (s: UserStore, id: string, name: string, doc: Automation) => {
+    const at = RUNS_AT;
+    s.journal.createAutomation(
+      { id, by: "preset", created: at },
+      { id, name, trigger: null, doc: JSON.stringify(doc), device: null, updated: at },
+    );
+    const kept = JSON.stringify({ ...doc, version: 1 });
+    s.journal.publishAutomation(
+      { id, doc: kept, hash: id, at, device: null, by: "preset", names: "{}" },
+      1,
+    );
+  };
+
+  it("an «Acción de Boni»: a function that reads and writes is in both, and one that may reach any collection in none", () => {
+    const s = store();
+    ensureSystemTypes(s);
+    const by = label("user", "personal", []);
+    const code = "function copiar() { return { summary: 'nada', changes: [] }; }";
+    const manifest = {
+      id: "caja",
+      name: "Caja",
+      version: 1,
+      description: "Copia pedidos.",
+      functions: [
+        {
+          name: "copiar",
+          code,
+          hash: codeHash(code),
+          reads: [{ collection: "pedido", fields: ["nota"] }],
+          writes: [{ collection: "pedido", fields: ["nota"], create: true }],
+        },
+      ],
+      tests: [
+        {
+          function: "copiar",
+          name: "nada",
+          input: { rows: { pedido: [] } },
+          expect: { summary: "nada", changes: [] },
+        },
+      ],
+      needs: { reads: ["pedido"], proposes: false },
+    };
+    s.create(
+      "extension",
+      { f_manifest: { value: JSON.stringify(manifest), label: by } },
+      { actor: "system" },
+    );
+    const act = (id: string, action: string, args: Record<string, unknown>): Step => ({
+      id,
+      name: id,
+      type: "boni.action",
+      params: {
+        action,
+        args: Object.entries(args).map(([key, value]) => ({ key, value })),
+      } as never,
+    });
+    const doc = (id: string, ...steps: Step[]) =>
+      ({ format: FORMAT, id, version: 0, name: id, steps, arrows: [], settings: {} }) as Automation;
+    published(
+      s,
+      "con-funcion",
+      "Con función",
+      doc("con-funcion", act("f", "function.run", { funcion: "caja/copiar" })),
+    );
+    published(
+      s,
+      "a-cualquiera",
+      "A cualquiera",
+      doc(
+        "a-cualquiera",
+        act("u", "entities.update", { id: cite("$json.id") }),
+        act("b", "entities.search", { text: "algo" }),
+      ),
+    );
+    const one = [["con-funcion", "flow", 0, true]];
+    expect(of(s, "pedido")).toEqual({ reads: one, writes: one });
+    expect(of(s, "cliente")).toEqual({ reads: [], writes: [] });
+  });
+
   it("Boni's of the mail: one keeps each mail, the other reads it and proposes in its collections", () => {
     const s = store();
-    const boni = (id: string, name: string, doc: Automation) => {
-      const at = RUNS_AT;
-      s.journal.createAutomation(
-        { id, by: "preset", created: at },
-        { id, name, trigger: null, doc: JSON.stringify(doc), device: null, updated: at },
-      );
-      const kept = JSON.stringify({ ...doc, version: 1 });
-      s.journal.publishAutomation(
-        { id, doc: kept, hash: id, at, device: null, by: "preset", names: "{}" },
-        1,
-      );
-    };
     const reads = drawReadMail({
       id: "leer-correo",
       name: "Leer correo",
@@ -192,8 +264,8 @@ describe("the automations that read and write a collection (D-45)", () => {
       modules: ["tasks"],
       days: 3,
     }) as Automation;
-    boni("leer-correo", "Leer correo", reads);
-    boni("traer-correo", "Traer correo", {
+    published(s, "leer-correo", "Leer correo", reads);
+    published(s, "traer-correo", "Traer correo", {
       ...reads,
       id: "traer-correo",
       name: "Traer correo",

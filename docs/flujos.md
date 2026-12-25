@@ -297,7 +297,7 @@ intérprete lo para), y uno que necesitaría preguntar o confirmar se para ahí:
   árbol). Una relación arrastrada es una columna de la primera que apunta a la segunda, de un registro.
   Desde la tarea 308 (2026-12-25) cuenta también las automatizaciones: cada una publicada, encendida o apagada, con sus
   ejecuciones, por lo que su versión publicada declara (`declared`, la misma lista de «Quién llega»), nunca por su
-  borrador. Lo que escribió una ejecución suya es de la automatización y no de «Tú», también si ya no nombra la
+  borrador; la que toma de sus filas a qué colección llega solo sale en las que escribió, y no en todas. Lo que escribió una ejecución suya es de la automatización y no de «Tú», también si ya no nombra la
   colección o se eliminó después (entonces lo dice); la suma lo sabe por la ejecución de cada operación.
 - **Cómo quedó (F6b, 2026-11-05).** F6 dejó «Mis datos» como su propia página con «Lista | Diagrama», y el dueño lo vio
   al probarla («¿no se supone que la sección se comportaría como una página de colección?»). Ahora «Mis datos» es
