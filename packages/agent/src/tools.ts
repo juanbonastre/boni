@@ -1866,14 +1866,17 @@ export function makeCaps(c: CapsContext): Caps {
   };
   const schema: SchemaWriter = {
     createType(raw, name, l) {
-      const key = keyFor(raw, name);
-      // Its name is used once too, among those the models know of: one they do not is not told by this (DT-22).
-      const known = Object.values(ro.schema().types).filter((t) => !t.system && !t.archived);
-      if (
-        Object.values(c.store.schema().types).some((t) => t.key === key) ||
-        nameTaken(known, name)
-      )
-        throw new ToolError("type-exists");
+      const asked = keyFor(raw, name);
+      const has = (types: Record<string, TypeDef>) =>
+        Object.values(types).some((t) => t.key === asked);
+      // Its name and its key are used once, among those the models know of: one they do not is not told by this (DT-22).
+      const seen = ro.schema().types;
+      const known = Object.values(seen).filter((t) => !t.system && !t.archived);
+      if (has(seen) || nameTaken(known, name)) throw new ToolError("type-exists");
+      // The key of one they do not know of stays its own: this one gets letters after it, and is found by its name too.
+      const key = has(c.store.schema().types)
+        ? `${asked.slice(0, 35)}_${newId("t", c.now()).slice(-4)}`
+        : asked;
       const title = fieldDef("titulo", titleColumn(c.store), "text", l);
       const def: TypeDef = {
         id: newId("t", c.now()),

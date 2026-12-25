@@ -9,5 +9,6 @@
   - A view or a table that an assistant filters by the name of an option now shows those notes, not an empty table.
   - The assistant is told which options it made, when a note or a line is there twice because it sent the same thing
     again, and why an undo took nothing back. Nothing in the apps changes.
-  - Not yet: Boni's own assistant, asked to make a collection with the name of one hidden from it, is still told that the
-    name is taken (task 294's), and an assistant that sends the same new page or block twice is not told so.
+  - Boni's own assistant, asked for a collection with the key of one hidden from it, makes it and is no longer told that
+    there is one (left from task 294).
+  - Not yet: an assistant that sends the same new page or block twice is not told so.
