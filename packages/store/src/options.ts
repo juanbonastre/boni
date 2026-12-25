@@ -1,5 +1,5 @@
 // A list's options with one of its changes taken back, whatever was changed in it since (task 285).
-import type { SelectOption } from "@boni/entities";
+import { plainName, type SelectOption } from "@boni/entities";
 
 /**
  * A list's options with one change of them taken back: `had` before it, `made` by it, `now` after what came later, which
@@ -30,7 +30,7 @@ export function withoutChange(
     xs.flatMap((o) => (among.has(o.id) ? [o.id] : []));
   const news = now.filter((o) => !before.has(o.id) && !after.has(o.id));
   const twice = (xs: readonly SelectOption[]) =>
-    new Set(xs.map((o) => o.name.trim().toLowerCase())).size < xs.length;
+    new Set(xs.map((o) => plainName(o.name))).size < xs.length;
   if (twice([...out.values(), ...news]) && !twice(had) && !twice(now)) return null;
   const [first, second] = [ids(made, is), ids(now, after)];
   const movedSince = first.join() !== second.join();

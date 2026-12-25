@@ -16,6 +16,7 @@ import {
   join,
   type Label,
   label,
+  optionsCalled,
   type TypeDef,
 } from "@boni/entities";
 import {
@@ -61,8 +62,10 @@ function shown(f: FieldDef | null, v: unknown): unknown {
 /** A value a function gave, as Boni keeps it: an option by its name to its id; one the field does not have is refused. */
 function kept(f: FieldDef | null, v: unknown): { ok: true; value: unknown } | { ok: false } {
   if (!f || !choices(f) || v === null) return { ok: true, value: v };
-  const id = (x: unknown) =>
-    f.options?.find((o) => o.name === x)?.id ?? f.options?.find((o) => o.id === x)?.id;
+  const id = (x: unknown) => {
+    const [one, ...more] = typeof x === "string" ? optionsCalled(f.options, x) : [];
+    return more.length ? undefined : one?.id;
+  };
   const list = f.type === "select" ? [v] : Array.isArray(v) ? v : [v];
   const out = list.map(id);
   if (out.some((x) => x === undefined)) return { ok: false };

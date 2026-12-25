@@ -299,7 +299,7 @@ const TAKE_DEF: ToolDef<"write"> = {
       return leaf(store.update(said.id, writes, meta).entity.version, codeLabel("clashes"));
     } catch (e) {
       // An option taken away since, a relation to what is now in the trash: it cannot be put any more.
-      if (e instanceof StoreError) throw new ToolError("stale");
+      if (e instanceof StoreError && e.code !== "broken") throw new ToolError("stale");
       throw e;
     }
   },

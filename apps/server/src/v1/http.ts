@@ -4,7 +4,7 @@ import { chartLang } from "@boni/views";
 import { login, logout, sessionUser } from "../auth.ts";
 import type { Db } from "../db.ts";
 import { clientAddress, type LoginGuard } from "../limits.ts";
-import { bodyOf, CORS, header, SAFE, send, tokenOf } from "../reply.ts";
+import { BadBody, CORS, header, jsonOf, SAFE, send, TooLarge, tokenOf } from "../reply.ts";
 import type { Listener } from "../routes.ts";
 import { API_VERSION, Invalid, normalizeSpec, VERSION } from "./contract.ts";
 import { type Caller, NotFound, Unavailable, type V1Service } from "./service.ts";
@@ -365,8 +365,10 @@ export async function serveV1(
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
   let b: unknown;
   try {
-    b = await bodyOf(req);
-  } catch {
+    b = await jsonOf(req);
+  } catch (e) {
+    if (e instanceof TooLarge) throw new BadRequest("El cuerpo es demasiado grande");
+    if (!(e instanceof BadBody)) throw e;
     throw new BadRequest("El cuerpo no es JSON");
   }
   if (!isObj(b)) throw new BadRequest("El cuerpo tiene que ser un objeto");

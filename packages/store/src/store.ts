@@ -22,6 +22,7 @@ import {
   join,
   type Label,
   newId,
+  plainTitle,
   raiseSensitivity,
   type Schema,
   type SchemaOp,
@@ -1716,8 +1717,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         .all(`$."${field.replace(/"/g, "")}"`, value) as { id: string; type: string }[],
     findByTitle(title) {
       // Accents composed (NFC) on both sides: a title typed or pasted with them apart is the same title.
-      const same = (t: string) => t.normalize("NFC").trim().toLowerCase();
-      const want = same(title);
+      const want = plainTitle(title);
       if (!want) return [];
       // Every word of it in the title column, each as a quoted prefix (never FTS syntax); then the whole title
       // compared. A title with no word (signs alone) is compared as it is: nothing in it has a case.
@@ -1734,7 +1734,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         title: string;
       }[];
       return rows
-        .filter((r) => same(String(r.title)) === want)
+        .filter((r) => plainTitle(String(r.title)) === want)
         .map((r) => ({ id: r.id, type: r.type, title: String(r.title) }));
     },
     linksTo: (id) =>

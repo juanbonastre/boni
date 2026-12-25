@@ -2,19 +2,25 @@ import { randomUUID } from "node:crypto";
 import {
   type Decision,
   decide,
+  fieldByName,
+  fieldSaid,
   leaf,
+  namedValue,
   plain,
   readStore,
   readWhole,
   rec,
+  recordsNamed,
   type ToolDef,
   ToolError,
   type ToolRegistry,
+  typeSaid,
   type Val,
 } from "@boni/agent";
 import { dayToIso, fromLocal, isoToDay, todayIn } from "@boni/calendar";
 import {
   branch,
+  called,
   type FieldDef,
   type FieldType,
   type Interface,
@@ -22,8 +28,15 @@ import {
   type Label,
   label,
   MAX_DESCRIPTION,
+  MAX_NAME,
   MAX_OPTIONS,
+  optionsCalled,
+  ownFields,
+  plainName,
+  plainTitle,
   type Roles,
+  relationIds,
+  relationTargets,
   rolesOf,
   type SelectOption,
   sameName,
@@ -69,9 +82,10 @@ import {
   testForMcp,
 } from "./automations/mcpTools.ts";
 import type { KeptCopy } from "./backups.ts";
-import { relationId, relationTargets } from "./byName.ts";
+import { Ambiguous, optionIn } from "./byName.ts";
 import { calendarDefs } from "./calendarStore.ts";
 import { offerClashes } from "./clashes.ts";
+import { createCollection, DataError, type NewColumn } from "./data.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
 import { MAX_RUNS, runFacts } from "./flowActions.ts";
 import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
@@ -248,6 +262,28 @@ const optStr = (v: unknown, name: string, max = MAX_TEXT): string | undefined =>
 
 // ------------------------------------------------------------------ the view a model has
 
+/** The first of a list, and how many more. */
+const listed = (all: readonly string[], most = 10) =>
+  [...all.slice(0, most), ...(all.length > most ? [`and ${all.length - most} more`] : [])].join(
+    "; ",
+  );
+/** A word that may be several things: said with each, and none is taken (D-103). */
+const several = (what: string, said: string, all: readonly { id: string; name: string }[]) =>
+  new ToolFail(
+    `"${said}" may be ${all.length} of them (${listed(all.map((x) => `"${x.name}", id ${x.id}`))}): give the ${what} by its exact name, or by its id`,
+  );
+/** The property a name means among those a model is shown (D-103). */
+function propertyOf(t: TypeDef, said: string): FieldDef {
+  const [f, ...more] = called(
+    t.fields.filter((x) => !x.archived && !x.hidden),
+    said,
+    (x) => ({ name: x.name, key: x.key }),
+  );
+  if (!f) throw new ToolFail(`no property "${said}" in ${t.name}`);
+  if (more.length) throw several("property", said, [f, ...more]);
+  return f;
+}
+
 function view(c: Ctx) {
   const ro = readStore(c.store, c.now, c.tz);
   /** Only the notes a model reads whole: what a call that names their contents looks in. */
@@ -263,9 +299,9 @@ function view(c: Ctx) {
     Object.values(ro.schema().types).filter((t) => !t.system && !t.archived) as TypeDef[];
   const level = (t: string) => c.store.aiAccess()[t] ?? "visible";
   const typeNamed = (name: string): TypeDef => {
-    const n = name.trim().toLowerCase();
-    const t = types().find((x) => x.id === name || x.name.toLowerCase() === n || x.key === n);
+    const [t, ...more] = called(types(), name, (x) => ({ name: x.name, key: x.key }));
     if (!t) throw new ToolFail(`no collection "${name}" (see collections)`);
+    if (more.length) throw several("collection", name, [t, ...more]);
     return t;
   };
   const fields = (t: TypeDef) => t.fields.filter((f) => !f.hidden && !f.archived);
@@ -375,14 +411,11 @@ function view(c: Ctx) {
     if (id) s = ro.get(id);
     else if (title && ref.collection) {
       const t = typeNamed(String(ref.collection));
-      const want = title.trim().toLowerCase();
+      const want = plainTitle(title);
       // Their values alone: only the one found is read with its text (A-49).
-      const hits = whole.list(t.id, { deep: true, body: false }).filter(
-        (x) =>
-          String(x.entity.values[t.titleField] ?? "")
-            .trim()
-            .toLowerCase() === want,
-      );
+      const hits = whole
+        .list(t.id, { deep: true, body: false })
+        .filter((x) => plainTitle(String(x.entity.values[t.titleField] ?? "")) === want);
       if (hits.length > 1)
         throw new ToolFail(`${hits.length} notes of ${t.name} have that title: use the id`);
       s = hits[0] ? ro.get(hits[0].entity.id) : null;
@@ -624,42 +657,31 @@ function writer(c: Ctx) {
       Boolean(def(t).thirdParty),
     );
   const option = (t: string, f: FieldDef, name: string) => {
-    const cur = def(t).fields.find((x) => x.id === f.id) as FieldDef;
-    // One the owner wrote his way («Efectivo») is the same one, never a second beside it, as in his app.
-    const o =
-      cur.options?.find((x) => x.name === name || x.id === name) ??
-      cur.options?.find((x) => sameName(x.name, name));
-    if (o) return o.id;
-    // An inherited field is changed in the collection it comes from.
-    const at = cur.from ?? t;
-    // A new option changes the collection: it is not for one who may only propose.
-    const its = (type: string) =>
-      least(
-        c.base.access.granted([whoOf(c)], type),
-        c.base.access.limits([whoOf(c)], type)?.field(f.id) ?? "admin",
-      );
-    if (!reaches(least(its(t), its(at)), "write"))
-      throw new ToolFail(
-        `${f.name}: no option "${name}" (there are: ${(cur.options ?? []).map((x) => x.name).join(", ")})`,
-      );
-    if ((cur.options?.length ?? 0) >= MAX_OPTIONS)
-      throw new ToolFail(`${f.name}: it has ${MAX_OPTIONS} options already, no more fit`);
-    const id = `o_${name
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .slice(0, 40)}_${Date.now().toString(36)}`;
-    c.store.applySchema(
-      {
-        op: "set_options",
-        type: at,
-        field: f.id,
-        options: [...(cur.options ?? []), { id, name, label: lbl(at, f) }],
-      },
-      meta,
-    );
-    return id;
+    try {
+      return optionIn(c.store, t, f, name, (x) => lbl(x.from ?? t, x), meta, {
+        ambiguous: "refuse",
+        // A new option changes the collection it is made in: it is not for one who may only propose.
+        may: (x) => {
+          const at = x.from ?? t;
+          const its = (type: string) =>
+            least(
+              c.base.access.granted([whoOf(c)], type),
+              c.base.access.limits([whoOf(c)], type)?.field(x.id) ?? "admin",
+            );
+          if (!reaches(least(its(t), its(at)), "write"))
+            throw new ToolFail(
+              `${x.name}: no option "${name}" (there are: ${(x.options ?? []).map((o) => o.name).join(", ")})`,
+            );
+          if ((x.options?.length ?? 0) >= MAX_OPTIONS)
+            throw new ToolFail(`${x.name}: it has ${MAX_OPTIONS} options already, no more fit`);
+          if (name.trim().length > MAX_NAME || !name.trim())
+            throw new ToolFail(`${x.name}: an option's name has 1 to ${MAX_NAME} characters`);
+        },
+      });
+    } catch (e) {
+      if (e instanceof Ambiguous) throw several("option", name, e.options);
+      throw e;
+    }
   };
   // A relation names a note of its target's branch by id or title; never one kept from the models.
   const open = readWhole(c.store, c.now, c.tz);
@@ -667,10 +689,8 @@ function writer(c: Ctx) {
   const writes = (t: TypeDef, props: Args): Writes => {
     const out: Writes = {};
     for (const [name, raw] of Object.entries(props)) {
-      const f = t.fields.find(
-        (x) => !x.archived && !x.hidden && (x.name === name || x.key === name || x.id === name),
-      );
-      if (!f) throw new ToolFail(`no property "${name}" in ${t.name}`);
+      const f = propertyOf(t, name);
+      if (out[f.id]) throw new ToolFail(`${f.name}: given twice`);
       let v: unknown = raw;
       if (raw !== null)
         switch (f.type) {
@@ -681,10 +701,16 @@ function writer(c: Ctx) {
             v = (Array.isArray(raw) ? raw : [raw]).map((x) => option(t.id, f, String(x)));
             break;
           case "relation": {
-            const targets = relationTargets(open, f.relation?.target ?? "");
+            const targets = relationTargets(c.store.schema(), f.relation?.target ?? "", (k) =>
+              open.entities(k),
+            );
             const ids = (Array.isArray(raw) ? raw : [raw]).map((x) => {
-              const id = relationId(targets, x);
+              const [id, ...more] = relationIds(targets, x);
               if (!id) throw new ToolFail(`${name}: no "${x}" to point to`);
+              if (more.length)
+                throw new ToolFail(
+                  `${name}: ${more.length + 1} notes have the title "${x}" (${listed([id, ...more])}): use the id`,
+                );
               return id;
             });
             v = f.relation?.many ? ids : ids[0];
@@ -746,24 +772,28 @@ function partOpen(c: Ctx, proposal: string): boolean {
   );
   const types = c.base.schema().types;
   const about = typeof args.id === "string" ? c.base.get(args.id, { body: false }) : null;
-  const t = about
-    ? types[about.entity.type]
-    : Object.values(types).find((x) => x.key === args.type || x.id === args.type);
+  const kinds = Object.values(types);
+  const byKey = kinds.find((x) => x.key === args.type || x.id === args.type);
+  const [t, ...more] = about
+    ? [types[about.entity.type]]
+    : byKey
+      ? [byKey]
+      : called(kinds, String(args.type), (x) => ({ name: x.name, key: x.key }));
+  // It may be one it is not told of.
+  if (more.length) return false;
   const limits = t && c.base.access.limits([whoOf(c)], t.id);
   if (!t || !limits?.hides) return true;
   const said = args.values && typeof args.values === "object" ? Object.entries(args.values) : [];
   const values: Record<string, unknown> = { ...about?.entity.values };
+  const ro = readStore(c.base, c.now, c.tz);
   for (const [k, x] of said) {
-    const f = t.fields.find((y) => y.key === k || y.id === k || y.name === k);
+    const live = t.fields.filter((y) => !y.archived);
+    const f = live.find((y) => y.key === k || y.id === k || y.name === k) ?? fieldByName(t, k);
     if (limits.field(f?.id ?? BODY) === "none") return false;
     // A column renamed since, or gone: it may be the one that is hidden.
     if (!f && k !== BODY && k !== "body") return false;
     if (!f) continue;
-    values[f.id] =
-      f.options?.find((o) => o.name === x || o.id === x)?.id ??
-      (Array.isArray(x)
-        ? x.map((y) => f.options?.find((o) => o.name === y || o.id === y)?.id ?? y)
-        : x);
+    values[f.id] = namedValue(ro, f, x);
   }
   return limits.record({ values: values as StoredEntity["entity"]["values"] }) !== "none";
 }
@@ -1050,9 +1080,12 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
   const out = { ...a };
   const changes = def.effect !== "read";
   for (const [k, x] of Object.entries(def.args)) {
-    const given = a[k];
-    if (typeof given !== "string") continue;
+    const said = a[k];
+    if (typeof said !== "string") continue;
+    // A collection by the name the tools go by, however it was said (D-103): what is judged is what they will find.
+    const given = x.role === "type" ? typeSaid(v.ro, said) : said;
     if (x.role === "type") {
+      out[k] = given;
       const t = Object.values(c.store.schema().types).find(
         (d) => d.key === given || d.id === given,
       );
@@ -1094,6 +1127,10 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
       if (t && changes && !t.system) mustDo(c, t);
     }
   }
+  const t = Object.values(v.ro.schema().types).find((d) => d.key === out.type || d.id === out.type);
+  for (const [k, x] of Object.entries(def.args))
+    if (t && x.role === "field" && typeof out[k] === "string")
+      out[k] = fieldSaid(t, out[k] as string);
   return out;
 }
 
@@ -1125,8 +1162,9 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
     argsOf,
     async call(c, a) {
       const said = saidBy(c);
-      const args = argsOf(c, openToModels(c, def, a));
-      if (def.name === "schema.update_field") keepsLinks(c, a);
+      const open = openToModels(c, def, a);
+      const args = argsOf(c, open);
+      if (def.name === "schema.update_field") keepsLinks(c, open);
       const meta = { actor: "agent" as const, run: c.run, device: c.device, by: `mcp:${c.device}` };
       try {
         const out = await def.run(
@@ -1175,18 +1213,6 @@ function instructionsOf(c: Ctx, v: ReturnType<typeof view>): StoredEntity | null
 
 /** The first sentence of a tool's description: enough to choose it (its whole text comes with tools/list). */
 const firstSentence = (text: string) => /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
-
-/** A name as ASCII words for ids and keys ("Cola de Boni" → "cola_de_boni"). */
-const slug = (name: string, max = 36) => {
-  const s = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "")
-    .slice(0, max);
-  return /^[a-z]/.test(s) ? s : `c_${s}`.slice(0, max);
-};
 
 /** Property types a model may give a new collection (relations and files are made in Boni itself). */
 const NEW_FIELD_TYPES: readonly FieldType[] = [
@@ -1378,9 +1404,9 @@ const TOOLS: Tool[] = [
       const v = view(c);
       const t = v.typeNamed(String(a.collection));
       const raw = Array.isArray(a.filter) ? (a.filter as Args[]) : [];
+      if (raw.some((r) => typeof r !== "object" || r === null)) throw new ToolFail("bad filter");
       const ruleOf = (r: Args): DatabaseFilter => {
-        const f = v.fields(t).find((x) => x.name === r.property || x.key === r.property);
-        if (!f) throw new ToolFail(`no property "${String(r.property)}" in ${t.name}`);
+        const f = propertyOf(t, String(r.property));
         return {
           field: f.id,
           op: r.op as DatabaseFilter["op"],
@@ -1398,9 +1424,9 @@ const TOOLS: Tool[] = [
       });
       if (filterErrors(items).length) throw new ToolFail("bad filter");
       const rules = filterRulesOf(items);
-      const typeOf = (id: string) => t.fields.find((f) => f.id === id)?.type;
+      const typeOf = (id: string) => t.fields.find((f) => f.id === id || words(f.id) === id)?.type;
       const on = { today: dayToIso(todayIn(c.tz, c.now())), zone: c.tz };
-      // A model names options and related notes as notes show them (never by id): compare what it sees, in any case.
+      // A model names options and related notes as notes show them: compare what it sees, each as its word means (D-103).
       const named = new Map(
         v
           .fields(t)
@@ -1408,21 +1434,42 @@ const TOOLS: Tool[] = [
           .filter((f) => rules.some((r) => r.field === f.id))
           .map((f) => [f.id, f]),
       );
-      const fold = (x: unknown) =>
-        String(x ?? "")
-          .toLowerCase()
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "");
+      const fold = (x: unknown) => plainName(String(x ?? ""));
+      // Two that read the same once folded («Te», «Té»; two notes of one title) are told apart by their ids.
+      const marked = (f: FieldDef, id: unknown) => `${fold([v.shown(f, id)].flat()[0])}\0${id}`;
+      /** Where the name alone of a field's value is, for a part of it. */
+      const words = (field: string) => `${field}\0name`;
       const seen = (values: Record<string, unknown>) => {
         const out = { ...values };
         for (const [id, f] of named) {
-          const x = v.shown(f, values[id]);
-          out[id] = Array.isArray(x) ? x.map(fold) : x;
+          const x = values[id];
+          if (x === null || x === undefined || x === "") continue;
+          out[id] = Array.isArray(x) ? x.map((y) => marked(f, y)) : marked(f, x);
+          out[words(id)] = fold([v.shown(f, x)].flat()[0]);
         }
         return out;
       };
-      const seenRule = (r: DatabaseFilter): DatabaseFilter =>
-        named.has(r.field) && typeof r.value === "string" ? { ...r, value: fold(r.value) } : r;
+      const seenRule = (r: DatabaseFilter): DatabaseFilter => {
+        const f = named.get(r.field);
+        if (!f || (typeof r.value !== "string" && typeof r.value !== "number")) return r;
+        const said = String(r.value);
+        const many = f.type === "multiselect" || !!f.relation?.many;
+        // Part of the name is looked for in a value that is one: what it says, not which it is.
+        if (!many && (r.op === "contains" || r.op === "not_contains"))
+          return { ...r, field: words(r.field), value: fold(said) };
+        const [one, ...more] =
+          f.type === "relation"
+            ? recordsNamed(v.ro, f, said)
+            : optionsCalled(f.options, said).map((o) => o.id);
+        if (one && more.length)
+          throw several(
+            f.type === "relation" ? "note" : "option",
+            said,
+            [one, ...more].map((id) => ({ id, name: String([v.shown(f, id)].flat()[0]) })),
+          );
+        // One there is none of is no value any note has.
+        return { ...r, value: one ? marked(f, one) : "\0" };
+      };
       const asSeen = items.map(
         (x): FilterItem =>
           isFilterGroup(x) ? { ...x, rules: x.rules.map(seenRule) } : seenRule(x),
@@ -1588,14 +1635,17 @@ const TOOLS: Tool[] = [
       const t = v.typeNamed(String(a.collection));
       if (v.level(t.id) !== "visible") throw new ToolFail(`${t.name} is not writable for a model`);
       const w = writer(c);
-      const writes = w.writes(t, (a.properties as Args) ?? {});
-      writes[t.titleField] = { value: str(a.title, "title", 300), label: w.lbl(t.id, null) };
-      const body = optStr(a.body, "body");
-      if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null) };
-      if (may(c, t, "write", { writes }) === "propose")
-        return proposed(c, "entities.create", t, null, writes);
-      const made = c.store.create(t.id, writes, w.meta);
-      return { id: made.entity.id, run: w.run };
+      // The options it makes and the note, or nothing: a property refused later leaves no option behind.
+      return c.store.batch(() => {
+        const writes = w.writes(t, (a.properties as Args) ?? {});
+        writes[t.titleField] = { value: str(a.title, "title", 300), label: w.lbl(t.id, null) };
+        const body = optStr(a.body, "body");
+        if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null) };
+        if (may(c, t, "write", { writes }) === "propose")
+          return proposed(c, "entities.create", t, null, writes);
+        const made = c.store.create(t.id, writes, w.meta);
+        return { id: made.entity.id, run: w.run };
+      });
     },
   },
   {
@@ -1731,7 +1781,9 @@ const TOOLS: Tool[] = [
         throw new ToolFail("not writable for a model");
       const w = writer(c);
       const read = typeof a.version === "number" ? a.version : readLast(c, s.entity.id);
-      return writeNote(c, w, s.entity.id, w.writes(t, (a.properties as Args) ?? {}), read);
+      return c.store.batch(() =>
+        writeNote(c, w, s.entity.id, w.writes(t, (a.properties as Args) ?? {}), read),
+      );
     },
   },
   {
@@ -1969,81 +2021,50 @@ const TOOLS: Tool[] = [
     call(c, a) {
       const v = view(c);
       const name = str(a.name, "name", 80).trim();
-      if (v.types().some((t) => t.name.toLowerCase() === name.toLowerCase()))
-        throw new ToolFail(`there is a collection "${name}" already`);
       const about = str(a.description, "description", MAX_DESCRIPTION).trim();
       const mother = a.inside === undefined ? null : v.typeNamed(str(a.inside, "inside", 80));
       if (mother) mustDo(c, mother, "admin");
-      const w = writer(c);
-      const lbl = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }], false);
-      const taken = c.store.schema().types;
-      let id = `t_${slug(name)}`;
-      // Its key is said later (automations_describe): with a collection this assistant does not know of, a number after
-      // the name would tell that there is one of that name, so then every key gets letters of its own (DT-22).
-      const known = v.ro.schema().types;
-      if (Object.keys(taken).some((t) => !known[t]))
-        id = `t_${slug(name, 28)}_${randomUUID().slice(0, 4)}`;
-      for (let n = 2; taken[id]; n++) id = `t_${slug(name, 32)}_${n}`;
-      const fields: FieldDef[] = [];
-      const field = (fname: string, type: FieldType, options?: SelectOption[]) => {
-        let fid = `f_${slug(fname)}`;
-        for (let n = 2; fields.some((f) => f.id === fid); n++) fid = `f_${slug(fname, 32)}_${n}`;
-        if (fields.some((f) => f.name.toLowerCase() === fname.toLowerCase()))
-          throw new ToolFail(`two properties named "${fname}"`);
-        fields.push({
-          id: fid,
-          key: fid.slice(2).replace(/_/g, "-").slice(0, 40),
-          name: fname,
-          type,
-          ...(options ? { options } : {}),
-          label: lbl,
-        });
-      };
-      // Inside another, the title is its mother's.
-      if (!mother)
-        field(
-          optStr(a.title_property, "title_property", 80)?.trim() || titleColumn(c.store),
-          "text",
-        );
       const props = Array.isArray(a.properties) ? (a.properties as Args[]) : [];
+      if (props.some((p) => typeof p !== "object" || p === null))
+        throw new ToolFail("properties: each is {name, type, options}");
       if (props.length > 60) throw new ToolFail("properties: at most 60");
-      for (const p of props) {
+      const columns = props.map((p): NewColumn => {
         const pname = str(p.name, "properties.name", 80).trim();
         const type = String(p.type ?? "text") as FieldType;
         if (!NEW_FIELD_TYPES.includes(type))
           throw new ToolFail(`${pname}: type is one of ${NEW_FIELD_TYPES.join(", ")}`);
-        let options: SelectOption[] | undefined;
-        if (type === "select" || type === "multiselect") {
-          const names = Array.isArray(p.options)
-            ? p.options.map((o) => str(o, "options", 80).trim())
-            : [];
-          if (!names.length) throw new ToolFail(`${pname}: a ${type} needs its options`);
-          options = [...new Set(names)].map((o, i) => ({
-            id: `o_${slug(o, 30)}_${i}`,
-            name: o,
-            label: lbl,
-          }));
+        if (type !== "select" && type !== "multiselect") return { name: pname, type };
+        // The same option said twice is one.
+        const options: string[] = [];
+        for (const o of Array.isArray(p.options) ? p.options : []) {
+          const word = str(o, "options", 80).trim();
+          if (!options.some((x) => sameName(x, word))) options.push(word);
         }
-        field(pname, type, options);
-      }
-      const def: TypeDef = {
-        id,
-        key: id.slice(2).replace(/_/g, "-").slice(0, 40),
-        name,
-        ...(mother ? { parent: mother.id } : {}),
-        fields,
-        titleField: mother ? mother.titleField : (fields[0] as FieldDef).id,
-        sensitivity: mother ? mother.sensitivity : "personal",
-        schemaVersion: 1,
-        label: lbl,
-        description: { text: about, label: lbl },
-      };
+        if (!options.length) throw new ToolFail(`${pname}: a ${type} needs its options`);
+        if (options.length > MAX_OPTIONS)
+          throw new ToolFail(`${pname}: at most ${MAX_OPTIONS} options`);
+        return { name: pname, type, options };
+      });
+      const w = writer(c);
+      const lbl = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }], false);
+      const known = v.ro.schema().types;
+      const title = optStr(a.title_property, "title_property", 80)?.trim();
       try {
-        c.store.applySchema({ op: "create_type", type: def }, w.meta);
+        const { id } = createCollection(
+          c.store,
+          { name, ...(mother ? { parent: mother.id } : {}) },
+          { meta: w.meta, label: lbl, knows: (t) => !!known[t] },
+          { description: about, columns, ...(title ? { title } : {}) },
+        );
+        const made = c.store.schema().types[id] as TypeDef;
+        return { collection: name, properties: ownFields(made).map((f) => f.name), run: w.run };
       } catch (e) {
-        throw new ToolFail(e instanceof Error ? e.message : String(e));
+        if (!(e instanceof DataError)) throw e;
+        if (e.code === "taken") throw new ToolFail(`there is a collection "${name}" already`);
+        if (e.code === "column-taken")
+          throw new ToolFail(`two properties named "${String(e.detail?.name)}"`);
+        throw new ToolFail(e.code);
       }
-      return { collection: name, properties: fields.map((f) => f.name), run: w.run };
     },
   },
   {
@@ -2618,7 +2639,26 @@ interface Rpc {
 }
 
 const written = (out: unknown) => ({ text: JSON.stringify(out, null, 1) });
-const refusal = (e: unknown) => ({ refused: e instanceof Error ? e.message : String(e) });
+/**
+ * Whether a failure is the server's (the disk, the store's file, a fault of its code), not a refusal of what was asked:
+ * those have words of their own.
+ */
+const isFault = (e: unknown): boolean =>
+  e instanceof TypeError ||
+  e instanceof ReferenceError ||
+  e instanceof RangeError ||
+  (e instanceof StoreError
+    ? e.code === "broken"
+    : e instanceof Error && ("errno" in e || "errcode" in e || "syscall" in e));
+/** The words of a refusal; a failure of the server's is said as one, and goes to its log. */
+const refusal = (e: unknown) => {
+  if (!isFault(e)) return { refused: e instanceof Error ? e.message : String(e) };
+  console.error(e);
+  return {
+    refused:
+      "Boni's server failed; what you asked was not refused. Look at what is there before trying again, and tell the owner if it goes on",
+  };
+};
 
 /** A tool's answer as its text, or the words of its refusal. */
 async function answered(tool: Tool, c: Ctx, args: Args) {

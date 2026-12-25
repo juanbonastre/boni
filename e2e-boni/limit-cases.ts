@@ -8,7 +8,8 @@ import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
 import { PACKAGE_LIMITS } from "../packages/automations/src/packages.ts";
 import { FUNCTION_LIMITS } from "../packages/automations/src/savedFunctions.ts";
-import { MAX_LONGTEXT, MAX_NAME, MAX_OPTIONS, MAX_TEXT } from "../packages/entities/src/values.ts";
+import { MAX_NAME, MAX_OPTIONS } from "../packages/entities/src/names.ts";
+import { MAX_LONGTEXT, MAX_TEXT } from "../packages/entities/src/values.ts";
 import { MAX_DATA_BLOCKS, MAX_VIEWS, PAGE_LIMITS } from "../packages/views/src/page.ts";
 
 export interface LimitCase {

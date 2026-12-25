@@ -11,7 +11,7 @@
  * - **«Por tandas»** runs what hangs from it once per group of rows, one after another. Nothing inside it waits: a run
  *   goes on from a step, never from the middle of a group.
  */
-import type { Label } from "@boni/entities";
+import { isDay, type Label } from "@boni/entities";
 import type { RowOut, StepRecord } from "./engine.ts";
 import { StepFault } from "./failures.ts";
 import type { Automation, Step } from "./format.ts";
@@ -101,10 +101,6 @@ export interface BatchRecord {
 /** A day and an hour as they are written, with the seconds and the zone when they are. */
 const MOMENT =
   /^(\d{4}-\d{2}-\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d(?:\.\d+)?))?(Z|[+-]\d{2}:?\d{2})?$/;
-const isDay = (day: string): boolean => {
-  const at = Date.parse(`${day}T00:00:00Z`);
-  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
-};
 
 /**
  * A value given to a field another automation asks for, as that field takes it: an amount of money by its number, an

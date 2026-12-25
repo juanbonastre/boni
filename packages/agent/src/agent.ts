@@ -15,7 +15,16 @@ import {
   type Labelled,
   type Row,
 } from "@boni/automations";
-import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
+import {
+  type FieldDef,
+  isDay,
+  join,
+  type Label,
+  label,
+  modelMaySee,
+  type TypeDef,
+  theCalled,
+} from "@boni/entities";
 import {
   BODY,
   type Clash,
@@ -106,6 +115,7 @@ import {
 } from "./reading.ts";
 import { type Instead, stoodIn } from "./standby.ts";
 import {
+  asNamed,
   type Caps,
   EndRun,
   entityVal,
@@ -116,6 +126,7 @@ import {
   makeCaps,
   type Net,
   NOT_LET,
+  namedValue,
   neutralize,
   type OriginReader,
   queryLabel,
@@ -148,7 +159,6 @@ import {
 import { withOrigins } from "./turnRows.ts";
 import { TURN_ITEM, TURN_PART } from "./turnSteps.ts";
 import {
-  asKey,
   at,
   atOrNull,
   codeLabel,
@@ -734,13 +744,6 @@ class LeftWaiting extends Error {
   }
 }
 const BLOCKED = Symbol("blocked");
-/** A civil day as YYYY-MM-DD that is a real day of the calendar (an answer to a question with a date). */
-const civilDay = (d: unknown): boolean => {
-  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
-  const [y, m, day] = d.split("-").map(Number) as [number, number, number];
-  const t = new Date(Date.UTC(y, m - 1, day));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === day;
-};
 
 interface PendingState {
   kind: "ask" | "confirm";
@@ -995,7 +998,6 @@ const whichOf = (v: Val, beside?: Val): string => {
  * carries dates as values (`fill`, `extract_tasks`, `read_message`): they could copy the note into one.
  */
 const PROSE_READERS = new Set(["summarize", "summarize_each", "answer_about"]);
-const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /**
@@ -1029,17 +1031,21 @@ export function dayName(day: string): string {
  */
 export function withDays(v: Json, today: string, tz: string): Json {
   if (typeof v === "string") {
-    const day = DAY_ONLY.test(v)
-      ? v
-      : INSTANT.test(v) && Number.isFinite(Date.parse(v))
-        ? new Intl.DateTimeFormat("en-CA", {
-            timeZone: tz,
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-          }).format(Date.parse(v))
-        : null;
-    if (!day || !Number.isFinite(Date.parse(`${day}T12:00:00Z`))) return v;
+    // One the calendar does not have is told as it came, never as the day it would roll over to.
+    const civil = v.slice(0, 10);
+    const day = !isDay(civil)
+      ? null
+      : v === civil
+        ? v
+        : INSTANT.test(v) && Number.isFinite(Date.parse(v))
+          ? new Intl.DateTimeFormat("en-CA", {
+              timeZone: tz,
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).format(Date.parse(v))
+          : null;
+    if (!day) return v;
     const when = dayFromToday(day, today);
     return `${v} (${when ? `${when}: ` : ""}${dayName(day)})`;
   }
@@ -3428,9 +3434,13 @@ export class Agent {
     const raw: Record<string, Val> =
       preset ??
       Object.fromEntries(Object.entries(step.args).map(([k, e]) => [k, this.evalExpr(st, e)]));
-    let args = control
-      ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, taint(v, control)]))
-      : raw;
+    let args = this.named(
+      st,
+      tool,
+      control
+        ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, taint(v, control)]))
+        : raw,
+    );
     const rows = tool?.rows?.(args);
     const request: PolicyRequest = {
       tool,
@@ -3599,6 +3609,17 @@ export class Agent {
     }
   }
 
+  /** A call's arguments by the names the tools go by (`asNamed`), among what whoever it is for knows of (D-100). */
+  private named(
+    st: RunState,
+    tool: ToolDef | null | undefined,
+    args: Record<string, Val>,
+  ): Record<string, Val> {
+    if (!tool) return args;
+    const { store } = this.o;
+    return asNamed(readStore(store.access.as(st.as ?? [], store)), tool, args);
+  }
+
   /**
    * Whether the owner lets the actors a step is for (`st.as`) do this to the collections it names, by itself or by one
    * of its records (DT-21): read them, or propose a change. One that is not there is the tool's to say.
@@ -3633,9 +3654,14 @@ export class Agent {
     if (need === "read" || !type || unknown(type)) return true;
     const def = theirs.schema().types[type];
     const id = args.id ? plain(args.id) : undefined;
+    // Each value as the tool will write it, an option or a record by its id: a filter's limit goes by those.
+    const lent = readStore(access.as(as, this.o.store));
     const writes = Object.fromEntries(
       Object.entries(said && typeof said === "object" && !Array.isArray(said) ? said : {}).map(
-        ([k, x]) => [(def && fieldByName(def, k)?.id) ?? BODY, x],
+        ([k, x]) => {
+          const f = def && fieldByName(def, k);
+          return [f?.id ?? BODY, f ? namedValue(lent, f, x) : x];
+        },
       ),
     );
     const change = { ...(typeof id === "string" ? { id } : {}), writes };
@@ -3681,10 +3707,11 @@ export class Agent {
     st: RunState,
     step: string,
     tool: ToolDef,
-    args: Record<string, Val>,
+    given: Record<string, Val>,
     why: Val | null,
   ): string {
     const id = randomUUID();
+    const args = this.named(st, tool, given);
     const origins = originsFor(tool, args, readStore(this.o.store));
     this.o.store.journal.addProposal({
       id,
@@ -4796,7 +4823,7 @@ export class Agent {
       const all = field.f.options ?? [];
       const named = items.map((i) => {
         const v = plain(i);
-        return all.find((o) => typeof v === "string" && asKey(o.name) === asKey(v));
+        return typeof v === "string" ? theCalled(all, v, (o) => ({ name: o.name })) : undefined;
       });
       if (named.some((o) => !o)) throw new Stop("ask-bad-options");
       items = (items.length ? (named as typeof all) : all.length <= 8 ? all : []).map((o) =>
@@ -5472,7 +5499,7 @@ export class Agent {
         return wrong();
       v = leaf(a.number, his);
     } else if ("date" in a) {
-      if (control !== "date" || !civilDay(a.date)) return wrong();
+      if (control !== "date" || !isDay(a.date)) return wrong();
       v = leaf(a.date, his);
     } else if ("yes" in a) {
       if (control !== "yesno" || typeof a.yes !== "boolean") return wrong();

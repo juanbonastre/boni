@@ -11,7 +11,7 @@
 // «Colección» switches its actions (apps/boni-web/src/automations/edit.ts `changeAction`).
 // What they say is the step's own text, or the code's words for what the code counts («y 12 más»), and it travels as
 // plain text: nothing here is HTML, Markdown or a link.
-import { join, type Label, type Labeled } from "@boni/entities";
+import { isDay, join, type Label, type Labeled } from "@boni/entities";
 import { StepFault } from "./failures.ts";
 import type { Cell, Row } from "./rows.ts";
 
@@ -486,11 +486,6 @@ export function answerFits(question: AskQuestion, kind: AskAnswer, value: Cell):
     case "file":
       return typeof value === "string" && value.length > 0 && value.length <= 200;
     case "date":
-      return (
-        typeof value === "string" &&
-        /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-        !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
-        new Date(`${value}T00:00:00Z`).toISOString().startsWith(value)
-      );
+      return isDay(value);
   }
 }

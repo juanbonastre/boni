@@ -12,7 +12,7 @@
  */
 import { conversation, fieldName, leaf, rec, runnableNames, typeName, type Val } from "@boni/agent";
 import { type Cell, type FieldLabel, ROW_FIELD } from "@boni/automations";
-import { type FieldDef, join, type Label, type TypeDef } from "@boni/entities";
+import { type FieldDef, isDay, join, type Label, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   BUTTON_ACTIONS,
@@ -257,9 +257,6 @@ export function passedTo(
   return { fields, labels, records, held };
 }
 
-/** A civil day, and an instant with its offset or its zone. */
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
 /**
  * What a button passes as a field of the trigger takes it, by its type; undefined when it cannot be one. An option goes
  * by its name and a record by its title, as a person would type them (`heldWords`).
@@ -283,8 +280,9 @@ function asInput(
       : v === "true" || v === "false"
         ? { value: v === "true" }
         : undefined;
-  if (type === "date") return DAY.test(String(v)) ? { value: String(v) } : undefined;
+  if (type === "date") return isDay(v) ? { value: v } : undefined;
   if (type === "datetime") {
+    if (typeof v !== "number" && !isDay(String(v).slice(0, 10))) return undefined;
     const ms = typeof v === "number" ? v : Date.parse(String(v));
     return Number.isFinite(ms) ? { value: ms } : undefined;
   }

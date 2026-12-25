@@ -8,7 +8,7 @@
  * its field and values stay as they are; one that has none yet is the calendar's, whole: its name, type and options.
  */
 import { type Column, mappedColumns, NAME_MAX, parseCollectionDef } from "@boni/calendar";
-import { branch } from "@boni/entities";
+import { branch, plainName, sameName } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   calendarDefs,
@@ -51,7 +51,6 @@ export type EditRefusal =
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const nameOf = (v: string) => v.trim().slice(0, NAME_MAX);
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** An edit as a device sends it, checked in shape (null: not one, or one that changes nothing). */
 export function readCalendarEdit(v: unknown): CalendarEdit | null {
@@ -177,7 +176,7 @@ export function editCalendar(
         return { id: label, label, color: o.color ?? "#94a3b8" };
       });
       if (col.options.some((o) => !o.label)) return "bad-name";
-      if (new Set(col.options.map((o) => o.label.toLowerCase())).size < col.options.length)
+      if (new Set(col.options.map((o) => plainName(o.label))).size < col.options.length)
         return "name-taken";
     }
     gone = gone.filter((x) => x.id !== p.id);

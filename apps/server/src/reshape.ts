@@ -8,7 +8,15 @@
  * record's content), and the real one is one run in one transaction, undone whole (`undoReshape`).
  */
 import { randomUUID } from "node:crypto";
-import { branch, type FieldDef, type Label, label, ownFields, type TypeDef } from "@boni/entities";
+import {
+  branch,
+  type FieldDef,
+  type Label,
+  label,
+  ownFields,
+  sameName,
+  type TypeDef,
+} from "@boni/entities";
 import {
   type AiLevel,
   BODY,
@@ -600,7 +608,7 @@ class Reshape {
   private collections(list: NonNullable<ReshapePlan["collections"]>): void {
     for (const c of list) {
       const taken = Object.values(this.types).some(
-        (t) => !t.system && !t.archived && t.name.toLowerCase() === c.name.toLowerCase(),
+        (t) => !t.system && !t.archived && sameName(t.name, c.name),
       );
       if (taken || this.made.has(c.name)) throw new Problem(`ya hay una colección «${c.name}»`);
       const mother = c.inside ? this.typeRef(c.inside) : undefined;
@@ -627,8 +635,9 @@ class Reshape {
           label: this.l,
         });
       }
-      let key = keyFrom(c.name);
-      for (let n = 2; this.types[`t_${key}`]; n++) key = `${keyFrom(c.name).slice(0, 26)}_${n}`;
+      const base = keyFrom(c.name) || "coleccion";
+      let key = base;
+      for (let n = 2; this.types[`t_${key}`]; n++) key = `${base.slice(0, 26)}_${n}`;
       const def: TypeDef = {
         id: `t_${key}`,
         key: key.replace(/_/g, "-"),
@@ -1074,9 +1083,9 @@ class Reshape {
       const def = () => this.types[type] as TypeDef;
       const added: string[] = [];
       for (const a of c.add ?? []) {
-        if (def().fields.some((f) => !f.archived && f.name.toLowerCase() === a.name.toLowerCase()))
+        if (def().fields.some((f) => !f.archived && sameName(f.name, a.name)))
           throw new Problem(`«${def().name}» ya tiene un campo «${a.name}»`);
-        const key = keyFrom(a.name);
+        const key = keyFrom(a.name) || "col";
         this.store.applySchema(
           {
             op: "add_field",

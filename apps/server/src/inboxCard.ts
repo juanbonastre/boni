@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@boni/agent";
 import { EXAMPLE_SOURCE } from "@boni/automations";
 import { fromLocal, isoToDay, likeTitle, occurrenceKey, todayIn } from "@boni/calendar";
-import { branch, rolesOf, type Schema, type TypeDef } from "@boni/entities";
+import { branch, isDay, rolesOf, type Schema, type TypeDef } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decisionHistory, wouldAccept } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
@@ -310,7 +310,6 @@ export function judgeTime(
 }
 
 type Row = { arg: string; value?: unknown; detail?: unknown; role?: string };
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EXCERPT = 1200;
 
@@ -760,7 +759,7 @@ export function whenOf(
     const key = r.arg.slice("values.".length);
     const f = def?.fields.find((x) => x.key === key || x.id === key);
     const v = textOf(r.value);
-    if (!day && (f?.type === "date" || (!f && DAY.test(v))) && DAY.test(v)) day = v;
+    if (!day && (f?.type === "date" || !f) && isDay(v)) day = v;
     else if ((f?.type === "time" || (!f && TIME.test(v))) && TIME.test(v)) times.push(v);
   }
   return { day, times };

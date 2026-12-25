@@ -27,7 +27,7 @@
  * fails: «Parar» ends the run as `failed`, and every step not yet decided is `stopped`; «Seguir» drops the rows
  * that failed and goes on; «Salir por error» sends them out by `OUT.error`, each with the field `ERROR_FIELD`.
  */
-import { join, type Label, type Labeled } from "@boni/entities";
+import { isDay, join, type Label, type Labeled } from "@boni/entities";
 import {
   AGENT_PARAMS,
   AGENT_ROUNDS,
@@ -1451,12 +1451,9 @@ class Run {
           until = dates.at(String(dates.add(today, 1, "days", clock.zone)), at, clock.zone);
       } else {
         const civil = typeof day === "number" ? dates.day(day, clock.zone) : day;
-        if (typeof civil !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(civil))
-          throw bad(WAIT_PARAMS.day);
-        until = dates.at(civil, at, clock.zone);
         // A day that does not exist (February the 30th) is not the one some days later.
-        if (dates.day(dates.at(civil, "12:00", clock.zone), clock.zone) !== civil)
-          throw bad(WAIT_PARAMS.day);
+        if (!isDay(civil)) throw bad(WAIT_PARAMS.day);
+        until = dates.at(civil, at, clock.zone);
       }
     } else {
       const amount = value(WAIT_PARAMS.amount);

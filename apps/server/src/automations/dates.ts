@@ -20,18 +20,21 @@ import {
   toLocal,
   weekday,
 } from "@boni/calendar";
-
-const CIVIL = /^(\d{4})-(\d{2})-(\d{2})$/;
+import { isDay } from "@boni/entities";
 
 type When = { civil: CivilDay } | { instant: number };
 
 function when(date: Cell): When {
   if (typeof date === "number" && Number.isFinite(date)) return { instant: date };
   if (typeof date === "string") {
-    const m = CIVIL.exec(date);
-    if (m) return { civil: daysFromCivil(Number(m[1]), Number(m[2]), Number(m[3])) };
-    const t = Date.parse(date);
-    if (Number.isFinite(t) && /^\d{4}-\d{2}-\d{2}T/.test(date)) return { instant: t };
+    // A day that does not exist is no date, alone or with an hour: read on, 30 February is 2 March.
+    const day = date.slice(0, 10);
+    if (isDay(day)) {
+      const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+      if (date === day) return { civil: daysFromCivil(y, m, d) };
+      const t = Date.parse(date);
+      if (date[10] === "T" && Number.isFinite(t)) return { instant: t };
+    }
   }
   throw new Error("not a date");
 }

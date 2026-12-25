@@ -1,16 +1,21 @@
-import { createHash } from "node:crypto";
 import type { PropValue } from "@boni/calendar";
 import {
-  branch,
   type FieldDef,
   type FieldType,
   type Label,
   label,
+  MAX_OPTIONS,
+  nameKey,
+  newOption,
+  optionsCalled,
+  relationIds,
+  relationTargets,
+  type SelectOption,
   type SourceRef,
-  sameName,
   type TypeDef,
+  theCalled,
 } from "@boni/entities";
-import { BODY, type By, type UserStore, type Writes } from "@boni/store";
+import { BODY, type By, type OpMeta, StoreError, type UserStore, type Writes } from "@boni/store";
 
 /**
  * Records Boni writes itself by property name (a captured movement, a statement's line): each property into the
@@ -20,14 +25,9 @@ import { BODY, type By, type UserStore, type Writes } from "@boni/store";
  * says where they came from.
  */
 
-const keyOf = (name: string) => {
-  const k = name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 36);
+/** A property's name as a key («Fecha de fin», «fecha-de-fin»). */
+export const keyOf = (name: string) => {
+  const k = nameKey(name, "-").slice(0, 36);
   return /^[a-z]/.test(k) ? k : `p-${k || "x"}`;
 };
 
@@ -42,10 +42,11 @@ export function fieldNamed(fields: readonly FieldDef[], prop: string): FieldDef 
   return (
     live.find((f) => f.id === prop) ??
     live.find((f) => f.name === prop) ??
-    live.find((f) => f.key === k)
+    live.find((f) => f.key === k) ??
+    // Said another way («cuenta», «Cuenta»): that one, never a second beside it, unless it may be several.
+    theCalled(live, prop, (f) => ({ name: f.name }))
   );
 }
-const LINK = /^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/;
 
 export interface ByName {
   title: string;
@@ -98,41 +99,49 @@ export function createByName(
   return store.create(typeId, writes, meta).entity.id;
 }
 
-/**
- * The records a relation to `target` may point to (her whole branch, D-18): by id, and by title (the first of
- * each title, case and spaces aside).
- */
-export function relationTargets(
-  store: UserStore,
-  target: string,
-  keep: (type: string) => boolean = () => true,
-): { ids: Set<string>; titled: Map<string, string> } {
-  const schema = store.schema();
-  const ids = new Set<string>();
-  const titled = new Map<string, string>();
-  for (const k of branch(schema, target)) {
-    const t = schema.types[k];
-    if (!t || !keep(k)) continue;
-    for (const e of store.entities(k)) {
-      ids.add(e.id);
-      const v = e.values[t.titleField];
-      const key = typeof v === "string" ? v.trim().toLowerCase() : "";
-      if (key && !titled.has(key)) titled.set(key, e.id);
-    }
+/** A word that may be several options of a list: whoever takes it from an assistant says which, and writes none. */
+export class Ambiguous extends Error {
+  readonly options: readonly SelectOption[];
+  constructor(options: readonly SelectOption[]) {
+    super("ambiguous");
+    this.options = options;
   }
-  return { ids, titled };
 }
 
-/** A relation's value as the id it names: an id of the branch, or a title (`[[Title]]` too); null if none. */
-export function relationId(
-  targets: { ids: Set<string>; titled: Map<string, string> },
-  v: unknown,
-): string | null {
-  const s = String(v ?? "").trim();
-  if (!s) return null;
-  if (targets.ids.has(s)) return s;
-  const link = LINK.exec(s)?.[1]?.trim();
-  return targets.titled.get((link ?? s).toLowerCase()) ?? null;
+/**
+ * The option of a list a word means (names.ts), made when there is none, in the collection the column comes from. `may`
+ * is asked before one is made. Asked by an assistant (`ambiguous`), a word that may be several is none of them
+ * (`Ambiguous`) and a full list takes no more. Boni's own code and the owner's calendar lose nothing they were given:
+ * there the word is an option of its own, however many there are.
+ */
+export function optionIn(
+  store: UserStore,
+  typeId: string,
+  field: Pick<FieldDef, "id">,
+  name: string,
+  l: (f: FieldDef) => Label,
+  meta: OpMeta,
+  o: { may?: (f: FieldDef) => void; ambiguous?: "refuse" } = {},
+): string {
+  const f = store.schema().types[typeId]?.fields.find((x) => x.id === field.id) as FieldDef;
+  const [known, ...more] = optionsCalled(f.options, name);
+  if (known && !more.length) return known.id;
+  if (known && o.ambiguous === "refuse") throw new Ambiguous([known, ...more]);
+  o.may?.(f);
+  const most = o.ambiguous === "refuse" ? MAX_OPTIONS : Number.POSITIVE_INFINITY;
+  const made = newOption(f.options ?? [], name, l(f), most);
+  if (!made) throw new StoreError("invalid", `${f.name}: at most ${MAX_OPTIONS} options`);
+  store.applySchema(
+    // An inherited field is changed in the collection it comes from.
+    {
+      op: "set_options",
+      type: f.from ?? typeId,
+      field: f.id,
+      options: [...(f.options ?? []), made],
+    },
+    meta,
+  );
+  return made.id;
 }
 
 /**
@@ -163,23 +172,7 @@ export function propWrites(
     store.applySchema({ op: "add_field", type: typeId, field }, meta);
     return field;
   };
-  const option = (f: FieldDef, name: string) => {
-    // One the owner wrote his way («Efectivo») is the same one, never a second beside it.
-    const o =
-      f.options?.find((x) => x.name === name) ?? f.options?.find((x) => sameName(x.name, name));
-    if (o) return o.id;
-    const id = `o_${keyOf(name).replace(/-/g, "_").slice(0, 40)}_${createHash("sha256").update(name).digest("hex").slice(0, 8)}`;
-    store.applySchema(
-      {
-        op: "set_options",
-        type: typeId,
-        field: f.id,
-        options: [...(f.options ?? []), { id, name, label: l(f) }],
-      },
-      meta,
-    );
-    return id;
-  };
+  const option = (f: FieldDef, name: string) => optionIn(store, typeId, f, name, l, meta);
   const writes: Writes = {};
   for (const [prop, raw] of Object.entries(values)) {
     if (raw === null || raw === "" || (Array.isArray(raw) && !raw.length)) continue;
@@ -188,15 +181,16 @@ export function propWrites(
     let value: unknown;
     switch (f.type) {
       case "relation": {
-        const targets = relationTargets(store, f.relation?.target ?? "");
-        const ids = items.map((x) => relationId(targets, x)).filter((x): x is string => !!x);
+        const targets = relationTargets(store.schema(), f.relation?.target ?? "", (t) =>
+          store.entities(t),
+        );
+        // By title it is the money's categories, which are read by their name: with two of one name either is the same.
+        const ids = items.flatMap((x) => relationIds(targets, x)[0] ?? []);
         value = f.relation?.many ? ids : (ids[0] ?? null);
         break;
       }
       case "multiselect":
-        value = items.map((x) =>
-          option(def().fields.find((y) => y.id === f.id) as FieldDef, String(x)),
-        );
+        value = items.map((x) => option(f, String(x)));
         break;
       case "select":
         value = option(f, String(raw));

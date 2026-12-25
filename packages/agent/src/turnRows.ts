@@ -30,7 +30,7 @@ import {
   entityVal,
   fieldByName,
   fieldName,
-  optionFor,
+  namedValue,
   type ReadStore,
   readStore,
   typeByKey,
@@ -41,13 +41,6 @@ import { deepLabel, type From, type Json, plain, sizeOf, type Val } from "./valu
 
 /** The key the note's text is written by in a turn: the old tools took `body` (or `$body`). */
 const isBody = (name: string) => name === "body" || name === BODY;
-
-/** The value a field the planner names takes in the store: a select's option by its name becomes its id. */
-function stored(f: FieldDef, v: Cell): Cell {
-  if (f.type === "select") return optionFor(f, v) as Cell;
-  if (f.type === "multiselect" && Array.isArray(v)) return v.map((x) => optionFor(f, x) as Cell);
-  return v;
-}
 
 /**
  * A saved record as a row of the turn: `entityVal`'s fields, each with its label where it is not the row's. The row's
@@ -98,9 +91,7 @@ export function plannerCollections(
       const f = fieldByName(t, r.field);
       if (!f) return r;
       const value =
-        r.value === undefined || (f.type !== "select" && f.type !== "multiselect")
-          ? r.value
-          : (optionFor(f, r.value) as string | number);
+        r.value === undefined ? r.value : (namedValue(ro, f, r.value) as string | number);
       return { ...r, field: f.key, ...(value === undefined ? {} : { value }) };
     };
     return items.map((x) => ("rules" in x ? { ...x, rules: x.rules.map(rule) } : rule(x)));
@@ -147,13 +138,13 @@ export function plannerCollections(
       Object.fromEntries(
         Object.entries(given).map(([k, v]) => {
           const f = isBody(k) ? undefined : fieldByName(t, k);
-          return [keyOf(t, k), f ? stored(f, v) : v];
+          return [keyOf(t, k), f ? (namedValue(ro, f, v) as Cell) : v];
         }),
       );
     const labelled = Object.fromEntries(
       Object.entries(values).map(([k, v]) => {
         const f = isBody(k) ? undefined : fieldByName(t, k);
-        return [keyOf(t, k), f ? { ...v, value: stored(f, v.value) } : v];
+        return [keyOf(t, k), f ? { ...v, value: namedValue(ro, f, v.value) as Cell } : v];
       }),
     );
     const change: Change =

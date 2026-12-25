@@ -255,6 +255,14 @@ describe("task 257 · a chart says the same however it is ordered, cut or split"
     expect(yearAgo("2025-02-10", "2025-02-28")).toBe(1);
   });
 
+  it("a period from or to a day that does not exist is refused (task 294)", () => {
+    const of = (start: string, end: string) => () =>
+      points({ kind: "number", period: { kind: "range", start, end } }, own([]));
+    expect(of("2024-02-01", "2024-02-29")).not.toThrow();
+    expect(of("2026-02-01", "2026-02-30")).toThrow();
+    expect(of("2026-04-31", "2026-05-31")).toThrow();
+  });
+
   it("the year before goes under its own month and day: «Todo» from its first data, and past a 29 February", () => {
     const list = own([
       some(1, "2025-03-10", -40, "ocio/cine", "Tienda A"),

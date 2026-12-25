@@ -1829,7 +1829,7 @@ describe("a value a device writes is kept, or left out alone (task 210)", () => 
     ]);
     expect(t.inBoni(t.a)).toEqual({ Título: "Otra", Fecha: "2026-10-22", tipo: "clase" });
     expect(t.inBoni(t.b)).toMatchObject({ Título: "Tutoría 2" });
-    // Two new words that only differ in an accent are two options.
+    // Two new words that only differ in an accent are one option, as everywhere else (D-103).
     t.keep("docencia", [
       {
         id: "tm",
@@ -1839,7 +1839,10 @@ describe("a value a device writes is kept, or left out alone (task 210)", () => 
       },
     ]);
     await t.send([having(await t.row(t.b), { tm: ["Té", "Te"] })]);
-    expect((t.inBoni(t.b).Temas as string[]).sort()).toEqual(["Te", "Té"]);
+    expect(t.inBoni(t.b).Temas).toEqual(["Té"]);
+    // So is one Boni has already, written another way: the event keeps it, and the list gets none.
+    await t.send([having(await t.row(t.b), { tipo: "REUNION" })]);
+    expect(t.inBoni(t.b).tipo).toBe("reunión");
     // Moved to a calendar whose field of that name holds something else: kept by the name it came with, as before.
     t.keep("planes", [{ id: "horas", name: "Creditos", type: "text" }]);
     await t.send([having(await t.row(t.d), { horas: "dos" })]);

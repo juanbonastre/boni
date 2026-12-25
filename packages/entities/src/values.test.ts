@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { label } from "./label.ts";
+import { MAX_NAME, sameName } from "./names.ts";
 import type { FieldDef, FieldType } from "./schema.ts";
-import { checkValue, convertValue, MAX_NAME, nameWith, sameName } from "./values.ts";
+import { checkValue, convertValue, isDay, nameWith } from "./values.ts";
 
 const L = label("user", "public", []);
 const field = (type: FieldType, extra: Partial<FieldDef> = {}): FieldDef => ({
@@ -127,4 +128,25 @@ describe("names (task 217, problem 65)", () => {
     expect(nameWith("📚".repeat(40), " 12")).toBe(`${"📚".repeat(38)} 12`);
     expect(MAX_NAME).toBe(80);
   });
+});
+
+it("a day is one the calendar has, whole (task 294)", () => {
+  for (const day of ["2026-02-28", "2024-02-29", "2026-12-31", "2000-02-29"])
+    expect(isDay(day), day).toBe(true);
+  for (const day of [
+    "2026-02-29",
+    "2026-02-30",
+    "2026-04-31",
+    "2100-02-29",
+    "2026-13-01",
+    "2026-00-10",
+    "2026-05-00",
+    "2026-5-1",
+    "2026-05-01T10:00",
+    " 2026-05-01",
+    "",
+    20260501,
+    null,
+  ])
+    expect(isDay(day), String(day)).toBe(false);
 });
