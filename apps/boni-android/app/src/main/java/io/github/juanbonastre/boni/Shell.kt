@@ -65,6 +65,7 @@ class Shell private constructor(context: Context) {
 
     /** Nobody is in: nothing of the account that was is on the home screen nor among the notices (A-61). */
     private fun clearScreen() {
+        CopyWorker.cancel(app)
         ChartWidget.signedOut(app)
         Notices.clear(app)
         // A launcher that refuses its entries does not keep the session open.
@@ -180,6 +181,7 @@ class Shell private constructor(context: Context) {
         recorder.listen()
         live.start()
         QueueWorker.warm(app)
+        CopyWorker.schedule(app)
         WidgetWorker.refresh(app)
         emitSettings()
         emit?.invoke(JSONObject().put("type", "changed").put("what", "all"))

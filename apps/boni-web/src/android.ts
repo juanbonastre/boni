@@ -102,6 +102,7 @@ export function androidHost(native: AndroidNative): Host {
       remove: (name) => call<null>("storeRemove", name).then(() => undefined),
       names: () => call<string[]>("storeNames"),
     },
+    copied: (ended) => void call("copied", ended).catch(() => undefined),
     dropDatabases: () => call<null>("dropDatabases").then(() => undefined),
     getSettings: () => call<ClientSettings>("getSettings"),
     setSettings: (patch) => call<ClientSettings>("setSettings", JSON.stringify(patch)),

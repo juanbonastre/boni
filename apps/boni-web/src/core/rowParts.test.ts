@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   newReading,
+  overKept,
   partGot,
   withPart as put,
   type Reading,
@@ -67,5 +68,20 @@ describe("a collection read in parts", () => {
     reading.gone.add("a");
     // Two are left there, «b» and one that no part brought.
     expect(someMoved(reading, 2)).toBe(true);
+  });
+
+  it("D-110 · DT-52 · shown from what is kept, the server's rows and order take its place, but for what was done here since", () => {
+    const here = [row("nueva", 9), row("a", 5), row("b", 7), row("c", 3), row("vieja", 2)];
+    const reading = newReading([row("a", 5), row("b", 4), row("c", 3), row("vieja", 2)]);
+    for (const id of ["nueva", "b", "c"]) reading.written.add(id);
+    reading.gone.add("d");
+    const got = [row("d", 8), row("c", 6), row("b", 4), row("a", 5)];
+    // «c» changed elsewhere after it was written here; «b» was read before it was; «vieja» is not there any more.
+    expect(overKept(here, got, reading).map((r) => [r.id, r.updated])).toEqual([
+      ["nueva", 9],
+      ["c", 6],
+      ["b", 7],
+      ["a", 5],
+    ]);
   });
 });

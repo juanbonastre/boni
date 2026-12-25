@@ -318,6 +318,11 @@ export interface Host {
    */
   changeMade?: (ops: readonly MadeOp[]) => readonly unknown[] | null;
   /**
+   * The page the app opens unseen to bring this device's copy up to date (docs/datos.md DT-51) has ended, and how: the
+   * app closes it. Only the installed apps have it.
+   */
+  copied?: (ended: string) => void;
+  /**
    * The files of the page's databases, off the device: a database that is emptied or deleted leaves what it had in
    * them, to be read by whoever opens them (docs/datos.md DT-44). None in a browser, which keeps no copy.
    */
@@ -417,6 +422,7 @@ declare global {
       keepUnsent?(text: string): void;
       everyUnsent?(): Promise<string | null>;
       changeMade?(ops: readonly MadeOp[]): readonly unknown[] | null;
+      copied?(ended: string): void;
     };
   }
 }
@@ -501,6 +507,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
     ...(b.changeMade
       ? { changeMade: (ops: readonly MadeOp[]) => b.changeMade?.(ops) ?? null }
       : {}),
+    ...(b.copied ? { copied: (ended: string) => b.copied?.(ended) } : {}),
   };
 }
 

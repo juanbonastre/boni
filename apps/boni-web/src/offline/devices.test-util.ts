@@ -163,6 +163,7 @@ export async function world(): Promise<World> {
   };
 }
 
+const FAILED = { status: 500, text: JSON.stringify({ error: "internal" }) };
 const NO_ROUTE = { status: 404, text: '{"error":"not-found"}' };
 type Send = (
   device: string,
@@ -183,6 +184,11 @@ export class Device {
   net: Net | ((method: string, path: string) => Net) = "up";
   /** Killed as soon as the page has read the answer to the next request of this method. */
   diesAt: string | null = null;
+  /** The answers that are slow to come, as the server read them when it was asked, until `arrive`. */
+  holds: ((method: string, path: string) => boolean) | null = null;
+  private readonly coming: (() => void)[] = [];
+  /** What the server answers with an error (500). */
+  fails: ((method: string, path: string) => boolean) | null = null;
   /** The server is one of before this: it does not say what it can do. */
   old = false;
   loggedOut = 0;
@@ -210,6 +216,14 @@ export class Device {
   }
   get slow() {
     return this.late.length;
+  }
+  get waiting() {
+    return this.coming.length;
+  }
+  /** What was slow to come is here, and what is asked from now on is not. */
+  arrive() {
+    this.holds = null;
+    for (const go of this.coming.splice(0)) go();
   }
 
   /** The app opened, with what the device kept; ready with what is on its screens. */
@@ -289,7 +303,9 @@ export class Device {
           // One of before reads no `id` in a new row.
           const { id: _, ...known } = (body ?? {}) as Record<string, unknown>;
           const asked = this.old && method === "POST" && /\/rows$/.test(path) ? known : body;
-          const a = there ? await this.send(this.name, method, path, asked) : null;
+          const sent = there ? await this.send(this.name, method, path, asked) : null;
+          const a = sent && this.fails?.(method, path) ? FAILED : sent;
+          if (this.holds?.(method, path)) await new Promise<void>((go) => this.coming.push(go));
           const got = net === "lost" ? null : this.old && /copy\?can/.test(path) ? NO_ROUTE : a;
           if (window.gone && got && method !== "GET" && taken(got.status)) {
             const text = (body as Any)?.bodyPart ? list.textOf(path) : undefined;
@@ -359,6 +375,47 @@ export class Device {
     } as unknown as Host;
     return { app, host, window };
   }
+  /**
+   * The page the app opens unseen with every window closed (DT-51), until it ends: how. `user`: who is in, nobody with
+   * "", as the app knows it each time it is asked.
+   */
+  async unseen(user: () => string = () => "ejemplo"): Promise<string> {
+    const { dir, files, name } = this;
+    const { copyUnseen } = await import("./unseen.ts");
+    const settings = () => ({
+      serverUrl: "https://boni.example.com",
+      hasToken: user() !== "",
+      user: user(),
+    });
+    let tell = (_: ShellEvent) => undefined as void;
+    const told: string[] = [];
+    const ended = await copyUnseen(
+      {
+        transport: {
+          request: async (method: string, path: string, body?: unknown) => {
+            const net = typeof this.net === "function" ? this.net(method, path) : this.net;
+            this.asked.push(`${method} ${path}`);
+            const a = net === "down" ? null : await this.send(name, method, path, body);
+            tell({ type: "settings", settings: settings() } as ShellEvent);
+            if (!a) return { ok: false, offline: true, message: "refused" };
+            const { status, text } = this.old && /copy\?/.test(path) ? NO_ROUTE : a;
+            return { ok: true, status, body: text };
+          },
+        },
+        store: { read: async (n: string) => files.get(n) ?? null },
+        getSettings: async () => settings(),
+        onEvent: (cb: (e: ShellEvent) => void) => {
+          tell = cb;
+          return () => undefined;
+        },
+        changeMade: (ops: readonly MadeOp[]) => changeMade(dir, ops),
+        copied: (how: string) => void told.push(how),
+      } as unknown as Host,
+      this.tables,
+    );
+    if (told.join() !== ended) throw new Error(`told ${told}, and it was ${ended}`);
+    return ended;
+  }
   /** Who was in signs out, and `user` signs in, as the app's window is told of it. */
   signedIn(user: string) {
     const { settings, window } = this;
@@ -412,6 +469,10 @@ export class Device {
   tick() {
     for (const w of [this.own, this.window])
       w?.tell({ type: "tick", minute: 1, queue: false } as ShellEvent);
+  }
+  /** How many records its copy has. */
+  get kept() {
+    return this.tables.count("rows");
   }
   /** What waits here, of both lists. */
   waits() {

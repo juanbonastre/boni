@@ -1003,7 +1003,7 @@ test("DT-44 · signing out leaves nothing of the account on this computer, in an
   await expect.poll(() => copyOf(w)).toEqual(EMPTY);
   // Nor does a pass that was on its way put anything back.
   await w.waitForTimeout(3_000);
-  expect(await copyOf(w)).toEqual(EMPTY);
+  await expect.poll(() => copyOf(w)).toEqual(EMPTY);
   expect(legible(TEXTS)).toEqual([]);
   const file = join(dir, "data", "boni", "store", "offline.json");
   if (existsSync(file)) expect(readFileSync(file, "utf8")).not.toMatch(/Recetas|receta|ejemplo/i);

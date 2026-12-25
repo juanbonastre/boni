@@ -405,7 +405,8 @@ export function DatabaseBlock({
     left.current = null;
     if (leftAt >= limit) setLimit(leftAt + 1);
   }, [ready, table]);
-  if (types && !type) return <p className="doc-gone">{t("db.gone")}</p>;
+  // Boni's own are not in what the device keeps, which may be all there is yet (DT-52).
+  if (types && !type && !isOwnType(source)) return <p className="doc-gone">{t("db.gone")}</p>;
   const newWord = flows ? t("auto.new") : t("db.new");
   return (
     <PageControls.Provider value={controls ?? NO_CONTROLS}>

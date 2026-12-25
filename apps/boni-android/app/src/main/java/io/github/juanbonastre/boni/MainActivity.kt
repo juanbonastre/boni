@@ -366,6 +366,7 @@ class MainActivity : ComponentActivity() {
         if (shell.configured()) {
             shell.live.start()
             QueueWorker.warm(this)
+            if (shell.inAccount() != null) CopyWorker.schedule(this)
         }
         // Allowed only while Boni is used, this is when it can ask the system.
         Recorder.get(this).listen()

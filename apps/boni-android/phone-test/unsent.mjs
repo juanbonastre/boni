@@ -1,5 +1,6 @@
 // The phone test of task 109 (D-65, D-68, D-70): on a real phone over adb, what is typed in Boni and left unsent
-// survives the app hidden and killed, and the app sends it with the app closed. It runs «Boni prueba» (the debug
+// survives the app hidden and killed, and the app sends it with the app closed; and the copy for working offline is
+// brought up to date with it closed too (DT-51). It runs «Boni prueba» (the debug
 // build, beside the real app: its own id) against a real server on this laptop with invented data, reached through
 // `adb reverse`; nothing of the real app or its account is touched, and everything it made is gone when it ends.
 //
@@ -798,13 +799,39 @@ try {
       return "one page, with its name";
     },
   );
+
+  await scenario(
+    "changed elsewhere with the app closed (DT-51): the copy's job brings it, and opened with no connection it is there",
+    async () => {
+      online();
+      openNote();
+      await ready();
+      await sleep(10_000); // the first copy
+      const died = await homeAndKill();
+      if (!died) throw new Error("the system did not let the app be killed");
+      const other = "Escrito anoche en el ordenador.";
+      await api("PUT", `api/data/rows/${noteId}`, { values: {}, body: other });
+      // The test copy's turn is every 15 minutes, Android's least (CopyWorker); on Wi-Fi, with the battery not low.
+      const since = phoneClock();
+      await until(
+        "the copy brought with the app closed",
+        async () => logSince(since).some((l) => /the copy with the app closed: done/.test(l)),
+        25 * 60_000,
+      );
+      offline();
+      openNote();
+      await ready();
+      await until("the screen to show it", async () => (await shownBody()) === other, 30_000);
+      return "brought with the app closed, and read with no connection";
+    },
+  );
 } catch (e) {
   results.push(`FAIL before the scenarios ended: ${e.message}`);
 } finally {
   cleanUp();
 }
 process.exit(
-  results.every((r) => r.startsWith("PASS")) && results.length === (only?.size ?? 6) ? 0 : 1,
+  results.every((r) => r.startsWith("PASS")) && results.length === (only?.size ?? 7) ? 0 : 1,
 );
 
 /** Everything the run made goes, also when it is stopped (Ctrl-C, a kill): the phone and this laptop as they were. */

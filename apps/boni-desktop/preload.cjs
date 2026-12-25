@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   keepUnsent: (text) => ipcRenderer.sendSync("unsent:keep", text),
   // The same, for what was made and deleted without network: its list as it stays.
   changeMade: (ops) => ipcRenderer.sendSync("made:change", ops),
+  // The page opened unseen to bring the copy up to date has ended (docs/datos.md DT-51).
+  copied: (ended) => ipcRenderer.send("shell:copied", ended),
   getSettings: () => ipcRenderer.invoke("settings:get"),
   login: (form) => ipcRenderer.invoke("account:login", form),
   logout: () => ipcRenderer.invoke("account:logout"),

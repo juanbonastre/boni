@@ -4,6 +4,7 @@
  * device with the account.
  */
 import { textMark } from "@boni/views";
+import { inAccount } from "../core/account.ts";
 import type { Transport, TransportAnswer } from "../core/api.ts";
 import type { DropRow, MadeOp } from "../core/made.ts";
 import {
@@ -46,6 +47,10 @@ const isSent = (x: unknown): x is SentHere => {
   const s = x as Partial<SentHere> | null;
   return s?.kind === "sent" && typeof s.path === "string" && typeof s.answer?.seq === "number";
 };
+
+/** Whose copy a device with that session has: its server, its account and its space; null with nobody in. */
+export const whoseCopy = (s: Parameters<typeof inAccount>[0] & { user: string }): string | null =>
+  inAccount(s) && s.user ? `${s.serverUrl}|${s.user}|personal` : null;
 
 export interface DeviceCopy {
   /** Whether this device keeps a copy at all: the installed apps, with an account in (DT-42). */
@@ -231,6 +236,13 @@ export class OfflineCopy {
     this.wake(0);
     setInterval(() => this.wake(0), EVERY_MS);
   }
+  /** Brought up to date once and nothing else, by a page nobody sees (DT-51): how it ended, null where none is kept. */
+  async once(): Promise<Ended | null> {
+    await this.choice();
+    if (!this.may()) return null;
+    await this.pass();
+    return this.now.ended;
+  }
   /** Something may have changed: asked for after a pause. */
   wake(after = SOON_MS) {
     if (!this.may() || Date.now() < this.notBefore) return;
@@ -327,6 +339,11 @@ export class OfflineCopy {
     const can = state?.can ?? [];
     const knows = state?.since != null && can.includes("id") && can.includes("seen");
     return this.able() && on && !shared && ended !== "old" && knows;
+  }
+  /** Whether there is a copy to show while the server's answer comes (DT-52). */
+  keeps(): boolean {
+    const { on, shared, state } = this.now;
+    return this.able() && on && !shared && state?.since != null;
   }
   /** Until where the copy has everything, and which changes of `row` since are this device's own: null with no copy. */
   async point(row: string): Promise<Pick<DropRow, "seen" | "mark" | "own"> | null> {
