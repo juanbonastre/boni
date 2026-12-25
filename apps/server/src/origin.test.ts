@@ -376,6 +376,24 @@ describe("«¿De dónde viene?» of what an automation wrote (task 300)", () => 
       automation: { id: a.id, name: "Revisar pedidos", run: run.id, drawn: true },
       proposal: null,
     });
+    // For a model it is what made it, by its name, whoever its log says wrote it (task 311).
+    const facts = () => originFacts(s, made1(s, before), { mailAccount: null });
+    expect(facts()).toMatchObject({
+      by: "flow",
+      device: null,
+      flow: { id: a.id, name: "Revisar pedidos", version: 1 },
+      run: null,
+    });
+    expect(facts()?.flow).not.toHaveProperty("outside");
+    // Of one that came in a package, its name is of whoever made it.
+    const seen = new Set(s.list(PEDIDO).map((e) => e.entity.id));
+    const theirs = made(s, [START, CREATE("de otro", "yes")], { pack: "ejemplo" });
+    ok(theirs.publish());
+    await ran(s, theirs.id, theirs.step("Inicio"), { nota: "y" });
+    expect(originFacts(s, made1(s, seen), { mailAccount: null })?.flow).toMatchObject({
+      id: theirs.id,
+      outside: true,
+    });
     // A record no automation made says none.
     const [mine] = before;
     expect(recordOrigin(s, mine as string, { mailAccount: null })).not.toHaveProperty("automation");
@@ -385,6 +403,7 @@ describe("«¿De dónde viene?» of what an automation wrote (task 300)", () => 
       name: "Revisar pedidos",
       drawn: false,
     });
+    expect(facts()?.flow?.name).toBe("Revisar pedidos");
     s.close();
   });
 
@@ -395,6 +414,9 @@ describe("«¿De dónde viene?» of what an automation wrote (task 300)", () => 
     ok(a.publish());
     const run = await ran(s, a.id, a.step("Inicio"), { nota: "x" });
     const [card] = s.journal.proposals("pending");
+    // While it waits, a model is told which automation asks (task 311: it said «Boni on its own»).
+    const flow = { id: a.id, name: "Revisar pedidos", version: 1 };
+    expect(pendingFacts(s, { mailAccount: null })).toMatchObject([{ by: "flow", flow, run: null }]);
     // Accepted: saved as the run's, as `automations.accept_run` does.
     await acceptRun(s, a.id, run.id, { device: "portatil", zone: "Europe/Madrid" }, { row: 0 });
     const id = made1(s, before);
@@ -403,6 +425,11 @@ describe("«¿De dónde viene?» of what an automation wrote (task 300)", () => 
     const at = s.log({ target: id })[0]?.at as number;
     s.journal.setProposal(card?.id as string, "accepted", at);
     expect(told()?.proposal).toMatchObject({ decided: at, alone: false });
+    expect(originFacts(s, id, { mailAccount: null })).toMatchObject({
+      by: "flow",
+      flow,
+      proposal: { decided: at },
+    });
     // Its own words go with it only when no other card was accepted at the same time.
     expect(told()?.proposal?.title).toBe("");
     s.close();

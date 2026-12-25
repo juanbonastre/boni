@@ -150,6 +150,66 @@ test.describe("an automation's steps on the map", () => {
     await expect(card).toBeVisible();
   });
 
+  test("A-16 · «Por disparador» frames each automation by what starts it, one started by several things apart; one that asks goes to the Bandeja with «propone» (task 311)", async ({
+    page,
+  }) => {
+    await wide(page);
+    const by = (id: string, name: string, ...types: string[]) => ({
+      ...autoNode(id, name),
+      trigger: types.map((type, i) => ({ step: `s_${i}`, type })),
+    });
+    const map = mapWith([
+      NODE,
+      by("a_01jamano", "Poner fechas", "manual"),
+      by("a_01jsubir", "Leer facturas", "upload"),
+    ]);
+    const asks = {
+      from: NODE.id,
+      to: "boni:inbox",
+      kind: "proposes",
+      n: 4,
+      steps: ["s_01jmodificar"],
+      outside: false,
+      into: ["col:t_libro"],
+      per: { "col:t_libro": 4 },
+    };
+    await openApp(page, "/?still", {
+      automations: [RUNS],
+      agent: {
+        ...AGENT,
+        "GET api/agent/map": [{ ...map, edges: [...map.edges, asks] }],
+      },
+    });
+    await openList(page);
+    await page.getByRole("tab", { name: "Mapa" }).click();
+    await page.getByLabel("Agrupar").selectOption({ label: "Por disparador" });
+    const frame = (name: string) =>
+      stage(page).locator(".react-flow__node-frame", {
+        has: page.locator(".mp-frame-label", { hasText: name }),
+      });
+    const card = (name: string) => stage(page).locator(".mp-card.automation", { hasText: name });
+    await expect(frame("Al subir un archivo")).toHaveCount(1);
+    await settled(page);
+    const inside = async (what: string, name: string) => {
+      const [f, c] = [await frame(name).boundingBox(), await card(what).boundingBox()];
+      return (
+        !!f &&
+        !!c &&
+        c.x >= f.x &&
+        c.y >= f.y &&
+        c.x + c.width <= f.x + f.width &&
+        c.y + c.height <= f.y + f.height
+      );
+    };
+    expect(await inside("Leer facturas", "Al subir un archivo")).toBe(true);
+    expect(await inside("Poner fechas", "Disparado por el usuario")).toBe(true);
+    expect(await inside(TESTED.name, "Varios disparadores")).toBe(true);
+    expect(await inside(TESTED.name, "Disparado por el usuario")).toBe(false);
+    await page.screenshot({ path: "e2e-boni/screenshots/map-automations-by-trigger.png" });
+    await card(TESTED.name).click();
+    await expect(panel(page)).toContainText("propone · 4");
+  });
+
   test("A-16 · with a server from before, which sends no steps, an automation is on the map as it was, with nothing to unfold (task 300)", async ({
     page,
   }) => {
@@ -416,6 +476,28 @@ test.describe("an automation's run on the map, on the phone", () => {
   });
 });
 
+test.describe("the automations by what starts them, on the phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("A-16 I-02 · on the phone and in English «By trigger» frames the automations too, and nothing passes the screen's width (task 311)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", { language: "en", automations: [RUNS], agent: AGENT });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    await page.getByRole("tab", { name: "Map" }).tap();
+    await page.getByLabel("Group").selectOption({ label: "By trigger" });
+    const label = stage(page).locator(".mp-frame-label", { hasText: "Several triggers" });
+    await expect(label).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+});
+
 test.describe("pointing at the steps of a run or of a version of before", () => {
   test("A-22 · «Señalar» takes a step of a run, of a version of before and of the map, each saying which it is, and the message carries it (task 300)", async ({
     page,
@@ -446,7 +528,6 @@ test.describe("pointing at the steps of a run or of a version of before", () => 
     await expect(chips.last()).toHaveText("Paso de la versión 2: Combinar");
     // On the canvas of a version of before, in «Versiones».
     await openRun(page, 0);
-    await page.locator(".auto-head").getByRole("tab", { name: "Editor" }).click();
     await page.locator(".auto-head").getByRole("button", { name: "Más" }).click();
     await page.getByRole("menuitem", { name: "Versiones", exact: true }).click();
     await page.locator(".auto-vers-item", { hasText: "Versión 1" }).click();

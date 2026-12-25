@@ -388,6 +388,29 @@ export function abilities(automation: Automation, context: AbilitiesContext): Ab
 }
 
 /**
+ * Which steps would save in each collection and which would ask in the Bandeja (AU-187), as Boni's map draws them
+ * (AU-47): «escribe» and «propone». From `stepChanges`, as `abilities`, whose one line by action joins both. A step may be
+ * in both lists (it creates alone and asks to remove). Sorted by collection; the steps in the document's order.
+ */
+export function writesByMode(
+  automation: Pick<Automation, "steps">,
+  context: Pick<AbilitiesContext, "collectionNamed">,
+): { collection: string; saves: string[]; asks: string[] }[] {
+  const by = new Map<string, { saves: Set<string>; asks: Set<string> }>();
+  for (const step of automation.steps)
+    for (const change of stepChanges(step, context))
+      for (const { mode } of change.actions) {
+        if (mode === false) continue;
+        const of = by.get(change.collection) ?? { saves: new Set(), asks: new Set() };
+        of[mode === "ask" ? "asks" : "saves"].add(step.id);
+        by.set(change.collection, of);
+      }
+  return [...by]
+    .map(([collection, x]) => ({ collection, saves: [...x.saves], asks: [...x.asks] }))
+    .sort((a, b) => byCodeUnit(a.collection, b.collection));
+}
+
+/**
  * The steps that can receive something from outside (AU-182, decision 11), computed from the graph without running
  * anything: a step whose path (the steps its rows come from and that decide whether it runs, P15, and the steps it
  * cites, with theirs) holds an outside source or a read of a collection in `outside`. The step's own reads count: a

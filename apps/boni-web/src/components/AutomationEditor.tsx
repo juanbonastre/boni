@@ -924,7 +924,11 @@ export function AutomationPage({
           onToggle={(on) => void toggle(on)}
           onRun={() => void startRun()}
           onSettings={() => apply((s) => ({ ...s, ajustes: { limit: null } }))}
-          onVersions={() => setVersions((v) => v ?? { shown: 0 })}
+          onVersions={() => {
+            // They are of the editor's tab: asked from «Ejecuciones», that one opens with them (task 311).
+            if (tab === "runs" && id) showAutomation(id);
+            setVersions((v) => v ?? { shown: 0 });
+          }}
           onFunctions={() => setFunctions(true)}
           conversion={origin.conversion}
           boni={origin.boni}

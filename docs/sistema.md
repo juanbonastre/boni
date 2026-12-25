@@ -643,6 +643,12 @@ sus pasos y sus ejecuciones:
   deja las que tienen un paso que llama a un modelo.
 - **El correo.** «Traer correo», «Leer correo» y la revisora se unen al conector, a Correos y a la Bandeja como cuando
   eran flujos.
+- **Lo que pide y lo que guarda** (tarea 311). Lo que sus permisos dejan en «Preguntar» va como «propone» a la Bandeja,
+  con cuántas tarjetas en el periodo, y de ella a cada colección lo aceptado; «escribe» es solo lo que guarda por sí
+  misma. Una tarjeta cuenta una vez, cambie las filas que cambie.
+- **Por disparador** (tarea 311). «Agrupar» la enmarca con lo que la inicia, por el tipo de su disparador; los que ya tenían
+  los flujos (a mano, a sus horas, el buzón, tus decisiones, el gasto, el chat) comparten su marco. La que tiene
+  disparadores de varios tipos va en «Varios disparadores».
 - **Una ejecución encima.** «Ver en el mapa», en la barra de una ejecución, dibuja la suya sobre el documento que
   corrió: en cada paso, cómo acabó y cuántas filas entraron y salieron; en naranja, lo que la empezó (la colección de
   la fila que cambió, el correo, la automatización que la llamó, la página, la conversación), las ramas por las que
@@ -733,7 +739,10 @@ La lista de comprobación avisa de lo demás antes de encender.
   registro) e `inbox.pending` (lo que espera en la Bandeja, por las palabras de su título), y el MCP `origin` e
   `inbox`, con los mismos hechos que la tarjeta (`originFacts` y `pendingFacts`, de `origin.ts`): quién lo hizo o lo
   propuso y cuándo, el flujo, el correo que lo empezó, cuándo se aceptó. Lo que los modelos no pueden ver no tiene
-  origen para ellos, un correo cerrado no se nombra, y el título de una propuesta va marcado como de fuera.
+  origen para ellos, un correo cerrado no se nombra, y el título de una propuesta va marcado como de fuera. De lo que
+  hizo o propuso una automatización, y de lo suyo que espera en la Bandeja, dicen su nombre y su versión (tarea 311), aunque el registro lo escribiera la mano
+  de quien la inició; sin su ejecución, que la respuesta «run» no sabe dibujar, y con el nombre marcado como de fuera
+  si vino en un paquete.
 - **Los modelos van en los pasos**: cada flujo dice sus modelos y lo que costaron en el periodo; desplegado, cada paso
   que piensa dice su modelo. Lo que no es flujo todavía (la conversación, la revisora de la guía) son nodos de Boni con
   sus números del diario, hasta que F7 los haga flujos.

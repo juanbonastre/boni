@@ -442,6 +442,15 @@ describe("the map's lenses (docs/sistema.md §4.4)", () => {
       "on:spending:warn",
     );
     expect(groupOf(map.nodes[7] as MapNodeLike, "trigger")).toBe("on:boni");
+    // An automation, by its trigger's type, with the flows that start alike; of several types, in a frame that says so.
+    const auto = (...starts: string[]) =>
+      groupOf({ id: "auto:a", kind: "automation", starts } as MapNodeLike, "trigger");
+    expect(auto("manual")).toBe("on:manual");
+    expect(auto("boni.mailbox")).toBe("on:connector:mail");
+    expect(auto("upload")).toBe("on:step:upload");
+    expect(auto("schedule", "schedule")).toBe("on:schedule");
+    expect(auto("schedule", "manual")).toBe("on:several");
+    expect(auto()).toBeNull();
     expect(groupOf(map.nodes[10] as MapNodeLike, "trigger")).toBeNull();
     expect(groupOf(map.nodes[2] as MapNodeLike, "collection")).toBe("in:col:trabajo");
     expect(groupOf(map.nodes[4] as MapNodeLike, "collection")).toBeNull();

@@ -153,7 +153,7 @@ const keyed = (nodes: readonly MapNode[], key: string) =>
 
 /**
  * The map with the arrows only the run says: what it asked, through the Bandeja and, accepted, into its collections. The
- * version on the map draws them as «escribe», or not at all when the run is of another. What it told is `withTold`'s.
+ * version on the map may not ask it (the run is of another), and an older server's draws it as «escribe». What it told is `withTold`'s.
  */
 export function withAsked<M extends { nodes: readonly MapNode[]; edges: readonly MapEdge[] }>(
   map: M,
