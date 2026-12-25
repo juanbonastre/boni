@@ -44,6 +44,13 @@ object Notices {
         arm(ctx, list, had)
     }
 
+    /** The account left (A-61): its reminders set for later go, and those on the screen. */
+    @Synchronized
+    fun clear(ctx: Context) {
+        schedule(ctx, "[]")
+        ctx.getSystemService(NotificationManager::class.java).cancelAll()
+    }
+
     private fun saved(ctx: Context): JSONArray = try {
         JSONArray(file(ctx).readText())
     } catch (e: Exception) {
@@ -125,10 +132,11 @@ object Notices {
         }
     }
 
-    /** Shows one notice; tapping it opens the calendar on that event. */
+    /** Shows one notice; tapping it opens the calendar on that event. Not one taken out as its alarm went off. */
+    @Synchronized
     fun show(ctx: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
-        if (id in shownIds(ctx)) return
+        if (id in shownIds(ctx) || id !in idsOf(saved(ctx))) return
         markShown(ctx, id)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

@@ -290,6 +290,12 @@ ipcMain.on("notify:schedule", (e, list) => {
   }
   reminders.schedule(list);
 });
+// The account left (A-61): what it had to remind of goes, on the screen and in the system's list too.
+ipcMain.on("notify:clear", () => {
+  reminders?.schedule([]);
+  for (const note of notifications) note.close();
+  notifications.clear();
+});
 
 handle("notes:open-note", async (rowId, peek, server) => {
   // The notes live in Boni (decided 2026-10-22). Ctrl+click and "Abrir en Boni": Boni's desktop app opens the record

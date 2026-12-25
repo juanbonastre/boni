@@ -149,7 +149,7 @@ async function routed(
     res,
     route,
     { id },
-    { account: 1, device: OWNER.device, trust: "personal" },
+    { account: 1, device: OWNER.device, trust: "personal", stands: () => true },
   );
   return { status: got.status, json: JSON.parse(got.body || "null") as Record<string, unknown> };
 }

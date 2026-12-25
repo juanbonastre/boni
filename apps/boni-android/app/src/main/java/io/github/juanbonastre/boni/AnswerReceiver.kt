@@ -19,10 +19,12 @@ class AnswerReceiver : BroadcastReceiver() {
         val label = Notices.answers(ctx, ask).getOrNull(choice) ?: return
         val locked = ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked
         if (!NoticeRules.unlocked(Build.VERSION.SDK_INT, locked)) {
-            Notices.show(ctx, notice, ctx.getString(R.string.answer_locked), alert = false)
+            Notices.of(ctx) { Notices.show(ctx, notice, ctx.getString(R.string.answer_locked), alert = false) }
             return
         }
-        Notices.show(ctx, notice, ctx.getString(R.string.answer_sending, label), buttons = false, alert = false)
+        Notices.of(ctx) {
+            Notices.show(ctx, notice, ctx.getString(R.string.answer_sending, label), buttons = false, alert = false)
+        }
         AnswerWorker.send(ctx, notice, choice)
     }
 

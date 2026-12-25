@@ -530,8 +530,8 @@ preguntas · 0,41 €»):
   - Su disparador es «El gasto llega al aviso»: el gasto del mes en modelos llega a la fracción de aviso del
     presupuesto (Ajustes → Modelos: «aviso al 80 %»). Se mira donde siempre, antes de cada llamada de segundo plano a
     un modelo.
-  - El gasto se relee cada 30 s, también en una ráfaga de llamadas. Antes, mientras llegaban seguidas, se miraba una
-    cifra vieja: ni el aviso ni el tope saltaban hasta 30 s de calma.
+  - Lo que costó cada llamada se suma al llegar y el gasto entero se relee cada 30 s (tarea 316). Antes, mientras
+    llegaban seguidas, se miraba una cifra vieja de hasta 30 s: varias ejecuciones a la vez pasaban el tope de largo.
   - El disparador da a sus pasos «Gasto del mes» y «Presupuesto» (en euros, como texto) y «Aviso»: la frase entera
     en el idioma y el formato de la cuenta («Los modelos llevan 8,55 € de 10,00 € este mes.»). Su tarjeta y su panel
     los dicen siempre.

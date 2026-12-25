@@ -113,7 +113,7 @@ import {
   type UserIn,
   weekdayOf,
 } from "./reading.ts";
-import { type Instead, stoodIn } from "./standby.ts";
+import { countOf, type Instead, stoodIn } from "./standby.ts";
 import {
   asNamed,
   type Caps,
@@ -2886,37 +2886,40 @@ export class Agent {
       st.abort ??= new AbortController();
       res = await provider.complete(req, { signal: st.abort.signal });
     } catch (e) {
-      if (st.stopRequested) throw new Stop("stopped-by-owner");
       // A fixed code: what the provider said never goes on (into a plan or a reply).
       const code = (e as { code?: unknown }).code;
-      const stop = `model-${typeof code === "string" && /^[a-z0-9-]{1,30}$/.test(code) ? code : "failed"}`;
+      const stop = st.stopRequested
+        ? "stopped-by-owner"
+        : `model-${typeof code === "string" && /^[a-z0-9-]{1,30}$/.test(code) ? code : "failed"}`;
       // What was sent counts as seen even if no answer came back.
       // Numbers only: how much it wrote when it ran out of room (the evaluation says it).
       const tokens = (e as { tokens?: { output: number; reasoning: number } }).tokens;
-      // An answer that came back and was charged but could not be read (`not-json`, task 132): in the journal with
-      // what it cost, like any call, so the month's spending counts it; its response is the code, never its text.
-      const usage = (e as { usage?: Usage }).usage;
-      const paid =
-        usage && Number.isFinite(usage.input) && Number.isFinite(usage.output) ? usage : null;
+      // What it was charged, or that it may have been (cut by «Parar», too late), in the journal like any call, so the
+      // month's spending counts it once (task 132, D-109); its response is the code, never its text.
+      const paid = countOf(e, req, {
+        provider: provider.id,
+        model: provider.model ?? provider.id,
+      });
       let call: number | undefined;
       const other = stoodIn(e);
       if (other) otherModel(st, { model: other.model, ...other.instead });
       if (paid) {
-        st.counters.tokens += paid.input + paid.output;
+        if (paid.charged) st.counters.tokens += paid.usage.input + paid.usage.output;
         call = this.o.store.journal.modelCall({
           run: st.id,
           role: req.role,
-          provider: other?.provider ?? provider.id,
-          model: other?.model ?? provider.id,
-          instead: other?.instead ?? null,
+          provider: paid.provider,
+          model: paid.model,
+          instead: paid.instead,
           promptHash,
           request: kept(req),
           response: { error: stop },
-          usage: paid,
+          usage: paid.usage,
           at: this.now(),
           step: st.stepNow ?? null,
         });
       }
+      if (st.stopRequested) throw new Stop(stop);
       this.audit(st, {
         by: `model:${req.role}:${other?.provider ?? provider.id}`,
         tool: `model.${req.role}`,

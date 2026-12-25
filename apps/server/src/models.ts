@@ -7,6 +7,7 @@ import {
   type Connection,
   choiceId,
   codeLabel,
+  countOf,
   DEFAULT_MODELS,
   EMPTY_LIST,
   EVAL_DAYS,
@@ -31,6 +32,7 @@ import {
   modelsErrors,
   OpenAIProvider,
   type Privacy,
+  ProviderError,
   parseChoice,
   privacyOf,
   ROLE_OF_KIND,
@@ -159,6 +161,16 @@ const toldInRun = (store: UserStore, run: string): boolean =>
     return !!n?.sent && (n.notices?.length ?? 0) > 0;
   });
 
+type Usage = Awaited<ReturnType<ModelProvider["complete"]>>["usage"];
+/** The date a provider adds to a model's name when it answers. */
+const DATED = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+/** What a row «De la cuenta» left «Sin modelo» answers with: nothing, and why. */
+const NONE_LEFT: ModelProvider = {
+  id: "none",
+  privacy: "local",
+  complete: () => Promise.reject(new ProviderError("none-left")),
+};
+
 /** One evaluation kept for the page (the last few per account). */
 export interface Evaluation extends EvalResult {
   role: Role;
@@ -222,7 +234,8 @@ export class AccountModels {
   private o: ModelsOptions;
   private keysOf = new Map<number, Buffer>();
   private built = new Map<number, { sig: string; providers: Providers | null }>();
-  private spent = new Map<number, { at: number; month: string; eur: number }>();
+  /** The month's spending as last read whole (dollars), and the last call it has: what came after is added to it. */
+  private spent = new Map<number, { at: number; month: string; usd: number; last: number }>();
   private cached: { at: number; models: CatalogueModel[] } | null = null;
   /** The evaluation running for each account (one at a time). */
   private running = new Map<number, Pick<Evaluation, "role" | "connection" | "model" | "zdr">>();
@@ -266,6 +279,25 @@ export class AccountModels {
     return [];
   }
 
+  /**
+   * The budget he sets now. The month's notice is his again for the new figure: with the warning ahead of what is spent,
+   * passing it tells even if the old one was told this month; and what had stopped at the old cap is over at once, not
+   * at the next call Boni makes by itself (D-53).
+   */
+  saveBudget(account: number, c: ModelsConfig): string[] {
+    const errors = this.saveConfig(account, c);
+    if (errors.length) return errors;
+    const { monthlyEur, warnAt } = c.budget;
+    const eur = this.spending(account).eur;
+    if (!monthlyEur || eur < monthlyEur * warnAt) {
+      this.o.host.store(account).setSetting(WARNED, null);
+      this.silent.delete(account);
+    }
+    if (!monthlyEur || eur < monthlyEur)
+      this.o.host.health.report(account, { key: "budget", kind: "budget" }, null);
+    return [];
+  }
+
   /** The account's own keys (never leave the server). */
   private keys(account: number): Partial<Record<Connection, string>> {
     const v = this.o.host.store(account).setting(KEYS);
@@ -294,6 +326,17 @@ export class AccountModels {
           : null,
       );
     this.built.delete(account);
+    // What its provider refused was the key of before: the new one is judged by its own first call.
+    const { health } = this.o.host;
+    for (const thing of Object.keys(health.failing(account)))
+      if (thing === `models:${connection}` || thing.startsWith(`model:${connection}:`))
+        health.renewed(account, thing);
+  }
+
+  /** Why a connection's provider refused the key it goes with now, in its last call; null: it did not, or nobody has asked. */
+  private refusedKey(account: number, c: Connection): string | null {
+    const f = this.o.host.health.failing(account)[`models:${c}`];
+    return f && !f.back && !f.renewed && ACCOUNT_REFUSED.has(f.code) ? f.code : null;
   }
 
   private keyFor(account: number, c: Connection): string | null {
@@ -354,9 +397,13 @@ export class AccountModels {
       const r = this.resolveModel(account, k, null);
       return "refused" in r ? null : r;
     });
+    // A row whose tag has no model left is «Sin modelo»: its calls say so. Never the server's in its place, which would
+    // send his data to a model he did not choose.
+    const left = KINDS.map((k, i) => !answers[i] && l.account[k] !== null);
     const reviewer = this.roles(account).find((v) => v.role === "reviewer");
     const sig = JSON.stringify([
       answers.map((a) => [a?.id ?? null, a?.tag?.id ?? null]),
+      left,
       reviewer ?? null,
       Object.keys(own).sort(),
       Object.values(own).map((k) => k.length),
@@ -365,7 +412,7 @@ export class AccountModels {
     if (had?.sig === sig) return had.providers;
     const [agent, reading, decision] = KINDS.map((k, i) => {
       const a = answers[i];
-      return a ? this.make(account, k, a.route, { tag: a.tag?.id }) : null;
+      return a ? this.make(account, k, a.route, { tag: a.tag?.id }) : left[i] ? NONE_LEFT : null;
     });
     const review = reviewer ? this.make(account, "reading", reviewer, {}) : null;
     const providers: Providers | null =
@@ -420,9 +467,9 @@ export class AccountModels {
   }
 
   /**
-   * The month's budget is spent (asked before each background model call). The month's spending is read again once
-   * its figure is 30 s old, or of the month before, also while the calls keep coming (a burst of readings never looks at an old figure for
-   * longer). Passing the budget's warning fraction starts Boni's «Aviso del presupuesto» once a month (`warn`). The
+   * The month's budget is spent (asked before each background model call). The month's spending is read whole once its
+   * figure is 30 s old, or of the month before, and in between what each new call cost is added to it: a burst of
+   * readings, or several runs at once, pass the cap by the calls already on their way and no more. Passing the budget's warning fraction starts Boni's «Aviso del presupuesto» once a month (`warn`). The
    * answer is the cap, and nothing of that flow changes it: on, off or changed, background work stops at the budget
    * (D-53). A «Probar» that asks (`dry`) gets the same answer and starts nothing: the notice waits for the next call
    * that is no test (D-43).
@@ -431,13 +478,18 @@ export class AccountModels {
     const now = this.now();
     let had = this.spent.get(account);
     const month = this.month().label;
-    if (!had || had.month !== month || now - had.at >= 30_000) {
-      had = { at: now, month, eur: this.spending(account).eur };
-      this.spent.set(account, had);
-    }
-    const eur = had.eur;
-    const { budget } = this.config(account);
     const store = this.o.host.store(account);
+    const { budget, usdToEur } = this.config(account);
+    if (!had || had.month !== month || now - had.at >= 30_000) {
+      const last = store.journal.lastModelCall();
+      had = { at: now, month, usd: this.spending(account).eur / usdToEur, last };
+      this.spent.set(account, had);
+    } else
+      for (const c of store.journal.modelCallsAfter(had.last)) {
+        had.usd += c.cost ?? 0;
+        had.last = c.n;
+      }
+    const eur = had.usd * usdToEur;
     // Without a budget (0) there is no warning to pass.
     if (
       !asking.dry &&
@@ -728,18 +780,14 @@ export class AccountModels {
         for (const c of runs) {
           const model = make(c);
           if (!model) continue;
-          const r = await evalRole(role, model, readerP ?? model);
-          this.o.host.store(account).journal.modelCall({
-            run: `eval:${this.now()}`,
-            role: `eval-${role}`,
-            provider: c.connection,
-            model: c.model,
-            promptHash: "eval",
-            request: { evaluation: role },
-            response: { right: r.right, total: r.total },
-            usage: { input: r.tokens, output: 0, cost: r.cost },
-            at: this.now(),
-          });
+          const run = `eval:${this.now()}`;
+          const counted = (p: ModelProvider, of: { connection: Connection; model: string }) =>
+            this.evalCalls(account, p, { ...of, run, role: `eval-${role}` });
+          const r = await evalRole(
+            role,
+            counted(model, c),
+            readerP && reader ? counted(readerP, reader) : counted(model, c),
+          );
           const kept = [
             { ...c, ...r, at: this.now() },
             ...this.evaluations(account).filter((x) => !same(x, c)),
@@ -765,6 +813,48 @@ export class AccountModels {
     this.jobs.add(job);
     void job.finally(() => this.jobs.delete(job));
     return "started";
+  }
+
+  /**
+   * `p` in an evaluation: each of its calls in the journal as it comes back, with what it cost, like any other call
+   * (D-109). So one that does not finish (it fails, or the server stops) has spent what it spent, and a model whose
+   * price nobody says is not one that cost nothing.
+   */
+  private evalCalls(
+    account: number,
+    p: ModelProvider,
+    of: { run: string; role: string; connection: Connection; model: string },
+  ): ModelProvider {
+    const keep = (usage: Usage, model: string, response: unknown) =>
+      this.o.host.store(account).journal.modelCall({
+        run: of.run,
+        role: of.role,
+        provider: of.connection,
+        model,
+        promptHash: "eval",
+        request: { evaluation: true },
+        response,
+        usage,
+        at: this.now(),
+      });
+    return {
+      id: p.id,
+      privacy: p.privacy,
+      complete: async (req, call) => {
+        try {
+          const r = await p.complete(req, call);
+          keep(r.usage, r.model, {});
+          return r;
+        } catch (e) {
+          const paid = countOf(e, req, { provider: of.connection, model: of.model });
+          if (paid)
+            keep(paid.usage, of.model, {
+              error: `model-${String((e as { code?: unknown }).code)}`,
+            });
+          throw e;
+        }
+      },
+    };
   }
 
   /** Tests and shutdown: every evaluation and every run of «Aviso del presupuesto» going on has ended. */
@@ -1034,11 +1124,23 @@ export class AccountModels {
     const key = this.keyFor(account, r.connection);
     if (!key) return null;
     try {
-      const p = (this.o.makeProvider ?? provider)({ role: ROLE_OF_KIND[kind], ...r }, key);
+      const made = (this.o.makeProvider ?? provider)({ role: ROLE_OF_KIND[kind], ...r }, key);
       const server = this.keySource(account, r.connection) === "server";
-      return standby
-        ? this.standing(account, kind, p, { ...r, server, tag: standby.tag })
-        : watched(this.o.host.health, account, p, { ...r, server });
+      const current = () => this.keyFor(account, r.connection) === key;
+      const p = standby
+        ? this.standing(account, kind, made, { ...r, server, tag: standby.tag, current })
+        : watched(this.o.host.health, account, made, { ...r, server, current });
+      return {
+        ...p,
+        // A run keeps the model it began with, never the key: one changed or removed meanwhile is not used again.
+        complete: (req, call) => {
+          if (current()) return p.complete(req, call);
+          const again = this.make(account, kind, r, standby);
+          return again
+            ? again.complete(req, call)
+            : Promise.reject(new ProviderError("no-api-key"));
+        },
+      };
     } catch {
       return null;
     }
@@ -1053,7 +1155,11 @@ export class AccountModels {
     account: number,
     kind: Kind,
     p: ModelProvider,
-    of: Pick<ModelRoute, "connection" | "model"> & { server: boolean; tag?: string | undefined },
+    of: Pick<ModelRoute, "connection" | "model"> & {
+      server: boolean;
+      tag?: string | undefined;
+      current?: () => boolean;
+    },
   ): ModelProvider {
     const mine = watched(this.o.host.health, account, p, {
       ...of,
@@ -1104,7 +1210,7 @@ export class AccountModels {
   ): ModelRoute | null {
     const r = this.standbyFor(account, kind, of);
     const f = r && this.o.host.health.failing(account)[`models:${r.connection}`];
-    return !f || f.back ? r : null;
+    return !f || f.back || f.renewed ? r : null;
   }
 
   /**
@@ -1117,10 +1223,10 @@ export class AccountModels {
     of: ModelRoute,
     tag: string | undefined,
   ): { id: string; connection: Connection; why: string } | null {
-    const f = this.o.host.health.failing(account)[`models:${of.connection}`];
-    if (!f || f.back || !ACCOUNT_REFUSED.has(f.code)) return null;
+    const why = this.refusedKey(account, of.connection);
+    if (!why) return null;
     const r = this.answersMeanwhile(account, kind, { ...of, tag });
-    return r ? { id: choiceId(r), connection: of.connection, why: f.code } : null;
+    return r ? { id: choiceId(r), connection: of.connection, why } : null;
   }
 
   /**
@@ -1344,34 +1450,29 @@ export class AccountModels {
     if (!this.keyFor(account, r.connection)) return "no-key";
     const kinds = kindsOf(r);
     this.runningModel.set(account, id);
+    const run = `eval:${this.now()}`;
     const job = (async () => {
       try {
         const res = await evalModel((k) => {
           const p = this.make(account, k, r);
           if (!p) throw new Error(`${r.connection} cannot make this model`);
-          return p;
+          return this.evalCalls(account, p, { ...r, run, role: "eval-model" });
         }, kinds);
         const at = this.now();
-        this.o.host.store(account).journal.modelCall({
-          run: `eval:${at}`,
-          role: "eval-model",
-          provider: r.connection,
-          model: r.model,
-          promptHash: "eval",
-          request: { evaluation: kinds },
-          response: { right: res.right, total: res.total },
-          usage: { input: res.tokens, output: 0, cost: res.cost },
-          at,
-        });
         const parts: ModelEvaluation["parts"] = {};
         for (const k of kinds) {
           const p = res.parts[k];
           if (p) parts[k] = { ...p, at };
         }
         const marks = this.marks(account);
-        // Without a connection every case fails and none is the model's: said as failed, the last result kept.
-        const mark: ModelEvaluation = res.unreached
-          ? { parts: marks[id]?.parts ?? {}, failed: res.unreached }
+        // Without a connection every case fails and none is the model's: said as failed, the last result kept. The same
+        // when the account was refused halfway (no credit left): the cases it did not answer say nothing of the model.
+        const refused = Object.values(res.parts)
+          .flatMap((p) => p.cases)
+          .find((c) => c.failed?.who === "provider" && ACCOUNT_REFUSED.has(c.failed.what))?.failed;
+        const failed = res.unreached ?? refused?.what;
+        const mark: ModelEvaluation = failed
+          ? { parts: marks[id]?.parts ?? {}, failed }
           : { parts };
         this.o.host.store(account).setSetting(MARKS, JSON.stringify({ ...marks, [id]: mark }));
       } catch (e) {
@@ -1398,9 +1499,16 @@ export class AccountModels {
     const now = this.now();
     const marks = this.marks(account);
     const uses = this.usesOf(account);
+    const loaded = this.loaded(account, l).map((m) => ({
+      ...m,
+      r: parseChoice(m.id) as ModelRoute,
+    }));
+    const names = new Set(loaded.map((m) => `${m.r.connection}:${m.r.model}`));
     const eur = new Map<string, number>();
     for (const r of this.spending(account).rows) {
-      const k = `${r.provider}:${r.model}`;
+      // A provider may answer with the model's dated name («…-20261001») for the one that was asked.
+      const said = `${r.provider}:${r.model}`;
+      const k = names.has(said) ? said : said.replace(DATED, "");
       eur.set(k, (eur.get(k) ?? 0) + r.eur);
     }
     const tagName = new Map(l.tags.map((t) => [t.id, t.name]));
@@ -1424,8 +1532,7 @@ export class AccountModels {
       };
     };
     return {
-      models: this.loaded(account, l).map((m) => {
-        const r = parseChoice(m.id) as ModelRoute;
+      models: loaded.map(({ r, ...m }) => {
         const kinds = kindsOf(r);
         const e = marks[m.id];
         return {
@@ -1579,11 +1686,16 @@ export class AccountModels {
     const spending = this.spending(account);
     return {
       roles: this.roles(account),
-      connections: CONNECTIONS.map((x) => ({
-        connection: x,
-        mine: !!own[x],
-        server: !!this.o.serverKeys[x],
-      })),
+      connections: CONNECTIONS.map((x) => {
+        const refused = this.keyFor(account, x) ? this.refusedKey(account, x) : null;
+        return {
+          connection: x,
+          mine: !!own[x],
+          server: !!this.o.serverKeys[x],
+          // Its provider refused that key (or its account) the last time it was used: the code.
+          ...(refused ? { refused } : {}),
+        };
+      }),
       budget: c.budget,
       // «Aviso del presupuesto» is on: passing the warning tells (off, Ajustes says the notice is off; D-53).
       notice: this.noticeOn(this.o.host.store(account)),
@@ -1828,7 +1940,7 @@ export async function serveModels(
         },
         usdToEur: typeof b.usdToEur === "number" ? b.usdToEur : c.usdToEur,
       };
-      const errors = models.saveConfig(who.account, next);
+      const errors = models.saveBudget(who.account, next);
       return errors.length
         ? send(res, 400, { error: "invalid", errors })
         : send(res, 200, models.view(who.account));

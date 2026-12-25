@@ -558,6 +558,7 @@ async function serve(
     url: "/",
   }) as unknown as IncomingMessage;
   await serveAgent(host, req, res, route, o.id ? { id: o.id } : {}, {
+    stands: () => true,
     account: 1,
     device: OWNER.device,
     trust: o.trust ?? "personal",

@@ -64,6 +64,8 @@ export function androidHost(native: AndroidNative): {
     // Reminders become system alarms and notifications, also with the app closed.
     notify: {
       schedule: (list) => void call("scheduleNotices", JSON.stringify(list)),
+      // The app forgets how to ask the server, and what it had from it.
+      clear: () => void call("serverSync", null),
       server: (cfg) => void call("serverSync", cfg ? JSON.stringify(cfg) : null),
       onOpen: (cb) => {
         // A tapped notification: now (the app was running) or the one that started the app.

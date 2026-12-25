@@ -1172,12 +1172,13 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     },
   );
   // Every turn above that waits for him, with a server started again before each thing he does (task 276).
-  it.each([0, 1, 2, 3])(
+  // In eight parts: in four, one was at a test's limit in the whole check (20 s; 6 s by itself).
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])(
     "A-62 · a turn step by step that waits leaves the same with the server started again before each answer, on both engines (part %i)",
     async (part) => {
       const waiting = CASES.filter(waits);
       expect(waiting.length).toBeGreaterThan(20);
-      for (const c of waiting.filter((_, i) => i % 4 === part)) {
+      for (const c of waiting.filter((_, i) => i % 8 === part)) {
         const [was, ...now] = await Promise.all([
           lived(c, true),
           lived(c, false, true),

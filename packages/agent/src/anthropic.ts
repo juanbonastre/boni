@@ -29,8 +29,8 @@ export class ProviderError extends Error {
   /** When it ran out of room: how many tokens it wrote, and how many went to reasoning (numbers only). */
   tokens?: { output: number; reasoning: number };
   /**
-   * An answer that came back and was charged but could not be read (`not-json`): what it cost, so the journal and the
-   * month's spending count it like any call (task 132). Numbers only.
+   * An answer that came back and was charged, and is of no use (not JSON, cut off for its room, a refusal): what it cost,
+   * so the journal and the month's spending count it like any call (task 132, D-109). Numbers only.
    */
   usage?: Usage;
   constructor(code: string, detail = "") {
@@ -257,17 +257,18 @@ export class AnthropicProvider implements ModelProvider {
       }
       throw new ProviderError("failed");
     }
-    if (res.stop_reason === "max_tokens") throw new ProviderError("max-tokens");
-    if (res.stop_reason === "refusal") throw new ProviderError("refusal");
-    const text = res.content
-      .filter((b) => b.type === "text")
-      .map((b) => b.text ?? "")
-      .join("");
     const usage = {
       input: res.usage.input_tokens,
       output: res.usage.output_tokens,
       cost: anthropicCost(res.model, res.usage.input_tokens, res.usage.output_tokens),
     };
+    // Cut off or refused, it is charged as any answer (D-109): one that ran out of room is the dearest there is.
+    if (res.stop_reason === "max_tokens") throw charged(new ProviderError("max-tokens"), usage);
+    if (res.stop_reason === "refusal") throw charged(new ProviderError("refusal"), usage);
+    const text = res.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text ?? "")
+      .join("");
     let json: unknown;
     try {
       json = structured ? JSON.parse(text) : jsonIn(text);

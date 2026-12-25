@@ -2237,7 +2237,14 @@ function hosted() {
     // With no models: a run's cards are answered all the same, but «Deshacer» wants the agent on.
     host.providersFor = does === "restore" ? () => ({}) as never : null;
     const who = { account: 1, device: OWNER.device as string, trust: "personal" as const };
-    await serveAgent(host, req, res, `POST /api/agent/proposals/:id/${does}`, { id }, who);
+    await serveAgent(
+      host,
+      req,
+      res,
+      `POST /api/agent/proposals/:id/${does}`,
+      { id },
+      { ...who, stands: () => true },
+    );
     host.providersFor = null;
     if (got.status !== 200) throw new Error(`${does}: ${got.status} ${got.body}`);
   };

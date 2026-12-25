@@ -288,7 +288,7 @@ test("problem 83 · a budget that cannot be read or is out of its limits says wh
   await save.click();
   await expect
     .poll(() => requests(page, "PUT api/agent/models/budget"))
-    .toEqual(['PUT api/agent/models/budget {"monthlyEur":1250.5,"warnAt":0.8,"usdToEur":0.9}']);
+    .toEqual(['PUT api/agent/models/budget {"monthlyEur":1250.5}']);
 });
 
 // ---------- the conversation ----------

@@ -26,6 +26,12 @@ class AnswerWorker(context: Context, params: WorkerParameters) : Worker(context,
         val ask = notice.ask ?: return Result.success()
         val choice = inputData.getInt(AnswerReceiver.CHOICE, -1)
         val body = NoticeRules.answerBody(ask, choice) ?: return Result.success()
+        val asked = inputData.getString(ACCOUNT)
+        // Touched with another account in, or with one that is out: it goes to nobody else (A-61).
+        if (NoticeRules.said(asked, Shell.get(ctx).inAccount()) != NoticeRules.Said.WHOLE) {
+            Notices.answered(ctx, asked, notice) {}
+            return Result.success()
+        }
         val outcome = NoticeRules.outcome(Shell.get(ctx).request("POST", NoticeRules.answerPath(about), body.toString()))
         Log.i(MainActivity.TAG, "answer from a notice: $outcome")
         val state = when (outcome) {
@@ -38,14 +44,16 @@ class AnswerWorker(context: Context, params: WorkerParameters) : Worker(context,
         }
         val sent = outcome == NoticeRules.Outcome.SENT
         // One that went leaves by itself; the rest sounds.
-        Notices.show(
-            ctx,
-            notice,
-            state,
-            buttons = outcome.again,
-            alert = !sent,
-            goneIn = if (sent) SENT_MS else 0,
-        )
+        Notices.answered(ctx, asked, notice) {
+            Notices.show(
+                ctx,
+                notice,
+                state,
+                buttons = outcome.again,
+                alert = !sent,
+                goneIn = if (sent) SENT_MS else 0,
+            )
+        }
         return Result.success()
     }
 
@@ -57,15 +65,18 @@ class AnswerWorker(context: Context, params: WorkerParameters) : Worker(context,
         /** How long the notice stays to say that the answer went. */
         private const val SENT_MS = 8_000L
 
-        internal fun request(notice: Notice, choice: Int): OneTimeWorkRequest = OneTimeWorkRequestBuilder<AnswerWorker>()
+        /** Whose notice it was as it was touched (`Shell.inAccount`). */
+        internal const val ACCOUNT = "account"
+
+        internal fun request(notice: Notice, choice: Int, asked: String?): OneTimeWorkRequest = OneTimeWorkRequestBuilder<AnswerWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setInputData(workDataOf(AnswerReceiver.NOTICE to NoticeRules.json(notice), AnswerReceiver.CHOICE to choice))
+            .setInputData(workDataOf(AnswerReceiver.NOTICE to NoticeRules.json(notice), AnswerReceiver.CHOICE to choice, ACCOUNT to asked))
             .build()
 
         /** At once and with no wait for a network: without one it says so now. A second touch of the same does nothing. */
         fun send(ctx: Context, notice: Notice, choice: Int) {
             WorkManager.getInstance(ctx)
-                .enqueueUniqueWork("boni-answer-${notice.id}", ExistingWorkPolicy.KEEP, request(notice, choice))
+                .enqueueUniqueWork("boni-answer-${notice.id}", ExistingWorkPolicy.KEEP, request(notice, choice, Shell.get(ctx).inAccount()))
         }
     }
 }

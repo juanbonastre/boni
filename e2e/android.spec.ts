@@ -101,3 +101,37 @@ test("on Android with a server, the app is told how to fetch its reminders itsel
     );
   expect((await calls(page)).map(([m]) => m)).not.toContain("scheduleNotices");
 });
+
+test("A-61 · on Android, a session closed from elsewhere takes its reminders off the phone (task 319)", async ({
+  page,
+}) => {
+  await fakeAndroid(page, { getRoot: null, networkAllowed: true });
+  // The server no longer takes the session.
+  let over = false;
+  await page.route("http://127.0.0.1:9/**", (r) =>
+    over
+      ? r.fulfill({
+          status: 401,
+          headers: { "access-control-allow-origin": "*" },
+          json: { error: "unauthorized" },
+        })
+      : r.abort(),
+  );
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "boni-calendar:settings",
+      JSON.stringify({ server: { url: "http://127.0.0.1:9", user: "elena" }, h24: true }),
+    );
+    localStorage.setItem("boni-calendar:server-token", "token-inventado");
+  });
+  await page.goto("/?now=2025-09-17T14:29&tz=Europe/Madrid");
+  const syncs = async () =>
+    (await calls(page)).filter(([m]) => m === "serverSync").map(([, a]) => a[0] === null);
+  // Without a connection they stay: the phone goes on asking.
+  await expect.poll(syncs).toEqual([false]);
+  over = true;
+  await expect.poll(async () => (await syncs()).at(-1), { timeout: 40_000 }).toBe(true);
+  await expect
+    .poll(async () => (await calls(page)).findLast(([m]) => m === "scheduleNotices")?.[1])
+    .toEqual(["[]"]);
+});

@@ -395,6 +395,20 @@ export function sessionOf(
 }
 
 /**
+ * Whether the session is still there and its account on: what an open stream asks before each thing it says (A-61). Unlike
+ * `sessionOf` it writes nothing: a stream left open is not the device being used.
+ */
+export function sessionStands(db: SystemDb, token: string): boolean {
+  return Boolean(
+    db
+      .prepare(
+        "SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND coalesce(a.disabled, 0) = 0",
+      )
+      .get(tokenHash(token)),
+  );
+}
+
+/**
  * A session without a scope that calls Boni's MCP is an assistant's (no app calls it): from then on it has every scope,
  * so all its tools, and no other route of the server, the one that sets what assistants may reach among them (task
  * 283). Whether it was one to close.

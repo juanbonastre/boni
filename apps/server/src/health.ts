@@ -84,6 +84,8 @@ export interface Failing extends Omit<Thing, "key"> {
   back?: number;
   /** The codes of `AT_ONCE` told of it. */
   sure?: string[];
+  /** When he changed what it failed for (its key), while nothing has tried it since: it is not known to fail now. */
+  renewed?: number;
   /** Not in its notice's words: it began to fail within a cut already told. */
   part?: boolean;
   /** Since when it is known not to be part of that cut. */
@@ -208,6 +210,8 @@ export class Health {
     f = { since: now, ...f, ...what, code, last: now };
     // It failed again before its return was told: he still knows it as failing.
     delete f.back;
+    const renewed = !!f.renewed;
+    delete f.renewed;
     s.failing[key] = f;
     if (said) {
       f.told ??= randomUUID();
@@ -223,7 +227,7 @@ export class Health {
         ? HEALTH.againMs
         : HEALTH.graceMs;
     if (!f.told && now - f.since >= grace) this.tell(account, s, key, now);
-    else if (fresh || said || now - saved > 60_000) this.save(account, s);
+    else if (fresh || said || renewed || now - saved > 60_000) this.save(account, s);
   }
 
   /** Out of the notice that told it, to be told by itself; that notice is not sent any more if it was its only one. */
@@ -353,6 +357,23 @@ export class Health {
       const to = { phone: device === "phone", desktop: device === "desktop" };
       s.out.push({ notice, way: "back", text, ...to, next: 0 });
     }
+  }
+
+  /**
+   * He changed what it failed for (a connection's key). Whether it works now is seen at its next try: if it works, its
+   * return is told as always; if it fails for the same reason that is news, since he believes it put right, and it is
+   * told again.
+   */
+  renewed(account: number, key: string): void {
+    this.safely(account, () => {
+      if (!this.host.hasStore(account)) return;
+      const s = this.state(account);
+      const f = s.failing[key];
+      if (!f || f.back) return;
+      f.renewed = this.host.now();
+      delete f.sure;
+      this.save(account, s);
+    });
   }
 
   /** It is no longer his to know about: he turned it off or removed it. */
@@ -517,6 +538,8 @@ export function watched(
     server: boolean;
     /** The model that would stand in while the account is refused (A-54); undefined: none. */
     instead?: () => Thing["instead"];
+    /** Whether the key it goes with is still the connection's: how a call with an older one went says nothing now. */
+    current?: () => boolean;
   },
 ): ModelProvider {
   const all: Thing = {
@@ -529,13 +552,16 @@ export function watched(
   return {
     id: p.id,
     privacy: p.privacy,
+    model: o.model,
     async complete(req, call) {
       try {
         const r = await p.complete(req, call);
+        if (o.current && !o.current()) return r;
         health.works(account, all.key);
         health.works(account, one.key);
         return r;
       } catch (e) {
+        if (o.current && !o.current()) throw e;
         const said = (e as { code?: unknown } | null)?.code;
         // Cut by its own time limit, not by his «Parar».
         const late =

@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { fromLocal } from "@boni/calendar";
 import { chartLang } from "@boni/views";
-import { login, logout, sessionUser } from "../auth.ts";
+import { login, logout, sessionUser, standing } from "../auth.ts";
 import type { Db } from "../db.ts";
 import { clientAddress, type LoginGuard } from "../limits.ts";
 import { BadBody, CORS, header, jsonOf, SAFE, send, TooLarge, tokenOf } from "../reply.ts";
 import type { Listener } from "../routes.ts";
+import { openStream } from "../streams.ts";
 import { API_VERSION, Invalid, normalizeSpec, VERSION } from "./contract.ts";
 import { type Caller, NotFound, Unavailable, type V1Service } from "./service.ts";
 import type { DeletedChart, Shortcut, Widget } from "./store.ts";
@@ -217,25 +218,12 @@ export async function serveV1(
       case "GET /api/v1/me":
         return send(res, 200, { user: s.user.name, device: s.device });
       case "GET /api/v1/events": {
-        res.writeHead(200, {
-          ...CORS,
-          ...SAFE,
-          "content-type": "text/event-stream; charset=utf-8",
-          "cache-control": "no-store",
-          "x-accel-buffering": "no",
-          connection: "keep-alive",
-        });
-        res.write(": connected\n\n");
-        const off = svc.subscribe(c.account, (what) =>
-          res.write(
-            `event: changed\ndata: ${JSON.stringify({ what, at: new Date().toISOString() })}\n\n`,
+        const stream = openStream(res, standing(db, token));
+        stream.closed(
+          svc.subscribe(c.account, (what) =>
+            stream.say("changed", { what, at: new Date().toISOString() }),
           ),
         );
-        const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
-        req.on("close", () => {
-          off();
-          clearInterval(ping);
-        });
         return;
       }
       case "GET /api/v1/home":

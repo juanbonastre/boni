@@ -1,6 +1,6 @@
-import { boundedFetch } from "./answerBody.ts";
-import { refusedCode } from "./anthropic.ts";
-import type { ModelProvider, ModelRequest, ModelResponse } from "./providers.ts";
+import { boundedFetch, isTooLong } from "./answerBody.ts";
+import { charged, ProviderError, refusedCode } from "./anthropic.ts";
+import type { CallOptions, ModelProvider, ModelRequest, ModelResponse } from "./providers.ts";
 
 /**
  * The `decider` role (docs/extensiones.md 9): a decision model such as TypeSafe's Jev ("System One") answers
@@ -58,7 +58,7 @@ export class JevProvider implements ModelProvider {
   id: string;
   privacy = "external-api" as const;
   private url: string;
-  private model: string;
+  readonly model: string;
   private key: string;
   private fetch: typeof fetch;
   constructor(o: {
@@ -76,36 +76,54 @@ export class JevProvider implements ModelProvider {
     this.model = o.model ?? (o.via === "typesafe" ? "jev-1.14.0" : "typesafe/jev-1.14");
     this.fetch = boundedFetch(o.fetch);
   }
-  async complete(req: ModelRequest): Promise<ModelResponse> {
+  async complete(req: ModelRequest, call: CallOptions = {}): Promise<ModelResponse> {
     const input = req.input as DecisionInput;
-    const r = await this.fetch(this.url, {
-      method: "POST",
-      headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: this.model, state: input.state, questions: input.questions }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    // The same closed codes as the other providers': only the code goes on, never what it said.
-    if (!r.ok)
-      throw Object.assign(new Error("decider"), {
-        code: refusedCode(r.status, null, await r.text().catch(() => "")),
+    const time = AbortSignal.timeout(30_000);
+    // What went wrong on the way, by the same closed codes as the other providers' (health.ts and the run say them).
+    const failed = (e: unknown) => {
+      if (call.signal?.aborted) return new ProviderError("aborted");
+      if (isTooLong(e)) return new ProviderError("bad-body");
+      return new ProviderError(time.aborted ? "timeout" : "network");
+    };
+    let r: Response;
+    let text: string;
+    try {
+      r = await this.fetch(this.url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: this.model, state: input.state, questions: input.questions }),
+        signal: call.signal ? AbortSignal.any([time, call.signal]) : time,
       });
-    const b = (await r.json()) as {
+      text = await r.text();
+    } catch (e) {
+      throw failed(e);
+    }
+    // Only the code goes on, never what it said.
+    if (!r.ok) throw new ProviderError(refusedCode(r.status, null, text));
+    let b: {
       answers?: unknown;
       model?: unknown;
       usage?: { input_tokens?: unknown; prompt_tokens?: unknown; cost?: unknown };
     };
-    const answers = checkAnswers(b.answers, input.questions);
-    if (!answers) throw Object.assign(new Error("decider"), { code: "bad-answer" });
-    const tokens = Number(b.usage?.input_tokens ?? b.usage?.prompt_tokens);
+    try {
+      b = JSON.parse(text);
+    } catch {
+      throw new ProviderError("bad-body");
+    }
+    const tokens = Number(b?.usage?.input_tokens ?? b?.usage?.prompt_tokens);
+    const usage = {
+      input: Number.isFinite(tokens) ? tokens : Math.ceil(input.state.length / 4),
+      output: 0,
+      ...(typeof b?.usage?.cost === "number" && Number.isFinite(b.usage.cost)
+        ? { cost: b.usage.cost }
+        : {}),
+    };
+    const answers = checkAnswers(b?.answers, input.questions);
+    // It answered, so it is charged (D-109).
+    if (!answers) throw charged(new ProviderError("bad-answer"), usage);
     return {
       json: answers,
-      usage: {
-        input: Number.isFinite(tokens) ? tokens : Math.ceil(input.state.length / 4),
-        output: 0,
-        ...(typeof b.usage?.cost === "number" && Number.isFinite(b.usage.cost)
-          ? { cost: b.usage.cost }
-          : {}),
-      },
+      usage,
       model: typeof b.model === "string" ? b.model.slice(0, 80) : this.model,
     };
   }
