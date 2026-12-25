@@ -3,7 +3,10 @@
  * the caller gives (`wallClock`: the core knows no zone of its own, and never the machine's).
  */
 
+import { isDay } from "@boni/entities";
+
 export type Day = string;
+export { isDay };
 
 /** The person's day and the IANA zone it is theirs in: what «hoy» is, and where a date-time is placed. */
 export interface DayClock {
@@ -70,7 +73,6 @@ export function monthsBetween(start: Day, end: Day): [number, number][] {
   return out;
 }
 
-const DAY = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /** A date-time's text; the second, with the Z or the offset that makes it an instant. */
@@ -125,12 +127,6 @@ export function wallClock(v: string, zone: string): { day: Day; time: string } {
     clock.read.set(v, out);
   }
   return out;
-}
-
-/** Whether a text is a civil day that exists ("2026-02-30" is not one). */
-export function isDay(d: unknown): d is Day {
-  const m = typeof d === "string" ? DAY.exec(d) : null;
-  return !!m && Number(m[3]) <= daysInMonth(Number(m[1]), Number(m[2]));
 }
 
 /**

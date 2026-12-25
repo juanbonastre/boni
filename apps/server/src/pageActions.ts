@@ -7,12 +7,13 @@ import {
   plain,
   type ReadStore,
   rec,
+  recordsNamed,
   ToolError,
   type ToolRegistry,
   typeByKey,
   type Val,
 } from "@boni/agent";
-import { join, type Label, type TypeDef } from "@boni/entities";
+import { join, type Label, optionsCalled, type TypeDef, theCalled } from "@boni/entities";
 import type { OpMeta, UserStore } from "@boni/store";
 import {
   type ControlBlock,
@@ -152,12 +153,9 @@ export function blockFrom(ro: ReadStore, raw: unknown): PageBlock {
   throw new ToolError("bad-block");
 }
 
-const fold = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim();
+/** A control of the page by its id or its name (D-103); undefined when it is none, or may be several. */
+const controlCalled = <C extends { id: string; name: string }>(cs: readonly C[], said: string) =>
+  theCalled(cs, said, (c) => ({ name: c.name }));
 
 /**
  * A value as a model writes it, as the control keeps it: an option by its id or its name, a record a relation points
@@ -171,23 +169,14 @@ export function valueFor(ro: ReadStore, c: ControlBlock, raw: unknown): string |
     const def = c.collection ? ro.schema().types[c.collection] : undefined;
     const f = def?.fields.find((x) => x.id === c.field);
     if (!f) throw new ToolError("unknown-field");
-    if (f.type === "relation") {
-      const target = f.relation?.target ?? "";
-      const byId = ro.get(raw);
-      if (byId && byId.entity.type === target) return byId.entity.id;
-      const tdef = ro.schema().types[target];
-      const hits = tdef
-        ? ro
-            .list(target, { deep: true })
-            .filter((e) => fold(String(e.entity.values[tdef.titleField] ?? "")) === fold(raw))
-        : [];
-      if (hits.length !== 1) throw new ToolError(hits.length ? "ambiguous-value" : "no-such-value");
-      return (hits[0] as (typeof hits)[number]).entity.id;
-    }
-    const o =
-      f.options?.find((x) => x.id === raw) ?? f.options?.find((x) => fold(x.name) === fold(raw));
-    if (!o) throw new ToolError("no-such-value");
-    return o.id;
+    // An option or a record as everywhere else (D-103): one that may be several is said as that, never taken.
+    const named =
+      f.type === "relation"
+        ? recordsNamed(ro, f, raw)
+        : optionsCalled(f.options, raw).map((o) => o.id);
+    const [one, ...more] = named;
+    if (!one || more.length) throw new ToolError(one ? "ambiguous-value" : "no-such-value");
+    return one;
   }
   if (!controlValueOk(c.kind, raw)) throw new ToolError("bad-value");
   return raw as string | number;
@@ -201,8 +190,7 @@ export function valueFor(ro: ReadStore, c: ControlBlock, raw: unknown): string |
 export function namedRefs(raw: unknown, p: Page): unknown {
   if (!isObj(raw)) return raw;
   const cs = p.spec.blocks.filter((b): b is PageBlock & ControlBlock => b.type === "control");
-  const idOf = (name: string) =>
-    (cs.find((c) => c.id === name) ?? cs.find((c) => fold(c.name) === fold(name)))?.id;
+  const idOf = (name: string) => controlCalled(cs, name)?.id;
   const ref = (v: unknown) => {
     if (typeof v !== "string" || !v.startsWith("$")) return v;
     const id = idOf(v.slice(1));
@@ -225,7 +213,7 @@ export function namedRefs(raw: unknown, p: Page): unknown {
 /** The page with one control holding another value (none: `null`), found by its block id or its name. */
 export function withValue(p: Page, ro: ReadStore, control: string, raw: unknown): PageSpec {
   const cs = p.spec.blocks.filter((b): b is PageBlock & ControlBlock => b.type === "control");
-  const c = cs.find((b) => b.id === control) ?? cs.find((b) => fold(b.name) === fold(control));
+  const c = controlCalled(cs, control);
   if (!c) throw new ToolError("no-such-block");
   const value = raw === null || raw === "" ? undefined : valueFor(ro, c, raw);
   const { value: _old, ...rest } = c;

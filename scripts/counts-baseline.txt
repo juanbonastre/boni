@@ -79,7 +79,7 @@ date-math apps/server/src/v1/finanzas.ts 2 592e7304
 date-math apps/server/src/v1/http.ts 4 f5f9fd90
 date-math apps/server/src/v1/service.ts 2 a692e2fd
 date-math packages/agent/eval/lib/planner.ts 2 456fde30
-date-math packages/agent/src/agent.ts 6 77e002ea
+date-math packages/agent/src/agent.ts 2 34f46596
 date-math packages/agent/src/models.ts 1 3e330a62
 date-math packages/agent/src/reading.ts 1 04a0952f
 date-math packages/agent/src/tools.ts 1 1bc75b79

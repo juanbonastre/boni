@@ -6,6 +6,7 @@
  *
  * It needs no run and no data: only the automation, the catalogue and the shape of the collections it names.
  */
+import { isDay } from "@boni/entities";
 import { FILTER_OPS } from "@boni/views";
 import { AGENT_PARAMS, AGENT_ROUNDS, AGENT_TOOLS, codeToolsOf, SAVED_TOOL } from "./agent.ts";
 import {
@@ -431,7 +432,7 @@ export const FIELD_VALUES: Readonly<Record<string, (v: unknown) => boolean>> = {
   text: (v) => typeof v === "string",
   number: (v) => typeof v === "number" && Number.isFinite(v),
   checkbox: (v) => typeof v === "boolean",
-  date: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
+  date: isDay,
   datetime: (v) => typeof v === "number" && Number.isFinite(v),
   // The row's id (AU-138): whether it is there, and of that collection, is seen where the run starts.
   [ROW_FIELD]: (v) => typeof v === "string" && v !== "",

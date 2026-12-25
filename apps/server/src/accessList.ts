@@ -442,7 +442,8 @@ function setPart(
       `user:${device}`,
     );
   } catch (e) {
-    if (e instanceof StoreError) return bad(field !== null ? "bad-field" : "bad-filter");
+    if (e instanceof StoreError && e.code !== "broken")
+      return bad(field !== null ? "bad-field" : "bad-filter");
     throw e;
   }
   return at() as { id: string; actors: Reached[] };

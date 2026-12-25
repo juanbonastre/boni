@@ -1,10 +1,10 @@
 // Boni over the screen (docs/sistema.md §4.7, F9): opening, scrolling to, highlighting and filtering on the user's screen, as actions of the one list.
-import type { FieldDef } from "@boni/entities";
+import { branch, type FieldDef, isDay } from "@boni/entities";
 import { type DatabaseFilter, FILTER_OPS, type FilterItem, isDayRange } from "@boni/views";
 import { OPEN_PLACES } from "./plan.ts";
 import {
   fieldByName,
-  optionFor,
+  namedValue,
   type ReadStore,
   ToolError,
   type ToolRegistry,
@@ -72,23 +72,15 @@ const lit = (vs: Val[]) => {
 /** A value of a rule as the view keeps it: an option by its id, a related record by its id. */
 function ruleValue(store: ReadStore, f: FieldDef, v: unknown): string | number {
   if (typeof v !== "string" && typeof v !== "number") throw new ToolError("unknown-value");
-  if (f.type === "select" || f.type === "multiselect") {
-    const id = optionFor(f, v);
-    if (!f.options?.some((o) => o.id === id)) throw new ToolError("unknown-value");
+  if (f.type === "select" || f.type === "multiselect" || f.type === "relation") {
+    // An option or a record named as everywhere else (D-103): one it is not, or may be several, is refused.
+    const id = namedValue(store, f, v);
+    const s = f.type === "relation" && typeof id === "string" ? store.get(id) : null;
+    const there = f.relation
+      ? !!s && branch(store.schema(), f.relation.target).includes(s.entity.type)
+      : f.options?.some((o) => o.id === id);
+    if (!there) throw new ToolError("unknown-value");
     return id as string;
-  }
-  if (f.type === "relation" && f.relation) {
-    const target = f.relation.target;
-    const s = typeof v === "string" ? store.get(v) : null;
-    if (s && s.entity.type === target) return s.entity.id;
-    const def = store.schema().types[target];
-    const want = asKey(String(v));
-    const found = store
-      .search(String(v), { type: target, limit: 10 })
-      .map((id) => store.get(id))
-      .find((x) => x && def && asKey(String(x.entity.values[def.titleField] ?? "")) === want);
-    if (!found) throw new ToolError("unknown-value");
-    return found.entity.id;
   }
   if (typeof v === "string" && v.length > 200) throw new ToolError("bad-argument");
   return v;
@@ -105,7 +97,7 @@ function fits(f: FieldDef, op: string, value: unknown): boolean {
     return (
       DAYS.has(f.type) &&
       typeof value === "string" &&
-      (/^\d{4}-\d{2}-\d{2}/.test(value) || value === "today" || isDayRange(value))
+      (isDay(value.slice(0, 10)) || value === "today" || isDayRange(value))
     );
   if (op === "gt" || op === "lt")
     return (

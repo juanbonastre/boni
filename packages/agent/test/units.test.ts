@@ -8,6 +8,7 @@ import { callFn } from "../src/fns.ts";
 import { isWholeSpan, validatePlan } from "../src/plan.ts";
 import { decide, type Origin } from "../src/policy.ts";
 import {
+  checkExtract,
   checkReader,
   checkReaderOutput,
   READER_PROMPTS,
@@ -734,6 +735,13 @@ describe("readers and functions", () => {
     const task = { title: "Pagar", due: "2026-10-21", sender: null, message_id: null };
     expect(checkReaderOutput("extract_tasks", { tasks: [task] })).not.toBeNull();
     expect(checkReaderOutput("extract_tasks", { tasks: [{ ...task, due: "mañana" }] })).toBeNull();
+    // A day that does not exist is none, for every reader that gives one (task 294).
+    const due = [{ key: "vence", type: "date" as const, line: "" }];
+    expect(checkExtract({ vence: "2024-02-29" }, due)).toEqual({ ok: { vence: "2024-02-29" } });
+    for (const day of ["2026-02-29", "2026-02-30", "2026-04-31"]) {
+      expect(checkReaderOutput("extract_tasks", { tasks: [{ ...task, due: day }] })).toBeNull();
+      expect(checkExtract({ vence: day }, due)).toMatchObject({ fault: expect.anything() });
+    }
     // Readers over a list: one line or one choice per text, in order; the counts are the code's.
     const lines = (ls: string[]) => ({ items: ls.map((line) => ({ line })) });
     expect(checkReaderOutput("summarize_each", lines(["a", "b"]), [], 2)).toEqual(
@@ -953,6 +961,9 @@ describe("where a date stands from today, for a reader that writes for the owner
       "2025-01-01 (Wednesday 1 January)",
       "no es fecha",
     ]);
+    // One the calendar does not have is never told as the day it would roll over to (task 294).
+    const none = ["2026-02-30", "2026-11-31T10:00:00Z"];
+    expect(withDays(none, today, "Europe/Madrid")).toEqual(none);
     expect(dayName("2026-11-06")).toBe("Friday 6 November");
   });
   it("finds a relative day in what a reader wrote, not a time of day (task 72)", () => {

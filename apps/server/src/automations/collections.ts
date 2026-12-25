@@ -50,7 +50,10 @@ import {
   type FieldDef,
   join,
   type Label,
+  optionsCalled,
   plannerMaySee,
+  relationIds,
+  relationTargets,
   SYSTEM_TYPES,
   type TypeDef,
 } from "@boni/entities";
@@ -193,33 +196,24 @@ const NAMES_ONE: ReadonlySet<string> = new Set(["is", "is_not", "contains", "not
 
 /**
  * A condition on an option or a relation whose value is its name, as a page's button passes it or a person types it in
- * «Ejecutar», read as the id the rows hold (AU-131). Exact, capitals aside; an id is left as it is, and so is a name
- * nothing has or two have, which then finds nothing.
+ * «Ejecutar», read as the id the rows hold (AU-131), as a name is understood everywhere (D-103). An id is left as it is,
+ * and so is a name nothing has or that may be several, which then finds nothing.
  */
 function byWord(store: UserStore, t: TypeDef, mayRead: (type: string) => boolean) {
-  const fold = (v: unknown) =>
-    String(v ?? "")
-      .trim()
-      .toLowerCase();
-  const only = (ids: string[]) => (ids.length === 1 ? ids[0] : undefined);
+  const only = (ids: readonly string[]) => (ids.length === 1 ? ids[0] : undefined);
   return <R extends { field: string; op: string; value?: string | number }>(r: R): R => {
     if (typeof r.value !== "string" || !r.value || !NAMES_ONE.has(r.op)) return r;
     const f = t.fields.find((x) => x.id === r.field);
-    const want = fold(r.value);
     if (f?.options?.length) {
-      if (f.options.some((o) => o.id === r.value)) return r;
-      const id = only(f.options.filter((o) => fold(o.name) === want).map((o) => o.id));
+      const id = only(optionsCalled(f.options, r.value).map((o) => o.id));
       return id === undefined ? r : { ...r, value: id };
     }
     const target = f?.type === "relation" && f.relation ? f.relation.target : undefined;
-    const title = target && store.schema().types[target]?.titleField;
-    if (!target || !title || !mayRead(target) || store.get(r.value)) return r;
-    const id = only(
-      store
-        .list(target, { body: false })
-        .filter((e) => fold(e.entity.values[title]) === want)
-        .map((e) => e.entity.id),
+    if (!target || !mayRead(target) || store.get(r.value)) return r;
+    const targets = relationTargets(store.schema(), target, (type) =>
+      mayRead(type) ? store.entities(type, { body: false }) : [],
     );
+    const id = only(relationIds(targets, r.value));
     return id === undefined ? r : { ...r, value: id };
   };
 }

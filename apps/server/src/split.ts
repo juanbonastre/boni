@@ -1,6 +1,7 @@
 // The first restructurings made one calendar per value by hand (a definition each, `type` + `where`): «split» turns
 // each such set into one definition split by the field (D-24), its colours kept, with a dry run first and an undo.
 import type { UserStore } from "@boni/store";
+import { keyOf } from "./byName.ts";
 import {
   CALENDAR_DEFS,
   type Stored,
@@ -22,17 +23,6 @@ export interface SplitPlan {
   fieldName: string;
   members: { id: string; name: string; value: string; color: string }[];
 }
-
-const keyOf = (name: string) => {
-  const k = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 36);
-  return /^[a-z]/.test(k) ? k : `p-${k || "x"}`;
-};
 
 /** The sets of calendars picked by hand over one field of one collection (two or more), as one split each. */
 export function splitPlan(store: UserStore): SplitPlan[] {

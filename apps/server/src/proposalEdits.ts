@@ -9,7 +9,7 @@ import {
   type WhenPart,
   type WhenParts,
 } from "@boni/calendar";
-import { type FieldDef, rolesOf, type Schema } from "@boni/entities";
+import { type FieldDef, isDay, rolesOf, type Schema } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { taskDoneField } from "./calendarStore.ts";
@@ -265,11 +265,14 @@ export function valueFor(
     case "checkbox":
       return typeof v === "boolean" ? v : undefined;
     case "date":
-      return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
+      return isDay(v) ? v : undefined;
     case "time":
       return typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined;
     case "datetime":
-      return typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v))
+      return typeof v === "string" &&
+        v.length <= 40 &&
+        isDay(v.slice(0, 10)) &&
+        Number.isFinite(Date.parse(v))
         ? v
         : undefined;
     case "select":

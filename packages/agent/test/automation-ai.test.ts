@@ -375,6 +375,24 @@ describe("the policy for an automation's AI steps (F15)", () => {
     expect(plain).toMatchObject({ answer: { texto: { json: "Llevas 42 tareas" } } });
   });
 
+  it("an answer's day that does not exist is refused, never kept as another (task 294)", async () => {
+    const answer: AgentCall["answer"] = {
+      kind: "fields",
+      fields: [{ key: "dia", type: "date", line: "" }],
+    };
+    const say = (dia: string) =>
+      runRounds(agentCall({ answer }), async () => ({
+        plan: {
+          version: 1,
+          steps: [{ id: "s1", op: "call", tool: "answer", args: { dia: { lit: dia } } }],
+        },
+        model: "ejemplo-modelo",
+      }));
+    expect(await say("2024-02-29")).toMatchObject({ answer: { dia: { json: "2024-02-29" } } });
+    for (const dia of ["2026-02-29", "2026-04-31"])
+      expect(await say(dia), dia).toMatchObject({ fault: "agent.reply" });
+  });
+
   it("AU-222 · in a chat, an answer of «Campos» is no figure of the model's either: a «Número» or «Texto» field by ref to what a tool gave is kept, one with a digit it wrote is refused; a date stays its own", async () => {
     const tool: AgentCall["tool"] = async () => ({ value: { json: { count: 42 }, label: own } });
     const count = { id: "s1", op: "call", tool: "count", args: { collection: "ejemplo_tareas" } };
