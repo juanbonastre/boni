@@ -122,6 +122,10 @@ const WHOLE = Symbol("whole");
 /** The owner's own store, of one `access.as` gave; itself, when it is that one. For code that decides, never to show. */
 export const wholeOf = (store: UserStore): UserStore =>
   (store as UserStore & { [WHOLE]?: UserStore })[WHOLE] ?? store;
+const HIDES = Symbol("hides");
+/** Whether the owner keeps some collection, field or record from whom `access.as` gave this store to; as it is now. */
+export const hidesSome = (store: UserStore): boolean =>
+  (store as UserStore & { [HIDES]?: () => boolean })[HIDES]?.() ?? false;
 
 export interface Access {
   /** Every actor there has been, by id; one that a server from before wrote as is there too (DT-19). */
@@ -465,7 +469,13 @@ export function openAccess(
         Object.create(store) as UserStore,
         parts.of(actors).length ? seenBy(store, () => parts.moment(actors)) : {},
         seen,
-        { [WHOLE]: o.store() },
+        {
+          [WHOLE]: o.store(),
+          [HIDES]: () =>
+            hidesSome(store) ||
+            parts.of(actors).some((p) => p.level === "none") ||
+            Object.keys(o.schema().types).some((t) => actors.some((a) => asAi(own(a)(t)))),
+        },
       );
     },
   };

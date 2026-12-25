@@ -393,7 +393,7 @@ const es = {
   "access.parts.strange": "Un filtro que esta versión de Boni no sabe leer",
   "access.parts.unread":
     "Una columna suya ha cambiado: limita todos los registros hasta que lo edites o lo quites.",
-  "access.parts.unseen": "Pregunta por un campo que no ve: limita todos los registros.",
+  "access.parts.unseen": "Pregunta por algo que no ve: limita todos los registros.",
   "access.parts.which": "Campo",
   "access.parts.level": "Qué puede hacer",
   "access.parts.level.none": "Es como si no existiera: ni se lee, ni se busca, ni se cuenta.",
@@ -5357,7 +5357,7 @@ const en: Record<Key, string> = {
   "access.parts.strange": "A filter this version of Boni cannot read",
   "access.parts.unread":
     "A column of it has changed: it limits every record until you edit it or remove it.",
-  "access.parts.unseen": "It asks for a field it does not see: it limits every record.",
+  "access.parts.unseen": "It asks for something it does not see: it limits every record.",
   "access.parts.which": "Field",
   "access.parts.level": "What it can do",
   "access.parts.level.none": "It is as if it did not exist: not read, not searched, not counted.",

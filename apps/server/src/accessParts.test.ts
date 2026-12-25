@@ -282,6 +282,16 @@ beforeAll(async () => {
     enabled: false,
     created: 1,
   } as never);
+  // Boni's own records tell of what is hidden: what it answered him, a page's block, an extension's manifest.
+  const system = { actor: "system" as const };
+  const boni = (values: Record<string, string>) =>
+    Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, label: HIS }]));
+  const talk = s.create("conversation", boni({ f_title: "horas de Alfa oculto" }), system).entity
+    .id;
+  const replies = JSON.stringify([{ text: "Alfa oculto: 3 horas; huerto, a la vista" }]);
+  const turn = { f_request: "¿Y el huerto?", f_conversation: talk, f_replies: replies };
+  ids.turn = s.create("turn", boni(turn), system).entity.id;
+  ids.talk = talk;
   // What waits in the Bandeja: about the one hidden, about the other one, and one that would be hidden.
   s.access.setGrant("mcp:otro", PLAN, "propose", "user:portatil");
   await setup("create", {
@@ -303,6 +313,7 @@ beforeAll(async () => {
     await propose(s, manifest(id, [...fields]) as never, "mcp:otro", {} as never);
     expect(activate(s, id, "portatil")).toBe(true);
   }
+  ids.extension = s.list("extension")[0]?.entity.id as string;
   for (const steps of [
     find([]),
     find([{ field: "horas", op: "is", value: 3 }]),
@@ -346,6 +357,16 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** An automation of the assistant's that asks Boni for one action, tried without saving. */
+const boniDoes = (
+  action: string,
+  args: Record<string, unknown>,
+): [string, Record<string, unknown>] => {
+  const said = Object.entries(args).map(([key, value]) => ({ key, value }));
+  const steps = [START, ["Hacer", "boni.action", { action, args: said }]];
+  return ["automations_test", { automation: docOf(steps as never, new Map()) }];
+};
+
 /** Every tool, asked for what is there and for what is not, by one who may do anything else. */
 function calls(): [string, Record<string, unknown>][] {
   const horas = (value: number, op = "is") => [{ property: "horas", op, value }];
@@ -381,6 +402,23 @@ function calls(): [string, Record<string, unknown>][] {
     ["read", { ...plan, title: "Alfa cambiado" }],
     ["origin", { id: ids.kept }],
     ["origin", { id: ids.seen }],
+    ...[ids.page, ids.turn, ids.talk, ids.extension].flatMap(
+      (id): [string, Record<string, unknown>][] => [
+        ["read", { id }],
+        ["origin", { id }],
+      ],
+    ),
+    ["search", { query: "horas" }],
+    boniDoes("entities.search", { text: "huerto" }),
+    boniDoes("entities.get", { id: ids.kept }),
+    boniDoes("entities.update", { id: ids.kept, values: { dia: "2026-03-03" } }),
+    boniDoes("entities.update", { id: ids.seen, values: { horas: 3 } }),
+    boniDoes("entities.update", { id: ids.seen, values: { sueldo: 3 } }),
+    boniDoes("entities.update", { id: ids.ofKept, values: { de: ids.kept } }),
+    boniDoes("entities.create", { type: "plan", values: { title: "x", horas: 3 } }),
+    boniDoes("entities.create", { type: "plan", values: { title: "x", sueldo: 3 } }),
+    boniDoes("entities.move", { id: ids.kept, type: "paso" }),
+    boniDoes("entities.delete", { id: ids.kept }),
     ["inbox", {}],
     ["inbox", { text: "alfa" }],
     ["recent_changes", {}],

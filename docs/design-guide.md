@@ -1963,7 +1963,7 @@ AU-222). Who answers it or puts it away is what the server
   condition says what it compares with). The title has no «Nada». A part counts in «1 con menos», and one that takes away the
   right to change columns is said in the second line («Ahora: Escribe, porque tiene partes limitadas»). A filter that holds
   for every record says so under its words, in the small muted text («Una columna suya ha cambiado: limita todos los
-  registros hasta que lo edites o lo quites.», «Pregunta por un campo que no ve: limita todos los registros.»). Esc closes the dialog
+  registros hasta que lo edites o lo quites.», «Pregunta por algo que no ve: limita todos los registros.»). Esc closes the dialog
   alone and the focus goes back to its button. On a phone it fills the screen, each part's words over its controls, 44 px
   high.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which

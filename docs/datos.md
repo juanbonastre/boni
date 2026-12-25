@@ -742,6 +742,12 @@ de lo guardado o si está cerrada: una nueva no compila hasta que alguien lo eli
 diario de las ejecuciones, la Bandeja, los cambios recientes, las páginas) se compara aparte, y lo que no se puede separar no se
 da: una cifra de una página que usa un campo oculto no se le dice, en vez de decirle otra.
 
+**Los registros de Boni** (`ownRecords.ts`) cuentan de lo oculto y el dueño no puede limitarlos uno a uno: una respuesta de
+Boni dice lo que leyó con los niveles del dueño, el manifiesto de una extensión nombra los campos que lee, y un bloque de
+una página, sus campos y las condiciones de su filtro. Para quien tiene algo oculto, un campo, unos registros o una
+colección entera, las conversaciones, los turnos y las extensiones no están al leer ni al buscar, y de una página los
+bloques que nombran algo oculto se quedan en su tipo. Las herramientas de extensiones y de páginas siguen como estaban.
+
 **Cómo se prueba.** Dos copias del mismo almacén que solo se distinguen en lo oculto (el valor de un campo, que el campo
 exista, el texto, unos registros) contestan lo mismo, palabra por palabra, a unas 90 llamadas de un asistente; y un registro
 oculto contesta lo mismo que uno que nunca existió (`apps/server/src/accessParts.test.ts`). Lo mismo en el almacén, con sus
@@ -776,8 +782,9 @@ exportación las lleva y la importación las repone.
   todos los registros hasta que el dueño la edite o la quite: cierra de más, nunca de menos. Para saberlo, cada parte guarda
   el tipo que tenían sus columnas cuando se puso. La lista lo dice («Una columna suya ha cambiado: limita todos los
   registros…»).
-- Un filtro en «lee» o «propone» que pregunta por un campo oculto para el mismo actor vale también para todos los
-  registros: si no, qué registros rechazan un cambio diría lo que guarda ese campo. La lista lo dice.
+- Un filtro en «lee» o «propone» que pregunta por un campo oculto para el mismo actor, o por una relación con una
+  colección donde tiene registros ocultos, vale también para todos los registros: si no, qué registros rechazan un cambio
+  diría lo que guarda ese campo, o cuáles enlazan con lo oculto. La lista lo dice.
 - De una automatización que usa una colección con registros ocultos, un asistente no ve cuántos cambios hizo ni su
   tarjeta en la Bandeja: puede haber una por cada registro.
 - De un registro que estuvo oculto y ya no lo está, su historial no enseña lo que tenía entonces.
@@ -794,7 +801,12 @@ exportación las lleva y la importación las repone.
 - Qué condición tiene un filtro en «nada», probando a escribir: un cambio que dejaría el registro dentro se rechaza. Se
   aprende la condición, que es del dueño, y no qué registros hay en ella ni cuántos. Si la condición misma es delicada, es
   mejor ocultar el campo, o la colección.
-- Lo que el dueño escribe en un sitio visible: una nota que cuenta lo que hay en un registro oculto sigue contándolo.
+- Lo que el dueño escribe en un sitio visible: una nota que cuenta lo que hay en un registro oculto sigue contándolo, y
+  un recuerdo de «Lo que sé de ti» también.
+- Qué registros cierra una regla de los modelos («Partes con otro nivel») que pregunta por un campo oculto: la regla mira
+  el registro entero, porque es del dueño y vale para todos. No se dice cuál es la regla ni qué pregunta.
+- Cuánto tarda una búsqueda: los registros ocultos que tienen esas palabras se miran antes de dejarlos fuera, unas
+  cincuenta millonésimas de segundo cada uno. Solo con miles se nota, y dice que hay muchos, no cuáles.
 
 **Cuando falla:**
 
@@ -807,7 +819,8 @@ exportación las lleva y la importación las repone.
 - **Conflicto**: se lee en cada llamada y en cada paso, como el nivel de la colección. Cambiada en dos dispositivos, vale la
   última, y cada uno lo ve al cambiar algo o al abrir Privacidad. No es un cambio de los datos, así que no se deshace
   con «Deshacer»: se quita o se cambia ahí mismo. Volver a un servidor anterior a este conserva los niveles de las colecciones pero no sabe de las partes: mientras
-  corra, no limitan. Al volver a este siguen donde estaban.
+  corra, no limitan. Al volver a este siguen donde estaban; lo que el anterior haya copiado mientras tanto (una columna o una
+  automatización duplicada) no lleva los suyos.
 - **Vacío**: sin ninguna parte, el botón dice «Partes…» y nada cambia para nadie; tampoco lo que tarda.
 - **Móvil**: el mismo diálogo a pantalla completa, con cada parte sobre sus controles.
 

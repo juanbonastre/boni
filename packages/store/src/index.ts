@@ -6,6 +6,7 @@ export {
   CONNECTION,
   canLimit,
   type Grant,
+  hidesSome,
   kindOf,
   MODELS,
   type Permission,
@@ -128,6 +129,7 @@ export { MIGRATIONS, migrate } from "./migrations.ts";
 export type { PageShownRow } from "./pageShown.ts";
 export { hiddenBy, type Limits, type Part, partHolds, partsIn } from "./parts.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
+export { saysIt, searchText } from "./searchText.ts";
 export {
   type Actor,
   AI_LEVELS,

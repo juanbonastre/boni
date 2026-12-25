@@ -311,7 +311,7 @@ export function accessList(store: UserStore, around: Around): { id: string; acto
             options: optionsOf(s.kind, top),
             parts: here.map((p) => {
               const { id, field, filter, level } = p;
-              const holds = field === null && partHolds(p, t, hiddenBy(partsIn(its, schema, t.id)));
+              const holds = field === null && partHolds(p, t, hiddenBy(its, schema, t.id));
               return {
                 id,
                 field,

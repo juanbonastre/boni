@@ -235,10 +235,12 @@ describe("the records a filter matches", () => {
     const strip = (x: unknown) =>
       JSON.stringify(x, (k, v) => (k === "updated" || k === "at" ? 0 : v));
     expect(strip(all(one.access.as([BOT])))).toBe(strip(all(two.access.as([BOT]))));
-    expect(one.access.as([BOT]).get("n1")?.entity.values).toEqual({
-      f_titulo: "nota uno",
-      f_gente: ["p1"],
-    });
+    const told = one.access.as([BOT]).get("n1");
+    expect(told?.entity.values).toEqual({ f_titulo: "nota uno", f_gente: ["p1"] });
+    // By its label either: a link to one that is hidden is as one never written, also in the log.
+    expect(Object.keys(told?.labels ?? {}).sort()).toEqual(["f_gente", "f_titulo"]);
+    const made = one.access.as([BOT]).log({ target: "n1" }).at(-1)?.after as { labels: object };
+    expect(Object.keys(made.labels).sort()).toEqual(["f_gente", "f_titulo"]);
   });
 
   it("D-100: a hidden record is not there to write, to name, to throw away nor to make", () => {
@@ -356,6 +358,17 @@ describe("the records a filter matches", () => {
     expect(write()).toEqual(["forbidden", null]);
     hideField(s, "f_clave");
     expect(write()).toEqual(["forbidden", "forbidden"]);
+    // Nor which of them link to a hidden record.
+    const links = seeded();
+    links.create("t_nota", w({ f_titulo: "uno", f_jefe: "p2" }), hand, "n1");
+    links.create("t_nota", w({ f_titulo: "dos", f_jefe: "p1" }), hand, "n2");
+    hideRows(links, "t_nota", "f_jefe", "p2", "read");
+    const his = links.access.as([BOT]);
+    const change = () =>
+      ["n1", "n2"].map((n) => code(() => his.update(n, w({ f_resumen: "x" }), bot)));
+    expect(change()).toEqual(["forbidden", null]);
+    hideRows(links, "t_persona", "f_zona", "sur");
+    expect(change()).toEqual(["forbidden", "forbidden"]);
     // What is hidden stays hidden by the same filter: it says nothing of the others.
     hideRows(s, "t_nota", "f_clave", "secreto");
     expect(mine.list("t_nota").map((x) => x.entity.id)).toEqual(["n2"]);

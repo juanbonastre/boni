@@ -92,8 +92,8 @@ const conditionsOf = (
  * Which records a part's filter holds for: `match`, those it matches; or every one. `unread`, for its filter no longer
  * says what the owner chose: a column of it went or was made another kind (its values are others: an option's name, not
  * its id), or an option it asks for was taken out of its list. `unseen`, for it asks for a field hidden (`hidden`) from
- * the same one and hides nothing itself: which records refuse a change would say what they hold in it. So a part only
- * takes away, whatever becomes of its columns, until he sets it again.
+ * the same one, or for a link to records that are, and hides nothing itself: which records refuse a change would say
+ * what they hold in it. So a part only takes away, whatever becomes of its columns, until he sets it again.
  */
 export function partHolds(
   p: Pick<Part, "filter" | "kinds" | "level">,
@@ -112,14 +112,32 @@ export function partHolds(
   return p.level !== "none" && asked.some((r) => hidden.has(r.field)) ? "unseen" : "match";
 }
 
-/** The fields some parts hide, for `partHolds`. */
-export const hiddenBy = (parts: readonly Pick<Part, "field" | "level">[]): Set<string> =>
-  new Set(parts.flatMap((p) => (p.field !== null && p.level === "none" ? [p.field] : [])));
+/**
+ * The fields of a collection that some parts, all those of the same ones, hide, for `partHolds`: those at «nada», and
+ * the relations that may name a record that is hidden, which are read without it.
+ */
+export function hiddenBy(all: readonly Part[], schema: Schema, type: TypeId): Set<string> {
+  const none = all.filter((p) => p.level === "none");
+  const rows = none.filter((p) => p.filter !== null);
+  const links = (schema.types[type]?.fields ?? []).filter(
+    ({ relation }) =>
+      relation && branch(schema, relation.target).some((t) => partsIn(rows, schema, t).length > 0),
+  );
+  return new Set([
+    ...partsIn(none, schema, type).flatMap((p) => p.field ?? []),
+    ...(rows.length ? links.map((f) => f.id) : []),
+  ]);
+}
 
-export function limitsOf(parts: readonly Part[], def: TypeDef | undefined, clock: Clock): Limits {
+/** What the parts that hold in a collection (`partsIn`) let do in it; `hidden`: `hiddenBy`. */
+export function limitsOf(
+  parts: readonly Part[],
+  def: TypeDef | undefined,
+  clock: Clock,
+  hidden: ReadonlySet<string>,
+): Limits {
   const fields = new Map<FieldId, Level>();
   const rules: { filter: FilterItem[]; level: Level }[] = [];
-  const hidden = hiddenBy(parts);
   for (const p of parts)
     if (p.field !== null) fields.set(p.field, least(fields.get(p.field) ?? "admin", p.level));
     else {
@@ -299,6 +317,18 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
         }
       return out;
     };
+    /**
+     * The labels of what is left of a record's values: nor that of a link that may name a hidden record and says none,
+     * which would tell it from one never written.
+     */
+    const labelled = <T>(
+      type: TypeId,
+      labels: Readonly<Record<string, T>>,
+      left: Readonly<Record<string, unknown>>,
+    ) => {
+      const links = relationsOf(type);
+      return without(labels, (f) => gone(type, f) || (!(f in left) && links.includes(f)));
+    };
     /** A record without what is hidden of it; null when it is hidden itself. */
     const seen = (s: StoredEntity | null): StoredEntity | null => {
       if (!s) return null;
@@ -307,13 +337,14 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
       if (!l?.hides && !relationsOf(type).length) return s;
       if (shut(s)) return null;
       const { body, ...entity } = s.entity;
+      const own = values(type, entity.values);
       return {
         entity: {
           ...entity,
-          values: values(type, entity.values),
+          values: own,
           ...(body === undefined || gone(type, TEXT) ? {} : { body }),
         },
-        labels: without(s.labels, (f) => gone(type, f)),
+        labels: labelled(type, s.labels, own),
       };
     };
     /** Those of a list that are theirs, whole: all looked at first, so a relation among them asks for none again. */
@@ -321,7 +352,7 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
     const many = (all: readonly StoredEntity[]) => open(all).flatMap((s) => seen(s) ?? []);
     /** Whether some of a collection's records, or of those inside it, may be hidden. */
     const rowsHidden = (type: TypeId) => !!limits(type)?.hidesRows;
-    return { limits, hidden, linked, gone, values, seen, open, many, rowsHidden, types };
+    return { limits, hidden, linked, gone, values, labelled, seen, open, many, rowsHidden, types };
   };
   type Look = ReturnType<typeof look>;
 
@@ -416,12 +447,12 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
     const side = (x: unknown): unknown => {
       if (!x || typeof x !== "object") return x;
       const { values, labels, body, entity, ...rest } = x as Record<string, unknown>;
+      const held = values ?? (entity as { values?: unknown } | undefined)?.values ?? {};
+      const left = l.values(type, held as Record<string, Value>);
       return {
         ...rest,
-        ...(values ? { values: l.values(type, values as Record<string, Value>) } : {}),
-        ...(labels
-          ? { labels: without(labels as Record<string, unknown>, (f) => l.gone(type, f)) }
-          : {}),
+        ...(values ? { values: left } : {}),
+        ...(labels ? { labels: l.labelled(type, labels as Record<string, unknown>, left) } : {}),
         ...(body === undefined || l.gone(type, TEXT) ? {} : { body }),
         ...(entity ? { entity: side(entity) } : {}),
       };
@@ -736,7 +767,8 @@ export function openParts(
       const clock = clockAt(o.now(), o.zone());
       return (type) => {
         const here = partsIn(mine, schema, type);
-        return here.length ? limitsOf(here, schema.types[type], clock) : null;
+        if (!here.length) return null;
+        return limitsOf(here, schema.types[type], clock, hiddenBy(mine, schema, type));
       };
     },
     /** Whether something of a collection, or of one inside it, is limited for an actor: its columns are not its to change. */
