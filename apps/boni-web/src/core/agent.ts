@@ -810,7 +810,7 @@ export interface Reached {
   /** The parts of the collection where it does less (docs/datos.md §6.5), and how many come from the ones above. */
   parts: AccessPart[];
   above: number;
-  /** What it can be let do in a part; none from a server before 0.8.143, which has no parts. */
+  /** What it can be let do in a part; none from a server before 0.8.144, which has no parts. */
   partOptions: PartLevel[];
   /** The fields that cannot be at «nada». */
   needs: string[];
