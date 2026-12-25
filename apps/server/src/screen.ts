@@ -272,7 +272,7 @@ export function screenOf(
         : reader.flow(p.id);
     if (p.kind === "step")
       return p.automation
-        ? (reader.automations.step(p.flow, p.step, p.flow === inEditor) ?? "gone")
+        ? (reader.automations.step(p.flow, p.step, p.flow === inEditor, reader.mayHide) ?? "gone")
         : reader.step(p.flow, p.step);
     if (p.kind === "chart") return reader.chart(p.id);
     if (p.kind === "node") return reader.node(p.id);

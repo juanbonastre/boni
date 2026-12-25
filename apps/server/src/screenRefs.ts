@@ -77,6 +77,23 @@ export const screenAt = (r: PointedRef): string =>
           ? `automation:${r.id}`
           : `${r.kind}:${r.id}`;
 
+/** A run, or a version of before, of an automation. */
+export type SeenIn = { run: string } | { version: number };
+/**
+ * The automation of a step's reference and, seen on a run's or a version's canvas, which one (task 300): the app writes it
+ * in the id, `a_1@v3` or `a_1@<run>` (apps/boni-web `stepRef`).
+ */
+export function seenIn(flow: string): { id: string; seen: SeenIn | null } {
+  const at = flow.indexOf("@");
+  if (at < 0) return { id: flow, seen: null };
+  const which = flow.slice(at + 1);
+  const version = /^v([1-9]\d{0,8})$/.exec(which);
+  return {
+    id: flow.slice(0, at),
+    seen: version ? { version: Number(version[1]) } : { run: which },
+  };
+}
+
 /** The app's references to what is on its screen. */
 export interface ScreenRefs {
   /** What is open; of a collection, the view (its tab) it shows; of «Automatizaciones», the automation open, by its id. */

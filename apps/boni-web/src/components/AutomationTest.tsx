@@ -52,6 +52,7 @@ import {
   stepName,
 } from "../automations/words.ts";
 import type { CellName } from "../core/agent.ts";
+import type { SeenIn } from "../core/pointing.ts";
 import type { T } from "../i18n.ts";
 import { useStore } from "../store.ts";
 import { ConsoleLines } from "./AutomationCode.tsx";
@@ -102,9 +103,10 @@ export const PhoneContext = createContext(false);
 export const usePhone = () => useContext(PhoneContext);
 /**
  * A run's canvas in «Ejecuciones» (AU-99): looked at on any screen, never changed nor tested; its rows are the run's,
- * which the page's `Tester` gives (AutomationRuns.tsx).
+ * which the page's `Tester` gives (AutomationRuns.tsx). It says which run or version it is, so that a step pointed at
+ * there is that one's (task 300); null in the editor.
  */
-export const LookContext = createContext(false);
+export const LookContext = createContext<SeenIn | null>(null);
 export const useLook = () => useContext(LookContext);
 /**
  * The names the version that runs kept for each collection its code cites (AU-192): with them, the draft's code that
@@ -124,7 +126,7 @@ export const CellAimContext = createContext<CellAim | null>(null);
 export function useStill(): boolean {
   const phone = useContext(PhoneContext);
   const look = useContext(LookContext);
-  return phone || look;
+  return phone || !!look;
 }
 
 /** The time, again every half minute: what «hace 2 min» is said against. Asks nothing of the server. */

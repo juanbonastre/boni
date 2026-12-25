@@ -9,7 +9,15 @@
  * test (E, AutomationTest.tsx) each arrow and each output left free says how many rows passed and each card how its
  * step ended (AU-67), and a step with a problem is marked (AU-64); dragging to cite (F) comes later.
  */
-import { type Arrow, inputsOf, isTrigger, MAIN, outputsOf, type Step } from "@boni/automations";
+import {
+  type Arrow,
+  inputsOf,
+  isTrigger,
+  MAIN,
+  outputsOf,
+  ruleNamesOf,
+  type Step,
+} from "@boni/automations";
 import {
   Background,
   BackgroundVariant,
@@ -118,7 +126,7 @@ import {
   stepName,
   summaryWords,
 } from "../automations/words.ts";
-import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { chipTitle, pointAttrs, stepKind, stepRef } from "../core/pointing.ts";
 import type { T } from "../i18n.ts";
 import { toast, useStore } from "../store.ts";
 import { usePageFields, usePlaces } from "./AutomationPages.tsx";
@@ -236,11 +244,11 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
     pinned,
   } = data;
   const Icon = iconOf(step.type);
-  // Pointed at for Boni (`Ctrl+Shift+E`, docs/sistema.md §4.7): the step by its automation and its id. Not on a run's
-  // or a version's canvas: the server would say the step of the draft or of what runs, not the one seen there.
+  // Pointed at for Boni (`Ctrl+Shift+E`, docs/sistema.md §4.7): the step by its automation and its id, and on a run's or
+  // a version's canvas by that one too, since today's step may be another.
   const look = useLook();
   const automation = useStore((s) =>
-    !look && s.view.kind === "flows" ? (s.view.automation ?? null) : null,
+    s.view.kind === "flows" ? (s.view.automation ?? null) : null,
   );
   const off = step.settings?.off === true;
   const said = labels.shown.length > 0;
@@ -253,11 +261,8 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
     <div
       {...(automation
         ? pointAttrs(
-            { kind: "step", flow: automation, step: step.id, automation: true },
-            chipTitle(
-              t(isTrigger(step) ? "point.kind.trigger" : "point.kind.step"),
-              stepName(t, step),
-            ),
+            stepRef(automation, step.id, look),
+            chipTitle(stepKind(t, isTrigger(step), look), stepName(t, step)),
           )
         : {})}
       className={`auto-card${selected ? " selected" : ""}${off ? " off" : ""}${problem ? " problem" : ""}${diff ? ` diff-${diff}` : ""}`}
@@ -727,11 +732,7 @@ function Canvas({
   ): CardNode {
     const ins = inputsOf(step);
     const outs = outputsOf(step);
-    const ruleNames = new Map<string, string>();
-    if (Array.isArray(step.params.rules))
-      for (const r of step.params.rules as { id?: unknown; name?: unknown }[])
-        if (typeof r?.id === "string")
-          ruleNames.set(r.id, typeof r.name === "string" && r.name ? r.name : r.id);
+    const ruleNames = ruleNamesOf(step);
     // What it can change goes first in the line of its labels (AU-180), from `stepChanges`, as «Publicar» reads it.
     const changes = changeMark(t, step, named, nameOfCollection);
     const words = [

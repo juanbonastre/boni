@@ -1112,6 +1112,9 @@ interface Connection {
   y sus ejecuciones del periodo; apagada, «Apagada» y en gris; sus flechas «lee» y «escribe»; elegido, «Abrir» lleva
   a ella. Una sin publicar no está nunca (`automations-publish.spec.ts`, AU-47); con 200 automatizaciones, una con
   un año de ejecuciones cada hora, el «Mapa» se pinta dentro de su tiempo, medido con `@boni/pace` (A-15).
+  Hecho en la tarea 300: el nodo lleva sus pasos (`graphOf`, `picture.ts`) y se despliega como un flujo, y una ejecución
+  se dibuja encima (`automations/onMap.ts`, `AutomationOnMap.tsx`), desde su barra en «Ejecuciones» y desde «¿De dónde
+  viene?». El diseño y «Cuando falla», en `sistema.md` §4.4; las pruebas, `automations-map.spec.ts`.
 
 **Los permisos de guardar de un «Código»** (decidido el 2026-11-16). Son los de esta tabla, no otros: los mismos permisos,
 las mismas celdas y las mismas palabras que tendrá el «Agente» (T-05).
@@ -4383,7 +4386,9 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     una entrega con lo anterior, ninguno de Boni en el motor de antes y la palabra del dueño, quitar el editor, las rutas, las acciones, el programador y
     las entradas; lo que aún espere se cierra como «Caducada» (AU-226). (5) Los principios, la guía y los documentos,
     si no cupieron en el (4). El mapa, «Ver en el mapa», señalar y lo que Boni ve de la pantalla ya conocen las
-    automatizaciones (tarea 292): el (4) solo les quita los flujos.
+    automatizaciones, con sus pasos y sus ejecuciones (tareas 292 y 300): el (4) solo les quita los flujos. Al
+    planificador ya no se le ofrecen las acciones de los flujos cuando no queda ninguno sin convertir
+    (`flowToolsGone`, `agent.ts`).
   - **Lo que lo prueba, además:** con lo de antes fuera, una «Acción de Boni» corre de verdad y en «Probar», una
     propuesta se acepta, y una respuesta y una confirmación siguen su ejecución.
 - **AU-229** (F16, en parte) · El teléfono, el escritorio y el MCP no se quedan atrás. El teléfono ve, ejecuta,

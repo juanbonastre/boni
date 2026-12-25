@@ -634,6 +634,34 @@ botón, un flujo y un turno de la conversación; el de una tarjeta de la Bandeja
 el mapa (la 90). Una automatización lo tiene como un flujo desde la 292: en su fila de la lista y en el «⋯» de su
 editor, este con una publicada (el mapa dibuja lo que corre). La lista, con «Mapa», enseña las que dejan sus filtros, de las dos clases.
 
+**Una automatización, como un flujo** (tarea 300). El mapa ya sabía cuáles hay (AU-47); desde la 300 dibuja también
+sus pasos y sus ejecuciones:
+
+- **Sus pasos.** «Ver los pasos» la despliega en un marco: sus pasos hacia abajo, en el orden en que corren, las ramas
+  lado a lado y cada flecha con el nombre de su salida («sí», «no», el de una regla). Son los de la versión que corre:
+  los manda el servidor con el mapa (`graphOf`, `packages/automations/src/picture.ts`), sin sus ajustes. «Solo con IA»
+  deja las que tienen un paso que llama a un modelo.
+- **El correo.** «Traer correo», «Leer correo» y la revisora se unen al conector, a Correos y a la Bandeja como cuando
+  eran flujos.
+- **Una ejecución encima.** «Ver en el mapa», en la barra de una ejecución, dibuja la suya sobre el documento que
+  corrió: en cada paso, cómo acabó y cuántas filas entraron y salieron; en naranja, lo que la empezó (la colección de
+  la fila que cambió, el correo, la automatización que la llamó, la página, la conversación), las ramas por las que
+  pasaron filas, la Bandeja si propuso, y dónde quedó. La tarjeta lo cuenta con las palabras de «Ejecuciones»; el panel
+  de una caja, lo que salió de ella: las filas de un paso, pedidas al elegirlo, y lo que una colección recibió.
+- **«¿De dónde viene?»** de algo que hizo o propuso una automatización dibuja esa ejecución. Si la automatización ya no
+  está publicada, lo dice en un aviso con su nombre.
+- **Lo de antes sigue.** Una ejecución de cuando era un flujo se dibuja con su camino hasta la automatización de hoy, sin
+  desplegarla: sus pasos eran otros.
+- **Cuando falla:**
+  - **Límites**: cuatrocientos pasos por automatización; los demás no se dibujan. Una ejecución cuyos pasos ya no se
+    guardan (AU-103) no ofrece «Ver en el mapa» en su barra, y desde «¿De dónde viene?» se dibuja solo su camino.
+  - **Errores**: si la ejecución no llega (el servidor la rechaza, no hay red o no contesta), un aviso lo dice y el mapa
+    se queda como estaba. Con un servidor anterior no hay «Ver los pasos», y lo demás sigue igual.
+  - **Conflicto**: vale lo que hay al abrir el mapa; una borrada o retirada en otra pestaña dice «sin publicar o
+    eliminada», y una ejecución que ya no está, «Esta automatización ya no existe».
+  - **Vacío**: una prueba no va al mapa (A-16); un paso al que la ejecución no llegó dice «No llegó».
+  - **Móvil**: igual, con la tarjeta encima del mapa y el panel en una hoja abajo.
+
 **Para que el mapa no mienta** (lo que le pasa a «Relacionado» de Home Assistant, que no ve lo que pasa por una
 variable): la colección en la que lee o escribe un paso es un literal, o una de una lista literal («Tarea o Evento»).
 La lista de comprobación avisa de lo demás antes de encender.
@@ -1041,8 +1069,12 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     expresiones de uno citan los campos que leyó otro. De las propias de Boni nunca da los ajustes: sus reglas y sus
     ejemplos citan el correo; de una copia, todos menos esos. Las palabras de una que vino en un paquete, o de una copia
     suya (tarea 299), llegan como de fuera, como asa, y los ids de sus pasos también;
-  - en el lienzo de una ejecución o de una versión de antes sus pasos no se señalan: Boni recibiría el paso de hoy, no
-    el que se ve;
+  - un paso se señala también en el lienzo de una ejecución, en el de una versión de antes y en el mapa (tarea 300). La
+    referencia dice cuál es dentro del id de la automatización (`<id>@<ejecución>`, `<id>@v3`), y su ficha también
+    («Paso de una ejecución: …», «Paso de la versión 3: …»): un servidor que no la conoce dice que ya no está, y nunca
+    da el de hoy en su lugar. El servidor da el paso como era en esa versión y si es la que corre (`current`); de una
+    ejecución, además, cómo acabó, por qué falló y cuántas filas entraron y salieron, nunca las filas. Si la ejecución
+    tocó algo cerrado u opaco para los modelos, tampoco los números;
   - la tarjeta de su pregunta en la Bandeja dice qué automatización pregunta, y lo que pregunta solo si nada de lo que
     su ejecución leyó está cerrado;
   - `screen.open` abre una (`automation`, en su editor, o en el mapa con `map: true`), y lo señalado se resalta en su
@@ -1052,7 +1084,7 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
   - Cuando falla, **Errores**: una versión o un borrador que este servidor no sabe leer se dice como lo que ya no está,
     sin parar el mensaje; un mensaje que el servidor rechaza, o sin red, se queda escrito, como cualquiera.
   - Cuando falla, **Conflicto**: vale lo que hay en el almacén al llegar el mensaje; una borrada en otra pestaña
-    llega como `gone`, y un paso que ya no está, también.
+    llega como `gone`, y un paso, una versión o una ejecución que ya no está, también.
   - Cuando falla, **Vacío**: una sin publicar no está en el mapa, y «Ver en el mapa» dice «sin publicar o eliminada».
   - Cuando falla, **Móvil**: no se señala ni hay «⋯» en el editor; Boni sí abre una y la enseña en el mapa.
 - **Quinta parte (2026-11-12; A-23, I-34):**

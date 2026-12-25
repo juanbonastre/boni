@@ -346,4 +346,67 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     await agent.confirm(asked.run, idOf(asked), "personal");
     expect(started[0]?.control).toMatchObject({ integrity: expect.any(String) });
   });
+
+  it("AU-142 · the planner is offered the actions of the flows of before only while one is left, and their runs a month more (task 300)", async () => {
+    env = makeEnv();
+    const names = ["flows.run", "flows.enable", "flows.delete", "flows.test", "flows.runs"];
+    const all = registry();
+    for (const name of names.slice(1))
+      all.register({
+        name,
+        effect: "read",
+        area: "flows",
+        title: name,
+        describe: name,
+        args: {},
+        run: () => leaf(null, codeLabel("prueba")),
+      });
+    const offered = async () => {
+      const planner = fakePlanner([plan()]);
+      await env
+        .agent(planner, undefined, { automations: port().automations, registry: all })
+        .turn(ASK);
+      const input = planner.requests[0]?.input as { tools: { name: string }[] };
+      return names.filter((n) => input.tools.some((t) => t.name === n));
+    };
+    const now = Date.UTC(2026, 9, 20, 10);
+    const convert = (id: string, at: number) =>
+      env.store.journal.adoptFlow({
+        id,
+        by: "user",
+        created: 0,
+        at,
+        draft: { name: id, trigger: "manual", doc: "{}", device: null, updated: 1 },
+        versions: [{ flow: 1, doc: "{}", hash: "h", at: 0, by: "user", names: "{}" }],
+        enabled: true,
+        schedule: null,
+        since: 0,
+        skipped: 0,
+        changes: [],
+      });
+    const flow = (id: string, enabled: boolean) =>
+      env.store.journal.saveFlow({
+        id,
+        name: id,
+        trigger: { manual: true },
+        inputs: [],
+        plan: { version: 1, steps: [] },
+        layout: null,
+        by: "user",
+        enabled,
+        created: 0,
+      });
+    expect(await offered()).toEqual([]);
+    flow("una", true);
+    flow("otra", false);
+    expect(await offered()).toEqual(names);
+    // One that is off can still be turned on, tried or deleted.
+    convert("una", now - 40 * 24 * 60 * 60_000);
+    expect(await offered()).toEqual(names.slice(1));
+    convert("otra", now - 40 * 24 * 60 * 60_000);
+    expect(await offered()).toEqual([]);
+    flow("nueva", true);
+    convert("nueva", now - 24 * 60 * 60_000);
+    expect(await offered()).toEqual(["flows.runs"]);
+  });
 });

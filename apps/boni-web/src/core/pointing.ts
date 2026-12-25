@@ -5,6 +5,8 @@
  * makes each reference a value from what the store holds (apps/server/src/screen.ts): the app only says which.
  */
 
+import type { T } from "../i18n.ts";
+
 /**
  * Something pointed at: a block of a page, a row, a card of the Bandeja, a paragraph of a note (its words' key and
  * which of the identical ones it is, `@boni/views` partOf), a collection, a flow, a chart on its own screen, a node of
@@ -44,6 +46,20 @@ export const pointKey = (r: PointedRef): string =>
         : r.kind === "flow" && r.automation
           ? `automation:${r.id}`
           : `${r.kind}:${r.id}`;
+
+/** A run or a version of before of an automation, whose canvas shows a step (task 300). */
+export type SeenIn = { run: string } | { version: number };
+/**
+ * A step of an automation: of its draft or of what runs, or of the run or the version it is seen in. That goes in the
+ * automation's id (`a_1@v3`, `a_1@<run>`; apps/server/src/screenRefs.ts `seenIn` reads it), so that a server which does not know of
+ * it says the step is gone, never today's in its place.
+ */
+export const stepRef = (automation: string, step: string, seen: SeenIn | null): PointedRef => ({
+  kind: "step",
+  flow: !seen ? automation : `${automation}@${"run" in seen ? seen.run : `v${seen.version}`}`,
+  step,
+  automation: true,
+});
 
 /** What a component that can be pointed at carries: its reference and its chip's words. */
 export const pointAttrs = (ref: PointedRef, title: string) => ({
@@ -97,20 +113,21 @@ export function readRef(raw: string | null | undefined): PointedRef | null {
 /**
  * What a node of «Automatizaciones» → «Mapa» stands for, from its id (FlowMap's): a collection, a flow, an automation
  * (`auto:<id>`), a page as a row, a
- * flow's step (`step:flow:<id>:<step>`, its trigger as the step «trigger», which the server tells as what starts it) and any other as a node; null for none.
+ * flow's step (`step:flow:<id>:<step>`, its trigger as the step «trigger», which the server tells as what starts it), an
+ * automation's (`step:auto:<id>:<step>`, of the version or the run the map draws, `seen`) and any other as a node; null for none.
  */
-export function mapRef(nodeId: string): PointedRef | null {
+export function mapRef(nodeId: string, seen: SeenIn | null = null): PointedRef | null {
   const [head, ...rest] = nodeId.split(":");
   const tail = rest.join(":");
   if (head === "col" && id(tail)) return { kind: "collection", id: tail };
   if (head === "flow" && id(tail)) return { kind: "flow", id: tail };
   if (head === "auto" && id(tail)) return { kind: "flow", id: tail, automation: true };
   if (head === "page" && id(tail)) return { kind: "row", id: tail };
-  if (head === "step" && rest[0] === "flow" && rest.length >= 3) {
+  if (head === "step" && (rest[0] === "flow" || rest[0] === "auto") && rest.length >= 3) {
     const step = rest[rest.length - 1] ?? "";
     const flow = rest.slice(1, -1).join(":");
     if (!id(flow) || !id(step)) return null;
-    return { kind: "step", flow, step };
+    return rest[0] === "auto" ? stepRef(flow, step, seen) : { kind: "step", flow, step };
   }
   return MAP_NODE.test(nodeId) ? { kind: "node", id: nodeId } : null;
 }
@@ -120,6 +137,13 @@ export const chipTitle = (kind: string, name: string): string => {
   const n = name.replace(/\s+/g, " ").trim();
   const cut = n.length > 48 ? `${n.slice(0, 47).trimEnd()}…` : n;
   return cut ? `${kind}: ${cut}` : kind;
+};
+
+/** What a step's chip says it is: a step or a trigger, and of which version or that it is a run's. */
+export const stepKind = (t: T, trigger: boolean, seen: SeenIn | null): string => {
+  const kind = trigger ? "point.kind.trigger" : "point.kind.step";
+  if (!seen) return t(kind);
+  return "run" in seen ? t(`${kind}.run`) : t(`${kind}.version`, { n: seen.version });
 };
 
 /** What was pointed at with more added: each thing once, in the order it was first pointed at, the latest kept. */

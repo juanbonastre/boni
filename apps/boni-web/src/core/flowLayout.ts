@@ -182,6 +182,8 @@ export interface MapNodeLike {
   kind: MapKind;
   on?: boolean;
   roles?: string[];
+  /** An automation: a step of it asks a model. */
+  ai?: boolean;
   parent?: string | null;
   pack?: string | null;
   trigger?: unknown;
@@ -220,7 +222,10 @@ export interface Lens {
   on: boolean;
   happened: boolean;
   pages: boolean;
-  /** What stays on the map whatever the depth: a run's way, from the connector to where it ended (task 90). */
+  /**
+   * What stays on the map whatever the depth: a run's way, from the connector to where it ended (task 90); also the page
+   * that started it, with «Con páginas» off (task 300).
+   */
   keep?: ReadonlySet<string>;
 }
 export const LENS: Lens = {
@@ -264,13 +269,14 @@ export function lensOf<N extends MapNodeLike, E extends MapEdgeLike>(
   const blockPage = centre?.kind === "block" ? (centre.page ?? null) : null;
   const keep = (n: N) =>
     n.id === lens.center ||
-    ((n.kind !== "page" || lens.pages) &&
+    ((n.kind !== "page" || lens.pages || !!lens.keep?.has(n.id)) &&
       (n.kind !== "block" || (!!blockPage && n.page === blockPage)) &&
       (!lens.on || (n.kind !== "flow" && n.kind !== "automation") || n.on !== false) &&
       (!lens.ai ||
         n.through ||
         (n.kind !== "flow" && n.kind !== "boni" && n.kind !== "automation") ||
-        (n.roles?.length ?? 0) > 0));
+        (n.roles?.length ?? 0) > 0 ||
+        n.ai === true));
   let nodes = map.nodes.filter(keep);
   const ids = new Set(nodes.map((n) => n.id));
   let edges = map.edges.filter(

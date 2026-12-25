@@ -47,6 +47,7 @@ import {
   openProposal,
   openRow,
   showAutomation,
+  showMap,
   toast,
   useStore,
 } from "../store.ts";
@@ -374,6 +375,7 @@ function RunDetail({
   const apply = useCallback((f: (s: EditorState) => EditorState) => {
     setLook((s) => (s ? f(s) : s));
   }, []);
+  const seen = useMemo(() => ({ run: runId }), [runId]);
   const tester = useMemo<Tester>(
     () => ({
       run: () => {},
@@ -583,6 +585,16 @@ function RunDetail({
               onStep={(step) => apply((s) => ({ ...s, selected: [step], arrow: null, open: step }))}
             />
           )}
+          {/* Over the map (docs/sistema.md §4.4): what started it, its steps and where what it did went. */}
+          {!r.test && hasSteps && view.published !== null && (
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => showMap(`auto:${id}`, { run: runId, automation: id })}
+            >
+              {t("map.show")}
+            </button>
+          )}
           {view.undoable && (
             <button
               type="button"
@@ -655,7 +667,7 @@ function RunDetail({
       ) : look ? (
         <section className="auto-canvas auto-run-canvas" aria-label={look.draft.name}>
           <PhoneContext.Provider value={phone}>
-            <LookContext.Provider value={true}>
+            <LookContext.Provider value={seen}>
               <TesterContext.Provider value={tester}>
                 <AutomationCanvas state={look} apply={apply} />
               </TesterContext.Provider>

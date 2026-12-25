@@ -136,6 +136,15 @@ test.describe("the criterion of F14d in the desktop app", () => {
     // It saved alone: its line says so, «Deshacer lo que hizo» beside it (S4; decision 17: no window pops up).
     await expect(runBar(w).locator(".auto-run-notice")).toBeVisible();
     expect(await tareas(w)).toBe(ROWS + 1);
+    // On the map (task 300), from the real server: its steps, what it saved and where, and back to the run.
+    await runBar(w).getByRole("button", { name: "Ver en el mapa" }).click();
+    const step = w.locator(".mp-step", { hasText: "Crear una fila en Tareas" });
+    await expect(step).toHaveClass(/run-ran/);
+    await expect(w.locator(".mp-way")).toContainText("Creó 1 fila en Tareas");
+    await expect(w.locator(".mp-card.collection.way")).toContainText("Tareas");
+    await step.click();
+    await expect(w.locator(".mp-here .auto-rows")).toContainText("Repaso de la mañana");
+    await w.locator(".mp-way").getByRole("button", { name: "Abrir la ejecución" }).click();
     await runBar(w).getByRole("button", { name: "Deshacer lo que hizo" }).click();
     await expect(runBar(w)).toContainText("Deshecha", { timeout: 30_000 });
     expect(await tareas(w)).toBe(ROWS);

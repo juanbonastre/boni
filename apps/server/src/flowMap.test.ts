@@ -510,6 +510,119 @@ describe("Boni's map, computed (F8; A-16)", () => {
     ]);
   });
 
+  /** An automation published as its document says, with an id of its own (Boni's, or one of his). */
+  function published(
+    id: string,
+    steps: Parameters<typeof docOf>[0],
+    by = "user",
+    arrows?: Parameters<typeof docOf>[2],
+  ) {
+    const ids = new Map<string, string>();
+    const made = { ...docOf(steps, ids, arrows), id, version: 1, name: id };
+    const doc = JSON.stringify(made);
+    store.journal.createAutomation(
+      { id, by, created: NOW },
+      { id, name: id, trigger: "manual", doc, device: null, updated: NOW },
+    );
+    const v = { id, doc, hash: id, at: NOW, device: null, by, names: "{}" };
+    store.journal.publishAutomation(v, 1, null);
+    return (name: string) => ids.get(name) as string;
+  }
+
+  it("A-16 · an automation brings its steps, for the app to unfold: type, name, whether it is off, its collection and the arrows in the order of each step's outputs (task 300)", () => {
+    const w = world();
+    const key = keyOf(w.correo);
+    const step = published(
+      "a_pasos",
+      [
+        ["Inicio", "manual"],
+        ["¿Urgente?", "if"],
+        ["Buscar", "collection", { collection: key, action: "find" }],
+        ["Avisar", "notify", {}, { settings: { off: true } }],
+      ],
+      "user",
+      [
+        ["Inicio", "¿Urgente?"],
+        // Another step's between the two, as a document edited by hand has them.
+        ["¿Urgente?", "Avisar", "no"],
+        ["Inicio", "Buscar"],
+        ["¿Urgente?", "Buscar", "yes"],
+      ],
+    );
+    const n = mapOf(7, null).nodes.find((x) => x.id === "auto:a_pasos");
+    expect(n?.graph).toEqual({
+      steps: [
+        { id: step("Inicio"), type: "manual", name: "Inicio" },
+        { id: step("¿Urgente?"), type: "if", name: "¿Urgente?" },
+        { id: step("Buscar"), type: "collection", name: "Buscar", collection: key },
+        { id: step("Avisar"), type: "notify", name: "Avisar", off: true },
+      ],
+      arrows: [
+        { from: step("Inicio"), output: "main", to: step("¿Urgente?") },
+        { from: step("Inicio"), output: "main", to: step("Buscar") },
+        { from: step("¿Urgente?"), output: "yes", to: step("Buscar") },
+        { from: step("¿Urgente?"), output: "no", to: step("Avisar") },
+      ],
+    });
+    // «Solo con IA» keeps the ones with a step that asks a model.
+    expect(n?.graph?.steps.some((s) => s.ai)).toBe(false);
+    published("a_lee", [
+      ["Inicio", "manual"],
+      ["Clasificar", "agent"],
+    ]);
+    const reads = mapOf(7, null).nodes.find((x) => x.id === "auto:a_lee");
+    expect(reads?.graph?.steps.map((s) => s.ai)).toEqual([undefined, true]);
+  });
+
+  it("A-16 · the mail's automations are joined as its flows were: the connector, «Traer correo», the mails, «Leer correo» and the reviewer (task 300)", () => {
+    const w = world();
+    // The flows of before stay behind their automations, as in an account converted.
+    const plan = { version: 1 as const, steps: [] };
+    const trigger = { learning: "mail" as const };
+    ensureFlow(store, { id: REVIEW_FLOW, name: "Revisar", trigger, plan, by: "preset" }, NOW);
+    const fetched = published(
+      FETCH_FLOW,
+      [
+        ["Llega", "boni.mailbox"],
+        ["Guardar", "boni.mailSave"],
+      ],
+      "preset",
+    );
+    const read = published(
+      "leer-correo",
+      [
+        ["Llega", "boni.mail"],
+        ["Lectora", "boni.mailReader"],
+      ],
+      "preset",
+    );
+    published(REVIEW_FLOW, [["Cuando", "boni.decisions"]], "preset");
+    const m = mapOf(7, w.correo);
+    const mail = `col:${w.correo}`;
+    expect(edgeOf(m, "conn:mail", `auto:${FETCH_FLOW}`, "brings")).toMatchObject({
+      n: 1,
+      steps: [fetched("Llega")],
+      outside: true,
+    });
+    expect(edgeOf(m, `auto:${FETCH_FLOW}`, mail, "writes")).toMatchObject({
+      n: 1,
+      steps: [fetched("Guardar")],
+    });
+    expect(edgeOf(m, "conn:mail", mail, "brings")).toBeUndefined();
+    expect(edgeOf(m, mail, "auto:leer-correo", "starts")).toMatchObject({
+      steps: [read("Llega")],
+      outside: true,
+    });
+    expect(edgeOf(m, "boni:inbox", `auto:${REVIEW_FLOW}`, "learns")?.via).toEqual([
+      "auto:leer-correo",
+    ]);
+    expect(edgeOf(m, `auto:${REVIEW_FLOW}`, "auto:leer-correo", "improves")).toBeDefined();
+    // With no mailbox set there is no mail on the map.
+    expect(mapOf(7, null).edges.some((e) => e.from === "conn:mail" || e.kind === "brings")).toBe(
+      false,
+    );
+  });
+
   it("with Boni's «Revisar la guía», the reviewer is that flow: it learns from the Bandeja and improves «Leer correo» (D-51)", () => {
     const w = world();
     ensureFlow(
