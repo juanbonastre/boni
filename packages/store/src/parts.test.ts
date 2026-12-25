@@ -322,6 +322,9 @@ describe("the records a filter matches", () => {
           },
           "portatil",
         );
+      // Asked while the column was one of figures: nothing kept it, but a text is never «more than».
+      const more = [{ field: "f_estado", op: "gt", value: 300 }];
+      s.setAiRule({ type: "t_nota", filter: more, level: "restricted" }, "portatil");
       s.close();
       const db = new DatabaseSync(file);
       db.exec(
@@ -334,7 +337,7 @@ describe("the records a filter matches", () => {
         .aiRules()
         .map((r) => `${r.kinds?.f_estado} ${filterReads(r.filter, r.kinds, def)}`);
       again.close();
-      expect(reads.sort()).toEqual(["relation false", "select false", "text true"]);
+      expect(reads.sort()).toEqual(["relation false", "select false", "text false", "text true"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

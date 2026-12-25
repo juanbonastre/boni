@@ -1,6 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
 import { CARD_DETAILED } from "./agent-scenarios.ts";
-import { inBrowser, openApp, openInTree, PAGE_FROM_HOME } from "./fixtures.ts";
+import { sent } from "./automations-kit.ts";
+import {
+  elsewhere,
+  inBrowser,
+  type Options,
+  openApp,
+  openInTree,
+  PAGE_FROM_HOME,
+} from "./fixtures.ts";
 
 /**
  * Boni with the keyboard alone (task 221): a dialog takes, keeps and gives back the focus, the sidebar's tree is one
@@ -193,6 +201,89 @@ for (const [language, width] of [
     await expect(rows.nth(0)).not.toContainText("o_familia");
     await expect(rows.nth(2).locator(".rule-when > span")).toHaveCount(0);
   });
+
+const LONG_ONES: NonNullable<Options["bookRules"]>[number] = {
+  filter: [{ field: "f_paginas", op: "gt", value: 300 }],
+  level: "restricted",
+};
+/** «Partes de Libros con otro nivel», open, with these set already. On a phone, from a page's table. */
+const partsOfBooks = async (page: Page, rules: (typeof LONG_ONES)[], more: Options = {}) => {
+  const table = { id: "b_t", type: "database", source: "t_libro", view: { layout: "table" } };
+  const lee = { id: "lee", title: "Lecturas", spec: { version: 1, blocks: [table] } };
+  await openApp(page, "/?still", { changes: true, bookRules: rules, pages: [lee], ...more });
+  if (page.viewportSize()?.width === 390) {
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^(Páginas|Pages)$/ })
+      .click();
+    await page.locator(".m-item-main", { hasText: "Lecturas" }).click();
+  } else await openInTree(page, "Libros");
+  await page.locator(".protect-pill").click();
+  await page.getByRole("menuitem", { name: /^(Partes con otro|Parts with)/ }).click();
+  const box = page.locator(".rules-box");
+  await expect(box.locator(".rule-row")).toHaveCount(rules.length);
+  return box;
+};
+
+test("D-100 · another condition of a private rule asks to unlock it, says what it does, and Esc leaves it as it was", async ({
+  page,
+}) => {
+  const box = await partsOfBooks(page, [{ ...LONG_ONES, level: "private" }]);
+  await box.getByRole("button", { name: "Editar" }).click();
+  await box.locator('.db-filters input[type="number"]').fill("500");
+  const save = box.getByRole("button", { name: "Guardar regla" });
+  await save.click();
+  const unlock = page.getByRole("dialog", { name: "Desbloquear «Libros»" });
+  await expect(unlock).toContainText("con otra condición");
+  // It chooses no level: the rule goes on being private.
+  await expect(unlock.locator("select")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(unlock).toHaveCount(0);
+  const saved = "PUT api/data/rules/r_b0 ";
+  expect(await sent(page, saved)).toEqual([]);
+  await save.click();
+  await unlock.getByRole("textbox").fill("Libros");
+  await unlock.getByRole("button", { name: "Desbloquear" }).click();
+  await expect(unlock).toHaveCount(0);
+  await expect(box.locator(".rule-row")).toContainText("500");
+  expect(await sent(page, saved)).toEqual([
+    { filter: [{ ...LONG_ONES.filter[0], value: 500 }], level: "private", unlock: true },
+  ]);
+});
+
+test("D-100 · from a page's table, on a phone in English, a private rule keeps its condition and it says where to unlock it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const rule = { ...LONG_ONES, level: "private" };
+  const box = await partsOfBooks(page, [rule], { language: "en" });
+  await box.getByRole("button", { name: "Edit" }).click();
+  await box.locator('.db-filters input[type="number"]').fill("500");
+  await box.getByRole("button", { name: "Save rule" }).click();
+  await expect(page.getByText("It is locked: unlock it from its own page.")).toBeVisible();
+  expect(await sent(page, "PUT api/data/rules/r_b0 ")).toEqual([]);
+  await expect(box.locator('.db-filters input[type="number"]')).toHaveValue("500");
+});
+
+test("D-100 · with the window of parts open, a column another device changes is said there, and what was being changed is kept", async ({
+  page,
+}) => {
+  const read = { filter: [{ field: "f_estado", op: "is", value: "o_leido" }], level: "opaque" };
+  const box = await partsOfBooks(page, [LONG_ONES, read]);
+  const rows = box.locator(".rule-row");
+  await rows.nth(1).getByRole("button", { name: "Editar" }).click();
+  await box.locator(".rule-level select").selectOption("private");
+  await elsewhere(page, "PUT", "api/data/types/t_libro/fields/f_paginas", { type: "text" });
+  await expect(rows.first()).toContainText(SAID.es[0], { timeout: 10_000 });
+  await expect(box.locator(".rule-level select")).toHaveValue("private");
+  // The column of the one being changed, gone: its level is still saved, and it says what it does now.
+  await elsewhere(page, "DELETE", "api/data/types/t_libro/fields/f_estado");
+  await expect(box.locator(".db-filters")).not.toContainText("Leído", { timeout: 10_000 });
+  await box.getByRole("button", { name: "Guardar regla" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText(SAID.es[0]);
+  await expect(rows.nth(1)).toContainText("Privada");
+});
 
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

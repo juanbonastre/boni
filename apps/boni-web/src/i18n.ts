@@ -3451,6 +3451,8 @@ const es = {
     "«{name}» ahora es {level}. Para que la IA la vea otra vez, desbloquéala en su página.",
   "protect.unlockRemoveHelp":
     "Esta regla es privada: quitarla deja que la IA vea esos elementos según el nivel de la colección. Escribe su nombre para confirmarlo.",
+  "protect.unlockRuleHelp":
+    "Esta regla es privada: con otra condición, los elementos que ya no cumplan lo que pide pasan al nivel de la colección, y la IA puede verlos. Escribe el nombre de la colección para confirmarlo.",
   "rules.open": "Partes con otro nivel ({n})…",
   "rules.openNone": "Una parte con otro nivel…",
   "rules.title": "Partes de «{name}» con otro nivel",
@@ -8490,6 +8492,8 @@ const en: Record<Key, string> = {
     "“{name}” is now {level}. For the AI to see it again, unlock it on its page.",
   "protect.unlockRemoveHelp":
     "This rule is private: removing it lets the AI see those items at the collection's level. Type its name to confirm.",
+  "protect.unlockRuleHelp":
+    "This rule is private: with another condition, the items that no longer match it go to the collection's level, and the AI may see them. Type the collection's name to confirm.",
   "rules.open": "Parts with another level ({n})…",
   "rules.openNone": "A part with another level…",
   "rules.title": "Parts of “{name}” with another level",

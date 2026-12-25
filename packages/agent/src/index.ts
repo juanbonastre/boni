@@ -289,6 +289,7 @@ export {
   fieldByName,
   fieldName,
   type InboxDecider,
+  keepsClosed,
   levelsNow,
   makeCaps,
   type Net,

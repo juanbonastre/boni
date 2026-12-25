@@ -192,6 +192,13 @@ function zoneFiles(s: UserStore, files: Record<string, string>) {
   }
 }
 
+/** The export of a store, by path. */
+const filesOf = (s: UserStore) =>
+  new Map(exportFiles(s, { now: NOW }).map((e) => [e.path, entryData(e)]));
+/** The models' rules of a store. */
+const levelsOf = (s: UserStore) =>
+  s.aiRules().map((r) => [r.type, r.level, r.kinds, r.filter] as const);
+
 describe("a zip written a piece at a time", () => {
   it("reads back the same as one written whole, also with the system's unzip", () => {
     const pieces = [
@@ -442,6 +449,67 @@ describe("the export comes back", () => {
     importExport(withChoice, b, { apply: true });
     expect(parts()).toHaveLength(2);
     expect(b.access.grants().map((g) => g.level)).toEqual(["none"]);
+  });
+
+  it("D-100: the models' rules of a part of a collection come back with it, before its records, and only once", () => {
+    const a = filled();
+    const field = (a.schema().types.t_persona as TypeDef).titleField;
+    const some = [{ field, op: "contains", value: "a" }];
+    a.setAiAccess("t_persona", "private", "user:portatil");
+    a.setAiRule({ type: "t_persona", filter: some, level: "visible" }, "user:portatil", {
+      unlock: true,
+    });
+    const closed = [{ field, op: "not_empty" }];
+    // On a column changed since: here too it closes every record, and no undo of this store takes that away.
+    const kinds = { [field]: "select#12" };
+    a.setAiRule({ type: "t_persona", filter: closed, level: "opaque", kinds }, "user:portatil", {
+      unlock: true,
+    });
+    const files = filesOf(a);
+    const b = store();
+    const r = importExport(files, b, { apply: true, trustLabels: true });
+    expect([r.failed, r.limits]).toEqual([[], []]);
+    const both = [
+      ["t_persona", "visible", { [field]: "text" }, some],
+      ["t_persona", "opaque", { [field]: "select#0" }, closed],
+    ];
+    expect(levelsOf(b)).toHaveLength(2);
+    expect(levelsOf(b)).toEqual(expect.arrayContaining(both));
+    expect(b.aiAccess()).toEqual({ t_persona: "private" });
+    importExport(files, b, { apply: true });
+    expect(levelsOf(b)).toHaveLength(2);
+  });
+
+  it("D-100: over a choice made here, a rule that closes comes and one that opens does not, and what is less closed here than it was is said, one by one", () => {
+    const a = filled();
+    const field = (a.schema().types.t_persona as TypeDef).titleField;
+    const some = [{ field, op: "contains", value: "a" }];
+    const bare = filesOf(a);
+    a.setAiAccess("t_persona", "private", "user:portatil");
+    for (const level of ["opaque", "private"] as const)
+      a.setAiRule({ type: "t_persona", filter: some, level }, "user:portatil", { unlock: true });
+    a.access.setGrant("mcp:lector", "t_persona", "none", "user:portatil");
+    const files = filesOf(a);
+    // Here he had it at «restringida», and lets that assistant read it.
+    const b = store();
+    importExport(bare, b, { apply: true, trustLabels: true });
+    b.setAiAccess("t_persona", "restricted", "user:portatil");
+    b.access.setGrant("mcp:lector", "t_persona", "read", "user:portatil");
+    const r = importExport(files, b, { apply: true });
+    expect(b.aiAccess()).toEqual({ t_persona: "restricted" });
+    expect(levelsOf(b).map((x) => x[1])).toEqual(["private"]);
+    expect(b.access.grants().map((g) => g.level)).toEqual(["read"]);
+    expect(r.limits.map((l) => l.id)).toEqual([
+      "persona",
+      "persona (opaque)",
+      expect.stringMatching(/^persona .*lector/),
+    ]);
+    // An export from before says nothing of its rules, and so does the report, in a dry run too.
+    const old = new Map(files);
+    const { aiRules: _, ...before } = JSON.parse(String(files.get("schema.json")));
+    old.set("schema.json", Buffer.from(JSON.stringify(before)));
+    expect(importExport(old, store()).limits.map((l) => l.id)).toEqual(["*"]);
+    expect(importExport(files, store()).limits).toEqual([]);
   });
 
   /** An account with a page and one under it, a conversation with a turn that waits, a memory and an extension. */
@@ -897,6 +965,13 @@ describe("task 257 · an export of a grown account comes back", () => {
       },
       META,
     );
+    // D-100: more closed than its mother, whose level comes first and holds in it too; a part of it, more open.
+    s.setAiAccess(mov, "opaque", "user:portatil");
+    s.setAiAccess("t_abono", "private", "user:portatil");
+    const open = [{ field: "f_note", op: "is", value: "x" }];
+    s.setAiRule({ type: "t_abono", filter: open, level: "visible" }, "user:portatil", {
+      unlock: true,
+    });
     const [a, b, c] = ["uno", "dos", "tres"].map((title) => entry(s, cat, title, { title }));
     const row = entry(s, mov, "m", { title: "m", amount: -5.5, category: a, others: [a, b, c] });
     const inside = entry(s, "t_abono", "h", { title: "h", amount: 3, category: b, note: "x" });
@@ -907,6 +982,9 @@ describe("task 257 · an export of a grown account comes back", () => {
     const files = new Map(exportFiles(s, { now: NOW }).map((e) => [e.path, entryData(e)]));
     const r = importExport(files, back, { apply: true, trustLabels: true });
     expect(back.schema().types.t_abono).toMatchObject({ parent: mov });
+    expect(back.aiAccess()).toMatchObject({ [mov]: "opaque", t_abono: "private" });
+    expect(levelsOf(back)).toEqual([["t_abono", "visible", { f_note: "text" }, open]]);
+    expect(r.limits).toEqual([]);
     expect(back.get(row)?.entity.values).toMatchObject({ f_amount: -5.5, f_others: [b, c] });
     expect(back.get(row)?.entity.values.f_category ?? null).toBeNull();
     expect(back.get(inside)?.entity.values).toMatchObject({

@@ -18,6 +18,7 @@ import {
   liveRules,
   mapNodeOfRow,
   matchesFilters,
+  opsOf,
   PAGE_LIMITS,
   rulesWithValues,
   runRowTarget,
@@ -758,31 +759,7 @@ export function filterRows(
 }
 
 /** The operators that fit a field, as Notion offers them. */
-export function opsFor(f: DataField): DatabaseFilter["op"][] {
-  switch (f.type) {
-    case "number":
-    case "money":
-    case "duration":
-      return ["is", "gt", "lt", "empty", "not_empty"];
-    case "select":
-      return ["is", "is_not", "empty", "not_empty"];
-    case "multiselect":
-      return ["contains", "not_contains", "empty", "not_empty"];
-    case "checkbox":
-      return ["checked", "unchecked"];
-    case "date":
-    case "datetime":
-      return ["is", "before", "on_or_before", "after", "on_or_after", "empty", "not_empty"];
-    case "relation":
-      // The record it points to (one of those, for a list): a fixed one, or what a page's control holds (task 102).
-      return ["is", "is_not", "empty", "not_empty"];
-    case "file":
-    case "dates":
-      return ["empty", "not_empty"];
-    default:
-      return ["contains", "not_contains", "is", "is_not", "empty", "not_empty"];
-  }
-}
+export const opsFor = (f: DataField): DatabaseFilter["op"][] => opsOf(f.type);
 const NO_VALUE = new Set(["empty", "not_empty", "checked", "unchecked"]);
 /** Whether a rule says something already: what it is compared with is chosen, when it needs it. */
 export const ruleReady = (r: DatabaseFilter) =>

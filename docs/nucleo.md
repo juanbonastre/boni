@@ -508,9 +508,11 @@ type Expr =
 - **Reglas dentro de una colección (decidido el 2026-10-20; diseño propuesto):** además del nivel de la colección,
   reglas con un filtro del mismo lenguaje que las vistas (8): "donde categoría = salud → no la ve", "donde etiqueta
   contiene privado → solo sabe que existe". Gana la regla más estricta que case. Se evalúan en `readStore` por elemento;
-  un elemento oculto tampoco cuenta en totales ni recuentos (si contara, la diferencia lo delataría). Un filtro que dependa
-  de un campo que la IA puede cambiar no protege frente a ella: las reglas solo pueden usar campos que la IA no ve o no
-  puede escribir (lo comprueba el código al guardarlas).
+  un elemento oculto tampoco cuenta en totales ni recuentos (si contara, la diferencia lo delataría). Una regla puede
+  preguntar por un campo que la IA puede escribir (casi todos lo son: prohibirlo dejaría sin reglas), así que lo que se
+  vigila es la escritura (tarea 303, D-100): un cambio de un plan escrito por un modelo que dejaría un registro más
+  abierto de lo que estaba se rechaza entero (`keepsClosed`), en los dos motores. Las herramientas del MCP no cambian uno
+  del que solo saben que existe. Lo que el dueño hace con su mano, un botón suyo o una automatización suya sí puede.
 - **Lo que no recibe:** nada con integridad `external` ni `ambient` sin confirmar. En su lugar recibe **asas opacas**
   con la forma del valor ("lista de 5 tareas, externo, campos: título, fecha"). Tampoco recibe secretos ni tokens.
 - **Una sola frontera hacia el planificador.** Todo lo que entra en su contexto pasa por una única función,

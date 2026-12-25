@@ -280,6 +280,8 @@ espejo genérico, se abre en Obsidian), `csv/<tipo>.csv`, `views.json` (gráfica
   llega; una página tocada aquí se queda, y la que llega es otra. Sin `--trust-labels`, una página no trae la palabra del
   dueño para iniciar lo que escribe o avisa (AU-116), y las extensiones llegan apagadas y nunca sobre una que ya está (se
   dice cuál); un turno que esperaba respuesta llega terminado. No van las automatizaciones, los ajustes ni la papelera.
+- Vuelve lo que ve la IA de cada colección y de cada parte suya, y lo que puede cada asistente (tarea 303). Un límite de la
+  exportación que la cuenta no tiene después sale en una línea «NOT LIMITED HERE», con el motivo: hay que ponerlo a mano.
 - `files/<sha256>` son los archivos, sin nombre ni extensión: lo dicen `boni_files` en su nota y su `csv`, y una nota o página
   que enseña uno lleva a él.
 - En una hoja de cálculo, una celda que empieza como una fórmula (`=`, `+`, `-`, `@`) se guarda como texto.

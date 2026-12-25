@@ -17,7 +17,14 @@ import {
   type TypeId,
   type Value,
 } from "@boni/entities";
-import { type FilterItem, filterErrors, matchesFilters, wallClock } from "@boni/views";
+import {
+  type DatabaseFilter,
+  type FilterItem,
+  filterErrors,
+  matchesFilters,
+  ruleFits,
+  wallClock,
+} from "@boni/views";
 import type { Change } from "./changes.ts";
 import { StoreError } from "./errors.ts";
 import { type Level, least, PART_LEVELS, type PartLevel, reaches } from "./levels.ts";
@@ -158,10 +165,13 @@ export function filterReads(
   def: TypeDef | undefined,
 ): boolean {
   if (!filter.length || filterErrors(filter).length) return false;
-  return conditionsOf(filter).every(({ field, value }) => {
+  return conditionsOf(filter).every((rule) => {
+    const { field, value } = rule;
     const f = def?.fields.find((x) => x.id === field);
     // One in the trash is not there either: a record made since has no way to say what the filter asks for.
     if (!f || f.archived || (kinds && kinds[field] !== f.type)) return false;
+    // Set while its column was another kind, by a server that did not keep which: only what the rule says is left to tell.
+    if (!ruleFits(rule as DatabaseFilter, f.type)) return false;
     const list = f.type === "select" || f.type === "multiselect";
     // One still without its value asks for no option.
     if (!list || typeof value !== "string" || !value) return true;

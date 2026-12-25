@@ -550,6 +550,12 @@ describe("collections as databases (plan PR 19)", () => {
     const other = [{ field, op: "is", value: "Otra" }];
     expect((await put({ filter: other, level: "opaque" })).status).toBe(400);
     const right = [{ field: "f_titulo", op: "is", value: "Casa" }];
+    // Private, another condition is refused as another level is, until he unlocks it.
+    expect((await put({ filter, level: "private" })).status).toBe(200);
+    const locked = await put({ filter: right, level: "private" });
+    expect([locked.status, locked.body.error]).toEqual([409, "locked"]);
+    expect((await put({ filter: right, level: "private", unlock: true })).status).toBe(200);
+    expect((await put({ filter: right, level: "opaque", unlock: true })).status).toBe(200);
     expect((await put({ filter: right, level: "opaque" })).status).toBe(200);
     expect(await rule()).toEqual({ id, filter: right, level: "opaque" });
     expect((await call(t, "DELETE", `/api/data/rules/${id}`)).status).toBe(200);

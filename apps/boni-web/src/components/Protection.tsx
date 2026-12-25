@@ -121,12 +121,15 @@ export function ProtectionMenu({
 function UnlockDialog({
   type,
   title,
+  help = "protect.unlockHelp",
   levels = AI_LEVELS.filter((l) => l !== "private"),
   onConfirm,
   onClose,
 }: {
   type: DataType;
   title: string;
+  /** What confirming it does. */
+  help?: "protect.unlockHelp" | "protect.unlockRemoveHelp" | "protect.unlockRuleHelp";
   levels?: AiLevel[] | null;
   onConfirm: (to: AiLevel) => Promise<boolean>;
   onClose: () => void;
@@ -173,7 +176,7 @@ function UnlockDialog({
             <X size={16} strokeWidth={1.8} />
           </button>
         </div>
-        <p className="find-help">{t(levels ? "protect.unlockHelp" : "protect.unlockRemoveHelp")}</p>
+        <p className="find-help">{t(help)}</p>
         {levels && (
           <label className="unlock-field">
             <span>{t("protect.unlockTo")}</span>
@@ -245,9 +248,13 @@ function RulesDialog({
   useBackLayer();
   const box = useDialogFocus<HTMLDivElement>(onClose);
   const wasPrivate = (id?: string) => type.rules.find((r) => r.id === id)?.level === "private";
+  /** A private rule asks something else: what it closed and it no longer matches opens, whatever its level. */
+  const asksOther = (d: Draft) =>
+    wasPrivate(d.id) &&
+    JSON.stringify(type.rules.find((r) => r.id === d.id)?.filter) !== JSON.stringify(d.filter);
   /** Lowers something private: a private rule made less closed, or part of a private collection opened. */
   const lowers = (d: Draft) =>
-    d.level !== "private" && (wasPrivate(d.id) || type.level === "private");
+    asksOther(d) || (d.level !== "private" && (wasPrivate(d.id) || type.level === "private"));
   const save = async (d: Draft) => {
     if (lowers(d)) {
       if (canUnlock) setUnlock({ kind: "save", rule: d });
@@ -387,7 +394,14 @@ function RulesDialog({
         <UnlockDialog
           type={type}
           title={t("protect.unlockTitle", { name: type.name })}
-          levels={unlock.kind === "remove" ? null : [unlock.rule.level]}
+          help={
+            unlock.kind === "remove"
+              ? "protect.unlockRemoveHelp"
+              : asksOther(unlock.rule)
+                ? "protect.unlockRuleHelp"
+                : "protect.unlockHelp"
+          }
+          levels={unlock.kind === "remove" || asksOther(unlock.rule) ? null : [unlock.rule.level]}
           onConfirm={async () => {
             const ok =
               unlock.kind === "remove"

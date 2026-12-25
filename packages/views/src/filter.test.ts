@@ -1,6 +1,6 @@
 import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
-import { filterErrors, matchesFilters } from "./filter.ts";
+import { filterErrors, matchesFilters, ruleFits } from "./filter.ts";
 import type { DatabaseFilter } from "./page.ts";
 
 const TYPES: Record<string, string> = {
@@ -24,6 +24,40 @@ const row = {
 };
 
 describe("filters", () => {
+  it("D-100: a rule fits a column by what it asks and by what its value is", () => {
+    const fits = (kind: string, op: DatabaseFilter["op"], value?: string | number) =>
+      ruleFits({ field: "f", op, ...(value === undefined ? {} : { value }) }, kind);
+    // What a column of that kind answers, as the app writes it.
+    for (const [kind, op, value] of [
+      ["text", "contains", "7"],
+      ["number", "gt", 300],
+      ["money", "is", "7 EUR"],
+      ["date", "after", "2026-12-01"],
+      ["date", "is", "2026-12"],
+      ["datetime", "is", "this_week"],
+      ["date", "before", "today"],
+      ["checkbox", "unchecked", undefined],
+      ["number", "is", undefined],
+    ] as const)
+      expect([kind, op, value, fits(kind, op, value)]).toEqual([kind, op, value, true]);
+    // What only one of another kind was asked: words of figures, a figure of words, a tick of a text.
+    for (const [kind, op, value] of [
+      ["number", "contains", "7"],
+      ["number", "is", "Casa"],
+      ["money", "is", "siete EUR"],
+      ["text", "is", 7],
+      ["text", "gt", 7],
+      ["text", "unchecked", undefined],
+      ["checkbox", "is", "Casa"],
+      ["date", "is", "mañana"],
+      ["multiselect", "is", "o_a"],
+    ] as const)
+      expect([kind, op, value, fits(kind, op, value)]).toEqual([kind, op, value, false]);
+    // Nothing says it of these.
+    expect([fits("text", "not_empty"), fits("number", "not_empty")]).toEqual([true, true]);
+    expect([fits("text", "is", "7"), fits("number", "is", "7")]).toEqual([true, true]);
+  });
+
   it("an amount of money is the one asked for by its figure, and with a currency only in that one (task 249)", () => {
     const m = (op: "is" | "is_not", value: string | number) =>
       matchesFilters(row, typeOf, [{ field: "f_importe", op, value }], ON);

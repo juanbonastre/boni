@@ -1984,13 +1984,14 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           | { level: AiLevel }
           | undefined
       )?.level;
+      const filter = JSON.stringify(rule.filter);
+      // Other conditions on a private rule leave out records that it closed: no less than another level.
       const lowers =
-        (was?.level === "private" && rule.level !== "private") ||
+        (was?.level === "private" && (rule.level !== "private" || was.filter !== filter)) ||
         (typeLevel === "private" && rule.level !== "private");
       if (lowers && !opts.unlock)
         throw new StoreError("locked", "it would lower something private: only an unlock does");
       const id = rule.id ?? `r${newId("o", now()).slice(1)}`;
-      const filter = JSON.stringify(rule.filter);
       // Another level is no other filter, nor is another condition: a column that changed goes on closing until what is
       // asked of it is changed.
       const over = was && {

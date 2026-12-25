@@ -1627,6 +1627,37 @@ export function readWhole(
   return Object.assign(Object.create(store) as UserStore, only);
 }
 
+/**
+ * The store for the changes of a plan a model wrote: one that would leave a record more open to the models than it was is
+ * refused, and nothing of it stays. A rule closes a record by what a column of it holds, and one they know only to exist
+ * can be written by a plan that never reads it (docs/nucleo.md §7.3): without this, its next step would read it.
+ */
+export function keepsClosed(store: UserStore, now: () => number = Date.now): UserStore {
+  const held = <T>(id: string, change: () => T): T => {
+    if (!store.aiRules().length) return change();
+    const level = () => {
+      const s = store.get(id, { body: false });
+      return s && levelRank(levelOf(s, accessNow(store, now)));
+    };
+    return store.batch(() => {
+      const was = level();
+      const done = change();
+      const is = level();
+      if (was !== null && is !== null && is < was)
+        throw new StoreError(
+          "locked",
+          "it would open to the models what a rule of the owner's closes",
+        );
+      return done;
+    });
+  };
+  const only: Partial<UserStore> = {
+    update: (id, ...a) => held(id, () => store.update(id, ...a)),
+    merge: (id, ...a) => held(id, () => store.merge(id, ...a)),
+  };
+  return Object.assign(Object.create(store) as UserStore, only);
+}
+
 export function makeCaps(c: CapsContext): Caps {
   const ro = readStore(c.store, c.now, c.zone);
   const meta = {

@@ -14,7 +14,7 @@ export { type ChartLang, chartLang } from "./chartWords.ts";
 export { currencyCode, currencyOf, EURO } from "./currency.ts";
 export * from "./dates.ts";
 export { type EntityProfileOptions, entityMonths, entityProfile } from "./entities.ts";
-export { filterErrors, liveRules, matchesFilters } from "./filter.ts";
+export { filterErrors, liveRules, matchesFilters, opsOf, ruleFits } from "./filter.ts";
 export {
   appendMarkdown,
   blockKey,
