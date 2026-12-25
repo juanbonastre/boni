@@ -1,10 +1,10 @@
 /** The sidebar's small month: the visible days highlighted, a click goes to a day. */
-import { addMonths, startOfMonth, weekday } from "@boni/calendar";
+import { startOfMonth, weekday } from "@boni/calendar";
 import { CalendarCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useToday } from "../hooks.ts";
 import { t } from "../i18n.ts";
-import { useApp, useVisible, visibleDays } from "../store.ts";
+import { monthDaysShown, useApp, useVisible, visibleDays } from "../store.ts";
 import { MonthGrid } from "./MonthGrid.tsx";
 
 export function MiniMonth() {
@@ -19,8 +19,11 @@ export function MiniMonth() {
   const [shown, setShown] = useState(() => startOfMonth(focus));
   useEffect(() => setShown(startOfMonth(focus)), [focus]);
 
-  const from = view === "month" ? startOfMonth(start) : start;
-  const to = view === "month" ? startOfMonth(addMonths(start, 1)) - 1 : start + n - 1;
+  const monthRows = useApp((s) => s.monthRows);
+  const [from, to] =
+    view === "month"
+      ? monthDaysShown({ ...useApp.getState(), monthRows }, start)
+      : [start, start + n - 1];
   const first = settings.firstDay;
   const classOf = (day: number) => {
     if (day < from || day > to) return "";

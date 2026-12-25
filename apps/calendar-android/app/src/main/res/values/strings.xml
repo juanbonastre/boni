@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">Boni Calendar</string>
     <string name="reminders_channel">Avisos</string>
+    <!-- Its page ended several times in a row (Stopped.kt). -->
+    <string name="stopped_title">Boni Calendar no consigue quedarse abierto</string>
+    <string name="stopped_text">Su pantalla se ha cerrado varias veces seguidas. Suele ser falta de memoria en el móvil: cierra otras aplicaciones y vuelve a abrirlo.</string>
+    <string name="stopped_again">Volver a abrir</string>
 </resources>
