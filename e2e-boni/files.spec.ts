@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { inBrowser, openApp, openInTree, recorded } from "./fixtures.ts";
+import { elsewhere, fault, inBrowser, openApp, openInTree, recorded } from "./fixtures.ts";
 
 /**
  * Adding files to the collection whose rows are files (task 213): its «Nuevo» is the system's chooser and its table
@@ -152,6 +152,57 @@ test("a file still going up is asked about before a browser loads the page again
   await page.reload();
   await expect(titles(page)).toHaveCount(3);
   expect(again).toBe(0);
+});
+
+test("A-24 · a file kept whose answer was lost, sent again: once in its page by «Reintentar», once in its table added again (task 315)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    archive: true,
+    uploadMs: 60,
+    uploadAnswers: { "acta.pdf": { lost: true } },
+    pages: [
+      {
+        id: "p1",
+        title: "Notas",
+        spec: { version: 1, blocks: [{ id: "b1", type: "text", text: "Del viaje" }] },
+      },
+    ],
+  });
+  await openInTree(page, "Notas");
+  await page.locator(".doc-blocks .blk-input").first().click();
+  await fault(page, { on: "POST api/data/files", lost: true });
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["la foto"], "foto.jpg"));
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("foto.jpg");
+  await fault(page, null);
+  await toast.getByRole("button", { name: "Reintentar" }).click();
+  const files = async () =>
+    (await elsewhere(page, "GET", "api/pages/p1")).body.page.spec.blocks.filter(
+      (b: { type: string }) => b.type === "file",
+    );
+  await expect.poll(files).toHaveLength(1);
+  // The two times it went, it went with one id.
+  const ids = (await made(page)).map((r) => JSON.parse(r.slice(r.indexOf("{"))).id);
+  expect(ids).toEqual([expect.stringMatching(/^e_[0-9a-z]{26}$/), ids[0]]);
+
+  await openInTree(page, "Archivos");
+  await expect(titles(page)).toHaveCount(3);
+  await (await drag(page, ".db", [{ name: "acta.pdf" }]))();
+  const line = page.locator(".db-upload").filter({ hasText: "acta.pdf" });
+  await expect(line).toContainText("Sin conexión: añádelo otra vez");
+  await (await drag(page, ".db", [{ name: "acta.pdf" }]))();
+  await expect(line).toHaveCount(0);
+  await expect(titles(page).filter({ hasText: "acta.pdf" })).toHaveCount(1);
+  // Once it is in, the same one added again is another.
+  await (await drag(page, ".db", [{ name: "acta.pdf" }]))();
+  await expect(titles(page).filter({ hasText: "acta.pdf" })).toHaveCount(2);
 });
 
 test("a file of the conversation the app could not even start says it failed, and the message goes without it (task 274)", async ({

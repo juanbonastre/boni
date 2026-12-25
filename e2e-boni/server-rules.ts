@@ -462,6 +462,8 @@ function newLevel(b: Rec): Answer | null {
   return byFilter && filterErrors(p.filter as unknown[]).length ? bad("bad-filter") : null;
 }
 
+/** The id its device gives a row, of a page's form (`ROW_ID`, data.ts). */
+const ROW_ID = PAGE_ID;
 /** A file pasted or dropped into a page (`addFile`): its name and its bytes, as base64 in the request. */
 const MAX_PASTED_BYTES = 5 * 1024 * 1024;
 function newFile(b: Rec, held: Held): Answer | null {
@@ -472,6 +474,7 @@ function newFile(b: Rec, held: Held): Answer | null {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return bad("bad-data");
   const bytes = Math.floor((data.replace(/=+$/, "").length * 3) / 4);
   if (!bytes || bytes > MAX_PASTED_BYTES) return no(413, "too-big");
+  if (b.id !== undefined && (typeof b.id !== "string" || !ROW_ID.test(b.id))) return bad("bad-id");
   const holds = (c: Collection) => c.fields.some((f) => f.type === "file");
   return typeof b.into === "string" && !held.collections.some((c) => c.id === b.into && holds(c))
     ? bad("bad-into")

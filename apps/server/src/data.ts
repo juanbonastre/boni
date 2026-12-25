@@ -36,6 +36,7 @@ import {
   filterReads,
   levelRank,
   type OpMeta,
+  reaches,
   StoreError,
   titleColumn,
   type UserStore,
@@ -735,11 +736,17 @@ const editLabel = (who: Who, sensitivity: TypeDef["sensitivity"]): Label =>
     ? join(who.label, label("user", sensitivity, []))
     : label("user", sensitivity, [{ kind: "user-edit", id: who ?? "?" }]);
 
-export function createRow(store: UserStore, type: string, values: unknown, device?: string) {
+export function createRow(
+  store: UserStore,
+  type: string,
+  values: unknown,
+  device?: string,
+  id?: string,
+) {
   return refusedAs(
     () => refusedValues(store.schema().types[type], values),
     () => {
-      const e = store.create(type, writesOf(store, type, values, device), meta(device));
+      const e = store.create(type, writesOf(store, type, values, device), meta(device), id);
       return { id: e.entity.id, values: e.entity.values, updated: e.entity.updated };
     },
   );
@@ -833,6 +840,31 @@ function imageOf(store: UserStore, sha: string): string | null {
   return null;
 }
 
+/** The id a device gives a row it makes: as the store's own (`newId("e")`). */
+export const ROW_ID = /^e_[0-9a-hjkmnp-tv-z]{26}$/;
+/**
+ * The row a file already made under the id its device sent it with (task 315): sent again because its answer was lost,
+ * it is that one, as it is now. null when the id never made a row. "taken" when what it made is not this file, is in the
+ * trash or gone, or is of a collection the device may not read: the device sends it with another id. So the bytes and
+ * the id say it together: neither the same photo added twice nor two files of one name are ever joined.
+ */
+export function fileMade(
+  store: UserStore,
+  id: string,
+  sha: string,
+  device?: string,
+): Entity | "taken" | null {
+  const type = store.typesOf([id]).get(id);
+  if (type === undefined) return null;
+  const e = store.get(id, { body: false })?.entity;
+  const there =
+    e?.deleted === undefined &&
+    userTypes(store).some((t) => t.id === type) &&
+    reaches(store.access.granted([`user:${device ?? "device"}`], type), "read") &&
+    Object.values(store.madeWith(id)?.values ?? {}).includes(sha);
+  return e && there ? e : "taken";
+}
+
 /** Where a file pasted or dropped into a page goes when the account has chosen (decided 2026-10-30). */
 export const FILES_INTO = "files/into";
 /** The biggest file a page takes pasted or dropped (it travels as base64 in one request). */
@@ -841,7 +873,8 @@ export const MAX_PASTED_BYTES = 5 * 1024 * 1024;
 /**
  * A file pasted or dropped into a page, kept as a row of a collection that holds files: the one the account chose,
  * or the only one the models may see; with several and no choice yet, the app asks (`choose`, with the options) and
- * may keep the answer (`remember`). Its title is its name; the page shows it by the row's id.
+ * may keep the answer (`remember`). Its title is its name; the page shows it by the row's id. `id`: the one its device
+ * gave it, so that sent again it is kept once (`fileMade`).
  */
 export function addFile(
   store: UserStore,
@@ -857,6 +890,9 @@ export function addFile(
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { status: 400, error: "bad-data" };
   const bytes = Buffer.from(data, "base64");
   if (!bytes.length || bytes.length > MAX_PASTED_BYTES) return { status: 413, error: "too-big" };
+  const id = body.id;
+  if (id !== undefined && (typeof id !== "string" || !ROW_ID.test(id)))
+    return { status: 400, error: "bad-id" };
   const holders = userTypes(store).filter((t) =>
     t.fields.some((f) => f.type === "file" && !f.archived),
   );
@@ -866,6 +902,12 @@ export function addFile(
   if (into !== null && !holders.some((t) => t.id === into))
     return { status: 400, error: "bad-into" };
   if (into && body.remember === true) store.setSetting(FILES_INTO, into);
+  const made = id && fileMade(store, id, createHash("sha256").update(bytes).digest("hex"), device);
+  if (made === "taken") return { status: 409, error: "taken" };
+  if (made) {
+    const title = userTypes(store).find((t) => t.id === made.type)?.titleField ?? "";
+    return { id: made.id, name: String(made.values[title] ?? name), type: made.type };
+  }
   if (!into && kept && holders.some((t) => t.id === kept)) into = kept;
   if (!into) {
     const seen = holders.filter((t) => !closedToAi(levels[t.id]));
@@ -883,7 +925,7 @@ export function addFile(
   ) as TypeDef["fields"][number];
   const sha = store.putFile(bytes, mimeOf(name));
   const free = freeFileName(store, def, name);
-  const row = createRow(store, def.id, { [def.titleField]: free, [field.id]: sha }, device);
+  const row = createRow(store, def.id, { [def.titleField]: free, [field.id]: sha }, device, id);
   return { id: row.id, name: free, type: def.id };
 }
 

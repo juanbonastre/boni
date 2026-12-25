@@ -1572,8 +1572,9 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await fault(page, null);
     await give(page, choose, "Extracto.pdf");
     await expect(q.locator(".auto-ask-done")).toHaveText("Respondida");
+    // Given again because the answer did not go in, the file is the one already kept (task 315).
     expect(await answersOf(page)).toEqual([
-      { run: "r_01jarchivo", step: ASK_ID, i: 0, answer: { file: "e_01drop2" } },
+      { run: "r_01jarchivo", step: ASK_ID, i: 0, answer: { file: "e_01drop1" } },
     ]);
   });
 });

@@ -1157,7 +1157,15 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     traía («nombre (2)» si se repite; `apps/server/src/drops.ts`). Un archivo que no se envía se queda ahí. Más de
     1 GB no se manda (la app lo rechaza antes; el servidor también, 413). Un archivo añadido a una colección de
     archivos («Nuevo», o soltado en su tabla; tarea 213) sube por el mismo camino con `&into=<colección>` y, si la
-    vista los da, `&values=<sus valores>`: es una fila de esa colección, sin la carpeta de la conversación;
+    vista los da, `&values=<sus valores>`: es una fila de esa colección, sin la carpeta de la conversación.
+    Cada archivo va con el id que tendrá su fila (`&id=e_…`, y `id` en uno pegado en una página; tarea 315). El que se
+    quedó sin respuesta lo guarda la app (`apps/boni-web/src/core/fileSends.ts`) para cuando el mismo archivo (nombre y
+    tamaño) se envíe otra vez al mismo sitio, con «Reintentar» o añadido de nuevo: si el servidor ya hizo esa fila con
+    esos mismos bytes, contesta la que hay. Si el id es de otro archivo o su fila se borró, contesta `taken` y la app lo
+    envía con otro. Nunca se juntan dos archivos por su contenido ni por su nombre: la misma foto añadida dos veces son
+    dos. Un servidor de antes no mira el id, y ahí se guarda dos veces, como antes. El id está en la memoria de esa
+    ventana: con la app cerrada y abierta en medio, o añadido desde otra ventana, desde otra columna de un tablero o
+    desde otro sitio donde salga la misma pregunta, es otro archivo;
   - **la ficha:** mientras sube, en el sitio de su ficha, su nombre, «N %» y una línea que crece (I-15); el mensaje
     espera a que acabe («Subiendo»). Luego es una ficha como la de una fila señalada, con la palabra de lo que el
     lector no tendrá: «Demasiado grande» o «Sin leer»; un fallo dice «Falló». Va con el mensaje como referencia
@@ -1210,7 +1218,7 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     permiso para leer el teléfono. Uno cancelado deja la barra como estaba;
   - **subir desde el teléfono:** la página nunca tiene el archivo. La app lo elige (`chooseFiles` del puente) y le da
     a la página, por cada uno, una clave, su nombre y su tamaño, nunca dónde está; la página pide enviar una clave
-    (`uploadFile`, una sola vez) y la app lo manda desde el teléfono a la misma `POST api/data/files/upload?name=…`
+    (`uploadFile`; otra vez solo si el servidor dice que su id es de otra fila) y la app lo manda desde el teléfono a la misma `POST api/data/files/upload?name=…`
     con el token, como `uploads.cjs` en el escritorio: a trozos de 64 KB, con la longitud dicha antes (sin ella,
     `HttpURLConnection` guarda el cuerpo entero en memoria), en su propio hilo, uno detrás de otro, sin parar las
     demás peticiones de la página. Cuánto lleva llega a la página como eventos `upload` (cada 150 ms como mucho), y
@@ -1224,7 +1232,7 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     conversation (task 114…»: dos archivos del teléfono, sus fichas con «N %», «Subiendo», y el turno los lleva como
     `{kind: "row", id}`), `e2e-boni/agent.spec.ts` (««Adjuntar» on the bar…»: el diálogo del sistema);
   - **lo que no hace aún:** una subida se corta si Android cierra la app mientras sigue en segundo plano , y uno que
-    falló («Falló») se elige otra vez (la clave sirve una sola vez); compartir a Boni desde otra app (la hoja «Compartir» de Android) no se pidió: queda en
+    falló («Falló») se elige otra vez, y va con el id de antes («subir», arriba); compartir a Boni desde otra app (la hoja «Compartir» de Android) no se pidió: queda en
     la cola.
 - **Novena parte (2026-11-13; la 115): el círculo en el teléfono.** Lo que había: en el escritorio el círculo vive
   dentro de las ventanas de Boni y abre la conversación encima de lo abierto; en el teléfono la conversación es la

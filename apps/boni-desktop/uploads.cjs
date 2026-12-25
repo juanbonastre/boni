@@ -17,8 +17,11 @@ const queryName = (name) =>
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-/** The collection the file is added to and its row's first values, as the page writes them (uploads.ts `uploadPlace`). */
-const PLACE = /^&into=[A-Za-z0-9\-_.%]+(&values=[A-Za-z0-9\-_.%]+)?$/;
+/**
+ * The collection the file is added to and its row's first values, and the id its row will have, as the page writes them
+ * (uploads.ts `uploadPlace` and `withId`).
+ */
+const PLACE = /^(&into=[A-Za-z0-9\-_.%]+(&values=[A-Za-z0-9\-_.%]+)?)?(&id=e_[0-9a-z]+)?$/;
 
 /** The upload's path for a name, or null when the name is not one a file may have (or its place is not one). */
 function uploadPath(name, place) {

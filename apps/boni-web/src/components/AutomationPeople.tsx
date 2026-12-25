@@ -134,12 +134,14 @@ export function AskPanel({
 export function RunQuestions({
   t,
   lang,
+  run,
   asks,
   nameOf,
   answer,
 }: {
   t: T;
   lang: Lang;
+  run: string;
   asks: RunAsk[];
   nameOf: (step: string) => string;
   answer: (at: { step: string; i: number }, given: TestGiven | null) => Promise<void>;
@@ -194,6 +196,7 @@ export function RunQuestions({
                 ) : open && ask.answer === "file" ? (
                   // Chosen, it goes up and is the answer (AU-222), as on its card.
                   <AskFile
+                    question={`${run} ${at}`}
                     busy={sending !== null}
                     boniAction="automations.answer"
                     answer={(file) => send(ask.step, i, { file })}

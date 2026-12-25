@@ -1542,7 +1542,7 @@ function QuestionCard({ r }: { r: InboxRequest }) {
         <p className="inbox-source muted">{t("inbox.ask.personalOnly")}</p>
       ) : r.ask.control === "file" ? (
         // «Un archivo» (AU-222), here since its conversation was deleted, maybe for good.
-        <AskFile busy={off} answer={(file) => answerRequest(r.id, { file })} />
+        <AskFile question={r.id} busy={off} answer={(file) => answerRequest(r.id, { file })} />
       ) : r.ask.control === "yesno" ? (
         // An automation's «Sí o no» (AU-125): the words are the app's, neither is the first.
         <div className="ask-options even">

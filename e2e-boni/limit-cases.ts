@@ -495,7 +495,7 @@ export function limitCases(automation: string): LimitCase[] {
     "a file into a collection that holds none",
     { ...file("foto.png"), into: "t_libro" },
     no("bad-into"),
-  );
+  )("a file with an id that is not one", { ...file("foto.png"), id: "p1" }, no("bad-id"));
   add("POST", "data/blocks")("as many numbers as a page asks", {
     blocks: numbers(MAX_DATA_BLOCKS),
   })("a number too many", { blocks: numbers(MAX_DATA_BLOCKS + 1) }, no("bad-blocks"))(

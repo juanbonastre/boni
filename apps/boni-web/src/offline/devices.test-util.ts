@@ -15,6 +15,7 @@ import { vi } from "vitest";
 import { AgentApi } from "../core/agent.ts";
 import type { Transport } from "../core/api.ts";
 import type { MadeOp } from "../core/made.ts";
+import { uploadPath } from "../core/uploads.ts";
 import type { ClientSettings, Host, ShellEvent } from "../host.ts";
 import { memoryTables } from "./tables.ts";
 
@@ -132,7 +133,7 @@ export async function world(): Promise<World> {
         },
       );
       r.on("error", no);
-      r.end(body === undefined ? undefined : JSON.stringify(body));
+      r.end(body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body));
     });
   const devices: Device[] = [];
   return {
@@ -184,6 +185,8 @@ export class Device {
   old = false;
   loggedOut = 0;
   readonly asked: string[] = [];
+  /** A phone: its picker gives these, and the page never has a file (`chooseFiles`). */
+  picks: File[] | null = null;
   app: App | null = null;
   private transport: Transport | null = null;
   private settings: ClientSettings | null = null;
@@ -234,6 +237,17 @@ export class Device {
     };
     await app.init("own", host);
     return app;
+  }
+  /** A file on its way up, as the shell sends it: its bytes, to the path the page's `place` makes. */
+  private async carry(file: File, place = "", name = file.name) {
+    const path = uploadPath(name, place);
+    if (!path) return { error: "bad-name" as const };
+    const net = typeof this.net === "function" ? this.net("POST", path) : this.net;
+    const go = async () =>
+      this.send(this.name, "POST", path, Buffer.from(await file.arrayBuffer()));
+    if (net === "late") this.late.push(go);
+    const a = net === "up" || net === "lost" ? await go() : null;
+    return a && net === "up" ? { status: a.status, body: a.text } : { error: "offline" as const };
   }
   private async start(kind: "main" | "own", list: Any, launch: string | null = null) {
     const window = { gone: false, tell: (_: ShellEvent) => undefined as void };
@@ -297,6 +311,19 @@ export class Device {
         write: async (n: string, t: string) => void (window.gone || files.set(n, t)),
         remove: async (n: string) => void (window.gone || files.delete(n)),
       },
+      ...(this.picks
+        ? {
+            chooseFiles: async () =>
+              (this.picks ?? []).map((f) => ({
+                name: f.name,
+                size: f.size,
+                send: (_: unknown, place?: string, name?: string) => this.carry(f, place, name),
+              })),
+          }
+        : {
+            uploadFile: (f: File, _: unknown, place?: string, name?: string) =>
+              this.carry(f, place, name),
+          }),
       keepUnsent: (text: string) => (window.gone ? undefined : list.keep(text)),
       changeMade: (ops: readonly MadeOp[]) => (window.gone ? null : changeMade(dir, ops)),
       getSettings: async () => settings,

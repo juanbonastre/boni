@@ -259,9 +259,11 @@ async function openAndroid(
       w.boniAndroid = {
         call(id: string, method: string, args: string) {
           const a = JSON.parse(args) as unknown[];
-          calls.push(
-            `${method} ${method === "login" ? "(form)" : JSON.stringify(a).slice(0, 120)}`,
-          );
+          // A file's id, another each time, apart from what is recorded of it (task 315).
+          const said = JSON.stringify(a)
+            .replace(/&id=e_[0-9a-z]{26}/, "")
+            .replace(/,""\]$/, "]");
+          calls.push(`${method} ${method === "login" ? "(form)" : said.slice(0, 120)}`);
           // «Adjuntar» (task 114): what the phone's picker gave, as the app tells the page (a key, a name, a
           // size). It is fixed when asked, as the phone's is once chosen: a test that sets `__chosen` right
           // after a cancelled pick must not have that pick answer with its files.

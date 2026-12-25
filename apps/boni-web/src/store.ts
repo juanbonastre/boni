@@ -154,6 +154,7 @@ import {
   withDraft,
   withQueued,
 } from "./core/drafts.ts";
+import { forgetFiles, sendFile } from "./core/fileSends.ts";
 import {
   acceptedName,
   type NotKept,
@@ -270,8 +271,10 @@ import {
   type UploadAnswer,
   type Uploads,
   uploadEnd,
+  uploadHeard,
   uploadPlace,
   uploadsIn,
+  withId,
   withUploads,
 } from "./core/uploads.ts";
 import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
@@ -1955,6 +1958,7 @@ const asides = new Serial();
 
 /** `user` is out: what it was writing is kept for it, and nothing of it stays on the screen nor on the device. */
 function leaveAccount(user: string) {
+  forgetFiles();
   leaveTyping();
   flushPage();
   void flushRowBody();
@@ -3664,6 +3668,20 @@ export interface Outgoing {
     name?: string,
   ): Promise<UploadAnswer>;
 }
+/** A file on its way up to `place`, with its row's id: sent again after its answer was lost, it is the same one. */
+const sendUp = (
+  file: Outgoing,
+  progress: (sent: number) => void,
+  place = "",
+  question?: string,
+): Promise<UploadAnswer> =>
+  sendFile(
+    question === undefined ? `up ${place}` : `answer ${question}`,
+    file,
+    (id) => file.send(progress, withId(place, id), nameToSend(file)),
+    uploadHeard,
+    question !== undefined,
+  );
 /** The name a file goes up with, everywhere the same: one the server would refuse is adapted (task 238). */
 const nameToSend = (file: Outgoing): string => acceptedName(file.name, get().t("db.file"));
 /**
@@ -3696,18 +3714,13 @@ function sendFiles(conversation: string | null, files: readonly Outgoing[]) {
     set((s) => ({ chatUploads: withUploads(s.chatUploads, conversation, (l) => [...l, u]) }));
     if (u.state !== "uploading") continue;
     let shown = 0;
-    void file
-      .send(
-        (sent) => {
-          // A redraw a few times a second is enough for a bar.
-          const now = Date.now();
-          if (now - shown < 120) return;
-          shown = now;
-          change(u.key, (x) => ({ ...x, sent }));
-        },
-        "",
-        nameToSend(file),
-      )
+    void sendUp(file, (sent) => {
+      // A redraw a few times a second is enough for a bar.
+      const now = Date.now();
+      if (now - shown < 120) return;
+      shown = now;
+      change(u.key, (x) => ({ ...x, sent }));
+    })
       // One the app could not even start ends as one cut does: left going up, it held every message after it.
       .catch((): UploadAnswer => ({ error: "offline" }))
       .then((answer) => {
@@ -4393,15 +4406,19 @@ export async function chooseOne(): Promise<Outgoing | null> {
 }
 /**
  * A file as the answer (§3.4): it goes up as a file dropped on the conversation, or attached on the phone, goes (the
- * same upload), and its row of his files is the answer; or the word of one that could not go up.
+ * same upload), and its row of his files is the answer; or the word of one that could not go up. The same file given
+ * again to the same `question` is the same row: it did not arrive, or its answer did not.
  */
 export async function uploadToAnswer(
+  question: string,
   file: Outgoing,
   progress: (sent: number) => void,
 ): Promise<{ row: string } | { failed: "too-big" | "failed" }> {
   const first = dropped(`a${++uploadKeys}`, file);
   if (first.state === "failed" || first.state === "too-big") return { failed: first.state };
-  const end = uploadEnd(await file.send(progress, "", nameToSend(file)));
+  const end = uploadEnd(
+    await sendUp(file, progress, "", question).catch(() => ({ error: "offline" as const })),
+  );
   if ("state" in end) return { failed: end.state };
   const { ref } = end.chip;
   return ref.kind === "row" ? { row: ref.id } : { failed: "failed" };
@@ -6180,7 +6197,14 @@ async function keepEach(files: readonly File[], again: (files: File[]) => void) 
     if (!why)
       try {
         const data = await base64Of(file);
-        let r = await agent.addFile(as, data, into);
+        const send = (into?: string) =>
+          sendFile(
+            "kept",
+            file,
+            (id) => agent.addFile(as, data, id, into),
+            (a) => ("taken" in a ? "taken" : "id" in a ? "kept" : "unsure"),
+          );
+        let r = await send(into);
         if ("choose" in r) {
           const options = r.choose;
           const picked = await new Promise<string | null>((answer) =>
@@ -6189,10 +6213,11 @@ async function keepEach(files: readonly File[], again: (files: File[]) => void) 
           set({ fileChoice: null });
           if (picked) {
             into = picked;
-            r = await agent.addFile(as, data, into);
+            r = await send(into);
           } else unplaced = true;
         }
         if ("choose" in r) why = "unplaced";
+        else if ("taken" in r) why = "refused";
         else kept.push({ id: r.id, name: r.name });
       } catch (e) {
         why = whyNotKept(e);
@@ -8530,18 +8555,16 @@ export async function addFilesTo(
     if (u.state !== "uploading") continue;
     let shown = 0;
     const end = addedEnd(
-      await file
-        .send(
-          (sent) => {
-            const now = Date.now();
-            if (now - shown < 120) return;
-            shown = now;
-            put(u.key, { sent });
-          },
-          place,
-          nameToSend(file),
-        )
-        .catch(() => ({ error: "offline" as const })),
+      await sendUp(
+        file,
+        (sent) => {
+          const now = Date.now();
+          if (now - shown < 120) return;
+          shown = now;
+          put(u.key, { sent });
+        },
+        place,
+      ).catch(() => ({ error: "offline" as const })),
     );
     if ("why" in end) {
       put(u.key, { state: end.why === "too-big" ? "too-big" : "failed", why: end.why });

@@ -52,8 +52,8 @@ async function login() {
 /** A name as the apps put it in the query: every character but letters, digits and `-_.` escaped. */
 const queryName = (name: string) =>
   encodeURIComponent(name).replace(/[!'()*~]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
-const upload = async (name: string, body: BodyInit, init: RequestInit = {}) => {
-  const r = await fetch(`${base}/api/data/files/upload?name=${queryName(name)}`, {
+const upload = async (name: string, body: BodyInit, init: RequestInit = {}, end = "") => {
+  const r = await fetch(`${base}/api/data/files/upload?name=${queryName(name)}${end}`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
     body,
@@ -235,6 +235,100 @@ describe("a file dropped on Boni's window (A-24)", () => {
     expect((await row("/restore", "POST")).status).toBe(200);
     expect(rowsIn().at(-1)?.sha).toBeDefined();
     expect(rowsIn().length).toBe(before);
+  });
+
+  describe("sent again with the id its device gave it (task 315)", () => {
+    const store = () => host.store(1);
+    const send = (name: string, body: string, id: string, end = "") =>
+      upload(name, body, {}, `${end}&id=${id}`);
+    const paste = async (body: Record<string, unknown>) => {
+      const r = await fetch(`${base}/api/data/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    const b64 = (s: string) => Buffer.from(s).toString("base64");
+
+    it("A-24 · is the row it made, as it is now; with another id the same bytes and name are another file", async () => {
+      const before = rowsIn().length;
+      const id = newId("e");
+      const first = await send("foto once.jpg", "la foto", id);
+      expect(first).toMatchObject({ status: 200, body: { id, name: "foto once.jpg" } });
+      expect(await send("foto once.jpg", "la foto", id)).toEqual(first);
+      store().update(id, { [NOMBRE]: { value: "La playa.jpg", label: own } }, { actor: "user" });
+      expect((await send("foto once.jpg", "la foto", id)).body).toMatchObject({
+        id,
+        name: "La playa.jpg",
+      });
+      expect(rowsIn().length).toBe(before + 1);
+      const other = await send("foto once.jpg", "la foto", newId("e"));
+      expect(other.body.id).not.toBe(id);
+      expect(rowsIn().length).toBe(before + 2);
+    });
+
+    it("A-24 · two sendings of it at the same time make one row", async () => {
+      const before = rowsIn().length;
+      const id = newId("e");
+      const both = await Promise.all([1, 2].map(() => send("a la vez.jpg", "a la vez", id)));
+      expect(both.map((x) => x.body.id)).toEqual([id, id]);
+      expect(rowsIn().length).toBe(before + 1);
+    });
+
+    it("A-24 · pasted in a page, the same; and other bytes with its id are not joined to it", async () => {
+      const before = rowsIn().length;
+      const id = newId("e");
+      const body = { name: "captura once.png", data: b64("captura"), id };
+      const first = await paste(body);
+      expect(first).toMatchObject({ status: 200, body: { id, name: "captura once.png" } });
+      expect(await paste(body)).toEqual(first);
+      expect(await paste({ ...body, data: b64("otra cosa") })).toEqual({
+        status: 409,
+        body: { error: "taken" },
+      });
+      expect(rowsIn().length).toBe(before + 1);
+    });
+
+    it("A-24 · its row deleted, moved elsewhere, or not a file's: «taken», and nothing is made; an id that is none is refused", async () => {
+      const id = newId("e");
+      await send("borrada.jpg", "borrada", id, `&into=${ARCHIVOS}`);
+      const before = rowsIn().length;
+      const taken = { status: 409, body: { error: "taken" } };
+      expect(await send("borrada.jpg", "otros bytes", id)).toEqual(taken);
+      store().remove(id, { actor: "user" });
+      expect(await send("borrada.jpg", "borrada", id)).toEqual(taken);
+      expect(await paste({ name: "borrada.jpg", data: b64("borrada"), id })).toEqual(taken);
+      store().purge([id], { actor: "user" });
+      expect(await send("borrada.jpg", "borrada", id)).toEqual(taken);
+      expect(rowsIn().length).toBe(before - 1);
+      // Of a record that no file made.
+      const note = createRow(store(), ARCHIVOS, { [NOMBRE]: "Una nota" }).id;
+      expect(await send("nota.jpg", "nota", note)).toEqual(taken);
+      // In another collection by now: added to this one again, it is another; for the conversation it is that one.
+      const moved = newId("e");
+      await send("movida.jpg", "movida", moved, `&into=${ARCHIVOS}`);
+      const OTHER = newId("t");
+      const def = store().schema().types[ARCHIVOS];
+      store().applySchema(
+        { op: "create_type", type: { ...def, id: OTHER, key: "otros", name: "Otros" } as never },
+        { actor: "user" },
+      );
+      store().retype(moved, OTHER, { actor: "user" });
+      expect(await send("movida.jpg", "movida", moved, `&into=${ARCHIVOS}`)).toEqual(taken);
+      expect((await send("movida.jpg", "movida", moved)).body).toMatchObject({
+        id: moved,
+        type: OTHER,
+      });
+      for (const bad of ["e_1", "../x", "e_01JARCHIVO"])
+        expect(await send("x.jpg", "x", encodeURIComponent(bad)), bad).toEqual({
+          status: 400,
+          body: { error: "bad-id" },
+        });
+      expect((await paste({ name: "x.jpg", data: b64("x"), id: 7 })).body).toEqual({
+        error: "bad-id",
+      });
+    });
   });
 
   it("cut off halfway (the page reloaded, the network gone) leaves no row (task 213)", async () => {

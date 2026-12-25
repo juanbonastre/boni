@@ -5,8 +5,9 @@
  * «Nuevo», or dropped on its table) comes the same way and is a row of that collection, with the values it was asked with.
  */
 import type { IncomingMessage } from "node:http";
+import type { Entity } from "@boni/entities";
 import { MAX_UPLOAD_BYTES, StoreError, type UserStore } from "@boni/store";
-import { createRow, type DataRow, freeFileName, userTypes } from "./data.ts";
+import { createRow, type DataRow, fileMade, freeFileName, ROW_ID, userTypes } from "./data.ts";
 import { type FileState, fileState } from "./fileReading.ts";
 import { filesType } from "./mail.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
@@ -32,6 +33,8 @@ export interface Dropped {
 export interface DropPlace {
   into: string | null;
   values: string | null;
+  /** The id its device gave its row, so that sent again it is kept once (`fileMade`); none from an app of before. */
+  id?: string | null;
 }
 export type DropRefused = { status: number; error: string };
 
@@ -85,6 +88,8 @@ export async function receiveDrop(
       : { status: 400, error: "bad-into" };
   const given = placeValues(place.into === null ? null : place.values);
   if (!given) return { status: 400, error: "bad-values" };
+  const own = place.id ?? undefined;
+  if (own !== undefined && !ROW_ID.test(own)) return { status: 400, error: "bad-id" };
   const declared = Number(req.headers["content-length"]);
   if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES)
     return { status: 413, error: "too-big" };
@@ -106,28 +111,46 @@ export async function receiveDrop(
   }
   const size = w.size;
   const sha = w.finish();
+  const made = own === undefined ? null : fileMade(store, own, sha, device);
+  // One moved since to another collection is not in the one it is added to now.
+  if (made === "taken" || (made && place.into !== null && made.type !== def.id))
+    return { status: 409, error: "taken" };
+  if (made) return answer(store, made, name, mime, size);
   const values =
     place.into === null
       ? { [FOLDER_FIELD]: `${DROP_FOLDER}/${new Date(now).toISOString().slice(0, 7)}` }
       : given;
-  const folder = values[FOLDER_FIELD];
-  const unique = freeFileName(store, def, name, folder);
+  const unique = freeFileName(store, def, name, values[FOLDER_FIELD]);
   const row = createRow(
     store,
     def.id,
     { ...values, [def.titleField]: unique, [field]: sha },
     device,
+    own,
   );
-  // A collection not open to the AI whole keeps the file; no reader is given it (files.read refuses it too).
-  const state = dropsReadable(store, def.id) ? fileState(unique, mime, size) : "unreadable";
+  return answer(store, { ...row, type: def.id }, unique, mime, size);
+}
+
+/** What the upload is answered: the file's row as it is, and what a reader will get of it. */
+function answer(
+  store: UserStore,
+  row: Pick<Entity, "id" | "type" | "values" | "updated">,
+  sentAs: string,
+  mime: string,
+  size: number,
+): Dropped {
+  const def = userTypes(store).find((t) => t.id === row.type);
+  const name = String(row.values[def?.titleField ?? ""] ?? sentAs);
+  const folder = row.values[FOLDER_FIELD];
   return {
     id: row.id,
-    name: unique,
-    type: def.id,
+    name,
+    type: row.type,
     mime,
     size,
     folder: typeof folder === "string" ? folder : "",
-    state,
+    // A collection not open to the AI whole keeps the file; no reader is given it (files.read refuses it too).
+    state: dropsReadable(store, row.type) ? fileState(name, mime, size) : "unreadable",
     values: row.values as DataRow["values"],
     updated: row.updated,
   };

@@ -5653,14 +5653,19 @@ export class AgentApi {
   };
   /**
    * A file pasted or dropped into a page, kept in Boni: its row; or, with several collections of files and no choice
-   * kept yet, the collections to choose from (`into` then names one, and the account keeps it).
+   * kept yet, the collections to choose from (`into` then names one, and the account keeps it). `rowId`: the one its
+   * row will have (`fileSends.ts`); `taken` when it is not this file's.
    */
   addFile = async (
     name: string,
     data: string,
+    rowId: string,
     into?: string,
-  ): Promise<{ id: string; name: string } | { choose: { type: string; name: string }[] }> => {
+  ): Promise<
+    { id: string; name: string } | { choose: { type: string; name: string }[] } | { taken: true }
+  > => {
     const r = await this.transport.request("POST", "api/data/files", {
+      id: rowId,
       name,
       data,
       ...(into ? { into, remember: true } : {}),
@@ -5683,6 +5688,7 @@ export class AgentApi {
             : [],
         ),
       };
+    if (r.status === 409 && isObj(b) && b.error === "taken") return { taken: true };
     if (r.status < 200 || r.status >= 300) {
       const code = isObj(b) && typeof b.error === "string" ? b.error : `http_${r.status}`;
       throw new ApiError(r.status, code, code);

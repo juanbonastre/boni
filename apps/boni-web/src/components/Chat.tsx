@@ -1992,7 +1992,7 @@ function AskBox({
       ) : c === "rehearsal" ? (
         <Rehearsal entryId={entryId} pending={pending} />
       ) : c === "file" ? (
-        <FileAnswer entryId={entryId} closed={pending.closed === true} />
+        <FileAnswer entryId={entryId} question={pending.id} closed={pending.closed === true} />
       ) : (
         <Typed entryId={entryId} control={c} closed={pending.closed === true} />
       )}
@@ -2398,13 +2398,21 @@ function Typed({
  * Where the device cannot send a file, it says so; «Otra…» stays, unless the question is an automation's (`closed`,
  * AU-222), which takes only a file.
  */
-function FileAnswer({ entryId, closed }: { entryId: string; closed: boolean }) {
+function FileAnswer({
+  entryId,
+  question,
+  closed,
+}: {
+  entryId: string;
+  question: string;
+  closed: boolean;
+}) {
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
   const [out, setOut] = useState<Out | null>(null);
   return (
     <>
-      <AskFile busy={busy} answer={(file) => answerAsk(entryId, { file })}>
+      <AskFile question={question} busy={busy} answer={(file) => answerAsk(entryId, { file })}>
         {!closed && <OutPill kind="other" out={out} setOut={setOut} label={t("ask.other")} />}
       </AskFile>
       {out && (

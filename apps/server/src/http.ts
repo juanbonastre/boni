@@ -1607,6 +1607,7 @@ export function makeApp(opts: ServerOptions): App {
           const r = await receiveDrop(store, req, q.get("name"), s.device, now(), {
             into: q.get("into"),
             values: q.get("values"),
+            id: q.get("id"),
           });
           // What was not read of a refused file is not waited for: the connection closes with the answer.
           if ("error" in r && !req.complete) res.setHeader("connection", "close");

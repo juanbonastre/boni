@@ -8,6 +8,7 @@
  * collection's id, each a row of it once the server has it; one that did not go in says why (`UploadWhy`).
  */
 import type { DataRow, DataType, DataValue } from "./agent.ts";
+import type { Heard } from "./fileSends.ts";
 import type { Pointed } from "./pointing.ts";
 
 /** The most a dropped file may weigh (the server's MAX_UPLOAD_BYTES; the desktop's uploads.cjs). */
@@ -98,9 +99,25 @@ export const uploadPlace = (type: string, values: Record<string, DataValue> = {}
     Object.keys(values).length ? `&values=${queryName(JSON.stringify(values))}` : ""
   }`;
 
+/** The end of the upload's path with the id its row will have (`fileSends.ts`), after the collection's, if any. */
+export const withId = (place: string, id: string): string => `${place}&id=${id}`;
+
+/** What an upload's answer says of the file it sent (`fileSends.ts`). */
+export function uploadHeard(a: UploadAnswer): Heard {
+  if ("error" in a) return "unsure";
+  try {
+    const x = JSON.parse(a.body) as { id?: unknown; error?: unknown } | null;
+    if (a.status === 200 && typeof x?.id === "string") return "kept";
+    if (a.status === 409 && x?.error === "taken") return "taken";
+  } catch {
+    // Not the server's answer (a proxy's page).
+  }
+  return "unsure";
+}
+
 /**
  * The path the browser's upload goes to, or null when the name is not one a file may have (as the server says);
- * `place` when it is added to a collection (`uploadPlace`).
+ * `place`: the collection it is added to (`uploadPlace`) and its row's id (`withId`).
  */
 export function uploadPath(name: string, place = ""): string | null {
   const n = name.trim();
