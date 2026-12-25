@@ -44,6 +44,19 @@ const DECIDERS: ModelChoice[] = [
   { connection: "typesafe", model: "jev-1.14.0", zdr: false },
 ];
 
+/**
+ * Why a change was refused, in words: the server's codes of «Modelos» are not the person's. What it was refused for
+ * having changed meanwhile (on another device, or a model removed) also has the page read again: `stale`.
+ */
+function refusedText(t: T, e: unknown): { text: string; stale: boolean } {
+  const code = e instanceof ApiError ? e.code : "";
+  if (code === "bad-key") return { text: t("models.badKey"), stale: false };
+  if (code === "not-offered") return { text: t("models.notOffered"), stale: true };
+  if (code === "not-found" || code === "bad-request")
+    return { text: t("models.changedElsewhere"), stale: true };
+  return { text: errorText(t, e), stale: false };
+}
+
 /** A field just opened takes the focus (problem 446). */
 const focusIn = (el: HTMLElement | null) => el?.focus();
 /** The button that opened a field, drawn again as the field goes, takes the focus back when `closed` said so. */
@@ -156,12 +169,20 @@ export function AccountRows({
   list,
   readOnly,
   onList,
+  onStale,
 }: {
   t: T;
   list: ModelsList;
   readOnly: boolean;
   onList: (l: ModelsList) => void;
+  /** What the page shows is no longer what the server has: it is read again. */
+  onStale: () => void;
 }) {
+  const fail = (e: unknown) => {
+    const { text, stale } = refusedText(t, e);
+    toast(text);
+    if (stale) onStale();
+  };
   const [editing, setEditing] = useState<{ kind: ModelKind; value: string } | null>(null);
   const choices = useStore((s) => (editing ? s.modelChoices[editing.kind] : undefined));
   const save = async () => {
@@ -172,7 +193,7 @@ export function AccountRows({
       setEditing(null);
       toast(t("models.saved"));
     } catch (e) {
-      toast(errorText(t, e));
+      fail(e);
     }
   };
   return (
@@ -281,6 +302,7 @@ export function ModelRows({
   readOnly,
   onOpen,
   onList,
+  onStale,
 }: {
   t: T;
   list: ModelsList;
@@ -288,6 +310,7 @@ export function ModelRows({
   readOnly: boolean;
   onOpen: (id: string) => void;
   onList: (l: ModelsList) => void;
+  onStale: () => void;
 }) {
   const [dragging, setDragging] = useState<string | null>(null);
   const own = useMemo(() => list.models.filter((m) => !m.server).map((m) => m.id), [list]);
@@ -297,7 +320,9 @@ export function ModelRows({
       const l = await agentApi.orderModels(ids);
       if (l) onList(l);
     } catch (e) {
-      toast(errorText(t, e));
+      const { text, stale } = refusedText(t, e);
+      toast(text);
+      if (stale) onStale();
     }
   };
   if (!list.models.length) return <p className="muted">{t("models.none")}</p>;
@@ -402,7 +427,10 @@ export function Budget({
   readOnly: boolean;
   onChanged: (v: View) => void;
 }) {
-  const [edit, setEdit] = useState<{ monthly: string; warn: string; rate: string } | null>(null);
+  type Form = { monthly: string; warn: string; rate: string };
+  const [edit, setEdit] = useState<Form | null>(null);
+  // What the form opened with: only what he changes in it is sent, so what another device changed meanwhile stays.
+  const [was, setWas] = useState<Form | null>(null);
   const lang = useStore((s) => s.settings.language);
   const { closed, opener } = useOpener();
   const [errors, setErrors] = useState<{ monthly?: string; warn?: string; rate?: string }>({});
@@ -412,7 +440,7 @@ export function Budget({
     warn: numberText(Math.round(budget.warnAt * 100), lang),
     rate: numberText(view.usdToEur, lang),
   });
-  useAskBeforeLeaving(!!edit && JSON.stringify(edit) !== JSON.stringify(shown()));
+  useAskBeforeLeaving(!!edit && JSON.stringify(edit) !== JSON.stringify(was));
   const save = async () => {
     if (!edit) return;
     // Read as a cell reads a number, in the app's language; what is not one, or is out of its limits, is said beside
@@ -428,9 +456,12 @@ export function Budget({
     const rate = read(edit.rate, (n) => n > 0.1 && n < 10, "models.rateLimit");
     setErrors({ monthly: monthly.why, warn: warn.why, rate: rate.why });
     if (monthly.why || warn.why || rate.why) return;
-    const [monthlyEur, warnAt, usdToEur] = [monthly.n, warn.n / 100, rate.n];
     try {
-      const v = await agentApi.setModelBudget({ monthlyEur, warnAt, usdToEur });
+      const v = await agentApi.setModelBudget({
+        ...(edit.monthly !== was?.monthly ? { monthlyEur: monthly.n } : {}),
+        ...(edit.warn !== was?.warn ? { warnAt: warn.n / 100 } : {}),
+        ...(edit.rate !== was?.rate ? { usdToEur: rate.n } : {}),
+      });
       if (v) onChanged(v);
       closed("budget");
       setEdit(null);
@@ -505,7 +536,9 @@ export function Budget({
                 ref={opener("budget")}
                 onClick={() => {
                   setErrors({});
-                  setEdit(shown());
+                  const now = shown();
+                  setEdit(now);
+                  setWas(now);
                 }}
               >
                 {t("models.budgetEdit")}
@@ -572,7 +605,7 @@ export function Connections({
       setAsking(null);
       toast(t("models.saved"));
     } catch (e) {
-      toast(errorText(t, e));
+      toast(refusedText(t, e).text);
     }
   };
   const remove = async (connection: ModelConnection) => {
@@ -591,7 +624,7 @@ export function Connections({
         ]),
       });
     } catch (e) {
-      toast(errorText(t, e));
+      toast(refusedText(t, e).text);
     }
   };
   const mine = view.connections.filter((c) => c.mine).length;
@@ -603,7 +636,10 @@ export function Connections({
           <span className="muted small">
             {view.connections
               .filter((c) => c.mine || c.server)
-              .map((c) => t(`models.conn.${c.connection}`))
+              .map((c) => {
+                const conn = t(`models.conn.${c.connection}`);
+                return c.refused ? t("models.connRefusedShort", { conn }) : conn;
+              })
               .join(", ")}
           </span>
         </span>
@@ -630,6 +666,11 @@ export function Connections({
                   <span className="models-list-main">
                     {t(`models.conn.${connection}`)}
                     <span className="muted small"> · {state}</span>
+                    {c?.refused && (
+                      <span className="field-error">
+                        {t("models.connRefused", { why: refusedWhy(t, c.refused) })}
+                      </span>
+                    )}
                   </span>
                   {asking?.connection === connection ? (
                     <Ask
@@ -921,6 +962,7 @@ export function ModelPanel({
   readOnly,
   onClose,
   onList,
+  onStale,
 }: {
   t: T;
   model: ListedModel;
@@ -929,6 +971,7 @@ export function ModelPanel({
   readOnly: boolean;
   onClose: () => void;
   onList: (l: ModelsList) => void;
+  onStale: () => void;
 }) {
   const lang = useStore((s) => s.settings.language);
   const locale = lang === "en" ? "en-GB" : "es-ES";
@@ -958,12 +1001,14 @@ export function ModelPanel({
   }, [showCases, m.id, at]);
   const fail = (e: unknown, say = setProblem) => {
     const code = e instanceof ApiError ? e.code : "";
+    const { text, stale } = refusedText(t, e);
+    if (stale) onStale();
     say(
       code === "no-key"
         ? t("models.needsKeyOf", { conn: t(`models.conn.${m.connection}`) })
         : code === "busy"
           ? t("models.busy")
-          : errorText(t, e),
+          : text,
     );
   };
   const setTags = async (next: string[], confirm: boolean) => {

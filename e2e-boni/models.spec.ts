@@ -63,7 +63,7 @@ import {
   RUNS_DAILY_TEST,
   RUNS_TURN_TOLD,
 } from "./agent-scenarios.ts";
-import { openApp, openInboxPage, openInTree, recorded, TEMPLATE } from "./fixtures.ts";
+import { fault, openApp, openInboxPage, openInTree, recorded, TEMPLATE } from "./fixtures.ts";
 
 /**
  * Boni's models (design audit, decided 2026-10-25; without uses since task 154, §5.16): what configures them is Ajustes →
@@ -688,7 +688,7 @@ test("the budget and a key: changed in «Modelos», the key never shown", async 
   await expect(typesafe).toContainText("TypeSafe · Tu clave");
   await expect(typesafe.getByRole("button", { name: "Quitar tu clave" })).toBeVisible();
   expect(await requests(page, "PUT api/agent/models")).toEqual([
-    'PUT api/agent/models/budget {"monthlyEur":15,"warnAt":0.9,"usdToEur":0.9}',
+    'PUT api/agent/models/budget {"monthlyEur":15,"warnAt":0.9}',
     'PUT api/agent/models/keys/typesafe {"key":"clave-inventada-de-ejemplo-123"}',
   ]);
 });
@@ -2769,6 +2769,180 @@ test("without a budget (0 €), Ajustes → Modelos says «Sin presupuesto» and
   const bar = page.locator(".modal .kpi").first().locator(".kpi-meter-fill");
   await expect(bar).toHaveClass(/\bok\b/);
   await expect(bar).not.toHaveClass(/warn|over/);
+});
+
+for (const [where, width] of [
+  ["the computer", 1440],
+  ["the phone", 390],
+] as const)
+  test(`D-109 · on ${where}, calls with no known price are said beside the spending, a refused key says so, and what changes elsewhere is seen without leaving «Modelos» (task 316)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const spent = (eur: number, unpriced: number[], more: object = {}) => ({
+      ...MODELS,
+      ...more,
+      spending: {
+        ...MODELS.spending,
+        eur,
+        rows: MODELS.spending.rows.map((r, i) => ({ ...r, unpriced: unpriced[i] ?? 0 })),
+      },
+    });
+    const refused = MODELS.connections.map((c) =>
+      c.connection === "openrouter" ? { ...c, refused: "bad-key" } : c,
+    );
+    await openApp(page, "/?still", {
+      agent: {
+        ...LISTED(),
+        "GET api/agent/models": [
+          spent(3.42, []),
+          spent(4.5, [1], { connections: refused }),
+          spent(4.5, [2, 1], { budget: { monthlyEur: 0, warnAt: 0.8 } }),
+        ],
+        "GET api/agent/models/list": [
+          MODELS_LIST,
+          { ...MODELS_LIST, models: MODELS_LIST.models.slice(1) },
+        ],
+      },
+    });
+    if (width < 860) {
+      await page
+        .getByRole("button", { name: /^Ajustes$/ })
+        .first()
+        .click();
+      await page.locator(".modal").getByRole("tab", { name: "Modelos" }).click();
+    } else await openModels(page);
+    const kpi = page.locator(".models-settings .kpi").first();
+    const keys = page.getByRole("button", { name: /^Claves/ });
+    await expect(kpi).toContainText("de 10,00 €");
+    await expect(kpi).not.toContainText("sin precio");
+    await expect(rows(page)).toHaveCount(4);
+    await expect(keys).not.toContainText("rechazada");
+    const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await back();
+    await expect(kpi).toContainText("4,50 €");
+    await expect(kpi).toContainText("de 10,00 € · 1 llamada sin precio conocido, sin sumar");
+    await expect(rows(page)).toHaveCount(3);
+    await expect(keys).toContainText("OpenRouter (rechazada), Anthropic");
+    await keys.click();
+    await expect(page.locator(".models-conn", { hasText: "OpenRouter" })).toContainText(
+      "Rechazada: la clave del proveedor no es válida",
+    );
+    // With no budget there is nothing to be «of».
+    await back();
+    await expect(kpi).toContainText("3 llamadas sin precio conocido, sin sumar");
+    await expect(kpi).not.toContainText("de 0,00 €");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+
+test("«Modelos» says a refused change in words, never its code, and shows what there is now when it had changed elsewhere (task 316)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models/list": [
+        MODELS_LIST,
+        { ...MODELS_LIST, models: MODELS_LIST.models.slice(1) },
+      ],
+      "PUT api/agent/models/order": [{ __status: 400, error: "bad-request" }],
+    },
+  });
+  await openModels(page);
+  await page.getByRole("button", { name: /^Claves/ }).click();
+  const typesafe = page.locator(".models-conn", { hasText: "TypeSafe" });
+  await typesafe.getByRole("button", { name: "Poner tu clave" }).click();
+  await typesafe.getByRole("textbox", { name: "Clave de TypeSafe" }).pressSequentially("corta");
+  await typesafe.getByRole("button", { name: "Guardar" }).click();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Eso no es una clave: tiene de 10 a 500 caracteres");
+  await expect(toast).not.toContainText("bad-key");
+  await page.getByRole("button", { name: "Mover · deepseek-v4.1-flash" }).click();
+  await page.getByRole("menuitem", { name: "Bajar" }).click();
+  await expect(toast).toContainText("La lista había cambiado en otro sitio");
+  await expect(rows(page).locator(".models-name").first()).toHaveText("glm-5.2");
+  // Read again with no connection, it keeps what it had.
+  await fault(page, { on: "GET api/agent/models" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(300);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.locator(".models-settings .kpi").first()).toContainText("de 10,00 €");
+});
+
+test("«Modelos» changed on two devices at once: what one was reading is not painted over its change, and the budget's form sends only what he changed in it (task 316)", async ({
+  page,
+}) => {
+  const [first, second, ...rest] = MODELS_LIST.models;
+  await openApp(page, "/?still", {
+    slow: { path: "api/agent/models/list", ms: 1200 },
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models": [MODELS, { ...MODELS, budget: { monthlyEur: 25, warnAt: 0.8 } }],
+      "PUT api/agent/models/order": [{ ...MODELS_LIST, models: [second, first, ...rest] }],
+      "PUT api/agent/models/budget": [{ ...MODELS, budget: { monthlyEur: 25, warnAt: 0.7 } }],
+    },
+  });
+  await openModels(page);
+  const top = rows(page).locator(".models-name").first();
+  await expect(top).toHaveText("deepseek-v4.1-flash");
+  const reads = async () => (await requests(page, "GET api/agent/models/list")).length;
+  const before = await reads();
+  // Asked for before the change, answered after it.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(reads).toBe(before + 1);
+  await page.getByRole("button", { name: "Mover · deepseek-v4.1-flash" }).click();
+  await page.getByRole("menuitem", { name: "Bajar" }).click();
+  await expect(top).toHaveText("glm-5.2");
+  await page.waitForTimeout(1500);
+  await expect(top).toHaveText("glm-5.2");
+  // The form open with 10 €, the other device sets 25: he changes only the warning, and only that is sent.
+  await page.getByRole("button", { name: "Cambiar el presupuesto" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const spend = page.locator(".models-settings .kpi").first();
+  await expect(spend).toContainText("de 25,00 €");
+  await page.getByRole("textbox", { name: "Avisar al (%)" }).fill("70");
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(page.locator(".models-spend")).toContainText("25,00 € al mes, aviso al 70 %");
+  expect(await requests(page, "PUT api/agent/models/budget")).toEqual([
+    'PUT api/agent/models/budget {"warnAt":0.7}',
+  ]);
+});
+
+test("D-109 · in English on the phone, «Models» says the calls of unknown price and the refused key (task 316)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models": [
+        {
+          ...MODELS,
+          connections: MODELS.connections.map((c) => (c.mine ? { ...c, refused: "no-credit" } : c)),
+          spending: {
+            ...MODELS.spending,
+            rows: MODELS.spending.rows.map((r) => ({ ...r, unpriced: 2 })),
+          },
+        },
+      ],
+    },
+  });
+  await page
+    .getByRole("button", { name: /^Settings$/ })
+    .first()
+    .click();
+  await page.locator(".modal").getByRole("tab", { name: "Models" }).click();
+  await expect(page.locator(".models-settings .kpi").first()).toContainText(
+    `${2 * MODELS.spending.rows.length} calls of unknown price, not added`,
+  );
+  await page.getByRole("button", { name: /^Keys/ }).click();
+  await expect(page.locator(".models-conn", { hasText: "OpenRouter" })).toContainText("Refused: ");
+  expect(
+    await page.locator(".models-settings").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
 });
 
 test("«Función» as a step (task 93, D-52): «Añadir paso» offers it under «Funciones»; its panel chooses an active function and shows its code and its tests, to read", async ({

@@ -19,7 +19,9 @@ import {
   FUTURE_SPEC,
   limitCases,
   MEMORY,
+  MODEL_ADDED,
   PAGE,
+  SAME_LABEL,
 } from "../../../e2e-boni/limit-cases.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -177,4 +179,11 @@ it("T-28 · the real server takes and refuses what the browser tests' stand-in i
     if (said) wrong.push(said);
   }
   expect(wrong).toEqual([]);
+  // A label's id is each server's own, so a rename is asked apart: two labels on a model, one given the other's name.
+  const tags: string[] = [];
+  for (const name of ["Otra", "Otra más"])
+    tags.push(String((await ask("POST", "agent/models/tags", { name })).body.id));
+  expect((await ask("PUT", "agent/models/tagged", { id: MODEL_ADDED, tags })).status).toBe(200);
+  const renamed = await ask("PUT", `agent/models/tags/${tags[1]?.slice(4)}`, SAME_LABEL);
+  expect(renamed).toEqual({ status: 400, body: { error: "bad-request" } });
 });

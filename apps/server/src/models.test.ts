@@ -889,7 +889,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     ).toMatchObject({ status: 400, json: { error: "invalid" } });
   });
 
-  it("in a burst of calls the spending is read again every 30 s, so the warning and the cap are not looked at with an old figure", async () => {
+  it("in a burst of calls each one's cost is added as it comes and the spending is read whole every 30 s, so the warning and the cap are never looked at with an old figure", async () => {
     const s = serverOf();
     s.spend(5); // 4.50 €
     expect(await s.check()).toBe(false);
@@ -902,12 +902,12 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       answers.push(s.models.overBudget(1));
       await s.models.idle();
     }
-    // Read again at 30 s (11 $: 9.90 €, past the warning) and at 60 s (17 $: 15.30 €, past the budget): twice, not
-    // on every call and not never.
+    // Told at the call that passes the warning (9 $) and stopped at the one that passes the budget (12 $), not up to
+    // 30 s later; the month's calls read whole at 30 s and at 60 s, not on every call.
     expect(read).toHaveBeenCalledTimes(2);
-    expect(s.told.map((n) => n.text)).toEqual([told("9,90")]);
-    expect(answers.indexOf(true)).toBe(11);
-    expect(answers.slice(11)).toEqual([true, true, true]);
+    expect(s.told.map((n) => n.text)).toEqual([told("8,10")]);
+    expect(answers.indexOf(true)).toBe(6);
+    expect(answers.slice(6).every(Boolean)).toBe(true);
   });
 
   it("without models for the account there is nothing to run it: the notice is told by code as before, with no run; off, nothing", async () => {

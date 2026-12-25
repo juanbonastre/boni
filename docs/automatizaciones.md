@@ -4924,8 +4924,8 @@ explica nada dentro de la app: son nombres y valores.
   evaluado que conteste esa clase de llamada (AU-235) dice «Sin modelo»: en el desplegable del paso sale apagada;
   al publicar, el paso tiene el problema de hoy («Elige otro modelo en «Clasificar»», AU-199) y no se publica,
   igual que con una etiqueta cuyo modelo tiene la evaluación caducada (AU-238); en una versión ya publicada, el
-  paso falla con `no-model` o `no-key` y sigue su «Si falla», y en una conversación el turno lo dice con el aviso
-  de hoy. Para que eso no
+  paso falla con `no-model` o `no-key` y sigue su «Si falla», y en una conversación el turno dice que no queda
+  modelo para eso y dónde elegirlo (`none-left`, tarea 316). Para que eso no
   llegue sin que él lo vea, lo que dejaría «Sin modelo» algo que se usa pregunta antes y dice dónde: quitar la
   etiqueta al último modelo que vale, quitar ese modelo o quitar su clave («Barato se queda sin modelo. La usan 3
   automatizaciones»). Las pruebas: `apps/server/src/models.test.ts` («AU-241 · what would leave a tag in use

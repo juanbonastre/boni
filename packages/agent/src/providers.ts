@@ -44,6 +44,8 @@ export interface CallOptions {
 }
 export interface ModelProvider {
   id: string;
+  /** The model it asks, so a call that gave no answer is kept under its name; one with none is kept under its `id`. */
+  model?: string;
   privacy: "external-api" | "verifiable" | "local";
   complete(req: ModelRequest, o?: CallOptions): Promise<ModelResponse>;
 }

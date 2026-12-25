@@ -94,6 +94,13 @@ describe("a run in words", () => {
     // What a model may read is a rule too (R…); the day's budget and a request's limits are limits, not rules.
     expect(whyText(t, "R1-private-data-to-reader")).toBe("una regla de seguridad lo impide");
     expect(whyText(t, "P13-daily-budget")).toBe("se llegó al límite de gasto de hoy");
+    // The month's budget is not a limit of the day, and with no model left none failed to answer (task 316).
+    expect(whyText(t, "P13-month-budget")).toBe(
+      "se gastó el presupuesto del mes de Ajustes → Modelos",
+    );
+    expect(whyText(t, "model-none-left")).toBe(
+      "te has quedado sin modelo para esto; elige uno en Ajustes → Modelos",
+    );
     expect(whyText(t, "P12-steps")).toBe("se llegó a un límite de la petición");
     // A reader refused twice (AU-59): which reader, by its name, and why; an unknown reason says the shape.
     expect(whyText(t, "reader-failed:summarize:too-long")).toBe(

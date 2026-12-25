@@ -579,6 +579,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         layerAvailable: true,
       };
       const agentCalls: Record<string, number> = {};
+      /** «Modelos» as last answered, and the labels made since: what the server's rules look at. */
+      const models: Held["models"] = { own: [], tags: [] };
       let ghosts = opts.ghosts ?? [];
       // The inbox as the server keeps it: accepting or rejecting a proposal takes it out.
       let inbox = (
@@ -4381,6 +4383,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             (id === null || autos.some((x) => x.id === id && !x.deleted)),
           memory: (id, version) =>
             memories?.some((m) => m.id === id && m.version === version) ?? false,
+          models,
         };
       };
       /** The server's refusal of a request, before anything here is done with it. */
@@ -4627,6 +4630,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const { __status, ...rest } = item;
             return [__status as number, JSON.stringify(rest)];
           }
+          const listed = p.startsWith("api/agent/models/") && !p.endsWith("/choices");
+          if (listed && Array.isArray(item?.models) && Array.isArray(item.tags)) {
+            const its = item.models as { id: string; server?: boolean }[];
+            models.own = its.filter((m) => !m.server).map((m) => m.id);
+            models.tags = [...(item.tags as typeof models.tags)];
+          } else if (key === "POST api/agent/models/tags" && typeof item?.id === "string")
+            models.tags.push({ id: item.id, name: String((body as { name?: unknown }).name) });
           // What the work an answer set going proposes, some time after it answered, as a run does (task 253):
           // `__proposes: { after: ms, proposal }`, left out of the answer.
           if (item && typeof item === "object" && item.__proposes) {

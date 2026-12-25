@@ -1,6 +1,7 @@
 import type { UserStore } from "@boni/store";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { LiveEvent } from "../src/agent.ts";
+import { charged, ProviderError } from "../src/anthropic.ts";
 import {
   conversation,
   createConversation,
@@ -193,6 +194,7 @@ describe("a conversation with Boni", () => {
     // A planner that only answers when it is cut.
     const slow: ModelProvider = {
       id: "lento",
+      model: "ejemplo/lento",
       privacy: "local",
       complete: (_req, o) =>
         new Promise((_ok, fail) =>
@@ -213,6 +215,48 @@ describe("a conversation with Boni", () => {
       },
     });
     expect(await going).toMatchObject({ status: "stopped", error: "stopped-by-owner" });
+
+    // Its provider had the call and may charge it: kept once, under its model, with no price (D-109).
+    const kept = () => env.store.journal.modelCallsAfter(0).map((x) => [x.model, x.output, x.cost]);
+    expect(kept()).toEqual([["ejemplo/lento", 0, null]]);
+    // Cut after it was charged, it is kept with what it cost.
+    const dear = env.agent({
+      id: "caro",
+      model: "ejemplo/caro",
+      privacy: "local",
+      complete: () => {
+        dear.stop(run);
+        return Promise.reject(
+          charged(new ProviderError("max-tokens"), { input: 9, output: 8, cost: 0.5 }),
+        );
+      },
+    });
+    const cut = await dear.turn({
+      text: "algo largo",
+      origin: PERSONAL,
+      conversation: c,
+      live: (e) => {
+        if (e.type === "start") run = e.run;
+      },
+    });
+    expect(cut).toMatchObject({ status: "stopped", error: "stopped-by-owner" });
+    expect(kept().slice(1)).toEqual([["ejemplo/caro", 8, 0.5]]);
+    // Too late is counted once with no price too; refused before it answered, not at all.
+    for (const [code, rows] of [
+      ["timeout", [["ejemplo/tarde", 0, null]]],
+      ["overloaded", []],
+    ] as const) {
+      const n = kept().length;
+      const late = env.agent({
+        id: "tarde",
+        model: "ejemplo/tarde",
+        privacy: "local",
+        complete: () => Promise.reject(new ProviderError(code)),
+      });
+      const r = await late.turn({ text: "algo largo", origin: PERSONAL, conversation: c });
+      expect(r).toMatchObject({ status: "stopped", error: `model-${code}` });
+      expect(kept().slice(n)).toEqual(rows);
+    }
 
     // Between steps: the first ends, then «Parar».
     const b = env.agent(fakePlanner([COUNT]));

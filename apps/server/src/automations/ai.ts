@@ -33,6 +33,7 @@ import {
   type AgentCall as AgentRoundsCall,
   checkAnswers,
   classifySchema,
+  countOf,
   type DecisionQuestion,
   delimit,
   extractSchema,
@@ -308,9 +309,13 @@ export function serverAi(o: AiFor): AiPort {
     ...(got.transient ? { transient: true as const } : {}),
   });
 
-  /** One call, timed out, kept in the journal when it came back or was charged. Never retried here. */
+  /**
+   * One call, timed out, kept in the journal when it came back or was charged, under the model that made it. One given
+   * up on is kept too, with no price: its provider had it and may charge it, and nobody will say how much (D-109).
+   * Never retried here.
+   */
   async function complete(
-    provider: ModelProvider,
+    { provider, model }: { provider: ModelProvider; model: string },
     req: ModelRequest,
     promptHash: string,
   ): Promise<Called> {
@@ -321,18 +326,18 @@ export function serverAi(o: AiFor): AiPort {
     } catch (e) {
       const why = errorKey(e, signal.aborted);
       const by = stoodIn(e);
-      const usage = (e as { usage?: { input?: unknown; output?: unknown } } | null)?.usage;
-      if (usage && Number.isFinite(usage.input) && Number.isFinite(usage.output))
+      const paid = countOf(e, req, { provider: provider.id, model }, signal.aborted);
+      if (paid)
         o.store.journal.modelCall({
           run: o.run,
           role: req.role,
-          provider: by?.provider ?? provider.id,
-          model: by?.model ?? provider.id,
-          instead: by?.instead ?? null,
+          provider: paid.provider,
+          model: paid.model,
+          instead: paid.instead,
           promptHash,
           request: req,
           response: { error: why },
-          usage,
+          usage: paid.usage,
           at: now(),
         });
       return {
@@ -372,7 +377,7 @@ export function serverAi(o: AiFor): AiPort {
         hash = hashOf(req.system);
         READER_HASHES.set(req.system, hash);
       }
-      const got = await complete(p.provider, req, hash);
+      const got = await complete(p, req, hash);
       return "refused" in got ? notAnswered(p, got) : { answer: got.json, ...answered(p, got) };
     },
     /**
@@ -388,7 +393,7 @@ export function serverAi(o: AiFor): AiPort {
       const p = providerOf(call.use === "decision" ? "decision" : "reading", call.model);
       if ("refused" in p) return { refused: p.refused };
       const hash = hashOf(req.role === "decider" ? JSON.stringify(req.input) : req.system);
-      const got = await complete(p.provider, req, hash);
+      const got = await complete(p, req, hash);
       if ("refused" in got) return notAnswered(p, got);
       if (req.role === "decider") {
         // The decision model's answers checked again here: one choice among the options asked, and its confidence.
@@ -411,7 +416,7 @@ export function serverAi(o: AiFor): AiPort {
         const p = providerOf("agent", request.model);
         if ("refused" in p) return { refused: p.refused };
         const got = await complete(
-          p.provider,
+          p,
           {
             role: "planner",
             system: AGENT_PROMPT,

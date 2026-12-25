@@ -3085,8 +3085,13 @@ AU-222). Who answers it or puts it away is what the server
   its warning («Presupuesto: 10,00 € al mes, aviso al 80 %»; with Boni's «Aviso del presupuesto» turned off, «…,
   aviso apagado»; with a budget of 0 €, «Sin presupuesto», and the tile's bar never in its warning colour: states in
   a word, §5; D-53; an amount is read as a cell reads a number, «1.500» or «12,50», and one that does not read or is
-  out of its limits says why under its field, the form open with what was typed: task 217); «Claves» folded at the end (a password field in place; the key never comes back). What the
-  models did is the page «Uso de la IA».
+  out of its limits says why under its field, the form open with what was typed: task 217); «Claves» folded at the end (a password field in place; the key never comes back; one its
+  provider refuses is «OpenRouter (rechazada)» in the folded line and, open, says why under its name in `--bad`). What the
+  models did is the page «Uso de la IA». The tile's note says the budget only when there is one, and how many calls have
+  no known price («de 10,00 € · 3 llamadas sin precio conocido, sin sumar», D-109). Left open, the page is read again on
+  coming back to it and every 30 s in sight, never over a change just made; a read that fails leaves what was there. A
+  change refused is said in words, and one refused because the list had changed elsewhere also shows the list there is; the budget's form sends only what
+  was changed in it, so what another device set meanwhile stays (task 316).
 - **Registro** (Boni): an ordinary template page over the read-only «Ejecuciones» collection, with total runs, time and
   cost, a daily chart and the runs table. «Actividad» links to that page. The conversation's «Registro» keeps the
   detailed run list with each step and Undo; it does not require access to the audit. Between the runs, where it was,
