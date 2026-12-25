@@ -758,14 +758,21 @@ test("a link opens straight on its note, loading in its place, never another pag
       paused.kill("SIGCONT");
     }
   };
-  // Open on a page: the note's place shows it loading at once, the page gone.
+  // Loading, or the note itself where this computer keeps it (docs/datos.md DT-52); never the page that was open.
+  const place = (w: Page) =>
+    w.evaluate(() =>
+      document.querySelector(".page-loading")
+        ? "loading"
+        : (document.querySelector<HTMLInputElement>(".row-title, .doc-title")?.value ?? ""),
+    );
+  const ITS = /^(loading|Clase de ejemplo)$/;
+  // Open on a page: the note's place shows it at once, the page gone.
   let w = main() as Page;
   await inTree(w).getByRole("button", { name: "Mi agenda", exact: true }).click();
   await expect(title(w)).toHaveValue("Mi agenda");
   await held(async () => {
     openLink(`boni://note?id=${classId}`);
-    await expect(w.locator(".page-loading")).toBeVisible();
-    await expect(w.locator(".doc-title")).toHaveCount(0);
+    await expect.poll(() => place(w)).toMatch(ITS);
   });
   await expect(title(w)).toHaveValue("Clase de ejemplo");
   // Closed, with a page kept on this computer as the last one open: the new window paints the note, never that page.
@@ -777,7 +784,7 @@ test("a link opens straight on its note, loading in its place, never another pag
     openLink(`boni://note?id=${classId}`);
     await expect.poll(() => main()).toBeDefined();
     w = main() as Page;
-    await expect(w.locator(".page-loading")).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => place(w), { timeout: 20_000 }).toMatch(ITS);
   });
   await expect(title(w)).toHaveValue("Clase de ejemplo", { timeout: 20_000 });
   const painted = await w.evaluate(() => (window as unknown as { painted?: string[] }).painted);
