@@ -320,6 +320,40 @@ describe("the audit", () => {
     expect([none.erased, none.accepted]).toEqual([[], []]);
   });
 
+  it("says which writes an automation's run made, asked whole or since the last", () => {
+    const { s } = fresh();
+    s.journal.createAutomationRun({
+      id: "r-auto",
+      automation: "a-pedidos",
+      version: 1,
+      test: false,
+      state: "running",
+      trigger: "t",
+      fields: "{}",
+      startedBy: "schedule",
+      device: null,
+      retryOf: null,
+      at: clock,
+      started: clock,
+      doc: null,
+    });
+    const its = { actor: "user" as const, run: "r-auto" };
+    const one = s.create("t_nota", { f_titulo: t("Una") }, its).entity.id;
+    s.create("t_nota", { f_titulo: t("Suya") }, me);
+    const bare = (x: { by: string; type: string; automation: string; n: number }) => [
+      x.by,
+      x.type,
+      x.automation,
+      x.n,
+    ];
+    const first = s.audit.activitySince(0, 0, 0);
+    expect(first.automated.map(bare)).toEqual([["user:?", "t_nota", "a-pedidos", 1]]);
+    s.remove(one, its);
+    const since = s.audit.activitySince(first.action, first.op, 0);
+    expect(since.automated.map(bare)).toEqual([["user:?", "t_nota", "a-pedidos", 1]]);
+    expect(s.audit.activitySince(since.action, since.op, 0).automated).toEqual([]);
+  });
+
   it("problem 339 · gives the calls to a model that failed in a period, and no other action", () => {
     const { s } = fresh();
     const call = (at: number, result: unknown, tool = "model.reader", n: number | null = null) =>

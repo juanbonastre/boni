@@ -99,9 +99,9 @@ function typeOf(who: SelectOption[], zones: SelectOption[]): TypeDef {
  * daughters, by name), then Boni's. */
 export function myData(
   store: UserStore,
-  o: { now: number; tz: string; sys: SystemCollections },
+  o: { now: number; tz: string; mailType?: string | null; sys: SystemCollections },
 ): { type: TypeDef; rows: Entity[] } {
-  const usage = usageOf(store, { now: o.now, tz: o.tz });
+  const usage = usageOf(store, { now: o.now, tz: o.tz, mailType: o.mailType });
   const who = new Map<string, SelectOption>();
   const ids = (list: readonly Who[] | undefined) =>
     (list ?? []).map((w) => {
@@ -190,7 +190,7 @@ export function myData(
 export function withMyData(
   store: UserStore,
   base: SystemCollections,
-  o: { now: number; tz: string },
+  o: { now: number; tz: string; mailType?: string | null },
 ): SystemCollections {
   let made: { type: TypeDef; rows: Entity[] } | null = null;
   const mine = () => {

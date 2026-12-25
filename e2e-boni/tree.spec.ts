@@ -563,7 +563,13 @@ test("a collection's «Diagrama» (F6): Agenda with her daughters and who writes
           ],
           reads: [{ id: "resumen-diario", name: "Resumen diario", kind: "flow", n: 3, on: false }],
         },
-        t_eventos: { writes: [{ id: "user", name: "Tú", kind: "user", n: 2 }], reads: [] },
+        t_eventos: {
+          writes: [
+            { id: "a_viejos", name: "Repetir", kind: "flow", n: 1, on: false, gone: true },
+            { id: "user", name: "Tú", kind: "user", n: 2 },
+          ],
+          reads: [],
+        },
       },
     },
   });
@@ -610,13 +616,24 @@ test("a collection's «Diagrama» (F6): Agenda with her daughters and who writes
     'POST api/data/types/t_tareas/fields {"name":"Eventos","type":"relation","target":"t_eventos"}',
   ]);
   await expect(tareas.locator(".dg-field.rel .dg-type")).toHaveText("→ Eventos");
-  // Its panel: who writes it, a flow on; who reads it, a flow off.
+  // Its panel: who writes it, an automation on; who reads it, one off; each with its runs.
   await tareas.locator(".dg-name").click();
   const panel = page.locator(".data-panel");
   await expect(panel).toContainText("Leer correo");
-  await expect(panel).toContainText("automatización encendida");
+  const flows = panel.locator(".data-who-flow");
+  await expect(flows.first().locator("span")).toHaveText([
+    "automatización encendida",
+    "42 ejecuciones",
+  ]);
   await expect(panel).toContainText("Resumen diario");
-  await expect(panel).toContainText("automatización apagada");
+  await expect(flows.last().locator("span")).toHaveText([
+    "automatización apagada",
+    "3 ejecuciones",
+  ]);
+  await page.screenshot({ path: `${SHOTS}/data-diagram-panel.png` });
+  // One deleted since it wrote says so, and with one run it says one.
+  await eventos.locator(".dg-name").click();
+  await expect(flows.locator("span")).toHaveText(["automatización eliminada", "1 ejecución"]);
 });
 
 test("a collection's «Diagrama»: when everything is read again, its cards stay drawn where they are", async ({

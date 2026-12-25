@@ -167,6 +167,8 @@ export interface Audit {
     erased: { q: number; by: By; type: string; n: number }[];
     /** Of those writes, the ones of a run that applied an accepted proposal: a person's, though the agent made them. */
     accepted: { q: number; by: By; type: string; run: string; writes: number; erased: number }[];
+    /** Of those writes, the ones an automation's run made, whoever their row says (docs/datos.md DT-19). */
+    automated: { q: number; by: By; type: string; automation: string; n: number }[];
   };
   /**
    * The same counts per quarter, actor and type, of the instants in [from, to) only: whole quarters from the kept sums
@@ -590,7 +592,10 @@ export function openAudit(
     "coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END)";
   /** Longer than any accepted proposal takes to be written: the runs begun before the window that wrote in it. */
   const LONG_RUN = 96 * QUARTER;
-  /** Of the writes after an operation, those that deleted (by the index of only them) and those of accepted proposals. */
+  /**
+   * Of the writes after an operation, those that deleted (by the index of only them), those of accepted proposals and
+   * those of the automations' runs.
+   */
   const writesApart = (from: number, afterOp: number, upToOp: number) => {
     // `+`: from the start, never by the numbers, which would read the whole log to find the few deletions.
     const seq = afterOp === 0 ? "+o.seq" : "o.seq";
@@ -626,6 +631,23 @@ export function openAudit(
           run: r.run as string,
           writes: Number(r.n),
           erased: Number(r.erased),
+        })),
+      // A run may write long after it began (what he accepts days later): from the start, by every run, whose index has
+      // the automation and the id and reads no run; else by the few operations that came since.
+      automated: db
+        .prepare(
+          `SELECT (o.at / ${QUARTER}) AS q, ${WHO} AS who, e.type AS type, r.automation AS automation, count(*) AS n
+         FROM ${afterOp === 0 ? "automation_runs r INDEXED BY automation_runs_list CROSS JOIN ops o ON o.run = r.id" : "ops o CROSS JOIN automation_runs r ON r.id = o.run"}
+           JOIN entities e ON e.id = o.target
+         WHERE o.kind != 'schema' AND o.at >= ? AND o.seq > ? AND o.seq <= ? GROUP BY q, who, e.type, r.automation`,
+        )
+        .all(from, afterOp, upToOp)
+        .map((r) => ({
+          q: Number(r.q),
+          by: r.who as string,
+          type: r.type as string,
+          automation: r.automation as string,
+          n: Number(r.n),
         })),
     };
   };
@@ -885,7 +907,9 @@ export function openAudit(
               ? fresh.filter((r) => r.q >= first)
               : activityRows(from, Number.MAX_SAFE_INTEGER, action, op, lastAction, lastOp);
         const apart =
-          op < lastOp ? writesApart(first * QUARTER, op, lastOp) : { erased: [], accepted: [] };
+          op < lastOp
+            ? writesApart(first * QUARTER, op, lastOp)
+            : { erased: [], accepted: [], automated: [] };
         return { action: lastAction, op: lastOp, rows, ...apart };
       }),
     countActions: (q) =>

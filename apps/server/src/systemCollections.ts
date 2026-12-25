@@ -198,6 +198,9 @@ type DayCount = {
   erased: number;
 };
 
+/** How an automation is named as an actor (packages/store access.ts `actorOf`). */
+const AUTOMATION = "automation:";
+
 /**
  * Boni's activity over the window as a running sum per account (task 43): counted once, then only the actions and
  * operations recorded since are added, each quarter of an hour to its day once; the days before the window go.
@@ -211,6 +214,8 @@ const running = new WeakMap<
     action: number;
     op: number;
     days: Map<string, DayCount>;
+    /** Of those writes, the automations' (`automation:<id>`), each with who its operations name. */
+    automated: Map<string, Omit<DayCount, "reads" | "erased"> & { automation: string }>;
     dayOfQ: Map<number, string>;
   }
 >();
@@ -223,22 +228,26 @@ function activityOf(
 ): DayCount[] {
   let r = running.get(store);
   if (!r || r.tz !== tz || from < r.from) {
-    r = { tz, from, action: 0, op: 0, days: new Map(), dayOfQ: new Map() };
+    r = { tz, from, action: 0, op: 0, days: new Map(), automated: new Map(), dayOfQ: new Map() };
     running.set(store, r);
   }
   const got = store.audit.activitySince(r.action, r.op, r.from);
-  const { days, dayOfQ } = r;
+  const { days, automated, dayOfQ } = r;
+  const dayOf = (q: number) => {
+    let d = dayOfQ.get(q);
+    if (d === undefined) {
+      d = day(q * QUARTER);
+      dayOfQ.set(q, d);
+    }
+    return d;
+  };
   const add = (
     x: { q: number; type: string },
     by: string,
     n: { reads?: number; writes?: number; erased?: number },
   ) => {
     if (x.q * QUARTER > now) return;
-    let d = dayOfQ.get(x.q);
-    if (d === undefined) {
-      d = day(x.q * QUARTER);
-      dayOfQ.set(x.q, d);
-    }
+    const d = dayOf(x.q);
     const key = `${d}|${by}|${x.type}`;
     const c = days.get(key) ?? { day: d, by, type: x.type, reads: 0, writes: 0, erased: 0 };
     c.reads += n.reads ?? 0;
@@ -256,10 +265,26 @@ function activityOf(
     add(x, x.by, { writes: -x.writes, erased: -x.erased });
     add(x, PERSON, x);
   }
+  for (const x of got.automated) {
+    if (x.q * QUARTER > now) continue;
+    const d = dayOf(x.q);
+    const key = `${d}|${x.by}|${x.automation}|${x.type}`;
+    const c = automated.get(key);
+    if (c) c.writes += x.n;
+    else
+      automated.set(key, {
+        day: d,
+        by: x.by,
+        automation: AUTOMATION + x.automation,
+        type: x.type,
+        writes: x.n,
+      });
+  }
   r.action = got.action;
   r.op = got.op;
   const first = day(from);
   for (const [k, c] of r.days) if (c.day < first) r.days.delete(k);
+  for (const [k, c] of r.automated) if (c.day < first) r.automated.delete(k);
   for (const q of r.dayOfQ.keys()) if ((q + 1) * QUARTER < from - DAY) r.dayOfQ.delete(q);
   return [...r.days.values()]
     .map((c) => ({ ...c }))
@@ -345,25 +370,38 @@ const runFacts = new WeakMap<UserStore, Map<string, RunFacts>>();
 
 /**
  * What each actor read and changed of each collection over the last `days` days (docs/flujos.md §4.7, F6): the same
- * running sum Boni's records keep (its window is `SYSTEM_DAYS`; only the days asked for are summed here).
+ * running sum Boni's records keep (its window is `SYSTEM_DAYS`; only the days asked for are summed here). With
+ * `automations`, what an automation's run wrote is its automation's (`automation:<id>`), as the history says it (DT-19),
+ * and not whose name its operations keep: the person's, also of a run at its hour.
  */
 export function recentActivity(
   store: UserStore,
-  o: { now: number; tz: string; days: number },
+  o: { now: number; tz: string; days: number; automations?: true },
 ): { by: string; type: string; reads: number; writes: number }[] {
   const day = dayIn(o.tz);
   const first = day(o.now - o.days * DAY);
   const sum = new Map<string, { by: string; type: string; reads: number; writes: number }>();
-  for (const c of activityOf(store, o.now - SYSTEM_DAYS * DAY, o.now, o.tz, day)) {
-    if (c.day < first) continue;
-    const k = `${c.by}|${c.type}`;
-    const s = sum.get(k) ?? { by: c.by, type: c.type, reads: 0, writes: 0 };
-    s.reads += c.reads;
-    s.writes += c.writes;
+  const add = (by: string, type: string, reads: number, writes: number) => {
+    const k = `${by}|${type}`;
+    const s = sum.get(k) ?? { by, type, reads: 0, writes: 0 };
+    s.reads += reads;
+    s.writes += writes;
     sum.set(k, s);
-  }
+  };
+  for (const c of activityOf(store, o.now - SYSTEM_DAYS * DAY, o.now, o.tz, day))
+    if (c.day >= first) add(c.by, c.type, c.reads, c.writes);
+  if (o.automations)
+    for (const c of running.get(store)?.automated.values() ?? []) {
+      if (c.day < first) continue;
+      add(c.by, c.type, 0, -c.writes);
+      add(c.automation, c.type, 0, c.writes);
+    }
   return [...sum.values()];
 }
+
+/** The automation's id in an actor of `recentActivity`, or null for any other. */
+export const automationIn = (by: string): string | null =>
+  by.startsWith(AUTOMATION) ? by.slice(AUTOMATION.length) : null;
 
 /** An actor of the audit as «Mis datos» names it (F6): the user, an assistant, a model's use, or Boni's own work. */
 export function actorOf(by: string): {

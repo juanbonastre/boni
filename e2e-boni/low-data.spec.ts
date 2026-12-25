@@ -351,6 +351,93 @@ test.describe("on a computer", () => {
     );
     await expect(page.locator(".db-head").getByRole("button", { name: "Sort" })).toHaveCount(0);
   });
+
+  test("in English, wide and narrow · a collection's panel says each automation's state and its runs, whole", async ({
+    page,
+  }) => {
+    const flow = { kind: "flow", id: "a_1", name: "Weekly reading summary", n: 1234, on: true };
+    await openMine(
+      page,
+      {
+        language: "en",
+        usage: {
+          days: 30,
+          types: { t_libro: { writes: [flow], reads: [{ ...flow, id: "a_2", n: 1, on: false }] } },
+        },
+      } as Options,
+      "My data",
+    );
+    await setLayoutIn(page);
+    await page.locator(".react-flow__node").filter({ hasText: "Libros" }).last().click();
+    const how = page.locator(".data-panel .data-who-flow");
+    for (const width of [1280, 900]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(how.first().locator("span")).toHaveText(["automation on", "1,234 runs"]);
+      await expect(how.last().locator("span")).toHaveText(["automation off", "1 run"]);
+      const cut = await page
+        .locator(".data-who-list")
+        .evaluateAll((all) => all.filter((x) => x.scrollWidth > x.clientWidth).length);
+      expect(cut).toBe(0);
+    }
+  });
+
+  test("when who reads and writes cannot be read, refused, without network or with no answer, the diagram and its panel open without it", async ({
+    page,
+  }) => {
+    await openMine(page);
+    await fault(page, { on: "GET api/data/usage", status: 500 });
+    await setLayout(page, page.locator(".db"), "Diagrama");
+    const card = page.locator(".react-flow__node").filter({ hasText: "Libros" }).last();
+    await card.click();
+    const panel = page.locator(".data-panel");
+    await expect(panel.getByRole("button", { name: "Abrir" })).toBeVisible();
+    await expect(page.locator(".dg-who")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    for (const broken of [{}, { cutAfter: 300 }]) {
+      await fault(page, { on: "GET api/data/usage", ...broken });
+      await setLayout(page, page.locator(".db"), "Tabla");
+      await setLayout(page, page.locator(".db"), "Diagrama");
+      await card.click();
+      await expect(panel.getByRole("button", { name: "Abrir" })).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
+  });
+});
+
+test("on a phone, in English · a page with a collection's diagram says in its panel each automation's state and its runs, whole", async ({
+  page,
+}) => {
+  const block = { id: "b1", type: "database", source: "t_libro", view: { layout: "diagram" } };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/?still", {
+    language: "en",
+    pages: [{ id: "lecturas", title: "Lecturas", spec: { version: 1, blocks: [block] } }],
+    usage: {
+      days: 30,
+      types: {
+        t_libro: {
+          writes: [
+            {
+              id: "a_1",
+              kind: "flow",
+              name: "Weekly reading summary",
+              n: 1234,
+              on: false,
+              gone: true,
+            },
+          ],
+          reads: [],
+        },
+      },
+    },
+  } as Options);
+  await page.locator(".m-tabs").getByRole("button", { name: "Pages" }).click();
+  await page.locator("main").getByRole("button", { name: "Lecturas" }).click();
+  await page.locator(".react-flow__node").filter({ hasText: "Libros" }).last().click();
+  const lines = page.locator(".data-panel .data-who-flow span");
+  await expect(lines).toHaveText(["automation deleted", "1,234 runs"]);
+  await lines.last().scrollIntoViewIfNeeded();
+  for (const l of await lines.all()) await expect(l).toBeInViewport({ ratio: 1 });
 });
 
 /** The canvas still: its zoom button moves it over a moment. */

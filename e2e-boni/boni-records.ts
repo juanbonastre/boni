@@ -119,6 +119,7 @@ function fakeStore(today: string, types: Record<string, TypeDef>, none = false) 
             ? []
             : [{ q: Math.floor(end / 900_000), by: "user:?", type: "t_libro", n: 2 }],
         accepted: [],
+        automated: [],
         rows:
           action >= 1
             ? []
