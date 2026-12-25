@@ -149,7 +149,9 @@ slate `#94a3b8`.
 - **Titles that do not fit:** an event so narrow that no word fits (several at once, under 56 px) has its title written down its
   card, under 110 px it takes up to three lines (the repeat icon goes to the card's corner), beside its hour the hour goes
   first, and every event has it whole in its tooltip; a bar that began before the days in view has its title where it starts being seen. In
-  the month a day shows what fits in its week and «+N más», whole-day events too (task 218).
+  the month a day shows what fits in its week and «+N más», whole-day events too (task 218). It shows six weeks, or in a
+  low window (a phone on its side) the three or four that leave each day up to three lines, with the day gone to among them;
+  the rest is a swipe away, and the arrows still go by months (`monthRowsIn`, task 291).
 - **Many events at once** (task 224): none is under 26 px wide; the ones that do not fit go in a «+N» box in the last
   column, whose menu lists them in time order; what is dragged, just made or selected keeps a column. **An event over midnight** has its real hours on both days, and on the second a
   bent arrow says that it goes on.
@@ -260,7 +262,8 @@ slate `#94a3b8`.
   layout, the week's seven columns too, with these same sizes, a detail of 380 px, no keys said and the
   calendars to move an event to inside its menu; with little height
   the sidebar scrolls whole. If Android ends the process that draws the page, the app makes its window again when it is
-  looked at instead of closing (`Renderer.kt`, in Boni too).
+  looked at instead of closing (`Renderer.kt`, in Boni too); after three times in two minutes it stops, and says what
+  happens and what helps, over «Volver a abrir» (`Stopped.kt`, task 291).
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per

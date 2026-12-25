@@ -130,6 +130,10 @@ import { aliases, ServerWriter } from "./serverWriter.ts";
 import { useWhere } from "./where.ts";
 
 export type ViewKind = "day" | "week" | "days" | "month";
+
+/** The weeks the month shows where they fit: any month whole. */
+export const MONTH_ROWS = 6;
+
 export type Theme = "dark" | "light" | "system";
 
 export interface Settings {
@@ -378,6 +382,9 @@ export interface AppState {
   /** How many days fit in the grid at a width where a title can be read. */
   room: number;
   setRoom: (room: number) => void;
+  /** How many weeks the month shows: six, or fewer where six would leave no line for the events (`monthRowsIn`). */
+  monthRows: number;
+  setMonthRows: (rows: number) => void;
   /** Events are being selected with the finger: a tap adds one or takes it out. */
   picking: boolean;
   /** The app's width changed (CSS px). */
@@ -1546,6 +1553,7 @@ export const useApp = create<AppState>((set, get) => {
     narrow: widthAtStart <= NARROW_WIDTH,
     lastServer: null,
     room: Number.POSITIVE_INFINITY,
+    monthRows: MONTH_ROWS,
     picking: false,
     selectedId: null,
     selectedIds: [],
@@ -1614,16 +1622,12 @@ export const useApp = create<AppState>((set, get) => {
       if (view === "day" || view === "days") {
         // Land on today when it is on screen, otherwise on the first visible day.
         const [from, to] =
-          prev.view === "month"
-            ? [startOfMonth(vis), startOfMonth(addMonths(vis, 1)) - 1]
-            : [vis, vis + prevN - 1];
-        focus =
-          today >= from && today <= to ? today : prev.view === "month" ? startOfMonth(vis) : vis;
+          prev.view === "month" ? monthDaysShown(prev, vis) : [vis, vis + prevN - 1];
+        focus = today >= from && today <= to ? today : from;
       } else if (view === "week" && prev.view === "month") {
         // Back from the month: today's week when today is in the month shown, otherwise the week of
         // the month's middle row (the month publishes that row's middle day as `vis`).
-        const from = startOfMonth(vis);
-        const to = startOfMonth(addMonths(vis, 1)) - 1;
+        const [from, to] = monthDaysShown(prev, vis);
         focus = today >= from && today <= to ? today : vis;
       } else if (view === "month" || view === "week") {
         focus = prev.view === "month" ? vis : (named ?? vis + Math.floor(prevN / 2));
@@ -1678,6 +1682,22 @@ export const useApp = create<AppState>((set, get) => {
       if (at !== undefined && at >= day + n && at < day + before)
         day = s.view === "week" ? at : at - n + 1;
       turnTo(day, false);
+    },
+
+    setMonthRows: (rows) => {
+      const s = get();
+      if (rows === s.monthRows) return;
+      const { heading } = useVisible.getState();
+      // Where it was told to go, unless it was scrolled away since.
+      const there = monthMiddle(alignForView(s.nav.day, s), s.monthRows) === heading;
+      const [from, to] = daysShown(s, heading);
+      set({ monthRows: rows });
+      if (s.view !== "month") return;
+      // Fewer weeks: the open event's is one of them.
+      const ev = s.selectedId ? s.getEvent(s.selectedId) : null;
+      const at = ev ? whenStartDay(ev.when) : undefined;
+      const open = rows < s.monthRows && at !== undefined && at >= from && at <= to;
+      turnTo(open ? at : there ? s.nav.day : heading, false);
     },
 
     setWidth: (width) => {
@@ -1926,10 +1946,7 @@ export const useApp = create<AppState>((set, get) => {
       const s = get();
       const vis = useVisible.getState().start;
       const n = visibleDays(s);
-      const [from, to] =
-        s.view === "month"
-          ? [startOfMonth(vis), startOfMonth(addMonths(vis, 1)) - 1]
-          : [vis, vis + n - 1];
+      const [from, to] = s.view === "month" ? monthDaysShown(s, vis) : [vis, vis + n - 1];
       const ids = eventsInDays(s.expanded(), selectable(), from, to, s.settings.tz)
         .map((e) => e.id)
         .filter((id) => !isProposalId(id));
@@ -2990,29 +3007,46 @@ export const useVisible = create<{ start: CivilDay; weekStart: CivilDay; heading
   () => ({ start: 0, weekStart: 0, heading: 0 }),
 );
 
-/** The `start` the month publishes for the month whose first row is `top`: the middle day of its third row. */
-export function monthMiddle(top: CivilDay): CivilDay {
-  return top + 17;
+/** The row the month is named by, from 0: the third, or the second of three or four. */
+const middleRow = (rows: number) => (rows > 4 ? 2 : 1);
+
+/** The `start` the month publishes when its first row is `top`: the middle day of its middle row. */
+export function monthMiddle(top: CivilDay, rows: number): CivilDay {
+  return top + 7 * middleRow(rows) + 3;
 }
 
 useApp.subscribe((s, prev) => {
   if (s.nav === prev.nav) return;
   const first = alignForView(s.nav.day, s);
-  useVisible.setState({ heading: s.view === "month" ? monthMiddle(first) : first });
+  useVisible.setState({ heading: s.view === "month" ? monthMiddle(first, s.monthRows) : first });
 });
 
 /** What decides how many days are on screen. */
-type Shown = Pick<AppState, "view" | "nDays" | "room">;
+type Shown = Pick<AppState, "view" | "nDays" | "room" | "monthRows">;
 
 /** The first and the last day shown when the view's `start` (or `heading`) is this one. */
 export function daysShown(s: Shown, start: CivilDay): [CivilDay, CivilDay] {
   if (s.view !== "month") return [start, start + visibleDays(s) - 1];
-  const top = start - monthMiddle(0);
-  return [top, top + 7 * MONTH_ROWS - 1];
+  const top = start - monthMiddle(0, s.monthRows);
+  return [top, top + 7 * s.monthRows - 1];
 }
 
-/** The weeks the month shows. */
-export const MONTH_ROWS = 6;
+/** The days of the month named by `middle` (`monthMiddle`) that are on screen: all, unless fewer than six weeks fit. */
+export function monthDaysShown(s: Shown, middle: CivilDay): [CivilDay, CivilDay] {
+  const [first, last] = daysShown(s, middle);
+  return [
+    Math.max(first, startOfMonth(middle)),
+    Math.min(last, startOfMonth(addMonths(middle, 1)) - 1),
+  ];
+}
+
+/**
+ * The weeks that fit in a month `height` px high. Six while each has two lines for its events; in less (a phone on its
+ * side) as many as leave three, but no fewer than three weeks: the first week's middle day may be of the month before (task 291).
+ */
+export function monthRowsIn(height: number): number {
+  return height >= MONTH_ROWS * 69 ? MONTH_ROWS : Math.max(3, Math.floor(height / 88));
+}
 
 /** A number of days the grid can show: whole, 2 to 14. */
 export function wholeDays(n: number): number {
@@ -3022,7 +3056,14 @@ export function wholeDays(n: number): number {
 /** The first day shown when going to `day`. A week with room for fewer days starts on it, and does not leave the week. */
 export function alignForView(day: CivilDay, s: Shown & Pick<AppState, "settings">): CivilDay {
   const { firstDay } = s.settings;
-  if (s.view === "month") return startOfWeek(startOfMonth(day), firstDay);
+  if (s.view === "month") {
+    const first = startOfWeek(startOfMonth(day), firstDay);
+    if (s.monthRows >= MONTH_ROWS) return first;
+    // The month does not fit whole: the day's week is in the middle, or the last where the middle is another month's.
+    const top = Math.max(first, startOfWeek(day, firstDay) - 7 * middleRow(s.monthRows));
+    const same = startOfMonth(monthMiddle(top, s.monthRows)) === startOfMonth(day);
+    return same ? top : top - 7;
+  }
   if (s.view !== "week") return day;
   const first = startOfWeek(day, firstDay);
   return Math.min(day, first + 7 - visibleDays(s));
