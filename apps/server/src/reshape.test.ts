@@ -199,6 +199,32 @@ describe("reshaping an account's tree (docs/clases.md §7, step 5)", () => {
     expect(store.access.grants().map((g) => [g.actor, g.type, g.level])).toEqual(was);
   });
 
+  it("D-100: a field or some records kept from an actor stay so where the records go; undone, its parts are as they were", () => {
+    const store = fresh();
+    const field = store
+      .schema()
+      .types.t_trabajo?.fields.find((f) => f.id !== store.schema().types.t_trabajo?.titleField);
+    const about = { actor: "mcp:lector", type: "t_trabajo", level: "none" as const };
+    store.access.setPart({ ...about, field: field?.id as string }, "user:portatil");
+    const filter = [{ field: field?.id as string, op: "not_empty" }];
+    store.access.setPart({ ...about, filter }, "user:portatil");
+    const was = store.access.parts();
+    const r = reshape(store, PLAN, { apply: true });
+    expect(r.problems).toEqual([]);
+    const id = (name: string) =>
+      Object.values(store.schema().types).find((t) => t.name === name)?.id as string;
+    for (const name of ["Evento", "Tarea"]) {
+      const limits = store.access.limits(["mcp:lector"], id(name));
+      expect([name, limits?.hidesRows, limits?.field(field?.id as string)]).toEqual([
+        name,
+        true,
+        "none",
+      ]);
+    }
+    undoReshape(store, r.run as string);
+    expect(store.access.parts()).toEqual(was);
+  });
+
   it("applied, it is one run: records keep their ids and every value, calendars follow, all undone at once", async () => {
     const store = fresh();
     const informe = byTitle(store, "Informe");

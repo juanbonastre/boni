@@ -15,6 +15,7 @@ import {
   openBlockPanel,
   openRowHere as openRow,
   orKept,
+  type Panel,
   sayFromCopy,
   useEditing,
   useStore,
@@ -25,13 +26,23 @@ import { putQuietly, useOnScreen } from "./useOnScreen.ts";
 /** What it lists, among what is shown from this device's copy (`fromCopy`). */
 const FROM = "blocks:panel";
 
+/** The rows a panel lists, a block's or a chart point's: the same in the side panel and in the phone's sheet. */
+export function RowsOfPanel({ panel }: { panel: Extract<Panel, { kind: "rows" | "chartRows" }> }) {
+  const key = `${panel.id}:${panel.drill ?? ""}`;
+  return panel.kind === "rows" ? (
+    <RowsPanel key={`${key}:${JSON.stringify(panel.values ?? null)}`} {...panel} />
+  ) : (
+    <ChartRowsPanel key={`${key}:${panel.point}`} {...panel} />
+  );
+}
+
 /**
  * What a click on a number or a chart opens (design audit, decided 2026-10-25): the rows it counts, with its filter and
  * its period, as Notion opens a chart's rows; a bar or a point shows only its own (`drill`). The server picks them
  * with the same engine as the number (packages/views `blockRows`), so the list always adds up to it. A row of the
  * user's opens as its page and a run as what it did; Boni's other records are read only. The block's menu stays on its handle.
  */
-export function RowsPanel({
+function RowsPanel({
   id,
   drill,
   label,
@@ -133,7 +144,7 @@ export function RowsPanel({
 }
 
 /** What one point of a chart's detail counts (problem 459): the movements, as a block's rows are listed. */
-export function ChartRowsPanel({
+function ChartRowsPanel({
   id,
   drill,
   point,

@@ -75,7 +75,7 @@ function proposedTitle(p: ProposalRow, def?: TypeDef): string {
 const ASKED_ROWS = 3;
 
 /** The run whose changes a proposal would save, as its card in the Bandeja says them; null for any other proposal. */
-const runOf = (p: ProposalRow): RunProposalView["run"] | null =>
+export const runOf = (p: ProposalRow): RunProposalView["run"] | null =>
   (p.view as Partial<RunProposalView> | null)?.run ?? null;
 
 /** What a run's proposal would do (task 256): the automation, how many changes of each kind, and the first rows. */

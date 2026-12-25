@@ -116,7 +116,9 @@ import {
   stepsOf,
 } from "./flows.ts";
 import type { Thing } from "./health.ts";
+import { proposalSays } from "./inboxCard.ts";
 import {
+  beyondDay,
   calledOffIn,
   callsOff,
   feedHas,
@@ -125,6 +127,14 @@ import {
   offField,
   sameInvitation,
 } from "./invitation.ts";
+import {
+  completeEvent,
+  eventGone,
+  followInvitation,
+  laterMails,
+  type MailsKnown,
+  runOfAccepted,
+} from "./invitationEvents.ts";
 import {
   GUIDE_AREA,
   GUIDE_COST,
@@ -1005,6 +1015,9 @@ const INVITATION_FIELDS: FieldDef[] = (
     ["evento_serie", "Evento: día de la serie", "text"],
     ["evento_version", "Evento: versión", "text"],
     ["evento_cancelado", "Evento: cancelado", "longtext"],
+    // When it ends another day, and how it repeats (task 288).
+    ["evento_hasta", "Evento: hasta", "text"],
+    ["evento_repite", "Evento: se repite", "longtext"],
   ] as const
 ).map(([key, name, type]) => ({ id: `f_${key}`, key, name, type, hidden: true, label: CODE }));
 
@@ -2212,7 +2225,10 @@ export class Mails {
   ): string | null {
     try {
       const id = this.keep(store, def, m, arrived, original);
-      this.callOff(account, store, id);
+      if (id) {
+        this.callOff(account, store, id);
+        this.followHis(account, store, store.get(id));
+      }
       return id;
     } catch (e) {
       console.error(
@@ -2252,6 +2268,63 @@ export class Mails {
     console.log(`mail ${account}: an invitation was called off: ${n} proposals withdrawn`);
   }
 
+  /**
+   * A mail that moves or calls off an event he already has of its invitation proposes that change to it (task 288,
+   * D-101), and no new event: whether he has it.
+   */
+  private followHis(account: number, store: UserStore, e: Kept | null | undefined): boolean {
+    // What a later mail called off is not moved by one read after it.
+    if (!e || (!e.entity.values.f_evento_cancelado && this.calledOff(account, store, e)))
+      return false;
+    try {
+      const r = followInvitation(store, e, this.knownOf(account, store));
+      if (r.changed) this.o.host.emit(account, "proposals", { n: 0 });
+      return r.held;
+    } catch (err) {
+      // The mail is kept and read all the same.
+      console.error(`mail ${account}: an invitation was not followed (${(err as Error).message})`);
+      return false;
+    }
+  }
+  /** What this connector knows of an account's mails, for what an invitation does to his events. */
+  knownOf(account: number, store: UserStore): MailsKnown {
+    return {
+      flow: MAIL_FLOW,
+      mailOf: (p) => mailOfProposal(store.journal, p),
+      saysOf: (p) => proposalSays(store, p),
+      sure: this.sure(account),
+      sentAt,
+      now: this.now(),
+      tz: this.tz,
+    };
+  }
+
+  /** What `run` saved of the invitation in `mail` gets what its card could not hold (D-102). */
+  private complete(
+    account: number,
+    store: UserStore,
+    mail: string,
+    run: string,
+    p?: ProposalRow,
+  ): void {
+    const e = mail ? store.get(mail) : null;
+    if (!e || e.entity.type !== this.state(account).type) return;
+    try {
+      const known = this.knownOf(account, store);
+      completeEvent(store, e, run, known, p);
+      // Accepted again after an «Undo»: what a later mail said of it waits once more.
+      if (p) for (const x of laterMails(store, e, known)) this.followHis(account, store, x);
+    } catch (err) {
+      console.error(`mail ${account}: an invitation was not completed (${(err as Error).message})`);
+    }
+  }
+  /** A proposal was accepted, and `run` applied it. */
+  accepted(account: number, p: ProposalRow, run: string): void {
+    const store = this.o.host.store(account);
+    if (p.tool !== "entities.create" && p.tool !== ACCEPT_RUN) return;
+    this.complete(account, store, mailOfProposal(store.journal, p), runOfAccepted(p, run), p);
+  }
+
   /** Whether a mail sent after the invitation `e` calls its event off. */
   private calledOff(account: number, store: UserStore, e: Kept): boolean {
     if (!e.entity.values.f_evento_uid) return false;
@@ -2283,6 +2356,9 @@ export class Mails {
     folder: string,
   ): Promise<void> {
     const ids = new Set<string>();
+    // One the owner does not let the mail write any more (§6.6) is not asked about.
+    const mayWrite = (id: string) =>
+      reaches(store.access.reach([CONNECTION], def.id, { id, writes: { f_leido: true } }), "write");
     for (const p of store.journal.proposals("pending")) {
       const mail = mailOfProposal(store.journal, p);
       if (mail) ids.add(mail);
@@ -2296,6 +2372,7 @@ export class Mails {
           e.entity.type === def.id &&
           e.entity.deleted === undefined &&
           e.entity.values.f_leido !== true &&
+          mayWrite(e.entity.id) &&
           typeof e.entity.values.f_id_mensaje === "string",
       );
     const { take: mails, next } = readWindow(unread, this.readAt.get(account) ?? 0, READ_PER_CHECK);
@@ -2317,14 +2394,18 @@ export class Mails {
     if (changed) console.log(`mail: ${changed} mails of the Bandeja found read`);
   }
 
-  /** One message as an entity: every value the sender's (external), the body as its text, its original a file. */
+  /**
+   * One message as an entity: every value the sender's (external), the body as its text, its original a file. Null for
+   * one of a part of the collection where the owner lets the mail save nothing (docs/datos.md §6.6): it stays in the
+   * mailbox, looked at.
+   */
   private keep(
     store: UserStore,
     def: TypeDef,
     m: Message,
     arrived: string | null,
     original: Original | null = null,
-  ): string {
+  ): string | null {
     const from = m.from[0];
     const l = label(
       "external",
@@ -2390,7 +2471,8 @@ export class Mails {
     if (text) values[BODY] = w(text);
     // A calendar invitation (task 45): its event as the mail's own fields, read from the .ics by code (a
     // cancellation or someone's reply describes an event too, but asks nothing of the user).
-    const inv = m.calendar ? invitationOf(m.calendar, this.tz) : null;
+    const sent = Date.parse(when ?? "") || this.now();
+    const inv = m.calendar ? invitationOf(m.calendar, this.tz, sent) : null;
     if (
       inv &&
       inv.method !== "CANCEL" &&
@@ -2402,6 +2484,8 @@ export class Mails {
       values.f_evento_dia = w(inv.day);
       if (inv.start) values.f_evento_inicio = w(inv.start);
       if (inv.end) values.f_evento_fin = w(inv.end);
+      if (inv.until) values.f_evento_hasta = w(inv.until);
+      if (inv.repeats) values.f_evento_repite = w(JSON.stringify(inv.repeats));
       if (inv.location) values.f_evento_lugar = w(inv.location);
       if (inv.link) values.f_evento_enlace = w(inv.link);
       if (inv.occurrence) values.f_evento_serie = w(inv.occurrence);
@@ -2413,10 +2497,36 @@ export class Mails {
     const off = m.calendar ? calledOffIn(m.calendar, this.tz) : null;
     if (off && def.fields.some((f) => f.id === "f_evento_cancelado"))
       values.f_evento_cancelado = w(offField(off));
+    const kept = m.attachments.filter((a) => a.content);
+    // One count of work for them all, and none is opened once there is text enough (A-55).
+    const work = new ReadingWork();
+    const texts: string[] = [];
+    let size = 0;
+    for (const a of kept) {
+      if (size >= TEXT_MAX) break;
+      const text = attachmentText(a, work).trim();
+      if (!text) continue;
+      texts.push(`[${a.name}]\n${text.slice(0, TEXT_MAX)}`);
+      size += text.length;
+    }
+    if (texts.length && def.fields.some((f) => f.id === "f_adjuntos_texto"))
+      values.f_adjuntos_texto = w(texts.join("\n\n").slice(0, TEXT_MAX));
+    // The parts he keeps the mail from: judged on the whole mail, and then without the fields it may not write, both
+    // before a file of it is made.
+    const limits = store.access.limits([CONNECTION], def.id);
+    const keepsFiles = files && (kept.length > 0 || eml);
+    const saves = () => {
+      const all = Object.entries(values).map(([f, v]) => [f, v.value]);
+      if (keepsFiles) all.push(["f_archivos", ["-"]]);
+      return !limits || reaches(limits.record({ values: Object.fromEntries(all) }), "write");
+    };
+    const mayField = (f: string) => !limits || reaches(limits.field(f), "write");
+    if (!saves()) return null;
+    for (const f of Object.keys(values)) if (!mayField(f)) delete values[f];
+    if (!saves()) return null;
     // The attachments that fit: each a file of the account (a row of its files, in a folder by month), named by
     // the mail, and what the code could read of them for the reader (decided 2026-11-02).
-    const kept = m.attachments.filter((a) => a.content);
-    if (files && (kept.length || eml)) {
+    if (files && keepsFiles && mayField("f_archivos")) {
       const folder = `correo/${(when ?? "").slice(0, 7) || "sin-fecha"}`;
       const taken = new Set(
         store
@@ -2447,19 +2557,6 @@ export class Mails {
       }
       values.f_archivos = w(ids);
     }
-    // One count of work for them all, and none is opened once there is text enough (A-55).
-    const work = new ReadingWork();
-    const texts: string[] = [];
-    let size = 0;
-    for (const a of kept) {
-      if (size >= TEXT_MAX) break;
-      const text = attachmentText(a, work).trim();
-      if (!text) continue;
-      texts.push(`[${a.name}]\n${text.slice(0, TEXT_MAX)}`);
-      size += text.length;
-    }
-    if (texts.length && def.fields.some((f) => f.id === "f_adjuntos_texto"))
-      values.f_adjuntos_texto = w(texts.join("\n\n").slice(0, TEXT_MAX));
     return store.create(def.id, values, { actor: "connector" }).entity.id;
   }
 
@@ -2880,7 +2977,8 @@ export class Mails {
         const e = store.get(mail);
         const uid = e?.entity.values.f_evento_uid;
         if (!e || typeof uid !== "string") return true;
-        return this.calledOff(account, store, e) || !!(await this.calendarWith(account, uid));
+        if (this.calledOff(account, store, e) || this.followHis(account, store, e)) return true;
+        return !!(await this.calendarWith(account, uid));
       },
       relations: (mail, collection) => {
         const e = store.get(mail);
@@ -2935,6 +3033,7 @@ export class Mails {
         );
       },
       mailOfProposal: (p) => mailOfProposal(store.journal, p),
+      eventGone: (from, at) => eventGone(store, from, this.knownOf(account, store), at),
     };
   }
 
@@ -3038,6 +3137,8 @@ export class Mails {
         console.warn(
           `mail ${account}: «Leer correo» failed at ${kept?.step ?? "?"} (${faultOf(kept?.error ?? null)})`,
         );
+      // Saved alone, with a «Sí» of his on its step.
+      if (r.state === "done") this.complete(account, store, id, r.id);
       const p = kept?.proposal ? store.journal.proposal(kept.proposal) : null;
       const cards = this.cardsOf(store, kept);
       if (r.state !== "failed" && !again) this.foldCards(account, store, id, cards, asked);
@@ -3101,7 +3202,9 @@ export class Mails {
     const r = store.journal.automationRun(run);
     if (!r || r.automation !== MAIL_FLOW || r.state !== "done" || r.startedBy === "user") return;
     const mail = (JSON.parse(r.fields) as { id?: unknown }).id;
-    if (typeof mail === "string") this.foldCards(account, store, mail, this.cardsOf(store, r));
+    if (typeof mail !== "string") return;
+    this.complete(account, store, mail, run);
+    this.foldCards(account, store, mail, this.cardsOf(store, r));
   }
 
   /**
@@ -3362,11 +3465,13 @@ export class Mails {
     const v = e.entity.values;
     const uid = typeof v.f_evento_uid === "string" ? v.f_evento_uid : "";
     if (!uid || inv.t !== "rec") return inv;
-    const off = this.calledOff(account, this.o.host.store(account), e);
-    const already = off ? null : await this.calendarWith(account, uid);
-    if (!off && !already) return inv;
+    const store = this.o.host.store(account);
+    const off = this.calledOff(account, store, e);
+    const his = !off && this.followHis(account, store, e);
+    const already = off || his ? null : await this.calendarWith(account, uid);
+    if (!off && !his && !already) return inv;
     console.log(
-      `mail ${account}: invitation «${String(v.f_evento_titulo ?? "").slice(0, 60)}» ${off ? "called off" : `already in calendar «${already}»`}: not proposed`,
+      `mail ${account}: invitation «${String(v.f_evento_titulo ?? "").slice(0, 60)}» ${off ? "called off" : his ? "of an event he has" : `already in calendar «${already}»`}: not proposed`,
     );
     return rec({ ...inv.fields, uid: leaf(null, CODE) }, inv.label);
   }
@@ -3419,6 +3524,8 @@ export class Mails {
     const none = { n: 0, stopped: null, already: 0, decided: 0, asks: 0 };
     const e = c.store.get(id);
     if (!e || e.entity.deleted !== undefined) return none;
+    // Read again, what it changes of an event he has is proposed again too.
+    this.followHis(account, c.store, e);
     // As an automation (AU-249): its document alone, run by `runBoni`; nothing of the engine of before.
     if (onNewEngine(c.store, MAIL_FLOW))
       return this.proposeByAutomation(account, c.store, id, asked, again);
@@ -3985,6 +4092,7 @@ export class Mails {
     // An invitation sent again comes on its own, with no word of the mail it follows: its event says it (task 278).
     const sure = this.sure(account);
     const again = (x: Kept | null) => !!x && sameInvitation(x, e, sure);
+    const known = this.knownOf(account, store);
     const since = this.now() - foldDays(days) * 86_400_000;
     const mails = new Set(
       store
@@ -4026,19 +4134,34 @@ export class Mails {
       const title = titleOf(n);
       const like = earlier.filter((o) => {
         if (asked && o.status !== "pending") return false;
-        if (likeTitle(titleOf(o), title)) return true;
         const from = store.get(mailOfProposal(j, o));
-        return again(from) && event(o, from) && event(n, e);
+        const its = again(from) && event(o, from) && event(n, e);
+        // Called off or deleted since: sent again, it is a new event (task 288).
+        if (
+          its &&
+          from &&
+          o.status === "accepted" &&
+          eventGone(store, from, known, e.entity.created)
+        )
+          return false;
+        return its || likeTitle(titleOf(o), title);
       });
       if (!like.length) continue;
       const when = whenOf(rowsOf(n));
       // Another hour of the invitation that still waits was never his: back at the one he accepted, it is that one
       // again, and what was said in between is no longer so (task 278). Not what a later mail said, which is newer.
+      // An invitation says more than a day and its hours: until what day it lasts, and on which it repeats.
+      const whenOfIt = (o: ProposalRow) => {
+        const from = store.get(mailOfProposal(j, o));
+        const both = again(from) && event(o, from) && event(n, e);
+        const beyond = both && from ? beyondDay(from.entity.values, e.entity.values) : null;
+        return beyond === "same" ? when : `${whenOf(rowsOf(o))}${beyond === "other" ? " +" : ""}`;
+      };
       const between = like.filter((o) => {
         const from = mailOfProposal(j, o);
         return (
           o.status === "pending" &&
-          whenOf(rowsOf(o)) !== when &&
+          whenOfIt(o) !== when &&
           !later.has(from) &&
           again(store.get(from))
         );
@@ -4053,7 +4176,7 @@ export class Mails {
               const said = {
                 mail: from,
                 at,
-                when: whenOf(rowsOf(o)),
+                when: whenOfIt(o),
                 stands: o.status === "pending",
               };
               return { ...said, status: o.status };

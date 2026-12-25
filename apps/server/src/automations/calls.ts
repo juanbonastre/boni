@@ -59,10 +59,16 @@ export const firstOf = (run: string): string => run.split(".")[0] as string;
 
 /** An automation among the actors (DT-19). */
 export const actorOfAutomation = (id: string): string => `automation:${id}`;
-/** Whether these may read the record `id`, by what the owner lets them in its collection (DT-21); one not there, yes. */
+/** Whether these may read the record `id`, by what the owner lets them in its collection (DT-21) and in the part of it that it is of (§6.6); one not there, yes. */
 export function mayRead(store: UserStore, actors: readonly string[], id: string): boolean {
   const type = store.typesOf([id]).get(id);
-  return !type || reaches(store.access.granted(actors, type), "read");
+  if (!type) return true;
+  return (
+    reaches(store.access.granted(actors, type), "read") &&
+    store.access
+      .limits(actors, type)
+      ?.record(store.get(id, { body: false })?.entity ?? { values: {} }) !== "none"
+  );
 }
 /** Those that called a run, the nearest first: it does no more than the least of them may (DT-21). */
 export function callersOfRun(store: UserStore, run: string): string[] {

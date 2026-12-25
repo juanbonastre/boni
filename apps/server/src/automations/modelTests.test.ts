@@ -17,11 +17,12 @@ import type { Level, UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { accessList } from "../accessList.ts";
 import { AgentHost } from "../agent.ts";
-import { addUser } from "../auth.ts";
+import { addUser, login } from "../auth.ts";
 import { type Db, openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
+import { forMcp } from "../mcpToken.test-util.ts";
 import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { wireBoni } from "./boni.ts";
@@ -109,7 +110,7 @@ afterEach(() => {
 async function tool(name: string, args: Record<string, unknown>) {
   const r = await fetch(`${base}/api/mcp`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${forMcp(db, token)}`, "content-type": "application/json" },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 1,
@@ -491,5 +492,33 @@ describe("an assistant's token, over the server's own routes", () => {
       });
       expect(r.status).toBe(200);
     }
+  });
+
+  it("one made without a scope is closed to every other route from its first call to the MCP, keeps all its tools, and closes no other session of that device", async () => {
+    const made = () =>
+      issueSession(db, "ana", "de-antes", { listener: "tailnet" })?.token as string;
+    const [his, script] = [made(), made()];
+    const app = login(db, "ana", "una contraseña larga de ejemplo", "de-antes")?.token as string;
+    const levels = async (bearer: string) => {
+      const r = await fetch(`${base}/api/agent/access`, {
+        headers: { authorization: `Bearer ${bearer}` },
+      });
+      return [r.status, ((await r.json()) as { error?: string }).error];
+    };
+    const tools = async (bearer: string) => {
+      const r = await fetch(`${base}/api/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      return ((await r.json()) as { result: { tools: { name: string }[] } }).result.tools.length;
+    };
+    // Until then nothing says whose it is: a script's goes on.
+    for (const bearer of [his, script, app]) expect(await levels(bearer)).toEqual([200, undefined]);
+    const all = await tools(his);
+    expect(all).toBeGreaterThan(40);
+    expect(await levels(his)).toEqual([403, "mcp-only"]);
+    expect(await tools(his)).toBe(all);
+    for (const bearer of [script, app]) expect(await levels(bearer)).toEqual([200, undefined]);
   });
 });

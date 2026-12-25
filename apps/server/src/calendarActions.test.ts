@@ -23,6 +23,7 @@ import { Feeds } from "./feeds.ts";
 import { flowCatalog } from "./flows.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { forMcp } from "./mcpToken.test-util.ts";
 
 /**
  * The actions of «Calendarios», of a collection's tabs and its notes in the tree, and of «Extensiones»
@@ -89,7 +90,7 @@ const undo = async (token: string, run: string) => {
 };
 const mcpOf = (token: string) => async (name: string, args: Record<string, unknown>) => {
   const r = (
-    (await post(token, "/api/mcp", {
+    (await post(forMcp(db, token), "/api/mcp", {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",

@@ -153,6 +153,27 @@ describe("what a search finds of a record (task 274)", () => {
     expect(again.readQuery("SELECT count(*) AS n FROM entities_fts")).toEqual([{ n: 4 }]);
   });
 
+  it("D-100: without a hidden field all the rest is found as before, and nothing by what it holds", () => {
+    const all = filled(":memory:");
+    const { store, contact } = all;
+    const { access } = store;
+    const hide = (actor: string, field: string) => {
+      access.setPart({ actor, type: "t_contacto", field, level: "none" }, "user:portatil");
+      return access.as([actor]);
+    };
+    const noNote = hide("mcp:uno", "f_nota");
+    const noPhone = hide("mcp:dos", "f_tel");
+    for (const [who, words] of Object.entries(FOUND))
+      for (const q of words) {
+        const id = all[who as keyof typeof FOUND];
+        expect(noNote.search(q), q).toEqual(q === "pegado" ? [] : [id]);
+        expect(noPhone.search(q), q).toEqual(/\d{2}/.test(q) && id !== all.page ? [] : [id]);
+      }
+    for (const q of NOT) expect(noPhone.search(q), q).toEqual([]);
+    expect(noPhone.search("ana ejemplo", { types: ["t_contacto"], limit: 5 })).toEqual([contact]);
+    expect(noPhone.search("ana", { types: [] })).toEqual([]);
+  });
+
   it("D-93 · looks only among the types asked for: the others never take their place", () => {
     const { store, contact } = filled(":memory:");
     for (let i = 0; i < 80; i++)

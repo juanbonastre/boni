@@ -163,6 +163,45 @@ describe("what the owner lets an extension do", () => {
     const last = store.version();
     expect(store.access.actorsOf([last]).get(last)).toBe("extension:banco");
   });
+
+  it("D-100: rows and fields kept from it are not given, and one it may only read is not written, by itself or for who calls it", async () => {
+    const id = (key: string, name: string) =>
+      store.schema().types[`t_${key}`]?.fields.find((f) => f.name === name)?.id as string;
+    const part = (
+      key: string,
+      level: "none" | "read",
+      about: { field: string } | { filter: unknown[] },
+      actor = "extension:banco",
+    ) => store.access.setPart({ actor, type: `t_${key}`, level, ...about }, "user:portatil");
+    const got = await called();
+    if (!got.ok) throw new Error(got.message);
+    const apply = (callers: string[] = []) =>
+      applyChangeSet(store, ext(), "importar", got.changeSet, got.label, got.read, { callers });
+    // The debt it would settle, only read by it or by the assistant that calls it: nothing at all is written.
+    const before = store.version();
+    const small = { filter: [{ field: id("deuda", "importe"), op: "is", value: 20 }] };
+    const one = part("deuda", "read", small);
+    expect(apply()).toMatchObject({ ok: false, error: "closed" });
+    store.access.removePart(one);
+    const two = part("deuda", "read", { field: id("deuda", "saldada") }, "mcp:lector");
+    expect(apply(["mcp:lector"])).toMatchObject({ ok: false, error: "closed" });
+    store.access.removePart(two);
+    expect(store.version()).toBe(before);
+    // Hidden, the row is not among those it gets; a field it declared, and the function is not called.
+    const three = part("deuda", "none", small);
+    const seen: unknown[] = [];
+    const run = box({
+      importar: (input) => {
+        seen.push(input.rows.deuda);
+        return { changes: [] };
+      },
+    });
+    expect((await callFunction(store, ext(), "importar", { day: DAY, run })).ok).toBe(true);
+    expect(seen).toEqual([[]]);
+    store.access.removePart(three);
+    part("movimiento", "none", { field: id("movimiento", "importe") });
+    expect(await called()).toMatchObject({ ok: false, error: "closed" });
+  });
 });
 
 describe("what a function gets", () => {

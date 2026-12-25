@@ -44,7 +44,7 @@ import { OpeningPanel, useOpens } from "./components/PageEventPanel.tsx";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { Unsent } from "./components/Rejected.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
-import { ChartRowsPanel, RowsPanel } from "./components/RowsPanel.tsx";
+import { RowsOfPanel } from "./components/RowsPanel.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { EditorPanel } from "./components/SidePanel.tsx";
@@ -642,12 +642,9 @@ function Sheet() {
         <OpeningPanel />
       </div>
     );
-  } else if (panel.kind === "rows") {
+  } else if (panel.kind === "rows" || panel.kind === "chartRows") {
     title = t("rows.title");
-    body = <RowsPanel key={panel.id} id={panel.id} drill={panel.drill} label={panel.label} />;
-  } else if (panel.kind === "chartRows") {
-    title = t("rows.title");
-    body = <ChartRowsPanel key={`${panel.id}:${panel.drill ?? ""}:${panel.point}`} {...panel} />;
+    body = <RowsOfPanel panel={panel} />;
   } else if (panel.kind === "row") {
     title = rowTypeName;
     body = <RowPanel key={panel.id} type={panel.type} id={panel.id} />;

@@ -175,7 +175,8 @@ cada una con lo justo:
   tailnet puede conectarse a esa maquina.
 - **Boni:** un token con nombre propio, `cli.ts token <usuario> <nombre> --scope read,write` (se enseña una vez). Alcanza
   todo lo que la IA puede ver en Boni: `--scope` limita lo que hace, no que colecciones ve. Con `--scope` solo sirve
-  para `/api/mcp`: las demas rutas contestan 403. Se anula con
+  para `/api/mcp`: las demas rutas contestan 403. Sin `--scope` es igual, con todas las herramientas; `--app` crea uno
+  para un programa propio que usa las demas rutas, y no sirve para un asistente. Se anula con
   `cli.ts revoke <usuario> <nombre>`; sin el nombre cierra las sesiones de todos los dispositivos.
 
 ## Dos entradas (2026-10-20)

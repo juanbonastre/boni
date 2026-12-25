@@ -14,6 +14,7 @@ import { CopiesSeen } from "./backups.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
+import { forMcp } from "./mcpToken.test-util.ts";
 import { type MeasuresView, type ModelMeasures, measureStore } from "./measures.ts";
 import { ServerMeasures } from "./measuring.ts";
 import { resetSlowness, SLOW_REQUEST_MS, takeMinute } from "./perf.ts";
@@ -34,7 +35,10 @@ let token: string;
 const call = async (path: string, t = token, body?: unknown, at = base) => {
   const r = await fetch(`${at}/api/${path}`, {
     method: body ? "POST" : "GET",
-    headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+    headers: {
+      authorization: `Bearer ${path === "mcp" ? forMcp(db, t) : t}`,
+      "content-type": "application/json",
+    },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   return { status: r.status, body: await r.json() };

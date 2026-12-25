@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English, second to Spanish (values/strings.xml), for a phone set in English. -->
+<resources>
+    <string name="reminders_channel">Reminders</string>
+    <string name="stopped_title">Boni Calendar cannot stay open</string>
+    <string name="stopped_text">Its screen closed several times in a row. This usually means the phone is low on memory: close other apps and open it again.</string>
+    <string name="stopped_again">Open again</string>
+</resources>

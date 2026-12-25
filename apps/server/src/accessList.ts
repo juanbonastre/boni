@@ -15,18 +15,25 @@ import {
   parseAutomation,
   watchOf,
 } from "@boni/automations";
-import type { TypeDef } from "@boni/entities";
+import { ancestors, type TypeDef } from "@boni/entities";
 import {
   type ActorKind,
   CONNECTION,
+  hiddenBy,
   LEVELS,
   type Level,
   least,
+  PART_LEVELS,
+  type Part,
+  type PartLevel,
+  partHolds,
+  partsIn,
   reaches,
   StoreError,
   seriesScope,
   type UserStore,
 } from "@boni/store";
+import { filterErrors } from "@boni/views";
 import { boniOwn } from "./automations/boni.ts";
 import { actorOfAutomation } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
@@ -48,6 +55,15 @@ export interface Reached {
   level: Level;
   /** The levels below `most` he can choose. */
   options: Level[];
+  /** The parts of this collection he limited for it (§6.6), and how many more it has from the collections above. */
+  parts: (Pick<Part, "id" | "field" | "filter" | "level"> & {
+    /** Its filter holds for every record, and why (`partHolds`). */
+    all?: "unread" | "unseen";
+  })[];
+  above: number;
+  /** The levels a part can have, and the fields that cannot be at «nada»: what a record is not itself without. */
+  partOptions: PartLevel[];
+  needs: string[];
 }
 
 /** An extension's functions save what the owner accepts already seen, so it has no «propone»; the mail only writes. */
@@ -59,6 +75,18 @@ const CHOICES: Partial<Record<ActorKind, readonly Level[]>> = {
 };
 const optionsOf = (kind: ActorKind, most: Level): Level[] =>
   (CHOICES[kind] ?? []).filter((l) => l !== most && reaches(most, l));
+
+/** The same for a part. An extension's function has no «propone»; the mail writes a field, or a mail, or does not. */
+const PART_CHOICES: Partial<Record<ActorKind, readonly PartLevel[]>> = {
+  assistant: PART_LEVELS,
+  automation: PART_LEVELS,
+  extension: ["none", "read"],
+  connection: ["none"],
+};
+const partOptionsOf = (kind: ActorKind, most: Level): PartLevel[] =>
+  (PART_CHOICES[kind] ?? []).filter((l) => l !== most && reaches(most, l));
+/** What tells a mail already in from a new one. */
+const MAIL_ID = "f_id_mensaje";
 
 /** The actions that change nothing, of those that name a collection or a record. */
 const READS: ReadonlySet<string> = new Set([
@@ -216,7 +244,7 @@ function sourcesOf(store: UserStore, around: Around): Source[] {
   const types = Object.values(store.schema().types);
   const byKey = new Map(types.map((t) => [t.key, t.id]));
   const idOf = (key: string) => byKey.get(key);
-  const set = new Set(store.access.grants().map((g) => g.actor));
+  const set = new Set([...store.access.grants(), ...store.access.parts()].map((g) => g.actor));
   const assistants = store.access
     .actors()
     .filter((a) => a.kind === "assistant" && a.id.startsWith("mcp:"))
@@ -261,6 +289,8 @@ export function accessList(
   const models = store.aiAccess();
   const shut = (type: string) => models[type] === "restricted" || models[type] === "private";
   const rows = new Map(store.access.grants().map((g) => [`${g.type} ${g.actor}`, g.level]));
+  const parts = store.access.parts();
+  const schema = store.schema();
   // What Boni records by itself (docs/datos.md DT-20, D5): only an assistant can ask for it, and it is only read.
   const series = (personal ? store.observations.series() : []).map((s) => {
     const id = seriesScope(s.id);
@@ -278,18 +308,25 @@ export function accessList(
             ? ("read" as const)
             : ("none" as const),
           options: ["none" as const],
+          // Seen whole or not at all.
+          parts: [],
+          above: 0,
+          partOptions: [],
+          needs: [],
         })),
     };
   });
-  const types = Object.values(store.schema().types)
+  const types = Object.values(schema.types)
     .filter(listed)
     .map((t) => ({
       id: t.id,
       actors: sources.flatMap((s) => {
         const set = rows.get(`${t.id} ${s.actor}`) ?? null;
         const most = typeof s.most === "string" ? s.most : s.most.get(t.id);
+        const its = parts.filter((p) => p.actor === s.actor);
+        const here = its.filter((p) => p.type === t.id);
         // One he limited here stays in sight when it no longer asks for this collection.
-        if (!most && !set) return [];
+        if (!most && !set && !here.length) return [];
         const top = most ?? "write";
         return [
           {
@@ -303,6 +340,20 @@ export function accessList(
                 ? ("none" as const)
                 : least(top, store.access.level([s.actor], t.id)),
             options: optionsOf(s.kind, top),
+            parts: here.map((p) => {
+              const { id, field, filter, level } = p;
+              const holds = field === null && partHolds(p, t, hiddenBy(its, schema, t.id));
+              return {
+                id,
+                field,
+                filter,
+                level,
+                ...(holds && holds !== "match" ? { all: holds } : {}),
+              };
+            }),
+            above: its.filter((p) => ancestors(schema, t.id).includes(p.type)).length,
+            partOptions: partOptionsOf(s.kind, top),
+            needs: [t.titleField, ...(s.kind === "connection" ? [MAIL_ID] : [])],
           },
         ];
       }),
@@ -310,7 +361,11 @@ export function accessList(
   return [...types, ...series];
 }
 
-/** He chooses what one of them can do in a collection (from a personal device); `level` null leaves it as it came. */
+/**
+ * He chooses what one of them can do in a collection (from a personal device); `level` null leaves it as it came. With
+ * `part`, in a part of it: a field or the records a filter matches, new or (`id`) one there is, which alone with a level
+ * stays the same part; `level` null takes it away.
+ */
 export function setAccess(
   store: UserStore,
   type: string,
@@ -318,6 +373,7 @@ export function setAccess(
   device: string,
   around: Around,
 ): { id: string; actors: Reached[] } | { status: number; error: string } {
+  if (body.part !== undefined) return setPart(store, type, body, device, around);
   const { actor, level } = body;
   const bad = { status: 400, error: "bad-level" };
   if (level !== null && !(LEVELS as readonly unknown[]).includes(level)) return bad;
@@ -334,6 +390,59 @@ export function setAccess(
     );
   } catch (e) {
     if (e instanceof StoreError && e.code === "not-found") return { status: 404, error: e.code };
+    throw e;
+  }
+  return at() as { id: string; actors: Reached[] };
+}
+
+function setPart(
+  store: UserStore,
+  type: string,
+  { actor, part }: Record<string, unknown>,
+  device: string,
+  around: Around,
+): { id: string; actors: Reached[] } | { status: number; error: string } {
+  const bad = (error: string) => ({ status: 400, error });
+  const missing = { status: 404, error: "not-found" };
+  if (typeof part !== "object" || part === null || Array.isArray(part)) return bad("bad-part");
+  const p = part as Record<string, unknown>;
+  const byField = typeof p.field === "string";
+  const byFilter = Array.isArray(p.filter);
+  if (byField && byFilter) return bad("bad-part");
+  if (typeof p.id !== "string" && (p.level === null || byField === byFilter))
+    return bad("bad-part");
+  const level = PART_LEVELS.find((l) => l === p.level);
+  if (p.level !== null && !level) return bad("bad-level");
+  if (level && byFilter && filterErrors(p.filter as unknown[]).length) return bad("bad-filter");
+  const at = () => accessList(store, around).find((x) => x.id === type);
+  const row = at()?.actors.find((x) => x.actor === actor);
+  if (!row) return missing;
+  const was = store.access.parts().find((x) => x.id === p.id);
+  if (p.id !== undefined && !row.parts.some((x) => x.id === p.id)) return missing;
+  if (!level) {
+    store.access.removePart(p.id as string);
+    return at() as { id: string; actors: Reached[] };
+  }
+  if (!row.partOptions.includes(level)) return bad("bad-level");
+  const about = {
+    ...(typeof p.id === "string" ? { id: p.id } : {}),
+    actor: row.actor,
+    type,
+    level,
+  };
+  const field = byField ? (p.field as string) : byFilter ? null : (was?.field ?? null);
+  if (field && level === "none" && row.needs.includes(field)) return bad("bad-field");
+  try {
+    store.access.setPart(
+      field !== null
+        ? { ...about, field }
+        : byFilter
+          ? { ...about, filter: p.filter as unknown[] }
+          : { ...about, filter: was?.filter ?? [], kinds: was?.kinds },
+      `user:${device}`,
+    );
+  } catch (e) {
+    if (e instanceof StoreError) return bad(field !== null ? "bad-field" : "bad-filter");
     throw e;
   }
   return at() as { id: string; actors: Reached[] };

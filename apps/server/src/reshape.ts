@@ -130,6 +130,8 @@ interface Saved {
   rules: string[];
   /** What each actor's own level was, where the reshape lowered it; null when it had none. */
   grants?: { actor: string; type: string; level: Level | null }[];
+  /** The parts of collections it limited for somebody, as they were where the records came from. */
+  parts?: string[];
 }
 
 const SAVED = (run: string) => `reshape/${run}`;
@@ -431,6 +433,7 @@ export function reshape(
         calendarDefs: r.calendarsBefore,
         rules: r.rulesMade,
         grants: r.grantsMade,
+        parts: r.partsMade,
       };
       store.setSetting(SAVED(run), JSON.stringify(saved));
     });
@@ -450,6 +453,8 @@ export function undoReshape(store: UserStore, run: string, device = "reshape"): 
     // First, while the collections it made are still there.
     for (const g of saved.grants ?? [])
       store.access.setGrant(g.actor, g.type, g.level, `user:${device}`);
+    const parts = new Set(store.access.parts().map((p) => p.id));
+    for (const id of saved.parts ?? []) if (parts.has(id)) store.access.removePart(id);
     const undone = store.undoRun(run, { actor: "user", device });
     store.setSetting(CALENDAR_DEFS, saved.calendarDefs);
     for (const id of saved.rules) store.removeAiRule(id, device, { unlock: true });
@@ -463,6 +468,7 @@ class Reshape {
   readonly problems: string[] = [];
   calendarsBefore: string | null = null;
   readonly rulesMade: string[] = [];
+  readonly partsMade: string[] = [];
   readonly grantsMade: { actor: string; type: string; level: Level | null }[] = [];
   private made = new Map<string, string>();
   private l: Label;
@@ -726,6 +732,9 @@ class Reshape {
           this.grantsMade.push({ actor, type: t, level: own });
           access.setGrant(actor, t, was, `user:${this.meta.device ?? "reshape"}`);
         }
+      // Nor more of one of its parts (§6.6).
+      for (const t of alt ? [to, alt] : [to])
+        this.partsMade.push(...access.carryParts(from, t, `user:${this.meta.device ?? "reshape"}`));
       const count = new Map<string, number>();
       // What every record moved gets, as each target keeps it (one operation per record).
       const writesFor = new Map<string, Writes>();
@@ -1008,6 +1017,7 @@ class Reshape {
         },
         this.meta,
       );
+      this.store.access.carryField(type, old.id, id, `user:${this.meta.device ?? "reshape"}`);
       let links = 0;
       for (const [rid, got] of found) {
         this.store.update(rid, { [id]: { value: many ? got : got[0], label: this.l } }, this.meta);

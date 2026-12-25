@@ -27,7 +27,8 @@ export interface Account {
 
 /**
  * What an assistant's session may do through Boni's MCP (docs/extensiones.md §11, E3): read, write, propose
- * extensions. A session without a scope (an app's login, or a token made before scopes) may do all of it.
+ * extensions. A session without a scope is an app's login, or a token made for all the server's routes; one that turns
+ * out to be an assistant's gets every scope, and with it no other route (`assistantSession`).
  */
 export const SCOPES = ["read", "write", "extensions:propose"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -391,6 +392,18 @@ export function sessionOf(
         ? null
         : r.scope.split(",").filter((x): x is Scope => (SCOPES as readonly string[]).includes(x)),
   };
+}
+
+/**
+ * A session without a scope that calls Boni's MCP is an assistant's (no app calls it): from then on it has every scope,
+ * so all its tools, and no other route of the server, the one that sets what assistants may reach among them (task
+ * 283). Whether it was one to close.
+ */
+export function assistantSession(db: SystemDb, token: string): boolean {
+  const r = db
+    .prepare("UPDATE sessions SET scope = ? WHERE token_hash = ? AND scope IS NULL")
+    .run(SCOPES.join(","), tokenHash(token));
+  return Number(r.changes) > 0;
 }
 
 export function logout(db: SystemDb, token: string): void {

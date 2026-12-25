@@ -13,17 +13,18 @@ object Renderer {
         /** When it is looked at again: made while hidden, it would take back the memory Android has just asked for. */
         ON_RETURN,
 
-        /** The app is left to close, as Android does by itself: the page breaks each time it opens. */
-        CLOSE,
+        /** Not again by itself: the window says so, with a button to open it (Stopped.kt; task 291). */
+        STOP,
     }
 
-    /** A page that breaks again this soon after it was made again breaks because of what it opens. */
-    const val AGAIN_MS = 10_000L
+    /** Made again this many times within [SPAN_MS] in front of who looks at it, once more would only blink. */
+    const val TRIES = 3
+    const val SPAN_MS = 120_000L
 
-    /** [since]: how long ago the window was last made again for this, null if never. */
-    fun gone(broke: Boolean, visible: Boolean, since: Long?): Then = when {
+    /** [made]: when the window was made again in sight, on the same clock as [now]. */
+    fun gone(visible: Boolean, made: List<Long>, now: Long): Then = when {
         !visible -> Then.ON_RETURN
-        broke && since != null && since < AGAIN_MS -> Then.CLOSE
+        made.count { now - it in 0 until SPAN_MS } >= TRIES -> Then.STOP
         else -> Then.NOW
     }
 }

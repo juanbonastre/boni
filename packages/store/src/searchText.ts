@@ -15,6 +15,21 @@ export function searchTerms(text: string): string | null {
   return terms.length ? terms.join(" AND ") : null;
 }
 
+/** Words as the index folds them (unicode61): without accents or case. */
+const wordsOf = (text: string): string[] =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether a text has what is sought, as the index would say: for one the index does not keep apart. */
+export function saysIt(asked: string, text: string): boolean {
+  const words = wordsOf(text);
+  const has = (w: string) => wordsOf(w).every((a) => words.some((x) => x.startsWith(a)));
+  return soughtIn(asked).every(({ each, ways }) => each.every(has) || ways.some(has));
+}
+
 /** The records kept from before D-93, indexed as they are now: only those of the types whose words it changes. */
 export function searchTextMigration(db: DatabaseSync): void {
   const types = (db.prepare("SELECT def FROM types").all() as { def: string }[]).map(

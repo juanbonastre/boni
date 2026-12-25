@@ -121,8 +121,10 @@ class MainActivity : ComponentActivity() {
                 request.url.host != "appassets.androidplatform.net"
 
             // Android ended the page's process: the window is made again, or the whole app would close (Renderer.kt).
-            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 pageGone(detail.didCrash())
+                return true
+            }
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
@@ -167,7 +169,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, frame).isAppearanceLightStatusBars = false
         // Boni open as one of Android's bubbles (its circle on the phone, task 115) opens on the conversation.
         bubbled = inBubble(resources.configuration)
-        remadeAt = savedInstanceState?.takeIf { it.containsKey(REMADE) }?.getLong(REMADE)
+        made = savedInstanceState?.getLongArray(MADE)?.toList().orEmpty()
         val target = if (Launcher.fresh(savedInstanceState != null, intent.flags)) intent.launchTarget()
         else savedInstanceState?.getString(PENDING)
         pendingLaunch = target ?: if (bubbled) Launcher.CHAT else null
@@ -180,6 +182,10 @@ class MainActivity : ComponentActivity() {
             // Back closes what is open in the page (a sheet, a chart, the charts tab); with nothing open the app
             // goes to the background.
             override fun handleOnBackPressed() {
+                if (gone) {
+                    moveTaskToBack(true)
+                    return
+                }
                 web.evaluateJavascript("window.__boniBack ? window.__boniBack() : false") { handled ->
                     if (handled != "true") moveTaskToBack(true)
                 }
@@ -191,34 +197,47 @@ class MainActivity : ComponentActivity() {
     private var gone = false
     private var visible = false
 
-    /** When this window was last made again because its page's process was gone (it goes with the window made after it). */
-    private var remadeAt: Long? = null
+    /** When the window was made again in sight because its page's process was gone (it goes with the one made after it). */
+    private var made = listOf<Long>()
 
-    /** False leaves the app to close. What was typed and not saved is in the page's own store, and comes back with it. */
-    private fun pageGone(broke: Boolean): Boolean {
-        val then = Renderer.gone(broke, visible, remadeAt?.let { SystemClock.elapsedRealtime() - it })
+    /** The page kept ending: the window says so (Stopped.kt) and waits for its button. */
+    private var stopped = false
+
+    /** What was typed and not saved is in the page's own store, and comes back with it. */
+    private fun pageGone(broke: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        val then = Renderer.gone(visible, made, now)
         Log.w(TAG, "the page's process is gone: broke=$broke visible=$visible then=$then")
-        if (then == Renderer.Then.CLOSE) return false
         gone = true
         asked?.let { pendingLaunch = it }
         // A picker still open answers a page that is no longer there.
         choosing = null
-        (web.parent as? ViewGroup)?.removeView(web)
+        val frame = web.parent as? ViewGroup
+        frame?.removeView(web)
         web.destroy()
-        if (then == Renderer.Then.NOW) remake()
-        return true
-    }
-
-    private fun remake() {
-        remadeAt = SystemClock.elapsedRealtime()
-        recreate()
+        when (then) {
+            Renderer.Then.NOW -> {
+                made = (made + now).takeLast(Renderer.TRIES)
+                recreate()
+            }
+            Renderer.Then.STOP -> {
+                stopped = true
+                frame?.addView(
+                    Stopped.view(this) {
+                        made = emptyList()
+                        recreate()
+                    },
+                )
+            }
+            Renderer.Then.ON_RETURN -> Unit
+        }
     }
 
     /** What was to be opened goes to the window made after this one; not while the page lives, which may still take it. */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (gone) pendingLaunch?.let { outState.putString(PENDING, it) }
-        remadeAt?.let { outState.putLong(REMADE, it) }
+        outState.putLongArray(MADE, made.toLongArray())
     }
 
     /** Android 13 and later ask before an app notifies: once, the first time there may be a notice (Boni Calendar's way). */
@@ -341,7 +360,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
-        if (gone) remake()
+        if (gone && !stopped) recreate()
         Shell.foreground = true
         shell.emit = { e -> main.post { send(e) } }
         if (shell.configured()) {
@@ -386,6 +405,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val TAG = "Boni"
         private const val PENDING = "pendingLaunch"
-        private const val REMADE = "remadeAt"
+        private const val MADE = "made"
     }
 }

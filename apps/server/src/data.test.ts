@@ -285,6 +285,19 @@ describe("collections as databases (plan PR 19)", () => {
     await call(t, "DELETE", `/api/data/rows/${id}`);
   });
 
+  it("D-100: a duplicated column is kept from whoever the one it copies was", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const about = { actor: "mcp:lector", type: "t_libro", field: "f_paginas" };
+    const part = store.access.setPart({ ...about, level: "none" }, "user:portatil");
+    const at = "/api/data/types/t_libro/fields";
+    const id = (await call(t, "POST", at, { copy: "f_paginas", name: "Otra" })).body.id as string;
+    expect(store.access.limits(["mcp:lector"], "t_libro")?.field(id)).toBe("none");
+    for (const p of store.access.parts()) store.access.removePart(p.id);
+    expect(part).toBeTruthy();
+    await call(t, "DELETE", `${at}/${id}`);
+  });
+
   it("how a collection's rows open: properties folded or not, some hidden one by one, for the account", async () => {
     const t = await token();
     const ui = async () =>

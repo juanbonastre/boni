@@ -322,6 +322,16 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
             type,
             level,
           })),
+          // And in a part of one: a field (`$body`: the text), or the records a filter matches.
+          accessParts: store.access.parts().map(({ actor, type, field, filter, kinds, level }) => ({
+            actor,
+            name: names.get(actor) ?? null,
+            type,
+            field,
+            filter,
+            kinds,
+            level,
+          })),
           // The vault's zones moved into Boni (no model ever sees them) and each attachment's type.
           zones: store.zones(),
           files: fileTypes,

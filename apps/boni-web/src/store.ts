@@ -37,6 +37,7 @@ import { said } from "./automations/words.ts";
 import { ASIDE_FILE, inAccount, nobody, putAside, signedOut, takeAside } from "./core/account.ts";
 import {
   type AccessLevel,
+  type AccessPartEdit,
   AgentApi,
   type AiLevel,
   type AreaAccuracy,
@@ -74,6 +75,7 @@ import {
   type Painted,
   type Proposal,
   parseDecisions,
+  type Reached,
   type Rejection,
   type Related,
   type Reply,
@@ -5167,6 +5169,21 @@ export async function changeAccess(
   }
 }
 
+/** The same in a part of the collection: who reaches it now, or null when it was not saved, which is said. */
+export async function changeAccessPart(
+  id: string,
+  actor: string,
+  part: AccessPartEdit,
+): Promise<Reached[] | null> {
+  const t = useStore.getState().t;
+  try {
+    return await agent.setAccessPart(id, actor, part);
+  } catch (e) {
+    toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
+    return null;
+  }
+}
+
 const decisionsRead = (d: DecisionsView) => ({
   accuracy: d.areas,
   learning: d.learning,
@@ -7197,10 +7214,13 @@ useStore.subscribe((s, prev) => {
     if (key !== openKey(prev.view) || (s.tree && !prev.tree) || (s.pages && !prev.pages))
       revealInTree();
   }
-  // Boni's filter lasts while its collection is on screen: going elsewhere takes it away.
+  // Boni's filter lasts while its collection is on screen: going elsewhere takes it away. On the phone a record opens
+  // over its list, where the computer has it beside: the way back finds the list as it was.
   const f = s.boniFilter;
-  if (f && s.view !== prev.view && !(s.view.kind === "collection" && s.view.type === f.type))
-    set({ boniFilter: null });
+  if (f && s.view !== prev.view) {
+    const there = s.view.kind === "collection" && s.view.type === f.type;
+    if (!there && !(s.view.kind === "row" && onPhone())) set({ boniFilter: null });
+  }
 });
 
 /**

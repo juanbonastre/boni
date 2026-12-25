@@ -310,6 +310,11 @@ describe("what Boni records, over HTTP", () => {
       set: null,
       level: "read",
       options: ["none"],
+      // Seen whole or not at all.
+      parts: [],
+      above: 0,
+      partOptions: [],
+      needs: [],
     });
     expect(reached?.actors.every((x) => x.kind === "assistant")).toBe(true);
     // A device he lent is not even told that there is such a thing.

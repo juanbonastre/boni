@@ -53,11 +53,19 @@ const calendar = {
   describe: "the calendar's id (calendars.list)",
 } as const;
 
-/** The calendars the models may see: each one's collection open to them. */
-function seen(s: DataService, visible: (type: string) => boolean) {
-  const schema = s.store.schema();
-  return calendarDefs(s.store)
-    .filter((p) => visible(p.type))
+/** The store as who asks has it: a split calendar has one for each record of a collection, by its title. */
+const told = (s: DataService) => s.seen ?? s.store;
+
+/**
+ * The calendars the models may see: each one's collection open to them, and not one made of a field that whoever asks
+ * does not know of (docs/datos.md §6.6): its name is one of that field's values.
+ */
+function seen(s: DataService, store: ReadStore) {
+  const schema = store.schema();
+  const known = (type: string, field: string) =>
+    !!schema.types[type]?.fields.some((f) => f.id === field);
+  return calendarDefs(told(s))
+    .filter((p) => schema.types[p.type] && (!p.where || known(p.type, p.where.field)))
     .map((p) => {
       const t = schema.types[p.type];
       const stored = storedCalendarDefs(s.store).find(
@@ -89,9 +97,7 @@ function names(
 ): Record<string, string> {
   const id = a.calendar ? plain(a.calendar) : null;
   if (typeof id !== "string" || !c.service) return {};
-  const found = seen(serviceOf(c.service), (t) => !!c.store.schema().types[t]).find(
-    (x) => x.id === id,
-  );
+  const found = seen(serviceOf(c.service), c.store).find((x) => x.id === id);
   return found?.name ? { calendar: found.name } : {};
 }
 
@@ -108,12 +114,11 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
     args: {},
     run(c) {
       const s = serviceOf(c.service);
-      const visible = (type: string) => !!c.store.schema().types[type];
       return leaf(
         {
-          calendars: seen(s, visible),
-          could: calendarCandidates(s.store)
-            .filter((x) => visible(x.type))
+          calendars: seen(s, c.store),
+          could: calendarCandidates(told(s))
+            .filter((x) => c.store.schema().types[x.type])
             .map((x) => typeName(c.store.schema().types[x.type] as never)),
         } as never,
         code,
@@ -135,7 +140,9 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
     run(c, a) {
       const s = serviceOf(c.service);
       const t = typeByKey(c.store, str(a.type));
-      const made = addCalendar(s.store, t.id);
+      // By what it knows of: a day hidden from it does not make it one (it would tell of it).
+      const made =
+        calendarCandidates(told(s)).some((x) => x.type === t.id) && addCalendar(s.store, t.id);
       if (!made) throw new ToolError("not-a-candidate");
       return leaf({ id: made.id, collection: typeName(t) }, code);
     },
@@ -159,7 +166,7 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const s = serviceOf(c.service);
       const id = str(a.calendar);
       // A split one by any calendar it makes or by the definition itself (Boni Calendar sends the definition's id).
-      const visible = calendarDefs(s.store).some(
+      const visible = calendarDefs(told(s)).some(
         (p) =>
           (p.def.id === id || p.path?.some((n) => n.id === id)) && !!c.store.schema().types[p.type],
       );
@@ -186,7 +193,7 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
     run(c, a) {
       const s = serviceOf(c.service);
       const id = str(a.calendar);
-      const placed = calendarDefs(s.store).find(
+      const placed = calendarDefs(told(s)).find(
         (p) =>
           (p.def.id === id || p.path?.some((n) => n.id === id)) && !!c.store.schema().types[p.type],
       );
@@ -222,8 +229,7 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const id = str(a.calendar);
       const color = str(a.color);
       if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw new ToolError("bad-color");
-      if (!seen(s, (t) => !!c.store.schema().types[t]).some((x) => x.id === id))
-        throw new ToolError("no-such-calendar");
+      if (!seen(s, c.store).some((x) => x.id === id)) throw new ToolError("no-such-calendar");
       const ok = setCalendarColor(s.store, id, color);
       if (!ok) throw new ToolError("no-such-calendar");
       return leaf({ calendar: id, color }, code);
@@ -250,7 +256,7 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const id = str(a.calendar);
       const edit = readCalendarEdit(a.changes ? plain(a.changes) : null);
       if (!edit || !a.changes) throw new ToolError("bad-edit");
-      const visible = calendarDefs(s.store).some(
+      const visible = calendarDefs(told(s)).some(
         (p) =>
           (p.def.id === id || p.path?.some((n) => n.id === id)) && !!c.store.schema().types[p.type],
       );
@@ -290,7 +296,7 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const s = serviceOf(c.service);
       const id = str(a.calendar);
       if (!a.timed && !a.all_day) throw new ToolError("bad-argument");
-      const placed = seen(s, (t) => !!c.store.schema().types[t]).find((x) => x.id === id);
+      const placed = seen(s, c.store).find((x) => x.id === id);
       if (!placed) throw new ToolError("no-such-calendar");
       const kept = calendarDefs(s.store).find((p) => p.def.id === id)?.raw.reminders as
         | Record<string, unknown>

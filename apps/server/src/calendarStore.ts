@@ -958,6 +958,30 @@ export function taskDoneField(store: UserStore, type: string): FieldDef | null {
   return f?.type === "checkbox" ? f : null;
 }
 
+/**
+ * The columns where the calendar of a collection keeps a series, one record per event: the name they share and their
+ * rule (docs/agents/calendar.md). Null when it keeps none.
+ */
+export function seriesFields(
+  store: UserStore,
+  type: string,
+): { id: FieldDef; rule: FieldDef } | null {
+  const schema = store.schema();
+  const p = calendarDefs(store).find(
+    (x) => x.type === type || (x.where && branch(schema, x.type).includes(type)),
+  );
+  const m = p?.def.mapping.series;
+  if (!p || !m) return null;
+  const of = (col: string) => {
+    const name = p.def.columns.find((c) => c.id === col)?.name ?? col;
+    return schema.types[type]?.fields.find(
+      (x) => (x.name === name || x.key === col) && !x.archived && x.type === "text",
+    );
+  };
+  const [id, rule] = [of(m.id), of(m.rule)];
+  return id && rule ? { id, rule } : null;
+}
+
 /** A collection Boni Calendar may add as a calendar. */
 export interface CalendarCandidate {
   type: string;

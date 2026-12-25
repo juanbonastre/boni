@@ -149,7 +149,9 @@ slate `#94a3b8`.
 - **Titles that do not fit:** an event so narrow that no word fits (several at once, under 56 px) has its title written down its
   card, under 110 px it takes up to three lines (the repeat icon goes to the card's corner), beside its hour the hour goes
   first, and every event has it whole in its tooltip; a bar that began before the days in view has its title where it starts being seen. In
-  the month a day shows what fits in its week and «+N más», whole-day events too (task 218).
+  the month a day shows what fits in its week and «+N más», whole-day events too (task 218). It shows six weeks, or in a
+  low window (a phone on its side) the three or four that leave each day up to three lines, with the day gone to among them;
+  the rest is a swipe away, and the arrows still go by months (`monthRowsIn`, task 291).
 - **Many events at once** (task 224): none is under 26 px wide; the ones that do not fit go in a «+N» box in the last
   column, whose menu lists them in time order; what is dragged, just made or selected keeps a column. **An event over midnight** has its real hours on both days, and on the second a
   bent arrow says that it goes on.
@@ -260,7 +262,8 @@ slate `#94a3b8`.
   layout, the week's seven columns too, with these same sizes, a detail of 380 px, no keys said and the
   calendars to move an event to inside its menu; with little height
   the sidebar scrolls whole. If Android ends the process that draws the page, the app makes its window again when it is
-  looked at instead of closing (`Renderer.kt`, in Boni too).
+  looked at instead of closing (`Renderer.kt`, in Boni too); after three times in two minutes it stops, and says what
+  happens and what helps, over «Volver a abrir» (`Stopped.kt`, task 291).
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
@@ -503,7 +506,7 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     cause («El agente está apagado…» only when the server says it), nor «Sin resultados». A page already seen
     opens as the device has it (this window's, or the last one opened), is written in as usual and is read again when the
     server is back. A row made or deleted is not kept for later: «Sin conexión: no se ha hecho nada».
-  - **What is kept on the device** (task 284, D-101; the desktop app and Android, never a browser). Without the server, a
+  - **What is kept on the device** (task 284, D-103; the desktop app and Android, never a browser). Without the server, a
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
@@ -1684,6 +1687,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     rules in the view's own words, its caption in `--muted`, «Guardar en la vista» (a link button) and × («Quitar el
     filtro de Boni»). It is temporary: it leaves the view as it was, goes with ×, or when the collection changes, and
     «Guardar en la vista» adds its rules to the view through the owner's own action.
+    On the phone the same bar goes under the list's search (`BoniFilterBar.tsx`, task 293): what it says on its own
+    line, its two controls under it, 48 px high. The list shows the rows the computer's table would: «Por hacer»,
+    «Hechas» and «Todas» wait while it is on, every row of a large collection is looked at, and a record opened from it
+    comes back to it (there it covers the list, where the computer has it beside).
 - **Pointing** (F9, task 85; `ScreenPointer.tsx`, `core/pointing.ts`; docs/sistema.md §4.7; I-31): `Ctrl+Shift+E`, or
   «Señalar» in the window's bar (a 28 px icon button beside the model, `--accent` on a 14 % tint while it is on; not on
   the phone, where the conversation covers the screen),
@@ -1978,6 +1985,17 @@ AU-222). Who answers it or puts it away is what the server
   name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does
   there to «Nada». The first choice is how everyone starts. What it can do now, when something above holds it back, is said
   in its second line («Ahora: Nada, por lo que ve la IA de esta colección»). On a phone the disclosure's line is 44 px high.
+  Before the select, a quiet button «Partes…» («1 parte», «2 partes» when there are) opens the dialog «lector en «Libros»»
+  (docs/datos.md §6.6, D-100): one line of help, then one row for each part, what it is («Campo Páginas», or the filter in
+  words, «Estado es Leído»), a select from «Propone» to «Nada» that saves at once, a pencil for a filter and the bin that
+  takes the limit away; under them «Limitar un campo» and «Limitar con un filtro», which open one form in place (the field, or
+  the views' filter editor, then «Qué puede hacer» with its meaning under it, «Cancelar» and «Guardar», disabled until every
+  condition says what it compares with). The title has no «Nada». A part counts in «1 con menos», and one that takes away the
+  right to change columns is said in the second line («Ahora: Escribe, porque tiene partes limitadas»). A filter that holds
+  for every record says so under its words, in the small muted text («Una columna suya ha cambiado: limita todos los
+  registros hasta que lo edites o lo quites.», «Pregunta por algo que no ve: limita todos los registros.»). Esc closes the dialog
+  alone and the focus goes back to its button. On a phone it fills the screen, each part's words over its controls, 44 px
+  high.
   First of all in it, the disclosure «Lo que Boni recoge solo» (docs/datos.md §6.5), whose summary names what is being
   recorded («Nada ahora»); open by itself on the phone that could start and has not. A series is a switch with, under its
   name, who records it, how many points and since when; then a select for what the AI sees, one for how much is kept, the
@@ -2293,6 +2311,15 @@ AU-222). Who answers it or puts it away is what the server
   tuyo» and «Lo suyo», a long text scrolling in its box and an empty one saying «Vacío» in `--muted`. «Poner lo suyo»
   (primary) writes it, «Dejar lo mío» takes the card away; both have «Deshacer» in their toast. Changed again since, the refusal
   under it says so and the card stays.
+- **An invitation that changed** (task 288, `FollowCard` in `InboxCards.tsx`; D-101). A later mail moves or calls off
+  an event he already has: «Invitación cambiada» or «Invitación cancelada» as its kind, the event's title (a link to
+  it), one sentence with the collection it is in, and the two boxes of «Two values at once»: «Como lo tienes» and «Como
+  quedaría» (only the first when it is called off; the old and the new title in them when it changes too). For a whole
+  series, a line with how many days move, are removed or added. Then the mail it comes from and the days around it.
+  «Cambiarlo» or «Quitarlo» (primary) does it and «Dejarlo como está» takes the card away; both have «Deshacer».
+- **An invitation of several days or that repeats** (task 288, D-102), on the card to create: its line goes on to the day
+  it ends («jue 12 nov, 22:00 – vie 13 nov, 01:30»), and under it, muted, how it repeats and what the collection does
+  not keep («Esta colección no guarda series: solo se guarda el primer día.»).
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a

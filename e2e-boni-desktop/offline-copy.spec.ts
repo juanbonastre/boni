@@ -16,7 +16,7 @@ import { BODY, openUserStore } from "../packages/store/src/index.ts";
 import { startServer } from "./server.ts";
 
 /**
- * Opening and searching the collections with the server off, from this computer's copy (docs/datos.md §11, D-101): the
+ * Opening and searching the collections with the server off, from this computer's copy (docs/datos.md §11, D-103): the
  * app, its IndexedDB and the server for real, an invented account.
  */
 const ROOT = join(import.meta.dirname, "..");

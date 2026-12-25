@@ -2,6 +2,7 @@ import { Eye, EyeOff, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type AccessLevel,
+  type AccessPartEdit,
   AI_LEVELS,
   type AiLevel,
   type AreaAccuracy,
@@ -19,6 +20,7 @@ import {
   agentApi,
   answerSuggestion,
   changeAccess,
+  changeAccessPart,
   changeVisibility,
   checkMail,
   configured,
@@ -715,6 +717,13 @@ function AiVisibility() {
     // Its own level and that of the collections inside, as the server has them now, whoever changed them.
     void access.again();
   };
+  const part = async (id: string, actor: string, edit: AccessPartEdit) => {
+    const actors = await changeAccessPart(id, actor, edit);
+    if (actors) access.setValue((all) => all && new Map(all).set(id, actors));
+    // The collections inside have it too; and one refused may be a list from before.
+    void access.again();
+    return actors !== null;
+  };
   return (
     <>
       {!failed && (
@@ -763,9 +772,11 @@ function AiVisibility() {
             </div>
             <AccessList
               collection={v.name}
+              type={v.id}
               seen={v.level}
               actors={access.value?.get(v.id) ?? []}
               choose={(actor, level) => void limit(v.id, actor, level)}
+              part={(actor, edit) => part(v.id, actor, edit)}
             />
           </div>
         ))

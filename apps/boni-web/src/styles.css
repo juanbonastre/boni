@@ -1987,6 +1987,68 @@ button.refused {
     padding: 0;
   }
 }
+/* The parts of a collection where one of them does less: the lists and the editor of its rules, in this window. */
+.access-parts {
+  width: min(620px, 94vw);
+}
+.access-parts :is(.rules-list, .rule-label, .unlock-field, .rule-editor .db-filters) {
+  margin-inline: 0;
+}
+.access-parts .rule-row {
+  min-height: 44px;
+}
+.access-parts .rule-row > .input {
+  flex: none;
+}
+.access-parts .rule-when {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.access-parts .rule-when > span {
+  display: block;
+}
+.access-parts .rule-editor {
+  margin-top: 6px;
+  border-top: 0;
+}
+.access-parts .modal-head {
+  height: auto;
+  padding-block: 12px; /* a name of two or three lines is read whole */
+  min-height: 62px;
+}
+.access-parts .modal-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.access-parts .unlock-actions {
+  margin: 4px 0 0;
+}
+.access-parts-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
+  .access .setting-control > .btn,
+  .access-parts :is(.btn, .icon-btn, select) {
+    min-height: 44px; /* a finger's */
+  }
+  .access-parts .icon-btn {
+    min-width: 40px;
+  }
+  /* What it is over its controls, not in a column of one word. */
+  .access-parts .rule-row {
+    flex-wrap: wrap;
+    padding: 8px 0;
+  }
+  .access-parts .rule-when {
+    flex: 1 1 100%;
+  }
+  .access-parts .rule-row > .input {
+    flex: 1 1 0;
+  }
+}
 /* A short list of notes under a setting (what each level means, what an extension uses). */
 .notes-list {
   margin: 4px 0 8px;
@@ -13517,6 +13579,26 @@ body.dragging-image * {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* On the phone what it says has its own line, and the two controls a finger's size under it. */
+.m-app .boni-filter {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 0;
+  padding: 10px 4px 0 14px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.m-app .boni-filter-what {
+  flex: 1 0 100%;
+}
+.m-app .boni-filter .link-btn {
+  margin-right: auto;
+  min-height: 48px;
+}
+.m-app .boni-filter .icon-btn svg {
+  width: 20px;
+  height: 20px;
 }
 
 /* Pointing (docs/sistema.md §4.7, F9; `Ctrl+Shift+E` or the bar's «Señalar»): over the screen the pointer is a

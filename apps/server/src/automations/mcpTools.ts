@@ -8,7 +8,14 @@
 
 import { randomUUID } from "node:crypto";
 import { readStore, type ToolRegistry } from "@boni/agent";
-import { CATALOGUE, type ParamSpec, type StepTypeSpec } from "@boni/automations";
+import {
+  type Automation,
+  CATALOGUE,
+  callsOf,
+  type ParamSpec,
+  parseAutomation,
+  type StepTypeSpec,
+} from "@boni/automations";
 import type { Label } from "@boni/entities";
 import { type AutomationRunRow, type Level, reaches, type UserStore } from "@boni/store";
 import { declared } from "../accessList.ts";
@@ -34,6 +41,26 @@ export function hidden(
     (t) => !known[t.id] || (need !== "know" && !reaches(c.store.access.level(c.as, t.id), need)),
   );
   return { ids: new Set(shut.map((t) => t.id)), keys: new Set(shut.map((t) => t.key)) };
+}
+
+/** Whether a document names, as a whole word, a field that a collection it uses keeps from who asks (§6.6). */
+export function namesHidden(c: McpAutomationsCtx, doc: unknown, types: Iterable<string>): boolean {
+  const schema = c.store.schema().types;
+  let text: string | null = null;
+  for (const id of types) {
+    const limits = c.store.access.limits(c.as, id);
+    if (!limits?.hides) continue;
+    for (const f of schema[id]?.fields ?? []) {
+      if (limits.field(f.id) !== "none") continue;
+      text ??= ` ${JSON.stringify(doc)} `;
+      const words = [f.key, f.id, f.name].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      if (
+        new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.join("|")})(?![\\p{L}\\p{N}_])`, "iu").test(text)
+      )
+        return true;
+    }
+  }
+  return false;
 }
 
 /** At most this many runs in one answer (AU-144: «hasta 20 ejecuciones»). */
@@ -85,7 +112,8 @@ const paramOf = (p: ParamSpec): Record<string, unknown> => ({
  * `automations_describe`: the catalogue of steps, the collections by key (given by the caller, as the editor reads
  * them), and the owner's automations as their published documents, never a draft (D-55). Boni's own («Leer correo»: its
  * rules quote his mail) are named, without their document; one never published has none either. Each says what starts it
- * and what of his pages it acts on (starts.ts, AU-139). One that uses a collection closed to who asks is named alone.
+ * and what of his pages it acts on (starts.ts, AU-139). One that uses a collection closed to who asks, or a field of one hidden from it, is
+ * named alone.
  */
 export function describeAutomations(c: McpAutomationsCtx, collections: unknown) {
   const links = linksOf(c.store);
@@ -104,8 +132,8 @@ export function describeAutomations(c: McpAutomationsCtx, collections: unknown) 
     })),
     automations: c.store.journal.automations().map((r) => {
       const p = boniOwn(r.by) ? null : publishedOf(c.store, r.id);
-      const shut =
-        !!p && [...declared(c.store, p.automation, c.mailType).keys()].some((t) => ids.has(t));
+      const uses = p ? [...declared(c.store, p.automation, c.mailType).keys()] : [];
+      const shut = !!p && (uses.some((t) => ids.has(t)) || namesHidden(c, p.automation, uses));
       return {
         id: r.id,
         name: p?.automation.name ?? r.name,
@@ -259,6 +287,48 @@ export function runsForMcp(c: McpAutomationsCtx, input: { id?: string | null; li
     .slice(0, n);
   const held = heldOf(c.store, rows);
   // How many rows of one it may not read were written is not said either.
-  const { keys } = hidden(c, "read");
-  return { runs: rows.map((r) => runForMcp(r, held, keys)) };
+  const keys = new Set(hidden(c, "read").keys);
+  // Nor of one with records it does not know of: the number would tell of them. Nor how many of any other, by an
+  // automation that reads one of those: it may write one for each.
+  for (const t of Object.values(c.store.schema().types))
+    if (c.store.access.limits(c.as, t.id)?.hidesRows) keys.add(t.key);
+  const all = new Set(Object.values(c.store.schema().types).map((t) => t.key));
+  const reads = new Map<string, boolean>();
+  const read = (r: AutomationRunRow): boolean => {
+    const key = `${r.automation} ${r.version}`;
+    let is = reads.get(key);
+    if (is === undefined) {
+      is = readsHidden(c, r.automation, r.version);
+      reads.set(key, is);
+    }
+    return is;
+  };
+  return { runs: rows.map((r) => runForMcp(r, held, read(r) ? all : keys)) };
+}
+
+/**
+ * Whether a version of an automation (null: its draft), or one it calls, uses a collection with records hidden from who
+ * asks. One that cannot be read may.
+ */
+export function readsHidden(
+  c: McpAutomationsCtx,
+  id: string,
+  version: number | null,
+  seen: Set<string> = new Set(),
+): boolean {
+  if (!c.store.access.limited(c.as) || seen.has(id)) return false;
+  seen.add(id);
+  const j = c.store.journal;
+  const doc = (version === null ? j.automationDraft(id) : j.automationVersion(id, version))?.doc;
+  let a: Automation;
+  try {
+    a = parseAutomation(JSON.parse(doc ?? ""));
+  } catch {
+    return true;
+  }
+  return (
+    [...declared(c.store, a, c.mailType).keys()].some(
+      (t) => c.store.access.limits(c.as, t)?.hidesRows,
+    ) || callsOf(a).some((x) => readsHidden(c, x, j.automation(x)?.published ?? null, seen))
+  );
 }
