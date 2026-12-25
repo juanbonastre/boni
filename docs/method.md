@@ -79,6 +79,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-24 · project · AGENTS.md · the map of the designs says that the first two phases of `docs/datos.md` are built (task 255)
 - 2026-12-24 · project · docs/agents/calendar.md · says that an event's note opens in Boni or in the calendar's own peek, never in Boni's (I-48)
 - 2026-12-24 · project · docs/agents/calendar.md · the calendar never sends two batches made on different versions in one request (task 264)
+- 2026-12-24 · project · docs/agents/calendar.md · where late reminders and the last copy of an external calendar are kept (task 278)
 
 ## Last audit
 

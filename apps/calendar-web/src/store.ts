@@ -592,9 +592,9 @@ function withExternal(
       : { ...own, accounts, calendars: cals, events: ownEvents };
   }
   // A record linked to an external event shows at its time and the external event goes (task 50, `link.ts`).
-  const events = extEvents.length
-    ? [...linkExternals([...ownEvents, ...extEvents], new Set(externals.map((c) => c.id)))]
-    : ownEvents;
+  // A link is lost only in a calendar that was read: one still on its way, or with no copy here, says nothing.
+  const read = new Set(externals.flatMap((c) => (ext.byCal[c.id] ? [c.id] : [])));
+  const events = read.size ? [...linkExternals([...ownEvents, ...extEvents], read)] : ownEvents;
   return {
     ...own,
     accounts: [...accounts, { id: EXTERNAL_ACCOUNT, name: "", email: "" }],
@@ -1260,7 +1260,15 @@ export const useApp = create<AppState>((set, get) => {
   /** Replaces the external slice and what `data` shows of it. */
   const setExternal = (patch: Partial<ExternalSlice>) => {
     set((s) => ({ external: { ...s.external, ...patch } }));
-    set((s) => ({ data: merge(s.data) }));
+    // A linked record was painted at its external event's hour: from its row again, or it would keep that hour, and the
+    // link, when the event leaves the calendar or the calendar goes (task 278).
+    set((s) => ({
+      data: merge(
+        s.data.events.some((e) => e.linked || e.linkLost)
+          ? { ...s.data, events: s.projector.project(s.rows) }
+          : s.data,
+      ),
+    }));
   };
 
   /** Writes a calendar's reminders where its definition lives: the server. */
@@ -2887,8 +2895,8 @@ export const useApp = create<AppState>((set, get) => {
       if (patch.url !== undefined && patch.url !== before.url) {
         const { [id]: _drop, ...byCal } = get().external.byCal;
         setExternal({ byCal });
-        void forgetFeed(id);
-        void get().loadExternal(id);
+        // Gone first: read before, the copy of the old address would show as the new one's (task 278).
+        void forgetFeed(id).then(() => get().loadExternal(id));
       } else setExternal({});
     },
 

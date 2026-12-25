@@ -11,6 +11,7 @@ const {
   Notification,
   nativeImage,
   net,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -25,7 +26,9 @@ const {
   savePrefs,
   serverOrigin,
   setAutostart,
+  writeWhole,
 } = require("./desktop-prefs.cjs");
+const { createReminders } = require("./reminders.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
 const DEV_UI = path.join(__dirname, "..", "calendar-web", "dist", "index.html");
@@ -260,40 +263,27 @@ ipcMain.handle("net:fetch-text", async (_e, url) => {
 });
 
 // Reminders: the page hands over the notices of the next hours; each shows at its time as a system
-// notification, and a click brings the window up on that event. A new list replaces the timers.
-const noticeTimers = new Map();
-const shown = new Set();
+// notification, and a click brings the window up on that event (`reminders.cjs`).
+let noticePage = null;
+let reminders = null;
+function showNotice(n) {
+  const note = new Notification({ title: n.title, body: n.body });
+  note.on("click", () => {
+    showWindow();
+    if (noticePage && !noticePage.isDestroyed()) noticePage.send("notify:open", n.eventId);
+  });
+  note.show();
+}
 ipcMain.on("notify:schedule", (e, list) => {
-  for (const t of noticeTimers.values()) clearTimeout(t);
-  noticeTimers.clear();
-  if (!Array.isArray(list) || !Notification.isSupported()) return;
-  const sender = e.sender;
-  const now = Date.now();
-  for (const n of list.slice(0, 500)) {
-    const at = Number(n?.at);
-    const id = String(n?.id ?? "");
-    // A minute late still shows (the app was busy); already shown ones never twice.
-    if (!id || shown.has(id) || !(at > now - 60_000) || at > now + 3 * 86_400_000) continue;
-    noticeTimers.set(
-      id,
-      setTimeout(
-        () => {
-          noticeTimers.delete(id);
-          shown.add(id);
-          const note = new Notification({
-            title: String(n.title ?? ""),
-            body: String(n.body ?? ""),
-          });
-          note.on("click", () => {
-            showWindow();
-            if (!sender.isDestroyed()) sender.send("notify:open", String(n.eventId ?? ""));
-          });
-          note.show();
-        },
-        Math.max(0, at - now),
-      ),
-    );
+  if (!Notification.isSupported()) return;
+  noticePage = e.sender;
+  if (!reminders) {
+    const file = path.join(app.getPath("userData"), "reminders.json");
+    reminders = createReminders({ file, show: showNotice });
+    // Awake again: what came due meanwhile, at once.
+    powerMonitor.on("resume", () => reminders.run());
   }
+  reminders.schedule(list);
 });
 
 handle("notes:open-note", async (rowId, peek, server) => {
@@ -452,10 +442,7 @@ function remember(what, origin, yes) {
   if (had.includes(origin) === yes) return;
   peekOrigins[what] = yes ? [...had, origin] : had.filter((o) => o !== origin);
   try {
-    // Whole or as it was: read, or the calendar ended, in the middle of a write, it would say that nothing waits.
-    const tmp = `${peekFile()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(peekOrigins));
-    fs.renameSync(tmp, peekFile());
+    writeWhole(peekFile(), JSON.stringify(peekOrigins));
   } catch {
     // known until the calendar is quit
   }

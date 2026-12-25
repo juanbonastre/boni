@@ -27,7 +27,11 @@ const FEED = [
 async function open(page: Page) {
   await page.addInitScript((feed) => {
     // biome-ignore lint/suspicious/noExplicitAny: test double of the desktop shell's downloader
-    (window as any).boniNet = { fetchText: async () => ({ ok: true, value: feed }) };
+    const w = window as any;
+    // `__serve`, when a test sets it, answers instead.
+    w.boniNet = {
+      fetchText: async (url: string) => w.__serve?.(url) ?? { ok: true, value: feed },
+    };
   }, FEED);
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
@@ -109,4 +113,38 @@ test("an external event becomes a record of the user's, at its time, linked and 
   await pop.getByRole("button", { name: "Sí" }).click();
   await expect(linked).toHaveCount(1);
   await expect(external).toHaveCount(0);
+});
+
+test("a link is not said lost while its calendar has not been read (task 278)", async ({
+  page,
+}) => {
+  await open(page);
+  const pop = page.locator(".popover");
+  await taller(page).first().click();
+  await pop.locator(".detail-link .choice-btn", { hasText: "Crear nota" }).click();
+  await pop.locator(".choice-menu .menu-item").first().click();
+  await expect(pop.locator(".linked-row")).toContainText("Calendario de ejemplo");
+  // Another calendar is read; the linked one is asked for again and its answer is still on its way.
+  await page.evaluate(async (feed) => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hooks
+    const w = window as any;
+    const app = w.__app.getState();
+    const id = app.settings.externals[0].id;
+    const other = "https://example.com/otro.ics";
+    app.addExternal({ name: "Otro calendario", url: other, color: "blue", visible: true });
+    let answer: (v: unknown) => void = () => {};
+    const waiting = new Promise((ok) => {
+      answer = ok;
+    });
+    w.__answer = (text: string) => answer({ ok: true, value: text });
+    w.__serve = (url: string) => (url === other ? { ok: true, value: feed } : waiting);
+    app.updateExternal(id, { url: "https://example.com/ejemplo-nuevo.ics" });
+  }, FEED);
+  await expect(pop.locator(".linked-row")).toHaveCount(0);
+  await expect(page.getByText("Ya no está en Calendario de ejemplo")).toHaveCount(0);
+  // Read, and without the event: now it is.
+  const without = FEED.replace("taller@example.com", "otro-taller@example.com");
+  // biome-ignore lint/suspicious/noExplicitAny: test hooks
+  await page.evaluate((text) => (window as any).__answer(text), without);
+  await expect(page.getByText("Ya no está en Calendario de ejemplo")).toBeVisible();
 });

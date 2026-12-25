@@ -181,6 +181,7 @@ const WAYS: Record<keyof UserStore, "seen" | "same" | "shut"> = {
   version: "same",
   versionAt: "same",
   changesSince: "shut",
+  touchedSince: "shut",
   changes: "seen",
   undo: "same",
   changedSince: "same",

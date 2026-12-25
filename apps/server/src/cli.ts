@@ -59,8 +59,9 @@ import { V1Store } from "./v1/store.ts";
  *       «Recuperar Boni desde sus copias»
  *   node src/cli.ts check-backups [folder]           opens every copy of the folder (default: the server's) the way a
  *       restore does, each file too, and says which would not come back whole; it changes nothing
- *   node src/cli.ts token <name> <device> [--scope read,write,extensions:propose]
- *       a session for an assistant's tools (Boni's MCP), shown once; with --scope, only those
+ *   node src/cli.ts token <name> <device> [--scope read,write,extensions:propose | --app]
+ *       a session for an assistant's tools (Boni's MCP) and nothing else, shown once; with --scope, only those; with
+ *       --app, one for a script of the owner's over the server's other routes
  *   node src/cli.ts reshape <name> (--plan <file.json> | --plan-note <id>) [--apply]
  *       the account's tree reshaped as a plan says (src/reshape.ts): a dry run with counts by default; applied, one
  *       run in one transaction. The plan may live in a note of the account (its first ```json block).
@@ -286,21 +287,25 @@ try {
     const [name, device] = args;
     if (!name || !device)
       throw new Error(
-        `Usage: token <name> <device> [--scope ${SCOPES.join(",")}] (e.g. token elena claude-code)`,
+        `Usage: token <name> <device> [--scope ${SCOPES.join(",")} | --app] (e.g. token elena claude-code)`,
       );
-    // What the token may do through the MCP (docs/extensiones.md §11, E3); without --scope, everything.
+    // What the token may do through the MCP (docs/extensiones.md §11, E3); without --scope, all of it. With `--app`, one
+    // for a script of the owner's over the other routes, as an app's login: the first time it calls the MCP it is an
+    // assistant's, and those are closed to it (A-10).
+    const app = args.includes("--app");
     const at = args.indexOf("--scope");
     const scope = at >= 0 ? (args[at + 1] ?? "").split(",").filter(Boolean) : null;
+    if (app && at >= 0) throw new Error("--app: it is for the other routes, without --scope");
     const unknown = scope?.filter((x) => !(SCOPES as readonly string[]).includes(x)) ?? [];
     if (scope && (!scope.length || unknown.length))
       throw new Error(`--scope: some of ${SCOPES.join(", ")} (not ${unknown.join(", ")})`);
     const r = issueSession(db, name, device, {
       listener: "tailnet",
-      ...(scope ? { scope: scope as Scope[] } : {}),
+      ...(app ? {} : { scope: (scope as Scope[] | null) ?? SCOPES }),
     });
     if (!r) throw new Error(`No account ${name}`);
     console.log(
-      `A session for ${name} on the device "${r.device.name}" (${r.device.trust}), ${scope ? `scope ${scope.join(", ")}` : "every scope"}.`,
+      `A session for ${name} on the device "${r.device.name}" (${r.device.trust}), ${app ? "for the server's routes, not for an assistant" : `for the MCP alone, ${scope ? `scope ${scope.join(", ")}` : "every scope"}`}.`,
     );
     console.log("Its token (shown only now; revoke it with: revoke <name> <device>):");
     console.log(r.token);

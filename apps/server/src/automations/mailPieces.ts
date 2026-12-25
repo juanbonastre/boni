@@ -53,6 +53,7 @@ import { type AuthResult, type AuthResults, authenticated } from "@boni/mail";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { decidedLike, wouldAccept } from "../autoAccept.ts";
 import { EXAMPLE } from "../inboxCard.ts";
+import { sameInvitation } from "../invitation.ts";
 import { CELL_AREA } from "../learning.ts";
 import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
@@ -77,8 +78,8 @@ export interface MailHooks {
   text(values: Record<string, unknown>, body: string | undefined): string;
   /** `to`, `cc` or `group`. */
   userIn(values: Record<string, unknown>): "to" | "cc" | "group";
-  /** Whether one of his external calendars already holds the invitation `uid`. */
-  inCalendar(uid: string): Promise<boolean>;
+  /** Whether a mail's invitation asks for nothing: one of his external calendars holds it, or it was called off. */
+  noInvitation(mail: string): Promise<boolean>;
   /** The relations the mail plainly names in a collection (by key): field key → record id, found by code. */
   relations(mail: string, collection: string): Record<string, string>;
   /**
@@ -92,7 +93,7 @@ export interface MailHooks {
     fill: FillField[];
     closed?: true;
   } | null;
-  /** The other mails of the thread of `mail` kept in the last `days` days. */
+  /** The other mails of the thread of `mail`, and of the same invitation, kept in the last `days` days. */
   threadMails(mail: string, days: number): Set<string>;
   /** The mail an old engine's proposal came from (its run's input), or "". */
   mailOfProposal(p: ProposalRow): string;
@@ -496,7 +497,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     const rows: { json: Record<string, Cell> }[] = [{ json: { ...row.json } }];
     const uid = textOr(v.f_evento_uid);
     const title = textOr(v.f_evento_titulo);
-    if (uid && title && !(await hooks.inCalendar(uid)))
+    if (uid && title && !(await hooks.noInvitation(e.entity.id)))
       rows.push({
         json: {
           id: e.entity.id,
@@ -590,6 +591,17 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     const when = whenOf(
       ["due", "start", "end"].map((k) => ({ arg: `values.${k}`, value: row.json[k] })),
     );
+    // An invitation sent again under another title is the same event (task 278).
+    const invited = row.json.invitation === true;
+    const sure = (m: Mail) => authenticatedMail(m, senderOf(m) ?? "", hooks.trustedAuthserv);
+    const again = (i: Item & { mail?: string }) => {
+      const m = invited && i.mail ? store.get(i.mail) : null;
+      return (
+        !!m &&
+        sameInvitation(m, e, sure) &&
+        likeTitle(i.title, textOr(m.entity.values.f_evento_titulo) ?? "")
+      );
+    };
     const earlier = store.journal
       .proposals()
       .filter(
@@ -601,7 +613,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
       )
       .flatMap((p) => itemsOf(store, p).map((i) => ({ ...i, mail: mailOfIt(p) })))
       .concat([...runs].flatMap(([run, mail]) => savedBy(store, run).map((i) => ({ ...i, mail }))))
-      .filter((i) => likeTitle(i.title, title));
+      .filter((i) => likeTitle(i.title, title) || again(i));
     const own = ["due", "start", "end"].map((k) => ({ arg: `values.${k}`, value: row.json[k] }));
     const said = earlier.map((i) => ({
       ...i,
@@ -614,14 +626,27 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     }));
     // What a card asked is the same thing with an alike title, in its thread. In this very mail two things may be alike
     // («Enviar el contrato», «Enviar el contrato firmado»), and what was saved alone he may not have seen: only the same
-    // title is the same thing there, and another is asked.
+    // title is the same thing there, and another is asked. An invitation says itself which event it is.
     const same = said.filter(
-      (i) => (i.mail !== id && i.proposal) || normalizeTitle(i.title) === normalizeTitle(title),
+      (i) =>
+        (i.mail !== id && (i.proposal || again(i))) ||
+        normalizeTitle(i.title) === normalizeTitle(title),
     );
     // His hand asks for it again («Proponer tarea», «Reintentar»): it is a card, unless one waits already.
     const byHand = call.startedBy === "user";
-    if (repeated(byHand ? same.filter((i) => i.proposal?.status === "pending") : same, when))
-      return none();
+    const counted = byHand ? same.filter((i) => i.proposal?.status === "pending") : same;
+    // Another hour of the invitation that still waits was never his: back at the one he accepted, it goes on only for
+    // the connector to withdraw that one, and this one with it (mail.ts `foldThread`).
+    const between = counted.filter(
+      (i) =>
+        i.proposal?.status === "pending" &&
+        i.mail !== id &&
+        i.at <= e.entity.created &&
+        whenOf(i.rows) !== when &&
+        again(i),
+    );
+    const rest = counted.filter((i) => !between.includes(i));
+    if (repeated(rest, when) && !between.length) return none();
     const prev = said.sort((a, b) => b.at - a.at)[0];
     if (!prev) return out({ ...row.json });
     return out({

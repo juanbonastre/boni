@@ -11,10 +11,12 @@
 - An assistant is no longer told that a name is taken when the collection that has it is hidden from it.
 - A package removed and installed again keeps the levels you had given its automations.
 - An image whose address a model hides under a name elsewhere in a note becomes a link, as the other images a model adds.
-- Boni Calendar's desktop app could forget that a note typed in the peek was still to be sent, if the computer went off just
-  as it wrote it down.
+- The key of an assistant made without a scope opened every route of the server, the one that sets these limits among them.
+  From the first time an assistant uses it, it is good for its tools alone. All its tools go on working.
 
 Needs:
+- If a script of yours uses the same key as an assistant for anything else, it stops with «mcp-only». Give it its own, made
+  with `node src/cli.ts token <name> <device> --app`.
 - The server first. The apps from before it go on working and do not show «Partes…».
 - Going back to an earlier server keeps the levels of whole collections, but that server knows nothing of their parts: while
   it runs, what you hid by parts can be read again.

@@ -206,12 +206,24 @@ export function expandAll(
   return out;
 }
 
-/** The occurrence `id` points to, built on demand (no range needed). */
+/**
+ * An external event's id with the day of its series said one way: that day is `<series>~<day>` while it follows the
+ * series and `<series>:<day>` once the calendar changed it on its own (`ical.ts`), and it is the same day (task 278).
+ */
+export const occurrenceKey = (id: string): string =>
+  id.startsWith("ext:") ? id.replace(/:(-?\d+)$/, "~$1") : id;
+
+/** The occurrence `id` points to, built on demand (no range needed), as the calendar has it now. */
 export function resolveOccurrence(events: readonly CalEvent[], id: string): CalEvent | null {
   const direct = events.find((e) => e.id === id);
   if (direct && !direct.recurrence) return direct;
-  const p = parseOccurrenceId(id);
+  const key = occurrenceKey(id);
+  const p = parseOccurrenceId(key);
   if (!p) return direct ?? null;
+  if (id.startsWith("ext:")) {
+    const changed = events.find((e) => e.id === `${p.seriesId}:${p.day}`);
+    if (changed) return changed;
+  }
   const master = events.find((e) => e.id === p.seriesId);
   if (!master?.recurrence) return null;
   const days = occurrenceDays(master, p.day, p.day);

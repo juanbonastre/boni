@@ -760,6 +760,10 @@ lecturas (`parts.test.ts`). Es la prueba que hay que ampliar con cada herramient
   buzón y no se vuelve a mirar. Lo que identifica al mensaje no se puede ocultar: sin ello llegaría dos veces.
 - **El asistente de Boni** no está aquí: lo suyo es lo que ven los modelos, que ya va por partes.
 
+**Quien tiene límites no se los quita.** La clave de un asistente solo sirve para el MCP, donde ninguna herramienta cambia un
+permiso: la ruta de Privacidad le contesta 403, también a una clave creada sin alcance en cuanto la usa un asistente
+(A-10).
+
 **Lo que se mueve lleva sus límites.** Duplicar una columna, convertirla, reorganizar una colección, sacar una de dentro de
 otra limitada, duplicar una automatización o instalar otra vez un paquete no abren nada: la parte va con lo copiado. La
 exportación las lleva y la importación las repone.

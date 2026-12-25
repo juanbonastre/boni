@@ -14,6 +14,7 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { forMcp } from "./mcpToken.test-util.ts";
 
 /**
  * The actions of «Datos», «Flujos» and «Corregir» of the Bandeja (docs/sistema.md §4.1, F10) as the owner asks for them in
@@ -366,7 +367,7 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
     ]);
     expect(tried.error).toBeNull();
     expect(tried.status).toBe("done");
-    const mcp = (await post(token, "/api/mcp", {
+    const mcp = (await post(forMcp(db, token), "/api/mcp", {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
@@ -544,7 +545,7 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
     // An assistant by the MCP: the same, and what it did says how many it emptied.
     const mcp = async (name: string, args: Record<string, unknown>) =>
       (
-        (await post(token, "/api/mcp", {
+        (await post(forMcp(db, token), "/api/mcp", {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
@@ -582,7 +583,7 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
     const store = host.store(1);
     const mcp = async (name: string, args: Record<string, unknown>) =>
       (
-        (await post(token, "/api/mcp", {
+        (await post(forMcp(db, token), "/api/mcp", {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",

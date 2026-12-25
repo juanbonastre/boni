@@ -1,5 +1,6 @@
 package io.github.juanbonastre.boni
 
+import android.content.Intent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,6 +30,15 @@ class LauncherTest {
         assertFalse(Launcher.opens("run:a_1"))
         assertFalse(Launcher.opens("run:<b>x</b>:r_1"))
         assertFalse(Launcher.opens("settings"))
+    }
+
+    @Test
+    fun anOldIntentGivenAgainOpensNothing() {
+        val tap = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        assertTrue(Launcher.fresh(false, tap))
+        // The window made again by Android, and the app opened from the recent apps.
+        assertFalse(Launcher.fresh(true, tap))
+        assertFalse(Launcher.fresh(false, tap or Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
     }
 
     @Test

@@ -17,7 +17,8 @@ import java.io.File
  * Reminders as system alarms (phase 5). The page or the server (ServerSync) hands over the
  * notices of the coming hours, already worded; each becomes an exact alarm that shows a notification,
  * also with the app closed. The list is kept in the app's files so it survives a restart of the phone.
- * A new list replaces the previous one; a notice is never shown twice.
+ * A new list replaces the previous one; a notice is never shown twice, and one due while the phone was off or dozing
+ * is shown late while its event lasts (`NoticeRules`).
  */
 object Notices {
     private const val MAX = 200
@@ -30,19 +31,37 @@ object Notices {
     /** Replaces the scheduled notices with `json` (the page's `Notice[]`). */
     @Synchronized
     fun schedule(ctx: Context, json: String) {
-        val list = JSONArray(json)
+        val all = JSONArray(json)
+        val had = idsOf(saved(ctx))
+        val now = System.currentTimeMillis()
+        // What came after its hour is not kept, or the next list would find it among those the phone had.
+        val list = JSONArray()
+        for (i in 0 until all.length()) {
+            val n = all.optJSONObject(i) ?: continue
+            if (NoticeRules.keeps(n.optLong("at"), now, n.optString("id") in had)) list.put(n)
+        }
         file(ctx).writeText(list.toString())
-        arm(ctx, list)
+        arm(ctx, list, had)
     }
+
+    private fun saved(ctx: Context): JSONArray = try {
+        JSONArray(file(ctx).readText())
+    } catch (e: Exception) {
+        JSONArray()
+    }
+
+    private fun idsOf(list: JSONArray): Set<String> =
+        (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optString("id") }.toSet()
 
     /** After the phone restarts or the app is updated, the alarms are set again from the saved list. */
     @Synchronized
     fun rearm(ctx: Context) {
-        val f = file(ctx)
-        if (f.exists()) arm(ctx, JSONArray(f.readText()))
+        val list = saved(ctx)
+        arm(ctx, list, idsOf(list))
     }
 
-    private fun arm(ctx: Context, list: JSONArray) {
+    /** `had`: the ids the phone had before this list came. */
+    private fun arm(ctx: Context, list: JSONArray, had: Set<String>) {
         val alarms = ctx.getSystemService(AlarmManager::class.java)
         val p = prefs(ctx)
         // Cancel what the previous list set.
@@ -52,11 +71,19 @@ object Notices {
         val shown = shownIds(ctx)
         val now = System.currentTimeMillis()
         val armed = mutableListOf<Int>()
-        for (i in 0 until minOf(list.length(), MAX)) {
+        // Those shown count too: what came before the one shown is not shown after it.
+        val late = (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optLong("at") < now }
+        val needless = NoticeRules.needless(
+            late.map { Triple(it.optString("id"), it.optString("eventId"), it.optLong("at")) },
+        )
+        for (i in 0 until list.length()) {
+            if (armed.size >= MAX) break
             val n = list.getJSONObject(i)
             val id = n.optString("id")
             val at = n.optLong("at")
-            if (id.isEmpty() || id in shown || at < now - 60_000) continue
+            // A server from before says no end.
+            val until = n.optLong("until", at + 60_000)
+            if (id.isEmpty() || id in needless || !NoticeRules.arms(at, until, now, id in had, id in shown)) continue
             val code = id.hashCode()
             val intent = Intent(ctx, NoticeReceiver::class.java).setAction(ACTION_SHOW)
                 .putExtra("id", id)
@@ -136,7 +163,7 @@ class NoticeReceiver : BroadcastReceiver() {
                 Notices.rearm(ctx)
                 ServerSync.start(ctx)
             }
-            ServerSync.ACTION_SYNC -> ServerSync.runAsync(ctx, goAsync())
+            ServerSync.ACTION_SYNC -> ServerSync.runAsync(ctx, goAsync(), intent.getIntExtra(ServerSync.EXTRA_FAILED, 0))
         }
     }
 }

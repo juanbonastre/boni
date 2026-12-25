@@ -318,6 +318,11 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
     entities: StoredEntity[];
     schemaChanged: boolean;
   };
+  /**
+   * The collections whose records changed after `version`, each with its last such operation: made, changed, deleted,
+   * restored, or moved in or out. Only the operations since are read, never a record (A-15).
+   */
+  touchedSince(version: number): Record<TypeId, number>;
   undo(seq: number, meta: OpMeta): number;
   /** Whether a later change of the same record is still in effect, by the rule `undo` refuses with (a redo counts). */
   changedSince(seq: number): boolean;
@@ -1749,6 +1754,32 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           .map((id) => readEntity(id) ?? trashed(id))
           .filter((e): e is StoredEntity => e !== null),
       };
+    },
+    touchedSince(since) {
+      const out: Record<TypeId, number> = {};
+      const put = (type: TypeId | undefined, seq: number) => {
+        if (type) out[type] = Math.max(out[type] ?? 0, seq);
+      };
+      for (const r of db
+        .prepare(
+          `SELECT e.type AS type, MAX(o.seq) AS seq FROM ops o JOIN entities e ON e.id = o.target
+           WHERE o.seq > ? AND o.kind <> 'schema' GROUP BY e.type`,
+        )
+        .all(since) as { type: string; seq: number }[])
+        put(r.type, Number(r.seq));
+      // One deleted for good says its collection in its note; one moved also left the one it was in.
+      for (const r of db
+        .prepare(
+          "SELECT seq, kind, target, after FROM ops WHERE seq > ? AND kind IN ('update', 'purge')",
+        )
+        .all(since) as { seq: number; kind: OpKind; target: string; after: string | null }[])
+        if (r.kind === "purge") {
+          if (r.after) put((JSON.parse(r.after) as PurgeNote).type, r.seq);
+        } else if (history.fieldsOf({ seq: r.seq, kind: r.kind, target: r.target }).moved) {
+          const before = history.read("WHERE seq = ?", [r.seq])[0]?.content.before;
+          put((before as FieldState | null)?.type, r.seq);
+        }
+      return out;
     },
     undo: (seq, meta) => tx(() => undoOne(seq, meta)),
     // Every operation of the run whose effect is in place, newest first, each through the end of its chain (`inPlace`):

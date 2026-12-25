@@ -33,6 +33,14 @@ object Launcher {
     /** What an intent may ask the page to open. */
     fun opens(target: String): Boolean = valid(target) || RUN.matches(target)
 
+    /**
+     * Whether the intent a window starts with was asked for now. Android gives an old one again when it makes the window
+     * another time (the app ended in the background, a new text size or language) and when it is opened from the recent
+     * apps: a shortcut that saves would save twice (task 273).
+     */
+    fun fresh(restored: Boolean, flags: Int): Boolean =
+        !restored && flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+
     /** The launcher's id of an entry, and back. */
     fun idOf(target: String) = PREFIX + target
     fun targetOf(id: String): String? = id.removePrefix(PREFIX).takeIf { id.startsWith(PREFIX) && valid(it) }

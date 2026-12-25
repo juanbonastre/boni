@@ -175,7 +175,8 @@ cada una con lo justo:
   tailnet puede conectarse a esa maquina.
 - **Boni:** un token con nombre propio, `cli.ts token <usuario> <nombre> --scope read,write` (se enseña una vez). Alcanza
   todo lo que la IA puede ver en Boni: `--scope` limita lo que hace, no que colecciones ve. Con `--scope` solo sirve
-  para `/api/mcp`: las demas rutas contestan 403. Se anula con
+  para `/api/mcp`: las demas rutas contestan 403. Sin `--scope` es igual, con todas las herramientas; `--app` crea uno
+  para un programa propio que usa las demas rutas, y no sirve para un asistente. Se anula con
   `cli.ts revoke <usuario> <nombre>`; sin el nombre cierra las sesiones de todos los dispositivos.
 
 ## Dos entradas (2026-10-20)
@@ -576,7 +577,8 @@ Cuando falla, lo que ve el dueño:
 - **Vacío**: sin versión nueva, dice que tiene la última y cuándo miró; sin la pieza, que se actualiza a mano.
 - **Móvil**: la misma pantalla en una columna, con teclado de números.
 
-Los archivos de las cuentas (`users/<id>/files`) no se copian: se llaman por su contenido y una versión no los cambia. Una
+Los archivos de las cuentas (`users/<id>/files`) no se copian, ni la última copia de sus calendarios externos
+(`users/<id>/feeds`), que se vuelve a descargar. Los primeros: se llaman por su contenido y una versión no los cambia. Una
 versión que necesite algo hecho a mano antes (una variable nueva, un volumen) lo dice en «Needs:», que la app enseña
 antes de actualizar.
 

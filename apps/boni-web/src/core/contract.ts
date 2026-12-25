@@ -173,6 +173,9 @@ export interface ChartData {
   undated?: number;
   /** Rows its total leaves out, for being in another currency. */
   foreign?: number;
+  /** What it was made of (core/screenReads.ts, `madeIn`); none from a server before task 279. */
+  version?: number;
+  reads?: string[];
 }
 
 export interface Period {

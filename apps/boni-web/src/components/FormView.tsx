@@ -4,6 +4,7 @@ import { numberText } from "../core/answers.ts";
 import { bareAmount, readDay } from "../core/cellInput.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
+import { phoneLayout } from "../host.ts";
 import { markPanelEdited, OPTION_LIST_LIMIT, optionList, useStore } from "../store.ts";
 
 /** A source's options, `OPTION_LIST_LIMIT` at most; with `query`, those of all of them it matches. */
@@ -513,6 +514,18 @@ export function SearchList({
   useEffect(() => {
     if (noted) listRef.current?.scrollIntoView({ block: "nearest" });
   }, [noted]);
+  // On the phone the keyboard, which comes after the focus, leaves no room under the box: it goes up with its list.
+  useEffect(() => {
+    if (!open || !phoneLayout()) return;
+    const show = () => {
+      const list = listRef.current;
+      if (list && list.getBoundingClientRect().bottom > window.innerHeight)
+        list.parentElement?.scrollIntoView({ block: "start" });
+    };
+    show();
+    window.addEventListener("resize", show);
+    return () => window.removeEventListener("resize", show);
+  }, [open]);
   const create = () => {
     if (!onCreate || !typed) return;
     setOpen(false);

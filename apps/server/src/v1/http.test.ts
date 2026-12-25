@@ -212,6 +212,9 @@ describe("the Boni API v1", () => {
       total: 31.6,
       stale: false,
       computed_at: "2026-10-19T12:00:00.000+02:00",
+      // What it was made of (task 279): the money's three collections, at the store's version.
+      version: expect.any(Number),
+      reads: expect.arrayContaining(["t_movimiento"]),
     });
     const drill = (await json("GET", "/api/v1/charts/spending-by-category/data?drill=comida")).body;
     expect(drill.drill).toBe("comida");

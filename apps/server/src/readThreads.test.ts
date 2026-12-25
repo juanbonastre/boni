@@ -16,6 +16,7 @@ import { addUser } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
+import { forMcp } from "./mcpToken.test-util.ts";
 import { resetSlowness } from "./perf.ts";
 import { ReadThreads, TooHeavy } from "./readThreads.ts";
 import { seed, typeId } from "./seed.test-util.ts";
@@ -52,7 +53,7 @@ const rows = async (at: string, type: string, more = "") => {
 const mcp = async (at: string, name: string, args: Record<string, unknown>) => {
   const r = await fetch(`${at}/api/mcp`, {
     method: "POST",
-    headers: headers(),
+    headers: { authorization: `Bearer ${forMcp(db, token)}` },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 1,

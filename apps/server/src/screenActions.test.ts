@@ -14,6 +14,7 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { forMcp } from "./mcpToken.test-util.ts";
 import { createPage } from "./pages.ts";
 import { touchedBy } from "./runInfo.ts";
 
@@ -410,7 +411,7 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
     // What the model read: when, how it ended and where, in codes.
     const runs = store.journal.steps(t.run).find((s) => s.step === "r");
     expect(runs?.decision).toBe("allow");
-    const facts = (await post(token, "/api/mcp", {
+    const facts = (await post(forMcp(db, token), "/api/mcp", {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",

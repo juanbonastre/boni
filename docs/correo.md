@@ -221,7 +221,11 @@ si duda dónde va (tarea 253), «Sin tareas para ti» si el lector no encontró 
   «Evento: día», «Evento: inicio», «Evento: fin», «Evento: lugar», «Evento: enlace», «Evento: nota», «Evento: id» e
   «Invitación», la línea que la tarjeta enseña como razón), leídos del `.ics` por código (`apps/server/src/invitation.ts`);
   el `.ics` que viene como adjunto sigue siendo un archivo del correo. Una cancelación o la respuesta de otro invitado
-  describen un evento, pero no piden nada: no se guardan como invitación.
+  describen un evento, pero no piden nada: no se guardan como invitación. Una invitación enviada otra vez y su
+  cancelación se conocen por el identificador del evento (tarea 278, D-98; campos ocultos «Evento: día de la serie»,
+  «Evento: versión» y «Evento: cancelado»): la propuesta nueva ocupa el lugar de la que esperaba, también con otro
+  título o fuera de su hilo, y una cancelación la retira. Solo si las envió la misma dirección, con el mismo respaldo
+  de su proveedor: el identificador lo conoce cualquier otro invitado. Lo ya aceptado no se toca.
 - **Cada propuesta se cruza con el calendario antes de salir** (2026-11-04, tarea 51, fase A: cruzar
   distintas fuentes de datos para que el lector entienda el contexto): el código, nunca el lector (que no ve datos
   del dueño, R1), mira el día de la propuesta en sus colecciones con calendario y en los calendarios externos de la

@@ -2,6 +2,7 @@ import {
   type CalEvent,
   formatMinute,
   formatReminder,
+  inheritedReminders,
   parseReminder,
   type Reminder,
   type ReminderDefaults,
@@ -212,9 +213,8 @@ export function EventReminders({ ev, locked }: { ev: CalEvent; locked: boolean }
   useApp((s) => s.views);
   useApp((s) => s.settings.externals);
   const app = useApp.getState();
-  const d = app.remindersOf(ev.calendarId);
   const kind: Reminder["kind"] = ev.when.kind === "timed" ? "before" : "day";
-  const fromCalendar = kind === "before" ? d.timed : d.allDay;
+  const fromCalendar = inheritedReminders(ev, app.remindersOf);
   const own = ev.reminders ?? null;
   return (
     <div className="prop-row">
