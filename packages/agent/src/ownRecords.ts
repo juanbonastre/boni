@@ -4,7 +4,7 @@
  * fields and the conditions of what they show, an extension's manifest the fields it reads, and an answer of Boni's says
  * what it read with the owner's levels, not theirs.
  */
-import { searchText } from "@boni/entities";
+import { searchText, withTitle } from "@boni/entities";
 import {
   closedToAi,
   hidesSome,
@@ -53,7 +53,7 @@ export function ownRecords(store: UserStore): OwnRecords {
       if (!def || !whole) return false;
       const { values } = own.entity;
       const text = searchText(def, values, whole.entity.body);
-      return saysIt(words, `${values[def.titleField] ?? ""}\n${text}`);
+      return saysIt(words, withTitle(String(values[def.titleField] ?? ""), text));
     },
   };
 }

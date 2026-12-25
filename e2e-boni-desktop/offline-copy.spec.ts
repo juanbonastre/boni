@@ -102,7 +102,14 @@ const copyOf = (w: Page): Promise<Record<string, number>> =>
             db.close();
             return ok(out);
           }
-          const tx = db.transaction(names, "readonly");
+          // The app takes it away while it is looked at: nothing is known, and whoever polls looks again.
+          let tx: IDBTransaction;
+          try {
+            tx = db.transaction(names, "readonly");
+          } catch {
+            return ok({});
+          }
+          tx.onabort = () => ok({});
           for (const n of names) {
             const c = tx.objectStore(n).count();
             c.onsuccess = () => {
@@ -162,7 +169,15 @@ const wholeIn = (w: Page): Promise<number> =>
             db.close();
             return ok(-1);
           }
-          const all = db.transaction("state").objectStore("state").getAll();
+          // Taken away while it is looked at: as if not there (see `copyOf`).
+          let tx: IDBTransaction;
+          try {
+            tx = db.transaction("state");
+          } catch {
+            return ok(-1);
+          }
+          tx.onabort = () => ok(-1);
+          const all = tx.objectStore("state").getAll();
           all.onsuccess = () => {
             db.close();
             const s = all.result.find((x) => x.id === "state");

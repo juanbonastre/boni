@@ -163,7 +163,7 @@ export {
   partsIn,
 } from "./parts.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
-export { saysIt } from "./searchText.ts";
+export { indexing, saysIt } from "./searchText.ts";
 export {
   type Actor,
   AI_LEVELS,

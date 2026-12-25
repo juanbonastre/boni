@@ -17,6 +17,7 @@ import {
   type TypeDef,
   type TypeId,
   type Value,
+  withTitle,
 } from "@boni/entities";
 import {
   type DatabaseFilter,
@@ -299,6 +300,7 @@ const WAYS: Record<keyof UserStore, "seen" | "same" | "shut"> = {
   findByTitle: "seen",
   linksTo: "seen",
   search: "seen",
+  toIndexAgain: "same",
   version: "same",
   versionAt: "same",
   changesSince: "shut",
@@ -494,7 +496,7 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
       const fields = def.fields.filter((f) => !l.gone(type, f.id));
       const title = l.gone(type, def.titleField) ? "" : own.entity.values[def.titleField];
       const left = searchText({ ...def, fields }, own.entity.values, body);
-      return saysIt(text, `${title ?? ""}\n${left}`);
+      return saysIt(text, withTitle(String(title ?? ""), left));
     };
     /** The first `most` of those found that are theirs, by the last changed: no more are looked at. */
     const last = (ids: readonly string[], inTitle: boolean, most: number) => {

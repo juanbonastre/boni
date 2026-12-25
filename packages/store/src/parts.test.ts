@@ -328,7 +328,7 @@ describe("the records a filter matches", () => {
       s.close();
       const db = new DatabaseSync(file);
       db.exec(
-        `ALTER TABLE ai_rules DROP COLUMN kinds; PRAGMA user_version = ${MIGRATIONS.length - 1}`,
+        `ALTER TABLE ai_rules DROP COLUMN kinds; PRAGMA user_version = ${MIGRATIONS.findIndex((m) => String(m).includes("ADD COLUMN kinds"))}`,
       );
       db.close();
       const again = openUserStore(file);
