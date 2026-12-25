@@ -7,7 +7,7 @@ import { OverLimit, overMessage } from "./OverLimit.tsx";
 /**
  * A page's chat (docs/sistema.md §4.6 point 6, D-61): the «Chat» block. Its welcome and its buttons are its flow's
  * «Chat» trigger; what is written here (or a button's text) opens a conversation in its mode in Boni's window, over
- * the page, where it goes on. What it may do is its «Agente» step's, which its panel changes (`PageChatSettings`);
+ * the page (on the phone, in «Boni»), where it goes on. What it may do is its «Agente» step's, which its panel changes (`PageChatSettings`);
  * the server reads both again on every message. Every word of it is painted as plain text.
  */
 export function PageChatBlock({ flow }: { flow: string }) {
@@ -26,8 +26,12 @@ export function PageChatBlock({ flow }: { flow: string }) {
     );
   const send = (words: string) => {
     if (!words.trim() || busy || overMessage(words)) return;
-    void sendInPageChat(flow, words);
+    const typed = text;
     setText("");
+    // Not sent, what was typed comes back, unless something else is being written by then.
+    void sendInPageChat(flow, words).then((sent) => {
+      if (!sent) setText((now) => now || typed);
+    });
   };
   return (
     <section className="pchat" data-boni-action="pages.figures" aria-label={t("pagechat.title")}>

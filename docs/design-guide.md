@@ -1017,8 +1017,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
   wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it
   computes), its buttons in a row (each writes its text as the owner's message; the text is its tooltip) and a bar with
-  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window,
-  in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
+  «Escribe a este chat…» and a send arrow. Writing there opens a new conversation in Boni's floating window (on the
+  phone, which has no window, in «Boni»: Back returns to the page; task 297; one that could not be sent stays written
+  in the block), in the chat's mode: over the composer a chip «Chat de «Gastos»» with «×» («Salir del modo de este chat»), and the
   conversation goes on there. Its panel («Modificar…» in the block's handle, as any
   block's) has «Bienvenida», «Botones» (a name and what it writes, up to six, «Añadir
   botón»), «Instrucciones del agente» («Restablecer las de Boni» once changed) and «Lo que puede hacer» (the fixed
