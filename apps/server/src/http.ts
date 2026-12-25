@@ -10,6 +10,7 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
+import { assistantSession } from "@boni/identity";
 import { setLanguage } from "@boni/store";
 import { automationRowTarget, dataRowTarget, flowRowTarget } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
@@ -966,6 +967,11 @@ export function makeApp(opts: ServerOptions): App {
       if (!s) return send(res, 401, { error: "unauthorized" });
       if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      // A key made without a scope, before each had one, that an assistant uses: good for this and nothing else (A-10).
+      if (!s.scope && assistantSession(db, tokenOf(req) ?? ""))
+        console.log(
+          `the key of "${s.device}" is an assistant's: from now on it is good for the MCP alone (another for a script: cli.ts token <name> <device> --app)`,
+        );
       let body: unknown;
       try {
         body = await bodyOf(req);
@@ -992,11 +998,11 @@ export function makeApp(opts: ServerOptions): App {
             said,
             false,
           ),
-        () =>
-          inboxContext((opts.agent as AgentHost).store(s.user.id), {
+        (seen) =>
+          inboxContext(seen, {
             external: (day) => opts.agent?.externalItems?.(s.user.id, [day]) ?? [],
             hasExternal: (id) => opts.agent?.hasExternal?.(s.user.id, id) ?? false,
-            known: () => (opts.agent as AgentHost).mailsKnown(s.user.id),
+            known: () => (opts.agent as AgentHost).mailsKnown(s.user.id, seen),
             now: (opts.now ?? Date.now)(),
             tz: (opts.agent as AgentHost).tz,
           }),

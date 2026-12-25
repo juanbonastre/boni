@@ -82,12 +82,11 @@ export function checkPageChange(store: UserStore, id: string, change: PageChange
  * allowed it (the engine asks first).
  */
 export function pageOfRun(
+  /** As the automation and those that called it have it: a figure is of what they may read (DT-22). */
   store: UserStore,
   doc: Automation | undefined,
   meta: OpMeta,
   zone: string,
-  /** The automation and those that called it: a figure of a collection they may not read is not given (DT-22). */
-  actors: readonly string[] = [],
 ): { port: PagePort; scope: PageScope } | null {
   const page = doc ? chatPageOf(doc) : null;
   const p = page ? pageNow(store, page) : null;
@@ -114,7 +113,7 @@ export function pageOfRun(
   const port: PagePort = {
     page,
     async figures(block) {
-      const v = blockFigures(store.access.as(actors), page, block, { zone });
+      const v = blockFigures(store, page, block, { zone });
       if (!v) return null;
       const value = plain(v) as Cell;
       const now = pageNow(store, page);

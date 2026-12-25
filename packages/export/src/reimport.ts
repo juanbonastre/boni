@@ -18,6 +18,8 @@ import {
   LEVELS,
   type Level,
   type OpMeta,
+  PART_LEVELS,
+  type PartLevel,
   StoreError,
   seriesOf,
   type UserStore,
@@ -113,6 +115,16 @@ interface Schema {
   types: TypeDef[];
   aiAccess?: Record<string, string>;
   access?: { actor: string; name: string | null; type: string; level: string }[];
+  accessParts?: {
+    actor: string;
+    name: string | null;
+    type: string;
+    field: string | null;
+    filter: unknown[] | null;
+    /** The kind of each column of the filter when it was set. */
+    kinds?: Record<string, string> | null;
+    level: string;
+  }[];
   zones?: Record<string, string>;
   files?: Record<string, string>;
 }
@@ -423,6 +435,27 @@ function importRecords(
       if (!canLimit(actor) || !(LEVELS as readonly string[]).includes(level)) continue;
       store.access.setGrant(actor, type, level as Level, "import");
       if (name) store.access.nameActor(actor, name);
+    }
+    // The parts only take away, so they come beside what was chosen here.
+    const parts = new Set(
+      store.access.parts().map((p) => JSON.stringify([p.type, p.actor, p.field, p.filter])),
+    );
+    for (const { actor, name, type, field, filter, kinds, level } of schema.accessParts ?? []) {
+      if (!have()[type] || parts.has(JSON.stringify([type, actor, field, filter]))) continue;
+      if (!canLimit(actor) || !(PART_LEVELS as readonly string[]).includes(level)) continue;
+      try {
+        store.access.setPart(
+          field !== null
+            ? { actor, type, field, level: level as PartLevel }
+            : { actor, type, filter: filter ?? [], kinds, level: level as PartLevel },
+          "import",
+        );
+        if (name) store.access.nameActor(actor, name);
+      } catch (e) {
+        // Its field did not come: said, and the rest still comes.
+        if (!(e instanceof StoreError)) throw e;
+        report.failed.push({ id: `${type}.${field ?? "filter"}`, error: e.message });
+      }
     }
   }
 

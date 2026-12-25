@@ -16,17 +16,19 @@ import {
   type Row,
 } from "@boni/automations";
 import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
-import type {
-  Clash,
-  FlowRow,
-  OpMeta,
-  ProposalEdits,
-  ProposalRow,
-  RequestRow,
-  Seen,
-  UserStore,
+import {
+  BODY,
+  type Clash,
+  type FlowRow,
+  kindOf,
+  type OpMeta,
+  type ProposalEdits,
+  type ProposalRow,
+  type RequestRow,
+  reaches,
+  type Seen,
+  type UserStore,
 } from "@boni/store";
-import { kindOf, reaches } from "@boni/store";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
 import { closedSinceRead, historyNow } from "./closedSince.ts";
 import {
@@ -3604,20 +3606,37 @@ export class Agent {
     if (!access.limited(as)) return true;
     const need = tool.effect === "read" ? "read" : "propose";
     const types = Object.values(this.o.store.schema().types);
+    // The store as the assistants among them have it: a record or a field hidden from one of them (§6.6) is judged as
+    // one that is not there, since a refusal of its own would tell that it is.
+    const theirs = access.as(as.filter((a) => kindOf(a) === "assistant"));
     const named = Object.entries(args).flatMap(([k, v]): string[] => {
       const role = tool.args[k]?.role;
       const x = plain(v);
       const at = role === "definition" && x && typeof x === "object" && !Array.isArray(x);
       const word = at ? x.collection : x;
       if (typeof word !== "string") return [];
-      if (role === "entity") return [this.o.store.get(word)?.entity.type ?? []].flat();
+      if (role === "entity") return [theirs.get(word)?.entity.type ?? []].flat();
       if (role !== "type" && !at) return [];
       return types.filter((t) => [t.id, t.key, typeName(t)].includes(word)).map((t) => t.id);
     });
     // One that does not exist for an assistant is not refused: the tool finds none, and saying no would tell it is there.
     const unknown = (type: string) =>
       as.some((a) => kindOf(a) === "assistant" && access.granted([a], type) === "none");
-    return named.every((type) => unknown(type) || reaches(access.granted(as, type), need));
+    if (!named.every((type) => unknown(type) || reaches(access.granted(as, type), need)))
+      return false;
+    // The parts a change touches (§6.6): the record it is of, and the fields it writes.
+    const said = args.values ? plain(args.values) : null;
+    const [type] = named;
+    if (need === "read" || !type || unknown(type)) return true;
+    const def = theirs.schema().types[type];
+    const id = args.id ? plain(args.id) : undefined;
+    const writes = Object.fromEntries(
+      Object.entries(said && typeof said === "object" && !Array.isArray(said) ? said : {}).map(
+        ([k, x]) => [(def && fieldByName(def, k)?.id) ?? BODY, x],
+      ),
+    );
+    const change = { ...(typeof id === "string" ? { id } : {}), writes };
+    return reaches(access.reach(as, type, change), need);
   }
 
   /** What a turn asks to run, checked: a flow of before runs as it did, unless it is an automation now. */

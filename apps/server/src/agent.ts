@@ -1015,9 +1015,9 @@ export class AgentHost {
       tz: this.tz,
     });
   }
-  /** What the mail connector knows of the account's mails (invitationEvents.ts); null without one. */
-  mailsKnown(account: number): MailsKnown | null {
-    return this.mails?.knownOf(account, this.store(account)) ?? null;
+  /** What the mail connector knows of the account's mails (invitationEvents.ts), over `store`; null without one. */
+  mailsKnown(account: number, store = this.store(account)): MailsKnown | null {
+    return this.mails?.knownOf(account, store) ?? null;
   }
   /** The server's clock (epoch ms): tests set it. */
   now(): number {

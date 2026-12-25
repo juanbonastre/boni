@@ -19,6 +19,7 @@ import { addUser } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
+import { forMcp } from "./mcpToken.test-util.ts";
 import { ServerUpdate } from "./update.ts";
 
 /** A-51, the server's side: what it shows of its update and how it asks for one; it can install nothing. */
@@ -53,7 +54,10 @@ const taken = async (): Promise<Record<string, string>> => {
 const call = async (method: string, path: string, body?: unknown, t = token, at = base) => {
   const r = await fetch(`${at}/api/${path}`, {
     method,
-    headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+    headers: {
+      authorization: `Bearer ${path === "mcp" ? forMcp(db, t) : t}`,
+      "content-type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return { status: r.status, body: await r.json() };

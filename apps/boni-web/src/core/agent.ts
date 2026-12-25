@@ -895,7 +895,50 @@ export interface Reached {
   set: AccessLevel | null;
   level: AccessLevel;
   options: AccessLevel[];
+  /** The parts of the collection where it does less (docs/datos.md §6.6), and how many come from the ones above. */
+  parts: AccessPart[];
+  above: number;
+  /** What it can be let do in a part; none from a server before 0.8.144, which has no parts. */
+  partOptions: PartLevel[];
+  /** The fields that cannot be at «nada». */
+  needs: string[];
 }
+const PART_LEVELS = ["none", "read", "propose"] as const;
+export type PartLevel = (typeof PART_LEVELS)[number];
+/** A field, or the records a filter matches. */
+export interface AccessPart {
+  id: string;
+  field: string | null;
+  /** Null, with no field either, when this app cannot read it. */
+  filter: DatabaseFilter[] | null;
+  level: PartLevel;
+  /** Its filter holds for every record: a column of it changed (`unread`), or is hidden from the same one (`unseen`). */
+  all?: "unread" | "unseen";
+}
+/** One made, changed (`id`; alone with a level, the same part at another) or taken away (`level` null). */
+export type AccessPartEdit = {
+  id?: string;
+  field?: string;
+  filter?: DatabaseFilter[];
+  level: PartLevel | null;
+};
+const partLevelsOf = (v: unknown) =>
+  (Array.isArray(v) ? v : []).flatMap((o) => PART_LEVELS.find((l) => l === o) ?? []);
+const parsePart = (v: unknown): AccessPart[] => {
+  const [level] = partLevelsOf([isObj(v) ? v.level : null]);
+  if (!isObj(v) || typeof v.id !== "string" || !level) return [];
+  // Conditions joined with «o» are written by no screen of these: said as one it cannot read, never as another.
+  const flat = Array.isArray(v.filter) && v.filter.every((r) => isObj(r) && !("rules" in r));
+  return [
+    {
+      id: v.id,
+      field: optStr(v.field, 200),
+      filter: flat ? (v.filter as DatabaseFilter[]) : null,
+      level,
+      ...(v.all === "unread" || v.all === "unseen" ? { all: v.all } : {}),
+    },
+  ];
+};
 const accessLevelOf = (v: unknown) => ACCESS_LEVELS.find((l) => l === v) ?? null;
 function parseReached(v: unknown): Reached[] {
   return (Array.isArray(v) ? v : []).filter(isObj).flatMap((a) => {
@@ -912,6 +955,10 @@ function parseReached(v: unknown): Reached[] {
         set: accessLevelOf(a.set),
         level,
         options: (Array.isArray(a.options) ? a.options : []).flatMap((o) => accessLevelOf(o) ?? []),
+        parts: (Array.isArray(a.parts) ? a.parts : []).flatMap(parsePart),
+        above: typeof a.above === "number" ? a.above : 0,
+        partOptions: partLevelsOf(a.partOptions),
+        needs: (Array.isArray(a.needs) ? a.needs : []).filter((x) => typeof x === "string"),
       },
     ];
   });
@@ -5532,6 +5579,12 @@ export class AgentApi {
   }
   setAccess = async (id: string, actor: string, level: AccessLevel | null) =>
     void (await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, level }));
+  /** A part of what one of them reaches there; the answer is who reaches the collection now. */
+  async setAccessPart(id: string, actor: string, part: AccessPartEdit): Promise<Reached[]> {
+    const b = await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, part });
+    return parseReached(isObj(b) ? b.actors : null);
+  }
+
   /** What Boni records by itself (docs/datos.md §6.5): his series, and each change, which answers the series after it. */
   recorded = async () => parseRecorded(await this.call("GET", "", undefined, "api/observations"));
   private oneSeries = async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {

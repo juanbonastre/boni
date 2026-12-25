@@ -390,12 +390,30 @@ describe("the export comes back", () => {
     a.setAiAccess("t_persona", "opaque", "portatil");
     a.access.setGrant("mcp:lector", "t_persona", "read", "user:portatil");
     a.access.nameActor("mcp:lector", "lector");
+    const field = "f_vault_path";
+    a.access.setPart(
+      { actor: "mcp:lector", type: "t_persona", field, level: "none" },
+      "user:portatil",
+    );
+    const some = [{ field, op: "not_empty" }];
+    a.access.setPart(
+      { actor: "connector", type: "t_persona", filter: some, level: "none" },
+      "user:portatil",
+    );
     const withChoice = new Map(exportFiles(a, { now: NOW }).map((e) => [e.path, entryData(e)]));
     const r = importExport(withChoice, b, { apply: true, trustLabels: true });
     expect(b.aiAccess()).toEqual({ t_persona: "opaque" });
     // DT-20: with what each assistant and automation may do.
     expect(b.access.grants().map((g) => [g.actor, g.type, g.level])).toEqual([
       ["mcp:lector", "t_persona", "read"],
+    ]);
+    // D-100: and in each part of it.
+    const parts = () => b.access.parts().map((p) => [p.actor, p.field, p.filter, p.kinds, p.level]);
+    // With the kinds its filter was set on, for a column changed since keeps it closed.
+    const kinds = { [field]: "text" };
+    expect(parts()).toEqual([
+      ["connector", null, some, kinds, "none"],
+      ["mcp:lector", field, null, null, "none"],
     ]);
     expect(r).toMatchObject({ applied: true, created: 5, failed: [] });
     const first2 = exportFiles(a, { now: NOW });
@@ -422,6 +440,7 @@ describe("the export comes back", () => {
     // DT-20: nor over a level chosen here since.
     b.access.setGrant("mcp:lector", "t_persona", "none", "user:portatil");
     importExport(withChoice, b, { apply: true });
+    expect(parts()).toHaveLength(2);
     expect(b.access.grants().map((g) => g.level)).toEqual(["none"]);
   });
 

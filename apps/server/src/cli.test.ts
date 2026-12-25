@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
+import { SCOPES, sessionOf } from "@boni/identity";
 import { openUserStore } from "@boni/store";
 import { expect, it } from "vitest";
 import { backupNow, backupStoresNow } from "./backups.ts";
@@ -235,5 +236,40 @@ it("A-58 · from nothing but the copies and secret.key, the steps of docs/servid
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("a key made for an assistant is for the MCP alone, whatever it is let do there; one for a script is said to be so", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "boni-cli-token-"));
+  const file = join(dir, "system.db");
+  const run = (...args: string[]) =>
+    new Promise<string>((r) =>
+      execFile(
+        process.execPath,
+        [join(import.meta.dirname, "cli.ts"), ...args],
+        { env: { ...process.env, BONI_DB: file, BONI_PASSWORD: "ejemplo-largo-1234" } },
+        (_, out, err) => r(out + err),
+      ),
+    );
+  const scopeOf = async (...more: string[]) => {
+    const said = await run("token", "ejemplo", "asistente", ...more);
+    const token = said.trim().split("\n").at(-1);
+    const db = openDb(file);
+    try {
+      return sessionOf(db, token)?.scope;
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    await run("add-user", "ejemplo");
+    expect(await scopeOf()).toEqual([...SCOPES]);
+    expect(await scopeOf("--scope", "read")).toEqual(["read"]);
+    expect(await scopeOf("--app")).toBeNull();
+    expect(await run("token", "ejemplo", "asistente", "--app", "--scope", "read")).toContain(
+      "--app:",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

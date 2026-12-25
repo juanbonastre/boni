@@ -620,6 +620,9 @@ importers:
       '@boni/entities':
         specifier: workspace:*
         version: link:../entities
+      '@boni/views':
+        specifier: workspace:*
+        version: link:../views
     devDependencies:
       '@boni/pace':
         specifier: workspace:*
