@@ -248,6 +248,17 @@ describe("the same name, to every tool (D-103)", () => {
     expect((await planner("entities.query", { type: "Libro leído" })).refused).toBe("unknown-type");
   });
 
+  it("DT-22 · a collection hidden from the models is not told by its key: the new one is made beside it, whole", async () => {
+    store.setAiAccess("t_autor", "restricted", "t");
+    const made = await planner("schema.create_type", { key: "autor", name: "Escritoras" });
+    expect([made.refused, made.said]).toEqual([undefined, expect.stringMatching(/^autor_\w{4}$/)]);
+    for (const type of [made.said, "Escritoras"]) {
+      const column = { type, key: `c${runs}`, name: `Columna ${runs}`, kind: "text" };
+      expect((await planner("schema.add_field", column)).refused).toBeUndefined();
+    }
+    expect(store.schema().types.t_autor?.fields).toHaveLength(1);
+  });
+
   it("D-103 · a new collection or column with a name that is there, written another way, is refused by every tool that makes one", async () => {
     const before = Object.keys(store.schema().types);
     for (const name of ["Libros leídos", "LIBROS LEIDOS", " libros  leídos "]) {
