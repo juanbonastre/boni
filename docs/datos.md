@@ -213,10 +213,10 @@ pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacer
 - **DT-19** (D4, hecho) · Persona, asistente, automatización, conexión y sistema son filas de una tabla de
   actores, cada una con su nombre y su dueño; cada cambio cita la suya. Los cinco textos de hoy se convierten.
 - **DT-20** (D4, en parte) · Un permiso es (actor, ámbito, nivel). El ámbito es un espacio, una colección, un campo,
-  una serie o un filtro; los niveles van en orden: nada, sabe que existe, lee, propone, escribe, administra. Lo que
+  una serie o un filtro (un campo o un filtro, desde la tarea 283: §6.6); los niveles van en orden: nada, sabe que existe, lee, propone, escribe, administra. Lo que
   hoy ven los modelos (`ai_access`, `zones`, `ai_rules`) se traduce a estas filas sin cambiar lo que ve cada uno: una
-  prueba compara antes y después, colección por colección. Falta el nivel de cada actor en un campo o en una parte con
-  filtro (los modelos ya tienen el suyo por partes), y el de espacios (D6), que aún no existen. El de las series, §6.5.
+  prueba compara antes y después, colección por colección. Falta el nivel de espacios (D6), que aún no existen. El de las
+  series, §6.5; el de un campo o de una parte con filtro, §6.6.
 - **DT-21** (D4, hecho) · Lo que declara una automatización o una extensión se recorta por su permiso: vale el
   menor de los dos. El motor de políticas sigue decidiendo cada llamada (A-01); el permiso es el suelo, no lo
   sustituye.
@@ -683,7 +683,8 @@ extensión. Para un asistente conectado, lo que ven los modelos es el suyo.
 - En Privacidad sale todo lo que una automatización alcanza: sus pasos, lo que la inicia (un cambio, un correo), lo que
   trae «Incluir relacionadas» y las cifras de la página en la que contesta.
 - La automatización de un paquete instalado (AU-145) es una más: sale en la lista desde que se instala, aún sin publicar, y
-  conserva su nivel si el paquete se quita y se trae de vuelta. Instalado de nuevo, es otra, sin nivel puesto. La copia que
+  conserva su nivel si el paquete se quita y se trae de vuelta. Instalado de nuevo, es otra, y nace con los niveles que
+  tenía la de antes del mismo nombre, en un paquete del mismo nombre (tarea 283). La copia que
   hace «Duplicar» nace con los niveles de la original: no es un modo de saltárselos.
 - «Acción de Boni» y «Función» llegan a lo que llega su automatización, y a lo que llegan quienes la llaman o la prueban. Lo
   que es de todas las colecciones a la vez (la Bandeja, las ejecuciones, de dónde viene un registro) no lo hace quien tiene
@@ -697,8 +698,8 @@ extensión. Para un asistente conectado, lo que ven los modelos es el suyo.
   propuestas sobre un registro que una regla cierra a los modelos. Y al reescribir un texto, un modelo ya no estropea
   las imágenes de las líneas que deja igual; las que añade o cambia siguen quedando en texto (P17).
 - Una colección que no existe para un asistente («nada», o «No la ve» para los modelos) se le contesta como una que no hay, en
-  todas las herramientas, y las que cuentan qué automatizaciones y extensiones hay no la nombran. Queda una excepción: el
-  nombre de una colección se usa una vez, así que renombrar otra con el suyo contesta que está cogido.
+  todas las herramientas, y las que cuentan qué automatizaciones y extensiones hay no la nombran. Ni al crear o renombrar
+  otra con su nombre se le dice que está cogido: quedan dos con el mismo (tarea 283).
 - Sin cambiar: en una colección que **los modelos** solo saben que existe, una búsqueda o un filtro del asistente de Boni aún
   dicen qué registros casan, sin su contenido. Está en la cola. A un asistente conectado ya no se le dice.
 - La exportación lleva los niveles, y al volver a importarla no cambian uno ya elegido.
@@ -815,6 +816,112 @@ minutos, para salir de ella. Parquet por mes y no por día, porque muchos ficher
 **Medido** (contenedor de pruebas, 300.000 filas en el mes abierto, tres años de puntos cada cinco minutos): añadir 5 filas,
 0,4 ms; leer 5.000, 9 ms; saber qué ha cambiado, 12 ms; contar lo que ocupa, 134 ms, que solo se pide al abrir Privacidad.
 DuckDB arranca en la imagen del servidor (Alpine).
+
+### 6.6 Un campo, o una parte con filtro (tarea 283)
+
+**Qué es.** Una fila más de permisos, de un actor en una **parte** de una colección (`packages/store/src/parts.ts`, tabla
+`grant_parts`, en la misma vista `permissions`): un campo (o el texto de la página), o los registros que cumplen un filtro,
+el mismo de las vistas y de «Partes con otro nivel». Tres niveles: «nada», «lee» y «propone». Una parte solo quita: vale el
+menor de ella y del nivel de la colección, y entre varias, el menor (D-100). Vale también en las colecciones que tiene
+dentro. Nadie tiene ninguna hasta que el dueño la pone.
+
+| Nivel de la parte | Un campo | Los registros de un filtro |
+|---|---|---|
+| Nada | Para quien la tiene, la columna no existe | Esos registros no existen |
+| Lee | Lo lee; escribir en él se rechaza | Los lee; cambiarlos, crearlos así o dejarlos así se rechaza |
+| Propone | Un cambio suyo espera en la Bandeja | Cambiarlos, crearlos así o dejarlos así espera en la Bandeja |
+
+**Lo oculto no está.** En vez de repasar cada herramienta, quien tiene algo oculto recibe el almacén sin ello (`access.as`,
+`seenBy`): sin la columna en el esquema, sin el valor en el registro, sin el registro en las listas, y una relación que lo
+nombraba, sin él. Lo que se hace con ese almacén (una búsqueda, un filtro, una suma, una gráfica, una función, un error)
+no puede contarlo. Cada manera de leer el almacén está en una lista (`WAYS`) que dice si es sin lo oculto, si no dice nada
+de lo guardado o si está cerrada: una nueva no compila hasta que alguien lo elige. Lo que mira el almacén entero (el
+diario de las ejecuciones, la Bandeja, los cambios recientes, las páginas) se compara aparte, y lo que no se puede separar no se
+da: una cifra de una página que usa un campo oculto no se le dice, en vez de decirle otra.
+
+**Los registros de Boni** (`ownRecords.ts`) cuentan de lo oculto y el dueño no puede limitarlos uno a uno: una respuesta de
+Boni dice lo que leyó con los niveles del dueño, el manifiesto de una extensión nombra los campos que lee, y un bloque de
+una página, sus campos y las condiciones de su filtro. Para quien tiene algo oculto, un campo, unos registros o una
+colección entera, las conversaciones, los turnos y las extensiones no están al leer ni al buscar, y de una página los
+bloques que nombran algo oculto se quedan en su tipo. Las herramientas de extensiones y de páginas siguen como estaban.
+
+**Cómo se prueba.** Dos copias del mismo almacén que solo se distinguen en lo oculto (el valor de un campo, que el campo
+exista, el texto, unos registros) contestan lo mismo, palabra por palabra, a unas 90 llamadas de un asistente; y un registro
+oculto contesta lo mismo que uno que nunca existió (`apps/server/src/accessParts.test.ts`). Lo mismo en el almacén, con sus
+lecturas (`parts.test.ts`). Es la prueba que hay que ampliar con cada herramienta nueva.
+
+**Para cada uno:**
+
+- **Asistente conectado**: «nada», «lee» o «propone». Con alguna parte limitada no cambia las columnas de la colección
+  («escribe» como mucho): añadir, quitar o convertir una diría de la que no ve. La lista de Privacidad lo dice: «Ahora:
+  Escribe, porque tiene partes limitadas».
+- **Automatización**: lo mismo. Un paso que nombra un campo oculto falla con el mensaje de siempre («No tiene permiso en esa
+  colección»), porque es del dueño y debe saberlo; a un asistente que la prueba se le dice que ese campo no existe. No
+  empieza por un cambio de un registro o de un campo ocultos.
+- **Extensión**: «nada» o «lee». Una función que declara un campo oculto no se ejecuta; un registro oculto no le llega.
+- **Correo**: «nada». Un campo oculto se queda sin escribir; un correo que cumple el filtro no se guarda, se queda en el
+  buzón y no se vuelve a mirar. Lo que identifica al mensaje no se puede ocultar: sin ello llegaría dos veces.
+- **El asistente de Boni** no está aquí: lo suyo es lo que ven los modelos, que ya va por partes.
+
+**Quien tiene límites no se los quita.** La clave de un asistente solo sirve para el MCP, donde ninguna herramienta cambia un
+permiso: la ruta de Privacidad le contesta 403, también a una clave creada sin alcance en cuanto la usa un asistente
+(A-10).
+
+**Lo que se mueve lleva sus límites.** Duplicar una columna, convertirla, reorganizar una colección, sacar una de dentro de
+otra limitada, duplicar una automatización o instalar otra vez un paquete no abren nada: la parte va con lo copiado. La
+exportación las lleva y la importación las repone.
+
+**Elegido al construirlo** (fácil de cambiar):
+
+- El título no puede estar en «nada»: un registro sin título no es nada que enseñar. Para eso está el nivel de la colección.
+- No hay «sabe que existe» para una parte: diría cuántos registros hay y qué filtros cumplen.
+- Si se borra la columna de un filtro, se convierte en otro tipo o pierde la opción por la que pregunta, la parte vale para
+  todos los registros hasta que el dueño la edite o la quite: cierra de más, nunca de menos. Para saberlo, cada parte guarda
+  el tipo que tenían sus columnas cuando se puso. La lista lo dice («Una columna suya ha cambiado: limita todos los
+  registros…»).
+- Un filtro en «lee» o «propone» que pregunta por un campo oculto para el mismo actor, o por una relación con una
+  colección donde tiene registros ocultos, vale también para todos los registros: si no, qué registros rechazan un cambio
+  diría lo que guarda ese campo, o cuáles enlazan con lo oculto. La lista lo dice.
+- De una automatización que usa una colección con registros ocultos, un asistente no ve cuántos cambios hizo ni su
+  tarjeta en la Bandeja: puede haber una por cada registro.
+- En la respuesta por días del MCP (`timeline`), a quien no ve algún campo de una colección del calendario sus registros se
+  le dicen por el día y la hora que sí ve, sin sus repeticiones: dónde los pone el calendario del dueño diría lo oculto.
+- De un registro que estuvo oculto y ya no lo está, su historial no enseña lo que tenía entonces.
+- Una propuesta de un asistente sobre lo que ya no puede ver deja de salir en su Bandeja; en la del dueño sigue.
+
+**Lo que aún se puede saber**, y por qué se deja:
+
+- Que **algo** ha cambiado en la cuenta: el número de la última operación y los totales de `server_measures` suben con cada
+  escritura, de quien sea. Quitarlo rompería «los cambios desde N».
+- Que un registro visible cambió, y cuándo, aunque lo cambiado sea un campo oculto: su versión es la que impide pisar a otro.
+- Que algo está limitado, y a veces en qué colección: un cambio suyo se rechaza, la conciliación del banco se le niega, no
+  puede cambiar las columnas, una extensión no se ejecuta o faltan los números de una ejecución. Al crear una colección,
+  que hay alguna que no conoce (su clave lleva letras al azar). Nunca lo que guarda.
+- Qué condición tiene un filtro en «nada», probando a escribir: un cambio que dejaría el registro dentro se rechaza. Se
+  aprende la condición, que es del dueño, y no qué registros hay en ella ni cuántos. Si la condición misma es delicada, es
+  mejor ocultar el campo, o la colección.
+- Lo que el dueño escribe en un sitio visible: una nota que cuenta lo que hay en un registro oculto sigue contándolo, y
+  un recuerdo de «Lo que sé de ti» también.
+- Qué registros cierra una regla de los modelos («Partes con otro nivel») que pregunta por un campo oculto: la regla mira
+  el registro entero, porque es del dueño y vale para todos. No se dice cuál es la regla ni qué pregunta.
+- Cuánto tarda una búsqueda: los registros ocultos que tienen esas palabras se miran antes de dejarlos fuera, unas
+  cincuenta millonésimas de segundo cada uno. Solo con miles se nota, y dice que hay muchos, no cuáles.
+
+**Cuando falla:**
+
+- **Límites**: como mucho 20 condiciones por filtro, las de las vistas; con más no se puede guardar y se dice. Con miles de registros, buscar con algo oculto mira
+  otra vez los que encuentra, sin lo oculto.
+- **Errores**: si el servidor no guarda una parte, o no hay red, la lista sigue como estaba, lo dice, y lo que se estaba
+  eligiendo sigue en el formulario. Cerrarlo a medias no guarda nada. Un filtro que ya
+  no se entiende cierra todos los registros. Uno que esta versión de la app no sabe pintar se dice así, y solo se puede quitar o
+  cambiar de nivel.
+- **Conflicto**: se lee en cada llamada y en cada paso, como el nivel de la colección. Cambiada en dos dispositivos, vale la
+  última, y cada uno lo ve al cambiar algo o al abrir Privacidad. No es un cambio de los datos, así que no se deshace
+  con «Deshacer»: se quita o se cambia ahí mismo. Volver a un servidor anterior a este conserva los niveles de las colecciones pero no sabe de las partes: mientras
+  corra, no limitan. Al volver a este siguen donde estaban; lo que el anterior haya copiado mientras tanto (una columna o una
+  automatización duplicada) no lleva los suyos.
+- **Vacío**: sin ninguna parte, el botón dice «Partes…» y nada cambia para nadie; tampoco lo que tarda.
+- **Móvil**: el mismo diálogo a pantalla completa, con cada parte sobre sus controles.
 
 ## 7. Lo que se queda como está, y por qué
 

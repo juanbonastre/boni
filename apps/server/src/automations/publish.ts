@@ -627,7 +627,8 @@ export async function runPublished(
   // A change of a row started it (AU-113, AU-117): that row, as it is now that its turn has come.
   const change = changeStartOf(store.journal.automationRun(run));
   const heard = automation.steps.find((s) => s.id === request.trigger);
-  const changed = change && heard ? changedRow(store, heard, change, hand.zone) : null;
+  const mine = store.access.as([actorOfAutomation(id)]);
+  const changed = change && heard ? changedRow(mine, heard, change, hand.zone) : null;
   if (change && !changed) return { refused: "no-row" };
   // It may have been allowed that row when it was queued, or the first time (DT-21): it is given none it may not read.
   const about = change?.row ?? (heard?.type === BONI_TRIGGERS.mail ? start?.row.json.id : null);

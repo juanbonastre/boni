@@ -911,9 +911,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     undoes?: number,
   ): StoredEntity {
     const def = typeOf(type);
-    access.guard(meta, type, "write");
+    access.guard(meta, type, "write", { fields: Object.keys(writes) });
     if (readEntity(id, false)) throw new StoreError("conflict", `"${id}" already exists`);
     const p = prepare(def, writes, meta);
+    access.guard(meta, type, "write", { after: p });
     const t = now();
     const entity: Entity = {
       id,
@@ -951,8 +952,12 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     if (expected !== undefined && cur.entity.version !== expected)
       throw new StoreError("conflict", `"${id}" changed since version ${expected}`);
     const def = typeOf(cur.entity.type);
-    access.guard(meta, def.id, "write");
-    if (state.type !== undefined && state.type !== def.id) access.guard(meta, state.type, "write");
+    const fields = [...Object.keys(state.values), ...(state.body !== undefined ? [BODY] : [])];
+    access.guard(meta, def.id, "write", { before: cur.entity, fields });
+    if (state.type !== undefined && state.type !== def.id) {
+      access.guard(meta, state.type, "write", { fields });
+      access.guardMove(meta, def.id, state.type);
+    }
     let values = state.values;
     let labels: Record<string, Label | null> = state.labels;
     let body = state.body;
@@ -988,6 +993,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       if (body === null) delete entity.body;
       else entity.body = body;
     }
+    access.guard(meta, entity.type, "write", { after: entity });
     writeRow(entity);
     const after: FieldState & { version: number } = {
       values,
@@ -1018,7 +1024,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         "conflict",
         `"${id}" is already ${deleted ? "in the trash" : "restored"}`,
       );
-    access.guard(meta, cur.entity.type, "write");
+    access.guard(meta, cur.entity.type, "write", { before: cur.entity });
     // Its date of last change stays: brought back, it is where it was among the rest (task 223).
     const entity: Entity = { ...cur.entity, version: cur.entity.version + 1 };
     if (deleted) entity.deleted = now();
@@ -1035,6 +1041,38 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     );
   }
 
+  /** What the models do not see of a collection, not seen either of one that leaves it: its level and closing rules. */
+  function carryAi(from: TypeId, to: TypeId, by: string): void {
+    const level = (type: TypeId) =>
+      (
+        db.prepare("SELECT level FROM ai_access WHERE type = ?").get(type) as
+          | { level: AiLevel }
+          | undefined
+      )?.level;
+    const was = level(from);
+    if (was && levelRank(was) > levelRank(level(to)))
+      db.prepare(
+        "INSERT INTO ai_access (type, level, at, by) VALUES (?, ?, ?, ?) " +
+          "ON CONFLICT (type) DO UPDATE SET level = excluded.level, at = excluded.at, by = excluded.by",
+      ).run(to, was, now(), by);
+    const rules = db.prepare(
+      "SELECT filter, level FROM ai_rules WHERE type = ? AND level <> 'visible'",
+    );
+    const had = new Set(rules.all(to).map((r) => `${r.level} ${r.filter}`));
+    for (const r of rules.all(from))
+      if (!had.has(`${r.level} ${r.filter}`))
+        db.prepare(
+          "INSERT INTO ai_rules (id, type, filter, level, at, by) VALUES (?, ?, ?, ?, ?, ?)",
+        ).run(
+          `r${newId("o", now()).slice(1)}`,
+          to,
+          r.filter as string,
+          r.level as string,
+          now(),
+          by,
+        );
+  }
+
   function doSchema(
     op: SchemaOp,
     meta: OpMeta,
@@ -1048,8 +1086,13 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const typeId = op.op === "create_type" ? op.type.id : op.type;
     // One more option is part of writing a value that needs it; the rest changes the collection.
     const at = op.op === "create_type" ? op.type.parent : op.type;
-    if (at !== undefined)
-      access.guard(meta, at, addsOptions(schema, op, undoes !== undefined) ? "write" : "admin");
+    if (
+      at !== undefined &&
+      op.op === "set_options" &&
+      addsOptions(schema, op, undoes !== undefined)
+    )
+      access.guard(meta, at, "write", { fields: [op.field] });
+    else if (at !== undefined) access.guard(meta, at, "admin");
     if (op.op === "remove_type") {
       const n = (
         db.prepare("SELECT count(*) AS n FROM entities WHERE type = ?").get(op.type) as {
@@ -1067,6 +1110,15 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         ).run(id, JSON.stringify(next));
     const prev = schema;
     schema = r.schema;
+    // Out of a collection, it stays as closed as it was inside it: moving opens nothing by itself (DT-20).
+    if (op.op === "set_parent") {
+      const line = ancestors(schema, op.type);
+      for (const lost of ancestors(prev, op.type))
+        if (!line.includes(lost)) {
+          access.api.carry(lost, op.type, meta.by ?? byOf(meta.actor, meta.device));
+          carryAi(lost, op.type, meta.by ?? byOf(meta.actor, meta.device));
+        }
+    }
     // A field that changes type converts its values; what does not convert is left empty (and kept in the log). An
     // option taken out of a list goes from the values that had it (task 219).
     const lost = op.op === "set_options" ? optionsLost(prev, schema, typeId, op.field) : [];

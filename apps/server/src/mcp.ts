@@ -36,6 +36,7 @@ import {
   BODY,
   closedToAi,
   type Level,
+  least,
   MAX_FILE_BYTES,
   type RecentOp,
   reaches,
@@ -61,7 +62,9 @@ import {
   hidden,
   MAX_AUTOMATION_RUNS,
   type McpAutomationsCtx,
+  namesHidden,
   proposeForMcp,
+  readsHidden,
   runsForMcp,
   testForMcp,
 } from "./automations/mcpTools.ts";
@@ -82,7 +85,7 @@ import { FILES, storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
 import type { SeriesTold } from "./observations/service.ts";
 import { type Dated, localText, rolesDated } from "./observations/timeline.ts";
-import { originFacts, pendingFacts } from "./origin.ts";
+import { originFacts, pendingFacts, runOf } from "./origin.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
 import type { McpRead } from "./reads.ts";
@@ -140,7 +143,7 @@ interface Ctx {
   /** «Probar» a flow, as the editor's route runs it (agent.ts `tryFlow`); none without the agent. */
   tryFlow?: FlowTry;
   /** What the Bandeja's cards are checked against now (task 73): the clock, the zone and the external calendars. */
-  inbox?: () => InboxContext;
+  inbox?: (store: UserStore) => InboxContext;
   /** The zone the account's days are in (the server's). */
   tz: string;
   /** The list of actions the policy decides this call's against (tests only; actions.ts `ACTIONS` when missing). */
@@ -209,10 +212,25 @@ const LETS: Record<Level, string> = {
  * Whether the owner lets this assistant do it in a collection, `write` in its notes or `admin` its columns (DT-20):
  * the change itself, or, where he lets it only propose, its proposal. Refused otherwise, saying what he does let.
  */
-function may(c: Ctx, t: TypeDef, need: "write" | "admin" = "write"): "do" | "propose" {
-  const level = c.store.access.granted([whoOf(c)], t.id);
+function may(
+  c: Ctx,
+  t: TypeDef,
+  need: "write" | "admin" = "write",
+  /** The change, when it is known: the parts of the collection it touches have levels too (§6.6). */
+  change?: { id?: string; writes?: Writes },
+): "do" | "propose" {
+  const { access } = c.base;
+  const values = change?.writes && {
+    writes: Object.fromEntries(Object.entries(change.writes).map(([f, w]) => [f, w.value])),
+  };
+  const whole = access.granted([whoOf(c)], t.id);
+  const level = change ? access.reach([whoOf(c)], t.id, { ...change, ...values }) : whole;
   if (reaches(level, need)) return "do";
   if (need === "write" && reaches(level, "propose") && c.propose) return "propose";
+  if (level !== whole)
+    throw new ToolFail(
+      `${t.name}: the owner does not let this assistant change that part of it (Boni, Ajustes → Privacidad)`,
+    );
   throw new ToolFail(
     `${t.name}: the owner lets this assistant ${LETS[level]} there, no more (Boni, Ajustes → Privacidad)`,
   );
@@ -485,7 +503,7 @@ function writeNote(
   const last = read ?? readLast(c, id);
   const itself = (x: { by: string }) => x.by === w.meta.by;
   const t = c.store.schema().types[c.store.typesOf([id]).get(id) ?? ""] as TypeDef;
-  if (may(c, t) === "propose") {
+  if (may(c, t, "write", { id, writes }) === "propose") {
     // What it is made on has to be what the owner sees when he says «Sí»: no proposal over something it has not read.
     if (
       last !== undefined &&
@@ -615,7 +633,12 @@ function writer(c: Ctx) {
     // An inherited field is changed in the collection it comes from.
     const at = cur.from ?? t;
     // A new option changes the collection: it is not for one who may only propose.
-    if (!reaches(c.store.access.granted([whoOf(c)], at), "write"))
+    const its = (type: string) =>
+      least(
+        c.base.access.granted([whoOf(c)], type),
+        c.base.access.limits([whoOf(c)], type)?.field(f.id) ?? "admin",
+      );
+    if (!reaches(least(its(t), its(at)), "write"))
       throw new ToolFail(
         `${f.name}: no option "${name}" (there are: ${(cur.options ?? []).map((x) => x.name).join(", ")})`,
       );
@@ -683,6 +706,68 @@ function writer(c: Ctx) {
 const countOf = (c: Ctx, type: string) =>
   c.store.aiFloor()[type] ? {} : { notes: c.store.count(type) };
 
+/** Whether a field, the text or some records of a collection, by its key, are hidden from this assistant (§6.6). */
+function hidesIn(c: Ctx, collection: string): boolean {
+  const t = Object.values(c.base.schema().types).find((x) => x.key === collection);
+  return !!t && !!c.base.access.limits([whoOf(c)], t.id)?.hides;
+}
+
+/** The keys, ids and names of a collection's fields hidden from this assistant (§6.6), by the collection's key. */
+function hiddenKeys(c: Ctx, collection: string): ReadonlySet<string> {
+  const t = Object.values(c.base.schema().types).find(
+    (x) => x.key === collection || x.id === collection,
+  );
+  const limits = t && c.base.access.limits([whoOf(c)], t.id);
+  return new Set(
+    t && limits?.hides
+      ? t.fields.flatMap((f) => (limits.field(f.id) === "none" ? [f.key, f.id, f.name] : []))
+      : [],
+  );
+}
+
+/**
+ * Whether a proposal says nothing of what is hidden by parts from this assistant (§6.6): the record it would make or
+ * leave is not one of those hidden from it, and it writes no hidden field.
+ */
+function partOpen(c: Ctx, proposal: string): boolean {
+  const row = c.base.journal.proposal(proposal);
+  // A run that asks for many, or for one of them: its count and its words are of whatever rows there are.
+  const asked = row ? runOf(row) : null;
+  if (asked)
+    return (
+      asked.counts.every((x) => !hidesIn(c, x.collection)) &&
+      !readsHidden(automationsCtx(c), asked.automation, asked.version)
+    );
+  const kept = row?.args as
+    | { values?: Record<string, Partial<Val> & { value?: unknown }> }
+    | undefined;
+  const args: Record<string, unknown> = Object.fromEntries(
+    Object.entries(kept?.values ?? {}).map(([k, x]) => [k, x?.t ? plain(x as Val) : x?.value]),
+  );
+  const types = c.base.schema().types;
+  const about = typeof args.id === "string" ? c.base.get(args.id, { body: false }) : null;
+  const t = about
+    ? types[about.entity.type]
+    : Object.values(types).find((x) => x.key === args.type || x.id === args.type);
+  const limits = t && c.base.access.limits([whoOf(c)], t.id);
+  if (!t || !limits?.hides) return true;
+  const said = args.values && typeof args.values === "object" ? Object.entries(args.values) : [];
+  const values: Record<string, unknown> = { ...about?.entity.values };
+  for (const [k, x] of said) {
+    const f = t.fields.find((y) => y.key === k || y.id === k || y.name === k);
+    if (limits.field(f?.id ?? BODY) === "none") return false;
+    // A column renamed since, or gone: it may be the one that is hidden.
+    if (!f && k !== BODY && k !== "body") return false;
+    if (!f) continue;
+    values[f.id] =
+      f.options?.find((o) => o.name === x || o.id === x)?.id ??
+      (Array.isArray(x)
+        ? x.map((y) => f.options?.find((o) => o.name === y || o.id === y)?.id ?? y)
+        : x);
+  }
+  return limits.record({ values: values as StoredEntity["entity"]["values"] }) !== "none";
+}
+
 /** What the owner keeps from the models: a closed or opaque Movimientos or Deudas is not reconciled here either. */
 function moneyOpen(c: Ctx, apply: boolean): void {
   const levels = c.store.aiAccess();
@@ -699,11 +784,18 @@ function moneyOpen(c: Ctx, apply: boolean): void {
     ...BOOK.map((t) => [t, apply] as const),
     ...[CATEGORIES, RULES, FILES].map((t) => [t, false] as const),
   ])
-    for (const id of schema.types[root] ? branch(schema, root) : [])
+    for (const id of schema.types[root] ? branch(schema, root) : []) {
+      const parts = c.base.access.limits([whoOf(c)], id);
+      // Nor by parts: its report says sums and rows of all of it.
+      if (parts?.hides || (parts && writes))
+        throw new ToolFail(
+          `${schema.types[id]?.name ?? id}: the owner keeps a part of it from this assistant, and the reconciliation goes through all of it`,
+        );
       if (!reaches(c.base.access.granted([whoOf(c)], id), writes ? "write" : "read"))
         throw new ToolFail(
           `${schema.types[id]?.name ?? id}: the owner does not let this assistant ${writes ? "write" : "read"} there, and the reconciliation goes through it`,
         );
+    }
 }
 
 /** The reconciliation's statements, read-only here. */
@@ -976,7 +1068,11 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
       const p = calendarDefs(c.store).find(
         (d) => d.def.id === given || d.path?.some((n) => n.id === given),
       );
-      if (p && !v.ro.schema().types[p.type]) {
+      const made =
+        p?.where && c.base.schema().types[p.type]?.fields.some((f) => f.id === p.where?.field);
+      const known =
+        !made || v.ro.schema().types[p.type]?.fields.some((f) => f.id === p.where?.field);
+      if (p && (!v.ro.schema().types[p.type] || !known)) {
         out[k] = NOWHERE;
         continue;
       }
@@ -992,6 +1088,8 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
         (v.level(e.entity.type) !== "visible" || Object.values(e.labels).some((l) => l.noModel))
       )
         throw new ToolFail("that note is not writable for a model");
+      // One it does not know of is, for what runs on the whole store, as one that is not there.
+      if (!e && c.base.get(given, { body: false })) out[k] = NOWHERE;
       const t = e && c.store.schema().types[e.entity.type];
       if (t && changes && !t.system) mustDo(c, t);
     }
@@ -1028,10 +1126,14 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
     async call(c, a) {
       const said = saidBy(c);
       const args = argsOf(c, openToModels(c, def, a));
+      if (def.name === "schema.update_field") keepsLinks(c, a);
       const meta = { actor: "agent" as const, run: c.run, device: c.device, by: `mcp:${c.device}` };
       try {
         const out = await def.run(
-          { store: readStore(c.store, c.now, c.tz), service: { store: c.base, meta } } as never,
+          {
+            store: readStore(c.store, c.now, c.tz),
+            service: { store: c.base, seen: c.store, meta },
+          } as never,
           args,
           said,
         );
@@ -1044,6 +1146,24 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
       }
     },
   };
+}
+
+/**
+ * A column that links to a collection with records hidden from this assistant is not made another kind by it: that it is
+ * refused only while one links somewhere would tell of a link to one of those (§6.6). It is said as one in use.
+ */
+function keepsLinks(c: Ctx, a: Args): void {
+  const types = c.base.schema().types;
+  const t = Object.values(types).find((x) => x.key === a.type || x.id === a.type);
+  const f = t?.fields.find((x) => x.key === a.field || x.id === a.field);
+  const to = f?.relation?.target;
+  if (
+    a.kind !== undefined &&
+    a.kind !== "relation" &&
+    to &&
+    branch({ types }, to).some((x) => c.base.access.limits([whoOf(c)], x)?.hidesRows)
+  )
+    throw new ToolFail("in-use");
 }
 
 /** The record the user keeps as instructions for assistants: the one the setting names. */
@@ -1409,7 +1529,8 @@ const TOOLS: Tool[] = [
         return id === null || (!!e && !Object.values(e.labels).some((l) => l.noModel));
       };
       // Each card checked again now, as the Bandeja shows it (task 73): its day and its state word.
-      const ctx = c.inbox?.() ?? inboxContext(c.store, { now: c.now() });
+      // Over the store as it has it: its day is compared with no record hidden from it.
+      const ctx = c.inbox?.(c.store) ?? inboxContext(c.store, { now: c.now() });
       return (
         pendingFacts(c.store, { mailAccount: c.mailAccount })
           // One that carries what the models may not have is not there, as one of an opaque collection.
@@ -1418,6 +1539,7 @@ const TOOLS: Tool[] = [
               !p.closed &&
               seen(p.type) &&
               open(aboutOf(p.id)) &&
+              partOpen(c, p.id) &&
               words.every((w) => fold(p.title).includes(w)),
           )
           .slice(0, limit)
@@ -1470,7 +1592,8 @@ const TOOLS: Tool[] = [
       writes[t.titleField] = { value: str(a.title, "title", 300), label: w.lbl(t.id, null) };
       const body = optStr(a.body, "body");
       if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null) };
-      if (may(c, t) === "propose") return proposed(c, "entities.create", t, null, writes);
+      if (may(c, t, "write", { writes }) === "propose")
+        return proposed(c, "entities.create", t, null, writes);
       const made = c.store.create(t.id, writes, w.meta);
       return { id: made.entity.id, run: w.run };
     },
@@ -1586,7 +1709,8 @@ const TOOLS: Tool[] = [
       const next = appendMarkdown(now, text);
       const w = writer(c);
       const writes = { [BODY]: { value: next, label: w.lbl(t.id, null) } };
-      if (may(c, t) === "propose") return proposed(c, "entities.update", t, s.entity.id, writes);
+      if (may(c, t, "write", { id: s.entity.id, writes }) === "propose")
+        return proposed(c, "entities.update", t, s.entity.id, writes);
       c.store.update(s.entity.id, writes, w.meta);
       return { id: s.entity.id, run: w.run };
     },
@@ -1675,14 +1799,28 @@ const TOOLS: Tool[] = [
       if (to - from > 30) throw new ToolFail("at most 31 days at a time");
       const v = view(c);
       const schema = c.store.schema();
-      const dated = c.dated ? await c.dated(from, to) : [];
-      const inCalendars = new Set(calendarDefs(c.base).flatMap((p) => branch(schema, p.type)));
+      const whole = c.base.schema().types;
+      // His calendars place a record by every field it has (its end, its repetition): with one kept from who asks, it is
+      // placed by the others alone (D-100).
+      const inCalendars = new Set(
+        c.dated
+          ? calendarDefs(c.base)
+              .flatMap((p) => branch(schema, p.type))
+              .filter((id) => {
+                const seen = new Set(v.fields(schema.types[id] as TypeDef).map((f) => f.id));
+                return whole[id]?.fields.every((f) => f.hidden || f.archived || seen.has(f.id));
+              })
+          : [],
+      );
+      const dated = (c.dated ? await c.dated(from, to) : []).filter((d) =>
+        inCalendars.has(v.whole.get(d.id)?.entity.type ?? ""),
+      );
       const may = (t: TypeDef) => {
         const seen = v.fields(t).map((f) => f.id);
         return interfacesOf(seenRoles(c, t.id, seen)).includes("dated") ? new Set(seen) : null;
       };
       for (const t of v.types())
-        if (!inCalendars.has(t.id) || !c.dated) {
+        if (!inCalendars.has(t.id)) {
           const seen = may(t);
           if (seen)
             dated.push(
@@ -1766,7 +1904,9 @@ const TOOLS: Tool[] = [
           throw new ToolFail(`${s.entity.id}: not writable for a model`);
       const types = c.store.schema().types;
       const typeOf = (s: StoredEntity) => types[s.entity.type] as TypeDef;
-      const asks = targets.filter((s) => may(c, typeOf(s)) === "propose");
+      const asks = targets.filter(
+        (s) => may(c, typeOf(s), "write", { id: s.entity.id }) === "propose",
+      );
       if (asks.length) {
         if (targets.length > MAX_ASKED)
           throw new ToolFail(`ids: at most ${MAX_ASKED} where you may only propose`);
@@ -1838,6 +1978,11 @@ const TOOLS: Tool[] = [
       const lbl = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }], false);
       const taken = c.store.schema().types;
       let id = `t_${slug(name)}`;
+      // Its key is said later (automations_describe): with a collection this assistant does not know of, a number after
+      // the name would tell that there is one of that name, so then every key gets letters of its own (DT-22).
+      const known = v.ro.schema().types;
+      if (Object.keys(taken).some((t) => !known[t]))
+        id = `t_${slug(name, 28)}_${randomUUID().slice(0, 4)}`;
       for (let n = 2; taken[id]; n++) id = `t_${slug(name, 32)}_${n}`;
       const fields: FieldDef[] = [];
       const field = (fname: string, type: FieldType, options?: SelectOption[]) => {
@@ -1961,6 +2106,11 @@ const TOOLS: Tool[] = [
     inputSchema: obj({}),
     call(c) {
       const nothing = hidden(automationsCtx(c)).keys;
+      // A field hidden from this assistant is not named either, as one that is not there.
+      const shown = <T extends { collection: string; fields?: string[] }>(x: T): T => {
+        const gone = hiddenKeys(c, x.collection);
+        return gone.size && x.fields ? { ...x, fields: x.fields.filter((f) => !gone.has(f)) } : x;
+      };
       return {
         catalogue: CATALOGUE,
         functions: {
@@ -1976,8 +2126,8 @@ const TOOLS: Tool[] = [
           functions: (i.manifest.functions ?? []).map((f) => ({
             name: f.name,
             hash: f.hash,
-            reads: f.reads.filter((r) => !nothing.has(r.collection)),
-            writes: f.writes.filter((w) => !nothing.has(w.collection)),
+            reads: f.reads.filter((r) => !nothing.has(r.collection)).map(shown),
+            writes: f.writes.filter((w) => !nothing.has(w.collection)).map(shown),
           })),
         })),
         waiting: proposals(c.store).map((p) => ({ id: p.id, version: p.version, at: p.at })),
@@ -2176,6 +2326,7 @@ const TOOLS: Tool[] = [
     call(c) {
       const catalog = flowCatalog(ACTIONS, c.store, ["tasks", "events"]);
       const nothing = hidden(automationsCtx(c)).keys;
+      const all = Object.keys(c.base.schema().types);
       return {
         ...describeAutomations(automationsCtx(c), catalog.collections),
         language: {
@@ -2202,13 +2353,15 @@ const TOOLS: Tool[] = [
         },
         flows: c.store.journal.flows().map((f) => {
           const doc = JSON.stringify([f.trigger, f.plan]);
-          const shut = [...nothing].some((key) => doc.includes(`"${key}"`));
+          const shut =
+            [...nothing].some((key) => doc.includes(`"${key}"`)) ||
+            namesHidden(automationsCtx(c), [f.trigger, f.plan], all);
           return {
             id: f.id,
             name: f.name,
             enabled: f.enabled,
             version: f.version,
-            // One that uses a collection closed to who asks is named alone.
+            // One that uses a collection closed to who asks, or a field hidden from it, is named alone.
             ...(shut ? {} : { trigger: f.trigger, steps: stepsOf(f.plan).length, plan: f.plan }),
           };
         }),
@@ -2342,7 +2495,11 @@ const TOOLS: Tool[] = [
       const seen = new Map(
         view(c)
           .types()
-          .filter((t) => view(c).level(t.id) === "visible")
+          // Nor one with records it does not know of: its size would say how many.
+          .filter(
+            (t) =>
+              view(c).level(t.id) === "visible" && !c.base.access.limits([whoOf(c)], t.id)?.hides,
+          )
           .map((t) => [t.id, t.name]),
       );
       const v = modelMeasures(
@@ -2421,6 +2578,9 @@ const TOOLS: Tool[] = [
     call(c, a) {
       const run = str(a.run, "run", 80);
       if (!run.startsWith("mcp-")) throw new ToolFail("only this server's runs");
+      // One that wrote a record it does not know of (§6.6) is, for it, no run at all.
+      const kept = (id: string) => !!c.base.get(id, { body: false }) && !c.store.get(id);
+      if (c.base.runOps(run).some((o) => kept(o.target))) return { undone: 0 };
       // A collection's tabs, tree or calendar it takes back only while it may change the collection.
       for (const id of keptTypes(c.base, run))
         mustDo(c, c.base.schema().types[id] as TypeDef, "admin");
@@ -2612,7 +2772,7 @@ export async function mcpAnswer(
   scope: readonly Scope[] | null = null,
   mailAccount: string | null = null,
   tryFlow?: FlowTry,
-  inbox?: () => InboxContext,
+  inbox?: (store: UserStore) => InboxContext,
   tz = "Europe/Madrid",
   actions?: ToolRegistry,
   update?: ServerUpdate,

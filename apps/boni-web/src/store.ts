@@ -37,6 +37,7 @@ import { said } from "./automations/words.ts";
 import { ASIDE_FILE, inAccount, nobody, putAside, signedOut, takeAside } from "./core/account.ts";
 import {
   type AccessLevel,
+  type AccessPartEdit,
   AgentApi,
   type AiLevel,
   type AreaAccuracy,
@@ -73,6 +74,7 @@ import {
   type Painted,
   type Proposal,
   parseDecisions,
+  type Reached,
   type Rejection,
   type Related,
   type Reply,
@@ -4969,6 +4971,21 @@ export async function changeAccess(
   } catch (e) {
     toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
     return false;
+  }
+}
+
+/** The same in a part of the collection: who reaches it now, or null when it was not saved, which is said. */
+export async function changeAccessPart(
+  id: string,
+  actor: string,
+  part: AccessPartEdit,
+): Promise<Reached[] | null> {
+  const t = useStore.getState().t;
+  try {
+    return await agent.setAccessPart(id, actor, part);
+  } catch (e) {
+    toast(e instanceof ApiError && e.status === 403 ? t("ai.personal") : t("ai.failed"));
+    return null;
   }
 }
 

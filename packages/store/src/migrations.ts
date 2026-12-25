@@ -18,6 +18,7 @@ import { historyMigration } from "./history.ts";
 import { gistSql } from "./journal.ts";
 import { OBSERVATIONS_MIGRATION } from "./observations.ts";
 import { pageShownMigration } from "./pageShown.ts";
+import { partsMigration } from "./parts.ts";
 import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
 import { searchTextMigration } from "./searchText.ts";
 
@@ -604,6 +605,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   searchTextMigration,
   // What Boni records by itself, in series (docs/datos.md §4.6, phase D5).
   OBSERVATIONS_MIGRATION,
+  // The parts of a collection with a level of their own for an actor (docs/datos.md §6.6, task 283).
+  partsMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

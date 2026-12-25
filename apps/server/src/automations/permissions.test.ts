@@ -266,6 +266,196 @@ describe("the less of what an automation declares and what the owner lets it", (
   });
 });
 
+describe("a part of a collection kept from an automation", () => {
+  const field = (s: UserStore, key: string) =>
+    s.schema().types[PEDIDO]?.fields.find((f) => f.key === key)?.id as string;
+  const part = (s: UserStore, id: string, about: object, level: "none" | "read" | "propose") =>
+    s.access.setPart(
+      { actor: `automation:${id}`, type: PEDIDO, level, ...about } as never,
+      "user:d_portatil",
+    );
+  /** The orders over 20: one of the two there are. */
+  const big = (s: UserStore) => ({ filter: [{ field: field(s, "importe"), op: "gt", value: 20 }] });
+  const as = (s: UserStore, id: string) =>
+    storeCollections(s.access.as([`automation:${id}`]), {
+      actor: "user",
+      device: null,
+      zone: ZONE,
+      own: HIS,
+      actors: [`automation:${id}`],
+    });
+  const ask = { collection: "pedido", where: [], sort: [], limit: 9, related: false } as const;
+  const set = (key: string, value: unknown, nota: string): StepSpec => [
+    "Cambiar",
+    "collection",
+    {
+      collection: "pedido",
+      action: "update",
+      target: "matching",
+      where: [{ field: "nota", op: "is", value: nota }],
+      fields: [{ field: key, value }],
+      permission: "yes",
+    },
+  ];
+
+  it("D-100: a hidden field is not in its rows, and a step that names it fails, never matching everything", async () => {
+    const s = store();
+    const a = on(s, START, FIND, COPY);
+    part(s, a.id, { field: field(s, "importe") }, "none");
+    const rows = await as(s, a.id).find(ask);
+    expect(rows.map((r) => Object.keys(r.json).includes("importe"))).toEqual([false, false]);
+    expect((await run(s, a)).run.state).toBe("done");
+    expect(names(s).sort()).toEqual(["Ana Ejemplo", "primero", "segundo"]);
+    const of = async (step: StepSpec, then: StepSpec[] = []) => {
+      const b = on(s, START, step, ...then);
+      part(s, b.id, { field: field(s, "importe") }, "none");
+      return why(await run(s, b));
+    };
+    const find = (more: object): StepSpec => [
+      "Buscar",
+      "collection",
+      { collection: "pedido", action: "find", ...more },
+    ];
+    expect(await of(find({ where: [{ field: "importe", op: "gt", value: 20 }] }))).toBe(
+      "permission.denied",
+    );
+    expect(await of(find({ sort: [{ field: "importe", direction: "desc" }] }))).toBe(
+      "permission.denied",
+    );
+    const add = (measure: string, more: object): StepSpec => [
+      "Sumar",
+      "collection",
+      { collection: "pedido", action: "aggregate", measure, ...more },
+    ];
+    expect(await of(add("sum", { field: "importe" }))).toBe("permission.denied");
+    expect(await of(add("count", { groupBy: "importe" }))).toBe("permission.denied");
+    expect(await of(set("importe", 1, "primero"))).toBe("permission.denied");
+    // Cited by a later step, it is a field that is not there: nothing is made with it.
+    const [name, type, params] = COPY;
+    const cites: StepSpec = [
+      name,
+      type,
+      { ...params, fields: [{ field: "nombre", value: cite("$json.importe") }] },
+    ];
+    await of(FIND, [cites]);
+    expect(names(s).filter((n) => /12|30/.test(String(n)))).toEqual([]);
+  });
+
+  it("D-100: hidden records are not found, counted, nor changed; each other one is", async () => {
+    const s = store();
+    const a = on(s, START, FIND);
+    part(s, a.id, big(s), "none");
+    const port = as(s, a.id);
+    expect((await port.find(ask)).map((r) => r.json.nota)).toEqual(["primero"]);
+    const total = { ...ask, measure: "sum", field: "importe", groupBy: undefined };
+    expect(JSON.stringify(await port.aggregate(total as never))).not.toMatch(/30|42/);
+    const both = on(s, START, set("nota", "cambiado", "segundo"));
+    part(s, both.id, big(s), "none");
+    expect((await run(s, both)).run.state).toBe("done");
+    expect(notes(s)).toEqual(expect.arrayContaining(["primero", "segundo"]));
+    // Nor made one of them: it would write where it may not.
+    const up = on(s, START, set("importe", 99, "primero"));
+    part(s, up.id, big(s), "none");
+    expect(why(await run(s, up))).toBe("permission.denied");
+    const one = on(s, START, set("nota", "tocado", "primero"));
+    part(s, one.id, big(s), "none");
+    expect((await run(s, one)).run.state).toBe("done");
+    expect([...notes(s)].sort()).toEqual(["segundo", "tocado"]);
+  });
+
+  it("D-100: a part at «propone» asks in the Bandeja, at «lee» it refuses, and the rest of the row is written", async () => {
+    const s = store();
+    const to = (key: string, value: unknown, level: "read" | "propose") => {
+      const a = on(s, START, set(key, value, "primero"));
+      part(s, a.id, { field: field(s, "importe") }, level);
+      return run(s, a);
+    };
+    const waits = () => s.journal.proposals("pending").length;
+    expect(why(await to("importe", 1, "read"))).toBe("permission.denied");
+    expect(waits()).toBe(0);
+    await to("importe", 1, "propose");
+    expect(waits()).toBe(1);
+    expect(s.list(PEDIDO).map((e) => e.entity.values[field(s, "importe")])).toContain(12);
+    expect((await to("nota", "escrito", "read")).run.state).toBe("done");
+    expect(notes(s)).toContain("escrito");
+  });
+
+  it("D-100: one it calls keeps to the parts of who calls it, and a copy has the same", async () => {
+    const s = store();
+    const inner = on(
+      s,
+      ["Inicio", "manual", { startFrom: ["automation"], fields: [] }],
+      FIND,
+      COPY,
+      ["Devolver", "return", {}],
+    );
+    const outer = on(
+      s,
+      ["Empieza", "manual", { fields: [] }],
+      ["Llamar", "call", { automation: inner.id, fields: [] }],
+    );
+    part(s, outer.id, big(s), "none");
+    await run(s, outer, {}, "Empieza");
+    expect(names(s).sort()).toEqual(["Ana Ejemplo", "primero"]);
+    const hand = { device: "d_portatil", now: Date.now() };
+    const copy = ok(duplicateAutomation(s, outer.id, "Otra", hand)).id;
+    expect(s.access.limits([`automation:${copy}`], PEDIDO)?.hidesRows).toBe(true);
+  });
+
+  it("D-100: a change of what is hidden starts nothing, nor says what it held when it was", async () => {
+    const s = store();
+    const watch = (more: object) =>
+      on(
+        s,
+        ["Cambia", "change", { collection: "pedido", on: ["created", "updated"], ...more }],
+        [
+          "Guardar",
+          "collection",
+          {
+            collection: "cliente",
+            action: "create",
+            fields: [{ field: "nombre", value: cite("$json.nota") }],
+            permission: "yes",
+          },
+        ],
+      );
+    const rows = watch({});
+    part(s, rows.id, big(s), "none");
+    const fields = watch({});
+    part(s, fields.id, { field: field(s, "importe") }, "none");
+    const filtered = watch({ where: [{ field: "importe", op: "gt", value: 0 }] });
+    part(s, filtered.id, { field: field(s, "importe") }, "none");
+    const by = { actor: "user" as const, device: "d_portatil" };
+    const write = (key: string, value: unknown) => ({ [field(s, key)]: { value, label: HIS } });
+    const [uno, dos] = ["primero", "segundo"].map(
+      (n) => s.list(PEDIDO).find((e) => e.entity.values[field(s, "nota")] === n)?.entity.id,
+    ) as [string, string];
+    const pass = async () => {
+      for (let i = 0; i < 15; i++) {
+        vi.setSystemTime(Date.now() + 1_000);
+        for (const going of lookAtChanges(s, { now: Date.now(), zone: ZONE })) await going;
+        await settled(s);
+      }
+    };
+    const counts = () => [rows, fields, filtered].map((a) => ok(runsOf(s, a.id, {})).runs.length);
+    await pass();
+    expect(counts()).toEqual([0, 0, 0]);
+    // The hidden row, and only the hidden field of the other one.
+    s.update(dos, write("nota", "otro secreto"), by);
+    await pass();
+    expect(counts()).toEqual([0, 1, 0]);
+    s.update(uno, write("importe", 13), by);
+    await pass();
+    expect(counts()).toEqual([1, 1, 0]);
+    // One that is hidden no longer: it is heard, and what it held then is not in its row.
+    s.update(dos, write("importe", 5), by);
+    await pass();
+    const last = ok(runsOf(s, rows.id, {})).runs[0]?.id as string;
+    expect(counts()[0]).toBe(2);
+    expect(JSON.stringify(runView(s, rows.id, last))).not.toMatch(/\b30\b/);
+  });
+});
+
 describe("the automations in Privacidad", () => {
   it("DT-21: a run started again, or a mail tried, gives it no row of a collection he has closed to it since", async () => {
     const s = store();

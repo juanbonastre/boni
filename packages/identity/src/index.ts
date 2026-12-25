@@ -1,6 +1,7 @@
 export {
   type Account,
   addAccount,
+  assistantSession,
   type Device,
   type DeviceKind,
   defaultTrust,

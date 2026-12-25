@@ -65,35 +65,62 @@ export function searchText(
   return [...texts, body ?? ""].join("\n");
 }
 
+/** What a text sought asks: of each part of it, the starts of all these words, or the start of one of these alone. */
+interface Sought {
+  each: string[];
+  ways: string[];
+}
 /**
- * What a text sought asks of the index: every word as the start of one, quoted (never FTS syntax). Groups of digits one
- * after another are also sought as one number («612 34 56 78» finds «612345678»), and one written with its country («+34»,
- * «0034») without it too. Null when it has no word.
+ * The parts of a text sought: every word, and groups of digits one after another, sought as one number too
+ * («612 34 56 78» finds «612345678»); one written with its country («+34», «0034»), without it as well.
  */
-export function searchTerms(text: string): string | null {
+function sought(text: string): Sought[] {
   // Composed (NFC), so an accent apart does not split a word; the index folds accents and case (unicode61).
   const words = [...text.normalize("NFC").matchAll(/(\+?)([\p{L}\p{N}]+)/gu)].map((m) => ({
     plus: m[1] === "+",
     word: m[2] as string,
   }));
-  if (!words.length) return null;
-  const terms: string[] = [];
+  const out: Sought[] = [];
   for (let i = 0; i < words.length; ) {
     let end = i;
     while (/^\d+$/.test(words[end]?.word ?? "")) end++;
     const run = words.slice(i, Math.max(end, i + 1));
-    const each = run.map((w) => `"${w.word}"*`).join(" AND ");
     const together = run.map((w) => w.word).join("");
-    const ways = run.length > 1 ? [`"${together}"*`] : [];
+    const ways = run.length > 1 ? [together] : [];
     // A country's code has one to three digits, and nothing says how many.
     const zeros = together.startsWith("00") ? 2 : 0;
     if (end > i && (run[0]?.plus || zeros))
       for (let n = zeros + (run[0]?.plus ? 1 : 0); n <= zeros + 3; n++)
-        if (together.length - n > PHONE_MIN) ways.push(`"${together.slice(n)}"*`);
-    terms.push(ways.length ? `((${each}) OR ${ways.join(" OR ")})` : each);
+        if (together.length - n > PHONE_MIN) ways.push(together.slice(n));
+    out.push({ each: run.map((w) => w.word), ways });
     i += run.length;
   }
-  return terms.join(" AND ");
+  return out;
+}
+
+/** What a text sought asks of the index: the start of each word, quoted (never FTS syntax). Null when it has no word. */
+export function searchTerms(text: string): string | null {
+  const start = (w: string) => `"${w}"*`;
+  const terms = sought(text).map(({ each, ways }) => {
+    const all = each.map(start).join(" AND ");
+    return ways.length ? `((${all}) OR ${ways.map(start).join(" OR ")})` : all;
+  });
+  return terms.length ? terms.join(" AND ") : null;
+}
+
+/** Words as the index folds them (unicode61): without accents or case. */
+const wordsOf = (text: string): string[] =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether a text has what is sought, as the index would say: for one the index does not keep apart. */
+export function saysIt(asked: string, text: string): boolean {
+  const words = wordsOf(text);
+  const has = (w: string) => wordsOf(w).every((a) => words.some((x) => x.startsWith(a)));
+  return sought(asked).every(({ each, ways }) => each.every(has) || ways.some(has));
 }
 
 /** The records kept from before D-93, indexed as they are now: only those of the types whose words it changes. */

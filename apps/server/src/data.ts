@@ -708,6 +708,8 @@ function refusedValues(def: TypeDef | undefined, writes: unknown): DataError {
 export interface DataWho {
   meta: OpMeta;
   label: Label;
+  /** The collections it knows of, by id: a name one of the others has is not refused to it, which would tell of it (DT-22). */
+  knows?: (type: string) => boolean;
 }
 type Who = string | DataWho | undefined;
 const meta = (who?: Who): OpMeta =>
@@ -1393,6 +1395,7 @@ export function addColumn(
         { op: "add_field", type, field, ...(at === undefined ? {} : { at }) },
         meta(device),
       );
+      if (from) store.access.carryField(type, from.id, id, `user:${device ?? "app"}`);
       // A duplicate holds what the original holds, record by record, each value with where it came from (in the
       // log, one change per record).
       if (from)
@@ -1667,7 +1670,9 @@ export function renameCollection(
   const name = nameOf(raw);
   if (!name) throw new DataError("bad-body");
   if (name === def.name) return;
-  if (mine.some((t) => t.id !== type && sameName(t.name, name))) throw new DataError("taken");
+  const knows = (typeof device === "object" && device.knows) || (() => true);
+  if (mine.some((t) => t.id !== type && knows(t.id) && sameName(t.name, name)))
+    throw new DataError("taken");
   const l = editLabel(device, def.sensitivity);
   store.applySchema({ op: "rename_type", type, key: def.key, name, label: l }, meta(device));
 }

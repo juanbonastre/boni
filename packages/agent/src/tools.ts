@@ -20,10 +20,12 @@ import {
   StoreError,
   titleColumn,
   type UserStore,
+  wholeOf,
 } from "@boni/store";
 import { type DatabaseFilter, filterErrors, matchesFilters, wallClock } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
 import { type MemoryPart, memoryPart } from "./memories.ts";
+import { type OwnRecords, ownRecords } from "./ownRecords.ts";
 import { withScreenActions } from "./screen.ts";
 import {
   asKey,
@@ -1236,6 +1238,43 @@ export function coreTools(): ToolRegistry {
 /** The tags that hold nothing: one is whole where it closes. */
 const VOID_TAG = /^<(?:img|embed|link|source|meta|base)\b(?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>/i;
 
+/** An image as it is almost always written, whole in one line; and Obsidian's `![[note]]`, which is of his own. */
+const PLAIN_IMAGE = /^!\[[^[\]\n]*\]\([^()\n]*\)/;
+const EMBED = /^!\[\[[^[\]\n]*\]\](?![([])/;
+/** Where an address is given a name (`[name]: https://…`) that an image may use (`![x][name]`). */
+const NAMED_ADDRESS = /^[ \t>*+\-\d.)]*\[(?:[^\]\\]|\\.){1,999}\]:/gm;
+
+/**
+ * The images written in the other ways Markdown has: with brackets in their words, over several lines, or with their
+ * address under a name elsewhere in the text. They become links, which load nothing by themselves. One in lines that were
+ * all there stays, unless a name in the text is new, since it may be its own with another address.
+ */
+function unloadOddImages(text: string, lines: ReadonlySet<string>): string {
+  if (!text.includes("![")) return text;
+  const names = [...text.matchAll(NAMED_ADDRESS)].map((m) => {
+    const end = text.indexOf("\n", m.index + m[0].length);
+    const line = text.slice(m.index, end < 0 ? text.length : end);
+    return lines.has(line) && line.slice(m[0].length).trim() !== "";
+  });
+  const known = names.every(Boolean);
+  return text
+    .split(/(\n[ \t\r]*(?=\n))/)
+    .map((part) => {
+      if (!part.includes("![") || !(names.length || part.includes("]("))) return part;
+      const its = part.split("\n");
+      if (known && its.every((l) => !l || lines.has(l))) return part;
+      return its
+        .map((l) =>
+          l.replace(/!\[/g, (m, at: number) => {
+            const here = l.slice(at);
+            return EMBED.test(here) || (PLAIN_IMAGE.test(here) && lines.has(l)) ? m : "! [";
+          }),
+        )
+        .join("\n");
+    })
+    .join("");
+}
+
 /**
  * Remote resources in text that a model or the outside wrote become plain text before it is stored
  * where another program paints it (P17: Obsidian loads `![](https://…)` by itself). `had`: the text it takes the place
@@ -1251,29 +1290,28 @@ export function neutralize(text: string, had = ""): string {
     const to = next < 0 ? whole.length : next;
     return at + length <= to && lines.has(whole.slice(at === 0 ? 0 : from, to));
   };
-  return text
-    .replace(
-      // One left open is taken to where it stops and given back: another inside it would stop there too.
-      /!\[([^\]]*)(?:\]\(([^)]*)(\))?)?/g,
-      (
-        m,
-        alt: string,
-        url: string | undefined,
-        end: string | undefined,
-        at: number,
-        whole: string,
-      ) =>
-        end && url !== undefined && !kept(whole, at, m.length)
-          ? `${alt} (${url.replace(/:\/\//g, ":⁄⁄")})`
-          : m,
-    )
-    .replace(
-      /<(\/?)(img|iframe|video|audio|embed|object|link|script|source|style|svg|meta|base|form)\b/gi,
-      (m, slash: string, tag: string, at: number, whole: string) => {
-        const own = lines.size ? VOID_TAG.exec(whole.slice(at))?.[0] : undefined;
-        return own && kept(whole, at, own.length) ? m : `&lt;${slash}${tag}`;
-      },
-    );
+  const plainOnes = text.replace(
+    // One left open is taken to where it stops and given back: another inside it would stop there too.
+    /!\[([^\]]*)(?:\]\(([^)]*)(\))?)?/g,
+    (
+      m,
+      alt: string,
+      url: string | undefined,
+      end: string | undefined,
+      at: number,
+      whole: string,
+    ) =>
+      end && url !== undefined && !kept(whole, at, m.length)
+        ? `${alt} (${url.replace(/:\/\//g, ":⁄⁄")})`
+        : m,
+  );
+  return unloadOddImages(plainOnes, lines).replace(
+    /<(\/?)(img|iframe|video|audio|embed|object|link|script|source|style|svg|meta|base|form)\b/gi,
+    (m, slash: string, tag: string, at: number, whole: string) => {
+      const own = lines.size ? VOID_TAG.exec(whole.slice(at))?.[0] : undefined;
+      return own && kept(whole, at, own.length) ? m : `&lt;${slash}${tag}`;
+    },
+  );
 }
 
 export interface CapsContext {
@@ -1323,6 +1361,13 @@ interface Access {
   /** What no rule opens: the levels of the assistant the store is for (`access.as`). */
   floor: Record<string, AiLevel>;
   types: Record<string, TypeDef>;
+  /**
+   * The owner's own store, when this one is without some of its fields (`access.as`, §6.6): his rules for the models go
+   * by a record as it is, also by a field the reader does not know of.
+   */
+  whole: { store: UserStore; types: Record<string, TypeDef> } | null;
+  /** Boni's own records, as they are told to whom the owner keeps something from. */
+  own: OwnRecords;
   today: string;
   zone: string;
 }
@@ -1331,6 +1376,11 @@ const accessNow = (store: UserStore, now: () => number = Date.now, zone = store.
   rules: store.aiRules(),
   floor: store.aiFloor(),
   types: store.schema().types,
+  whole:
+    wholeOf(store) === store
+      ? null
+      : { store: wholeOf(store), types: wholeOf(store).schema().types },
+  own: ownRecords(store),
   today: wallClock(new Date(now()).toISOString(), zone).day,
   zone,
 });
@@ -1347,20 +1397,15 @@ function openedTo(s: StoredEntity, v: Access): AiLevel {
   const line = [s.entity.type, ...ancestors({ types: v.types }, s.entity.type)];
   const mine = v.rules.filter((r) => line.includes(r.type));
   if (!mine.length) return typeLevel;
-  const def = v.types[s.entity.type];
+  const def = (v.whole?.types ?? v.types)[s.entity.type];
+  const { values } = v.whole?.store.get(s.entity.id, { body: false })?.entity ?? s.entity;
   const typeOf = (id: string) => def?.fields.find((f) => f.id === id)?.type;
   let out: AiLevel | null = null;
   for (const r of mine) {
     const closes = levelRank(r.level) > levelRank(typeLevel);
     const ok = filterErrors(r.filter).length === 0;
     const hit = ok
-      ? matchesFilters(
-          s.entity.values,
-          typeOf,
-          r.filter as DatabaseFilter[],
-          v,
-          closes ? "match" : "fail",
-        )
+      ? matchesFilters(values, typeOf, r.filter as DatabaseFilter[], v, closes ? "match" : "fail")
       : closes;
     if (hit && (out === null || levelRank(r.level) > levelRank(out))) out = r.level;
   }
@@ -1463,7 +1508,7 @@ export function readStore(
     if (!s) return null;
     const level = levelOf(s, v);
     if (closedToAi(level)) return null;
-    if (level === "visible") return s;
+    if (level === "visible") return v.own.told(s);
     const labels: Record<string, Label> = {};
     for (const k of [...Object.keys(s.entity.values), ...Object.keys(s.labels), BODY])
       labels[k] = kept(s.labels[k]);
@@ -1499,7 +1544,7 @@ export function readStore(
     search: (text, o) => {
       const v = snapshot();
       if (o?.type && !typeShown(o.type, v)) return [];
-      return searchOnly(store, text, o, (s) => found(s, v) !== null);
+      return searchOnly(store, text, o, (s) => found(s, v) !== null && v.own.says(s, text));
     },
   };
 }
@@ -1563,8 +1608,9 @@ export function readWhole(
       return list.map((s) => s.entity);
     },
     search: (text, o) => {
-      const seen = moment();
-      return searchOnly(store, text, o, (s) => seen(s) !== null);
+      const v = accessNow(store, now, zone);
+      const seen = whole(v);
+      return searchOnly(store, text, o, (s) => seen(s) !== null && v.own.says(s, text));
     },
     findByValue: (field, value) => known(store.findByValue(field, value)),
     findByTitle: (title) => known(store.findByTitle(title)),

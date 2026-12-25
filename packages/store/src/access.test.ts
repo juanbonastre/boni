@@ -5,7 +5,8 @@ import { join as path } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { label, type TypeDef } from "@boni/entities";
 import { afterEach, describe, expect, it } from "vitest";
-import { type ActorRow, actorOf, LEVELS, type Level, least, reaches } from "./access.ts";
+import { type ActorRow, actorOf } from "./access.ts";
+import { LEVELS, type Level, least, reaches } from "./levels.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { AI_LEVELS, type OpMeta, openUserStore, StoreError, type UserStore } from "./store.ts";
 

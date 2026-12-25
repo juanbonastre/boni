@@ -35,7 +35,7 @@ import {
   type Sensitivity,
   type TypeDef,
 } from "@boni/entities";
-import { BODY, languageOf, type StoredEntity, type UserStore } from "@boni/store";
+import { BODY, languageOf, type StoredEntity, type UserStore, wholeOf } from "@boni/store";
 import {
   blockDateField,
   blockRows,
@@ -391,6 +391,26 @@ const briefly = (f: Readonly<Record<string, Val>>): Record<string, Val> =>
   );
 
 /**
+ * Whether a block uses a field that `store`, as whoever asks has it, is without (`access.as`, docs/datos.md §6.6): with
+ * that condition or that sum left out its numbers would be others, so it gives none.
+ */
+function namesKept(store: UserStore, page: string, block: string): boolean {
+  const whole = wholeOf(store);
+  if (whole === store) return false;
+  const text = JSON.stringify(
+    getPage(store, page)?.spec.blocks.find((b) => b.id === block) ?? null,
+  );
+  const seen = store.schema().types;
+  return Object.values(whole.schema().types).some(
+    (t) =>
+      text.includes(`"${t.id}"`) &&
+      t.fields.some(
+        (f) => text.includes(`"${f.id}"`) && !seen[t.id]?.fields.some((x) => x.id === f.id),
+      ),
+  );
+}
+
+/**
  * One block of a page as the screen gives it (`pages.figures`, a page's chat, D-61): what it is and its numbers,
  * computed now with the page's values as they are saved, over the rows the models may read; null when it is closed
  * to them or gone.
@@ -401,6 +421,7 @@ export function blockFigures(
   block: string,
   o: { today?: string; zone: string },
 ): Val | null {
+  if (namesKept(store, page, block)) return null;
   const s = screenOf(
     store,
     { open: null, inbox: [], chosen: [], pointed: [{ kind: "block", page, block }] },

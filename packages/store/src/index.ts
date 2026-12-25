@@ -6,13 +6,11 @@ export {
   CONNECTION,
   canLimit,
   type Grant,
+  hidesSome,
   kindOf,
-  LEVELS,
-  type Level,
-  least,
   MODELS,
   type Permission,
-  reaches,
+  wholeOf,
 } from "./access.ts";
 export {
   type AccessRow,
@@ -117,6 +115,7 @@ export {
   wrappedKeyProvider,
 } from "./keys.ts";
 export { type AppLanguage, languageOf, setLanguage, titleColumn } from "./language.ts";
+export { LEVELS, type Level, least, PART_LEVELS, type PartLevel, reaches } from "./levels.ts";
 export {
   byHand,
   type Clash,
@@ -153,7 +152,9 @@ export {
   seriesScope,
 } from "./observations.ts";
 export type { PageShownRow } from "./pageShown.ts";
+export { hiddenBy, type Limits, type Part, partHolds, partsIn } from "./parts.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
+export { saysIt, searchText } from "./searchText.ts";
 export {
   type Actor,
   AI_LEVELS,
