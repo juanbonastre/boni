@@ -24,6 +24,7 @@ import {
   least,
   reaches,
   StoreError,
+  seriesScope,
   type UserStore,
 } from "@boni/store";
 import { boniOwn } from "./automations/boni.ts";
@@ -249,13 +250,38 @@ function sourcesOf(store: UserStore, around: Around): Source[] {
 const listed = (t: TypeDef) => !t.system && !t.archived;
 
 /** The list of each of his collections, by its id. */
-export function accessList(store: UserStore, around: Around): { id: string; actors: Reached[] }[] {
+export function accessList(
+  store: UserStore,
+  around: Around,
+  /** Whether it is his own device that asks: one he lent is not told what Boni records of him. */
+  personal = true,
+): { id: string; actors: Reached[] }[] {
   const sources = sourcesOf(store, around);
   // A collection the models do not see is given to no extension either (E5), whatever was chosen for it.
   const models = store.aiAccess();
   const shut = (type: string) => models[type] === "restricted" || models[type] === "private";
   const rows = new Map(store.access.grants().map((g) => [`${g.type} ${g.actor}`, g.level]));
-  return Object.values(store.schema().types)
+  // What Boni records by itself (docs/datos.md DT-20, D5): only an assistant can ask for it, and it is only read.
+  const series = (personal ? store.observations.series() : []).map((s) => {
+    const id = seriesScope(s.id);
+    return {
+      id,
+      actors: sources
+        .filter((x) => x.kind === "assistant")
+        .map((x) => ({
+          actor: x.actor,
+          kind: x.kind,
+          name: x.name,
+          most: "read" as const,
+          set: rows.get(`${id} ${x.actor}`) ?? null,
+          level: reaches(store.access.level([x.actor], id), "read")
+            ? ("read" as const)
+            : ("none" as const),
+          options: ["none" as const],
+        })),
+    };
+  });
+  const types = Object.values(store.schema().types)
     .filter(listed)
     .map((t) => ({
       id: t.id,
@@ -281,6 +307,7 @@ export function accessList(store: UserStore, around: Around): { id: string; acto
         ];
       }),
     }));
+  return [...types, ...series];
 }
 
 /** He chooses what one of them can do in a collection (from a personal device); `level` null leaves it as it came. */

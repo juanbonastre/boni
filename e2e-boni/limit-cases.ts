@@ -777,6 +777,25 @@ export function limitCases(automation: string): LimitCase[] {
     { actor: "mcp:lector", level: "secreto" },
     no("bad-level"),
   );
+  add("POST", "observations")("a series Boni can record", { series: "location" })(
+    "one it does not know",
+    { series: "nada" },
+    no("not-found", 404),
+  );
+  add("PUT", "observations/location")("what is kept of a series, in months", { keepMonths: 1200 })(
+    "more months than it takes",
+    { keepMonths: 1201 },
+    no("invalid"),
+  )("a level a series does not have", { ai: "opaque" }, no("bad-request"))(
+    "turned on from where it is not recorded",
+    { on: true },
+    no("bad-request"),
+  )("nothing to change of it", {}, no("bad-request"));
+  add("POST", "observations/location/cuts")("a stretch of it deleted", { from: 1, to: 2 })(
+    "one that ends before it starts",
+    { from: 2, to: 1 },
+    no("bad-request"),
+  );
   add("PUT", "mail")("a mail server that is not one", { host: "un servidor" }, no("bad-server"))(
     "a port there is not",
     { host: "imap.example.com", port: 70_000 },

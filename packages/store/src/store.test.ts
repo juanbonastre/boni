@@ -1231,6 +1231,64 @@ describe("the store", () => {
     expect(of("f_varias")).toEqual([["o_2"], ["o_2", "o_3"], ["o_3"], ["o_2"]]);
   });
 
+  it("a deleted option comes back also when another was added to the list since, and each of the two is taken back alone (task 285)", () => {
+    const { store } = fresh();
+    const option = (id: string) => ({ id, name: id.toUpperCase(), label: OWNER });
+    const set = (run: string, ...ids: string[]) =>
+      store.applySchema(
+        { op: "set_options", type: "t_libro", field: "f_una", options: ids.map(option) },
+        agent(run),
+      );
+    const field = { id: "f_una", key: "una", name: "Una", type: "multiselect" as const };
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_libro",
+        field: { ...field, label: OWNER, options: ["a", "b"].map(option) },
+      },
+      me,
+    );
+    const make = (value: string[]) =>
+      store.create(
+        "t_libro",
+        { f_titulo: { value: "A", label: OWNER }, f_una: { value, label: OWNER } },
+        me,
+      ).entity.id;
+    const rows = [make(["a", "b"]), make(["a"]), make(["b"])];
+    const values = () => rows.map((id) => store.get(id)?.entity.values.f_una ?? null);
+    const names = () =>
+      store
+        .schema()
+        .types.t_libro?.fields.find((x) => x.id === "f_una")
+        ?.options?.map((o) => o.id);
+    set("r1", "b");
+    set("r2", "b", "c");
+    store.update(rows[1] as string, { f_una: { value: ["c"], label: OWNER } }, me);
+    store.undoRun("r1", agent("r3"));
+    expect(names()).toEqual(["a", "b", "c"]);
+    expect(values()).toEqual([["a", "b"], ["c", "a"], ["b"]]);
+    // The one added is in use: taking it back would empty that row. Out of it, it goes, and what came back stays.
+    expect(() => store.undoRun("r2", me)).toThrow(/changed since/);
+    store.update(rows[1] as string, { f_una: { value: ["a"], label: OWNER } }, me);
+    store.undoRun("r2", agent("r4"));
+    expect(names()).toEqual(["a", "b"]);
+    expect(values()).toEqual([["a", "b"], ["a"], ["b"]]);
+    // The deletion, done again after all that.
+    store.undoRun("r3", me);
+    expect(names()).toEqual(["b"]);
+    expect(values()).toEqual([["b"], null, ["b"]]);
+    // Made again by hand, which gives it the id it had: its rows get it back all the same.
+    set("r5", "a", "b");
+    store.update(rows[0] as string, { f_una: { value: ["a"], label: OWNER } }, me);
+    store.update(rows[1] as string, { f_una: { value: ["a", "b"], label: OWNER } }, me);
+    set("r6", "b");
+    set("r7", "b", "a");
+    expect(values()).toEqual([null, ["b"], ["b"]]);
+    store.undoRun("r6", me);
+    expect(names()).toEqual(["a", "b"]);
+    expect(values()).toEqual([["a"], ["a", "b"], ["b"]]);
+  });
+
   it("a removed field keeps its values, so undoing the removal gives them back", () => {
     const { store } = fresh();
     const a = store.create(

@@ -16,6 +16,7 @@ import {
 import { conversionsMigration, conversionsWasOn } from "./conversions.ts";
 import { historyMigration } from "./history.ts";
 import { gistSql } from "./journal.ts";
+import { OBSERVATIONS_MIGRATION } from "./observations.ts";
 import { pageShownMigration } from "./pageShown.ts";
 import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
 import { searchTextMigration } from "./searchText.ts";
@@ -601,6 +602,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   accessMigration,
   // What «Buscar» finds of a record, as searchText.ts says it now (D-93, task 274).
   searchTextMigration,
+  // What Boni records by itself, in series (docs/datos.md §4.6, phase D5).
+  OBSERVATIONS_MIGRATION,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

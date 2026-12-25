@@ -6,6 +6,13 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Boni's notices (task 62): a system notification, also with the app closed. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Where the phone is (Recorder.kt, docs/datos.md §6.5): asked for only when it is turned on in Privacidad. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -70,6 +77,11 @@
         <!-- The buttons of a question's notice (task 148): only the notice's own intents reach it. -->
         <receiver
             android:name=".AnswerReceiver"
+            android:exported="false" />
+
+        <!-- Where the phone is, as the system hands it over: only its own intents reach it. -->
+        <receiver
+            android:name=".LocationReceiver"
             android:exported="false" />
 
         <!-- UnifiedPush: the distributor (the ntfy app) delivers Boni's notices here, sealed for this device. -->

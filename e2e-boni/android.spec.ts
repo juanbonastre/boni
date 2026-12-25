@@ -110,6 +110,24 @@ async function openAndroid(
               ],
             }),
           ];
+        if (p === "api/agent/visibility") return [200, '{"types":[]}'];
+        if (p === "api/agent/access") return [200, '{"types":[]}'];
+        if (p === "api/observations" || p === "api/observations/location") {
+          const s = w.__series as Record<string, unknown> | undefined;
+          if (method === "GET")
+            return [200, JSON.stringify({ series: s ? [s] : [], known: ["location"] })];
+          w.__series = {
+            ...(s ?? {
+              id: "location",
+              name: "Dónde has estado",
+              device: "pixel",
+              ai: "restricted",
+            }),
+            ...(method === "POST" ? { device: "pixel" } : {}),
+            on: method === "POST",
+          };
+          return [200, JSON.stringify(w.__series)];
+        }
         if (p === "api/data/types/t_archivo/rows")
           return [200, JSON.stringify({ rows: [], titles: {}, truncated: false })];
         if (p === "api/data/rows/e_ejemplo1")
@@ -211,6 +229,18 @@ async function openAndroid(
             return true;
           case "setTargets":
             w.__targets = { entries: JSON.parse(a[0] as string), menu: a[1] };
+            return null;
+          // Where the phone is (docs/datos.md §6.5): what the test says the phone allows.
+          case "recorder":
+          case "setRecorder": {
+            const now = (w.__recorder ?? { on: false, allowed: "always", waiting: 0 }) as object;
+            w.__recorder =
+              method === "recorder"
+                ? now
+                : { ...now, on: a[0] && (now as { allowed: string }).allowed !== "no" };
+            return w.__recorder;
+          }
+          case "openPermissions":
             return null;
           case "pictureReady":
             w.__pictureReady = ((w.__pictureReady as number | undefined) ?? 0) + 1;
@@ -859,4 +889,104 @@ test("back from the background, the page does not send again what the app sent w
     })
     .toBeGreaterThan(b);
   expect(await puts("e_ejemplo_a")).toBe(a);
+});
+
+test("DT-23: where the phone is, is turned on from the phone, once it lets Boni know it; off, the phone stops too", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__recorder = {
+      on: false,
+      allowed: "no",
+      waiting: 0,
+    };
+  });
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Privacidad" }).tap();
+  // Nothing is recorded yet: the switch is there without looking for it.
+  const on = settings.getByRole("checkbox", { name: "Dónde has estado" });
+  await expect(on).not.toBeChecked();
+  await on.tap();
+  await expect(settings).toContainText("El móvil no deja a Boni saber dónde estás.");
+  expect((await calls(page)).filter((c) => c.includes('"POST","api/observations"'))).toEqual([]);
+  await settings.getByRole("button", { name: "Abrir los permisos" }).tap();
+  expect((await calls(page)).filter((c) => c.startsWith("openPermissions"))).toHaveLength(1);
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__recorder = {
+      on: false,
+      allowed: "always",
+      waiting: 0,
+    };
+  });
+  await on.tap();
+  await expect(on).toBeChecked();
+  await expect(settings).toContainText("Lo recoge pixel");
+  await expect(settings.getByRole("button", { name: "Abrir los permisos" })).toHaveCount(0);
+  await on.tap();
+  await expect(on).not.toBeChecked();
+  expect((await calls(page)).filter((c) => c.startsWith("setRecorder")).at(-1)).toBe(
+    "setRecorder [false]",
+  );
+  // It can be turned on again from here.
+  await expect(on).toBeEnabled();
+
+  // Turned off with no network, the phone stops all the same: only the server is left to be told, and it is said.
+  await on.tap();
+  await expect(on).toBeChecked();
+  await page.evaluate(() => {
+    (window as unknown as { __offline: boolean }).__offline = true;
+  });
+  await on.tap();
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(on).not.toBeChecked();
+  await expect(settings).toContainText("Este móvil ya no lo recoge");
+  expect((await calls(page)).filter((c) => c.startsWith("setRecorder")).at(-1)).toBe(
+    "setRecorder [false]",
+  );
+});
+
+test("DT-23: another phone's recording is taken over from this one; a phone that stopped by itself says so; allowed only while Boni is open, it says that too", async ({
+  page,
+}) => {
+  await openAndroid(page);
+  const set = (recorder: object, device: string) =>
+    page.evaluate(
+      ([r, device]) => {
+        const w = window as unknown as Record<string, unknown>;
+        w.__recorder = r;
+        w.__series = {
+          id: "location",
+          name: "Dónde has estado",
+          device,
+          ai: "restricted",
+          on: true,
+        };
+      },
+      [recorder, device] as const,
+    );
+  await set({ on: false, allowed: "in-use", waiting: 0 }, "movil-viejo");
+  await page.getByRole("button", { name: "Ajustes" }).first().tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await settings.getByRole("tab", { name: "Privacidad" }).tap();
+  await settings.getByRole("button", { name: "Lo que Boni recoge solo" }).tap();
+  await expect(settings).toContainText("Lo recoge movil-viejo");
+  await settings.getByRole("button", { name: "Recogerlo en este móvil" }).tap();
+  await expect(settings).toContainText("Lo recoge pixel");
+  await expect(settings.getByRole("button", { name: "Recogerlo en este móvil" })).toHaveCount(0);
+  await expect(settings).toContainText("mientras lo usas. Elige «Permitir siempre»");
+  await page.screenshot({ path: "e2e-boni/screenshots/android-recorded.png" });
+
+  // Its session was closed with no network, and opened again: the server still has it on, this phone does not.
+  await set({ on: false, allowed: "always", waiting: 0 }, "pixel");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const on = settings.getByRole("checkbox", { name: "Dónde has estado" });
+  await expect(on).not.toBeChecked();
+  await expect(settings).toContainText("Este móvil ya no lo recoge");
+  await on.tap();
+  await expect(on).toBeChecked();
+  expect((await calls(page)).filter((c) => c.startsWith("setRecorder")).at(-1)).toBe(
+    "setRecorder [true]",
+  );
 });

@@ -54,6 +54,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
 import { OfflineSettings } from "./OfflineSettings.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
+import { RecordedSection } from "./Recorded.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
 
@@ -716,6 +717,13 @@ function AiVisibility() {
   };
   return (
     <>
+      {!failed && (
+        <RecordedSection
+          access={access.value ?? null}
+          limit={(id, actor, level) => void limit(id, actor, level)}
+          reread={() => void access.again()}
+        />
+      )}
       {access.failed && !failed && <LoadFailed failed={access.failed} again={access.again} />}
       {failed ? (
         // Both, or the list, which came to nothing with it, would not hear that the connection is back.

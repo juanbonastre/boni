@@ -225,6 +225,13 @@ slate `#94a3b8`.
   under the pointer with the default duration, on that day. The preview follows the pointer into the other zone.
   Dragging near the top or bottom edge auto-scrolls; half a second against the left or right one, the next day comes, and
   then one after another. A double click on an empty day of the month makes a whole-day event (task 218).
+- **Where he has been, in Boni Calendar** (task 272, docs/datos.md §6.5; `WhereDetail.tsx`, `where.ts`): a lane at the left of
+  each day of the grid, 11 px wide with several days in view and 132 px (84 on a phone) with one, and the events take the
+  rest. A stay is a block of the text's colour at 18 %, of the accent's at 24 % once its place has a name; a trip, a 2 px
+  line. With one day in view they say their name («Gimnasio», «Trayecto · 2,4 km») where 14 px are free; else the tooltip
+  does, with the hours. One Tab stop per day, ↑ and ↓ between them. A click opens a dialog: day and hours, «Nombre del
+  sitio» and «Convertir en evento» (title and calendar). «Dónde has estado», a row after the calendars with their same
+  eye, hides it on that device. The month and the phone's week, a list, have no lane; nor does a calendar with nothing recorded.
 - **Boni Calendar on a phone** (narrower than 640 px; task 218). In the bar, the detail, the menus and
   Settings what is touched is 48 px tall and text is 16 px (explanations, 14). The bar: the
   month in short, the view, «Hoy» and the two arrows, whole at 360 px. A tap anywhere on an event, its edges too, opens its
@@ -249,6 +256,11 @@ slate `#94a3b8`.
   month 40, a colour 36), and the search says no keys. Android's Back closes the thing on top, a menu and the drawer
   included, and only with nothing open leaves the app (`back.ts`). Over the hours the zone's name is read whole
   («GMT+5:30»), its «+» above it. On its side with the keyboard up, the detail being written stays in sight, over the bar.
+  Wider than 640 px but under a finger (a phone on its side, a tablet; `.app.touch`, task 286) it keeps the computer's
+  layout, the week's seven columns too, with these same sizes, a detail of 380 px, no keys said and the
+  calendars to move an event to inside its menu; with little height
+  the sidebar scrolls whole. If Android ends the process that draws the page, the app makes its window again when it is
+  looked at instead of closing (`Renderer.kt`, in Boni too).
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
@@ -708,7 +720,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     automation's name and a page's button are read whole, in the lines they take, since no pointer rests on them; no block
     shows its handle over a button (held down, it opens its menu); what a keyboard leaves of the screen holds the box
     being written in, its list and its button («Probar» of an automation asks its fields in a sheet), and on its side,
-    with some 170 px left, a form's buttons scroll with its fields. Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
+    with some 170 px left, a form's buttons scroll with its fields. A collection's view settings, layout, order and
+    filters are sheets as tall as what they hold, a rule's value on a line of its own (task 286). Back (and Android's button) closes the top thing, then returns to the screen visited before, as it was
     left (its scroll, its filter), passing over what was deleted; one of the four places by its button starts afresh,
     with Inicio behind it (`core/places.ts`, task 221). A record Boni Calendar opened goes back to it.
     In a phone's browser its own Back does the same, by the same path («¿Descartar lo que has escrito?» included), and
@@ -1072,7 +1085,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   cross, and «Ordenar también por» for one more, which breaks the ties of those before (task 219); a list sorts by its
   values' own order. While its rows are being used they stay where they were seen, so one edited in a column of the order
   does not leave from under the next click: they are put in order on pressing anywhere else (its head and its bar
-  too; task 277). Filtro with «+ Filtro» open (the
+  too; task 277); in the phone's list, as well (a row ticked in one that goes by its box: task 285). Filtro with «+ Filtro» open (the
   properties): a property chosen adds its rule and opens its chip for the condition and the value; a rule without
   its value yet filters nothing. Under the properties, after a line, **«Filtro avanzado»** (Notion's «Add advanced
   filter»; task 75): a filter of several rules in one chip, «2 reglas» (its rules in words on hover and for a screen
@@ -1177,7 +1190,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   same view share it, and Shift takes a run of the rows as they are on the screen, group by group), «Calcular» (a panel with «Ninguno» and what its kind
   can calculate: every column counts — Contar todo, Con valor, Vacíos, Valores distintos and their percentages —;
   numbers sum, average, median, minimum, maximum and range; dates the oldest, the latest and their range in days;
-  boxes the ticked and unticked; the result at the table's foot, over every row the view keeps, its short name in
+  boxes the ticked and unticked; amounts in several currencies give «—», also when the currency is a column of its own and it is the collection's amount
+  (task 285); the result at the table's foot, over every row the view keeps, its short name in
   grey and the value; a click on the foot opens the same panel, and an empty foot says «Calcular» under the pointer),
   «Fijar» (the columns up to it stay while the rest scroll sideways; a line marks where they end), «Ocultar» and
   «Ajustar texto» (its values over several lines); a line; what the collection does, through the store with Undo:
@@ -1529,7 +1543,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   bars, with its value at the line's right; stacked under it in a stack, whose value is all it adds up to; task 245), a band behind
   the column under the pointer (no dimming of the rest), a 1.75 px line with a soft gradient under it, a thin donut
   ring with the total big in its centre (what is negative has no slice, unless nothing is over zero: then each has its own,
-  by its size; task 277). Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
+  by its size; task 277). Horizontal bars with nothing over zero go by their size too, the largest first (task 285). Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
   only when it differs from the defaults): height S/M/L/XL (240/340/440/560 px), grid lines (horizontal, vertical,
   both, none), axis names, data labels, colour (one from the palette, painted by its name's token, `--tone-amber`: the
   light theme has darker tones, 3 to 1 at least, and the picker shows them; or "Colorido", one per bar), running total
@@ -1964,6 +1978,12 @@ AU-222). Who answers it or puts it away is what the server
   name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does
   there to «Nada». The first choice is how everyone starts. What it can do now, when something above holds it back, is said
   in its second line («Ahora: Nada, por lo que ve la IA de esta colección»). On a phone the disclosure's line is 44 px high.
+  First of all in it, the disclosure «Lo que Boni recoge solo» (docs/datos.md §6.5), whose summary names what is being
+  recorded («Nada ahora»); open by itself on the phone that could start and has not. A series is a switch with, under its
+  name, who records it, how many points and since when; then a select for what the AI sees, one for how much is kept, the
+  closed disclosures «Quién llega» and «Borrar un tramo» (two dates with their hours; what is in it is counted before
+  «Borrar»), and the deleted stretches, each with the days left and «Recuperar». Keeping less deletes for good: «Guardar
+  menos», then «¿Para siempre? Pulsa otra vez». What the phone does not allow is said with a button to its permissions.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
   tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until

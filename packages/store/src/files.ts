@@ -127,6 +127,8 @@ export interface FileStore {
   /** One batch of the phase the move is in (or of the reverse move, in mode `db`), up to `budget` bytes. */
   step(budget?: number): FilesProgress;
   status(): FilesProgress;
+  /** One its writer replaced, that nobody can ask back: the next sweep removes it, if nothing cites it, without the 30 days. */
+  letGo(sha256: string): void;
   /** Marks what no record cites and removes what has not been cited for 30 days (DT-03); only once on disk. */
   sweep(now: number): Swept;
   /**
@@ -605,6 +607,9 @@ export function openFiles(
         inside: Number(c.inside),
         bad,
       };
+    },
+    letGo(sha256) {
+      db.prepare("UPDATE files SET unref = 0 WHERE sha256 = ?").run(sha256);
     },
     hold() {
       const one = {};

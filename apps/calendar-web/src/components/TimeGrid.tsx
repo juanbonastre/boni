@@ -40,10 +40,12 @@ import { useCalendarMap, useDayIndex, useNow } from "../hooks.ts";
 import { t } from "../i18n.ts";
 import { alignForView, useApp, useVisible, visibleDays } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
+import { barsByDay, useWhere, type WhereBar } from "../where.ts";
 import { useEventKeys } from "./useEventKeys.ts";
 import { startOf } from "./useFollowEvent.ts";
 import { NEW_ID, useGridPointer } from "./useGridPointer.ts";
 import { useTouchGestures } from "./useTouch.ts";
+import { WhereLane } from "./WhereDetail.tsx";
 
 const BLOCK = 1;
 /** While zooming, scale the committed layout on the compositor up to this stretch, then re-layout. */
@@ -51,6 +53,10 @@ const ZOOM_STRETCH_LIMIT = 0.5;
 const GUTTER = 70;
 /** On a phone, where the days need the room. */
 const GUTTER_COMPACT = 64;
+/** Where he was, at the left of each day: its bars alone, or with their names where a single day is shown. */
+const WHERE = 11;
+const WHERE_NAMED = 132;
+const WHERE_NAMED_COMPACT = 84;
 /** The narrowest a day can be with its titles still readable: fewer days are shown before that. */
 const MIN_DAY_W = 70;
 /** The narrowest an event can be and still say something: with more at once than fit so, the last ones go in a «+N». */
@@ -321,6 +327,9 @@ export function TimeGrid() {
   const newId = useApp((s) => (s.drag?.kind === "create" ? NEW_ID : s.newEventId));
   const showNow = useVisibleHasToday(today);
   const visStart = useVisible((s) => s.start);
+  const stretches = useWhere((s) => (s.hidden ? null : s.list));
+  const where = useMemo(() => stretches && barsByDay(stretches, tz), [stretches, tz]);
+  const laneW = !where ? 0 : n > 1 ? WHERE : compact ? WHERE_NAMED_COMPACT : WHERE_NAMED;
 
   const allDay = useMemo(() => {
     const items = index.allDay.map((e) => {
@@ -363,6 +372,7 @@ export function TimeGrid() {
           "--lanes": lanes,
           "--gutter": `${compact ? GUTTER_COMPACT : GUTTER}px`,
           "--gutters": second ? 2 : 1,
+          "--where": `${laneW}px`,
         } as CSSProperties
       }
       onPointerDown={pointer.onPointerDown}
@@ -516,6 +526,8 @@ export function TimeGrid() {
                 weekend={isWeekend(d)}
                 maxCols={maxCols}
                 inView={inView(d)}
+                where={where?.get(d)}
+                named={n === 1}
               />
             ))}
           </div>
@@ -635,6 +647,10 @@ interface DayColumnProps {
   /** How many events fit side by side. */
   maxCols: number;
   inView: boolean;
+  /** Where he was that day (where.ts). */
+  where: WhereBar[] | undefined;
+  /** Its lane has room for the names. */
+  named: boolean;
 }
 
 const DayColumn = memo(function DayColumn(p: DayColumnProps) {
@@ -663,6 +679,16 @@ const DayColumn = memo(function DayColumn(p: DayColumnProps) {
       data-day={p.day}
       style={{ left: `calc(${p.position} * var(--colw))` }}
     >
+      {p.where && (
+        <WhereLane
+          bars={p.where}
+          day={p.day}
+          named={p.named}
+          h24={p.h24}
+          locale={p.locale}
+          inView={p.inView}
+        />
+      )}
       {placed.map(({ seg, l }) => {
         const ev = p.byId.get(seg.eventId);
         if (!ev) return null;
@@ -709,8 +735,8 @@ function CrowdBox({ crowd, day, inView }: { crowd: Crowd; day: CivilDay; inView:
       style={{
         top: `${(start / 1440) * 100}%`,
         height: `calc(${((end - start) / 1440) * 100}% - 2px)`,
-        left: `calc(${((cols - 1) / cols) * 100}% + 1px)`,
-        width: `calc(${100 / cols}% - 3px)`,
+        left: `calc(var(--where) + (100% - var(--where)) * ${(cols - 1) / cols} + 1px)`,
+        width: `calc((100% - var(--where)) * ${1 / cols} - 3px)`,
       }}
       onClick={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
@@ -750,8 +776,8 @@ const EventBlock = memo(function EventBlock(p: {
     "--c2": p.color2,
     top: `${(seg.start / 1440) * 100}%`,
     height: `calc(${(minutes / 1440) * 100}% - 2px)`,
-    left: `calc(${(p.col / p.cols) * 100}% + 1px)`,
-    width: `calc(${(p.span / p.cols) * 100}% - 3px)`,
+    left: `calc(var(--where) + (100% - var(--where)) * ${p.col / p.cols} + 1px)`,
+    width: `calc((100% - var(--where)) * ${p.span / p.cols} - 3px)`,
   } as CSSProperties;
   return (
     <button

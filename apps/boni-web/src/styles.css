@@ -1947,7 +1947,8 @@ button.refused {
   color: var(--muted);
   transition: transform 120ms var(--ease-out);
 }
-.disclosure.open .disclosure-chevron {
+/* Its own only: one closed inside another that is open points aside. */
+.disclosure.open > .disclosure-head > .disclosure-chevron {
   transform: rotate(90deg);
 }
 .disclosure-title {
@@ -1966,6 +1967,7 @@ button.refused {
 .disclosure-body {
   padding: 0 0 10px 22px;
 }
+.disclosure-body > .access:last-child,
 .disclosure-body > .setting:last-child {
   border-bottom: 0;
 }
@@ -2019,6 +2021,17 @@ button.refused {
 }
 .setting-note {
   margin: 0 0 8px;
+}
+/* «Borrar un tramo»: its two ends and the button in one line, or under each other where they do not fit. */
+.obs-cut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.obs-cut > .field {
+  flex: 1 1 180px;
 }
 /* «Servidor» (A-51): the one-time code is six digits wide; the changelog's text keeps its lines. */
 .server-code {
@@ -17589,4 +17602,26 @@ button.auto-log-line {
 .m-app .auto-field-row > .icon-btn,
 .m-app .auto-conditions .db-filter-row > .icon-btn {
   margin-block: 0;
+}
+
+/* A collection's view, order and filter in the phone's sheet (task 286): a rule's parts in the lines they need. */
+.pop-box.as-sheet > .pop-section {
+  min-height: 0;
+  padding: 8px 0 calc(16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.pop-box.as-sheet .db-filter-row {
+  flex-wrap: wrap;
+}
+.pop-box.as-sheet .db-filter-row :is(select, input).input:not(.db-filter-lead) {
+  flex: 1 1 40%;
+}
+/* The value has a line of its own beside the button that removes the rule: it is the longest. */
+.pop-box.as-sheet .db-filter-row :is(select, input).input:not(.db-filter-lead):has(+ .icon-btn) {
+  flex-basis: calc(100% - 60px);
+}
+/* The models' names whole, in the lines they take. */
+.m-app :is(.models-account-value, .models-name) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

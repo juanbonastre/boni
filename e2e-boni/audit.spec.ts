@@ -327,3 +327,26 @@ test("task 222 · in a narrow window, in English: his own changes, one undone sa
   await expect(rows.nth(0).getByRole("button", { name: /^Undo/ })).toBeInViewport({ ratio: 1 });
   await expect(rows.nth(1).getByText("(undone)")).toBeInViewport({ ratio: 1 });
 });
+
+test("DT-26: what Boni took away because its months were over says how many are kept, in words", async ({
+  page,
+}) => {
+  const action = {
+    ...AUDIT_DETAIL.action,
+    by: "system",
+    tool: "observations.expire",
+    rule: "keep 3 months",
+  };
+  await openApp(page, "/?still", {
+    agent: { ...AUDIT, "GET api/data/audit/actions/:seq": [{ ...AUDIT_DETAIL, action }] },
+  });
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: /^Conversación/ })
+    .click();
+  await page.locator(".chat-tools").getByRole("button", { name: "Auditoría" }).click();
+  await page.locator(".audit-tr:not(.audit-th)").first().click();
+  const panel = page.locator(".audit-panel");
+  await expect(panel.locator(".audit-title")).toHaveText("Quitó apuntes antiguos");
+  await expect(panel).toContainText("Permitido · por guardar 3 meses");
+});

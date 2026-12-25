@@ -109,6 +109,15 @@ campos):
 | *Completable* | Tareas | `hecha` (una casilla) | las listas, «Hoy», las tareas del calendario |
 | *Importe* | Dinero | `importe`, `fecha` y `categoría` | las gráficas de dinero, la conciliación |
 
+Desde D5 (`docs/datos.md` DT-27, 2026-12-24) hay dos más, que también declara una serie de observaciones:
+
+| Interfaz | En la app | Papeles | Se usa en |
+|---|---|---|---|
+| *Lugar* | Lugar | `lat` y `lon`, juntos, y si la tiene `accuracy` | lo que Boni recoge solo: estancias y trayectos |
+| *Personas* | Personas | `who`: una relación, un texto, un correo o un teléfono | lo que un asistente lee de una serie o colección |
+
+Se ofrecen solo donde encajan: Lugar, con dos campos de número libres; Personas, con una relación, un correo o un teléfono.
+
 **Lo que cambiaría:**
 - Los papeles pasan de la definición de cada calendario y del código del dinero a la colección. La definición del
   calendario se queda con lo suyo: el color, los avisos y por qué campo se separa.

@@ -1,9 +1,9 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
 import { type DatabaseView, filterRulesOf } from "@boni/views";
 import { ChevronRight, Database, ListFilter, Search, Trash2, Workflow, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
-import { foundRows, phoneSections } from "../core/phoneList.ts";
+import { foundRows, type PhoneSection, phoneSections } from "../core/phoneList.ts";
 import { sortRows } from "../core/rowOrder.ts";
 import {
   listFilters,
@@ -25,6 +25,7 @@ import { ViewBar } from "./DatabaseHead.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { doneOf, LargeTitle } from "./MobileParts.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
+import { useSteadyRows } from "./steadyRows.ts";
 import { TableFiles } from "./TableFiles.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
 
@@ -181,16 +182,21 @@ export function MobileList({ type }: { type: string }) {
   const done = def && doneOf(def);
   const boxed = !!done && !filterRulesOf(view.filter ?? []).some((r) => r.field === done.id);
   const show = boxed ? filter : "all";
-  const sections = useMemo(() => {
-    if (!def) return [];
+  // In the view's order, or null when it has none; one ticked in a list that goes by its box stays under the finger.
+  const list = useRef<HTMLElement>(null);
+  const [inOrder, own] = useMemo((): [DataRow[], PhoneSection[] | null] => {
+    if (!def) return [NO_ROWS, []];
     const kept = filterRows(rows, def, view.filter).filter(
       (r) => show === "all" || !done || (r.values[done.id] === true) === (show === "done"),
     );
     const found = foundRows(def, kept, titles, query, lang);
     return view.sort
-      ? [{ key: "all" as const, rows: sortRows(found, def, view, titles) }]
-      : phoneSections(def, found, { lang, todo: show === "todo" });
+      ? [sortRows(found, def, view, titles), null]
+      : [NO_ROWS, phoneSections(def, found, { lang, todo: show === "todo" })];
   }, [def, rows, titles, view.filter, view.sort, done, show, query, lang]);
+  const asks = JSON.stringify([type, view.filter, view.sort, show, query]);
+  const steady = useSteadyRows(list, inOrder, asks);
+  const sections = useMemo(() => own ?? [{ key: "all" as const, rows: steady }], [own, steady]);
   const failed = useStore((s) =>
     s.dataTypes ? (s.rows[type] ? null : s.notLoaded[`rows:${type}`]) : s.notLoaded.types,
   );
@@ -221,7 +227,7 @@ export function MobileList({ type }: { type: string }) {
   };
   const none = sections.every((s) => !s.rows.length);
   return (
-    <main className="m-scroll m-screen">
+    <main className="m-scroll m-screen" ref={list}>
       <LargeTitle title={def.name} />
       <TableFiles type={type} />
       {(rows.length > 0 || looking) && (

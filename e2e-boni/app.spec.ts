@@ -512,6 +512,8 @@ test("Ctrl+K finds records of every collection by words anywhere in the title, t
 test("a collection as a Notion database: table, board, calendar; cells edited in place", async ({
   page,
 }) => {
+  // Its own hour, far from midnight: a row dated today must still be today's when the calendar shows it.
+  await page.clock.install({ time: new Date("2026-12-22T10:00:00+01:00") });
   await openApp(page, "/?still", {
     pages: [{ id: "lect", title: "Lecturas", spec: { version: 1, blocks: [] } }],
   });

@@ -109,6 +109,8 @@ export interface Storage {
   audit: { actions: number; access: number; bytes: number };
   /** The files kept (on disk, or inside the database before the move: docs/datos.md DT-06). */
   files: { count: number; bytes: number };
+  /** What Boni records by itself: its rows here and its closed months' files (0 from a server before it). */
+  observations: number;
   /** The database file alone; `total` is it plus the files on disk. */
   database: number;
   /** What no line above names: indexes, search, free pages. */
@@ -308,6 +310,7 @@ export function parseStorage(b: unknown): Storage {
   const mc = isObj(o.modelCalls) ? o.modelCalls : {};
   const au = isObj(o.audit) ? o.audit : {};
   const fi = isObj(o.files) ? o.files : {};
+  const ob = isObj(o.observations) ? o.observations : {};
   return {
     types: arr(o.types).map((t) => ({
       type: str(t.type, 80),
@@ -319,6 +322,7 @@ export function parseStorage(b: unknown): Storage {
     modelCalls: { rows: num(mc.rows), bytes: num(mc.bytes) },
     audit: { actions: num(au.actions), access: num(au.access), bytes: num(au.bytes) },
     files: { count: num(fi.count), bytes: num(fi.bytes) },
+    observations: num(ob.bytes),
     database: num(o.database),
     other: num(o.other),
     total: num(o.total),

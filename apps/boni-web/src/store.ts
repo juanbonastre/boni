@@ -7096,7 +7096,14 @@ export async function showOrigin(id: string, title: string) {
 
 /** Who wrote a record no run made, in words («Lo escribiste tú, en portatil, el 5 nov 12:10»). */
 export function originText(t: T, o: Origin): string {
-  const when = moment(o.at, localeOf(get().settings.language));
+  const locale = localeOf(get().settings.language);
+  const when = moment(o.at, locale);
+  // Made from a stretch of what Boni records: that says more than who pressed.
+  if (o.series)
+    return t(o.series.id === "location" ? "origin.location" : "origin.series", {
+      from: moment(o.series.from, locale),
+      to: moment(o.series.to, locale),
+    });
   if (o.by === "user")
     return o.device ? t("origin.user.on", { device: o.device, when }) : t("origin.user", { when });
   if (o.by === "assistant") return t("origin.assistant", { name: o.device ?? "", when });

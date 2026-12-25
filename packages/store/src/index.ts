@@ -67,6 +67,7 @@ export type {
 export type { CopyLimit, CopyRecord, CopyStore, Touched } from "./copy.ts";
 export {
   compactStore,
+  diskChunks,
   FILES_PHASES,
   type FileStore,
   type FilesMode,
@@ -128,6 +129,30 @@ export {
   type Writer,
 } from "./merge.ts";
 export { MIGRATIONS, migrate } from "./migrations.ts";
+export {
+  type Appended,
+  type ClosedMonth,
+  type Cut,
+  MAX_OBS_ROWS,
+  monthOf,
+  monthPlus,
+  monthSpan,
+  type ObsColumn,
+  type ObsColumnType,
+  type ObservationStore,
+  type ObsInput,
+  type ObsMark,
+  type ObsPlace,
+  type ObsRole,
+  type ObsRow,
+  type ObsStorage,
+  type ObsValue,
+  type Series,
+  type SeriesDef,
+  type SeriesUsage,
+  seriesOf,
+  seriesScope,
+} from "./observations.ts";
 export type { PageShownRow } from "./pageShown.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
 export {

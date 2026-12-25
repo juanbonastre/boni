@@ -128,3 +128,108 @@ test("on its side with the keyboard up, the title being written is seen", async 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(title).toHaveValue("Paseo");
 });
+
+test("on its side the week keeps its seven columns, with controls for a finger", async ({
+  page,
+}) => {
+  await open(page, [late]);
+  await page.setViewportSize({ width: 800, height: 360 });
+  await page.locator(".app:not(.compact)").waitFor();
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    const s = (window as any).__app.getState();
+    s.setView("week");
+    if (s.sidebarOpen) s.toggleSidebar();
+  });
+  await expect(page.locator(".day-head:visible")).not.toHaveCount(0);
+  await expect(page.locator(".week-list")).toHaveCount(0);
+  expect(await small(page.locator(".topbar button:visible"), 48)).toEqual([]);
+
+  await page.locator(".topbar .pill").first().tap();
+  const items = page.locator(".view-menu .menu-item");
+  await expect(items.first()).toBeVisible();
+  expect(await small(items, 48)).toEqual([]);
+  await page.keyboard.press("Escape");
+
+  // The sidebar scrolls whole: its calendars are reached under the month.
+  await page.locator(".topbar .icon-btn").first().tap();
+  const side = page.locator(".sidebar");
+  await expect(side).toBeVisible();
+  expect(await small(side.locator("button:not(.mini-day):visible"), 48)).toEqual([]);
+  await side.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+  await expect(side.getByRole("button", { name: "Ajustes", exact: true })).toBeInViewport();
+  await expect(side.locator(".cal-main").last()).toBeInViewport();
+  await side.getByRole("button", { name: "Ajustes", exact: true }).tap();
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  await expect(settings).toBeVisible();
+  expect(await small(settings.locator(".segmented label:visible"), 47)).toEqual([]);
+  await settings.getByRole("button", { name: "Cerrar" }).tap();
+
+  // The detail, whole in the window.
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    const s = (window as any).__app.getState();
+    const id = s.data.events.find((e: { title: string }) => e.title === "Cena").id;
+    s.showEvent(id, Math.floor(Date.parse("2025-09-17T00:00Z") / 86_400_000));
+  });
+  const detail = page.locator(".popover:not(.is-hidden)");
+  await expect(detail).toBeVisible();
+  expect(await small(detail.locator(".detail-head button, .date-btn, .time-input"), 48)).toEqual(
+    [],
+  );
+  const box = await detail.boundingBox();
+  expect(box && box.x >= 0 && box.x + box.width <= 800 && box.y >= 0).toBe(true);
+});
+
+test("on its side an event moves to another calendar from its menu, whose list opens inside", async ({
+  page,
+}) => {
+  await open(page, [late]);
+  await page.setViewportSize({ width: 800, height: 360 });
+  await page.locator(".app:not(.compact)").waitFor();
+  // At the right of the screen, where the list has no room beside the menu.
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    const s = (window as any).__app.getState();
+    const id = s.data.events.find((e: { title: string }) => e.title === "Cena").id;
+    s.set({ ctxMenu: { x: 700, y: 200, target: { kind: "event", id } } });
+  });
+  const menu = page.locator(".ctx");
+  await menu.getByRole("menuitem", { name: /Mover a calendario/ }).tap();
+  const other = menu.locator(".ctx-sub").getByRole("menuitemradio").last();
+  await other.scrollIntoViewIfNeeded();
+  await expect(other).toBeInViewport({ ratio: 0.9 });
+  const sizes = await menu.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { aside: e.scrollWidth - e.clientWidth, top: r.top, bottom: r.bottom };
+  });
+  expect(sizes.aside).toBe(0);
+  expect(sizes.top).toBeGreaterThanOrEqual(0);
+  expect(sizes.bottom).toBeLessThanOrEqual(360);
+  await other.tap();
+  await expect(menu).toHaveCount(0);
+});
+
+test("an external calendar's fields take the whole line under their names", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    (window as any).__app.getState().set({ settingsOpen: true, settingsFocus: "external" });
+  });
+  const form = page.locator(".ext-form");
+  await expect(form).toBeVisible();
+  const lines = await form.locator(".setting").evaluateAll((els) =>
+    els
+      .map((e) => [e, e.querySelector("input")] as const)
+      .filter(([, field]) => field)
+      .map(([line, field]) => {
+        const a = line.getBoundingClientRect();
+        const b = (field as HTMLElement).getBoundingClientRect();
+        return [Math.round(b.left - a.left), Math.round(a.right - b.right)];
+      }),
+  );
+  expect(lines).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
+});

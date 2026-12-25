@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { History } from "./history.ts";
+import type { ObsStorage } from "./observations.ts";
 
 /**
  * The audit (decided 2026-10-24): what everyone did and saw, models above all, structured and verifiable. Three
@@ -97,6 +98,8 @@ export interface Storage {
   audit: { actions: number; access: number; bytes: number };
   /** Every file kept, wherever its bytes are (on disk, or inside the database before the move of D1). */
   files: { count: number; bytes: number };
+  /** What Boni records by itself (observations.ts): its rows, and what they take in the database and in files. */
+  observations: { rows: number; bytes: number };
   /** The database file (its pages, used or free); the files on disk are apart. */
   database: number;
   other: number;
@@ -341,6 +344,8 @@ export function openAudit(
   history: Pick<History, "broken" | "emptiedUpTo" | "unsound">,
   /** Opened only to read (`StoreOptions.readOnly`): the kept sums are not caught up, who writes does it. */
   readOnly = false,
+  /** What the series take (observations.ts). */
+  observed: () => ObsStorage = () => ({ rows: 0, bytes: 0, files: 0, fileBytes: 0 }),
 ): Audit {
   const lastHash = db.prepare("SELECT hash FROM actions ORDER BY seq DESC LIMIT 1");
   const insertAction = db.prepare(
@@ -1042,7 +1047,10 @@ export function openAudit(
           "SELECT count(*) AS n, coalesce(sum(size), 0) AS bytes, coalesce(sum(CASE WHEN inside = 0 THEN size ELSE 0 END), 0) AS out FROM files",
         )
         .get() as { n: number; bytes: number; out: number };
-      const files = { count: Number(f.n), bytes: Number(f.bytes) };
+      // A closed month of a series is a file too, but not one of his.
+      const o = observed();
+      const files = { count: Number(f.n) - o.files, bytes: Number(f.bytes) - o.fileBytes };
+      const observations = { rows: o.rows, bytes: o.bytes + o.fileBytes };
       const pages = db.prepare("PRAGMA page_count").get() as { page_count: number };
       const size = db.prepare("PRAGMA page_size").get() as { page_size: number };
       const database = Number(pages.page_count) * Number(size.page_size);
@@ -1052,8 +1060,9 @@ export function openAudit(
         types.reduce((s, t) => s + t.bytes + t.history, 0) -
         modelCalls.bytes -
         audit.bytes -
-        files.bytes;
-      return { types, modelCalls, audit, files, database, other, total };
+        files.bytes -
+        observations.bytes;
+      return { types, modelCalls, audit, files, observations, database, other, total };
     },
   };
 }

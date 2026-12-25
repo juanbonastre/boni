@@ -8,11 +8,14 @@ import { openApp, recorded } from "./fixtures.ts";
 const roleCalls = async (page: Page) =>
   (await recorded(page)).requests.filter((r) => /^PUT api\/data\/types\/[^/]+\/roles /.test(r));
 
-async function openCollection(page: Page, name: string) {
-  await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
+async function openCollection(page: Page, name: string, [data, title] = ["Mis datos", "Nombre"]) {
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: data as string })
+    .click();
   await page
     .locator(".my-data")
-    .getByRole("button", { name: `Nombre: ${name}`, exact: true })
+    .getByRole("button", { name: `${title}: ${name}`, exact: true })
     .click();
   await expect(page.locator(".topbar h1")).toHaveText(name);
 }
@@ -119,4 +122,55 @@ test("Dinero: an amount and a day; its roles open in place, and taking it away h
   expect((await roleCalls(page)).at(-1)).toMatch(
     /^PUT api\/data\/types\/t_gastos_viaje\/roles \{"roles":\{"amount":null,"category":null\}\}$/,
   );
+});
+
+test("DT-27 · Lugar takes its latitude and its longitude together; Personas asks who; both are given in place", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { places: true });
+  await openCollection(page, "Visitas");
+  const tags = page.locator(".col-roles .role-pill");
+  await expect(tags).toHaveText(["Lugar", "Personas"]);
+  const menu = page.getByRole("menu");
+  await tags.filter({ hasText: "Lugar" }).click();
+  await menu.locator(".menu-next", { hasText: "Latitud" }).click();
+  await menu.getByRole("menuitemradio", { name: "Lat", exact: true }).click();
+  // Half a place is nothing: the other half is asked next, without the field already taken.
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Lon", "Metros"]);
+  expect(await roleCalls(page)).toEqual([]);
+  await menu.getByRole("menuitemradio", { name: "Lon", exact: true }).click();
+  await expect(tags.filter({ hasText: "Lugar" })).toHaveClass(/\bon\b/);
+  expect(await roleCalls(page)).toEqual([
+    'PUT api/data/types/t_visitas/roles {"roles":{"lat":"f_vlat","lon":"f_vlon"}}',
+  ]);
+  await tags.filter({ hasText: "Lugar" }).click();
+  await expect(menu.locator(".menu-next")).toHaveText([
+    /Latitud\s*Lat/,
+    /Longitud\s*Lon/,
+    /Precisión \(m\)\s*Ninguno/,
+  ]);
+  await page.keyboard.press("Escape");
+
+  await tags.filter({ hasText: "Personas" }).click();
+  await menu.locator(".menu-next", { hasText: "Quién" }).click();
+  await menu.getByRole("menuitemradio", { name: "Correo", exact: true }).click();
+  await expect(tags.filter({ hasText: "Personas" })).toHaveClass(/\bon\b/);
+});
+
+test("DT-27 · in English and in the narrowest window with a collection's page (a phone has none), the tags «Place» and «People» and their menu fit", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { places: true, language: "en" });
+  await openCollection(page, "Visitas", ["My data", "Name"]);
+  const tags = page.locator(".col-roles .role-pill");
+  await expect(tags).toHaveText(["Place", "People"]);
+  await page.setViewportSize({ width: 800, height: 844 });
+  await tags.first().click();
+  const menu = page.getByRole("menu");
+  await expect(menu.locator(".menu-next")).toHaveText([/^Latitude/, /^Longitude/]);
+  for (const box of [
+    ...(await tags.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right))),
+    ...(await menu.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right))),
+  ])
+    expect(box).toBeLessThanOrEqual(800);
 });

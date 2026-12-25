@@ -1,6 +1,13 @@
 import type { TransportAnswer } from "./core/api.ts";
 import type { UploadAnswer } from "./core/uploads.ts";
-import type { ChosenFile, ClientSettings, Host, LoginAnswer, ShellEvent } from "./host.ts";
+import type {
+  ChosenFile,
+  ClientSettings,
+  Host,
+  LoginAnswer,
+  RecorderState,
+  ShellEvent,
+} from "./host.ts";
 
 /**
  * The Android app's side of the page (`window.boniAndroid`, apps/android/AndroidBridge.kt), as Boni Calendar's.
@@ -140,5 +147,10 @@ export function androidHost(native: AndroidNative): Host {
       pictureReady: () => void call("pictureReady").catch(() => undefined),
     },
     live: true,
+    recorder: {
+      state: () => call<RecorderState>("recorder"),
+      set: (on) => call<RecorderState>("setRecorder", on),
+      openPermissions: () => void call("openPermissions").catch(() => undefined),
+    },
   };
 }

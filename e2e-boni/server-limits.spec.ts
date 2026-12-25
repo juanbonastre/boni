@@ -25,6 +25,7 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
       { id: FUTURE, title: "De mañana", spec: FUTURE_SPEC },
     ] as never,
     automations: [{ id: AUTOMATION, name: AUTOMATION_NAME }],
+    recorded: { series: [], known: ["location"] },
     memories: [
       { id: MEMORY, version: 1, text: "Los martes no puede", part: "fact", state: "used" },
     ],

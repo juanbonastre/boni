@@ -75,3 +75,16 @@ export function useToday(): CivilDay {
 }
 
 export type { DaySegment };
+
+/** Whether what points is a finger: the phone upright or on its side, a tablet; it changes with a mouse put in. */
+export function useTouch(): boolean {
+  const [touch, setTouch] = useState(() => matchMedia("(pointer: coarse)").matches);
+  useEffect(() => {
+    const mq = matchMedia("(pointer: coarse)");
+    const read = () => setTouch(mq.matches);
+    read();
+    mq.addEventListener("change", read);
+    return () => mq.removeEventListener("change", read);
+  }, []);
+  return touch;
+}
