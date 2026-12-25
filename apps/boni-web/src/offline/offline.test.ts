@@ -335,6 +335,40 @@ describe("the copy of a device", () => {
     s.close();
   });
 
+  it("D-93 · it finds an option by the name it has now, a number however it is written and a word half in bold, as the server does", async () => {
+    const s = filled();
+    const areas = (first: string) => [
+      { id: "o_01doc", name: first, label: L },
+      { id: "o_01inv", name: "Investigación en curso", label: L },
+    ];
+    for (const [id, type, more] of [
+      ["f_area", "select", { options: areas("Docencia") }],
+      ["f_importe", "money", {}],
+    ] as const)
+      s.applySchema(
+        { op: "add_field", type: "t_correo", field: field(id, id.slice(2), type, more) },
+        me,
+      );
+    const eur = (amount: number) => ({ f_importe: { amount, currency: "EUR" } });
+    add(s, "t_correo", "Tasas", { f_area: "o_01doc", ...eur(-1234.5), text: "La **matrí**cula" });
+    add(s, "t_correo", "Taxi", { f_area: "o_01inv", ...eur(45.2) });
+    const d = device(() => s);
+    await d.sync.run();
+    const asked = ["docencia", "en curso", "1.234,50", "1234.5", "1.234", "45,2", "matrícula"];
+    await same(d, s, [...asked, "o_01doc", "01doc", "45,21"]);
+    for (const q of asked) expect((await d.find(q)).rows, q).toHaveLength(1);
+    // Called something else, in a copy made before: by its new name as soon as the copy knows it, and by none of its old one.
+    s.applySchema(
+      { op: "set_options", type: "t_correo", field: "f_area", options: areas("Clases") },
+      me,
+    );
+    await d.sync.run();
+    await same(d, s, ["clases", "docencia"]);
+    expect((await d.find("clases")).rows).toHaveLength(1);
+    expect((await d.find("docencia")).rows).toHaveLength(0);
+    s.close();
+  });
+
   it("DT-46 · a collection not here, or half here, is said and never shown empty", async () => {
     copy.COPY_PART.records = 7;
     const s = filled();

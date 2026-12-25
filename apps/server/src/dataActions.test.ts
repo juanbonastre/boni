@@ -554,7 +554,10 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
       ).result;
     const aviso = { type: "contactos", field: "aviso", kind: "email" };
     const refused = await mcp("change_property", aviso);
-    expect([refused.isError, refused.content[0]?.text]).toEqual([true, "would-empty-1"]);
+    expect([refused.isError, refused.content[0]?.text]).toEqual([
+      true,
+      expect.stringMatching(/^would-empty-1: .* again with empty: 1$/),
+    ]);
     expect(kinds()).toEqual(["text", "text"]);
     expect(value(invalid, AVISO)).toBe("sin correo");
     // Its arguments are texts (the tool's schema).

@@ -13,7 +13,7 @@ import {
   typeName,
   type Val,
 } from "@boni/agent";
-import { formatReminderDefaults, parseReminderDefaults } from "@boni/calendar";
+import { formatReminderDefaults, parseReminder, parseReminderDefaults } from "@boni/calendar";
 import { editCalendar, readCalendarEdit } from "./calendarEdit.ts";
 import {
   addCalendar,
@@ -298,6 +298,15 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       if (!a.timed && !a.all_day) throw new ToolError("bad-argument");
       const placed = seen(s, c.store).find((x) => x.id === id);
       if (!placed) throw new ToolError("no-such-calendar");
+      // A part that is no reminder was left out, and with it the ones the calendar had (task 307).
+      for (const [v, kind] of [
+        [a.timed, "before"],
+        [a.all_day, "day"],
+      ] as const) {
+        const said = v ? String(plain(v)).trim().toLowerCase() : "none";
+        if (said !== "none" && said.split(",").some((x) => parseReminder(x)?.kind !== kind))
+          throw new ToolError("bad-reminders");
+      }
       const kept = calendarDefs(s.store).find((p) => p.def.id === id)?.raw.reminders as
         | Record<string, unknown>
         | undefined;

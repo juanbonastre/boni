@@ -184,6 +184,8 @@ export interface MapNodeLike {
   roles?: string[];
   /** An automation: a step of it asks a model. */
   ai?: boolean;
+  /** An automation: the type of each of its trigger steps. */
+  starts?: string[];
   parent?: string | null;
   pack?: string | null;
   trigger?: unknown;
@@ -407,6 +409,16 @@ export function withTold<N extends MapNodeLike, E extends MapEdgeLike>(
  * unfolded into its steps, its own frame), by the collection they are inside, by what came together (the package). */
 export type Grouping = "none" | "trigger" | "flow" | "collection" | "pack";
 
+/** An automation's triggers that started a flow before: with it, in one frame, while flows are left. */
+const AS_FLOWS: Readonly<Record<string, string>> = {
+  manual: "on:manual",
+  schedule: "on:schedule",
+  "boni.mailbox": "on:connector:mail",
+  "boni.decisions": "on:learning:mail",
+  "boni.spending": "on:spending:warn",
+  "boni.chat": "on:chat",
+};
+
 /** The frame a node goes in under a grouping, or null. Triggers by their kind; Boni's own work, Boni's. */
 export function groupOf(n: MapNodeLike, by: Grouping): string | null {
   if (by === "pack") return n.pack ? `pack:${n.pack}` : null;
@@ -415,6 +427,13 @@ export function groupOf(n: MapNodeLike, by: Grouping): string | null {
   if (by === "trigger") {
     // The Bandeja is started by nothing: it is where proposals wait.
     if (n.kind === "boni") return n.through ? null : "on:boni";
+    // An automation (task 311), by its trigger's type; one with triggers of several types is in a frame of its own kind,
+    // never in one that says only half of what starts it.
+    if (n.kind === "automation") {
+      const [type, ...more] = new Set(n.starts ?? []);
+      if (!type) return null;
+      return more.length ? "on:several" : (AS_FLOWS[type] ?? `on:step:${type}`);
+    }
     if (n.kind !== "flow") return null;
     const t = (n.trigger ?? {}) as Record<string, unknown>;
     if (typeof t.created === "string") return `on:created:${t.created}`;

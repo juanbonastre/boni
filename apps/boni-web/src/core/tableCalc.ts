@@ -2,6 +2,8 @@
 import { type Calc, currencyOf, type DayGroup, isDay, periodOf, wallClock } from "@boni/views";
 import type { DataField, DataRow, DataType, DataValue } from "./agent.ts";
 import { deviceZone } from "./clock.ts";
+import { FIGURES } from "./rowOrder.ts";
+import { compareWords } from "./wordOrder.ts";
 
 const NUMBERS = new Set(["number", "money", "duration"]);
 const DATES = new Set(["date", "datetime"]);
@@ -166,8 +168,8 @@ export const groupable = (field: DataField) => field.type !== "longtext";
 
 /**
  * A table's rows grouped by a column (Notion's «Agrupar»), each group in the rows' order: a list's by its options'
- * order, a box ticked first, a relation's by the titles it points to, anything else by its value; the rows without
- * one last. A row with several values (a multiple list, a relation to many) is in each of their groups, as Notion's.
+ * order, a box ticked first, a relation's by the titles it points to, anything else by its value, words in the order
+ * its rows have (`compareWords`); what has no title after them, and the rows without one last. A row with several values (a multiple list, a relation to many) is in each of their groups, as Notion's.
  * `key` is the value (an option's id, a related row's id, the text; a date's, the day, week or month it is in, `by`,
  * a date-time's in `zone`: `periodOf`), "" for the rows without one.
  */
@@ -202,14 +204,17 @@ export function groupRows(
     return i < 0 ? options.length : i;
   };
   const numeric = NUMBERS.has(field.type);
-  const text = (k: string) => (field.relation ? (titles[k] ?? k) : k).toLocaleLowerCase();
+  const text = (k: string) => (field.relation ? (titles[k] ?? "") : k);
+  const compare = FIGURES.has(field.type)
+    ? (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+    : (a: string, b: string) => +!a - +!b || compareWords(a, b);
   return [...groups.entries()]
     .sort(([a], [b]) => {
       if (field.type !== "checkbox" && (a === "" || b === "")) return a === "" ? 1 : -1;
       const r = rank(a) - rank(b);
       if (r) return r;
       if (numeric) return Number(a) - Number(b);
-      return text(a) < text(b) ? -1 : text(a) > text(b) ? 1 : 0;
+      return compare(text(a), text(b));
     })
     .map(([key, rows]) => ({ key, rows }));
 }

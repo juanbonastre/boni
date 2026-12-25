@@ -6,6 +6,7 @@
  */
 import { type DatabaseView, instantMs, sortsOf } from "@boni/views";
 import type { DataField, DataRow, DataType } from "./agent.ts";
+import { compareWords } from "./wordOrder.ts";
 
 /** What a value is compared by; null when there is none. */
 function keyOf(
@@ -30,12 +31,17 @@ function keyOf(
   return String(v);
 }
 
-/** Capitals and accents aside, and «ñ» after «n». */
-const words = new Intl.Collator("es", { sensitivity: "base" });
-const FIGURES = new Set(["date", "datetime", "dates", "time", "checkbox"]);
+/** What is compared as it is written, not as words. */
+export const FIGURES: ReadonlySet<string> = new Set([
+  "date",
+  "datetime",
+  "dates",
+  "time",
+  "checkbox",
+]);
 const compare = (f: DataField, x: string | number, y: string | number) =>
   typeof x === "string" && typeof y === "string" && !FIGURES.has(f.type)
-    ? words.compare(x, y)
+    ? compareWords(x, y)
     : x < y
       ? -1
       : x > y

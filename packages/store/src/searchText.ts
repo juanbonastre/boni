@@ -1,53 +1,189 @@
 /**
- * The search index of the store (the owner's «Buscar», an assistant's search): what it keeps of a record and how it is
- * asked. The rule, which a device's copy shares, is `searchText` and `soughtIn` in packages/entities (D-93).
+ * The search index of the store (the owner's «Buscar», an assistant's search): what it keeps of a record, how it is
+ * asked, and how the records kept from before a change of the rule are indexed again beside the server (`indexing`).
+ * The rule, which a device's copy shares, is `searchText` and `soughtIn` in packages/entities (D-93).
  */
-import type { DatabaseSync } from "node:sqlite";
-import { saysPage, searchText, soughtIn, type TypeDef } from "@boni/entities";
+import { DatabaseSync } from "node:sqlite";
+import {
+  type Entity,
+  foldedText,
+  matching,
+  optionsNamed,
+  optionWord,
+  searchText,
+  soughtIn,
+  type TypeDef,
+  type Value,
+} from "@boni/entities";
 
-/** What a text sought asks of the index, every word quoted (never FTS syntax). Null when it has no word. */
-export function searchTerms(text: string): string | null {
+/** What of a record its entry is made from. */
+type SaidOf = Pick<Entity, "id" | "version" | "values" | "body" | "deleted">;
+
+const titleOf = (def: TypeDef, e: SaidOf) => {
+  const title = e.values[def.titleField];
+  return typeof title === "string" ? title : "";
+};
+/** What the index keeps of a record besides its title: its options by their ids (`optionWord`), never by a name. */
+const indexed = (def: TypeDef, e: SaidOf) =>
+  searchText(def, e.values, e.body, (f, id) => optionWord(f.id, id));
+
+/**
+ * What a text sought asks of the index, every word quoted (never FTS syntax). Null when it has no word. `types`: those
+ * looked among; a word that starts one in an option's name asks for that option too, by the name it has now.
+ */
+export function searchTerms(text: string, types: readonly TypeDef[]): string | null {
   const start = (word: string) => `"${word}"*`;
+  const named = optionsNamed(types);
+  const any = (starts: readonly string[], options: readonly string[]) => {
+    const all = [...starts.map(start), ...options.map((o) => `"${o}"`)];
+    return all.length > 1 ? `(${all.join(" OR ")})` : all.join("");
+  };
   const terms = soughtIn(text).map(({ each, ways }) => {
-    const all = each.map(start).join(" AND ");
-    return ways.length ? `((${all}) OR ${ways.map(start).join(" OR ")})` : all;
+    const all = each.map((w) => any([w.word, ...w.also], named([w.word, ...w.also]))).join(" AND ");
+    return ways.length ? `((${all}) OR ${any(ways, named(ways))})` : all;
   });
   return terms.length ? terms.join(" AND ") : null;
 }
 
-/** Words as the index folds them (unicode61): without accents or case. */
-const wordsOf = (text: string): string[] =>
-  text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .match(/[\p{L}\p{N}]+/gu) ?? [];
-
 /** Whether a text has what is sought, as the index would say: for one the index does not keep apart. */
-export function saysIt(asked: string, text: string): boolean {
-  const words = wordsOf(text);
-  const has = (w: string) => wordsOf(w).every((a) => words.some((x) => x.startsWith(a)));
-  return soughtIn(asked).every(({ each, ways }) => each.every(has) || ways.some(has));
+export const saysIt = (asked: string, text: string): boolean =>
+  matching(asked)?.(foldedText(text)) ?? true;
+
+/**
+ * Every record's entry says for which version of the record it was made (`fts_rows.said`); none, it is to be made again
+ * (`indexing`). A server from before writes a record's entry by its own rule and says nothing: the trigger sees the
+ * version go on without it, so after going back to one and coming forward again only what it wrote is indexed again.
+ * The next change of what `searchText` says needs a migration of its own: `UPDATE fts_rows SET said = NULL`.
+ * It may run again on a database that has it: a test rewinds the version.
+ */
+export function searchSaidMigration(db: DatabaseSync): void {
+  const has = db.prepare("SELECT 1 FROM pragma_table_info('fts_rows') WHERE name = 'said'").get();
+  if (!has) db.exec("ALTER TABLE fts_rows ADD COLUMN said INTEGER");
+  db.exec(`CREATE INDEX IF NOT EXISTS fts_rows_old ON fts_rows(entity) WHERE said IS NULL;
+    CREATE TRIGGER IF NOT EXISTS entities_said AFTER UPDATE ON entities
+      WHEN NEW.version IS NOT (SELECT said FROM fts_rows WHERE entity = NEW.id)
+      BEGIN UPDATE fts_rows SET said = NULL WHERE entity = NEW.id; END;`);
 }
 
-/** The records kept from before D-93, indexed as they are now: only those of the types whose words it changes. */
-export function searchTextMigration(db: DatabaseSync): void {
-  const types = (db.prepare("SELECT def FROM types").all() as { def: string }[]).map(
-    (r) => JSON.parse(r.def) as TypeDef,
+/** The entries of the index, as the store writes them. */
+export interface SearchIndex {
+  /** Before a record's row is written: its entry will be of that version. */
+  writing(e: SaidOf): void;
+  /** Its title and what it says; of one in the trash, or with no collection, nothing. Inside a transaction. */
+  put(e: SaidOf, def: TypeDef | undefined): void;
+}
+
+export function searchIndex(db: DatabaseSync): SearchIndex {
+  // A record's entry is found by its rowid (`fts_rows`, migration 31): FTS5 does not key `entity`, so finding it by that
+  // column read the whole index and a write cost more the more records the store had (task 137). The entry keeps its
+  // rowid when it is rewritten.
+  const at = (id: string) =>
+    (db.prepare("SELECT rid FROM fts_rows WHERE entity = ?").get(id) as { rid: number } | undefined)
+      ?.rid;
+  const put: SearchIndex["put"] = (e, def) => {
+    const rid = at(e.id);
+    if (rid !== undefined) db.prepare("DELETE FROM entities_fts WHERE rowid = ?").run(rid);
+    if (e.deleted !== undefined || !def) {
+      if (rid !== undefined) db.prepare("DELETE FROM fts_rows WHERE entity = ?").run(e.id);
+      return;
+    }
+    const made = db
+      .prepare("INSERT INTO entities_fts (rowid, entity, title, text) VALUES (?, ?, ?, ?)")
+      .run(rid ?? null, e.id, titleOf(def, e), indexed(def, e));
+    if (rid === undefined)
+      db.prepare("INSERT INTO fts_rows (entity, rid, said) VALUES (?, ?, ?)").run(
+        e.id,
+        made.lastInsertRowid,
+        e.version,
+      );
+  };
+  return {
+    writing: (e) =>
+      void db.prepare("UPDATE fts_rows SET said = ? WHERE entity = ?").run(e.version, e.id),
+    put,
+  };
+}
+
+/** How many records wait to be indexed again. */
+export const toIndexAgain = (db: DatabaseSync): number =>
+  Number(
+    (db.prepare("SELECT count(*) AS n FROM fts_rows WHERE said IS NULL").get() as { n: number }).n,
   );
-  const put = db.prepare("UPDATE entities_fts SET text = ? WHERE rowid = ?");
-  for (const def of types) {
-    const changed = def.fields.some(
-      (f) =>
-        f.id !== def.titleField &&
-        (["url", "email", "phone"].includes(f.type) || saysPage(def, f.type)),
+
+/** The most records of one step of `indexing`, however short they are. */
+const AT_ONCE = 200;
+
+/**
+ * The records of the store at `path` whose entry is of before a change of the rule, or of a server of before it, indexed
+ * again through a connection of its own, for a thread that is not the server's: indexing a store whole writes as much as
+ * thousands of saves, and each few of them wait for the disk (checkpoint.ts). `step`: some of them, the newest first, for
+ * about `ms`, in one transaction; whether any is left. Between two of them whoever saves goes first. No record is
+ * written, only its entry, so nothing is told to the devices or kept in the history.
+ */
+export function indexing(path: string): { step(ms: number): boolean; close(): void } {
+  const db = new DatabaseSync(path);
+  // Checkpoints are the server's (checkpoint.ts), as is how much of a save a power cut may lose.
+  db.exec(
+    "PRAGMA busy_timeout = 15000; PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0",
+  );
+  const index = searchIndex(db);
+  const some = (ms: number): boolean => {
+    const until = performance.now() + ms;
+    const ids = db
+      .prepare("SELECT entity, rid FROM fts_rows WHERE said IS NULL ORDER BY entity DESC LIMIT ?")
+      .all(AT_ONCE) as { entity: string; rid: number }[];
+    const types = new Map(
+      (db.prepare("SELECT def FROM types").all() as { def: string }[])
+        .map((r) => JSON.parse(r.def) as TypeDef)
+        .map((t) => [t.id, t]),
     );
-    if (!changed) continue;
-    const rows = db
-      .prepare(
-        "SELECT f.rid, e.vals, e.body FROM entities e JOIN fts_rows f ON f.entity = e.id WHERE e.type = ? AND e.deleted IS NULL",
-      )
-      .iterate(def.id) as Iterable<{ rid: number; vals: string; body: string | null }>;
-    for (const r of rows) put.run(searchText(def, JSON.parse(r.vals), r.body), r.rid);
-  }
+    const record = db.prepare(
+      "SELECT id, type, version, deleted, vals, body FROM entities WHERE id = ?",
+    );
+    const entry = db.prepare("SELECT title, text FROM entities_fts WHERE rowid = ?");
+    for (const [i, { entity: id, rid }] of ids.entries()) {
+      if (i && performance.now() > until) return true;
+      const r = record.get(id) as
+        | {
+            type: string;
+            version: number;
+            deleted: number | null;
+            vals: string;
+            body: string | null;
+          }
+        | undefined;
+      const def = r && r.deleted === null ? types.get(r.type) : undefined;
+      if (!r || !def) {
+        // None should be: an entry of what is not there goes.
+        db.prepare("DELETE FROM entities_fts WHERE rowid = ?").run(rid);
+        db.prepare("DELETE FROM fts_rows WHERE entity = ?").run(id);
+        continue;
+      }
+      const e: SaidOf = {
+        id,
+        version: r.version,
+        values: JSON.parse(r.vals) as Record<string, Value>,
+        ...(r.body === null ? {} : { body: r.body }),
+      };
+      const is = entry.get(rid) as { title: string; text: string } | undefined;
+      // One that says the same by the new rule is only read: writing it costs far more.
+      if (is?.title !== titleOf(def, e) || is.text !== indexed(def, e)) index.put(e, def);
+      index.writing(e);
+    }
+    return ids.length === AT_ONCE;
+  };
+  return {
+    step(ms) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const more = some(ms);
+        db.exec("COMMIT");
+        return more;
+      } catch (e) {
+        if (db.isTransaction) db.exec("ROLLBACK"); // on a full disk SQLite has already gone back by itself
+        throw e;
+      }
+    },
+    close: () => db.close(),
+  };
 }

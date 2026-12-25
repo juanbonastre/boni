@@ -21,6 +21,10 @@ sobre todo, pero también el MCP, las extensiones, Boni y las personas) y qué d
   Lo que una persona crea, edita, borra o restaura no es una acción: «Auditoría» lo lee del historial y lo pone entre
   las acciones, por su hora (task 220). «Recuperar», en el «Historial» de un registro, escribe lo de antes como un
   cambio más: nada del historial se mueve.
+  Lo que escribió la ejecución de una automatización se dice por su nombre, no por el de quien la publicó (`automation:<id>`,
+  DT-19): se sabe por la ejecución al leerlo, el cambio guarda el actor que tenía, y si la automatización ya no está
+  en ningún sitio se dice «Una automatización» (task 312). «Actividad de Boni» cuenta igual, y también lo que cambió
+  en una página, que en «Auditoría» no sale.
 
 ## Por qué así
 

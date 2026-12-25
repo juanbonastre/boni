@@ -1115,6 +1115,8 @@ interface Connection {
   Hecho en la tarea 300: el nodo lleva sus pasos (`graphOf`, `picture.ts`) y se despliega como un flujo, y una ejecución
   se dibuja encima (`automations/onMap.ts`, `AutomationOnMap.tsx`), desde su barra en «Ejecuciones» y desde «¿De dónde
   viene?». El diseño y «Cuando falla», en `sistema.md` §4.4; las pruebas, `automations-map.spec.ts`.
+  Hecho en la tarea 311: lo que sus pasos piden sale como «propone» por la Bandeja y no como «escribe»
+  (`writesByMode`), con sus tarjetas del periodo (`proposalsByAutomation`), y «Por disparador» la agrupa.
 
 **Los permisos de guardar de un «Código»** (decidido el 2026-11-16). Son los de esta tabla, no otros: los mismos permisos,
 las mismas celdas y las mismas palabras que tendrá el «Agente» (T-05).

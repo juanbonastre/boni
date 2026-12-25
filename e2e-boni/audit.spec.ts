@@ -350,3 +350,94 @@ test("DT-26: what Boni took away because its months were over says how many are 
   await expect(panel.locator(".audit-title")).toHaveText("Quitó apuntes antiguos");
   await expect(panel).toContainText("Permitido · por guardar 3 meses");
 });
+
+test("task 312 · what an automation did is under its name, also one that is gone, with a filter of its own", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const by = "automation:a_01jcierre";
+  const its = { by, kind: "create", fields: [], undoable: false };
+  await openApp(page, "/?still", {
+    agent: {
+      ...AUDIT,
+      "GET api/data/audit/actions": [
+        {
+          actions: [],
+          changes: [
+            hand({ ...its, seqs: [24], name: "Cierre del mes" }),
+            hand({ ...its, seqs: [23], by: "automation:a_01jpurgada" }),
+            hand({}),
+          ],
+          more: false,
+          names: NAMES,
+        },
+      ],
+    },
+  });
+  await toAudit(page);
+  const who = page.locator(".audit-tr:not(.audit-th) .audit-who");
+  await expect(who).toHaveText([
+    "Automatización · Cierre del mes",
+    "Una automatización",
+    "Tú · portatil",
+  ]);
+  await expect(page.getByRole("button", { name: /^Deshacer: / })).toHaveCount(1);
+  await page.getByRole("radio", { name: "Automatizaciones" }).click();
+  await expect(page.getByRole("radio", { name: "Automatizaciones" })).toBeChecked();
+  expect((await requests(page, "GET api/data/audit/actions")).at(-1)).toContain(
+    "who=automation%3A",
+  );
+  await page.screenshot({ path: `${SHOTS}/audit-automations.png` });
+});
+
+test("task 312 · refused, without network or with no answer, the automations' filter says it and shows them once asked again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", { agent: AUDIT });
+  await toAudit(page);
+  const kind = (name: string) => page.getByRole("radio", { name, exact: true });
+  const said = page.locator(".dash [role=alert]");
+  const on = "GET api/data/audit/actions";
+  for (const broken of [{ status: 500, error: "disk" }, {}, { cutAfter: 300 }]) {
+    await fault(page, { on, ...broken });
+    await kind("Automatizaciones").click();
+    await expect(said).toBeVisible();
+    await expect(kind("Automatizaciones")).toBeChecked();
+    await fault(page, null);
+    await kind("Todos").click();
+    await expect(said).toHaveCount(0);
+  }
+});
+
+test("task 312 · on a phone, in English: an automation's change is said by its name, whole", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const name = "Monthly closing of the invented accounts";
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      ...AUDIT,
+      "GET api/data/audit/actions": [
+        {
+          actions: [],
+          changes: [
+            hand({ by: "automation:a_01jcierre", name, undoable: false }),
+            hand({ seqs: [20], by: "automation:a_01jpurgada", undoable: false }),
+          ],
+          more: false,
+          names: NAMES,
+        },
+      ],
+    },
+  });
+  await page.locator(".m-tabs").getByRole("button", { name: "Boni" }).click();
+  await page.locator(".m-top").getByRole("button", { name: "Conversations" }).click();
+  await page.locator(".chat-drawer-foot").getByRole("button", { name: "Audit" }).click();
+  await expect(page.getByRole("radio", { name: "Automations" })).toBeVisible();
+  const who = page.locator(".audit-tr:not(.audit-th) .audit-who .audit-ellipsis");
+  await expect(who).toHaveText([`Automation · ${name}`, "An automation"]);
+  expect(await who.first().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: `${SHOTS}/audit-automations-phone.png` });
+});

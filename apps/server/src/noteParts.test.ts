@@ -261,7 +261,10 @@ describe("a long note is always readable in parts (task 112, A-30)", () => {
     const a = await call("read", { id: idOf("registro.md"), offset: accent - 2, length: 5 });
     expect(a.json.text).toBe(cps(BIG, accent - 2, 5));
     expect(charSlice("añ🚀b", 1, 2)).toBe("ñ🚀");
-    for (const bad of [-1, 1.5, "10"])
+    // A number written as a text is that number (D-108).
+    const said = await call("read", { id: idOf("registro.md"), offset: String(at), length: 1 });
+    expect(said.json.text).toBe("🚀");
+    for (const bad of [-1, 1.5])
       expect((await call("read", { id: idOf("registro.md"), offset: bad })).text).toContain(
         "a whole number",
       );

@@ -597,12 +597,21 @@ dates put the day first and the month as a word, small in Spanish (`Mié 17 sept
 it is not this one: `Lun 1 ene 1900`), a moment is `17 sept 2025, 18:44`, and twelve hours are `6:44 p. m.` and `6:44 PM`,
 never broken over two lines (`dateText.ts`, task 224); durations are `45min`, `1h`, `1h 15min` in both apps, with no zeros.
 
+**One order and one search for records** (task 309; `core/sameEverywhere.test.ts` has the cases). A table's rows, its
+groups and the phone's list put words as a dictionary has them (`core/wordOrder.ts`): capitals and accents aside, «ñ»
+after «n», «Tema 2» before «Tema 10». A table's search and the phone's list's find the rows with every word typed, in any
+order, in any of their cells (`foundRows`): «ana cena» finds «Cena de Navidad» with «Ana». The conversations' search and
+the pickers of a question and of a relation look for the words the same way.
+
 **One format per language** (task 221): money, numbers and dates are written by `core/format.ts` in tables, charts,
 figures and records alike («1.234,50 €» in Spanish, «€1,234.50» in English, thousands always grouped), and change with
 the language, with no reload. A day is «7 ene 2027», an instant «7 ene 2027, 09:05» (the hour always in two figures,
 never ISO); a list of what happened leaves out this year's year («21 dic, 18:11»), and only today's heading says the
 day in full («Lunes, 21 de diciembre»; task 223). Only a plain number in a cell that can be typed in has no thousands, so it reads back the
-same (task 219); in Boni's own tables, which nobody types in, it has them. Amounts shown together (a bar list, a
+same (task 219); in Boni's own tables, which nobody types in, it has them, and so do the numbers of Boni's answers,
+whose amounts are money and never as they are stored (task 309). There a number that is a name stays as it is (a chart's
+label, a group's heading, an option), and so does a year, never «2.026»: told by its column's kind and name, the numbers
+beside it or a unit; with nothing known, a whole number from 1900 to 2099 (`core/years.ts`). Amounts shown together (a bar list, a
 chart's values, a legend's percentages) have the same decimals, a duration is said in hours and minutes, as in a cell («36h», «1h 30min»), and a
 value axis uses the language's short form («2,5 mil», «1 M»; «2.5K», «1M» in English) (task 223). **Boni's own names** (its pages, collections, columns, options, blocks and automations)
 are said in the app's language by the app (`core/ownNames.ts`, texts «own.…»), never rewritten in the store; what the
@@ -1523,7 +1532,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   path) and the **records of every collection** and pages of any depth (task 169: from the server's index,
   `GET /api/data/search`, 150 ms after typing pauses; those with every word in the title first, then those with them
   only in their text, each with its collection's name; titles of mail and anything written by others as plain text).
-  Their text is all they say (D-93): the phones, addresses and webs of a record, and every word of a page's blocks.
+  Their text is all they say (D-93): the phones, addresses and webs of a record, its options by their names, its numbers
+  and amounts (as a table writes them or plain), and every word of a page's blocks, also one with a format in a part of it.
   It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
   title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Two
   records with one title say what tells them apart («Agenda · 12 nov»; else the first words of their text, or when they
@@ -2149,8 +2159,8 @@ AU-222). Who answers it or puts it away is what the server
   view arrives from the server, and an Esc pressed right then is still its own (task 186; the listener is put in the
   same commit as the window, `useLayoutEffect`, not in an effect the browser may run after the key).
 - **«Versiones»** (F14d P3b, `AutomationVersions.tsx`, `automations/versions.ts`; AU-98, decision 12; the sketch's
-  screen 8 as a model). «⋯» has «Versiones» under «Ajustes» once it is published (not on the phone). It takes the
-  canvas's place, laid out as «Ejecuciones»: on the left, 330 px, «Volver al editor» (a button of one line) over the versions, the newest
+  screen 8 as a model). «⋯» has «Versiones» under «Ajustes» once it is published (not on the phone); pressed in the tab «Ejecuciones», it goes to
+  the editor's (task 311). It takes the canvas's place, laid out as «Ejecuciones»: on the left, 330 px, «Volver al editor» (a button of one line) over the versions, the newest
   first, each a row of two lines: «Versión 3 · hace 2 días» and whose, «Tú» or «De Boni», with «La que corre» in a pill
   of `--accent-soft` on the one that runs. On the right the one chosen (the one that runs at first): a bar with «Versión 3»,
   its date in full · whose, «Comparar con» (a small select, «Ninguna» and the other versions) and «Volver a esta» (not
@@ -2754,7 +2764,7 @@ AU-222). Who answers it or puts it away is what the server
   beside it, the deepest as «5 (máx.)» (arrows back and forth at once, dbt's `+model+`; task 90, 2026-11-06: a single
   slider, instead of «Antes» and «Después»; task 91: the number with a maximum; a depth saved by «Antes»
   is read as one);
-  **«Agrupar»** (Sin agrupar; Por disparador, frames «Llega a Correos», «Disparado por el usuario», «De Boni»; Por
+  **«Agrupar»** (Sin agrupar; Por disparador, frames «Llega a Correos», «Disparado por el usuario», «De Boni», and an automation's by its trigger's name, «Varios disparadores» when its triggers are of several types (task 311); Por
   flujo, every flow unfolded into its steps; Por colección, a frame for each collection that holds others; Por paquete,
   «Correo» round its connector, collection, flow and reviewer); **«Filtros»** (Solo con IA, Solo lo que escribe, Solo
   lo encendido, Solo lo que pasó, an arrow with a number in the period; Con páginas), with a count on the button when
@@ -3071,14 +3081,15 @@ AU-222). Who answers it or puts it away is what the server
   his own changes.
 - **Auditoría** (Boni, from the conversation; crumbs «Registro / Auditoría»): as a collection, where only a change by hand is taken back: «Comprobar
   registro» (then `--good` «Registro intacto» or `--bad` «Registro alterado a mano»), filters (a segmented Todos / Modelos /
-  MCP / Boni / Personas and a select of collections; «Una ejecución ✕» when it shows one run), and a table of actions
+  MCP / Boni / Automatizaciones / Personas and a select of collections; «Una ejecución ✕» when it shows one run), and a table of actions
   (Cuándo, Quién with its colour dot, Acción in words — «Buscó «dentista»», «Leyó», «Descargó una web», a refused one
   in `--bad` «Intentó: …» — and Sobre: the collections and records it saw, «con la nota» when the text reached it, what
   it changed). **What a person changed by hand** is among them, by when, from the records' own history
   (tasks 220 and 222): «Creó», «Cambió · Título, Fecha»,
   «Borró», «Recuperó» or «Deshizo», the collection and the record (a link to it), and «Deshacer» at the end of the line
   while nothing changed it since; one undone says «(deshecho)» in `--muted`, never cut. The saves of one sitting are one
-  line, unless Boni changed the record between them. What an import wrote is there too, with no «Deshacer». A page («Páginas · «Título»») and a collection («Cambió la
+  line, unless Boni changed the record between them. What an import wrote is there too, with no «Deshacer», and what an automation's run
+  wrote, under its name («Automatización · Cierre del mes»; «Una automatización» when it is gone for good) and never as «Tú» (task 312). A page («Páginas · «Título»») and a collection («Cambió la
   colección · Libros») are said whole, open their own place, and are undone there, not here. A proposal accepted says by whom («Creó,
   aceptado por ti», «aceptado por Boni solo»); an action that failed says it in its row in `--bad`, with why in words
   («Planificó: falló, el modelo no respondió»), never a code, nor a record's id for a title («Un registro»).
@@ -3093,7 +3104,7 @@ AU-222). Who answers it or puts it away is what the server
   Fifty at a time, «Cargar más». A row opens its panel: who and when, «Lo que le llegó» (each record's
   title, its collection and fields, «con la nota» in amber or «sin la nota» in `--good`, the fields seen only as their
   shape), «Lo que escribió» (a model's own answer as plain text, or the records it changed), «Argumentos», whether it
-  was allowed, and «Ver toda la ejecución». On the phone the five filters are read whole and each row says what was done
+  was allowed, and «Ver toda la ejecución». On the phone the six filters are read whole and each row says who, whole (an automation's name may be long), and what was done
   and on what on lines of their own, whole (task 221).
 - **«Mis datos»** (Boni, the sidebar's top; decided 2026-10-28: everything, with every way to manage it; «Todas las
   páginas» until 2026-11-04; a collection since 2026-11-05, F6b: the section behaves as a collection's

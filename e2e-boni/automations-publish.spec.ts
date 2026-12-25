@@ -1400,6 +1400,33 @@ test.describe("«Versiones» and the deleted ones", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
+  test("AU-98 · «Versiones» from the tab «Ejecuciones» opens them in the editor's tab, and going back to «Ejecuciones» leaves them (task 311)", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [VERSIONED], agent: BEFORE() });
+    await openCanvas(page, TESTED.name);
+    const tab = (name: string) => head(page).getByRole("tab", { name });
+    await tab("Ejecuciones").click();
+    await more(page, "Versiones");
+    await expect(versionItems(page)).toHaveCount(3);
+    await expect(versionCanvas(page, 3).locator(".auto-card")).toHaveCount(TESTED.steps.length);
+    await expect(tab("Editor")).toHaveAttribute("aria-selected", "true");
+    await tab("Ejecuciones").click();
+    await expect(versionsList(page)).toHaveCount(0);
+    // Refused by the server, or with no network, their list says so, and the way back to the editor stays.
+    const on = `GET api/agent/automations/${TESTED.id}/versions`;
+    for (const broken of [{ on, status: 500, error: "internal" }, { on }]) {
+      await fault(page, broken);
+      await more(page, "Versiones");
+      await expect(versionsList(page).locator(".form-error")).toBeVisible();
+      await expect(versionItems(page)).toHaveCount(0);
+      await fault(page, null);
+      await tab("Ejecuciones").click();
+    }
+    await more(page, "Versiones");
+    await expect(versionItems(page)).toHaveCount(3);
+  });
+
   test("AU-98 · «⋯ → Versiones» lists each version with its number, when, whose and which one runs; one opens as a read-only canvas; two are compared side by side with what was added, removed and changed marked", async ({
     page,
   }) => {

@@ -18,7 +18,7 @@ const def = (roles?: Record<string, string>, more: object = {}): DataType =>
   }) as unknown as DataType;
 const row = (id: string, d?: string, h?: string, t = id): DataRow =>
   ({ id, values: { t, ...(d ? { d } : {}), ...(h ? { h } : {}) }, updated: 0 }) as DataRow;
-const o = { lang: "es", now: "2026-12-21", zone: "Europe/Madrid" };
+const o = { now: "2026-12-21", zone: "Europe/Madrid" };
 const ids = (s: ReturnType<typeof phoneSections>) => s.map((x) => [x.key, x.rows.map((r) => r.id)]);
 
 describe("the order a phone's list opens in (task 221, 139)", () => {

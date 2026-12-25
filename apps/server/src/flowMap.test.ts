@@ -574,6 +574,66 @@ describe("Boni's map, computed (F8; A-16)", () => {
     expect(reads?.graph?.steps.map((s) => s.ai)).toEqual([undefined, true]);
   });
 
+  it("AU-47 A-16 · what an automation asks is «propone», through the Bandeja and with how many, and only what it saves by itself is «escribe» (task 311)", () => {
+    const w = world();
+    const [tarea, correo] = [keyOf(w.tarea), keyOf(w.correo)];
+    const edits = (collection: string, action: string, permission?: string) => ({
+      collection,
+      action,
+      ...(permission ? { permission } : {}),
+    });
+    const step = published("a_pide", [
+      ["Inicio", "manual"],
+      ["Crear", "collection", edits(tarea, "create", "yes")],
+      ["Quitar", "collection", edits(tarea, "trash", "ask")],
+      ["Apuntar", "collection", edits(correo, "create", "ask")],
+    ]);
+    const before = mapOf(7, null);
+    const inbox = before.nodes.find((n) => n.id === "boni:inbox");
+    const card = (id: string, collections: string[], status: "accepted" | "rejected" | null) => {
+      store.journal.addProposal({
+        id,
+        run: `r_${id}`,
+        tool: "automations.accept_run",
+        args: { values: { automation: { t: "v", value: "a_pide" } }, origins: [] },
+        // Two kinds of change in one collection are one card into it.
+        view: {
+          run: {
+            counts: collections.flatMap((collection) => [
+              { collection, action: "trash", n: 40 },
+              { collection, action: "update", n: 2 },
+            ]),
+          },
+        },
+        sources: [],
+        created: NOW - 60_000,
+      });
+      if (status) store.journal.setProposal(id, status, NOW - 30_000);
+    };
+    card("p_a1", [tarea], "accepted");
+    card("p_a2", [tarea, correo], null);
+    card("p_a3", [correo], "rejected");
+    const m = mapOf(7, null);
+    const [t, c] = [`col:${w.tarea}`, `col:${w.correo}`];
+    expect(edgeOf(m, "auto:a_pide", t, "writes")).toMatchObject({ steps: [step("Crear")] });
+    expect(edgeOf(m, "auto:a_pide", c, "writes")).toBeUndefined();
+    expect(edgeOf(m, "auto:a_pide", "boni:inbox", "proposes")).toMatchObject({
+      n: 3,
+      steps: [step("Quitar"), step("Apuntar")],
+      into: [t, c].sort(),
+      per: { [t]: 2, [c]: 2 },
+    });
+    expect(m.nodes.find((n) => n.id === "auto:a_pide")).toMatchObject({
+      proposals: 3,
+      accepted: 1,
+    });
+    // The Bandeja counts them with the rest, and says what was accepted into each.
+    const now = m.nodes.find((n) => n.id === "boni:inbox");
+    expect((now?.proposals ?? 0) - (inbox?.proposals ?? 0)).toBe(3);
+    const took = (v: typeof m) => edgeOf(v, "boni:inbox", t, "accepts")?.n ?? 0;
+    expect(took(m) - took(before)).toBe(1);
+  });
+
   it("A-16 · the mail's automations are joined as its flows were: the connector, «Traer correo», the mails, «Leer correo» and the reviewer (task 300)", () => {
     const w = world();
     // The flows of before stay behind their automations, as in an account converted.
@@ -1153,6 +1213,22 @@ describe("Boni's map, computed (F8; A-16)", () => {
           tool: "entities.create",
           args: proposalArgs(type, `yp${i}`),
           view: {},
+          sources: ["mail:x"],
+          created: at,
+        });
+      // As many cards of automations, each with the first rows of what it asked (task 311).
+      if (i % 3 === 1)
+        store.journal.addProposal({
+          id: `yp${i}`,
+          run: `ya${i}`,
+          tool: "automations.accept_run",
+          args: { values: { automation: { t: "v", value: "a_pide" } }, origins: [] },
+          view: {
+            run: {
+              counts: [{ collection: type, action: "create", n: 20 }],
+              first: Array.from({ length: 20 }, () => ({ values: { title: "x".repeat(400) } })),
+            },
+          },
           sources: ["mail:x"],
           created: at,
         });

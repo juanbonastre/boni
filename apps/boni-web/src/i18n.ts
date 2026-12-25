@@ -2567,6 +2567,7 @@ const es = {
   "map.group.collection": "Por colección",
   "map.group.pack": "Por paquete",
   "map.group.boni": "De Boni",
+  "map.group.several": "Varios disparadores",
   "map.pack.correo": "Correo",
   "map.pack.of": "De {name}",
   "map.filters": "Filtros",
@@ -3089,6 +3090,7 @@ const es = {
   "audit.whoKind.models": "Modelos",
   "audit.whoKind.mcp": "MCP",
   "audit.whoKind.boni": "Boni",
+  "audit.whoKind.automations": "Automatizaciones",
   "audit.whoKind.people": "Personas",
   "audit.collection": "Colección",
   "audit.allCollections": "Todas las colecciones",
@@ -4988,6 +4990,8 @@ const es = {
   "own.who.system": "Sistema",
   "own.who.user": "Tú",
   "own.who.assistant": "Asistente",
+  "own.who.automation": "Automatización",
+  "own.who.oneAutomation": "Una automatización",
   "own.option.read": "Leyó",
   "own.option.wrote": "Cambió",
   "own.option.erased": "Borró",
@@ -7641,6 +7645,7 @@ const en: Record<Key, string> = {
   "map.group.collection": "By collection",
   "map.group.pack": "By package",
   "map.group.boni": "Boni's",
+  "map.group.several": "Several triggers",
   "map.pack.correo": "Mail",
   "map.pack.of": "From {name}",
   "map.filters": "Filters",
@@ -8165,6 +8170,7 @@ const en: Record<Key, string> = {
   "audit.whoKind.models": "Models",
   "audit.whoKind.mcp": "MCP",
   "audit.whoKind.boni": "Boni",
+  "audit.whoKind.automations": "Automations",
   "audit.whoKind.people": "People",
   "audit.collection": "Collection",
   "audit.allCollections": "All collections",
@@ -10062,6 +10068,8 @@ const en: Record<Key, string> = {
   "own.who.system": "System",
   "own.who.user": "You",
   "own.who.assistant": "Assistant",
+  "own.who.automation": "Automation",
+  "own.who.oneAutomation": "An automation",
   "own.option.read": "Read",
   "own.option.wrote": "Changed",
   "own.option.erased": "Deleted",
@@ -10159,8 +10167,9 @@ const dictionaries: Record<Lang, Record<string, string>> = { es, en };
 export function translator(lang: Lang): T {
   const dict = dictionaries[lang] ?? es;
   return (key, vars) => {
-    // A count of exactly 1 takes the key's ".one" form when there is one ("1 elemento", not "1 elementos").
-    const one = vars && Number(vars.n) === 1 ? `${key}.one` : null;
+    // A count of exactly 1 takes the key's ".one" form when there is one ("1 elemento", not "1 elementos"); «1.000» is
+    // a thousand already written, not 1.
+    const one = vars && String(vars.n) === "1" ? `${key}.one` : null;
     let s = (one ? (dict[one] ?? es[one as Key]) : undefined) ?? dict[key] ?? es[key as Key] ?? key;
     // One pass: a value that holds `{row}` (a code's message, a cell) is said as it is, never filled in itself.
     if (vars) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));

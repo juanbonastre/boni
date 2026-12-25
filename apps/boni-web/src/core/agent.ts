@@ -3205,20 +3205,24 @@ function parseLive(v: unknown): LiveEvent | null {
 
 // ---------------------------------------------------------------- painting as text
 
-/** The plain text of a value: what the interface shows, always as text. */
-export function textOf(p: Painted): string {
-  if (p.t === "list") return p.items.map(textOf).join(", ");
+const asKept = (x: unknown): string =>
+  typeof x === "string"
+    ? x
+    : typeof x === "number" || typeof x === "boolean"
+      ? String(x)
+      : JSON.stringify(x);
+/** The plain text of a value, always as text; `say`: how each part of it is written (`valueText`, where a person reads it). */
+export function textOf(p: Painted, say = asKept): string {
+  if (p.t === "list") return p.items.map((x) => textOf(x, say)).join(", ");
   if (p.t === "rec") {
     const f = p.fields;
     const main = f.titulo ?? f.title ?? f.nombre ?? f.name ?? f.text ?? f.asunto;
-    return main ? textOf(main) : Object.values(f).map(textOf).join(" · ");
+    const parts = main ? [main] : Object.values(f);
+    return parts.map((x) => textOf(x, say)).join(" · ");
   }
   const x = p.value;
-  if (x === null || x === undefined) return "";
-  if (typeof x === "string") return x;
-  if (typeof x === "number" || typeof x === "boolean") return String(x);
-  if (isObj(x) && typeof x.proposal === "string") return "";
-  return JSON.stringify(x);
+  if (x === null || x === undefined || (isObj(x) && typeof x.proposal === "string")) return "";
+  return say(x);
 }
 
 /** Whether a value is the marker the server leaves for a step that went to the inbox. */

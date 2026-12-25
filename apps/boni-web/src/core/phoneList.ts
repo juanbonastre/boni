@@ -4,9 +4,11 @@
  * a collection's day: only the field with that role is (docs/clases.md §6).
  */
 import type { DataRow, DataType } from "./agent.ts";
+import { shownText } from "./cellText.ts";
 import { deviceZone, localInput, today } from "./clock.ts";
-import { fold } from "./formLogic.ts";
+import { fold, wordsOf } from "./formLogic.ts";
 import { rowLine } from "./recordLine.ts";
+import { compareWords } from "./wordOrder.ts";
 
 export interface PhoneSection {
   /** `all`: one list with no heading. */
@@ -43,16 +45,15 @@ export function phoneSections(
   def: DataType,
   rows: readonly DataRow[],
   /** `todo`: what is still to do goes in one list, the soonest first, late or not. */
-  o: { lang: string; todo?: boolean; now?: string; zone?: string },
+  o: { todo?: boolean; now?: string; zone?: string } = {},
 ): PhoneSection[] {
   const when = whenOf(def, o.zone ?? deviceZone());
   if (!when) {
     // Boni's own records have no title to go by: the latest first, as they come.
     if (def.system) return [{ key: "all", rows: [...rows] }];
-    const by = new Intl.Collator(o.lang, { sensitivity: "base", numeric: true });
     const title = (r: DataRow) => String(r.values[def.titleField] ?? "");
     const sorted = [...rows].sort(
-      (a, b) => +!title(a) - +!title(b) || by.compare(title(a), title(b)),
+      (a, b) => +!title(a) - +!title(b) || compareWords(title(a), title(b)),
     );
     return [{ key: "all", rows: sorted }];
   }
@@ -84,7 +85,7 @@ export function firstRows(sections: readonly PhoneSection[], limit: number): Pho
 }
 
 /** What each row is found by: read once while it is the same, not at every key typed. */
-const texts = new WeakMap<DataRow, { titles: object; lang: string; text: string }>();
+const texts = new WeakMap<DataRow, { def: DataType; titles: object; lang: string; text: string }>();
 function textOf(
   def: DataType,
   row: DataRow,
@@ -92,22 +93,19 @@ function textOf(
   lang: string,
 ): string {
   const known = texts.get(row);
-  if (known?.titles === titles && known.lang === lang) return known.text;
+  if (known?.def === def && known.titles === titles && known.lang === lang) return known.text;
   const line = rowLine(def, row, titles, lang);
-  const says = def.fields.flatMap((f) => {
-    const v = row.values[f.id];
-    const all = (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string");
-    if (f.type === "text" || f.type === "email" || f.type === "phone") return all;
-    if (f.type === "relation") return all.map((id) => titles[id] ?? "");
-    return all.map((id) => f.options?.find((x) => x.id === id)?.name ?? "");
-  });
+  const cells = def.fields.map((f) => shownText(f, row.values[f.id] ?? null, titles, lang));
   // A minus is typed as the keyboard has it.
-  const text = fold([line.title, line.sub, ...says].join("\n")).replaceAll("−", "-");
-  texts.set(row, { titles, lang, text });
+  const text = fold([line.title, line.sub, ...cells].join("\n")).replaceAll("−", "-");
+  texts.set(row, { def, titles, lang, text });
   return text;
 }
 
-/** The rows with every word typed in their title, their line, their texts or their options' names. */
+/**
+ * The rows with every word typed, in any order, in what their cells or their line say: one search for a table and for
+ * the phone's list (task 309).
+ */
 export function foundRows(
   def: DataType,
   rows: readonly DataRow[],
@@ -115,7 +113,7 @@ export function foundRows(
   query: string,
   lang: string,
 ): DataRow[] {
-  const words = fold(query).split(/\s+/).filter(Boolean);
+  const words = wordsOf(query.replaceAll("−", "-"));
   if (!words.length) return [...rows];
   return rows.filter((r) => {
     const text = textOf(def, r, titles, lang);

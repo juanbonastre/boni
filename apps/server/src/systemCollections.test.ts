@@ -1,14 +1,21 @@
-import { label } from "@boni/entities";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { label, type TypeDef } from "@boni/entities";
 import { type OpMeta, openUserStore, type UserStore } from "@boni/store";
 import { runRowTarget, SYS } from "@boni/views";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { AUTO_AREA } from "./autoAccept.ts";
-import { listTypes } from "./data.ts";
+import { CREATE, folder, made, ok, ran, START, ZONE } from "./automations/run.test-util.ts";
+import { setDeleted } from "./automations/service.ts";
+import { createRow, listTypes } from "./data.ts";
+import { typeId } from "./seed.test-util.ts";
 import {
   SYS_DATA,
   SYS_FLOWS_ID,
   SYSTEM_COLLECTIONS,
   systemCollections,
+  whoName,
 } from "./systemCollections.ts";
 
 /**
@@ -187,8 +194,8 @@ describe("Boni's own records", () => {
 /** A store with a collection of books and a clock of its own, to write as its owner and as Boni. */
 const AT = Date.UTC(2026, 10, 3, 12);
 const OWNER = label("user", "personal", []);
-function library(): UserStore {
-  const store = openUserStore(":memory:", { now: () => AT });
+function library(path = ":memory:"): UserStore {
+  const store = openUserStore(path, { now: () => AT });
   store.applySchema(
     {
       op: "create_type",
@@ -285,6 +292,125 @@ describe("«Actividad»", () => {
     const own = ownOf(store);
     expect(own.count(SYS.activity.id)).toBe(own.rows(SYS.activity.id).length);
     store.close();
+  });
+});
+
+describe("«Actividad» of the automations (task 312)", () => {
+  const files = folder("actividad");
+  afterAll(files.done);
+
+  it("what one wrote is under its name, as published, and not «Tú»; an AI's changes stay counted", async () => {
+    const s = files.store(() => Date.now());
+    const pedido = typeId("pedido");
+    const rows = () => {
+      const own = systemCollections(s, { now: Date.now(), usdToEur: 0.9, tz: ZONE });
+      const made = own.rows(SYS.activity.id);
+      expect(own.count(SYS.activity.id)).toBe(made.length);
+      const who = own.types[SYS.activity.id]?.fields.find((f) => f.id === SYS.activity.who);
+      expect(new Set(made.map((r) => r.values[SYS.activity.who]))).toEqual(
+        new Set(who?.options?.map((o) => o.id)),
+      );
+      return made
+        .map((r) => [r.values.f_titulo, r.values.f_filas, r.values.f_ia])
+        .filter(([t]) => !String(t).startsWith("Importación"))
+        .sort();
+    };
+    const a = made(s, [START, CREATE("hecho")]);
+    const { name } = s.journal.automationDraft(a.id) as { name: string };
+    ok(a.publish());
+    await ran(s, a.id, a.step("Inicio"));
+    const type = s.schema().types[pedido];
+    const its = [`Automatización · ${name} · cambió ${type?.name}`, 1, undefined];
+    // Nothing of his: neither a row nor «Tú» to filter by.
+    expect(rows()).toEqual([its]);
+    const { id } = createRow(s, pedido, { [type?.titleField as string]: "Suya" }, "portatil");
+    const his = [`Tú · portatil · cambió ${type?.name}`, 1, undefined];
+    expect(rows()).toEqual([its, his]);
+    // What its run did as Boni is an AI's change still, and what it deleted, a deletion.
+    const run = s.recentOps(9).find((o) => o.run)?.run as string;
+    s.remove(id, { actor: "agent", run });
+    expect(rows()).toEqual([[`Automatización · ${name} · borró ${type?.name}`, 1, 1], its, his]);
+    // Renamed and published, or deleted: by its name of now, and by the one it had.
+    s.journal.publishAutomation(
+      {
+        id: a.id,
+        doc: JSON.stringify({ name: "Cierre · del mes" }),
+        hash: "h",
+        at: Date.now(),
+        device: null,
+        by: "user",
+        names: "{}",
+      },
+      2,
+    );
+    setDeleted(s, a.id, true);
+    expect(rows()[1]?.[0]).toBe(`Automatización · Cierre · del mes · cambió ${type?.name}`);
+    expect(whoName("automation:a_ya_no_esta", null)).toBe("Una automatización");
+  });
+
+  it("a record moved or deleted for good leaves the counts whole, counted since or from the start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "boni-actividad-"));
+    const path = join(dir, "user.db");
+    const by = { actor: "user", device: "portatil" } as const;
+    let s = library(path);
+    s.applySchema(
+      {
+        op: "create_type",
+        type: {
+          ...(s.schema().types.t_libro as TypeDef),
+          id: "t_otro",
+          key: "otro",
+          name: "Otros",
+        },
+      },
+      { actor: "user" },
+    );
+    s.journal.createAutomation(
+      { id: "a_1", by: "user", created: AT },
+      { id: "a_1", name: "Cierre", trigger: null, doc: "{}", device: null, updated: AT },
+    );
+    s.journal.createAutomationRun({
+      id: "r_auto",
+      automation: "a_1",
+      version: 1,
+      test: false,
+      state: "running",
+      trigger: "t",
+      fields: "{}",
+      startedBy: "user",
+      device: "portatil",
+      retryOf: null,
+      at: AT,
+      started: AT,
+      doc: null,
+    });
+    const [moved, purged] = ["Una", "Dos"].map((x) => book(s, x, { ...by, run: "r_auto" }));
+    const counts = () =>
+      ownOf(s)
+        .rows(SYS.activity.id)
+        .map((r) => [r.values.f_titulo, r.values.f_filas])
+        .sort();
+    const its = ["Automatización · Cierre · cambió Libros", 2];
+    expect(counts()).toEqual([its]);
+    s.remove(purged as string, by);
+    s.purge([purged as string], by);
+    const whole = counts();
+    expect(whole).toContainEqual(its);
+    // From the start, what it wrote in the one that is gone is its own still.
+    s.close();
+    s = openUserStore(path, { now: () => AT });
+    expect(counts()).toContainEqual(its);
+    // He moves the other: from the start its changes are found where it is now, and none is made up nor lost.
+    s.retype(moved as string, "t_otro", by);
+    const total = (l: unknown[][]) => l.reduce((n, [, x]) => n + Number(x), 0);
+    const before = total(counts());
+    s.close();
+    s = openUserStore(path, { now: () => AT });
+    const after = counts();
+    expect(after.every(([, n]) => Number(n) > 0)).toBe(true);
+    expect(total(after)).toBe(before);
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

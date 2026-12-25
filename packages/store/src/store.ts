@@ -26,7 +26,6 @@ import {
   raiseSensitivity,
   type Schema,
   type SchemaOp,
-  searchText,
   type TypeDef,
   type TypeId,
   type Value,
@@ -71,7 +70,7 @@ import { migrate, migrated } from "./migrations.ts";
 import { type ObservationStore, openObservations } from "./observations.ts";
 import { withoutChange } from "./options.ts";
 import { fillKinds, type Kinds, kindsOver, markKinds } from "./parts.ts";
-import { searchTerms } from "./searchText.ts";
+import { searchIndex, searchTerms, toIndexAgain } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
 /**
@@ -323,6 +322,11 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
     text: string,
     opts?: { type?: TypeId; types?: readonly TypeId[]; limit?: number; in?: "title" },
   ): EntityId[];
+  /**
+   * How many records have an entry in the search index of before a change of what a search finds, or written by a server
+   * of before it (D-93). Each is found by what its entry says until `indexing` (searchText.ts) makes it again.
+   */
+  toIndexAgain(): number;
   /** The last operation's number: the version devices sync from. */
   version(): number;
   changesSince(version: number): {
@@ -375,7 +379,10 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
     by?: string;
     byPrefix?: string;
     run?: string;
-    /** Of these collections, also what no person did and no action tells of (an import; `hand` false). */
+    /**
+     * Of these collections, also what no person did and no action tells of (an import, an automation's run, whose
+     * `by` is `automation:<id>`; `hand` false).
+     */
     records?: readonly TypeId[];
     limit: number;
   }): HandOp[];
@@ -638,6 +645,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 
   const history = openHistory(db, { now, tx, mode: opts.history, readOnly });
   catchUp = history.catchUp;
+  const index = searchIndex(db);
   const observations = openObservations(db, { now, tx, files });
   const access = openAccess(db, {
     now,
@@ -856,6 +864,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       ...raw,
       values: Object.fromEntries(Object.entries(raw.values).filter(([, v]) => v !== null)),
     };
+    index.writing(e);
     db.prepare(
       `INSERT INTO entities (id, type, vals, body, created, updated, version, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET type = excluded.type, vals = excluded.vals, body = excluded.body, updated = excluded.updated,
@@ -880,29 +889,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const insert = db.prepare("INSERT INTO links (src, field, dst, pos) VALUES (?, ?, ?, ?)");
       for (const [pos, dst] of ids.entries()) insert.run(e.id, f.id, dst, pos);
     }
-    // The search index: title and what it says (`searchText`), nothing of deleted entities. A record's entry is found by its rowid
-    // (`fts_rows`, migration 31): FTS5 does not key `entity`, so finding it by that column read the whole index and a
-    // write cost more the more records the store had (task 137). The entry keeps its rowid when it is rewritten.
-    const at = db.prepare("SELECT rid FROM fts_rows WHERE entity = ?").get(e.id) as
-      | { rid: number }
-      | undefined;
-    if (at) db.prepare("DELETE FROM entities_fts WHERE rowid = ?").run(at.rid);
-    if (e.deleted === undefined && def) {
-      const title = e.values[def.titleField];
-      const put = db
-        .prepare("INSERT INTO entities_fts (rowid, entity, title, text) VALUES (?, ?, ?, ?)")
-        .run(
-          at?.rid ?? null,
-          e.id,
-          typeof title === "string" ? title : "",
-          searchText(def, e.values, e.body),
-        );
-      if (!at)
-        db.prepare("INSERT INTO fts_rows (entity, rid) VALUES (?, ?)").run(
-          e.id,
-          put.lastInsertRowid,
-        );
-    } else if (at) db.prepare("DELETE FROM fts_rows WHERE entity = ?").run(e.id);
+    index.put(e, def);
   }
 
   function writeLabels(id: EntityId, labels: Record<string, Label | null>, seq: number): void {
@@ -1768,10 +1755,12 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         )
         .all(id) as { src: string; field: string; type: string }[],
     search(text, o = {}) {
-      const terms = searchTerms(text);
+      const of = o.type ? [o.type] : (o.types ?? null);
+      const { types } = fresh();
+      const among = of ? of.flatMap((t) => types[t] ?? []) : Object.values(types);
+      const terms = searchTerms(text, among);
       if (terms === null) return [];
       const limit = o.limit ?? 50;
-      const of = o.type ? [o.type] : (o.types ?? null);
       const found = (q: string) =>
         (
           db
@@ -1788,6 +1777,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       if (o.in === "title" || inTitle.length >= limit) return inTitle;
       return [...new Set([...inTitle, ...found(terms)])].slice(0, limit);
     },
+    toIndexAgain: () => toIndexAgain(db),
     version,
     changesSince(since) {
       const ops = db.prepare("SELECT DISTINCT kind, target FROM ops WHERE seq > ?").all(since) as {
@@ -2103,7 +2093,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const paged =
         "(o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type IN ('page', 'memory'))";
       // Older rows say who only by the actor and the device (`byOf`).
-      const who = `CASE WHEN ${paged} THEN 'user:' || o.device
+      // What an automation's run wrote is the automation's, whatever name its row keeps (DT-19).
+      const who = `CASE WHEN r.automation IS NOT NULL THEN 'automation:' || r.automation WHEN ${paged} THEN 'user:' || o.device
         ELSE coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END) END`;
       const hand = `(o.run IS NULL
         AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%')) OR ${paged}))`;
@@ -2136,9 +2127,9 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const rows = db
         .prepare(
           `SELECT o.seq, o.at, o.actor, o.device, o.run, o.by, o.kind, o.target, o.undoes,
-             CASE WHEN o.kind = 'schema' THEN json_extract(o.after, '$.op.op') END AS schema, ${hand} AS hand, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
+             r.automation, CASE WHEN o.kind = 'schema' THEN json_extract(o.after, '$.op.op') END AS schema, ${hand} AS hand, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
              (SELECT min(l.seq) FROM ops l WHERE l.target = o.target AND l.seq > o.seq) AS next
-           FROM ops o LEFT JOIN entities e ON e.id = o.target
+           FROM ops o LEFT JOIN entities e ON e.id = o.target LEFT JOIN automation_runs r ON r.id = o.run
            WHERE ${where.join(" AND ")}
            ORDER BY o.seq DESC LIMIT ?`,
         )
@@ -2149,7 +2140,11 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           ...opHead(r),
           ...(r.schema ? { schema: r.schema as string } : {}),
           hand: !!r.hand,
-          by: r.hand && r.actor === "system" ? byOf("user", r.device as string) : opHead(r).by,
+          by: r.automation
+            ? `automation:${r.automation}`
+            : r.hand && r.actor === "system"
+              ? byOf("user", r.device as string)
+              : opHead(r).by,
           fields,
           body,
           undone: !!r.undone,

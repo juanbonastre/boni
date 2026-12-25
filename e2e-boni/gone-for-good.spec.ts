@@ -95,6 +95,17 @@ for (const purgeUnsaid of [false, true])
     await expect.poll(saved).toContain("Reunión con el vecino");
   });
 
+test("t01-01 · the lists read again while he types in a page deleted for good, before his words are sent: it stays in sight", async ({
+  page,
+}) => {
+  await openActa(page);
+  await purge(page, "pages", "p_notas");
+  await type(page, " con el vecino");
+  await emit(page, { type: "refresh" });
+  await expect(notice(page)).toContainText("Página borrada para siempre · Acta");
+  await expect(text(page)).toHaveText("Reunión con el vecino");
+});
+
 test("t01-01 · the window loaded again, what was typed in the page deleted for good is still said by its name and saved as a new page", async ({
   page,
 }) => {

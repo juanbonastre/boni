@@ -20,7 +20,7 @@ import { OBSERVATIONS_MIGRATION } from "./observations.ts";
 import { pageShownMigration } from "./pageShown.ts";
 import { partsMigration } from "./parts.ts";
 import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
-import { searchTextMigration } from "./searchText.ts";
+import { searchSaidMigration } from "./searchText.ts";
 
 /**
  * The per-user database's tables (docs/nucleo.md, 5.1). Numbered migrations, as in the calendar
@@ -601,8 +601,9 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   AUTOMATION_PACKAGES_MIGRATION,
   // Who reaches what: the actors and their permissions (docs/datos.md §4.5, phase D4).
   accessMigration,
-  // What «Buscar» finds of a record, as searchText.ts says it now (D-93, task 274).
-  searchTextMigration,
+  // What «Buscar» finds of a record by the rule of task 274: since task 310 every record is indexed again while the
+  // server answers (the last one below), so there is nothing left to do here.
+  "",
   // What Boni records by itself, in series (docs/datos.md §4.6, phase D5).
   OBSERVATIONS_MIGRATION,
   // The parts of a collection with a level of their own for an actor (docs/datos.md §6.6, task 283).
@@ -615,6 +616,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
       .get();
     if (!has) db.exec("ALTER TABLE ai_rules ADD COLUMN kinds TEXT");
   },
+  // For which version of its record each entry of the search index was made (D-93, task 310).
+  searchSaidMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

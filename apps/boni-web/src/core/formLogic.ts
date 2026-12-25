@@ -115,6 +115,14 @@ export function payload(form: FormComponent, values: Values, lang: string): Valu
 /** Lowercase without accents: "Peña" -> "pena" (same matching as the server's option search). */
 export const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
+/** The words typed in a search, folded. */
+export const wordsOf = (q: string): string[] => fold(q).split(/\s+/).filter(Boolean);
+/** Whether a text has every one of those words, anywhere and in any order. */
+export const hasWords = (text: string, words: readonly string[]): boolean => {
+  const said = fold(text);
+  return words.every((w) => said.includes(w));
+};
+
 /** Options whose label, value or hint contain every word of `query` (accent and case insensitive). */
 export function filterOptions(options: Option[], query: string): Option[] {
   const words = fold(query)

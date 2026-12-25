@@ -216,13 +216,16 @@ export interface RecordOrigin {
   at: number;
   /** The user's device, or the assistant's name. */
   device: string | null;
-  /** The flow whose run made or proposed it. */
-  flow: { id: string; name: string; version: number | null } | null;
+  /**
+   * The flow or the automation whose run made or proposed it. `outside`: its name is of whoever made the package it came
+   * in, never the owner's words (AU-145).
+   */
+  flow: { id: string; name: string; version: number | null; outside?: true } | null;
   /** The record that started that run (a mail), by id: the tool reads it as the models may see it. */
   input: string | null;
   /** It came through the Bandeja: when it was proposed and decided, and whether Boni accepted it alone. */
   proposal: { created: number; decided: number | null; alone: boolean } | null;
-  /** The run that made or proposed it: a reply «run» draws it (task 92). */
+  /** The run that made or proposed it: a reply «run» draws it (task 92); null for an automation's, which it does not draw. */
   run: string | null;
 }
 /** A proposal waiting in the Bandeja, with where it comes from (`inbox.pending`). */
@@ -477,6 +480,13 @@ export class ToolRegistry {
 
 // ---------------------------------------------------------------- entities as values
 
+/** A flow's name is the owner's, or Boni's: he saved it (D-41); a package's automation's, of whoever made it. */
+const flowName = (f: NonNullable<RecordOrigin["flow"]>): Val =>
+  leaf(f.name, {
+    ...flowLabel(f.id),
+    ...(f.outside ? { integrity: "external" as const } : {}),
+  });
+
 /**
  * A proposal waiting in the Bandeja as a model may see it (`inbox.pending`, and the screen's cards, F9): its title as
  * a reader's words from what it read (from outside), its collection by the name a model knows it by, when, who, the
@@ -499,13 +509,13 @@ export function pendingVal(p: PendingProposal, store: ReadStore): Val | null {
       collection: leaf(def ? typeName(def) : null, code),
       proposed: leaf(new Date(p.created).toISOString(), code),
       by: leaf(p.by, code),
-      who: p.flow ? leaf(p.flow.name, flowLabel(p.flow.id)) : leaf(null, code),
+      who: p.flow ? flowName(p.flow) : leaf(null, code),
       run: leaf(p.run, code),
       flow: p.flow
         ? rec(
             {
               id: leaf(p.flow.id, code),
-              name: leaf(p.flow.name, flowLabel(p.flow.id)),
+              name: flowName(p.flow),
               version: leaf(p.flow.version, code),
             },
             code,
@@ -920,7 +930,7 @@ export function coreTools(): ToolRegistry {
         {
           by: leaf(o.by, code),
           // Who, in a word: the flow by its name, the assistant or the device; never the code `by` says it with.
-          who: o.flow ? leaf(o.flow.name, flowLabel(o.flow.id)) : leaf(o.device, code),
+          who: o.flow ? flowName(o.flow) : leaf(o.device, code),
           run: leaf(o.run, code),
           at: when(o.at),
           device: leaf(o.device, code),
@@ -928,8 +938,7 @@ export function coreTools(): ToolRegistry {
             ? rec(
                 {
                   id: leaf(o.flow.id, code),
-                  // A flow's name is the owner's, or Boni's: he saved it (D-41).
-                  name: leaf(o.flow.name, flowLabel(o.flow.id)),
+                  name: flowName(o.flow),
                   version: leaf(o.flow.version, code),
                 },
                 code,
@@ -1913,14 +1922,17 @@ export function makeCaps(c: CapsContext): Caps {
   };
   const schema: SchemaWriter = {
     createType(raw, name, l) {
-      const key = keyFor(raw, name);
-      // Its name is used once too, among those the models know of: one they do not is not told by this (DT-22).
-      const known = Object.values(ro.schema().types).filter((t) => !t.system && !t.archived);
-      if (
-        Object.values(c.store.schema().types).some((t) => t.key === key) ||
-        nameTaken(known, name)
-      )
-        throw new ToolError("type-exists");
+      const asked = keyFor(raw, name);
+      const has = (types: Record<string, TypeDef>) =>
+        Object.values(types).some((t) => t.key === asked);
+      // Its name and its key are used once, among those the models know of: one they do not is not told by this (DT-22).
+      const seen = ro.schema().types;
+      const known = Object.values(seen).filter((t) => !t.system && !t.archived);
+      if (has(seen) || nameTaken(known, name)) throw new ToolError("type-exists");
+      // The key of one they do not know of stays its own: this one gets letters after it, and is found by its name too.
+      const key = has(c.store.schema().types)
+        ? `${asked.slice(0, 35)}_${newId("t", c.now()).slice(-4)}`
+        : asked;
       const title = fieldDef("titulo", titleColumn(c.store), "text", l);
       const def: TypeDef = {
         id: newId("t", c.now()),

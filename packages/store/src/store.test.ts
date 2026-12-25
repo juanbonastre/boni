@@ -2127,7 +2127,7 @@ describe("the search index at the owner's volume (task 137, A-15)", () => {
     store.close();
     // As the store was before migration 31, with an entry twice (none should be): the newest one stays.
     const db = new DatabaseSync(join(dir, "boni.db"));
-    db.exec("DROP TABLE fts_rows; PRAGMA user_version = 30");
+    db.exec("DROP TRIGGER entities_said; DROP TABLE fts_rows; PRAGMA user_version = 30");
     db.prepare("INSERT INTO entities_fts (entity, title, text) VALUES (?, ?, ?)").run(
       ids[7] as string,
       "Tarea 7 del proyecto",

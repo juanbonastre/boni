@@ -6,6 +6,7 @@ import { durationWords } from "../core/answers.ts";
 import type { HistoryMark } from "../core/blame.ts";
 import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { problemText, readCell } from "../core/cellInput.ts";
+import { showValue } from "../core/cellText.ts";
 import { titleShown } from "../core/fileName.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
@@ -27,7 +28,7 @@ import {
   useStore,
 } from "../store.ts";
 import { useBeside, useOpenRow } from "./beside.ts";
-import { Cell, SaysEmpty, showValue, useDraft } from "./DatabaseBlock.tsx";
+import { Cell, SaysEmpty, useDraft } from "./DatabaseBlock.tsx";
 import { HistoryPanel, historyColor, whoLabel } from "./History.tsx";
 import { RowFile } from "./Images.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
