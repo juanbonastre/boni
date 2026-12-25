@@ -36,7 +36,8 @@ const object = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {})
  * - `new`: a row made here. `edit`: what was written in it since. `undrop`: its deletion taken back.
  * - `drop`: a row deleted here. One made here and never sent leaves with nothing to send; sent, it may be there.
  * - `try`: about to be sent as it is, so from now on the server may have it (`sentNow`). `why`: the server refused it, and what it said.
- * - `made`: the server has it as it was at `at`; changed since, it stays to be sent again. `out`: it leaves.
+ * - `made`: the server has it as it was at `at`; changed since, it stays to be sent again, with what of it went after
+ *   that (another window, or the app, may have sent it too). `out`: it leaves.
  * - `own`: changes of the server's log that are this device's, for a deletion to know them.
  * - `took`: what was sent is over the copy (`sent`: each one's path and number). `forget`: the account left with it.
  */
@@ -74,7 +75,7 @@ function madeWith(list, op) {
     case "made":
       if (!row) return list;
       if (row.at <= op.at) return without(row);
-      return put(row, { ...row, sent: (row.sent ?? []).filter((x) => x.at === op.at) });
+      return put(row, { ...row, sent: (row.sent ?? []).filter((x) => x.at >= op.at) });
     case "out":
       return without(row, drop);
     case "drop": {

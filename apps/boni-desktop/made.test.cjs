@@ -171,6 +171,11 @@ test("DT-47 · a row remembers each version sent with no answer, and only the on
     [5, "Uno"],
     [6, "Dos"],
   ]);
+  // Answered as it was first: what went after that may be there too, and is still this device's.
+  assert.deepEqual(versions(does("made", { at: 5 })), [
+    [5, "Uno"],
+    [6, "Dos"],
+  ]);
   assert.deepEqual(versions(does("made", { at: 6 })), [[6, "Dos"]]);
   // Deleted, what goes before the deletion is remembered in the row too.
   does("drop", { type: "t", title: "Tres", seen: 0, mark: "", own: [], entry: "e1@8", at: 8 });

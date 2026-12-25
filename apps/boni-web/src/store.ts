@@ -165,7 +165,7 @@ import { localeOf, moment, setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
 import type { DropRow, MadeEntry, MadeOp, NewRow, Refused } from "./core/made.ts";
-import { rowOfMade } from "./core/made.ts";
+import { names, renamedIn, rowOfMade } from "./core/made.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
 import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
@@ -953,7 +953,18 @@ const madeHere = new MadeHere({
   refused: whyRefused,
   made: rowArrived,
   dropped: dropArrived,
-  renamed: (type) => rowsChanged(type),
+  renamed: (type, was, now) => {
+    unsent = unsent.map((w) => {
+      if (w.kind !== "row" || !Object.values(w.values).some((v) => names(v, new Set([was]))))
+        return w;
+      const values = Object.fromEntries(
+        Object.entries(w.values).map(([f, v]) => [f, renamedIn(v, was, now)]),
+      );
+      return { ...w, values, at: Math.max(Date.now(), w.at + 1) };
+    });
+    if (unsentKept) keepUnsent();
+    rowsChanged(type);
+  },
   changed: madeChanged,
   alone: (fn) => alone("boni-made", fn),
 });
@@ -5651,10 +5662,7 @@ async function sendNewPage(w: UnsentWrite, fresh = true): Promise<void> {
 
 /** The server refused a page made here (not a connection's fault): it is not made, nor what was typed in it. */
 async function refusedNewPage(w: UnsentWrite, e?: unknown) {
-  letGo(
-    unsent.filter((x) => x.id === w.id && x.kind !== "row"),
-    Date.now(),
-  );
+  letGo(unsent.filter((x) => x.id === w.id && x.kind !== "row"));
   unsent = unsent.filter((x) => !(x.id === w.id && x.kind !== "row"));
   failing.delete(w.path);
   if (unsentKept) keepUnsent();
@@ -8275,6 +8283,9 @@ async function makeRow(type: string, values: Record<string, DataValue>): Promise
     } catch (no) {
       if (!unreached(no)) {
         madeHere.forget(e.id);
+        // A server that went back to one of before since the copy last asked: as with it, on the server alone.
+        const old = isGone(no) && !(await agent.offlineCan().catch(() => ["id"])).includes("id");
+        if (old) return agent.createRow(type, values);
         throw no;
       }
     }
@@ -9745,11 +9756,13 @@ function sayRefused(w: UnsentWrite, e: unknown) {
 
 /**
  * What the page settled itself (refused, held in the notice, let go of), out of the desktop's list, which joins the
- * ones its windows keep and only takes out by itself what the server took (unsent.cjs). `at`: when it was sent.
+ * ones its windows keep and only takes out by itself what the server took (unsent.cjs). `at`: when it was sent; with
+ * none, all of each, whatever hour its device had then (a clock put back would leave it there).
  */
-function letGo(list: readonly UnsentWrite[], at: number) {
+function letGo(list: readonly UnsentWrite[], at?: number) {
+  const until = (w: UnsentWrite) => at ?? Math.max(w.at, Date.now());
   if (hostRef.desktop && list.length)
-    hostRef.keepUnsent?.(JSON.stringify(list.map((w) => ({ ...w, at, dropped: true }))));
+    hostRef.keepUnsent?.(JSON.stringify(list.map((w) => ({ ...w, at: until(w), dropped: true }))));
 }
 
 /**
@@ -10046,7 +10059,10 @@ const picked = (values: Record<string, DataValue>, fields: readonly string[], re
  * in the Bandeja, and what stays here, each said by the answer.
  */
 async function sendLate(w: RowWrite, sent: number, turn: number): Promise<unknown> {
+  const whose = account;
   const a = await agent.offerRow(w.id, w, w.entry ?? w.path, w.bodyMade?.was);
+  // Answered with another account in: it waits for its own, and sent again it does nothing more.
+  if (account !== whose) return null;
   unreachable = false;
   failing.delete(w.path);
   arrived(1, a.clashed);
@@ -10153,10 +10169,7 @@ function dropArrived(e: DropRow, asked: boolean) {
   arrived(1, asked ? 1 : 0);
   if (!asked) {
     const path = rowWrite(e.id, {}, undefined, 0).path;
-    letGo(
-      unsent.filter((w) => w.path === path),
-      Date.now(),
-    );
+    letGo(unsent.filter((w) => w.path === path));
     unsent = unsent.filter((w) => w.path !== path);
     keepUnsent();
   }
@@ -10390,7 +10403,7 @@ function holdGone(w: UnsentWrite, why: unknown): boolean {
     return false;
   // Deleted here too: there is nothing to say of what was written in it before.
   if (madeHere.gone(w.id)) {
-    letGo([w], Date.now());
+    letGo([w]);
     unsent = unsent.filter((x) => x.path !== w.path);
     keepUnsent();
     return true;
@@ -10603,7 +10616,7 @@ export async function keepAsNewPage(h: Held) {
     ),
   );
   keepUnsent();
-  letGo(old, Date.now());
+  letGo(old);
   const shown = madePage(made.id);
   forgetRecent(h.id);
   set((s) => ({
@@ -10758,7 +10771,7 @@ export async function discardWaiting(w: Waiting) {
   const { id } = w;
   const path = w.row?.path;
   const its = unsent.filter((x) => (path ? x.path === path : x.kind !== "row" && x.id === id));
-  letGo(its, Date.now());
+  letGo(its);
   unsent = unsent.filter((x) => !its.includes(x));
   bodiesPending.delete(id);
   keepUnsent();
@@ -10801,10 +10814,7 @@ export async function discardWaiting(w: Waiting) {
 export function dropHeld(h: Held) {
   set({ held: get().held.filter((x) => x !== h) });
   if (h.kind === "cell") return;
-  letGo(
-    unsent.filter((w) => w.path === h.path),
-    Date.now(),
-  );
+  letGo(unsent.filter((w) => w.path === h.path));
   unsent = unsent.filter((w) => w.path !== h.path);
   keepUnsent();
   const v = get().view;

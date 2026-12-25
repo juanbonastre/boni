@@ -839,6 +839,49 @@ describe("the copy of a device", () => {
     s.close();
   });
 
+  it("DT-44 · signed out while the copy answers nothing (its files were being taken away), they go all the same, and so does what the app noted", async () => {
+    copy.COPY_PART.records = 500;
+    const s = filled();
+    add(s, "t_tarea", "Una");
+    const files = new Map([
+      ["made-offline.json", JSON.stringify([{ kind: "sent", by: "ejemplo" }])],
+    ]);
+    const tables = memoryTables();
+    let status = 200;
+    const a = appWindow(
+      s,
+      files,
+      tables,
+      () => true,
+      () => status,
+    );
+    await a.kept.look();
+    expect(await a.pass()).toBe("done");
+    const write = vi.spyOn(tables, "write").mockReturnValue(new Promise(() => undefined));
+    a.kept.wrote("DELETE", "api/data/rows/e_1", undefined, undefined, '{"seq":99}');
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const out = a.kept.clear();
+      expect(files.get("made-offline.json")).toBe("[]");
+      await vi.advanceTimersByTimeAsync(10_000);
+      await out;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(a.wiped).toHaveLength(1);
+    // Nor does it stay so: what comes after is not waiting for it.
+    write.mockRestore();
+    await a.kept.look();
+    expect(await a.pass()).toBe("done");
+    // The session over, and it cannot be emptied: its files go.
+    const { write: real } = tables;
+    vi.spyOn(tables, "write").mockRejectedValue(new Error("closed")).mockImplementationOnce(real);
+    status = 401;
+    expect(await a.pass()).toBe("out");
+    expect(a.wiped).toHaveLength(2);
+    s.close();
+  });
+
   it("DT-44 · DT-50 · a file of what was sent that was cut halfway is not kept with what it says", async () => {
     const s = filled();
     const files = new Map([["made-offline.json", '[{"kind":"sent","by":"ejemplo","body":"tex']]);

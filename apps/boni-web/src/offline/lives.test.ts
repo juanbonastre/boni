@@ -1,10 +1,20 @@
 /**
  * Random lives of three devices and an automation over the real server (docs/datos.md §11.9): the network is cut at any
- * request, answers are lost, apps are closed, rows are moved and deleted and columns taken out and brought back. At the
- * end, with all of it sent, nothing written was lost or written over in silence, and every device has what the server has.
+ * request, answers are lost, apps are closed, rows are moved and deleted and columns taken out and brought back. In a
+ * slow one, the server has what an app gave up much later, and in any order; with windows, each app has another beside.
+ * At the end, with all of it sent, nothing written was lost or written over in silence, and every device has what the
+ * server has.
  */
 import { describe, expect, it } from "vitest";
-import { type Any, type Device, until, type World, world } from "./devices.test-util.ts";
+import {
+  type Any,
+  type App,
+  type Device,
+  type Net,
+  until,
+  type World,
+  world,
+} from "./devices.test-util.ts";
 
 /** The same life again from its number (mulberry32). */
 function dice(seed: number) {
@@ -17,8 +27,11 @@ function dice(seed: number) {
   };
 }
 
+/** What else a life has: a slow network, or a window of its own beside each app's. */
+type Kind = "slow" | "windows" | null;
 interface Life {
   w: World;
+  kind: Kind;
   devices: Device[];
   /** What was written: in which row, which column (the text's, `$body`), by whom. */
   wrote: { id: string; field: string; value: string; by: string }[];
@@ -38,8 +51,11 @@ const COLUMNS = ["titulo", "lugar", "nota"];
 function look(l: Life) {
   for (const d of l.devices) {
     if (!d.app) continue;
-    const s = d.state;
-    for (const r of [...(s.rows[l.w.T]?.rows ?? []), ...(s.row ? [s.row] : [])])
+    const windows = [d.state, ...(d.own ? [d.own.app.useStore.getState()] : [])];
+    for (const r of windows.flatMap((s) => [
+      ...(s.rows[l.w.T]?.rows ?? []),
+      ...(s.row ? [s.row] : []),
+    ]))
       for (const [f, v] of Object.entries(r.values)) {
         const at = `${d.name} ${r.id} ${f}`;
         const known = l.seen.get(at) ?? new Set();
@@ -56,17 +72,34 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
   const f = (key: string) => w.F[key] as string;
   const d = pick(l.devices);
   const say = (what: string) => l.log.push(`${n} ${d.name} ${what}`);
-  const { app } = d;
-  if (!app) {
+  if (!d.app) {
     say("opens");
     const opened = await d.open();
     await opened.loadRows(w.T);
     return;
   }
+  if (l.kind === "windows" && rnd() < 0.08) {
+    say(`${d.own ? "closes" : "opens"} a window of its own`);
+    if (d.own) d.own.close();
+    else await (await d.openOwn(w.T)).loadRows(w.T);
+    return;
+  }
+  if (l.kind === "slow" && d.slow && rnd() < 0.15) {
+    say("(what it gave up gets there)");
+    await d.deliver(Math.floor(rnd() * d.slow));
+    return;
+  }
+  const inOwn = !!d.own && rnd() < 0.5;
+  if (inOwn) say("in its own window:");
+  const app = (inOwn ? d.own?.app : d.app) as App;
+  const state = () => app.useStore.getState();
   /** The columns of the table as this device has it: no other can be written in. */
-  const shown = d.state.dataTypes?.find((x) => x.id === w.T)?.fields.map((x) => x.id) ?? [];
+  const shown =
+    state()
+      .dataTypes?.find((x) => x.id === w.T)
+      ?.fields.map((x) => x.id) ?? [];
   const columns = COLUMNS.map(f).filter((x) => shown.includes(x));
-  const rows = d.state.rows[w.T]?.rows ?? [];
+  const rows = state().rows[w.T]?.rows ?? [];
   const row = rows.length ? pick(rows) : null;
   const p = rnd();
   if (p < 0.2 || !row) {
@@ -75,18 +108,22 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
     say(`adds ${made?.id} ${title}`);
     if (made) l.wrote.push({ id: made.id, field: f("titulo"), value: title, by: d.name });
   } else if (p < 0.42) {
+    if (!columns.length) return;
     const field = pick(columns);
     const value = word();
     say(`writes ${row.id} ${field} ${value}`);
     const type = w.store.get(row.id)?.entity.type;
     // With network, a column its collection of now has not is refused at once, with him in front.
-    const refused = d.net === "up" && type && w.store.misfit(type, field, value, row.id) !== null;
+    const unfit = !!type && w.store.misfit(type, field, value, row.id) !== null;
+    const refused = d.net === "up" && unfit;
     if (!refused) l.wrote.push({ id: row.id, field, value, by: d.name });
     await app.editRowValue(w.T, row.id, field, value);
+    // The same with a network that let this one through.
+    if (unfit && !refused && d.net !== "down" && !keptBy(d).includes(value)) l.wrote.pop();
   } else if (p < 0.55) {
     const value = word();
     await app.openRow(w.T, row.id);
-    const blocks = d.state.row?.id === row.id ? d.state.rowDoc?.spec.blocks : undefined;
+    const blocks = state().row?.id === row.id ? state().rowDoc?.spec.blocks : undefined;
     if (!blocks) return void say(`cannot open ${row.id}`);
     say(`types in ${row.id} ${value}`);
     l.wrote.push({ id: row.id, field: "$body", value, by: d.name });
@@ -99,16 +136,21 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
     l.gone.add(`${d.name} ${row.id}`);
     await app.deleteRows(w.T, [row.id], true);
   } else if (p < 0.64) {
-    const undo = d.state.toast?.action;
+    const undo = state().toast?.action;
     say(`${undo?.label ?? "nothing"} (toast)`);
     if (undo?.label === "Deshacer") {
       l.undid.add(d.name);
       undo.run();
     }
   } else if (p < 0.78) {
-    const net = pick(["up", "up", "down", "lost", "cut"] as const);
+    const slow = l.kind === "slow";
+    const nets = slow
+      ? (["up", "up", "down", "late", "late", "cut"] as const)
+      : (["up", "up", "down", "lost", "cut"] as const);
+    const cut = slow ? (["up", "late", "lost"] as const) : (["up", "down", "lost"] as const);
+    const net = pick<(typeof nets)[number]>(nets);
     say(net);
-    d.net = net === "cut" ? () => pick(["up", "down", "lost"] as const) : net;
+    d.net = net === "cut" ? () => pick<Net>(cut) : net;
     if (net === "up") d.tick();
   } else if (p < 0.83) {
     say("closes");
@@ -149,6 +191,14 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
   }
 }
 
+/** All that a device keeps of what was written on it and is not on the server. */
+const keptBy = (d: Device) =>
+  JSON.stringify([
+    d.waits(),
+    d.app ? d.state.held : [],
+    d.own?.app.useStore.getState().held,
+    d.files.get("held-cells.json"),
+  ]);
 /** Every device with network and all that can go, gone. */
 async function settle(l: Life) {
   const { w } = l;
@@ -157,13 +207,22 @@ async function settle(l: Life) {
     if (!d.app) await d.open();
     d.tick();
   }
-  const waits = (d: Device) => d.waits().filter((x) => !x.gone && !x.why);
+  const waits = (d: Device) =>
+    d.waits().filter((x, _, all) => {
+      if (x.gone || x.why || all.some((y) => y.gone && y.path === x.path)) return false;
+      // A closed window's cell waits while he has not decided about another of its column (D-83).
+      const of = d.state.held.filter((h) => h.kind === "cell").map((h) => JSON.stringify(h));
+      const its = Object.keys(x.values ?? {});
+      return !of.some((h) => h.includes(x.id) && its.some((c) => h.includes(c)));
+    });
   await until(() => {
     for (const d of l.devices) {
       if (d.state.lost || waits(d).length) d.tick();
       expect([d.name, d.state.lost, waits(d)]).toEqual([d.name, false, []]);
     }
   });
+  // What was given up and is still on its way finds all of it there.
+  for (const d of l.devices) await d.deliver();
   for (const d of l.devices) {
     await d.copied();
     await d.app?.loadRows(w.T);
@@ -176,7 +235,7 @@ function check(l: Life, words: boolean) {
     ...w.store.journal.proposals("pending"),
     ...w.store.journal.decidedOf("records.take_other", 0, 1000),
   ]);
-  const kept = JSON.stringify(l.devices.map((d) => [d.waits(), d.state.held]));
+  const kept = l.devices.map(keptBy).join();
   for (const [i, x] of l.wrote.entries()) {
     // Written again by the same one before it went: it is that one's to replace.
     const again = (y: Life["wrote"][number]) =>
@@ -206,6 +265,8 @@ function check(l: Life, words: boolean) {
       its.some((y) => y.by !== x.by) ||
       l.undid.has(x.by) ||
       l.moved.has(x.id) ||
+      // Written in one of its windows over what the other had not shown yet: the Bandeja has it.
+      (l.kind === "windows" && asked.includes(x.value)) ||
       kept.includes(x.value)
     )
       continue;
@@ -249,10 +310,16 @@ function check(l: Life, words: boolean) {
   }
 }
 
-async function live(seed: number, steps: number, words: readonly string[] | null) {
+async function live(
+  seed: number,
+  steps: number,
+  words: readonly string[] | null,
+  kind: Kind = null,
+) {
   const w = await world();
   const l: Life = {
     w,
+    kind,
     devices: ["portatil", "movil", "tableta"].map((n) => w.device(n)),
     wrote: [],
     seen: new Map(),
@@ -291,5 +358,12 @@ describe("D-106 · random lives of three devices (docs/datos.md §11.9)", () => 
   );
   it.each(seeds.slice(0, more || 2))("DT-48 · nor with words that are repeated (%i)", (n) =>
     live(n + 10_000, 45, ["pan", "leche", "sal"]),
+  );
+  it.each(seeds.slice(0, more || 3))(
+    "DT-47 · DT-48 · nor when the server has what was given up later, and in any order (%i)",
+    (n) => live(n, 45, null, "slow"),
+  );
+  it.each(seeds.slice(0, more || 2))("DT-48 · nor with two windows of the same app (%i)", (n) =>
+    live(n, 45, null, "windows"),
   );
 });

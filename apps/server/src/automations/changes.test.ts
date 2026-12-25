@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { CHANGE_LIMITS, CHANGE_ON } from "@boni/automations";
 import type { Row } from "@boni/calendar";
-import { label, type Value } from "@boni/entities";
+import { label, newId, type Value } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { type OpMeta, openUserStore, SERVER_DEVICE, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StoreCalendar, windowsOf } from "../calendarStore.ts";
 import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
+import { dropRow, makeRow, offerRow } from "../offlineWrites.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { type UndoByAnswer, undoBy } from "../undoBy.ts";
 import { LOOK, lookAtChanges } from "./changes.ts";
@@ -1119,5 +1120,48 @@ describe("how long a look takes (A-15)", TIMED, () => {
       look();
     }
     under(measure(look, { on: "cpu", runs: 5 }), 5, "a look with nothing new");
+  });
+});
+
+describe("what was written without a connection (docs/datos.md §11.2)", () => {
+  it("D-106 · AU-113 · each thing starts its automations once, however many times it is sent; what waits in the Bandeja, none", async () => {
+    const s = store();
+    const born = on(s, WHEN("gasto", ["created"]), TELL);
+    const amount = on(s, WHEN("gasto", ["updated"], { fields: [{ field: "importe" }] }), TELL);
+    const gone = on(s, WHEN("gasto", ["trashed"]), TELL);
+    const its = (concepto: string, importe: number) => ({
+      [idOf(s, GASTO, "concepto")]: concepto,
+      [idOf(s, GASTO, "importe")]: importe,
+    });
+    /** Sent, its answer lost, and sent again when its automations have run. */
+    const twice = async (send: () => unknown) => {
+      send();
+      await pass(s, 40);
+      send();
+      await pass(s, 40);
+      return [born, amount, gone].map((a) => runs(s, a.id).length);
+    };
+    const id = newId("e");
+    const first = its("Cena", 10);
+    const make = (values: typeof first, sent: object[] = []) =>
+      makeRow(s, GASTO, { id, values, sent }, "movil", Date.now());
+    expect(await twice(() => make(first))).toEqual([1, 0, 0]);
+    const later = () => make(its("Cena", 20), [{ values: first, body: "" }]);
+    expect(await twice(later)).toEqual([1, 1, 0]);
+    const importe = idOf(s, GASTO, "importe");
+    const change = (value: number, was: number, entry: string) =>
+      offerRow(
+        s,
+        id,
+        { values: { [importe]: value }, was: { [importe]: [was] }, entry },
+        "movil",
+        Date.now(),
+      );
+    expect(await twice(() => change(30, 20, "x"))).toEqual([1, 2, 0]);
+    // Another wrote there since what this one had read.
+    expect(await twice(() => change(99, 20, "y"))).toEqual([1, 2, 0]);
+    const seen = s.version();
+    const drop = { seen, mark: s.changeMark(seen) as string, own: [], entry: "z" };
+    expect(await twice(() => dropRow(s, id, drop, "movil", Date.now()))).toEqual([1, 2, 1]);
   });
 });

@@ -1341,6 +1341,16 @@ cambio.
   escrito queda en ella. Si la fila se queda (otro la cambió) y su texto no entró, se junta como el de cualquiera.
 - **Lo que escribió en una fila que después borró él mismo** y que otro equipo ya había borrado no se dice: la fila está en
   la papelera como la dejó el otro.
+- **Una red lenta no es una cortada**: el servidor puede recibir mucho después, y en otro orden, lo que la app dio por
+  perdido. Una petición vieja no pasa por encima de lo que escribió otra más nueva: lo que no está entre lo que ella
+  misma dice haber enviado se trata como de otro.
+- **«Crear» lleva también `copy` con el mismo id**: un servidor de los de antes no lee `id` y haría una fila suya, y otra
+  al repetirlo. Con `copy` cree que le piden duplicar una que no tiene, y la rechaza (404).
+- **Un número de `own` vale solo si ese cambio es del dispositivo**: al volver el servidor a una copia de seguridad los
+  números se repiten, y el mismo puede ser de otro.
+- **Un id cogido se cambia también en lo que espera en `unsent.json`**: una fila del servidor cambiada aquí puede
+  nombrar la nueva.
+- **La respuesta que llega con otra cuenta dentro** no se pone en esa cuenta; lo que esperaba sigue siendo de la suya.
 - **Un fichero que esta vez no se pudo leer** se deja como está y no se empieza de cero.
 - **Una fila nueva rechazada** se dice en la lista de lo pendiente, y no en el aviso de arriba, con «Restaurar» si lo que
   estorba está en la papelera. Un id cogido (409) recibe otro.
@@ -1369,6 +1379,10 @@ cambio.
 - **Mover una fila** le cambia las columnas, y una que ya no está da hoy `bad-field` para toda la escritura. Con `offer`
   entra lo que cabe y se dice lo que no.
 - **Escribir en IndexedDB con la ventana cerrándose no está garantizado.** Nada que no se pueda volver a bajar va ahí.
+- **Chromium puede no contestar nunca a lo que tenía la copia abierta cuando se le quitan los ficheros**
+  (`clearStorageData`): una transacción acaba sin más aviso que el `close` de su conexión, y una apertura, sin ninguno.
+  Nada espera a la copia sin límite (`tables.ts`), y al cerrar sesión o apagarla sus ficheros se quitan conteste o no
+  (DT-44; tarea 318).
 
 ### 11.8 Volver a una versión anterior
 

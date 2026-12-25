@@ -4,7 +4,7 @@
  * that is cut, or loses an answer, when the test says.
  */
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { type Server as HttpServer, request } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -44,8 +44,11 @@ export type App = typeof import("../store.ts");
 export const until = (holds: () => void | Promise<void>) =>
   vi.waitFor(holds, { timeout: timeouts().testTimeout / 2, interval: 15 });
 
-/** What a request meets: the server, nothing, or the server with its answer lost on the way. */
-export type Net = "up" | "down" | "lost";
+/**
+ * What a request meets: the server, nothing, the server with its answer lost on the way, or so slow a network that the app
+ * gives it up and the server has it later (`deliver`).
+ */
+export type Net = "up" | "down" | "lost" | "late";
 
 export interface World {
   store: Any;
@@ -183,7 +186,12 @@ export class Device {
   readonly asked: string[] = [];
   app: App | null = null;
   private transport: Transport | null = null;
+  private settings: ClientSettings | null = null;
   private window: { gone: boolean; tell: (e: ShellEvent) => void } | null = null;
+  /** A window of its own beside the main one, with its own list. */
+  own: { app: App; close(): void; tell(e: ShellEvent): void } | null = null;
+  /** What was given up and the server has not had yet, in order. */
+  private readonly late: (() => Promise<unknown>)[] = [];
 
   constructor(name: string, dir: string, send: Send) {
     this.name = name;
@@ -191,13 +199,44 @@ export class Device {
     this.send = send;
   }
 
+  /** The server gets what was given up: the one at `at`, or all of it. */
+  async deliver(at?: number) {
+    for (const go of at === undefined ? this.late.splice(0) : this.late.splice(at, 1)) await go();
+  }
+  get slow() {
+    return this.late.length;
+  }
+
   /** The app opened, with what the device kept; ready with what is on its screens. */
   async open(): Promise<App> {
     this.close();
-    const window = { gone: false, tell: (_: ShellEvent) => undefined as void };
-    this.window = window;
     this.lists = createUnsentWindows(this.dir);
-    const list = this.lists.shared;
+    const { app, host, window } = await this.start("main", this.lists.shared);
+    this.window = window;
+    this.app = app;
+    this.transport = host.transport;
+    await app.init("main", host);
+    return app;
+  }
+  /** «Abrir en una ventana» of a collection. */
+  async openOwn(type: string): Promise<App> {
+    const list = this.lists.open();
+    const { app, host, window } = await this.start("own", list, `collection:${type}`);
+    this.own = {
+      app,
+      tell: (e) => window.tell(e),
+      close: () => {
+        window.gone = true;
+        list.close();
+        this.own = null;
+        this.window?.tell({ type: "elsewhere", left: true } as ShellEvent);
+      },
+    };
+    await app.init("own", host);
+    return app;
+  }
+  private async start(kind: "main" | "own", list: Any, launch: string | null = null) {
+    const window = { gone: false, tell: (_: ShellEvent) => undefined as void };
     const { files, dir } = this;
     vi.resetModules();
     vi.doMock("./tables.ts", async (real) => ({
@@ -215,6 +254,7 @@ export class Device {
       live: true,
       hiddenWidgets: [],
     } as unknown as ClientSettings;
+    this.settings = settings;
     const never = new Promise<never>(() => undefined);
     const host = {
       transport: {
@@ -225,13 +265,23 @@ export class Device {
           const ticket = list.sending(method, path, body);
           // One turn at least, as any request.
           await new Promise((r) => setTimeout(r, 0));
-          const a = net === "down" ? null : await this.send(this.name, method, path, body);
-          const got = net !== "up" ? null : this.old && /copy\?can/.test(path) ? NO_ROUTE : a;
+          if (net === "late" && method !== "GET") {
+            const as = body === undefined ? undefined : JSON.parse(JSON.stringify(body));
+            this.late.push(() => this.send(this.name, method, path, as));
+          }
+          const there = net === "up" || net === "lost" || (net === "late" && method === "GET");
+          // One of before reads no `id` in a new row.
+          const { id: _, ...known } = (body ?? {}) as Record<string, unknown>;
+          const asked = this.old && method === "POST" && /\/rows$/.test(path) ? known : body;
+          const a = there ? await this.send(this.name, method, path, asked) : null;
+          const got = net === "lost" ? null : this.old && /copy\?can/.test(path) ? NO_ROUTE : a;
           if (window.gone && got && method !== "GET" && taken(got.status)) {
             const text = (body as Any)?.bodyPart ? list.textOf(path) : undefined;
             noteSent(dir, { by: "ejemplo", method, path, body, answer: got.text, text });
           }
           list.answered(ticket, got !== null && taken(got.status), got?.text ?? "");
+          if (got && method !== "GET" && taken(got.status))
+            (kind === "own" ? this.window : this.own)?.tell({ type: "elsewhere" } as ShellEvent);
           if (window.gone) return never;
           return got
             ? { ok: true, status: got.status, body: got.text }
@@ -240,7 +290,7 @@ export class Device {
       },
       store: {
         read: async (n: string) => {
-          if (n === "unsent.json") return this.lists.give();
+          if (n === "unsent.json") return kind === "own" ? list.text() : this.lists.give();
           if (n === "made-offline.json") return this.disk(n);
           return files.get(n) ?? null;
         },
@@ -259,12 +309,12 @@ export class Device {
         return () => undefined;
       },
       desktop: {
-        takeLaunch: async () => null,
+        takeLaunch: async () => launch,
         openMain: () => undefined,
         openWindow: () => undefined,
         closeWindow: () => undefined,
         windowShows: () => undefined,
-        tookUnsent: (done: unknown) => !window.gone && this.lists.took(done),
+        tookUnsent: (done: unknown) => kind === "main" && !window.gone && this.lists.took(done),
         setWidgets: () => undefined,
         setLabels: () => undefined,
         broadcastRefresh: () => undefined,
@@ -273,13 +323,20 @@ export class Device {
       phone: null,
       live: true,
     } as unknown as Host;
-    this.app = app;
-    this.transport = host.transport;
-    await app.init("main", host);
-    return app;
+    return { app, host, window };
+  }
+  /** Who was in signs out, and `user` signs in, as the app's window is told of it. */
+  signedIn(user: string) {
+    const { settings, window } = this;
+    if (!settings) return;
+    const tell = (s: object) =>
+      window?.tell({ type: "settings", settings: { ...settings, ...s } } as ShellEvent);
+    tell({ hasToken: false, user: "" });
+    tell({ user });
   }
   /** Closed at once: its page does nothing more, and what it was doing has no answer. */
   close() {
+    this.own?.close();
     if (this.window) this.window.gone = true;
     this.window = null;
     this.app = null;
@@ -305,24 +362,29 @@ export class Device {
     await until(() => {
       const passed = this.asked.slice(from).some((a) => a.includes("data/copy"));
       const { ended } = app.offlineCopy.get();
+      // Its other window had begun it again.
+      if (passed && ended === "stopped") app.offlineCopy.again();
       if (!passed || ended !== "done") throw new Error(`copy: ${passed} ${ended}`);
     });
   }
   /** Out of reach, and the app knows it. */
   async out() {
     this.net = "down";
-    this.window?.tell({ type: "tick", minute: 1, queue: false } as ShellEvent);
+    this.tick();
   }
   /** What the app asks the server, as it reads it. */
   agent = () => new AgentApi(this.transport as Transport);
   /** The minute's turn of the shell's: what waits goes. */
   tick() {
-    this.window?.tell({ type: "tick", minute: 1, queue: false } as ShellEvent);
+    for (const w of [this.own, this.window])
+      w?.tell({ type: "tick", minute: 1, queue: false } as ShellEvent);
   }
   /** What waits here, of both lists. */
   waits() {
     const made = JSON.parse(this.disk("made-offline.json") ?? "[]") as Any[];
-    const unsent = JSON.parse(this.disk("unsent.json") ?? "[]") as Any[];
+    const unsent = readdirSync(this.dir)
+      .filter((n) => /^unsent.*\.json$/.test(n))
+      .flatMap((n) => JSON.parse(this.disk(n) ?? "[]") as Any[]);
     return [...made.filter((x) => x.kind !== "sent"), ...unsent];
   }
 }

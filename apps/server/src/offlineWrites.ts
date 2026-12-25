@@ -131,34 +131,41 @@ export function makeRow(
     const made = store.madeWith(id);
     if (!made) throw new DataError("not-found", { purged: true });
     const def = store.schema().types[had] as TypeDef;
-    const before = [{ values: made.values, body: made.body ?? "" }, ...versions(b.sent)];
+    const sent = versions(b.sent);
+    const first = { values: made.values, body: made.body ?? "" };
+    const before = [first, ...sent];
     const since = Object.assign({}, ...before.map((v) => changedValues(def, v.values, b.values)));
-    const texts = before.map((v) => v.body);
-    const text = body !== undefined && texts.some((t) => t !== body) ? body : undefined;
+    // What this request may be written over. What the row was made with is one of `sent`, unless they are so many that
+    // it was left out; else this is an older request that a slow network brought after a newer one, which made it.
+    const known = sent.length < MOST_VERSIONS - 1 ? sent : before;
+    const text =
+      body !== undefined && before.some((v) => v.body !== body)
+        ? { body, bodyWas: known.map((v) => textMark(v.body)) }
+        : undefined;
     const e = store.get(id, { body: false });
     if (e?.entity.deleted !== undefined) {
       if (Object.keys(since).length || text !== undefined) throw new DataError("deleted");
       return null;
     }
-    const first = store.changedAfter(id, 0).findLast((w) => w.kind === "create");
+    const making = store.changedAfter(id, 0).findLast((w) => w.kind === "create");
     const done = offerRow(
       store,
       id,
       {
         values: since,
         was: Object.fromEntries(
-          Object.keys(since).map((f) => [f, before.map((v) => v.values[f] ?? null)]),
+          Object.keys(since).map((f) => [f, known.map((v) => v.values[f] ?? null)]),
         ),
-        ...(text !== undefined ? { body: text, bodyWas: texts.map(textMark) } : {}),
+        ...text,
         entry: id,
       },
       device,
       now,
     );
-    if (first) done.own.push(first.seq);
+    if (making) done.own.push(making.seq);
     if (done.text) {
-      const known = (v: Value) => texts.includes(typeof v === "string" ? v : "");
-      const last = store.putSince(id, BODY, known).at(-1)?.was;
+      const his = (v: Value) => known.some((x) => x.body === (typeof v === "string" ? v : ""));
+      const last = store.putSince(id, BODY, his).at(-1)?.was;
       done.text.base = typeof last === "string" ? last : "";
     }
     return done;
@@ -385,14 +392,15 @@ export function dropRow(
     const since = store.changedAfter(id, known ? b.seen : 0);
     const mine = `user:${device}`;
     // A deletion of the device's own before something it did later is not this one.
-    const past = (w: { seq: number }) => b.own.includes(w.seq) || b.own.some((n) => n > w.seq);
+    // By its number and its name: after going back to a copy, that number may be of somebody else's change.
+    const its = (w: Writer) => b.own.includes(w.seq) && w.by === mine;
+    const past = (w: Writer) => its(w) || b.own.some((n) => n > w.seq);
     const deleted = since.filter((w) => w.kind === "delete" && w.by === mine);
     // Deleted already by this very request, whose answer was lost, and brought back by somebody since.
     if (known && deleted.some((w) => !past(w))) return {};
     // Made by the device itself, and the answer that said its number was lost.
     const others = since.filter(
-      (w) =>
-        !b.own.includes(w.seq) && !(w.kind === "create" && w.by === mine) && !deleted.includes(w),
+      (w) => !its(w) && !(w.kind === "create" && w.by === mine) && !deleted.includes(w),
     );
     if (known && !others.length) {
       removeRow(store, id, device);

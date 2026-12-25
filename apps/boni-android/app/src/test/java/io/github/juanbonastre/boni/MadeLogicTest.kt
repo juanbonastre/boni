@@ -100,7 +100,7 @@ class MadeLogicTest {
         val phone = Phone(list) { HttpAnswer(200, """{"row":{"id":"x"},"own":[3],"seq":3}""") }
         assertEquals(MadeLogic.Flushed(2, false), phone.flush("new-row"))
         assertEquals(listOf("api/data/types/libro/rows"), phone.sent.map { it.path }.distinct())
-        assertTrue(json("""{"id":"e_1","values":{"titulo":"Uno"},"body":"Texto"}""").similar(phone.sent[0].body))
+        assertTrue(json("""{"id":"e_1","copy":"e_1","values":{"titulo":"Uno"},"body":"Texto"}""").similar(phone.sent[0].body))
         // The page has them to put over its copy.
         assertEquals(listOf("sent", "sent"), kinds(phone.list))
     }
@@ -160,6 +160,14 @@ class MadeLogicTest {
         assertEquals(listOf(10L, 30L), versions(phone.list))
         list = after(phone.list, op("edit", "e_1", """{"values":{"titulo":"Tres"},"at":40}"""), op("made", "e_1", """{"at":30}"""))
         assertEquals(listOf(30L), versions(list))
+        // Answered as it was first: what went after that may be there too, and is still this phone's.
+        assertEquals(listOf(10L, 30L), versions(after(phone.list, op("edit", "e_1", """{"values":{"titulo":"Tres"},"at":40}"""), op("made", "e_1", """{"at":10}"""))))
+    }
+
+    @Test
+    fun aServerOfBeforeRefusesARowThatComesWithItsIdInsteadOfMakingOneOfItsOwn() {
+        val r = MadeLogic.requestOf(after(none, new("e_1")).single())!!
+        assertEquals("e_1", r.body!!.getString("copy"))
     }
 
     @Test

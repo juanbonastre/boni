@@ -135,13 +135,11 @@ describe("a row made without network (DT-47)", () => {
 
   it("DT-47 · its answer lost and written in since, what changed goes in as a change over what was sent", async () => {
     const id = newId("e");
-    await call("POST", `data/types/${T}/rows`, { id, values: { [f("titulo")]: "Pan" }, body: "a" });
+    const one = { values: { [f("titulo")]: "Pan" }, body: "a" };
+    const two = { values: { [f("titulo")]: "Pan y leche" }, body: "a b" };
+    await call("POST", `data/types/${T}/rows`, { id, ...one });
     await edit(id, { [f("lugar")]: "Horno" });
-    const again = await call("POST", `data/types/${T}/rows`, {
-      id,
-      values: { [f("titulo")]: "Pan y leche" },
-      body: "a b",
-    });
+    const again = await call("POST", `data/types/${T}/rows`, { id, ...two, sent: [one] });
     expect(again.body.row).toMatchObject({
       values: { [f("titulo")]: "Pan y leche", [f("lugar")]: "Horno" },
       body: "a b",
@@ -152,10 +150,21 @@ describe("a row made without network (DT-47)", () => {
       id,
       values: { [f("titulo")]: "Pan y huevos" },
       body: "a b",
+      sent: [one, two],
     });
     expect(late.body.clashed).toEqual([f("titulo")]);
     expect(values(id)[f("titulo")]).toBe("Pan, leche y sal");
     expect(waits(id)).toHaveLength(1);
+  });
+
+  it("DT-47 · an older request that a slow network brings after the one that made the row writes over nothing", async () => {
+    const id = newId("e");
+    const one = { values: { [f("titulo")]: "Pan" }, body: "a" };
+    const two = { values: { [f("titulo")]: "Pan y leche" }, body: "b" };
+    await call("POST", `data/types/${T}/rows`, { id, ...two, sent: [one] });
+    const late = await call("POST", `data/types/${T}/rows`, { id, ...one });
+    expect(late.status).toBe(200);
+    expect(store.get(id)?.entity).toMatchObject(two);
   });
 
   it("DT-47 · moved since, it is that one; in the trash or deleted for good, it does not come back", async () => {
@@ -387,6 +396,16 @@ describe("a row deleted without network (DT-48)", () => {
       undefined,
     );
     expect(store.get(id)?.entity.deleted).toBeDefined();
+  });
+
+  it("DT-48 · after going back to a copy, a number the device had for a change of its own is another's: it is asked", async () => {
+    const id = await row({ [f("titulo")]: "Una" });
+    const seen = now();
+    const theirs = await edit(id, { [f("titulo")]: "De otro" });
+    const own = (theirs.body.own as number[])[0];
+    const r = await call("DELETE", `data/rows/${id}?${seen}&own=${own}&entry=${entry()}`);
+    expect(r.body.asked).toBeTruthy();
+    expect(store.get(id)?.entity.deleted).toBeUndefined();
   });
 
   it("DT-48 · each write says its own changes and no more, and the server what it takes", async () => {

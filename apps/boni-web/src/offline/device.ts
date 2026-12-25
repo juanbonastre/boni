@@ -19,7 +19,7 @@ import { fromCopy, NotHere, Reader, type Wrote } from "./reader.ts";
 import { CopySearch, type FoundHere } from "./search.ts";
 import { sentBy } from "./sent.ts";
 import { type Ended, Sync, toKeep } from "./sync.ts";
-import { deviceTables, type Tables } from "./tables.ts";
+import { deviceTables, type Tables, within } from "./tables.ts";
 
 /** What he chose on this device: a file that stays when the account leaves, so what he took out does not come back. */
 export const OFFLINE_FILE = "offline.json";
@@ -31,6 +31,8 @@ const SOON_MS = 2_000;
 const EVERY_MS = 300_000;
 /** With no room on the device, or no route on the server, it is tried again this seldom. */
 const LATER_MS = 3_600_000;
+/** The copy is emptied in this long (ms), or its files are taken away as they are. */
+const CLEAR_MS = 3_000;
 
 interface SentHere {
   kind: "sent";
@@ -285,14 +287,13 @@ export class OfflineCopy {
     this.reader.forget();
     this.finder.forget();
     this.set({ state: null, part: null, ended: null, shared: false });
-    // Also what is on its way in, and what the app noted for it (`takeSent`).
-    this.writes = this.writes
-      .then(async () => {
-        await cleared(this.tables);
-        this.o.change([{ do: "forget" }]);
-      })
+    // What the app noted for it (`takeSent`), which needs nothing of the copy.
+    this.o.change([{ do: "forget" }]);
+    // Also what is on its way in. It may never be answered (tables.ts): the last thing, which leaves the texts nowhere,
+    // is done whatever became of what was before it.
+    const before = this.writes.then(() => cleared(this.tables));
+    this.writes = within(before, CLEAR_MS)
       .catch(() => undefined)
-      // Whatever failed before it: the last thing that leaves the texts nowhere.
       .then(() => this.o.wipe?.())
       .catch(() => undefined);
     await this.writes;

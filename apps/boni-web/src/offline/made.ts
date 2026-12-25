@@ -35,8 +35,8 @@ export interface MadeOver {
   made(e: NewRow, a: Offered, more: boolean): Promise<void>;
   /** `asked`: it was not deleted, somebody changed it, and the Bandeja asks. */
   dropped(e: DropRow, asked: boolean): void;
-  /** A row of `type` made here has another id now. */
-  renamed(type: string): void;
+  /** A row of `type` made here has another id now (`was`, before): what was written elsewhere naming it names that one. */
+  renamed(type: string, was: string, now: string): void;
   /** The list is another; it was `was`. */
   changed(was: readonly MadeEntry[]): void;
   /** One window at a time. */
@@ -164,12 +164,15 @@ export class MadeHere {
    */
   send(id: string): Promise<DataRow | null> {
     return this.one(id, async () => {
+      const its = this.of(id);
       for (;;) {
         this.change({ do: "try", ...this.of(id) });
         const e = this.row(id);
         if (!e) return null;
         const a = await this.o.make(e);
-        this.change({ do: "made", ...this.of(id), at: e.at });
+        this.change({ do: "made", ...its, at: e.at });
+        // Answered with another account in: it is on the server, and nothing of it is this one's.
+        if (its.by !== this.o.user()) return null;
         const more = !!this.row(id);
         await this.o.made(e, a, more);
         if (!more) return a.row;
@@ -227,7 +230,7 @@ export class MadeHere {
     });
     const again = { do: "new" as const, ...this.of(now), type, values, body, at };
     this.change({ do: "out", ...this.of(id) }, again, ...others);
-    this.o.renamed(type);
+    this.o.renamed(type, id, now);
   }
   /** What stopped it is not there any more: it goes again. */
   retry(id: string) {
@@ -247,7 +250,8 @@ export class MadeHere {
       () => madeFirst(this.list).drops.filter((e) => !e.why && ready(e.id)),
       (e) =>
         this.one(e.id, async () => {
-          this.change({ do: "try", ...this.of(e.id) });
+          const its = this.of(e.id);
+          this.change({ do: "try", ...its });
           // Made here: what was written in it since it went is in the trash with it. Refused, there is nothing to add.
           const { row } = this.gone(e.id) ?? {};
           const a =
@@ -261,6 +265,7 @@ export class MadeHere {
           // It never got there, and what has its id is something else.
           if (a === "taken") return void this.change({ do: "out", ...this.of(e.id) });
           const { asked } = await this.o.drop(now);
+          if (its.by !== this.o.user()) return void this.change({ do: "out", ...its });
           // The row stays, and not all that was written in it went in: said as of any other.
           if (asked && row && a && typeof a === "object" && (a.text || a.not.length))
             await this.o.made(row, a, false);

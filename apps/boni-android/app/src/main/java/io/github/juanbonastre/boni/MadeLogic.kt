@@ -74,7 +74,7 @@ object MadeLogic {
                 row.optLong("at") <= op.optLong("at") -> without(row)
                 else -> put(row, copy(row).put(
                     "sent",
-                    copyOf(objects(row.optJSONArray("sent") ?: JSONArray()).filter { it.optLong("at") == op.optLong("at") }),
+                    copyOf(objects(row.optJSONArray("sent") ?: JSONArray()).filter { it.optLong("at") >= op.optLong("at") }),
                 ))
             }
             "out" -> without(row, drop)
@@ -155,11 +155,14 @@ object MadeLogic {
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    /** A row made here, with its id: made once, however many times it is sent (DT-47). Null: it is no such entry. */
+    /**
+     * A row made here, with its id: made once, however many times it is sent (DT-47). `copy`, for a server of before to
+     * refuse it (agent.ts `makeRow`). Null: it is no such entry.
+     */
     fun requestOf(row: JSONObject): UnsentLogic.Request? {
         val id = row.opt("id") as? String ?: return null
         val type = row.opt("type") as? String ?: return null
-        val body = JSONObject().put("id", id).put("values", row.optJSONObject("values") ?: return null)
+        val body = JSONObject().put("id", id).put("copy", id).put("values", row.optJSONObject("values") ?: return null)
         row.optString("body").takeIf { it.isNotEmpty() }?.let { body.put("body", it) }
         // As it was the other times it went: the server may have any of them, and none is somebody else's change.
         val sent = objects(row.optJSONArray("sent") ?: JSONArray()).filter { it.optLong("at") != row.optLong("at") }

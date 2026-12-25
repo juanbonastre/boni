@@ -188,7 +188,8 @@ export class Sync {
       if (old) return "old";
       if (told.status === 401 || told.status === 403) {
         // The session is over, or this is no longer a personal device: nothing stays (§11.4).
-        await cleared(o.tables);
+        // Not emptied this time, its files are taken away all the same (`wipe`).
+        await cleared(o.tables).catch(() => undefined);
         return "out";
       }
       if (told.status !== 200 || !isAnswer(told.body)) return "failed";

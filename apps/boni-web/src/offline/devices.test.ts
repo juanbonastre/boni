@@ -2,7 +2,7 @@
  * What is written on a device without network and meets what another did meanwhile (docs/datos.md §11.2 and §11.6): the
  * app's real store and the desktop's lists, against the real server.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stuckIn, waitingIn } from "../core/waits.ts";
 import { type Any, type App, type Device, until, type World, world } from "./devices.test-util.ts";
 
@@ -34,7 +34,7 @@ const back = async (d: Device, left = 0) => {
 };
 
 /** All that waits is sent as it is now, and no answer comes: the server took it (`lost`) or did not (`down`). */
-const unheard = async (d: Device, how: "lost" | "down", has = () => true) => {
+const unheard = async (d: Device, how: "lost" | "down" | "late", has = () => true) => {
   d.net = (m) => (m === "POST" ? how : "up");
   const sent = (x: Any) => x.sent?.at(-1)?.at === x.at;
   await until(() => {
@@ -165,6 +165,58 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
       expect(lines(id)).toEqual(["Segunda"]);
     }
     expect(pending()).toEqual([]);
+  });
+
+  it("DT-47 · its id was somebody else's: a row of the server's changed here to name it names the new one", async () => {
+    const old = await titled("Vieja");
+    const d = w.device("portatil");
+    const app = await away(d);
+    const one = (await app.addRow(w.T, { [f("titulo")]: "Una" }))?.id as string;
+    await app.editRowValue(w.T, old, f("con"), one);
+    await w.call("POST", "pages", { id: one, title: "Otra cosa" });
+    await heard(d);
+    const { rows } = (await w.call("GET", `data/types/${w.T}/rows`)).body;
+    const made = rows.find((r: Any) => r.values[f("titulo")] === "Una");
+    expect(made.id).not.toBe(one);
+    expect(now(old)?.entity.values[f("con")]).toBe(made.id);
+    expect(d.state.held).toEqual([]);
+  });
+
+  it("DT-47 · DT-50 · a server gone back to one of before, before the copy asks again: a row is made once, by it", async () => {
+    const d = w.device("portatil");
+    const app = await d.open();
+    await d.copied();
+    await app.loadRows(w.T);
+    d.old = true;
+    const made = await app.addRow(w.T, { [f("titulo")]: "Una" });
+    const { rows } = (await w.call("GET", `data/types/${w.T}/rows`)).body;
+    expect(rows.map((r: Any) => r.id)).toEqual([made?.id]);
+    expect(shown(d).map((r) => r.id)).toEqual([made?.id]);
+    expect(d.waits()).toEqual([]);
+    d.old = false;
+    // Nor does it make one of its own whose answer is lost, to be made again by the newer server.
+    const e = await d.open();
+    await d.copied();
+    await e.loadRows(w.T);
+    d.old = true;
+    d.net = (m) => (m === "POST" ? "lost" : "up");
+    await e.addRow(w.T, { [f("titulo")]: "Dos" });
+    d.old = false;
+    await heard(d);
+    const all = (await w.call("GET", `data/types/${w.T}/rows`)).body.rows;
+    expect(all.map((r: Any) => r.values[f("titulo")]).toSorted()).toEqual(["Dos", "Una"]);
+  });
+
+  it("DT-47 · a request given up that gets there after a newer one takes nothing back", async () => {
+    const d = w.device("portatil");
+    const app = await away(d);
+    const id = (await app.addRow(w.T, { [f("titulo")]: "Uno" }))?.id as string;
+    await unheard(d, "late");
+    await app.editRowValue(w.T, id, f("titulo"), "Dos");
+    await heard(d);
+    expect(d.slow).toBeGreaterThan(0);
+    await d.deliver();
+    expect(now(id)?.entity.values).toEqual({ [f("titulo")]: "Dos" });
   });
 
   it("DT-47 · deleted with neither its making nor its deletion answered, «Deshacer» once back has the row and its last words", async () => {
@@ -430,6 +482,48 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
     );
     await back(d);
     expect([a, b].map((id) => now(id)?.entity.values[f("titulo")])).toEqual(["Una", "Otra"]);
+  });
+
+  it("DT-49 · «Descartar» lets go of what was written with the device's clock ahead", async () => {
+    const id = await titled("Una");
+    const d = w.device("movil");
+    const app = await away(d);
+    const real = Date.now;
+    const ahead = vi.spyOn(Date, "now").mockImplementation(() => real() + 3_600_000);
+    await app.editRowValue(w.T, id, f("titulo"), "Cambiada");
+    ahead.mockRestore();
+    for (const x of waitingIn(d.state.waits)) await app.discardWaiting(x);
+    expect(d.waits()).toEqual([]);
+    await d.open();
+    await back(d);
+    expect(now(id)?.entity.values[f("titulo")]).toBe("Una");
+  });
+
+  it("DT-50 · answered with another account in, nothing of what was sent is put in that one", async () => {
+    const [id, gone] = [await titled("Una"), await titled("Otra")];
+    const d = w.device("movil");
+    const app = await away(d);
+    await app.editRowValue(w.T, id, f("titulo"), "Cambiada");
+    await app.addRow(w.T, { [f("titulo")]: "Nueva" });
+    await app.deleteRows(w.T, [gone]);
+    // Whatever goes first, all that is on its way is answered with the other in.
+    let sent = 0;
+    d.net = (m) => {
+      if (m !== "GET" && sent++ === 0) setTimeout(() => d.signedIn("otra"), 0);
+      return sent && m === "GET" ? "down" : "up";
+    };
+    await until(() => {
+      d.tick();
+      expect(d.state.settings.user).toBe("otra");
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(JSON.stringify(d.state.rows)).not.toMatch(/Cambiada|Nueva/);
+    expect(d.state.toast?.text ?? "").not.toMatch(/Enviado/);
+    expect(d.disk("made-offline.json")).not.toContain('"by":"otra"');
+    d.signedIn("ejemplo");
+    await heard(d);
+    const { rows } = (await w.call("GET", `data/types/${w.T}/rows`)).body;
+    expect(rows.map((r: Any) => r.values[f("titulo")]).toSorted()).toEqual(["Cambiada", "Nueva"]);
   });
 
   it("DT-50 · a server that does not know how: what is made and deleted here waits in sight, and nothing of it is sent", async () => {

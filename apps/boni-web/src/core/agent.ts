@@ -5516,7 +5516,9 @@ export class AgentApi {
       await this.call(
         "POST",
         `/${encodeURIComponent(type)}/rows`,
-        { id, values, ...(body ? { body } : {}), ...(sent.length ? { sent } : {}) },
+        // `copy`: a server gone back to one that knows no ids is asked for the duplicate of a row it has not, and refuses
+        // it; it would make a row of its own, and another when this one is sent again.
+        { id, copy: id, values, ...(body ? { body } : {}), ...(sent.length ? { sent } : {}) },
         "api/data/types",
       ),
     );
