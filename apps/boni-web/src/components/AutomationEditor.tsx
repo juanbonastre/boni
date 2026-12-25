@@ -990,6 +990,8 @@ export function AutomationPage({
             onStep={(step) => {
               setPublishing(null);
               setVersions(null);
+              // Its canvas is the editor's tab: from «Ejecuciones» it was chosen out of sight (task 311).
+              if (tab === "runs" && id) showAutomation(id);
               apply((s) =>
                 s.draft.steps.some((x) => x.id === step)
                   ? { ...s, selected: [step], arrow: null, open: step }
