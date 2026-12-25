@@ -1444,7 +1444,7 @@ parámetros, a dónde va cada cosa, qué botón lanza qué) pasa a ser dato. Los
 ## 8. Fases
 
 Siguen a las de `flujos.md`. Cada una está «en main» al fusionarse con el CI en verde, y «hecha» cuando el dueño la prueba
-con sus datos (`AGENTS.md`, paso 4).
+con sus datos (skill `change-cycle`).
 
 | Fase | Qué | Criterio de hecho (lo que verá el dueño) |
 |---|---|---|

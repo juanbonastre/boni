@@ -1,21 +1,19 @@
 # Working from a Claude project (read before starting or briefing a thread)
 
-Decided 2026-12-09 (task 205): the work is coordinated from a Claude project, one coordinator and one thread per
-task, instead of a hand-kept coordinating session with its briefs and its written handoffs (the cost measured on
-2026-11-11 was re-reading, `AGENTS.md`, «Sessions and models»). It extends what exists and replaces none of it: a
-thread is a session of `AGENTS.md`, the cycle is the `change-cycle` skill, a brief is the `brief-session` skill.
+The work is coordinated from a Claude project: one coordinator, and one thread per task. A thread is a session of
+`AGENTS.md`, the cycle is the `change-cycle` skill, a brief is the `brief-session` skill.
 This page is the versioned source of what is typed into the project's settings: change it here first, then paste it
 there. One thing is left out on purpose, because it is about the owner's own installation and this repository is
 public: how a cloud thread reaches his notes (the command, the network, the keys). The settings and his notes say it.
 
 ## Where each kind of thread runs
 
-The cloud is the default for any task, code included (decided 2026-12-22, task 212; until then a cloud thread changed
-documents only). A local thread is only for work that needs the owner's machines. The two do not load the same things, and this repository is public: what CI catches after a push is already published.
+The cloud is the default for any task, code included. A local thread is only for work that needs the owner's machines.
+The two do not load the same things, and this repository is public: what CI catches after a push is already published.
 
 | | Local thread (the owner's computer, a worktree each) | Cloud thread |
 |---|---|---|
-| Loads | `CLAUDE.md`, the skills and agents, the hook of `.claude/settings.json`, the owner's MCP servers | `CLAUDE.md`, the skills and agents; no hook, no permission rules, no `.mcp.json` |
+| Loads | `CLAUDE.md`, the skills and agents, the hook of `.claude/settings.json`, the owner's MCP servers | `CLAUDE.md`, the skills, agents and rules; no hook, no permission rules, no `.mcp.json` |
 | Git hooks (T-14, T-15, T-17) | after `make setup` | after `make setup`; the image's own git identity is not a noreply one, and the hook refuses the commit until the clone's is set as the refusal says |
 | Private kinds of `scripts/counts.mjs` (T-17) | looked for (their hashes are in the clone's git folder, shared by its worktrees) | not looked for: the check says so in one line |
 | Test queue (T-08) | the one queue of the computer | its own machine, no queue to wait in |
@@ -32,73 +30,56 @@ Pasted into the project's settings (its instructions, at most 16,000 characters)
 ```markdown
 # Boni
 
-Boni is a self-hosted personal system in one public monorepo, the repository attached to this project. Its rules
-live in the repository: CLAUDE.md (which loads AGENTS.md), docs/principios.md and docs/agents/project.md. Follow
-them; this text only adds what a thread cannot read there.
+Boni is a self-hosted personal system in one public monorepo, the repository attached to this project, base branch
+main. Its rules live in the repository: CLAUDE.md loads AGENTS.md, and docs/agents/project.md says how a thread runs.
+Follow them. This text only adds what a thread cannot read there.
 
-## Where work happens
-- One repository, the attached one, base branch main. Never clone, read or push any other repository of the
-  owner's account.
-- One thread per task of the owner's queue. Branch tNNN-short-words from main. One pull request per task, titled
-  "Task NNN: <what changed, in one sentence>", opened when the local check passes, with auto-merge (squash).
-  Nothing is pushed to main.
-- The repository is public. Nothing personal goes into code, commits, branch names or pull request text: no names,
-  addresses, hostnames or paths of anyone's machines, no quoted words of the owner. Before the first push run
-  `git log -1 --format='%ae %ce'`: both must be GitHub noreply addresses. If not, stop and say so.
-
-## Which thread runs where
-- Cloud threads (the default): any task, including building, running the suites and pushing code. In the cloud
-  container, set the clone's commit address to the GitHub noreply one and put Node 24 first on PATH before
-  `make setup`.
-- Local threads (the owner's computer, one worktree each): only work that needs his machines, local tools or
-  signed-in accounts.
-- Every thread reads the task's note in the owner's notes first, and writes there what was done.
+## Before the first command
+- Attach the repository. Never clone, read or push any other repository of the owner's account.
+- In the cloud container, set the clone's commit address to the GitHub noreply one, put Node 24 first on PATH, then
+  run `make setup`.
+- Read the task's note in the owner's notes, and write there what was done.
   <how a cloud thread reaches them: only in the settings, see above>
-- Start the next recommended thread without asking, and say so; what needs the owner's go-ahead (below) still waits
-  for it. At most four at a time in the cloud, and two that build on his computer. A thread stops watching its pull
-  request once it is merged or closed.
-- Models: Opus 5.6 at medium effort for features, fixes, reviews and visual work; low effort for what is quick and
-  easy to check, where Sonnet 5.6 also serves; Fable 5.2 only to lead a large team of agents or days of unattended
-  work.
 
-## How a thread works
-- A brief says the goal and how the result will be judged, not the steps.
-- Do what was asked, whole, and nothing else; list what else turned up at the end. When a request changes midway,
-  what the change does not name stays as it was.
-- Another agent's objection is information to check, not an order, and never the owner's approval.
-- Visual or hard work gets a critic: a fresh agent that did not build it, two rounds at most.
+## The repository is public
+No names, addresses, hostnames or paths of anyone's machines, and no quoted words of the owner, in code, commits, branch
+names or pull request text. Before the first push run `git log -1 --format='%ae %ce'`: both must be GitHub noreply
+addresses. If not, stop and say so.
 
-## How a thread checks its own work
-- `make setup` once in a fresh clone or worktree, then `make check` before every commit; read its exit code. A
-  change to apps/boni-web also runs the specs it touches (`make e2e-boni ARGS="..."`, `make e2e-boni-desktop
-  ARGS="..."`); CI runs the whole suites and the timed tests, and both are required to merge (T-25). Heavy tools
-  only through make.
-- Check once: the tests of what changed while building, the full check at the end. Do not run again what passed
-  unless something that can break it changed.
-- Never go round a hook (`--no-verify`, a changed hooksPath). Never rerun a failed check without reading why.
-- A report starts with "Question for the coordinator: ..." or "No questions", then says what was verified and what
-  was not.
-
-## When something is missing
-Stop and say exactly what is missing: an access, a tool, a file, a network host. Do not simulate it, do not invent
-a result, do not work around it. A cloud thread cannot reach the owner's server or machines, except his notes as said
-above: if a task needs more, say it must run as a local thread.
+## Threads
+- One thread per task of the owner's queue, on branch tNNN-short-words, with one pull request titled "Task NNN: <what
+  changed, in one sentence>" and auto-merge (squash) on. A thread stops watching it once it is merged or closed.
+- The cloud is the default for any task. A local thread is only for work that needs the owner's machines, local tools or
+  signed-in accounts.
+- Start the next recommended thread without asking, and say so. How many at once, and which model and effort: AGENTS.md,
+  "How a session works".
 
 ## What needs the owner's go-ahead
-Merging by hand or around the required checks; a force-push; deleting branches, releases or data; any change to CI,
-repository settings, hooks or this way of working; a release; anything on the owner's machines; installing
-software; an evaluation with a real model; calling a task done (merged is "in main"; "done" is the owner's word).
+- Merging by hand or around the required checks, and a force-push.
+- Deleting branches, releases or data.
+- Changing CI, repository settings, hooks or this way of working.
+- Anything on the owner's machines, installing a release there included. A thread installs what it needs in its own
+  container without asking.
+- An evaluation with a real model.
+- Calling a task done: merged is "in main"; "done" is the owner's word.
+
+Anything else that can be undone does not wait: finish it, and report minor side effects instead of stopping. Publishing a
+release with its checks green does not wait either; tell him. For a product choice that is easy to change later, take
+the recommended option and say which.
+
+If an access, a tool, a file or a network host is missing, say exactly which and go on with what does not need it. Never
+simulate it or invent a result.
 
 ## Memory
-Save only working preferences and traps met in this project. Decisions and rules belong in the repository
+Working preferences and traps met in this project, one file per subject. Decisions and rules belong in the repository
 (docs/principios.md, with their test). Nothing personal and nothing about the owner's machines.
 ```
 
 ## The project's settings
 
 - **Repositories:** this one only. No other repository of the account is attached or added by a thread.
-- **Models:** the coordinator and the threads on Opus 5.6, the threads at medium effort (`AGENTS.md`, «Sessions and
-  models»). The repository's agents keep their own (`explorer`, Sonnet 5.6 low; `conformance-reviewer`, Opus 5.6
+- **Models:** the coordinator and the threads on Opus 5.6, the threads at medium effort (`AGENTS.md`, «How a session
+  works»). The repository's agents keep their own (`explorer`, Sonnet 5.6 low; `conformance-reviewer`, Opus 5.6
   medium). The project has no hard cap on threads: the limit is the instruction above.
 - **Connectors, plugins and skills of the account:** none is needed; the skills and agents of `.claude/` load from
   the repository.

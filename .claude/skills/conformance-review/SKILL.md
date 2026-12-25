@@ -25,9 +25,9 @@ Read the first before briefing the second. This skill only says how to start it 
 4. The table goes in the PR's body; every row not «done» is done in the same PR or goes into the queue, the design's
    phase table and the PR's changelog fragment (`changelog/`, T-20).
 
-## Mistakes already made
+## What makes it worth doing
 
-- Phases F1–F6 called done with points of their design missing (2026-11-05): they were judged against the phase
-  table's row and one example, by the agent that built them. Give the whole section, never the row.
-- A brief that carries the builder's summary makes the review start from the builder's account: leave it out.
-- «En main» is not «hecha»: merged with CI green is «en main»; «hecha» is the owner's word (`AGENTS.md`, item 4).
+- Give the whole section, never the row of the phase table: judged by the row, phases were called done with points missing.
+- Leave the builder's summary out: with it, the review starts from the builder's account.
+- One review per task. A task with no design section is judged against its criterion of done; a change of documents, or
+  one a test already proves whole, needs none.

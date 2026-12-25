@@ -82,6 +82,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-24 · project · docs/agents/calendar.md · where late reminders and the last copy of an external calendar are kept (task 278)
 - 2026-12-25 · project · packages/pace/src/pace.test.ts · the measured half of the test takes one round and three by turns, so a load that comes or goes between them does not fail it (task 304)
 - 2026-12-25 · project · docs/agents/calendar.md · a repetition is moved with `moveRule`, and a new kind of rule goes up in `RULES_READ` and is guarded from older apps in `olderApps.ts` (D-107).
+- 2026-12-30 · method · AGENTS.md, CLAUDE.md, .claude/skills/change-cycle/SKILL.md, .claude/skills/brief-session/SKILL.md, .claude/skills/conformance-review/SKILL.md, .claude/skills/release-prep/SKILL.md, .claude/rules/server.md, .claude/rules/devices.md, .claude/rules/calendar.md, .claude/rules/tests.md, docs/agents/project.md, docs/agents/conformance.md, docs/agents/tests.md · the instructions follow the vendor's guides for its current models: each rule in one place with its reason and no history, the steps in the skill, a part's rules loaded with its files, high effort where a mistake is easy to miss (task 289)
 
 ## Last audit
 

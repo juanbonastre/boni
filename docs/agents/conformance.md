@@ -145,4 +145,4 @@ eight rows are `missing`.
   new one), the design's phase table («salvo …») and the PR's changelog fragment (`changelog/`, T-20), which the
   release collects into its entry.
 - Merged with CI green (T-13: «passed on this exact tree, here or on the PR»), the phase is «en main»; with nothing
-  left but the owner's own trial, it leaves the queue as hecha (`AGENTS.md`, «How a change is made»).
+  left but the owner's own trial, it leaves the queue as hecha (the `change-cycle` skill).
