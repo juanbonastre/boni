@@ -1094,6 +1094,7 @@ export function makeApp(opts: ServerOptions): App {
       const now = opts.now ?? Date.now;
       // Boni's own records as read-only collections (systemCollections.ts), made only when a route needs them, and
       // «Mis datos» over them (myData.ts).
+      const mailType = () => opts.agent?.mailTypeOf?.(s.user.id) ?? null;
       const sys = () =>
         withMyData(
           store,
@@ -1106,7 +1107,7 @@ export function makeApp(opts: ServerOptions): App {
               tz: opts.tz ?? "Europe/Madrid",
             }),
           ),
-          { now: now(), tz: opts.tz ?? "Europe/Madrid" },
+          { now: now(), tz: opts.tz ?? "Europe/Madrid", mailType: mailType() },
         );
       // A flow turned on from «Flujos» passes the same checklist as in its editor.
       const flowProblems = (f: { trigger: unknown; plan: unknown }) => {
@@ -1147,9 +1148,17 @@ export function makeApp(opts: ServerOptions): App {
           return setLanguage(store, (await bodyOf(req)).language)
             ? send(res, 200, {})
             : send(res, 400, { error: "bad-request" });
-        // Who reads and writes each collection (F6): the flows that name it, and who did in the last 30 days.
+        // Who reads and writes each collection (F6): the automations and flows that name it, and who did in the last 30 days.
         if (route === "GET /api/data/usage")
-          return send(res, 200, usageOf(store, { now: now(), tz: opts.tz ?? "Europe/Madrid" }));
+          return send(
+            res,
+            200,
+            usageOf(store, {
+              now: now(),
+              tz: opts.tz ?? "Europe/Madrid",
+              mailType: mailType(),
+            }),
+          );
         if (route === "GET /api/data/tree") {
           const type = url.searchParams.get("type");
           return send(res, 200, type ? { notes: treeNotes(store, type) } : treeOf(store));

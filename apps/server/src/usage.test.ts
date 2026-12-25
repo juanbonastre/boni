@@ -1,10 +1,30 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Automation } from "@boni/automations";
 import { openUserStore, type UserStore } from "@boni/store";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { drawReadMail } from "./automations/mailAutomation.ts";
+import { setEnabled } from "./automations/publish.ts";
+import {
+  CODE,
+  CREATE,
+  folder,
+  made,
+  OWNER,
+  ok,
+  NOW as RUNS_AT,
+  ran,
+  SCHEDULE,
+  START,
+  type StepSpec,
+  scheduler,
+  ZONE,
+} from "./automations/run.test-util.ts";
+import { setDeleted } from "./automations/service.ts";
 import { addColumn, createCollection, createRow, DataError } from "./data.ts";
-import { usageOf } from "./usage.ts";
+import { typeId } from "./seed.test-util.ts";
+import { usageOf, type Who } from "./usage.ts";
 
 /** Who reads and writes each collection (docs/flujos.md §4.7, F6), and a relation drawn from the diagram. */
 let dir: string;
@@ -18,6 +38,7 @@ afterEach(() => {
   store.close();
   rmSync(dir, { recursive: true, force: true });
 });
+const titleOf = (s: UserStore) => s.schema().types[typeId("pedido")]?.titleField as string;
 const lit = (v: unknown) => ({ lit: v });
 
 describe("who reads and writes a collection", () => {
@@ -79,6 +100,118 @@ describe("who reads and writes a collection", () => {
     // Thirty days later, what the owner did then is out; the flows stay.
     const later = usageOf(store, { now: NOW + 31 * 86_400_000, tz: "Europe/Madrid" });
     expect(later.types[tarea]?.writes.map((w) => w.id)).toEqual(["leer-correo"]);
+  });
+});
+
+/** An automation is his by hand and by name, and what it writes at its hour is not his (task 308). */
+describe("the automations that read and write a collection (D-45)", () => {
+  const files = folder("usage");
+  afterAll(files.done);
+  const SEARCH: StepSpec = ["Buscar", "collection", { collection: "pedido", action: "find" }];
+  const HOURLY = SCHEDULE();
+  const of = (s: UserStore, type: string, o: { mailType?: string; later?: number } = {}) => {
+    const { later = 0, ...mail } = o;
+    const u = usageOf(s, { now: Date.now() + later, tz: ZONE, ...mail }).types[typeId(type)];
+    const short = (w: Who) => [w.id, w.kind, w.n, w.on, ...(w.gone ? ["gone"] : [])];
+    // How the store was filled is not what this looks at.
+    const list = (l: Who[] = []) => l.filter((w) => w.id !== "import").map(short);
+    return { reads: list(u?.reads), writes: list(u?.writes) };
+  };
+  const store = () => files.store(() => Date.now());
+
+  it("lists each published one, on or off, with its runs, and never a draft", async () => {
+    const s = store();
+    const a = made(s, [START, SEARCH, CREATE("hecho")]);
+    expect(of(s, "pedido")).toEqual({ reads: [], writes: [] });
+    ok(a.publish());
+    expect(of(s, "pedido").reads).toEqual([[a.id, "flow", 0, true]]);
+    await ran(s, a.id, a.step("Inicio"));
+    await ran(s, a.id, a.step("Inicio"));
+    // What waits in the draft moves nothing.
+    a.edit([START, ["Buscar", "collection", { collection: "cliente", action: "find" }]]);
+    setEnabled(s, a.id, false, OWNER);
+    expect(of(s, "pedido")).toEqual({
+      reads: [[a.id, "flow", 2, false]],
+      writes: [[a.id, "flow", 2, false]],
+    });
+    expect(of(s, "cliente")).toEqual({ reads: [], writes: [] });
+  });
+
+  it("a step that reads and writes by itself is in both lists", () => {
+    const s = store();
+    const a = made(s, [START, CODE("ask")]);
+    ok(a.publish());
+    const one = [[a.id, "flow", 0, true]];
+    expect(of(s, "pedido")).toEqual({ reads: one, writes: one });
+  });
+
+  it("what one writes at its hour or by hand is its own, and what he writes stays his", async () => {
+    const s = store();
+    const a = made(s, [HOURLY, START, CREATE("sola")], {
+      arrows: [
+        ["A su hora", "Crear"],
+        ["Inicio", "Crear"],
+      ],
+    });
+    ok(a.publish());
+    const clock = scheduler(s);
+    await clock.at(RUNS_AT + 60 * 60_000);
+    const its = (n: number) => [[a.id, "flow", n, true]];
+    expect(of(s, "pedido").writes).toEqual(its(1));
+    await ran(s, a.id, a.step("Inicio"));
+    expect(of(s, "pedido").writes).toEqual(its(2));
+    createRow(s, typeId("pedido"), { [titleOf(s)]: "Suya" }, "portatil");
+    expect(of(s, "pedido").writes).toEqual([...its(2), ["user", "user", 1, undefined]]);
+    // Deleted, it is said for what it wrote, until the days pass.
+    setDeleted(s, a.id, true);
+    expect(of(s, "pedido").writes[0]).toEqual([a.id, "flow", 2, false, "gone"]);
+    expect(of(s, "pedido", { later: 32 * 86_400_000 }).writes).toEqual([]);
+  });
+
+  it("Boni's of the mail: one keeps each mail, the other reads it and proposes in its collections", () => {
+    const s = store();
+    const boni = (id: string, name: string, doc: Automation) => {
+      const at = RUNS_AT;
+      s.journal.createAutomation(
+        { id, by: "preset", created: at },
+        { id, name, trigger: null, doc: JSON.stringify(doc), device: null, updated: at },
+      );
+      const kept = JSON.stringify({ ...doc, version: 1 });
+      s.journal.publishAutomation(
+        { id, doc: kept, hash: id, at, device: null, by: "preset", names: "{}" },
+        1,
+      );
+    };
+    const reads = drawReadMail({
+      id: "leer-correo",
+      name: "Leer correo",
+      collections: [{ key: "pedido", name: "Pedido" }],
+      rules: [],
+      instructions: "",
+      examples: [],
+      modules: ["tasks"],
+      days: 3,
+    }) as Automation;
+    boni("leer-correo", "Leer correo", reads);
+    boni("traer-correo", "Traer correo", {
+      ...reads,
+      id: "traer-correo",
+      name: "Traer correo",
+      steps: [
+        { id: "a", name: "Llega correo al buzón", type: "boni.mailbox", params: {} },
+        { id: "b", name: "Guardar en Correos", type: "boni.mailSave", params: {} },
+      ],
+      arrows: [{ from: { step: "a", output: "main" }, to: { step: "b", input: "main" } }],
+    });
+    const mailType = typeId("cliente");
+    expect(of(s, "cliente", { mailType })).toEqual({
+      reads: [["leer-correo", "flow", 0, true]],
+      writes: [["traer-correo", "flow", 0, true]],
+    });
+    expect(of(s, "pedido", { mailType })).toEqual({
+      reads: [],
+      writes: [["leer-correo", "flow", 0, true]],
+    });
   });
 });
 

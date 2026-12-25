@@ -1,22 +1,33 @@
 /**
- * Who reads and who writes each collection (docs/flujos.md §4.7, F6), for «Mis datos» and a collection's diagram:
- * the flows whose steps name it (their saved plans, nothing run) and who did in the last thirty days (the audit's
- * running activity, `systemCollections.ts`): the user from his devices, an assistant through the MCP, a model's use,
- * Boni's own work. Code only; the names are Boni's words and the user's own flow names.
+ * Who reads and who writes each collection (docs/flujos.md §4.7, F6), for «Mis datos» and a collection's diagram: the
+ * automations whose published version reads or writes it (never a draft, nothing run), the flows not converted whose
+ * steps name it, and who did in the last thirty days (the audit's running activity, `systemCollections.ts`): the user
+ * from his devices, an assistant through the MCP, a model's use, Boni's own work, and an automation by its runs, also
+ * one that no longer names it or was deleted. Code only; the names are Boni's words and the user's own. It names every
+ * automation and collection there is, so only his own devices are told (http.ts), never an assistant (D-92, D-100).
  */
+import { type Automation, abilities, parseAutomation } from "@boni/automations";
 import type { UserStore } from "@boni/store";
+import { declared } from "./accessList.ts";
+import { collectionNamed } from "./automations/collections.ts";
 import { stepsOf } from "./flows.ts";
-import { actorOf, recentActivity } from "./systemCollections.ts";
+import { actorOf, automationIn, recentActivity } from "./systemCollections.ts";
 
 export interface Who {
-  /** A flow's id, or the actor's (`user`, `mcp:<device>`, `model:<use>`, `boni`). */
+  /**
+   * A flow's or an automation's id (a converted flow keeps its own), or the actor's (`user`, `mcp:<device>`,
+   * `model:<use>`, `boni`).
+   */
   id: string;
   name: string;
+  /** `flow`: an automation too, so an app from before shows it. */
   kind: "flow" | "user" | "assistant" | "model" | "boni";
   /** How many: a flow's runs; an actor's records read or changed in the period. */
   n: number;
   /** A flow: whether it is on. */
   on?: boolean;
+  /** An automation that wrote in the period and was deleted since. */
+  gone?: true;
 }
 export interface Usage {
   days: number;
@@ -31,7 +42,38 @@ const litOf = (v: unknown): string | null =>
     ? (v as { lit: string }).lit
     : null;
 
-export function usageOf(store: UserStore, o: { now: number; tz: string; days?: number }): Usage {
+/** The step of Boni's that keeps each mail that arrives: its collection is the mailbox's, which its document cannot name. */
+const KEEPS_MAIL = "boni.mailSave";
+
+/**
+ * The collections an automation reads and those it writes, by id. `declared` says the most it does in each, and one that
+ * does both must be in both lists: so it is asked step by step too, and a step that does both by itself, by its reads.
+ */
+function usesOf(store: UserStore, a: Automation, mailType: string | null) {
+  const reads = new Set<string>();
+  const writes = new Set<string>();
+  for (const part of [a, ...a.steps.map((s) => ({ ...a, steps: [s] }))])
+    for (const [type, level] of declared(store, part, mailType))
+      (level === "read" ? reads : writes).add(type);
+  const byKey = new Map(Object.values(store.schema().types).map((t) => [t.key, t.id]));
+  for (const x of abilities(a, { collectionNamed: collectionNamed(store) })) {
+    const type = byKey.get(x.collection);
+    if (type && x.action === "read") reads.add(type);
+  }
+  if (mailType && a.steps.some((s) => s.type === KEEPS_MAIL)) writes.add(mailType);
+  return { reads, writes };
+}
+
+export function usageOf(
+  store: UserStore,
+  o: {
+    now: number;
+    tz: string;
+    days?: number;
+    /** The collection the account's mailbox writes in: what «Llega un correo» reads. */
+    mailType?: string | null;
+  },
+): Usage {
   const days = o.days ?? 30;
   const types = store.schema().types;
   const byKey = new Map(Object.values(types).map((t) => [t.key, t.id]));
@@ -45,7 +87,8 @@ export function usageOf(store: UserStore, o: { now: number; tz: string; days?: n
     else u[side].push({ ...w });
   };
   // The flows: what their steps name, read or written.
-  for (const f of store.journal.flows()) {
+  const flows = store.journal.flows();
+  for (const f of flows) {
     const runs = store.journal.flowRuns(f.id).runs;
     for (const s of stepsOf(f.plan)) {
       if (s.op !== "call" || typeof s.tool !== "string") continue;
@@ -56,8 +99,51 @@ export function usageOf(store: UserStore, o: { now: number; tz: string; days?: n
         add(type, side, { id: f.id, name: f.name, kind: "flow", n: runs, on: f.enabled });
     }
   }
+  // The automations: what their published version declares, as «Quién llega» lists it.
+  const counts = store.journal.automationRunCounts();
+  const automations = new Map<string, Who>();
+  const mailType = o.mailType ?? null;
+  for (const row of store.journal.automations()) {
+    const who: Who = {
+      id: row.id,
+      name: row.name,
+      kind: "flow",
+      n: counts.get(row.id)?.runs ?? 0,
+      on: row.enabled,
+    };
+    automations.set(row.id, who);
+    // One turned back into its flow does nothing: the flow, listed above, runs.
+    if (row.published === null || flows.some((f) => f.id === row.id)) continue;
+    const version = store.journal.automationVersion(row.id, row.published);
+    let doc: Automation;
+    try {
+      doc = parseAutomation(JSON.parse(version?.doc ?? ""));
+    } catch {
+      continue;
+    }
+    // A name changed in the draft waits for «Publicar», as on the map.
+    who.name = doc.name;
+    const does = usesOf(store, doc, mailType);
+    for (const type of does.reads) add(type, "reads", who);
+    for (const type of does.writes) add(type, "writes", who);
+  }
+  for (const row of store.journal.deletedAutomations())
+    automations.set(row.id, {
+      id: row.id,
+      name: row.name,
+      kind: "flow",
+      n: counts.get(row.id)?.runs ?? 0,
+      on: false,
+      gone: true,
+    });
   // Who did, in the period.
-  for (const a of recentActivity(store, { now: o.now, tz: o.tz, days })) {
+  for (const a of recentActivity(store, { now: o.now, tz: o.tz, days, automations: true })) {
+    const automation = automationIn(a.by);
+    const known = automation === null ? undefined : automations.get(automation);
+    if (known) {
+      if (a.writes) add(a.type, "writes", known);
+      continue;
+    }
     const who = actorOf(a.by);
     if (a.reads) add(a.type, "reads", { ...who, n: a.reads });
     if (a.writes) add(a.type, "writes", { ...who, n: a.writes });

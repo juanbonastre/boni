@@ -1,6 +1,6 @@
 /**
  * The collections as a diagram (task 59a; docs/flujos.md §4.7, F6): each collection a card with its fields and who
- * writes and reads it (the flows that name it, and who did in the last days), a mother a frame around her own card
+ * writes and reads it (the automations that name it, and who did in the last days), a mother a frame around her own card
  * and her daughters', a relation an arrow to the collection it points to. «Mis datos» draws them all, as one more
  * view of its collection (F6b): what its view's filter leaves out is dimmed, and its «Nuevo» makes a collection. A
  * collection's «Diagrama» view draws her branch and, as plain cards, the collections a relation joins to it, with
@@ -729,13 +729,16 @@ function CollectionPanel({
           {who.map((w) => (
             <li key={w.id}>
               <span>{w.name}</span>
-              <span className="muted">
-                {w.kind === "flow"
-                  ? w.on
-                    ? t("data.flowOn")
-                    : t("data.flowOff")
-                  : t("data.times", { n: number(w.n), days })}
-              </span>
+              {w.kind === "flow" ? (
+                <span className="muted data-who-flow">
+                  <span>{t(w.gone ? "data.flowGone" : w.on ? "data.flowOn" : "data.flowOff")}</span>
+                  <span>
+                    {t(w.n === 1 ? "data.flowRuns.one" : "data.flowRuns", { n: number(w.n) })}
+                  </span>
+                </span>
+              ) : (
+                <span className="muted">{t("data.times", { n: number(w.n), days })}</span>
+              )}
             </li>
           ))}
         </ul>

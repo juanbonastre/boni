@@ -493,14 +493,16 @@ function runCard(
   const r = tool === ACCEPT_RUN ? parseRunProposal(view, accepted) : undefined;
   return !r ? {} : r.row === null ? { runAsked: r } : { runRow: r };
 }
-/** Who reads or writes a collection (F6, apps/server/src/usage.ts): a flow, or who did in the period. */
+/** Who reads or writes a collection (F6, apps/server/src/usage.ts): a flow or an automation, or who did in the period. */
 export interface Who {
   id: string;
   name: string;
   kind: "flow" | "user" | "assistant" | "model" | "boni";
   n: number;
-  /** A flow: whether it is on. */
+  /** A flow (its `n` is its runs): whether it is on. */
   on?: boolean;
+  /** An automation deleted since it wrote. */
+  gone?: true;
 }
 export interface DataUsage {
   days: number;
@@ -525,6 +527,7 @@ export function parseUsage(b: unknown): DataUsage {
                   kind: w.kind as Who["kind"],
                   n: typeof w.n === "number" ? w.n : 0,
                   ...(typeof w.on === "boolean" ? { on: w.on } : {}),
+                  ...(w.gone === true ? { gone: true as const } : {}),
                 },
               ]
             : [],

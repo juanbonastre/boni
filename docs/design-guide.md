@@ -3106,15 +3106,15 @@ AU-222). Who answers it or puts it away is what the server
   corner, never shrunk to fit; left closer or elsewhere, it is so on coming back while the app is open. Boni's own records are not in it. Computed
   from the schema, never drawn by hand (D-40).
   **Who reads and writes it, and editing it there** (F6, `docs/flujos.md` §4.7; «Ver como» is gone): under its
-  fields each card has two muted 11 px lines, a pen with who writes it and an eye with who reads it (the flows whose
-  steps name it, then who did in the last 30 days: «Tú», «Asistente · …», a model's use, «Boni»; two names and «+N»).
+  fields each card has two muted 11 px lines, a pen with who writes it and an eye with who reads it (the automations
+  whose published version does, on or off, then who did in the last 30 days, where what an automation wrote is its own: «Tú», «Asistente · …», a model's use, «Boni»; two names and «+N»).
   In «Mis datos» it is one more layout of its views: its filters fade what they leave out to 28 % (nothing moves),
   its «Nuevo» makes a collection, and the canvas's toolbar has only «Recolocar». In a collection's «Diagrama» the
   toolbar has filters as small lists, «Leída por», «Escrita por» and «Nivel», with the same fading, then «Nueva
   colección» (a name field under the toolbar, «Crear» and «Cancelar») and «Recolocar». A click on a card opens its
   panel on the right, as the flow editor's (its
-  name and count, «Nivel» with the level's pill and menu, «Escrita por» and «Leída por» with each flow «flujo
-  encendido/apagado» or how many times in the period, «Abrir» and «Nueva colección dentro»; Esc closes it and stays in
+  name and count, «Nivel» with the level's pill and menu, «Escrita por» and «Leída por» with each automation «automatización
+  encendida/apagada/eliminada» and its runs under it, or how many times in the period, «Abrir» and «Nueva colección dentro»; Esc closes it and stays in
   the diagram). A drag from a card's
   right edge (a dot in `--accent` on hover, pressed anywhere in the 24 px round it) to another card draws a relation: a column of the first named as the
   second, said in a toast with «Deshacer»; the arrow lands wherever it is left on the card (a dot on each card's left

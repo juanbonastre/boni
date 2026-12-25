@@ -351,6 +351,54 @@ test.describe("on a computer", () => {
     );
     await expect(page.locator(".db-head").getByRole("button", { name: "Sort" })).toHaveCount(0);
   });
+
+  test("in English, wide and narrow · a collection's panel says each automation's state and its runs, whole", async ({
+    page,
+  }) => {
+    const flow = { kind: "flow", id: "a_1", name: "Weekly reading summary", n: 1234, on: true };
+    await openMine(
+      page,
+      {
+        language: "en",
+        usage: {
+          days: 30,
+          types: { t_libro: { writes: [flow], reads: [{ ...flow, id: "a_2", n: 1, on: false }] } },
+        },
+      } as Options,
+      "My data",
+    );
+    await setLayoutIn(page);
+    await page.locator(".react-flow__node").filter({ hasText: "Libros" }).last().click();
+    const how = page.locator(".data-panel .data-who-flow");
+    for (const width of [1280, 900]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(how.first().locator("span")).toHaveText(["automation on", "1,234 runs"]);
+      await expect(how.last().locator("span")).toHaveText(["automation off", "1 run"]);
+      const cut = await page
+        .locator(".data-who-list")
+        .evaluateAll((all) => all.filter((x) => x.scrollWidth > x.clientWidth).length);
+      expect(cut).toBe(0);
+    }
+  });
+
+  test("when who reads and writes cannot be read, refused or without network, the diagram and its panel open without it", async ({
+    page,
+  }) => {
+    await openMine(page);
+    await fault(page, { on: "GET api/data/usage", status: 500 });
+    await setLayout(page, page.locator(".db"), "Diagrama");
+    const card = page.locator(".react-flow__node").filter({ hasText: "Libros" }).last();
+    await card.click();
+    const panel = page.locator(".data-panel");
+    await expect(panel.getByRole("button", { name: "Abrir" })).toBeVisible();
+    await expect(page.locator(".dg-who")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await fault(page, { on: "GET api/data/usage", nothing: true });
+    await setLayout(page, page.locator(".db"), "Tabla");
+    await setLayout(page, page.locator(".db"), "Diagrama");
+    await card.click();
+    await expect(panel.getByRole("button", { name: "Abrir" })).toBeVisible();
+  });
 });
 
 /** The canvas still: its zoom button moves it over a moment. */
