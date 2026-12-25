@@ -274,7 +274,8 @@ test.describe("on the phone", () => {
     const requests = [{ requests: [asks("q_2", "file", "¿Y el extracto?")] }];
     const agent = { ...waitingChat.agent, "GET api/agent/requests": requests };
     await openApp(page, "/?still", { agent, language: "en" });
-    await page.getByRole("button", { name: "Inbox" }).tap();
+    // The tab: Inicio's notice of what waits names the Inbox too, once it is there.
+    await page.locator(".m-tabs").getByRole("button", { name: "Inbox" }).tap();
     const card = page.locator(".request-card");
     const choose = card.getByRole("button", { name: "Upload a file…" });
     await expect(choose).toBeInViewport({ ratio: 1 });
