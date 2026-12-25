@@ -164,6 +164,25 @@ class NoticesTest {
         )
     }
 
+    /** A-61: an answer that did not go because nobody is in says that, in place of the question. */
+    @Test
+    fun withNobodyInANoticeSaysNothingOfTheAccount() {
+        val asked = Notice(
+            "n1",
+            "¿Apunto 12,50 € de ejemplo?",
+            5,
+            About("a_1", "r_1"),
+            Ask("p1", 0, null, "Gastos de ejemplo", false),
+        )
+        val left = NoticeRules.bare(asked, "Sin enviar")
+        assertEquals(NoticeRules.Said.BARE, NoticeRules.said("casa ana", null))
+        assertEquals(NoticeRules.Said.WHOLE, NoticeRules.said("casa ana", "casa ana"))
+        assertEquals(NoticeRules.Said.NOTHING, NoticeRules.said("casa ana", "casa bea"))
+        assertEquals(NoticeRules.Said.NOTHING, NoticeRules.said(null, "casa bea"))
+        // In the place of the one there was, and with nothing to press nor to open.
+        assertEquals(Notice("n1", "Sin enviar", 0), left)
+    }
+
     /** What the notice says of an answer, in the phone's language; and nobody else's app can press its buttons. */
     @Test
     fun theNoticeSpeaksBothLanguagesAndOnlyItsOwnButtonsAnswer() {

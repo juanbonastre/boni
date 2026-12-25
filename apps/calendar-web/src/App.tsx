@@ -416,11 +416,13 @@ function useNotifications() {
     let lastServer = "";
     const send = () => {
       const s = useApp.getState();
+      // Its session is over: what is still seen of the account reminds of nothing until it is back (A-61).
+      const over = s.accountLeft;
       // A host that asks the server itself (Android) only needs to know how; the page lists nothing then.
       if (notify.server) {
         const token = getHost().storage.get(SERVER_TOKEN_KEY);
         const cfg =
-          s.source === "server" && s.settings.server && token
+          s.source === "server" && !over && s.settings.server && token
             ? {
                 url: s.settings.server.url,
                 token,
@@ -435,12 +437,14 @@ function useNotifications() {
         if (cfg) return;
       }
       notify.schedule(
-        noticesFor(s.data.events, (id) => s.remindersOf(id), {
-          now: nowMs(),
-          tz: s.settings.tz,
-          h24: s.settings.h24,
-          locale: s.settings.locale,
-        }),
+        over
+          ? []
+          : noticesFor(s.data.events, (id) => s.remindersOf(id), {
+              now: nowMs(),
+              tz: s.settings.tz,
+              h24: s.settings.h24,
+              locale: s.settings.locale,
+            }),
       );
     };
     const soon = () => {
@@ -452,7 +456,8 @@ function useNotifications() {
         s.data.events !== p.data.events ||
         s.views !== p.views ||
         s.settings !== p.settings ||
-        s.source !== p.source
+        s.source !== p.source ||
+        s.accountLeft !== p.accountLeft
       )
         soon();
     });

@@ -98,6 +98,8 @@ export interface Held {
   automation(id: string | null): boolean;
   /** Whether that is remembered, as the app last saw it: else the server says it is gone or changed first. */
   memory(id: string, version: unknown): boolean;
+  /** «Modelos» as last answered: his own models in their order (not the server's), and the labels there are. */
+  models: { own: string[]; tags: { id: string; name: string }[] };
 }
 
 const no = (status: number, error: string, more: Rec = {}): Answer => [
@@ -670,8 +672,23 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
   "PUT learning": (b) => typeof b.on === "boolean",
 };
 
-/** «Modelos» (apps/server/src/models.ts): a key's shape and a tag's name. */
-function askedModels(route: string, b: Rec): Answer | null {
+/** «Modelos» (apps/server/src/models.ts): a key's shape, a tag's name, and the models and tags there are. */
+function askedModels(route: string, b: Rec, { own, tags }: Held["models"]): Answer | null {
+  const isTag = (id: unknown) => tags.some((x) => x.id === id);
+  if (route === "PUT models/order" && Array.isArray(b.ids)) {
+    const ids = b.ids.map(String);
+    const each = ids.length === own.length && own.every((id) => ids.includes(id));
+    return each ? null : badRequest();
+  }
+  if (route === "PUT models/tagged" && Array.isArray(b.tags)) {
+    if (!own.includes(String(b.id ?? ""))) return no(404, "not-found");
+    return b.tags.every(isTag) ? null : badRequest();
+  }
+  if (
+    /^PUT models\/account\/(agent|reading|decision)$/.test(route) &&
+    String(b.value).startsWith("tag:")
+  )
+    return isTag(b.value) ? null : no(409, "not-offered");
   if (/^PUT models\/keys\/[^/]+$/.test(route)) {
     const key = b.key === null ? null : typeof b.key === "string" ? b.key.trim() : undefined;
     return key === undefined || (key !== null && !/^\S{10,500}$/.test(key)) ? bad("bad-key") : null;
@@ -692,9 +709,13 @@ function askedModels(route: string, b: Rec): Answer | null {
     };
     return modelsErrors(next).length ? bad("invalid") : null;
   }
-  if (route !== "POST models/tags" && !/^PUT models\/tags\/[^/]+$/.test(route)) return null;
+  const renamed = /^PUT models\/tags\/([^/]+)$/.exec(route)?.[1];
+  if (route !== "POST models/tags" && !renamed) return null;
+  if (renamed && !isTag(`tag:${renamed}`)) return no(404, "not-found");
   const name = String(b.name ?? "").trim();
-  if (name && name.length <= TAG_NAME_MAX) return null;
+  const same = (x: { id: string; name: string }) =>
+    x.id !== `tag:${renamed}` && x.name.toLocaleLowerCase() === name.toLocaleLowerCase();
+  if (name && name.length <= TAG_NAME_MAX && !tags.some(same)) return null;
   return bad(route.startsWith("POST") ? "invalid" : "bad-request");
 }
 
@@ -993,7 +1014,9 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
   const rest = p.slice("agent/".length);
   const auto = /^automations(?:\/([^/]+))?(?:\/(.+))?$/.exec(rest);
   if (auto) return askedAutomation(method, auto[1] ?? null, auto[2] ?? "", b, held);
-  const models = rest.startsWith("models/") ? askedModels(`${method} ${rest}`, b) : null;
+  const models = rest.startsWith("models/")
+    ? askedModels(`${method} ${rest}`, b, held.models)
+    : null;
   if (models) return models;
   if (method === "PUT" && /^chats\/[^/]+$/.test(rest)) return changedChat(b);
   if (method === "PUT" && /^visibility\/[^/]+$/.test(rest))

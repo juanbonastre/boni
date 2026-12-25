@@ -21,6 +21,7 @@ export {
   SESSION_IDLE_MS,
   type SystemDb,
   sessionOf,
+  sessionStands,
   setPassword,
   setTrust,
   setVault,

@@ -12,10 +12,18 @@ import {
   FUTURE_SPEC,
   limitCases,
   MEMORY,
+  MODEL_ADDED,
   PAGE,
+  SAME_LABEL,
 } from "./limit-cases.ts";
 
 const AUTOMATION = `a_${"0".repeat(22)}aut1`;
+
+const OTHERS = [
+  { id: "tag:otra000000000001", name: "Otra" },
+  { id: "tag:otra000000000002", name: "Otra más" },
+];
+const ONE_MODEL = { models: [{ id: MODEL_ADDED, server: false }], tags: [] };
 
 test("T-28 · the stand-in server takes and refuses what the real one does", async ({ page }) => {
   await openApp(page, "/", {
@@ -32,6 +40,14 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
     agent: {
       "POST api/agent/turn": [{ run: "r", status: "done", proposals: [] }],
       "POST api/agent/conversations": [{ conversation: { id: "c_1" } }],
+      "POST api/agent/models/list": [ONE_MODEL],
+      "PUT api/agent/models/order": [ONE_MODEL],
+      "POST api/agent/models/tags": [
+        { id: "tag:barato0000000001" },
+        { id: OTHERS[0]?.id },
+        { id: OTHERS[1]?.id },
+      ],
+      "PUT api/agent/models/tagged": [{ ...ONE_MODEL, tags: OTHERS }],
     },
   });
   const wrong: string[] = [];
@@ -40,6 +56,21 @@ test("T-28 · the stand-in server takes and refuses what the real one does", asy
     if (said) wrong.push(said);
   }
   expect(wrong).toEqual([]);
+  // A label's id is each server's own, so a rename is asked apart: two labels on a model, one given the other's name.
+  const tags: string[] = [];
+  for (const name of ["Otra", "Otra más"]) {
+    const made = await elsewhere(page, "POST", "api/agent/models/tags", { name });
+    tags.push((made.body as { id: string }).id);
+  }
+  const put = await elsewhere(page, "PUT", "api/agent/models/tagged", { id: MODEL_ADDED, tags });
+  expect(put.status).toBe(200);
+  const renamed = await elsewhere(
+    page,
+    "PUT",
+    `api/agent/models/tags/${tags[1]?.slice(4)}`,
+    SAME_LABEL,
+  );
+  expect(renamed).toEqual({ status: 400, body: { error: "bad-request" } });
 });
 
 test("T-28 · the form that runs a flow stops at the longest text the server takes, in English and on a narrow screen too", async ({

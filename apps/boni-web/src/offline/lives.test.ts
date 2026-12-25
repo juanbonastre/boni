@@ -33,8 +33,11 @@ interface Life {
   w: World;
   kind: Kind;
   devices: Device[];
-  /** What was written: in which row, which column (the text's, `$body`), by whom. */
-  wrote: { id: string; field: string; value: string; by: string }[];
+  /**
+   * What was written: in which row, which column (the text's, `$body`), by whom. `said`: refused at once,
+   * with him in front, so it need not be anywhere; but it took the place of what he had written there before.
+   */
+  wrote: { id: string; field: string; value: string; by: string; said?: boolean }[];
   /** What each device has had on its screen of each cell. */
   seen: Map<string, Set<string>>;
   /** The rows each one deleted. */
@@ -113,13 +116,13 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
     const value = word();
     say(`writes ${row.id} ${field} ${value}`);
     const type = w.store.get(row.id)?.entity.type;
-    const unfit = !!type && w.store.misfit(type, field, value, row.id) !== null;
-    l.wrote.push({ id: row.id, field, value, by: d.name });
+    const his: Life["wrote"][number] = { id: row.id, field, value, by: d.name };
+    l.wrote.push(his);
     await app.editRowValue(w.T, row.id, field, value);
-    // With network, a column its collection of now has not is refused at once, with him in front: in the notice, or said
-    // and put back. What he had there before is his to replace, as ever.
-    if (unfit && d.net !== "down" && !keptBy(d).includes(value))
-      l.wrote = l.wrote.filter((x) => x.id !== row.id || x.field !== field || x.by !== d.name);
+    // With network, a column its collection of now has not is refused at once, with him in front: kept or not, he knows.
+    const unfit = !!type && w.store.misfit(type, field, value, row.id) !== null;
+    if (unfit && d.net !== "down" && !keeps(d, row.id, field, value)) l.wrote.pop();
+    else if (unfit && d.net === "up") his.said = true;
   } else if (p < 0.55) {
     const value = word();
     await app.openRow(w.T, row.id);
@@ -199,6 +202,12 @@ const keptBy = (d: Device) =>
     d.own?.app.useStore.getState().held,
     d.files.get("held-cells.json"),
   ]);
+/** The device keeps this very value, waiting to be sent or for him to decide; the same word may wait in another row. */
+const keeps = (d: Device, id: string, field: string, value: string) =>
+  d.waits().some((x) => x.id === id && x.values?.[field] === value) ||
+  [...(d.app ? d.state.held : []), ...(d.own?.app.useStore.getState().held ?? [])].some(
+    (h: Any) => h.id === id && h.field === field && h.typed === value,
+  );
 /** Every device with network and all that can go, gone. */
 async function settle(l: Life) {
   const { w } = l;
@@ -237,6 +246,7 @@ function check(l: Life, words: boolean) {
   ]);
   const kept = l.devices.map(keptBy).join();
   for (const [i, x] of l.wrote.entries()) {
+    if (x.said) continue;
     // Written again by the same one before it went: it is that one's to replace.
     const again = (y: Life["wrote"][number]) =>
       y.id === x.id && y.field === x.field && y.by === x.by && x.field !== "$body";
@@ -260,7 +270,7 @@ function check(l: Life, words: boolean) {
   // With nobody else writing there, it is what he left: his own earlier words are no one else's.
   for (const [i, x] of l.wrote.entries()) {
     const its = l.wrote.filter((y) => y.id === x.id && y.field === x.field);
-    if (x.field === "$body" || l.wrote.lastIndexOf(its.at(-1) ?? x) !== i) continue;
+    if (x.said || x.field === "$body" || l.wrote.lastIndexOf(its.at(-1) ?? x) !== i) continue;
     if (
       its.some((y) => y.by !== x.by) ||
       l.undid.has(x.by) ||

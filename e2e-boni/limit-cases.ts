@@ -60,6 +60,11 @@ const numbers = (n: number) =>
     measure: "count",
   }));
 
+/** The model the cases of «Modelos» add. */
+export const MODEL_ADDED = "openrouter:ejemplo/uno";
+/** The name of «Otra», the label both servers are asked to give to another one. */
+export const SAME_LABEL = { name: "OTRA" };
+
 /** The cases, in order; `automation` is the id of the one there is (the real server gives its own). */
 export function limitCases(automation: string): LimitCase[] {
   const cases: LimitCase[] = [];
@@ -793,6 +798,41 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-request"),
   );
   add("PUT", "agent/models/order")("an order that is no list", { ids: "uno" }, no("bad-request"));
+  // One model of his and one label: what an order must be of, and what a model or a row may be given.
+  const mine = MODEL_ADDED;
+  add("POST", "agent/models/list")("a model added", {
+    connection: "openrouter",
+    model: mine.slice("openrouter:".length),
+  });
+  add("PUT", "agent/models/order")(
+    "an order with a model left out",
+    { ids: [] },
+    no("bad-request"),
+  )("an order that says a model twice", { ids: [mine, mine] }, no("bad-request"))(
+    "an order of a model there is not",
+    { ids: [`${mine}-otro`] },
+    no("bad-request"),
+  )("an order of every model", { ids: [mine] });
+  add("POST", "agent/models/tags")("a label", { name: "Barato" })(
+    "a label there is already, however it is written",
+    { name: " barato " },
+    no("invalid"),
+  );
+  add("PUT", "agent/models/tagged")(
+    "a label there is not, put on a model",
+    { id: mine, tags: ["tag:0000000000000000"] },
+    no("bad-request"),
+  )("a label put on a model there is not", { id: `${mine}-otro`, tags: [] }, no("not-found", 404));
+  add("PUT", "agent/models/tags/0000000000000000")(
+    "a label there is not renamed, before its name is looked at",
+    { name: "" },
+    no("not-found", 404),
+  );
+  add("PUT", "agent/models/account/agent")(
+    "a row of the account given a label there is not",
+    { value: "tag:0000000000000000" },
+    no("not-offered", 409),
+  );
   add("PUT", "agent/visibility/t_libro")(
     "what the AI sees, at a level there is not",
     { level: "secreto" },

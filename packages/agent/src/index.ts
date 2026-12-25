@@ -266,6 +266,8 @@ export {
 export { screenKey } from "./screen.ts";
 export {
   ACCOUNT_REFUSED,
+  type Counted,
+  countOf,
   type Instead,
   type StoodIn,
   stoodIn,

@@ -25,7 +25,12 @@ export function ModelsSettings() {
   const [listError, setListError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ model: string } | "add" | null>(null);
   const [keys, setKeys] = useState(false);
+  // Counts what this page changed: an answer asked for before a change says what was, and is not painted over it.
+  const changes = useRef(0);
+  const reads = useRef({ asked: 0, shown: 0 });
   const load = async () => {
+    const asked = changes.current;
+    const read = ++reads.current.asked;
     try {
       const [v, l] = await Promise.all([
         agentApi.models(),
@@ -34,10 +39,16 @@ export function ModelsSettings() {
           return null;
         }),
       ]);
+      if (asked !== changes.current || read < reads.current.shown) return;
+      reads.current.shown = read;
       setView(v);
       if (l) setListError(null);
-      // Without the list (it could not be read) the page still has the budget and the keys, and changes nothing else.
-      setList(l ?? { models: [], tags: [], account: [], evaluating: null, personal: false });
+      // Without the list (it could not be read) the page still has the budget and the keys, and changes nothing else;
+      // one it had already is kept.
+      setList(
+        (had) =>
+          l ?? had ?? { models: [], tags: [], account: [], evaluating: null, personal: false },
+      );
       setError(null);
     } catch (e) {
       setError(failedOf(e));
@@ -45,6 +56,17 @@ export function ModelsSettings() {
   };
   useEffect(() => {
     void load();
+    // Left open, it does not go on saying what it said: what the calls cost meanwhile, and what another device changed,
+    // are read again as he comes back to it and every half a minute while it is in sight.
+    const look = () => void (document.visibilityState === "visible" && load());
+    const id = setInterval(look, 30_000);
+    window.addEventListener("focus", look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("focus", look);
+      document.removeEventListener("visibilitychange", look);
+    };
   }, []);
   // What the chat's chip and a step's «Modelo» offer is read again when what they offer changes here (a model added,
   // removed, tagged or evaluated, a row «De la cuenta») and when «Modelos» closes; never on the evaluation's polling
@@ -69,6 +91,15 @@ export function ModelsSettings() {
     const id = setInterval(() => void load(), 4000);
     return () => clearInterval(id);
   }, [list?.evaluating]);
+  const changedList = (l: ModelsList) => {
+    changes.current++;
+    setList(l);
+  };
+  const changedView = (v: View) => {
+    changes.current++;
+    setView(v);
+  };
+  const stale = () => void load();
   const eur = (x: number) => money(x, { locale: localeOf(lang) });
   const title = <h3>{t("settings.section.models")}</h3>;
   if (!view || !list)
@@ -85,8 +116,12 @@ export function ModelsSettings() {
   const readOnly = phoneLayout() || !list.personal;
   // A change of the keys changes which models have theirs: the list is asked again.
   const keysChanged = (v: View) => {
-    setView(v);
-    void agentApi.modelsList().then((l) => l && setList(l));
+    changedView(v);
+    const asked = changes.current;
+    void agentApi
+      .modelsList()
+      .then((l) => l && asked === changes.current && setList(l))
+      .catch(() => undefined);
   };
   if (open === "add")
     return (
@@ -95,7 +130,7 @@ export function ModelsSettings() {
         view={view}
         onClose={() => setOpen(null)}
         onAdded={(l, c) => {
-          setList(l);
+          changedList(l);
           const added = l.models.find(
             (m) => m.connection === c.connection && m.model === c.model && m.zdr === c.zdr,
           );
@@ -113,10 +148,13 @@ export function ModelsSettings() {
         eur={eur}
         readOnly={readOnly}
         onClose={() => setOpen(null)}
-        onList={setList}
+        onList={changedList}
+        onStale={stale}
       />
     );
   const { spending, budget } = view;
+  // Calls whose price nobody said (one given up on, a provider that does not say it): never shown as free.
+  const unpriced = spending.rows.reduce((n, r) => n + r.unpriced, 0);
   return (
     <div className="models-settings">
       <div className="models-head">
@@ -132,7 +170,7 @@ export function ModelsSettings() {
       </div>
       <section className="settings-group" aria-label={t("models.account")}>
         <h4>{t("models.account")}</h4>
-        <AccountRows t={t} list={list} readOnly={readOnly} onList={setList} />
+        <AccountRows t={t} list={list} readOnly={readOnly} onList={changedList} onStale={stale} />
       </section>
       <section className="settings-group">
         {listError && <p className="form-error">{listError}</p>}
@@ -142,13 +180,19 @@ export function ModelsSettings() {
           eur={eur}
           readOnly={readOnly}
           onOpen={(id) => setOpen({ model: id })}
-          onList={setList}
+          onList={changedList}
+          onStale={stale}
         />
       </section>
       <Kpi
         label={t("models.kpi.spend")}
         value={eur(spending.eur)}
-        note={t("models.kpi.of", { budget: eur(budget.monthlyEur) })}
+        note={[
+          ...(budget.monthlyEur > 0
+            ? [t("models.kpi.of", { budget: eur(budget.monthlyEur) })]
+            : []),
+          ...(unpriced > 0 ? [t("models.kpi.unpriced", { n: unpriced })] : []),
+        ].join(" · ")}
         meter={{
           share: budget.monthlyEur > 0 ? spending.eur / budget.monthlyEur : 0,
           state: view.over
@@ -159,7 +203,7 @@ export function ModelsSettings() {
               : "ok",
         }}
       />
-      <Budget t={t} view={view} eur={eur} readOnly={readOnly} onChanged={setView} />
+      <Budget t={t} view={view} eur={eur} readOnly={readOnly} onChanged={changedView} />
       <Connections
         t={t}
         view={view}

@@ -31,7 +31,7 @@ class Shell private constructor(context: Context) {
                 dropDatabases()
                 storeNames().filter(WidgetRules::figures).forEach(::storeRemove)
             }
-            if (over) clearHomeScreen()
+            if (over) clearScreen()
         }
     @Volatile var liveUnsupported = false
 
@@ -63,9 +63,10 @@ class Shell private constructor(context: Context) {
         onState = { emitSettings() },
     )
 
-    /** Nobody is in: the home screen has nothing of the account that was (A-61). */
-    private fun clearHomeScreen() {
+    /** Nobody is in: nothing of the account that was is on the home screen nor among the notices (A-61). */
+    private fun clearScreen() {
         ChartWidget.signedOut(app)
+        Notices.clear(app)
         // A launcher that refuses its entries does not keep the session open.
         runCatching { Launcher.signedOut(app) }
     }
@@ -93,6 +94,13 @@ class Shell private constructor(context: Context) {
 
     /** The same, once its session is known to be over too: null, and nothing of it is drawn nor listed. */
     fun inAccount(): String? = if (configured() && !sessionEnded) account() else null
+
+    /** The server no longer takes `token`: whether that is the session here, and not one that left meanwhile. */
+    private fun over(token: String): Boolean {
+        if (target()?.second != token) return false
+        sessionEnded = true
+        return true
+    }
 
     /** What the page may know (`ClientSettings` in host.ts): never the token. */
     fun clientSettings(): JSONObject = JSONObject()
@@ -197,7 +205,7 @@ class Shell private constructor(context: Context) {
         tokens.write(null)
         prefs.edit().putString("user", "").apply()
         live.stop()
-        clearHomeScreen()
+        clearScreen()
         emitSettings()
         return clientSettings()
     }
@@ -216,10 +224,7 @@ class Shell private constructor(context: Context) {
             // A server failing (5xx), or one that refuses the write, did not take it: it stays kept (as on the desktop).
             reached = UnsentLogic.taken(r.status)
             answer = r.body
-            if (r.status == 401 && !sessionEnded) {
-                sessionEnded = true
-                emitSettings()
-            }
+            if (r.status == 401 && !sessionEnded && over(token)) emitSettings()
             JSONObject().put("ok", true).put("status", r.status).put("body", r.body)
         } catch (e: IOException) {
             offline(e.message ?: e.toString())
@@ -249,10 +254,7 @@ class Shell private constructor(context: Context) {
         }
         return try {
             val r = input.use { Uploads.send("$server/$path", token, size, it, progress) }
-            if (r.status == 401 && !sessionEnded) {
-                sessionEnded = true
-                emitSettings()
-            }
+            if (r.status == 401 && !sessionEnded && over(token)) emitSettings()
             JSONObject().put("status", r.status).put("body", r.body)
         } catch (e: Uploads.Unreadable) {
             error("unreadable")
@@ -386,7 +388,7 @@ class Shell private constructor(context: Context) {
         if (list.isEmpty() && made.isEmpty()) return false
         val (server, token) = target() ?: return true
         fun ask(method: String, path: String, body: JSONObject?): HttpAnswer? = try {
-            Http.send(method, "$server/$path", token, body?.toString()).also { if (it.status == 401) sessionEnded = true }
+            Http.send(method, "$server/$path", token, body?.toString()).also { if (it.status == 401) over(token) }
         } catch (e: IOException) {
             null
         }
@@ -427,7 +429,7 @@ class Shell private constructor(context: Context) {
         val (server, token) = target() ?: return QueueLogic.Outcome.Retry
         return try {
             val r = Http.send("POST", "$server/api/v1/actions", token, request.toString())
-            if (r.status == 401) sessionEnded = true
+            if (r.status == 401) over(token)
             QueueLogic.outcome(r.status, r.body)
         } catch (e: IOException) {
             QueueLogic.Outcome.Retry

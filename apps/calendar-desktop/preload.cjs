@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld("boniNet", {
 // Reminders as system notifications (the main process keeps the timers): a new list replaces the last.
 contextBridge.exposeInMainWorld("boniNotify", {
   schedule: (list) => ipcRenderer.send("notify:schedule", list),
+  clear: () => ipcRenderer.send("notify:clear"),
   onOpen: (cb) => ipcRenderer.on("notify:open", (_e, eventId) => cb(String(eventId))),
 });
 

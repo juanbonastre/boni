@@ -35,8 +35,12 @@ async function open() {
   const page = await run.firstWindow();
   await page.waitForLoadState("domcontentloaded");
   await run.evaluate(({ Notification }) => {
-    const g = globalThis as unknown as { said: string[] };
+    const g = globalThis as unknown as { said: string[]; gone: string[] };
     g.said = [];
+    g.gone = [];
+    Notification.prototype.close = function () {
+      g.gone.push(this.title);
+    };
     Notification.isSupported = () => true;
     Notification.prototype.show = function () {
       g.said.push(this.title);
@@ -49,6 +53,11 @@ async function open() {
         const w = window as unknown as { boniNotify: { schedule(list: unknown): void } };
         w.boniNotify.schedule(l);
       }, list),
+    signedOut: () =>
+      page.evaluate(() =>
+        (window as unknown as { boniNotify: { clear(): void } }).boniNotify.clear(),
+      ),
+    gone: () => run.evaluate(() => (globalThis as unknown as { gone: string[] }).gone),
     said: () => run.evaluate(() => (globalThis as unknown as { said: string[] }).said),
   };
 }
@@ -80,4 +89,28 @@ test("a reminder due while the app was closed shows on opening it, once", async 
     .poll(async () => [...early, ...(await saidBy(second)())])
     .toEqual(["Primera", "Segunda"]);
   expect([...early, ...(await saidBy(second)())]).toEqual(["Primera", "Segunda"]);
+});
+
+test("A-61 · the account signed out: the reminder on the screen goes, and the one to come never shows (task 319)", async () => {
+  const run = await open();
+  const now = Date.now();
+  const notice = (title: string, at: number): Sent => ({
+    id: `${title}@${at}`,
+    at,
+    until: now + 3_600_000,
+    eventId: title,
+    title,
+    body: "",
+  });
+  const later = notice("Más tarde", now + 8_000);
+  await expect
+    .poll(async () => {
+      await run.schedule([notice("Ahora", now), later]);
+      return run.said();
+    })
+    .toEqual(["Ahora"]);
+  await run.signedOut();
+  await expect.poll(run.gone).toEqual(["Ahora"]);
+  await new Promise((r) => setTimeout(r, Math.max(0, later.at + 1_000 - Date.now())));
+  expect(await run.said()).toEqual(["Ahora"]);
 });

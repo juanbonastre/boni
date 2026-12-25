@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { UserStore } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "../agent.ts";
-import { addUser } from "../auth.ts";
+import { addUser, login, tokenHash } from "../auth.ts";
 import { type Db, openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
 import { type App, makeApp, serve } from "../http.ts";
@@ -337,6 +337,21 @@ describe("the Boni API v1", () => {
       "cafe",
     ]);
     expect((await json("DELETE", "/api/v1/shortcuts/cafe")).status).toBe(204);
+  });
+
+  it("A-61 · the live stream tells nothing more to a session closed from elsewhere: it ends (task 319)", async () => {
+    const closed = login(db, "elena", PASSWORD, "tableta-ejemplo")?.token ?? "";
+    const events = await fetch(`${base}/api/v1/events`, {
+      headers: { authorization: `Bearer ${closed}` },
+    });
+    const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(closed));
+    const { body } = await json("GET", "/api/v1/shortcuts");
+    await json("PUT", "/api/v1/shortcuts/order", {
+      ids: body.shortcuts.map((s: { id: string }) => s.id),
+    });
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
   });
 
   it("writes a capture once, as the first server wrote it, and tells the live stream", async () => {

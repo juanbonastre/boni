@@ -315,6 +315,8 @@ export interface AppState {
   source: "sample" | "server";
   /** The connection to Boni Calendar Server (source "server"). */
   remote: RemoteState;
+  /** The events still seen are of an account that is out, or whose session is over: they remind of nothing (A-61). */
+  accountLeft: boolean;
   /** How many changes made here wait for the server after a send that failed: they go by themselves (task 215). */
   unsent: number;
   /**
@@ -793,6 +795,8 @@ const server: {
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Looks for what other windows left waiting (`LEFT_EVERY_MS`). */
   leftTimer: ReturnType<typeof setInterval> | undefined;
+  /** Asks again for the events of an account just in (`READ_AGAIN_MS`). */
+  readTimer: ReturnType<typeof setTimeout> | undefined;
   remote: Remote | null;
   /** The account `remote` is a session of (`serverKey`; "" while there is none). */
   key: string;
@@ -810,6 +814,7 @@ const server: {
   stream: null,
   saveTimer: undefined,
   leftTimer: undefined,
+  readTimer: undefined,
   remote: null,
   key: "",
   shown: "",
@@ -831,6 +836,7 @@ function stopFollowing() {
   server.writer?.stop();
   clearTimeout(server.saveTimer);
   clearInterval(server.leftTimer);
+  clearTimeout(server.readTimer);
   if (server.writer) releaseOutbox();
   server.stream = null;
   server.snap = null;
@@ -868,6 +874,8 @@ function keptHalf(account: string): HalfEdit | null {
     : null;
 }
 const serverKey = (c: { url: string; user: string }) => `${c.url}|${c.user}`;
+/** How long until an account's events are asked for again, when they could not be read as it came in. */
+const READ_AGAIN_MS = 5_000;
 /** How often a connected window looks for what others that are gone left waiting. */
 const LEFT_EVERY_MS = 60_000;
 /** The longest a logout waits for the server to take what is not sent, and for its session's end. */
@@ -1147,6 +1155,7 @@ export const useApp = create<AppState>((set, get) => {
   ) => {
     const source = "server" as const;
     const s = get();
+    if (s.accountLeft) set({ accountLeft: false });
     const hidden = new Set(load<UiPersist>(UI_KEY).hiddenCalendars ?? []);
     const wasVisible = new Map(s.views.map((v) => [v.id, v.visible]));
     // Definitions are read again on every refresh: keep the previous objects when nothing changed in
@@ -1412,6 +1421,12 @@ export const useApp = create<AppState>((set, get) => {
     keepExternals(externals);
   };
 
+  /** Its reminders leave this device, those shown and those to come (A-61), until an account's events come again. */
+  const accountGone = () => {
+    set({ accountLeft: true });
+    getHost().notify?.clear?.();
+  };
+
   /**
    * Whether `remote` is still this device's session: false once this tab logged out or connected again and, by the
    * device's storage, once another tab did, though the server may still answer `remote` (a logout without a
@@ -1424,6 +1439,7 @@ export const useApp = create<AppState>((set, get) => {
     stopFollowing();
     catchUpAccount();
     set({ remote: { status: "login" } });
+    accountGone();
     return false;
   };
 
@@ -1535,6 +1551,7 @@ export const useApp = create<AppState>((set, get) => {
     ...derive(snapshot, settings.tz),
     source: wantServer ? "server" : "sample",
     remote: { status: wantServer ? "connecting" : "off" },
+    accountLeft: false,
     unsent: 0,
     loaded: {
       status: wantServer ? "loading" : "idle",
@@ -2513,6 +2530,7 @@ export const useApp = create<AppState>((set, get) => {
         selectedIds: [],
         anchorId: null,
         popoverId: null,
+        accountLeft: false,
       });
     },
 
@@ -2538,6 +2556,7 @@ export const useApp = create<AppState>((set, get) => {
       if (was && serverKey(was) !== serverKey(next)) {
         set({ past: [], future: [] });
         void notesBridge()?.signedOut?.(was.url);
+        accountGone();
       }
       getHost().storage.set(SERVER_TOKEN_KEY, token);
       stopFollowing();
@@ -2563,6 +2582,7 @@ export const useApp = create<AppState>((set, get) => {
       const unsent = pending();
       stopFollowing();
       getHost().storage.set(SERVER_TOKEN_KEY, "");
+      if (cfg) accountGone();
       server.shown = "";
       get().forgetHalf();
       // The account's external calendars leave the device with it (task 209): the next account, or this device on
@@ -2718,6 +2738,7 @@ export const useApp = create<AppState>((set, get) => {
         if (e instanceof RemoteError && e.kind === "unauthorized") {
           stopFollowing();
           set({ remote: { status: "login" } });
+          accountGone();
         } else if (e instanceof RemoteError && e.undated) {
           // As when one of several loses its date: it goes, with its events, and comes back with it. The device's copy stays.
           if (server.snap?.collections.length !== 0)
@@ -2733,6 +2754,12 @@ export const useApp = create<AppState>((set, get) => {
           set({ remote: { status: "undated" } });
         } else {
           set({ remote: { status: "offline", message: serverProblem(e, cfg.url) } });
+          // In again and its events not read yet: they are asked for until they come, or nothing reminds of them (D-97).
+          clearTimeout(server.readTimer);
+          if (get().accountLeft)
+            server.readTimer = setTimeout(() => {
+              if (following(remote) && get().accountLeft) void server.refresh?.();
+            }, READ_AGAIN_MS);
         }
       };
       /** With a connection, what a window closed without one left waiting goes from here. */
