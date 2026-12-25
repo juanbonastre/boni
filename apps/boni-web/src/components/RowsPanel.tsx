@@ -10,15 +10,21 @@ import {
   agentApi,
   chartRows,
   errorText,
+  isKept,
   loadDataTypes,
   openBlockPanel,
   openRowHere as openRow,
+  orKept,
   type Panel,
+  sayFromCopy,
   useEditing,
   useStore,
 } from "../store.ts";
 import { showValue } from "./DatabaseBlock.tsx";
 import { putQuietly, useOnScreen } from "./useOnScreen.ts";
+
+/** What it lists, among what is shown from this device's copy (`fromCopy`). */
+const FROM = "blocks:panel";
 
 /** The rows a panel lists, a block's or a chart point's: the same in the side panel and in the phone's sheet. */
 export function RowsOfPanel({ panel }: { panel: Extract<Panel, { kind: "rows" | "chartRows" }> }) {
@@ -75,9 +81,9 @@ function RowsPanel({
       : blocks,
   );
   const asked = useRef(0);
-  const ask = (block: DataBlock) => {
+  const ask = (block: DataBlock, a = agentApi) => {
     const { at: _a, ...b } = block;
-    return agentApi.blockRows(b, drill, controls);
+    return a.blockRows(b, drill, controls);
   };
   // The list goes on adding up to its figure when that moves by itself (task 279).
   const made = useOnScreen(async () => {
@@ -95,16 +101,29 @@ function RowsPanel({
   const key = data
     ? JSON.stringify([{ ...data, at: undefined, bg: undefined, color: undefined }, controls])
     : "";
+  // What came from this device's copy is asked again when the server is back, which refreshes the numbers too.
+  const tick = useStore((s) => s.refreshTick);
+  const shown = useRef("");
   useEffect(() => {
-    if (!data) return;
-    setRows(null);
+    const now = JSON.stringify([key, drill]);
+    if (!data || (shown.current === now && !isKept(FROM))) return;
+    if (shown.current !== now) setRows(null);
+    shown.current = now;
     setError(null);
     made.current.clear();
     const n = ++asked.current;
-    ask(data)
+    orKept(FROM, (a) => ask(data, a))
+      .finally(() => shown.current === "" && sayFromCopy(FROM, null))
       .then((r) => n === asked.current && put(r))
       .catch((e) => n === asked.current && setError(errorText(t, e)));
-  }, [key, drill]);
+  }, [key, drill, tick]);
+  useEffect(
+    () => () => {
+      shown.current = "";
+      sayFromCopy(FROM, null);
+    },
+    [],
+  );
   if (!data) return <p className="muted panel-body">{t("block.panel.gone")}</p>;
   return (
     <Rows

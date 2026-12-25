@@ -243,6 +243,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/data/today": "tailnet",
   "GET /api/data/types/:type/rows": "tailnet",
   "GET /api/data/changes": "tailnet",
+  "GET /api/data/copy": "tailnet",
   "POST /api/data/types/:type/rows": "tailnet",
   "POST /api/data/blocks": "tailnet",
   "POST /api/data/blocks/rows": "tailnet",

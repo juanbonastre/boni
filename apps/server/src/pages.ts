@@ -3,17 +3,19 @@ import { type Label, label } from "@boni/entities";
 import { type OpMeta, StoreError, type UserStore } from "@boni/store";
 import {
   emptyPage,
+  inPageOrder,
   PAGE_LIMITS,
   PAGE_TEMPLATES,
+  type Page,
   type PageBlock,
-  type PageSpec,
-  type PageTemplate,
+  type PageInfo,
   pageErrors,
+  pageInfoOf,
+  pageOfRecord,
   pageWithoutWord,
   resolveTemplateLinks,
   SYS,
   templatePage,
-  withoutRetired,
 } from "@boni/views";
 import type { V1Store } from "./v1/store.ts";
 
@@ -24,29 +26,7 @@ import type { V1Store } from "./v1/store.ts";
  * what the user makes. An account that used the first Boni gets, once, a page "Gastos" with what its fixed home
  * showed (its charts there, its capture and its shortcuts), as data it can change or delete.
  */
-
-export interface PageInfo {
-  id: string;
-  title: string;
-  icon: string;
-  parent: string | null;
-  position: number;
-  updated: number;
-  template?: PageTemplate;
-}
-export interface Page extends PageInfo {
-  spec: PageSpec;
-  /**
-   * The page's version in the store: a save that names it as its `base` is refused when the page changed since
-   * («stale», task 209), so two windows never write over each other's text without knowing.
-   */
-  version: number;
-  /**
-   * What it keeps is not a page this version reads (one a newer Boni wrote, before going back to this): `spec` is empty
-   * and nothing is written over what is kept (D-80).
-   */
-  unreadable?: true;
-}
+export type { Page, PageInfo } from "@boni/views";
 
 export class PageError extends Error {
   code: string;
@@ -75,52 +55,16 @@ const writerOf = (by: By): PageWriter =>
     : { meta: { actor: "system", ...(by ? { device: by } : {}) }, label: CODE };
 const val = (by: PageWriter) => (value: string) => ({ value, label: by.label });
 
-function toPage(e: {
-  id: string;
-  values: Record<string, unknown>;
-  updated: number;
-  version: number;
-}): Page {
-  const x = e.values;
-  let spec: PageSpec = emptyPage();
-  let unreadable = !!x.f_spec;
-  try {
-    // Blocks of a kind that is no more are left out as it is read (the stored text changes on the next save).
-    const s = withoutRetired(JSON.parse(String(x.f_spec ?? "")));
-    if (!pageErrors(s).length) {
-      spec = s as PageSpec;
-      unreadable = false;
-    }
-  } catch {
-    // Not even JSON: the same.
-  }
-  return {
-    id: e.id,
-    title: String(x.f_title ?? ""),
-    icon: String(x.f_icon ?? ""),
-    parent: typeof x.f_parent === "string" && x.f_parent ? x.f_parent : null,
-    position: Number(x.f_position ?? 0) || 0,
-    updated: e.updated,
-    ...(spec.template ? { template: spec.template } : {}),
-    spec,
-    version: e.version,
-    ...(unreadable ? { unreadable } : {}),
-  };
-}
-
-const info = ({ spec: _s, version: _v, unreadable: _u, ...rest }: Page): PageInfo => rest;
-
 export function listPages(store: UserStore): PageInfo[] {
   if (!store.schema().types.page) return [];
-  return store
-    .list("page")
-    .map((e) => info(toPage(e.entity)))
-    .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title, "es"));
+  return inPageOrder(store.list("page").map((e) => pageInfoOf(pageOfRecord(e.entity))));
 }
 
 export function getPage(store: UserStore, id: string): Page | null {
   const e = store.get(id);
-  return e && e.entity.type === "page" && e.entity.deleted === undefined ? toPage(e.entity) : null;
+  return e && e.entity.type === "page" && e.entity.deleted === undefined
+    ? pageOfRecord(e.entity)
+    : null;
 }
 
 /** A page's name; empty is fine (the app shows it as untitled, as Notion does). */
@@ -149,7 +93,7 @@ export function createPage(
     const prior = store.get(id);
     if (prior) {
       if (prior.entity.type !== "page") throw new PageError("taken");
-      return toPage(prior.entity);
+      return pageOfRecord(prior.entity);
     }
   }
   const by = writerOf(device);
@@ -174,7 +118,7 @@ export function createPage(
     by.meta,
     ...(typeof id === "string" ? [id] : []),
   );
-  return toPage(made.entity);
+  return pageOfRecord(made.entity);
 }
 
 /**
@@ -229,7 +173,7 @@ export function updatePage(
   }
   if (base !== undefined && base !== now.version) throw new PageError("stale");
   try {
-    return toPage(store.update(id, w, by.meta, base).entity);
+    return pageOfRecord(store.update(id, w, by.meta, base).entity);
   } catch (e) {
     if (e instanceof StoreError && e.code === "conflict") throw new PageError("stale");
     throw e;
@@ -374,7 +318,7 @@ export function listTrash(store: UserStore): (PageInfo & { deleted: number })[] 
   return store
     .list("page", { includeDeleted: true })
     .filter((e) => e.entity.deleted !== undefined)
-    .map((e) => ({ ...info(toPage(e.entity)), deleted: Number(e.entity.deleted) || 0 }))
+    .map((e) => ({ ...pageInfoOf(pageOfRecord(e.entity)), deleted: Number(e.entity.deleted) || 0 }))
     .sort((a, b) => b.deleted - a.deleted)
     .slice(0, 200);
 }
@@ -397,7 +341,7 @@ export function restorePage(store: UserStore, id: string, device?: string): Page
     if (parent && below(store, parent, id)) put(id, "");
     for (const { id: c } of liftedBy(store, id)?.pages ?? []) {
       const sub = store.get(c);
-      if (sub && whereLeft(store, id, toPage(sub.entity)) && !below(store, id, c)) put(c, id);
+      if (sub && whereLeft(store, id, pageOfRecord(sub.entity)) && !below(store, id, c)) put(c, id);
     }
     store.setSetting(LIFTED(id), null);
   });

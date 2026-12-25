@@ -26,6 +26,7 @@ import {
   raiseSensitivity,
   type Schema,
   type SchemaOp,
+  searchText,
   type TypeDef,
   type TypeId,
   type Value,
@@ -45,6 +46,7 @@ import {
 import type { BlameVersion } from "./blame.ts";
 import { type ChangesStore, changesOf } from "./changes.ts";
 import { walBytes } from "./checkpoint.ts";
+import { type CopyStore, copyOf } from "./copy.ts";
 import { StoreError } from "./errors.ts";
 import {
   FILE_PART_BYTES,
@@ -69,7 +71,7 @@ import { migrate, migrated } from "./migrations.ts";
 import { type ObservationStore, openObservations } from "./observations.ts";
 import { withoutChange } from "./options.ts";
 import { fillKinds, type Kinds, kindsOver, markKinds } from "./parts.ts";
-import { searchTerms, searchText } from "./searchText.ts";
+import { searchTerms } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
 /**
@@ -241,7 +243,7 @@ const touches = (op: SchemaOp, field: string): boolean =>
 /** Not `field_prov`: it is a view (DT-11), and what reads through it could be called that by a query's own `WITH`. */
 const READABLE = new Set(["entities", "links", "types", "entities_fts"]);
 
-export interface UserStore extends ChangesStore, Merger, UndoBy {
+export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
   /**
    * The IANA zone the account's days are in: whoever reads the store and needs «hoy» (a protection rule by date,
    * `readStore`; the export) takes it from here, so none can forget it.
@@ -878,7 +880,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const insert = db.prepare("INSERT INTO links (src, field, dst, pos) VALUES (?, ?, ?, ?)");
       for (const [pos, dst] of ids.entries()) insert.run(e.id, f.id, dst, pos);
     }
-    // The search index: title and what it says (searchText.ts), nothing of deleted entities. A record's entry is found by its rowid
+    // The search index: title and what it says (`searchText`), nothing of deleted entities. A record's entry is found by its rowid
     // (`fts_rows`, migration 31): FTS5 does not key `entity`, so finding it by that column read the whole index and a
     // write cost more the more records the store had (task 137). The entry keeps its rowid when it is rewritten.
     const at = db.prepare("SELECT rid FROM fts_rows WHERE entity = ?").get(e.id) as
@@ -2263,6 +2265,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           return [{ text: said.body, by, at, seq }];
         }),
     ...changesOf(db, history, version),
+    ...copyOf(db, version),
     journal: openJournal(db),
     observations,
     audit: openAudit(db, tx, history, readOnly, observations.storage),

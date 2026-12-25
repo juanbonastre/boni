@@ -4,12 +4,12 @@
  * fields and the conditions of what they show, an extension's manifest the fields it reads, and an answer of Boni's says
  * what it read with the owner's levels, not theirs.
  */
+import { searchText } from "@boni/entities";
 import {
   closedToAi,
   hidesSome,
   type StoredEntity,
   saysIt,
-  searchText,
   type UserStore,
   wholeOf,
 } from "@boni/store";

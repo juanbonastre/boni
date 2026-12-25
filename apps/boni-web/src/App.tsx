@@ -21,6 +21,7 @@ import { CollectionView } from "./components/Collections.tsx";
 import { useConversionNotice } from "./components/conversionNotice.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.tsx";
+import { KeptNote } from "./components/KeptNote.tsx";
 import { FlowsView } from "./components/Later.tsx";
 import { MemoryView } from "./components/MemoryView.tsx";
 import { MovePage } from "./components/MovePage.tsx";
@@ -177,6 +178,7 @@ export function App() {
       <main className="main" data-enter={enter}>
         <TopBar />
         <StaleNotice />
+        <KeptNote />
         <Content />
         <BoniLit />
       </main>

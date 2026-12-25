@@ -10,9 +10,9 @@ import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { dayText, lineOf, moneyText } from "../core/recordLine.ts";
 import { phoneLayout } from "../host.ts";
 import {
-  agentApi,
   closeTrash,
   emptyTrash,
+  findRecords,
   loadDataTypes,
   moreTrash,
   newPage,
@@ -34,6 +34,7 @@ import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { FIND_PLACES } from "./findPlaces.ts";
 import { fold, pathOf, wordsOf } from "./findWords.ts";
+import { useKeptWords } from "./KeptNote.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Sure } from "./Sure.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -103,16 +104,18 @@ export function QuickFind() {
     rows: FoundRow[];
     /** The records could not be asked for: that is said, never «Sin resultados» (problem 296). */
     failed?: NotLoaded;
+    /** From this device's copy (docs/datos.md §11.5): of when it is, what is not in it, and whether more may come. */
+    kept?: { at: number; missing: readonly string[]; more: boolean };
   }>({ q: "", rows: [] });
   const ask = (q: string, n: number) =>
-    agentApi
-      .dataSearch(q)
-      .then((rows) => ({ q, rows }))
-      .catch((e) => ({ q, rows: [], failed: failedOf(e) }))
-      .then((r) => {
-        // Only the answer to what is typed now: a slower one for fewer letters never overwrites it.
-        if (asked.current === n) setRecords(r);
-      });
+    // Only the answer to what is typed now: a slower one for fewer letters never overwrites it.
+    findRecords(
+      q,
+      (r) => setRecords({ q, ...r }),
+      () => asked.current === n,
+    ).catch((e) => {
+      if (asked.current === n) setRecords({ q, rows: [], failed: failedOf(e) });
+    });
   const asked = useRef(0);
   const list = useRef<HTMLDivElement>(null);
   const focus = useDialogFocus<HTMLDivElement>(() => openFind(false));
@@ -126,7 +129,9 @@ export function QuickFind() {
     const timer = setTimeout(() => void ask(typed, n), FIND_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [typed]);
-  const searching = !!typed && records.q !== typed;
+  const kept = typed && records.q === typed ? records.kept : undefined;
+  const searching = !!typed && (records.q !== typed || !!kept?.more);
+  const keptWords = useKeptWords(kept?.at ?? null);
   const failed = typed ? records.failed : undefined;
   const found = useMemo((): Found[] => {
     const words = wordsOf(typed);
@@ -317,6 +322,16 @@ export function QuickFind() {
             />
           )}
         </div>
+        {kept && (
+          <p className="find-kept muted small" role="status">
+            {[
+              keptWords,
+              ...(kept.missing.length
+                ? [t("offline.without", { names: kept.missing.join(", ") })]
+                : []),
+            ].join(" · ")}
+          </p>
+        )}
         {failed && (
           <LoadFailed
             failed={failed}

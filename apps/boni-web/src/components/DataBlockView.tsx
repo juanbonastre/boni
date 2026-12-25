@@ -7,7 +7,7 @@ import {
   refOf,
 } from "@boni/views";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, OfflineError, TimeoutError } from "../core/api.ts";
+import { ApiError, NotHereError, OfflineError, TimeoutError } from "../core/api.ts";
 import type { BlockResult, DataBlock } from "../core/blocks.ts";
 import * as M from "../core/chartMath.ts";
 import type { ChartData } from "../core/contract.ts";
@@ -15,7 +15,14 @@ import { blockTitle, isOwnType, pointLabel } from "../core/ownNames.ts";
 import { PALETTE } from "../core/palette.ts";
 import { remade } from "../core/screenReads.ts";
 import { catText, type T } from "../i18n.ts";
-import { agentApi, openBlockPanel, openRowsPanel, useStore } from "../store.ts";
+import {
+  agentApi,
+  openBlockPanel,
+  openRowsPanel,
+  orKept,
+  sayFromCopy,
+  useStore,
+} from "../store.ts";
 import { ChartCardContent } from "./ChartCard.tsx";
 import { BarList, Kpi } from "./Dash.tsx";
 import { putQuietly, useOnScreen } from "./useOnScreen.ts";
@@ -30,8 +37,9 @@ import { putQuietly, useOnScreen } from "./useOnScreen.ts";
  * its title does, which the keyboard and a screen reader reach: task 242).
  */
 
-/** Why a block has no numbers: `many`, past the ones a page computes; `failed`, the server did not take them. */
-type Failure = "offline" | "timeout" | "personal" | "many" | "failed" | null;
+/** Why a block has no numbers: `many`, past the ones a page computes; `failed`, the server did not take them; `not-here`,
+ * the server is not reached and its collection is not on this device. */
+type Failure = "offline" | "not-here" | "timeout" | "personal" | "many" | "failed" | null;
 type Shown = ReturnType<typeof useStore.getState>;
 
 /** How often the rows a block reads changed here: its collection's, and those it is grouped by (their names). */
@@ -59,6 +67,7 @@ export function useBlockResults(
   const tick = useStore((s) => blocks.reduce((n, b) => n + readTick(s, b), s.refreshTick));
   const [results, setResults] = useState<Record<string, BlockResult>>({});
   const [failure, setFailure] = useState<Failure>(null);
+  const [away, setAway] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState(false);
   // Only what changes the numbers asks again (not a width, a colour or a control's name).
   const key = JSON.stringify([
@@ -67,8 +76,8 @@ export function useBlockResults(
   ]);
   const asked = useRef(0);
   const busy = useRef(false);
-  const ask = (some: readonly DataBlock[]) =>
-    agentApi.blocks(
+  const ask = (some: readonly DataBlock[], a = agentApi) =>
+    a.blocks(
       some.map(({ at: _a, ...b }) => b),
       controls,
       lang,
@@ -86,6 +95,16 @@ export function useBlockResults(
     });
     remade(made.current, [...parts, ...its.map((b) => b.id)], r.made);
   });
+  const from = `blocks:${blocks[0]?.id}`;
+  // They leave the screen, and with them what is said of where they came from.
+  const here = useRef("");
+  useEffect(() => {
+    here.current = from;
+    return () => {
+      here.current = "";
+      sayFromCopy(from, null);
+    };
+  }, [from]);
   useEffect(() => {
     if (!blocks.length) {
       made.current.clear();
@@ -95,12 +114,15 @@ export function useBlockResults(
     busy.current = true;
     setPending(true);
     const timer = setTimeout(() => {
-      ask(blocks)
+      orKept(from, (a) => ask(blocks, a))
+        .finally(() => here.current !== from && sayFromCopy(from, null))
         .then((r) => {
           if (n !== asked.current) return;
           busy.current = false;
           made.current = r.made;
-          setResults(r.results);
+          // From this device's copy, one of a collection that is not in it has none: the last ones it had stay.
+          setResults((was) => ({ ...was, ...r.results }));
+          setAway(new Set(blocks.filter((b) => !r.results[b.id]).map((b) => b.id)));
           setFailure(null);
           setPending(false);
         })
@@ -111,11 +133,13 @@ export function useBlockResults(
           setFailure(
             e instanceof TimeoutError
               ? "timeout"
-              : e instanceof OfflineError
-                ? "offline"
-                : e instanceof ApiError && e.status === 403
-                  ? "personal"
-                  : "failed",
+              : e instanceof NotHereError
+                ? "not-here"
+                : e instanceof OfflineError
+                  ? "offline"
+                  : e instanceof ApiError && e.status === 403
+                    ? "personal"
+                    : "failed",
           );
         });
     }, 150);
@@ -127,7 +151,9 @@ export function useBlockResults(
     return () => window.removeEventListener("focus", again);
   }, []);
   const failureOf = (id: string) =>
-    all.findIndex((b) => b.id === id) >= MAX_DATA_BLOCKS ? "many" : failure;
+    all.findIndex((b) => b.id === id) >= MAX_DATA_BLOCKS
+      ? "many"
+      : (failure ?? (away.has(id) ? "not-here" : null));
   return { results, failureOf, pending };
 }
 

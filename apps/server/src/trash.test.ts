@@ -410,7 +410,12 @@ describe("D-73 · «Borrar para siempre» and «Vaciar» leave nothing of it, on
     await collection("Recetas");
     expect(await call("POST", `data/rows/${ids[0]}/restore`)).toEqual({
       status: 200,
-      body: { collection: "Recetas 2" },
+      // The row and the number of its change are for the device's copy (DT-45).
+      body: {
+        collection: "Recetas 2",
+        row: expect.objectContaining({ id: ids[0] }),
+        seq: expect.any(Number),
+      },
     });
     const rows = (await call("GET", `data/types/${type}/rows`)).body.rows as { id: string }[];
     expect(rows.map((x) => x.id)).toEqual([ids[0]]);

@@ -3630,7 +3630,8 @@ export interface TreeCollection {
   parent?: string;
   name: string;
   icon: string;
-  count: number;
+  /** None, when it is not known (as in `DataType`). */
+  count?: number;
   notes: boolean;
 }
 export interface TreeNote {
@@ -3658,7 +3659,8 @@ export interface DataType {
   fields: DataField[];
   /** The keys of the fields it has and no screen shows (an older server sends none). */
   hiddenKeys?: string[];
-  count: number;
+  /** How many rows it has; none, when it is not known: read from this device's copy, which does not have it. */
+  count?: number;
   /** How much the models may see of it. */
   level: AiLevel;
   /** The vault zone it came from, if any. */
@@ -3770,7 +3772,7 @@ function parseDataType(v: unknown): DataType | null {
     icon: str(v.icon, 16) ?? "",
     titleField: str(v.titleField, 80) ?? "",
     ...(typeof v.key === "string" && v.key ? { key: v.key.slice(0, 60) } : {}),
-    count: typeof v.count === "number" ? v.count : 0,
+    ...(typeof v.count === "number" ? { count: v.count } : {}),
     level: levelOf(v.level),
     ...(v.system === true ? { system: true as const } : {}),
     ...(Array.isArray(v.editable)
@@ -3877,6 +3879,8 @@ export interface Related {
   groups: RelatedGroup[];
   /** The titles of what the row itself points to (its relations' values). */
   titles: Record<string, string>;
+  /** Read from this device's copy, the collections that may point to it and are not in it, by their names (DT-46). */
+  missing?: string[];
 }
 /** A record a mention `[[Título]]` names (task 110): its collection (`page`: one of the user's pages). */
 export interface Titled {
@@ -3979,7 +3983,8 @@ function parseRelated(v: unknown): Related {
       },
     ];
   });
-  return { groups, titles: titlesIn(b) };
+  const missing = (Array.isArray(b.missing) ? b.missing : []).filter((x) => typeof x === "string");
+  return { groups, titles: titlesIn(b), ...(missing.length ? { missing } : {}) };
 }
 
 function parseRow(v: unknown): DataRow | null {
@@ -4210,6 +4215,12 @@ const startedOf = (b: unknown): { id: string; name: string; run: string } | null
   return id && run ? { id, run, name: str(a?.name, 200) ?? "" } : null;
 };
 
+/**
+ * The whole text of a write that carries only what changed in it (`bodyPart`), by its request: what this device shows
+ * without network over its copy until the copy has it (docs/datos.md DT-45).
+ */
+export const wholeTexts = new WeakMap<object, string>();
+
 export class AgentApi {
   private readonly transport: Transport;
   constructor(transport: Transport) {
@@ -4230,9 +4241,9 @@ export class AgentApi {
       if (r.offline) throw offlineError(r);
       throw new NotConfiguredError("not configured");
     }
-    let parsed: unknown = null;
+    let parsed: unknown = r.json ?? null;
     try {
-      parsed = r.body ? JSON.parse(r.body) : null;
+      if (r.json === undefined) parsed = r.body ? JSON.parse(r.body) : null;
     } catch {
       parsed = null;
     }
@@ -5095,7 +5106,7 @@ export class AgentApi {
                 ...(typeof c.parent === "string" ? { parent: c.parent } : {}),
                 name: str(c.name, 200) ?? c.id,
                 icon: str(c.icon, 16) ?? "",
-                count: typeof c.count === "number" ? c.count : 0,
+                ...(typeof c.count === "number" ? { count: c.count } : {}),
                 notes: c.notes === true,
               },
             ]
@@ -5400,18 +5411,17 @@ export class AgentApi {
     bodyWas?: readonly string[],
   ) => {
     const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
+      const what = {
+        values,
+        ...text,
+        ...(was ? { was } : {}),
+        ...(body !== undefined && bodyWas ? { bodyWas } : {}),
+      };
+      if (text.bodyPart && body !== undefined) wholeTexts.set(what, body);
       const row = (
-        (await this.call(
-          "PUT",
-          `/${encodeURIComponent(id)}`,
-          {
-            values,
-            ...text,
-            ...(was ? { was } : {}),
-            ...(body !== undefined && bodyWas ? { bodyWas } : {}),
-          },
-          "api/data/rows",
-        )) as { row?: unknown }
+        (await this.call("PUT", `/${encodeURIComponent(id)}`, what, "api/data/rows")) as {
+          row?: unknown;
+        }
       )?.row;
       return { row: parseRow(row), mark: isObj(row) ? row.bodyMark : undefined };
     };

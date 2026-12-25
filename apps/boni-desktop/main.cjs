@@ -32,7 +32,13 @@ const BK = require("./backup.cjs");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
-const { createUnsentWindows, FILE: UNSENT_FILE, taken } = require("./unsent.cjs");
+const {
+  createUnsentWindows,
+  dropSent,
+  noteSent,
+  FILE: UNSENT_FILE,
+  taken,
+} = require("./unsent.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
 
@@ -110,6 +116,16 @@ function broadcast(event, except) {
   }
 }
 
+/**
+ * The session ended from elsewhere with Boni only in the tray: the copy of the collections leaves this computer then,
+ * and not when somebody opens the window (docs/datos.md DT-44). An open window empties it itself.
+ */
+function dropCopy() {
+  if (mainWindow || ownWindows.size) return;
+  dropSent(P.store);
+  void session.defaultSession.clearStorageData({ storages: ["indexdb"] });
+}
+
 // ---------- the server's live changes: one connection for every window ----------
 const live = createLive({
   fetch: (url, init) => net.fetch(url, init),
@@ -126,6 +142,7 @@ const live = createLive({
     if (what === "session") {
       sessionEnded = true;
       broadcast({ type: "settings", settings: clientSettings() });
+      dropCopy();
       return;
     }
     broadcast({ type: "changed", what });
@@ -981,6 +998,7 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
     return { ok: false, offline: false, notConfigured: true };
   const { sender } = e;
   const list = listOf(sender);
+  const { token, user } = settings;
   const ticket = list.sending(method, apiPath, body);
   let reached = false;
   let answer = "";
@@ -1004,11 +1022,21 @@ ipcMain.handle("api:request", async (e, method, apiPath, body) => {
     if (r.status === 401 && !sessionEnded) {
       sessionEnded = true;
       broadcast({ type: "settings", settings: clientSettings() });
+      dropCopy();
     }
     return { ok: true, status: r.status, body: text.length > MAX_BODY ? "" : text };
   } catch (err) {
     return { ok: false, offline: true, message: String(err.message ?? err) };
   } finally {
+    // Its window has gone, or it keeps no copy (the peek, a widget): nobody else puts it over this device's. Not once
+    // the session it went with is over.
+    const puts =
+      !sender.isDestroyed() &&
+      (mainWindow?.webContents.id === sender.id || ownWindows.has(sender.id));
+    if (method !== "GET" && reached && !puts && settings.token === token) {
+      const text = body?.bodyPart ? list.textOf(apiPath) : undefined;
+      noteSent(P.store, { by: user, method, path: apiPath, body, answer, text });
+    }
     list.answered(ticket, reached, answer);
   }
 });
@@ -1127,6 +1155,9 @@ ipcMain.on("unsent:took", (e, done) => {
 ipcMain.handle("store:remove", (_e, name) => {
   fs.rmSync(storeFile(name), { force: true });
 });
+ipcMain.handle("store:drop-databases", () =>
+  session.defaultSession.clearStorageData({ storages: ["indexdb"] }),
+);
 
 // ---------- «Actualizar» of the desktop apps (A-52) ----------
 const updates = createUpdates({

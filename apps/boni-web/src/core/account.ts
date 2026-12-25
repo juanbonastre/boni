@@ -71,6 +71,7 @@ export const nobody = (): Partial<State> => ({
   fold: { sections: [], branches: [], pages: [] },
   rows: {},
   tables: {},
+  fromCopy: {},
   openedNote: null,
   row: null,
   rowDoc: null,

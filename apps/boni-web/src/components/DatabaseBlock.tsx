@@ -140,6 +140,7 @@ import {
   openProposal,
   openRowBeside as openRow,
   opensBeside,
+  orKept,
   renameCollection,
   resetColumnWidth,
   rowJustLeft,
@@ -3658,7 +3659,7 @@ function RelationPicker({
   const load = async () => {
     if (!target) return setRows([]);
     try {
-      const r = await agentApi.dataRows(target);
+      const r = await orKept(null, (a) => a.dataRows(target));
       // «Padre», in «Mis datos»: only what the row can go inside.
       const fit =
         target === SYS.data.id && field.id === SYS.data.mother

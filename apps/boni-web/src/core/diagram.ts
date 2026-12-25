@@ -22,7 +22,7 @@ export interface DiagramCard {
   type: string;
   name: string;
   icon: string;
-  count: number;
+  count: number | undefined;
   level: AiLevel;
   readOnly: boolean;
   frame: string | null;

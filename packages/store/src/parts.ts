@@ -13,6 +13,7 @@ import {
   type FieldId,
   newId,
   type Schema,
+  searchText,
   type TypeDef,
   type TypeId,
   type Value,
@@ -21,7 +22,7 @@ import { type FilterItem, filterErrors, matchesFilters, wallClock } from "@boni/
 import type { Change } from "./changes.ts";
 import { StoreError } from "./errors.ts";
 import { type Level, least, PART_LEVELS, type PartLevel, reaches } from "./levels.ts";
-import { saysIt, searchText } from "./searchText.ts";
+import { saysIt } from "./searchText.ts";
 import type { LogRow, OpMeta, StoredEntity, UserStore, Writes } from "./store.ts";
 
 /** A record's text, as the store names it among its fields (store.ts `BODY`). */
@@ -338,6 +339,12 @@ const WAYS: Record<keyof UserStore, "seen" | "same" | "shut"> = {
   heldAt: "shut",
   actorsSince: "shut",
   undoBy: "shut",
+  // What a device's copy is made from: only the owner's own devices have one, and nobody limits those (§11).
+  changeMark: "shut",
+  touched: "shut",
+  wholeOf: "shut",
+  sizeOf: "shut",
+  recast: "shut",
   // What Boni records by itself has a level of its own for each assistant, and the server asks it (§6.5).
   observations: "shut",
 };
