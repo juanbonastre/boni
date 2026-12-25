@@ -96,7 +96,7 @@ export function MobileLibrary() {
                       </span>
                     )}
                   </span>
-                  <span className="m-count">{d.count}</span>
+                  {d.count !== undefined && <span className="m-count">{d.count}</span>}
                   <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
                 </button>
               </li>

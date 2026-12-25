@@ -1,7 +1,8 @@
 # Datos: cómo guarda Boni lo que sabe
 
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
-(historial), D3 (varios escritores), D4 (actores y permisos) y D5 (observaciones); D6 y D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+(historial), D3 (varios escritores), D4 (actores y permisos) y D5 (observaciones), y de D7 (la copia en el dispositivo)
+la primera parte; D6 está pendiente** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
 medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
 guardar las observaciones»).
 
@@ -201,12 +202,13 @@ pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacer
   conectados (`recent_changes` con `since`). El índice de búsqueda no la necesita: se escribe en la misma transacción
   que el registro. Los disparadores («Cuando cambia una colección», AU-113) la leen desde la F18
   (`packages/store/src/changes.ts`), y la copia del dispositivo (DT-34), cuando se construya, en D7.
-- **DT-34** (D7, pendiente) · Un dispositivo guarda una copia de las colecciones que se elijan, pide «los cambios
+- **DT-34** (D7, en parte) · Un dispositivo guarda una copia de las colecciones que se elijan, pide «los cambios
   desde N» y manda sus escrituras pendientes con el número que vio; lo que contesta el servidor manda, y lo pendiente
   se rehace encima. La cola de capturas de hoy es su primera forma. Observaciones y ficheros no van por ahí: se piden
-  por tramo de tiempo y por huella. Su diseño, en §11.
-- **DT-35** (D7, pendiente) · Cuando un actor pierde un permiso, el servidor le dice a su copia que olvide ese
-  ámbito, y la lista «desde N» deja de dárselo.
+  por tramo de tiempo y por huella. Su diseño, en §11. Hecho: la copia y los cambios desde N; lo creado y lo borrado sin
+  red, en la parte 2.
+- **DT-35** (D7, en parte) · Cuando un actor pierde un permiso, el servidor le dice a su copia que olvide ese
+  ámbito, y la lista «desde N» deja de dárselo. Hecho para lo que se lee (DT-44); lo pendiente de enviar, en la parte 2.
 
 ### 4.5 Actores y permisos
 
@@ -395,7 +397,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | en main |
 | **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | en main |
 | **D6** Espacios | Espacios con miembros; compartir una colección | Crea un espacio, entra una segunda cuenta y los dos editan la misma colección; lo demás suyo no lo ve la otra | pendiente |
-| **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | pendiente |
+| **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | en curso |
 
 D3 necesita D2; D4, D3; D7, D3 y D4. D5, D6 y D7 no dependen una de otra. Van D5, D7 y D6 (2026-12-24): pidió antes
 recoger que compartir, y mientras haya una sola cuenta la copia sin red le sirve cada día y compartir no.
@@ -1041,7 +1043,7 @@ La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo q
 
 ## 11. D7: la copia en el dispositivo (diseño del 2026-12-24, tarea 282)
 
-Diseñada y sin construir. Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
+La parte 1 (leer y buscar, §11.9) está construida (tarea 284, D-104); las otras dos, no. Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
 y no en §6 porque se escribió mientras se construían otras fases. Desarrolla DT-34 y DT-35 (§4.4).
 
 ### 11.1 Lo que hay hoy (T-05)
@@ -1101,10 +1103,10 @@ equipo» ya es la copia de seguridad diaria del escritorio.
 
 ### 11.3 Qué guarda cada dispositivo, y cuánto ocupa
 
-- **DT-41** (D7, pendiente) · La copia del dispositivo es derivada: se puede tirar en cualquier momento y se baja otra
+- **DT-41** (D7, hecho) · La copia del dispositivo es derivada: se puede tirar en cualquier momento y se baja otra
   vez. Lo que él escribió y no ha llegado nunca está solo en ella: vive en ficheros aparte (`unsent.json`, `queue.json`
   y el nuevo de §11.6).
-- **DT-42** (D7, pendiente) · Solo guardan copia las apps instaladas (escritorio y Android) y en un dispositivo
+- **DT-42** (D7, hecho) · Solo guardan copia las apps instaladas (escritorio y Android) y en un dispositivo
   personal. Un navegador, o un dispositivo compartido, no, y ahí tampoco se crea ni se borra sin red, como hoy: puede
   ser de otro, y sin red ni siquiera abre la app. Se guardan todas las colecciones suyas y sus páginas, salvo las que él
   quite en ese equipo; quitar una la borra de ahí al momento.
@@ -1155,15 +1157,15 @@ También va en `paths.cjs` y en `Net.kt`.
 
 ```
 pide      since: hasta qué número tiene · mark: la huella de ese cambio · look: la que tiene
-          types: las colecciones de este equipo, y `page`
-          whole: una colección que quiere entera · after: por dónde seguir
+          types: las colecciones que tiene · whole: una colección que quiere entera · after: por dónde seguir
 contesta  version, mark: hasta dónde llega esta respuesta · reset: ese número no es de esta historia
           scope: { colección: su marca } · look: la marca de nombres, columnas, árbol y vistas, y todo ello si cambió
-          can: lo que este servidor sabe hacer con lo pendiente (id, offer, seen; §11.6)
+          can: lo que este servidor sabe hacer con lo pendiente (id, offer, seen; §11.6): parte 2
+          size: cuántos registros y cuánto ocupa la que se pide entera, con su primera parte, para ver si cabe
           rows: [registro entero, con su texto] · titles · gone: [ids] · next: hay más
 ```
 
-- **DT-43** (D7, pendiente) · El dispositivo pide lo que cambió desde su número y dice la huella de ese cambio
+- **DT-43** (D7, hecho) · El dispositivo pide lo que cambió desde su número y dice la huella de ese cambio
   (`ops.hash`). Si el servidor no tiene ese número con esa huella, es que volvió a una copia de seguridad: contesta
   `reset` y la copia se baja entera. Cada respuesta se guarda con su número en una sola transacción: cortarla no deja
   nada a medias.
@@ -1182,47 +1184,66 @@ contesta  version, mark: hasta dónde llega esta respuesta · reset: ese número
 - **Cuándo se pide**: al abrir, al volver a la ventana, cuando el servidor avisa de un cambio (`changed`, que ya llega a
   las dos apps), esperando 2 s por si hay más, y cada 5 minutos. Sin cambios cuesta una consulta por clave (A-15).
 - **Con varias ventanas** la actualiza una sola, la que tiene el cerrojo (`navigator.locks`, como `held-cells`); las
-  demás leen.
+  demás leen. Lo que él quitó de este equipo se lee del fichero al empezar cada vez, y el orden de lo que cabe está en la
+  copia: con cada ventana por su cuenta, una traería lo que otra quitó, o las dos por turnos lo que no cabe. Lo que se
+  manda sin una página que guarde copia (el escritorio al cerrarse, Android con la app cerrada, la ventana pequeña de
+  una nota) lo apunta la app en `made-offline.json` (`sent`), y la página lo pone encima de su copia antes de pedir.
+- **Una respuesta en varias partes** no quita lo enviado que se enseña encima, ni dice que la copia es de ahora, hasta
+  la última: un registro cambiado dos veces viene con su último cambio, que puede ir en otra parte.
+- **Con Boni solo en la bandeja del sistema**, si la sesión se cerró desde otro sitio la copia se borra entonces, sin
+  esperar a que alguien abra la ventana.
 - **En Auditoría**, bajar la copia es una línea propia («Copia para usar sin conexión») y no una lectura de cada
-  registro: no los ha mirado. Lo que se lee sin red no se anota.
+  registro: no los ha mirado. Lo que se lee sin red no se anota. Una colección pedida desde la mitad sin haberla
+  empezado se anota también: desde dónde sigue lo dice el dispositivo.
 
 **DT-35 por estado y no por aviso.** Decirle a un dispositivo «olvida esto» falla si no lo oye. Aquí cada respuesta dice
 **todo** lo que ese dispositivo puede tener:
 
-- **DT-44** (D7, pendiente) · `scope` nombra cada colección que el dispositivo puede leer, con una marca hecha de su
-  nivel, su filtro y sus columnas. Lo que no está en `scope` se borra de la copia; si la marca cambió, esa colección se
-  pide entera y se quita lo que no venga. El nivel es el del actor del dispositivo (`user:<dispositivo>`) y sale de
+- **DT-44** (D7, hecho) · `scope` nombra cada colección que el dispositivo puede leer, con una marca hecha de su
+  nivel y del último cambio de columnas que cambió lo escrito en sus filas (con D6, también de su filtro). Lo que no
+  está en `scope` se borra de la copia; si la marca cambió, esa colección se tira y se pide entera. El nivel es el del actor del dispositivo (`user:<dispositivo>`) y sale de
   `access.granted`, aunque hoy a una persona no se le pueda bajar. Nunca de `access.as`, `access.level` ni `aiAccess`:
   esos dicen lo que ven los modelos, y una colección cerrada a la IA faltaría en la copia de su dueño.
+  - **Vaciar no es borrar.** Un IndexedDB vaciado, o borrado con `deleteDatabase`, deja los textos legibles en sus
+    ficheros (LevelDB los quita cuando le toca). Al cerrar la sesión, apagarla, terminar la sesión desde otro sitio o
+    dejar el equipo de ser personal, la app vacía la copia y después quita los ficheros: `clearStorageData` en el
+    escritorio, `WebStorage.deleteOrigin` en Android, donde también lo hace la app cerrada si se entera ella. Una
+    colección que solo se desmarca sale de la copia al momento, pero sus textos pueden quedar un tiempo en esos ficheros,
+    en un equipo donde la cuenta sigue abierta.
+  - `deleted` nombra las colecciones borradas que el dispositivo podría leer: de ellas solo queda cómo se llama cada fila,
+    para que lo que la señala no diga «borrada para siempre» cuando está en la papelera.
 
 Es lo que hace Linear al salir alguien de un equipo: quita sus registros de la copia ([estudio de su
 motor](https://github.com/wzhudev/reverse-linear-sync-engine)).
 
 | Cambia mientras está sin red | Al volver a hablar con el servidor |
 |---|---|
-| Una columna nueva, renombrada o de otro tipo | Esa colección se baja entera otra vez; las demás, no |
+| Una columna nueva, renombrada, quitada o recuperada | Llega con `look`; ninguna fila se baja otra vez |
+| Una columna de otro tipo, o sin una opción que tenía, si eso cambió lo escrito | La colección se baja otra vez entera, y hasta entonces «No está en este equipo»: con las columnas nuevas y lo escrito de antes, las cuentas saldrían mal. Lo que la señala sigue diciendo cómo se llama cada fila |
 | Una colección renombrada o movida en el árbol, una vista | Llega con `look`; ninguna fila se baja otra vez |
 | La colección se borró | Sale de la copia; lo escrito en ella, como en §11.2 |
 | Pierde el permiso de leerla (con D6) | Sale de la copia. Lo pendiente se envía antes y el servidor lo rechaza: queda en «por enviar» con su motivo y «Copiar» |
 | Le queda «propone» (con D6) | Lo pendiente entra en la Bandeja |
 | La sesión se cerró desde otro sitio, o el equipo pasó a compartido | Se borra la copia entera. Lo pendiente se queda, sin verse, hasta que entre la misma cuenta |
-| Cierra la sesión en ese equipo | Se borra la copia. Si queda algo por enviar, antes lo dice: «Quedan 3 cambios por enviar», con «Cerrar sesión» y «Cancelar». Cerrándola se quedan en el equipo, sin verse, hasta que entre la misma cuenta |
+| Cierra la sesión en ese equipo | Se borra la copia. Si queda algo por enviar, antes lo dice: «Quedan 3 cambios por enviar», con «Cerrar sesión» y «Cancelar» (la pregunta, en la parte 2). Cerrándola se quedan en el equipo, sin verse, hasta que entre la misma cuenta |
 
 Hasta que el equipo vuelve a hablar con el servidor sigue enseñando lo que tenía. No hay manera de evitarlo sin red, y
 con un móvil perdido lo que protege es su bloqueo.
 
 ### 11.5 Leer y buscar sin red
 
-- **DT-45** (D7, pendiente) · Lo que se ve sin red es la copia con lo suyo encima: lo pendiente, y también **lo ya
+- **DT-45** (D7, hecho) · Lo que se ve sin red es la copia con lo suyo encima: lo pendiente, y también **lo ya
   enviado hasta que la copia llega a ese número**. Cada respuesta a una escritura dice su número (`seq`), y la entrada
   enviada se queda, solo para enseñarla, hasta que la copia lo alcanza. Sin esto, si Android envía con la app cerrada y
   él la abre en modo avión, su cambio no estaría en ningún sitio y su fila borrada habría vuelto. Se enseña solo en los
-  campos que tocó, como ya hacen `overRow` y `overPage`; faltan las filas nuevas y las borradas.
-- **DT-46** (D7, pendiente) · Lo que no está guardado se dice, y nunca se confunde con «no hay». Una colección que no
+  campos que tocó, como ya hacen `overRow` y `overPage`; también las filas nuevas, las duplicadas (con su texto), las
+  borradas y las que vuelven de la papelera. Al volver la red, el aviso se queda hasta que lo del servidor lo sustituye.
+- **DT-46** (D7, hecho) · Lo que no está guardado se dice, y nunca se confunde con «no hay». Una colección que no
   está en el equipo dice «No está en este equipo»; «Buscar» añade «Sin Correos: no está en este equipo»; una tabla a
-  medio bajar no sale vacía ni con una cuenta falsa.
-- **Buscar** encuentra lo mismo que con red: todas las palabras, cada una por su principio, sin acentos ni mayúsculas,
-  en el título o en el texto. El orden puede variar (el servidor puntúa; aquí van primero los títulos y luego lo más
+  medio bajar no sale vacía ni con una cuenta falsa, y de una que nunca se bajó no se dice cuántas filas tiene.
+- **Buscar** encuentra lo mismo que con red, con la misma regla y el mismo código (D-93: `searchText` y `soughtIn`, en
+  `packages/entities`): todas las palabras, cada una por su principio, sin acentos ni mayúsculas, en el título o en el
+  texto. El orden puede variar (el servidor puntúa; aquí van primero los títulos y luego lo más
   reciente). Los textos preparados se sueltan de la memoria un minuto después de cerrar «Buscar».
 - **Tablas, relaciones y páginas**: con el código que ya hay. Una madre enseña las filas de sus hijas y el título de
   cada una: la parte pura de `asShown` pasa a `packages/views` y la usan los dos lados, para que no haya dos versiones.
@@ -1241,7 +1262,7 @@ pronto (D-65):
 | `unsent.json` | `page`, `row`, `new-page` | Lo de hoy, y `late` si alguna vez no llegó | Lo de hoy, y con `late`, `offer: true` |
 | `made-offline.json` | `new-row` | Id, colección, valores y texto, **todo dentro**; lo que ya se envió de ello | `POST …/rows` con `id` y el texto |
 | `made-offline.json` | `drop-row` | Id, y el número y la huella de la copia al borrarla | `DELETE …/rows/:id?seen=N&mark=…` |
-| `made-offline.json` | `sent` | Lo enviado y su `seq` (DT-45) | No se envía |
+| `made-offline.json` | `sent` | Lo que se envió sin página que lo viera, y su `seq` (DT-45; hecho en la parte 1) | No se envía |
 
 `late` lo pone la app cuando algo se escribe sin red o su petición se queda sin respuesta, también cortada a medias; al
 juntar dos escrituras se queda si lo tiene cualquiera. El servidor de antes de D7 no conoce nada de esto: la app usa
@@ -1316,8 +1337,8 @@ cambio.
 
 ### 11.8 Volver a una versión anterior
 
-- **DT-50** (D7, pendiente) · Se puede volver atrás en la app o en el servidor sin perder nada escrito y sin tocar el
-  almacén: D7 no cambia ninguna tabla.
+- **DT-50** (D7, en parte) · Se puede volver atrás en la app o en el servidor sin perder nada escrito y sin tocar el
+  almacén: D7 no cambia ninguna tabla. Hecho para la copia; lo que espera de la parte 2, con ella.
 
 | Vuelve atrás | Qué pasa |
 |---|---|
@@ -1333,7 +1354,7 @@ servidor.
 
 Tres PR, cada uno se puede publicar solo. El primero trae la prueba pendiente de cada punto (T-10).
 
-**Parte 1 · Leer y buscar** (DT-41 a DT-46, DT-34 y DT-35 en su mitad de lectura; DT-50 en la suya). *Hecho cuando*: con
+**Parte 1 · Leer y buscar**, construida (DT-41 a DT-46, DT-34 y DT-35 en su mitad de lectura; DT-50 en la suya). *Hecho cuando*: con
 el servidor apagado, abre una colección que no había abierto, una de sus filas y otra página, y Ctrl+K encuentra una
 palabra de un texto.
 
@@ -1343,6 +1364,8 @@ palabra de un texto.
   hasta el mismo número; `scope` con un nivel bajado; cortada en cada respuesta); de volumen, 6.000 registros con su
   forma, y que sin cambios no lee ninguno (A-15). La copia, con el IndexedDB de un navegador real. `e2e-boni-desktop`:
   abrir sin servidor, sin sitio en disco, cerrar sesión, dos ventanas. Móvil e inglés.
+- Medido con la app de verdad y 6.000 notas inventadas de 2,5 KB en un contenedor: 4 s la primera copia, 0,3 s abrir una
+  colección sin red, 0,3 s la primera búsqueda y 0,07 s las siguientes, y ninguna tarea larga al llegar un cambio.
 
 **Parte 2 · Crear, borrar y juntar** (DT-47 a DT-49, y el resto de DT-34, DT-35 y DT-50). *Hecho cuando*: sin red cambia
 una fecha, crea una fila y borra otra; en otro equipo cambia el título de la primera; al volver la red está todo, y un
@@ -1381,7 +1404,8 @@ ya guardada se pinta sin esperar al servidor.
   actualizado el 24 dic», y se intenta otra vez a la hora. Si el sistema la vacía o está dañada, se baja otra vez; sin
   red dice «No está en este equipo». Una bajada cortada sigue por donde iba. Lo pendiente no depende de nada de esto.
 - **Conflicto**: las tablas de §11.2 y §11.4. Lo pendiente en dos ventanas del mismo equipo, como hoy (D-77, D-83).
-- **Vacío**: recién instalada y sin red no hay nada que abrir y lo dice: «Boni necesita conexión la primera vez». Una
+- **Vacío**: recién instalada y sin red no hay nada que abrir: cada sitio dice «No está en este equipo», y Ajustes,
+  «Boni necesita conexión la primera vez». Una
   colección guardada y sin filas sale vacía, como con red. Mientras se baja, Ajustes dice «Guardando · 3 de 20
   colecciones».
 - **Móvil**: la lista de lo pendiente es una hoja que se abre desde la barra. En Ajustes, las casillas se tocan en toda
@@ -1420,5 +1444,5 @@ la Bandeja para los choques, no borrar lo que otro cambió, que no haya copia en
 (D7 antes que D6).
 
 **Sin medir**: todo en un móvil de verdad (los números de §11.3 son de un ordenador), y con sus datos; cuánto tarda la
-primera bajada desde su servidor; cuándo vacía Android el IndexedDB de un WebView; la batería de DT-51. La parte 1 mide
-lo primero y lo segundo antes de publicarse.
+primera bajada desde su servidor; cuándo vacía Android el IndexedDB de un WebView; la batería de DT-51. Lo
+primero y lo segundo se miran cuando él la use: ningún hilo llega a su servidor ni a su móvil.

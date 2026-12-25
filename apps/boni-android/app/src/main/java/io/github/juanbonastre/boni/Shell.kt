@@ -2,7 +2,10 @@ package io.github.juanbonastre.boni
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.webkit.WebStorage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -20,7 +23,12 @@ class Shell private constructor(context: Context) {
     private val tokens = TokenVault(app)
     private val storeDir = File(app.filesDir, "store").apply { mkdirs() }
 
+    /** Learnt with the app closed, no page is there to take its copy off the phone (docs/datos.md DT-44): it goes from here. */
     @Volatile var sessionEnded = false
+        set(over) {
+            field = over
+            if (over && !foreground) dropDatabases()
+        }
     @Volatile var liveUnsupported = false
 
     /** Events for the page (`window.__boniEvent`), set while the activity is there. */
@@ -50,6 +58,14 @@ class Shell private constructor(context: Context) {
         },
         onState = { emitSettings() },
     )
+
+    /** The files of the page's databases: emptied, they still have what was in them (docs/datos.md DT-44). */
+    fun dropDatabases() {
+        Handler(Looper.getMainLooper()).post {
+            // A phone whose WebView is being updated has none to ask: the page erases its copy when it opens.
+            runCatching { WebStorage.getInstance().deleteOrigin(ORIGIN) }
+        }
+    }
 
     private fun str(key: String, default: String = "") = prefs.getString(key, default) ?: default
 
@@ -317,6 +333,7 @@ class Shell private constructor(context: Context) {
                 try {
                     Http.send(r.method, "$server/${r.path}", token, r.body.toString()).also {
                         if (it.status == 401) sessionEnded = true
+                        if (UnsentLogic.taken(it.status)) noteSent(token, r, it.body)
                     }
                 } catch (e: IOException) {
                     null
@@ -326,6 +343,22 @@ class Shell private constructor(context: Context) {
         )
         Log.i(MainActivity.TAG, "unsent: the worker sent ${out.answered} of ${list.size}, again later: ${out.retry}")
         return out.retry
+    }
+
+    /** What the worker sent, for the page to show it over the device's copy; not once that session (`sent`) is over. */
+    private fun noteSent(sent: String, r: UnsentLogic.Request, answer: String) {
+        synchronized(UNSENT_LOCK) {
+            if (target()?.second != sent) return
+            val f = storeFile(MADE_FILE)
+            val had = if (f.exists()) f.readText() else null
+            val next = UnsentLogic.withSent(had, str("user"), r, answer) ?: return
+            val tmp = File(f.parentFile, "${f.name}.tmp")
+            tmp.writeText(next)
+            if (!tmp.renameTo(f)) {
+                f.writeText(next)
+                tmp.delete()
+            }
+        }
     }
 
     /** One queued capture, sent by the worker with the app closed (POST /api/v1/actions). */
@@ -381,9 +414,14 @@ class Shell private constructor(context: Context) {
     }
 
     companion object {
+        /** Where the page is served from (MainActivity): its databases are of it. */
+        private const val ORIGIN = "https://appassets.androidplatform.net"
         const val QUEUE_FILE = "queue.json"
         /** What was typed and has no answer yet (the page's `core/unsent.ts`), kept at once by `keepUnsent`. */
         const val UNSENT_FILE = "unsent.json"
+
+        /** What the worker sent and the page has not put over its copy yet (docs/datos.md DT-45). */
+        const val MADE_FILE = "made-offline.json"
 
         /** Page writes and the worker's flush never interleave inside the process. */
         val QUEUE_LOCK = Any()

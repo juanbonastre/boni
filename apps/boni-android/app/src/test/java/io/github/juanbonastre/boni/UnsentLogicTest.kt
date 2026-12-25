@@ -415,4 +415,29 @@ class UnsentLogicTest {
             book.left(listOf(based(REAL, 30, "Pl", 3, "title:1a2b3c"), page(ID, 45, "Plan"))),
         )
     }
+
+    @Test
+    fun whatTheWorkerSentWaitsForThePageToPutItOverItsCopy() {
+        // docs/datos.md DT-45: without this, a note typed as the app closed shows as it was, without network.
+        val r = UnsentLogic.requestOf(row("r1", 1, JSONObject().put("a", 1)))!!
+        assertNull(UnsentLogic.withSent(null, "ejemplo", r, """{"ok":true}"""))
+        assertNull(UnsentLogic.withSent(null, "ejemplo", r, "<html>"))
+        var text = UnsentLogic.withSent(null, "ejemplo", r, """{"ok":true,"seq":7}""")!!
+        val one = UnsentLogic.parse(text).single()
+        assertEquals("sent", one.getString("kind"))
+        assertEquals("ejemplo", one.getString("by"))
+        assertEquals("PUT", one.getString("method"))
+        assertEquals("api/data/rows/r1", one.getString("path"))
+        assertEquals(1, one.getJSONObject("body").getJSONObject("values").getInt("a"))
+        assertEquals(7, one.getJSONObject("answer").getInt("seq"))
+        for (i in 8..260) text = UnsentLogic.withSent(text, "ejemplo", r, """{"seq":$i}""")!!
+        val all = UnsentLogic.parse(text)
+        assertEquals(200, all.size)
+        assertEquals(260, all.last().getJSONObject("answer").getInt("seq"))
+        // What another version keeps in that file is not this one's to take out.
+        val later = """[{"kind":"new-row","id":"n1"}]"""
+        val both = org.json.JSONArray(UnsentLogic.withSent(later, "ejemplo", r, """{"seq":1}""")!!)
+        assertEquals(2, both.length())
+        assertEquals("n1", both.getJSONObject(0).getString("id"))
+    }
 }

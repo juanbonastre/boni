@@ -306,6 +306,11 @@ export interface Host {
    * it did not fit there.
    */
   keepUnsent?: (text: string) => unknown;
+  /**
+   * The files of the page's databases, off the device: a database that is emptied or deleted leaves what it had in
+   * them, to be read by whoever opens them (docs/datos.md DT-44). None in a browser, which keeps no copy.
+   */
+  dropDatabases?: () => Promise<void>;
   /** What this device records by itself for Boni (docs/datos.md §6.5): where the phone is. Only Android has it. */
   recorder?: Recorder;
 }
@@ -362,6 +367,7 @@ declare global {
       storeRead(name: string): Promise<string | null>;
       storeWrite(name: string, text: string): Promise<void>;
       storeRemove(name: string): Promise<void>;
+      dropDatabases?(): Promise<void>;
       getSettings(): Promise<ClientSettings>;
       setSettings(patch: SettingsPatch): Promise<ClientSettings>;
       login(form: LoginForm): Promise<LoginAnswer>;
@@ -409,6 +415,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       write: (name, text) => b.storeWrite(name, text),
       remove: (name) => b.storeRemove(name),
     },
+    ...(b.dropDatabases ? { dropDatabases: () => b.dropDatabases?.() ?? Promise.resolve() } : {}),
     getSettings: () => b.getSettings(),
     setSettings: (patch) => b.setSettings(patch),
     login: (form) => b.login(form),

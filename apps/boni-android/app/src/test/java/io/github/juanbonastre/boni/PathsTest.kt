@@ -32,6 +32,7 @@ class PathsTest {
         assertTrue(Paths.apiRequest("GET", "api/pages"))
         assertTrue(Paths.apiRequest("GET", "api/data/types/t_docencia/rows"))
         assertTrue(Paths.apiRequest("GET", "api/data/fields-trash"))
+        assertTrue(Paths.apiRequest("GET", "api/data/copy?since=120&mark=0f3a&look=9c1d&whole=t_nota&after=t_a%2Fb"))
         assertTrue(Paths.apiRequest("GET", "api/mail"))
         // What Boni records by itself (docs/datos.md §6.5).
         assertTrue(Paths.apiRequest("GET", "api/observations"))

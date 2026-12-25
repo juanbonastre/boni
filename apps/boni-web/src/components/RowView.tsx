@@ -309,8 +309,8 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                 </button>
               )}
               {shown && !mobile && propsList}
-              {related && related.groups.length > 0 && (
-                <RelatedSection type={type.id} groups={related.groups} />
+              {related && (related.groups.length > 0 || !!related.missing) && (
+                <RelatedSection type={type.id} groups={related.groups} missing={related.missing} />
               )}
               <NoteTooLong id={row.id} />
               {doc && <DocEditor key={doc.id} doc={doc} />}

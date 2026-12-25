@@ -214,11 +214,13 @@ export function held(answer: BoxAnswer = answering()) {
 export function made(
   s: UserStore,
   steps: readonly StepSpec[],
-  o: { arrows?: readonly ArrowSpec[]; at?: number } = {},
+  /** `pack`: it came in the package of this id (AU-145). */
+  o: { arrows?: readonly ArrowSpec[]; at?: number; pack?: string } = {},
 ) {
   const ids = new Map<string, string>();
   const hand = { ...HAND, now: o.at ?? NOW };
-  const view = ok(createAutomation(s, docOf(steps, ids, o.arrows), hand));
+  const of = o.pack === undefined ? undefined : { package: o.pack };
+  const view = ok(createAutomation(s, docOf(steps, ids, o.arrows), hand, undefined, of));
   const id = view.id;
   return {
     id,

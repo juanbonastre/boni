@@ -1072,7 +1072,7 @@ function callPort(store: UserStore, id: string, run: string, hand: RunHand, box:
   return {
     shape: (to) => calledShape(store, id, to),
     call: (c) => callInside(store, id, run, c, hand, box),
-    answer: (called) => answerOf(store, called, Date.now()),
+    answer: (called) => answerOf(store, id, called, Date.now()),
     did: (called) => didSomething(store, called),
   };
 }
@@ -1131,7 +1131,7 @@ async function callInside(
   await execute(store, to, run, request, hand, "automation", box, true, () => {}, {
     mostMs: c.left,
   });
-  return answerOf(store, run, Date.now());
+  return answerOf(store, id, run, Date.now());
 }
 
 /**

@@ -62,6 +62,7 @@ export type {
   FlowConversionRow,
   FlowConversionState,
 } from "./conversions.ts";
+export type { CopyLimit, CopyRecord, CopyStore, Touched } from "./copy.ts";
 export {
   compactStore,
   diskChunks,
@@ -162,7 +163,7 @@ export {
   partsIn,
 } from "./parts.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
-export { saysIt, searchText } from "./searchText.ts";
+export { saysIt } from "./searchText.ts";
 export {
   type Actor,
   AI_LEVELS,

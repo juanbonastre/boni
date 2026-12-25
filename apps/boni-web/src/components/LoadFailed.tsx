@@ -10,9 +10,11 @@ import { useStore } from "../store.ts";
 export const whyNotLoaded = (t: T, f: NotLoaded): string =>
   f.why === "offline"
     ? t("error.offline")
-    : f.why === "slow"
-      ? t("error.timeout", { n: f.n })
-      : t("load.error");
+    : f.why === "not-here"
+      ? t("offline.notHere")
+      : f.why === "slow"
+        ? t("error.timeout", { n: f.n })
+        : t("load.error");
 
 export function LoadFailed({
   failed,

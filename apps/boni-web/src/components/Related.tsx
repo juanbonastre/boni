@@ -11,7 +11,16 @@ import { useBeside } from "./beside.ts";
  * and field, newest first, each row opening its page. Each group folds by its name too (decided 2026-10-30), and the
  * collection keeps what was open for all its rows, on every device.
  */
-export function RelatedSection({ type, groups }: { type: string; groups: RelatedGroup[] }) {
+export function RelatedSection({
+  type,
+  groups,
+  missing = [],
+}: {
+  type: string;
+  groups: RelatedGroup[];
+  /** Without network, the collections that may point to it and are not on this device (docs/datos.md DT-46). */
+  missing?: readonly string[];
+}) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const ui = useStore((s) => s.dataTypes?.find((x) => x.id === type)?.rowUi);
@@ -43,6 +52,7 @@ export function RelatedSection({ type, groups }: { type: string; groups: Related
               {g.collection} <b>{g.count}</b>
             </span>
           ))}
+          {missing.length > 0 && <span>{t("offline.without", { names: missing.join(", ") })}</span>}
         </span>
       </button>
       {open && (

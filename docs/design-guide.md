@@ -506,6 +506,12 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     cause («El agente está apagado…» only when the server says it), nor «Sin resultados». A page already seen
     opens as the device has it (this window's, or the last one opened), is written in as usual and is read again when the
     server is back. A row made or deleted is not kept for later: «Sin conexión: no se ha hecho nada».
+  - **What is kept on the device** (task 284, D-104; the desktop app and Android, never a browser). Without the server, a
+    collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
+    top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
+    says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
+    table nor a figure of what is there; «Buscar» adds «Sin Recetas: no está en este equipo». The line goes as the server
+    answers, and what was read from the copy is read again.
   - **A tab that is behind** (task 211). What is typed over something deleted or changed elsewhere (another tab, Boni
     Calendar) is never lost nor written over it. One line for each, in its own room under the top bar (`.stale-notice`),
     stands until the person decides: «Página en la papelera · Notas» or «Fila borrada · Rayuela» with «Restaurar» (back
@@ -1541,7 +1547,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (where the host can save a file; a toast says how it went). In the desktop app, "Tus datos" is the **daily copy on
   this computer** (decided 2026-10-23): the switch "Copia diaria en este equipo" with what it does and how many are kept,
   then "Última copia" (date · size, "Haciendo la copia…", or why the last try failed, in `--bad`) with "Hacer copia
-  ahora", then the folder in a closed disclosure whose summary is the path.
+  ahora", then the folder in a closed disclosure whose summary is the path. Above it, in the desktop app and on Android,
+  «Disponible sin conexión» (task 284): the switch with «Actualizado hoy, 18:40 · 13 MB», «Guardando · 3 de 20 colecciones»
+  or why it could not («Sin espacio en este equipo · actualizado el 24 dic», with «Reintentar»), and a closed disclosure
+  with each collection, its tick and what it takes; what does not fit says «No cabe».
 - **Charts look as Notion's** (studied in the owner's Notion, 2026-10-21): on a page a chart has no card around it (its
   title, period and total over it), a dotted grid, the value over each column or point ("Data labels") only where it
   fits (never over another, a neighbour's column or a line: the newest first, then the average's name, then from the

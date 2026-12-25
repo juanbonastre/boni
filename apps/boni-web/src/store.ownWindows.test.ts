@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { timeouts } from "@boni/pace";
 import { textMark } from "@boni/views";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientSettings, Host, ShellEvent } from "./host.ts";
@@ -27,6 +28,12 @@ const shell = createRequire(import.meta.url)("../../boni-desktop/unsent.cjs") as
   taken(status: number): boolean;
 };
 const LIBRO = "t_libro";
+/**
+ * Until it holds, however long this machine takes: vitest's own limit is a second, which a loaded one goes over. Half
+ * of a test's, so what did not hold is what the failure says.
+ */
+const until = (holds: () => void) =>
+  vi.waitFor(holds, { timeout: timeouts().testTimeout / 2, interval: 10 });
 
 /** A server with one note, which refuses a text made on another than it has; `up` false: nothing reaches it. */
 const server = {
@@ -194,11 +201,11 @@ describe("the same note written in two windows without a connection (D-83)", () 
     expect(files()).toHaveLength(2);
     server.up = true;
     main.tell(minute);
-    await vi.waitFor(() => expect(server.lines()).toContain("De la principal."));
+    await until(() => expect(server.lines()).toContain("De la principal."));
     own.tell(minute);
-    await vi.waitFor(() => expect(server.lines()).toHaveLength(3));
+    await until(() => expect(server.lines()).toHaveLength(3));
     expect(server.lines().toSorted()).toEqual(["De la principal.", "De la suya.", "Uno."]);
-    await vi.waitFor(() => expect(kept()).toBe(""));
+    await until(() => expect(kept()).toBe(""));
   });
 
   it("the window closed with no connection: the main one sends what it left, once, beside its own", async () => {
@@ -240,7 +247,7 @@ describe("the same note written in two windows without a connection (D-83)", () 
     server.up = true;
     const again = await open("main");
     again.tell(minute);
-    await vi.waitFor(() => expect(kept()).toBe(""));
+    await until(() => expect(kept()).toBe(""));
     expect(server.lines().toSorted()).toEqual(["De la principal.", "De la suya.", "Uno."]);
     expect(server.values).toEqual({ lugar: "Sala 2" });
     server.values.lugar = "Sala 3";
@@ -267,7 +274,7 @@ describe("what two windows left of the same thing never becomes one on the devic
   const everyone = ["Uno.", "Ventana a.", "Ventana b.", "Ventana c."];
   const settled = async (w: Awaited<ReturnType<typeof open>>) => {
     w.tell(minute);
-    await vi.waitFor(() => expect(kept()).toBe(""));
+    await until(() => expect(kept()).toBe(""));
     expect(server.lines().toSorted()).toEqual(everyone.toSorted());
   };
 
@@ -290,7 +297,9 @@ describe("what two windows left of the same thing never becomes one on the devic
       const first = open("main");
       shut = () => void first.then((w) => w.close());
       await first;
-      await new Promise((ok) => setTimeout(ok, 40));
+      // Closed in that send, and its answer given (what follows it in the same turn).
+      await until(() => expect(sends).toBeGreaterThanOrEqual(at));
+      await new Promise((ok) => setTimeout(ok));
       server.writing = null;
       (await first).close();
       windows = shell.createUnsentWindows(dir);
@@ -315,7 +324,7 @@ describe("what two windows left of the same thing never becomes one on the devic
     Object.assign(server, { up: true, gone: true });
     const main = await open("main");
     main.tell(minute);
-    await vi.waitFor(() => expect(main.state().held).toHaveLength(1));
+    await until(() => expect(main.state().held).toHaveLength(1));
     for (const line of everyone.slice(1)) expect(kept()).toContain(line);
     main.close();
     server.gone = false;
@@ -340,7 +349,7 @@ describe("what two windows left of the same thing never becomes one on the devic
     own.close();
     server.up = true;
     main.tell(minute);
-    await vi.waitFor(() => expect(main.state().held).toHaveLength(1));
+    await until(() => expect(main.state().held).toHaveLength(1));
     expect(server.values).toEqual({ lugar: "Sala 2" });
     expect(main.state().held[0]).toMatchObject({ kind: "cell", typed: "Sala 3" });
   });
@@ -375,7 +384,7 @@ describe("what is left while something else waits (D-83)", () => {
     expect(kept()).toContain("Sala B");
     main.boni.dropHeld(main.state().held[0] as never);
     main.tell(minute);
-    await vi.waitFor(() => expect(typed(main)).toEqual(["Sala B"]));
+    await until(() => expect(typed(main)).toEqual(["Sala B"]));
     expect(server.values).toEqual({ lugar: "Patio" });
   });
 
@@ -387,12 +396,12 @@ describe("what is left while something else waits (D-83)", () => {
     Object.assign(server, { values: { lugar: "Patio" }, up: true });
     for (const w of [main, own]) {
       w.tell(minute);
-      await vi.waitFor(() => expect(typed(w)).toHaveLength(1));
+      await until(() => expect(typed(w)).toHaveLength(1));
     }
     await pause();
     own.close();
     main.tell({ type: "elsewhere", left: true });
-    await vi.waitFor(() => expect(typed(main)).toEqual(["Sala A", "Sala B"]));
+    await until(() => expect(typed(main)).toEqual(["Sala A", "Sala B"]));
     main.boni.dropHeld(main.state().held[0] as never);
     await pause();
     expect(typed(main)).toEqual(["Sala B"]);
@@ -408,7 +417,7 @@ describe("what is left while something else waits (D-83)", () => {
     own.close();
     server.up = true;
     main.tell({ type: "elsewhere", left: true });
-    await vi.waitFor(() => expect(server.lines()).toEqual(["Uno.", "De la suya."]));
+    await until(() => expect(server.lines()).toEqual(["Uno.", "De la suya."]));
   });
 
   it("the main window gone before the answer to a text it was sending: not sent again over what came later", async () => {
@@ -418,7 +427,7 @@ describe("what is left while something else waits (D-83)", () => {
     own.close();
     Object.assign(server, { up: true, writing: () => main.close() });
     main.tell(minute);
-    await vi.waitFor(() => expect(server.lines()).toEqual(["Uno.", "De la suya."]));
+    await until(() => expect(server.lines()).toEqual(["Uno.", "De la suya."]));
     await pause();
     expect(kept()).toBe("");
     Object.assign(server, { writing: null, text: "Uno.\n\nDe la suya, corregida." });
@@ -436,7 +445,7 @@ describe("what is left while something else waits (D-83)", () => {
     own.close();
     Object.assign(server, { up: true, text: `Uno.\n\n${"b".repeat(600_000)}` });
     main.tell(minute);
-    await vi.waitFor(() => expect(main.state().toast?.text).toContain("Sin guardar"));
+    await until(() => expect(main.state().toast?.text).toContain("Sin guardar"));
     expect(kept()).toContain("aaaa");
     expect(server.text).toContain("bbbb");
   });

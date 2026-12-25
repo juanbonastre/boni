@@ -53,6 +53,7 @@ import {
   type DataUsage,
   type DataValue,
   type DecisionsView,
+  type Found as FoundRecord,
   fieldEditable,
   type InboxRequest,
   type InstructionsCard,
@@ -93,12 +94,14 @@ import {
   type Tree,
   type TurnResult,
   textChangedIn,
+  wholeTexts,
 } from "./core/agent.ts";
 import { inAppLanguage } from "./core/agentWords.ts";
 import {
   ApiError,
   BoniApi,
   NotConfiguredError,
+  NotHereError,
   OfflineError,
   TimeoutError,
   type Transport,
@@ -281,6 +284,9 @@ import {
   type SettingsPatch,
 } from "./host.ts";
 import { type T, translator } from "./i18n.ts";
+import { MADE_FILE, OFFLINE_FILE, OfflineCopy } from "./offline/device.ts";
+import type { Wrote } from "./offline/reader.ts";
+import { pageValues } from "./offline/sent.ts";
 
 /**
  * App state, one store per page (the main window, each widget). No business logic: the server decides; this moves
@@ -565,6 +571,11 @@ export interface State {
   back: number;
   /** What could not load and is not here at all, by what it is (`rows:<collection>`, `page:<id>`…), and why. */
   notLoaded: Readonly<Record<string, NotLoaded>>;
+  /**
+   * What is on the screen from this device's copy, the server not reached (docs/datos.md §11.5), by the same keys: when
+   * the server last said that this is how it was (epoch ms). It says so where it is shown (`KeptNote`).
+   */
+  fromCopy: Readonly<Record<string, number>>;
   toast: Toast | null;
   /** The open conversation's turns (docs/conversacion.md 3.1). */
   chat: ChatEntry[];
@@ -807,8 +818,11 @@ const transport: Transport = {
   async request(method, path, body) {
     const asked = era;
     const r = await slowWatched.request(method, path, body);
-    if (r.ok) reach.tried(true);
-    else if (r.offline && !r.timedOut) reach.tried(false);
+    if (r.ok) {
+      reach.tried(true);
+      if (method !== "GET" && asked === era && r.status < 300)
+        offlineCopy.wrote(method, path, body, wholeTexts.get(Object(body)), r.body);
+    } else if (r.offline && !r.timedOut) reach.tried(false);
     return asked === era || method !== "GET"
       ? r
       : { ok: false, offline: true, message: "signed out" };
@@ -850,11 +864,13 @@ function cameBack() {
   useStore.setState((s) => ({ back: s.back + 1 }));
   if (hostRef.embed) void sendUnsent();
   if (pageRole !== "main") return;
+  copyReadAgain();
+  offlineCopy.wake(0);
   void sync().catch(() => 0);
   void sendUnsent();
 }
 const api = new BoniApi(transport);
-const agent = inAppLanguage(new AgentApi(transport), {
+const ownWords: Parameters<typeof inAppLanguage>[1] = {
   t: () => useStore.getState().t,
   seen: (type, rows) => {
     // Someone new, or a state not met before: its name comes with the collections (problem 299: the cell said its id).
@@ -866,9 +882,172 @@ const agent = inAppLanguage(new AgentApi(transport), {
     )
       void loadDataTypes();
   },
-});
+};
+const agent = inAppLanguage(new AgentApi(transport), ownWords);
 /** The agent's API, for views that read and change things of their own («Modelos»). */
 export const agentApi = agent;
+/** What this device keeps of the collections, to open and search them without network (docs/datos.md §11). */
+export const offlineCopy = new OfflineCopy({
+  transport,
+  // The installed apps, in their own windows, with someone in (DT-42): a browser may be another's.
+  whose: () => {
+    const { settings: s } = useStore.getState();
+    const keeps = mainWindow && !hostRef.embed && !!(hostRef.desktop || hostRef.phone);
+    return keeps && !away && inAccount(s) && s.user ? `${s.serverUrl}|${s.user}|personal` : null;
+  },
+  user: () => useStore.getState().settings.user,
+  read: (name) => hostRef.store.read(name),
+  write: (name, text) => hostRef.store.write(name, text),
+  wipe: async () => hostRef.dropDatabases?.(),
+  waiting: () => unsent.filter((w) => !w.gone).flatMap(wroteOf),
+  seen: () => !hostRef.phone || document.visibilityState !== "hidden",
+  upToDate: () => copyReadAgain(),
+});
+/** The same questions, answered by this device's copy. */
+const keptAgent = inAppLanguage(new AgentApi(offlineCopy.transport), ownWords);
+
+/** What waits to be sent, as it shows over the copy (DT-45). */
+function wroteOf(w: UnsentWrite): Wrote[] {
+  if (w.kind === "new-page")
+    return [{ row: w.id, made: "page", values: pageValues({ title: "", parent: w.parent }) }];
+  if (w.kind === "page") return [{ row: w.id, values: pageValues(w.patch), updated: w.at }];
+  return [
+    {
+      row: w.id,
+      values: w.values,
+      updated: w.at,
+      ...(w.body !== undefined ? { text: w.body } : {}),
+    },
+  ];
+}
+
+/** The server did not answer: it is off, out of reach or too slow, or what stands before it says that it is not there. */
+const unanswered = (e: unknown) =>
+  e instanceof OfflineError ||
+  (e instanceof ApiError && e.status >= 502 && e.status <= 504 && e.code.startsWith("http_"));
+
+export const sayFromCopy = (what: string, at: number | null) => {
+  const { [what]: was, ...rest } = get().fromCopy;
+  if (at !== null) set({ fromCopy: { ...rest, [what]: at } });
+  else if (was !== undefined) set({ fromCopy: rest });
+};
+/** It is on the screen from this device's copy, not from the server. */
+export const isKept = (what: string) => get().fromCopy[what] !== undefined;
+
+/**
+ * Something to show, asked of the server; when it does not answer, of this device's copy (docs/datos.md §11.5), and
+ * then `fromCopy` says of when it is, by `what` (none: nothing on the screen says it). Only for what is shown: what
+ * decides whether something is still there, or is written, asks the server alone.
+ */
+export async function orKept<T>(
+  what: string | null,
+  ask: (a: typeof agent) => Promise<T>,
+): Promise<T> {
+  const mine = era;
+  const kept = async () => {
+    const got = await ask(keptAgent);
+    if (what !== null && mine === era) sayFromCopy(what, offlineCopy.lastAt);
+    return got;
+  };
+  // Known to be out of reach: the copy at once, not after another wait.
+  if (get().lost) {
+    try {
+      return await kept();
+    } catch (e) {
+      if (e instanceof NotHereError) throw e;
+    }
+  }
+  try {
+    const got = await ask(agent);
+    if (what !== null && mine === era) sayFromCopy(what, null);
+    return got;
+  } catch (e) {
+    if (!unanswered(e) || mine !== era) throw e;
+    return await kept().catch((no) => {
+      throw no instanceof NotHereError ? no : e;
+    });
+  }
+}
+
+/** The server answers again: everything that was shown from the copy is read from it. */
+function copyReadAgain() {
+  const kept = Object.keys(get().fromCopy);
+  if (!kept.length) {
+    // Nothing is read from the copy with the server there: the memory it took goes.
+    if (!get().findOpen) offlineCopy.reader.forget();
+    return;
+  }
+  let numbers = false;
+  for (const what of kept) {
+    const cut = what.indexOf(":");
+    const [kind, id] = cut < 0 ? [what, ""] : [what.slice(0, cut), what.slice(cut + 1)];
+    const { view: v, side, tables } = get();
+    if (kind === "pages") void loadPages();
+    else if (kind === "tree") void loadTree();
+    else if (kind === "types") void loadDataTypes();
+    else if (kind === "rows") void loadRows(id);
+    else if (kind === "table" && tables[id]) {
+      const { type, filter, controls } = tables[id];
+      void loadTableRows(id, type, filter, controls, true);
+    } else if (kind === "page" && v.kind === "page" && v.id === id) void openPage(id, v);
+    else if (kind === "row" && (side?.id === id || (v.kind === "row" && v.id === id))) {
+      const type = side?.id === id ? side.type : v.kind === "row" ? v.type : "";
+      if (type) void rowAgain(type, id);
+    } else if (kind === "related" && (side?.id === id || (v.kind === "row" && v.id === id)))
+      void askRelated(id);
+    else if (kind === "title") void loadRecordTitle(id, true);
+    // Each says itself that it is the server's again, and leaves with what shows it.
+    else if (kind === "blocks") numbers = true;
+    else sayFromCopy(what, null);
+  }
+  if (numbers) refresh();
+}
+
+/**
+ * What «Buscar» finds by the words typed (task 169): the server says it, and without it this device's copy does, as it
+ * goes through the texts (docs/datos.md §11.5): `told` more than once, the last time with nothing `more` to come.
+ */
+export async function findRecords(
+  q: string,
+  told: (r: {
+    rows: FoundRecord[];
+    kept?: { at: number; missing: readonly string[]; more: boolean };
+  }) => void,
+  still: () => boolean,
+): Promise<void> {
+  const mine = era;
+  const on = () => still() && mine === era;
+  const here = () =>
+    offlineCopy.find(
+      q,
+      ({ rows, at, missing, more }) => told({ rows, kept: { at, missing, more } }),
+      on,
+    );
+  if (
+    get().lost &&
+    (await here().then(
+      () => true,
+      () => false,
+    ))
+  )
+    return;
+  try {
+    const rows = await agent.dataSearch(q);
+    if (on()) told({ rows });
+  } catch (e) {
+    if (!unanswered(e) || !on()) throw e;
+    await here().catch(() => {
+      throw e;
+    });
+  }
+}
+
+/** «Reintentar» on what is shown from the copy: whether the server is there, and what is on the screen again. */
+export function askAgain() {
+  if (get().lost) reach.check();
+  else copyReadAgain();
+}
+
 /** This page's conversation (the server keeps its history per conversation). */
 const CONVERSATION = newId();
 const queue = new OfflineQueue(store);
@@ -879,6 +1058,7 @@ export const charts = new ChartRepository(
 
 export function errorText(t: T, e: unknown): string {
   if (e instanceof TimeoutError) return t("error.timeout", { n: e.seconds });
+  if (e instanceof NotHereError) return t("offline.notHere");
   if (e instanceof OfflineError) return t("error.offline");
   if (e instanceof NotConfiguredError) return t("error.notConfigured");
   if (e instanceof ApiError) {
@@ -946,6 +1126,7 @@ export const useStore = create<State>(() => ({
   lost: false,
   back: 0,
   notLoaded: {},
+  fromCopy: {},
   toast: null,
   chat: [],
   chatBusy: false,
@@ -1409,8 +1590,14 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   window.addEventListener("offline", reach.check);
   window.addEventListener("online", reach.check);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && get().lost) reach.check();
+    if (document.visibilityState !== "visible") return;
+    if (get().lost) reach.check();
+    // On a phone, what the app sent while the page was hidden.
+    offlineCopy.takeSent();
+    offlineCopy.wake();
   });
+  window.addEventListener("focus", () => offlineCopy.wake());
+  if (role === "main") void offlineCopy.start();
   if (navigator.onLine === false) reach.check();
   onCutPaste(document, (max) => toast(get().t("limit.cut", { max: countText(max) })));
   if (role === "main") {
@@ -1609,6 +1796,8 @@ function onSettingsChanged(s: ClientSettings) {
   if (back) away = false;
   accountIs(s.user);
   if (back) comeBack(s.user);
+  if (before.user !== s.user || before.hasToken !== s.hasToken || back)
+    void offlineCopy.look().then(() => offlineCopy.wake(0));
   if (wasOffline && configured(s) && !s.sessionEnded && !isOffline(get())) cameBack();
   if (
     before.serverUrl !== s.serverUrl ||
@@ -1663,6 +1852,7 @@ export async function openInWindow(screen: string) {
 /** A window of its own closed: what it could not send, and the cells it left undecided, are this one's. */
 async function leftElsewhere() {
   if (holdsCells) addHeld(await heldKept());
+  offlineCopy.takeSent();
   await sendUnsent();
 }
 /**
@@ -1702,6 +1892,8 @@ function leaveAccount(user: string) {
   const charted = s.chartSpecs.map((c) => c.id);
   era++;
   away = true;
+  // Its copy leaves the device with it, from any window (docs/datos.md DT-44).
+  void offlineCopy.clear();
   undos = [];
   clearSteps();
   mailboxView = null;
@@ -1762,6 +1954,7 @@ function comeBack(user: string) {
 
 /** The window opens with `user`'s session over (it was ended while it was closed): as `leaveAccount`, from the device. */
 async function nobodyIn(user: string) {
+  void offlineCopy.clear();
   if (user) {
     const { drafts } = readKept(await readJson<unknown>(store, FILES.boniWindow));
     await putAside(store, user, { drafts, longNotes: {}, queue: [] });
@@ -1775,7 +1968,8 @@ async function nobodyIn(user: string) {
 /** The device's copies of an account, off it: all but what was typed and waits (`charted`: its charts). */
 async function forgetDevice(charted: readonly string[]) {
   const names = (await store.names?.()) ?? [];
-  const waits = [UNSENT_FILE, HELD_FILE, ASIDE_FILE, "queue.json"];
+  // Of `made-offline.json`, what the server took goes with the copy (`clear`); what it did not waits, as the rest here.
+  const waits = [UNSENT_FILE, HELD_FILE, ASIDE_FILE, "queue.json", OFFLINE_FILE, MADE_FILE];
   await Promise.all(
     names.filter((n) => !waits.includes(n)).map((n) => store.remove(n).catch(() => undefined)),
   );
@@ -1843,6 +2037,7 @@ export const appsRow = { shown: false };
 /** The server said something changed (live), or everything after a (re)connection. */
 async function onChanged(what: string, role: "main" | "widget") {
   if (away || !configured(get().settings)) return;
+  offlineCopy.wake();
   if (what === "charts") {
     await loadCharts().catch(() => undefined);
     charts.invalidate();
@@ -5102,7 +5297,7 @@ export const blockId = () => Math.random().toString(36).slice(2, 10);
 /** The user's pages, kept on the device too. Null when the server has none to give (an older server). */
 export async function loadPages(): Promise<PageInfo[] | null> {
   try {
-    const pages = await agent.pages();
+    const pages = await orKept("pages", (a) => a.pages());
     // A page still being made on the server stays in the list (task 36), kept or not (task 109).
     set({ pages: withMade(pagesOver(pages)) });
     await keep(FILES.pages, { pages });
@@ -5184,10 +5379,17 @@ export async function openPage(id: string, from?: View) {
   const same = get().page?.id === id;
   set({ view: { kind: "page", id }, page: same ? get().page : null });
   try {
-    const got = await agent.page(id);
+    let got = await orKept(`page:${id}`, (a) => a.page(id));
     const v = get().view;
     if (!got || v.kind !== "page" || v.id !== id) return;
-    pageRead(got);
+    const kept = isKept(`page:${id}`);
+    if (kept) {
+      // The last one opened here may be newer than the copy.
+      const last = pageBases.get(id) ?? (await lastPageKept(id));
+      if (last && (last.version ?? 0) > (got.version ?? 0)) got = { ...got, ...last };
+      if (get().view !== v) return;
+      keptShown = id;
+    } else pageRead(got);
     // Typed while it came (the page read again after a reconnection): kept now, on the copy it was made on.
     if (pending?.id === id) flushPage();
     const known = pageBases.get(id);
@@ -5196,7 +5398,7 @@ export async function openPage(id: string, from?: View) {
     // Changed elsewhere since this window had it: Undo would write a version without that.
     if (known && !samePage(sideOf(known), sideOf(now))) forgetHistory(id);
     const page = overPage(now, unsent);
-    void backAgain(id);
+    if (!kept) void backAgain(id);
     set({ page });
     sayLoaded(`page:${id}`, null);
     noteRecent({ kind: "page", id, title: page.title });
@@ -5934,7 +6136,10 @@ export function choosePageFiles(after: string, accept?: string) {
   openChooser((files) => void addFilesToPage(files, after, home), accept);
 }
 
-export const openFind = (open = true) => set({ findOpen: open });
+export const openFind = (open = true) => {
+  set({ findOpen: open });
+  if (!open) offlineCopy.finder.closed();
+};
 
 /**
  * A copy of a page right below it, with its subpages (task 221), open at once: the server makes it whole or not at all,
@@ -6314,7 +6519,7 @@ const treeError = (e: unknown) => whyNot(e, "collection");
 /** The sidebar's tree, again from the server. */
 export async function loadTree(): Promise<Tree | null> {
   try {
-    const tree = await agent.tree();
+    const tree = await orKept("tree", (a) => a.tree());
     set({ tree });
     return tree;
   } catch {
@@ -6783,7 +6988,9 @@ export async function setRoles(type: DataType, roles: Record<string, string | nu
 
 export async function loadDataTypes(): Promise<DataType[] | null> {
   try {
-    const fresh = await agent.dataTypes();
+    let fresh = await orKept("types", (a) => a.dataTypes());
+    // Boni's own records are not in the device's copy: those known here stay, and say themselves they cannot be read.
+    if (isKept("types")) fresh = [...fresh, ...(get().dataTypes ?? []).filter((x) => x.system)];
     for (const type of viewsWere.keys()) if (!pendingViews.has(type)) viewsWere.delete(type);
     // A collection's views changed here and not yet in the account stay as they are here (task 69).
     const dataTypes = pendingViews.size
@@ -7208,6 +7415,7 @@ export const openCollection = (type: string) => {
   const from = get().view;
   rowLeft = from.kind === "row" && from.type === type ? from.id : null;
   set({ view: { kind: "collection", type }, panel: null });
+  offlineCopy.opened(type);
   const name = get().dataTypes?.find((x) => x.id === type)?.name;
   if (name) noteRecent({ kind: "collection", id: type, title: name });
 };
@@ -7509,7 +7717,15 @@ export async function loadRows(type: string, whole = false) {
   const reading = newReading(get().rows[type]?.rows);
   readings.set(type, reading);
   try {
-    const { version, total, next, ...got } = await agent.dataRows(type);
+    const { version, total, next, ...got } = await orKept(`rows:${type}`, (a) => a.dataRows(type));
+    // The rows here were read after the copy was last brought: they stay.
+    if (
+      isKept(`rows:${type}`) &&
+      was &&
+      get().rows[type] &&
+      (readVersions.get(type) ?? 0) > (version ?? 0)
+    )
+      return void (readings.get(type) === reading && readings.set(type, was));
     const r = { ...got, rows: withTyped(got.rows) };
     partGot(r.rows, reading);
     // Asked again meanwhile: that answer is the one that counts.
@@ -7650,9 +7866,8 @@ export async function loadTableRows(
     loading: true,
   } as PageTable);
   try {
-    const { version, ...got } = await agent.tableRows(
-      { id: key, source, filter: filter ?? [] },
-      controls,
+    const { version, ...got } = await orKept(`table:${key}`, (a) =>
+      a.tableRows({ id: key, source, filter: filter ?? [] }, controls),
     );
     readAt(source, version);
     const r = { ...got, rows: withTyped(got.rows) };
@@ -7906,11 +8121,14 @@ export async function openFile(sha256: string, name: string) {
 }
 
 /** A record's title for a filter that names it, when its collection's rows are not on the screen. */
-export async function loadRecordTitle(id: string) {
+export async function loadRecordTitle(id: string, again = false) {
   const s = get();
-  if (s.recordTitles[id] || Object.values(s.rows).some((r) => r.rows.some((x) => x.id === id)))
+  if (
+    !again &&
+    (s.recordTitles[id] || Object.values(s.rows).some((r) => r.rows.some((x) => x.id === id)))
+  )
     return;
-  const row = await agent.dataRow(id).catch(() => null);
+  const row = await orKept(`title:${id}`, (a) => a.dataRow(id)).catch(() => null);
   const field = get().dataTypes?.find((d) => d.id === row?.type)?.titleField;
   const title = field && row?.values[field];
   if (typeof title === "string" && title)
@@ -8407,7 +8625,7 @@ export async function openNoteAt(id: string) {
   };
   try {
     await flushed;
-    const row = await agent.dataRow(id);
+    const row = await orKept(`row:${id}`, (a) => a.dataRow(id));
     // Something else was opened meanwhile: it stays.
     if (get().view !== loading) return;
     if (row?.type) {
@@ -8419,7 +8637,9 @@ export async function openNoteAt(id: string) {
     toast(get().t("note.notFound"));
   } catch (e) {
     back();
-    toast(get().t(e instanceof ApiError && e.status === 404 ? "note.notFound" : "note.offline"));
+    if (e instanceof NotHereError) toast(get().t("offline.notHere"));
+    else
+      toast(get().t(e instanceof ApiError && e.status === 404 ? "note.notFound" : "note.offline"));
   }
 }
 
@@ -8437,7 +8657,7 @@ export type MentionFound =
 export async function openMention(title: string): Promise<MentionFound> {
   let r: { rows: Titled[]; count: number };
   try {
-    r = await agent.dataTitled(title);
+    r = await orKept(null, (a) => a.dataTitled(title));
   } catch {
     return { kind: "offline" };
   }
@@ -8508,15 +8728,18 @@ export async function openRow(
     panel: null,
     rowHistory: false,
   });
-  void agent
-    .dataRelated(id)
-    .then((related) => {
-      const v = get().view;
-      if (v.kind === "row" && v.id === id) set({ related });
-    })
-    .catch(() => {});
+  void askRelated(id);
   if (!get().dataTypes) void loadDataTypes();
   await readRow(type, id, known, now);
+}
+
+/** What points to a row that is open, or beside its table. */
+async function askRelated(id: string) {
+  const related = await orKept(`related:${id}`, (a) => a.dataRelated(id)).catch(() => null);
+  if (!related) return;
+  const { view: v, side } = get();
+  if (side?.id === id) set({ side: { ...side, related } });
+  else if (v.kind === "row" && v.id === id) set({ related });
 }
 
 /** Collections whose rows open what they stand for, or nothing: never as a row of their own. */
@@ -8544,13 +8767,7 @@ export async function openRowBeside(type: string, id: string) {
     chartForPage: null,
     ...FRESH_PANEL,
   });
-  void agent
-    .dataRelated(id)
-    .then((related) => {
-      const { side } = get();
-      if (side?.id === id) set({ side: { ...side, related } });
-    })
-    .catch(() => {});
+  void askRelated(id);
   if (!get().dataTypes) void loadDataTypes();
   await readRow(type, id);
 }
@@ -8615,7 +8832,7 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
       if (bodiesPending.has(id)) void flushRowBody();
       await bodySends.get(id);
     }
-    const got = known ?? (await agent.dataRow(id));
+    const got = known ?? (await orKept(`row:${id}`, (a) => a.dataRow(id)));
     if (late()) return;
     const long = get().longNotes[id];
     const row = got && { ...overRow(got, unsent), ...(long !== undefined ? { body: long } : {}) };
@@ -8626,7 +8843,7 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
       if (waiting?.body !== undefined && waiting.bodyMade) noteMade.set(id, waiting.bodyMade);
       else if (got) noteIs(id, got.body ?? "");
     }
-    if (got) void backAgain(id);
+    if (got && !isKept(`row:${id}`)) void backAgain(id);
     const v = get().view;
     const { side } = get();
     const beside = side?.id === id;
@@ -10252,6 +10469,11 @@ async function askChanges() {
       if (side) await rowAgain(side.type, side.id);
       return;
     }
+    if (
+      Object.keys(got.touched ?? {}).length ||
+      Object.values(got.types).some((c) => c.rows.length + c.gone.length)
+    )
+      offlineCopy.wake();
     for (const [type, c] of Object.entries(got.types))
       takeChanges(type, c, got.touched === undefined);
     // The row beside its table says what the table does.
@@ -10466,15 +10688,19 @@ async function rowAgain(type: string, id: string) {
     got = await agent.dataRow(id);
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 404)) listsMissed = true;
-    else if (open()) showAway("row", id, isPurged(e));
+    else {
+      sayFromCopy(`row:${id}`, null);
+      if (open()) showAway("row", id, isPurged(e));
+    }
     return;
   }
   const row = openedRow(id);
-  if (!open() || !got || !row) return;
+  if (!open() || !got || !row) return sayFromCopy(`row:${id}`, null);
   // Restored elsewhere: what was typed while it was in the trash goes, as when it is opened again.
   void backAgain(id);
   if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id);
-  if (got.updated === row.updated || typingInCell()) return;
+  // From this device's copy (DT-45): its notice stays until what is there is the server's, whatever their dates say.
+  if (typingInCell() || (got.updated === row.updated && !isKept(`row:${id}`))) return;
   const writing = bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
   // Read before a text of here got there: it is not what the server has now (task 248: the words just typed left the
   // screen, and Undo with them).
@@ -10491,6 +10717,7 @@ async function rowAgain(type: string, id: string) {
   const { side } = get();
   if (side && beside()) set({ side: { ...side, row: now, ...(doc ? { doc } : {}) } });
   else set({ row: now, ...(doc ? { rowDoc: doc } : {}) });
+  sayFromCopy(`row:${id}`, null);
 }
 
 /** What is open here is in the trash, and nothing typed is kept for it: the notice says so while it is open. */
@@ -10781,11 +11008,12 @@ export async function tickToday(item: TodayItem, undo = false) {
 /** A record by its id alone (a file just kept, something of «Hoy»): its page in «Páginas». */
 export async function openRowById(id: string, type?: string) {
   try {
-    const kind = type ?? (await agent.dataRow(id))?.type;
+    const kind = type ?? (await orKept(null, (a) => a.dataRow(id)))?.type;
     if (!kind) return void toast(get().t("note.notFound"));
     if (!get().dataTypes) await loadDataTypes();
     await inPages(() => openRow(kind, id));
   } catch (e) {
+    if (e instanceof NotHereError) return void toast(get().t("offline.notHere"));
     toast(get().t(e instanceof ApiError && e.status === 404 ? "note.notFound" : "note.offline"));
   }
 }

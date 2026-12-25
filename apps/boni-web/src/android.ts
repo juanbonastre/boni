@@ -91,6 +91,7 @@ export function androidHost(native: AndroidNative): Host {
       write: (name, text) => call<null>("storeWrite", name, text).then(() => undefined),
       remove: (name) => call<null>("storeRemove", name).then(() => undefined),
     },
+    dropDatabases: () => call<null>("dropDatabases").then(() => undefined),
     getSettings: () => call<ClientSettings>("getSettings"),
     setSettings: (patch) => call<ClientSettings>("setSettings", JSON.stringify(patch)),
     async login(form) {

@@ -87,7 +87,7 @@ const pageSteps = (a: Automation) =>
 
 /** Says in a label which record's title a control held (`heldWords`): the row of a page names none (AU-166). */
 export const titleOf = (l: Label, record: string): Label =>
-  join(l, label(l.integrity, "public", [{ kind: "code", id: `${HELD}${record}` }]));
+  join(l, { ...l, sensitivity: "public", sources: [{ kind: "code", id: `${HELD}${record}` }] });
 const HELD = "title:";
 
 /** The records whose titles a page's row holds. */

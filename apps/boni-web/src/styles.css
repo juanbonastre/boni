@@ -3970,6 +3970,54 @@ span.page-icon {
 }
 /* What was typed over something deleted or changed elsewhere (task 211): a line in its own room under the top bar, so
    nothing is covered while it stands. */
+/* What is open is this device's copy, the server not answering (docs/datos.md §11.5): of when it is. */
+.kept-note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 22px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.kept-note > svg {
+  flex: none;
+}
+.m-app .kept-note {
+  padding: 0 16px;
+  font-size: 14px;
+}
+.m-app .kept-note .btn {
+  min-height: 44px;
+}
+.find-kept {
+  margin: 0;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--line);
+}
+.offline-why {
+  color: var(--bad);
+}
+.offline-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.offline-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.offline-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.m-app .offline-list label {
+  min-height: 48px;
+}
 .stale-notices {
   flex: none;
   display: flex;

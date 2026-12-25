@@ -103,4 +103,14 @@ describe("labels", () => {
     for (const i of INTEGRITY_ORDER)
       expect(plannerMaySee(label(i, "public", [])), i).toBe(i !== "external" && i !== "ambient");
   });
+
+  it("what only a package's words made from outside keeps what it is worth inside its runs, joined with anything but the outside", () => {
+    const own = label("user", "public", []);
+    const packed: Label = { ...label("external", "personal", []), within: "user" };
+    expect(join(packed, own)).toMatchObject({ integrity: "external", within: "user" });
+    const model = label("model", "public", []);
+    expect(join(model, packed)).toMatchObject({ integrity: "external", within: "model" });
+    expect(join(packed, label("external", "public", []))).not.toHaveProperty("within");
+    expect(join(own, model)).not.toHaveProperty("within");
+  });
 });

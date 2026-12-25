@@ -36,6 +36,7 @@ import {
 import type { Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { noticeDecision } from "./policy.ts";
+import { leaving } from "./words.ts";
 
 /**
  * What the account's host sends for a run's people steps: a notification (a notice's, or a waiting question's), or
@@ -94,7 +95,8 @@ export function peoplePort(
         tellPeople(store, { kind: "notice", automation: id, run, notice });
       if (run && notice.via.includes("inbox")) {
         cards += 1;
-        addNoticeCard(store, run, notice, cards, Date.now());
+        const label = leaving(store)(notice.label);
+        addNoticeCard(store, run, { ...notice, label }, cards, Date.now());
         tellPeople(store, { kind: "asked", automation: id, run });
       }
     },
@@ -296,6 +298,8 @@ export function addAskCards(
   left?: (step: string, i: number) => boolean,
 ): number {
   let added = 0;
+  // What Boni sees of the card on the screen, and its mark (task 302).
+  const leaves = leaving(store);
   for (const [step, ask] of waitingAsks(e)) {
     if (!left && !(ask.via ?? VIA_BORN.ask).includes("inbox")) continue;
     ask.questions.forEach((q, i) => {
@@ -309,9 +313,9 @@ export function addAskCards(
           kind: "ask",
           id: card,
           control: CONTROLS[ask.answer],
-          prompt: painted(q.text, q.label),
+          prompt: painted(q.text, leaves(q.label)),
           // «Una fila de…» shows each row by its title (AU-222); its value is the row's id.
-          options: (q.options ?? []).map((o) => painted(o.text ?? o.value, o.label)),
+          options: (q.options ?? []).map((o) => painted(o.text ?? o.value, leaves(o.label))),
           automation: {
             automation: id,
             run,

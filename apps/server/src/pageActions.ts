@@ -27,6 +27,7 @@ import {
   pageErrors,
   refTo,
 } from "@boni/views";
+import { leaving } from "./automations/words.ts";
 import {
   createPage,
   getPage,
@@ -309,7 +310,8 @@ export function withView(p: Page, ro: ReadStore, blockId: string, raw: unknown):
 /** Who writes, for a run: its meta, and the label of what it was given (a model's, the owner's, from outside). */
 const writer = (s: PagesService, args: readonly (Val | undefined)[], extra: Label): PageWriter => ({
   meta: s.meta,
-  label: join(extra, ...args.filter((a): a is Val => !!a).map(deepLabel)),
+  // What a page holds is read by the models later: a package's words are saved as from outside (task 302).
+  label: leaving(s.store)(join(extra, ...args.filter((a): a is Val => !!a).map(deepLabel))),
 });
 
 const page = {

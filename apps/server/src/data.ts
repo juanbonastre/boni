@@ -45,11 +45,14 @@ import {
   automationRowTarget,
   dataRowFixed,
   filterErrors,
+  hasNote,
   MAX_VIEWS,
   mergeViews,
+  ownTypes,
   type SavedView,
   SYS,
   savedViewsOf,
+  shownRows,
   textMark,
 } from "@boni/views";
 import { offerClashes } from "./clashes.ts";
@@ -281,8 +284,7 @@ const refusedAs = <T>(code: string | (() => DataError), f: () => T): T => {
   }
 };
 
-export const userTypes = (store: UserStore) =>
-  Object.values(store.schema().types).filter((t) => !t.system && !t.archived);
+export const userTypes = (store: UserStore) => ownTypes(store.schema());
 
 /** The collections whose rows «Papelera» has: the user's, and those he deleted, whose rows in it stay there. */
 export const trashTypes = (store: UserStore) =>
@@ -663,36 +665,7 @@ export function asShown(
   def: TypeDef,
   entities: readonly Entity[],
 ): { rows: DataRow[]; titles: Record<string, string>; purged?: string[] } {
-  const types = store.schema().types;
-  const rows = entities.map((e) => {
-    // A daughter with a title field of her own (moved in with it) shows it in her mother's title column.
-    const own = types[e.type]?.titleField;
-    const values =
-      e.type !== def.id && own && own !== def.titleField && e.values[own] !== undefined
-        ? { ...e.values, [def.titleField]: e.values[own] }
-        : e.values;
-    return {
-      id: e.id,
-      ...(e.type !== def.id ? { type: e.type } : {}),
-      values,
-      updated: e.updated,
-    };
-  });
-  const titles: Record<string, string> = {};
-  const purged: string[] = [];
-  for (const f of def.fields.filter((x) => x.type === "relation")) {
-    for (const r of rows) {
-      const v = r.values[f.id];
-      for (const id of Array.isArray(v) ? v : typeof v === "string" ? [v] : []) {
-        if (titles[id] !== undefined) continue;
-        const e = store.get(id);
-        if (!e) purged.push(id);
-        const tf = e ? types[e.entity.type]?.titleField : undefined;
-        titles[id] = e && tf ? String(e.entity.values[tf] ?? "") : "";
-      }
-    }
-  }
-  return { rows, titles, ...(purged.length ? { purged } : {}) };
+  return shownRows(store.schema().types, def, entities, (id) => store.get(id)?.entity ?? null);
 }
 
 const writesOf = (
@@ -802,7 +775,13 @@ export function copyRow(
     writes[def.titleField] = { value: title, label: from(def.titleField) };
   if (e.entity.body) writes[BODY] = { value: e.entity.body, label: from(BODY) };
   const { entity } = store.create(type, writes, meta(device));
-  return { id: entity.id, values: entity.values, updated: entity.updated };
+  // With its text, which this device has not: a duplicate opened without network would show none (DT-45).
+  return {
+    id: entity.id,
+    values: entity.values,
+    updated: entity.updated,
+    ...(entity.body ? { body: entity.body } : {}),
+  };
 }
 
 /** The images a page can paint in a note's text (an SVG in an image cannot run anything), and how big at most. */
@@ -1126,9 +1105,6 @@ export function notesInTree(store: UserStore, def: TypeDef): boolean {
   if (v === "1" || v === "0") return v === "1";
   return fieldsOf(def).every((f) => f.id === def.titleField);
 }
-
-/** A note that is more than an empty template: headings and blank lines alone do not count. */
-const hasNote = (body: string | undefined) => !!body && /[^\s#]/.test(body.replace(/^#+.*$/gm, ""));
 
 export interface TreeCollection {
   id: string;

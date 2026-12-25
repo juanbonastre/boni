@@ -76,13 +76,13 @@ import {
   type Hand,
   isError,
   NOT_FOUND,
-  PACKAGE_BY,
   placeSteps,
   type ServiceError,
   setDeleted,
   sha256,
   triggerOf,
 } from "./service.ts";
+import { PACKAGE_BY } from "./words.ts";
 
 type PersonalHand = Hand & { trust: Trust };
 
