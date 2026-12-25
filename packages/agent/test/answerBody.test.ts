@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANSWER_BYTES_MAX, AnswerTooLong, boundedFetch, isTooLong } from "../src/answerBody.ts";
+import { ANSWER_BYTES_MAX, AnswerTooLong, boundedFetch } from "../src/answerBody.ts";
 import { AnthropicProvider } from "../src/anthropic.ts";
 import { JevProvider } from "../src/decider.ts";
 import { OpenAIProvider } from "../src/openai.ts";
