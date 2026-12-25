@@ -184,6 +184,13 @@ export interface AutomationsJournal {
    */
   holdsOutside(type: string): boolean;
   automationDraft(id: string): AutomationDraftRow | null;
+  /**
+   * How an automation is named where what it did is told: as its published version says (a name changed in the draft
+   * waits for «Publicar»), else as its draft does; also one deleted. Null: there is none.
+   */
+  automationName(id: string): string | null;
+  /** Changes whenever one is published, so with any of those names. */
+  automationNamesMark(): number;
   /** Keeps a draft over the one it had and gives its new `rev`. */
   saveAutomationDraft(d: Omit<AutomationDraftRow, "rev">): number;
   /** The places of an automation's boxes; a step with none has no entry. */
@@ -490,6 +497,19 @@ export function automationsJournal(db: DatabaseSync): AutomationsJournal {
       })),
     holdsOutside: (type) =>
       Number((db.prepare(HOLDS_OUTSIDE_SQL).get(type) as { found: number }).found) === 1,
+    automationName: (id) => {
+      const r = once(
+        "name",
+        `SELECT coalesce((SELECT json_extract(v.doc, '$.name') FROM automation_versions v
+                          WHERE v.id = a.id AND v.n = a.published), d.name) AS name
+         FROM automations a JOIN automation_drafts d ON d.id = a.id WHERE a.id = ?`,
+      ).get(id) as { name: string } | undefined;
+      return r?.name ?? null;
+    },
+    automationNamesMark: () =>
+      Number(
+        (once("names", "SELECT total(published) AS n FROM automations").get() as { n: number }).n,
+      ),
     automationDraft: (id) => {
       const r = db.prepare("SELECT * FROM automation_drafts WHERE id = ?").get(id) as
         | Record<string, unknown>

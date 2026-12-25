@@ -93,8 +93,10 @@ const dayIn = (tz: string) => (ms: number) => {
 };
 const shortModel = (id: string) => id.split("/").pop() || id;
 
-/** Who did something, in words, as the app's audit says it (apps/boni-web Dash.tsx `whoName`). */
-export function whoName(by: string): string {
+/** Who did something (`automation`: an automation's name), in words, as the app's audit says it (apps/boni-web Dash.tsx `whoName`). */
+export function whoName(by: string, automation?: string | null): string {
+  if (automationIn(by) !== null)
+    return automation ? `Automatización · ${automation}` : "Una automatización";
   // A device nobody kept is «Tú» and no more.
   if (by.startsWith("user:")) return by === PERSON ? "Tú" : `Tú · ${by.slice(5)}`;
   if (by.startsWith("mcp:")) return `MCP · ${by.slice(4)}`;
@@ -109,7 +111,10 @@ export function whoName(by: string): string {
   return "Boni";
 }
 
-/** Whether a change was an AI's (a model, an assistant or Boni by itself), not a person's nor what was brought in. */
+/**
+ * Whether a change was an AI's (a model, an assistant or Boni by itself), not a person's nor what was brought in. An
+ * automation's is judged by the actor its operations keep (`DayCount.ai`).
+ */
 const byAi = (by: string) =>
   !(by.startsWith("user:") || by.startsWith("connector") || by === "import" || by === "system");
 
@@ -196,6 +201,8 @@ type DayCount = {
   /** Every change, deletions too; `erased` says how many were. */
   writes: number;
   erased: number;
+  /** An automation's: how many of those were an AI's, by the actor its operations keep. */
+  ai?: { writes: number; erased: number };
 };
 
 /** How an automation is named as an actor (packages/store access.ts `actorOf`). */
@@ -215,7 +222,7 @@ const running = new WeakMap<
     op: number;
     days: Map<string, DayCount>;
     /** Of those writes, the automations' (`automation:<id>`), each with who its operations name. */
-    automated: Map<string, Omit<DayCount, "reads" | "erased"> & { automation: string }>;
+    automated: Map<string, Omit<DayCount, "reads" | "ai"> & { automation: string }>;
     dayOfQ: Map<number, string>;
   }
 >();
@@ -270,14 +277,17 @@ function activityOf(
     const d = dayOf(x.q);
     const key = `${d}|${x.by}|${x.automation}|${x.type}`;
     const c = automated.get(key);
-    if (c) c.writes += x.n;
-    else
+    if (c) {
+      c.writes += x.writes;
+      c.erased += x.erased;
+    } else
       automated.set(key, {
         day: d,
         by: x.by,
         automation: AUTOMATION + x.automation,
         type: x.type,
-        writes: x.n,
+        writes: x.writes,
+        erased: x.erased,
       });
   }
   r.action = got.action;
@@ -286,12 +296,40 @@ function activityOf(
   for (const [k, c] of r.days) if (c.day < first) r.days.delete(k);
   for (const [k, c] of r.automated) if (c.day < first) r.automated.delete(k);
   for (const q of r.dayOfQ.keys()) if ((q + 1) * QUARTER < from - DAY) r.dayOfQ.delete(q);
-  return [...r.days.values()]
-    .map((c) => ({ ...c }))
-    .sort(
-      (a, b) =>
-        a.day.localeCompare(b.day) || a.by.localeCompare(b.by) || a.type.localeCompare(b.type),
-    );
+  return [...r.days.values()].map((c) => ({ ...c })).sort(byDay);
+}
+const byDay = (a: DayCount, b: DayCount) =>
+  a.day.localeCompare(b.day) || a.by.localeCompare(b.by) || a.type.localeCompare(b.type);
+
+/**
+ * The same counts (`activityOf`, just asked) with what an automation's run wrote as its automation's
+ * (`automation:<id>`), as the history says it (DT-19), and not whose name its operations keep: the person's, also of a
+ * run at its hour. The counts keep each change in the collection its record had then, and a run's changes are found by
+ * the one it has now: of a record moved since, no more is taken than there is, and nothing is lost.
+ */
+function withAutomations(store: UserStore, days: DayCount[]): DayCount[] {
+  const out = new Map(days.map((c) => [`${c.day}|${c.by}|${c.type}`, c]));
+  for (const { automation, ...x } of running.get(store)?.automated.values() ?? []) {
+    const was = out.get(`${x.day}|${x.by}|${x.type}`);
+    if (!was?.writes) continue;
+    const writes = Math.min(x.writes, was.writes);
+    const erased = Math.min(x.erased, was.erased, writes);
+    was.writes -= writes;
+    was.erased -= erased;
+    const key = `${x.day}|${automation}|${x.type}`;
+    const c = out.get(key) ?? {
+      ...{ day: x.day, by: automation, type: x.type, reads: 0, writes: 0, erased: 0 },
+      ai: { writes: 0, erased: 0 },
+    };
+    c.writes += writes;
+    c.erased += erased;
+    if (c.ai && byAi(x.by)) {
+      c.ai.writes += writes;
+      c.ai.erased += erased;
+    }
+    out.set(key, c);
+  }
+  return [...out.values()].filter((c) => c.reads || c.writes).sort(byDay);
 }
 
 /**
@@ -371,8 +409,7 @@ const runFacts = new WeakMap<UserStore, Map<string, RunFacts>>();
 /**
  * What each actor read and changed of each collection over the last `days` days (docs/flujos.md §4.7, F6): the same
  * running sum Boni's records keep (its window is `SYSTEM_DAYS`; only the days asked for are summed here). With
- * `automations`, what an automation's run wrote is its automation's (`automation:<id>`), as the history says it (DT-19),
- * and not whose name its operations keep: the person's, also of a run at its hour.
+ * `automations`, what an automation's run wrote is its automation's (`withAutomations`).
  */
 export function recentActivity(
   store: UserStore,
@@ -388,14 +425,9 @@ export function recentActivity(
     s.writes += writes;
     sum.set(k, s);
   };
-  for (const c of activityOf(store, o.now - SYSTEM_DAYS * DAY, o.now, o.tz, day))
+  const days = activityOf(store, o.now - SYSTEM_DAYS * DAY, o.now, o.tz, day);
+  for (const c of o.automations ? withAutomations(store, days) : days)
     if (c.day >= first) add(c.by, c.type, c.reads, c.writes);
-  if (o.automations)
-    for (const c of running.get(store)?.automated.values() ?? []) {
-      if (c.day < first) continue;
-      add(c.by, c.type, 0, -c.writes);
-      add(c.automation, c.type, 0, c.writes);
-    }
   return [...sum.values()];
 }
 
@@ -432,8 +464,9 @@ export function systemCollections(
   store: UserStore,
   o: { now: number; usdToEur: number; tz: string },
 ): SystemCollections {
-  // Anything recorded since (a change, a read, a model call, a run), another rate or another zone makes them again.
-  const key = `${store.version()}|${store.audit.lastAction()}|${store.journal.lastModelCall()}|${store.journal.lastRun()}|${o.usdToEur}|${o.tz}`;
+  // Anything recorded since (a change, a read, a model call, a run), an automation published (its name), another rate
+  // or another zone makes them again.
+  const key = `${store.version()}|${store.audit.lastAction()}|${store.journal.lastModelCall()}|${store.journal.lastRun()}|${store.journal.automationNamesMark()}|${o.usdToEur}|${o.tz}`;
   const was = recent.get(store);
   if (was && was.key === key && o.now >= was.at && o.now - was.at < FRESH_MS) return was.sys;
   const sys = timed("Boni's own records", 500, () => makeSystemCollections(store, o));
@@ -457,7 +490,7 @@ function makeSystemCollections(
     const [, role = "", ...rest] = f.by.split(":");
     return [{ seq: f.seq, at: f.at, role, provider: rest.join(":") }];
   });
-  const activity = activityOf(store, from, o.now, o.tz, day);
+  const activity = withAutomations(store, activityOf(store, from, o.now, o.tz, day));
   const runs = runsOf(store, from, o.now + 1);
   const schema = store.schema().types;
 
@@ -476,11 +509,14 @@ function makeSystemCollections(
     (p) => hashId("p", p),
     (p) => p,
   );
-  const who = optionsFrom(
-    activity.map((a) => a.by),
-    (b) => hashId("q", b),
-    whoName,
-  );
+  const whoNames = new Map<string, string>();
+  for (const { by } of activity) {
+    if (whoNames.has(by)) continue;
+    const id = automationIn(by);
+    whoNames.set(by, whoName(by, id === null ? null : store.journal.automationName(id)));
+  }
+  const nameOf = (by: string) => whoNames.get(by) ?? by;
+  const who = optionsFrom(whoNames.keys(), (b) => hashId("q", b), nameOf);
   const colName = (t: string) => schema[t]?.name ?? t;
   const cols = optionsFrom(
     activity.map((a) => a.type),
@@ -616,26 +652,29 @@ function makeSystemCollections(
       activityRows ??= made(type, () =>
         activity.flatMap((a) => {
           const at = Date.parse(`${a.day}T12:00:00Z`);
-          const one = (kind: string, verb: string, n: number): Entity => ({
+          const changed = a.writes - a.erased;
+          // How many of its changes were an AI's.
+          const ais = a.ai ?? (byAi(a.by) ? a : { writes: 0, erased: 0 });
+          const one = (kind: string, verb: string, n: number, byAis: number): Entity => ({
             id: `sys_act_${createHash("sha256").update(`${a.day}|${a.by}|${a.type}|${kind}`).digest("hex").slice(0, 16)}`,
             type,
             values: {
-              f_titulo: `${whoName(a.by)} · ${verb} ${colName(a.type)}`,
+              f_titulo: `${nameOf(a.by)} · ${verb} ${colName(a.type)}`,
               f_fecha: a.day,
               f_quien: hashId("q", a.by),
               f_que: kind,
               f_col: hashId("c", a.type),
               f_filas: n,
-              ...(kind !== READ && byAi(a.by) ? { f_ia: n } : {}),
+              ...(byAis ? { f_ia: byAis } : {}),
             },
             created: at,
             updated: at,
             version: 1,
           });
           return [
-            ...(a.reads ? [one(READ, "leyó", a.reads)] : []),
-            ...(a.writes > a.erased ? [one(WROTE, "cambió", a.writes - a.erased)] : []),
-            ...(a.erased ? [one(ERASED, "borró", a.erased)] : []),
+            ...(a.reads ? [one(READ, "leyó", a.reads, 0)] : []),
+            ...(changed > 0 ? [one(WROTE, "cambió", changed, ais.writes - ais.erased)] : []),
+            ...(a.erased ? [one(ERASED, "borró", a.erased, ais.erased)] : []),
           ];
         }),
       );

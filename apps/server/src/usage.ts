@@ -183,7 +183,7 @@ export function usageOf(
   for (const row of store.journal.deletedAutomations())
     automations.set(row.id, {
       id: row.id,
-      name: row.name,
+      name: store.journal.automationName(row.id) ?? row.name,
       kind: "flow",
       n: counts.get(row.id)?.runs ?? 0,
       on: false,

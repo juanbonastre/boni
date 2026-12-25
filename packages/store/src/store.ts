@@ -375,7 +375,10 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
     by?: string;
     byPrefix?: string;
     run?: string;
-    /** Of these collections, also what no person did and no action tells of (an import; `hand` false). */
+    /**
+     * Of these collections, also what no person did and no action tells of (an import, an automation's run, whose
+     * `by` is `automation:<id>`; `hand` false).
+     */
     records?: readonly TypeId[];
     limit: number;
   }): HandOp[];
@@ -2103,7 +2106,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const paged =
         "(o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type IN ('page', 'memory'))";
       // Older rows say who only by the actor and the device (`byOf`).
-      const who = `CASE WHEN ${paged} THEN 'user:' || o.device
+      // What an automation's run wrote is the automation's, whatever name its row keeps (DT-19).
+      const who = `CASE WHEN r.automation IS NOT NULL THEN 'automation:' || r.automation WHEN ${paged} THEN 'user:' || o.device
         ELSE coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END) END`;
       const hand = `(o.run IS NULL
         AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%')) OR ${paged}))`;
@@ -2136,9 +2140,9 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const rows = db
         .prepare(
           `SELECT o.seq, o.at, o.actor, o.device, o.run, o.by, o.kind, o.target, o.undoes,
-             CASE WHEN o.kind = 'schema' THEN json_extract(o.after, '$.op.op') END AS schema, ${hand} AS hand, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
+             r.automation, CASE WHEN o.kind = 'schema' THEN json_extract(o.after, '$.op.op') END AS schema, ${hand} AS hand, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
              (SELECT min(l.seq) FROM ops l WHERE l.target = o.target AND l.seq > o.seq) AS next
-           FROM ops o LEFT JOIN entities e ON e.id = o.target
+           FROM ops o LEFT JOIN entities e ON e.id = o.target LEFT JOIN automation_runs r ON r.id = o.run
            WHERE ${where.join(" AND ")}
            ORDER BY o.seq DESC LIMIT ?`,
         )
@@ -2149,7 +2153,11 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           ...opHead(r),
           ...(r.schema ? { schema: r.schema as string } : {}),
           hand: !!r.hand,
-          by: r.hand && r.actor === "system" ? byOf("user", r.device as string) : opHead(r).by,
+          by: r.automation
+            ? `automation:${r.automation}`
+            : r.hand && r.actor === "system"
+              ? byOf("user", r.device as string)
+              : opHead(r).by,
           fields,
           body,
           undone: !!r.undone,

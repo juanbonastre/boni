@@ -168,7 +168,14 @@ export interface Audit {
     /** Of those writes, the ones of a run that applied an accepted proposal: a person's, though the agent made them. */
     accepted: { q: number; by: By; type: string; run: string; writes: number; erased: number }[];
     /** Of those writes, the ones an automation's run made, whoever their row says (docs/datos.md DT-19). */
-    automated: { q: number; by: By; type: string; automation: string; n: number }[];
+    automated: {
+      q: number;
+      by: By;
+      type: string;
+      automation: string;
+      writes: number;
+      erased: number;
+    }[];
   };
   /**
    * The same counts per quarter, actor and type, of the instants in [from, to) only: whole quarters from the kept sums
@@ -590,6 +597,9 @@ export function openAudit(
   /** Who made an operation, as its row says it. */
   const WHO =
     "coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END)";
+  /** The collection of an operation's record; of one deleted for good, the one its deletion says. */
+  const TYPE = `coalesce(e.type, (SELECT json_extract(p.after, '$.type') FROM ops p
+    WHERE p.target = o.target AND p.kind = 'purge'))`;
   /** Longer than any accepted proposal takes to be written: the runs begun before the window that wrote in it. */
   const LONG_RUN = 96 * QUARTER;
   /**
@@ -636,18 +646,21 @@ export function openAudit(
       // the automation and the id and reads no run; else by the few operations that came since.
       automated: db
         .prepare(
-          `SELECT (o.at / ${QUARTER}) AS q, ${WHO} AS who, e.type AS type, r.automation AS automation, count(*) AS n
+          `SELECT (o.at / ${QUARTER}) AS q, ${WHO} AS who, ${TYPE} AS of_type, r.automation AS automation, count(*) AS n,
+           sum(o.kind = 'delete') AS erased
          FROM ${afterOp === 0 ? "automation_runs r INDEXED BY automation_runs_list CROSS JOIN ops o ON o.run = r.id" : "ops o CROSS JOIN automation_runs r ON r.id = o.run"}
-           JOIN entities e ON e.id = o.target
-         WHERE o.kind != 'schema' AND o.at >= ? AND o.seq > ? AND o.seq <= ? GROUP BY q, who, e.type, r.automation`,
+           LEFT JOIN entities e ON e.id = o.target
+         WHERE o.kind != 'schema' AND o.at >= ? AND o.seq > ? AND o.seq <= ? AND of_type IS NOT NULL
+         GROUP BY q, who, of_type, r.automation`,
         )
         .all(from, afterOp, upToOp)
         .map((r) => ({
           q: Number(r.q),
           by: r.who as string,
-          type: r.type as string,
+          type: r.of_type as string,
           automation: r.automation as string,
-          n: Number(r.n),
+          writes: Number(r.n),
+          erased: Number(r.erased),
         })),
     };
   };

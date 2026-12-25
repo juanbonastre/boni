@@ -8,13 +8,25 @@ import { label } from "@boni/entities";
 import { BODY } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
+import { auditActions } from "./audit.ts";
 import { addUser } from "./auth.ts";
 import { AUTO_AREA } from "./autoAccept.ts";
+import {
+  CREATE,
+  folder,
+  made,
+  ok,
+  NOW as RUNS_AT,
+  SCHEDULE,
+  scheduler,
+} from "./automations/run.test-util.ts";
+import { createRow, updateRow } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { mcpAnswer } from "./mcp.ts";
+import { typeId } from "./seed.test-util.ts";
 
 /** The audit over HTTP (audit.ts), with invented data only. */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -580,5 +592,34 @@ describe("the audit, over HTTP", () => {
     expect((await was(4)).status).toBe(404);
     expect((await call("GET", `/api/data/audit/rows/${id}?was=1`)).status).toBe(404);
     expect(store.audit.verify()).toMatchObject({ ok: true });
+  });
+});
+
+describe("what an automation did, in «Auditoría» (task 312)", () => {
+  const files = folder("auditoria");
+  afterAll(files.done);
+
+  it("is under its name, not «Tú», and apart from his: by who, and with his own «Deshacer»", async () => {
+    const s = files.store(() => Date.now());
+    const title = s.schema().types[typeId("pedido")]?.titleField as string;
+    const a = made(s, [SCHEDULE(), CREATE("sola")]);
+    const { name } = s.journal.automationDraft(a.id) as { name: string };
+    ok(a.publish());
+    await scheduler(s).at(RUNS_AT + 60 * 60_000);
+    const list = (who = "") =>
+      auditActions(s, new URL(`http://x/?changes=1&limit=50&who=${who}`))
+        .changes.filter((c) => c.by !== "import")
+        .map((c) => [c.kind, c.by, c.name, c.undoable]);
+    const its = ["create", `automation:${a.id}`, name, false];
+    expect(list()).toEqual([its]);
+    // He goes on in the row it made: his change is a line of his, and only his can be taken back.
+    const row = s.recentOps(1)[0]?.target as string;
+    updateRow(s, row, { [title]: "Suya" }, "portatil");
+    const his = ["update", "user:portatil", undefined, true];
+    expect(list()).toEqual([his, its]);
+    expect(list("user:")).toEqual([his]);
+    expect(list("automation:")).toEqual([its]);
+    // What its rows keep is as it was.
+    expect(s.log({ target: row })[0]).toMatchObject({ actor: "user" });
   });
 });

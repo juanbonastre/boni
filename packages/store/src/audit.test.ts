@@ -340,18 +340,24 @@ describe("the audit", () => {
     const its = { actor: "user" as const, run: "r-auto" };
     const one = s.create("t_nota", { f_titulo: t("Una") }, its).entity.id;
     s.create("t_nota", { f_titulo: t("Suya") }, me);
-    const bare = (x: { by: string; type: string; automation: string; n: number }) => [
-      x.by,
-      x.type,
-      x.automation,
-      x.n,
-    ];
+    const bare = ({ q: _, ...x }: { q: number; by: string }) => Object.values(x);
     const first = s.audit.activitySince(0, 0, 0);
-    expect(first.automated.map(bare)).toEqual([["user:?", "t_nota", "a-pedidos", 1]]);
+    expect(first.automated.map(bare)).toEqual([["user:?", "t_nota", "a-pedidos", 1, 0]]);
     s.remove(one, its);
     const since = s.audit.activitySince(first.action, first.op, 0);
-    expect(since.automated.map(bare)).toEqual([["user:?", "t_nota", "a-pedidos", 1]]);
+    expect(since.automated.map(bare)).toEqual([["user:?", "t_nota", "a-pedidos", 1, 1]]);
     expect(s.audit.activitySince(since.action, since.op, 0).automated).toEqual([]);
+    // «Auditoría» lists them as the automation's, and never among his.
+    const who = (q: { byPrefix?: string }) =>
+      s.handOps({ limit: 9, records: ["t_nota"], ...q }).map((o) => [o.kind, o.by, o.hand]);
+    const [gone, his, made] = [
+      ["delete", "automation:a-pedidos", false],
+      ["create", "user:portatil", true],
+      ["create", "automation:a-pedidos", false],
+    ];
+    expect(who({})).toEqual([gone, his, made]);
+    expect(who({ byPrefix: "user:" })).toEqual([his]);
+    expect(who({ byPrefix: "automation:" })).toEqual([gone, made]);
   });
 
   it("problem 339 · gives the calls to a model that failed in a period, and no other action", () => {

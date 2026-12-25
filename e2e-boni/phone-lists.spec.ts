@@ -324,7 +324,7 @@ test("«Papelera» and Boni's own pages are in «Páginas»; what was deleted co
   await expect(main(page, "Viaje")).toBeVisible();
 });
 
-test("«Auditoría»'s five kinds of who are read whole (128)", async ({ page }) => {
+test("«Auditoría»'s six kinds of who are read whole (128)", async ({ page }) => {
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
     await openApp(page, "/?still");
@@ -332,7 +332,14 @@ test("«Auditoría»'s five kinds of who are read whole (128)", async ({ page })
     await page.getByRole("button", { name: "Conversaciones" }).tap();
     await page.locator(".chat-drawer-foot").getByRole("button", { name: "Auditoría" }).tap();
     const kinds = page.locator(".audit-filters .segmented button");
-    await expect(kinds).toHaveText(["Todos", "Modelos", "MCP", "Boni", "Personas"]);
+    await expect(kinds).toHaveText([
+      "Todos",
+      "Modelos",
+      "MCP",
+      "Boni",
+      "Automatizaciones",
+      "Personas",
+    ]);
     for (const k of await kinds.all()) {
       expect(await k.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       expect(await height(k)).toBeGreaterThanOrEqual(48);

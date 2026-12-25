@@ -9182,7 +9182,7 @@ button.barlist-row:hover .barlist-label {
   align-items: center;
   gap: 8px 12px;
 }
-/* On the phone the five are read whole (128). */
+/* On the phone the six are read whole (128). */
 .m-app .audit-filters > .segmented {
   flex: 1 1 100%;
   flex-wrap: wrap;
@@ -9308,6 +9308,11 @@ button.audit-tr:hover {
   /* What was done and on what, on lines of their own, whole. */
   .audit-tr > span:nth-child(n + 3) {
     grid-column: 1 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* An automation's name may be long: whole too. */
+  .audit-who > .audit-ellipsis {
     white-space: normal;
     overflow-wrap: anywhere;
   }

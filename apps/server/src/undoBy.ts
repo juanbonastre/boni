@@ -42,7 +42,7 @@ export function undoByActors(store: UserStore, since: number) {
     .filter((a) => !OWN.has(a.who))
     .map((a) => {
       const id = a.who.startsWith("automation:") ? a.who.slice("automation:".length) : null;
-      const name = id === null ? undefined : store.journal.automationDraft(id)?.name;
+      const name = id === null ? undefined : store.journal.automationName(id);
       return { ...a, ...(name ? { name } : {}) };
     });
   return { actors };

@@ -81,6 +81,10 @@ describe("problem 138 · Boni's own names", () => {
       rowsIn(en, type, [{ id: "b", values: { f_titulo } } as unknown as DataRow])[0]?.values
         .f_titulo;
     expect(said(SYS.activity.id, "Tú · borró Libros")).toBe("You · deleted Libros");
+    // An automation's name is the owner's, whatever is in it.
+    expect(said(SYS.activity.id, "Automatización · Cierre · openai/uno · cambió Libros")).toBe(
+      "Automation · Cierre · openai/uno · changed Libros",
+    );
     expect(said(SYS.runs.id, "Propuesta aceptada: Un libro")).toBe("Proposal accepted: Un libro");
     expect(said(SYS.runs.id, "Propuesta: Un libro")).toBe("Proposal: Un libro");
     expect(said(SYS.runs.id, "Prueba: Ordenar")).toBe("Test: Ordenar");
