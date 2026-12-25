@@ -89,7 +89,7 @@ import {
   useStore,
 } from "../store.ts";
 import { AskFile } from "./AskFile.tsx";
-import { CallRows, functionRowName, Marks, ValueText } from "./Chat.tsx";
+import { CallRows, functionRowName, labelOf, Marks, ValueText } from "./Chat.tsx";
 import { whoName } from "./Dash.tsx";
 import { Cell } from "./DatabaseBlock.tsx";
 import { type OptionsLoader, SearchList } from "./FormView.tsx";
@@ -1525,7 +1525,7 @@ function QuestionCard({ r }: { r: InboxRequest }) {
                 setTicked((l) => (l.includes(i) ? l.filter((x) => x !== i) : [...l, i]))
               }
             >
-              <ValueText p={o} />
+              <ValueText p={labelOf(o)} />
             </button>
           ))}
           <button
@@ -1547,7 +1547,7 @@ function QuestionCard({ r }: { r: InboxRequest }) {
               disabled={off}
               onClick={() => void answerRequest(r.id, { choice: i })}
             >
-              <ValueText p={o} />
+              <ValueText p={labelOf(o)} />
             </button>
           ))}
         </div>

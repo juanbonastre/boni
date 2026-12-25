@@ -1480,6 +1480,13 @@ export function ValueText({ p, plain = false }: { p: Painted; plain?: boolean })
   );
 }
 
+/**
+ * A number that is a name (a chart's label, a group's heading, an option to choose: a year) is written as it is, «2026»
+ * (AU-222).
+ */
+export const labelOf = (p: Painted): Painted =>
+  p.t === "v" && typeof p.value === "number" ? { ...p, value: String(p.value) } : p;
+
 /** A figure as a table's foot writes it («1.234,5», two decimals at most); anything else as text. `plain`: the block carries the outside mark. */
 function NumberText({ p, plain = false }: { p: Painted; plain?: boolean }) {
   const lang = useStore((s) => s.settings.language);
@@ -1632,6 +1639,7 @@ function FigureRows({ of, children }: { of: RowsOf; children: ReactNode }) {
 
 function ReplyView({ reply }: { reply: Reply }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const dataTypes = useStore((s) => s.dataTypes);
   const d = reply.data;
   const caption = d.caption ? <div className="reply-caption">{textOf(d.caption)}</div> : null;
@@ -1686,7 +1694,7 @@ function ReplyView({ reply }: { reply: Reply }) {
       const sections: { key: string; items: Painted[] }[] = [];
       for (const item of items) {
         const g = group && item.t === "rec" ? item.fields[group] : undefined;
-        const key = g ? textOf(g) : "";
+        const key = g ? textOf(labelOf(g), (x) => valueText(x, lang)) : "";
         const s = sections.find((x) => x.key === key);
         if (s) s.items.push(item);
         else sections.push({ key, items: [item] });
@@ -2109,7 +2117,7 @@ function Choices({
                 disabled={busy}
                 onChange={() => toggle(i)}
               />
-              <ValueText p={o} />
+              <ValueText p={labelOf(o)} />
             </label>
           ))}
           {rows.map((r) => (
@@ -2171,7 +2179,7 @@ function Choices({
               disabled={busy}
               onClick={() => void answerAsk(entryId, { choice: i })}
             >
-              <ValueText p={o} />
+              <ValueText p={labelOf(o)} />
             </button>
           ))
         )}
@@ -3043,10 +3051,6 @@ function TraceBlock({ name, items }: { name: string; items: string[] }) {
 
 const numberIn = (p: Painted | undefined): number | null =>
   p?.t === "v" && typeof p.value === "number" && Number.isFinite(p.value) ? p.value : null;
-
-/** A chart's label that is a number (a year) is a name: written as it is, «2026» (AU-222). */
-const labelOf = (p: Painted): Painted =>
-  p.t === "v" && typeof p.value === "number" ? { ...p, value: String(p.value) } : p;
 
 /**
  * A chart in an answer: numbers the tools gave, one per label (never the model's own), as bars across (they fit a

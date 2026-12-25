@@ -1,7 +1,7 @@
 /** A cell's value in words: as its table shows it, and as a search over the rows reads it. */
 import type { DataField, DataValue } from "./agent.ts";
 import { durationText, numberText } from "./answers.ts";
-import { day, dayAndTime, localeOf, money, tidy } from "./format.ts";
+import { day, dayAndTime, localeOf, money, tidy, wholeNumber } from "./format.ts";
 
 export function showValue(
   field: DataField,
@@ -24,7 +24,10 @@ export function showValue(
   return String(value);
 }
 
-/** A value as the search reads it: an option by its name, a relation by its records' titles; a file or a box, nothing. */
+/**
+ * A value as the search reads it: an option by its name, a relation by its records' titles, a number with its thousands
+ * and without them («2805 2.805»); a file or a box, nothing.
+ */
 export function shownText(
   f: DataField,
   v: DataValue,
@@ -36,5 +39,8 @@ export function shownText(
   if (f.type === "select" || f.type === "multiselect")
     return ids.map((id) => f.options?.find((o) => o.id === id)?.name ?? "").join(" ");
   if (f.relation) return ids.map((id) => titles[id] ?? "").join(" ");
-  return showValue(f, v, localeOf(lang));
+  const shown = showValue(f, v, localeOf(lang));
+  return f.type === "number" && typeof v === "number"
+    ? `${shown} ${wholeNumber(v, localeOf(lang))}`
+    : shown;
 }

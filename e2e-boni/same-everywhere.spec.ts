@@ -41,6 +41,8 @@ const items = [
   rec({ que: "Media", cuanto: 1234.5 }),
   rec({ que: "Viaje", cuanto: { amount: 1234.5, currency: "EUR" } }),
 ];
+/** Grouped by a year: a name, which has no thousands. */
+const years = [rec({ que: "Pasos", curso: 2026 })];
 const FIGURES = {
   run: "r-figures",
   status: "done",
@@ -49,6 +51,10 @@ const FIGURES = {
     { component: "number", data: { value: v(1234.5) } },
     { component: "table", data: { rows: { t: "list", integrity: "own", items } } },
     { component: "list", data: { items: { t: "list", integrity: "own", items } } },
+    {
+      component: "list",
+      data: { items: { t: "list", integrity: "own", items: years }, group: v("curso") },
+    },
   ],
   pending: null,
   proposals: [],
@@ -78,6 +84,19 @@ test("task 309 · a table's groups go in the order of its rows, and its search t
   await expect(page.locator(".db-table-wrap")).not.toContainText("Tema 2");
 });
 
+test("task 309 · the conversations' search takes the words in any order", async ({ page }) => {
+  const chat = (id: string, title: string) => ({ id, title, model: "", last: 1762900000000 });
+  const conversations = [chat("k_1", "Cena de Navidad con Ana"), chat("k_2", "Ana y el huerto")];
+  await openApp(page, "/?still", {
+    agent: { "GET api/agent/conversations": [{ conversations }] },
+  });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  const list = page.getByRole("navigation", { name: "Conversaciones" });
+  await expect(list.locator(".chat-item")).toHaveCount(2);
+  await list.getByRole("searchbox").fill("ana cena");
+  await expect(list.locator(".chat-item")).toHaveText([/Cena de Navidad con Ana/]);
+});
+
 test("task 309 · Boni's answer writes its numbers and its amounts as the tables do", async ({
   page,
 }) => {
@@ -91,7 +110,8 @@ test("task 309 · Boni's answer writes its numbers and its amounts as the tables
     "1.234,5",
     "1.234,50 €",
   ]);
-  await expect(answer.locator(".reply-list li")).toHaveText([
+  await expect(answer.locator(".reply-group")).toHaveText("2026 · 1");
+  await expect(answer.locator(".reply-list").first().locator("li")).toHaveText([
     "Pasos · 2.805",
     "Media · 1.234,5",
     "Viaje · 1.234,50 €",

@@ -157,7 +157,7 @@ describe("one search (task 309)", () => {
       f_imp: { amount: -1234.5, currency: "EUR" },
       f_d: "2026-12-24",
     }),
-    row("clase", { f_t: "Clase de Álgebra", f_tema: "Tema 10", f_n: 2.5 }),
+    row("clase", { f_t: "Clase de Álgebra", f_tema: "Tema 10", f_n: 2805.5 }),
   ];
   const titles = { e_ana: "Ana" };
   const find = (q: string) => foundRows(type, rows, titles, q, "es").map((r) => r.id);
@@ -170,11 +170,21 @@ describe("one search (task 309)", () => {
     ["-1.234,50", ["cena"]],
     ["−1.234,50 €", ["cena"]],
     ["24 dic", ["cena"]],
-    ["2,5", ["clase"]],
+    ["2805,5", ["clase"]],
+    ["2.805,5", ["clase"]],
     ["cena algebra", []],
     ["  ", ["cena", "clase"]],
   ])("task 309 · a table's rows and the phone's: «%s»", (q, ids) => {
     expect(find(q)).toEqual(ids);
+  });
+  it("task 309 · in English it reads the cells as English shows them", () => {
+    const found = (q: string) => foundRows(type, rows, titles, q, "en").map((r) => r.id);
+    expect(["24 dec", "€1,234.50", "2,805.5", "ana cena"].map(found)).toEqual([
+      ["cena"],
+      ["cena"],
+      ["clase"],
+      ["cena"],
+    ]);
   });
   it("task 309 · a title in the chat's lists and in a relation's: the same words, in any order", () => {
     const said = "Cena de Navidad · Ana";
