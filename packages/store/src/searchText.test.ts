@@ -14,10 +14,10 @@ import {
   type Value,
   withTitle,
 } from "@boni/entities";
-import { clock, TIMED, under } from "@boni/pace";
+import { clock, cpu, TIMED, under } from "@boni/pace";
 import { afterEach, describe, expect, it } from "vitest";
 import { MIGRATIONS } from "./migrations.ts";
-import { indexing, searchSaidMigration, searchTerms } from "./searchText.ts";
+import { indexing, searchRuleMigration, searchSaidMigration, searchTerms } from "./searchText.ts";
 import { openUserStore, type UserStore } from "./store.ts";
 
 const OWNER = label("user", "public", [{ kind: "turn", id: "t1" }]);
@@ -271,7 +271,7 @@ describe("what a search finds of a record (task 274)", () => {
     let all = reopened(
       filled(path),
       path,
-      `${BEFORE}; DROP TRIGGER entities_said; DROP INDEX fts_rows_old; ALTER TABLE fts_rows DROP COLUMN said;
+      `${BEFORE}; DROP TRIGGER entities_said; DROP INDEX fts_rows_old; DROP INDEX fts_rows_stale; ALTER TABLE fts_rows DROP COLUMN said;
        PRAGMA user_version = ${MIGRATIONS.indexOf(searchSaidMigration)}`,
     );
     expect(all.store.toIndexAgain()).toBe(6);
@@ -458,6 +458,143 @@ describe("what a search finds of a record (task 274)", () => {
       found += here.length ? 1 : 0;
     }
     expect(found).toBeGreaterThan(300);
+  });
+
+  /** A store with conversations: `say` writes a turn of one, `n` minutes in, as the assistant keeps them. */
+  function talks(path: string) {
+    const store = openUserStore(path);
+    stores.push(store);
+    const sys = { actor: "system" as const };
+    const fields = {
+      request: "text",
+      conversation: "text",
+      run: "text",
+      replies: "longtext",
+    } as const;
+    const type = { ...def("turn", fields, true), titleField: "f_request" };
+    store.applySchema({ op: "create_type", type }, sys);
+    const values = (conversation: string, request: string, answer: string) =>
+      Object.fromEntries(
+        Object.entries({
+          f_request: request,
+          f_conversation: conversation,
+          f_run: "corrida",
+          f_replies: answered(answer),
+        }).map(([k, value]) => [k, { value, label: OWNER }]),
+      );
+    return {
+      store,
+      sys,
+      say: (conversation: string, request: string, answer = "") =>
+        store.create("turn", values(conversation, request, answer), sys).entity.id,
+    };
+  }
+  const answered = (text: string) =>
+    JSON.stringify([
+      {
+        component: "text",
+        data: { template: { t: "v", value: text, label: { integrity: "model", sources: [] } } },
+      },
+    ]);
+
+  it("D-93 · what was said in a conversation is found with its last turn that says it, and nothing of how it is kept", () => {
+    const { store, sys, say } = talks(":memory:");
+    say("c_uno", "¿Cuándo es el dentista?", "El martes.\nLleva la **pala**bra");
+    const second = say("c_uno", "cámbialo", "Hecho: dentista el jueves");
+    const other = say("c_dos", "Dentista de Eva", "vale");
+    const third = say("c_uno", "gracias", "de nada");
+    const both = [
+      { conversation: "c_dos", turn: other },
+      { conversation: "c_uno", turn: second },
+    ];
+    expect(store.searchTalk("DENTIS")).toEqual(both);
+    expect(store.searchTalk("dentista jueves")).toEqual(both.slice(1));
+    // After a break of line, and with a format in a part of it.
+    for (const q of ["lleva", "palabra"]) expect(store.searchTalk(q), q).toHaveLength(1);
+    for (const q of [
+      "corrida",
+      "integrity",
+      "template",
+      "c_uno",
+      "nlleva",
+      "martes jueves",
+      "",
+      "¿?",
+    ])
+      expect(store.searchTalk(q), q).toEqual([]);
+    // In the trash it is not found; back from it, it is.
+    store.remove(second, sys);
+    expect(store.searchTalk("jueves")).toEqual([]);
+    store.restore(second, sys);
+    expect(store.searchTalk("jueves")).toEqual([{ conversation: "c_uno", turn: second }]);
+    // One back from the trash is not said last for it.
+    expect(store.searchTalk("dentista")).toEqual(both);
+    // Written again it says the new, and keeps its place.
+    store.update(third, { f_replies: { value: answered("el barranco"), label: OWNER } }, sys);
+    expect(store.searchTalk("nada")).toEqual([]);
+    expect(store.searchTalk("barranco")).toEqual([{ conversation: "c_uno", turn: third }]);
+  });
+
+  it("D-93 · what was said before it is found once indexed again, also what a server of before wrote after going back to it", () => {
+    const path = dir();
+    const first = talks(path);
+    const one = first.say("c_uno", "hola", "El martes.\nLleva el volante");
+    const two = first.say("c_dos", "adiós", "hasta luego");
+    // The entry of a turn by the rule of before: its values as they are kept.
+    const raw = (id: string) =>
+      `UPDATE entities_fts SET text = (SELECT json_extract(vals, '$.f_replies') || ' corrida' FROM entities
+         WHERE id = '${id}') WHERE entity = '${id}'`;
+    let { store } = reopened(
+      first as never,
+      path,
+      `${raw(one)}; ${raw(two)}; DROP INDEX fts_rows_stale; DROP INDEX fts_rows_talk;
+       ALTER TABLE fts_rows DROP COLUMN made; ALTER TABLE fts_rows DROP COLUMN talk;
+       PRAGMA user_version = ${MIGRATIONS.indexOf(searchRuleMigration)}`,
+    );
+    expect(store.toIndexAgain()).toBe(2);
+    expect(store.searchTalk("volante")).toEqual([]);
+    while (step(path));
+    expect(store.toIndexAgain()).toBe(0);
+    expect(store.searchTalk("lleva volante")).toEqual([{ conversation: "c_uno", turn: one }]);
+    const mark = store.version();
+    // The server of before (71): it writes `said` with the version, by its own rule, and knows of nothing else.
+    ({ store } = reopened(
+      { store } as never,
+      path,
+      `UPDATE fts_rows SET said = said + 1 WHERE entity = '${two}';
+       UPDATE entities SET version = version + 1, vals = json_set(vals, '$.f_replies', '${answered("ya\nel barranco")}')
+         WHERE id = '${two}';
+       ${raw(two)};
+       INSERT INTO entities (id, type, vals, created, updated, version) VALUES ('e_01nuevo', 'turn',
+         '{"f_request":"nuevo mensaje","f_conversation":"c_tres"}', 1, 1, 1);
+       INSERT INTO entities_fts (rowid, entity, title, text) VALUES (900, 'e_01nuevo', 'nuevo mensaje', '');
+       INSERT INTO fts_rows (entity, rid, said) VALUES ('e_01nuevo', 900, 1)`,
+    ));
+    expect(store.toIndexAgain()).toBe(2);
+    expect(store.searchTalk("volante")).toHaveLength(1);
+    while (step(path));
+    expect(store.searchTalk("barranco")).toEqual([{ conversation: "c_dos", turn: two }]);
+    expect(store.searchTalk("mensaje")).toEqual([{ conversation: "c_tres", turn: "e_01nuevo" }]);
+    expect(store.searchTalk("corrida")).toEqual([]);
+    expect(store.toIndexAgain()).toBe(0);
+    expect(store.version()).toBe(mark);
+  });
+
+  it("D-93 · a word that thousands of turns say is found without reading them", {
+    ...TIMED,
+    timeout: 120_000,
+  }, () => {
+    const { store, say } = talks(":memory:");
+    const text = "Una línea de ejemplo con sus palabras.\n".repeat(60);
+    store.batch(() => {
+      for (let i = 0; i < 8000; i++) say(`c_${i % 400}`, `Mensaje ${i}`, `${text}${i}`);
+    });
+    const spent = () => {
+      const t = cpu();
+      expect(store.searchTalk("ejemplo pal")).toHaveLength(400);
+      return cpu() - t;
+    };
+    under(Math.min(spent(), spent(), spent()), 60, "cpu", "a word said in 8,000 turns");
   });
 
   it("D-100: without a hidden field all the rest is found as before, and nothing by what it holds", () => {

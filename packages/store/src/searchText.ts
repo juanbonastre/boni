@@ -5,8 +5,10 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import {
+  conversationOf,
   type Entity,
   foldedText,
+  isTurn,
   matching,
   optionsNamed,
   optionWord,
@@ -17,7 +19,7 @@ import {
 } from "@boni/entities";
 
 /** What of a record its entry is made from. */
-type SaidOf = Pick<Entity, "id" | "version" | "values" | "body" | "deleted">;
+type SaidOf = Pick<Entity, "id" | "type" | "version" | "values" | "body" | "deleted">;
 
 const titleOf = (def: TypeDef, e: SaidOf) => {
   const title = e.values[def.titleField];
@@ -53,7 +55,6 @@ export const saysIt = (asked: string, text: string): boolean =>
  * Every record's entry says for which version of the record it was made (`fts_rows.said`); none, it is to be made again
  * (`indexing`). A server from before writes a record's entry by its own rule and says nothing: the trigger sees the
  * version go on without it, so after going back to one and coming forward again only what it wrote is indexed again.
- * The next change of what `searchText` says needs a migration of its own: `UPDATE fts_rows SET said = NULL`.
  * It may run again on a database that has it: a test rewinds the version.
  */
 export function searchSaidMigration(db: DatabaseSync): void {
@@ -63,6 +64,30 @@ export function searchSaidMigration(db: DatabaseSync): void {
     CREATE TRIGGER IF NOT EXISTS entities_said AFTER UPDATE ON entities
       WHEN NEW.version IS NOT (SELECT said FROM fts_rows WHERE entity = NEW.id)
       BEGIN UPDATE fts_rows SET said = NULL WHERE entity = NEW.id; END;`);
+}
+
+/**
+ * The rule the entries are made by. A change of what `searchText` says is a new number here and a migration that runs
+ * `searchRuleMigration` again.
+ */
+const RULE = 2;
+/** An entry of another rule, or of another version of its record: its index (`fts_rows_stale`) is asked by these words. */
+const STALE = `made IS NOT '${RULE}:' || coalesce(said, '')`;
+
+/**
+ * Each entry says too by which rule it was made (`made`, «rule:version»), and a turn's, its conversation (`talk`), so
+ * those that say a word are known without reading a turn (task 333). A server from before writes `said` and not
+ * `made`: after going back to one and coming forward again, what it wrote is indexed again, as `STALE` finds. Nothing
+ * is written here but the column's name and an index of small rows: the entries are made again beside the server.
+ * It may run again on a database that has it: a test rewinds the version.
+ */
+export function searchRuleMigration(db: DatabaseSync): void {
+  const has = db.prepare("SELECT 1 FROM pragma_table_info('fts_rows') WHERE name = 'made'").get();
+  if (!has)
+    db.exec("ALTER TABLE fts_rows ADD COLUMN made TEXT; ALTER TABLE fts_rows ADD COLUMN talk TEXT");
+  db.exec(`DROP INDEX IF EXISTS fts_rows_stale;
+    CREATE INDEX fts_rows_stale ON fts_rows(entity) WHERE ${STALE};
+    CREATE INDEX IF NOT EXISTS fts_rows_talk ON fts_rows(rid, talk, entity) WHERE talk IS NOT NULL;`);
 }
 
 /** The entries of the index, as the store writes them. */
@@ -91,23 +116,50 @@ export function searchIndex(db: DatabaseSync): SearchIndex {
       .prepare("INSERT INTO entities_fts (rowid, entity, title, text) VALUES (?, ?, ?, ?)")
       .run(rid ?? null, e.id, titleOf(def, e), indexed(def, e));
     if (rid === undefined)
-      db.prepare("INSERT INTO fts_rows (entity, rid, said) VALUES (?, ?, ?)").run(
+      db.prepare("INSERT INTO fts_rows (entity, rid, said, made, talk) VALUES (?, ?, ?, ?, ?)").run(
         e.id,
         made.lastInsertRowid,
         e.version,
+        `${RULE}:${e.version}`,
+        talkOf(e),
       );
   };
   return {
     writing: (e) =>
-      void db.prepare("UPDATE fts_rows SET said = ? WHERE entity = ?").run(e.version, e.id),
+      void db
+        .prepare("UPDATE fts_rows SET said = ?, made = ?, talk = ? WHERE entity = ?")
+        .run(e.version, `${RULE}:${e.version}`, talkOf(e), e.id),
     put,
   };
+}
+/** The conversation it is a turn of. */
+const talkOf = (e: SaidOf) => (isTurn({ id: e.type }) ? conversationOf(e.values) : null);
+
+/**
+ * The conversations with a turn that says all that is sought, those said last first, each with the last such turn
+ * (task 333). From the index and `fts_rows` alone, so a word that every turn has reads none of them (A-15).
+ */
+export function talkSaying(
+  db: DatabaseSync,
+  terms: string,
+): { conversation: string; turn: string }[] {
+  // An id begins by when it was made, so the last is the last said: one back from the trash has a new rowid.
+  return (
+    db
+      .prepare(
+        `SELECT r.talk AS conversation, max(r.entity) AS turn
+         FROM entities_fts f CROSS JOIN fts_rows r INDEXED BY fts_rows_talk
+         WHERE entities_fts MATCH ? AND r.rid = f.rowid AND r.talk IS NOT NULL
+         GROUP BY r.talk ORDER BY turn DESC`,
+      )
+      .all(terms) as { conversation: string; turn: string }[]
+  ).map(({ conversation, turn }) => ({ conversation, turn }));
 }
 
 /** How many records wait to be indexed again. */
 export const toIndexAgain = (db: DatabaseSync): number =>
   Number(
-    (db.prepare("SELECT count(*) AS n FROM fts_rows WHERE said IS NULL").get() as { n: number }).n,
+    (db.prepare(`SELECT count(*) AS n FROM fts_rows WHERE ${STALE}`).get() as { n: number }).n,
   );
 
 /** The most records of one step of `indexing`, however short they are. */
@@ -130,7 +182,7 @@ export function indexing(path: string): { step(ms: number): boolean; close(): vo
   const some = (ms: number): boolean => {
     const until = performance.now() + ms;
     const ids = db
-      .prepare("SELECT entity, rid FROM fts_rows WHERE said IS NULL ORDER BY entity DESC LIMIT ?")
+      .prepare(`SELECT entity, rid FROM fts_rows WHERE ${STALE} ORDER BY entity DESC LIMIT ?`)
       .all(AT_ONCE) as { entity: string; rid: number }[];
     const types = new Map(
       (db.prepare("SELECT def FROM types").all() as { def: string }[])
@@ -161,6 +213,7 @@ export function indexing(path: string): { step(ms: number): boolean; close(): vo
       }
       const e: SaidOf = {
         id,
+        type: r.type,
         version: r.version,
         values: JSON.parse(r.vals) as Record<string, Value>,
         ...(r.body === null ? {} : { body: r.body }),

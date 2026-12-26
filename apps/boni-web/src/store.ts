@@ -473,6 +473,16 @@ export interface LiveStep {
   n?: number;
   value?: number;
 }
+/** A place in a conversation: a turn, by its record or its run, and the words to look for in it. */
+export interface TalkPlace {
+  conversation: string;
+  turn: string;
+  run: string;
+  /** Pieces of the line, to look for one after another; none, the message is enough. */
+  words: string[];
+  /** He said it, not Boni. */
+  mine: boolean;
+}
 /** A message that waits for the turn going on (`conversation` null: the one still being made). */
 export interface Queued {
   id: string;
@@ -673,6 +683,8 @@ export interface State {
    * chip. Asked when one of them opens, never on a key.
    */
   modelChoices: Partial<Record<ModelKind, ModelChoices>>;
+  /** The message a search found, until its conversation is on the screen and taken to it (D-93). */
+  talkAt: TalkPlace | null;
   /** The phone's list of conversations, a drawer opened from its top bar. */
   chatList: boolean;
   /** Inicio's «Hoy» on the phone: today in the owner's calendars; null until loaded, or from a server without it. */
@@ -1314,6 +1326,7 @@ export const useStore = create<State>(() => ({
   pointing: false,
   live: null,
   modelChoices: {},
+  talkAt: null,
   chatList: false,
   today: null,
   todayTotal: 0,
@@ -1911,7 +1924,9 @@ export function navigate(screen: string) {
     openBoniWindow();
   } else if (screen.startsWith("conversation:")) {
     fromOutside();
-    void openConversation(screen.slice(13), true);
+    const [, conversation = "", turn, run = ""] = screen.split(":");
+    if (turn) void openTalkAt({ conversation, turn, run, words: [], mine: true }, true);
+    else void openConversation(conversation, true);
   } else if (screen === "inbox") {
     fromOutside();
     showInbox();
@@ -4800,6 +4815,20 @@ export async function openConversation(id: string, over = false) {
   if (s.chatBusy && (s.live?.conversation ?? id) === id) return;
   await loadTurns(id);
 }
+/** The conversations where `q` was said, with the line of each; null from a server of before. */
+export const findTalks = (q: string) => agent.findTalks(q);
+/** Whether an entry of the conversation is that place's turn: one sent from here has only its run in common. */
+export const isAt = (e: ChatEntry, at: TalkPlace) =>
+  e.id === at.turn || (!!at.run && e.result?.run === at.run);
+/** The conversation a search found, taken to the message that says it (ChatView moves to `talkAt`). */
+export async function openTalkAt(at: TalkPlace, over = false) {
+  if (toMain(`conversation:${at.conversation}:${at.turn}:${at.run}`) || !canLeaveChat()) return;
+  set({ talkAt: at });
+  await openConversation(at.conversation, over);
+  // Gone meanwhile, or not read: it is at its end, as any that is opened.
+  if (get().talkAt === at && !get().chat.some((e) => isAt(e, at))) set({ talkAt: null });
+}
+export const talkShown = () => set({ talkAt: null });
 /** The first turn of a new conversation has no conversation to come back to until the server makes it (a moment). */
 const canLeaveChat = () => !get().chatBusy || !!get().live?.conversation;
 /**

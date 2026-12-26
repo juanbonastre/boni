@@ -6,6 +6,7 @@
  * shows (the trash finds the pages that use one). A change of what is said here needs a migration that
  * has every record indexed again (`searchSaidMigration` in packages/store searchText.ts says how).
  */
+import { type SaidPart, turnLines } from "./said.ts";
 import type { FieldDef, SelectOption, TypeDef, Value } from "./schema.ts";
 
 const WORDS = new Set(["text", "longtext", "url", "email", "phone"]);
@@ -18,6 +19,9 @@ const MARK = "\uE000";
 const SAID = new Set(["text", "title", "name", "label", "file", "value", "filterValue"]);
 /** What a button or a link carries: each value by a key of its own, all of them the owner's. */
 const CARRIED = new Set(["values", "set", "inputs", "pass"]);
+
+/** Whether it is a message to Boni with what it answered (docs/conversacion.md §3.1). */
+export const isTurn = (def: Pick<TypeDef, "id">) => def.id === "turn";
 
 /** Whether it is the field that keeps a page's blocks. */
 export const saysPage = (def: TypeDef, type: string) => def.id === "page" && type === "longtext";
@@ -135,6 +139,136 @@ export const optionWord = (field: string, option: string) =>
     .map((id) => MARK + id.replace(/[^a-z0-9]/gu, (c) => `\uE001${c.codePointAt(0)}\uE001`))
     .join("");
 
+/** A value of an answer as the index keeps it: a text as it is, a number or an amount as `numberWords` says. */
+function partWords(part: SaidPart): string {
+  if (typeof part === "string") return part;
+  const v = part.value;
+  if (typeof v === "string") return v;
+  const n = v && typeof v === "object" && "amount" in v ? v.amount : v;
+  return typeof n === "number" ? [String(n), ...numberWords(n)].join(` ${MARK} `) : "";
+}
+/** What a turn says beside his message, which is its title: what Boni answered, and nothing of how it is kept (D-93). */
+const turnText = (values: Readonly<Record<string, Value>>): string => {
+  const said = turnLines(values)
+    .filter((l) => !l.request)
+    .map((l) => l.parts.map(partWords).join(""))
+    .join("\n");
+  return [said, ...splitWords(said)].join(`\n${MARK}\n`);
+};
+
+/**
+ * The line of a turn that says most of what is sought, the first of those that say as much, cut to about `room`
+ * characters from just before it; null when the turn does not say it, whatever its entry in the index holds (one of a
+ * server from before has how it is kept too).
+ */
+export function lineSaying(
+  values: Readonly<Record<string, Value>>,
+  asked: string,
+  room = 160,
+): { mine: boolean; parts: SaidPart[] } | null {
+  const lines = turnLines(values);
+  // Each begins with a space (`foldedText`): the start of a word.
+  const starts = [
+    ...new Set(
+      soughtIn(asked).flatMap(({ each, ways }) =>
+        [...each.flatMap((w) => [w.word, ...w.also]), ...ways].map(foldedText),
+      ),
+    ),
+  ];
+  let best = lines[0];
+  let most = 0;
+  let around = "";
+  for (const l of lines) {
+    const written = l.parts.map(partWords).join("");
+    const text = foldedText([written, ...splitWords(written)].join(` ${MARK} `));
+    const here = starts.filter((w) => text.includes(w));
+    // The longest say what is sought: «el» or «la» is in every line.
+    const n = here.reduce((sum, w) => sum + w.length, 0);
+    if (n <= most) continue;
+    [best, most] = [l, n];
+    around = here.reduce((a, b) => (b.length > a.length ? b : a), "");
+    // It says it all: the rest of a long answer is not looked at.
+    if (here.length === starts.length) return { mine: l.mine, parts: cutTo(l.parts, around, room) };
+  }
+  const whole = foldedText(
+    withTitle(lines.map((l) => l.parts.map(partWords).join("")).join("\n"), turnText(values)),
+  );
+  if (!best || !matching(asked)?.(whole)) return null;
+  return { mine: best.mine, parts: cutTo(best.parts, around, room) };
+}
+
+/** The parts of a line around the first word that starts as `sought`, about `room` characters of them. */
+function cutTo(parts: readonly SaidPart[], sought: string, room: number): SaidPart[] {
+  /** The text it is, or that it holds; a number or an amount is one word, never cut, nor is a day. */
+  const textOf = (p: SaidPart) => {
+    const v = typeof p === "string" ? p : p.value;
+    return typeof v === "string" && (v === p || v.length > 40 || /\s/u.test(v)) ? v : null;
+  };
+  const size = (p: SaidPart) => (textOf(p) ?? partWords(p).split(MARK)[0] ?? "").length;
+  let at = 0;
+  let from = 0;
+  for (const p of parts) {
+    const text = textOf(p);
+    let here = -1;
+    if (text === null) here = sought && foldedText(partWords(p)).includes(sought) ? 0 : -1;
+    else
+      for (const m of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+        const word = foldedText(m[0]);
+        // The first of several words sought as one («45 20») is where they start, and so are the letters before a mark
+        // of a word with a format in a part of it.
+        const marked = /[*~`\]]/.test(text[m.index + m[0].length] ?? "");
+        if (
+          (sought && word.startsWith(sought)) ||
+          sought.startsWith(`${word} `) ||
+          (marked && sought.startsWith(word))
+        ) {
+          here = m.index;
+          break;
+        }
+      }
+    if (here >= 0) {
+      from = at + here;
+      break;
+    }
+    at += size(p);
+  }
+  // A few words before it are kept, for what it says to be understood; few, or a narrow list would not show the word.
+  const start = from <= LEAD * 1.5 ? 0 : from - LEAD;
+  const out: SaidPart[] = [];
+  let pos = 0;
+  for (const p of parts) {
+    const [a, b] = [pos, pos + size(p)];
+    pos = b;
+    if (b <= start || a >= start + room) continue;
+    const text = textOf(p);
+    if (text === null) {
+      out.push(p);
+      continue;
+    }
+    let [i, j] = [Math.max(0, start - a), Math.min(text.length, start + room - a)];
+    // Cut between words, unless one alone is longer than the room.
+    if (i > 0) {
+      const next = text.slice(i, i + 30).search(/\s/u);
+      if (next >= 0 && a + i + next < from) i += next + 1;
+      else if (LOW.test(text[i] ?? "")) i++;
+    }
+    if (j < text.length) {
+      let last = j - 1;
+      while (last > i && !/\s/u.test(text[last] ?? "")) last--;
+      if (last > i && a + last > from) j = last;
+      else if (LOW.test(text[j] ?? "")) j--;
+    }
+    const cut = `${i > 0 ? "…" : ""}${text.slice(i, j)}${j < text.length ? "…" : ""}`;
+    // A value whole is written as the conversation writes it (a day, by its name).
+    out.push(typeof p === "string" || cut !== text ? cut : p);
+  }
+  return out;
+}
+/** How many characters are kept before the word. */
+const LEAD = 20;
+/** The second half of a character of two (an emoji's): a text is never cut before it. */
+const LOW = /[\uDC00-\uDFFF]/;
+
 /**
  * What a record of that type says, its title apart. `option`: how an option is said, by its name unless told: the
  * server's index keeps it by `optionWord`.
@@ -146,6 +280,7 @@ export function searchText(
   option: (field: FieldDef, id: string) => string = (f, id) =>
     f.options?.find((o) => o.id === id)?.name ?? "",
 ): string {
+  if (isTurn(def)) return turnText(values);
   const texts: string[] = [];
   const rest: string[] = [];
   for (const f of def.fields) {

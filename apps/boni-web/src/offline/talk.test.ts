@@ -216,6 +216,42 @@ describe("a card on both", () => {
   });
 });
 
+describe("found by what was said (D-93)", () => {
+  const found = async (d: App, q: string) => (await d.findTalks(q))?.found.map((f) => f.title);
+
+  it("what one device sends the other finds at once, and it opens at that message on both", async () => {
+    await A.sendTurn("compra piñones para el bizcocho");
+    // The other has not looked again: it is the server that is asked.
+    const talks = await B.findTalks("PINONES");
+    const [f, ...others] = talks?.found ?? [];
+    expect(others).toEqual([]);
+    expect(f).toMatchObject({ conversation: id, line: ["compra piñones para el bizcocho"] });
+    if (!f) return;
+    for (const [app, d] of [
+      [B, b],
+      [A, a],
+    ] as const) {
+      app.newConversation();
+      await app.openTalkAt({ ...f, words: [] });
+      const at = d.state.talkAt as Any;
+      // On the device that sent it too, which made the message's entry itself.
+      expect(d.state.chat.filter((e) => app.isAt(e, at)).map((e) => e.request)).toEqual([
+        "compra piñones para el bizcocho",
+      ]);
+    }
+  });
+
+  it("deleted on one it is not found on the other, and brought back it is", async () => {
+    await A.sendTurn("compra piñones");
+    expect(await found(B, "piñones")).toHaveLength(1);
+    await A.removeConversation(id);
+    expect(await found(B, "piñones")).toEqual([]);
+    a.state.toast?.action?.run();
+    await until(() => expect(a.state.conversationId).toBe(id));
+    expect(await found(B, "piñones")).toHaveLength(1);
+  });
+});
+
 describe("deleted on the other", () => {
   it("says so, keeps what he was writing, and brings it back with it", async () => {
     B.setDraftText("a medias");

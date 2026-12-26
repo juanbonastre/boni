@@ -4306,6 +4306,23 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             404,
             JSON.stringify({ error: "not-found", ...(opts.purgeUnsaid ? {} : { purged: true }) }),
           ];
+        // Where something was said (task 333): each answer by what is typed, scripted as
+        // "GET api/agent/conversations?find": [{ "dentista": { found, more } }]; unscripted, a server from before, which
+        // answers the list.
+        const sought =
+          p === "api/agent/conversations"
+            ? new URLSearchParams(path.split("?")[1]).get("find")
+            : null;
+        const said = opts.agent?.["GET api/agent/conversations?find"]?.[0] as
+          | Record<string, unknown>
+          | undefined;
+        if (sought !== null)
+          return [
+            200,
+            JSON.stringify(
+              said ? (said[sought] ?? { found: [], more: false }) : { conversations: chats() },
+            ),
+          ];
         // What other devices said, asked every few seconds (task 324): a server from before, which knows no `since`, unless
         // the test scripts it as "GET api/agent/conversations?since". It takes no turn of the list's own answers.
         if (

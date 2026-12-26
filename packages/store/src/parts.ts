@@ -304,6 +304,8 @@ const WAYS: Record<keyof UserStore, "seen" | "same" | "shut"> = {
   findByTitle: "seen",
   linksTo: "seen",
   search: "seen",
+  // For the owner's own devices alone: no assistant nor automation finds a conversation by it (task 333).
+  searchTalk: "shut",
   toIndexAgain: "same",
   version: "same",
   versionAt: "same",
