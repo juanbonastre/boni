@@ -44,6 +44,9 @@ export const ROLE_TYPES: Readonly<Record<Role, readonly FieldType[]>> = {
 };
 export const ROLES = Object.keys(ROLE_TYPES) as Role[];
 
+const DAY: readonly Role[] = ["date", "time", "endTime", "endDate"];
+const INSTANT: readonly Role[] = ["start", "end"];
+
 /** The fields that play roles in a collection, by role. */
 export type Roles = Partial<Record<Role, FieldId>>;
 
@@ -80,20 +83,33 @@ export function rolesProblem(roles: Roles): string | null {
 
 /**
  * The roles a collection plays: its own and, for each role it does not name, its mother's (her fields are its fields,
- * with the same ids), up to the root. Only roles whose field it has, not archived, and of a type the role takes: a role
- * whose field was removed plays nothing.
+ * with the same ids), up to the root; one with a day of its own does not go by its mother's instant, nor the other way
+ * round (it may have been moved there). Only roles whose field it has, not archived, and of a type the role takes: a
+ * role whose field was removed plays nothing.
  */
 export function rolesOf(schema: Schema, type: TypeId): Roles {
   const def = schema.types[type];
   if (!def) return {};
+  const plays = (r: Role, id: FieldId | undefined) => {
+    const f = id ? def.fields.find((x) => x.id === id && !x.archived) : undefined;
+    return !!f && ROLE_TYPES[r].includes(f.type);
+  };
   const merged: Roles = {};
-  for (const t of [...ancestors(schema, type)].reverse().concat(type))
-    Object.assign(merged, schema.types[t]?.roles ?? {});
+  for (const t of [...ancestors(schema, type)].reverse().concat(type)) {
+    const own = (Object.entries(schema.types[t]?.roles ?? {}) as [Role, FieldId][]).filter(
+      ([r, id]) => plays(r, id),
+    );
+    for (const [r] of own) {
+      // Its own goes over her mother's: by a day, she is not by her mother's instant, nor the other way round.
+      const other = DAY.includes(r) ? INSTANT : INSTANT.includes(r) ? DAY : [];
+      for (const x of other) delete merged[x];
+    }
+    Object.assign(merged, Object.fromEntries(own));
+  }
   const out: Roles = {};
   for (const r of ROLES) {
     const id = merged[r];
-    const f = id ? def.fields.find((x) => x.id === id && !x.archived) : undefined;
-    if (f && ROLE_TYPES[r].includes(f.type)) out[r] = f.id;
+    if (id && plays(r, id)) out[r] = id;
   }
   return out;
 }

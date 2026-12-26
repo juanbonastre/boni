@@ -1,4 +1,4 @@
-import { checkValue, type TypeDef } from "@boni/entities";
+import { checkValue, type TypeDef, type Value } from "@boni/entities";
 import { type AiLevel, BODY, blame, entityLabel, type Seen, type UserStore } from "@boni/store";
 import { aloneRuns } from "./autoAccept.ts";
 import { cellWords, LEARN_TOOL } from "./automations/learning.ts";
@@ -628,12 +628,29 @@ export function auditAction(store: UserStore, seq: number) {
 
 /** How much of a text a row's history carries: enough to know it by; whole, it is asked for alone (`auditRowWas`). */
 const WAS_TEXT = 200;
+/** A change of a row, and the collection the row was in before it. */
+interface Was {
+  seq: number;
+  type: string;
+  before: unknown;
+}
+/** The changes of a row's log (the oldest first) with the collection it was in before each: it may have moved since. */
+function wasIn(log: readonly { seq: number; kind: string; before: unknown }[], now: string): Was[] {
+  let type = now;
+  return log.toReversed().flatMap((o) => {
+    if (o.kind !== "update") return [];
+    type = (o.before as { type?: string } | null)?.type ?? type;
+    return [{ seq: o.seq, type, before: o.before }];
+  });
+}
 /**
- * What the fields of a change held before it, only those that could be put back: a column still there that takes that
- * value (its kind may have changed since). None: it was empty.
+ * What the fields of a change held before it, only those that could be put back: a column still there, and the value
+ * as it would keep it now (its kind or its list may have changed since, or the row be in another collection). None: it
+ * was empty.
  */
-function valuesBefore(def: TypeDef | undefined, before: unknown, whole = false) {
-  const values = (before as { values?: Record<string, unknown> } | null)?.values ?? {};
+function valuesBefore(store: UserStore, def: TypeDef | undefined, was: Was, whole = false) {
+  const had = (was.before as { values?: Record<string, Value> } | null)?.values ?? {};
+  const values = def ? store.asNow(was.seq, was.type, def.id, had) : had;
   return Object.fromEntries(
     Object.entries(values).flatMap(([id, v]) => {
       const f = def?.fields.find((x) => x.id === id);
@@ -646,11 +663,11 @@ function valuesBefore(def: TypeDef | undefined, before: unknown, whole = false) 
 /** What a row held before one change of its history, whole: its fields, and its text when that changed it (task 220). */
 export function auditRowWas(store: UserStore, id: string, seq: number) {
   const s = store.get(id, { body: false });
-  const o = store.log({ target: id }).find((x) => x.seq === seq && x.kind === "update");
+  const o = s && wasIn(store.log({ target: id }), s.entity.type).find((x) => x.seq === seq);
   if (!s || !o) return null;
   const text = (o.before as { body?: string | null } | null)?.body;
   return {
-    values: valuesBefore(store.schema().types[s.entity.type], o.before, true),
+    values: valuesBefore(store, store.schema().types[s.entity.type], o, true),
     ...(text !== undefined ? { body: text ?? "" } : {}),
   };
 }
@@ -662,6 +679,7 @@ export function auditRow(store: UserStore, id: string) {
   const seenBy = store.audit.seenBy(id, 200);
   const def = store.schema().types[s.entity.type];
   const log = store.log({ target: id });
+  const before = new Map(wasIn(log, s.entity.type).map((w) => [w.seq, w]));
   const actors = store.access.actorsOf(log.map((o) => o.seq));
   /** Who made a change: its run's automation, else who its row keeps. */
   const whoDid = (o: { seq: number; by: string }) => {
@@ -680,6 +698,7 @@ export function auditRow(store: UserStore, id: string) {
     );
     const body =
       "body" in after || (after.entity !== undefined && "body" in (after.entity as object));
+    const was = before.get(o.seq);
     return {
       seq: o.seq,
       at: o.at,
@@ -688,7 +707,7 @@ export function auditRow(store: UserStore, id: string) {
       run: o.run,
       fields,
       body,
-      ...(o.kind === "update" ? { was: valuesBefore(def, o.before) } : {}),
+      ...(was ? { was: valuesBefore(store, def, was) } : {}),
     };
   });
   const related = new Set(

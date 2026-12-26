@@ -179,6 +179,15 @@ test.describe("on a computer", () => {
     await move(/Ninguno/);
     await expect(toast(page)).toContainText("No se pudo");
     await expect(mother).toHaveAccessibleName("Padre: Documentos");
+    // One that does not fit says which column, and what to do (D-12).
+    await fault(page, {
+      on: "PUT api/data/rows/sys_data_t_libro",
+      status: 409,
+      error: "columns-differ",
+      with: { why: "taken", column: "Estado", at: "Libros", other: "Estado", into: "Documentos" },
+    });
+    await move(/Ninguno/);
+    await expect(toast(page)).toContainText("allí ya hay otra columna «Estado»");
   });
 
   test("problem 396 · a collection that counts none but has another inside is not deleted, and the notice names it", async ({

@@ -33,6 +33,14 @@ describe("why a save was not taken", () => {
     );
     expect(says("collection", 409, "not-empty", inside, "en")).toContain("“Clásicos”, “Poesía”");
     expect(says("collection", 409, "not-empty")).toContain("Solo se borra una colección vacía");
+    // D-12: a move that would mix two columns says which, and with what.
+    const of = { column: "Estado", at: "Libros", other: "Fase", into: "Obras", missing: ["Leído"] };
+    const differs = (why: string) => says("collection", 409, "columns-differ", { why, ...of });
+    expect(differs("kind")).toContain("la columna «Estado» de «Libros» es de otro tipo allí");
+    expect(differs("name")).toContain("su columna «Fase» y la columna «Estado» de «Libros»");
+    expect(differs("taken")).toContain("«Obras»: allí ya hay otra columna «Estado»");
+    expect(differs("options")).toContain("sí usa: Leído");
+    expect(differs("nuevo")).not.toContain("{");
     // Problem 545.
     expect(says("page", 413, "too-large")).toBe("Sin guardar: la página pasa de 8 MB");
     expect(says("page", 413, "too-large", {}, "en")).toBe("Not saved: the page is over 8 MB");

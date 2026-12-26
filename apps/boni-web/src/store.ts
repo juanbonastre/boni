@@ -260,6 +260,7 @@ import {
   refusedPage,
   renamed,
   rowWrite,
+  seenAs,
   stillKept,
   type UnsentWrite,
   withoutFields,
@@ -7334,8 +7335,9 @@ export async function moveRowTo(from: string, id: string, to: string) {
   const t = get().t;
   const name = get().dataTypes?.find((x) => x.id === to)?.name ?? "";
   const place = placeNow();
+  let left: string[];
   try {
-    await agent.moveRow(id, to);
+    left = await agent.moveRow(id, to);
   } catch (e) {
     return toast(treeError(e));
   }
@@ -7344,7 +7346,9 @@ export async function moveRowTo(from: string, id: string, to: string) {
   rowsChanged(to);
   void loadTree();
   toastUndo(
-    t("db.movedTo", { name }),
+    left.length
+      ? t("db.movedToLeft", { name, columns: left.join(", ") })
+      : t("db.movedTo", { name }),
     () =>
       agent
         .moveRow(id, from)
@@ -8447,6 +8451,12 @@ const rowOf = (type: string, id: string): DataRow | undefined =>
     ?.rows.find((r) => r.id === id);
 
 /** The collection of a row that is open or loaded here; undefined, not known. */
+/** What was written in a row shown in `type`, with its columns as they are on the screen. */
+const asSeen = (type: string, w: RowWrite) =>
+  seenAs(
+    w,
+    get().dataTypes?.find((x) => x.id === type),
+  );
 const typeOfRow = (id: string): string | undefined => {
   const { row, rows, tables } = get();
   const open = row?.id === id ? row.type : undefined;
@@ -8590,9 +8600,9 @@ export async function editCell(
   putRow(type, { ...before, values: { ...before.values, ...values } });
   openRowTakes(id, values);
   try {
-    const saved = (await sendWrite(rowWrite(id, values, undefined, Date.now(), was))) as
-      | DataRow
-      | undefined;
+    const saved = (await sendWrite(
+      asSeen(type, rowWrite(id, values, undefined, Date.now(), was)),
+    )) as DataRow | undefined;
     // What was typed meanwhile and is on its way stays on the screen.
     if (saved) putRow(type, overRow(before.type ? { ...saved, type: before.type } : saved, unsent));
     if (type === MY_DATA) await afterMyData();
@@ -9682,7 +9692,7 @@ export async function editRowValue(
         from !== undefined
           ? Object.fromEntries(Object.keys(values).map((f) => [f, [had(f)]]))
           : undefined;
-      await sendWrite(rowWrite(id, values, undefined, Date.now(), was));
+      await sendWrite(asSeen(type, rowWrite(id, values, undefined, Date.now(), was)));
     } catch (e) {
       if (unreached(e) || isGone(e)) return;
       forget?.();
@@ -10437,7 +10447,7 @@ function joinNote(id: string, theirs: string): UnsentWrite | "held" | null {
 /** A row's write to the server (a page's goes through its sender, `pageSends`). */
 const put = (w: UnsentWrite): Promise<unknown> =>
   w.kind === "row"
-    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was)
+    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was, w.seen)
     : Promise.resolve(null);
 
 /** With no answer after this long (ms), what was typed is on the device too, whatever becomes of the app. */
@@ -10548,6 +10558,12 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
       if (!unsent.some((x) => x.path === all.path)) letGo([all], sent);
       throw e;
     }
+    // Its column is another since (`seen`): it goes to be joined, by what it said.
+    if (e instanceof ApiError && e.code === "columns-changed") {
+      void loadDataTypes();
+      unsent = unsent.map((x) => (x.path === w.path ? lateWrite(x) : x));
+      return sendWrite(w, false);
+    }
     const changed = changedIn(e);
     if (changed) return holdChanged(all, changed, sent, turn);
     const theirs = textChangedIn(e);
@@ -10655,13 +10671,21 @@ async function holdNot(
   sent: number,
 ) {
   const path = rowWrite(id, {}, undefined, 0).path;
+  const noColumn: Offered["columns"][string] = { type: "", name: "", gone: false };
   const cells = Object.entries(values).map(([field, typed]): Held => {
     const cell = { kind: "cell" as const, path, id, field, typed, now: null };
-    const { gone = false, ...column } = a.columns[field] ?? { type: "", name: "" };
+    const { gone, said, ...column } = a.columns[field] ?? noColumn;
     if (gone) return { ...cell, column };
     // Its column is there, and does not take that value; or it is one of another collection than the row's.
     const same = get().dataTypes?.find((d) => d.id === a.row?.type)?.fields;
-    return { ...cell, moved: same?.some((f) => f.id === field) ? "" : a.name, name: column.name };
+    return {
+      ...cell,
+      typed: said ?? typed,
+      moved: same?.some((f) => f.id === field && (!column.name || f.name === column.name))
+        ? ""
+        : a.name,
+      name: column.name,
+    };
   });
   const other = (h: Held) => h.path !== path || h.kind !== "cell" || !(h.field in values);
   set((s) => ({ held: [...s.held.filter(other), ...cells] }));
@@ -10694,7 +10718,10 @@ async function rowArrived(e: NewRow, a: Offered, more: boolean) {
   const later = Object.keys(not).filter((f) => madeHere.namesOne({ [f]: not[f] ?? null }));
   if (later.length) {
     const was = Object.fromEntries(later.map((f) => [f, [now.values[f] ?? null]]));
-    unsent = merged(unsent, lateWrite(rowWrite(e.id, picked(not, later), undefined, at, was)));
+    unsent = merged(
+      unsent,
+      lateWrite(asSeen(e.type, rowWrite(e.id, picked(not, later), undefined, at, was))),
+    );
   }
   if (a.text) {
     const base = a.text.base ?? "";

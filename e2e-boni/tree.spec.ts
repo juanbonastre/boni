@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { AUDIT_SUMMARY, ROW_HISTORY, ROW_HISTORY_AUTOMATION, STORAGE } from "./agent-scenarios.ts";
 import {
   addFilter,
+  elsewhere,
   emit,
   grown,
   inFull,
@@ -708,6 +709,57 @@ test("a collection's «Diagrama»: when everything is read again, its cards stay
   );
   expect(ways).toEqual([1, 1, 1]);
   await expect(cards).toHaveCount(3);
+});
+
+test("D-12 · in the diagram a collection left on another goes inside it, and «Deshacer» puts it back in the mother it had", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", { agent: AGENT, agenda: "mother" });
+  const link = { name: "Eventos", type: "relation", target: "t_eventos" };
+  expect((await elsewhere(page, "POST", "api/data/types/t_tareas/fields", link)).status).toBe(200);
+  await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Tareas", exact: true })
+    .click();
+  await expect(page.locator(".topbar h1")).toHaveText("Agenda/Tareas");
+  await setLayout(page, page.locator(".db"), "Diagrama");
+  // Both are inside Agenda, which this diagram does not draw.
+  const name = (of: string) =>
+    page.locator(".dg-card-node .dg-name", { hasText: new RegExp(`^${of}$`) });
+  await expect(name("Eventos")).toBeVisible();
+  const middle = async (of: string) => {
+    let at = { x: 0, y: 0 };
+    // Once the diagram, which slides into place, has stopped.
+    await expect(async () => {
+      const was = await name(of).boundingBox();
+      await page.waitForTimeout(100);
+      const b = await name(of).boundingBox();
+      expect(b).toEqual(was);
+      at = { x: (b?.x ?? 0) + (b?.width ?? 0) / 2, y: (b?.y ?? 0) + (b?.height ?? 0) / 2 };
+    }).toPass();
+    return at;
+  };
+  const [from, to] = [await middle("Eventos"), await middle("Tareas")];
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 14 });
+  await page.mouse.up();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Eventos está ahora dentro de Tareas");
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        ((window as unknown as { __bodies?: string[] }).__bodies ?? []).filter((b) =>
+          b.includes("t_eventos/parent"),
+        ),
+      ),
+    )
+    .toEqual(
+      ["t_tareas", "t_agenda"].map((m) => `PUT api/data/types/t_eventos/parent {"parent":"${m}"}`),
+    );
 });
 
 test("the diagram gives control (task 77): an arrow left anywhere on a collection relates it, left on the canvas makes a related one; the right button's actions; what changes shows in the table at once", async ({

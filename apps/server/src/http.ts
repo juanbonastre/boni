@@ -120,7 +120,7 @@ import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts
 import { Keeper } from "./observations/keeper.ts";
 import { ObsError, Observations, spanOf } from "./observations/service.ts";
 import { calendarDated } from "./observations/timeline.ts";
-import { dropRow, makeRow, offerRow } from "./offlineWrites.ts";
+import { columnsMoved, dropRow, makeRow, offerRow } from "./offlineWrites.ts";
 import {
   copyPage,
   createPage,
@@ -338,6 +338,8 @@ const CONFLICTS = new Set([
   "locked",
   "option-taken",
   "plays-role",
+  "columns-changed",
+  "columns-differ",
   "would-empty",
   "changed",
   "body-changed",
@@ -1232,8 +1234,7 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/fields-trash")
           return send(res, 200, { fields: trashedColumns(store) });
         if (route === "PUT /api/data/rows/:id/type") {
-          moveRow(store, params.id ?? "", await bodyOf(req), s.device);
-          return send(res, 200, {});
+          return send(res, 200, moveRow(store, params.id ?? "", await bodyOf(req), s.device));
         }
         if (route === "PUT /api/data/types/:type/tree") {
           const b = await bodyOf(req);
@@ -1287,7 +1288,7 @@ export function makeApp(opts: ServerOptions): App {
         }
         if (route === "GET /api/data/types") {
           const mail = opts.agent?.mailTypeOf?.(s.user.id) ?? null;
-          return send(res, 200, { types: typesShown(store, mail, sys()) });
+          return send(res, 200, { types: typesShown(store, mail, sys()), seq: store.version() });
         }
         if (route === "GET /api/data/types/:type/rows") {
           const type = params.type ?? "";
@@ -1533,6 +1534,9 @@ export function makeApp(opts: ServerOptions): App {
               ...offerRow(store, id, b, s.device, now()),
               seq: store.version(),
             });
+          // Written with columns in sight that are others now: it goes by what it said, as what was written without
+          // network.
+          if (columnsMoved(store, id, b, s.device)) throw new DataError("columns-changed");
           const from = store.version();
           const row = updateRow(
             store,

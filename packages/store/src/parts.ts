@@ -281,6 +281,10 @@ const WAYS: Record<keyof UserStore, "seen" | "same" | "shut"> = {
   zone: "same",
   schema: "seen",
   applySchema: "same",
+  asNow: "same",
+  columnsThen: "same",
+  optionsWere: "same",
+  moveType: "same",
   create: "seen",
   misfit: "seen",
   update: "seen",
@@ -468,7 +472,26 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
     const many = (all: readonly StoredEntity[]) => open(all).flatMap((s) => seen(s) ?? []);
     /** Whether some of a collection's records, or of those inside it, may be hidden. */
     const rowsHidden = (type: TypeId) => !!limits(type)?.hidesRows;
-    return { limits, hidden, linked, gone, values, labelled, seen, open, many, rowsHidden, types };
+    let hides: boolean | undefined;
+    /** Whether anything of any collection is hidden. */
+    const someHides = () => {
+      hides ??= Object.keys(types).some((t) => limits(t)?.hides);
+      return hides;
+    };
+    return {
+      limits,
+      hidden,
+      linked,
+      gone,
+      values,
+      labelled,
+      seen,
+      open,
+      many,
+      rowsHidden,
+      someHides,
+      types,
+    };
   };
   type Look = ReturnType<typeof look>;
 
@@ -536,22 +559,43 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
     }
     return out;
   };
+  /** The collection a record was in before and after each of its operations, from the one it is in. */
+  const typesWere = (id: string, type: TypeId) => {
+    const out = new Map<number, { before: TypeId; after: TypeId }>();
+    let now = type;
+    for (const r of under.log({ target: id }).reverse()) {
+      const before = (r.before as { type?: TypeId } | null)?.type ?? now;
+      out.set(r.seq, { before, after: now });
+      now = before;
+    }
+    return out;
+  };
   /** The operations given, without what is hidden: none of a record that is hidden now, nor of when it was. */
   const told = (l: Look, rows: readonly LogRow[]): LogRow[] => {
     const known = new Map<string, ReturnType<typeof once>>();
-    return rows.flatMap((row) => toldOne(l, row, known) ?? []);
+    const were = new Map<string, ReturnType<typeof typesWere>>();
+    return rows.flatMap((row) => toldOne(l, row, known, were) ?? []);
   };
   const toldOne = (
     l: Look,
     row: LogRow,
     known: Map<string, ReturnType<typeof once>>,
+    were: Map<string, ReturnType<typeof typesWere>>,
   ): LogRow | null => {
     if (row.kind === "schema") return null;
     const s = under.get(row.target, { body: false });
     if (!s) return row;
     const { type } = s.entity;
     const own = l.seen(s);
-    if (own === s && !l.rowsHidden(type)) return row;
+    // The collections it was in: what one of them had hidden stays so once it is moved out.
+    let of = were.get(row.target);
+    if (!of) {
+      of = l.someHides() ? typesWere(row.target, type) : new Map();
+      were.set(row.target, of);
+    }
+    const at = of.get(row.seq) ?? { before: type, after: type };
+    const same = [at.before, at.after].every((t) => t === type || !l.limits(t)?.hides);
+    if (own === s && !l.rowsHidden(type) && same) return row;
     if (!own) return null;
     let then = known.get(row.target);
     if (!then) {
@@ -560,7 +604,7 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
     }
     const was = then.get(row.seq);
     if (was?.after) return null;
-    const side = (x: unknown): unknown => {
+    const side = (x: unknown, type: TypeId): unknown => {
       if (!x || typeof x !== "object") return x;
       const { values, labels, body, entity, ...rest } = x as Record<string, unknown>;
       const held = values ?? (entity as { values?: unknown } | undefined)?.values ?? {};
@@ -570,14 +614,14 @@ export function seenBy(under: UserStore, at: () => Moment): Partial<UserStore> {
         ...(values ? { values: left } : {}),
         ...(labels ? { labels: l.labelled(type, labels as Record<string, unknown>, left) } : {}),
         ...(body === undefined || l.gone(type, TEXT) ? {} : { body }),
-        ...(entity ? { entity: side(entity) } : {}),
+        ...(entity ? { entity: side(entity, type) } : {}),
       };
     };
     // Its label is every field's together: it would say of the hidden ones where they came from.
     return {
       ...row,
-      before: was?.before ? null : side(row.before),
-      after: side(row.after),
+      before: was?.before ? null : side(row.before, at.before),
+      after: side(row.after, at.after),
       label: null,
     };
   };

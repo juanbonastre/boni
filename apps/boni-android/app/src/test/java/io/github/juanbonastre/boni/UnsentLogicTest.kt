@@ -430,6 +430,12 @@ class UnsentLogicTest {
         assertFalse(UnsentLogic.requestOf(row("sys_a", 7, JSONObject().put("a", "1")), true)!!.body!!.has("offer"))
         // Written again, it is still the same one to the server.
         assertEquals("$R1@3", UnsentLogic.joined(w, row(R1, 9, JSONObject().put("a", "2")).put("entry", "$R1@9")).getString("entry"))
+        // Each column goes as it was seen the last time it was written in.
+        w.put("seen", JSONObject().put("a", "t~4"))
+        val more = row(R1, 9, JSONObject().put("b", "2")).put("seen", JSONObject().put("b", "t~7"))
+        val both = UnsentLogic.joined(w, more)
+        assertEquals("""{"a":"t~4","b":"t~7"}""", UnsentLogic.requestOf(both, true)!!.body!!.getJSONObject("seen").toString())
+        assertFalse(UnsentLogic.joined(w, row(R1, 10, JSONObject().put("a", "3"))).has("seen"))
     }
 
     @Test

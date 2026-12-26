@@ -1,4 +1,5 @@
 import type { Label } from "./label.ts";
+import { sameName } from "./names.ts";
 import { ROLE_TYPES, ROLES, type Role, type Roles, rolesOf, rolesProblem } from "./roles.ts";
 import {
   branch,
@@ -56,10 +57,22 @@ export type SchemaOp =
   | { op: "set_options"; type: TypeId; field: string; options: SelectOption[] }
   | { op: "archive_field"; type: TypeId; field: string; archived: boolean }
   /**
-   * Moves a collection (and its branch) under another mother (`null`: the root). `own` (its own fields after the
-   * move) is given only by the inverse, to put back exactly what was there.
+   * A deleted column (archived) kept under another id, its values with it: its own is that of another column of the
+   * collection it is about to share its fields with (`joinClashes`).
    */
-  | { op: "set_parent"; type: TypeId; parent: TypeId | null; own?: FieldDef[] }
+  | { op: "set_field_id"; type: TypeId; field: string; to: FieldId; key: string }
+  /**
+   * Moves a collection (and its branch) under another mother (`null`: the root). `own` (its own fields after the
+   * move) and `restore` (those of the collections inside it that had become the mother's) are given only by the
+   * inverse, to put back exactly what was there.
+   */
+  | {
+      op: "set_parent";
+      type: TypeId;
+      parent: TypeId | null;
+      own?: FieldDef[];
+      restore?: Record<TypeId, OwnField[]>;
+    }
   /**
    * The fields that play roles in the collection (roles.ts; `null` takes a role away). Its whole branch must still make
    * sense with them: a daughter plays her mother's roles.
@@ -141,6 +154,97 @@ const mapField = (def: TypeDef, id: string, f: (field: FieldDef) => FieldDef): T
   ...def,
   fields: def.fields.map((x) => (x.id === id ? f(x) : x)),
 });
+
+/**
+ * What keeps a collection's columns from being, inside another, that one's of the same id or name: ids come from the
+ * names columns were made with, so two of one id may be two things, and two of one name are taken for one.
+ */
+export interface JoinClash {
+  /** Where the column is: the collection that moves, or one inside it. */
+  at: TypeId;
+  field: FieldDef;
+  /** The new mother's. */
+  other: FieldDef;
+  /**
+   * `kind`, `name`: of one id, both in use, of different kinds or names. `taken`: of one name and different ids.
+   * `aside`: the collection's is deleted, and can be kept under another id. `theirs`: the mother's is. `outside`: the
+   * collection has it from the mother it leaves, so out of her it is a deleted one of its own.
+   */
+  why: "kind" | "name" | "taken" | "aside" | "theirs" | "outside";
+}
+
+/** A column of a collection's own, and its place among them (none: the last). */
+export interface OwnField {
+  field: FieldDef;
+  at?: number;
+}
+/** Collections with columns of their own back, those whose id nothing there has. */
+function withOwn(schema: Schema, own: Record<TypeId, OwnField[]>): Schema {
+  let out = schema;
+  for (const [t, fields] of Object.entries(own)) {
+    const d = out.types[t];
+    const back = d ? fields.filter((f) => !d.fields.some((x) => x.id === f.field.id)) : [];
+    if (!d || !back.length) continue;
+    const is = ownFields(d);
+    for (const { field, at } of back) is.splice(at ?? is.length, 0, field);
+    out = withType(out, {
+      ...d,
+      fields: [...d.fields.filter((f) => f.from), ...is],
+      schemaVersion: d.schemaVersion + 1,
+    });
+  }
+  return out;
+}
+
+/** Whether two columns hold the same kind of thing: two links, to the same records and as many. */
+export const sameKind = (a: FieldDef, b: FieldDef) =>
+  a.type === b.type &&
+  (a.type !== "relation" ||
+    (a.relation?.target === b.relation?.target && !!a.relation?.many === !!b.relation?.many));
+
+/** The clashes of a collection (and its branch) with the fields it would have from a new mother. */
+export function joinClashes(schema: Schema, type: TypeId, parent: TypeId): JoinClash[] {
+  const mother = schema.types[parent];
+  const out: JoinClash[] = [];
+  if (!mother) return out;
+  const inside = branch(schema, type);
+  for (const at of inside) {
+    const def = schema.types[at] as TypeDef;
+    for (const field of def.fields) {
+      // One from inside the branch is looked at where it is.
+      if (field.from && (at !== type || inside.includes(field.from))) continue;
+      const title = field.id === def.titleField;
+      for (const other of mother.fields) {
+        if ((field.from ?? at) === (other.from ?? parent) && field.id === other.id) continue;
+        const theirTitle = other.id === mother.titleField;
+        // A collection with a title of its own does not take its mother's.
+        if (theirTitle && field.id !== other.id && !field.from) {
+          const own = ownFields(def).some((f) => f.id === def.titleField);
+          if (own && def.titleField !== other.id) continue;
+        }
+        const clash = (why: JoinClash["why"]) => out.push({ at, field, other, why });
+        const named = (title && theirTitle) || sameName(field.name, other.name);
+        if (field.id !== other.id) {
+          if (field.from) {
+            if (field.key === other.key && !mother.fields.some((f) => f.id === field.id))
+              clash("outside");
+          } else if (!field.archived && !other.archived) {
+            if (named) clash("taken");
+          } else if (field.key === other.key) clash(field.archived ? "aside" : "theirs");
+          continue;
+        }
+        if (named && sameKind(field, other) && !!field.archived === !!other.archived) continue;
+        if (field.from) {
+          if (!named || !sameKind(field, other)) clash("outside");
+        } else if (field.archived) {
+          if (!named || !sameKind(field, other)) clash("aside");
+        } else if (other.archived) clash("theirs");
+        else clash(sameKind(field, other) ? "name" : "kind");
+      }
+    }
+  }
+  return out;
+}
 
 export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {}): OpResult {
   const typeId = op.op === "create_type" ? op.type.id : op.type;
@@ -237,11 +341,16 @@ export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {})
       if (parent && !schema.types[parent]) return fail(`unknown mother "${parent}"`);
       if (parent && branch(schema, def.id).includes(parent))
         return fail("a collection cannot go inside its own branch");
-      // A field she has with the id of one the new mother gives becomes that one: only when it holds the same kind.
-      for (const f of parent ? (schema.types[parent]?.fields ?? []) : []) {
-        const mine = ownFields(def).find((x) => x.id === f.id);
-        if (mine && mine.type !== f.type)
-          return fail(`"${mine.name}" is a ${mine.type} here and a ${f.type} in "${parent}"`);
+      // A field she has with the id of one the new mother gives becomes that one: only when it is the same column. Taken
+      // back (`own`), the store looks at whether its values are of the kind each had.
+      const [clash] = parent && !op.own ? joinClashes(schema, def.id, parent) : [];
+      if (clash) {
+        const { field, other, why } = clash;
+        return fail(
+          why === "kind"
+            ? `"${field.name}" is a ${field.type} here and a ${other.type} in "${parent}"`
+            : `"${field.name}" and "${other.name}" of "${parent}" are not the same column (${why})`,
+        );
       }
       // What the new mother does not give stays as the collection's own field, archived (its values are kept).
       const coming = new Set((parent ? schema.types[parent]?.fields : [])?.map((f) => f.id));
@@ -257,12 +366,21 @@ export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {})
         ...(parent ? { parent } : {}),
         fields: op.own ?? [...kept, ...ownFields(def)],
       };
-      return update(schema, def, () => inherit(schema, moved), {
+      // A collection inside with a column of its own that the new mother gives takes hers: undone, it gets it back.
+      const restore: Record<TypeId, OwnField[]> = {};
+      for (const t of branch(schema, def.id).slice(1)) {
+        const own = ownFields(schema.types[t] as TypeDef);
+        const taken = own.flatMap((field, at) => (coming.has(field.id) ? [{ field, at }] : []));
+        if (taken.length) restore[t] = taken;
+      }
+      const r = update(schema, def, () => inherit(schema, moved), {
         op: "set_parent",
         type: def.id,
         parent: def.parent ?? null,
         own: ownFields(def),
+        ...(Object.keys(restore).length ? { restore } : {}),
       });
+      return r.ok ? { ...r, schema: withOwn(r.schema, op.restore ?? {}) } : r;
     }
     case "add_field": {
       if (op.field.from) return fail("a new field is the collection's own");
@@ -311,17 +429,8 @@ export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {})
         },
       );
       if (!r.ok || !op.restore) return r;
-      let out = r.schema;
-      for (const [t, own] of Object.entries(op.restore)) {
-        const d = out.types[t];
-        if (!d || d.fields.some((f) => f.id === own.id)) continue;
-        out = withType(out, {
-          ...d,
-          fields: [...d.fields, own],
-          schemaVersion: d.schemaVersion + 1,
-        });
-      }
-      return { ...r, schema: out };
+      const restore = Object.entries(op.restore).map(([t, field]) => [t, [{ field }]]);
+      return { ...r, schema: withOwn(r.schema, Object.fromEntries(restore)) };
     }
     case "rename_field":
       return update(
@@ -379,6 +488,32 @@ export function applySchemaOp(schema: Schema, op: SchemaOp, ctx: OpContext = {})
           options: field.options ?? [],
         },
       );
+    case "set_field_id": {
+      if (!field.archived) return fail(`"${field.name}" is in use: its id stays`);
+      const inside = branch(schema, def.id);
+      const has = (t: TypeId) => schema.types[t]?.fields.some((f) => f.id === op.to);
+      if (inside.some(has)) return fail(`field "${op.to}" already exists`);
+      const roles = (d: TypeDef): TypeDef =>
+        d.roles && Object.values(d.roles).includes(field.id)
+          ? {
+              ...d,
+              roles: Object.fromEntries(
+                Object.entries(d.roles).map(([r, f]) => [r, f === field.id ? op.to : f]),
+              ) as Roles,
+            }
+          : d;
+      let from = schema;
+      for (const t of inside.slice(1)) {
+        const d = from.types[t] as TypeDef;
+        if (roles(d) !== d) from = withType(from, roles(d));
+      }
+      return update(
+        from,
+        def,
+        (d) => roles(mapField(d, field.id, (f) => ({ ...f, id: op.to, key: op.key }))),
+        { op: "set_field_id", type: def.id, field: op.to, to: field.id, key: field.key },
+      );
+    }
     case "archive_field":
       return update(
         schema,

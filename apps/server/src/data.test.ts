@@ -2169,6 +2169,7 @@ describe("what went wrong is said as what it is (task 294)", () => {
       vi.spyOn(store, "update").mockImplementation(broken),
       vi.spyOn(store, "merge").mockImplementation(broken),
       vi.spyOn(store, "applySchema").mockImplementation(broken),
+      vi.spyOn(store, "moveType").mockImplementation(broken),
     ];
     try {
       for (const [method, path, body] of [

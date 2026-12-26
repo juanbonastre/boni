@@ -472,6 +472,12 @@ test("DT-48 · of what was written without network, what the answer says did not
   // Written again meanwhile, it is the same write to the server.
   list.keep(JSON.stringify([{ ...row("r1", 60, { d: "4" }), late: true, entry: "w2" }]));
   assert.equal(listIn(dir)[0].entry, "w1");
+  // Each column goes as it was seen the last time it was written in.
+  list.keep(JSON.stringify([{ ...row("r1", 61, { b: "2" }), seen: { b: "t~4" } }]));
+  list.keep(JSON.stringify([{ ...row("r1", 62, { d: "4" }), seen: { d: "t~7" } }]));
+  assert.deepEqual(listIn(dir)[0].seen, { b: "t~4", d: "t~7" });
+  list.keep(JSON.stringify([row("r1", 63, { d: "4" })]));
+  assert.deepEqual(listIn(dir)[0].seen, { b: "t~4" });
   // Another request's answer says it all went.
   at = 70;
   const all = { ...body, values: { b: "2", d: "4" } };

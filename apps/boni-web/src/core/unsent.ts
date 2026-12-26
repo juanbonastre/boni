@@ -115,6 +115,12 @@ export type UnsentWrite = {
        */
       was?: Record<string, DataValue[]>;
       /**
+       * Each field's column as it was seen when it was written: the collection it was shown in and the change of the
+       * server's log its columns were of («t_x~4210»). An id says nothing by itself: another change of the collection,
+       * or of the row's, may have made it another column's or another option's (D-12).
+       */
+      seen?: Record<string, string>;
+      /**
        * It did not get to the server as it was written (docs/datos.md DT-48): it goes to be joined with what the row
        * is by then, what clashes to the Bandeja, and not to be refused for having changed.
        */
@@ -185,11 +191,30 @@ export const rowWrite = (
   ...(was && Object.keys(was).length ? { was } : {}),
 });
 
-/** What a row's write has beside what it writes, for what is left of it or takes its place. */
-export const lateOf = (...of: RowWrite[]): Pick<RowWrite, "late" | "entry"> => {
+/** What a row's write has beside what it writes, for what is left of it or takes its place: of several, in order. */
+export const lateOf = (...of: RowWrite[]): Pick<RowWrite, "late" | "entry" | "seen"> => {
   const entry = of.find((w) => w.entry)?.entry;
-  return { ...(of.some((w) => w.late) ? { late: true } : {}), ...(entry ? { entry } : {}) };
+  let seen: Record<string, string> = {};
+  // A field written again is as it was seen the last time.
+  for (const w of of)
+    seen = {
+      ...Object.fromEntries(Object.entries(seen).filter(([f]) => !(f in w.values))),
+      ...w.seen,
+    };
+  return {
+    ...(of.some((w) => w.late) ? { late: true } : {}),
+    ...(entry ? { entry } : {}),
+    ...(Object.keys(seen).length ? { seen } : {}),
+  };
 };
+/** A row's write with how the columns of `type` were as it was written; as it is where the server did not say it. */
+export const seenAs = (w: RowWrite, type: { id: string; seq?: number } | undefined): RowWrite =>
+  type?.seq === undefined || !/^e_/.test(w.id)
+    ? w
+    : {
+        ...w,
+        seen: Object.fromEntries(Object.keys(w.values).map((f) => [f, `${type.id}~${type.seq}`])),
+      };
 /**
  * A write kept for later, or that the device had from before. Of the user's own rows alone: Boni's, which stand for
  * something else, are not in its copy nor joined.

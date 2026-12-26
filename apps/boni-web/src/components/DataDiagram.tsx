@@ -413,7 +413,7 @@ function Canvas({
     const to = typeOfNode(c.target);
     if (from && to && !types.find((x) => x.id === from)?.readOnly) void addRelation(from, to);
   };
-  // A card left on another (or on a frame): it goes inside that collection; «Deshacer» takes it out again.
+  // A card left on another (or on a frame): it goes inside that collection; «Deshacer» puts it back where it was.
   const dropped = (n: DiagramNode) => {
     if (n.type !== "card") return;
     const card = (n as CardNode).data.card;
@@ -428,12 +428,13 @@ function Canvas({
       : null;
     if (!into || into === card.type) return;
     const name = types.find((x) => x.id === into)?.name ?? "";
+    const was = types.find((x) => x.id === card.type)?.parent ?? null;
     void moveInTree({ collection: card.type }, into).then(
       (done) =>
         done &&
         toast(t("data.movedInto", { name: card.name, into: name }), {
           label: t("toast.undo"),
-          run: () => void moveInTree({ collection: card.type }, null),
+          run: () => void moveInTree({ collection: card.type }, was),
         }),
     );
   };

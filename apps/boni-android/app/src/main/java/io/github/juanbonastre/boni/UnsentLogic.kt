@@ -157,6 +157,11 @@ object UnsentLogic {
             val was = wasOf(earlier, later)
             if (was.length() > 0) out.put("was", was) else out.remove("was")
         }
+        // How each column was seen as it was written (`lateOf` in core/unsent.ts): a field written again, as the last time.
+        val seen = JSONObject(earlier.optJSONObject("seen")?.toString() ?: "{}")
+        later.optJSONObject("values")?.let { v -> for (f in v.keys()) seen.remove(f) }
+        later.optJSONObject("seen")?.let { s -> for (f in s.keys()) seen.put(f, s.get(f)) }
+        if (seen.length() > 0) out.put("seen", seen) else out.remove("seen")
         val made = madeOf(earlier, later)
         if (made != null) out.put("bodyMade", made) else out.remove("bodyMade")
         if (!later.optBoolean("gone")) out.remove("gone")
@@ -204,7 +209,10 @@ object UnsentLogic {
                     // The same of its text, by the marks of those it may be written over (task 245).
                     val made = w.optJSONObject("bodyMade")?.optJSONArray("was")
                     if (w.has("body") && made != null) b.put("bodyWas", made)
-                    if (offers && mayWait(id)) b.put("offer", true).put("entry", entryOf(w))
+                    if (offers && mayWait(id)) {
+                        b.put("offer", true).put("entry", entryOf(w))
+                        if (w.has("seen")) b.put("seen", w.get("seen"))
+                    }
                 }) }
             else -> null
         }

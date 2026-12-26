@@ -1281,6 +1281,8 @@ const TO_DO: Record<string, string> = {
   "in-use": "it is used elsewhere, and was not changed",
   taken: "there is another of that name",
   "plays-role": "that property has a role (a day, an hour, a state) its new kind cannot have",
+  "columns-differ":
+    "a property of it (or of one inside it) and one of the other collection would become one, and are not the same: of other kinds, of other names, two of one name, or a list there without a value in use here. Nothing was moved: rename or change one of them first",
   "bad-body": "a name, a property or a value of it does not fit: see what the tool takes",
   "not-available": "that is not there for an assistant",
 };

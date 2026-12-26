@@ -27,9 +27,11 @@ import {
   parseFunctionDoc,
 } from "../packages/automations/src/savedFunctions.ts";
 import { isoToDay } from "../packages/calendar/src/codec.ts";
-import { MAX_NAME, MAX_OPTIONS, sameName } from "../packages/entities/src/names.ts";
+import { MAX_NAME, MAX_OPTIONS, nameKey, sameName } from "../packages/entities/src/names.ts";
+import { joinClashes } from "../packages/entities/src/ops.ts";
+import { placeOf } from "../packages/entities/src/places.ts";
 import { ROLE_TYPES, ROLES, type Role, rolesProblem } from "../packages/entities/src/roles.ts";
-import type { FieldType } from "../packages/entities/src/schema.ts";
+import type { FieldType, Schema } from "../packages/entities/src/schema.ts";
 import {
   type CheckedField,
   checkValue,
@@ -58,7 +60,7 @@ import { controlsOf } from "../packages/views/src/pageValues.ts";
 import { SYS } from "../packages/views/src/templates.ts";
 import { textMark } from "../packages/views/src/textMark.ts";
 
-export { nameWith, sameName, textMark };
+export { nameKey, nameWith, placeOf, sameName, textMark };
 
 /** An answer of the server: its status and its body, as text. */
 export type Answer = [number, string];
@@ -315,10 +317,22 @@ function renamedCollection(type: Collection, b: Rec, held: Held): Answer | null 
 function movedCollection(type: Collection, b: Rec, held: Held): Answer | null {
   if (b.parent === null) return null;
   // Into one of the user's, and never inside its own branch.
-  return typeof b.parent !== "string" ||
-    !held.collections.some((c) => c.id === b.parent) ||
-    inBranch(held, type.id, b.parent)
-    ? bad("bad-body")
+  const into = held.collections.find((c) => c.id === b.parent);
+  if (!into || inBranch(held, type.id, into.id)) return bad("bad-body");
+  if (type.parent === into.id) return null;
+  // Two columns that would be one, and are not: of other kinds, of other names, or two of one name.
+  const types = Object.fromEntries(held.collections.map((c) => [c.id, c]));
+  const clash = joinClashes({ types } as unknown as Schema, type.id, into.id).find((c) =>
+    ["kind", "name", "taken"].includes(c.why),
+  );
+  return clash
+    ? no(409, "columns-differ", {
+        why: clash.why,
+        column: clash.field.name,
+        at: types[clash.at]?.name,
+        other: clash.other.name,
+        into: into.name,
+      })
     : null;
 }
 

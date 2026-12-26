@@ -232,7 +232,10 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
     .poll(() => sent(page, "PUT api/data/rows/", '"type":"t_private_documentos"'))
     .toBe(true);
   await expect(rows).toHaveCount(2);
-  await expect(page.locator(".toast")).toContainText("Movida a Documentos");
+  // What has no place there is said: it is not lost, and comes back with «Deshacer».
+  await expect(page.locator(".toast")).toContainText(
+    "Movida a Documentos. Sin sitio allí: Estado, Páginas",
+  );
 });
 
 test("«Mover a…» from the keyboard: the collections take the focus, and Enter moves the row (task 258)", async ({

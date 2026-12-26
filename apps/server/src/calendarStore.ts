@@ -2074,7 +2074,12 @@ export class StoreCalendar implements CalendarSource {
     // count): only this value is left out. A new field with the daughter's own id would not be refused: the store
     // makes hers this one, its type and options included (what happened before task 210).
     const op = { op: "add_field", type: p.type, field } as const;
-    if (!applySchemaOp(this.store.schema(), op).ok) return null;
+    const schema = this.store.schema();
+    const others = branch(schema, p.type).flatMap((t) =>
+      (schema.types[t]?.fields ?? []).filter((f) => (f.from ?? t) !== p.type),
+    );
+    if (others.some((f) => f.name.trim().toLowerCase() === name.trim().toLowerCase())) return null;
+    if (!applySchemaOp(schema, op).ok) return null;
     this.store.applySchema(op, { actor: "user", device });
     return { field, col };
   }

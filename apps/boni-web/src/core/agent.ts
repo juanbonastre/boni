@@ -45,6 +45,7 @@ import {
 } from "./pageLinks.ts";
 import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { type MadeOf, madeIn } from "./screenReads.ts";
+import type { RowWrite } from "./unsent.ts";
 import { tracked } from "./wait.ts";
 
 /**
@@ -3778,8 +3779,11 @@ export interface Offered {
   /** The fields that did not go in, and the collection the row is in now, which has no place for them. */
   not: string[];
   name: string;
-  /** How each of those columns is called, in which collection; `gone`: it was deleted there. */
-  columns: Record<string, { type: string; name: string; gone: boolean }>;
+  /**
+   * How each of those columns is called, in which collection; `gone`: it was deleted there; `said`: the names of the
+   * options written, which its list has no more.
+   */
+  columns: Record<string, { type: string; name: string; gone: boolean; said?: string }>;
   /** Its text did not go in: the one there is, to be joined with. `base`: what the row was made with. */
   text: { now: string; base?: string } | null;
 }
@@ -3796,9 +3800,9 @@ function offeredIn(b: unknown): Offered {
       Object.entries(isObj(not.columns) ? not.columns : {}).flatMap(([f, c]) => {
         const type = isObj(c) && str(c.type, 80);
         const name = isObj(c) && str(c.name, 200);
-        return type && name
-          ? [[f, { type, name, gone: (c as { gone?: unknown }).gone === true }]]
-          : [];
+        if (!isObj(c) || !type || !name) return [];
+        const said = typeof c.said === "string" ? { said: c.said } : {};
+        return [[f, { type, name, gone: c.gone === true, ...said }]];
       }),
     ),
     text: text && {
@@ -3872,6 +3876,8 @@ export interface DataType {
   hiddenKeys?: string[];
   /** How many rows it has; none, when it is not known: read from this device's copy, which does not have it. */
   count?: number;
+  /** Which change of the server's log its columns are of, for what is written with them in sight (`seenAs`). */
+  seq?: number;
   /** How much the models may see of it. */
   level: AiLevel;
   /** The vault zone it came from, if any. */
@@ -5493,18 +5499,24 @@ export class AgentApi {
       { parent },
       "api/data/types",
     ));
-  /** A record moved to another collection (it keeps its id). */
-  moveRow = async (id: string, type: string) =>
-    void (await this.call("PUT", `/${encodeURIComponent(id)}/type`, { type }, "api/data/rows"));
+  /**
+   * A record moved to another collection (it keeps its id): the names of its columns with a value that has no place
+   * there, kept in its history and back with it. A server of before does not say them.
+   */
+  moveRow = async (id: string, type: string): Promise<string[]> => {
+    const r = await this.call("PUT", `/${encodeURIComponent(id)}/type`, { type }, "api/data/rows");
+    const left = isObj(r) ? r.left : undefined;
+    return Array.isArray(left) ? left.filter((x) => typeof x === "string") : [];
+  };
   /** The app's language, for what the server writes on its own (a notice, the name of something new). */
   setLanguage = async (language: string) =>
     void (await this.call("PUT", "", { language }, "api/data/language", true));
   // The user's collections as databases (plan PR 19).
   dataTypes = async (): Promise<DataType[]> => {
     const b = await this.call("GET", "", undefined, "api/data/types");
-    return isObj(b) && Array.isArray(b.types)
-      ? b.types.map(parseDataType).filter((x): x is DataType => !!x)
-      : [];
+    if (!isObj(b) || !Array.isArray(b.types)) return [];
+    const at = Number.isInteger(b.seq) ? { seq: b.seq as number } : {};
+    return b.types.map(parseDataType).flatMap((x) => (x ? [{ ...x, ...at }] : []));
   };
   /**
    * Inicio's «Hoy» on the phone: what the calendars hold today in this device's timezone (the server's today.ts);
@@ -5657,16 +5669,17 @@ export class AgentApi {
   /** A change made without network: joined with what the row is now, and what clashes is not written over (DT-48). */
   offerRow = async (
     id: string,
-    w: { values: Record<string, DataValue>; body?: string; was?: Record<string, DataValue[]> },
+    w: Pick<RowWrite, "values"> & Partial<Pick<RowWrite, "body" | "was" | "seen">>,
     entry: string,
     bodyWas?: readonly string[],
   ) => {
-    const { values, body, was } = w;
+    const { values, body, was, seen } = w;
     const what = {
       offer: true,
       entry,
       values,
       ...(was ? { was } : {}),
+      ...(seen ? { seen } : {}),
       ...(body !== undefined ? { body, ...(bodyWas ? { bodyWas } : {}) } : {}),
     };
     const b = await this.call("PUT", `/${encodeURIComponent(id)}`, what, "api/data/rows");
@@ -5698,12 +5711,14 @@ export class AgentApi {
     body?: string,
     was?: Record<string, DataValue[]>,
     bodyWas?: readonly string[],
+    seen?: Record<string, string>,
   ) => {
     const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
       const what = {
         values,
         ...text,
         ...(was ? { was } : {}),
+        ...(seen ? { seen } : {}),
         ...(body !== undefined && bodyWas ? { bodyWas } : {}),
       };
       if (text.bodyPart && body !== undefined) wholeTexts.set(what, body);
