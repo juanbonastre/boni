@@ -75,6 +75,7 @@ import {
   getRow,
   inTrash,
   listRows,
+  madeOf,
   moveCollection,
   moveRow,
   myDataRowOf,
@@ -140,7 +141,7 @@ import {
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
 import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
-import { foundRows, relatedTo, titledRows } from "./related.ts";
+import { foundRows, relatedReads, relatedTo, titledRows } from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
 import {
   BadBody,
@@ -1478,7 +1479,11 @@ export function makeApp(opts: ServerOptions): App {
             forgetMemory(store, params.id ?? "", Number(url.searchParams.get("version")), s.device),
           );
         if (route === "GET /api/data/rows/:id/related")
-          return send(res, 200, relatedTo(store, params.id ?? ""));
+          return send(res, 200, {
+            ...relatedTo(store, params.id ?? ""),
+            // For what is open to follow what changes elsewhere (A-63).
+            ...madeOf(store, relatedReads(store, params.id ?? "")),
+          });
         if (route === "GET /api/data/rows/:id") {
           const row = getRow(store, params.id ?? "");
           recordUserRead(store, s.device, "data.row", row.type, [row.id], true, now());

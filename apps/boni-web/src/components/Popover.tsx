@@ -401,6 +401,7 @@ export function PointMenu({
  */
 export function MenuRow({
   label,
+  sub,
   on,
   apart,
   danger,
@@ -410,6 +411,8 @@ export function MenuRow({
   boniAction,
 }: {
   label: string;
+  /** Under it, what tells it from another of its name. */
+  sub?: string | undefined;
   /** Whether it is the one chosen; left out in a row that does something. */
   on?: boolean;
   /** Ticked on its own (a column shown, an option among several), not the one chosen of its group. */
@@ -431,12 +434,15 @@ export function MenuRow({
       type="button"
       {...kind}
       data-boni-action={boniAction}
-      className={`menu-item${on ? " on" : ""}${danger ? " danger" : ""}`}
+      className={`menu-item${sub ? " two" : ""}${on ? " on" : ""}${danger ? " danger" : ""}`}
       disabled={disabled}
       onClick={onClick}
     >
       {icon && <span className="menu-icon">{icon}</span>}
-      <span className="menu-text">{label}</span>
+      <span className="menu-text">
+        {label}
+        {sub && <span className="menu-sub">{sub}</span>}
+      </span>
       {on && <span className="menu-tick">✓</span>}
     </button>
   );

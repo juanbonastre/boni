@@ -591,7 +591,10 @@ export function changedRows(
 ): {
   version: number;
   full?: true;
-  types: Record<string, { rows: DataRow[]; titles: Record<string, string>; gone: string[] }>;
+  types: Record<
+    string,
+    { rows: DataRow[]; titles: Record<string, string>; purged?: string[]; gone: string[] }
+  >;
   touched?: Record<string, number>;
 } {
   const version = store.version();
@@ -602,14 +605,35 @@ export function changedRows(
   const out: ReturnType<typeof changedRows>["types"] = {};
   const all = store.schema().types;
   const entities = ch.entities.map((e) => e.entity);
+  const purged = entities
+    .filter((e) => e.deleted !== undefined && !store.get(e.id, { body: false }))
+    .map((e) => e.id);
+  /** The collections with a record that points to each one that changed. */
+  const pointing = new Map<string, string[]>();
+  const named = (id: string) => {
+    const types = pointing.get(id) ?? [...new Set(store.linksTo(id).map((l) => l.type))];
+    pointing.set(id, types);
+    return types;
+  };
   for (const def of userTypes(store).filter((t) => types.includes(t.id))) {
     // A mother's table has her daughters' rows (D-11).
     const kinds = branch(store.schema(), def.id);
     const here = entities.filter((e) => e.deleted === undefined && kinds.includes(e.type));
     // Only of the user's records: what else changed (a page, Boni's own) says nothing here.
     const gone = entities.filter((e) => !here.includes(e) && !all[e.type]?.system);
-    if (here.length || gone.length)
-      out[def.id] = { ...asShown(store, def, here), gone: gone.map((e) => e.id) };
+    const shown = asShown(store, def, here);
+    // What its rows point to may have another title now, though none of them changed (task 334).
+    if (def.fields.some((f) => f.type === "relation"))
+      for (const e of entities) {
+        const title = e.values[all[e.type]?.titleField ?? ""];
+        if (shown.titles[e.id] !== undefined || typeof title !== "string") continue;
+        if (named(e.id).some((type) => kinds.includes(type))) shown.titles[e.id] = title;
+      }
+    // Of one deleted for good its links are gone with it: whoever has its name still puts that in its place.
+    if (purged.length && def.fields.some((f) => f.type === "relation"))
+      shown.purged = [...new Set([...(shown.purged ?? []), ...purged])];
+    if (here.length || gone.length || Object.keys(shown.titles).length)
+      out[def.id] = { ...shown, gone: gone.map((e) => e.id) };
   }
   const touched = Object.entries(store.touchedSince(since)).filter(([type]) => !all[type]?.system);
   return { version, types: out, touched: Object.fromEntries(touched) };
@@ -677,7 +701,9 @@ export function asShown(
   def: TypeDef,
   entities: readonly Entity[],
 ): { rows: DataRow[]; titles: Record<string, string>; purged?: string[] } {
-  return shownRows(store.schema().types, def, entities, (id) => store.get(id)?.entity ?? null);
+  // Of what they point to only the title is said: never read with its text (A-49).
+  const find = (id: string) => store.get(id, { body: false })?.entity ?? null;
+  return shownRows(store.schema().types, def, entities, find);
 }
 
 /**
@@ -800,10 +826,11 @@ export function copyRow(
   const writes: Record<string, { value: unknown; label: Label }> = {};
   for (const f of def.fields) {
     let value = e.entity.values[f.id];
-    // A record it points to and that is gone (in the trash) is not pointed to anew: no write takes it.
+    // A record it points to and that is gone (in the trash), or in a collection the relation is not to since it was
+    // moved, is not pointed to anew: no write takes it.
     if (f.relation) {
-      const there = (x: unknown) =>
-        typeof x === "string" && store.get(x)?.entity.deleted === undefined && !!store.get(x);
+      const { many } = f.relation;
+      const there = (x: unknown) => !!x && !store.misfit(type, f.id, many ? [x] : x);
       value = Array.isArray(value) ? value.filter(there) : there(value) ? value : null;
     }
     if (f.archived || f.hidden || isEmptyValue(value)) continue;

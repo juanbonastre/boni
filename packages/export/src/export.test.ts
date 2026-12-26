@@ -985,10 +985,15 @@ describe("task 257 · an export of a grown account comes back", () => {
     s.setAiRule({ type: "t_abono", filter: open, level: "visible" }, "user:portatil", {
       unlock: true,
     });
-    const [a, b, c] = ["uno", "dos", "tres"].map((title) => entry(s, cat, title, { title }));
-    const row = entry(s, mov, "m", { title: "m", amount: -5.5, category: a, others: [a, b, c] });
+    const [a, b, c, moved] = ["uno", "dos", "tres", "cuatro"].map((title) =>
+      entry(s, cat, title, { title }),
+    );
+    const others = [a, b, moved, c];
+    const row = entry(s, mov, "m", { title: "m", amount: -5.5, category: a, others });
     const inside = entry(s, "t_abono", "h", { title: "h", amount: 3, category: b, note: "x" });
     s.remove(a as string, META);
+    // In a collection the relation is not to since: it alone does not come back, never the rest with it (task 334).
+    s.retype(moved as string, mov, META);
     s.applySchema({ op: "archive_type", type: old, archived: true }, META);
 
     const back = store();
