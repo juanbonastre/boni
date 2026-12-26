@@ -1,5 +1,6 @@
 import type { ReadStore, ToolDef } from "@boni/agent";
 import type { UserStore } from "@boni/store";
+import { moveViews, ROW_UI } from "./data.ts";
 import { extension, setEnabled } from "./extensions.ts";
 
 /**
@@ -162,6 +163,7 @@ export function undoKept(
     if ("setting" in k) {
       back = store.setting(k.setting) === k.after;
       if (back) store.setSetting(k.setting, k.before);
+      if (back && k.setting.startsWith(ROW_UI)) moveViews(store);
     } else if ("extension" in k) {
       const x = extension(store, k.extension);
       back = !!x && x.enabled !== k.enabled;

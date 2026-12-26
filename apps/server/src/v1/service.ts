@@ -138,8 +138,8 @@ export interface V1Options {
   outOfBoni?: (account: number, record: string, device: string) => boolean;
   /** The account's money in Boni (charts, lists, captures); null when it has no movements there. */
   moneyOf?: (account: number) => MoneySource | null;
-  /** The number of the last change of the account's store, whatever it keeps there; undefined when it has none. */
-  versionOf?: (account: number) => number | undefined;
+  /** What tells the last change of the account's store, whatever it keeps there; undefined when it has none. */
+  versionOf?: (account: number) => string | undefined;
   /** Whether the account keeps that view of that collection. */
   hasView?: (account: number, type: string, view: string) => boolean;
   /** Movements by their ids, as the collection's table shows them (a chart's rows). */
@@ -155,7 +155,7 @@ export class V1Service {
   /** Each account's money as it was last seen, and the store's last change then. */
   private prints = new Map<number, { print: string; version: number | undefined }>();
   /** Each account's store as its listeners were last told of it: its last change's number. */
-  private told = new Map<number, number | undefined>();
+  private told = new Map<number, string | undefined>();
   private intoBoni: V1Options["intoBoni"];
   private outOfBoni: V1Options["outOfBoni"];
   private moneyOf: V1Options["moneyOf"];
@@ -236,8 +236,8 @@ export class V1Service {
       if (now !== undefined && before !== now) this.publish(account, "data");
     }
   }
-  /** The number of the last change of the account's store; undefined when it cannot be read. */
-  private versionOf(account: number): number | undefined {
+  /** What tells the last change of the account's store; undefined when it cannot be read. */
+  private versionOf(account: number): string | undefined {
     try {
       return this.storeVersion?.(account);
     } catch {

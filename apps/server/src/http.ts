@@ -91,6 +91,7 @@ import {
   treeNotes,
   treeOf,
   updateRow,
+  viewsMoved,
 } from "./data.ts";
 import type { Db } from "./db.ts";
 import { receiveDrop } from "./drops.ts";
@@ -547,7 +548,11 @@ export function makeApp(opts: ServerOptions): App {
     },
     hasView: (account, type, id) =>
       !!opts.agent?.hasData && savedView(opts.agent.store(account), type, id) !== null,
-    versionOf: (account) => (opts.agent?.hasData ? opts.agent.store(account).version() : undefined),
+    versionOf: (account) => {
+      const store = opts.agent?.hasData ? opts.agent.store(account) : undefined;
+      // His views are not in the store's log, and a widget shows them (task 336).
+      return store && `${store.version()}.${viewsMoved(store)}`;
+    },
     rowsOf: (account, ids, device) => {
       const store = moneyStore(account);
       const def = store?.schema().types.t_movimiento;
@@ -1644,10 +1649,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, { ...back, row, seq: store.version(), own });
         }
         if (route === "PUT /api/data/types/:type/row-ui") {
-          const body = await bodyOf(req);
-          const r = setRowUi(store, params.type ?? "", body);
-          // His views are not in the store's log: a widget that shows one is told here (task 336).
-          if (!("error" in r) && body.views !== undefined) v1.publish(s.user.id, "records");
+          const r = setRowUi(store, params.type ?? "", await bodyOf(req));
           return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
         }
         if (route === "PUT /api/data/types/:type/protection") {

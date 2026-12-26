@@ -3565,12 +3565,14 @@ export async function removeWidget(id: string) {
     await loadWidgets();
     const of = w && viewOf(w.chart_id);
     if (of) void store.remove(viewFile(of)).catch(() => undefined);
-    if (w) {
-      toast(t("widgets.removed"), {
-        label: t("toast.undo"),
-        run: () => void addWidget(w.chart_id),
-      });
-    }
+    // One whose view is gone cannot be put back: no «Deshacer» that the server would refuse.
+    const ui = of && get().dataTypes?.find((x) => x.id === of.type)?.rowUi;
+    const lost = !!of && !!get().dataTypes && !ui?.views.some((v) => v.id === of.view);
+    if (w)
+      toast(
+        t("widgets.removed"),
+        lost ? undefined : { label: t("toast.undo"), run: () => void addWidget(w.chart_id) },
+      );
   } catch (e) {
     const undone = e instanceof OfflineError && !(e instanceof TimeoutError);
     toast(undone ? t("db.offline") : errorText(t, e));

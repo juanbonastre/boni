@@ -10,6 +10,7 @@ import {
   readCell,
   withCentury,
 } from "./cellInput.ts";
+import { groupText } from "./cellText.ts";
 import type { FormComponent } from "./contract.ts";
 import { clientErrors, payload } from "./formLogic.ts";
 
@@ -81,6 +82,14 @@ describe("what is typed in a cell", () => {
     expect(read("money", "$50", "en", { was })).toEqual(no("number"));
     expect(cellText(field("money"), { amount: 1.5, currency: "EUR" }, "es")).toBe("1,5");
     expect(cellText(field("duration"), 90, "es")).toBe("1h 30min");
+  });
+
+  it("a group's heading is its record's name; one with no name says so, never its id (task 336)", () => {
+    const head = (name?: string) =>
+      groupText({ name: "Compañía", type: "relation" }, "e_01", name, translator("es"), "es");
+    expect(head("Luz del Norte")).toBe("Luz del Norte");
+    expect(head("")).toBe("Sin título");
+    expect(head()).toBe("e_01");
   });
 
   it("problem 12 · a web without its scheme is completed; what the server would refuse is refused here", () => {

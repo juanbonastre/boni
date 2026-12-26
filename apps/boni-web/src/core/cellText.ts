@@ -76,7 +76,7 @@ export function groupText(
 ): string {
   if (f.type === "checkbox") return t(key === "true" ? "db.group.yes" : "db.group.no");
   if (!key) return t("db.noValue", { field: f.name });
-  if (name) return name;
+  if (name !== undefined) return name || t("page.untitled");
   if (f.type === "date" || f.type === "datetime") return periodText(key, locale);
   const numeric = f.type === "number" || f.type === "money" || f.type === "duration";
   return showValue(f as DataField, numeric ? Number(key) : key, locale);

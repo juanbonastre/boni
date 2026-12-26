@@ -155,6 +155,35 @@ describe("the first rows of a saved view (task 336)", () => {
     expect(names("v_c")).toEqual(["Cuatro", "Tres", "Dos", "Uno"]);
   });
 
+  it("a board's columns one after another, the rows with no value first, as the board has them", () => {
+    const { add, views, got } = open();
+    add({ f_que: "Uno", f_estado: "o_pagado" });
+    add({ f_que: "Dos", f_estado: "o_pendiente" });
+    add({ f_que: "Tres" });
+    // With no column chosen it goes by the first list it has.
+    views([
+      table({ layout: "board", group: "f_estado" }),
+      table({ id: "v_b", layout: "board" }),
+      table({ id: "v_c", layout: "board", group: "f_vence" }),
+    ]);
+    for (const id of ["v_a", "v_b", "v_c"]) {
+      expect(got(id).by).toEqual({ name: "Estado", type: "select" });
+      expect(got(id).rows.map((r) => [r.title, r.group?.name])).toEqual([
+        ["Tres", undefined],
+        ["Dos", "Pendiente"],
+        ["Uno", "Pagado"],
+      ]);
+    }
+  });
+
+  it("a group of a record with no name says that it has none", () => {
+    const { add, views, got } = open();
+    const quien = add({}, "t_quien");
+    add({ f_que: "Luz", f_quien: quien });
+    views([table({ group: "f_quien" })]);
+    expect(got().rows[0]?.group).toEqual({ key: quien, name: "" });
+  });
+
   it("a rule by the day goes by the device's day", () => {
     const { add, views, names } = open();
     add({ f_que: "Hoy", f_vence: "2026-10-22" });

@@ -16,7 +16,7 @@ import {
   saveCalendarDefs,
   storedCalendarDefs,
 } from "./calendarStore.ts";
-import { notesInTree, rowUiOf } from "./data.ts";
+import { notesInTree, rowUiOf, viewsMoved } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { installed } from "./extensions.ts";
 import { Feeds } from "./feeds.ts";
@@ -306,6 +306,8 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
   it("a collection's tab and its notes in the tree, in his turn, with Undo", async () => {
     const token = await login();
     const store = host.store(1);
+    // Each change of a view is told to who shows one (task 336): nothing in the store's log says it.
+    const said = [viewsMoved(store)];
     const tab = await turnOf(token, "haz una pestaña Por salida, en tablero", "schema.set_view", {
       type: "viajes",
       name: "Por salida",
@@ -313,6 +315,7 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     });
     expect(tab.error).toBeNull();
     expect(tab.status).toBe("done");
+    said.push(viewsMoved(store));
     expect(rowUiOf(store, VIAJE).views.map((v) => [v.name, v.layout])).toEqual([
       ["Por salida", "board"],
     ]);
@@ -323,8 +326,11 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     });
     expect(gone.status).toBe("done");
     expect(rowUiOf(store, VIAJE).views).toEqual([]);
+    said.push(viewsMoved(store));
     expect(await undo(token, gone.run)).toBe(1);
     expect(rowUiOf(store, VIAJE).views).toHaveLength(1);
+    said.push(viewsMoved(store));
+    expect(new Set(said).size).toBe(4);
 
     const was = notesInTree(store, store.schema().types[VIAJE] as never);
     const tree = await turnOf(token, "enseña sus notas en el árbol", "schema.set_tree", {

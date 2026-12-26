@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
-import { cpu, TIMED, under } from "@boni/pace";
+import { cpu, TIMED, timeouts, under } from "@boni/pace";
 import { BODY, openUserStore } from "@boni/store";
 import { textMark } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -2273,31 +2273,40 @@ describe("a widget with a view of his (task 336)", () => {
     expect((await call(t, "GET", `${path}x`)).status).toBe(400);
   });
 
-  it("a shared device gets none of it, and a view changed or deleted is told to the open widgets", async () => {
-    const t = await token();
-    await call(t, "PUT", ui, { views });
-    const tv = await token("tele-de-la-vista");
-    db.prepare("UPDATE devices SET trust = 'shared' WHERE name = 'tele-de-la-vista'").run();
-    expect(await call(tv, "GET", path)).toMatchObject({
-      status: 403,
-      body: { error: "personal-device-only" },
-    });
-    const stream = await fetch(`${base}/api/v1/events`, {
-      headers: { authorization: `Bearer ${t}` },
-    });
-    const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
-    const next = async () => new TextDecoder().decode((await reader.read()).value);
-    await next();
-    // Its columns' widths are no widget's business.
-    await call(t, "PUT", ui, { widths: { f_paginas: 90 } });
-    await call(t, "PUT", ui, { views: [] });
-    expect(await next()).toContain('"what":"records"');
-    await reader.cancel();
-    // The widget stays, for him to take away: it says that its view is gone.
-    expect(await call(t, "GET", path)).toMatchObject({ status: 404, body: { error: "view-gone" } });
-    const { widgets } = (await call(t, "GET", "/api/v1/widgets")).body as {
-      widgets: { chart_id: string }[];
-    };
-    expect(widgets.map((w) => w.chart_id)).toContain(widget.chart_id);
-  });
+  // Told with every other change of the account's records, looked for every 4 s.
+  const told = { timeout: 4 * timeouts().testTimeout };
+  it(
+    "a shared device gets none of it, and a view changed or deleted is told to the open widgets",
+    told,
+    async () => {
+      const t = await token();
+      await call(t, "PUT", ui, { views });
+      const tv = await token("tele-de-la-vista");
+      db.prepare("UPDATE devices SET trust = 'shared' WHERE name = 'tele-de-la-vista'").run();
+      expect(await call(tv, "GET", path)).toMatchObject({
+        status: 403,
+        body: { error: "personal-device-only" },
+      });
+      const stream = await fetch(`${base}/api/v1/events`, {
+        headers: { authorization: `Bearer ${t}` },
+      });
+      const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+      const next = async () => new TextDecoder().decode((await reader.read()).value);
+      await next();
+      // Its columns' widths are no widget's business.
+      await call(t, "PUT", ui, { widths: { f_paginas: 90 } });
+      await call(t, "PUT", ui, { views: [] });
+      expect(await next()).toContain('"what":"records"');
+      await reader.cancel();
+      // The widget stays, for him to take away: it says that its view is gone.
+      expect(await call(t, "GET", path)).toMatchObject({
+        status: 404,
+        body: { error: "view-gone" },
+      });
+      const { widgets } = (await call(t, "GET", "/api/v1/widgets")).body as {
+        widgets: { chart_id: string }[];
+      };
+      expect(widgets.map((w) => w.chart_id)).toContain(widget.chart_id);
+    },
+  );
 });

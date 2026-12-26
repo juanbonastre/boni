@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   type ElectronApplication,
   _electron as electron,
@@ -517,10 +518,18 @@ test("task 336 · a view of his on the desktop: the rows and the order of its ta
   await again();
   await expect.poll(shown, LONG).toEqual([before]);
   await expect.poll(names, LONG).toEqual(["Dentista", "Luz", "Alquiler", "Seguro inventado"]);
+  // A board's columns, one after another; more rows than fit are said.
+  await setViews([{ ...DUE, name: "Por estado", layout: "board", group: "f_estado", filter: [] }]);
+  await expect(pays().locator(".day-group")).toHaveText(["Pendiente", "Pagado"], LONG);
+  await setViews([DUE]);
+  for (let i = 0; i < 30; i++) await pay(`Cuota ${i}`, dayBefore(-30), 5);
+  await expect(pays().locator(".day-none")).toHaveText("Se muestran 30 de 34", LONG);
   await onlyTray();
-  await pays()
-    .getByRole("button", { name: /^Alquiler/ })
-    .click();
+  // With the keys: from row to row, and Enter opens it.
+  await pays().getByRole("button", { name: /^Luz/ }).focus();
+  await pays().keyboard.press("Tab");
+  await expect(pays().getByRole("button", { name: /^Alquiler/ })).toBeFocused();
+  await pays().keyboard.press("Enter");
   w = await mainPage();
   await expect(w.locator(".doc-title")).toHaveValue("Alquiler", LONG);
 });
@@ -555,6 +564,24 @@ test("task 336 · A-61 · with no server the widget says since when its list is,
   await setViews([DUE]);
   await expect.poll(names, LONG).toEqual(["Luz", "Alquiler", "Seguro inventado"]);
   await expect.poll(kept).toContain("Alquiler");
+
+  // This computer made a shared device: it says why there is nothing, and keeps none of it.
+  const trust = (to: string) => {
+    const db = new DatabaseSync(join(dir, "system.db"));
+    db.prepare("UPDATE devices SET trust = ? WHERE name <> 'movil-ejemplo'").run(to);
+    db.close();
+  };
+  trust("shared");
+  await pay("Agua de noviembre", dayBefore(-3), 30);
+  await expect(pays().locator(".day-empty")).toHaveText(
+    "Solo se ve en un dispositivo personal",
+    LONG,
+  );
+  await expect.poll(() => files().filter((f) => f.startsWith("view-")), LONG).toEqual([]);
+  trust("personal");
+  await pay("Gas", dayBefore(-4), 40);
+  await expect.poll(names, LONG).toContain("Gas");
+  await expect.poll(kept).toContain("Gas");
 
   w = await mainPage();
   await w.evaluate(() =>

@@ -844,7 +844,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     of several the one the view goes by, or a word of it when it has neither. Under 240 px of card the amount goes and
     the day stays whole. Its hint and a screen reader have it all. A row of a collection with a box «hecha» is struck
     when done. A hidden column says nothing.
-  - Of a table that is grouped, each group's name over its rows, in the table's words, held at the top while they go by.
+  - Of a table that is grouped, each group's name over its rows, in the table's words, held at the top while they go by;
+    of a board, its columns one after another, as the board has them. What Boni proposes and is not yet accepted is not
+    there: it is in the table and in the Bandeja.
   - 30 rows at most, and then «Se muestran 30 de 42». None: «No hay nada en esta vista.»
   - What it shows without the server says so along its foot. A view that was deleted leaves only its name and «Esta vista
     ya no existe»; on a device made a shared one, «Solo se ve en un dispositivo personal».

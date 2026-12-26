@@ -30,7 +30,7 @@ export interface ViewLine {
   says: RecordSays;
   /** Its box ticked, where the collection keeps tasks and the view shows it. */
   done?: true;
-  /** The group it is in, in a table that is grouped: `key` as `groupRows` makes it, `name` an option's or a record's. */
+  /** The group it is in, in a view that has them: `key` as `groupRows` makes it, `name` an option's or a record's. */
   group?: { key: string; name?: string };
 }
 export interface ViewFirst {
@@ -40,7 +40,7 @@ export interface ViewFirst {
   collection: string;
   /** Its titles are names of files. */
   files?: true;
-  /** The column its rows are grouped by. */
+  /** The column its rows are grouped by: a table's groups, or a board's columns. */
   by?: { name: string; type: string };
   rows: ViewLine[];
   /** How many rows the view has. */
@@ -94,8 +94,11 @@ export function viewFirst(
     .entities(type, { deep: true, body: false })
     .sort((a, b) => b.updated - a.updated);
   // As the app does it: the rows as the table has them, and of the titles they point to those its order goes by.
-  const by =
-    view.layout === "table"
+  const board = view.layout === "board";
+  const by = board
+    ? (fields.find((f) => f.id === view.group && f.type === "select") ??
+      fields.find((f) => f.type === "select"))
+    : view.layout === "table"
       ? fields.find((f) => f.id === view.group && f.id !== def.titleField && groupable(f))
       : undefined;
   const ordered = new Set([...sortsOf(view).map((s) => s.field), by?.id]);
@@ -109,10 +112,11 @@ export function viewFirst(
   const typeOf = (f: string) => fields.find((x) => x.id === f)?.type;
   const picked = shown.rows.filter((r) => matchesFilters(r.values, typeOf, rules, o));
   const sorted = sortRows(picked, def, view, shown.titles);
+  const groups = by ? groupRows(sorted, by, shown.titles, o.zone, view.groupSpan) : [];
+  // A board's columns: the rows with no value are its first one, where a table has them last.
+  if (board) groups.sort((a, b) => Number(!!a.key) - Number(!!b.key));
   const lines: { row: ShownRow; key?: string }[] = by
-    ? groupRows(sorted, by, shown.titles, o.zone, view.groupSpan).flatMap((g) =>
-        g.rows.map((row) => ({ row, key: g.key })),
-      )
+    ? groups.flatMap((g) => g.rows.map((row) => ({ row, key: g.key })))
     : sorted.map((row) => ({ row }));
 
   const titleOf = (x: string) => {
@@ -123,13 +127,16 @@ export function viewFirst(
   const says = saysOf(def, view, roles);
   const first = lines.slice(0, VIEW_ROWS).map(({ row, key }): ViewLine => {
     const title = row.values[def.titleField];
-    const name = key && (by?.options?.find((x) => x.id === key)?.name ?? shown.titles[key]);
+    // A record with no name says so ("" is not the same as not knowing it).
+    const name = key
+      ? (by?.options?.find((x) => x.id === key)?.name ?? shown.titles[key])
+      : undefined;
     return {
       id: row.id,
       title: typeof title === "string" ? title : "",
       says: recordSays(says, row.values, titleOf),
       ...(box && !view.hide?.includes(box) && row.values[box] === true ? { done: true } : {}),
-      ...(key === undefined ? {} : { group: { key, ...(name ? { name } : {}) } }),
+      ...(key === undefined ? {} : { group: { key, ...(name === undefined ? {} : { name }) } }),
     };
   });
   const ids = [...new Set(first.map((r) => r.id))];

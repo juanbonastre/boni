@@ -3321,7 +3321,6 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
     if (!isObj(x) || !id) return [];
     const says = parseSays(x.says);
     const g = isObj(x.group) && typeof x.group.key === "string" ? x.group : null;
-    const name = g && str(g.name, 200);
     return [
       {
         id,
@@ -3329,7 +3328,13 @@ export function parseViewFirst(b: unknown): ViewFirst | null {
         ...(says ? { says } : {}),
         done: x.done === true,
         ...(g
-          ? { group: { key: (g.key as string).slice(0, 300), ...(name ? { name } : {}) } }
+          ? {
+              group: {
+                key: (g.key as string).slice(0, 300),
+                // A record's name may be empty, which is not the same as not knowing it.
+                ...(typeof g.name === "string" ? { name: g.name.slice(0, 200) } : {}),
+              },
+            }
           : {}),
       },
     ];
