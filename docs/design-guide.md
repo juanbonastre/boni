@@ -520,8 +520,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
-    table nor a figure of what is there; «Buscar» adds «Sin Recetas: no está en este equipo». The line goes as the server
-    answers, and what was read from the copy is read again.
+    table nor a figure of what is there; «Buscar» adds «Sin Recetas, Conversaciones: no está en este equipo» (what was said to Boni is
+    never in the copy, task 333). The line goes as the server answers, and what was read from the copy is read again.
     With the server there and slow (task 322, D-110), what is kept is drawn where nothing was yet after 40 ms, with no line
     nor mark, and the server's takes its place without moving anything that did not change: no fade, no placeholder in
     between, and never under a cell being written in.
