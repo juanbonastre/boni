@@ -14,8 +14,15 @@ import {
   rowUiOf,
   setRowUi,
 } from "./data.ts";
-import { createPage } from "./pages.ts";
-import { foundRows, relatedReads, relatedTo, titledRows } from "./related.ts";
+import { createPage, updatePage } from "./pages.ts";
+import {
+  foundRows,
+  namedNow,
+  relatedReads,
+  relatedTo,
+  titledRows,
+  titlesLearnt,
+} from "./related.ts";
 import { seed, type TypeSpec, typeId } from "./seed.test-util.ts";
 
 /** Invented collections: people, projects that name one, and money under a mother (a payment names her branch). */
@@ -425,6 +432,140 @@ describe("the records a mention names (task 110, D-71)", () => {
       `seeded in ${seeded.toFixed(0)} ms of CPU; titledRows: median ${times[25]?.toFixed(2)} ms, worst ${times.at(-1)?.toFixed(2)} ms of CPU`,
     );
     under(times[25] ?? Number.POSITIVE_INFINITY, 15, "cpu", "titledRows, median");
+  });
+});
+
+describe("D-71 · a mention of a record that was renamed (task 341)", () => {
+  /** The invented records, with a clock put on three minutes at each step. */
+  function renaming() {
+    let at = Date.UTC(2026, 11, 26, 10);
+    const store = openUserStore(":memory:", { now: () => at });
+    stores.push(store);
+    const ids = seed(store, TYPES, NOTES);
+    ensureSystemTypes(store);
+    const later = () => {
+      at += 180_000;
+    };
+    later();
+    const me = { actor: "user" as const, device: "portatil" };
+    return {
+      store,
+      later,
+      a: ids.get("proyectos/a.md") as string,
+      b: ids.get("proyectos/b.md") as string,
+      rename(id: string, title: string) {
+        const def = store.schema().types[store.get(id)?.entity.type ?? ""];
+        store.update(id, { [def?.titleField ?? ""]: { value: title, label: own } }, me);
+        later();
+      },
+      make: (title: string, body = "") =>
+        createByName(store, "t_proyecto", { title, values: {}, body }, "portatil"),
+      async titled(title: string) {
+        await titlesLearnt(store);
+        const r = titledRows(store, title);
+        return { ...r, rows: r.rows.map((x) => [x.id, x.title, x.was === true]) };
+      },
+      async now(...titles: string[]) {
+        await titlesLearnt(store);
+        return namedNow(store, { titles }).now;
+      },
+    };
+  }
+
+  it("names that one, by its title of now, and says so for the note to show it; the note is not written", async () => {
+    const { store, a, rename, titled, now, make } = renaming();
+    const note = make("Notas", "Ver [[Proyecto A]] antes del lunes.");
+    const was = store.get(note)?.entity;
+    rename(a, "Proyecto Aurora");
+    expect(await titled("proyecto a")).toEqual({
+      rows: [[a, "Proyecto Aurora", true]],
+      count: 1,
+    });
+    expect(await now("Proyecto A", "Proyecto B", "Nada")).toEqual({
+      "Proyecto A": { id: a, type: "t_proyecto", title: "Proyecto Aurora" },
+    });
+    expect(store.get(note)?.entity).toEqual(was);
+    expect(store.log().filter((o) => o.target === note)).toHaveLength(1);
+  });
+
+  it("a page renamed too", async () => {
+    const { store, later, now } = renaming();
+    const page = createPage(store, { title: "Casa" }, "portatil");
+    later();
+    updatePage(store, page.id, { title: "Casa nueva" }, "portatil");
+    later();
+    expect(await now("Casa")).toEqual({ Casa: { id: page.id, type: "page", title: "Casa nueva" } });
+  });
+
+  it("two that had that title are both given to choose, and the note says nothing of its own", async () => {
+    const { a, b, rename, titled, now } = renaming();
+    rename(b, "Proyecto A");
+    rename(a, "Uno");
+    rename(b, "Dos");
+    expect(await titled("Proyecto A")).toEqual({
+      rows: [
+        [b, "Dos", true],
+        [a, "Uno", true],
+      ],
+      count: 2,
+    });
+    expect(await now("Proyecto A")).toEqual({});
+  });
+
+  it("another that takes the old title does not keep its mentions in silence: which of the two is asked, whenever the note is from", async () => {
+    const { store, a, rename, titled, now, make, later } = renaming();
+    rename(a, "Proyecto Aurora");
+    const other = make("Proyecto A");
+    later();
+    // A note is told by the server's clock, and one written with no network may be from before: it is no way to know.
+    make("Notas de después", "Ver [[Proyecto A]].");
+    expect(await titled("Proyecto A")).toEqual({
+      rows: [
+        [other, "Proyecto A", false],
+        [a, "Proyecto Aurora", true],
+      ],
+      count: 2,
+    });
+    expect(await now("Proyecto A")).toEqual({});
+    // The app keeps which ones may be of two, for when it has no network.
+    expect(namedNow(store, { titles: ["Proyecto A", "Nada", "Proyecto B"] }).either).toEqual([
+      "Proyecto A",
+    ]);
+  });
+
+  it("with another of that title in the trash it is not sure, and says so", async () => {
+    const { store, a, rename, titled, now, make, later } = renaming();
+    const other = make("Proyecto A");
+    later();
+    rename(a, "Proyecto Aurora");
+    store.remove(other, { actor: "user", device: "portatil" });
+    expect(await titled("Proyecto A")).toEqual({
+      rows: [[a, "Proyecto Aurora", true]],
+      count: 1,
+      unsure: true,
+    });
+    expect(await now("Proyecto A")).toEqual({});
+  });
+
+  it("the renaming undone, or the record in the trash, it is as before", async () => {
+    const { store, a, rename, titled, now, later } = renaming();
+    const me = { actor: "user" as const, device: "portatil" };
+    rename(a, "Proyecto Aurora");
+    store.undo(store.lastChange(a)?.seq as number, me);
+    expect(await titled("Proyecto A")).toEqual({ rows: [[a, "Proyecto A", false]], count: 1 });
+    expect(await now("Proyecto A")).toEqual({});
+    later();
+    rename(a, "Proyecto Aurora");
+    store.remove(a, me);
+    expect(await titled("Proyecto A")).toEqual({ rows: [], count: 0 });
+    expect(await now("Proyecto A")).toEqual({});
+  });
+
+  it("what is asked is a list of titles; one that is none is passed over", () => {
+    const { store } = renaming();
+    expect(() => namedNow(store, {})).toThrow(DataError);
+    expect(() => namedNow(store, null)).toThrow(DataError);
+    expect(namedNow(store, { titles: [1, "", "x".repeat(400), "__proto__"] }).now).toEqual({});
   });
 });
 

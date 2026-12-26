@@ -3,10 +3,10 @@
  * text (TextRun.tsx): its cells as plain text with their inline formats (core/inline.ts), scrolled sideways when it is
  * wider than the text. It is not written in: a click on a cell shows the text there, the caret at that cell's end.
  */
-import { readInline } from "../core/inline.ts";
+import { readInline, saysTitle } from "../core/inline.ts";
 import type { Cell, MdTable } from "../core/mdTable.ts";
 import { openUrl } from "../host.ts";
-import { CLASS } from "./runFormat.ts";
+import { CLASS, type MentionNames } from "./runFormat.ts";
 
 /** What a click in the table asks of the text: the caret at a place of it, or the mention at a place opened. */
 export interface TableAsks {
@@ -15,7 +15,7 @@ export interface TableAsks {
 }
 
 /** A text's words with their formats, its marks and escapes left out; `data-mention`: where in them a mention starts. */
-function words(text: string, into: HTMLElement) {
+function words(text: string, into: HTMLElement, names: MentionNames) {
   const { spans, escapes } = readInline(text);
   const hidden = [
     ...spans.flatMap((s) => s.marks),
@@ -40,18 +40,24 @@ function words(text: string, into: HTMLElement) {
     if (link?.href) e.dataset.href = link.href;
     const named = on.find((s) => s.kind === "mention");
     if (named) e.dataset.mention = String(named.from);
+    // Of a record renamed since: its name of now, as the text around the table shows it (task 341).
+    const now = named?.target && saysTitle(named) ? names.get(named.target) : undefined;
+    if (now) {
+      e.textContent = now.title;
+      e.title = now.tip;
+    }
     into.append(e);
   }
 }
 
-export function drawTable(t: MdTable, asks: TableAsks): HTMLElement {
+export function drawTable(t: MdTable, asks: TableAsks, names: MentionNames): HTMLElement {
   const box = document.createElement("div");
   box.className = "md-table";
   box.contentEditable = "false";
   const places = new Map<Element, Cell>();
   if (t.before) {
     const p = document.createElement("p");
-    words(t.before, p);
+    words(t.before, p, names);
     places.set(p, { text: t.before, from: 0, to: t.before.length });
     box.append(p);
   }
@@ -65,7 +71,7 @@ export function drawTable(t: MdTable, asks: TableAsks): HTMLElement {
       const cell = cells[k];
       const align = t.align[k];
       if (align) c.style.textAlign = align;
-      if (cell) words(cell.text, c);
+      if (cell) words(cell.text, c, names);
       // A row with fewer cells than the head: its end.
       const at = cell ?? cells[cells.length - 1];
       if (at) places.set(c, at);

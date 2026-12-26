@@ -302,6 +302,9 @@ const WAYS: Record<keyof UserStore, "seen" | "same" | "shut"> = {
   stamp: "seen",
   findByValue: "seen",
   findByTitle: "seen",
+  // The owner's own devices ask it, for what a mention named (task 341): it says titles of before.
+  titledBefore: "shut",
+  learnTitles: "same",
   linksTo: "seen",
   search: "seen",
   // For the owner's own devices alone: no assistant nor automation finds a conversation by it (task 333).

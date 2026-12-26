@@ -21,6 +21,7 @@ import {
   type InlineKind,
   readInline,
   type Span,
+  saysTitle,
   setLink,
   spanAround,
   toggleWrap,
@@ -33,14 +34,27 @@ type Block = Page["spec"]["blocks"][number];
 /** A transaction that is a format's edit: one step of Undo of its own, never a Markdown shortcut. */
 export const FORMAT_EDIT = "boni-format-edit";
 
+/**
+ * By the title a mention says, what the record that had it is called now (task 341), and what is said of it with the
+ * pointer over. The text stays as it was written: this is only what is painted in its place.
+ */
+export type MentionNames = ReadonlyMap<string, { title: string; tip: string }>;
+/** More blocks than these to paint again are painted with the whole text. */
+const MANY = 200;
+const NO_NAMES: MentionNames = new Map();
+
 interface FormatState {
+  names: MentionNames;
   set: DecorationSet;
   /** The text has the focus (marks show only then), and a pointer is down in it (what shows waits for it to lift). */
   focused: boolean;
   held: boolean;
 }
-/** What a format's own transaction says: the focus, a pointer down or up, or the caret's block to be drawn again. */
-type Seen = { focused?: boolean; held?: boolean; redraw?: boolean };
+/**
+ * What a format's own transaction says: the focus, a pointer down or up, the caret's block to be drawn again, or what
+ * the mentions' records are called now.
+ */
+type Seen = { focused?: boolean; held?: boolean; redraw?: boolean; names?: MentionNames };
 const key = new PluginKey<FormatState>("boni-format");
 
 export const CLASS: Record<InlineKind, string> = {
@@ -69,14 +83,52 @@ function inlineOf(n: PMNode) {
 }
 export const spansOf = (n: PMNode): Span[] => inlineOf(n).spans;
 
-/** The decorations of the block at `pos`: each format's look, and its marks hidden unless `near` is in it. */
-function decorate(n: PMNode, pos: number, near: readonly number[]): Decoration[] {
+const WRAPS: Record<WrapKind, true> = { strong: true, em: true, strike: true, code: true };
+/** What a mention of a record renamed since shows in place of its title; undefined, the title it has. */
+const nameOf = (s: Span, names: MentionNames) =>
+  s.target && saysTitle(s) ? names.get(s.target) : undefined;
+
+/**
+ * The decorations of the block at `pos`: each format's look, and its marks hidden unless `near` is in it. A mention of a
+ * record renamed since shows its name of now, and what is written with the caret in it, as its marks.
+ */
+function decorate(
+  n: PMNode,
+  pos: number,
+  near: readonly number[],
+  names: MentionNames,
+): Decoration[] {
   const out: Decoration[] = [];
   const start = pos + 1;
+  // What a mention may be within; none of them is one of its thousands of mentions.
+  const formats = names.size ? spansOf(n).filter((o) => o.kind in WRAPS) : [];
   for (const s of spansOf(n)) {
-    if (s.inner[1] > s.inner[0])
-      out.push(Decoration.inline(start + s.inner[0], start + s.inner[1], { class: CLASS[s.kind] }));
     const shown = near.some((p) => p >= s.from && p <= s.to);
+    const now = shown ? undefined : nameOf(s, names);
+    if (s.inner[1] > s.inner[0])
+      out.push(
+        Decoration.inline(start + s.inner[0], start + s.inner[1], {
+          class: now ? "md-mark md-hide" : CLASS[s.kind],
+        }),
+      );
+    if (now) {
+      // In the formats it is within (a mention in bold): a widget takes none of its neighbours'.
+      const within = formats.filter((o) => o.inner[0] <= s.from && s.to <= o.inner[1]);
+      const look = [...within.map((o) => CLASS[o.kind]), CLASS.mention].join(" ");
+      out.push(
+        Decoration.widget(
+          start + s.inner[0],
+          () => {
+            const e = document.createElement("span");
+            e.className = look;
+            e.textContent = now.title;
+            e.title = now.tip;
+            return e;
+          },
+          { side: -1, key: JSON.stringify([look, now.title, now.tip]) },
+        ),
+      );
+    }
     for (const [a, b] of s.marks)
       if (b > a)
         out.push(
@@ -119,14 +171,20 @@ export const formatPlugin = new Plugin<FormatState>({
     init(_c, state) {
       const decos: Decoration[] = [];
       state.doc.forEach((n, pos) => {
-        if (n.isTextblock) decos.push(...decorate(n, pos, []));
+        if (n.isTextblock) decos.push(...decorate(n, pos, [], NO_NAMES));
       });
-      return { set: DecorationSet.create(state.doc, decos), focused: false, held: false };
+      return {
+        names: NO_NAMES,
+        set: DecorationSet.create(state.doc, decos),
+        focused: false,
+        held: false,
+      };
     },
     apply(tr, prev, old, state) {
       const meta = tr.getMeta(key) as Seen | undefined;
       const focused = meta?.focused ?? prev.focused;
       const held = meta?.held ?? prev.held;
+      const names = meta?.names ?? prev.names;
       let set = prev.set;
       const dirty = new Set<number>();
       const add = (p: number | null) => {
@@ -162,8 +220,25 @@ export const formatPlugin = new Plugin<FormatState>({
         add(blockAt(state.doc, state.selection.anchor));
         add(blockAt(state.doc, state.selection.head));
       }
+      if (names !== prev.names)
+        state.doc.forEach((n, p) => {
+          const other = (s: Span) => {
+            const [a, b] = [nameOf(s, prev.names), nameOf(s, names)];
+            return a?.title !== b?.title || a?.tip !== b?.tip;
+          };
+          if (n.isTextblock && spansOf(n).some(other)) dirty.add(p);
+        });
       // A word being composed (a phone's keyboard) keeps its block as it was drawn until it is done.
       const composing = tr.getMeta("composition") !== undefined;
+      // Many at once (what their mentions name came): all of it again costs less than each on its own (A-15).
+      if (dirty.size > MANY) {
+        const all: Decoration[] = [];
+        state.doc.forEach((n, p) => {
+          const near = held && !nearMoved ? [] : nearIn(state, p, n, focused);
+          if (n.isTextblock) all.push(...decorate(n, p, near, names));
+        });
+        return { names, set: DecorationSet.create(state.doc, all), focused, held };
+      }
       for (const p of dirty) {
         const n = state.doc.nodeAt(p);
         if (!n?.isTextblock) continue;
@@ -171,10 +246,10 @@ export const formatPlugin = new Plugin<FormatState>({
         set = set.remove(set.find(p, p + n.nodeSize));
         set = set.add(
           state.doc,
-          decorate(n, p, held && !nearMoved ? [] : nearIn(state, p, n, focused)),
+          decorate(n, p, held && !nearMoved ? [] : nearIn(state, p, n, focused), names),
         );
       }
-      return { set, focused, held };
+      return { names, set, focused, held };
     },
   },
   props: {
@@ -203,13 +278,14 @@ export function formatSeen(view: EditorView, change: Seen) {
   if (
     now &&
     !change.redraw &&
+    (!change.names || change.names === now.names || !(change.names.size || now.names.size)) &&
     (change.focused === undefined || change.focused === now.focused) &&
     (change.held === undefined || change.held === now.held)
   )
     return;
   // A repaint after the event (a pointer lifted, a word composed: a timer) carries the screen's selection, never one
   // a key behind it. Not on focus: the engine itself puts back its own selection over the one the browser gives then.
-  if (change.held === false || change.redraw) readScreen(view);
+  if (change.held === false || change.redraw || change.names) readScreen(view);
   view.dispatch(view.state.tr.setMeta(key, change).setMeta("addToHistory", false));
 }
 

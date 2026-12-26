@@ -390,6 +390,8 @@ async function titled(l: Look, title: string) {
     count: hits.length,
     // Another of that title may be in one of these: the only one here is not opened as if it were the only one.
     ...(missing.length ? { missing } : {}),
+    // The copy has what each is called now, not what it was called before (task 341).
+    here: true,
     rows: first.map((r, i) => {
       const def = l.schema.types[r.type] as TypeDef;
       const name = String(r.values[def.titleField] ?? "");

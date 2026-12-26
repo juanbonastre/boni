@@ -67,6 +67,8 @@ export function relatedReads(store: UserStore, id: string): string[] {
 /** One of several of a title: how its text starts too, as it is written (problem 383). */
 export interface NamedRow extends TitledRow {
   start?: string;
+  /** It had that title and has another now, `title` (task 341). */
+  was?: true;
 }
 
 const MAX_TITLED = 20;
@@ -81,13 +83,23 @@ const sayerOf = (store: UserStore) =>
  * that one, case and outer spaces aside, as the MCP's `read` and a relation by title find them (byName.ts), the
  * oldest first. Found through the search index (A-15), never by reading every record; at most twenty, with how many
  * there are; several say each what it is told by (problem 383).
+ *
+ * After them, those that had that title and were renamed (task 341). With one that has it now, the mention may be of
+ * either and the person chooses.
+ * `unsure`: one in the trash had it too, so the only one here may not be the one it named; `perhaps`: nor while the
+ * history is still being read.
  */
-export function titledRows(store: UserStore, title: string): { rows: NamedRow[]; count: number } {
+export function titledRows(
+  store: UserStore,
+  title: string,
+): { rows: NamedRow[]; count: number; unsure?: true; perhaps?: true } {
   if (!title.trim() || title.length > MAX_TITLE) throw new DataError("bad-request");
   const schema = store.schema();
-  const shown = new Set(userTypes(store).map((t) => t.id));
-  if (schema.types.page) shown.add("page");
-  const hits = store.findByTitle(title).filter((h) => shown.has(h.type));
+  const shown = mentioned(store);
+  const now = store.findByTitle(title).filter((h) => shown.has(h.type));
+  const before = store.titledBefore(title);
+  const renamed = before.renamed.filter((r) => shown.has(r.type));
+  const hits = [...now, ...renamed];
   const rows: NamedRow[] = [];
   const says = sayerOf(store);
   for (const h of hits.slice(0, MAX_TITLED)) {
@@ -104,9 +116,62 @@ export function titledRows(store: UserStore, title: string): { rows: NamedRow[];
       updated: e.entity.updated,
       ...(hits.length > 1 ? says(h.type, e.entity.values) : {}),
       ...(start ? { start } : {}),
+      ...("until" in h ? { was: true as const } : {}),
     });
   }
-  return { rows, count: hits.length };
+  const alone = !now.length && renamed.length === 1;
+  return {
+    rows,
+    count: hits.length,
+    ...(alone && before.unsure ? { unsure: true } : {}),
+    ...(alone && before.partial ? { perhaps: true } : {}),
+  };
+}
+
+/** The collections whose records a mention may name: the user's, and the pages. */
+function mentioned(store: UserStore): Set<string> {
+  const shown = new Set(userTypes(store).map((t) => t.id));
+  if (store.schema().types.page) shown.add("page");
+  return shown;
+}
+
+/** The titles one note may ask for at once. */
+const MAX_NAMED = 2000;
+
+/**
+ * Of the titles a note mentions, those nobody has now and one record had: what it is called today, for the note to show
+ * it (task 341). A title that may be of two (`either`) says nothing, as opening it does. The note is not written: undone the
+ * renaming, or with another record of that title, its mention is what it says again.
+ */
+export function namedNow(store: UserStore, body: unknown) {
+  const asked = (body as { titles?: unknown } | null)?.titles;
+  if (!Array.isArray(asked)) throw new DataError("bad-request");
+  const shown = mentioned(store);
+  const now = new Map<string, { id: string; type: string; title: string }>();
+  const either: string[] = [];
+  for (const title of new Set(asked.slice(0, MAX_NAMED))) {
+    if (typeof title !== "string" || !title.trim() || title.length > MAX_TITLE) continue;
+    const before = store.titledBefore(title);
+    const [one, ...others] = before.renamed.filter((r) => shown.has(r.type));
+    if (!one) continue;
+    if (
+      others.length ||
+      before.unsure ||
+      before.partial ||
+      store.findByTitle(title).some((h) => shown.has(h.type))
+    ) {
+      either.push(title);
+      continue;
+    }
+    if (!one.title.trim()) continue;
+    now.set(title, { id: one.id, type: one.type, title: one.title });
+  }
+  return { now: Object.fromEntries(now), either, version: store.version(), reads: [...shown] };
+}
+
+/** The titles of before brought up to date, between other requests: all of the history the first time (A-47). */
+export async function titlesLearnt(store: UserStore): Promise<void> {
+  while (store.learnTitles()) await new Promise((go) => setImmediate(go));
 }
 
 const MAX_QUERY = 200;
@@ -120,8 +185,7 @@ const MAX_QUERY = 200;
 export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
   if (q.length > MAX_QUERY) throw new DataError("bad-request");
   const schema = store.schema();
-  const shown = new Set(userTypes(store).map((t) => t.id));
-  if (schema.types.page) shown.add("page");
+  const shown = mentioned(store);
   // Only among those: Boni's own records (each turn of a conversation) never take the place of his (D-93, task 274).
   const types = [...shown];
   const limit = MAX_FOUND;

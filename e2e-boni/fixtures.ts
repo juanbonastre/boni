@@ -1052,6 +1052,27 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               reads: blocks ? Object.fromEntries(blocks.map((b) => [b, ["t_libro"]])) : ["t_libro"],
             }
           : {};
+      /** The titles the books had before, by a change of theirs here (packages/store/src/formerTitles.ts, task 341). */
+      const calledBefore: [title: string, id: string][] = [];
+      const renamedFrom = (title: string) =>
+        rows
+          .filter((r) => calledBefore.some(([was, id]) => was === title && id === r.id))
+          .filter((r) => String(r.values.f_titulo ?? "").toLowerCase() !== title)
+          .map((r) => ({
+            id: r.id,
+            type: "t_libro",
+            collection: "Libros",
+            title: String(r.values.f_titulo ?? ""),
+            updated: Date.UTC(2026, 9, 20, 9),
+            was: true,
+          }));
+      const plain = (x: unknown) =>
+        String(x ?? "")
+          .trim()
+          .toLowerCase();
+      /** One in the trash was called that too. */
+      const binnedFrom = (title: string) =>
+        calledBefore.some(([was, id]) => was === title && !rows.some((r) => r.id === id));
       // «Memoria» as apps/server/src/memories.ts answers it; each change's «Deshacer» is what there was before it.
       type Memory = Record<string, unknown> & { id: string; version: number };
       let memories = (opts.memories === null ? null : structuredClone(opts.memories ?? [])) as
@@ -4298,6 +4319,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [409, JSON.stringify({ error: "text-changed", text })];
         rowLog.push(m[1]!);
         const values = { ...rows[i]!.values, ...(b.values ?? {}) };
+        const title = String(rows[i]!.values.f_titulo ?? "");
+        if (title && title !== values.f_titulo) calledBefore.push([title.toLowerCase(), m[1]!]);
         for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
         rows[i] = {
           ...rows[i]!,
@@ -4585,7 +4608,28 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             })),
             ...(opts.titled ?? []),
           ].filter((h) => h.title.trim().toLowerCase() === want);
-          return [200, JSON.stringify({ rows: hits.slice(0, 20), count: hits.length })];
+          const all = [...hits, ...renamedFrom(want)];
+          const unsure =
+            !hits.length && all.length === 1 && binnedFrom(want) ? { unsure: true } : {};
+          return [200, JSON.stringify({ rows: all.slice(0, 20), count: all.length, ...unsure })];
+        }
+        // What the books its mentions named are called now (apps/server/src/related.ts `namedNow`, task 341).
+        if (p === "api/data/named" && method === "POST") {
+          const either: string[] = [];
+          const now = ((body as { titles?: string[] })?.titles ?? []).flatMap((title) => {
+            const want = title.trim().toLowerCase();
+            const has = [
+              ...rows.map((r) => r.values.f_titulo),
+              ...(opts.titled ?? []).map((x) => x.title),
+            ];
+            const [one, ...others] = renamedFrom(want);
+            if (!one) return [];
+            const taken = has.some((x) => plain(x) === want);
+            if (!taken && !others.length && !binnedFrom(want)) return [[title, one] as const];
+            either.push(title);
+            return [];
+          });
+          return [200, JSON.stringify({ now: Object.fromEntries(now), either, ...madeOfBooks() })];
         }
         // What «Buscar» finds among the records (apps/server/src/related.ts `foundRows`): the books and `titled`
         // with every word in the title first, then the books with them in their text.

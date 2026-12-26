@@ -93,6 +93,7 @@ import {
   formattable,
   linkAt,
   linkSelection,
+  type MentionNames,
   mentionAt,
   readScreen,
   toggleFormat,
@@ -126,6 +127,8 @@ export interface RunContext {
   onDragOver: (id: string, where: Where) => void;
   onDrop: () => void;
   onDragEnd: () => void;
+  /** What the records its mentions named are called now (task 341). */
+  names: MentionNames;
   menus: RunMenus;
 }
 /** The page's own menus, drawn by it (PageView.tsx). */
@@ -336,6 +339,7 @@ class RunCore {
       l.ctx.drag,
       l.ctx.given,
       l.ctx.acted,
+      l.ctx.names,
       l.t,
       l.marks,
       l.locale,
@@ -453,6 +457,7 @@ class RunCore {
               // After the engine has read where the pointer left the selection.
               this.later(() => {
                 formatSeen(v, { held: false });
+                this.named();
                 this.selectionChanged();
               });
             };
@@ -463,6 +468,7 @@ class RunCore {
           compositionend: (v) => {
             this.later(() => {
               formatSeen(v, { redraw: true });
+              this.named();
               this.selectionChanged();
             });
             return false;
@@ -825,6 +831,14 @@ class RunCore {
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, pos)));
     this.bubble = { mode: "mention", editing: false, open: ++mentionAsks };
     this.bubbleSeen();
+  }
+
+  /**
+   * What the mentions' records are called now, drawn; not in the middle of a word being composed, nor with a pointer
+   * down (the text would move under it): then, when that ends.
+   */
+  named() {
+    if (!this.held && !this.view.composing) formatSeen(this.view, { names: this.live.ctx.names });
   }
 
   /** The field for a link's address opened (Ctrl+K, the menu's button) or closed. */
@@ -1349,6 +1363,7 @@ class BlockView implements NodeView {
   private overMark: HTMLElement | null = null;
   /** Its text painted as the table it is, and the block it was read from (null: its text shows). */
   table: HTMLElement | null = null;
+  private tableNames: MentionNames | null = null;
   private tableFrom: Block | null = null;
   /** What it was last drawn from (`draw`). */
   private seen: { block: Block | null; stamp: object | null; own: string } = {
@@ -1586,21 +1601,30 @@ class BlockView implements NodeView {
     const core = this.core;
     const b = this.block;
     const from = b.type === "text" && core.writing !== b.id ? b : null;
-    if (from === this.tableFrom) return;
+    const { names } = core.live.ctx;
+    if (from === this.tableFrom && (!this.table || names === this.tableNames)) return;
     this.tableFrom = from;
+    this.tableNames = names;
+    const across = this.table?.querySelector(".md-table-scroll")?.scrollLeft ?? 0;
     this.table?.remove();
     this.table = null;
     core.tables.delete(this);
     const read = from && tableOf(from.text);
     if (!read || !this.body) return;
-    this.table = drawTable(read, {
-      write: (off, extend) => core.intoTable(this.block.id, off, extend),
-      mention: (off) => {
-        core.intoTable(this.block.id, off, false);
-        core.openMention(core.view.state.selection.head);
+    this.table = drawTable(
+      read,
+      {
+        write: (off, extend) => core.intoTable(this.block.id, off, extend),
+        mention: (off) => {
+          core.intoTable(this.block.id, off, false);
+          core.openMention(core.view.state.selection.head);
+        },
       },
-    });
+      names,
+    );
     this.contentDOM?.after(this.table);
+    const scroll = across && this.table.querySelector(".md-table-scroll");
+    if (scroll) scroll.scrollLeft = across;
     core.tables.add(this);
   }
 
@@ -1885,6 +1909,7 @@ export function TextRun({ ids, ctx }: { ids: readonly string[]; ctx: RunContext 
     c.live = live;
     c.sync(blocks);
     c.restamp();
+    c.named();
     for (const v of c.views) v.draw();
     if (focus && "block" in focus && c.takeFocus(focus)) setPageFocus(null);
     // A menu of a block that is no more closes.

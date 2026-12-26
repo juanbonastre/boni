@@ -352,6 +352,7 @@ CREATE TABLE ops      (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT 
 -- lo que cambió, un hecho por campo: `changes`, `facts`, y `field_prov`, el último de cada uno (docs/datos.md §4.3)
 CREATE VIRTUAL TABLE entities_fts USING fts5(entity UNINDEXED, title, text);
 CREATE TABLE fts_rows (entity TEXT PRIMARY KEY, rid INTEGER NOT NULL) WITHOUT ROWID;  -- su entrada en el índice
+CREATE TABLE former_titles (title TEXT, record TEXT, since INTEGER, until INTEGER, held INTEGER, PRIMARY KEY (title, record)) WITHOUT ROWID;  -- los títulos que tuvo cada registro, sacados del historial (tarea 341, D-71)
 -- y además: views, pages, shortcuts, runs, run_steps, proposals, jobs, connector_state, files, vault_map
 ```
 

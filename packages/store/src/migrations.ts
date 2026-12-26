@@ -14,6 +14,7 @@ import {
   automationsVersionsMigration,
 } from "./automations.ts";
 import { conversionsMigration, conversionsWasOn } from "./conversions.ts";
+import { FORMER_TITLES_MIGRATION } from "./formerTitles.ts";
 import { historyMigration } from "./history.ts";
 import { gistSql } from "./journal.ts";
 import { OBSERVATIONS_MIGRATION } from "./observations.ts";
@@ -620,6 +621,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   searchSaidMigration,
   // By which rule each was made, and the conversation of a turn's (D-93, task 333).
   searchRuleMigration,
+  // The titles each record has had, made from the history as they are asked for (D-71, task 341).
+  FORMER_TITLES_MIGRATION,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

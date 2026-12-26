@@ -143,7 +143,14 @@ import {
 import { noteBeside, noteRequest, SLOW_REQUEST_MS } from "./perf.ts";
 import { readFor, rowsRead } from "./reads.ts";
 import { ReadThreads } from "./readThreads.ts";
-import { foundRows, relatedReads, relatedTo, titledRows } from "./related.ts";
+import {
+  foundRows,
+  namedNow,
+  relatedReads,
+  relatedTo,
+  titledRows,
+  titlesLearnt,
+} from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
 import {
   BadBody,
@@ -1480,8 +1487,16 @@ export function makeApp(opts: ServerOptions): App {
           );
         }
         // The records a mention `[[Título]]` of a note names (task 110).
-        if (route === "GET /api/data/titled")
+        if (route === "GET /api/data/titled") {
+          await titlesLearnt(store);
           return send(res, 200, titledRows(store, url.searchParams.get("title") ?? ""));
+        }
+        // What the records its mentions named are called now (task 341).
+        if (route === "POST /api/data/named") {
+          const body = await bodyOf(req);
+          await titlesLearnt(store);
+          return send(res, 200, namedNow(store, body));
+        }
         // What «Buscar» (Ctrl+K) finds among the records and pages (task 169).
         if (route === "GET /api/data/search")
           return send(res, 200, foundRows(store, url.searchParams.get("q") ?? ""));
