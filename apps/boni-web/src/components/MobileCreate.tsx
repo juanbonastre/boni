@@ -46,6 +46,7 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
   const tab = useStore((s) => s.tab);
   const ready = useStore((s) => configured(s.settings) && !s.settings.sessionEnded);
   const [open, setOpen] = useState(false);
+  const adding = useRef(false);
   // On a place's own screen, not over a record, a page or a proposal being read, nor in Boni's conversation;
   // before the server is set up, or with the session over, there is nothing to create.
   const shown =
@@ -64,9 +65,16 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
         title={inCollection ? t("create.inHere") : t("create.title")}
         onClick={async () => {
           if (!inCollection) return setOpen(true);
-          if (await newFiles(inCollection)) return;
-          const row = await addRow(inCollection);
-          if (row) void openRowByPlus(inCollection, row);
+          // One at a time: touched again while the server answers, it makes no other row (task 332).
+          if (adding.current) return;
+          adding.current = true;
+          try {
+            if (await newFiles(inCollection)) return;
+            const row = await addRow(inCollection);
+            if (row) await openRowByPlus(inCollection, row);
+          } finally {
+            adding.current = false;
+          }
         }}
       >
         <Plus size={26} strokeWidth={2} />

@@ -50,7 +50,11 @@ export function refusedWhy(i: QueuedAction, label: (field: string) => string | u
 export class OfflineQueue {
   private readonly store: TextStore;
   private readonly file: string;
+  /** One change of the file at a time, never held while the network answers. */
   private readonly serial = new Serial();
+  /** One delivery of what waits at a time, and the one that is at the server now. */
+  private readonly sending = new Serial();
+  private going: { id: string; over: Promise<void> } | null = null;
 
   constructor(store: TextStore, file = "queue.json") {
     this.store = store;
@@ -72,16 +76,6 @@ export class OfflineQueue {
       : this.store.remove(this.file);
   }
 
-  /** `holdUntil`: kept back until then (epoch ms), so Undo can take it out before it is sent. */
-  add(request: ActionRequest, { holdUntil, tried }: { holdUntil?: number; tried?: boolean } = {}) {
-    const item: QueuedAction = {
-      request,
-      ...(holdUntil ? { hold_until: holdUntil } : {}),
-      ...(tried ? { tried } : {}),
-    };
-    return this.serial.run(async () => this.save([...(await this.items()), item]));
-  }
-
   /** A refused one waits to be sent again: as it is, or with what was corrected in it (`request`). */
   again(clientId: string, request?: ActionRequest, tried = false): Promise<void> {
     return this.serial.run(async () => {
@@ -94,14 +88,25 @@ export class OfflineQueue {
     });
   }
 
+  /** In the queue as it is said now: in its place if it is there, else the last (what is being sent is kept too). */
+  put(item: QueuedAction): Promise<void> {
+    return this.serial.run(async () => {
+      const items = await this.items();
+      const at = items.findIndex((i) => i.request.client_id === item.request.client_id);
+      await this.save(at < 0 ? [...items, item] : items.with(at, item));
+    });
+  }
+
   /** Out of the queue: another account's are not this one's to send. Those that `kept` did not keep stay. */
   takeAll(kept: (items: QueuedAction[]) => Promise<void>) {
-    return this.serial.run(async () => {
+    const take = async () => {
       const items = await this.items();
       if (!items.length) return;
       await kept(items);
       await this.save([]);
-    });
+    };
+    // Once what is being delivered is over: how it ended goes with it.
+    return this.sending.run(() => this.serial.run(take));
   }
 
   /** Back in the queue, before what it has since; one already there is not put twice. */
@@ -114,72 +119,95 @@ export class OfflineQueue {
   }
 
   /**
-   * Takes one out, once a delivery under way is over, and answers it; null when it was not here (that delivery took
-   * it): what undoes it asks the server then.
+   * Takes one out, once its delivery is over if it is under way, and answers it; null when it was not here (that
+   * delivery took it): what undoes it asks the server then.
    */
-  dismiss(clientId: string): Promise<QueuedAction | null> {
-    return this.serial.run(async () => {
+  async dismiss(clientId: string): Promise<QueuedAction | null> {
+    let over: Promise<void> | null = null;
+    const out = await this.serial.run(async () => {
+      over = this.going?.id === clientId ? this.going.over : null;
+      if (over) return null;
       const items = await this.items();
       const out = items.find((i) => i.request.client_id === clientId);
       if (!out) return null;
       await this.save(items.filter((i) => i !== out));
       return out;
     });
+    if (!over) return out;
+    // Waited for here, not in `serial`: its delivery ends by changing the file.
+    await over;
+    return this.dismiss(clientId);
   }
 
   /**
    * Sends pending items in order through `send`, stopping at the first one that can't reach the server.
    * Accepted (`ok`, or `queued` = the server keeps it in its own outbox): removed. Rejected (`invalid`,
    * `error`, a 4xx): kept with its message so the user can see what failed. Held items stay for a later flush.
-   * Returns how many were delivered. What another tab or window put in the queue, or took out, while this one waited
-   * for an answer stays so (task 246: the list was written back as it was read, and a capture made meanwhile was lost).
+   * Returns how many were delivered. What this window, another or another tab puts in the queue, or takes out, while one
+   * waits for its answer does not wait for it, and stays so (tasks 246 and 332: on a poor network a new capture was not
+   * on the device until the one before it had been answered).
    */
   flush(send: (r: ActionRequest) => Promise<ActionResult>, now = Date.now()): Promise<number> {
-    return this.serial.run(async () => {
+    return this.sending.run(async () => {
       let delivered = 0;
-      let offline = false;
-      /** What each one tried is now (null: delivered), by its `client_id`. */
-      const tried = new Map<string, QueuedAction | null>();
-      for (const item of await this.items()) {
-        if (offline || !isPending(item, now)) continue;
-        const id = item.request.client_id;
+      for (const { request } of (await this.items()).filter((i) => isPending(i, now))) {
+        const id = request.client_id;
+        let over = () => {};
+        // As it is now: taken out or held back meanwhile, it does not go.
+        const item = await this.serial.run(async () => {
+          const i = (await this.items()).find((x) => x.request.client_id === id);
+          if (!i || !isPending(i, now)) return null;
+          this.going = { id, over: new Promise<void>((done) => (over = done)) };
+          return i;
+        });
+        if (!item) continue;
         try {
-          const r = await send(item.request);
-          if (r.status === "ok" || r.status === "queued") {
-            delivered++;
-            tried.set(id, null);
-          } else {
-            const detail = [
-              ...(r.message ? [r.message] : []),
-              ...Object.entries(r.field_errors ?? {}).map(([k, v]) => `${k}: ${v}`),
-            ].join("; ");
-            const why = r.field_errors;
-            tried.set(id, {
-              ...item,
-              error: detail || r.status,
-              ...(why && Object.keys(why).length ? { field_errors: why } : {}),
-            });
-          }
-        } catch (e) {
-          if (e instanceof ApiError && e.status !== 401 && e.status < 500) {
-            tried.set(id, { ...item, error: e.message });
-          } else {
-            // offline, a bad token or the server failing: try again later
-            if (!(e instanceof OfflineError) && !(e instanceof ApiError)) throw e;
-            offline = true;
-            const unsent = e instanceof OfflineError && !(e instanceof TimeoutError);
-            if (!unsent) tried.set(id, { ...item, tried: true });
-          }
+          const { is, stop } = await this.deliver(item, send);
+          if (is !== item) await this.settle(id, is);
+          if (!is) delivered++;
+          if (stop) break;
+        } finally {
+          this.going = null;
+          over();
         }
       }
-      if (tried.size)
-        await this.save(
-          (await this.items()).flatMap((i) => {
-            const now = tried.get(i.request.client_id);
-            return now === null ? [] : [now ?? i];
-          }),
-        );
       return delivered;
+    });
+  }
+
+  /** What one is after being sent (null: delivered; the same: it never left), and whether the rest wait. */
+  private async deliver(
+    item: QueuedAction,
+    send: (r: ActionRequest) => Promise<ActionResult>,
+  ): Promise<{ is: QueuedAction | null; stop?: boolean }> {
+    try {
+      const r = await send(item.request);
+      if (r.status === "ok" || r.status === "queued") return { is: null };
+      const why = r.field_errors ?? {};
+      const said = Object.entries(why).map(([k, v]) => `${k}: ${v}`);
+      const detail = [...(r.message ? [r.message] : []), ...said].join("; ");
+      return {
+        is: {
+          ...item,
+          error: detail || r.status,
+          ...(said.length ? { field_errors: why } : {}),
+        },
+      };
+    } catch (e) {
+      if (e instanceof ApiError && e.status !== 401 && e.status < 500)
+        return { is: { ...item, error: e.message } };
+      // offline, a bad token or the server failing: try again later
+      if (!(e instanceof OfflineError) && !(e instanceof ApiError)) throw e;
+      const unsent = e instanceof OfflineError && !(e instanceof TimeoutError);
+      return { is: unsent ? item : { ...item, tried: true }, stop: true };
+    }
+  }
+
+  private settle(id: string, is: QueuedAction | null): Promise<void> {
+    return this.serial.run(async () => {
+      await this.save(
+        (await this.items()).flatMap((i) => (i.request.client_id !== id ? [i] : is ? [is] : [])),
+      );
     });
   }
 }

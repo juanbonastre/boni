@@ -46,11 +46,35 @@ export interface Capture {
   request: Record<string, unknown>;
   status: string;
   result: Record<string, unknown> | null;
-  /** The record it became (its id), once written. */
+  /** The record it is (its id): given as it arrives, so that written twice it is the same one (task 332). */
   record: string | null;
-  /** When it reached the server (ms). */
+  /** When it reached the server, and when its state last changed (ms). */
   created: number;
+  updated: number;
 }
+interface CaptureRow {
+  client_id: string;
+  device: string;
+  action: string;
+  request: string;
+  status: string;
+  result: string | null;
+  path: string | null;
+  created: number;
+  updated: number;
+}
+// The column `path` holds the record a capture is (its name is from when that was a note's path).
+const captureOf = (r: CaptureRow): Capture => ({
+  client_id: r.client_id,
+  device: r.device,
+  action: r.action,
+  request: JSON.parse(r.request),
+  status: r.status,
+  result: r.result ? JSON.parse(r.result) : null,
+  record: r.path,
+  created: r.created,
+  updated: r.updated,
+});
 
 export class V1Store {
   private db: Db;
@@ -315,43 +339,31 @@ export class V1Store {
     device: string,
     action: string,
     request: Record<string, unknown>,
+    record: string | null = null,
   ): boolean {
     const now = Date.now();
     const r = this.db
       .prepare(
-        "INSERT OR IGNORE INTO v1_captures (account_id, client_id, device, action, request, status, created, updated) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)",
+        "INSERT OR IGNORE INTO v1_captures (account_id, client_id, device, action, request, status, path, created, updated) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
       )
-      .run(a, clientId, device, action, JSON.stringify(request), now, now);
+      .run(a, clientId, device, action, JSON.stringify(request), record, now, now);
     return r.changes > 0;
   }
   capture(a: number, clientId: string): Capture | null {
     const r = this.db
       .prepare("SELECT * FROM v1_captures WHERE account_id = ? AND client_id = ?")
-      .get(a, clientId) as
-      | {
-          client_id: string;
-          device: string;
-          action: string;
-          request: string;
-          status: string;
-          result: string | null;
-          path: string | null;
-          created: number;
-        }
-      | undefined;
-    // The column `path` holds the record a capture became (its name is from when that was a note's path).
-    return r
-      ? {
-          client_id: r.client_id,
-          device: r.device,
-          action: r.action,
-          request: JSON.parse(r.request),
-          status: r.status,
-          result: r.result ? JSON.parse(r.result) : null,
-          record: r.path,
-          created: r.created,
-        }
-      : null;
+      .get(a, clientId) as CaptureRow | undefined;
+    return r ? captureOf(r) : null;
+  }
+  /** Those told as kept and refused since, the oldest first. */
+  refusedCaptures(a: number): Capture[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT * FROM v1_captures WHERE account_id = ? AND status = 'refused' ORDER BY created",
+        )
+        .all(a) as unknown as CaptureRow[]
+    ).map(captureOf);
   }
   finishCapture(
     a: number,

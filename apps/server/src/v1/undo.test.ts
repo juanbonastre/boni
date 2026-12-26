@@ -1,6 +1,7 @@
+import { StoreError } from "@boni/store";
 import { expect, it } from "vitest";
 import { openDb } from "../db.ts";
-import { V1Service } from "./service.ts";
+import { ANY_DEVICE_MS, V1Service } from "./service.ts";
 import { V1Store } from "./store.ts";
 import type { MoneySource } from "./storeMoney.ts";
 
@@ -12,7 +13,7 @@ const CAPTURE = {
   values: { amount: 12.5, account: "efectivo", category: "comida", concept: "Menú" },
   created_at: null,
 };
-const money: MoneySource = {
+const base: MoneySource = {
   movements: () => [],
   debts: () => [],
   categories: () => ["comida"],
@@ -22,7 +23,16 @@ const money: MoneySource = {
 
 function service() {
   const written = new Set<string>();
-  const o = { broken: false, unread: false, now: Date.UTC(2026, 9, 19, 10) };
+  const o = {
+    broken: false,
+    unread: false,
+    refuses: null as StoreError | null,
+    stops: false,
+    money: base,
+    now: Date.UTC(2026, 9, 19, 10),
+  };
+  const made: { category: unknown }[] = [];
+  const heard: string[] = [];
   const v1 = new V1Service({
     store: new V1Store(openDb(":memory:")),
     tz: "Europe/Madrid",
@@ -30,17 +40,29 @@ function service() {
     now: () => o.now,
     moneyOf: () => {
       if (o.unread) throw new Error("the store is closed");
-      return money;
+      return o.money;
     },
-    intoBoni: () => {
+    intoBoni: (_account, movement, _device, id = "e_1") => {
       if (o.broken) throw new Error("the disk is full");
-      written.add("e_1");
-      return "e_1";
+      if (o.refuses) throw o.refuses;
+      if (written.has(id)) return id;
+      written.add(id);
+      made.push({ category: movement.values.category });
+      // The record is there and the server goes before it says so.
+      if (o.stops) throw new Error("the server stopped");
+      return id;
     },
     outOfBoni: (_account, record) => written.delete(record),
   });
-  return { v1, written, o };
+  v1.subscribe(ACCOUNT.account, (what) => heard.push(what));
+  return { v1, written, made, heard, o };
 }
+/** The same money with other categories; `renamed`: the names some had. */
+const withCategories = (names: string[], renamed: [string, string][] = []): MoneySource => ({
+  ...base,
+  categories: () => names,
+  renamedCategories: (asked) => new Map(renamed.filter(([was]) => asked.includes(was))),
+});
 
 it("problem 409 · a capture taken back while it waited to be written is never written", () => {
   const { v1, written, o } = service();
@@ -74,4 +96,96 @@ it("problem 409 · the time to take it back runs from when it arrived, however l
   expect(v1.undoAction(ACCOUNT, CAPTURE.client_id).status).toBe("ok");
   expect(written.size).toBe(0);
   expect(() => v1.undoAction(ACCOUNT, CAPTURE.client_id)).toThrow();
+});
+
+it("task 332 · an expense told as kept, its category renamed before it was written, is written under its name now", () => {
+  const { v1, made, o } = service();
+  o.broken = true;
+  expect(v1.action(ACCOUNT, CAPTURE).status).toBe("queued");
+  o.broken = false;
+  o.money = withCategories(["comer"], [["comida", "comer"]]);
+  expect(v1.flushOutbox()).toBe(1);
+  expect(made).toEqual([{ category: "comer" }]);
+  // The same of one that waited on the device.
+  const late = { ...CAPTURE, client_id: "3f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c22" };
+  expect(v1.action(ACCOUNT, late).status).toBe("ok");
+  expect(made).toHaveLength(2);
+});
+
+it("task 332 · an expense told as kept and refused since is given back to its device with why, and corrected it is saved once", () => {
+  const { v1, made, written, heard, o } = service();
+  o.broken = true;
+  v1.action(ACCOUNT, CAPTURE);
+  o.broken = false;
+  o.money = withCategories(["ocio"]);
+  expect(v1.flushOutbox()).toBe(0);
+  expect(heard).toContain("captures");
+  expect(v1.refused(ACCOUNT)).toEqual([
+    {
+      request: CAPTURE,
+      error: "Revisa los campos marcados",
+      field_errors: { category: "Esa categoria no esta en la lista" },
+    },
+  ]);
+  const other = { ...ACCOUNT, device: "portátil de ejemplo" };
+  expect(v1.refused(other)).toEqual([]);
+  expect(() => v1.undoAction(other, CAPTURE.client_id)).toThrow();
+  // Corrected and sent before the device let go of it here: judged by what it says now.
+  const corrected = { ...CAPTURE, values: { ...CAPTURE.values, category: "ocio" } };
+  expect(v1.action(ACCOUNT, corrected).status).toBe("ok");
+  expect(v1.action(ACCOUNT, corrected).status).toBe("ok");
+  // The device letting go of the refused one, late: what was saved since is not taken out.
+  v1.letGo(ACCOUNT, CAPTURE.client_id);
+  expect(v1.action(ACCOUNT, corrected).status).toBe("ok");
+  expect(made).toEqual([{ category: "ocio" }]);
+  expect(written.size).toBe(1);
+  expect(v1.refused(ACCOUNT)).toEqual([]);
+});
+
+it("task 332 · a device that takes a refused expense is not given it again; unseen for a day, any device is", () => {
+  const { v1, o } = service();
+  o.broken = true;
+  v1.action(ACCOUNT, CAPTURE);
+  o.broken = false;
+  o.money = withCategories([]);
+  v1.flushOutbox();
+  const other = { ...ACCOUNT, device: "portátil de ejemplo" };
+  o.now = Date.now() + ANY_DEVICE_MS + 60_000;
+  expect(v1.refused(other)).toHaveLength(1);
+  v1.letGo(other, CAPTURE.client_id);
+  expect(v1.refused(ACCOUNT)).toEqual([]);
+});
+
+it("task 332 · what the store refuses for good is said, never tried again every minute; sent again, it is judged again", () => {
+  const { v1, made, o } = service();
+  o.broken = true;
+  v1.action(ACCOUNT, CAPTURE);
+  o.broken = false;
+  o.refuses = new StoreError("forbidden", "not in this collection");
+  expect(v1.flushOutbox()).toBe(0);
+  expect(v1.refused(ACCOUNT)[0]?.error).toContain("not in this collection");
+  // Answering the app, it is the app's to keep.
+  const next = { ...CAPTURE, client_id: "3f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c23" };
+  expect(v1.action(ACCOUNT, next).status).toBe("error");
+  expect(v1.refused(ACCOUNT)).toHaveLength(1);
+  o.refuses = null;
+  expect(v1.action(ACCOUNT, next).status).toBe("ok");
+  expect(made).toHaveLength(1);
+});
+
+it("task 332 · an expense written as the server stopped is not written again when it starts", () => {
+  const { v1, made, written, o } = service();
+  o.stops = true;
+  expect(v1.action(ACCOUNT, CAPTURE).status).toBe("queued");
+  o.stops = false;
+  expect(v1.flushOutbox()).toBe(1);
+  expect(made).toHaveLength(1);
+  expect(written.size).toBe(1);
+  // Taken back while it still looked as waiting, what was written goes too.
+  o.stops = true;
+  const next = { ...CAPTURE, client_id: "3f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c24" };
+  v1.action(ACCOUNT, next);
+  expect(written.size).toBe(2);
+  expect(v1.undoAction(ACCOUNT, next.client_id).status).toBe("ok");
+  expect(written.size).toBe(1);
 });

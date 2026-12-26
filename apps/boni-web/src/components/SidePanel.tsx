@@ -20,7 +20,6 @@ import {
   setEditPreview,
   submit,
   toast,
-  todayIso,
   useEditing,
   useStore,
 } from "../store.ts";
@@ -129,13 +128,13 @@ function ScreenPanel({ screen }: { screen: Screen }) {
               form={c}
               {...(filled?.values ? { initial: filled.values } : {})}
               problems={filled?.again && refusedFields(filled.again)}
-              today={todayIso()}
               loadOptions={optionList}
               onSubmit={async (values) => {
                 const r = await submit(c, values, filled?.again);
                 if (r.kind === "done" || r.kind === "queued") {
                   sayCaptured(r);
-                  closePanel();
+                  // Whatever took its place while it was sent stays.
+                  if (useStore.getState().panel === filled) closePanel();
                   return {};
                 }
                 if (r.kind === "invalid") {

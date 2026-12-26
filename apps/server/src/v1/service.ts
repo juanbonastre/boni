@@ -1,4 +1,6 @@
-import { toLocal } from "@boni/calendar";
+import { MS_DAY, toLocal } from "@boni/calendar";
+import { newId } from "@boni/entities";
+import { StoreError } from "@boni/store";
 import {
   type ChartLang,
   chartRecords,
@@ -52,6 +54,16 @@ export class NotFound extends Error {}
 export class Unavailable extends Error {}
 export { Invalid };
 
+/** What the store never takes however often it is asked: the rest (a full disk, a file in use) may pass. */
+const FOR_GOOD: readonly StoreError["code"][] = [
+  "invalid",
+  "forbidden",
+  "not-found",
+  "locked",
+  "too-big",
+];
+/** One refused after it was told as kept is said on the device that sent it; not seen there by then, on any. */
+export const ANY_DEVICE_MS = MS_DAY;
 /** How long a saved capture can be undone from its notice. */
 export const UNDO_MS = 10 * 60_000;
 export const QUEUED_MESSAGE = "Guardado en Boni: se escribira en cuanto vuelva la conexion";
@@ -59,7 +71,8 @@ const VALUES_MONTHS = 24; // option lists made from movements look at the last 2
 const STATUSES: Record<string, string> = { pendiente: "Pendiente", conciliado: "Conciliado" };
 const SOURCES: Record<string, string> = { manual: "Manual", banco: "Banco", boni: "Boni" };
 
-export type Change = "charts" | "widgets" | "data" | "shortcuts";
+/** `captures`: one told as kept was refused since; an app from before reloads everything for it. */
+export type Change = "charts" | "widgets" | "data" | "shortcuts" | "captures";
 /** What a listener is told: a change of these, or that some record or another did, of any collection. */
 export type Heard = Change | "records";
 /** What a widget shows in a chart's place: the day («Hoy»). No chart's id begins so. */
@@ -93,6 +106,9 @@ export interface Caller {
   device: string;
 }
 
+/** The states of a capture that is not saved and nobody goes on trying (`invalid` and `failed`: from before task 332). */
+const REFUSED = new Set(["refused", "invalid", "failed"]);
+
 const nice = (s: string) => {
   const t = s.replaceAll("-", " ").trim();
   return (t[0]?.toUpperCase() ?? "") + t.slice(1);
@@ -111,10 +127,11 @@ export interface V1Options {
   writable: boolean;
   now?: () => number;
   /**
-   * Takes a captured movement as a record of the account's Movimiento and returns its id; null when the account
-   * has no movements in Boni. Never a proposal: the owner's own capture.
+   * Takes a captured movement as a record of the account's Movimiento, with the id given, and returns its id; null when
+   * the account has no movements in Boni. One that is there already, written as the server stopped, is that one. Never a
+   * proposal: the owner's own capture.
    */
-  intoBoni?: (account: number, movement: ByName, device: string) => string | null;
+  intoBoni?: (account: number, movement: ByName, device: string, id?: string) => string | null;
   /** The movement a capture made (its id), to the trash again (Undo); false when it is not there. */
   outOfBoni?: (account: number, record: string, device: string) => boolean;
   /** The account's money in Boni (charts, lists, captures); null when it has no movements there. */
@@ -693,8 +710,12 @@ export class V1Service {
     },
   ): ActionResult {
     if (req.action !== ACTION) return result("error", `Accion desconocida: ${req.action}`);
-    if (!this.store.insertCapture(c.account, req.client_id, c.device, req.action, req)) {
-      const prev = this.store.capture(c.account, req.client_id);
+    const prev = this.store.capture(c.account, req.client_id);
+    // Refused and sent again, corrected: it is judged by what it says now (task 332).
+    if (prev && REFUSED.has(prev.status)) this.store.discardCapture(c.account, req.client_id);
+    if (
+      !this.store.insertCapture(c.account, req.client_id, c.device, req.action, req, newId("e"))
+    ) {
       if (prev?.result) return prev.result as unknown as ActionResult;
       return result("queued", QUEUED_MESSAGE);
     }
@@ -708,13 +729,16 @@ export class V1Service {
   undoAction(c: Caller, clientId: string): ActionResult {
     const cap = this.store.capture(c.account, clientId);
     if (!cap || cap.device !== c.device) throw new NotFound(clientId);
+    // Refused since, there is nothing to take out.
+    if (cap.status === "refused") return this.letGo(c, clientId);
     // One still waiting to be written has no movement to take out: it is never written.
     const waits = cap.status === "queued";
     if (!waits && (cap.status !== "written" || !cap.record))
       throw new Invalid("Esta captura no se puede deshacer");
     if (this.nowMs() - cap.created > UNDO_MS) throw new Invalid("Ya no se puede deshacer");
-    if (!waits && !this.outOfBoni?.(c.account, cap.record ?? "", c.device))
-      throw new Invalid("Esta captura no se puede deshacer");
+    // Asked of one that waits too: the server may have stopped just after writing it.
+    const out = cap.record ? this.outOfBoni?.(c.account, cap.record, c.device) : false;
+    if (!waits && !out) throw new Invalid("Esta captura no se puede deshacer");
     const done = result("ok", "Deshecho");
     this.store.finishCapture(
       c.account,
@@ -725,6 +749,40 @@ export class V1Service {
       null,
     );
     return done;
+  }
+
+  private toldTo(c: Caller, cap: { device: string; updated: number }): boolean {
+    return cap.device === c.device || this.nowMs() - cap.updated > ANY_DEVICE_MS;
+  }
+  /**
+   * The captures told as kept and refused since, with why: the app had let go of its copy (task 332). A device keeps
+   * them among its own refused ones, to correct them, and then takes them from here (`letGo`).
+   */
+  refused(c: Caller) {
+    return this.store
+      .refusedCaptures(c.account)
+      .filter((cap) => this.toldTo(c, cap))
+      .map((cap) => {
+        const said = cap.result as unknown as ActionResult;
+        return { request: cap.request, error: said.message, field_errors: said.field_errors };
+      });
+  }
+
+  /** A refused one that a device has now: gone from here. Corrected and sent meanwhile, it is not refused: it stays. */
+  letGo(c: Caller, clientId: string): ActionResult {
+    const cap = this.store.capture(c.account, clientId);
+    if (cap?.status === "refused" && this.toldTo(c, cap))
+      this.store.discardCapture(c.account, clientId);
+    return result("ok", "Deshecho");
+  }
+
+  /** A category by the name it has now, when nothing has that one any more, not even in the trash (`followCategories`). */
+  private categoryNow(fin: MoneySource, name: unknown): unknown {
+    if (typeof name !== "string") return name;
+    const was = name.trim();
+    const held = [...fin.categories(), ...(fin.categoryKinds?.() ?? new Map()).keys()].map(fold);
+    if (!was || held.includes(fold(was))) return name;
+    return fin.renamedCategories?.([was]).get(was) ?? name;
   }
 
   /** Writes the queued captures again (they could not be written when sent). Returns how many were written. */
@@ -757,8 +815,11 @@ export class V1Service {
     let cats: string[] | null = null;
     let people: Map<string, string> | null = null;
     let links: (MoneyLink & { ids: Set<string> })[] | null = null;
+    let values = req.values;
     try {
       const fin = this.fin(c);
+      // Renamed while it waited, on a device or here: it is the same one (task 332).
+      values = { ...values, category: this.categoryNow(fin, values.category) };
       cats = fin.categories();
       people = new Map(
         fin.people().flatMap((p): [string, string][] => [
@@ -777,7 +838,7 @@ export class V1Service {
     // does not write) it goes on waiting, never dropped nor judged without its categories (task 287).
     if (!first && (cats === null || !this.writable))
       return result("queued", QUEUED_MESSAGE, { navigate: "home" });
-    const { draft, errors } = validateCapture(req.values, {
+    const { draft, errors } = validateCapture(values, {
       categories: cats,
       people,
       links,
@@ -785,24 +846,12 @@ export class V1Service {
       today,
     });
     if (!draft) {
-      const res = result("invalid", "Revisa los campos marcados", { field_errors: errors });
-      // Nothing was saved: the app fixes the form and may send it again with the same client id.
-      if (first) this.store.discardCapture(c.account, clientId);
-      else {
-        const why = Object.entries(errors)
-          .map(([k, v]) => `${k}: ${v}`)
-          .join("; ");
-        this.store.finishCapture(
-          c.account,
-          clientId,
-          "invalid",
-          res as unknown as Record<string, unknown>,
-          null,
-          why,
-        );
-        console.warn(`v1: queued capture ${clientId} became invalid: ${why}`);
-      }
-      return res;
+      return this.refuse(
+        c,
+        clientId,
+        first,
+        result("invalid", "Revisa los campos marcados", { field_errors: errors }),
+      );
     }
     if (!this.writable) {
       this.store.discardCapture(c.account, clientId);
@@ -817,25 +866,13 @@ export class V1Service {
     const movement = movementRecord(draft, today);
     let record: string;
     try {
-      const made = this.intoBoni?.(c.account, movement, cap.device);
+      const made = this.intoBoni?.(c.account, movement, cap.device, cap.record ?? undefined);
       if (!made) throw new Error("this account has no movements in Boni");
       record = made;
     } catch (e) {
       const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-      const code = (e as { code?: string }).code;
-      if (code === "invalid" || code === "denied") {
-        const res = result("error", `No se pudo escribir: ${msg}`);
-        this.store.finishCapture(
-          c.account,
-          clientId,
-          "failed",
-          res as unknown as Record<string, unknown>,
-          null,
-          msg,
-        );
-        console.error(`v1: capture ${clientId} failed: ${msg}`);
-        return res;
-      }
+      if (e instanceof StoreError && FOR_GOOD.includes(e.code))
+        return this.refuse(c, clientId, first, result("error", `No se pudo escribir: ${msg}`));
       // It could not be written now: written later by the outbox.
       this.store.finishCapture(
         c.account,
@@ -859,6 +896,31 @@ export class V1Service {
     this.store.setPref(c.account, cap.device, "last_account", draft.account);
     console.log(`v1: capture ${clientId} written`);
     this.publish(c.account, "data");
+    return res;
+  }
+
+  /**
+   * Not saved, nor tried again as it is. Answering the app (`first`), it is the app's to correct and nothing is kept, so
+   * the same one may be sent again. Told as kept before, it is kept with why for the app to say it (`refused`).
+   */
+  private refuse(c: Caller, clientId: string, first: boolean, res: ActionResult): ActionResult {
+    const why = Object.entries(res.field_errors)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join("; ");
+    if (first) {
+      this.store.discardCapture(c.account, clientId);
+      return res;
+    }
+    this.store.finishCapture(
+      c.account,
+      clientId,
+      "refused",
+      res as unknown as Record<string, unknown>,
+      null,
+      why || res.message,
+    );
+    console.warn(`v1: queued capture ${clientId} was refused: ${why || res.message}`);
+    this.publish(c.account, "captures");
     return res;
   }
 }

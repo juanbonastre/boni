@@ -69,6 +69,7 @@ import {
   deletePage,
   deleteRow,
   deleteShortcut,
+  discardPanel,
   dismissPanel,
   duplicateChart,
   duplicatePage,
@@ -92,7 +93,6 @@ import {
   showTab,
   submit,
   toast,
-  todayIso,
   toggleChatList,
   useStore,
 } from "./store.ts";
@@ -195,7 +195,7 @@ export function MobileApp() {
                 label: t("mobile.discard"),
                 icon: <Trash2 size={20} strokeWidth={1.8} />,
                 danger: true,
-                run: closePanel,
+                run: discardPanel,
               },
             ],
             cancel: t("mobile.keepEditing"),
@@ -666,6 +666,7 @@ function ScreenSheet({ screen }: { screen: Screen }) {
   const options = useStore((s) => s.options);
   const initial = panel?.kind === "screen" ? panel.values : undefined;
   const again = panel?.kind === "screen" ? panel.again : undefined;
+  const shortcut = panel?.kind === "screen" ? panel.shortcut : undefined;
   const keepAsShortcut = (form: FormComponent, values: Values) => {
     const kept = shortcutValues(form, values);
     openShortcutEditor(
@@ -686,9 +687,9 @@ function ScreenSheet({ screen }: { screen: Screen }) {
         if (c.type === "form") {
           return (
             <FormView
-              key={c.id}
+              // Another shortcut's, or another refused one's, is another form: with its own data (task 332).
+              key={`${c.id}:${shortcut ?? again?.request.client_id ?? ""}`}
               form={c}
-              today={todayIso()}
               loadOptions={optionList}
               initial={initial}
               problems={again && refusedFields(again)}
@@ -707,7 +708,8 @@ function ScreenSheet({ screen }: { screen: Screen }) {
               onSubmit={async (values) => {
                 const r = await submit(c, values, again);
                 if (r.kind === "done" || r.kind === "queued") {
-                  closePanel();
+                  // Whatever took its place while it was sent stays.
+                  if (useStore.getState().panel === panel) closePanel();
                   // A capture that was not a shortcut yet can become one from its toast.
                   sayCaptured(
                     r,
@@ -819,7 +821,6 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
       <h3 className="m-subhead">{t("shortcut.values")}</h3>
       <FormView
         form={form}
-        today={todayIso()}
         loadOptions={optionList}
         initial={initial.values}
         collapse

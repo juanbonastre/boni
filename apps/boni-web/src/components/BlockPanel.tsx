@@ -51,7 +51,6 @@ import {
   setPageFocus,
   showAutomation,
   toast,
-  todayIso,
   useEditing,
   useStore,
 } from "../store.ts";
@@ -850,7 +849,6 @@ function ValuesControl({
       <FormView
         key={JSON.stringify(value ?? {})}
         form={form}
-        today={todayIso()}
         loadOptions={optionList}
         initial={(value ?? {}) as Shortcut["values"]}
         collapse

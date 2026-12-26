@@ -140,7 +140,7 @@ describe("offline queue", () => {
   });
   it("keeps order, stops when offline and keeps the rejected ones", async () => {
     const q = new OfflineQueue(new MemoryStore());
-    for (const id of ["a", "b", "c", "d"]) await q.add(req(id));
+    for (const id of ["a", "b", "c", "d"]) await q.put({ request: req(id) });
     const sent: string[] = [];
     const n = await q.flush(async (r) => {
       sent.push(r.client_id);
@@ -167,10 +167,10 @@ describe("offline queue", () => {
   it("task 246 · what another tab captures, or takes back, while this one waits for an answer stays so", async () => {
     const store = new MemoryStore();
     const [q, other] = [new OfflineQueue(store), new OfflineQueue(store)];
-    for (const id of ["a", "b"]) await q.add(req(id));
+    for (const id of ["a", "b"]) await q.put({ request: req(id) });
     const n = await q.flush(async (r) => {
       if (r.client_id === "a") {
-        await other.add(req("c"));
+        await other.put({ request: req("c") });
         return { status: "ok" };
       }
       await other.dismiss("b");
@@ -181,7 +181,7 @@ describe("offline queue", () => {
   });
   it("t04-01, t04-08 · one refused still counts as not sent, says why by its field, and goes again as it is or corrected, never twice", async () => {
     const q = new OfflineQueue(new MemoryStore());
-    await q.add(req("a"));
+    await q.put({ request: req("a") });
     const why = { f_proyectos: "Eso ya no está en la lista" };
     const no = async () => ({ status: "invalid" as const, message: "Revisa", field_errors: why });
     await q.flush(no);
@@ -211,7 +211,7 @@ describe("offline queue", () => {
   });
   it("server errors and a bad token are retried later; a 404 is a rejection", async () => {
     const q = new OfflineQueue(new MemoryStore());
-    await q.add(req("x"));
+    await q.put({ request: req("x") });
     expect(
       await q.flush(async () => Promise.reject(new ApiError(503, "source_unavailable", "down"))),
     ).toBe(0);
@@ -226,8 +226,8 @@ describe("offline queue", () => {
   it("a held capture waits for its Undo: not sent, not pending, until its time", async () => {
     const q = new OfflineQueue(new MemoryStore());
     const now = Date.now();
-    await q.add(req("held"), { holdUntil: now + 10_000 });
-    await q.add(req("now"));
+    await q.put({ request: req("held"), hold_until: now + 10_000 });
+    await q.put({ request: req("now") });
     const sent: string[] = [];
     const send = async (r: ActionRequest) => {
       sent.push(r.client_id);
@@ -240,36 +240,73 @@ describe("offline queue", () => {
     expect(sent).toEqual(["now", "held"]);
     expect(await q.items()).toEqual([]);
     // Undo takes it out before it is sent
-    await q.add(req("undone"), { holdUntil: Date.now() + 60_000 });
+    await q.put({ request: req("undone"), hold_until: Date.now() + 60_000 });
     await q.dismiss("undone");
     expect(await q.items()).toEqual([]);
   });
   it("problem 409 · what is taken back while it is being sent says it was no longer here, so the server is asked", async () => {
     const q = new OfflineQueue(new MemoryStore());
-    await q.add(req("late"));
+    await q.put({ request: req("late") });
     let answer: () => void = () => undefined;
     const held = new Promise<void>((r) => {
       answer = r;
     });
+    let left: () => void = () => undefined;
+    const gone = new Promise<void>((r) => {
+      left = r;
+    });
     const sending = q.flush(async () => {
+      left();
       await held;
       return { status: "ok" };
     });
+    await gone;
     const back = q.dismiss("late");
     answer();
     expect([await sending, await back]).toEqual([1, null]);
-    await q.add(req("waits"));
+    await q.put({ request: req("waits") });
     expect(await q.dismiss("waits")).toEqual({ request: req("waits") });
+    expect(await q.items()).toEqual([]);
+  });
+  it("task 332 · what is noted down while another is being sent is kept at once, and goes with the next delivery", async () => {
+    const q = new OfflineQueue(new MemoryStore());
+    await q.put({ request: req("first") });
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      answer = r;
+    });
+    let left: () => void = () => undefined;
+    const gone = new Promise<void>((r) => {
+      left = r;
+    });
+    const sent: string[] = [];
+    const send = async (r: ActionRequest) => {
+      sent.push(r.client_id);
+      left();
+      await held;
+      return { status: "ok" as const };
+    };
+    const sending = q.flush(send);
+    await gone;
+    // On a poor network the one before it has no answer for a long time: this one is on the device already.
+    await q.put({ request: req("second") });
+    await q.put({ request: req("third") });
+    expect((await q.items()).map((i) => i.request.client_id)).toEqual(["first", "second", "third"]);
+    expect(await q.dismiss("third")).not.toBeNull();
+    answer();
+    expect(await sending).toBe(1);
+    expect(await q.flush(send)).toBe(1);
+    expect(sent).toEqual(["first", "second"]);
     expect(await q.items()).toEqual([]);
   });
   it("problem 409 · one that left and was not heard of says so, so taking it back asks the server too", async () => {
     const q = new OfflineQueue(new MemoryStore());
-    await q.add(req("a"));
+    await q.put({ request: req("a") });
     await q.flush(async () => Promise.reject(new OfflineError("no network")));
     expect((await q.items())[0]).not.toHaveProperty("tried");
     await q.flush(async () => Promise.reject(new TimeoutError(30)));
     expect(await q.dismiss("a")).toMatchObject({ tried: true });
-    await q.add(req("b"));
+    await q.put({ request: req("b") });
     await q.flush(async () => Promise.reject(new ApiError(502, "bad_gateway", "")));
     expect(await q.dismiss("b")).toMatchObject({ tried: true });
   });

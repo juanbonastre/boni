@@ -39,6 +39,19 @@ export function categoryRows(store: MoneyReads): { name: string; kind: CategoryK
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
+/**
+ * The category called so, as its id: what a movement's column is given. Its title is another value, which may say
+ * something else once either is renamed, and a relation finds by the title (task 332). Null when none is.
+ */
+export function categoryCalled(store: MoneyReads, name: string): string | null {
+  if (!moneyCollectionsOn(store)) return null;
+  const rows = categoryTypes(store)
+    .flatMap((id) => store.entities(id))
+    .filter((e) => categoryOf(e).name === name);
+  // Two called the same count as one: the one whose title says it too, as it was taken before.
+  return (rows.find((e) => titleOf(store, e.id) === name) ?? rows[0])?.id ?? null;
+}
+
 /** What kind each category is, by name: one in the trash too, while no other is called so (its movements name it). */
 export function categoryKinds(store: MoneyReads): Map<string, CategoryKind> {
   const live = categoryRows(store);

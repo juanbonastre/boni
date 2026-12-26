@@ -24,6 +24,8 @@ let host: AgentHost;
 let store: UserStore;
 let ids: Map<string, string>;
 let app: App;
+/** The server started over the same data. */
+let start: () => App;
 const servers: Server[] = [];
 let base: string;
 let pub: string;
@@ -105,16 +107,18 @@ beforeAll(async () => {
         "---\ntype: movement\ndate: 2026-10-01\namount: -999\ncategory: bebida/cafe\n---\n",
     },
   );
-  app = makeApp({
-    db,
-    write: true,
-    agent: host,
-    key: randomBytes(32),
-    feeds: new Feeds(async () => ""),
-    guard: new LoginGuard({ perUser: 3, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
-    tz: "Europe/Madrid",
-    now: () => Date.UTC(2026, 9, 19, 10, 0),
-  });
+  start = () =>
+    makeApp({
+      db,
+      write: true,
+      agent: host,
+      key: randomBytes(32),
+      feeds: new Feeds(async () => ""),
+      guard: new LoginGuard({ perUser: 3, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
+      tz: "Europe/Madrid",
+      now: () => Date.UTC(2026, 9, 19, 10, 0),
+    });
+  app = start();
   base = await listen(serve(app, "tailnet"));
   pub = await listen(serve(app, "public"));
   const r = await call(
@@ -443,6 +447,53 @@ describe("the Boni API v1", () => {
         })
       ).status,
     ).toBe(422);
+  });
+
+  it("task 332 · captures still waiting as the server starts: one it had written is not written twice, one of a renamed category is written, one of a deleted one is given back", async () => {
+    const send = (client_id: string, category: string, concept: string) =>
+      json("POST", "/api/v1/actions", {
+        action: "expenses.capture",
+        client_id,
+        values: { amount: 7, account: "efectivo", category, concept },
+      });
+    const made = (title: string) =>
+      store.list("t_movimiento").filter((s) => s.entity.values.f_title === title);
+    const [written, renamed, gone] = ["a", "b", "c"].map(
+      (x) => `${x}f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c21`,
+    ) as [string, string, string];
+    for (const [id, name] of [
+      [renamed, "Pendiente uno"],
+      [gone, "Pendiente dos"],
+    ] as const)
+      expect((await send(id, "bebida/cafe", name)).body.status).toBe("ok");
+    expect((await send(written, "bebida/cafe", "Escrito")).body.status).toBe("ok");
+    // As the server left them, had it stopped before writing two of them, and just after writing the other.
+    const lost = ["Pendiente uno", "Pendiente dos"].flatMap((n) => made(n).map((s) => s.entity.id));
+    for (const id of lost) store.remove(id, { actor: "user" });
+    store.purge(lost, { actor: "user" });
+    const wait = db.prepare(
+      "UPDATE v1_captures SET status = 'queued', result = NULL, request = replace(request, 'bebida/cafe', ?) WHERE client_id = ?",
+    );
+    const label = { integrity: "user", confidentiality: "private", sources: [] } as never;
+    const named = (value: string) => ({ f_nombre: { value, label } });
+    const meta = { actor: "user", device: "prueba" } as const;
+    const category = store.create("t_categoria", named("viaje/tren"), meta).entity.id;
+    store.update(category, named("viaje/metro"), meta);
+    wait.run("bebida/cafe", written);
+    wait.run("viaje/tren", renamed);
+    wait.run("viaje/avion", gone);
+    start().close();
+    expect(made("Escrito")).toHaveLength(1);
+    const [late, ...more] = made("Pendiente uno");
+    expect(more).toEqual([]);
+    expect(Object.values(late?.entity.values ?? {})).toContain(category);
+    expect(made("Pendiente dos")).toHaveLength(0);
+    const { refused } = (await json("GET", "/api/v1/actions/refused")).body;
+    expect(refused).toMatchObject([
+      { request: { client_id: gone }, field_errors: { category: expect.any(String) } },
+    ]);
+    expect((await json("DELETE", `/api/v1/actions/${gone}`)).status).toBe(200);
+    expect((await json("GET", "/api/v1/actions/refused")).body).toEqual({ refused: [] });
   });
 
   it("an account without movements in Boni logs in but has no data here", async () => {
