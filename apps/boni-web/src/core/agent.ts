@@ -3292,6 +3292,59 @@ export const saidToday = (x: Today) => ({
   left: { items: x.left, total: x.leftTotal },
 });
 
+/** A line of a widget with a view he saved (task 336): a row's name and what tells it from another. */
+export interface ViewLine {
+  id: string;
+  title: string;
+  says?: RecordSays;
+  done: boolean;
+  /** The group it is in, by its key and, of an option or a record, its name. */
+  group?: { key: string; name?: string };
+}
+/** The first rows of a view, as the server's viewFirst.ts says them. */
+export interface ViewFirst {
+  /** Sent back with the next question: the server then says when nothing of it changed. */
+  mark: string;
+  name: string;
+  collection: string;
+  /** Its titles are names of files. */
+  files: boolean;
+  by?: { name: string; type: string };
+  rows: ViewLine[];
+  total: number;
+}
+export function parseViewFirst(b: unknown): ViewFirst | null {
+  if (!isObj(b) || !Array.isArray(b.rows) || typeof b.mark !== "string") return null;
+  const rows = b.rows.slice(0, 50).flatMap((x): ViewLine[] => {
+    const id = isObj(x) && str(x.id, 80);
+    if (!isObj(x) || !id) return [];
+    const says = parseSays(x.says);
+    const g = isObj(x.group) && typeof x.group.key === "string" ? x.group : null;
+    const name = g && str(g.name, 200);
+    return [
+      {
+        id,
+        title: cut(x.title, 300),
+        ...(says ? { says } : {}),
+        done: x.done === true,
+        ...(g
+          ? { group: { key: (g.key as string).slice(0, 300), ...(name ? { name } : {}) } }
+          : {}),
+      },
+    ];
+  });
+  const by = isObj(b.by) ? { name: str(b.by.name, 200), type: str(b.by.type, 40) } : null;
+  return {
+    mark: b.mark.slice(0, 80),
+    name: cut(b.name, 60),
+    collection: cut(b.collection, 80),
+    files: b.files === true,
+    ...(by?.name && by.type ? { by: { name: by.name, type: by.type } } : {}),
+    rows,
+    total: typeof b.total === "number" ? b.total : rows.length,
+  };
+}
+
 /** A step's words: the tool's name and up to 8 arguments, each a short text; its action's icon. */
 export interface StepWords {
   tool: string;
@@ -5586,6 +5639,22 @@ export class AgentApi {
       throw e;
     }
     return parseToday(b);
+  };
+  /**
+   * The first rows of a view he saved, for a widget (task 336), in this device's timezone; "same" when nothing of them
+   * changed since the answer whose `mark` is `had`.
+   */
+  viewFirst = async (type: string, view: string, tz: string, had?: string) => {
+    const b = await this.call(
+      "GET",
+      `/${type}/views/${view}?tz=${encodeURIComponent(tz)}${had ? `&had=${queryValue(had)}` : ""}`,
+      undefined,
+      "api/data/types",
+    );
+    if (isObj(b) && b.same === true) return "same" as const;
+    const got = parseViewFirst(b);
+    if (!got) throw new ApiError(502, "bad-answer", "bad-answer");
+    return got;
   };
   /** One left undone ticked, or put on today where this device is; the changes it made, for its «Deshacer». */
   changeLeft = async (

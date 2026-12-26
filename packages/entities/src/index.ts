@@ -101,3 +101,4 @@ export {
   nameWith,
   type ValueResult,
 } from "./values.ts";
+export { compareWords } from "./wordOrder.ts";

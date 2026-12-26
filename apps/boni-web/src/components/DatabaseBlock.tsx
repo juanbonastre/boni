@@ -1,4 +1,4 @@
-import { MAX_NAME } from "@boni/entities";
+import { compareWords, MAX_NAME } from "@boni/entities";
 import {
   addDays,
   automationRowTarget,
@@ -12,6 +12,8 @@ import {
   type FilterGroup,
   type FilterItem,
   filterRulesOf,
+  groupable,
+  groupRows,
   isDayRange,
   isFilterGroup,
   isoWeekday,
@@ -27,6 +29,7 @@ import {
   SYSTEM_COLUMNS,
   type SystemColumn,
   shiftMonths,
+  sortRows,
 } from "@boni/views";
 import {
   ArrowUpDown,
@@ -92,7 +95,7 @@ import {
   readDay,
   withCentury,
 } from "../core/cellInput.ts";
-import { showValue } from "../core/cellText.ts";
+import { groupText, showValue } from "../core/cellText.ts";
 import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
 import { titleShown } from "../core/fileName.ts";
 import { dateFormat, day, localeOf, moment, money, tidy, wholeNumber } from "../core/format.ts";
@@ -104,12 +107,10 @@ import { optionColor } from "../core/optionColor.ts";
 import { isOwnType } from "../core/ownNames.ts";
 import { firstRows, foundRows, phoneSections } from "../core/phoneList.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { sortRows } from "../core/rowOrder.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
-import { type CalcResult, calcValue, currencyIn, groupable, groupRows } from "../core/tableCalc.ts";
+import { type CalcResult, calcValue, currencyIn } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
-import { compareWords } from "../core/wordOrder.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import {
@@ -1872,8 +1873,8 @@ function TableView({
     : rows;
   const groupLabel = (key: string) => {
     const f = groupBy as DataField;
-    if (f.type === "checkbox") return t(key === "true" ? "db.group.yes" : "db.group.no");
-    if (!key) return <span className="db-empty">{t("db.noValue", { field: f.name })}</span>;
+    const text = () => groupText(f, key, titles[key], t, locale);
+    if (!key && f.type !== "checkbox") return <span className="db-empty">{text()}</span>;
     const option = f.options?.find((o) => o.id === key);
     if (option)
       return (
@@ -1881,10 +1882,7 @@ function TableView({
           {option.name}
         </span>
       );
-    if (f.relation) return titles[key] ?? key;
-    if (f.type === "date" || f.type === "datetime") return periodText(key, locale);
-    const numeric = f.type === "number" || f.type === "money" || f.type === "duration";
-    return showValue(f, numeric ? Number(key) : key, locale);
+    return text();
   };
   // «Calcular» (task 76): each column's result over every row the view keeps, at the table's foot.
   const calcs = Object.keys(view.calc ?? {}).filter((k) => ordered.some((f) => f.id === k));
@@ -3393,22 +3391,6 @@ const readText = (f: DataField, v: DataValue | undefined, locale: string, decima
 /** What a screen reader hears of a cell: its column and its value, or that it has none (268). */
 const cellName = (t: T, field: DataField, value: string) =>
   `${field.name}: ${value || t("db.emptyValue")}`;
-
-/** A group of a date's (`periodOf`) in words: «19 dic 2026», «14–20 dic 2026» or «Diciembre de 2026». */
-function periodText(key: string, locale: string): string {
-  const at = (d: string) => new Date(`${d}T00:00:00Z`);
-  const [from = "", to] = key.split("/");
-  if (to)
-    return dateFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).formatRange(
-      at(from),
-      at(to),
-    );
-  if (!/^\d{4}-\d{2}$/.test(key)) return showValue({ type: "date" } as DataField, key, locale);
-  const text = dateFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    at(`${key}-01`),
-  );
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 const NUMERIC = new Set(["number", "money", "duration"]);
 /** The most decimals among a column's numbers, up to four: a longer one shows its own. */

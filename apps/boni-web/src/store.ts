@@ -297,6 +297,7 @@ import {
   withUploads,
 } from "./core/uploads.ts";
 import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
+import { type ViewOf, viewFile, viewOf } from "./core/viewWidget.ts";
 import { type Waiting, type Waits, waitingIn } from "./core/waits.ts";
 import { withItsEnd } from "./core/when.ts";
 import {
@@ -611,7 +612,7 @@ export interface State {
   widgets: Widget[];
   /** Incremented to make every chart card reload (one request per chart per tick). */
   refreshTick: number;
-  /** Incremented when the server says that some record changed: «Hoy» in a widget asks for its list again (`watchDay`). */
+  /** Incremented when the server says that some record changed: a widget with a list asks for it again (`watchDay`). */
   recordsTick: number;
   /** How many times the rows of each collection changed from here, by its id ("": of any): what counts them asks again. */
   rowTicks: Record<string, number>;
@@ -868,6 +869,8 @@ const store: TextStore = {
   remove: (n) => hostRef.store.remove(n),
   names: async () => (await hostRef.store.names?.()) ?? Object.values(FILES),
 };
+/** The same files, for a part of the app with a file of its own (viewShown.ts). */
+export const deviceFiles = store;
 /** Each account that is in, or nobody, is another time: what was read in one is never shown in the next. */
 let era = 0;
 /** Every request of the app, watched for a slow server (core/slow.ts, task 175) and one out of reach (core/reach.ts). */
@@ -1892,6 +1895,8 @@ function launchView(screen: string): View | null {
     return { kind: "proposal", id: screen.slice(9), back: { kind: "home" } };
   if (/^page:[A-Za-z0-9_-]{1,100}$/.test(screen)) return { kind: "page", id: screen.slice(5) };
   if (screen === "today" && !onPhone()) return { kind: "today" };
+  const shown = viewOf(`@${screen}`);
+  if (shown) return { kind: "collection", type: shown.type };
   if (/^collection:[A-Za-z0-9_-]{1,100}$/.test(screen))
     return { kind: "collection", type: screen.slice(11) };
   return null;
@@ -1911,6 +1916,12 @@ export function navigate(screen: string) {
   } else if (screen.startsWith("collection:")) {
     fromOutside();
     openCollection(screen.slice(11));
+  } else if (viewOf(`@${screen}`)) {
+    // A widget with a view he saved (task 336): that view, open in its collection; its first when it is gone.
+    const { type, view } = viewOf(`@${screen}`) as ViewOf;
+    fromOutside();
+    chooseView(type, view);
+    openCollection(type);
   } else if (screen === "settings" || screen.startsWith("settings:"))
     openSettings(true, screen.slice(9) || null);
   else if (screen === "chat") openChatFromOutside();
@@ -2311,7 +2322,7 @@ function refreshInTime() {
 /** The server said something changed (live), or everything after a (re)connection. */
 async function onChanged(what: string, role: "main" | "widget") {
   if (away || !configured(get().settings)) return;
-  // Some record or another: «Hoy» in a widget asks for its list; every other screen has its own way to know.
+  // Some record or another: a widget with a list asks for it; every other screen has its own way to know.
   if (what === "records") return void set((s) => ({ recordsTick: s.recordsTick + 1 }));
   offlineCopy.wake();
   if (what === "charts") {
@@ -2811,7 +2822,7 @@ export function foldSidebar(tight: boolean) {
 // ---------- the server's screens and lists ----------
 /** What the device remembers of the main window: where it was, its sidebar and its conversation. */
 const OF_MAIN: readonly string[] = [FILES.lastPage, FILES.recent, FILES.sidebar, FILES.boniWindow];
-async function keep(file: string, value: unknown) {
+export async function keep(file: string, value: unknown) {
   if (ownWindow && OF_MAIN.includes(file)) return;
   // Nobody is in: nothing of an account is written, but what waits for it.
   if (away && file !== HELD_FILE) return;
@@ -3537,6 +3548,8 @@ export async function removeWidget(id: string) {
   try {
     await api.deleteWidget(id);
     await loadWidgets();
+    const of = w && viewOf(w.chart_id);
+    if (of) void store.remove(viewFile(of)).catch(() => undefined);
     if (w) {
       toast(t("widgets.removed"), {
         label: t("toast.undo"),

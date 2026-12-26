@@ -20,9 +20,12 @@ const MIN = { width: 220, height: 150 };
 const MAX = { width: 1000, height: 800 };
 
 const sizeOf = (name) => SIZES[name] ?? SIZES.medium;
-/** The day (`TODAY_WIDGET`, the page's store.ts) is a list: narrower than a chart and taller. */
-const TODAY = "@today";
-const DAY = { width: 340, height: 380 };
+/**
+ * The day (`TODAY_WIDGET`, the page's store.ts) and a view he saved (`viewWidget`, its core/viewWidget.ts) are lists:
+ * narrower than a chart and taller.
+ */
+const isList = (chart) => chart === "@today" || String(chart).startsWith("@view:");
+const LIST = { width: 340, height: 380 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -64,7 +67,7 @@ function freePlacement({ width, height, size }, area, taken) {
  * (keeping its position), and one that is off every screen comes to a free place of this one.
  */
 function placementFor(widget, saved, area, taken = [], onScreen = () => true) {
-  const d = { ...(widget.chart_id === TODAY ? DAY : sizeOf(widget.size)), size: widget.size };
+  const d = { ...(isList(widget.chart_id) ? LIST : sizeOf(widget.size)), size: widget.size };
   if (!saved) return freePlacement(d, area, taken);
   const sameSize = saved.size == null || saved.size === widget.size;
   const p = {
