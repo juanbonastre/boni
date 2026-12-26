@@ -11,6 +11,7 @@ import { EventDetail } from "./components/EventDetail.tsx";
 import { overLimitField } from "./components/fields.tsx";
 import { HelpModal, Palette, SchemaEditor, SettingsModal } from "./components/Modals.tsx";
 import { MonthView } from "./components/MonthView.tsx";
+import { Part } from "./components/Part.tsx";
 import { ScopeModal } from "./components/RecurrenceModals.tsx";
 import { SelectionBar } from "./components/SelectionBar.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
@@ -572,6 +573,10 @@ export function App() {
   useContextMenuTrigger();
   const view = useApp((s) => s.view);
   const listed = useApp(weekIsList);
+  const seq = useApp((s) => s.nav.seq);
+  const scope = useApp((s) => s.scopePrompt);
+  const where = useWhere((s) => s.open);
+  const menuAt = useApp((s) => s.ctxMenu);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const compact = useApp((s) => s.compact);
   const touch = useTouch();
@@ -592,7 +597,11 @@ export function App() {
     <div
       className={`app ${sidebarOpen ? "" : "no-sidebar"} ${detailMode === "panel" && selectedId ? "with-panel" : ""} ${compact ? "compact" : ""} ${touch ? "touch" : ""}`}
     >
-      {sidebarOpen && <Sidebar />}
+      {sidebarOpen && (
+        <Part>
+          <Sidebar />
+        </Part>
+      )}
       {compact && sidebarOpen && (
         <div className="drawer-scrim" onClick={() => useApp.getState().toggleSidebar()} />
       )}
@@ -602,58 +611,93 @@ export function App() {
         </button>
       )}
       <main className="main">
-        <TopBar />
+        <Part>
+          <TopBar />
+        </Part>
         <div className="stage">
-          {view === "month" ? <MonthView /> : listed ? <WeekList /> : <TimeGrid />}
-          <ServerNotice />
+          {/* Another view, or other days, are drawn again by themselves. */}
+          <Part on={`${view} ${seq}`}>
+            {view === "month" ? <MonthView /> : listed ? <WeekList /> : <TimeGrid />}
+          </Part>
+          <Part quiet>
+            <ServerNotice />
+          </Part>
         </div>
       </main>
-      <EventDetail />
-      <WhereDetail />
-      <ContextMenu />
-      <SelectionBar />
-      <ScopeModal />
-      {settingsOpen && <SettingsModal />}
-      {schemaId && <SchemaEditor calendarId={schemaId} />}
-      {paletteOpen && <Palette />}
-      {helpOpen && <HelpModal />}
-      {toast && (
-        <Toast key={toast.id}>
-          <span className="toast-text">{t(toast.text as never, toast.params)}</span>
-          {(toast.undo || toast.back) && (
+      <Part on={selectedId ?? popoverId} close={() => useApp.getState().clearSelection()}>
+        <EventDetail />
+      </Part>
+      <Part on={where} close={() => useWhere.getState().show(null)}>
+        <WhereDetail />
+      </Part>
+      <Part quiet on={menuAt}>
+        <ContextMenu />
+      </Part>
+      <Part quiet on={selectedIds}>
+        <SelectionBar />
+      </Part>
+      <Part on={scope} close={() => scope?.onCancel()}>
+        <ScopeModal />
+      </Part>
+      {settingsOpen && (
+        <Part close={() => useApp.getState().set({ settingsOpen: false })}>
+          <SettingsModal />
+        </Part>
+      )}
+      {schemaId && (
+        <Part on={schemaId} close={() => useApp.getState().set({ schemaCalendarId: null })}>
+          <SchemaEditor calendarId={schemaId} />
+        </Part>
+      )}
+      {paletteOpen && (
+        <Part close={() => useApp.getState().set({ paletteOpen: false })}>
+          <Palette />
+        </Part>
+      )}
+      {helpOpen && (
+        <Part close={() => useApp.getState().set({ helpOpen: false })}>
+          <HelpModal />
+        </Part>
+      )}
+      <Part quiet on={toast ?? lost}>
+        {toast && (
+          <Toast key={toast.id}>
+            <span className="toast-text">{t(toast.text as never, toast.params)}</span>
+            {(toast.undo || toast.back) && (
+              <button
+                type="button"
+                onClick={() => {
+                  useApp.getState().undo(toast.undo);
+                  useApp.getState().clearToast();
+                }}
+              >
+                {t("event.undo")}
+              </button>
+            )}
+          </Toast>
+        )}
+        {/* No other notice takes its place for good: what was typed is nowhere else. */}
+        {!toast && lost && (
+          <div className="toast" role="status">
+            <span className="toast-text">
+              {lost.ev.title
+                ? t("event.deletedElsewhere", { title: lost.ev.title })
+                : t("event.deletedElsewhere.untitled")}
+            </span>
+            <button type="button" onClick={() => useApp.getState().keepLost()}>
+              {t("event.keep")}
+            </button>
             <button
               type="button"
-              onClick={() => {
-                useApp.getState().undo(toast.undo);
-                useApp.getState().clearToast();
-              }}
+              className="toast-close"
+              title={t("event.close")}
+              onClick={() => useApp.getState().forgetLost()}
             >
-              {t("event.undo")}
+              <X size={16} />
             </button>
-          )}
-        </Toast>
-      )}
-      {/* No other notice takes its place for good: what was typed is nowhere else. */}
-      {!toast && lost && (
-        <div className="toast" role="status">
-          <span className="toast-text">
-            {lost.ev.title
-              ? t("event.deletedElsewhere", { title: lost.ev.title })
-              : t("event.deletedElsewhere.untitled")}
-          </span>
-          <button type="button" onClick={() => useApp.getState().keepLost()}>
-            {t("event.keep")}
-          </button>
-          <button
-            type="button"
-            className="toast-close"
-            title={t("event.close")}
-            onClick={() => useApp.getState().forgetLost()}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
+          </div>
+        )}
+      </Part>
     </div>
   );
 }

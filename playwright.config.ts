@@ -1,4 +1,6 @@
 import { defineConfig } from "@playwright/test";
+// A part of the app that fails as it is drawn fails the test, unless it put the fault (I-50).
+import "./packages/faults/src/index.ts";
 
 const PORT = 4173;
 

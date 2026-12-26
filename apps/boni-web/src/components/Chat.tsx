@@ -139,6 +139,7 @@ import { useCardFocus } from "./inboxFocus.ts";
 import { LearningCard } from "./LearningCard.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
+import { Part, useKept } from "./Part.tsx";
 import { RunPath } from "./RunPath.tsx";
 import { wantsWords } from "./RunProposalCard.tsx";
 
@@ -263,7 +264,9 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
           </div>
         ) : (
           <>
-            <ConversationList width={shown} onFold={() => fold(true)} />
+            <Part>
+              <ConversationList width={shown} onFold={() => fold(true)} />
+            </Part>
             <div
               className="chat-list-grip"
               role="separator"
@@ -288,7 +291,9 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
         <>
           <div className="chat-drawer-scrim" onPointerDown={() => setPulled(false)} />
           <div className="chat-drawer" role="dialog" aria-label={t("chats.title")}>
-            <ConversationList onPick={() => setPulled(false)} onFold={() => setPulled(false)} />
+            <Part>
+              <ConversationList onPick={() => setPulled(false)} onFold={() => setPulled(false)} />
+            </Part>
           </div>
         </>
       )}
@@ -298,7 +303,9 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
               Back closes it, and what was the chat's buttons on the desktop is at its foot. */}
           <div className="chat-drawer-scrim" onPointerDown={() => setList(false)} />
           <div className="chat-drawer" role="dialog" aria-label={t("chats.title")}>
-            <ConversationList onPick={() => setList(false)} />
+            <Part>
+              <ConversationList onPick={() => setList(false)} />
+            </Part>
             <div className="chat-drawer-foot">
               <button
                 type="button"
@@ -416,12 +423,18 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
               <p className="muted center-note">{t("chat.empty")}</p>
             ))}
           {turnsShown(chat).map((e, i, l) => (
-            <Turn key={e.id} entry={e} last={i === l.length - 1} />
+            <Part key={e.id} on={e}>
+              <Turn entry={e} last={i === l.length - 1} />
+            </Part>
           ))}
-          <Waiting />
+          <Part on={live}>
+            <Waiting />
+          </Part>
           <div ref={end} />
         </div>
-        <Composer inWindow={compact} />
+        <Part>
+          <Composer inWindow={compact} />
+        </Part>
       </div>
     </div>
   );
@@ -1237,7 +1250,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
   const busy = useStore((s) => s.chatBusy);
   const r = entry.result;
   // Editing the message to correct it (§3.1): its text, and the state word when the correction could not go.
-  const [edit, setEdit] = useState<{ text: string; state: string | null } | null>(null);
+  const [edit, setEdit] = useKept<{ text: string; state: string | null } | null>("edit", null);
   const canEdit = !!r?.run && !entry.corrected && !live;
   const editing = edit && edit.text !== entry.request ? edit.text : "";
   useEffect(() => {
@@ -2152,12 +2165,12 @@ function Choices({
   const types = useStore((s) => s.dataTypes);
   const field = askField(types, pending.field);
   const kind = pending.field ? null : newRowType(pending.options, types);
-  const [out, setOut] = useState<Out | null>(null);
+  const [out, setOut] = useKept<Out | null>(`out:${pending.id}`, null);
   useLeftWords(entryId, pending.id, out && out.kind !== "more" ? out.text : "");
   // Several: the boxes ticked, and what «Nueva…» or «Más…» added (rows by id, options by name).
-  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
-  const [rows, setRows] = useState<{ id: string; title: string }[]>([]);
-  const [names, setNames] = useState<string[]>([]);
+  const [ticked, setTicked] = useKept<ReadonlySet<number>>(`ticked:${pending.id}`, new Set());
+  const [rows, setRows] = useKept<{ id: string; title: string }[]>(`rows:${pending.id}`, []);
+  const [names, setNames] = useKept<string[]>(`names:${pending.id}`, []);
   const shown = pending.options.map((o) => textOf(o));
   // An automation's question (AU-222) takes only its own options: no way out.
   const closed = pending.closed === true;
@@ -2375,9 +2388,9 @@ function Typed({
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
   const lang = useStore((s) => s.settings.language);
-  const [text, setText] = useState("");
+  const [text, setText] = useKept(`text:${card}`, "");
   const [bad, setBad] = useState(false);
-  const [out, setOut] = useState<Out | null>(null);
+  const [out, setOut] = useKept<Out | null>(`out:${card}`, null);
   useLeftWords(entryId, card, out?.text || (control === "date" ? "" : text));
   const value = control === "number" ? parseNumber(text, lang) : null;
   // Something written is enough to answer: a number that is not one says so (a disabled button would make Enter do
@@ -2457,7 +2470,7 @@ function FileAnswer({
 }) {
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
-  const [out, setOut] = useState<Out | null>(null);
+  const [out, setOut] = useKept<Out | null>(`out:${question}`, null);
   useLeftWords(entryId, question, out?.text ?? "");
   return (
     <>
@@ -2808,10 +2821,14 @@ export function InboxView() {
         ),
       )}
       {instructions.map((c) => (
-        <InstructionsCard key={c.id} c={c} />
+        <Part key={c.id} on={c}>
+          <InstructionsCard c={c} />
+        </Part>
       ))}
       {learning.map((c) => (
-        <LearningCard key={learningKey(c)} c={c} />
+        <Part key={learningKey(c)} on={c}>
+          <LearningCard c={c} />
+        </Part>
       ))}
     </div>
   );

@@ -13,6 +13,7 @@ import {
 import { BarList, bytes, Kpi } from "./Dash.tsx";
 import { DatabaseBlock, SystemPill } from "./DatabaseBlock.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { Part } from "./Part.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
 import { RolesTags } from "./Roles.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -63,14 +64,15 @@ export function CollectionView() {
           {!type.system && <RolesTags type={type} mother={mother} />}
         </div>
         {/* Of its own for each collection: what was searched or chosen in one is not of the next (task 245). */}
-        <DatabaseBlock
-          key={type.id}
-          source={type.id}
-          view={views.view}
-          named={false}
-          onView={views.onView}
-          views={views.control}
-        />
+        <Part key={type.id}>
+          <DatabaseBlock
+            source={type.id}
+            view={views.view}
+            named={false}
+            onView={views.onView}
+            views={views.control}
+          />
+        </Part>
       </div>
     </div>
   );

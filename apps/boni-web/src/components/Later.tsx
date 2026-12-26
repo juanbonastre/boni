@@ -8,60 +8,73 @@ import type { NotLoaded } from "../core/notLoaded.ts";
 import { useStore } from "../store.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
 
-type Workshop = typeof import("./workshop.ts");
-
-let here: Workshop | null = null;
-let asking: Promise<void> | null = null;
+/** A file of the app read when it is needed. */
+type File<M> = { here: () => M | null; read: () => Promise<void> };
 
 /** Asks for the file, once however many ask; what failed is asked for again by the next one. */
-const read = (): Promise<void> => {
-  asking ??= import("./workshop.ts").then(
-    (m) => {
-      here = m;
+function fileOf<M>(load: () => Promise<M>): File<M> {
+  let here: M | null = null;
+  let asking: Promise<void> | null = null;
+  return {
+    here: () => here,
+    read: () => {
+      asking ??= load().then(
+        (m) => {
+          here = m;
+        },
+        (e) => {
+          asking = null;
+          throw e;
+        },
+      );
+      return asking;
     },
-    (e) => {
-      asking = null;
-      throw e;
-    },
-  );
-  return asking;
-};
+  };
+}
+
+const workshop = fileOf(() => import("./workshop.ts"));
 
 /** Asks for the rest of the app when it has nothing else to do; if it cannot, the first part opened asks again. */
 export function readLater() {
-  const go = () => void read().catch(() => undefined);
+  const go = () => void workshop.read().catch(() => undefined);
   if ("requestIdleCallback" in window) requestIdleCallback(go, { timeout: 5000 });
   else setTimeout(go, 1000);
 }
 
-function part<P extends object>(of: (m: Workshop) => ComponentType<P>): ComponentType<P> {
-  return function Part(props: P) {
+function part<M, P extends object>(
+  file: File<M>,
+  of: (m: M) => ComponentType<P>,
+  waiting = "page-loading",
+): ComponentType<P> {
+  return function LaterPart(props: P) {
     const t = useStore((s) => s.t);
     const [, setRead] = useState(false);
     const [failed, setFailed] = useState<NotLoaded | null>(null);
     const ask = () =>
-      read().then(
+      file.read().then(
         () => setRead(true),
         () => setFailed(navigator.onLine ? { why: "error" } : { why: "offline" }),
       );
     useEffect(() => {
-      if (!here) void ask();
+      if (!file.here()) void ask();
     }, []);
+    const here = file.here();
     if (here) return createElement(of(here), props);
     return failed ? (
       <LoadFailed failed={failed} again={ask} />
     ) : (
-      <div
-        className="page-loading"
-        role="status"
-        aria-busy="true"
-        aria-label={t("chart.loading")}
-      />
+      <div className={waiting} role="status" aria-busy="true" aria-label={t("chart.loading")} />
     );
   };
 }
 
-export const DataDiagram = part((m) => m.DataDiagram);
-export const FlowMap = part((m) => m.FlowMap);
-export const FlowPreview = part((m) => m.FlowPreview);
-export const FlowsView = part((m) => m.FlowsView);
+/** One component with a file of its own, asked for only when it is drawn. */
+export const alone = <P extends object>(
+  load: () => Promise<{ default: ComponentType<P> }>,
+  waiting: string,
+) => part(fileOf(load), (m) => m.default, waiting);
+
+export const DataDiagram = part(workshop, (m) => m.DataDiagram);
+export const FlowMap = part(workshop, (m) => m.FlowMap);
+export const FlowPreview = part(workshop, (m) => m.FlowPreview);
+export const FlowsView = part(workshop, (m) => m.FlowsView);

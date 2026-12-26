@@ -106,6 +106,7 @@ import {
 } from "./AutomationTest.tsx";
 import { VersionsPane } from "./AutomationVersions.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
 
 const client = automationsClient(agentApi);
@@ -961,36 +962,38 @@ export function AutomationPage({
   return (
     <div className="content page-doc full auto-page" data-boni-action="automations.read">
       <div className="doc">
-        <Header
-          state={state}
-          phone={phone}
-          published={published}
-          onName={(name) => apply((s) => change(s, { draft: { ...s.draft, name } }))}
-          onRetry={() => void keep()}
-          onRestore={() => void restore()}
-          onReload={() => void reload(true)}
-          onOverwrite={() => {
-            apply(overwriting);
-            void keep();
-          }}
-          onDuplicate={() => void duplicate()}
-          onRemove={() => void remove()}
-          onPublish={() => void openPublish()}
-          onToggle={(on) => void toggle(on)}
-          onRun={() => void startRun()}
-          onSettings={() => apply((s) => ({ ...s, ajustes: { limit: null } }))}
-          onVersions={() => {
-            // They are of the editor's tab: asked from «Ejecuciones», that one opens with them (task 311).
-            if (tab === "runs" && id) showAutomation(id);
-            setVersions((v) => v ?? { shown: 0 });
-          }}
-          onFunctions={() => setFunctions(true)}
-          conversion={origin.conversion}
-          boni={origin.boni}
-          onConvert={(step) => void convert(step)}
-          onToBoni={origin.boniLast !== null ? () => void toBoni() : null}
-          tab={id ? tab : null}
-        />
+        <Part on={state}>
+          <Header
+            state={state}
+            phone={phone}
+            published={published}
+            onName={(name) => apply((s) => change(s, { draft: { ...s.draft, name } }))}
+            onRetry={() => void keep()}
+            onRestore={() => void restore()}
+            onReload={() => void reload(true)}
+            onOverwrite={() => {
+              apply(overwriting);
+              void keep();
+            }}
+            onDuplicate={() => void duplicate()}
+            onRemove={() => void remove()}
+            onPublish={() => void openPublish()}
+            onToggle={(on) => void toggle(on)}
+            onRun={() => void startRun()}
+            onSettings={() => apply((s) => ({ ...s, ajustes: { limit: null } }))}
+            onVersions={() => {
+              // They are of the editor's tab: asked from «Ejecuciones», that one opens with them (task 311).
+              if (tab === "runs" && id) showAutomation(id);
+              setVersions((v) => v ?? { shown: 0 });
+            }}
+            onFunctions={() => setFunctions(true)}
+            conversion={origin.conversion}
+            boni={origin.boni}
+            onConvert={(step) => void convert(step)}
+            onToBoni={origin.boniLast !== null ? () => void toBoni() : null}
+            tab={id ? tab : null}
+          />
+        </Part>
         <BoniOwnContext.Provider value={origin.boni}>
           {error && typeof error !== "string" ? (
             <LoadFailed failed={error} again={() => setAttempt((n) => n + 1)} />
@@ -999,24 +1002,28 @@ export function AutomationPage({
           ) : !state ? (
             <div className="page-loading" role="status" aria-busy="true" />
           ) : tab === "runs" && state.id ? (
-            <RunsPane
-              id={state.id}
-              run={runs?.run}
-              places={state.places}
-              names={(step) => stepIn(t, state.draft, step)}
-              onEditor={(f) => {
-                apply(f);
-                showAutomation(state.id);
-              }}
-            />
+            <Part>
+              <RunsPane
+                id={state.id}
+                run={runs?.run}
+                places={state.places}
+                names={(step) => stepIn(t, state.draft, step)}
+                onEditor={(f) => {
+                  apply(f);
+                  showAutomation(state.id);
+                }}
+              />
+            </Part>
           ) : versions && state.id && !phone ? (
-            <VersionsPane
-              key={versions.shown}
-              id={state.id}
-              places={state.places}
-              onBack={() => setVersions(null)}
-              onRestore={(n, doc) => void openRestore(n, doc)}
-            />
+            <Part>
+              <VersionsPane
+                key={versions.shown}
+                id={state.id}
+                places={state.places}
+                onBack={() => setVersions(null)}
+                onRestore={(n, doc) => void openRestore(n, doc)}
+              />
+            </Part>
           ) : (
             <section
               className="auto-canvas"
@@ -1026,7 +1033,9 @@ export function AutomationPage({
                 <TesterContext.Provider value={tester}>
                   <KeptContext.Provider value={published?.names ?? null}>
                     <CellAimContext.Provider value={aim}>
-                      <AutomationCanvas state={state} apply={apply} />
+                      <Part>
+                        <AutomationCanvas state={state} apply={apply} />
+                      </Part>
                     </CellAimContext.Provider>
                   </KeptContext.Provider>
                 </TesterContext.Provider>
@@ -1035,37 +1044,49 @@ export function AutomationPage({
           )}
         </BoniOwnContext.Provider>
         {state && publishing && (
-          <PublishScreen
-            view={publishing.view}
-            draft={publishing.version !== undefined ? publishing.draft : state.draft}
-            was={published?.doc ?? null}
-            busy={running}
-            onClose={() => setPublishing(null)}
-            onPublish={() => void publish()}
-            onStep={(step) => {
-              setPublishing(null);
-              setVersions(null);
-              // Its canvas is the editor's tab: from «Ejecuciones» it was chosen out of sight (task 311).
-              if (tab === "runs" && id) showAutomation(id);
-              apply((s) =>
-                s.draft.steps.some((x) => x.id === step)
-                  ? { ...s, selected: [step], arrow: null, open: step }
-                  : s,
-              );
-            }}
-          />
+          <Part look="over" close={() => setPublishing(null)}>
+            <PublishScreen
+              view={publishing.view}
+              draft={publishing.version !== undefined ? publishing.draft : state.draft}
+              was={published?.doc ?? null}
+              busy={running}
+              onClose={() => setPublishing(null)}
+              onPublish={() => void publish()}
+              onStep={(step) => {
+                setPublishing(null);
+                setVersions(null);
+                // Its canvas is the editor's tab: from «Ejecuciones» it was chosen out of sight (task 311).
+                if (tab === "runs" && id) showAutomation(id);
+                apply((s) =>
+                  s.draft.steps.some((x) => x.id === step)
+                    ? { ...s, selected: [step], arrow: null, open: step }
+                    : s,
+                );
+              }}
+            />
+          </Part>
         )}
-        {state?.ajustes && !phone && <SettingsScreen state={state} apply={apply} />}
-        {functions && !phone && <FunctionsScreen onClose={() => setFunctions(false)} />}
+        {state?.ajustes && !phone && (
+          <Part look="over" close={() => apply((s) => ({ ...s, ajustes: null }))}>
+            <SettingsScreen state={state} apply={apply} />
+          </Part>
+        )}
+        {functions && !phone && (
+          <Part look="over" close={() => setFunctions(false)}>
+            <FunctionsScreen onClose={() => setFunctions(false)} />
+          </Part>
+        )}
         {state && asking && published?.doc && published.running !== null && (
-          <RunScreen
-            doc={published.doc}
-            version={published.running}
-            changes={publishWord(state.draft, published, library) === "changes"}
-            busy={running}
-            onClose={() => setAsking(false)}
-            onRun={(trigger, fields) => void run(trigger, fields)}
-          />
+          <Part look="over" close={() => setAsking(false)}>
+            <RunScreen
+              doc={published.doc}
+              version={published.running}
+              changes={publishWord(state.draft, published, library) === "changes"}
+              busy={running}
+              onClose={() => setAsking(false)}
+              onRun={(trigger, fields) => void run(trigger, fields)}
+            />
+          </Part>
         )}
       </div>
     </div>
