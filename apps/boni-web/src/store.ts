@@ -208,6 +208,7 @@ import { isUnsent, OfflineQueue, type QueuedAction } from "./core/queue.ts";
 import { reachOf } from "./core/reach.ts";
 import { refusalText, type Saving } from "./core/refusal.ts";
 import {
+  backInPlace,
   newReading,
   overKept,
   partGot,
@@ -9187,6 +9188,7 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
   if ((v.kind === "row" && ids.includes(v.id)) || (beside && ids.includes(beside.id)))
     await flushRowBody();
   const asked = placeNow();
+  const was = get().rows[type]?.rows ?? [];
   const gone: string[] = [];
   // It is said by its name (task 225, problem 521), as the editor's «Eliminar» says an automation's (task 222).
   const name = titleHere(type, ids[0] as string);
@@ -9246,6 +9248,12 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
     // change before it (task 244).
     if (again.length) addStep(place, { undo: () => back(again) });
     if (left.length === ids.length) return;
+    // In one read in parts, where they were on the screen: the parts are put together with what is there.
+    const cur = get().rows[type];
+    if (cur && was.length > FIRST_PART) {
+      const came = ids.filter((id) => !left.includes(id));
+      set({ rows: { ...get().rows, [type]: { ...cur, rows: backInPlace(cur.rows, was, came) } } });
+    }
     rowsChanged(type);
     const still = left.map(shownAs);
     recentBack(recent.filter((r) => !still.includes(r.id)));

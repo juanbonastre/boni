@@ -376,7 +376,7 @@ slate `#94a3b8`.
   address is folded under one line; «Quitar» has «Deshacer» (task 224). A description that comes as HTML is shown as its
   plain text, with its lines and its links' addresses (`plainText.ts`).
 - **Data from a server** (Settings → Data; without a server, the invented sample): address (a missing `https://` is added),
-  user, password; «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
+  user, password, and this device's name, filled in with the phone's model (Android), «navegador» or «Escritorio», or the one it logged in with last (task 329: two of one name are one device for the server); «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
   writes, the gestures change its entries, also offline: changes show at once and wait on the device until the connection
   is back, and then go by themselves. While it is cut (for over a second), or changes could not be sent, a muted line under
@@ -1249,7 +1249,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Movida a X. Sin sitio allí: Estado, Páginas», and they come back with Undo (task 327). A card of the
   board, the gallery or the list opens the same menu where the pointer is (task 42), lit while it is open; its
   «Cambiar nombre» writes the card's title in place. **A collection of thousands of rows** (task 213) comes in parts
-  of 2,000, the latest changed first, and the table reads them all by itself, up to 10,000; under it a line says what
+  of 2,000, the latest changed first, and the table reads them all by itself, up to 10,000, a row brought back with «Deshacer» where it was (task 329); under it a line says what
   is not here yet, never passing a part off as the whole: «Cargando: 2.000 de 5.000», and stopped (no connection, or
   more than those) «Se muestran 2.000 de 5.000» with «Cargar el resto»; with a search or a filter, «Solo se ha mirado
   en 2.000 de 5.000». With every row here it says nothing. A page's table (the
