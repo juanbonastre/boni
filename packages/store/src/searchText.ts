@@ -132,25 +132,32 @@ export function searchIndex(db: DatabaseSync): SearchIndex {
     put,
   };
 }
+/** How much of an id says when it was made: its prefix and ten characters of time (`newId`). */
+const ID_TIME = 12;
+
 /** The conversation it is a turn of. */
 const talkOf = (e: SaidOf) => (isTurn({ id: e.type }) ? conversationOf(e.values) : null);
 
 /**
  * The conversations with a turn that says all that is sought, those said last first, each with the last such turn
- * (task 333). From the index and `fts_rows` alone, so a word that every turn has reads none of them (A-15).
+ * (task 333). From the index, `fts_rows` and the index of the records' ids alone, so a word that every turn has reads
+ * none of them (A-15).
  */
 export function talkSaying(
   db: DatabaseSync,
   terms: string,
 ): { conversation: string; turn: string }[] {
-  // An id begins by when it was made, so the last is the last said: one back from the trash has a new rowid.
+  // An id begins by when it was made, so the last is the last said; of one instant, the last written, never by the
+  // id's random tail (A-48). The order written is the record's row: its entry's is new when it is back from the trash.
+  // With one max() and nothing else added up, SQLite gives the other columns from the row that has it.
   return (
     db
       .prepare(
-        `SELECT r.talk AS conversation, max(r.entity) AS turn
-         FROM entities_fts f CROSS JOIN fts_rows r INDEXED BY fts_rows_talk
-         WHERE entities_fts MATCH ? AND r.rid = f.rowid AND r.talk IS NOT NULL
-         GROUP BY r.talk ORDER BY turn DESC`,
+        `SELECT r.talk AS conversation, r.entity AS turn,
+                max(substr(r.entity, 1, ${ID_TIME}) || printf('%016d', e.rowid)) AS last
+         FROM entities_fts f CROSS JOIN fts_rows r INDEXED BY fts_rows_talk CROSS JOIN entities e
+         WHERE entities_fts MATCH ? AND r.rid = f.rowid AND r.talk IS NOT NULL AND e.id = r.entity
+         GROUP BY r.talk ORDER BY last DESC`,
       )
       .all(terms) as { conversation: string; turn: string }[]
   ).map(({ conversation, turn }) => ({ conversation, turn }));

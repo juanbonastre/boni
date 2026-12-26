@@ -9,6 +9,7 @@ import {
   foldedText,
   label,
   matching,
+  newId,
   searchText,
   type TypeDef,
   type Value,
@@ -485,8 +486,8 @@ describe("what a search finds of a record (task 274)", () => {
     return {
       store,
       sys,
-      say: (conversation: string, request: string, answer = "") =>
-        store.create("turn", values(conversation, request, answer), sys).entity.id,
+      say: (conversation: string, request: string, answer = "", id?: string) =>
+        store.create("turn", values(conversation, request, answer), sys, id).entity.id,
     };
   }
   const answered = (text: string) =>
@@ -533,6 +534,22 @@ describe("what a search finds of a record (task 274)", () => {
     store.update(third, { f_replies: { value: answered("el barranco"), label: OWNER } }, sys);
     expect(store.searchTalk("nada")).toEqual([]);
     expect(store.searchTalk("barranco")).toEqual([{ conversation: "c_uno", turn: third }]);
+  });
+
+  it("A-48 · turns of one instant are found in the order they were written, never by their ids' random tail", () => {
+    const { store, sys, say } = talks(":memory:");
+    const said = Array.from({ length: 24 }, (_, i) => {
+      const conversation = `c_${i % 8}`;
+      // One instant, and tails that go against the order they are written in.
+      const id = newId("e", 1_700_000_000_000, (n) => new Uint8Array(n).fill(31 - i));
+      return { conversation, turn: say(conversation, `Dentista ${i}`, "", id) };
+    });
+    const last = said.slice(-8).reverse();
+    expect(store.searchTalk("dentista")).toEqual(last);
+    // One back from the trash is not said last for it.
+    store.remove(said[17]?.turn as string, sys);
+    store.restore(said[17]?.turn as string, sys);
+    expect(store.searchTalk("dentista")).toEqual(last);
   });
 
   it("D-93 · what was said before it is found once indexed again, also what a server of before wrote after going back to it", () => {
