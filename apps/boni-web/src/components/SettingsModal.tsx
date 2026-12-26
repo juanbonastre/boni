@@ -55,6 +55,7 @@ import { useDialogFocus } from "./dialogFocus.ts";
 import { LearnedCells, shownCells } from "./LearnedCells.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
+import { NoticesSettings } from "./NoticesSettings.tsx";
 import { OfflineSettings } from "./OfflineSettings.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
@@ -76,6 +77,7 @@ export function SettingsModal() {
     | "ai"
     | "decisions"
     | "mail"
+    | "notices"
     | "data"
     | "server"
     | "appearance"
@@ -83,7 +85,7 @@ export function SettingsModal() {
   const sections: Section[] = [
     "account",
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
-    ...(linked ? (["models", "ai", "decisions", "mail"] as const) : []),
+    ...(linked ? (["models", "ai", "decisions", "mail", "notices"] as const) : []),
     ...(linked && (host.saveExport || settings.backup || offline) ? (["data"] as const) : []),
     ...(linked ? (["server"] as const) : []),
     "appearance",
@@ -176,6 +178,7 @@ export function SettingsModal() {
               {section === "ai" && <AiVisibility />}
               {section === "decisions" && <Decisions />}
               {section === "mail" && <MailSettings />}
+              {section === "notices" && <NoticesSettings />}
               {section === "data" && (
                 <>
                   {offline && <OfflineSettings />}

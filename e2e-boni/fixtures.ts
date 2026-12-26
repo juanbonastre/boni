@@ -371,6 +371,8 @@ export interface Options {
    * put on today it goes from it, and its «Deshacer» brings it back. Without it, a server of before.
    */
   left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
+  /** Its notice of each day (`/api/data/left-notice`, task 331), kept as it is changed; null: a server before it. */
+  leftNotice?: { on: boolean; at: string; next: number; zone: string } | null;
   /** How many were left undone, the ones the server leaves out too. */
   leftTotal?: number;
   /**
@@ -1054,6 +1056,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const memoryUndos = new Map<number, Memory[]>();
       // «Hoy» as apps/server/src/leftUndone.ts changes it; each change's «Deshacer» is what there was before it.
       let left = structuredClone(opts.left ?? null);
+      let leftNotice: { on: boolean; at: string; next: number; zone: string } | null = null;
       let movedToday: unknown[] = [];
       const leftUndos = new Map<number, () => void>();
       const leftAnswer = (method: string, p: string, body: unknown): [number, string] | null => {
@@ -3578,6 +3581,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
         }
+        if (p === "api/data/left-notice") {
+          if (opts.leftNotice === null) return [404, '{"error":"not-found"}'];
+          const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          leftNotice ??= opts.leftNotice ?? { on: false, at: "09:00", next: 0, zone };
+          if (method === "PUT") {
+            leftNotice = { ...leftNotice, ...(body as object) };
+            // The next time the clock says that hour.
+            const [h, m] = leftNotice.at.split(":").map(Number) as [number, number];
+            const next = new Date();
+            next.setHours(h, m, 0, 0);
+            if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+            leftNotice.next = next.getTime();
+          }
+          return [200, JSON.stringify(leftNotice)];
+        }
         if (p === "api/data/today")
           return opts.today === null
             ? [404, '{"error":"not-found"}']
@@ -5255,6 +5273,22 @@ export async function grown(l: Locator) {
   await l.evaluate((el) =>
     Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => true),
   );
+}
+
+/** The map once it has fitted what it shows: a click aims where a box was, and it may be elsewhere by then. */
+export async function mapSettled(page: Page) {
+  let was: string | null = null;
+  await expect
+    .poll(
+      async () => {
+        const now = await page.locator(".mp-stage .react-flow__viewport").getAttribute("style");
+        const same = now === was;
+        was = now;
+        return same;
+      },
+      { intervals: [300] },
+    )
+    .toBe(true);
 }
 
 /**

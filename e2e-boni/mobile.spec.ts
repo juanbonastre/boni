@@ -1049,6 +1049,60 @@ test("«Flujos» on the phone (F8): the map to look at, a flow to try or run, ne
   await expect(page.locator(".db-table .db-check")).toHaveCount(0);
 });
 
+test("in English, a finger on a card while the map is still fitting opens its panel, and the fit goes on after it (task 337)", async ({
+  page,
+}) => {
+  // The page's time by hand, so the finger falls in the middle of the fit's 200 ms on any machine.
+  await page.clock.install();
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      "GET api/agent/models": [MODELS],
+      "GET api/agent/map": [MAP],
+      "GET api/agent/flows": [FLOWS],
+    },
+  });
+  await tab(page, "Pages");
+  await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+  const map = page.getByRole("tab", { name: "Map" });
+  await map.waitFor();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await map.tap();
+  const card = page.locator(".mp-stage .mp-card", { hasText: "Inbox" });
+  const width = async () => {
+    await page.clock.runFor(16);
+    // Not there yet: no waiting for it, as time only goes on here.
+    if (!(await card.count())) return 0;
+    return (await card.boundingBox())?.width ?? 0;
+  };
+  let first = 0;
+  await expect
+    .poll(
+      async () => {
+        const w = await width();
+        first ||= w;
+        return Math.abs(first - w);
+      },
+      { intervals: [0], timeout: 20_000 },
+    )
+    .toBeGreaterThan(3);
+  const b = await card.boundingBox();
+  if (!b) throw new Error("no card");
+  const finger = await page.context().newCDPSession(page);
+  await finger.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }],
+  });
+  // Longer than what is left of the fit: the card is still under the finger.
+  await page.clock.runFor(300);
+  expect(await card.boundingBox()).toEqual(b);
+  await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.locator(".mp-panel h3")).toHaveText("Inbox");
+  await expect
+    .poll(async () => Math.abs((await width()) - b.width), { intervals: [0] })
+    .toBeGreaterThan(3);
+});
+
 test("the Bandeja is a place: its proposals under its large title", async ({ page }) => {
   await openApp(page, "/?still", { agent: { "GET api/agent/proposals": [PROPOSALS] } });
   await tab(page, "Bandeja");

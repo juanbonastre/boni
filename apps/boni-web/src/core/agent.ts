@@ -3218,6 +3218,13 @@ export interface LeftTask {
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
 }
+/** «Avisarme de lo que quedó sin hacer»: its switch, its hour ("HH:MM", in `zone`) and when the next one is. */
+export interface LeftNotice {
+  on: boolean;
+  at: string;
+  next: number;
+  zone: string;
+}
 /** What the calendars hold today, and what was left undone before it. */
 export interface Today {
   items: TodayItem[];
@@ -5551,6 +5558,13 @@ export class AgentApi {
   /** The app's language, for what the server writes on its own (a notice, the name of something new). */
   setLanguage = async (language: string) =>
     void (await this.call("PUT", "", { language }, "api/data/language", true));
+  /** The notice of each day of what was left undone (task 331), and a change of its switch or its hour alone. */
+  leftNotice = async (change?: { on: boolean } | { at: string }): Promise<LeftNotice> => {
+    const b = await this.call(change ? "PUT" : "GET", "", change, "api/data/left-notice");
+    if (!isObj(b) || typeof b.at !== "string" || typeof b.next !== "number")
+      throw new ApiError(502, "bad-answer", "bad-answer");
+    return { on: b.on === true, at: b.at, next: b.next, zone: str(b.zone, 80) ?? "" };
+  };
   // The user's collections as databases (plan PR 19).
   dataTypes = async (): Promise<DataType[]> => {
     const b = await this.call("GET", "", undefined, "api/data/types");

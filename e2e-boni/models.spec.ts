@@ -63,7 +63,15 @@ import {
   RUNS_DAILY_TEST,
   RUNS_TURN_TOLD,
 } from "./agent-scenarios.ts";
-import { fault, openApp, openInboxPage, openInTree, recorded, TEMPLATE } from "./fixtures.ts";
+import {
+  fault,
+  mapSettled,
+  openApp,
+  openInboxPage,
+  openInTree,
+  recorded,
+  TEMPLATE,
+} from "./fixtures.ts";
 
 /**
  * Boni's models (design audit, decided 2026-10-25; without uses since task 154, §5.16): what configures them is Ajustes →
@@ -857,6 +865,7 @@ test("«Flujos» is one of Boni's collections: «Tabla» and «Mapa»; the map c
   await page.screenshot({ path: `${SHOTS}/flows-map.png` });
 
   // A click shows its panel: what comes in, what goes out, its numbers; the rest of the map goes quiet.
+  await mapSettled(page);
   await leer.locator(".mp-name").click();
   const panel = page.locator(".mp-panel");
   await expect(panel.locator("h3")).toHaveText("Leer correo");
@@ -936,6 +945,7 @@ test("«Flujos» is one of Boni's collections: «Tabla» and «Mapa»; the map c
     .poll(async () => (await requests(page, "GET api/agent/map")).at(-1))
     .toContain("days=30");
   // «Abrir» a flow (unfolded: its frame's name chooses it): its page, with the way back to «Flujos».
+  await mapSettled(page);
   await map.locator(".mp-frame.flow .mp-frame-label", { hasText: "Leer correo" }).click();
   await panel.getByRole("button", { name: "Abrir" }).click();
   await expect(page.locator(".flow-crumbs")).toContainText("Leer correo");
@@ -1125,6 +1135,7 @@ test("a run on the map (F8, task 90): the Registro's «Recorrido» is the map, i
   await expect(page.locator(".mp-legend")).toContainText("Las cifras son de los últimos 7 días");
   await expect(page.locator(".mp-legend")).toContainText("En naranja, lo de esta ejecución");
   // What came out of each box, in its panel: what the reader gave the next step, the Bandeja's card, Tarea's row.
+  await mapSettled(page);
   await steps.filter({ hasText: "Lectora" }).click();
   const panel = page.locator(".mp-panel");
   await expect(panel.locator("h3")).toHaveText("Lectora");
@@ -1138,9 +1149,11 @@ test("a run on the map (F8, task 90): the Registro's «Recorrido» is the map, i
   await expect(here).toContainText("Preparar la reunión");
   await expect(here).toContainText("23 oct 2026");
   await expect(here).not.toContainText("2026-10-23");
+  await mapSettled(page);
   await card("Bandeja").locator(".mp-name").click();
   await expect(panel.locator(".mp-here .mp-out-card")).toContainText("«Preparar la reunión»");
   await expect(panel.locator(".mp-here .mp-out-card")).toContainText("aceptada");
+  await mapSettled(page);
   await card("Tarea").locator(".mp-name").click();
   await expect(panel.locator(".mp-here .mp-out-card")).toContainText("Estado");
   await expect(panel.locator(".mp-here .mp-out-card")).toContainText("Pendiente");
@@ -1252,14 +1265,71 @@ test("a reading over a lane per collection lights only the lane it took, never t
   await expect(steps.filter({ hasText: "Docencia" })).toHaveClass(/run-idle/);
   await expect(steps.filter({ hasText: "Gestiones" })).toHaveClass(/run-ran/);
   // The Decisora's panel says what it chose.
+  await mapSettled(page);
   await steps.filter({ hasText: "Decisora" }).click();
   await expect(page.locator(".mp-panel .mp-here")).toContainText("Eligió");
   await expect(page.locator(".mp-panel .mp-here")).toContainText("Gestiones");
   // A piece on the way (task 83's Recorrido with pieces): «Plegar hilo» ran, lit, its panel with its days.
   await expect(steps.filter({ hasText: "Plegar hilo" })).toHaveClass(/run-ran/);
+  await mapSettled(page);
   await steps.filter({ hasText: "Plegar hilo" }).click();
   await expect(page.locator(".mp-panel h3")).toHaveText("Plegar hilo");
   await expect(page.locator(".mp-panel .piece-facts")).toHaveText("Mira 60 días atrás en el hilo.");
+});
+
+test("a step pressed while the map is still fitting opens its panel: the map holds still under the press and fits after it (task 337)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The page's time by hand, so the press falls in the middle of the fit's 200 ms on any machine.
+  await page.clock.install();
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/runs": [RUNS],
+      "GET api/agent/runs/:id": [RUN_MAIL_LANES],
+      "GET api/agent/map": [MAP],
+      "GET api/agent/models": [MODELS],
+      "GET api/agent/flows": [FLOWS],
+    },
+  });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await page.getByRole("button", { name: "Registro", exact: true }).last().click();
+  await page.locator(".log-list li").first().locator(".log-head").click();
+  const way = page.locator(".log-detail").getByRole("button", { name: "Recorrido" });
+  await way.waitFor();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await way.click();
+  const step = page.locator(".mp-stage .mp-step").filter({ hasText: "Decisora" });
+  const width = async () => {
+    await page.clock.runFor(16);
+    // Not there yet: no waiting for it, as time only goes on here.
+    if (!(await step.count())) return 0;
+    return (await step.boundingBox())?.width ?? 0;
+  };
+  // Until it is smaller than it was first drawn: the fit has begun.
+  let first = 0;
+  await expect
+    .poll(
+      async () => {
+        const w = await width();
+        first ||= w;
+        return first - w;
+      },
+      { intervals: [0], timeout: 20_000 },
+    )
+    .toBeGreaterThan(3);
+  const b = await step.boundingBox();
+  if (!b) throw new Error("no step");
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  // Longer than what is left of the fit: the step is still under the pointer.
+  await page.clock.runFor(300);
+  expect(await step.boundingBox()).toEqual(b);
+  await page.mouse.up();
+  await expect(page.locator(".mp-panel h3")).toHaveText("Decisora");
+  // Then the fit goes on to its end.
+  await expect.poll(async () => b.width - (await width()), { intervals: [0] }).toBeGreaterThan(3);
+  await expect(page.locator(".mp-panel h3")).toHaveText("Decisora");
 });
 
 test("«¿De dónde viene?» in the conversation: who by name, its way drawn in the chat, «Ampliar» to the map; the list folds and widens (task 92)", async ({
@@ -1762,6 +1832,7 @@ test("the decider's panel on the map: what it chooses among and the guide's rule
     .click();
   const panel = page.locator(".mp-panel");
   await panel.getByRole("button", { name: "Ver los pasos" }).click();
+  await mapSettled(page);
   await map.locator(".mp-step", { hasText: "Decisora" }).click();
   await expect(panel.locator("h3")).toHaveText("Decisora");
   const facts = panel.locator(".decider-facts");
@@ -1775,12 +1846,15 @@ test("the decider's panel on the map: what it chooses among and the guide's rule
   await expect(facts).not.toContainText("@lista.example.com");
   await expect(facts).not.toContainText("secretaria.");
   // Another step's panel says none of it.
+  await mapSettled(page);
   await map.locator(".mp-step", { hasText: "Lectora" }).click();
   await expect(panel.locator("h3")).toHaveText("Lectora");
   await expect(panel.locator(".decider-facts")).toHaveCount(0);
   // The pieces' settings on the map too: «Plegar hilo»'s days, «Aceptar solas»' «Solo» (task 83).
+  await mapSettled(page);
   await map.locator(".mp-step", { hasText: "Plegar hilo" }).click();
   await expect(panel.locator(".piece-facts")).toHaveText("Mira 60 días atrás en el hilo.");
+  await mapSettled(page);
   await map.locator(".mp-step", { hasText: "Aceptar solas" }).click();
   await expect(panel.locator(".piece-facts").getByRole("checkbox", { name: "Solo" })).toBeVisible();
 });
@@ -2482,6 +2556,7 @@ test("the month's run of «Aviso del presupuesto» is that flow's in the Registr
   await expect(card("Dispositivos")).not.toHaveClass(/way/);
   await expect(card("Leer correo")).toBeVisible();
   // The devices' panel: what they are, the period's notices, and who tells them.
+  await mapSettled(page);
   await card("Dispositivos").locator(".mp-name").click();
   const panel = page.locator(".mp-panel");
   await expect(panel.locator("h3")).toHaveText("Dispositivos");
@@ -2603,6 +2678,7 @@ test("who tells, on the whole map: Boni's flow, a flow of the user's that has to
     await expect(tellsFrom(page, from), from).toBeAttached();
   // The devices chosen, every arrow into them says its words (task 90: said when lit, whatever they cover): «avisa» with its
   // notices of the period; the flow that has told nothing yet, «avisa» alone.
+  await mapSettled(page);
   await mapCard(page, "Dispositivos").locator(".mp-name").click();
   const words = page.locator(".mp-stage .mp-edge-label");
   await expect(words).toHaveCount(3);
@@ -2706,6 +2782,7 @@ test("a turn of the conversation that told before the map's period still ends in
   await expect(page.locator(".mp-stage .mp-edge-label.tells")).toHaveText(["avisa"]);
   await expect(page.locator(".mp-way")).toContainText("Avisó a tus dispositivos");
   // The devices' card opens its panel, with who told them: this run's conversation.
+  await mapSettled(page);
   await mapCard(page, "Dispositivos").locator(".mp-name").click();
   const panel = page.locator(".mp-panel");
   await expect(panel.locator("h3")).toHaveText("Dispositivos");

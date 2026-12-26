@@ -107,6 +107,7 @@ import {
   withFlows,
 } from "./flowsCollection.ts";
 import { inboxContext } from "./inboxCard.ts";
+import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft } from "./leftUndone.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { MailError, type Mails } from "./mail.ts";
@@ -162,7 +163,7 @@ import type { SecretKey } from "./secret.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { openStream } from "./streams.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
-import { todayOf } from "./today.ts";
+import { leftOf, todayOf } from "./today.ts";
 import { emptyTrash, fileUses, missing, purged, purgeOne, trashOf } from "./trash.ts";
 import { typesShown } from "./typeList.ts";
 import { undoBy, undoByActors } from "./undoBy.ts";
@@ -470,14 +471,26 @@ export function makeApp(opts: ServerOptions): App {
       external.items(account, readAccount(db, key, account).externals, days);
     agentHost.hasExternal = (account, id) =>
       external.has(account, readAccount(db, key, account).externals, id);
+    // Task 331: the notice of each day takes the very list of «Hoy», in the account's zone.
+    agentHost.leftUndone = async (account) => {
+      const calendar = calendarOf({ id: account });
+      if (!calendar) return null;
+      return leftOf(agentHost.store(account), calendar, {
+        tz: agentHost.tz,
+        now: (opts.now ?? Date.now)(),
+        linked: (own) => external.linked(account, readAccount(db, key, account).externals, own),
+      });
+    };
     agentHost.linkField = async (account, typeId, device) =>
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
     // Task 62: a notice of Boni's also goes by UnifiedPush to the account's devices with Boni closed.
+    if (push) agentHost.phones = (account) => push.shows(account);
     if (push)
       agentHost.pushNotice = (account, text, more) =>
         push
           .notice(account, text, more)
-          .then((n) => n > 0 || !push.shows(account))
+          // With no phone it is told all the same, on the computer; one that is for a single device says who took it.
+          .then((n) => n > 0 || (!more?.one && !push.shows(account)))
           .catch((e) => {
             console.warn("push notice failed", e instanceof Error ? e.message : e);
             return false;
@@ -1199,6 +1212,13 @@ export function makeApp(opts: ServerOptions): App {
           return setLanguage(store, (await bodyOf(req)).language)
             ? send(res, 200, {})
             : send(res, 400, { error: "bad-request" });
+        // The notice of each day of what was left undone (leftNotice.ts, task 331).
+        if (route === "GET /api/data/left-notice" || route === "PUT /api/data/left-notice") {
+          const zone = opts.agent.tz;
+          if (route.startsWith("PUT") && !setLeftNotice(store, await bodyOf(req), now()))
+            return send(res, 400, { error: "bad-request" });
+          return send(res, 200, leftNoticeView(store, now(), zone));
+        }
         // Who reads and writes each collection (F6): the automations and flows that name it, and who did in the last 30 days.
         if (route === "GET /api/data/usage")
           return send(
