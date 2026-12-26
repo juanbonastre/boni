@@ -1959,4 +1959,22 @@ test.describe("on a small tablet, in English", () => {
     const at = await toast.boundingBox();
     expect(at && at.x >= 0 && at.x + at.width <= 700).toBe(true);
   });
+
+  test("D-12 · a row moved says in English which of its columns have no place there, whole on a narrow screen", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { language: "en" });
+    await page.getByRole("button", { name: /^Show the sidebar/ }).tap();
+    await openInTree(page, "Libros");
+    const row = page.locator(".db-table tbody tr", { hasText: "Rayuela" });
+    await row.click({ button: "right", position: { x: 120, y: 10 } });
+    await page.getByRole("menuitem", { name: "Move to…" }).tap();
+    await page.getByRole("menuitem", { name: "Documentos" }).tap();
+    const toast = page.locator(".toast");
+    await expect(toast).toContainText("Moved to Documentos. No place there for: Estado, Páginas");
+    await expect(row).toHaveCount(0);
+    await expect(toast.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
+    const at = await toast.boundingBox();
+    expect(at && at.x >= 0 && at.x + at.width <= 700).toBe(true);
+  });
 });

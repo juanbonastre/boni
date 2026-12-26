@@ -41,6 +41,8 @@ describe("why a save was not taken", () => {
     expect(differs("taken")).toContain("«Obras»: allí ya hay otra columna «Estado»");
     expect(differs("options")).toContain("sí usa: Leído");
     expect(differs("nuevo")).not.toContain("{");
+    const en = says("collection", 409, "columns-differ", { why: "kind", ...of }, "en");
+    expect(en).toContain("the column “Estado” of “Libros” is of another type there");
     // Problem 545.
     expect(says("page", 413, "too-large")).toBe("Sin guardar: la página pasa de 8 MB");
     expect(says("page", 413, "too-large", {}, "en")).toBe("Not saved: the page is over 8 MB");
