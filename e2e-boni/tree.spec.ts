@@ -502,6 +502,43 @@ test("system columns in a table: none by default, chosen from the view's options
   await page.screenshot({ path: `${SHOTS}/system-columns.png` });
 });
 
+test("task 335 · an open table says the new name of an automation renamed on another device, with no row changed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const id = "au_libros";
+  await openApp(page, "/?still", {
+    agent: AGENT,
+    changes: true,
+    automations: [{ id, name: "Leer libros" }],
+  });
+  await page
+    .locator(".sidebar")
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Libros", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Ajustes de la vista" }).click();
+  await page.getByRole("menuitem", { name: "Columnas de sistema" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Creado por" }).click();
+  await page.keyboard.press("Escape");
+  const rows = page.locator(".db-table tbody tr");
+  const maker = rows.nth(2).locator("td.sys-col").first();
+  await expect(maker).toHaveText("Automatización · Leer libros");
+  const titles = await rows.allInnerTexts();
+
+  const path = `api/agent/automations/${id}`;
+  const { automation, rev } = (await elsewhere(page, "GET", path)).body;
+  const renamed = { automation: { ...automation, name: "Repasar libros" }, rev };
+  const kept = (await elsewhere(page, "PUT", `${path}/draft`, renamed)).body;
+  expect((await elsewhere(page, "POST", `${path}/publish`, { rev: kept.rev })).body.version).toBe(
+    1,
+  );
+  await expect(maker).toHaveText("Automatización · Repasar libros");
+  expect(await rows.allInnerTexts()).toEqual(
+    titles.map((x) => x.replace("Leer libros", "Repasar libros")),
+  );
+});
+
 test("«Mis datos» says what the collections take: records, storage and its parts, size and use, advice", async ({
   page,
 }) => {

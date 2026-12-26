@@ -3,12 +3,12 @@
  * today, what comes first and what is past under it, the nearest first; anything else by its title. A birthday is not
  * a collection's day: only the field with that role is (docs/clases.md §6).
  */
+import { compareWords } from "@boni/entities";
 import type { DataRow, DataType } from "./agent.ts";
 import { shownText } from "./cellText.ts";
 import { deviceZone, localInput, today } from "./clock.ts";
 import { fold, wordsOf } from "./formLogic.ts";
 import { rowLine } from "./recordLine.ts";
-import { compareWords } from "./wordOrder.ts";
 
 export interface PhoneSection {
   /** `all`: one list with no heading. */

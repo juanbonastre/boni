@@ -231,7 +231,7 @@ function KeptList({ t, r }: { t: T; r: UndoneBy }) {
             ]
               .filter(Boolean)
               .join(" · ")}
-            {k.by && <span className="muted"> · {whoName(t, k.by)}</span>}
+            {k.by && <span className="muted"> · {whoName(t, k.by, k.name)}</span>}
           </li>
         ))}
         {r.keptAll > r.kept.length && (

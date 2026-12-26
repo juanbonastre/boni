@@ -438,8 +438,10 @@ describe("a page's button starts an automation, and its result shows in the page
   it("AU-134 · a result is put away, and one whose block became something else is not shown", async () => {
     const { page, id } = await connected();
     // The one question of a page back in front says it changed, whichever way (A-15).
-    const mark = async () =>
-      (await call("GET", `/api/data/changes?types=&since=${store().version()}`)).body.shown;
+    const asked = () => call("GET", `/api/data/changes?types=&since=${store().version()}`);
+    const mark = async () => (await asked()).body.shown;
+    // And which names the automations have, which no version says either (task 335).
+    expect((await asked()).body.names).toBe(store().journal.automationNamesMark());
     const before = await mark();
     await press(page);
     await settled(store());

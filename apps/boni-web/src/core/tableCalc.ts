@@ -1,9 +1,9 @@
 // A table's calculation under a column and its rows grouped by a column (task 76; Notion's «Calcular» and «Agrupar»): what each kind of column can calculate, the result over the rows the view shows, and the groups in their order.
+import { compareWords } from "@boni/entities";
 import { type Calc, currencyOf, type DayGroup, isDay, periodOf, wallClock } from "@boni/views";
 import type { DataField, DataRow, DataType, DataValue } from "./agent.ts";
 import { deviceZone } from "./clock.ts";
 import { FIGURES } from "./rowOrder.ts";
-import { compareWords } from "./wordOrder.ts";
 
 const NUMBERS = new Set(["number", "money", "duration"]);
 const DATES = new Set(["date", "datetime"]);

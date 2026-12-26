@@ -82,6 +82,7 @@ import {
   type MapEdge,
   type MapNode,
   type MapView,
+  MODEL_KINDS,
   mapDevices,
   type Origin,
   type RecordView,
@@ -103,7 +104,7 @@ import {
 } from "../core/flowLayout.ts";
 import { triggerText } from "../core/flowText.ts";
 import { localeOf, moment } from "../core/format.ts";
-import { modelName } from "../core/modelChoices.ts";
+import { modelName, modelsByUse } from "../core/modelChoices.ts";
 import {
   chipTitle,
   mapRef,
@@ -133,6 +134,7 @@ import {
   errorText,
   leaveRun,
   lightKeys,
+  loadModelChoices,
   openCollection,
   openPage,
   showAutomation,
@@ -264,7 +266,7 @@ function StepIcon({ op, type }: { op: string; type?: string }) {
   return <Braces {...p} />;
 }
 
-/** The models a node uses: those that answered in the period, else those its roles are set to. */
+/** The models a node uses: those that answered in the period, else those that would answer its roles now. */
 function modelsOf(n: MapNode, byRole: Record<string, string>): string[] {
   if (n.models.length) return n.models;
   return [...new Set(n.roles.flatMap((r) => (byRole[r] ? [byRole[r] as string] : [])))];
@@ -1242,7 +1244,10 @@ function Canvas({
   };
   const [hover, setHover] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
-  const [byRole, setByRole] = useState<Record<string, string>>({});
+  // The model that answers each use now: a row «De la cuenta» changed in «Modelos» is read again there, under the map.
+  const [uses, setUses] = useState<Record<string, string>>({});
+  const choices = useStore((s) => s.modelChoices);
+  const byRole = useMemo(() => modelsByUse(uses, choices), [uses, choices]);
   // A run on the map (§4.4, «una ejecución encima»): its flow unfolded, each step with what came of it.
   const [run, setRun] = useState<(RunDetail & { owner: string }) | null>(null);
   // The same of an automation's run (task 300), whose record is its own.
@@ -1337,9 +1342,10 @@ function Canvas({
   }, [asked?.n]);
   useEffect(() => {
     agentApi.models().then(
-      (m) => setByRole(Object.fromEntries((m?.roles ?? []).map((r) => [r.role, r.model]))),
+      (m) => setUses(Object.fromEntries((m?.roles ?? []).map((r) => [r.role, r.model]))),
       () => undefined,
     );
+    for (const kind of MODEL_KINDS) void loadModelChoices(kind);
   }, []);
   const money = (n: number) => moneyText(lang, n);
   const when = (ms: number) => moment(ms, localeOf(lang));

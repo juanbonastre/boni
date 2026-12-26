@@ -8,6 +8,7 @@ import {
   markParts,
   modelName,
   modelOptions,
+  modelsByUse,
   moved,
   nameOfId,
   used,
@@ -44,6 +45,18 @@ const choices = (o: { tags?: unknown[]; models?: unknown[]; answers?: string | n
   }) ?? undefined;
 
 describe("«Modelo» and «Modelos» as data", () => {
+  it("task 335 · the map's model of each use is the one «De la cuenta» answers with now; the reviewer's, and a kind not said, what they were set to", () => {
+    const uses = { planner: "claude-opus-5-5", reader: "claude-haiku-4-5", reviewer: "m-ejemplo" };
+    expect(modelsByUse(uses, {})).toEqual(uses);
+    expect(modelsByUse(uses, { reading: choices({ answers: B }) })).toEqual({
+      ...uses,
+      reader: "ejemplo/modelo-b",
+    });
+    // «Sin modelo»: nothing will answer, and none is named.
+    const { reader: _, ...rest } = uses;
+    expect(modelsByUse(uses, { reading: choices({ answers: null }) })).toEqual(rest);
+  });
+
   it("AU-238 · a step's «Modelo» offers «El de la cuenta» with what answers, the tags with their model and the models of its kind", () => {
     const o = modelOptions(choices(), "");
     expect(o.account).toBe("modelo-a");

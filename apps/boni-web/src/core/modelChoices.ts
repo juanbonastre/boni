@@ -1,6 +1,6 @@
 // What «Modelo» offers and what «Modelos» says of a model, as plain data (docs/automatizaciones.md §5.16, AU-232 to
 // AU-242): the step's dropdown, a row «De la cuenta», the chat's chip and the list's words. No React, no fetching.
-import type { ModelChoices, ModelMark, ModelUses } from "./agent.ts";
+import type { ModelChoices, ModelKind, ModelMark, ModelUses } from "./agent.ts";
 
 /** `claude-opus-5-5`, `anthropic/claude-opus-5.5`, `claude-haiku-4-5-20251001`: the family and its version. */
 const CLAUDE = /^(?:[a-z0-9._-]+\/)*claude-([a-z]+)-(\d{1,2})(?:[.-](\d{1,2}))?(?:-\d{8})?$/;
@@ -30,10 +30,33 @@ export function standInNames(model: string, of: string, name = modelName): [stri
   return a === b ? [a + via(model), b + via(of)] : [a, b];
 }
 
-/** The model of an id (`connection:model[:zdr]`), as `modelName` says it. */
-export function nameOfId(id: string): string {
-  const i = id.indexOf(":");
-  return modelName((i < 0 ? id : id.slice(i + 1)).replace(/:zdr$/, ""));
+/** The model of an id (`connection:model[:zdr]`). */
+const modelOfId = (id: string) => id.slice(id.indexOf(":") + 1).replace(/:zdr$/, "");
+/** The same, as `modelName` says it. */
+export const nameOfId = (id: string) => modelName(modelOfId(id));
+
+/** The row «De la cuenta» each use of before answers with; the reviewer's is still its own (AU-236, AU-244). */
+const KIND_OF_USE: Record<string, ModelKind> = {
+  planner: "agent",
+  reader: "reading",
+  decider: "decision",
+};
+/**
+ * The model that answers each use now, for the map: what «De la cuenta» answers for its kind, none where it is «Sin
+ * modelo»; `uses`, what each was set to before, for the reviewer and for a kind the server has not said.
+ */
+export function modelsByUse(
+  uses: Readonly<Record<string, string>>,
+  choices: Partial<Record<ModelKind, ModelChoices>>,
+): Record<string, string> {
+  const out = { ...uses };
+  for (const [use, kind] of Object.entries(KIND_OF_USE)) {
+    const c = choices[kind];
+    if (!c) continue;
+    if (c.account.answers) out[use] = modelOfId(c.account.answers);
+    else delete out[use];
+  }
+  return out;
 }
 
 export interface TagOption {

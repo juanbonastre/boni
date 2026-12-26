@@ -1334,6 +1334,8 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, {
             ...got,
             types: Object.fromEntries(shown),
+            // Nor are the automations' names, which the rows' columns say: another one when any may have changed.
+            names: store.journal.automationNamesMark(),
             ...(mark === null ? {} : { shown: mark }),
           });
         }
@@ -1409,7 +1411,11 @@ export function makeApp(opts: ServerOptions): App {
             res,
             200,
             route.endsWith("/rows")
-              ? { ...blockRowsOf(store, body, o), version: store.version() }
+              ? {
+                  ...blockRowsOf(store, body, o),
+                  version: store.version(),
+                  names: store.journal.automationNamesMark(),
+                }
               : computeBlocks(store, body, o),
           );
         }

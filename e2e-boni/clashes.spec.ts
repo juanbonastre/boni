@@ -103,8 +103,17 @@ const ACTORS = {
 const WOULD = {
   changes: 12,
   records: 5,
-  kept: [{ target: "r1", type: "t_libro", field: "f_t", by: "user:portatil" }],
-  keptAll: 1,
+  kept: [
+    { target: "r1", type: "t_libro", field: "f_t", by: "user:portatil" },
+    {
+      target: "r1",
+      type: "t_libro",
+      field: "$body",
+      by: "automation:a1",
+      name: "Repaso de lecturas",
+    },
+  ],
+  keptAll: 2,
   names: NAMES,
   run: null,
 };
@@ -141,8 +150,12 @@ test("DT-17 · «Deshacer lo que hizo…»: since yesterday, who, what it would 
     .getByRole("combobox", { name: "Quién" })
     .selectOption({ label: "MCP · asistente · 12 cambios" });
   await expect(box).toContainText("Se deshacen 12 cambios en 5 registros.");
-  await expect(box).toContainText("Esto se queda como está, porque se cambió después:");
-  await expect(box.locator(".undo-by-kept li")).toHaveText("Rayuela · Título · Tú · portatil");
+  await expect(box).toContainText("2 se quedan como están, porque se cambiaron después:");
+  await expect(box.locator(".undo-by-kept li")).toHaveText([
+    "Rayuela · Título · Tú · portatil",
+    // By its name (task 335), not «Una automatización».
+    "Rayuela · el texto · Automatización · Repaso de lecturas",
+  ]);
   await page.screenshot({ path: `${SHOTS}/undo-by.png` });
   await undo.click();
   await expect(box).toContainText("Deshecho: 12 cambios en 5 registros.");

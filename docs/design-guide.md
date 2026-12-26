@@ -617,8 +617,8 @@ it is not this one: `Lun 1 ene 1900`), a moment is `17 sept 2025, 18:44`, and tw
 never broken over two lines (`dateText.ts`, task 224); durations are `45min`, `1h`, `1h 15min` in both apps, with no zeros.
 
 **One order and one search for records** (task 309; `core/sameEverywhere.test.ts` has the cases). A table's rows, its
-groups and the phone's list put words as a dictionary has them (`core/wordOrder.ts`): capitals and accents aside, «ñ»
-after «n», «Tema 2» before «Tema 10». A table's search and the phone's list's find the rows with every word typed, in any
+groups, the phone's list, a chart by name and what an automation sorts (task 335) put words as a dictionary has them
+(`compareWords` of `packages/entities`): capitals and accents aside, «ñ» after «n», «Tema 2» before «Tema 10». A table's search and the phone's list's find the rows with every word typed, in any
 order, in any of their cells (`foundRows`): «ana cena» finds «Cena de Navidad» with «Ana». The conversations' search and
 the pickers of a question and of a relation look for the words the same way.
 
