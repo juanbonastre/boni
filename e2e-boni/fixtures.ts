@@ -134,6 +134,12 @@ export interface Options {
   boniNone?: boolean;
   /** Answer of POST actions: "ok", "invalid" or "offline". */
   action?: "ok" | "invalid" | "offline";
+  /** Captures the server said it kept and refused since (GET actions/refused), with why. */
+  refusedCaptures?: {
+    request: { client_id: string } & Record<string, unknown>;
+    error: string;
+    field_errors: Record<string, string>;
+  }[];
   /** The documented answers (`api/examples`) a test changes, or adds, by the name of their file. */
   examples?: Record<string, string>;
   /** Every request fails as if there were no network. */
@@ -4483,6 +4489,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (no) record("__bodies", `${method} ${path.split("?")[0]} ${JSON.stringify(body)}`);
         return no;
       };
+      let refusedLater = opts.refusedCaptures ?? [];
       const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
         const p = path.split("?")[0]!;
         // What a request carried, for tests that check it (`window.__bodies`: "METHOD path {json}").
@@ -4836,6 +4843,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p.endsWith("/widgets") && method === "GET") return ok("widgets.json");
         if (p.includes("/widgets"))
           return [200, '{"id":"w-new","chart_id":"eating-out","size":"medium"}'];
+        // Captures told as kept and refused since (`refused`, the same file): each until it is let go of.
+        if (p.endsWith("/actions/refused")) return [200, JSON.stringify({ refused: refusedLater })];
+        refusedLater = refusedLater.filter(
+          (x) => method !== "DELETE" || !p.endsWith(`/actions/${x.request.client_id}`),
+        );
         // Undo of a capture just saved (apps/server/src/v1/service.ts undoAction).
         if (/\/actions\/[^/]+$/.test(p) && method === "DELETE")
           return [

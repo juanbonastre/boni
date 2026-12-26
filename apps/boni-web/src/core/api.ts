@@ -13,6 +13,7 @@ import {
   type Shortcut,
   type Widget,
 } from "./contract.ts";
+import type { QueuedAction } from "./queue.ts";
 
 /** A chart's rows: their collection, those listed (the latest), how many they are and the titles they name. */
 export interface ChartRows {
@@ -202,6 +203,15 @@ export class BoniApi {
       )
     ).options ?? [];
   action = (request: ActionRequest) => this.call<ActionResult>("POST", "actions", request);
+  /**
+   * The captures the server said it kept and refused since, with why; none from a server before task 332. Once this
+   * device has them, `letGo` takes each from there.
+   */
+  refused = async (): Promise<QueuedAction[]> =>
+    (await this.call<{ refused?: QueuedAction[] }>("GET", "actions/refused")).refused ?? [];
+  /** One refused, taken by this device: never the same one corrected and saved since. */
+  letGo = (clientId: string) =>
+    this.call<ActionResult>("DELETE", `actions/${encodeURIComponent(clientId)}?refused=1`);
   /** Takes a capture just saved out again (its notice's Undo; the same device, minutes after). */
   undoAction = (clientId: string) =>
     this.call<ActionResult>("DELETE", `actions/${encodeURIComponent(clientId)}`);

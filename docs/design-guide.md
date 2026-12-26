@@ -701,6 +701,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     What is captured is said with its concept and amount («Guardado: Café, 1,60 €»), or «Sin conexión: se enviará al
     volver», with «Deshacer» on the computer too, which takes it back wherever it is by then: still on the device it is
     never sent. On the phone «Guardar como atajo» is beside it (task 223).
+    **It is there once, or Boni says why not** (task 332). It is on the device before it leaves, so Boni closed before
+    the answer sends it when it opens. A shortcut that saves at once, tapped again before the answer or twice in half a
+    second, is one («Apuntando «Café»…» after 0.4 s); «+», one row. The day of the form is today's until one is chosen: left
+    open over midnight, it follows it. Refused with its form closed, or with another one being written, it goes to
+    «1 sin enviar» with its notice and «Corregir»; so does one the server said it kept and refused later. On the phone,
+    what the launcher or a notice opens over a form with something written asks first («Descartar», «Seguir editando»),
+    and what was asked for opens after «Descartar». What answers late closes only its own form, and never takes him from
+    where he went meanwhile.
     The form asks also for each relation the movements' collection has with another one (a «Proyecto», by the name its
     column has), before the date and never required, but to a collection of files; its list brings the first 500 by
     name, as the people's. **A list with more options than it shows says so** (200 at once; task 242): under them, always in

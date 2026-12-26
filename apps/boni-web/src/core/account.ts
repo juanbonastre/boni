@@ -184,6 +184,17 @@ export async function putAside(
   ]);
 }
 
+/** One capture out of what was kept for `by`: the server answered it after its account had left (task 332). */
+export async function notAside(store: TextStore, by: string, clientId: string): Promise<void> {
+  const list = await kept(store);
+  const without = (a: Aside) => a.queue.filter((q) => q.request.client_id !== clientId);
+  if (list.some((a) => a.by === by && without(a).length < a.queue.length))
+    await save(
+      store,
+      list.map((a) => (a.by === by ? { ...a, queue: without(a) } : a)),
+    );
+}
+
 /** What was kept for `by`, out of the device: it is that account's window's again. */
 export async function takeAside(store: TextStore, by: string): Promise<Aside | null> {
   const list = await kept(store);

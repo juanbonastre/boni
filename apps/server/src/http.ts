@@ -115,6 +115,7 @@ import { measuresView } from "./measures.ts";
 import { ServerMeasures } from "./measuring.ts";
 import { changeMemory, forgetMemory, memoriesView } from "./memories.ts";
 import { memory } from "./memory.ts";
+import { categoryCalled } from "./money/collections.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import { Analysis, AnalysisFailed, limitsFrom } from "./observations/analysis.ts";
 import { Keeper } from "./observations/keeper.ts";
@@ -505,11 +506,15 @@ export function makeApp(opts: ServerOptions): App {
     tz,
     writable,
     // "Apuntar gasto": the movement goes into Boni as a record of Movimiento.
-    intoBoni: (account, movement, device) => {
+    intoBoni: (account, movement, device, id) => {
       const store = moneyStore(account);
       if (!store) return null;
+      if (id && store.get(id, { body: false })) return id;
       const values = { ...sharedKind(store, "t_movimiento"), ...movement.values };
-      return createByName(store, "t_movimiento", { ...movement, values }, device);
+      const { category } = values;
+      if (typeof category === "string")
+        values.category = categoryCalled(store, category) ?? category;
+      return createByName(store, "t_movimiento", { ...movement, values }, device, id ? { id } : {});
     },
     outOfBoni: (account, record, device) => {
       const store = moneyStore(account);

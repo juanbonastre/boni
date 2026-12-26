@@ -2,6 +2,7 @@ import { Check, ChevronDown, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { numberText } from "../core/answers.ts";
 import { bareAmount, readDay } from "../core/cellInput.ts";
+import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
 import { phoneLayout } from "../host.ts";
@@ -15,6 +16,28 @@ export type OptionsLoader = (source: string, query?: string) => Promise<Option[]
 const SHOWN = 200;
 const ASK_AFTER_MS = 200;
 
+/** This device's day, also once midnight passes or the app comes back on another one. */
+function useDeviceDay(): string {
+  const [day, setDay] = useState(() => deviceToday());
+  useEffect(() => {
+    let midnight: ReturnType<typeof setTimeout>;
+    const look = () => {
+      setDay(deviceToday());
+      clearTimeout(midnight);
+      midnight = setTimeout(look, untilTomorrow() + 50);
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    return () => {
+      clearTimeout(midnight);
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+    };
+  }, []);
+  return day;
+}
+
 /**
  * A server-described form. `onSubmit` returns the server's field errors (empty = done; the form is then left by
  * the caller). Values stay while the form is open, so a rejected or failed save loses nothing.
@@ -26,7 +49,6 @@ const ASK_AFTER_MS = 200;
  */
 export function FormView({
   form,
-  today,
   loadOptions,
   onSubmit,
   initial,
@@ -37,7 +59,6 @@ export function FormView({
   problems,
 }: {
   form: FormComponent;
-  today: string;
   loadOptions: OptionsLoader;
   onSubmit: (values: F.Values) => Promise<Record<string, string>>;
   initial?: F.Values;
@@ -50,10 +71,24 @@ export function FormView({
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
+  const today = useDeviceDay();
   const [values, setValues] = useState<F.Values>(() => ({
     ...F.initialValues(form, today),
     ...initial,
   }));
+  // «Hoy» is the day it is saved: left open over midnight, a day nobody chose goes on to the new one (task 332).
+  const days = useRef({ now: today, chosen: new Set(Object.keys(initial ?? {})) });
+  const upTo = (day: string) => {
+    const { now: was, chosen } = days.current;
+    days.current.now = day;
+    if (was === day) return values;
+    const next = { ...values };
+    for (const f of form.fields)
+      if (f.type === "date" && !chosen.has(f.id) && next[f.id] === was) next[f.id] = day;
+    setValues(next);
+    return next;
+  };
+  useEffect(() => void upTo(today), [today]);
   const [errors, setErrors] = useState<Record<string, string>>(() =>
     // Of a field that went meanwhile there is nothing left to correct.
     Object.fromEntries(
@@ -95,11 +130,13 @@ export function FormView({
 
   const set = (id: string, v: Json) => {
     setValues((vs) => ({ ...vs, [id]: v }));
+    days.current.chosen.add(id);
     markPanelEdited();
     if (errors[id]) setErrors(({ [id]: _gone, ...rest }) => rest);
   };
 
   const send = async () => {
+    const values = upTo(deviceToday());
     // A date half typed, or one that does not exist, leaves its field's value empty: it is not one left empty.
     const unreadable = form.fields
       .filter((f) => f.type === "date")
