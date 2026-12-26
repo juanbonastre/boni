@@ -4,7 +4,7 @@
  * what the engine gives it (`StepContext`): none reads or writes a collection. The engine sets every row's `parent`
  * and `path`; an executor only says which input row each row out comes from, when its action pairs.
  */
-import { join, type Label, type Labeled } from "@boni/entities";
+import { compareWords, join, type Label, type Labeled } from "@boni/entities";
 import { type DatabaseFilter, type FilterItem, matchesFilters } from "@boni/views";
 import { IN, paramsOf, paramValue, resultName } from "./catalogue.ts";
 import type { DateUnit } from "./effects.ts";
@@ -166,13 +166,13 @@ const rank = (v: Cell | undefined): number =>
 const amountOf = (v: Cell | undefined): number =>
   typeof v === "number" ? v : ((v as { amount?: number } | null)?.amount ?? 0);
 
-/** A fixed order of values, never the locale's: booleans, numbers, texts by code unit, the rest; empty ones last. */
+/** A fixed order of values, whatever the machine's language: booleans, numbers, texts as the tables have them, the rest; empty ones last. */
 export function compare(a: Cell | undefined, b: Cell | undefined): number {
   const [ra, rb] = [rank(a), rank(b)];
   if (ra !== rb) return ra - rb;
   if (ra === 0) return Number(a) - Number(b);
   if (ra === 1) return amountOf(a) - amountOf(b);
-  if (ra === 2) return (a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0;
+  if (ra === 2) return compareWords(a as string, b as string);
   if (ra === 3) {
     const [x, y] = [canonical(a), canonical(b)];
     return x < y ? -1 : x > y ? 1 : 0;

@@ -215,6 +215,15 @@ describe("task 257 · a chart says the same however it is ordered, cut or split"
       ).toEqual([...plain]);
   });
 
+  it("task 335 · ordered by name, its bars go as the tables put words: accents aside, «ñ» after «n», a number by its value", () => {
+    const names = ["Álgebra", "biología", "Nube", "Ñu", "Oca", "Tema 2", "Tema 10", "Zoo"];
+    const list = own(
+      [...names].sort().map((n, i) => some(i, "2026-10-01", -10 - i, "casa/luz", n)),
+    );
+    const c = points({ x: { field: "merchant" }, sort: "label", period: { kind: "all" } }, list);
+    expect(c.series[0]?.points.map((p) => p.label)).toEqual(names);
+  });
+
   it("«Resto» of a split chart adds up what it gathers in each part", () => {
     const list = own([
       some(1, "2026-10-01", -100, "casa/luz", "Tienda A"),

@@ -147,6 +147,12 @@ export function openUndoBy(o: {
   isText: (type: string, field: string) => boolean;
 }): UndoBy {
   const { db, history } = o;
+  const automation = db.prepare("SELECT automation FROM automation_runs WHERE id = ?");
+  /** Who made an operation of the history, as `WHO` names it: what an automation's run wrote is the automation's. */
+  const whoDid = (row: Readonly<Record<string, unknown>>): string | null => {
+    const its = row.run ? automation.get(row.run as string)?.automation : null;
+    return its ? `automation:${its}` : ((row.by as string | null) ?? null);
+  };
 
   /**
    * What another put where a collection's change let him, a column's values or a new collection's records, and is there
@@ -159,7 +165,7 @@ export function openUndoBy(o: {
           .read("WHERE target = ? AND seq > ? AND undoes IS NULL ORDER BY seq DESC", [e.id, seq])
           .filter(({ row }) => !mine.has(Number(row.seq)) && o.active(Number(row.seq)));
         for (const { row, content } of theirs) {
-          const by = (row.by as string | null) ?? null;
+          const by = whoDid(row);
           if (field === undefined) return { field: null, by };
           const [was, now] = [content.before, content.after].map((x) => {
             const state = (x ?? {}) as State;
@@ -204,7 +210,7 @@ export function openUndoBy(o: {
         return {
           seq: Number(row.seq),
           kind: row.kind as string,
-          by: (row.by as string | null) ?? null,
+          by: whoDid(row),
           mine: set.has(Number(row.seq)),
           before,
           now,

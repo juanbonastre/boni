@@ -2324,6 +2324,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const left = all.filter((x) => !putAway.has(x));
         return left.length ? { shown: left.join(" ") } : {};
       };
+      /** `names` of the rows and of what changed: a higher one after any automation is published (task 335). */
+      const namesMark = () => autos.reduce((n, a) => n + (a.versions.at(-1)?.n ?? 0), 0);
+      /** The automation that made the books' third row, by the name it runs with; the test's own, or invented here. */
+      const bookMaker = () => {
+        const a = autos.find((x) => x.id === "au_libros");
+        return (a?.versions.at(-1)?.doc ?? a?.doc)?.name ?? "Leer libros";
+      };
       /** The runs whose `sets` are in the page already. */
       const putIn = new Set<string>();
       const runViewOf = (a: AutoHere, r: AutoHere["runs"][number]) => {
@@ -4182,7 +4189,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               total: all.length,
               next: last && from + 2000 < all.length ? `${last.updated},${last.id}` : null,
               ghosts: id ? [] : ghosts,
-              ...(opts.changes ? { version: rowLog.length } : {}),
+              ...(opts.changes ? { version: rowLog.length, names: namesMark() } : {}),
               // Each row's system columns (apps/server/src/audit.ts `systemColumns`).
               columns: Object.fromEntries(
                 part.map((r, i) => [
@@ -4193,7 +4200,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                     version: 2,
                     // The third, made by an automation (task 313).
                     createdBy: ["import", "", "automation:au_libros"][i] || "user:portatil",
-                    ...(i === 2 ? { automations: { "automation:au_libros": "Leer libros" } } : {}),
+                    ...(i === 2 ? { automations: { "automation:au_libros": bookMaker() } } : {}),
                     updatedBy: i === 1 ? "mcp:claude-ejemplo" : "user:portatil",
                     editors: ["user:portatil"],
                     viewers: i === 1 ? ["mcp:claude-ejemplo"] : [],
@@ -4618,6 +4625,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             200,
             JSON.stringify({
               version: rowLog.length,
+              names: namesMark(),
               types: ids.length ? { t_libro } : {},
               ...(opts.beforeMade
                 ? {}

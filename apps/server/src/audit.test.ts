@@ -14,19 +14,23 @@ import { AUTO_AREA } from "./autoAccept.ts";
 import {
   CREATE,
   folder,
+  HAND,
   made,
   ok,
   NOW as RUNS_AT,
   SCHEDULE,
   scheduler,
 } from "./automations/run.test-util.ts";
+import { automationView, keepDraft } from "./automations/service.ts";
 import { createRow, updateRow } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { mcpAnswer } from "./mcp.ts";
+import { rowsRead } from "./reads.ts";
 import { typeId } from "./seed.test-util.ts";
+import { type UndoByAnswer, undoBy } from "./undoBy.ts";
 
 /** The audit over HTTP (audit.ts), with invented data only. */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -664,5 +668,40 @@ describe("what an automation did, in «Auditoría» (task 312)", () => {
     const own = systemColumns(s, [mine])[mine];
     expect(own).toMatchObject({ createdBy: his, updatedBy: his, editors: [his] });
     expect(own).not.toHaveProperty("automations");
+  });
+
+  it("is named by «Deshacer lo que hizo…» in what stays, and a new name of its is told with no row changed (task 335)", async () => {
+    const s = files.store(() => Date.now());
+    const def = s.schema().types[typeId("pedido")] as TypeDef;
+    const a = made(s, [SCHEDULE(), CREATE("sola")]);
+    const read = () => rowsRead(s, def.id, null).body;
+    const none = read().names;
+    ok(a.publish());
+    expect(read().names).toBeGreaterThan(none);
+    await scheduler(s).at(RUNS_AT + 60 * 60_000);
+    const run = s.recentOps(1)[0]?.run as string;
+    const row = createRow(s, def.id, { [def.titleField]: "Suya" }, "portatil").id;
+    const since = Date.now();
+    updateRow(s, row, { [def.titleField]: "Suya, cambiada" }, "portatil");
+    const mine = label("user", "personal", []);
+    s.update(row, { [def.titleField]: { value: "De ella", label: mine } }, { actor: "user", run });
+    const kept = () => {
+      const asked = { by: "user:portatil", since, dry: true };
+      return (undoBy(s, "portatil", asked, Date.now(), () => {}) as UndoByAnswer).kept;
+    };
+    const { automation, rev } = ok(automationView(s, a.id));
+    const by = `automation:${a.id}`;
+    expect(kept()).toMatchObject([{ target: row, by, name: automation.name }]);
+
+    const before = read();
+    ok(keepDraft(s, a.id, { ...automation, name: "Con otro nombre" }, HAND, rev));
+    // Until it is published it goes by the one it runs with.
+    expect(read().names).toBe(before.names);
+    ok(a.publish());
+    const after = read();
+    expect(after.version).toBe(before.version);
+    expect(after.names).toBeGreaterThan(before.names);
+    expect(after.columns[row]?.automations).toEqual({ [by]: "Con otro nombre" });
+    expect(kept()).toMatchObject([{ name: "Con otro nombre" }]);
   });
 });

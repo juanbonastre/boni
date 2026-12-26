@@ -438,6 +438,47 @@ test("AU-236 · «Cambiar» a row «De la cuenta» offers what its kind may choo
   ]);
 });
 
+test("task 335 · the map names the model that will answer: «De la cuenta»'s, and the new one once it is changed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // «Leer correo», which no model answered in the period: its box says who would.
+  const map = {
+    ...MAP,
+    nodes: MAP.nodes.map((n) => (n.id === "flow:leer-correo" ? { ...n, models: [] } : n)),
+  };
+  const changed = { kind: "reading", value: HAIKU_ID, answers: HAIKU_ID, automations: 6 };
+  const list = { ...MODELS_LIST, account: [MODELS_LIST.account[0], changed] };
+  const now = { ...CHOICES_READING, account: { value: GLM_ID, answers: GLM_ID } };
+  const then = { ...CHOICES_READING, account: { value: HAIKU_ID, answers: HAIKU_ID } };
+  await openApp(page, "/?still", {
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models/choices?kind=reading": [now, now, then],
+      "PUT api/agent/models/account/:kind": [list],
+      "GET api/agent/flows": [FLOWS],
+      "GET api/agent/map": [map],
+    },
+  });
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: "Automatizaciones", exact: true })
+    .click();
+  await page.getByRole("tab", { name: "Mapa" }).click();
+  const box = page.locator(".mp-stage .mp-card", { hasText: "Leer correo" });
+  // Its reader was set to another before (`GET api/agent/models`).
+  await expect(box).toContainText("glm-5.2");
+  await expect(box).not.toContainText("deepseek-v4.1-flash");
+
+  await openModels(page);
+  await page.getByRole("button", { name: "Cambiar · Lectura" }).click();
+  const row = page.locator(".models-account > li", { hasText: "Lectura" });
+  await row.getByRole("combobox", { name: "Lectura" }).selectOption(HAIKU_ID);
+  await row.getByRole("button", { name: "Guardar" }).click();
+  await expect(box).toContainText("Claude Haiku 4.5");
+  await expect(box).not.toContainText("glm-5.2");
+});
+
 test("AU-237 AU-241 · a tag is put on a model by its name, new or one that exists, and taking the last one off a tag in use asks first", async ({
   page,
 }) => {

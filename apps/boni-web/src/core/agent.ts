@@ -3829,6 +3829,9 @@ function rowList(b: unknown) {
 const versionIn = (b: unknown) =>
   isObj(b) && typeof b.version === "number" && Number.isInteger(b.version) ? b.version : undefined;
 
+/** Which names of automations an answer's columns say (task 335): a higher one after any was published. */
+const namesIn = (b: unknown) => (isObj(b) && typeof b.names === "number" ? b.names : undefined);
+
 /** What each of an answer's blocks was made of (task 279), by block. */
 const madeParts = (b: unknown, blocks: readonly { id: string }[]) =>
   new Map(
@@ -3844,6 +3847,8 @@ export interface RowChanges {
   /** Too much, or a collection itself changed: read them again. */
   full: boolean;
   types: Record<string, ReturnType<typeof rowList> & { gone: string[] }>;
+  /** A higher one when an automation's name may have changed (task 335); none from a server before it. */
+  names?: number;
   /** Another one when what the automations show in the pages changed (AU-134); none with nothing shown. */
   shown?: string;
   /** Every collection with a record changed, and its last change (task 279); none from a server before it. */
@@ -5422,7 +5427,7 @@ export class AgentApi {
     const { rows, titles, columns } = rowList(b);
     const ghosts = ghostList(b);
     const total = isObj(b) && typeof b.total === "number" ? b.total : rows.length;
-    return { rows, titles, ghosts, columns, total, version: versionIn(b) };
+    return { rows, titles, ghosts, columns, total, version: versionIn(b), names: namesIn(b) };
   };
   /** The tree (docs/clases.md §2.7): every collection with its mother, and the records with a note it shows. */
   tree = async (): Promise<Tree> => {
@@ -5686,7 +5691,16 @@ export class AgentApi {
     const ghosts = ghostList(b);
     const total = isObj(b) && typeof b.total === "number" ? b.total : rows.length;
     const next = isObj(b) && typeof b.next === "string" ? b.next : null;
-    return { rows, titles, ghosts, columns, total, next, version: versionIn(b) };
+    return {
+      rows,
+      titles,
+      ghosts,
+      columns,
+      total,
+      next,
+      version: versionIn(b),
+      names: namesIn(b),
+    };
   };
   /** What changed in some collections after `since`, a version an answer with their rows said (task 211). */
   dataChanges = async (types: readonly string[], since: number): Promise<RowChanges | null> => {
@@ -5700,8 +5714,10 @@ export class AgentApi {
     const version = versionIn(b);
     if (!isObj(b) || version === undefined) return null;
     const by = isObj(b.types) ? Object.entries(b.types) : [];
+    const names = namesIn(b);
     return {
       version,
+      ...(names === undefined ? {} : { names }),
       ...(typeof b.shown === "string" ? { shown: b.shown } : {}),
       ...(isObj(b.touched)
         ? {
