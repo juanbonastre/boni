@@ -8,8 +8,8 @@ import { CORS, SAFE } from "./reply.ts";
 export const PING_MS = 25_000;
 
 export type Stream = {
-  /** An event, its data as JSON; nothing when the session is over. */
-  say(event: string, data: unknown): void;
+  /** An event, its data as JSON; nothing, and false, when the session is over. */
+  say(event: string, data: unknown): boolean;
   /** What to undo when the device goes or its session ends. */
   closed(undo: () => void): void;
 };
@@ -33,10 +33,12 @@ export function openStream(res: ServerResponse, stands: () => boolean): Stream {
       return false;
     }
   };
-  const write = (text: string) => {
-    if (res.writableEnded) return;
-    if (still()) res.write(text);
+  const write = (text: string): boolean => {
+    if (res.writableEnded || res.destroyed) return false;
+    const stands = still();
+    if (stands) res.write(text);
     else res.end();
+    return stands;
   };
   const undo: (() => void)[] = [];
   const ping = setInterval(() => write(": ping\n\n"), PING_MS);

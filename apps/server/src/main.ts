@@ -15,6 +15,7 @@ import { compactStores, startFileMoves } from "./fileMoves.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
 import { forgetGone, recheckCalendars } from "./health.ts";
 import { makeApp, observationsOf, serve } from "./http.ts";
+import { LeftNotices } from "./leftNotice.ts";
 import { Mails } from "./mail.ts";
 import { ServerMeasures } from "./measuring.ts";
 import { memory, memoryLine } from "./memory.ts";
@@ -322,6 +323,14 @@ const automationScheduler = new AutomationScheduler({
   },
 });
 automationScheduler.start();
+// What was left undone, told once a day at his hour to whoever turned it on (leftNotice.ts, task 331).
+const leftNotices = new LeftNotices({
+  host: agent,
+  accounts: () => (agent.hasData ? listUsers(db).map((u) => u.id) : []),
+  tz,
+  log: (line) => console.log(line),
+});
+leftNotices.start();
 // What stopped working and could not be told yet, and what nothing else would try soon, tried again (health.ts).
 agent.health.start(
   () => listUsers(db).map((u) => u.id),
@@ -418,6 +427,7 @@ const stop = () => {
   void mails.close();
   void flowScheduler.close();
   void automationScheduler.close();
+  void leftNotices.close();
   agent.close();
   server.close();
   publicServer?.close();

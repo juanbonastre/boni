@@ -827,7 +827,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     one closed meanwhile says «Pregunta cerrada». With more options, a text or several questions there are no buttons:
     a tap opens the run to answer there. «Viene de fuera» in its header when something of it did. The permission is asked once (Android 13 and later), the first time the app opens with a session.
   - **Desktop:** while Boni runs, its window open or only in the tray, «Boni» as the title and the text; a click opens
-    the main window. Nothing inside the app: a notice is not a toast.
+    the main window (that of what was left undone, on «Hoy», there and on Android, task 331). Nothing inside the app: a notice is not a toast.
   - **Signed out**, there or from another device, its notices leave the screen and the system's list, and so do Boni
     Calendar's reminders, those set for later too (A-61). An answer that was on its way and could not go leaves one line
     that names nothing: «Sin enviar: toca para entrar en Boni».
@@ -1664,6 +1664,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
+- **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
+  until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
+  `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
+  every device. At that hour one notice says how many and the first three names, in the order of the list above: «Quedaron
+  7 tareas sin hacer: «Regar las plantas», «Llamar al taller», «Pagar el seguro» y 4 más.» Pressed, it opens «Hoy», which
+  asks for the list again. One a day in all, on the phone used last or, if it cannot be reached, on the computer; a day
+  with nothing left says nothing. Refused or with no connection, the switch and the hour go back to what the server has,
+  and a toast says why.
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
@@ -2061,8 +2069,8 @@ AU-222). Who answers it or puts it away is what the server
 - **Settings** (Boni): one section at a time, chosen in a column on the left (tabs along the top on a phone or a narrow
   window, in as many lines as they take, so every one is seen; the arrows, Home and End go through them and Tab stops at
   the open one). Every tab's title is as tall and its rows at least 44 px, every field is the app's `.input`, and no tab
-  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Tus datos, Apariencia, Escritorio (only
-  those that apply).
+  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Avisos, Tus datos,
+  Apariencia, Escritorio (only those that apply).
   It opens on Cuenta, which asks for the server's address on the desktop and Android only: in a browser it is the page's
   own. **Apariencia**: the theme, the language and, in the desktop app only, «Tamaño» (−, the
   percentage, +: the windows' zoom in tenths from 70 % to 200 %, kept per computer; Ctrl+= / Ctrl+- / Ctrl+0 do the

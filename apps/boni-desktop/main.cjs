@@ -171,7 +171,7 @@ const live = createLive({
 // ---------- Boni's notices (task 62): a system notification for each, with the window open or only the tray ----------
 /** The notifications on screen, kept until clicked or closed (Electron drops the events of one it collected). */
 const notifications = new Set();
-function showNotice(text, about) {
+function showNotice(text, screen) {
   const body = noticeBody(text);
   // Nobody in: nothing of the account is said, though its stream were still open.
   if (!body || sessionEnded || !Notification.isSupported()) return;
@@ -179,8 +179,8 @@ function showNotice(text, about) {
   notifications.add(n);
   n.on("click", () => {
     notifications.delete(n);
-    // A notice about a run (AU-102) opens that run in its automation's «Ejecuciones»; any other, the window.
-    openMain(about ? `run:${about.automation}:${about.run}` : undefined);
+    // A notice about a run (AU-102) opens it in its automation's «Ejecuciones», and what was left undone, «Hoy».
+    openMain(screen ?? undefined);
   });
   n.on("close", () => notifications.delete(n));
   n.show();
