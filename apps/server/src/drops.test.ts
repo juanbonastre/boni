@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakePlanner } from "@boni/agent";
 import { label, newId } from "@boni/entities";
+import { endSessions } from "@boni/identity";
 import { cpu, settle, TIMED, under } from "@boni/pace";
 import { MAX_UPLOAD_BYTES } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -40,10 +41,10 @@ let token: string;
 /** What the planner answers, turn by turn. */
 const plans: unknown[] = [];
 
-async function login() {
+async function login(device = "portatil-ejemplo") {
   const r = await fetch(`${base}/api/login`, {
     method: "POST",
-    body: JSON.stringify({ user: "elena", password: PASSWORD, device: "portatil-ejemplo" }),
+    body: JSON.stringify({ user: "elena", password: PASSWORD, device }),
   });
   return ((await r.json()) as { token: string }).token;
 }
@@ -457,6 +458,85 @@ it("A-24 · what brings a file, dropped or pasted into a page, is not cut at thi
   for (const url of ["/api/data/files/uses", "/api/data/filesx", "/api/login", "/api/data/rows"])
     expect(carriesFile("POST", url), url).toBe(false);
   expect(carriesFile("GET", "/api/data/files")).toBe(false);
+});
+
+describe("a device signed out from elsewhere while something of it arrives or leaves (A-61, task 328)", () => {
+  const MB = 1024 * 1024;
+  const signOut = () => expect(endSessions(db, "elena", "movil-ejemplo").ended).toBe(1);
+
+  it("A-61 · what it was sending is answered 401 once it is whole, and nothing of it is written", async () => {
+    const send = (method: string, path: string, body: string | Buffer, session: string) =>
+      new Promise<{ status?: number; said: string }>((ok, no) => {
+        const all = Buffer.from(body);
+        const headers = {
+          authorization: `Bearer ${session}`,
+          "content-type": "application/json",
+          "content-length": all.length,
+        };
+        const req = request(`${base}${path}`, { method, headers }, (res) => {
+          let said = "";
+          res.on("data", (c) => {
+            said += c;
+          });
+          res.on("end", () => ok({ status: res.statusCode, said }));
+        });
+        req.on("error", no);
+        // The server has begun with it (it asked who this is) before the rest comes.
+        server.once("request", () => {
+          signOut();
+          req.end(all.subarray(5));
+        });
+        req.write(all.subarray(0, 5));
+      });
+    const rows = `/api/data/types/${ARCHIVOS}/rows`;
+    const values = { [NOMBRE]: "Escrito a medias" };
+    const mcp = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const before = rowsIn().length;
+    for (const [method, path, body] of [
+      ["POST", rows, JSON.stringify({ values })],
+      ["POST", "/api/data/files/upload?name=a-medias.txt", "un texto inventado"],
+      ["POST", "/api/mcp", mcp],
+      ["PUT", "/api/v1/shortcuts/order", JSON.stringify({ ids: [] })],
+    ] as const) {
+      const r = await send(method, path, body, await login("movil-ejemplo"));
+      expect([r.status, r.said], path).toEqual([401, expect.stringContaining("unauthorized")]);
+    }
+    expect(rowsIn().length).toBe(before);
+    // The same row from a device still signed in is written.
+    const headers = { authorization: `Bearer ${token}` };
+    const kept = await fetch(`${base}${rows}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ values }),
+    });
+    expect([kept.status, rowsIn().length]).toEqual([200, before + 1]);
+  });
+
+  it("A-61 · what it was downloading is cut: a file of his, and the whole account's export", async () => {
+    const size = 48 * MB;
+    const file = await upload("copia grande.bin", randomBytes(size));
+    expect(file.status).toBe(200);
+    const sha = rowsIn().find((r) => r.name === "copia grande.bin")?.sha;
+    const whole = (path: string, session: string, meanwhile: () => void) =>
+      new Promise<boolean>((ok, no) => {
+        const headers = { authorization: `Bearer ${session}` };
+        request(`${base}${path}`, { headers }, (res) => {
+          res.once("data", () => {
+            res.pause();
+            meanwhile();
+            res.resume();
+          });
+          res.on("error", () => {});
+          res.on("close", () => ok(res.complete));
+        })
+          .on("error", no)
+          .end();
+      });
+    for (const path of [`/api/data/files/${sha}`, "/api/export"]) {
+      expect(await whole(path, token, () => {}), path).toBe(true);
+      expect(await whole(path, await login("movil-ejemplo"), signOut), path).toBe(false);
+    }
+  }, 60_000);
 });
 
 describe("a file as the answer to a question of the conversation (docs/conversacion.md §3.4, C3)", () => {

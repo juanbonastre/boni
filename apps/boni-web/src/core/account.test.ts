@@ -24,3 +24,24 @@ test("problem 119 · what an account left unsent is given back to it alone, once
   expect((await takeAside(store, "marta"))?.longNotes).toEqual({ r9: "De Marta" });
   expect(await store.read(ASIDE_FILE)).toBeNull();
 });
+
+test("A-61 · what two tabs left in one bar is there once each, with what was pointed at, after the message that came back (task 328)", async () => {
+  const store = new MemoryStore();
+  const row = (id: string) => ({ ref: { kind: "row" as const, id }, title: id });
+  const none = { longNotes: {}, queue: [] };
+  const bar = (text: string, ...rows: string[]) => ({
+    ...none,
+    drafts: { c: { text, pointed: rows.map(row) } },
+  });
+  const left = async (...tabs: ReturnType<typeof bar>[]) => {
+    for (const x of tabs) await putAside(store, "elena", x);
+    const back = { conversation: "c", request: "primero", pointed: [] };
+    await putAside(store, "elena", { ...none, drafts: {} }, [back]);
+    const c = (await takeAside(store, "elena"))?.drafts.c;
+    return [c?.text, ...(c?.pointed.map((p) => p.title) ?? [])];
+  };
+  expect(await left(bar("sí"), bar("sí, y leche"))).toEqual(["primero\nsí\nsí, y leche"]);
+  expect(await left(bar("sí", "r1"), bar("sí", "r1", "r2"))).toEqual(["primero\nsí", "r1", "r2"]);
+  expect(await left(bar("", "r1"), bar("pan"))).toEqual(["primero\npan", "r1"]);
+  expect(await left(bar("pan\nleche"), bar("leche"))).toEqual(["primero\npan\nleche"]);
+});

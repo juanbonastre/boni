@@ -49,7 +49,7 @@ export const until = (holds: () => void | Promise<void>) =>
  * What a request meets: the server, nothing, the server with its answer lost on the way, or so slow a network that the app
  * gives it up and the server has it later (`deliver`).
  */
-export type Net = "up" | "down" | "lost" | "late";
+export type Net = "up" | "down" | "lost" | "late" | "over";
 
 export interface World {
   store: Any;
@@ -297,6 +297,17 @@ export class Device {
           if (window.gone) return never;
           const net = typeof this.net === "function" ? this.net(method, path) : this.net;
           this.asked.push(`${method} ${path}`);
+          // The session was closed from elsewhere: the shell says it before the page has the answer (`host.ts`).
+          if (net === "over") {
+            await new Promise((r) => setTimeout(r, 0));
+            // One of the session before says nothing of the one there is now.
+            if (this.net === "over")
+              window.tell({
+                type: "settings",
+                settings: { ...settings, sessionEnded: true },
+              } as ShellEvent);
+            return { ok: true, status: 401, body: '{"error":"unauthorized"}' };
+          }
           const ticket = list.sending(method, path, body);
           // One turn at least, as any request.
           await new Promise((r) => setTimeout(r, 0));
@@ -447,6 +458,12 @@ export class Device {
       window?.tell({ type: "settings", settings: { ...settings, ...s } } as ShellEvent);
     tell({ hasToken: false, user: "" });
     tell({ user });
+  }
+  /** The session closed from elsewhere is open again, for the same account or another. */
+  back(user = "ejemplo", net: Net = "up") {
+    this.net = net;
+    const { settings, window } = this;
+    if (settings) window?.tell({ type: "settings", settings: { ...settings, user } } as ShellEvent);
   }
   /** Closed at once: its page does nothing more, and what it was doing has no answer. */
   close() {

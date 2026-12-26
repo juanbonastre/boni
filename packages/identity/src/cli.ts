@@ -1,10 +1,10 @@
 import {
   addAccount,
   devicesOf,
+  endedLine,
+  endSessions,
   listAccounts,
   openSystemDb,
-  revokeAll,
-  revokeDevice,
   setPassword,
 } from "./identity.ts";
 import { importAccounts } from "./import.ts";
@@ -57,7 +57,7 @@ try {
   } else if (cmd === "revoke") {
     const [name, device] = args;
     if (!name) throw new Error("Usage: revoke <name> [device]");
-    console.log(`${device ? revokeDevice(db, name, device) : revokeAll(db, name)} sessions ended`);
+    console.log(endedLine(endSessions(db, name, device)));
   } else if (cmd === "import-accounts") {
     const from = flag("password-from");
     if (from && from !== "calendar" && from !== "boni")

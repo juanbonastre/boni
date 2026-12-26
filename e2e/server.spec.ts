@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
@@ -938,6 +938,48 @@ test("external calendars and preferences belong to the account: every device see
     timeout: 5000,
   });
   feed.close();
+});
+
+test("A-61 · the session closed from elsewhere while a title is typed: nothing of the calendar is seen, also after a reload, and what was typed is saved on signing in again (task 328)", async ({
+  page,
+}) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(page);
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  const path = "agenda/docencia/2025-09-17 Clase del servidor.md";
+  const was = (await titleOf(path)) ?? "";
+  const event = page.locator(".ev", { hasText: was });
+  await event.first().click();
+  await page.locator(".detail .title-input").fill("Escrito a medias");
+  execFileSync(
+    process.execPath,
+    [
+      "--disable-warning=ExperimentalWarning",
+      "apps/server/src/cli.ts",
+      "revoke",
+      "elena",
+      "navegador",
+    ],
+    { env: { ...process.env, BONI_DB: join(dir, "db.sqlite") } },
+  );
+  // Something changes in Boni: the server would say it to this device, and finds that its session is closed.
+  await mcp.call("create", { collection: "Planes", title: "Otra cosa" });
+  const notice = page.locator(".vault-notice");
+  await expect(notice).toContainText("La sesión ha terminado", { timeout: 40_000 });
+  await expect(page.locator(".ev")).toHaveCount(0);
+  await expect(page.locator(".app")).not.toContainText("Docencia");
+  await expect(page.locator(".detail")).toHaveCount(0);
+  await page.reload();
+  await expect(notice).toContainText("La sesión ha terminado");
+  await expect(page.locator(".ev")).toHaveCount(0);
+  await notice.getByRole("button").click();
+  await page.locator(".modal .server-form input").nth(2).fill(PASSWORD);
+  await page.locator(".modal .server-form").getByRole("button", { name: "Conectar" }).click();
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await expect.poll(() => titleOf(path)).toBe("Escrito a medias");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ev", { hasText: "Escrito a medias" }).first()).toBeVisible();
 });
 
 test("after too many failed logins the server makes new ones wait, and the app says so", async ({

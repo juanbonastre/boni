@@ -129,6 +129,7 @@ const es = {
   "server.failing": "El servidor de {host} falla ahora: vuelve a probar en unos minutos",
   "server.notBoni": "En {host} no hay un servidor de Boni: comprueba la dirección",
   "external.hint": "Los de Google u otros servicios, por su dirección iCal y solo para ver.",
+  "external.away": "Los de tu cuenta vuelven cuando inicies sesión otra vez.",
   "external.how": "Dónde está la dirección",
   "external.howGoogle":
     "En Google Calendar: configuración del calendario → Integrar el calendario → Dirección secreta en formato iCal (o la pública).",
@@ -599,6 +600,7 @@ const en: Record<Key, string> = {
   "server.failing": "The server at {host} is having problems: try again in a few minutes",
   "server.notBoni": "There is no Boni server at {host}: check the address",
   "external.hint": "From Google or other services, by their iCal address. View only.",
+  "external.away": "Your account's calendars come back when you sign in again.",
   "external.how": "Where to find the address",
   "external.howGoogle":
     "In Google Calendar: the calendar's settings → Integrate calendar → Secret address in iCal format (or the public one).",

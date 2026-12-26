@@ -4,7 +4,17 @@ import { chartLang } from "@boni/views";
 import { login, logout, sessionUser, standing } from "../auth.ts";
 import type { Db } from "../db.ts";
 import { clientAddress, type LoginGuard } from "../limits.ts";
-import { BadBody, CORS, header, jsonOf, SAFE, send, TooLarge, tokenOf } from "../reply.ts";
+import {
+  BadBody,
+  CORS,
+  header,
+  jsonOf,
+  SAFE,
+  SessionEnded,
+  send,
+  TooLarge,
+  tokenOf,
+} from "../reply.ts";
 import type { Listener } from "../routes.ts";
 import { openStream } from "../streams.ts";
 import { API_VERSION, Invalid, normalizeSpec, VERSION } from "./contract.ts";
@@ -344,6 +354,8 @@ export async function serveV1(
       console.warn(`v1: money unavailable: ${e.message}`);
       return err(res, 503, "source_unavailable", "No se puede llegar a los datos ahora mismo");
     }
+    if (e instanceof SessionEnded)
+      return err(res, 401, "unauthorized", "La sesión ha terminado: vuelve a entrar");
     if (e instanceof BadRequest) return err(res, 422, "bad_request", e.message);
     if (e instanceof Invalid) return err(res, 422, "invalid", e.message);
     throw e;

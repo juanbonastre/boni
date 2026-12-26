@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   addAccount,
   devicesOf,
+  endedLine,
+  endSessions,
   hashPassword,
   login,
   openSystemDb,
@@ -125,6 +127,31 @@ describe("accounts and sessions", () => {
     expect(sessionOf(db, c?.token)?.device.name).toBe("portatil");
     expect(setPassword(db, "ana", "nueva-contrasena-12")).toBe(1);
     expect(sessionOf(db, c?.token)).toBeNull();
+  });
+
+  it("A-61 · a device signed out by its name as it was typed: its capitals may differ, and one that is not there is said, never «0 sessions»", () => {
+    const db = system();
+    addAccount(db, "ana", PASS);
+    const enter = (device: string) => login(db, "ana", PASS, device, { listener: "tailnet" });
+    const phone = enter("Móvil de Ana");
+    enter("portatil");
+    expect(() => endSessions(db, "ana", "movil")).toThrow(
+      'No device "movil" of ana; there is: Móvil de Ana, portatil',
+    );
+    expect(() => endSessions(db, "anna", "portatil")).toThrow('No account "anna"; there is: ana');
+    expect(sessionOf(db, phone?.token)).not.toBeNull();
+    const ended = endSessions(db, "Ana", "MÓVIL DE ANA");
+    expect(ended).toEqual({ account: "ana", device: "Móvil de Ana", ended: 1, alike: [] });
+    expect(endedLine(ended)).toBe('1 sessions ended ("Móvil de Ana")');
+    expect(sessionOf(db, phone?.token)).toBeNull();
+    // Two that differ only there are two devices: the one that goes on is said, and neither is guessed.
+    const other = enter("PORTATIL");
+    expect(endedLine(endSessions(db, "ana", "portatil"))).toBe(
+      '1 sessions ended ("portatil"); still signed in: PORTATIL',
+    );
+    expect(sessionOf(db, other?.token)).not.toBeNull();
+    expect(() => endSessions(db, "ana", "Portatil")).toThrow("No device");
+    expect(endedLine(endSessions(db, "ana"))).toBe("1 sessions ended (every device of ana)");
   });
 
   it("a shared screen cannot make itself personal", () => {

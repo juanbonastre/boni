@@ -6,6 +6,8 @@ export {
   type DeviceKind,
   defaultTrust,
   devicesOf,
+  endedLine,
+  endSessions,
   hashPassword,
   issueSession,
   type Listener,

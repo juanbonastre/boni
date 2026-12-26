@@ -21,6 +21,7 @@ import { SCOPES, sessionOf } from "@boni/identity";
 import { timeouts } from "@boni/pace";
 import { openUserStore } from "@boni/store";
 import { expect, it } from "vitest";
+import { login } from "./auth.ts";
 import { backupNow, backupStoresNow } from "./backups.ts";
 import { openDb } from "./db.ts";
 import { loadKey } from "./secret.ts";
@@ -252,6 +253,54 @@ it(
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it(
+  "A-61 · from the console, a device is signed out by a name that is there or it fails, and a forgotten password is changed (task 328)",
+  commands(8),
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "boni-cli-revoke-"));
+    const file = join(dir, "system.db");
+    const run = (password: string, ...args: string[]) =>
+      command({ BONI_DB: file, BONI_PASSWORD: password }, ...args);
+    const inDb = <T>(read: (db: ReturnType<typeof openDb>) => T) => {
+      const db = openDb(file);
+      try {
+        return read(db);
+      } finally {
+        db.close();
+      }
+    };
+    const enter = (password: string) =>
+      inDb((db) => login(db, "ejemplo", password, "Movil")?.token ?? null);
+    const signedIn = (token: string | null) => inDb((db) => sessionOf(db, token) !== null);
+    try {
+      await run("ejemplo-largo-1234", "add-user", "ejemplo");
+      const phone = enter("ejemplo-largo-1234");
+      const wrong = await run("", "revoke", "ejemplo", "telefono");
+      expect([wrong.code, wrong.said]).toEqual([
+        1,
+        expect.stringContaining('No device "telefono" of ejemplo; there is: Movil'),
+      ]);
+      expect(signedIn(phone)).toBe(true);
+      expect((await run("", "revoke", "ejemplo", "movil")).said).toContain("1 sessions ended");
+      expect(signedIn(phone)).toBe(false);
+
+      const again = enter("ejemplo-largo-1234");
+      expect((await run("otra-frase-larga-1", "password", "nadie")).code).toBe(1);
+      expect((await run("corta", "password", "ejemplo")).code).toBe(1);
+      expect(signedIn(again)).toBe(true);
+      const changed = await run("otra-frase-larga-1", "password", "ejemplo");
+      expect([changed.code, changed.said]).toEqual([
+        0,
+        expect.stringContaining("Password changed; 1 sessions ended"),
+      ]);
+      expect([signedIn(again), enter("ejemplo-largo-1234")]).toEqual([false, null]);
+      expect(signedIn(enter("otra-frase-larga-1"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   },
 );

@@ -5,7 +5,6 @@ import {
   logout as identityLogout,
   type Listener,
   listAccounts,
-  revokeAll,
   type Scope,
   SESSION_IDLE_MS,
   sessionOf,
@@ -86,9 +85,4 @@ export function sessionUser(
 
 export function logout(db: Db, token: string): void {
   identityLogout(db, token);
-}
-
-/** Ends every session of a user (a lost phone): their devices must log in again. */
-export function revokeSessions(db: Db, name: string): number {
-  return revokeAll(db, name);
 }

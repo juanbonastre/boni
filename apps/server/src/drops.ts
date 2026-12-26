@@ -11,6 +11,7 @@ import { createRow, type DataRow, fileMade, freeFileName, ROW_ID, userTypes } fr
 import { type FileState, fileState } from "./fileReading.ts";
 import { filesType } from "./mail.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
+import { stillStands } from "./reply.ts";
 
 /** The folder of the files dropped in a conversation, by month (as a mail's are under «correo/»). */
 export const DROP_FOLDER = "conversación";
@@ -104,6 +105,10 @@ export async function receiveDrop(
     if (req.destroyed || (e as { code?: string }).code === "ECONNRESET")
       return { status: 400, error: "aborted" };
     throw e;
+  }
+  if (!stillStands(req)) {
+    w.abort();
+    return { status: 401, error: "unauthorized" };
   }
   if (!w.size) {
     w.abort();

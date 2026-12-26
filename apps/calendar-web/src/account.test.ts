@@ -48,15 +48,20 @@ const PASSWORD = "una contraseña larga de ejemplo";
 /**
  * A server with two accounts, each with its own external calendars; records what devices send to it. With `offline`
  * set, every request fails as with no connection; with `drop` set, the requests it names do (each recorded in
- * `failed`); those `hold` names wait for `release`. `accountChanged` says it on every stream open now. No session ever
- * ends here: a device that logged out without a connection leaves its own valid.
+ * `failed`); those `hold` names wait for `release`. The sessions of `over`'s account are closed; it can sign in again. `accountChanged` says it on every stream open now. No other
+ * session ends here: a device that logged out without a connection leaves its own valid.
  */
 function fakeServer(accounts: Record<string, ExternalCal[]>, calendars = {}) {
   /** The changes of events taken, by whose session they came. */
   const applied: { user: string; titles: unknown[] }[] = [];
   const put: { user: string; externals: ExternalCal[] }[] = [];
   const failed: string[] = [];
-  const net: { offline: boolean; drop?: string; hold: string[] } = { offline: false, hold: [] };
+  /** What an account has of preferences, by whose. */
+  const prefs: Record<string, object> = {};
+  const net: { offline: boolean; drop?: string; hold: string[]; over?: string } = {
+    offline: false,
+    hold: [],
+  };
   const held: (() => void)[] = [];
   const streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
   const tokens = new Map<string, string>();
@@ -72,6 +77,7 @@ function fakeServer(accounts: Record<string, ExternalCal[]>, calendars = {}) {
       new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     const auth = new Headers(init.headers).get("authorization")?.slice(7) ?? "";
     const user = tokens.get(auth) ?? "";
+    if (user && user === net.over) return new Response("{}", { status: 401 });
     switch (`${init.method ?? "GET"} ${u.pathname}`) {
       case "POST /api/login": {
         const { user: name } = JSON.parse(String(init.body)) as { user: string };
@@ -97,7 +103,7 @@ function fakeServer(accounts: Record<string, ExternalCal[]>, calendars = {}) {
         return json({ version: 1 + applied.length, aliases: {} });
       }
       case "GET /api/account":
-        return json({ prefs: {}, externals: accounts[user] ?? [], updated: 1 });
+        return json({ prefs: prefs[user] ?? {}, externals: accounts[user] ?? [], updated: 1 });
       case "PUT /api/account/externals": {
         const { externals } = JSON.parse(String(init.body)) as { externals: ExternalCal[] };
         put.push({ user, externals });
@@ -105,6 +111,7 @@ function fakeServer(accounts: Record<string, ExternalCal[]>, calendars = {}) {
         return json({ updated: 2 });
       }
       case "PUT /api/account/prefs":
+        prefs[user] = (JSON.parse(String(init.body)) as { prefs: object }).prefs;
         return json({ updated: 2 });
       case "GET /api/external":
         return json({ text: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", at: 1 });
@@ -130,6 +137,7 @@ function fakeServer(accounts: Record<string, ExternalCal[]>, calendars = {}) {
   return {
     fetch,
     put,
+    prefs,
     applied,
     failed,
     net,
@@ -176,6 +184,31 @@ async function openTab(storage: HostStorage) {
   host.setHost({ notes: null, storage, keys: "window" });
   return (await import("./store.ts")).useApp;
 }
+
+/** A calendar of the account, with nothing in it. */
+const DOCENCIA = {
+  accounts: [{ id: "boni", name: "Boni" }],
+  collections: [
+    {
+      id: "docencia",
+      name: "Docencia",
+      columns: [
+        { id: "title", name: "Nombre", type: "text" },
+        { id: "date", name: "Fecha", type: "date" },
+      ],
+    },
+  ],
+  views: [
+    {
+      id: "docencia",
+      collectionId: "docencia",
+      accountId: "boni",
+      color: "#3b82f6",
+      visible: true,
+      mapping: { title: "title", when: { kind: "split", date: "date" } },
+    },
+  ],
+};
 
 const ids = (list: readonly ExternalCal[]) => list.map((c) => c.id);
 const stored = (storage: HostStorage) =>
@@ -573,32 +606,7 @@ describe("external calendars and the account", () => {
   });
 
   it("a change still waiting when its account logged out never goes to the next one, nor do its undo steps", async () => {
-    const server = fakeServer(
-      { ana: [], bea: [] },
-      {
-        accounts: [{ id: "boni", name: "Boni" }],
-        collections: [
-          {
-            id: "docencia",
-            name: "Docencia",
-            columns: [
-              { id: "title", name: "Nombre", type: "text" },
-              { id: "date", name: "Fecha", type: "date" },
-            ],
-          },
-        ],
-        views: [
-          {
-            id: "docencia",
-            collectionId: "docencia",
-            accountId: "boni",
-            color: "#3b82f6",
-            visible: true,
-            mapping: { title: "title", when: { kind: "split", date: "date" } },
-          },
-        ],
-      },
-    );
+    const server = fakeServer({ ana: [], bea: [] }, DOCENCIA);
     const { app } = await start({}, [], server);
     const when = { kind: "allday", startDay: 20_440, endDay: 20_440 } as const;
     await app.getState().connectServer(URL_, "ana", PASSWORD);
@@ -627,6 +635,218 @@ describe("external calendars and the account", () => {
     expect(app.getState().past).toHaveLength(1);
     await app.getState().connectServer(URL_, "ana", PASSWORD);
     expect(app.getState().past).toEqual([]);
+  });
+
+  describe("the session closed from elsewhere (A-61, task 328)", () => {
+    const when = { kind: "allday", startDay: 20_440, endDay: 20_440 } as const;
+    const snapshots = () => [...(idb.stores.get("boni-calendar-server/snapshots")?.keys() ?? [])];
+    const seen = (app: Awaited<ReturnType<typeof start>>["app"]) => {
+      const { data, collections, rows, settings, remote } = app.getState();
+      return {
+        status: remote.status,
+        events: data.events.length,
+        calendars: data.calendars.map((c) => c.name),
+        held: collections.length + rows.length,
+        externals: ids(settings.externals),
+      };
+    };
+    const NOTHING = { status: "login", events: 0, calendars: [], held: 0, externals: [] };
+
+    it("nothing of the account stays on the screen nor on the device, but what it had not sent, which goes when it is back", async () => {
+      const server = fakeServer({ ana: [ANA] }, DOCENCIA);
+      const { app, storage } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() => expect(feeds().has(ANA.id)).toBe(true));
+      app.getState().toggleCalendar("docencia");
+      expect(snapshots()).toEqual([`${URL_}|ana`]);
+      server.net.over = "ana";
+      app.getState().addEvent({ calendarId: "docencia", title: "Escrita entonces", when });
+      await vi.waitFor(() => expect(seen(app)).toEqual(NOTHING));
+      expect(app.getState().past).toEqual([]);
+      await vi.waitFor(() => expect([snapshots(), feeds().size]).toEqual([[], 0]));
+      expect(stored(storage)).toEqual([]);
+      // Something of the screen is kept: not over the calendars it had hidden.
+      app.getState().toggleSidebar();
+
+      const again = await openTab(storage);
+      await again.getState().loadServer();
+      expect(seen(again)).toEqual(NOTHING);
+      expect(again.getState().source).toBe("server");
+
+      server.net.over = undefined;
+      await again.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() =>
+        expect(server.applied).toEqual([{ user: "ana", titles: ["Escrita entonces"] }]),
+      );
+      await vi.waitFor(() => expect(seen(again).externals).toEqual([ANA.id]));
+      expect(again.getState().views.map((v) => v.visible)).toEqual([false]);
+    });
+
+    it("a change to its external calendars that was not sent waits for it, unseen", async () => {
+      const server = fakeServer({ ana: [ANA] }, DOCENCIA);
+      const { app, storage } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() => expect(feeds().has(ANA.id)).toBe(true));
+      server.net.over = "ana";
+      app.getState().addExternal({ name: BEA.name, url: BEA.url, color: BEA.color });
+      await vi.waitFor(() => expect(seen(app)).toMatchObject({ status: "login", calendars: [] }));
+      const { externalsShown } = await import("./store.ts");
+      expect(externalsShown(app.getState())).toEqual([]);
+      // Nor when the app starts again with no connection, and cannot ask whether its session is over.
+      server.net.offline = true;
+      const again = await openTab(storage);
+      await again.getState().loadServer();
+      expect(again.getState().remote.status).toBe("offline");
+      expect(seen(again).calendars).toEqual([]);
+      expect((await import("./store.ts")).externalsShown(again.getState())).toEqual([]);
+      server.net.offline = false;
+      server.net.over = undefined;
+      await again.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() =>
+        expect(server.put.at(-1)?.externals.map((c) => c.name)).toEqual([ANA.name, BEA.name]),
+      );
+      expect(seen(again).calendars).toEqual(["Docencia", ANA.name, BEA.name]);
+    });
+
+    it("an external calendar added while it is out joins the account's, and never takes their place", async () => {
+      const server = fakeServer({ ana: [ANA], bea: [BEA] }, DOCENCIA);
+      const { app, storage } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() => expect(feeds().has(ANA.id)).toBe(true));
+      // A preference changed as it ends waits for its own account.
+      server.net.over = "ana";
+      app.getState().setSettings({ weekNumbers: true });
+      app.getState().addEvent({ calendarId: "docencia", title: "Escrita entonces", when });
+      await vi.waitFor(() => expect(seen(app)).toEqual(NOTHING));
+      app.getState().addExternal({ name: OWN.name, url: OWN.url, color: OWN.color });
+      // It is the device's own: seen, as before any account.
+      expect(seen(app).calendars).toEqual([OWN.name]);
+      // The app opened again finds the session closed again, and keeps it.
+      const again = await openTab(storage);
+      await again.getState().loadServer();
+      expect(seen(again)).toMatchObject({ status: "login", calendars: [OWN.name] });
+      server.net.over = undefined;
+      await again.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() =>
+        expect(server.put.at(-1)?.externals.map((c) => c.name)).toEqual([ANA.name, OWN.name]),
+      );
+      expect(server.put.every((p) => p.externals[0]?.id === ANA.id)).toBe(true);
+      expect(seen(again).calendars).toEqual(["Docencia", ANA.name, OWN.name]);
+      await vi.waitFor(() => expect(server.prefs.ana).toMatchObject({ weekNumbers: true }));
+    });
+
+    it("a preference changed as it ended is never another account's, also when that one's first sync fails", async () => {
+      const server = fakeServer({ ana: [], bea: [] }, DOCENCIA);
+      const bea = { weekNumbers: false, snap: 15 };
+      server.prefs.bea = bea;
+      const { app } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      server.net.over = "ana";
+      app.getState().setSettings({ weekNumbers: true });
+      app.getState().addEvent({ calendarId: "docencia", title: "Escrita entonces", when });
+      await vi.waitFor(() => expect(seen(app)).toEqual(NOTHING));
+      server.net.drop = "GET /api/account";
+      await app.getState().connectServer(URL_, "bea", PASSWORD);
+      app.getState().setSettings({ h24: false });
+      // Past the pause a preference is sent after.
+      await new Promise((r) => setTimeout(r, 600));
+      expect(server.prefs.bea).toBe(bea);
+      server.net.drop = undefined;
+      server.accountChanged();
+      await vi.waitFor(() => expect(server.prefs.bea).toMatchObject({ ...bea, h24: false }));
+    });
+
+    it("an external calendar it had hidden is hidden when it is back, whatever is touched before it comes", async () => {
+      const server = fakeServer({ ana: [ANA] }, DOCENCIA);
+      const { app } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() => expect(feeds().has(ANA.id)).toBe(true));
+      const shown = () =>
+        app
+          .getState()
+          .data.calendars.filter((c) => c.visible)
+          .map((c) => c.name);
+      const cal = app.getState().data.calendars.find((c) => c.name === ANA.name);
+      app.getState().toggleCalendar(cal?.id ?? "");
+      server.net.over = "ana";
+      server.accountChanged();
+      await vi.waitFor(() => expect(seen(app)).toEqual(NOTHING));
+      server.net.over = undefined;
+      server.net.hold.push("GET /api/account");
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      app.getState().toggleSidebar();
+      server.release();
+      await vi.waitFor(() => expect(seen(app).externals).toEqual([ANA.id]));
+      expect(shown()).toEqual(["Docencia"]);
+    });
+
+    it("what is hidden of an external calendar stays so while the account's cannot be read", async () => {
+      const server = fakeServer({ ana: [ANA] });
+      const { app, storage } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() => expect(feeds().has(ANA.id)).toBe(true));
+      expect(app.getState().collections).toEqual([]);
+      const [cal] = app.getState().data.calendars;
+      app.getState().toggleCalendar(cal?.id ?? "");
+      expect(JSON.parse(storage.get("boni-calendar:ui") ?? "{}").hiddenCalendars).toEqual([
+        cal?.id,
+      ]);
+    });
+
+    it("signed out by hand, the device's own calendars are still seen", async () => {
+      const server = fakeServer({ ana: [] }, DOCENCIA);
+      server.net.drop = "GET /api/account";
+      const { app } = await start(
+        { [SETTINGS]: JSON.stringify({ externals: [OWN] }) },
+        [OWN.id],
+        server,
+      );
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await app.getState().disconnectServer();
+      expect(app.getState().data.calendars.map((c) => c.name)).toContain(OWN.name);
+    });
+
+    it("a new event being named when it ends is saved with its name, not discarded", async () => {
+      const server = fakeServer({ ana: [] }, DOCENCIA);
+      const { app } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      const id = app.getState().addEvent({ calendarId: "docencia", title: "", when });
+      app.getState().set({ popoverId: id, selectedId: id, newEventId: id });
+      // The detail's field, in this test without a page: leaving it saves what was typed.
+      const blur = vi.fn(() => {
+        app.getState().updateEvent(id, { title: "Tutoría de ejemplo" });
+      });
+      vi.stubGlobal("document", { activeElement: { blur } });
+      server.net.over = "ana";
+      server.accountChanged();
+      await vi.waitFor(() => expect(seen(app)).toEqual(NOTHING));
+      server.net.over = undefined;
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() =>
+        expect(server.applied.at(-1)).toEqual({ user: "ana", titles: ["Tutoría de ejemplo"] }),
+      );
+    });
+
+    it("closed by another tab, this one shows nothing of it and leaves the device to that tab", async () => {
+      const server = fakeServer({ ana: [ANA] }, DOCENCIA);
+      const { app, storage } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await vi.waitFor(() => expect(feeds().has(ANA.id)).toBe(true));
+      const other = await openTab(storage);
+      await other.getState().loadServer();
+      await other.getState().connectServer(URL_, "ana", PASSWORD);
+      server.accountChanged();
+      await vi.waitFor(() => expect(seen(app)).toMatchObject({ ...NOTHING, externals: [ANA.id] }));
+      expect([snapshots(), feeds().size, stored(storage)]).toEqual([[`${URL_}|ana`], 1, [ANA.id]]);
+    });
+
+    it("another account that signs in then leaves no copy of the one before", async () => {
+      const server = fakeServer({ ana: [], bea: [] }, DOCENCIA);
+      const { app } = await start({}, [], server);
+      await app.getState().connectServer(URL_, "ana", PASSWORD);
+      await app.getState().connectServer(URL_, "bea", PASSWORD);
+      await vi.waitFor(() => expect(snapshots()).toEqual([`${URL_}|bea`]));
+    });
   });
 
   it("a reload in the middle of a logout leaves the session whole while it waits, and nothing of the account after", async () => {

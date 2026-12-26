@@ -6,7 +6,7 @@ import { COLORS, colorName } from "../colors.ts";
 import type { ExternalCal, ExternalStatus } from "../external.ts";
 import { formatNumber, t } from "../i18n.ts";
 import { feedProblem } from "../problems.ts";
-import { useApp } from "../store.ts";
+import { externalsAway, externalsShown, useApp } from "../store.ts";
 import { NetworkHint } from "./NetworkHint.tsx";
 import { Setting, SettingInput } from "./Setting.tsx";
 
@@ -172,7 +172,8 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
  * The address stays on this device.
  */
 export function ExternalSettings() {
-  const externals = useApp((s) => s.settings.externals);
+  const externals = useApp(externalsShown);
+  const away = useApp(externalsAway);
   const status = useApp((s) => s.external.status);
   const locale = useApp((s) => s.settings.locale);
   const tz = useApp((s) => s.settings.tz);
@@ -185,6 +186,13 @@ export function ExternalSettings() {
     useApp.getState().set({ settingsFocus: null });
   }, [focus]);
   const app = useApp.getState();
+  // Of an account whose session is over (A-61): changed blind, what is not seen would go with it.
+  if (away)
+    return (
+      <div ref={ref} className="ext-settings">
+        <p className="muted small section-hint">{t("external.away")}</p>
+      </div>
+    );
   return (
     <div ref={ref} className="ext-settings">
       <p className="muted small section-hint">{t("external.hint")}</p>

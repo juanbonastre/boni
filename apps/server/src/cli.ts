@@ -16,15 +16,17 @@ import { dayToIso, todayIn } from "@boni/calendar";
 import { exportChunks, importExport, openZipFile, releaseSent } from "@boni/export";
 import {
   devicesOf,
+  endedLine,
+  endSessions,
   importAccounts,
   issueSession,
-  revokeDevice,
   SCOPES,
   type Scope,
+  setPassword,
   wrappedKeysIn,
 } from "@boni/identity";
 import { openUserStore, removeStoreCopy, restoreBackup, wrappedKeyProvider } from "@boni/store";
-import { addUser, listUsers, revokeSessions } from "./auth.ts";
+import { addUser, listUsers } from "./auth.ts";
 import { conversionReport, wireDryConversion } from "./automations/convert.ts";
 import { checkCopies, opensNot } from "./backups.ts";
 import { diagnose } from "./diagnose.ts";
@@ -47,6 +49,9 @@ import { V1Store } from "./v1/store.ts";
  *   node src/cli.ts users
  *   node src/cli.ts devices <name>                   the devices of an account, their trust and sessions
  *   node src/cli.ts revoke <name> [device]           ends the sessions of one device, or all of them
+ *       (one that is not there is an error, never «0 sessions ended»)
+ *   node src/cli.ts password <name>                  a new password, for one forgotten: every device signs in again
+ *                                                    (asked for, or BONI_PASSWORD)
  *   node src/cli.ts import-boni <boni.sqlite3> <name> [--apply]
  *       the first Boni server's accounts and sessions (devices stay logged in) and its charts,
  *       shortcuts, widgets, preferences and captures, into account <name>; a dry run without --apply.
@@ -133,9 +138,14 @@ try {
   } else if (cmd === "revoke") {
     const [name, device] = args;
     if (!name) throw new Error("Usage: revoke <name> [device]");
-    console.log(
-      `${device ? revokeDevice(db, name, device) : revokeSessions(db, name)} sessions ended`,
-    );
+    console.log(endedLine(endSessions(db, name, device)));
+  } else if (cmd === "password") {
+    const [name] = args;
+    if (!name) throw new Error("Usage: password <name>");
+    // Said before the password is asked for.
+    if (!listUsers(db).some((u) => u.name === name)) throw new Error(`No account "${name}"`);
+    const password = process.env.BONI_PASSWORD ?? (await ask("New password (12+ characters): "));
+    console.log(`Password changed; ${setPassword(db, name, password)} sessions ended`);
   } else if (cmd === "import-boni") {
     const apply = args.includes("--apply");
     const [file, name] = args.filter((a) => a !== "--apply");
@@ -541,7 +551,7 @@ try {
     }
   } else {
     console.log(
-      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | check-backups [folder] | reshape <name> (--plan <file> | --plan-note <id>) [--apply] | reshape <name> --undo <run> | embeds <name> [--dudosas] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
+      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | password <name> | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | check-backups [folder] | reshape <name> (--plan <file> | --plan-note <id>) [--apply] | reshape <name> --undo <run> | embeds <name> [--dudosas] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
     );
   }
 } catch (e) {

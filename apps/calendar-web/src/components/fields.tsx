@@ -11,7 +11,7 @@ import {
 } from "react";
 import { eventTarget, findInApp, focusIsNowhere } from "../host.ts";
 import { formatNumber, t } from "../i18n.ts";
-import { useApp } from "../store.ts";
+import { onSessionEnd, useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
 import { MonthGrid } from "./MonthGrid.tsx";
 import { useLayer } from "./useDialog.ts";
@@ -134,6 +134,10 @@ export function DraftInput({
     }
   }, [autoFocus]);
   const long = limit !== undefined && draft.length > limit;
+  // But when the session's end closes the detail (A-61), what fits is saved, also of a field left before.
+  const last = useRef(() => {});
+  last.current = () => onCommit(draft.slice(0, limit), false);
+  useEffect(() => (long ? onSessionEnd(() => last.current()) : undefined), [long]);
   // Over the limit nothing is saved: the text stays to be shortened (the app's Esc keeps the detail open).
   const onEscape = (el: HTMLElement) => {
     if (long) return;
