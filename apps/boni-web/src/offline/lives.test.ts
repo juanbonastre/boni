@@ -151,7 +151,9 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
   } else if (p < 0.55) {
     const value = word();
     await reading(app.openRow(w.T, row.id));
-    const blocks = state().row?.id === row.id ? state().rowDoc?.spec.blocks : undefined;
+    // What is on the screen, not what is left in memory: gone on the server after its copy showed, the note is closed.
+    const doc = app.editingDoc();
+    const blocks = doc?.id === `row:${row.id}` ? doc.spec.blocks : undefined;
     if (!blocks) return void say(`cannot open ${row.id}`);
     say(`types in ${row.id} ${value}`);
     l.wrote.push({ id: row.id, field: "$body", value, by: d.name });

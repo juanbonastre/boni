@@ -194,7 +194,8 @@ async function signIn(w: Page, from = "Configurar servidor") {
 test.afterAll(async () => {
   await app?.close().catch(() => undefined);
   server?.kill();
-  rmSync(dir, { recursive: true, force: true });
+  // The server is still stopping, and may write a last file as its folder goes: tried again until it is empty.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 test("I-47 · a page and a collection each in a window of its own, several at once; the same one again brings its window up", async () => {

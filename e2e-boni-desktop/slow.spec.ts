@@ -74,7 +74,8 @@ test.afterAll(async () => {
   proxy?.closeAllConnections();
   proxy?.close();
   server?.kill();
-  rmSync(dir, { recursive: true, force: true });
+  // The server is still stopping, and may write a last file as its folder goes: tried again until it is empty.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 test("a slow server in the desktop app: «Servidor lento» while it waits, gone when it answers; «Tiempo de espera agotado» when the main process cuts it at 30 s (I-44)", async () => {

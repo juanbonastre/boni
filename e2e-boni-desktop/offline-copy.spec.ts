@@ -339,7 +339,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await app?.close().catch(() => undefined);
   server?.kill();
-  rmSync(dir, { recursive: true, force: true });
+  // The server is still stopping, and may write a last file as its folder goes: tried again until it is empty.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 test("DT-41 · DT-45 · DT-46 · with the server off it opens what it had not opened, and finds a word of a text", async () => {
