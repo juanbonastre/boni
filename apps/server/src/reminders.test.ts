@@ -17,6 +17,7 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
 import { makeServer } from "./http.ts";
+import { LeftNotices } from "./leftNotice.ts";
 import { NOTICES_PER_HOUR, Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
@@ -70,6 +71,8 @@ beforeAll(async () => {
     ],
     {
       [`agenda/docencia/${iso(tomorrow)} Clase de ejemplo.md`]: lesson("Clase de ejemplo", "10:00"),
+      // A task of a month ago, never ticked: no reminder is left of it.
+      "agenda/docencia/actas.md": `---\ntitle: "Firmar las actas"\ndate: "${iso(tomorrow - 30)}"\ncompleted: false\n---\n`,
     },
   );
   // The UnifiedPush distributor (the ntfy server) as a test double.
@@ -417,6 +420,87 @@ describe("Boni's notices by UnifiedPush (task 62, A-17)", () => {
     expect(await p.notice(1, "uno de más")).toBe(0);
     expect(raw.length).toBe(before);
     p.close();
+  });
+
+  it("what was left undone goes to one device of the account, once a day: the phone last used, else another, else the computer; none with its session closed (task 331)", async () => {
+    db.prepare("DELETE FROM push").run();
+    const [pixel, tablet] = [deviceKeys(), deviceKeys()];
+    const mine = await session("elena", "pixel-tareas");
+    const other = await session("elena", "tableta-tareas");
+    const address = (token: string, topic: string, keys: typeof pixel) =>
+      call(token, "PUT", "/api/push", {
+        endpoint: `http://${distributorHost}/${topic}?up=1`,
+        for: "notices",
+        keys: keys.keys,
+      });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 3_600_000 });
+    try {
+      await address(other, "upTableta", tablet);
+      vi.setSystemTime(Date.now() + 1000);
+      await address(mine, "upPixel", pixel);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Its setting, by the app's route.
+    expect((await call("nadie", "GET", "/api/data/left-notice")).status).toBe(401);
+    expect(await (await call(mine, "GET", "/api/data/left-notice")).json()).toMatchObject({
+      on: false,
+      at: "09:00",
+      zone: TZ,
+    });
+    expect((await call(mine, "PUT", "/api/data/left-notice", { at: "nueve" })).status).toBe(400);
+    const set = await call(mine, "PUT", "/api/data/left-notice", { on: true });
+    expect([set.status, await set.json()]).toEqual([200, expect.objectContaining({ on: true })]);
+
+    // The list is the one «Hoy» gives, asked of the account's calendar.
+    let now = fromLocal(tomorrow + 1, 9 * 60, TZ);
+    const today = await (await call(mine, "GET", `/api/data/today?tz=${TZ}`)).json();
+    expect((today as { left: unknown }).left).toEqual(await agent.leftUndone?.(1));
+    const notices = new LeftNotices({
+      host: agent,
+      accounts: () => [1],
+      tz: TZ,
+      now: () => now,
+    });
+    const heard: unknown[] = [];
+    const leave = agent.subscribe(1, (event, data) => heard.push([event, data]));
+    raw.length = 0;
+    const text = "Quedó 1 tarea sin hacer: «Firmar las actas».";
+    await notices.tick();
+    await notices.tick();
+    expect(opened("upPixel", pixel)).toEqual([expect.objectContaining({ text, opens: "today" })]);
+    expect([opened("upTableta", tablet).length, heard.length]).toEqual([0, 0]);
+    // Off all day, that phone does not show it the next morning; sent twice, it is one.
+    expect(raw[0]?.headers.ttl).toBe(String((fromLocal(tomorrow + 2, 0, TZ) - now) / 1000));
+    expect(opened("upPixel", pixel)[0]).toMatchObject({ id: `left-${iso(tomorrow + 1)}` });
+
+    // The next day that phone's session is closed: the tablet hears it.
+    now += 86_400_000;
+    await call(mine, "POST", "/api/logout");
+    await notices.tick();
+    expect([opened("upPixel", pixel).length, opened("upTableta", tablet).length]).toEqual([1, 1]);
+    // Boni's app was removed from the tablet, the last one: that same day, the computer, connected.
+    now += 86_400_000;
+    gone = true;
+    await notices.tick();
+    gone = false;
+    await notices.tick();
+    expect(raw).toHaveLength(3);
+    expect(heard).toEqual([["notify", { text, integrity: "own", opens: "today" }]]);
+    // With nobody in, nothing is said, and it is still to be told when somebody is.
+    leave();
+    now += 86_400_000;
+    await notices.tick();
+    expect(raw).toHaveLength(3);
+    // A stream whose session ended a moment ago hears nothing (streams.ts): the next one does.
+    const back: unknown[] = [];
+    const heardBy = [
+      agent.subscribe(1, (_, data) => back.push(data)),
+      agent.subscribe(1, () => false),
+    ];
+    await notices.tick();
+    for (const l of heardBy) l();
+    expect(back).toHaveLength(1);
   });
 
   it("those the hourly cap left out are counted in one notice as soon as the hour lets it (task 253)", async () => {

@@ -916,6 +916,12 @@ const asksLeft = (b: Rec) => {
   return which && (b.to === "done" || b.to === "today");
 };
 
+/** Its notice of each day (leftNotice.ts): the switch or the hour, or both. */
+const changedLeftNotice = (b: Rec) =>
+  (b.on !== undefined || b.at !== undefined) &&
+  (b.on === undefined || typeof b.on === "boolean") &&
+  (b.at === undefined || (typeof b.at === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.at)));
+
 // ------------------------------------------------------------------ every request
 
 function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
@@ -934,6 +940,7 @@ function askedData(method: string, p: string, b: Rec, held: Held): Answer | null
       : badRequest();
   if (method === "PUT" && p === "language")
     return b.language === "es" || b.language === "en" ? null : badRequest();
+  if (method === "PUT" && p === "left-notice") return changedLeftNotice(b) ? null : badRequest();
   if (method === "POST" && p === "today") return asksLeft(b) ? null : badRequest();
   const memory = at(/^memories\/([^/]+)$/);
   if (memory && method === "PUT") return changedMemory(memory[1] as string, b, held);

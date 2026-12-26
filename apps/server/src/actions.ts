@@ -619,6 +619,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
   "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
+  "PUT /api/data/left-notice":
+    "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
   "PUT /api/account/prefs":
     "how Boni Calendar shows itself on his devices (a screen's own, docs/sistema.md §4.7)",
   // Boni's first screens (v1, the transition): their charts, shortcuts and widgets are how the money screen is laid
