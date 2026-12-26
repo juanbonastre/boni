@@ -333,7 +333,8 @@ slate `#94a3b8`.
   is left; the collections without one, disabled, with «Sin fecha de Calendario: elígela en Boni», task 218) and one click makes the collection a calendar with its title, its day and the first free colour of the
   palette (its roles give the times, the end and the task box). «Quitar calendario» in a calendar's properties takes
   the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the sample has no
-  collections to offer). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
+  collections to offer), and also with no calendar at all: the first is added there, and the account's external
+  calendars show meanwhile (task 338). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
   offered under the calendars, one at a time, in a box with a `--line` border: ««Tareas» no está en el calendario» with
   «Añadir», which does the same as the menu, and a cross, «Ahora no», that puts it away on this device; with no day
   chosen it says to choose it in Boni and has no button. It is never added by itself, and one taken away with «Quitar
