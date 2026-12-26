@@ -5,7 +5,6 @@
     Boni only in the tray. Without a connection it says since when it is.
   - A view you delete says so in its widget, which stays until you take it away. On signing out nothing of it is left.
   - Only on the computer, and only to look at: nothing is ticked from it. A calendar or a diagram is not offered.
-- A table grouped by a record with no name heads that group with «Sin título»; it had no heading.
 
 Needs:
 - The server first, then Boni on the computer: with the server of before, adding the widget says that it cannot

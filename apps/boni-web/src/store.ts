@@ -9647,7 +9647,8 @@ export async function openNoteAt(id: string) {
 export type MentionFound =
   | { kind: "opened" }
   | { kind: "none" }
-  | { kind: "many"; rows: Titled[]; count: number }
+  /** `missing`: read from this device's copy, the collections not in it, where there may be another of that title. */
+  | { kind: "many"; rows: Titled[]; count: number; missing?: string[] }
   | { kind: "offline" };
 
 /**
@@ -9655,18 +9656,19 @@ export type MentionFound =
  * none, or several, are said where the mention is and nothing is opened.
  */
 export async function openMention(title: string): Promise<MentionFound> {
-  let r: { rows: Titled[]; count: number };
+  let r: { rows: Titled[]; count: number; missing?: string[] };
   try {
     r = await orKept(null, (a) => a.dataTitled(title));
   } catch {
     return { kind: "offline" };
   }
-  const only = r.count === 1 ? r.rows[0] : undefined;
+  // The only one on this device may not be the only one: it is chosen, not opened as if it were (DT-46).
+  const only = r.count === 1 && !r.missing ? r.rows[0] : undefined;
   if (only) {
     await openTitled(only, true);
     return { kind: "opened" };
   }
-  return r.rows.length ? { kind: "many", rows: r.rows, count: r.count } : { kind: "none" };
+  return r.rows.length ? { kind: "many", ...r } : { kind: "none" };
 }
 
 /** One of the records a mention names, opened as its own page (a page, a mail as a mail, a note as its page). */
@@ -9735,16 +9737,36 @@ export async function openRow(
   await readRow(type, id, known, before ?? now);
 }
 
+/** Which question the shown answer is of, by the row: one that comes late never takes the place of a newer one. */
+const relatedShown = new Map<string, number>();
+let relatedN = 0;
+const relatedOf = (id: string) => {
+  const { side, view: v, related } = get();
+  return side?.id === id ? side.related : v.kind === "row" && v.id === id ? related : null;
+};
+function putRelated(id: string, related: Related | null, n: number) {
+  if (n < (relatedShown.get(id) ?? 0)) return;
+  relatedShown.set(id, n);
+  const { view: v, side } = get();
+  if (side?.id === id) set({ side: { ...side, related } });
+  else if (v.kind === "row" && v.id === id) set({ related });
+}
+/**
+ * What points to an open row, asked again because something it is made of changed (task 334), without a word on the
+ * screen: what puts it there. The titles it had stay under the new ones, for a record chosen here and still on its way.
+ */
+export async function relatedAgain(id: string): Promise<() => void> {
+  const n = ++relatedN;
+  const got = await agent.dataRelated(id);
+  return () => putRelated(id, { ...got, titles: { ...relatedOf(id)?.titles, ...got.titles } }, n);
+}
 /** What points to a row that is open, or beside its table. */
-async function askRelated(id: string) {
+export async function askRelated(id: string) {
+  const n = ++relatedN;
   /** What this device keeps of it, shown while the server's comes (DT-52). */
   let first: Related | null = null;
-  const has = () => (get().side?.id === id ? get().side?.related : get().related);
-  const put = (related: Related | null) => {
-    const { view: v, side } = get();
-    if (side?.id === id) set({ side: { ...side, related } });
-    else if (v.kind === "row" && v.id === id) set({ related });
-  };
+  const has = () => relatedOf(id);
+  const put = (related: Related | null) => putRelated(id, related, n);
   const related = await orKept(
     `related:${id}`,
     (a) => a.dataRelated(id),
@@ -11944,8 +11966,9 @@ async function askChanges() {
     if (got.full) {
       await loadDataTypes();
       for (const type of types) readAgain(type);
-      const { side } = get();
+      const { side, view: v } = get();
       if (side) await rowAgain(side.type, side.id);
+      else if (v.kind === "row" && v.type) await rowAgain(v.type, v.id);
       return;
     }
     if (
@@ -11955,11 +11978,20 @@ async function askChanges() {
       offlineCopy.wake();
     for (const [type, c] of Object.entries(got.types))
       takeChanges(type, c, got.touched === undefined);
-    // The row beside its table says what the table does.
-    const { side } = get();
+    // The row beside its table says what the table does; and one in full, or of another collection than the tables on
+    // the screen, what changed in it elsewhere (task 334).
+    const { side, view: v } = get();
     const c = side && got.types[side.type];
-    if (side && (c?.gone.includes(side.id) || c?.rows.some((r) => r.id === side.id)))
+    const its = side && types.includes(side.type);
+    if (
+      side &&
+      (its
+        ? c?.gone.includes(side.id) || c?.rows.some((r) => r.id === side.id)
+        : got.touched?.[side.type])
+    )
       await rowAgain(side.type, side.id);
+    else if (!side && v.kind === "row" && v.type && got.touched?.[v.type])
+      await rowAgain(v.type, v.id);
     for (const type of renamed) if (namesOne(type)) readAgain(type);
   } catch {
     // No connection, or a server that failed: the next one asks for the same.
@@ -11991,7 +12023,7 @@ function takeChanges(type: string, c: RowChanges["types"][string], all: boolean)
     isBack(r.id);
     readings.get(type)?.written.add(r.id);
   }
-  if (!news.length && !gone.length) return;
+  if (!news.length && !gone.length) return titlesCame(type, c.titles);
   const cur = get().rows[type];
   if (cur) {
     const by = new Map(withTyped(news).map((r) => [r.id, r]));
@@ -12018,6 +12050,26 @@ function takeChanges(type: string, c: RowChanges["types"][string], all: boolean)
   reloadTables(type);
   // The numbers and charts beside the table say the same as it.
   if (all) rowsChanged(type);
+}
+
+/**
+ * The titles of what a collection's rows point to, changed with none of the rows: its tables say them (task 334). Only
+ * of what they name: those of a part still to come arrive with it.
+ */
+function titlesCame(type: string, titles: Record<string, string>) {
+  const over = (had: Record<string, string>) => {
+    const news = Object.entries(titles).filter(([id, x]) => id in had && had[id] !== x);
+    return news.length ? { ...had, ...Object.fromEntries(news) } : null;
+  };
+  const { rows, tables } = get();
+  const cur = rows[type];
+  const now = cur && over(cur.titles);
+  if (now) set({ rows: { ...rows, [type]: { ...cur, titles: now } } });
+  const its = Object.entries(tables).flatMap(([key, x]) => {
+    const said = x.type === type ? over(x.titles) : null;
+    return said ? [[key, { ...x, titles: said }] as const] : [];
+  });
+  if (its.length) set({ tables: { ...tables, ...Object.fromEntries(its) } });
 }
 
 // ---------- a tab that comes back learns of what changed elsewhere (task 220, problem 105) ----------
@@ -12225,7 +12277,15 @@ async function rowCame(
   if (!asked.open() || !got || !row) return sayFromCopy(`row:${id}`, null);
   // Restored elsewhere: what was typed while it was in the trash goes, as when it is opened again.
   void backAgain(id);
-  if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id);
+  // Moved to another collection. With the caret in its text it is the same page still: opened again, it would lose the
+  // caret and the next letters (task 334).
+  if (got.type && got.type !== type) {
+    if (!typingInText()) return beside() ? closePanel() : openRow(got.type, id);
+    const { side, view: v } = get();
+    if (side && beside())
+      set({ side: { ...side, type: got.type }, panel: { kind: "row", type: got.type, id } });
+    else if (v.kind === "row" && v.id === id) set({ view: { ...v, type: got.type } });
+  }
   // From this device's copy (DT-45): its notice stays until what is there is the server's, whatever their dates say.
   if (typingInCell()) return;
   if (got.updated === row.updated && !meanwhile && !isKept(`row:${id}`)) return;

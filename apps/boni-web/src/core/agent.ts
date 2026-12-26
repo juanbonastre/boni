@@ -4211,6 +4211,8 @@ export interface Related {
   titles: Record<string, string>;
   /** Read from this device's copy, the collections that may point to it and are not in it, by their names (DT-46). */
   missing?: string[];
+  /** What it was made of (core/screenReads.ts), to be asked again when it changes; none from this device's copy. */
+  made?: MadeOf;
 }
 /** A record a mention `[[Título]]` names (task 110): its collection (`page`: one of the user's pages). */
 export interface Titled {
@@ -4236,7 +4238,10 @@ export const queryValue = (s: string) =>
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-export function parseTitled(v: unknown, max = 20): { rows: Titled[]; count: number } {
+export function parseTitled(
+  v: unknown,
+  max = 20,
+): { rows: Titled[]; count: number; missing?: string[] } {
   const b = isObj(v) ? v : {};
   const s = (x: unknown, max = 300) => (typeof x === "string" ? x.slice(0, max) : "");
   const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, max).flatMap((r): Titled[] => {
@@ -4255,7 +4260,12 @@ export function parseTitled(v: unknown, max = 20): { rows: Titled[]; count: numb
       },
     ];
   });
-  return { rows, count: Math.max(Number(b.count) || 0, rows.length) };
+  const missing = namesMissing(b);
+  return {
+    rows,
+    count: Math.max(Number(b.count) || 0, rows.length),
+    ...(missing.length ? { missing } : {}),
+  };
 }
 
 /** What «Buscar» (Ctrl+K) finds among the records and pages (task 169): `inTitle`, every word in its title. */
@@ -4285,6 +4295,10 @@ export function parseFound(v: unknown): Found[] {
   });
 }
 
+/** The collections an answer of this device's copy says are not in it, by their names (DT-46). */
+const namesMissing = (b: Record<string, unknown>): string[] =>
+  (Array.isArray(b.missing) ? b.missing : []).filter((x) => typeof x === "string");
+
 function parseRelated(v: unknown): Related {
   const b = isObj(v) ? v : {};
   const s = (x: unknown, max = 300) => (typeof x === "string" ? x.slice(0, max) : "");
@@ -4313,8 +4327,14 @@ function parseRelated(v: unknown): Related {
       },
     ];
   });
-  const missing = (Array.isArray(b.missing) ? b.missing : []).filter((x) => typeof x === "string");
-  return { groups, titles: titlesIn(b), ...(missing.length ? { missing } : {}) };
+  const missing = namesMissing(b);
+  const made = madeIn(b);
+  return {
+    groups,
+    titles: titlesIn(b),
+    ...(missing.length ? { missing } : {}),
+    ...(made ? { made } : {}),
+  };
 }
 
 function parseRow(v: unknown): DataRow | null {

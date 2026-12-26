@@ -12,7 +12,7 @@ import { localeOf, moment } from "../core/format.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { inOneLine, pasteClean } from "../core/pasteLine.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { dayText } from "../core/recordLine.ts";
+import { dayText, linkedName } from "../core/recordLine.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { contactLink, openContact, openUrl } from "../host.ts";
 import {
@@ -36,7 +36,7 @@ import { MailView } from "./MailView.tsx";
 import { BottomSheet, titleOf } from "./MobileParts.tsx";
 import { DocEditor, framedByTab, intoPage, PageLoading } from "./PageView.tsx";
 import { Part } from "./Part.tsx";
-import { RelatedSection } from "./Related.tsx";
+import { RelatedSection, useRelated } from "./Related.tsx";
 import { RowChip } from "./RowChip.tsx";
 import { useLargeTitle } from "./titleInView.tsx";
 
@@ -56,6 +56,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
   const row = at?.row;
   const doc = at?.doc;
   const related = at?.related;
+  const titles = useRelated(at);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const history = useStore((s) => s.rowHistory) && !beside;
   // On the phone the properties are chips under the title; a tap opens them all in a sheet (decided 2026-10-31).
@@ -130,7 +131,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                 type={type}
                 field={f}
                 row={row}
-                titles={related?.titles ?? {}}
+                titles={titles}
                 onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
               />
             </Part>
@@ -169,7 +170,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                       type={type}
                       field={f}
                       row={row}
-                      titles={related?.titles ?? {}}
+                      titles={titles}
                       onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
                     />
                   </Part>
@@ -214,7 +215,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
           )}
           {type.view === "mail" ? (
             <Part on={row}>
-              <MailView type={type} row={row} titles={related?.titles ?? {}} />
+              <MailView type={type} row={row} titles={titles} />
             </Part>
           ) : (
             <>
@@ -257,7 +258,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                     <ContactButton key={f.id} field={f} value={row.values[f.id]} chip />
                   ))}
                   {visible.flatMap((f) => {
-                    const said = chipText(f, row.values[f.id], related?.titles ?? {}, locale, lang);
+                    const said = chipText(t, f, row.values[f.id], titles, locale, lang);
                     // A new one says which days it has to fill (327).
                     const text =
                       said ||
@@ -603,6 +604,7 @@ const OWN_PLACE = new Set(["text", "longtext", "url", "email", "phone", "file"])
 
 /** A property's value as a chip says it: a day, an option's name, a related title, «Hecha»; nothing when empty. */
 function chipText(
+  t: (key: string) => string,
   f: { type: string; name: string; options?: { id: string; name: string }[] },
   v: unknown,
   titles: Record<string, string>,
@@ -623,9 +625,9 @@ function chipText(
   if (typeof v === "number" || (typeof v === "object" && !Array.isArray(v)))
     return showValue(f as DataField, v as DataValue, locale);
   const one = (x: unknown) =>
-    f.options?.find((o) => o.id === x)?.name ??
-    titles[String(x)] ??
-    (typeof x === "string" ? x : "");
+    f.type === "relation"
+      ? linkedName(titles[String(x)], t)
+      : (f.options?.find((o) => o.id === x)?.name ?? (typeof x === "string" ? x : ""));
   const text = (Array.isArray(v) ? v.map(one) : [one(v)]).filter(Boolean).join(", ");
   return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }

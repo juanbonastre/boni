@@ -78,6 +78,12 @@ export function viewFirst(
   // What is not a record: the day, the view itself, and how the collections it reads are made.
   const made = [o.today, o.zone, view, roles, box, [...reads].map((t) => schema.types[t])];
   const shape = createHash("sha256").update(JSON.stringify(made)).digest("base64url").slice(0, 16);
+  // A record that a row names and that was moved out of the collection its relation is to (task 334): its title is said.
+  const named = (from: number) =>
+    fields.some((f) => f.relation) &&
+    store
+      .changesSince(from)
+      .entities.some(({ entity: e }) => store.linksTo(e.id).some((l) => reads.has(l.type)));
   const mark = `${version}.${shape}`;
   const [was, wasShape] = (o.had ?? "").split(".");
   const since = Number(was || Number.NaN);
@@ -85,7 +91,8 @@ export function viewFirst(
     wasShape === shape &&
     since <= version &&
     version - since <= SAME_LIMIT &&
-    (since === version || !Object.keys(store.touchedSince(since)).some((t) => reads.has(t)))
+    (since === version ||
+      !(Object.keys(store.touchedSince(since)).some((t) => reads.has(t)) || named(since)))
   )
     return { mark, same: true };
 

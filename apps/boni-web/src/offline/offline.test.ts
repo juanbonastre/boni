@@ -404,6 +404,9 @@ describe("the copy of a device", () => {
     await expect(d.read("GET", `api/data/rows/${task}`)).rejects.toThrow(NotHere);
     const related = await d.read("GET", `api/data/rows/${project}/related`);
     expect(related).toMatchObject({ groups: [], missing: ["Tareas"] });
+    // The only one of a title here may not be the only one: a mention offers it, and does not open it (task 334).
+    const named = await d.read("GET", "api/data/titled?title=Casa");
+    expect(named).toMatchObject({ count: 1, rows: [{ id: project }], missing: ["Tareas"] });
     const both = [...BLOCKS, { ...BLOCKS[0], id: "b9", collection: "t_proyecto" }];
     const numbers = await d.read("POST", "api/data/blocks", { blocks: both });
     expect(Object.keys(numbers.results)).toEqual(["b9"]);

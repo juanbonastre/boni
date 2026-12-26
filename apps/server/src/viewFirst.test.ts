@@ -234,6 +234,14 @@ describe("the first rows of a saved view (task 336)", () => {
     );
     add({ f_x: "Nada que ver" }, "t_otra");
     expect(same()).toBe(true);
+    // A company moved to another collection keeps its link: its new name there is the row's too (task 334).
+    const lejos = add({ f_nombre: "Gas del Sur" }, "t_quien");
+    const gas = add({ f_que: "Gas", f_quien: lejos });
+    store.retype(lejos, "t_otra", { actor: "user" });
+    again();
+    store.update(lejos, { f_x: { value: "Gas del Este", label: L } }, { actor: "user" });
+    again();
+    expect(got().rows.find((r) => r.id === gas)?.says.words).toBe("Gas del Este");
     store.update(id, { f_que: { value: "Luz de casa", label: L } }, { actor: "user" });
     again();
     store.update(quien, { f_nombre: { value: "Luz del Sur", label: L } }, { actor: "user" });

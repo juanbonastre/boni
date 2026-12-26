@@ -298,6 +298,11 @@ export function FormatBar({
                 {t("mention.more", { n: said.rows.length, total: said.count })}
               </li>
             )}
+            {said.missing && (
+              <li className="fmt-state">
+                {t("offline.without", { names: said.missing.join(", ") })}
+              </li>
+            )}
           </ul>
         )}
       </div>

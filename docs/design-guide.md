@@ -1045,7 +1045,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   siempre») a month or period control; a table's rule picks «Valor de»: «Fijo» or a control that fits its field (a
   relation, an option control over a relation to the same collection; a date, a month or a period; a list, that
   field's option control; a number, a number control; the rest, a text control), and its chip says the control's name
-  in «comillas». A rule on a relation is «es» or «no es» a record, picked from its collection's records by title
+  in «comillas». A rule on a relation is «es» or «no es» a record, picked from all its collection's records by title,
+  those of one title with what tells them apart after it (task 334)
   (its chip says that title, «un registro» before they are loaded). A change dims the blocks that read it in place
   (`aria-busy`) until the server answers; it never empties them. A page's table is the server's rows (task 102): asked
   again when a value or a rule changes, its rows dimmed in place meanwhile, «Cargando…» only before the first
@@ -1232,8 +1233,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   a date left half written keeps the one it had, one emptied is emptied;
   selects as Notion's coloured pills from a menu; checkboxes at once; relations from a picker: the target's rows by
   title, filtered as one types, one with «Ninguno» or several with a click each, the ones it names that are gone first,
-  ticked, to be taken off («Ana (en la papelera)», «Borrado para siempre»; task 244); decided 2026-11-02: every property
-  but the system's is editable, D-21; Boni Calendar shows the same relation by the same title, without the vault's
+  ticked, to be taken off («Ana (en la papelera)», «Borrado para siempre»; task 244), as is one moved to a collection
+  the relation is not to («Ana (ahora en Familia)»; task 334); the box to write a title has the focus as the list opens
+  (on a phone, once tapped), the list has every record, coming in parts, and those of one title say under it, in small
+  muted words, what their fields say, or the day they last changed: Enter picks none of them, a press does. While parts are missing it says how many are here («Cargando: 2.000 de 2.203»;
+  «Solo se ha mirado en…» when the rest did not come), and Enter waits for them; a related
+  record is called «un registro» while its title is not here, and «Sin título» only when it has none; decided
+  2026-11-02: every property but the system's is editable, D-21; Boni Calendar shows the same relation by the same title, without the vault's
   brackets), delete on hover with Undo. **Several days** in a cell (task 223) read «16 oct 2026, 23 oct 2026»; a click
   opens a box with a field for each, its cross and «Añadir un día», saved as one change when it closes. A value too
   long for its cell ends in «…». **On a card** (board, gallery) a value that does not say what it is (a date, a
@@ -1515,7 +1521,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the menu says «No existe» (without the server, «Sin conexión»), and nothing opens; with several it lists them in
   place («N con este título»), each by its collection («Página» for a page), the day it last changed (with its time when
   two read the same) and, under them, what is its own: what its fields say and how its text starts, or a page's path
-  (task 223); a press on one opens it; past twenty it says «20 de N». «Buscando…» while the server answers. Typing
+  (task 223); a press on one opens it; past twenty it says «20 de N». Without the server and with some
+  collection not on the device, the only one found is listed too, over «Sin Evento: no está en este equipo», and not
+  opened by itself: there may be another (task 334). «Buscando…» while the server answers. Typing
   inside a mention edits its text and never opens anything; the note is not written by any of this (D-66).
 - **Relacionado** (decided 2026-10-30): under the properties' line, one more quiet line with what points to the row
   from other collections, by count ("Relacionado · Deuda 1 · Movimiento 3 · Proyecto 2"), folded; unfolded, one group
@@ -1523,7 +1531,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   right, a click opening one. Each group folds by its name, with the same chevron (decided 2026-10-30); the collection
   keeps the line and its groups open or folded for all its rows, on every device, as the properties. Made from the
   relations alone, for any collection (a person's projects and debts, a project's tasks); it takes the place of
-  Obsidian's views. Nothing points to the row: no line at all.
+  Obsidian's views. Nothing points to the row: no line at all. A record moved to another collection keeps its links, and
+  this line says them all. Open, in the panel or in full, the row follows what changes elsewhere or in another window
+  within seconds: its values, this line and the names of what it points to (task 334, A-63); nothing being written
+  moves.
 - **Files in a note's text** (decided 2026-10-30): a file of the user's alone on its line (`![name|width](boni:<row id>)`
   in the Markdown) is a block: an image shows in place, at its width (never wider than the text), rounded; its name
   (the title of its record in the files' collection, what finds it there and in the search) shows over its corner

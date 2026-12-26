@@ -150,6 +150,10 @@ export interface Options {
   language?: "es" | "en";
   /** What points to each row from other collections, as the server groups it («Relacionado»). */
   relatedGroups?: Record<string, unknown>[];
+  /** The same, made of the books' own relation as they are now, and said what it was made of (with `changes`, task 334). */
+  relatedMade?: boolean;
+  /** The books and records «Rayuela» (r1) names in its relation, in place of «Ficciones»: one moved elsewhere since. */
+  rayuelaNames?: string[];
   /** The text of the book «Rayuela» (r1) in place of its own: a long note's, for the editor's timing (A-15). */
   rayuelaBody?: string;
   /**
@@ -994,7 +998,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               f_titulo: "Rayuela",
               f_estado: "o_leyendo",
               f_paginas: 600,
-              f_relacionado: ["r2"],
+              f_relacionado: opts.rayuelaNames ?? ["r2"],
             },
             updated: 3,
             // The lines its History (ROW_HISTORY) says who wrote.
@@ -1135,8 +1139,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       };
       /** The books' titles by id, for what points to them. */
       const titlesOf = () =>
-        // One in the trash has its title still, as `asShown` (apps/server/src/data.ts) gives it.
-        Object.fromEntries([...rows, ...gone].map((r) => [r.id, String(r.values.f_titulo ?? "")]));
+        // One in the trash has its title still, as `asShown` (apps/server/src/data.ts) gives it; one of another
+        // collection, its own.
+        Object.fromEntries([
+          ...(opts.collections ?? []).flatMap((c) =>
+            c.rows.map((r) => [r.id, String(r.values[String(c.type.titleField)] ?? "")]),
+          ),
+          ...[...rows, ...gone].map((r) => [r.id, String(r.values.f_titulo ?? "")]),
+        ]);
+      /** The books whose relation names a row (packages/views/src/records.ts, `relatedGroups`). */
+      const booksNaming = (id: string) => {
+        const by = rows.filter((r) => ((r.values.f_relacionado ?? []) as string[]).includes(id));
+        const it = { type: "t_libro", collection: libros.name, field: "f_relacionado" };
+        const its = by.map((r) => ({ id: r.id, title: r.values.f_titulo }));
+        return by.length ? [{ ...it, fieldName: "Relacionado", count: by.length, rows: its }] : [];
+      };
       /** What was deleted for good, for what points to it (`asShown`). */
       const purgedIds = () => (purged.size && !opts.purgeUnsaid ? { purged: [...purged] } : {});
       let rowSeq = 0;
@@ -3931,7 +3948,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ?.flatMap((c) => c.rows)
           .find((r) => p === `api/data/rows/${r.id}`);
         if (extraRow && method === "GET")
-          return [200, JSON.stringify({ row: { updated: 0, body: "", ...extraRow } })];
+          return [
+            200,
+            JSON.stringify({
+              row: {
+                updated: 0,
+                body: "",
+                type: opts.collections?.find((c) => c.rows.includes(extraRow))?.type.id,
+                ...extraRow,
+              },
+            }),
+          ];
         if (extraRow && method === "PUT") {
           extraRow.values = { ...extraRow.values, ...(b.values ?? {}) };
           return [200, JSON.stringify({ row: { updated: 1, body: "", ...extraRow } })];
@@ -4159,11 +4186,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return row ? [200, JSON.stringify({ row: { ...row, type: "t_archivo" } })] : [404, "{}"];
         }
         // What a row points to, and its titles (apps/server/src/related.ts): here only the titles.
-        if (/^api\/data\/rows\/[^/]+\/related$/.test(p) && method === "GET")
+        const relatedOf = /^api\/data\/rows\/([^/]+)\/related$/.exec(p)?.[1];
+        if (relatedOf && method === "GET")
           return [
             200,
             JSON.stringify({
-              groups: opts.relatedGroups ?? [],
+              groups: opts.relatedMade ? booksNaming(relatedOf) : (opts.relatedGroups ?? []),
+              ...(opts.relatedMade ? madeOfBooks() : {}),
               titles: {
                 ...titlesOf(),
                 ...(opts.mail

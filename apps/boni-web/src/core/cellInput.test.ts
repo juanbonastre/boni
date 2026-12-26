@@ -89,7 +89,7 @@ describe("what is typed in a cell", () => {
       groupText({ name: "Compañía", type: "relation" }, "e_01", name, translator("es"), "es");
     expect(head("Luz del Norte")).toBe("Luz del Norte");
     expect(head("")).toBe("Sin título");
-    expect(head()).toBe("e_01");
+    expect(head()).toBe("un registro");
   });
 
   it("problem 12 · a web without its scheme is completed; what the server would refuse is refused here", () => {

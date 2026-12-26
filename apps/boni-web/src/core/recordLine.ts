@@ -49,6 +49,13 @@ export function lineOf(title: string, says: RecordSays | undefined, lang: string
   return { title, sub: join([amount, says?.words, day]) };
 }
 
+/** What a related record is called: «Sin título» only one that has none; «un registro», while its title is not here. */
+export const linkedName = (
+  title: string | undefined,
+  t: (key: string) => string,
+  def?: DataType,
+): string => (title === undefined ? t("db.aRecord") : titleShown(def, title) || t("page.untitled"));
+
 /** The line of a row this device holds; `titles`: of what its relations point to; `hide`: fields its view hides. */
 export function rowLine(
   def: DataType,

@@ -473,6 +473,19 @@ select.input {
 .menu-item:hover {
   background: var(--hover);
 }
+/* With what tells it from another of its name under it. */
+.menu-item.two {
+  height: auto;
+  min-height: 30px;
+  padding-block: 4px;
+}
+.menu-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
 /* A row that cannot be used now: greyed, no hover. */
 .menu-item:disabled {
   opacity: 0.45;

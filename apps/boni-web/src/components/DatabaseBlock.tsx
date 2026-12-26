@@ -107,6 +107,7 @@ import { optionColor } from "../core/optionColor.ts";
 import { isOwnType } from "../core/ownNames.ts";
 import { firstRows, foundRows, phoneSections } from "../core/phoneList.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { linkedName } from "../core/recordLine.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, currencyIn } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
@@ -169,6 +170,7 @@ import {
 import { focusBack, gridKeys, isTyping } from "./gridKeys.ts";
 import { DataDiagram, FlowMap } from "./Later.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { tellApart } from "./mentionLines.ts";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
@@ -3520,19 +3522,28 @@ async function inTrash(ids: readonly string[]): Promise<Map<string, string> | nu
   return null;
 }
 
-/** A record a relation names that is not there; `refused`: a server of before takes no change that names it. */
+/**
+ * A record a relation names that is not among those it takes: `left`, in the trash still; `moved`, in that other
+ * collection now (task 334); `refused`: a server of before takes no change that names it.
+ */
 interface Gone {
   id: string;
   title: string;
   left: boolean;
   refused: boolean;
+  moved?: string;
 }
 
-/** Options as Notion's coloured pills; a click opens the list to pick (one, or several). */
+/** So many of the picked ones at most are asked about one by one while the list comes. */
+const ASK_ALONE = 20;
+/** One of the records a relation may point to. */
+type Choice = { id: string; title: string } & Parameters<typeof tellApart>[0][number];
+
 /**
  * A relation's cell: what it points to, by title, and a picker to change it (decided 2026-11-02: every property but
  * the system's is editable): the target collection's rows by title, filtered as he types; one («Ninguno» takes it
- * out) or several (a click adds or takes out each). The rows are read when the picker opens, as the table shows them.
+ * out) or several (a click adds or takes out each). The rows are read when the picker opens, all of them (part by
+ * part when they are many); those of one title are told apart by what each says of itself, and Enter picks none of them.
  */
 function RelationPicker({
   field,
@@ -3558,49 +3569,85 @@ function RelationPicker({
   const targetType = useStore((s) => s.dataTypes?.find((x) => x.id === target));
   const titleField = targetType?.titleField ?? "";
   const [q, setQ] = useState("");
-  const [rows, setRows] = useState<{ id: string; title: string }[] | null>(null);
+  const types = useStore((s) => s.dataTypes);
+  const pages = useStore((s) => s.pages);
+  const [rows, setRows] = useState<Choice[] | null>(null);
+  /** So many of them are here and the rest are not: what is written may name one of those. */
+  const [left, setLeft] = useState<{ n: number; all: number } | null>(null);
+  /** The rest did not come. */
+  const [stopped, setStopped] = useState(false);
+  const find = useRef<HTMLInputElement>(null);
+  /** The last reading of the list: another opening's is not this one's. */
+  const loads = useRef(0);
   const [known, setKnown] = useState<Record<string, string>>({});
   /** The ones it names that are not there (task 244), listed to be taken off: `left`, in the trash still. */
   const [gone, setGone] = useState<Gone[]>([]);
-  const titleOf = (id: string) =>
-    titleShown(targetType, titles[id] || known[id] || "") || t("page.untitled");
+  const titleOf = (id: string) => linkedName(titles[id] || known[id] || titles[id], t, targetType);
   const load = async () => {
+    const n = ++loads.current;
     if (!target) return setRows([]);
+    const all = new Map<string, DataRow>();
+    const named: Record<string, string> = {};
+    let next: string | undefined;
     try {
-      const r = await orKept(null, (a) => a.dataRows(target));
-      // «Padre», in «Mis datos»: only what the row can go inside.
-      const fit =
-        target === SYS.data.id && field.id === SYS.data.mother
-          ? mothersFor(row, r.rows, useStore.getState().dataTypes ?? [])
-          : null;
-      const list = r.rows
-        .filter((x) => !fit || fit.has(x.id))
-        .map((x) => {
-          const v = x.values[titleField];
-          return { id: x.id, title: typeof v === "string" ? v : "" };
-        });
-      // Before the list shows: what is picked from then on is sent without what a server would refuse.
-      setGone(many ? await goneOf(picked.filter((id) => !r.rows.some((x) => x.id === id))) : []);
-      setRows(list.sort((a, b) => compareWords(a.title, b.title)));
-      setKnown((k) => ({
-        ...k,
-        ...Object.fromEntries(list.filter((x) => x.title).map((x) => [x.id, x.title])),
-      }));
+      do {
+        const r = await orKept(null, (a) => a.dataRows(target, next));
+        for (const x of r.rows) all.set(x.id, x);
+        Object.assign(named, r.titles);
+        next = r.next ?? undefined;
+        const there = [...all.values()];
+        // «Padre», in «Mis datos»: only what the row can go inside.
+        const fit =
+          target === SYS.data.id && field.id === SYS.data.mother
+            ? mothersFor(row, there, useStore.getState().dataTypes ?? [])
+            : null;
+        const list = there
+          .filter((x) => !fit || fit.has(x.id))
+          .map((x) => {
+            const v = x.values[titleField];
+            const title = typeof v === "string" ? v : "";
+            return { id: x.id, title, row: { ...x, type: x.type ?? target }, titles: named };
+          });
+        // Those picked that are not in this part are asked about before it shows, one by one: what is picked from then on
+        // is sent without what a server would refuse. Many of them, once every part is here, where most may be.
+        const away = many ? picked.filter((id) => !all.has(id)) : [];
+        const lost = next && away.length > ASK_ALONE ? null : await goneOf(away);
+        if (n !== loads.current) return;
+        if (lost) setGone(lost);
+        setRows(list.sort((a, b) => compareWords(a.title, b.title)));
+        setLeft(next ? { n: all.size, all: r.total } : null);
+        setKnown((k) => ({
+          ...k,
+          ...Object.fromEntries(list.filter((x) => x.title).map((x) => [x.id, x.title])),
+        }));
+      } while (next);
     } catch {
-      setRows([]);
+      // What came stays, and the list says how much that is.
+      if (n !== loads.current) return;
+      if (all.size) setStopped(true);
+      else setRows([]);
     }
   };
-  /** Each of these that is not there; one that cannot be asked about is taken to be. */
+  /** Each of these that is not there, or is elsewhere now; one that cannot be asked about is taken to be. */
   const goneOf = async (ids: string[]): Promise<Gone[]> => {
     const out: Gone[] = [];
     const unsaid: string[] = [];
+    const defs = useStore.getState().dataTypes ?? [];
     await Promise.all(
-      ids.map((id) =>
-        agentApi.dataRow(id).catch((e) => {
+      ids.map(async (id) => {
+        try {
+          const x = await agentApi.dataRow(id);
+          const def = defs.find((d) => d.id === x?.type);
+          let up = def;
+          while (up && up.id !== target) up = defs.find((d) => d.id === up?.parent);
+          if (!def || up) return;
+          const title = String(x?.values[def.titleField] ?? "");
+          out.push({ id, title, left: false, refused: false, moved: def.name });
+        } catch (e) {
           if (isPurged(e)) out.push({ id, title: "", left: false, refused: false });
           else if (isGone(e)) unsaid.push(id);
-        }),
-      ),
+        }
+      }),
     );
     if (!unsaid.length) return out;
     // In the trash; or gone for good, which a server of before does not say, and refuses any change that names it.
@@ -3615,7 +3662,12 @@ function RelationPicker({
   };
   const needle = fold(q.trim());
   const sought = wordsOf(q);
-  const shown = (rows ?? []).filter((r) => hasWords(r.title, sought)).slice(0, 50);
+  const found = (rows ?? []).filter((r) => hasWords(r.title, sought));
+  const shown = found.slice(0, 50);
+  const apart = useMemo(
+    () => tellApart(found.slice(0, 51), types ?? [], pages ?? [], lang, t),
+    [rows, q, types, pages, lang],
+  );
   const pick = (r: { id: string; title: string }, close: () => void) => {
     if (!many) close();
     if (r.title) onNamed?.({ [r.id]: r.title });
@@ -3637,6 +3689,8 @@ function RelationPicker({
       onOpenChange={(open) => {
         if (open) {
           setQ("");
+          setLeft(null);
+          setStopped(false);
           void load();
         }
       }}
@@ -3646,7 +3700,10 @@ function RelationPicker({
     >
       {(close) => (
         <div className="menu-list scroll" role="menu">
+          {/* It opens to type a title; on a phone, where the keyboard covers the records, by a tap in the box. */}
+          {window.matchMedia("(hover: hover)").matches && <FocusSoon target={find} />}
           <input
+            ref={find}
             className="input small db-find"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -3656,13 +3713,14 @@ function RelationPicker({
             onKeyDown={(e) => {
               if (e.key !== "Enter" || !needle || e.nativeEvent.isComposing) return;
               e.preventDefault();
-              const first = shown.find((r) => fold(r.title) === needle) ?? shown[0];
-              if (!first) return;
+              const first = found.find((r) => fold(r.title) === needle) ?? shown[0];
+              // One not here may be the one written; of several of that title, which it is, is said by pressing it.
+              const name = fold(first?.title ?? "");
+              if (left || !first || found.some((r) => r !== first && fold(r.title) === name))
+                return;
               setQ("");
               pick(first, close);
             }}
-            // biome-ignore lint/a11y/noAutofocus: the picker opens to type a title
-            autoFocus
           />
           {!many && picked.length > 0 && (
             <MenuRow
@@ -3681,9 +3739,10 @@ function RelationPicker({
                 <MenuRow
                   key={x.id}
                   label={
-                    x.left
-                      ? t("db.rel.inTrash", {
+                    x.left || x.moved
+                      ? t(x.moved ? "db.rel.moved" : "db.rel.inTrash", {
                           title: titleShown(targetType, x.title) || t("page.untitled"),
+                          collection: x.moved ?? "",
                         })
                       : t("db.rel.purged")
                   }
@@ -3701,11 +3760,17 @@ function RelationPicker({
               <MenuRow
                 key={r.id}
                 label={titleShown(targetType, r.title) || t("page.untitled")}
+                sub={apart.get(r.id)}
                 on={picked.includes(r.id)}
                 apart={many}
                 onClick={() => pick(r, close)}
               />
             ))
+          )}
+          {left && (
+            <div className="muted small db-note" role="status">
+              {t(stopped ? "db.left.looked" : "db.left.loading", { ...left })}
+            </div>
           )}
         </div>
       )}
@@ -3713,6 +3778,7 @@ function RelationPicker({
   );
 }
 
+/** Options as Notion's coloured pills; a click opens the list to pick (one, or several). */
 const optionOf = (field: DataField, id: string) => field.options?.find((x) => x.id === id);
 
 /** A list's values as they are drawn in a cell, changed or only read. */
