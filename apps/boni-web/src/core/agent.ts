@@ -45,6 +45,7 @@ import {
 } from "./pageLinks.ts";
 import { type ControlRef, type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { type MadeOf, madeIn } from "./screenReads.ts";
+import { parseTalks, type TalksFound } from "./talkFound.ts";
 import type { RowWrite } from "./unsent.ts";
 import { tracked } from "./wait.ts";
 
@@ -4615,6 +4616,11 @@ export class AgentApi {
     const b = await this.call("GET", "conversations");
     return parseConversations(isObj(b) ? b.conversations : null);
   }
+  /** The conversations where it was said (D-93); null, a server from before. */
+  findTalks = async (q: string): Promise<TalksFound | null> =>
+    parseTalks(
+      await this.call("GET", `conversations?find=${queryValue(q)}`, undefined, undefined, true),
+    );
   /** What other devices did in the list and in the open conversation; null, a server from before. */
   async talk(since: number, open: string | null, turns: number): Promise<TalkNews | null> {
     const q = new URLSearchParams({ since: String(since) });

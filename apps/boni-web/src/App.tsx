@@ -18,23 +18,21 @@ import { ChartCard } from "./components/ChartCard.tsx";
 import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
 import { CollectionView } from "./components/Collections.tsx";
 import { useConversionNotice } from "./components/conversionNotice.ts";
-import { FileUseDialog } from "./components/FileUseDialog.tsx";
+import { Dialogs } from "./components/Dialogs.tsx";
 import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.tsx";
 import { KeptNote } from "./components/KeptNote.tsx";
 import { FlowsView } from "./components/Later.tsx";
 import { MemoryView } from "./components/MemoryView.tsx";
-import { MovePage } from "./components/MovePage.tsx";
 import { useEnterFlip } from "./components/motion.ts";
 import { useOpens } from "./components/PageEventPanel.tsx";
 import { PageView, Welcome } from "./components/PageView.tsx";
+import { Part } from "./components/Part.tsx";
 import { MenuRow, MenuSep, PopButton } from "./components/Popover.tsx";
 import { useStepUndo } from "./components/pageUndo.ts";
-import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RejectedList, Unsent } from "./components/Rejected.tsx";
 import { RowMore } from "./components/RowMore.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { ScreenPointer } from "./components/ScreenPointer.tsx";
-import { SettingsModal } from "./components/SettingsModal.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SidePanel } from "./components/SidePanel.tsx";
 import { SignedOut } from "./components/SignedOut.tsx";
@@ -50,7 +48,7 @@ import {
 import { TodayView } from "./components/TodayView.tsx";
 import { useTitleInView } from "./components/titleInView.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
-import { LeavingDialog, OfflineBar } from "./components/Waits.tsx";
+import { OfflineBar } from "./components/Waits.tsx";
 import { useWindowTitle } from "./components/windowTitle.ts";
 import { inAccount, signedOut } from "./core/account.ts";
 import { focusAtEnd } from "./core/caret.ts";
@@ -63,6 +61,8 @@ import { MobileApp } from "./MobileApp.tsx";
 import {
   askMovePage,
   backToMain,
+  closeBoniWindow,
+  closePanel,
   closeProposal,
   configured,
   deletePage,
@@ -92,11 +92,34 @@ import {
   showStart,
   showToday,
   toggleBoniWindow,
+  toggleInbox,
   togglePointing,
   useStore,
   writeInSide,
 } from "./store.ts";
 import { useTheme } from "./theme.ts";
+
+/** What a reload would lose is asked about, also when the window could not go on (`Whole`): it is beside it, not in it. */
+export function LeavingAsked() {
+  return (
+    <Part look="none" on={useStore((s) => s.view)}>
+      <AsksOnLeaving />
+    </Part>
+  );
+}
+
+function AsksOnLeaving() {
+  useAskAboutCorrections();
+  // A note over its limit is kept nowhere, whatever is on the screen now.
+  useAskBeforeLeaving(useStore((s) => Object.keys(s.longNotes).length > 0));
+  // Nor may a browser have room for a page the server finds too large.
+  useAskBeforeLeaving(
+    useStore((s) => Object.values(s.pageHeld).some((over) => over.some((x) => x.limit === "size"))),
+  );
+  // A file on its way to Boni is on this device alone until it is there (task 274).
+  useAskBeforeLeaving(useStore(filesGoing));
+  return null;
+}
 
 /**
  * The main window, laid out as Boni Calendar: the sidebar, the main area (a page of the user's, the
@@ -113,26 +136,19 @@ export function App() {
   useStepUndo();
   // The conversion's one notice (AU-225), on the phone too.
   useConversionNotice();
-  useAskAboutCorrections();
-  // A note over its limit is kept nowhere, whatever is on the screen now.
-  useAskBeforeLeaving(useStore((s) => Object.keys(s.longNotes).length > 0));
-  // Nor may a browser have room for a page the server finds too large.
-  useAskBeforeLeaving(
-    useStore((s) => Object.values(s.pageHeld).some((over) => over.some((x) => x.limit === "size"))),
-  );
-  // A file on its way to Boni is on this device alone until it is there (task 274).
-  useAskBeforeLeaving(useStore(filesGoing));
-  const settingsOpen = useStore((s) => s.settingsOpen);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
-  const panelOpen = useStore((s) => s.panel != null);
+  const view = useStore((s) => s.view);
+  const light = useStore((s) => s.screenLight);
+  const panel = useStore((s) => s.panel);
+  const panelOpen = panel != null;
   // A row beside its table has a wider one, and the text written in is the one last touched (task 231).
   const beside = useStore((s) => s.side != null);
   const panelAway = useStore((s) => s.panelAway);
   const inboxOpen = useStore((s) => s.inboxOpen);
   const past = useStore(historyOpen);
+  const boni = useStore((s) => s.boniWindow);
+  const pointing = useStore((s) => s.pointing);
   const toast = useStore((s) => s.toast);
-  const findOpen = useStore((s) => s.findOpen);
-  const trashOpen = useStore((s) => s.trash != null);
   // Boni's window docked to the right is a side panel too (F9).
   const docked = useStore(
     (s) =>
@@ -172,46 +188,73 @@ export function App() {
     >
       <SkipLink />
       {/* Pointing (F9): the first of all, so its `Esc` is heard before any other's. */}
-      <ScreenPointer />
-      {(showSidebar || over) && <Sidebar over={over} width={width} />}
+      <Part look="none" on={pointing}>
+        <ScreenPointer />
+      </Part>
+      {(showSidebar || over) && (
+        <Part>
+          <Sidebar over={over} width={width} />
+        </Part>
+      )}
       <main className="main" data-enter={enter}>
-        <TopBar />
-        <StaleNotice />
-        <KeptNote />
-        <Content />
-        <BoniLit />
+        <Part>
+          <TopBar />
+        </Part>
+        <Part>
+          <StaleNotice />
+          <KeptNote />
+        </Part>
+        <Part on={view}>
+          <Content />
+        </Part>
+        <Part look="none" on={light}>
+          <BoniLit />
+        </Part>
       </main>
-      <ScreenLight />
+      <Part look="none" on={light}>
+        <ScreenLight />
+      </Part>
       {panelOpen && (
         <div className="panel-keep" hidden={panelAway}>
-          <SidePanel />
+          <Part look="over" on={panel} close={closePanel}>
+            <SidePanel />
+          </Part>
         </div>
       )}
       {/* Under a mail seen from a card it stays as it was (its cards, what was unfolded), back when that closes. */}
-      {!inOwnWindow() && <InboxPanel under={panelOpen || past} />}
-      {/* Boni over the screen (F9): the circle, and the conversation over what is open or docked to the right. */}
-      {!inOwnWindow() && <BoniWindow />}
-      {!inOwnWindow() && <BoniCircle />}
-      {settingsOpen && <SettingsModal />}
-      {findOpen && <QuickFind />}
-      {trashOpen && <TrashDialog />}
-      <MovePage />
-      <FileUseDialog />
-      <LeavingDialog />
-      {toast && (
-        <div className="toast" role="status" key={toast.id}>
-          <span>{toast.text}</span>
-          {toast.action && (
-            <button
-              type="button"
-              data-boni-action={toast.action.boniAction}
-              onClick={() => pressToast()}
-            >
-              {toast.action.label}
-            </button>
-          )}
-        </div>
+      {!inOwnWindow() && (
+        <Part look="over" on={inboxOpen} close={() => toggleInbox(false)}>
+          <InboxPanel under={panelOpen || past} />
+        </Part>
       )}
+      {/* Boni over the screen (F9): the circle, and the conversation over what is open or docked to the right. */}
+      {!inOwnWindow() && (
+        <Part look="over" on={boni} close={closeBoniWindow}>
+          <BoniWindow />
+        </Part>
+      )}
+      {!inOwnWindow() && (
+        <Part look="none" on={view}>
+          <BoniCircle />
+        </Part>
+      )}
+      <Dialogs />
+      <Part look="none" on={toast}>
+        {toast && (
+          <div className="toast" role="status" key={toast.id}>
+            <span>{toast.text}</span>
+            {toast.action && (
+              <button
+                type="button"
+                data-boni-action={toast.action.boniAction}
+                onClick={() => pressToast()}
+              >
+                {toast.action.label}
+              </button>
+            )}
+          </div>
+        )}
+      </Part>
     </div>
   );
 }
@@ -494,8 +537,10 @@ function TopBar() {
   const onRow = useStore((s) => s.view.kind === "row" && s.row?.id === s.view.id);
   return (
     <header className="topbar">
-      <WaitLine />
-      <SlowNotice />
+      <Part look="none">
+        <WaitLine />
+        <SlowNotice />
+      </Part>
       {!sidebarShown && !inOwnWindow() && (
         <button
           type="button"

@@ -76,7 +76,7 @@ import { migrate, migrated } from "./migrations.ts";
 import { type ObservationStore, openObservations } from "./observations.ts";
 import { withoutChange } from "./options.ts";
 import { fillKinds, type Kinds, kindsOver, markKinds } from "./parts.ts";
-import { searchIndex, searchTerms, toIndexAgain } from "./searchText.ts";
+import { searchIndex, searchTerms, talkSaying, toIndexAgain } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
 /**
@@ -357,6 +357,11 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
     text: string,
     opts?: { type?: TypeId; types?: readonly TypeId[]; limit?: number; in?: "title" },
   ): EntityId[];
+  /**
+   * The conversations (not in the trash) with a message and its answer that say every word of `text`, those said last
+   * first, each with the last such turn. No turn is read (D-93, task 333).
+   */
+  searchTalk(text: string): { conversation: EntityId; turn: EntityId }[];
   /**
    * How many records have an entry in the search index of before a change of what a search finds, or written by a server
    * of before it (D-93). Each is found by what its entry says until `indexing` (searchText.ts) makes it again.
@@ -2365,6 +2370,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const inTitle = found(`title : (${terms})`);
       if (o.in === "title" || inTitle.length >= limit) return inTitle;
       return [...new Set([...inTitle, ...found(terms)])].slice(0, limit);
+    },
+    searchTalk(text) {
+      const terms = searchTerms(text, []);
+      return terms === null ? [] : talkSaying(db, terms);
     },
     toIndexAgain: () => toIndexAgain(db),
     version,

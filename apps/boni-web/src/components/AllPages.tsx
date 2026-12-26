@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { loadDataTypes, useStore, useViews } from "../store.ts";
 import { CollectionsUsage } from "./Collections.tsx";
 import { DatabaseBlock } from "./DatabaseBlock.tsx";
+import { Part } from "./Part.tsx";
 import { LargeHeading } from "./titleInView.tsx";
 
 const MY_DATA = SYS.data.id;
@@ -42,13 +43,15 @@ export function AllPagesView() {
     <div className="content page-doc full is-collection my-data">
       <div className="doc">
         <LargeHeading>{t("nav.notes")}</LargeHeading>
-        <DatabaseBlock
-          source={MY_DATA}
-          view={views.view}
-          named={false}
-          onView={views.onView}
-          views={views.control}
-        />
+        <Part>
+          <DatabaseBlock
+            source={MY_DATA}
+            view={views.view}
+            named={false}
+            onView={views.onView}
+            views={views.control}
+          />
+        </Part>
         <CollectionsUsage />
       </div>
     </div>

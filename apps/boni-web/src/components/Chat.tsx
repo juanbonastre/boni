@@ -56,6 +56,7 @@ import { modelOptions, standInNames } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
 import { moneyText, refusedWhy, runCopy, runWords, valueText } from "../core/runText.ts";
 import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
+import { lineOfTalk, wordsOfTalk } from "../core/talkFound.ts";
 import { percent } from "../core/uploads.ts";
 import { maybeYear, yearColumn, yearFigure, yearInText } from "../core/years.ts";
 import { phoneLayout } from "../host.ts";
@@ -80,6 +81,7 @@ import {
   dropFiles,
   forgetUpload,
   hostPicks,
+  isAt,
   type LiveStep,
   leavePageChat,
   leftInCard,
@@ -96,6 +98,7 @@ import {
   openRecord,
   openRowsOf,
   openSettings,
+  openTalkAt,
   openTarget,
   pinConversation,
   proposeFromMail,
@@ -111,6 +114,7 @@ import {
   showMemory,
   showRun,
   stopTurn,
+  talkShown,
   toast,
   toggleChatList,
   togglePointing,
@@ -139,8 +143,11 @@ import { useCardFocus } from "./inboxFocus.ts";
 import { LearningCard } from "./LearningCard.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
+import { Part, useKept } from "./Part.tsx";
 import { RunPath } from "./RunPath.tsx";
 import { wantsWords } from "./RunProposalCard.tsx";
+import { showPlace } from "./talkPlace.ts";
+import { MAX_QUERY, useTalks } from "./useTalks.ts";
 
 /**
  * The conversation with Boni's agent (docs/nucleo.md, 7.14; docs/conversacion.md). Everything here is painted by
@@ -158,6 +165,8 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
   const setList = (open: boolean) => toggleChatList(open);
   const first = useStore((s) => s.dataTypes?.find((d) => !d.system)?.name);
   const end = useRef<HTMLDivElement | null>(null);
+  const thread = useRef<HTMLDivElement | null>(null);
+  const talkAt = useStore((s) => s.talkAt);
   // Files can be dropped where a host sends them (the desktop app, a browser); the phone attaches them (Composer).
   const drops = canDrop();
   const [over, setOver] = useState(false);
@@ -179,8 +188,20 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
     const was = lastSeen.current;
     if (was?.conversation !== conversation || (mine && mine !== was.mine)) atEnd.current = true;
     lastSeen.current = { conversation, mine };
+    // Opened at what a search found: there, and not at its end. One that failed and was tried again is not shown: its
+    // next try is, with the same words.
+    const place = talkAt?.conversation === conversation ? talkAt : null;
+    const from = place ? chat.findIndex((e) => isAt(e, place)) : -1;
+    if (place && from >= 0) {
+      const seen = new Set(turnsShown(chat).map((e) => e.id));
+      const id = chat.slice(from).find((e) => seen.has(e.id))?.id ?? "";
+      const turn = thread.current?.querySelector(`[data-turn="${CSS.escape(id)}"]`);
+      if (thread.current && turn) showPlace(thread.current, turn, place);
+      atEnd.current = false;
+      return talkShown();
+    }
     if (atEnd.current) end.current?.scrollIntoView?.({ block: "end" });
-  }, [chat, live, conversation]);
+  }, [chat, live, conversation, talkAt]);
   // The conversations on the left: folded away or widened by dragging, kept on this device (task 92).
   const [width, setWidth] = useState(listWidth);
   const [folded, setFolded] = useState(() => kept(LIST_FOLDED) === "1");
@@ -263,7 +284,9 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
           </div>
         ) : (
           <>
-            <ConversationList width={shown} onFold={() => fold(true)} />
+            <Part>
+              <ConversationList width={shown} onFold={() => fold(true)} />
+            </Part>
             <div
               className="chat-list-grip"
               role="separator"
@@ -288,7 +311,9 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
         <>
           <div className="chat-drawer-scrim" onPointerDown={() => setPulled(false)} />
           <div className="chat-drawer" role="dialog" aria-label={t("chats.title")}>
-            <ConversationList onPick={() => setPulled(false)} onFold={() => setPulled(false)} />
+            <Part>
+              <ConversationList onPick={() => setPulled(false)} onFold={() => setPulled(false)} />
+            </Part>
           </div>
         </>
       )}
@@ -298,7 +323,9 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
               Back closes it, and what was the chat's buttons on the desktop is at its foot. */}
           <div className="chat-drawer-scrim" onPointerDown={() => setList(false)} />
           <div className="chat-drawer" role="dialog" aria-label={t("chats.title")}>
-            <ConversationList onPick={() => setList(false)} />
+            <Part>
+              <ConversationList onPick={() => setList(false)} />
+            </Part>
             <div className="chat-drawer-foot">
               <button
                 type="button"
@@ -382,6 +409,7 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
           </div>
         )}
         <div
+          ref={thread}
           className="chat-thread"
           aria-live="polite"
           onScroll={(e) => {
@@ -416,12 +444,18 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
               <p className="muted center-note">{t("chat.empty")}</p>
             ))}
           {turnsShown(chat).map((e, i, l) => (
-            <Turn key={e.id} entry={e} last={i === l.length - 1} />
+            <Part key={e.id} on={e}>
+              <Turn entry={e} last={i === l.length - 1} />
+            </Part>
           ))}
-          <Waiting />
+          <Part on={live}>
+            <Waiting />
+          </Part>
           <div ref={end} />
         </div>
-        <Composer inWindow={compact} />
+        <Part>
+          <Composer inWindow={compact} />
+        </Part>
       </div>
     </div>
   );
@@ -490,14 +524,18 @@ function ConversationList({
   const working = useStore((s) =>
     s.chatBusy ? (s.live ? s.live.conversation : s.conversationId) : null,
   );
+  const lang = useStore((s) => s.settings.language);
   const [query, setQuery] = useState("");
+  // Where it was said, beside the titles: asked again as the list changes, which something said elsewhere does.
+  const talks = useTalks(query.trim(), all);
+  const said = useMemo(() => new Map(talks.found.map((f) => [f.conversation, f])), [talks.found]);
   /** The one being renamed, with what was typed when that could not be saved. */
   const [editing, setEditing] = useState<{ id: string; typed?: string } | null>(null);
   const groups = useMemo(() => {
     const now = today();
     const words = wordsOf(query);
     const out = new Map<string, typeof shown>();
-    const shown = (all ?? []).filter((c) => hasWords(c.title || "", words));
+    const shown = (all ?? []).filter((c) => said.has(c.id) || hasWords(c.title || "", words));
     // The pinned on top (task 63, point 7), then the rest by when they were last used.
     const pinned = shown.filter((c) => c.pinned);
     if (pinned.length) out.set("pinned", pinned);
@@ -507,7 +545,7 @@ function ConversationList({
       out.set(g, [...(out.get(g) ?? []), c]);
     }
     return [...out.entries()];
-  }, [all, query]);
+  }, [all, query, said]);
   return (
     <nav
       className="chat-list"
@@ -543,6 +581,7 @@ function ConversationList({
         className="input chat-search"
         type="search"
         value={query}
+        maxLength={MAX_QUERY}
         placeholder={t("chats.search")}
         aria-label={t("chats.search")}
         onChange={(e) => setQuery(e.target.value)}
@@ -555,7 +594,7 @@ function ConversationList({
           ) : (
             <p className="muted small">{t("chats.none")}</p>
           ))}
-        {!!all?.length && !groups.length && (
+        {!!all?.length && !groups.length && !talks.asking && !talks.failed && (
           <p className="muted small" role="status">
             {t("chats.noMatch")}
           </p>
@@ -567,6 +606,7 @@ function ConversationList({
               // Said with whose it is: each row has the same three buttons (task 225, problem 388).
               const named = (act: string) =>
                 t("chats.actOn", { act: t(act), title: c.title || t("chats.untitled") });
+              const at = said.get(c.id);
               return editing?.id === c.id ? (
                 <div key={c.id} className="chat-rename">
                   <RenameInput
@@ -590,11 +630,13 @@ function ConversationList({
                     className="chat-item-open"
                     aria-current={c.id === open ? "page" : undefined}
                     onClick={() => {
-                      void openConversation(c.id);
+                      if (at) void openTalkAt({ ...at, words: wordsOfTalk(at, lang) });
+                      else void openConversation(c.id);
                       onPick?.();
                     }}
                   >
-                    {c.title || t("chats.untitled")}
+                    <span className="chat-item-title">{c.title || t("chats.untitled")}</span>
+                    {at && <span className="chat-item-said">{lineOfTalk(t, lang, at)}</span>}
                   </button>
                   {c.id === working && (
                     <span
@@ -644,6 +686,18 @@ function ConversationList({
             })}
           </section>
         ))}
+        {talks.asking && (
+          <p className="muted small" role="status">
+            {t("chats.searching")}
+          </p>
+        )}
+        {talks.more && !talks.asking && <p className="muted small">{t("chats.foundMore")}</p>}
+        {talks.failed && (
+          <div>
+            <p className="muted small">{t("chats.onlyTitles")}</p>
+            <LoadFailed failed={talks.failed} again={talks.again} />
+          </div>
+        )}
       </div>
     </nav>
   );
@@ -1237,7 +1291,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
   const busy = useStore((s) => s.chatBusy);
   const r = entry.result;
   // Editing the message to correct it (§3.1): its text, and the state word when the correction could not go.
-  const [edit, setEdit] = useState<{ text: string; state: string | null } | null>(null);
+  const [edit, setEdit] = useKept<{ text: string; state: string | null } | null>("edit", null);
   const canEdit = !!r?.run && !entry.corrected && !live;
   const editing = edit && edit.text !== entry.request ? edit.text : "";
   useEffect(() => {
@@ -1270,7 +1324,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
     void saveTurnAsAutomation(run, name).then((state) => setSaving({ busy: false, state }));
   };
   return (
-    <div className="turn">
+    <div className="turn" data-turn={entry.id}>
       {/* What was pointed at for this message (I-33): its chips, as they were sent, painted as text. */}
       {entry.pointed && entry.pointed.length > 0 && (
         <ul className="chat-pointed turn-pointed" aria-label={t("point.sent")}>
@@ -2152,12 +2206,12 @@ function Choices({
   const types = useStore((s) => s.dataTypes);
   const field = askField(types, pending.field);
   const kind = pending.field ? null : newRowType(pending.options, types);
-  const [out, setOut] = useState<Out | null>(null);
+  const [out, setOut] = useKept<Out | null>(`out:${pending.id}`, null);
   useLeftWords(entryId, pending.id, out && out.kind !== "more" ? out.text : "");
   // Several: the boxes ticked, and what «Nueva…» or «Más…» added (rows by id, options by name).
-  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
-  const [rows, setRows] = useState<{ id: string; title: string }[]>([]);
-  const [names, setNames] = useState<string[]>([]);
+  const [ticked, setTicked] = useKept<ReadonlySet<number>>(`ticked:${pending.id}`, new Set());
+  const [rows, setRows] = useKept<{ id: string; title: string }[]>(`rows:${pending.id}`, []);
+  const [names, setNames] = useKept<string[]>(`names:${pending.id}`, []);
   const shown = pending.options.map((o) => textOf(o));
   // An automation's question (AU-222) takes only its own options: no way out.
   const closed = pending.closed === true;
@@ -2375,9 +2429,9 @@ function Typed({
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
   const lang = useStore((s) => s.settings.language);
-  const [text, setText] = useState("");
+  const [text, setText] = useKept(`text:${card}`, "");
   const [bad, setBad] = useState(false);
-  const [out, setOut] = useState<Out | null>(null);
+  const [out, setOut] = useKept<Out | null>(`out:${card}`, null);
   useLeftWords(entryId, card, out?.text || (control === "date" ? "" : text));
   const value = control === "number" ? parseNumber(text, lang) : null;
   // Something written is enough to answer: a number that is not one says so (a disabled button would make Enter do
@@ -2457,7 +2511,7 @@ function FileAnswer({
 }) {
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
-  const [out, setOut] = useState<Out | null>(null);
+  const [out, setOut] = useKept<Out | null>(`out:${question}`, null);
   useLeftWords(entryId, question, out?.text ?? "");
   return (
     <>
@@ -2808,10 +2862,14 @@ export function InboxView() {
         ),
       )}
       {instructions.map((c) => (
-        <InstructionsCard key={c.id} c={c} />
+        <Part key={c.id} on={c}>
+          <InstructionsCard c={c} />
+        </Part>
       ))}
       {learning.map((c) => (
-        <LearningCard key={learningKey(c)} c={c} />
+        <Part key={learningKey(c)} on={c}>
+          <LearningCard c={c} />
+        </Part>
       ))}
     </div>
   );

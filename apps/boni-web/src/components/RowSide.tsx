@@ -9,6 +9,7 @@ import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { closePanel, openSideWhole, useStore, writeInSide } from "../store.ts";
 import { Beside } from "./beside.ts";
 import { titleOf } from "./MobileParts.tsx";
+import { Part } from "./Part.tsx";
 import { RowMore } from "./RowMore.tsx";
 import { RowView } from "./RowView.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
@@ -83,7 +84,9 @@ export function RowSide() {
         </button>
       </div>
       <Beside.Provider value={true}>
-        <RowView key={side.id} />
+        <Part key={side.id} on={row}>
+          <RowView />
+        </Part>
       </Beside.Provider>
     </aside>
   );

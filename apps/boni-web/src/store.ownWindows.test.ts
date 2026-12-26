@@ -518,3 +518,18 @@ describe("a window of its own (task 170, I-47)", () => {
     expect([...own.files.keys()]).not.toContain("recent.json");
   });
 });
+
+describe("a conversation found from a window of its own (D-93)", () => {
+  it("opens in the main one, at the message", async () => {
+    const own = await open("own");
+    await own.boni.openTalkAt({
+      conversation: "k_1",
+      turn: "e_1",
+      run: "corrida-1",
+      words: ["pan"],
+      mine: true,
+    });
+    expect(own.asked).toEqual(["main conversation:k_1:e_1:corrida-1"]);
+    expect(own.state().talkAt).toBeNull();
+  });
+});

@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChartCard } from "./components/ChartCard.tsx";
+import { Part } from "./components/Part.tsx";
 import { MenuRow } from "./components/Popover.tsx";
 import { TodayCard } from "./components/TodayCard.tsx";
 import { ViewCard } from "./components/ViewCard.tsx";
@@ -47,8 +48,8 @@ function useKeepsUp(behind: () => boolean) {
 }
 
 /**
- * One desktop widget: a chart's card, the day's or that of a view he saved, in its own small window that sits on the desktop, below the other
- * windows (the shell makes it a "dock" window kept below, see apps/boni-desktop/widgets.cjs).
+ * One desktop widget: a chart's card, the day's or that of a view he saved, in its own small window that sits on the
+ * desktop, below the other windows (the shell makes it a "dock" window kept below, see apps/boni-desktop/widgets.cjs).
  */
 export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: string }) {
   const t = useStore((s) => s.t);
@@ -196,7 +197,7 @@ function Frame({
         setMenu({ x: e.clientX, y: e.clientY });
       }}
     >
-      {children(widgetMenu)}
+      <Part>{children(widgetMenu)}</Part>
       <div
         className="widget-resize"
         onPointerDown={(e) => onPointerDown(e, true)}

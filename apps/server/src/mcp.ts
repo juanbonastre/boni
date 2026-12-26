@@ -25,6 +25,7 @@ import {
   type FieldType,
   type Interface,
   interfacesOf,
+  isTurn,
   type Label,
   label,
   MAX_DESCRIPTION,
@@ -1550,9 +1551,11 @@ const TOOLS: Tool[] = [
         .filter(Boolean)
         .map((w) => `"${w.replace(/"/g, "")}"`)
         .join(" ");
-      // One the models only know to exist is not found by its words: which words find it says what it holds.
+      // One the models only know to exist is not found by its words: which words find it says what it holds. What was
+      // said to Boni is for his own apps (D-93), and no name opens it here (`typeNamed`).
+      const types = Object.keys(v.whole.schema().types).filter((id) => !isTurn({ id }));
       return v.whole
-        .search(q, { ...(type ? { type } : {}), limit })
+        .search(q, { ...(type ? { type } : { types }), limit })
         .map((id) => v.ro.get(id))
         .filter((s): s is StoredEntity => !!s)
         .map((s) => v.asNote(s, false));

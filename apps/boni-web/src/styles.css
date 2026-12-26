@@ -3761,6 +3761,24 @@ html.widget-page body {
   text-overflow: ellipsis;
   cursor: pointer;
 }
+.chat-item-title,
+.chat-item-said {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Where it was said, under the title (D-93): two lines of it at most. */
+.chat-item-said {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .chat-item .icon-btn {
   visibility: hidden;
 }
@@ -3950,6 +3968,9 @@ html.widget-page body {
   min-height: 48px;
   font-size: 16px;
 }
+.m-app .chat-item-said {
+  font-size: 13.5px;
+}
 .chat.compact .turn-request {
   max-width: 90%;
 }
@@ -4049,6 +4070,59 @@ span.page-icon {
   justify-content: center;
   padding: 12px;
   text-align: center;
+}
+/* A part that failed as it was drawn, in its place (I-50): that it did, and «Volver a intentar». */
+.fault {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  cursor: default;
+}
+/* What was over the page is over it too: a dialog, a panel. */
+.fault.over {
+  position: fixed;
+  z-index: 110;
+  top: 50%;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 16px 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform: translate(-50%, -50%);
+}
+.m-app .fault:not(.over) {
+  margin: 8px 16px;
+}
+.m-app .fault {
+  font-size: 15px;
+}
+.m-app .fault .btn.small {
+  min-height: 44px;
+}
+.stopped {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 100%;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--muted);
+  text-align: center;
+}
+.stopped p {
+  margin: 0;
 }
 /* ---------- waiting (docs/design-guide.md «Waiting», I-15; decided 2026-11-03) ----------
    One line for everything: the top edge of the top bar (or of the phone's screen) while anything is in flight,
@@ -13829,6 +13903,10 @@ body.dragging-image * {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   animation: boni-lit-thing 2400ms ease-out forwards;
+}
+/* The conversation cuts what is past its edge: there the outline goes by the thing's own. */
+.chat-thread [data-boni-lit] {
+  outline-offset: 0;
 }
 @keyframes boni-lit-thing {
   0%,

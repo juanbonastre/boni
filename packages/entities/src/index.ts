@@ -57,6 +57,7 @@ export {
   rolesOf,
   rolesProblem,
 } from "./roles.ts";
+export { conversationOf, type SaidLine, type SaidPart, turnLines } from "./said.ts";
 export {
   ancestors,
   branch,
@@ -80,6 +81,8 @@ export {
 } from "./schema.ts";
 export {
   foldedText,
+  isTurn,
+  lineSaying,
   matching,
   optionsNamed,
   optionWord,

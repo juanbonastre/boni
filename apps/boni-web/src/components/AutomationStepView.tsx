@@ -178,6 +178,7 @@ import {
 import { AgentTools } from "./AutomationTools.tsx";
 import { iconOf } from "./automationIcons.ts";
 import { FilterItemsEditor, type FilterValueSlot, RecordValue } from "./DatabaseBlock.tsx";
+import { Part } from "./Part.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 
 type Apply = (f: (s: EditorState) => EditorState) => void;
@@ -1898,21 +1899,23 @@ export function AutomationStepView({
           return isAgent && param.key === AGENT_PARAMS.model ? [shown, table] : [shown];
         })}
         {codeContext && (
-          <CodeParams
-            t={t}
-            step={step}
-            draft={whole}
-            context={codeContext}
-            locale={cite.locale}
-            names={cite.said ?? {}}
-            readOnly={still}
-            setMode={(m) => edit((d) => setParam(d, step.id, CODE_PARAMS.mode, m, names))}
-            setSource={(s) =>
-              edit((d) => setParam(d, step.id, CODE_PARAMS.source, s, names), `${step.id}.source`)
-            }
-            connect={(key) => edit((d) => connectCollection(d, step.id, key))}
-            {...(codeFailure ? { failure: codeFailure } : {})}
-          />
+          <Part on={step}>
+            <CodeParams
+              t={t}
+              step={step}
+              draft={whole}
+              context={codeContext}
+              locale={cite.locale}
+              names={cite.said ?? {}}
+              readOnly={still}
+              setMode={(m) => edit((d) => setParam(d, step.id, CODE_PARAMS.mode, m, names))}
+              setSource={(s) =>
+                edit((d) => setParam(d, step.id, CODE_PARAMS.source, s, names), `${step.id}.source`)
+              }
+              connect={(key) => edit((d) => connectCollection(d, step.id, key))}
+              {...(codeFailure ? { failure: codeFailure } : {})}
+            />
+          </Part>
         )}
         {codeContext && table}
         {options.length > 0 && (

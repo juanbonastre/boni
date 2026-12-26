@@ -5,7 +5,7 @@
  * `system`), never inside a run: undoing a run never takes back what was said. The agent reads a conversation's last
  * turns as its history, through `toPlannerView` as before.
  */
-import { type Label, label } from "@boni/entities";
+import { type Label, label, lineSaying, type SaidPart } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 import { type Pending, type Reply, type RowsOf, rowsOfVal } from "./agent.ts";
 import { type Painted, paint, type Val } from "./values.ts";
@@ -119,6 +119,60 @@ export function listConversations(store: UserStore): ConversationInfo[] {
       // The pinned first, each part the latest first.
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.last - a.last)
   );
+}
+
+/** A conversation found by what was said in it: the last turn that says it, and the line of it. */
+export interface TalkFound {
+  conversation: string;
+  title: string;
+  last: number;
+  turn: string;
+  /** That turn's run, by which the device that sent it knows it too. */
+  run: string;
+  /** He said the line; otherwise, Boni did. */
+  mine: boolean;
+  line: SaidPart[];
+}
+/** What a search of the conversations finds. */
+export interface TalksFound {
+  found: TalkFound[];
+  /** There are more than are listed. */
+  more: boolean;
+  /** Those whose title has every word, the latest first, said in them or not. */
+  titled: { conversation: string; title: string }[];
+}
+/** The most conversations a search lists. */
+const MAX_TALKS = 50;
+/**
+ * The conversations where every word of `asked` is said in one message and its answer (task 333), those said last first,
+ * and whether there are more. For the owner's own devices: no tool, no MCP and no automation asks for it (D-93). Only
+ * the turns listed are read, however many say it (A-15).
+ */
+export function findTalk(store: UserStore, asked: string): TalksFound {
+  const found: TalkFound[] = [];
+  if (!store.schema().types[TURN]) return { found, more: false, titled: [] };
+  const titled = store
+    .search(asked, { type: CONVERSATION, in: "title", limit: MAX_TALKS })
+    .flatMap((id) => conversation(store, id) ?? [])
+    .sort((a, b) => b.last - a.last)
+    .map((c) => ({ conversation: c.id, title: c.title }));
+  for (const hit of store.searchTalk(asked)) {
+    const s = store.get(hit.turn, { body: false });
+    const c = conversation(store, hit.conversation);
+    const line = c && s && alive(s) ? lineSaying(s.entity.values, asked) : null;
+    if (!c || !s || !line) continue;
+    if (found.length === MAX_TALKS) return { found, more: true, titled };
+    found.push({
+      conversation: c.id,
+      title: c.title,
+      last: c.last,
+      turn: s.entity.id,
+      run: text(s, "run"),
+      mine: line.mine,
+      line: line.parts,
+    });
+  }
+  return { found, more: false, titled };
 }
 
 export function conversation(store: UserStore, id: string): ConversationInfo | null {

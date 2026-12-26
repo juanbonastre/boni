@@ -59,6 +59,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
 import { NoticesSettings } from "./NoticesSettings.tsx";
 import { OfflineSettings } from "./OfflineSettings.tsx";
+import { Part } from "./Part.tsx";
 import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
 import { RecordedSection } from "./Recorded.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
@@ -172,23 +173,25 @@ export function SettingsModal() {
           >
             {/* «Modelos» writes its own: its title has «Añadir modelo» beside it. */}
             {section !== "models" && <h3>{t(`settings.section.${section}`)}</h3>}
-            {section === "account" && <Account />}
-            {/* What configures the models (D-05); what they do is on the map's steps (docs/sistema.md §4.4). */}
-            {section === "models" && <ModelsSettings />}
-            {section === "ai" && <AiVisibility />}
-            {section === "decisions" && <Decisions />}
-            {section === "mail" && <MailSettings />}
-            {section === "notices" && <NoticesSettings />}
-            {section === "data" && (
-              <>
-                {offline && <OfflineSettings />}
-                {host.saveExport && <ExportData />}
-                {settings.backup && <BackupSettings />}
-              </>
-            )}
-            {section === "server" && <ServerUpdate />}
-            {section === "appearance" && <Appearance />}
-            {section === "desktop" && <DesktopSettings />}
+            <Part>
+              {section === "account" && <Account />}
+              {/* What configures the models (D-05); what they do is on the map's steps (docs/sistema.md §4.4). */}
+              {section === "models" && <ModelsSettings />}
+              {section === "ai" && <AiVisibility />}
+              {section === "decisions" && <Decisions />}
+              {section === "mail" && <MailSettings />}
+              {section === "notices" && <NoticesSettings />}
+              {section === "data" && (
+                <>
+                  {offline && <OfflineSettings />}
+                  {host.saveExport && <ExportData />}
+                  {settings.backup && <BackupSettings />}
+                </>
+              )}
+              {section === "server" && <ServerUpdate />}
+              {section === "appearance" && <Appearance />}
+              {section === "desktop" && <DesktopSettings />}
+            </Part>
           </div>
         </div>
       </div>

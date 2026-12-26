@@ -520,8 +520,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
-    table nor a figure of what is there; «Buscar» adds «Sin Recetas: no está en este equipo». The line goes as the server
-    answers, and what was read from the copy is read again.
+    table nor a figure of what is there; «Buscar» adds «Sin Recetas, Conversaciones: no está en este equipo» (what was said to Boni is
+    never in the copy, task 333). The line goes as the server answers, and what was read from the copy is read again.
     With the server there and slow (task 322, D-110), what is kept is drawn where nothing was yet after 40 ms, with no line
     nor mark, and the server's takes its place without moving anything that did not change: no fade, no placeholder in
     between, and never under a cell being written in.
@@ -588,6 +588,21 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     «stalled» state of search UIs, apart from error and success. Boni departs from Gmail's «Still loading…»: it names
     the server, so a slow answer is not read as the app hanging. The same in the desktop app, the browser and Boni
     Android (its WebView runs this app; `Net.kt` needed no change).
+- **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
+  takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
+  editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a
+  quiet box with a line round it (`.fault`): «Esta parte ha fallado» and «Volver a intentar»; the buttons are 44 px on
+  the phone. What lies over the screen (a dialog, a panel) says it over the screen too, with the focus on «Volver a
+  intentar», «Cerrar» beside it and Esc closing it; closed, the focus goes back to where it was. It says no cause nor
+  code: that goes to the page's errors. What has no place of its own on the screen (a light, a menu, Boni's circle, a
+  notice) goes without a word and is back with what is shown next. A file of the app that could not be read is not a
+  fault: it goes on saying «Reintentar» (I-15). Tried again, the focus stays where the part was; it tries by itself
+  when what it shows is another (the next row, another week). What is written is kept above the part that draws it
+  (the store, a form), so it is still there; what is in no store keeps it with `useKept` in Boni, and Boni Calendar's
+  fields save it as if they had been left. In Boni Calendar the detail stays in sight although the view under it
+  failed. Above every part, or when the app cannot start, the whole window says «Algo ha fallado y Boni no puede
+  seguir.» with «Volver a cargar» (`.stopped`), never a blank one; inside another app's page only the calendar is made
+  again. **A new piece of a screen gets its `Part`** where the rest can go on without it.
 - **Surfaces nobody draws:** text selection in the accent's soft tint (`::selection`), a visible focus ring
   (2 px on a field as on a button; a page's name only when Tab brings the focus to it, until a key or a press; a table's
   cell draws its own, whole and inside its edge, whatever kind it holds, and so do the buttons of a table, whose box would
@@ -1617,7 +1632,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Their text is all they say (D-93): the phones, addresses and webs of a record, its options by their names, its numbers
   and amounts (as a table writes them or plain), and every word of a page's blocks, also one with a format in a part of it.
   It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
-  title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Two
+  title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Last,
+  ten at most, the **conversations** (task 333): those with it in the title alone, then those where it was said,
+  «Conversación · Boni: …» beside the title, opened at the message. Two
   records with one title say what tells them apart («Agenda · 12 nov»; else the first words of their text, or when they
   changed). A title of signs only is found written whole; a search takes 200 characters and says when a paste is cut.
   The field is a combobox: the arrows move the marked result (`aria-activedescendant`), which is no stop of Tab. The name keeps its width and the path is what is
@@ -1864,6 +1881,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   bin (to the trash, with «Deshacer» in its notice; it comes back with its turns and with what was being written to it on
   this device) on hover or with the focus in it, each named with its conversation («Eliminar: Viaje a Lisboa»); «Nueva
   conversación» puts the caret in the bar; the search does without accents and capitals, as «Buscar», and says «Sin resultados» (task 222).
+  **The search looks in what was said too** (task 333, D-93): from two letters, a conversation where every word was
+  said in one message and its answer is listed with the line under its title (12 px, `--muted`, two lines at most, 13.5 px on
+  the phone; «Tú: …» or «Boni: …», cut near the word), in the same groups. Opening it goes to that message, a third down the
+  screen, its block outlined as what Boni lights is. The titles are found at once; the rest shows «Buscando en lo que se
+  dijo…», then whether there are more, or «Solo se ha buscado en los títulos.» with why and «Reintentar».
   **While Boni answers** (task 222) the list is used as ever: the conversation it answers in has a small spinner in the
   place of its buttons («Boni está contestando») and is the only one not deleted; an answer that comes where he is not
   looking is a toast, «Boni ha contestado en «Viaje a Lisboa»» with «Abrir». Before a row's buttons a pin («Fijar»): a pinned conversation goes to a «Fijadas» group above
