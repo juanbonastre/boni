@@ -7,7 +7,7 @@
 // generated keys and ids, a text, an option, a number and a relation, 3,000 rows where a bound is checked (A-15).
 // Its own code («Las hace este código», AU-51, and code tools, AU-58) runs in a scripted box (`codeBox`): what the
 // engine sends it and does with its answer is this file's; the box's own contract is box.test.ts's.
-import { clock as now, TIMED, under } from "@boni/pace";
+import { measureAsync, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import {
   analyst,
@@ -636,9 +636,10 @@ describe("the «Agente» step (F15)", () => {
       const ai = scripted((_, n) => (n === 1 ? plan(FIND("s1", {})) : plan(answer("s1"))));
       const { automation, id } = analyst({}, [conn()]);
       const st = db(3000);
-      const t0 = now();
-      const e = await go(automation, { collections: st, ai: ai.port });
-      const ms = now() - t0;
+      const time = await measureAsync(() => go(automation, { collections: st, ai: ai.port }), {
+        on: "cpu",
+      });
+      const e = time.value;
       expect(e.state).toBe("done");
       const seen = (ai.asked[1]?.rounds[0] as { s1: unknown[] } | undefined)?.s1 ?? [];
       expect(seen.length).toBeLessThanOrEqual(200);
@@ -646,9 +647,11 @@ describe("the «Agente» step (F15)", () => {
       expect(ai.asked[1]?.seen).toEqual([{ at: "$round1.s1", saw: seen.length, of: 3000 }]);
       expect(e.steps[id]?.agent?.units[0]?.seen).toEqual(ai.asked[1]?.seen);
       expect(e.steps[id]?.agent?.units[0]?.lines[0]).toMatchObject({ op: "find", rows: 3000 });
-      // A read of 3,000 rows and its view for the next round, with the store made: measured on 2026-11-17 (five runs),
-      // 79 to 136 ms for the whole test.
-      under(ms, 600, "clock", "an «Agente» reading 3,000 rows and cutting its view");
+      // A read of 3,000 rows and its view for the next round, with the store made: 45 ms, five runs. In CPU time, as
+      // all of it runs in this thread: the first use of a time zone reads its data from Node's own file, and with that
+      // file not in memory yet the clock counts the disk too (304 to 661 ms on CI's fresh machines, task 326).
+      console.log(`an «Agente» reading 3,000 rows: ${Math.round(time.ms)} ms of CPU time`);
+      under(time, 200, "an «Agente» reading 3,000 rows and cutting its view");
     },
   );
 
