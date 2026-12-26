@@ -7,6 +7,110 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-27 (seventy-second) — server 0.8.148 · Boni desktop 0.4.113 · Boni Calendar desktop 0.8.42 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, that «Buscar» finds what was said in the conversations with Boni, a notice a day of what was
+left undone, and a widget on the computer with a view of yours. What is noted down quickly is no longer lost or
+saved twice, a fault takes only its own part of the screen, and links between records and signing out are mended.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day. With an
+  older server the new apps go on as until now: conversations are found by their title, «Ajustes → Avisos» says «No se
+  pudo cargar» and the widget with a view cannot be added.
+- **It goes straight over 0.8.146 (release 70) and over 0.8.147 (release 71)**; both were tried. Over 0.8.146 it brings what
+  release 71 does too. Who comes from an earlier one reads what release 70 needs; that jump was not tried.
+- The server, 0.8.148. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
+  one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- **Its first start changes the shape of the database**, in an instant, and then the server indexes everything again by
+  itself while it answers, the newest first. Until it ends, some old conversations are found only by their title. Turned
+  off halfway, it goes on where it was.
+- Boni desktop 0.4.113 and Boni Calendar's 0.8.42, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». The apps of release 70 and of 71 go straight to these. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.677 and Boni Calendar's 0.1.250, from main, through Obtainium, on the same day.
+- **Putting a collection inside another may be refused** since release 71, saying which column and why. Before, two columns
+  that were not the same became one.
+- **An automation you already have may list in another order** where it sorts by a text, and a limit after it may leave
+  others out. Look at those that do.
+- An assistant's search over everything no longer finds what was said in the conversations.
+- **Going back to 0.8.147 or to 0.8.146 is possible at any time**, and nothing written is lost. What changes while it runs
+  is this:
+  - conversations are found by their title only, and there is no notice a day; its hour is still there after;
+  - an expense that came back as «1 sin enviar» is not shown until this one is back, unless the device had it already;
+  - an account with no calendar does not end its session on the server when it signs out;
+  - a widget with a view says that its chart is no longer there, until this one is back;
+  - in 0.8.146 besides, what release 71 says of going back.
+- Before putting an older app back, let it send what waits, and take off the widgets with a view and, for the apps of release
+  70, the one of «Hoy». On Android an older app needs this one uninstalled, and what waited goes with it.
+
+Not verified: the apps on a real phone, and so the notice of each day and the «Hoy» widget there; a real model; the owner's
+own store and disk.
+
+What it brings:
+- «Buscar conversaciones» and «Buscar» find a conversation by what you or Boni wrote in it, not only by its title. The line
+  where it was said shows under the title, and opening it goes to that message, however far back it is. Accents and
+  capitals do not matter; several words must be in one message and its answer.
+- A deleted conversation is not found, and one brought back is. What is said on another device is found in seconds.
+- What was said is found only by your own apps. The general search of a connected assistant or of Boni's model, which could
+  until now give back a message whole, no longer looks in the conversations.
+- «Avisarme de lo que quedó sin hacer», in Ajustes → Avisos: off until you turn it on. At the hour you choose, one notice
+  a day says how many tasks of earlier days are still undone and the first names; press it and Boni opens on «Hoy»,
+  with the list as it is by then. A day with nothing left sends nothing.
+  - It goes to one device: the phone whose app registered last or, if it does not take it, the computer. A task that
+    repeats counts once.
+  - With the server off at that hour, or no device within reach, it comes later that same day.
+- A widget on the computer's desktop with a view you saved: Ajustes → Escritorio → «Añadir widget» → «Vista guardada»,
+  and choose one, for example the payments still to come by their day. It shows its first rows, the same and in the same
+  order as its table, with their amount and day; press one and it opens in Boni.
+  - What you change on the phone, or Boni does, in the rows or in the view itself, is in it in a few seconds, also with
+    Boni only in the tray. Without a connection it says since when it is.
+  - A view you delete says so in its widget, which stays until you take it away. On signing out nothing of it is left.
+  - Only on the computer, and only to look at: nothing is ticked from it. A calendar or a diagram is not offered.
+- What is noted down quickly is there once, with what was typed, or Boni says why not:
+  - Boni closed while an expense is being saved, or on a poor network: it is kept on the device first and goes later.
+  - An expense the server said it kept and could not write afterwards (its category was deleted meanwhile) comes back
+    as «1 sin enviar», with why and «Corregir». Before, it was lost without a word. A category renamed meanwhile is the
+    same one.
+  - An expense of a category whose «Nombre» was changed keeps its category: it was saved without one.
+  - A shortcut or «+» touched twice makes one; «Guardar» again after the server failed is the same expense, not another.
+  - «Apuntar gasto» left open over midnight is saved on the day it is saved.
+  - A shortcut of the phone's launcher no longer throws away an expense half typed: it asks first.
+  - Going somewhere else while a new row or an expense is being saved: Boni stays there, and leaves no empty row.
+- Links between records hold. A row that is open, beside its table or in full, follows what changes on another device
+  within seconds: its values, what points to it in «Relacionado», and the new name of what it links to. A table does the
+  same with the names of what its rows link to.
+- One deleted for good elsewhere is «Borrado para siempre» at once in the table that links to it, without its name.
+- A record moved to another collection keeps its links on both sides: «Relacionado» still lists them. Duplicating a row
+  linked to one no longer fails, and putting an export back no longer loses the row's other links.
+- The list a relation picks from:
+  - takes what you type as soon as it opens, and has every record, not only the last 2,000;
+  - tells two of the same title apart by what each says, and Enter picks neither for you;
+  - shows one that is in another collection now, so it can be taken off.
+- A link whose name has not arrived says «un registro», never «Sin título» nor an internal code.
+- With no network, a mention whose title is found once, with some collection not on the device, offers it and says which
+  collection is missing, instead of opening it as if it were the only one.
+- When something breaks as it is drawn, only that part goes, in Boni and in Boni Calendar, on the computer and on the
+  phone: a page's block, a table, a row's panel or one of its properties, a field of a form, an editor, a card of the
+  Bandeja, a widget, a dialog, the calendar's view. It says «Esta parte ha fallado» with «Volver a intentar», and the
+  rest goes on working; until now the whole window went blank.
+- What was written and not sent yet is still there, and is sent.
+- If the whole window cannot go on, or the app cannot start, it says so with «Volver a cargar», never a blank window.
+- **A chart by name and the step «Ordenar» go as the tables do**: «Tema 2» before «Tema 10», «Álgebra» before «Zoo»,
+  capitals and accents aside. **An automation you already have may list in another order** where it sorts by a text, and
+  «Buscar filas» with «Ordenar por», a limit after either, and «Mínimo» or «Máximo» of a text go by the
+  same order. Numbers, days and hours stay as they were.
+- The Mapa names the model that will answer: change a row «De la cuenta» in «Modelos» and what no model has answered
+  yet, and the steps of an automation of before, say the new one.
+- In «Deshacer lo que hizo…», what stays because an automation changed it after says which automation.
+- An open table with «Creado por» says an automation's new name a few seconds after it is published, with no reload.
+- An account that has no calendar in Boni is no longer refused what is its own. Signing out of Boni Calendar ends its
+  session on the server too; Boni on its phone gets its notices; and in Boni Calendar its external calendars and
+  preferences work, and «+ Añadir calendario» adds the first one (or «Deshacer» brings back the last one taken away).
+- In the diagram of «Mis datos» and in the editor of the flows of before, pressing a box while the drawing is still moving
+  by itself (just after «Recolocar», or while the chosen step comes into view) opens it, as on the map. Before, that press
+  could be lost.
+- On the map of «Automatizaciones», pressing a box while the map is still settling into place always opens its panel: the
+  map now holds still under the press. Before, that press could be lost.
+
 ## 2026-12-26 (seventy-first) — server 0.8.147 · Boni desktop 0.4.112 · Boni Calendar desktop 0.8.41 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, «Hoy» as a widget on the computer's desktop and on the phone's home screen, with what was left
