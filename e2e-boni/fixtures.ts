@@ -5257,6 +5257,22 @@ export async function grown(l: Locator) {
   );
 }
 
+/** The map once it has fitted what it shows: a click aims where a box was, and it may be elsewhere by then. */
+export async function mapSettled(page: Page) {
+  let was: string | null = null;
+  await expect
+    .poll(
+      async () => {
+        const now = await page.locator(".mp-stage .react-flow__viewport").getAttribute("style");
+        const same = now === was;
+        was = now;
+        return same;
+      },
+      { intervals: [300] },
+    )
+    .toBe(true);
+}
+
 /**
  * A mail card's source line keeps its icons whole however long its sender (task 68, I-21): the sender ends before
  * them, cut with «…»; each icon `size` px (28; 48 on the phone, for the finger), inside the line.

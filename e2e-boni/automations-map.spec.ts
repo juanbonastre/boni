@@ -11,7 +11,7 @@ import {
   TEXT_REPLY,
 } from "./agent-scenarios.ts";
 import { autoNode, mapWith, TESTED, withRuns } from "./automation-data.ts";
-import { fault, openApp, recorded as saw } from "./fixtures.ts";
+import { fault, mapSettled, openApp, recorded as saw } from "./fixtures.ts";
 
 /**
  * The automations and their runs over Boni's map, and pointing at the steps of a run or of a version of before (task
@@ -72,23 +72,6 @@ const onMap = (page: Page, language: "es" | "en" = "es") =>
     .locator(".auto-run-bar")
     .getByRole("button", { name: WORDS[language].show, exact: true })
     .click();
-/** The map once it has fitted what it shows: a press while it moves falls on another step. */
-async function settled(page: Page) {
-  const at = async () =>
-    JSON.stringify(await stage(page).locator(".mp-frame").first().boundingBox());
-  let was = "";
-  await expect
-    .poll(
-      async () => {
-        const now = await at();
-        const same = now === was;
-        was = now;
-        return same;
-      },
-      { intervals: [300] },
-    )
-    .toBe(true);
-}
 /** «¿De dónde viene?» of the book «Pedro Páramo», from its row. */
 async function whereFrom(page: Page) {
   await page
@@ -122,9 +105,10 @@ test.describe("an automation's steps on the map", () => {
     const card = stage(page).locator(".mp-card.automation", { hasText: TESTED.name });
     await expect(card).toBeVisible();
     await expect(stage(page).locator(".mp-step")).toHaveCount(0);
+    await mapSettled(page);
     await card.getByRole("button", { name: "Ver los pasos" }).click();
     await expect(stage(page).locator(".mp-step")).toHaveCount(TESTED.steps.length);
-    await settled(page);
+    await mapSettled(page);
     // Downwards in the order they run, and the two branches of «Si» side by side.
     const box = async (name: string) => (await mapStep(page, name).boundingBox()) ?? { x: 0, y: 0 };
     const [start, find, change, remove] = await Promise.all(
@@ -144,6 +128,7 @@ test.describe("an automation's steps on the map", () => {
     await expect(panel(page).locator("h3")).toHaveText("Modificar filas en Libros");
     await expect(panel(page)).toContainText(`Paso de «${TESTED.name}»`);
     // Its frame's name is the automation: its panel folds it.
+    await mapSettled(page);
     await stage(page).locator(".mp-frame-label", { hasText: TESTED.name }).click();
     await panel(page).getByRole("button", { name: "Plegar los pasos" }).click();
     await expect(stage(page).locator(".mp-step")).toHaveCount(0);
@@ -189,7 +174,7 @@ test.describe("an automation's steps on the map", () => {
       });
     const card = (name: string) => stage(page).locator(".mp-card.automation", { hasText: name });
     await expect(frame("Al subir un archivo")).toHaveCount(1);
-    await settled(page);
+    await mapSettled(page);
     const inside = async (what: string, name: string) => {
       const [f, c] = [await frame(name).boundingBox(), await card(what).boundingBox()];
       return (
@@ -206,6 +191,7 @@ test.describe("an automation's steps on the map", () => {
     expect(await inside(TESTED.name, "Varios disparadores")).toBe(true);
     expect(await inside(TESTED.name, "Disparado por el usuario")).toBe(false);
     await page.screenshot({ path: "e2e-boni/screenshots/map-automations-by-trigger.png" });
+    await mapSettled(page);
     await card(TESTED.name).click();
     await expect(panel(page)).toContainText("propone · 4");
   });
@@ -224,6 +210,7 @@ test.describe("an automation's steps on the map", () => {
     const card = stage(page).locator(".mp-card.automation", { hasText: TESTED.name });
     await expect(card).toBeVisible();
     await expect(card.locator(".mp-fold")).toHaveCount(0);
+    await mapSettled(page);
     await card.click();
     await expect(panel(page).getByRole("button", { name: "Abrir", exact: true })).toBeVisible();
     await expect(panel(page).getByRole("button", { name: "Ver los pasos" })).toHaveCount(0);
@@ -266,13 +253,14 @@ test.describe("an automation's run on the map", () => {
     );
     expect(await right(card("Bandeja"))).toBeLessThan(await right(card("Libros")));
     await page.screenshot({ path: "e2e-boni/screenshots/map-automation-run.png" });
-    await settled(page);
+    await mapSettled(page);
     // A step, its rows as in «Ejecuciones» and asked only now; a title that looks like HTML is read as it is (A-01).
     await mapStep(page, "Buscar filas en Libros").click();
     const here = panel(page).getByRole("region", { name: "En esta ejecución" });
     await expect(here).toContainText("Leyó 128 filas de Libros");
     await expect(here).toContainText("<b>Rayuela</b>");
     await expect(here.locator("th").first()).toBeVisible();
+    await mapSettled(page);
     await card("Libros").click();
     await expect(here).toContainText("Creó 1 fila en Libros");
     // «Detalles»: each step, and a press on one chooses it on the map; with the keyboard too.
@@ -436,12 +424,12 @@ test.describe("an automation's run on the map", () => {
     await expect(stage(page).locator(".mp-edge-label.order").first()).toHaveText("yes");
     // Pointed at, too: which one it is, in English.
     const chips = page.getByRole("dialog", { name: "Boni" }).locator(".chat-chip");
-    await settled(page);
+    await mapSettled(page);
     await page.keyboard.press("Control+Shift+e");
     await mapStep(page, "Combinar").click();
     await expect(chips).toHaveText(["Step of a run: Combinar"]);
     await page.getByRole("button", { name: "Clear the run" }).click();
-    await settled(page);
+    await mapSettled(page);
     await page.keyboard.press("Control+Shift+e");
     await mapStep(page, "Combinar").click();
     await expect(chips.last()).toHaveText("Step of version 2: Combinar");
@@ -466,7 +454,7 @@ test.describe("an automation's run on the map, on the phone", () => {
     await page.locator(".auto-run-bar").getByRole("button", { name: "Ver en el mapa" }).tap();
     await expect(way(page)).toContainText("Propuesta aceptada");
     await expect(mapStep(page, "Crear una fila en Libros")).toHaveClass(/run-ran/);
-    await settled(page);
+    await mapSettled(page);
     await mapStep(page, "Buscar filas en Libros").tap();
     await expect(panel(page)).toContainText("Leyó 128 filas de Libros");
     await page.screenshot({ path: "e2e-boni/screenshots/phone-map-automation-run.png" });
@@ -517,12 +505,12 @@ test.describe("pointing at the steps of a run or of a version of before", () => 
     await expect(chips).toHaveText(["Paso de una ejecución: Buscar filas en Libros"]);
     await onMap(page);
     await expect(way(page)).toBeVisible();
-    await settled(page);
+    await mapSettled(page);
     await point();
     await mapStep(page, "Disparado por el usuario").click();
     await expect(chips.last()).toHaveText(/^Disparador de una ejecución: Disparado por/);
     await page.getByRole("button", { name: "Quitar la ejecución" }).click();
-    await settled(page);
+    await mapSettled(page);
     await point();
     await mapStep(page, "Combinar").click();
     await expect(chips.last()).toHaveText("Paso de la versión 2: Combinar");

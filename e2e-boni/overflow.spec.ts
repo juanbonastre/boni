@@ -40,7 +40,7 @@ import {
   settingsAudit,
   templatesAudit,
 } from "./audit.ts";
-import { openApp, openInboxPage, PAGE_FROM_HOME, TEMPLATE } from "./fixtures.ts";
+import { mapSettled, openApp, openInboxPage, PAGE_FROM_HOME, TEMPLATE } from "./fixtures.ts";
 
 /**
  * Text fits its box, everywhere (Boni Calendar's rule): no control breaks its label over two lines and nothing
@@ -591,6 +591,7 @@ for (const language of ["es", "en"] as const) {
       await page.getByRole("tab", { name: l.map }).click();
       await page.locator(".mp-card").first().waitFor();
       issues.push(...(await audit(page, `${width} flows map`)));
+      await mapSettled(page);
       await page.locator(".mp-card.flow .mp-name").first().click();
       await page.locator(".mp-panel").waitFor();
       await page.locator(".mp-panel").getByRole("button", { name: l.steps }).click();

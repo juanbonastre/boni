@@ -126,6 +126,7 @@ import {
   valueText,
   whyText,
 } from "../core/runText.ts";
+import { useHeldStill } from "../core/useHeldStill.ts";
 import { useKeptNodes } from "../core/useKeptNodes.ts";
 import { phoneLayout } from "../host.ts";
 import {
@@ -2028,6 +2029,7 @@ function Canvas({
   })();
   // The box chosen stays in view when its panel narrows the canvas: moved just enough, the zoom kept.
   const stage = useRef<HTMLDivElement>(null);
+  const { move, again } = useHeldStill(stage);
   useEffect(() => {
     if (!selected) return;
     const id = setTimeout(() => {
@@ -2045,10 +2047,11 @@ function Canvas({
       const y1 = y0 + h * v.zoom;
       const dx = x0 < m ? m - x0 : x1 > box.width - m ? box.width - m - x1 : 0;
       const dy = y0 < m ? m - y0 : y1 > box.height - m ? box.height - m - y1 : 0;
-      if (dx || dy) void setViewport({ x: v.x + dx, y: v.y + dy, zoom: v.zoom }, { duration: 200 });
+      if (dx || dy)
+        move(() => setViewport({ x: v.x + dx, y: v.y + dy, zoom: v.zoom }, { duration: 200 }));
     }, 60);
     return () => clearTimeout(id);
-  }, [selected, getNode, getViewport, setViewport]);
+  }, [selected, again, getNode, getViewport, setViewport, move]);
   const label = (e: MapEdge) =>
     `${t(`map.edge.${e.kind}`)}${e.n !== null && e.n > 0 ? ` · ${e.n}` : ""}`;
   const open_ = (n: MapNode) => {
@@ -2094,6 +2097,7 @@ function Canvas({
   const placed = `${nodes
     .map((n) => `${n.id}@${Math.round(n.position.x)},${Math.round(n.position.y)}`)
     .join("|")}${owner && !wayHidden ? "|run" : ""}`;
+  // Nor under a press: one that cuts a fit short has it done again after its click (core/useHeldStill.ts).
   const fitted = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || !placed || fitted.current === placed) return;
@@ -2108,16 +2112,22 @@ function Canvas({
       // On the phone, never so small that a card cannot be read: the middle of it, the rest a finger away. With an
       // automation's run, its steps, which the middle of the whole map left half out of sight.
       const steps = phoneLayout() && auto && nodes.some((n) => n.id === auto.owner);
-      void fitView({
-        ...(steps ? { nodes: [{ id: auto.owner }] } : {}),
-        padding: top ? { top: `${top}px`, right: "6%", bottom: "6%", left: "6%" } : 0.06,
-        maxZoom: 1,
-        ...(phoneLayout() ? { minZoom: 0.5 } : {}),
-        duration: 200,
-      });
+      move(
+        () =>
+          fitView({
+            ...(steps ? { nodes: [{ id: auto.owner }] } : {}),
+            padding: top ? { top: `${top}px`, right: "6%", bottom: "6%", left: "6%" } : 0.06,
+            maxZoom: 1,
+            ...(phoneLayout() ? { minZoom: 0.5 } : {}),
+            duration: 200,
+          }),
+        () => {
+          fitted.current = null;
+        },
+      );
     }, 80);
     return () => clearTimeout(id);
-  }, [placed, ready, fitView]);
+  }, [placed, ready, again, fitView, move]);
   return (
     <div className="mp">
       <div className="mp-bar" role="toolbar" aria-label={t("map.tools")}>
