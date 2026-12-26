@@ -785,6 +785,39 @@ describe("a conversation's turns, read by one query (A-15, AU-137)", () => {
         run: String(s.entity.values.f_run),
       }));
 
+  it("D-93 · a model's search over everything finds nothing said in a conversation, nor does one that names its turns", () => {
+    env = makeEnv();
+    const c = createConversation(env.store, { now: now() });
+    const said = {
+      t: "v" as const,
+      value: "Hecho.\nLleva el volante",
+      label: codeLabel("t"),
+      derived: false,
+    };
+    recordTurn(env.store, {
+      id: null,
+      conversation: c,
+      request: "hola",
+      run: "r_ejemplo",
+      status: "done",
+      replies: [{ component: "text", data: { template: said } }],
+      pending: null,
+      error: null,
+      at: now(),
+    });
+    const search = env.registry.get("entities.search");
+    const found = (more: object) =>
+      JSON.stringify(
+        search?.run(
+          { store: env.store, now } as never,
+          { text: leaf("lleva volante", codeLabel("t")), ...more },
+          codeLabel("t"),
+        ),
+      );
+    expect(found({})).not.toContain('volante"');
+    expect(() => found({ type: leaf(TURN, codeLabel("t")) })).toThrow("unknown-type");
+  });
+
   it("history, turnOfRun and turnByRun read what listing every turn read: no other conversation's, the id matched whole, the order by time and the limit kept", () => {
     env = makeEnv();
     const store = env.store;

@@ -520,8 +520,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
-    table nor a figure of what is there; «Buscar» adds «Sin Recetas: no está en este equipo». The line goes as the server
-    answers, and what was read from the copy is read again.
+    table nor a figure of what is there; «Buscar» adds «Sin Recetas, Conversaciones: no está en este equipo» (what was said to Boni is
+    never in the copy, task 333). The line goes as the server answers, and what was read from the copy is read again.
     With the server there and slow (task 322, D-110), what is kept is drawn where nothing was yet after 40 ms, with no line
     nor mark, and the server's takes its place without moving anything that did not change: no fade, no placeholder in
     between, and never under a cell being written in.
@@ -1619,7 +1619,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Their text is all they say (D-93): the phones, addresses and webs of a record, its options by their names, its numbers
   and amounts (as a table writes them or plain), and every word of a page's blocks, also one with a format in a part of it.
   It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
-  title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Two
+  title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Last,
+  ten at most, the **conversations** (task 333): those with it in the title alone, then those where it was said,
+  «Conversación · Boni: …» beside the title, opened at the message. Two
   records with one title say what tells them apart («Agenda · 12 nov»; else the first words of their text, or when they
   changed). A title of signs only is found written whole; a search takes 200 characters and says when a paste is cut.
   The field is a combobox: the arrows move the marked result (`aria-activedescendant`), which is no stop of Tab. The name keeps its width and the path is what is
@@ -1865,6 +1867,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   bin (to the trash, with «Deshacer» in its notice; it comes back with its turns and with what was being written to it on
   this device) on hover or with the focus in it, each named with its conversation («Eliminar: Viaje a Lisboa»); «Nueva
   conversación» puts the caret in the bar; the search does without accents and capitals, as «Buscar», and says «Sin resultados» (task 222).
+  **The search looks in what was said too** (task 333, D-93): from two letters, a conversation where every word was
+  said in one message and its answer is listed with the line under its title (12 px, `--muted`, two lines at most, 13.5 px on
+  the phone; «Tú: …» or «Boni: …», cut near the word), in the same groups. Opening it goes to that message, a third down the
+  screen, its block outlined as what Boni lights is. The titles are found at once; the rest shows «Buscando en lo que se
+  dijo…», then whether there are more, or «Solo se ha buscado en los títulos.» with why and «Reintentar».
   **While Boni answers** (task 222) the list is used as ever: the conversation it answers in has a small spinner in the
   place of its buttons («Boni está contestando») and is the only one not deleted; an answer that comes where he is not
   looking is a toast, «Boni ha contestado en «Viaje a Lisboa»» with «Abrir». Before a row's buttons a pin («Fijar»): a pinned conversation goes to a «Fijadas» group above

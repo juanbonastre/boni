@@ -56,6 +56,7 @@ import { modelOptions, standInNames } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
 import { moneyText, refusedWhy, runCopy, runWords, valueText } from "../core/runText.ts";
 import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
+import { lineOfTalk, wordsOfTalk } from "../core/talkFound.ts";
 import { percent } from "../core/uploads.ts";
 import { maybeYear, yearColumn, yearFigure, yearInText } from "../core/years.ts";
 import { phoneLayout } from "../host.ts";
@@ -80,6 +81,7 @@ import {
   dropFiles,
   forgetUpload,
   hostPicks,
+  isAt,
   type LiveStep,
   leavePageChat,
   leftInCard,
@@ -96,6 +98,7 @@ import {
   openRecord,
   openRowsOf,
   openSettings,
+  openTalkAt,
   openTarget,
   pinConversation,
   proposeFromMail,
@@ -111,6 +114,7 @@ import {
   showMemory,
   showRun,
   stopTurn,
+  talkShown,
   toast,
   toggleChatList,
   togglePointing,
@@ -142,6 +146,8 @@ import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { Part, useKept } from "./Part.tsx";
 import { RunPath } from "./RunPath.tsx";
 import { wantsWords } from "./RunProposalCard.tsx";
+import { showPlace } from "./talkPlace.ts";
+import { MAX_QUERY, useTalks } from "./useTalks.ts";
 
 /**
  * The conversation with Boni's agent (docs/nucleo.md, 7.14; docs/conversacion.md). Everything here is painted by
@@ -159,6 +165,8 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
   const setList = (open: boolean) => toggleChatList(open);
   const first = useStore((s) => s.dataTypes?.find((d) => !d.system)?.name);
   const end = useRef<HTMLDivElement | null>(null);
+  const thread = useRef<HTMLDivElement | null>(null);
+  const talkAt = useStore((s) => s.talkAt);
   // Files can be dropped where a host sends them (the desktop app, a browser); the phone attaches them (Composer).
   const drops = canDrop();
   const [over, setOver] = useState(false);
@@ -180,8 +188,20 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
     const was = lastSeen.current;
     if (was?.conversation !== conversation || (mine && mine !== was.mine)) atEnd.current = true;
     lastSeen.current = { conversation, mine };
+    // Opened at what a search found: there, and not at its end. One that failed and was tried again is not shown: its
+    // next try is, with the same words.
+    const place = talkAt?.conversation === conversation ? talkAt : null;
+    const from = place ? chat.findIndex((e) => isAt(e, place)) : -1;
+    if (place && from >= 0) {
+      const seen = new Set(turnsShown(chat).map((e) => e.id));
+      const id = chat.slice(from).find((e) => seen.has(e.id))?.id ?? "";
+      const turn = thread.current?.querySelector(`[data-turn="${CSS.escape(id)}"]`);
+      if (thread.current && turn) showPlace(thread.current, turn, place);
+      atEnd.current = false;
+      return talkShown();
+    }
     if (atEnd.current) end.current?.scrollIntoView?.({ block: "end" });
-  }, [chat, live, conversation]);
+  }, [chat, live, conversation, talkAt]);
   // The conversations on the left: folded away or widened by dragging, kept on this device (task 92).
   const [width, setWidth] = useState(listWidth);
   const [folded, setFolded] = useState(() => kept(LIST_FOLDED) === "1");
@@ -389,6 +409,7 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
           </div>
         )}
         <div
+          ref={thread}
           className="chat-thread"
           aria-live="polite"
           onScroll={(e) => {
@@ -503,14 +524,18 @@ function ConversationList({
   const working = useStore((s) =>
     s.chatBusy ? (s.live ? s.live.conversation : s.conversationId) : null,
   );
+  const lang = useStore((s) => s.settings.language);
   const [query, setQuery] = useState("");
+  // Where it was said, beside the titles: asked again as the list changes, which something said elsewhere does.
+  const talks = useTalks(query.trim(), all);
+  const said = useMemo(() => new Map(talks.found.map((f) => [f.conversation, f])), [talks.found]);
   /** The one being renamed, with what was typed when that could not be saved. */
   const [editing, setEditing] = useState<{ id: string; typed?: string } | null>(null);
   const groups = useMemo(() => {
     const now = today();
     const words = wordsOf(query);
     const out = new Map<string, typeof shown>();
-    const shown = (all ?? []).filter((c) => hasWords(c.title || "", words));
+    const shown = (all ?? []).filter((c) => said.has(c.id) || hasWords(c.title || "", words));
     // The pinned on top (task 63, point 7), then the rest by when they were last used.
     const pinned = shown.filter((c) => c.pinned);
     if (pinned.length) out.set("pinned", pinned);
@@ -520,7 +545,7 @@ function ConversationList({
       out.set(g, [...(out.get(g) ?? []), c]);
     }
     return [...out.entries()];
-  }, [all, query]);
+  }, [all, query, said]);
   return (
     <nav
       className="chat-list"
@@ -556,6 +581,7 @@ function ConversationList({
         className="input chat-search"
         type="search"
         value={query}
+        maxLength={MAX_QUERY}
         placeholder={t("chats.search")}
         aria-label={t("chats.search")}
         onChange={(e) => setQuery(e.target.value)}
@@ -568,7 +594,7 @@ function ConversationList({
           ) : (
             <p className="muted small">{t("chats.none")}</p>
           ))}
-        {!!all?.length && !groups.length && (
+        {!!all?.length && !groups.length && !talks.asking && !talks.failed && (
           <p className="muted small" role="status">
             {t("chats.noMatch")}
           </p>
@@ -580,6 +606,7 @@ function ConversationList({
               // Said with whose it is: each row has the same three buttons (task 225, problem 388).
               const named = (act: string) =>
                 t("chats.actOn", { act: t(act), title: c.title || t("chats.untitled") });
+              const at = said.get(c.id);
               return editing?.id === c.id ? (
                 <div key={c.id} className="chat-rename">
                   <RenameInput
@@ -603,11 +630,13 @@ function ConversationList({
                     className="chat-item-open"
                     aria-current={c.id === open ? "page" : undefined}
                     onClick={() => {
-                      void openConversation(c.id);
+                      if (at) void openTalkAt({ ...at, words: wordsOfTalk(at, lang) });
+                      else void openConversation(c.id);
                       onPick?.();
                     }}
                   >
-                    {c.title || t("chats.untitled")}
+                    <span className="chat-item-title">{c.title || t("chats.untitled")}</span>
+                    {at && <span className="chat-item-said">{lineOfTalk(t, lang, at)}</span>}
                   </button>
                   {c.id === working && (
                     <span
@@ -657,6 +686,18 @@ function ConversationList({
             })}
           </section>
         ))}
+        {talks.asking && (
+          <p className="muted small" role="status">
+            {t("chats.searching")}
+          </p>
+        )}
+        {talks.more && !talks.asking && <p className="muted small">{t("chats.foundMore")}</p>}
+        {talks.failed && (
+          <div>
+            <p className="muted small">{t("chats.onlyTitles")}</p>
+            <LoadFailed failed={talks.failed} again={talks.again} />
+          </div>
+        )}
       </div>
     </nav>
   );
@@ -1283,7 +1324,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
     void saveTurnAsAutomation(run, name).then((state) => setSaving({ busy: false, state }));
   };
   return (
-    <div className="turn">
+    <div className="turn" data-turn={entry.id}>
       {/* What was pointed at for this message (I-33): its chips, as they were sent, painted as text. */}
       {entry.pointed && entry.pointed.length > 0 && (
         <ul className="chat-pointed turn-pointed" aria-label={t("point.sent")}>

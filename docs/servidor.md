@@ -489,10 +489,16 @@ que tardó. Es otro hilo porque rehacerlo entero llena el WAL cuatro o cinco vec
 - **Cuando falla**: parado a medias, o con el disco lleno, sigue donde iba al arrancar o en la vuelta de cada hora, y se
   dice en el registro (`search 1: …`). Ningún registro se escribe, solo su entrada.
 - **Al volver a un servidor de antes** funciona con el índice como está; lo que él escriba se rehace al volver al nuevo.
+- **Cambiar la regla** (2026-12-26, tarea 333): cada entrada dice con qué regla se hizo (`fts_rows.made`). Un número nuevo de
+  `RULE` (`packages/store/src/searchText.ts`) y su migración la hacen de nuevo; nada se borra al arrancar.
 
 Medido con un almacén inventado del tamaño del real (5.900 registros, 14 MB de textos): 7 s. Mientras, el servidor
 contestó siempre en menos de 35 ms, y un guardado tardó como mucho 36 ms; con un disco que tarda 0,8 s en cada `fsync`,
 22 y 22 ms.
+
+Lo dicho en las conversaciones (tarea 333) usa el mismo índice. Con 10.000 turnos y 30.000 notas inventados, buscar una palabra
+gasta de 1 a 6 ms de procesador. Lo peor son dos o tres letras por las que empiezan casi todas las palabras: 450 ms (la búsqueda
+de notas, 244 ms con lo mismo). La migración tarda 13 ms al arrancar, y rehacer lo de antes, 0,9 s en pasos de 8 ms como mucho.
 
 ## Lecturas largas (2026-12-24, tareas 173 y 174, DT-36, A-59)
 Lo que lee un almacén entero, o una colección entera, lo hace otro hilo con una conexión abierta solo para leer, y el

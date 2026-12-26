@@ -11,6 +11,7 @@ import {
   createConversation,
   endCutTurns,
   ensureSystemTypes,
+  findTalk,
   KIND_OF_ROLE,
   type LiveEvent,
   leaf,
@@ -231,6 +232,8 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/runs/:id/automation      { name } -> { automation } «Guardar como automatización»: the turn's
  *                                               plan as a draft, its «Sí» lowered (AU-143; a personal device)
  *   GET  /api/agent/conversations            -> { conversations } the owner's conversations, the latest first;
+ *                            ?find= -> { found: [{ conversation, title, last, turn, run, mine, line }], more } those
+ *                            where it was said, with the line (`findTalk`)
  *                            ?since=&open=&turns= -> { version, conversations?, turns?, part?, gone? } what changed (`talkNews`)
  *   POST /api/agent/conversations            { title? } -> { conversation } a new one
  *   GET  /api/agent/conversations/:id        -> { conversation, version, turns } its turns as the devices show them
@@ -1556,6 +1559,9 @@ function talkNews(
   };
 }
 
+/** The longest text sought in the conversations, as in «Buscar» (related.ts). */
+const MAX_FIND = 200;
+
 /** The owner's conversations (docs/conversacion.md 3.1) and the turns he watches live (3.5). */
 async function serveConversations(
   host: AgentHost,
@@ -1570,6 +1576,11 @@ async function serveConversations(
   switch (route) {
     case "GET /api/agent/conversations": {
       const q = new URL(req.url ?? "", "http://x").searchParams;
+      const asked = q.get("find");
+      if (asked !== null) {
+        if (asked.length > MAX_FIND) return send(res, 400, { error: "bad-request" });
+        return send(res, 200, findTalk(store, asked));
+      }
       if (!q.has("since")) return send(res, 200, { conversations: listConversations(store) });
       return send(res, 200, talkNews(host, who, q));
     }
