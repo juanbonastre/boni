@@ -610,6 +610,48 @@ test.describe("the templates of «Nueva»", () => {
       await expect(page.getByText(name, { exact: true })).toHaveCount(1);
   });
 
+  test("A-61 AU-61 · not made yet as his session ends: they are on «Nueva», one after another, when he is back, and made once each (task 328)", async ({
+    page,
+  }) => {
+    const session = (over: boolean) =>
+      page.evaluate(async (sessionEnded) => {
+        const app = window as unknown as {
+          boniDesktop: { getSettings(): Promise<object> };
+          __emit(e: unknown): void;
+        };
+        const settings = await app.boniDesktop.getSettings();
+        app.__emit({ type: "settings", settings: { ...settings, sessionEnded } });
+      }, over);
+    const again = () =>
+      page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
+    await start(page);
+    await fault(page, { on: "POST api/agent/automations" });
+    await row(page, "Avisarme si algo falla").click();
+    await expect(head(page)).toContainText("Sin guardar");
+    await list(page);
+    await again();
+    await row(page, "Avisarme cada día de unas filas").click();
+    await expect(head(page)).toContainText("Sin guardar");
+    await session(true);
+    await expect(page.locator(".empty-state")).toContainText("La sesión ha terminado");
+    await fault(page, null);
+    const before = (await sent(page, "POST api/agent/automations ")).length;
+    await page.waitForTimeout(6_000);
+    expect(await sent(page, "POST api/agent/automations ")).toHaveLength(before);
+    await session(false);
+    await expect(page.locator(".auto-card").first()).toBeVisible();
+    await expect(head(page)).toContainText("Guardado");
+    await list(page);
+    await again();
+    await expect(page.locator(".auto-card").first()).toBeVisible();
+    await expect(head(page)).toContainText("Guardado");
+    await list(page);
+    for (const name of ["Avisarme si algo falla", "Avisarme cada día de unas filas"])
+      await expect(page.getByText(name, { exact: true })).toHaveCount(1);
+    await again();
+    await expect(page.locator(".auto-card")).toHaveCount(0);
+  });
+
   test("AU-61 · made with its answer lost, then opened from the list and changed: the one left trying takes nothing away from it (task 275)", async ({
     page,
   }) => {

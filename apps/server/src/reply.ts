@@ -80,6 +80,8 @@ export async function sendFileChunks(
   });
   for (const c of chunks) {
     if (res.destroyed) return;
+    // Cut short: the device sees that it is not whole.
+    if (!stillStands(res.req)) return void res.destroy();
     if (!res.write(c))
       await new Promise<void>((ok) => {
         const go = () => {
@@ -111,6 +113,25 @@ export class BadBody extends Error {
   }
 }
 
+/** The session of a request, closed from elsewhere while its body was arriving: answered 401 (http.ts), nothing done. */
+export class SessionEnded extends Error {
+  constructor() {
+    super("session ended");
+  }
+}
+
+/** Whether each request's session still stands; one with no session asks nothing. */
+const sessions = new WeakMap<IncomingMessage, () => boolean>();
+export const watchSession = (req: IncomingMessage, stands: () => boolean): void => {
+  sessions.set(req, stands);
+};
+/**
+ * Whether the session a request came with is still open: it is checked as the request starts, and what takes long to
+ * arrive or to be sent (a slow network, a big file) asks again, so a device closed meanwhile writes and reads no more
+ * (A-61).
+ */
+export const stillStands = (req: IncomingMessage): boolean => sessions.get(req)?.() ?? true;
+
 /** A request's body as JSON, whatever it is; nothing sent is an empty object. */
 export async function jsonOf(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -122,6 +143,7 @@ export async function jsonOf(req: IncomingMessage): Promise<unknown> {
     if (size <= MAX_BODY) chunks.push(c as Buffer);
     else chunks.length = 0;
   }
+  if (!stillStands(req)) throw new SessionEnded();
   if (size > MAX_BODY) throw new TooLarge();
   const text = Buffer.concat(chunks).toString("utf8");
   if (!text) return {};

@@ -54,7 +54,11 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 ## Funcionamiento
 - Arrancar en local: `make server` (vault y base de datos segun las variables de `apps/server/src/main.ts`).
 - Cuentas: `node apps/server/src/cli.ts add-user <nombre> <carpeta del vault>` (pide la contrasena, 12 caracteres o mas),
-  `users`, `revoke <nombre>` (cierra todas sus sesiones, por ejemplo si se pierde un movil).
+  `users`, `devices <nombre>`, `revoke <nombre> [dispositivo]` (cierra las sesiones de ese dispositivo o todas, por ejemplo
+  si se pierde un movil).
+- **Contraseña olvidada, o que otro conoce:** `cli.ts password <nombre>` pide una nueva (12 caracteres o mas) y cierra todas
+  las sesiones: hay que volver a entrar en cada dispositivo. Lo que un dispositivo tuviera sin enviar espera en el y sale al
+  entrar. No hace falta saber la anterior ni reiniciar el servidor.
 - Contenedor: `docker build -f apps/server/Dockerfile -t boni-calendar-server .` desde la raiz del repo. Datos en `/data`
   (SQLite); el vault se monta donde diga la cuenta. En el NAS va detras de su propio nodo de Tailscale, como el resto de
   servicios; los ficheros de despliegue viven en el vault (`wiki/infra/configs/`), no en este repo.
@@ -146,11 +150,14 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuarios por ahora).
 - **Limites al iniciar sesion** (`limits.ts`): 5 fallos de un usuario en 15 min hacen esperar 15 min a los nuevos inicios
   de ese usuario (las sesiones ya abiertas siguen funcionando: el movil no se queda fuera); 10 fallos desde una direccion
-  en 15 min, lo mismo para esa direccion; como mucho 30 intentos por minuto en total. Responde 429 con `retry-after`. La
+  en 15 min, lo mismo para esa direccion; como mucho 30 intentos por minuto en total, todo ello en cada entrada por separado
+  («Dos entradas», mas abajo). Responde 429 con `retry-after`. La
   direccion es la de `X-Forwarded-For` solo si la peticion llega del proxy local (Tailscale serve); cada fallo queda en el
   log con su direccion, para comprobar que Funnel la pasa.
 - **Sesiones:** una sesion que no se usa en 90 dias deja de valer. `cli.ts revoke <usuario>` cierra todas al momento;
-  con el nombre de un dispositivo detras, solo la de ese.
+  con el nombre de un dispositivo detras, solo la de ese (da igual en mayusculas mientras solo uno se llame asi; un nombre
+  que no es de ninguno falla y dice los que hay). Lo que ese dispositivo estuviera enviando ya no se escribe, y lo que
+  estuviera bajando se corta (tarea 328).
 - **Cabeceras:** CSP estricta para la app web (solo sus scripts; no se puede incrustar en otra pagina), `nosniff`,
   `no-referrer`, HSTS. Tiempo maximo para recibir una peticion (30 s).
 - **Copias de la base de datos** (`backups.ts`): una al dia en `backups/` junto a la base de datos, coherente aunque el
@@ -181,7 +188,8 @@ cada una con lo justo:
 
 ## Dos entradas (2026-10-20)
 Decidido el 2026-10-19: el nucleo entero por la tailnet y, por Funnel, solo una lista blanca. El servidor puede
-escuchar por dos entradas que comparten todo (limites de inicio de sesion, cambios en vivo):
+escuchar por dos entradas que comparten todo (los cambios en vivo tambien) menos los fallos al iniciar sesion, que cada una
+cuenta aparte con los mismos limites: quien falle a proposito desde internet no impide entrar desde la tailnet (tarea 328):
 - `BONI_PORT` / `BONI_HOST` (por defecto `127.0.0.1:8787`): todas las rutas. Es la entrada de la tailnet.
 - `BONI_PUBLIC_PORT` / `BONI_PUBLIC_HOST` (opcional; por defecto `0.0.0.0`): solo las rutas que `apps/server/src/routes.ts`
   marca como publicas. Cualquier otra responde 404 antes de mirar la sesion. Es la entrada para Funnel.

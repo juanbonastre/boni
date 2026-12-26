@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import { Worker } from "node:worker_threads";
 import type { UserStore, Verification } from "@boni/store";
 import type { Answer, Ask } from "./reads.ts";
+import { stillStands } from "./reply.ts";
 
 /** What it needs of the accounts' stores (agent.ts): each one open, and its file. */
 interface Stores {
@@ -198,6 +199,8 @@ export class ReadThreads {
           "message",
           (m: { part: Uint8Array<ArrayBuffer>; size: number } | { end: true }) => {
             if (res.destroyed) return;
+            // Its session closed from elsewhere: cut as any download that is not whole.
+            if (!stillStands(res.req)) return void res.destroy();
             if (!started) head();
             started = true;
             if ("end" in m) return ok();

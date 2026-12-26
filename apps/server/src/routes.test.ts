@@ -226,8 +226,12 @@ describe("A-03 · the server's two entries", () => {
     expect((await fetch(`${pub}/api/agent/plan`, { method: "POST" })).status).toBe(404);
   });
 
-  it("shares one app: failed logins on the public entry count on the tailnet's", async () => {
+  it("failed logins on the public entry lock that one, never the tailnet's: whoever fails there on purpose keeps nobody out of his own network (task 328)", async () => {
     for (let i = 0; i < 3; i++) expect((await login(pub, "contraseña mala")).status).toBe(401);
+    expect((await login(pub)).status).toBe(429);
+    expect((await login(tailnet)).status).toBe(200);
+    // The tailnet's has the same limits for its own.
+    for (let i = 0; i < 3; i++) expect((await login(tailnet, "contraseña mala")).status).toBe(401);
     expect((await login(tailnet)).status).toBe(429);
   });
 });

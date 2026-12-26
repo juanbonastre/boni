@@ -286,3 +286,133 @@ describe("a long one", () => {
     expect(requests(b)[1]).toBe("mensaje 0");
   });
 });
+
+describe("the session closed from elsewhere (A-61, task 328)", () => {
+  const bar = (conversation: string | null = id) =>
+    a.state.chatDrafts[conversation ?? "new"]?.text ?? "";
+  const over = (d: Device) => {
+    d.net = "over";
+  };
+  const comes = (words: string, conversation: string | null = id) =>
+    until(() => expect(bar(conversation)).toBe(words));
+
+  it("gives back the message that was sent just then, once, to his account alone", async () => {
+    over(a);
+    await A.sendTurn("crea Pan");
+    expect(a.state).toMatchObject({ chat: [], chatDrafts: {}, chatBusy: false });
+    a.back("otra");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(a.state.chatDrafts).toEqual({});
+    a.back();
+    await comes("crea Pan");
+    expect(t.asked).not.toContain("crea Pan");
+    expect([...a.files.values()].join().match(/crea Pan/g)?.length ?? 0).toBeLessThan(2);
+  });
+
+  it("gives back the first message of a conversation, which had not been made", async () => {
+    A.newConversation();
+    over(a);
+    await A.sendTurn("crea Leche");
+    expect(a.state.chat).toEqual([]);
+    a.back();
+    await comes("crea Leche", null);
+  });
+
+  it("a conversation being made as another account signs in is not that one's: the message waits for him", async () => {
+    A.newConversation();
+    const going = A.sendTurn("crea Leche");
+    a.signedIn("otra");
+    await going;
+    await A.askTalk();
+    expect(a.state).toMatchObject({ conversationId: null, chat: [], chatDrafts: {} });
+    expect(JSON.stringify(a.state.conversations ?? [])).not.toContain("crea Leche");
+    a.signedIn("ejemplo");
+    await comes("crea Leche", null);
+    expect(t.asked).not.toContain("crea Leche");
+  });
+
+  it("nor one made for a model or an automation he chose just then", async () => {
+    for (const act of [
+      () => A.chooseModel("un-modelo"),
+      () => A.runFlowInChat("f_1", "Resumen de ejemplo", {}),
+    ]) {
+      A.newConversation();
+      const going = act();
+      a.signedIn("otra");
+      const asked = a.asked.length;
+      await going;
+      expect(a.state).toMatchObject({ conversationId: null, chat: [], view: { kind: "home" } });
+      expect(a.asked.slice(asked).filter((x) => /^(POST|PATCH|PUT)/.test(x))).toEqual([]);
+      a.signedIn("ejemplo");
+    }
+  });
+
+  it("what he was writing is there when he is back, also when its conversation cannot be read then", async () => {
+    A.setDraftText("en la abierta");
+    A.newConversation();
+    A.setDraftText("en la nueva");
+    await A.openConversation(id);
+    over(a);
+    await A.askTalk();
+    await until(() => expect(a.state.chat).toEqual([]));
+    a.back("ejemplo", "down");
+    await until(() =>
+      expect(a.state.chatDrafts).toMatchObject({ [id]: { text: "en la abierta" } }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect([bar(), bar(null)]).toEqual(["en la abierta", "en la nueva"]);
+  });
+
+  it("the message that did not arrive goes before what he had written after it", async () => {
+    over(a);
+    const going = A.sendTurn("sí");
+    A.setDraftText("sí, y leche");
+    await going;
+    a.back();
+    await comes("sí\nsí, y leche");
+  });
+
+  it("gives back a message being corrected and the words of an answer, sent or half written", async () => {
+    await A.sendTurn("pregunta Pan");
+    const card = last(a);
+    over(a);
+    await A.answerInWords(card.id, "mejor otra cosa");
+    a.back();
+    await comes("mejor otra cosa");
+    await A.openConversation(id);
+    A.setDraftText("");
+
+    const first = a.state.chat[0]?.id as string;
+    over(a);
+    await A.correctTurn(first, "hola a todos");
+    a.back();
+    await comes("hola a todos");
+    await A.openConversation(id);
+    A.setDraftText("");
+
+    A.writingInCard(last(a).id, "c1", "a medio escribir");
+    over(a);
+    await A.askTalk();
+    a.back();
+    await comes("a medio escribir");
+  });
+
+  it("leaves nothing of his messages in the next account: what waited is not sent as another's, and what was going on ends in the server", async () => {
+    const going = A.sendTurn("lento uno");
+    await waits(1);
+    void A.sendTurn("en cola");
+    over(a);
+    await A.askTalk();
+    await until(() => expect(a.state.chat).toEqual([]));
+    a.back("otra");
+    expect(a.state).toMatchObject({ chatQueue: [], chatsAway: {}, chatBusy: false });
+    t.go();
+    await going;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(a.state).toMatchObject({ chatDrafts: {}, chatQueue: [], chat: [] });
+    expect(t.asked).not.toContain("en cola");
+    a.back();
+    await comes("en cola");
+    expect((await t.kept(id)).map((x) => x.request)).toEqual(["hola", "lento uno"]);
+  });
+});

@@ -397,8 +397,13 @@ slate `#94a3b8`.
   or to the account's preferences not yet sent is said lost: «Sesión cerrada sin conexión: los cambios de la cuenta
   que faltaban por enviar (calendarios externos, preferencias) no se han guardado». The device's own calendars that no
   account ever got stay on it. A server that does not answer holds the logout ten seconds at most. Another tab open
-  on that account stops showing it live and says «La sesión ha terminado: vuelve a iniciarla»; it brings nothing of it
-  back. Logging out can not be undone: logging in again brings the account's calendars. A device that logged out with an
+  on that account, or a device whose session is closed from elsewhere or ends, shows nothing of it: the grid is empty under
+  «La sesión ha terminado: vuelve a iniciarla» and «Abrir ajustes», and the device's copy goes too (task 328). What was
+  being typed and what was not sent wait there, unseen, and go when that account signs in again; a text over its limit
+  is saved as far as it fits. Its external calendars are not listed either: with a change to them still to be sent,
+  Settings says «Los de tu cuenta vuelven cuando inicies sesión otra vez.», and otherwise one added then is the device's
+  own and joins the account's. Logging out can not be undone: logging in again brings the account's calendars. A device
+  that logged out with an
   app from before this forgets the external calendars it kept when the app starts, and a toast says it.
   Without a server, «Ejemplo: no se guarda» stays under the month: the sample is made anew at every start (task 216).
 - **An event deleted elsewhere while its detail is open** closes it, and a toast says so («“Reunión” se borró en otro
@@ -764,6 +769,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
 - **Nobody in** (task 221; `core/account.ts`): signed out, here or in another tab, or with a session the server no
   longer takes, the screen keeps nothing of the account, nor does the device: «Sesión cerrada» or «La sesión ha terminado»
   and «Entrar», the only step there is: no places in the sidebar, no tabs, no Boni over it (task 225). What was typed and not sent is put aside and is back when the same account is, never shown to another.
+  A message that was on its way as the session ended, the words of an answer to a card and a message being corrected are
+  back in their conversation's bar, and that conversation is the one open. An automation with something unsaved goes on
+  with it when it is opened, and a toast says it when it is not on the screen: «“Libros” tiene cambios sin guardar» with
+  «Abrir», or with several «“Libros” y 1 más tienen cambios sin guardar» (task 328); changed elsewhere meanwhile, it is «Cambiada en otro sitio».
 - **Desktop widgets** (Boni): a chart card alone in a small transparent window that sits on the desktop, below every
   window (on X11 a "dock" window kept below by the window manager; it survives "show desktop"). It keeps the card look
   (`--surface`, 10 px radius, `--line-strong` border) and is fully interactive: hover for values, click for a detail;

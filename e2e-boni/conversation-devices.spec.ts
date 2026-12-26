@@ -158,3 +158,42 @@ test("deleted on another device, it says so and comes back with what he was writ
     false,
   );
 });
+
+test("his session closed from elsewhere, what he was writing in a card and in a message he was correcting is in the bar when he is back (A-61, task 328)", async ({
+  page,
+}) => {
+  const pending = {
+    kind: "ask",
+    id: "q1",
+    control: "text",
+    prompt: { t: "v", value: "¿Qué día?", integrity: "model", sensitivity: "public" },
+    options: [],
+  };
+  await openApp(page, "/?still", {
+    agent: talk(
+      [turn(1), turn(2, { status: "waiting", replies: [], pending })],
+      [{ version: 5, conversations: [TALK] }],
+    ),
+  });
+  const session = (sessionEnded: boolean) =>
+    page.evaluate(async (over) => {
+      const app = window as unknown as {
+        boniDesktop: { getSettings(): Promise<object> };
+        __emit(e: unknown): void;
+      };
+      const settings = await app.boniDesktop.getSettings();
+      app.__emit({ type: "settings", settings: { ...settings, sessionEnded: over } });
+    }, sessionEnded);
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await page.locator(".chat-item").getByRole("button").first().click();
+  await page.locator(".ask-text input").fill("el jueves");
+  await page.locator(".turn").first().hover();
+  await page.locator(".turn").first().getByRole("button", { name: "Editar" }).click();
+  await page.locator(".turn-edit textarea").fill("Mensaje corregido");
+  await session(true);
+  await expect(page.locator(".empty-state")).toContainText("La sesión ha terminado");
+  await expect(page.locator(".app")).not.toContainText("el jueves");
+  await session(false);
+  await expect(bar(page)).toHaveValue(/el jueves/);
+  await expect(bar(page)).toHaveValue(/Mensaje corregido/);
+});

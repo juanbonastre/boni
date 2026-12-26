@@ -33,6 +33,11 @@ export class LoginGuard {
     this.now = now;
   }
 
+  /** Another with the same limits and failures of its own: the server's other entry (docs/servidor.md, «Dos entradas»). */
+  apart(): LoginGuard {
+    return new LoginGuard(this.limits, this.now);
+  }
+
   private recent(key: string): number[] {
     const since = this.now() - this.limits.windowMs;
     const list = (this.failures.get(key) ?? []).filter((t) => t > since);

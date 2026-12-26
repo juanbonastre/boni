@@ -6,7 +6,8 @@
 import type { ClientSettings } from "../host.ts";
 import type { State } from "../store.ts";
 import { readKept } from "./boniWindow.ts";
-import type { Drafts } from "./drafts.ts";
+import { type Drafts, withQueued } from "./drafts.ts";
+import { pointKey } from "./pointing.ts";
 import type { QueuedAction } from "./queue.ts";
 import { readJson, type TextStore } from "./storage.ts";
 
@@ -38,6 +39,9 @@ export const nobody = (): Partial<State> => ({
   loadError: null,
   toast: null,
   chat: [],
+  chatBusy: false,
+  chatsAway: {},
+  chatQueue: [],
   conversations: null,
   pageChats: {},
   conversationId: null,
@@ -132,9 +136,40 @@ async function kept(store: TextStore): Promise<KeptAside[]> {
 const save = (store: TextStore, list: KeptAside[]) =>
   list.length ? store.write(ASIDE_FILE, JSON.stringify(list)) : store.remove(ASIDE_FILE);
 
-/** Kept for `by`, with what it had there already (another tab left it at the same moment). */
-export async function putAside(store: TextStore, by: string, what: Aside): Promise<void> {
-  if (![what.drafts, what.longNotes, what.queue].some((x) => Object.keys(x).length)) return;
+/** What was left in one conversation's bar by two tabs, which may have had the same lines in it. */
+function bothDrafts(had: Drafts, more: Drafts): Drafts {
+  const all = { ...had };
+  const holds = (a: string, b: string) => !b || `\n${a}\n`.includes(`\n${b}\n`);
+  for (const [conversation, d] of Object.entries(more)) {
+    const was = had[conversation];
+    if (!was) all[conversation] = d;
+    else
+      all[conversation] = {
+        text: holds(d.text, was.text)
+          ? d.text
+          : holds(was.text, d.text)
+            ? was.text
+            : `${was.text}\n${d.text}`,
+        pointed: [
+          ...was.pointed,
+          ...d.pointed.filter((p) => !was.pointed.some((w) => pointKey(w.ref) === pointKey(p.ref))),
+        ],
+      };
+  }
+  return all;
+}
+
+/**
+ * Kept for `by`, with what it had there already (another tab left it at the same moment). `back`: messages that were on
+ * their way and did not arrive, written before all that.
+ */
+export async function putAside(
+  store: TextStore,
+  by: string,
+  what: Aside,
+  back: Parameters<typeof withQueued>[1] = [],
+): Promise<void> {
+  if (![what.drafts, what.longNotes, what.queue, back].some((x) => Object.keys(x).length)) return;
   const list = await kept(store);
   const had = list.find((a) => a.by === by);
   const mine = new Set(what.queue.map((q) => q.request.client_id));
@@ -142,7 +177,7 @@ export async function putAside(store: TextStore, by: string, what: Aside): Promi
     ...list.filter((a) => a !== had),
     {
       by,
-      drafts: { ...had?.drafts, ...what.drafts },
+      drafts: withQueued(bothDrafts(had?.drafts ?? {}, what.drafts), back),
       longNotes: { ...had?.longNotes, ...what.longNotes },
       queue: [...(had?.queue ?? []).filter((q) => !mine.has(q.request.client_id)), ...what.queue],
     },

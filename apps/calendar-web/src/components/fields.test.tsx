@@ -4,6 +4,7 @@ import { MAX_TEXT } from "@boni/entities";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getHost } from "../host.ts";
 import { formatNumber, t } from "../i18n.ts";
 import { PropEditor } from "./EventDetail.tsx";
 import { DraftInput } from "./fields.tsx";
@@ -101,6 +102,29 @@ describe("a draft being typed", () => {
     leave(input);
     show("Reunión (cambiada en el móvil)");
     expect(input.value).toBe(long);
+  });
+
+  it("over the limit when its session ends, what fits is saved (A-61, task 328)", async () => {
+    const onCommit = vi.fn();
+    const input = show("Reunión", onCommit);
+    act(() => input.focus());
+    enter(input, "a".repeat(MAX_TEXT + 1));
+    // Also gone on to another field.
+    act(() => input.blur());
+    expect(onCommit).not.toHaveBeenCalled();
+    const { useApp } = await import("../store.ts");
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 401 }));
+    getHost().storage.set("boni-calendar:server-token", "token-de-ejemplo");
+    useApp.getState().set({
+      settings: {
+        ...useApp.getState().settings,
+        server: { url: "https://boni.example.test", user: "ana" },
+      },
+    });
+    await act(() => useApp.getState().loadServer());
+    vi.unstubAllGlobals();
+    expect(useApp.getState().remote.status).toBe("login");
+    expect(onCommit.mock.calls).toEqual([["a".repeat(MAX_TEXT), false]]);
   });
 
   it("stays when the value changes elsewhere; a field nobody is typing in shows the new value", () => {

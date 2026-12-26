@@ -442,6 +442,44 @@ export function revokeDevice(db: SystemDb, name: string, device: string): number
   return Number(r.changes);
 }
 
+/**
+ * What the administrator asks for by hand, a device or the whole account signed out: by the names as they were typed. One
+ * that names nothing is an error that says what there is, never «0 sessions ended»: a lost phone would go on reading.
+ * Two devices of the same name but for its capitals are two; the one that goes on is in `alike`.
+ */
+export function endSessions(
+  db: SystemDb,
+  name: string,
+  device?: string,
+): { account: string; device: string | null; ended: number; alike: string[] } {
+  const a = accountTyped(db, name);
+  if (!a) throw new Error(`No account "${name}"${listed(listAccounts(db).map((x) => x.name))}`);
+  if (device === undefined)
+    return { account: a.name, device: null, ended: revokeAll(db, a.name), alike: [] };
+  const all = devicesOf(db, a.name);
+  const plain = (s: string) => s.normalize("NFC").toLowerCase();
+  const near = all.filter((d) => plain(d.name) === plain(device));
+  const found =
+    all.find((d) => d.id === device || d.name === device) ??
+    (near.length === 1 ? near[0] : undefined);
+  if (!found)
+    throw new Error(`No device "${device}" of ${a.name}${listed(all.map((d) => d.name))}`);
+  return {
+    account: a.name,
+    device: found.name,
+    ended: revokeDevice(db, a.name, found.id),
+    alike: near.filter((d) => d.id !== found.id && d.sessions > 0).map((d) => d.name),
+  };
+}
+const listed = (names: string[]) => (names.length ? `; there is: ${names.join(", ")}` : "");
+
+/** What a console says of `endSessions`. */
+export function endedLine(r: ReturnType<typeof endSessions>): string {
+  const what = r.device === null ? `every device of ${r.account}` : `"${r.device}"`;
+  const alike = r.alike.length ? `; still signed in: ${r.alike.join(", ")}` : "";
+  return `${r.ended} sessions ended (${what})${alike}`;
+}
+
 export function devicesOf(db: SystemDb, name: string): (Device & { sessions: number })[] {
   return (
     db

@@ -416,7 +416,7 @@ function useNotifications() {
     let lastServer = "";
     const send = () => {
       const s = useApp.getState();
-      // Its session is over: what is still seen of the account reminds of nothing until it is back (A-61).
+      // Its session is over: the account reminds of nothing until it is back (A-61).
       const over = s.accountLeft;
       // A host that asks the server itself (Android) only needs to know how; the page lists nothing then.
       if (notify.server) {

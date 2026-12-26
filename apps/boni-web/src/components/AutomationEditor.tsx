@@ -23,6 +23,15 @@ import {
   type PublishView,
 } from "../automations/client.ts";
 import { wholeDraft } from "../automations/functions.ts";
+import {
+  amendLeft,
+  keepLeft,
+  leftOf,
+  madeLeft,
+  onLeaving,
+  owedOf,
+  withLeft,
+} from "../automations/leftDrafts.ts";
 import { loadFunctions, useLibrary } from "../automations/library.ts";
 import { lostNames } from "../automations/lost.ts";
 import { forgetNew, keepNew, newKept } from "../automations/newDraft.ts";
@@ -72,6 +81,7 @@ import {
   agentApi,
   errorText,
   loadRows,
+  sessionHere,
   showAutomation,
   showFlows,
   showMap,
@@ -163,10 +173,13 @@ export function AutomationPage({
   const locale = localeOf(useStore((s) => s.settings.language) === "en" ? "en" : "es");
   const user = useStore((s) => s.settings.user);
   /** What a reload left on the canvas of «Nueva» before the server had it, with the word it goes with. */
-  const [left] = useState(() => (id === null ? newKept(user) : null));
+  const [left] = useState(() => (id === null ? (newKept(user) ?? leftOf(user, null)) : null));
   const word = useRef(left?.once ?? newId("e"));
   /** «Nueva» is what the window shows: another automation may be opened over it before the server has made this one. */
   const onCanvas = useRef(id === null);
+  /** Whose editor this is, and whether that account is still in: what it owes is never sent as another's (A-61). */
+  const [owner] = useState(user);
+  const [stillIn] = useState(sessionHere);
   const [state, setState] = useState<EditorState | null>(() => {
     if (id !== null) return null;
     const name = t("auto.newName");
@@ -226,6 +239,7 @@ export function AutomationPage({
   /** Left with the clash unanswered: kept for when it is opened again, and said, since its editor no longer shows it. */
   const leave = useCallback(() => {
     const s = latest.current;
+    if (!stillIn()) return;
     if (!s?.id || s.save !== "clash") return;
     const at = s.id;
     clashes.set(at, s);
@@ -234,13 +248,26 @@ export function AutomationPage({
       boniAction: "automations.read",
       run: () => showAutomation(at),
     });
-  }, [t]);
+  }, [t, stillIn]);
   const leaving = useRef(leave);
   leaving.current = leave;
   /** The editor is off the screen: a save it still had on its way may be refused then. */
   const away = useRef(false);
   // Changed elsewhere too, and not decided: what is here is on no server. A browser asks before a reload takes it.
   useAskBeforeLeaving(state?.save === "clash" || state?.save === "gone");
+  /** What the server does not have, or null: kept on the device for its account if that leaves (leftDrafts.ts). */
+  const [me] = useState(() => newId("e"));
+  const owes = useCallback(
+    () => owedOf(latest.current, word.current, unanswered.current, me),
+    [me],
+  );
+  /** What became, once his account is out, of what this editor left for it. */
+  const setAside = useCallback(
+    () => amendLeft(owner, latest.current?.id ?? null, word.current, me, owes()),
+    [owner, me, owes],
+  );
+  /** Off the list of those that keep what they owe as his account leaves. */
+  const settled = useRef(() => {});
   const keep = useCallback((): Promise<void> => {
     if (pause.current) clearTimeout(pause.current);
     pause.current = null;
@@ -248,6 +275,8 @@ export function AutomationPage({
       let renewed = false;
       for (;;) {
         const s = latest.current;
+        // His account is out: what the server does not have waits on the device for it.
+        if (!stillIn()) return setAside();
         // A draft of another tab or device that this one has not seen: nothing goes over it until he says so.
         if (!s || s.save === "clash") return;
         if (!s.owed.draft) {
@@ -260,6 +289,7 @@ export function AutomationPage({
             apply((cur) => placesKept(cur, boxes));
             failures.current = 0;
           } catch (e) {
+            if (!stillIn()) continue;
             if (e instanceof ApiError && e.status === 404) {
               apply(goneElsewhere);
               return;
@@ -282,6 +312,8 @@ export function AutomationPage({
             // the boxes, which the server had nowhere to keep before.
             const made = await client.create(sent, undefined, word.current);
             forgetNew(word.current);
+            if (stillIn()) keepLeft(owner, null, word.current, null);
+            else madeLeft(owner, word.current, me, made.id);
             latest.current = created(latest.current as EditorState, made, sent, unanswered.current);
             unanswered.current = [];
             setState(latest.current);
@@ -296,9 +328,14 @@ export function AutomationPage({
           failures.current = 0;
         } catch (raw) {
           let e = raw;
+          if (!stillIn()) {
+            if (!(e instanceof ApiError && e.status < 500)) unanswered.current.push(sent);
+            continue;
+          }
           if (!s.id && !renewed && e instanceof ApiError && e.status === 404) {
             // Made by an earlier sending and deleted since: left, that is the end of it; on the screen, it is another.
             renewed = true;
+            keepLeft(owner, null, word.current, null);
             word.current = newId("e");
             unanswered.current = [];
             if (away.current || !onCanvas.current) return;
@@ -326,13 +363,18 @@ export function AutomationPage({
           // What he changed stays on the screen; it is sent again in a moment, longer each time. Refused (a
           // shared device, an automation deleted elsewhere, a draft the server will not take), only with his next change.
           apply(s.id && e instanceof ApiError && e.status === 404 ? goneElsewhere : saveFailed);
-          if (e instanceof ApiError && e.status >= 400 && e.status < 500) return;
+          if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+            // Closed, nobody will change it any more.
+            if (away.current) settled.current();
+            return;
+          }
           pause.current = setTimeout(() => void keep(), draftRetryMs(failures.current++));
           return;
         }
       }
     });
     const mine = flight.current;
+    void mine.then(() => away.current && !owes() && settled.current());
     const at = latest.current?.id;
     if (at) {
       pending.set(at, mine);
@@ -341,7 +383,7 @@ export function AutomationPage({
       });
     }
     return mine;
-  }, [apply]);
+  }, [apply, owner, setAside, stillIn, owes, me]);
 
   // Opened: what the server has, once what was owed of the one shown before and what an earlier editor left of
   // this one have arrived.
@@ -365,7 +407,13 @@ export function AutomationPage({
           setError(null);
           const left = clashes.get(id);
           clashes.delete(id);
-          latest.current = left ? { ...left, testing: null, theirs: o.rev } : openedEditor(o);
+          const owed = leftOf(owner, id);
+          keepLeft(owner, id, "", null);
+          latest.current = left
+            ? { ...left, testing: null, theirs: o.rev }
+            : owed
+              ? withLeft(o, owed)
+              : openedEditor(o);
           unanswered.current = [];
           setState(latest.current);
           setPublished(null);
@@ -373,18 +421,17 @@ export function AutomationPage({
           void readPublished(o.id).then((p) => !gone && setPublished(p));
           if (o.boni) void boniLastOf(o.id).then((n) => !gone && setBoniLast(n));
         },
-        (e) =>
-          !gone &&
-          setError(
-            e instanceof ApiError && e.status === 404
-              ? t("flows.gone")
-              : (outOfReach(e) ?? errorText(t, e)),
-          ),
+        (e) => {
+          const lost = e instanceof ApiError && e.status === 404;
+          // Deleted elsewhere since: what was left of it has nowhere to go.
+          if (lost && stillIn()) keepLeft(owner, id, "", null);
+          if (!gone) setError(lost ? t("flows.gone") : (outOfReach(e) ?? errorText(t, e)));
+        },
       );
     return () => {
       gone = true;
     };
-  }, [id, t, keep, attempt]);
+  }, [id, t, keep, attempt, owner, stillIn]);
 
   // «Abrir» of a suggestion or a pause (AU-209): its step open once the draft is here, and the step's view goes to the
   // cell. The draft may have lost it since the version that runs: the automation then stays on its canvas, and says it.
@@ -437,6 +484,14 @@ export function AutomationPage({
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("pagehide", hidden);
     away.current = false;
+    settled.current();
+    settled.current = onLeaving(() => {
+      const left = owes();
+      const s = latest.current;
+      // Closed with the clash unanswered, and opened again since: what he did with it then is what counts.
+      if (away.current && s?.id && s.save === "clash" && clashes.get(s.id) !== s) return;
+      if (left) keepLeft(owner, latest.current?.id ?? null, word.current, left);
+    });
     return () => {
       document.removeEventListener("visibilitychange", hidden);
       window.removeEventListener("pagehide", hidden);
@@ -444,7 +499,7 @@ export function AutomationPage({
       leaving.current();
       void keep();
     };
-  }, [keep]);
+  }, [keep, owner, owes]);
 
   /** The server's current version over what is shown (`refreshed`), and what runs. */
   const arrived = useCallback(

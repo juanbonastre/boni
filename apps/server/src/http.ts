@@ -148,11 +148,13 @@ import {
   KEPT,
   MAX_BODY,
   SAFE,
+  SessionEnded,
   send,
   sendFileChunks,
   sendWritten,
   TooLarge,
   tokenOf,
+  watchSession,
 } from "./reply.ts";
 import { allowed, knownRoute, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
@@ -326,8 +328,7 @@ export const carriesFile = (method: string | undefined, url: string): boolean =>
 
 /**
  * The server's state and routes. The tailnet entry and the public one are two servers over the same
- * app, so a failed login on one counts on the other and a change made through one reaches the live
- * streams of the other.
+ * app, so a change made through one reaches the live streams of the other. Failed logins are each entry's own.
  */
 /** Data errors that say the request clashes with what is there (409), not that it is malformed. */
 // «locked»: a private collection lowered away from its own page (myData.ts says it as the protection route does).
@@ -378,7 +379,13 @@ export function makeApp(opts: ServerOptions): App {
   const { db, key, feeds, push } = opts;
   const writable = opts.write === true;
   const routes = opts.routes ?? ROUTES;
-  const guard = opts.guard ?? new LoginGuard();
+  // Apart for each entry: whoever fails on purpose at the one open to the internet does not keep the owner from signing in
+  // from his own network.
+  const tailnetGuard = opts.guard ?? new LoginGuard();
+  const guards: Record<Listener, LoginGuard> = {
+    tailnet: tailnetGuard,
+    public: tailnetGuard.apart(),
+  };
   /** Live streams of each account, told when its prefs or calendars change. */
   const accountListeners = new Map<number, Set<(updated: number) => void>>();
   const accountChanged = (userId: number, updated: number) => {
@@ -568,6 +575,9 @@ export function makeApp(opts: ServerOptions): App {
     const { route, params } = routeOf(req.method, url.pathname, routes);
     // Before anything else, login included: on the public entry only the allow-list exists.
     if (!allowed(route, listener, routes)) return send(res, 404, { error: "not-found" });
+    const said = tokenOf(req);
+    // What signs in brings no session, or one that is over.
+    if (said && !route.endsWith("/login")) watchSession(req, standing(db, said));
     // An assistant's token (one with a scope) is good for the MCP and nothing else: what it may do, what it is not shown and
     // what waits for the owner are kept there, and these routes are his own hand's (A-10).
     if (!route.endsWith(" /api/mcp") && sessionUser(db, tokenOf(req))?.scope)
@@ -582,7 +592,7 @@ export function makeApp(opts: ServerOptions): App {
     }
     if (route === "GET /healthz" || url.pathname.startsWith("/api/v1/"))
       return serveV1(
-        { svc: v1, db, guard, tz, hasMoney, proxies: opts.trustedProxies },
+        { svc: v1, db, guard: guards[listener], tz, hasMoney, proxies: opts.trustedProxies },
         req,
         res,
         url,
@@ -1936,6 +1946,7 @@ export function makeApp(opts: ServerOptions): App {
         header(req, "x-forwarded-for"),
         opts.trustedProxies,
       );
+      const guard = guards[listener];
       if (!guard.allow(name, from)) {
         console.warn(`login refused (too many attempts): ${JSON.stringify(name)} from ${from}`);
         res.setHeader("retry-after", "900");
@@ -2291,6 +2302,8 @@ export function makeApp(opts: ServerOptions): App {
       handle.catch((e) => {
         if (e instanceof TooLarge && !res.headersSent)
           return send(res, 413, { error: "too-large", max: MAX_BODY });
+        if (e instanceof SessionEnded && !res.headersSent)
+          return send(res, 401, { error: "unauthorized" });
         if (e instanceof BadBody && !res.headersSent) return send(res, 400, { error: "bad-body" });
         console.error(e);
         if (!res.headersSent) send(res, 500, { error: "server" });

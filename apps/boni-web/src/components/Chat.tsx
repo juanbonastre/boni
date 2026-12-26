@@ -120,6 +120,7 @@ import {
   uploadsOf,
   useStore,
   watchTalk,
+  writingInCard,
 } from "../store.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
 import { AskFile } from "./AskFile.tsx";
@@ -1238,6 +1239,11 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
   // Editing the message to correct it (§3.1): its text, and the state word when the correction could not go.
   const [edit, setEdit] = useState<{ text: string; state: string | null } | null>(null);
   const canEdit = !!r?.run && !entry.corrected && !live;
+  const editing = edit && edit.text !== entry.request ? edit.text : "";
+  useEffect(() => {
+    writingInCard(entry.id, `edit:${entry.id}`, editing);
+    return () => writingInCard(entry.id, `edit:${entry.id}`, "");
+  }, [entry.id, editing]);
   // What this turn proposed that is answered here too: its automations (AU-140), inert until «Abrir borrador», and what
   // it would remember («¿Lo recuerdo?», task 157).
   const inbox = useStore((s) => s.inbox);
@@ -2031,6 +2037,10 @@ function AskBox({
 function useLeftWords(entryId: string, card: string, words: string) {
   const now = useRef(words);
   now.current = words;
+  useEffect(() => {
+    writingInCard(entryId, card, words);
+    return () => writingInCard(entryId, card, "");
+  }, [entryId, card, words]);
   useEffect(() => () => leftInCard(entryId, card, now.current), [entryId, card]);
 }
 
