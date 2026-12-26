@@ -240,6 +240,7 @@ export interface LostEvent {
 const SETTINGS_KEY = "boni-calendar:settings";
 /** The session token of this device on the server (device storage, never in settings or the vault). */
 export const SERVER_TOKEN_KEY = "boni-calendar:server-token";
+const DEVICE_KEY = "boni-calendar:device-name";
 /**
  * Preferences shared by all the devices of a server account (phase 4). The theme, the density and the
  * timezone stay per device (a phone and a laptop, a trip).
@@ -541,7 +542,7 @@ export interface AppState {
   forgetLost: () => void;
   resetData: () => void;
   /** Logs this device in to a Boni Calendar Server and shows its calendar; throws on a bad login. */
-  connectServer: (url: string, user: string, password: string) => Promise<void>;
+  connectServer: (url: string, user: string, password: string, device?: string) => Promise<void>;
   /** Leaves the server (ends this device's session) and goes back to the sample. */
   disconnectServer: () => Promise<void>;
   /** Shows the server's calendar (the last copy first) and follows its changes live. */
@@ -865,6 +866,23 @@ const lastWords = new Set<() => void>();
 export function onSessionEnd(save: () => void): () => void {
   lastWords.add(save);
   return () => void lastWords.delete(save);
+}
+/** The name this device logged in with last ("" for none, or by an app from before it was kept). */
+export const deviceName = (): string => getHost().storage.get(DEVICE_KEY) ?? "";
+/**
+ * The name offered for this device at the login: the server knows each device of an account by it, so two with the same
+ * one are one there, and go together when it is signed out (task 329).
+ */
+export async function suggestedDevice(): Promise<string> {
+  const known =
+    deviceName() ||
+    (await getHost()
+      .deviceName?.()
+      .catch(() => ""));
+  if (known) return known;
+  if (navigator.userAgent.includes("Android")) return "Android";
+  // As Boni calls it: the same browser is one device in «Actividad».
+  return notesBridge() ? "Escritorio" : "navegador";
 }
 /** The connection to the server there is now. */
 export const remoteNow = (): Remote | null => server.remote;
@@ -2662,14 +2680,10 @@ export const useApp = create<AppState>((set, get) => {
       });
     },
 
-    connectServer: async (url, user, password) => {
-      const device = navigator.userAgent.includes("Android")
-        ? "Android"
-        : notesBridge()
-          ? "Escritorio"
-          : // As Boni calls it: the same browser is one device in «Actividad».
-            "navegador";
+    connectServer: async (url, user, password, typed) => {
+      const device = typed?.trim() || (await suggestedDevice());
       const { token, user: name } = await login(url, user, password, device);
+      getHost().storage.set(DEVICE_KEY, device);
       const next = { url: url.trim().replace(/\/+$/, ""), user: name };
       // Another account takes this one's place: its calendars that could not be sent yet (the device's own, joined to
       // it in a first sync that failed) go to it now, while its session is still here, because they leave the device.

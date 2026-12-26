@@ -35,7 +35,7 @@ export const newReading = (rows: readonly Row[] = []): Reading => ({
 
 /**
  * The rows here with a part of them: the newer of the two for one that is in both (one just written here, whose
- * answer has not come, stays), the new ones after, and none deleted since the reading began.
+ * answer has not come, stays), the new ones where the server has them, and none deleted since the reading began.
  */
 export function withPart<R extends Row>(here: readonly R[], part: readonly R[], reading: Reading) {
   const by = new Map(part.filter((r) => !reading.gone.has(r.id)).map((r) => [r.id, r]));
@@ -45,7 +45,42 @@ export function withPart<R extends Row>(here: readonly R[], part: readonly R[], 
     if (!news || news.updated < r.updated) return r;
     return news.updated === r.updated && reading.written.has(r.id) ? r : news;
   });
-  return [...out, ...by.values()];
+  // The new ones by their dates, the latest changed first, as the server has them (task 329). One edited here keeps its
+  // place on the screen, so the row beside one there is no guide.
+  const fresh = [...by.values()];
+  let k = 0;
+  const all: R[] = [];
+  for (const r of out) {
+    while (k < fresh.length && (fresh[k] as R).updated > r.updated) all.push(fresh[k++] as R);
+    all.push(r);
+  }
+  return [...all, ...fresh.slice(k)];
+}
+
+/**
+ * The rows here with those of `ids` brought back where they were in `was`, the rows before they were deleted: after
+ * the one they had above that is still here, or on top of those they had below (task 329).
+ */
+export function backInPlace<R extends Row>(
+  here: readonly R[],
+  was: readonly R[],
+  ids: readonly string[],
+) {
+  const back = new Set(ids);
+  const now = new Set(here.map((r) => r.id));
+  const under = new Map<string, R[]>();
+  const top: R[] = [];
+  let slot = top;
+  let first: string | undefined;
+  for (const r of was) {
+    if (now.has(r.id)) {
+      first ??= r.id;
+      slot = [];
+      under.set(r.id, slot);
+    } else if (back.has(r.id)) slot.push(r);
+  }
+  const all = here.flatMap((r) => [...(r.id === first ? top : []), r, ...(under.get(r.id) ?? [])]);
+  return first === undefined ? [...all, ...top] : all;
 }
 
 /** A part came: its rows are the ones the collection has. */

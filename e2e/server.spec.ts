@@ -127,6 +127,7 @@ test("problems 337 and 531 · signing in says that the sample and its changes go
   await connect(page);
   await expect(page.locator(".toast")).toContainText("Los eventos de ejemplo");
   expect((await asked).postDataJSON().device).toBe("navegador");
+  await expect(page.locator(".modal")).toContainText("Conectado como elena · navegador");
 });
 
 test("a browser logs in to the server and shows its calendar, live", async ({ page }) => {
@@ -980,6 +981,73 @@ test("A-61 · the session closed from elsewhere while a title is typed: nothing 
   await expect.poll(() => titleOf(path)).toBe("Escrito a medias");
   await page.keyboard.press("Escape");
   await expect(page.locator(".ev", { hasText: "Escrito a medias" }).first()).toBeVisible();
+});
+
+/** The page as in the Android app of a phone of `model` (a stand-in for `window.boniAndroid`). */
+const asPhone = (page: Page, model: string) =>
+  page.addInitScript((name) => {
+    const box = new Map<string, unknown>();
+    const answers: Record<string, unknown> = { deviceName: name, networkAllowed: true };
+    Object.assign(window, {
+      boniAndroid: {
+        call(id: string, method: string) {
+          box.set(id, answers[method] ?? null);
+          setTimeout(() =>
+            (window as unknown as { __boniReply(id: string): void }).__boniReply(id),
+          );
+        },
+        take: (id: string) => JSON.stringify({ ok: true, value: box.get(id) }),
+      },
+    });
+  }, model);
+
+test("two phones of one account have each its name, their model or the one he gives, and one is signed out without the other (task 329)", async ({
+  browser,
+}) => {
+  const cli = (...args: string[]) =>
+    execFileSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "apps/server/src/cli.ts", ...args],
+      { env: { ...process.env, BONI_DB: join(dir, "db.sqlite") } },
+    ).toString();
+  const phone = async (model: string) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await asPhone(page, model);
+    await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+    return page;
+  };
+  const modal = (page: Page) => page.locator(".modal");
+  const one = await phone("modelo uno");
+  await connect(one);
+  await expect(modal(one)).toContainText("Conectado como elena · modelo uno");
+  // Of the same model: he gives it another name.
+  const two = await phone("modelo uno");
+  await two.waitForSelector(".ev");
+  await two.keyboard.press("Control+,");
+  const name = modal(two).getByRole("textbox", { name: "Nombre de este dispositivo" });
+  await expect(name).toHaveValue("modelo uno");
+  await name.fill("  el de casa ");
+  const form = modal(two).locator(".server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(2).fill(PASSWORD);
+  await two.keyboard.press("Enter");
+  await expect(modal(two)).toContainText("Conectado como elena · el de casa");
+  expect(cli("devices", "elena")).toMatch(/el de casa[\s\S]*modelo uno/);
+
+  cli("revoke", "elena", "el de casa");
+  await two.reload();
+  await expect(two.locator(".vault-notice")).toContainText("La sesión ha terminado");
+  await one.reload();
+  await expect(one.locator(".ev").first()).toBeVisible();
+  await one.keyboard.press("Control+,");
+  await expect(modal(one)).toContainText("En directo");
+  // In again, it is the same device.
+  await two.locator(".vault-notice").getByRole("button").click();
+  await expect(name).toHaveValue("el de casa");
+  await one.context().close();
+  await two.context().close();
 });
 
 test("after too many failed logins the server makes new ones wait, and the app says so", async ({

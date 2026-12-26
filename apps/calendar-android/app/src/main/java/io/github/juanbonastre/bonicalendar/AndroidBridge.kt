@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONArray
@@ -87,6 +88,8 @@ class AndroidBridge(private val activity: MainActivity, private val web: WebView
             }
             null
         }
+        // The name this phone is offered at the login, the same Boni's own app offers (task 329).
+        "deviceName" -> Build.MODEL.trim().lowercase().take(80)
         "takeOpenEvent" -> activity.takeOpenEvent()
         // An event's video call or another of its links (task 49): the system's browser opens it; only http(s).
         "openUrl" -> {

@@ -1,8 +1,8 @@
 /** Settings → Data with a server: log this device in, see the connection and log out. */
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { t } from "../i18n.ts";
 import { serverAddress, serverProblem } from "../problems.ts";
-import { useApp } from "../store.ts";
+import { deviceName, suggestedDevice, useApp } from "../store.ts";
 import { NetworkHint } from "./NetworkHint.tsx";
 import { Setting, SettingInput } from "./Setting.tsx";
 
@@ -16,6 +16,12 @@ export function ServerSettings() {
   const [url, setUrl] = useState((cfg ?? last)?.url ?? "https://");
   const [user, setUser] = useState((cfg ?? last)?.user ?? "");
   const [password, setPassword] = useState("");
+  const [device, setDevice] = useState(deviceName);
+  const named = useRef(device !== "");
+  useEffect(() => {
+    // Offered, unless he has written another meanwhile.
+    if (!named.current) void suggestedDevice().then((d) => named.current || setDevice(d));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +39,7 @@ export function ServerSettings() {
     setBusy(true);
     setError(null);
     try {
-      await useApp.getState().connectServer(address, user.trim(), password);
+      await useApp.getState().connectServer(address, user.trim(), password, device);
       setPassword("");
     } catch (e) {
       setError(serverProblem(e, address));
@@ -58,7 +64,11 @@ export function ServerSettings() {
       <>
         <NetworkHint />
         <Setting
-          label={t("server.connected", { user: cfg.user })}
+          label={
+            deviceName()
+              ? t("server.connectedAs", { user: cfg.user, device: deviceName() })
+              : t("server.connected", { user: cfg.user })
+          }
           hint={unsent ? `${status} · ${t("server.unsent", { n: unsent })}` : status}
         >
           <button
@@ -105,6 +115,19 @@ export function ServerSettings() {
           value={password}
           autoComplete="current-password"
           onChange={(e) => setPassword(e.target.value)}
+        />
+      </Setting>
+      <Setting label={t("server.device")} hint={t("server.deviceHint")}>
+        <SettingInput
+          className="field-input"
+          value={device}
+          maxLength={80}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => {
+            named.current = true;
+            setDevice(e.target.value);
+          }}
         />
       </Setting>
       {error && (

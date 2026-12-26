@@ -31,7 +31,7 @@ Todo en JSON bajo `/api`; salvo el inicio de sesion, con `Authorization: Bearer 
 
 | Llamada | Que hace |
 |---|---|
-| `POST /api/login` `{ user, password, device }` | Inicia sesion en un dispositivo: `{ token }` |
+| `POST /api/login` `{ user, password, device }` | Inicia sesion en un dispositivo: `{ token }`. Dos con el mismo nombre son uno: se quitan juntos. En un movil las dos apps proponen su modelo (tarea 329), asi que Boni y Boni Calendar del mismo movil son un dispositivo |
 | `POST /api/logout` | Cierra esa sesion |
 | `GET /api/snapshot` | El calendario ahora: definiciones, filas, `version`, notas que no se pueden colocar |
 | `GET /api/changes?since=N` | Filas cambiadas o quitadas despues de la version N (o `full: true`: pedir foto nueva) |

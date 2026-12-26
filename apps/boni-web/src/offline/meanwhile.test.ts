@@ -421,6 +421,29 @@ describe("D-110 · with network, what is kept shows while the server's comes", (
     expect(d.state.page?.id).toBe(start);
   });
 
+  it("a row of a collection of thousands deleted and brought back is where it was, as in a small one (task 329)", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 2_010; i++) ids.push(await titled(`Una ${i}`));
+    const d = w.device("portatil");
+    const app = await d.open();
+    await app.loadRows(w.T, true);
+    await until(() => expect(d.state.rows[w.T]?.left).toBeUndefined());
+    const was = titles(d);
+    expect(was).toHaveLength(2_010);
+    // One edited keeps its place on the screen, the server's first now.
+    await app.editCell(w.T, ids[3] as string, f("titulo"), "Editada");
+    was[was.indexOf("Una 3")] = "Editada";
+    expect(titles(d)).toEqual(was);
+    // The first, one in the first part, the one above the edited one, that one too, and the last.
+    const some = [ids[2_009], ids[1_500], ids[4], ids[3], ids[0]] as string[];
+    await app.deleteRows(w.T, some);
+    expect(titles(d)).toHaveLength(2_005);
+    d.state.toast?.action?.run();
+    await until(() => expect(titles(d)).toHaveLength(2_010));
+    await until(() => expect(d.state.rows[w.T]?.left).toBeUndefined());
+    expect(titles(d)).toEqual(was);
+  }, 60_000);
+
   it("DT-52 · of a collection of thousands whose second part does not come, what is kept of it counts as missing", async () => {
     const first = await titled("La primera");
     for (let i = 0; i < 2_100; i++) await titled(`Una ${i}`);
