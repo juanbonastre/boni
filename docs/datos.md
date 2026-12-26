@@ -1392,7 +1392,9 @@ cambio.
 - **Chromium puede no contestar nunca a lo que tenía la copia abierta cuando se le quitan los ficheros**
   (`clearStorageData`): una transacción acaba sin más aviso que el `close` de su conexión, y una apertura, sin ninguno.
   Nada espera a la copia sin límite (`tables.ts`), y al cerrar sesión o apagarla sus ficheros se quitan conteste o no
-  (DT-44; tarea 318).
+  (DT-44; tarea 318). Peor es una apertura pillada en medio: esa página puede quedarse sin respuesta a ninguna otra hasta
+  que se recarga, y al entrar otra vez no guardaría copia. Por eso abrirla y quitarle los ficheros van con el mismo
+  cerrojo en todas las ventanas (`boni-copy-files`), también en las pruebas que la miran.
 
 ### 11.8 Volver a una versión anterior
 
@@ -1482,7 +1484,7 @@ ya guardada se pinta sin esperar al servidor.
   y se dice por qué: con el servidor ahí no se hace pasar por lo que hay. Solo las listas de la barra se quedan, y se
   piden otra vez al minuto. De una colección grande cuyas partes no llegan todas, lo guardado que el servidor no ha dado
   cuenta como lo que falta («Cargar el resto»).
-- **Probado por otro hilo** (2026-12-26), que encontró seis fallos, arreglados con su prueba:
+- **Probado por otro hilo** (2026-12-26), que encontró siete fallos, arreglados con su prueba:
   - Boni Android en segundo plano, sin cerrar, seguía enseñando por la mañana lo de anoche: al volver delante, si el
     trabajo llevó la copia más allá, lo que está en la pantalla se lee otra vez.
   - Y borrar ahí una fila que cambió por la noche la borraba sin preguntar: `seen` (DT-48) es hasta donde llega la
@@ -1491,6 +1493,7 @@ ya guardada se pinta sin esperar al servidor.
   - Una fila borrada y recuperada antes de que contestara el servidor faltaba en la tabla cuando contestaba.
   - Con una celda abierta al cerrarse la sesión, las filas de esa cuenta volvían a la memoria de la app.
   - Una nota ya vista más nueva que la copia salía vieja un momento al abrirla otra vez.
+  - Abrir la copia justo mientras se le quitaban los ficheros podía dejar la ventana sin copia hasta recargarla (§11.7).
 - **Medido** en la app de escritorio, 2.800 filas, en un contenedor, desde el clic (la mitad de tres):
 
   | La red tarda | Colección: antes, ahora | Página: antes, ahora | Cifra: antes, ahora |

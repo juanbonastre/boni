@@ -20,7 +20,7 @@ import { fromCopy, NotHere, Reader, type Wrote } from "./reader.ts";
 import { CopySearch, type FoundHere } from "./search.ts";
 import { sentBy } from "./sent.ts";
 import { type Ended, Sync, toKeep } from "./sync.ts";
-import { deviceTables, type Tables, within } from "./tables.ts";
+import { deviceTables, filesAway, type Tables, within } from "./tables.ts";
 
 /** What he chose on this device: a file that stays when the account leaves, so what he took out does not come back. */
 export const OFFLINE_FILE = "offline.json";
@@ -274,7 +274,7 @@ export class OfflineCopy {
     const ended = await this.sync.run();
     if (turn !== this.turn) return;
     // Emptied in the pass itself: the files it was in go too.
-    if (ended === "out") await this.o.wipe?.().catch(() => undefined);
+    if (ended === "out") await this.wiped().catch(() => undefined);
     if (turn !== this.turn) return;
     this.set({
       ended,
@@ -304,6 +304,8 @@ export class OfflineCopy {
     return { status: r.status, body };
   }
 
+  private wiped = () => filesAway(async () => this.o.wipe?.());
+
   /** Nothing of it on the device any more: the account left, or he switched it off (DT-44). */
   async clear() {
     this.turn++;
@@ -321,7 +323,7 @@ export class OfflineCopy {
     const before = this.writes.then(() => cleared(this.tables));
     this.writes = within(before, CLEAR_MS)
       .catch(() => undefined)
-      .then(() => this.o.wipe?.())
+      .then(() => this.wiped())
       .catch(() => undefined);
     await this.writes;
   }
