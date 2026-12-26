@@ -33,6 +33,7 @@ const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
 const { createUnsentWindows, FILE: UNSENT_FILE, OWN: OWN_UNSENT, taken } = require("./unsent.cjs");
+const { createCopying } = require("./copying.cjs");
 const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
@@ -118,6 +119,7 @@ function broadcast(event, except) {
  * and not when somebody opens the window (docs/datos.md DT-44). An open window empties it itself.
  */
 function dropCopy() {
+  copying.drop();
   if (mainWindow || ownWindows.size) return;
   dropSent(P.store);
   // And its widgets with their numbers, or the next start would show them until the server says so again.
@@ -148,12 +150,17 @@ const live = createLive({
       dropCopy();
       return;
     }
+    copying.changed();
     broadcast({ type: "changed", what });
   },
   onState: (on) => {
     broadcast({ type: "settings", settings: clientSettings() });
-    // The server is back: what waited for it goes, also with only the tray.
-    if (on) setTimeout(sendWaiting, 2000);
+    if (!on) return;
+    // The server is back: what waited for it goes, also with only the tray, and its copy is brought up to date.
+    setTimeout(() => {
+      sendWaiting();
+      bringCopy();
+    }, 2000);
   },
   log,
 });
@@ -365,6 +372,43 @@ function sendWaiting() {
     win.close();
   }, 1000);
 }
+
+// ---------- the copy for working offline, with no window to keep it (docs/datos.md DT-51) ----------
+// The app's page alone knows how (offline/device.ts), so it is made without being shown, only for that (`?copy=1`), and
+// goes when it says so. When, is copying.cjs's.
+let copyWindow = null;
+const copying = createCopying({
+  start() {
+    const win = new BrowserWindow({ show: false, webPreferences: WEB });
+    copyWindow = win;
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("render-process-gone", () => copyWindow === win && copying.ended("gone"));
+    void win.loadFile(UI, { query: { copy: "1" } }).catch(() => undefined);
+  },
+  stop() {
+    const win = copyWindow;
+    copyWindow = null;
+    if (win && !win.isDestroyed()) win.destroy();
+  },
+  log,
+});
+/** An open window does it itself, and so does the one made to send what waits. */
+function bringCopy() {
+  const chosen = readJson(path.join(P.store, "offline.json"));
+  copying.look(
+    !quitting &&
+      inAccount() &&
+      Boolean(settings.user) &&
+      live.live &&
+      !mainWindow &&
+      !ownWindows.size &&
+      chosen?.on !== false,
+  );
+}
+ipcMain.on("shell:copied", (e, ended) => {
+  if (e.sender === copyWindow?.webContents) copying.ended(String(ended));
+});
+
 // What a link asks of a window being made, taken by its page before it paints anything (task 169): the window opens
 // on that note, loading, never on the page the device kept from last time first.
 ipcMain.handle("shell:take-launch", (e) => {
@@ -486,6 +530,7 @@ function openOwn(screenId) {
  * the peek (unseen at once) and the widgets, the notices still on the screen and the attachments opened (task 280).
  */
 function accountOut() {
+  copying.drop();
   const all = [...ownWindows.values()].map(({ win }) => win);
   if (peekWindow && !peekWindow.isDestroyed()) {
     peekWindow.hide();
@@ -768,6 +813,7 @@ function tick() {
     if (!win.isDestroyed() && win.webContents !== target)
       win.webContents.send("boni:event", { type: "tick", minute, queue: false });
   sendWaiting();
+  bringCopy();
   minute++;
 }
 
@@ -901,6 +947,7 @@ function setSettings(patch) {
     broadcast({ type: "settings", settings: clientSettings() });
   }
   if (settings.serverUrl !== before.serverUrl) {
+    copying.drop();
     live.restart();
     notices.restart();
   }
@@ -1234,9 +1281,11 @@ function storeNames() {
     return [];
   }
 }
-ipcMain.handle("store:drop-databases", () =>
-  session.defaultSession.clearStorageData({ storages: ["indexdb"] }),
-);
+ipcMain.handle("store:drop-databases", (e) => {
+  // Nothing puts it there again behind whoever takes it away.
+  if (e.sender !== copyWindow?.webContents) copying.drop();
+  return session.defaultSession.clearStorageData({ storages: ["indexdb"] });
+});
 
 // ---------- «Actualizar» of the desktop apps (A-52) ----------
 const updates = createUpdates({

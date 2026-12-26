@@ -25,10 +25,12 @@ class AndroidBridge(
     private val context: Context,
     private val web: WebView,
     private val shell: Shell,
-    /** The app's window (launcher entries that started it); null for a widget's picture page. */
+    /** The app's window (launcher entries that started it); null for a page nobody sees (UnseenPage). */
     private val activity: MainActivity?,
     /** A widget's picture page has drawn its chart: when its numbers are from (epoch ms), null when it has none. */
     private val onPicture: ((Long?) -> Unit)? = null,
+    /** The page that brings the copy up to date unseen has ended, and how (CopyWorker). */
+    private val onCopied: ((String) -> Unit)? = null,
 ) {
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newFixedThreadPool(4)
@@ -146,6 +148,10 @@ class AndroidBridge(
         "pictureReady" -> {
             val of = if (a.isNull(0)) null else a.getLong(0)
             onPicture?.let { ready -> ui.post { ready(of) } }
+            null
+        }
+        "copied" -> {
+            onCopied?.invoke(a.getString(0))
             null
         }
         // An outside address (a mail in its webmail, task 55): the phone's browser. A number or a mail address of a

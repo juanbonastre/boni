@@ -66,6 +66,10 @@ export function useBlockResults(
   const blocks = all.slice(0, MAX_DATA_BLOCKS);
   const tick = useStore((s) => blocks.reduce((n, b) => n + readTick(s, b), s.refreshTick));
   const [results, setResults] = useState<Record<string, BlockResult>>({});
+  const drawn = useRef(results);
+  drawn.current = results;
+  /** What is drawn is what this device keeps, shown while the server's figures come. */
+  const fromKept = useRef(false);
   const [failure, setFailure] = useState<Failure>(null);
   const [away, setAway] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState(false);
@@ -114,11 +118,21 @@ export function useBlockResults(
     busy.current = true;
     setPending(true);
     const timer = setTimeout(() => {
-      orKept(from, (a) => ask(blocks, a))
+      orKept(
+        from,
+        (a) => ask(blocks, a),
+        // With nothing drawn yet, what this device keeps says until the server's figures come (DT-52).
+        (kept) => {
+          if (n !== asked.current || Object.keys(drawn.current).length) return;
+          fromKept.current = true;
+          setResults({ ...kept.results });
+        },
+      )
         .finally(() => here.current !== from && sayFromCopy(from, null))
         .then((r) => {
           if (n !== asked.current) return;
           busy.current = false;
+          fromKept.current = false;
           made.current = r.made;
           // From this device's copy, one of a collection that is not in it has none: the last ones it had stay.
           setResults((was) => ({ ...was, ...r.results }));
@@ -130,6 +144,9 @@ export function useBlockResults(
           if (n !== asked.current) return;
           busy.current = false;
           setPending(false);
+          // The server is there and does not give them: what this device kept is not what there is.
+          if (fromKept.current) setResults({});
+          fromKept.current = false;
           setFailure(
             e instanceof TimeoutError
               ? "timeout"

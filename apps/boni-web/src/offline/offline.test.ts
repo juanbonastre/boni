@@ -224,9 +224,6 @@ function madeList(files: Map<string, string>) {
 }
 
 describe("the copy of a device", () => {
-  it.todo("DT-51 · on Android the copy is brought up to date with the app closed");
-  it.todo("DT-52 · with network, what is kept shows while the server's comes, and nothing jumps");
-
   it.each([1, 2, 3, 4, 5, 6, 7, 8])(
     "D-104 · DT-34 · DT-41 · DT-43 · DT-45 · after any life, what it reads and finds is what the server has (%i)",
     async (seed) => {

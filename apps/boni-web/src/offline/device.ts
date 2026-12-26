@@ -4,6 +4,7 @@
  * device with the account.
  */
 import { textMark } from "@boni/views";
+import { inAccount } from "../core/account.ts";
 import type { Transport, TransportAnswer } from "../core/api.ts";
 import type { DropRow, MadeOp } from "../core/made.ts";
 import {
@@ -19,7 +20,7 @@ import { fromCopy, NotHere, Reader, type Wrote } from "./reader.ts";
 import { CopySearch, type FoundHere } from "./search.ts";
 import { sentBy } from "./sent.ts";
 import { type Ended, Sync, toKeep } from "./sync.ts";
-import { deviceTables, type Tables, within } from "./tables.ts";
+import { deviceTables, filesAway, type Tables, within } from "./tables.ts";
 
 /** What he chose on this device: a file that stays when the account leaves, so what he took out does not come back. */
 export const OFFLINE_FILE = "offline.json";
@@ -46,6 +47,10 @@ const isSent = (x: unknown): x is SentHere => {
   const s = x as Partial<SentHere> | null;
   return s?.kind === "sent" && typeof s.path === "string" && typeof s.answer?.seq === "number";
 };
+
+/** Whose copy a device with that session has: its server, its account and its space; null with nobody in. */
+export const whoseCopy = (s: Parameters<typeof inAccount>[0] & { user: string }): string | null =>
+  inAccount(s) && s.user ? `${s.serverUrl}|${s.user}|personal` : null;
 
 export interface DeviceCopy {
   /** Whether this device keeps a copy at all: the installed apps, with an account in (DT-42). */
@@ -83,6 +88,8 @@ export interface DeviceOver {
   seen(): boolean;
   /** A pass ended with everything here: what was shown from the copy can be read from the server again. */
   upToDate(): void;
+  /** The copy was brought further, and not by this page: until what it shows is read again, it has not seen that. */
+  moved?(state: CopyState): Promise<unknown>;
   tables?: Tables;
 }
 
@@ -115,6 +122,8 @@ export class OfflineCopy {
   /** What was written goes in one after another. */
   private writes: Promise<unknown> = Promise.resolve();
   private at = 0;
+  /** Until where the screen is, while it is read again because the copy went further without this page (`look`). */
+  private unread: CopyState | null = null;
 
   constructor(o: DeviceOver) {
     this.o = o;
@@ -147,10 +156,20 @@ export class OfflineCopy {
     this.now = { ...this.now, ...patch };
     for (const f of this.listeners) f();
   }
-  /** Another window may have brought it: what there is now. */
+  /** Another window, or the app with this one behind (DT-51), may have brought it: what there is now. */
   async look() {
+    const { turn } = this;
     await this.choose();
     const state = this.able() ? await stateOf(this.tables).catch(() => null) : null;
+    const was = this.now.state;
+    if (state && was && (state.epoch !== was.epoch || (state.since ?? 0) > (was.since ?? 0))) {
+      this.unread ??= was;
+      void Promise.resolve(this.o.moved?.(state))
+        .catch(() => undefined)
+        .then(() => {
+          if (turn === this.turn) this.unread = null;
+        });
+    }
     this.set({ able: this.able(), state });
   }
 
@@ -231,6 +250,13 @@ export class OfflineCopy {
     this.wake(0);
     setInterval(() => this.wake(0), EVERY_MS);
   }
+  /** Brought up to date once and nothing else, by a page nobody sees (DT-51): how it ended, null where none is kept. */
+  async once(): Promise<Ended | null> {
+    await this.choice();
+    if (!this.may()) return null;
+    await this.pass();
+    return this.now.ended;
+  }
   /** Something may have changed: asked for after a pause. */
   wake(after = SOON_MS) {
     if (!this.may() || Date.now() < this.notBefore) return;
@@ -248,7 +274,7 @@ export class OfflineCopy {
     const ended = await this.sync.run();
     if (turn !== this.turn) return;
     // Emptied in the pass itself: the files it was in go too.
-    if (ended === "out") await this.o.wipe?.().catch(() => undefined);
+    if (ended === "out") await this.wiped().catch(() => undefined);
     if (turn !== this.turn) return;
     this.set({
       ended,
@@ -278,9 +304,12 @@ export class OfflineCopy {
     return { status: r.status, body };
   }
 
+  private wiped = () => filesAway(async () => this.o.wipe?.());
+
   /** Nothing of it on the device any more: the account left, or he switched it off (DT-44). */
   async clear() {
     this.turn++;
+    this.unread = null;
     if (this.soon) clearTimeout(this.soon);
     this.soon = null;
     this.notBefore = 0;
@@ -294,7 +323,7 @@ export class OfflineCopy {
     const before = this.writes.then(() => cleared(this.tables));
     this.writes = within(before, CLEAR_MS)
       .catch(() => undefined)
-      .then(() => this.o.wipe?.())
+      .then(() => this.wiped())
       .catch(() => undefined);
     await this.writes;
   }
@@ -328,13 +357,23 @@ export class OfflineCopy {
     const knows = state?.since != null && can.includes("id") && can.includes("seen");
     return this.able() && on && !shared && ended !== "old" && knows;
   }
+  /** Whether there is a copy to show while the server's answer comes (DT-52). */
+  keeps(): boolean {
+    const { on, shared, state } = this.now;
+    return this.able() && on && !shared && state?.since != null;
+  }
   /** Until where the copy has everything, and which changes of `row` since are this device's own: null with no copy. */
   async point(row: string): Promise<Pick<DropRow, "seen" | "mark" | "own"> | null> {
     await this.writes;
     const now = await copyNow(this.tables).catch(() => null);
     if (now?.state.since == null) return null;
     const own = now.sent.filter((x) => x.row === row).flatMap((x) => x.own ?? []);
-    return { seen: now.state.since, mark: now.state.mark, own };
+    // Brought further with this page behind (`look`): what is on its screen is from before, and he saw no more.
+    const was = this.unread ?? this.now.state;
+    const before =
+      was?.epoch === now.state.epoch && was.since !== null && was.since < now.state.since;
+    const { since: seen, mark } = before ? was : now.state;
+    return { seen: seen as number, mark, own };
   }
   /** What the app sent with its page gone goes over the copy too, and leaves its file. */
   takeSent() {

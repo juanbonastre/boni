@@ -517,6 +517,9 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
     table nor a figure of what is there; «Buscar» adds «Sin Recetas: no está en este equipo». The line goes as the server
     answers, and what was read from the copy is read again.
+    With the server there and slow (task 322, D-110), what is kept is drawn where nothing was yet after 40 ms, with no line
+    nor mark, and the server's takes its place without moving anything that did not change: no fade, no placeholder in
+    between, and never under a cell being written in.
   - **What waits to be sent** (task 305, D-106; `Waits.tsx`). Where there is a copy, a row is made, changed and deleted without
     the server as with it, «Deshacer» too, and the bar counts it: «Sin conexión · 3 cambios por enviar», on the phone «3
     cambios por enviar» beside the icon. Pressed, it opens the list (a sheet on the phone, its buttons 44 px): one line for

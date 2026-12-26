@@ -46,6 +46,37 @@ export const within = <T>(p: Promise<T>, ms: number): Promise<T> => {
   });
   return Promise.race([p, late]).finally(() => clearTimeout(t));
 };
+/**
+ * Opening the copy and taking its files away never meet, in any window: an opening caught by it can leave the page with
+ * no answer to any later one until it is loaded again, and signed in again it would keep no copy (12 pages of 12 within
+ * a few turns, and none in 720 one after the other). Each holds this for a bounded time.
+ */
+const FILES = "boni-copy-files";
+/** Whoever has them does not let go in this long (ms): they are taken away all the same (DT-44). */
+const AWAY_MS = 2_000;
+const locks = () => (globalThis.navigator as Partial<Navigator> | undefined)?.locks;
+const opening = <T>(fn: () => Promise<T>): Promise<T> =>
+  (locks()?.request(FILES, { mode: "shared" }, fn) as Promise<T> | undefined) ?? fn();
+/** Takes the copy's files away with `go`, once nobody is opening it. */
+export async function filesAway(go: () => Promise<unknown>): Promise<void> {
+  const held = locks();
+  let begun = false;
+  const away = async () => {
+    begun = true;
+    await within(go(), OPEN_MS);
+  };
+  if (!held) return away();
+  const late = new AbortController();
+  const t = setTimeout(() => late.abort(), AWAY_MS);
+  try {
+    await held.request(FILES, { signal: late.signal }, away);
+  } catch (e) {
+    if (begun) throw e;
+    await away();
+  } finally {
+    clearTimeout(t);
+  }
+}
 /** The copy's shape. Another number throws away what there is, and it is brought again (§11.8). */
 const SHAPE = 1;
 
@@ -92,29 +123,29 @@ export function deviceTables(of: () => string): Tables {
   let db: Promise<Open> | null = null;
   const open = () => {
     if (db) return db;
-    const mine = within(
-      opened()
-        // Made by a newer app, or damaged: thrown away.
-        .catch(() => dropped().then(opened))
-        .then((d): Open => {
-          const close = () => {
-            d.close();
-            if (db === mine) db = null;
-          };
-          // Another window needs it closed (it is throwing it away): what is on its way ends first.
-          d.onversionchange = close;
-          // The browser closed it: what was on its way may never be answered.
-          const closed = new Promise<never>((_, no) => {
-            d.onclose = () => {
-              close();
-              no(new Error("the copy was closed"));
-            };
-          });
-          closed.catch(() => undefined);
-          return { d, closed };
-        }),
-      OPEN_MS,
-    );
+    const mine = opening(() =>
+      // Made by a newer app, or damaged: thrown away.
+      within(
+        opened().catch(() => dropped().then(opened)),
+        OPEN_MS,
+      ),
+    ).then((d): Open => {
+      const close = () => {
+        d.close();
+        if (db === mine) db = null;
+      };
+      // Another window needs it closed (it is throwing it away): what is on its way ends first.
+      d.onversionchange = close;
+      // The browser closed it: what was on its way may never be answered.
+      const closed = new Promise<never>((_, no) => {
+        d.onclose = () => {
+          close();
+          no(new Error("the copy was closed"));
+        };
+      });
+      closed.catch(() => undefined);
+      return { d, closed };
+    });
     db = mine;
     mine.catch(() => {
       if (db === mine) db = null;

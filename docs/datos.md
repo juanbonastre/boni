@@ -1,8 +1,8 @@
 # Datos: cómo guarda Boni lo que sabe
 
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
-(historial), D3 (varios escritores), D4 (actores y permisos) y D5 (observaciones), y de D7 (la copia en el dispositivo)
-la primera parte; D6 está pendiente** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+(historial), D3 (varios escritores), D4 (actores y permisos), D5 (observaciones) y D7 (la copia en el dispositivo);
+D6 está pendiente** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
 medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
 guardar las observaciones»).
 
@@ -396,7 +396,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | en main |
 | **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | en main |
 | **D6** Espacios | Espacios con miembros; compartir una colección | Crea un espacio, entra una segunda cuenta y los dos editan la misma colección; lo demás suyo no lo ve la otra | pendiente |
-| **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | en curso |
+| **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | en main |
 
 D3 necesita D2; D4, D3; D7, D3 y D4. D5, D6 y D7 no dependen una de otra. Van D5, D7 y D6 (2026-12-24): pidió antes
 recoger que compartir, y mientras haya una sola cuenta la copia sin red le sirve cada día y compartir no.
@@ -1043,8 +1043,8 @@ La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo q
 
 ## 11. D7: la copia en el dispositivo (diseño del 2026-12-24, tarea 282)
 
-Están construidas la parte 1 (leer y buscar, §11.9; tarea 284, D-104) y la 2 (crear, borrar y juntar; tarea 305,
-D-106); la 3, no. Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
+Están construidas las tres partes (§11.9): leer y buscar (tarea 284, D-104), crear, borrar y juntar (tarea 305,
+D-106) y al día sin abrirla (tarea 322, D-110; en un móvil de verdad, sin probar). Se apoya en la mezcla de D3 (§6.3) y en los niveles de D4 (§6.4), los dos en main. Va al final
 y no en §6 porque se escribió mientras se construían otras fases. Desarrolla DT-34 y DT-35 (§4.4).
 
 ### 11.1 Lo que hay hoy (T-05)
@@ -1251,7 +1251,8 @@ con un móvil perdido lo que protege es su bloqueo.
 - **Las cifras y gráficas de una página** se calculan en el equipo con `computeBlock` si todas las colecciones que leen
   están enteras; si no, los últimos datos guardados, como ahora. Las gráficas de dinero de Inicio siguen con sus últimos
   datos.
-- **Con red manda el servidor**, como hoy. La copia solo se enseña si no contesta (y en la parte 3, mientras contesta).
+- **Con red manda el servidor**, como hoy. La copia solo se enseña si no contesta, y mientras
+  contesta (DT-52).
 
 ### 11.6 Escribir sin red, y cómo se junta
 
@@ -1391,7 +1392,9 @@ cambio.
 - **Chromium puede no contestar nunca a lo que tenía la copia abierta cuando se le quitan los ficheros**
   (`clearStorageData`): una transacción acaba sin más aviso que el `close` de su conexión, y una apertura, sin ninguno.
   Nada espera a la copia sin límite (`tables.ts`), y al cerrar sesión o apagarla sus ficheros se quitan conteste o no
-  (DT-44; tarea 318).
+  (DT-44; tarea 318). Peor es una apertura pillada en medio: esa página puede quedarse sin respuesta a ninguna otra hasta
+  que se recarga, y al entrar otra vez no guardaría copia. Por eso abrirla y quitarle los ficheros van con el mismo
+  cerrojo en todas las ventanas (`boni-copy-files`), también en las pruebas que la miran.
 
 ### 11.8 Volver a una versión anterior
 
@@ -1445,25 +1448,75 @@ choque está en la Bandeja con los dos valores.
   `e2e-boni-desktop/offline-copy.spec.ts`.
 - Otro hilo intenta romperla antes de entrar en main, como con D2, D3 y D4.
 
-**Parte 3 · Al día sin abrirla, y abrir al momento** (DT-51, DT-52). *Hecho cuando*: con el móvil toda la noche sin
+**Parte 3 · Al día sin abrirla, y abrir al momento**, construida (DT-51, DT-52). *Hecho cuando*: con el móvil toda la noche sin
 abrir Boni, por la mañana en modo avión sale lo que cambió ayer por la noche en el ordenador; y con red, una colección
 ya guardada se pinta sin esperar al servidor.
 
-- **DT-51** (D7, pendiente) · En Android la copia se pone al día con la app cerrada, unas pocas veces al día, con red
+- **DT-51** (D7, hecho) · En Android la copia se pone al día con la app cerrada, unas pocas veces al día, con red
   sin límite de datos y la batería no baja: el trabajo abre la página sin enseñarla, como hace ya el widget de una
   gráfica (`WidgetRenderer`). En el escritorio lo hace la app en la bandeja del sistema.
-- **DT-52** (D7, pendiente) · Con red, lo guardado se enseña mientras llega lo del servidor y lo sustituye sin que nada
+- **DT-52** (D7, hecho) · Con red, lo guardado se enseña mientras llega lo del servidor y lo sustituye sin que nada
   salte ni se pierda lo que se está escribiendo. Se mide antes y después; si no se nota, no se hace.
-- Pruebas: `QueueWorkerTest.kt`, una prueba en un teléfono (`phone-test`), y `make e2e-boni` con un servidor lento.
+- Pruebas: `CopyWorkerTest.kt`, una prueba en un teléfono (`phone-test/unsent.mjs`, a mano; escrita y **sin
+  pasar todavía**), `offline/unseen.test.ts`, `offline/meanwhile.test.ts` y las vidas de `lives.test.ts` con respuestas
+  que llegan pasos después o con el móvil en segundo plano. El servidor lento, con la app de escritorio de verdad y no en `make e2e-boni`: el navegador
+  no guarda copia (`e2e-boni-desktop/slow-copy.spec.ts`).
+
+**Como se construyó** (parte 3, tarea 322), donde el diseño no lo decía:
+
+- **Una página que solo hace eso** (`?copy=1`, `offline/unseen.ts`): sin pantalla ni el estado de la app. Lee lo que
+  cambió, lo guarda, dice cómo acabó y la app la cierra. No envía nada: lo pendiente ya tiene quien lo envíe.
+- **Android** (`CopyWorker`): cada 6 horas, así que cualquier noche tiene una vez. Con Boni delante no hace nada, y si
+  se abre a mitad lo deja: la copia la lleva entonces la app. Ocho minutos como mucho (el sistema corta a los diez); lo
+  que no dé tiempo sigue la vez siguiente. Al cerrar la sesión se quita.
+- **Escritorio** (`copying.cjs`): con solo la bandeja, al minuto de que el servidor diga que algo cambió y como mucho
+  cada 15 minutos; sin cambios no se abre nada. Cinco minutos como mucho. Un equipo que se apaga puede perderse, pues,
+  el último cuarto de hora.
+- **La sesión que se cierra a mitad** (DT-44) cierra primero esa página y luego vacía la copia, para que no la escriba
+  detrás.
+- **Lo guardado sale a los 40 ms sin respuesta**, y solo donde no había nada: una colección, una nota, una página, sus
+  tablas y sus cifras, las relaciones, la lista de páginas. No lleva «Guardado en este equipo»: el servidor está
+  contestando. Nunca se enseña algo más viejo que lo que esa ventana ya había visto.
+- **Lo del servidor entra por el mismo sitio que un cambio hecho en otro equipo**: lo que se está escribiendo se queda y
+  se junta (D-76); lo cambiado, creado o borrado aquí mientras tanto manda sobre una respuesta leída antes; una celda
+  abierta no se mueve hasta salir de ella. Si el servidor ya no la tiene, se cierra como hasta ahora, y con algo escrito
+  se queda bajo su aviso. Si contesta con un error, lo guardado se quita y se dice el error, y con algo escrito se queda
+  y se dice por qué: con el servidor ahí no se hace pasar por lo que hay. Solo las listas de la barra se quedan, y se
+  piden otra vez al minuto. De una colección grande cuyas partes no llegan todas, lo guardado que el servidor no ha dado
+  cuenta como lo que falta («Cargar el resto»).
+- **Probado por otro hilo** (2026-12-26), que encontró siete fallos, arreglados con su prueba:
+  - Boni Android en segundo plano, sin cerrar, seguía enseñando por la mañana lo de anoche: al volver delante, si el
+    trabajo llevó la copia más allá, lo que está en la pantalla se lee otra vez.
+  - Y borrar ahí una fila que cambió por la noche la borraba sin preguntar: `seen` (DT-48) es hasta donde llega la
+    pantalla, no la copia, mientras aquella no se haya leído otra vez.
+  - Lo que se escribía justo al volver delante, mientras la app miraba qué se había enviado, no se enviaba nunca.
+  - Una fila borrada y recuperada antes de que contestara el servidor faltaba en la tabla cuando contestaba.
+  - Con una celda abierta al cerrarse la sesión, las filas de esa cuenta volvían a la memoria de la app.
+  - Una nota ya vista más nueva que la copia salía vieja un momento al abrirla otra vez.
+  - Abrir la copia justo mientras se le quitaban los ficheros podía dejar la ventana sin copia hasta recargarla (§11.7).
+- **Medido** en la app de escritorio, 2.800 filas, en un contenedor, desde el clic (la mitad de tres):
+
+  | La red tarda | Colección: antes, ahora | Página: antes, ahora | Cifra: antes, ahora |
+  |---|---|---|---|
+  | 0 ms | 0,18 s, 0,12 s | 0,01 s, 0,01 s | 0,18 s, 0,19 s |
+  | 150 ms | 0,33 s, 0,12 s | 0,16 s, 0,06 s | 0,49 s, 0,29 s |
+  | 400 ms | 0,59 s, 0,13 s | 0,42 s, 0,06 s | 0,99 s, 0,31 s |
+
+  Se nota, así que se queda. Se repite con `BONI_MEASURE=1 make e2e-boni-desktop ARGS="slow-copy"`.
+
+**Elegido en la parte 3, y fácil de cambiar**: las 6 horas y la red sin límite en Android, los 15 minutos del
+escritorio, los 40 ms, y que lo guardado no diga que lo es mientras el servidor contesta.
 
 **Cuando falla (D7):**
 
 - **Límites**: 20.000 registros o 50 MB de texto por equipo; lo que no cabe se queda fuera entero, por colecciones, y
   Ajustes lo dice por su nombre. Una respuesta lleva 500 registros o 1 MB; una nota más larga va sola. Lo pendiente no
-  tiene tope nuevo: el de cada texto.
+  tiene tope nuevo: el de cada texto. Con la app cerrada, una vez dura como mucho cinco minutos en el escritorio y
+  ocho en Android, y lo que falte sigue la vez siguiente.
 - **Errores**: sin sitio en el disco, la copia se queda como estaba, Ajustes dice «Sin espacio en este equipo ·
   actualizado el 24 dic», y se intenta otra vez a la hora. Si el sistema la vacía o está dañada, se baja otra vez; sin
   red dice «No está en este equipo». Una bajada cortada sigue por donde iba. Lo pendiente no depende de nada de esto.
+  Con el servidor ahí y dando un error, lo guardado que se enseñaba mientras tanto se quita y se dice el error (DT-52).
 - **Conflicto**: las tablas de §11.2 y §11.4. Lo pendiente en dos ventanas del mismo equipo, como hoy (D-77, D-83).
 - **Vacío**: recién instalada y sin red no hay nada que abrir: cada sitio dice «No está en este equipo», y Ajustes,
   «Boni necesita conexión la primera vez». Una
@@ -1505,5 +1558,6 @@ la Bandeja para los choques, no borrar lo que otro cambió, que no haya copia en
 (D7 antes que D6).
 
 **Sin medir**: todo en un móvil de verdad (los números de §11.3 son de un ordenador), y con sus datos; cuánto tarda la
-primera bajada desde su servidor; cuándo vacía Android el IndexedDB de un WebView; la batería de DT-51. Lo
+primera bajada desde su servidor; cuándo vacía Android el IndexedDB de un WebView; la batería de DT-51, y si el sistema
+da su turno a ese trabajo cada noche (con Tailscale, si toma la red por una sin límite). Lo
 primero y lo segundo se miran cuando él la use: ningún hilo llega a su servidor ni a su móvil.

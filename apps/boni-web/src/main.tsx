@@ -4,6 +4,8 @@ import { App } from "./App.tsx";
 import { installBrowserBack } from "./browserBack.ts";
 import { readLater } from "./components/Later.tsx";
 import { PeekPage } from "./components/Peek.tsx";
+import { host } from "./host.ts";
+import { copyUnseen } from "./offline/unseen.ts";
 import { PicturePage } from "./Picture.tsx";
 import { androidBack, init } from "./store.ts";
 import { WidgetPage } from "./Widget.tsx";
@@ -11,10 +13,10 @@ import { WidgetPage } from "./Widget.tsx";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 
-// One page, five roles: the main window, a page or a collection in a window of its own (`?window=1`: the shell says which,
+// One page, six roles: the main window, a page or a collection in a window of its own (`?window=1`: the shell says which,
 // `takeLaunch`), one desktop widget (`?widget=<id>&chart=<chart id>`), the picture of one
-// chart for an Android home-screen widget (`?picture=<chart id>`), or the desktop's peek (`?peek=1`: a note opened
-// from another app, in a small window).
+// chart for an Android home-screen widget (`?picture=<chart id>`), the desktop's peek (`?peek=1`: a note opened
+// from another app, in a small window), or nothing at all (`?copy=1`: this device's copy brought up to date unseen).
 const params = new URLSearchParams(location.search);
 const widgetId = params.get("widget");
 const chartId = params.get("chart");
@@ -22,7 +24,9 @@ const root = createRoot(document.getElementById("root")!);
 
 const pictureId = params.get("picture");
 
-if (pictureId) {
+if (params.get("copy") === "1") {
+  void copyUnseen(host);
+} else if (pictureId) {
   // A home-screen widget's picture (Android): one chart, drawn off screen.
   document.documentElement.classList.add("widget-page");
   void init("widget").then(() =>

@@ -87,44 +87,49 @@ async function main(): Promise<Page> {
 
 /** How many of each kind the copy in the window's IndexedDB has. */
 const copyOf = (w: Page): Promise<Record<string, number>> =>
-  w.evaluate(
-    () =>
-      new Promise((ok, no) => {
-        const none = { rows: 0, sent: 0, state: 0, texts: 0, titles: 0 };
-        const r = indexedDB.open("boni-copy");
-        // Its files taken away: opening it here would make another with no tables, in the way of the app's own.
-        r.onupgradeneeded = () => r.transaction?.abort();
-        r.onerror = () => (r.error?.name === "AbortError" ? ok(none) : no(r.error));
-        // Asked while the app takes its files away it is never answered: nothing is known, and it is asked again.
-        setTimeout(() => ok({}), 2_000);
-        r.onsuccess = () => {
-          const db = r.result;
-          const names = [...db.objectStoreNames];
-          const out: Record<string, number> = { ...none };
-          if (!names.length) {
-            db.close();
-            return ok(out);
-          }
-          // The app takes it away while it is looked at: nothing is known, and whoever polls looks again.
-          let tx: IDBTransaction;
-          try {
-            tx = db.transaction(names, "readonly");
-          } catch {
-            return ok({});
-          }
-          tx.onabort = () => ok({});
-          for (const n of names) {
-            const c = tx.objectStore(n).count();
-            c.onsuccess = () => {
-              out[n] = c.result;
+  w.evaluate(() =>
+    // As the app opens it, never while its files are being taken away: it could answer nothing more in this page.
+    navigator.locks.request(
+      "boni-copy-files",
+      { mode: "shared" },
+      () =>
+        new Promise<Record<string, number>>((ok, no) => {
+          const none = { rows: 0, sent: 0, state: 0, texts: 0, titles: 0 };
+          const r = indexedDB.open("boni-copy");
+          // Its files taken away: opening it here would make another with no tables, in the way of the app's own.
+          r.onupgradeneeded = () => r.transaction?.abort();
+          r.onerror = () => (r.error?.name === "AbortError" ? ok(none) : no(r.error));
+          // Asked while the app takes its files away it is never answered: nothing is known, and it is asked again.
+          setTimeout(() => ok({}), 2_000);
+          r.onsuccess = () => {
+            const db = r.result;
+            const names = [...db.objectStoreNames];
+            const out: Record<string, number> = { ...none };
+            if (!names.length) {
+              db.close();
+              return ok(out);
+            }
+            // The app takes it away while it is looked at: nothing is known, and whoever polls looks again.
+            let tx: IDBTransaction;
+            try {
+              tx = db.transaction(names, "readonly");
+            } catch {
+              return ok({});
+            }
+            tx.onabort = () => ok({});
+            for (const n of names) {
+              const c = tx.objectStore(n).count();
+              c.onsuccess = () => {
+                out[n] = c.result;
+              };
+            }
+            tx.oncomplete = () => {
+              db.close();
+              ok(out);
             };
-          }
-          tx.oncomplete = () => {
-            db.close();
-            ok(out);
           };
-        };
-      }),
+        }),
+    ),
   );
 const EMPTY = { rows: 0, sent: 0, state: 0, texts: 0, titles: 0 };
 /** Which of `words` can still be read in some file of this computer: also in what a database left behind when emptied. */
@@ -159,36 +164,40 @@ const TEXTS = ["Batir", "huevos", "Tortilla de ejemplo", "Llevar la gu", "Texto 
 const BODIES = ["Batir", "Llevar la gu"];
 /** The collections here whole, by their keys in the copy. */
 const wholeIn = (w: Page): Promise<number> =>
-  w.evaluate(
-    () =>
-      new Promise((ok) => {
-        const r = indexedDB.open("boni-copy");
-        // Not there: looking never makes one (see `copyOf`).
-        r.onupgradeneeded = () => r.transaction?.abort();
-        r.onerror = () => ok(-1);
-        r.onsuccess = () => {
-          const db = r.result;
-          if (!db.objectStoreNames.contains("state")) {
-            db.close();
-            return ok(-1);
-          }
-          // Taken away while it is looked at: as if not there (see `copyOf`).
-          let tx: IDBTransaction;
-          try {
-            tx = db.transaction("state");
-          } catch {
-            return ok(-1);
-          }
-          tx.onabort = () => ok(-1);
-          const all = tx.objectStore("state").getAll();
-          all.onsuccess = () => {
-            db.close();
-            const s = all.result.find((x) => x.id === "state");
-            const types = Object.values(s?.types ?? {}) as { whole: boolean }[];
-            ok(types.length && types.every((t) => t.whole) ? types.length : 0);
+  w.evaluate(() =>
+    navigator.locks.request(
+      "boni-copy-files",
+      { mode: "shared" },
+      () =>
+        new Promise<number>((ok) => {
+          const r = indexedDB.open("boni-copy");
+          // Not there: looking never makes one (see `copyOf`).
+          r.onupgradeneeded = () => r.transaction?.abort();
+          r.onerror = () => ok(-1);
+          r.onsuccess = () => {
+            const db = r.result;
+            if (!db.objectStoreNames.contains("state")) {
+              db.close();
+              return ok(-1);
+            }
+            // Taken away while it is looked at: as if not there (see `copyOf`).
+            let tx: IDBTransaction;
+            try {
+              tx = db.transaction("state");
+            } catch {
+              return ok(-1);
+            }
+            tx.onabort = () => ok(-1);
+            const all = tx.objectStore("state").getAll();
+            all.onsuccess = () => {
+              db.close();
+              const s = all.result.find((x) => x.id === "state");
+              const types = Object.values(s?.types ?? {}) as { whole: boolean }[];
+              ok(types.length && types.every((t) => t.whole) ? types.length : 0);
+            };
           };
-        };
-      }),
+        }),
+    ),
   );
 const collection = (w: Page, name: string) =>
   w
@@ -1003,7 +1012,7 @@ test("DT-44 · signing out leaves nothing of the account on this computer, in an
   await expect.poll(() => copyOf(w)).toEqual(EMPTY);
   // Nor does a pass that was on its way put anything back.
   await w.waitForTimeout(3_000);
-  expect(await copyOf(w)).toEqual(EMPTY);
+  await expect.poll(() => copyOf(w)).toEqual(EMPTY);
   expect(legible(TEXTS)).toEqual([]);
   const file = join(dir, "data", "boni", "store", "offline.json");
   if (existsSync(file)) expect(readFileSync(file, "utf8")).not.toMatch(/Recetas|receta|ejemplo/i);

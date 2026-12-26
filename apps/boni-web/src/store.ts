@@ -205,6 +205,7 @@ import { reachOf } from "./core/reach.ts";
 import { refusalText, type Saving } from "./core/refusal.ts";
 import {
   newReading,
+  overKept,
   partGot,
   type Reading,
   type RowsLeft,
@@ -296,7 +297,8 @@ import {
   type SettingsPatch,
 } from "./host.ts";
 import { type T, translator } from "./i18n.ts";
-import { MADE_FILE, OFFLINE_FILE, OfflineCopy } from "./offline/device.ts";
+import { MADE_FILE, OFFLINE_FILE, OfflineCopy, whoseCopy } from "./offline/device.ts";
+import type { CopyState } from "./offline/keep.ts";
 import { MadeHere } from "./offline/made.ts";
 import type { Wrote } from "./offline/reader.ts";
 import { pageValues } from "./offline/sent.ts";
@@ -929,7 +931,7 @@ export const offlineCopy = new OfflineCopy({
   whose: () => {
     const { settings: s } = useStore.getState();
     const keeps = mainWindow && !hostRef.embed && !!(hostRef.desktop || hostRef.phone);
-    return keeps && !away && inAccount(s) && s.user ? `${s.serverUrl}|${s.user}|personal` : null;
+    return keeps && !away ? whoseCopy(s) : null;
   },
   user: () => useStore.getState().settings.user,
   read: (name) => hostRef.store.read(name),
@@ -940,6 +942,7 @@ export const offlineCopy = new OfflineCopy({
   own: (id, own) => madeHere.own(id, own),
   seen: () => !hostRef.phone || document.visibilityState !== "hidden",
   upToDate: () => copyReadAgain(),
+  moved: (state) => screenAgain(state),
 });
 /** The same questions, answered by this device's copy. */
 const keptAgent = inAppLanguage(new AgentApi(offlineCopy.transport), ownWords);
@@ -1012,6 +1015,18 @@ export const sayFromCopy = (what: string, at: number | null) => {
 /** It is on the screen from this device's copy, not from the server. */
 export const isKept = (what: string) => get().fromCopy[what] !== undefined;
 
+/** A server that answers in this long (ms) is the only one drawn: twice would cost more than it saves. */
+const MEANWHILE_MS = 40;
+/** What was read of the copy with the server there leaves the memory this long after the last time (ms). */
+const LET_GO_MS = 60_000;
+let forgetTimer: ReturnType<typeof setTimeout> | undefined;
+function forgetSoon() {
+  clearTimeout(forgetTimer);
+  forgetTimer = setTimeout(() => {
+    if (!Object.keys(get().fromCopy).length && !get().findOpen) offlineCopy.reader.forget();
+  }, LET_GO_MS);
+}
+
 /**
  * Something to show, asked of the server; when it does not answer, of this device's copy (docs/datos.md §11.5), and
  * then `fromCopy` says of when it is, by `what` (none: nothing on the screen says it). Only for what is shown: what
@@ -1020,6 +1035,11 @@ export const isKept = (what: string) => get().fromCopy[what] !== undefined;
 export async function orKept<T>(
   what: string | null,
   ask: (a: typeof agent) => Promise<T>,
+  /**
+   * With the server there, what this device keeps, given while the server's comes (DT-52): only for what is not on the
+   * screen yet. The answer is always the server's, and whoever asked puts it over this one.
+   */
+  meanwhile?: (kept: T) => void,
 ): Promise<T> {
   const mine = era;
   const kept = async () => {
@@ -1038,8 +1058,18 @@ export async function orKept<T>(
       if (e instanceof NotHereError) throw e;
     }
   }
+  let waits = true;
+  if (meanwhile)
+    setTimeout(async () => {
+      if (!waits || mine !== era || !offlineCopy.keeps()) return;
+      const got = await ask(keptAgent).catch(() => null);
+      forgetSoon();
+      if (got !== null && waits && mine === era) meanwhile(got);
+    }, MEANWHILE_MS);
   try {
-    const got = await ask(agent);
+    const got = await ask(agent).finally(() => {
+      waits = false;
+    });
     if (what !== null && mine === era) sayFromCopy(what, null);
     return got;
   } catch (e) {
@@ -1048,6 +1078,44 @@ export async function orKept<T>(
       throw no instanceof NotHereError ? no : e;
     });
   }
+}
+
+/**
+ * The phone's job brought the copy further with this page behind (docs/datos.md DT-51): what is on the screen, read
+ * hours ago, is read again. With no network that is the copy's, and nothing older than it is taken for what there is.
+ */
+async function screenAgain({ types }: CopyState) {
+  const mine = era;
+  await cellLeft();
+  if (mine !== era) return;
+  const here = (type: string) => types[type]?.whole === true;
+  const { rows, tables, side, view: v } = get();
+  const open = side ?? (v.kind === "row" ? v : null);
+  await Promise.all([
+    loadPages(),
+    loadTree(),
+    loadDataTypes(),
+    // Each asks its collection's tables again too.
+    ...Object.keys(rows)
+      .filter(here)
+      .map((type) => loadRows(type)),
+    ...Object.entries(tables)
+      .filter(([, t]) => here(t.type) && !rows[t.type])
+      .map(([key, t]) => loadTableRows(key, t.type, t.filter, t.controls, true)),
+    v.kind === "page" ? openPage(v.id, v) : null,
+    open?.type ? rowFromCopy(open.type, open.id) : null,
+  ]);
+  if (mine === era) refresh();
+}
+
+/** The open row as the copy has it now, when that is newer than what is on the screen. */
+async function rowFromCopy(type: string, id: string) {
+  const asked = rowAsked(id);
+  const got = await keptAgent.dataRow(id).catch(() => null);
+  const at = offlineCopy.lastAt;
+  if (!got || got.updated <= (openedRow(id)?.updated ?? 0)) return;
+  await rowCame(type, id, got, asked, true);
+  if (get().lost && openedRow(id)) sayFromCopy(`row:${id}`, at);
 }
 
 /** The server answers again: everything that was shown from the copy is read from it. */
@@ -1681,6 +1749,8 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     if (get().lost) reach.check();
     // On a phone, what the app sent while the page was hidden.
     offlineCopy.takeSent();
+    // And what it brought to the copy.
+    if (h.phone) void offlineCopy.look();
     offlineCopy.wake();
   });
   window.addEventListener("focus", () => offlineCopy.wake());
@@ -1986,6 +2056,9 @@ function leaveAccount(user: string) {
   const charted = s.chartSpecs.map((c) => c.id);
   era++;
   away = true;
+  // What was being read of its collections is nobody's.
+  readings.clear();
+  tableReadings.clear();
   listRead = -1;
   readTalkWhole();
   // Its copy leaves the device with it, from any window (docs/datos.md DT-44).
@@ -5611,7 +5684,11 @@ export const blockId = () => Math.random().toString(36).slice(2, 10);
 /** The user's pages, kept on the device too. Null when the server has none to give (an older server). */
 export async function loadPages(): Promise<PageInfo[] | null> {
   try {
-    const pages = await orKept("pages", (a) => a.pages());
+    const pages = await orKept(
+      "pages",
+      (a) => a.pages(),
+      (kept) => !get().pages && set({ pages: withMade(pagesOver(kept)) }),
+    );
     // A page still being made on the server stays in the list (task 36), kept or not (task 109).
     set({ pages: withMade(pagesOver(pages)) });
     await keep(FILES.pages, { pages });
@@ -5655,13 +5732,15 @@ async function startPages() {
   if (v.kind === "home" && phoneLayout() && get().tab !== "home") return;
   // One deleted elsewhere with something typed in it stays under its notice (task 244): it is where that text is. Also
   // what waits for its pause to be sent, or is on its way: it is not among the unsent yet (task 307).
-  const typed = (id: string) =>
-    pending?.id === id || pageSaves.has(id) || unsent.some((w) => w.id === id);
-  const written = v.kind === "page" && get().page?.id === v.id && typed(v.id);
+  const written = v.kind === "page" && get().page?.id === v.id && typedIn(v.id);
   if (v.kind === "home" || (v.kind === "page" && !written && !pages?.some((p) => p.id === v.id)))
     await openStart(v);
   else if (v.kind === "page") await openPage(v.id, v);
 }
+
+/** Something typed in page `id` waits for its pause, is on its way or has not arrived. */
+const typedIn = (id: string) =>
+  pending?.id === id || pageSaves.has(id) || unsent.some((w) => w.id === id);
 
 /** The page this window shows as the device kept it, until the server's copy of it is read. */
 let keptShown: string | null = null;
@@ -5695,8 +5774,30 @@ export async function openPage(id: string, from?: View) {
   const before = get().view;
   const same = get().page?.id === id;
   set({ view: { kind: "page", id }, page: same ? get().page : null });
+  // Already on the screen: among the recent ones at once, not as a slow server answers, which would move the list then.
+  const shown = get().page;
+  if (shown) noteRecent({ kind: "page", id, title: shown.title });
+  /** The version shown from what this device keeps while the server's came (DT-52). */
+  let meanwhile: number | null = null;
+  const known = pageBases.has(id);
   try {
-    let got = await orKept(`page:${id}`, (a) => a.page(id));
+    let got = await orKept(
+      `page:${id}`,
+      (a) => a.page(id),
+      (kept) => {
+        const v = get().view;
+        if (!kept || get().page || v.kind !== "page" || v.id !== id) return;
+        // As at the start with the last one open: what is typed on it is joined with the server's.
+        const last = pageBases.get(id);
+        const newer = last && (last.version ?? 0) > (kept.version ?? 0) ? last : kept;
+        meanwhile = newer.version ?? 0;
+        keptShown = id;
+        const page = overPage(pageSends.arrived(newer), unsent);
+        set({ page });
+        sayLoaded(`page:${id}`, null);
+        noteRecent({ kind: "page", id, title: page.title });
+      },
+    );
     const v = get().view;
     if (!got || v.kind !== "page" || v.id !== id) return;
     const kept = isKept(`page:${id}`);
@@ -5709,11 +5810,11 @@ export async function openPage(id: string, from?: View) {
     } else pageRead(got);
     // Typed while it came (the page read again after a reconnection): kept now, on the copy it was made on.
     if (pending?.id === id) flushPage();
-    const known = pageBases.get(id);
+    const base = pageBases.get(id);
     // The newest copy here; a change of it kept here is joined with what changed there meanwhile (core/pageSend.ts).
     const now = pageSends.arrived(got);
     // Changed elsewhere since this window had it: Undo would write a version without that.
-    if (known && !samePage(sideOf(known), sideOf(now))) forgetHistory(id);
+    if (base && !samePage(sideOf(base), sideOf(now))) forgetHistory(id);
     const page = overPage(now, unsent);
     if (!kept) void backAgain(id);
     set({ page });
@@ -5730,10 +5831,26 @@ export async function openPage(id: string, from?: View) {
       if (here()) set({ page: madePage(id) });
       return;
     }
-    if (isGone(e)) return pageIsGone(id, before, e);
+    if (isGone(e)) {
+      // Nothing is typed on what was shown meanwhile: it opens as one that is gone, and what was open comes back.
+      const open = get().view;
+      if (meanwhile !== null && open.kind === "page" && open.id === id && !typedIn(id))
+        set({ page: null });
+      return pageIsGone(id, before, e);
+    }
+    // The server is there and does not give it: what this device kept is not what there is, unless he wrote in it.
+    if (meanwhile !== null && get().view.kind === "page" && get().page?.id === id) {
+      if (typedIn(id) || typingInText() || (pageBases.get(id)?.version ?? 0) > meanwhile)
+        return toast(whyNot(e, "page"));
+      keptShown = null;
+      set({ page: null });
+    }
     if (!here()) return;
     // One seen before opens as this device has it (task 220), and is read again once the server is there.
-    const seen = unreached(e) ? (pageBases.get(id) ?? (await lastPageKept(id))) : null;
+    const seen =
+      unreached(e) && (known || meanwhile === null)
+        ? (pageBases.get(id) ?? (await lastPageKept(id)))
+        : null;
     if (!here()) return;
     if (seen) {
       keptShown = id;
@@ -6583,6 +6700,7 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     if (item.kind === "row") {
       const type = item.type ?? "";
       const got = await broughtBack(agent.restoreRow(item.id));
+      isBack(item.id);
       await backAgain(item.id);
       if (got?.collection) await afterMyData();
       rowsChanged(type);
@@ -6841,7 +6959,11 @@ const treeError = (e: unknown) => whyNot(e, "collection");
 /** The sidebar's tree, again from the server. */
 export async function loadTree(): Promise<Tree | null> {
   try {
-    const tree = await orKept("tree", (a) => a.tree());
+    const tree = await orKept(
+      "tree",
+      (a) => a.tree(),
+      (kept) => !get().tree && set({ tree: kept }),
+    );
     set({ tree });
     return tree;
   } catch {
@@ -7309,18 +7431,24 @@ export async function setRoles(type: DataType, roles: Record<string, string | nu
 }
 
 export async function loadDataTypes(): Promise<DataType[] | null> {
-  try {
-    let fresh = await orKept("types", (a) => a.dataTypes());
-    // Boni's own records are not in the device's copy: those known here stay, and say themselves they cannot be read.
-    if (isKept("types")) fresh = [...fresh, ...(get().dataTypes ?? []).filter((x) => x.system)];
-    for (const type of viewsWere.keys()) if (!pendingViews.has(type)) viewsWere.delete(type);
-    // A collection's views changed here and not yet in the account stay as they are here (task 69).
-    const dataTypes = pendingViews.size
-      ? fresh.map((x) => {
+  // A collection's views changed here and not yet in the account stay as they are here (task 69).
+  const withViews = (types: DataType[]) =>
+    pendingViews.size
+      ? types.map((x) => {
           const views = pendingViews.get(x.id);
           return views ? { ...x, rowUi: { ...x.rowUi, views } } : x;
         })
-      : fresh;
+      : types;
+  try {
+    let fresh = await orKept(
+      "types",
+      (a) => a.dataTypes(),
+      (kept) => !get().dataTypes && set({ dataTypes: withViews(kept) }),
+    );
+    // Boni's own records are not in the device's copy: those known here stay, and say themselves they cannot be read.
+    if (isKept("types")) fresh = [...fresh, ...(get().dataTypes ?? []).filter((x) => x.system)];
+    for (const type of viewsWere.keys()) if (!pendingViews.has(type)) viewsWere.delete(type);
+    const dataTypes = withViews(fresh);
     set({ dataTypes });
     sayLoaded("types", null);
     return dataTypes;
@@ -8053,17 +8181,46 @@ export async function decideGhost(type: string, proposal: string, accept: boolea
 const readWhole = new Set<string>();
 /** The reading of each collection under way or stopped halfway; a newer one takes its place. */
 const readings = new Map<string, Reading>();
+/** The rows of a collection's first part, as the server gives them. */
+const FIRST_PART = 2000;
 /** So many parts after the first (10,000 rows with it); past them, «Cargar el resto» brings as many more (A-15). */
 const PARTS = 4;
 
 /** A collection's rows: resolved with the first part here. `whole`, and from then on, the rest come behind it. */
 export async function loadRows(type: string, whole = false) {
   if (whole) readWhole.add(type);
+  const mine = era;
   const was = readings.get(type);
   const reading = newReading(get().rows[type]?.rows);
+  // Asked again with what this device keeps still on the screen: it goes on being that, with what was done in it.
+  if (was?.kept !== undefined && get().rows[type]) {
+    reading.kept = was.kept;
+    for (const id of was.written) reading.written.add(id);
+    for (const id of was.gone) reading.gone.add(id);
+  }
   readings.set(type, reading);
+  /** Shown from what this device keeps while the server's came (DT-52). */
+  let meanwhile = reading.kept !== undefined;
   try {
-    const { version, total, next, ...got } = await orKept(`rows:${type}`, (a) => a.dataRows(type));
+    const { version, total, next, ...got } = await orKept(
+      `rows:${type}`,
+      (a) => a.dataRows(type),
+      ({ version, total, next, ...kept }) => {
+        // Never older than what this window has seen of it.
+        const seen = readVersions.get(type) ?? 0;
+        if (get().rows[type] || readings.get(type) !== reading || seen > (version ?? 0)) return;
+        const all = withTyped(kept.rows, type);
+        const rows = readWhole.has(type) ? all : all.slice(0, FIRST_PART);
+        for (const r of rows) reading.before.add(r.id);
+        reading.kept = all.length;
+        const n = all.length - rows.length;
+        const left = n ? { n, next: null, loading: true } : undefined;
+        meanwhile = true;
+        set({ rows: { ...get().rows, [type]: { ...kept, rows, left } } });
+        sayLoaded(`rows:${type}`, null);
+      },
+    );
+    if (meanwhile) await cellLeft();
     // The rows here were read after the copy was last brought: they stay.
     if (
       isKept(`rows:${type}`) &&
@@ -8079,16 +8236,28 @@ export async function loadRows(type: string, whole = false) {
     // What changes while the other parts come is asked for from this one on.
     readAt(type, version);
     const more = next !== null && readWhole.has(type);
+    if (meanwhile) reading.kept = total;
     // Rows that were here and are not in this part stay while the rest come: a table never shrinks and grows again.
-    const here = more ? get().rows[type] : undefined;
-    const rows = withPart(here?.rows ?? [], r.rows, reading);
+    const here = more || meanwhile ? get().rows[type] : undefined;
+    const rows =
+      meanwhile && !more
+        ? overKept(here?.rows ?? [], r.rows, reading)
+        : withPart(here?.rows ?? [], r.rows, reading);
     const titles = { ...here?.titles, ...r.titles };
     const columns = { ...here?.columns, ...r.columns };
     const left = next ? { n: Math.max(0, total - rows.length), next, loading: more } : undefined;
     set({ rows: { ...get().rows, [type]: { ...r, rows, titles, columns, left } } });
     sayLoaded(`rows:${type}`, null);
     if (more) void loadRest(type);
+    else reading.kept = undefined;
   } catch (e) {
+    // The server is there and does not give them: what this device kept is not what there is.
+    if (meanwhile) await cellLeft();
+    if (mine !== era) return;
+    if (meanwhile && readings.get(type) === reading) {
+      const { [type]: _, ...rest } = get().rows;
+      set({ rows: rest });
+    }
     // The rows it had stay, and what was missing of them can still be asked for.
     const cur = get().rows[type];
     if (was && cur?.left && readings.get(type) === reading) {
@@ -8118,7 +8287,7 @@ export async function loadRest(type: string) {
     const cur = get().rows[type];
     if (!cur || readings.get(type) !== reading) return;
     const now = { ...cur, titles: { ...cur.titles }, columns: { ...cur.columns } };
-    let total = cur.rows.length + (cur.left?.n ?? 0);
+    let total = reading.kept ?? cur.rows.length + (cur.left?.n ?? 0);
     for (const r of kept) {
       now.rows = withPart(now.rows, withTyped(r.rows), reading);
       Object.assign(now.titles, r.titles);
@@ -8126,7 +8295,11 @@ export async function loadRest(type: string) {
       total = r.total;
     }
     kept = [];
-    if (how === "whole") now.rows = whenWhole(now.rows, reading);
+    // Those of the device's copy that no part brought may not be there any more: they count as missing (DT-52).
+    if (how === "whole" || (how === "stopped" && reading.kept !== undefined))
+      now.rows = whenWhole(now.rows, reading);
+    // What is here from now on is the server's.
+    if (how !== "loading") reading.kept = undefined;
     const n = Math.max(0, total - now.rows.length);
     now.left = how === "whole" ? undefined : { n, next, loading: how === "loading" };
     set({ rows: { ...get().rows, [type]: now } });
@@ -8147,9 +8320,11 @@ export async function loadRest(type: string) {
       next = r.next;
       if (next && left.n && i < PARTS) put("loading");
     }
+    if (reading.kept !== undefined) await cellLeft();
     put(next ? "stopped" : "whole");
   } catch {
     // What is here stays, and the table says how many are missing, with «Cargar el resto».
+    if (reading.kept !== undefined) await cellLeft();
     put("stopped");
   }
 }
@@ -8180,6 +8355,11 @@ export const tableAsk = (
   filter: readonly FilterItem[] | undefined,
   controls: readonly ControlBlock[],
 ) => JSON.stringify([source, tableRules(filter, controls)]);
+
+/** What was written and deleted here in a page's table since it shows what this device keeps (DT-52), by the table. */
+const tableReadings = new Map<string, Reading>();
+const tablesOf = (type: string) =>
+  [...tableReadings].flatMap(([key, r]) => (get().tables[key]?.type === type ? [r] : []));
 
 const putTable = (key: string, next: PageTable | ((t: PageTable) => PageTable)) => {
   const cur = get().tables[key];
@@ -8212,23 +8392,42 @@ export async function loadTableRows(
     loading: true,
   } as PageTable);
   try {
-    const { version, ...got } = await orKept(`table:${key}`, (a) =>
-      a.tableRows({ id: key, source, filter: filter ?? [] }, controls),
+    const { version, ...got } = await orKept(
+      `table:${key}`,
+      (a) => a.tableRows({ id: key, source, filter: filter ?? [] }, controls),
+      ({ version, ...kept }) => {
+        const t = get().tables[key];
+        if (!t || t.ask !== ask || t.got || (readVersions.get(source) ?? 0) > (version ?? 0))
+          return;
+        const rows = withTyped(kept.rows);
+        tableReadings.set(key, newReading(rows));
+        putTable(key, { ...t, ...kept, rows, got: true });
+        sayLoaded(`table:${key}`, null);
+      },
     );
+    const since = tableReadings.get(key);
+    if (since) await cellLeft();
     readAt(source, version);
     const r = { ...got, rows: withTyped(got.rows) };
     const missing = got.total - got.rows.length;
     const left = missing > 0 ? { n: missing, next: null, loading: false } : undefined;
     putTable(key, (t) => {
       if (t.ask !== ask) return t;
+      if (since) r.rows = overKept(t.rows, r.rows, since);
       const kept = t.rows.filter(
         (x) => t.added?.includes(x.id) && !r.rows.some((y) => y.id === x.id),
       );
       return { ...t, ...r, left, rows: [...kept, ...r.rows], loading: false, got: true };
     });
     sayLoaded(`table:${key}`, null);
+    if (get().tables[key]?.ask === ask) tableReadings.delete(key);
   } catch (e) {
-    putTable(key, (t) => (t.ask === ask ? { ...t, loading: false } : t));
+    // The server is there and does not give them: what this device kept is not what there is (DT-52).
+    if (tableReadings.has(key)) await cellLeft();
+    const kept = get().tables[key]?.ask === ask && tableReadings.delete(key);
+    putTable(key, (t) =>
+      t.ask === ask ? { ...t, loading: false, ...(kept ? { rows: [], got: false } : {}) } : t,
+    );
     if (get().tables[key]?.got) toast(orOffline("db.loadError"));
     else sayLoaded(`table:${key}`, e);
   }
@@ -8260,7 +8459,7 @@ const typeOfRow = (id: string): string | undefined => {
 
 /** Rows gone from a collection: out of its loaded rows and of every page's table of it. */
 const dropRows = (type: string, gone: readonly string[]) => {
-  for (const id of gone) readings.get(type)?.gone.add(id);
+  for (const id of gone) for (const r of [readings.get(type), ...tablesOf(type)]) r?.gone.add(id);
   const now = get().rows[type];
   const tables = Object.fromEntries(
     Object.entries(get().tables).map(([k, t]) =>
@@ -8280,8 +8479,14 @@ const dropRows = (type: string, gone: readonly string[]) => {
   });
 };
 
+/** Back from the trash: an answer on its way that has it is right. */
+const isBack = (id: string) => {
+  for (const r of [...readings.values(), ...tableReadings.values()]) r.gone.delete(id);
+};
+
 const putRow = (type: string, row: DataRow) => {
-  readings.get(type)?.written.add(row.id);
+  isBack(row.id);
+  for (const r of [readings.get(type), ...tablesOf(type)]) r?.written.add(row.id);
   // A page's table of the collection takes it too: a new row first; the table's rules, read in the app over what
   // it holds, leave out one that does not match (as before, with the rows of the whole collection).
   const put = (rows: DataRow[]) =>
@@ -8580,6 +8785,7 @@ async function bringRowBack(id: string): Promise<void> {
     if (!kept) throw new OfflineError("not kept");
   }
   neverSent.delete(id);
+  isBack(id);
   if (!get().lost) void sendUnsent();
 }
 
@@ -9050,7 +9256,15 @@ export async function openNoteAt(id: string) {
   };
   try {
     await flushed;
-    const row = await orKept(`row:${id}`, (a) => a.dataRow(id));
+    const row = await orKept(
+      `row:${id}`,
+      (a) => a.dataRow(id),
+      // Of which collection it is: opened as any other row, which shows it the same way.
+      (kept) =>
+        kept?.type &&
+        get().view === loading &&
+        void openRow(kept.type, id, undefined, false, before),
+    );
     // Something else was opened meanwhile: it stays.
     if (get().view !== loading) return;
     if (row?.type) {
@@ -9061,6 +9275,8 @@ export async function openNoteAt(id: string) {
     back();
     toast(get().t("note.notFound"));
   } catch (e) {
+    // It was opened from what this device keeps, and says itself what there is of it.
+    if (get().view !== loading) return;
     back();
     if (e instanceof NotHereError) toast(get().t("offline.notHere"));
     else
@@ -9115,6 +9331,8 @@ export async function openRow(
   known?: DataRow,
   /** Opened from something of the screen that is on (a table, a mention): its way back starts there (problem 104). */
   inside = false,
+  /** What was open before it, when it is not what is on the screen (a link's, that was finding out what it is). */
+  before?: View,
 ) {
   // A row of «Automatizaciones» opens its editor: the new one, or a flow's of before (AU-151).
   if (type === SYS.flows.id) {
@@ -9155,16 +9373,29 @@ export async function openRow(
   });
   void askRelated(id);
   if (!get().dataTypes) void loadDataTypes();
-  await readRow(type, id, known, now);
+  await readRow(type, id, known, before ?? now);
 }
 
 /** What points to a row that is open, or beside its table. */
 async function askRelated(id: string) {
-  const related = await orKept(`related:${id}`, (a) => a.dataRelated(id)).catch(() => null);
-  if (!related) return;
-  const { view: v, side } = get();
-  if (side?.id === id) set({ side: { ...side, related } });
-  else if (v.kind === "row" && v.id === id) set({ related });
+  /** What this device keeps of it, shown while the server's comes (DT-52). */
+  let first: Related | null = null;
+  const has = () => (get().side?.id === id ? get().side?.related : get().related);
+  const put = (related: Related | null) => {
+    const { view: v, side } = get();
+    if (side?.id === id) set({ side: { ...side, related } });
+    else if (v.kind === "row" && v.id === id) set({ related });
+  };
+  const related = await orKept(
+    `related:${id}`,
+    (a) => a.dataRelated(id),
+    (kept) => {
+      if (!kept || has()) return;
+      first = kept;
+      put(kept);
+    },
+  ).catch(() => null);
+  if (related || (first && has() === first)) put(related);
 }
 
 /** Collections whose rows open what they stand for, or nothing: never as a row of their own. */
@@ -9242,6 +9473,33 @@ useStore.subscribe((s, prev) => {
   set({ side: null, inSide: false, ...(shown ? { panel: null } : {}) });
 });
 
+/** Row `id` as it was read put on the screen, if it is the one being opened: whether it was. */
+function showRow(type: string, id: string, got: DataRow): boolean {
+  const long = get().longNotes[id];
+  const row = { ...overRow(got, unsent), ...(long !== undefined ? { body: long } : {}) };
+  // What shows is not always the server's text: one too long to be sent goes on being what it was made on, until it
+  // fits, and one kept here to be sent too: the text the server has now is joined with it as it goes.
+  const waiting = unsent.find((w): w is RowWrite => w.kind === "row" && w.id === id);
+  if (long === undefined || !noteMade.has(id)) {
+    if (waiting?.body !== undefined && waiting.bodyMade) noteMade.set(id, waiting.bodyMade);
+    else noteIs(id, got.body ?? "");
+  }
+  const { side, view: v } = get();
+  const beside = side?.id === id;
+  if (!beside && !(v.kind === "row" && v.id === id)) return false;
+  if (beside) set({ side: { ...side, row, doc: rowDocOf(row) } });
+  else set({ row, rowDoc: rowDocOf(row) });
+  sayLoaded(`row:${id}`, null);
+  const def = get().dataTypes?.find((x) => x.id === type);
+  const title = def ? row.values[def.titleField] : null;
+  noteRecent({ kind: "row", id, type, title: typeof title === "string" ? title : "" });
+  return true;
+}
+
+/** Of when each row opened in this window is, as the server last gave it. */
+const rowSeen = new Map<string, number>();
+const seenRow = (got: DataRow) => void rowSeen.set(got.id, got.updated);
+
 /** The last reading of each row being opened: pressed one after another, one that answers late is not the row's now. */
 const rowReads = new Map<string, number>();
 let rowReadN = 0;
@@ -9250,6 +9508,9 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
   const n = ++rowReadN;
   rowReads.set(id, n);
   const late = () => rowReads.get(id) !== n;
+  /** Shown from what this device keeps while the server's came (DT-52). */
+  let meanwhile = false;
+  let asked: ReturnType<typeof rowAsked> | null = null;
   try {
     // What was typed in it a moment ago is on its way: read after it, never the text of before. Also what was typed
     // while that was waited for (task 267): shown without it, the next change was made on it and took it out.
@@ -9257,33 +9518,50 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
       if (bodiesPending.has(id)) void flushRowBody();
       await bodySends.get(id);
     }
-    const got = known ?? (await orKept(`row:${id}`, (a) => a.dataRow(id)));
+    asked = rowAsked(id);
+    const got =
+      known ??
+      (await orKept(
+        `row:${id}`,
+        (a) => a.dataRow(id),
+        (kept) => {
+          // One this window has seen newer, in its table or open before, waits for the server's.
+          if (!kept || late() || openedRow(id) || (rowOf(type, id)?.updated ?? 0) > kept.updated)
+            return;
+          if ((rowSeen.get(id) ?? 0) > (kept.given ?? kept.updated)) return;
+          meanwhile = showRow(type, id, kept);
+        },
+      ));
     if (late()) return;
-    const long = get().longNotes[id];
-    const row = got && { ...overRow(got, unsent), ...(long !== undefined ? { body: long } : {}) };
-    // What shows is not always the server's text: one too long to be sent goes on being what it was made on, until it
-    // fits, and one kept here to be sent too: the text the server has now is joined with it as it goes.
-    const waiting = unsent.find((w): w is RowWrite => w.kind === "row" && w.id === id);
-    if (long === undefined || !noteMade.has(id)) {
-      if (waiting?.body !== undefined && waiting.bodyMade) noteMade.set(id, waiting.bodyMade);
-      else if (got) noteIs(id, got.body ?? "");
+    // What is on the screen may have been written in by now: joined with it, as one that changed elsewhere.
+    if (meanwhile && got && openedRow(id)) {
+      // It did not answer in the end: what is shown is what there is.
+      if (isKept(`row:${id}`)) return;
+      seenRow(got);
+      return await rowCame(type, id, got, asked, true);
     }
-    if (got && !isKept(`row:${id}`)) void backAgain(id);
-    const v = get().view;
-    const { side } = get();
-    const beside = side?.id === id;
-    if (row && (beside || (v.kind === "row" && v.id === id))) {
-      if (beside) set({ side: { ...side, row, doc: rowDocOf(row) } });
-      else set({ row, rowDoc: rowDocOf(row) });
-      sayLoaded(`row:${id}`, null);
-      const def = get().dataTypes?.find((x) => x.id === type);
-      const title = def ? row.values[def.titleField] : null;
-      noteRecent({ kind: "row", id, type, title: typeof title === "string" ? title : "" });
+    if (got && !isKept(`row:${id}`)) {
+      void backAgain(id);
+      seenRow(got);
     }
+    if (got) showRow(type, id, got);
   } catch (e) {
     if (late()) return;
+    // Shown meanwhile, and gone on the server: what was typed on it stays, under its notice.
+    if (meanwhile) await cellLeft();
+    if (late()) return;
+    const gone = e instanceof ApiError && e.status === 404;
+    if (meanwhile && openedRow(id)) {
+      if (gone && writingIn(id)) return showAway("row", id, isPurged(e));
+      if (!gone && (writingIn(id) || asked?.text() || asked?.values() || typingInText()))
+        return toast(whyNot(e, "row"));
+      // The server is there and does not give it: what this device kept is not what there is.
+      const { side } = get();
+      if (!gone && side?.id === id) set({ side: { ...side, row: null, doc: null } });
+      else if (!gone) set({ row: null, rowDoc: null });
+    }
     const v = get().view;
-    if (!(e instanceof ApiError) || e.status !== 404) return sayLoaded(`row:${id}`, e);
+    if (!gone) return sayLoaded(`row:${id}`, e);
     // Gone since (in the trash): out of «Recientes» too, and what was open comes back (task 220), and it says where to look.
     forgetRecent(id);
     toast(get().t("db.rowTrashed"), { label: get().t("page.trash"), run: () => void loadTrash() });
@@ -9603,6 +9881,8 @@ let bodyTimer: ReturnType<typeof setTimeout> | null = null;
 const bodiesPending = new Map<string, readonly Block[]>();
 /** What is being sent of each row right now. */
 const bodySends = new Map<string, Promise<boolean>>();
+/** The open rows whose text the server has newer, not put on the screen because he was writing: their collections. */
+const heldBack = new Map<string, string>();
 
 /** An open row's blocks changed in its editor: its text is written from them when it is sent. */
 function setRowBlocks(id: string, blocks: readonly Block[]) {
@@ -9635,7 +9915,11 @@ async function sendBody(pending: { id: string; blocks: readonly Block[] }): Prom
   const body = writeMarkdown(withoutPut([...pending.blocks]), source);
   if (row) {
     // Blocks changed and changed back say the same text: nothing is written.
-    if ((row.body ?? "") === body) return true;
+    if ((row.body ?? "") === body) {
+      const type = heldBack.get(pending.id);
+      if (type && heldBack.delete(pending.id)) void rowAgain(type, pending.id, true);
+      return true;
+    }
     patchOpenRow(pending.id, (r) => ({ ...r, body }));
   }
   // Longer than a note may be (task 217): the server would refuse it. It stays here, said on the note, until it fits.
@@ -9672,6 +9956,8 @@ let unsent: UnsentWrite[] = [];
 let unsentKept = false;
 /** When the page last kept the list on the device (epoch ms), and what it kept then. */
 let keptAt = 0;
+/** How many times it has. */
+let keptN = 0;
 let keptThen: readonly UnsentWrite[] = [];
 /** The writes this window has kept or read there, by path and time: any other was left by another window. */
 const seen = new Set<string>();
@@ -9817,6 +10103,7 @@ function keepUnsent() {
   hostRef.embed?.waits?.(unsentKept);
   sayWaiting();
   keptAt = Date.now();
+  keptN++;
   keptThen = unsent;
   for (const w of unsent) seen.add(keyOf(w));
 }
@@ -9895,7 +10182,13 @@ async function forgetSent() {
   if (resending || !unsentKept) return;
   resending = true;
   try {
-    const kept = fromDevice(await store.read(UNSENT_FILE).catch(() => null));
+    let kept: UnsentWrite[];
+    let n: number;
+    // Kept here while it was read: what that list does not have was not sent, it is newer.
+    do {
+      n = keptN;
+      kept = fromDevice(await store.read(UNSENT_FILE).catch(() => null));
+    } while (n !== keptN);
     const before = unsent;
     unsent = stillKept(unsent, kept, keptAt);
     for (const w of before) if (!unsent.some((x) => x.path === w.path)) failing.delete(w.path);
@@ -11220,6 +11513,13 @@ export function watchDay(changed: () => unknown): () => void {
 /** A cell is being written in: nothing moves under it, what changed comes once it is left. */
 const typingInCell = () => document.activeElement?.matches(".db-input") ?? false;
 
+/** The person is in the text of a page or a note, or in its title. */
+const typingInText = () => !!document.activeElement?.closest(".ProseMirror, .doc-title");
+/** What replaces the device's copy under a cell being written in waits until it is left (DT-52). */
+async function cellLeft() {
+  while (typingInCell()) await new Promise((done) => setTimeout(done, 200));
+}
+
 async function askChanges() {
   if (askingChanges || document.visibilityState === "hidden" || typingInCell()) return;
   if (!configured(get().settings)) return;
@@ -11287,7 +11587,10 @@ function takeChanges(type: string, c: RowChanges["types"][string], all: boolean)
   // Nor does a part of the collection still to come bring back what was deleted meanwhile.
   for (const id of c.gone) readings.get(type)?.gone.add(id);
   // Nor does its end take away one changed elsewhere, which moved to the front as the parts came.
-  for (const r of news) readings.get(type)?.written.add(r.id);
+  for (const r of news) {
+    isBack(r.id);
+    readings.get(type)?.written.add(r.id);
+  }
   if (!news.length && !gone.length) return;
   const cur = get().rows[type];
   if (cur) {
@@ -11455,14 +11758,8 @@ export async function pageChanged(id: string) {
 }
 
 /** The open row again, or the one beside its table: its values, and its text unless something of it is being written here. */
-async function rowAgain(type: string, id: string) {
-  const beside = () => get().side?.id === id;
-  const v = get().view;
-  const open = () => beside() || get().view === v;
-  // The text sent from here last, and whether it was still on its way.
-  const text = `${rowWrite(id, {}, undefined, 0).path} body`;
-  const asked = lastSent.get(text);
-  const onItsWay = bodySends.has(id);
+async function rowAgain(type: string, id: string, meanwhile = false) {
+  const asked = rowAsked(id);
   let got: DataRow | null;
   try {
     got = await agent.dataRow(id);
@@ -11470,28 +11767,86 @@ async function rowAgain(type: string, id: string) {
     if (!(e instanceof ApiError && e.status === 404)) listsMissed = true;
     else {
       sayFromCopy(`row:${id}`, null);
-      if (open()) showAway("row", id, isPurged(e));
+      if (asked.open()) showAway("row", id, isPurged(e));
     }
     return;
   }
+  if (got) seenRow(got);
+  // Of one on the screen as this device kept it, whose own reading has not come: this one is newer, and takes its place.
+  const first = !!got && asked.open() && !!openedRow(id) && rowReads.delete(id);
+  await rowCame(type, id, got, asked, meanwhile || first);
+}
+
+/** Something typed in row `id` waits for its pause or has not arrived. */
+const writingIn = (id: string) =>
+  bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
+
+/** What to know, as row `id` is asked for, of when its answer comes: what was sent from here, and what is open. */
+function rowAsked(id: string) {
+  const { path } = rowWrite(id, {}, undefined, 0);
+  const text = `${path} body`;
+  const last = lastSent.get(text);
+  const onItsWay = bodySends.has(id);
+  const turn = turns;
+  const waiting = () => unsent.some((w) => w.id === id);
+  const waited = waiting();
+  const v = get().view;
+  const wasBeside = get().side?.id === id;
+  /** Put in full since, from beside its table: it is the same one. */
+  const whole = () => {
+    const now = get().view;
+    return wasBeside && now.kind === "row" && now.id === id;
+  };
+  return {
+    /** A text of here may have got there after it was read. */
+    text: () => onItsWay || lastSent.get(text) !== last,
+    /** Some value of here got there after it was read: what is still on its way is over any answer. */
+    values: () =>
+      !waiting() &&
+      (waited || [...lastSent].some(([key, n]) => n > turn && key.startsWith(`${path} `))),
+    open: () => get().side?.id === id || get().view === v || whole(),
+  };
+}
+
+/**
+ * The server's copy of the open row, asked for when `asked` says, put where it is without taking what is being written.
+ * `meanwhile`: what is on the screen is what this device kept, whose dates say nothing (DT-52).
+ */
+async function rowCame(
+  type: string,
+  id: string,
+  got: DataRow | null,
+  asked: ReturnType<typeof rowAsked>,
+  meanwhile = false,
+): Promise<void> {
+  if (meanwhile) await cellLeft();
+  const beside = () => get().side?.id === id;
   const row = openedRow(id);
-  if (!open() || !got || !row) return sayFromCopy(`row:${id}`, null);
+  if (!asked.open() || !got || !row) return sayFromCopy(`row:${id}`, null);
   // Restored elsewhere: what was typed while it was in the trash goes, as when it is opened again.
   void backAgain(id);
   if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id);
   // From this device's copy (DT-45): its notice stays until what is there is the server's, whatever their dates say.
-  if (typingInCell() || (got.updated === row.updated && !isKept(`row:${id}`))) return;
-  const writing = bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
+  if (typingInCell()) return;
+  if (got.updated === row.updated && !meanwhile && !isKept(`row:${id}`)) return;
+  // Its text: a value on its way is over any answer by itself, and holds nothing back.
+  const writing =
+    bodiesPending.has(id) ||
+    id in get().longNotes ||
+    unsent.some((w) => w.kind === "row" && w.id === id && w.body !== undefined);
   // Read before a text of here got there: it is not what the server has now (task 248: the words just typed left the
   // screen, and Undo with them).
-  if (!writing && (onItsWay || lastSent.get(text) !== asked)) {
+  if ((!writing && asked.text()) || (meanwhile && asked.values())) {
     await bodySends.get(id);
-    return rowAgain(type, id);
+    return rowAgain(type, id, meanwhile);
   }
   const body = !writing && (got.body ?? "") !== (row.body ?? "");
   if (body) forgetHistory(`row:${id}`);
   // What is typed from now on is made on this one.
   if (!writing) noteIs(id, got.body ?? "");
+  // Sent, what is typed is joined with it; and if in the end nothing is, it is read again.
+  if (writing && (got.body ?? "") !== (row.body ?? "")) heldBack.set(id, type);
+  else heldBack.delete(id);
   const now = { ...overRow(got, unsent), body: body ? got.body : row.body };
   const doc = body ? rowDocOf(got) : null;
   const { side } = get();

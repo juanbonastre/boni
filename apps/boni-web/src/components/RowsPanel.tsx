@@ -112,10 +112,24 @@ function RowsPanel({
     setError(null);
     made.current.clear();
     const n = ++asked.current;
-    orKept(FROM, (a) => ask(data, a))
+    // Shown while the server's came (DT-52): with an error instead, it is not what there is.
+    let meanwhile = false;
+    orKept(
+      FROM,
+      (a) => ask(data, a),
+      (kept) => {
+        if (n !== asked.current) return;
+        meanwhile = true;
+        put(kept);
+      },
+    )
       .finally(() => shown.current === "" && sayFromCopy(FROM, null))
       .then((r) => n === asked.current && put(r))
-      .catch((e) => n === asked.current && setError(errorText(t, e)));
+      .catch((e) => {
+        if (n !== asked.current) return;
+        if (meanwhile) setRows(null);
+        setError(errorText(t, e));
+      });
   }, [key, drill, tick]);
   useEffect(
     () => () => {

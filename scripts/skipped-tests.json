@@ -10,22 +10,6 @@
       "why": "By hand only: it reads a folder of real notes (BONI_NOTES_DIR), never in CI"
     },
     {
-      "file": "apps/boni-web/src/offline/offline.test.ts",
-      "kind": "todo",
-      "title": "DT-51 · on Android the copy is brought up to date with the app closed",
-      "task": 282,
-      "since": "2026-12-24",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/boni-web/src/offline/offline.test.ts",
-      "kind": "todo",
-      "title": "DT-52 · with network, what is kept shows while the server's comes, and nothing jumps",
-      "task": 282,
-      "since": "2026-12-24",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
       "file": "apps/server/src/automations/boni.test.ts",
       "kind": "todo",
       "title": "AU-221 · the four that were flows are automations with Boni as the author of its versions; the person's changes are their own versions, «Volver al de Boni» publishes Boni's last one, and none can be deleted",

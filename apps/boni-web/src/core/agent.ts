@@ -3930,6 +3930,8 @@ export interface DataRow {
   id: string;
   values: Record<string, DataValue>;
   updated: number;
+  /** From this device's copy: when what the server gave of it is from, without what was written here since. */
+  given?: number;
   /** The row's text (a note's body), when it was opened as a page. */
   body?: string;
   type?: string;
@@ -5724,13 +5726,16 @@ export class AgentApi {
     }
   };
   dataRow = async (id: string) => {
-    const got = (
-      (await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/data/rows")) as {
-        row?: unknown;
-      }
-    )?.row;
+    const said = (await this.call(
+      "GET",
+      `/${encodeURIComponent(id)}`,
+      undefined,
+      "api/data/rows",
+    )) as { row?: unknown; given?: unknown };
+    const got = said?.row;
     const row = parseRow(got);
     this.bodies.know(id, row?.body, isObj(got) ? got.bodyMark : undefined);
+    if (row && typeof said.given === "number") row.given = said.given;
     return row;
   };
   /** An image of the user's as a data: address a page can paint (its policy takes data:, never blob:); null if not. */

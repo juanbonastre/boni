@@ -22,6 +22,8 @@ export interface Reading {
   before: Set<string>;
   written: Set<string>;
   gone: Set<string>;
+  /** Those before it are the device's copy's (DT-52), not what the server had given: how many there are in all. */
+  kept?: number;
 }
 
 export const newReading = (rows: readonly Row[] = []): Reading => ({
@@ -66,3 +68,21 @@ export const whenWhole = <R extends Row>(here: readonly R[], reading: Reading) =
   here.filter(
     (r) => reading.got.has(r.id) || reading.written.has(r.id) || !reading.before.has(r.id),
   );
+
+/**
+ * A collection shown from what this device keeps (docs/datos.md DT-52), now as the server has it and in its order: but
+ * for what was written or deleted here since, which its answer may be from before.
+ */
+export function overKept<R extends Row>(here: readonly R[], got: readonly R[], reading: Reading) {
+  const mine = new Map(here.map((r) => [r.id, r]));
+  const came = new Set(got.map((r) => r.id));
+  return [
+    ...here.filter((r) => reading.written.has(r.id) && !came.has(r.id)),
+    ...got
+      .filter((r) => !reading.gone.has(r.id))
+      .map((r) => {
+        const own = mine.get(r.id);
+        return own && reading.written.has(r.id) && own.updated >= r.updated ? own : r;
+      }),
+  ];
+}
