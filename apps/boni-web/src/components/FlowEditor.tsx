@@ -77,6 +77,7 @@ import { triggerText } from "../core/flowText.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { moneyText, stepDesc, whyText } from "../core/runText.ts";
+import { useHeldStill } from "../core/useHeldStill.ts";
 import { useKeptNodes } from "../core/useKeptNodes.ts";
 import {
   agentApi,
@@ -824,6 +825,7 @@ function Canvas({
   // The step chosen (one just added at the end, say) is brought into view when it is out of it, the zoom kept.
   const { getNode, getViewport, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
+  const { move, again } = useHeldStill(box);
   useEffect(() => {
     if (!selected) return;
     const id = setTimeout(() => {
@@ -841,10 +843,11 @@ function Canvas({
       const y1 = y0 + h * v.zoom;
       const dx = x0 < m ? m - x0 : x1 > area.width - m ? area.width - m - x1 : 0;
       const dy = y0 < m ? m - y0 : y1 > area.height - m ? area.height - m - y1 : 0;
-      if (dx || dy) void setViewport({ x: v.x + dx, y: v.y + dy, zoom: v.zoom }, { duration: 200 });
+      if (dx || dy)
+        move(() => setViewport({ x: v.x + dx, y: v.y + dy, zoom: v.zoom }, { duration: 200 }));
     }, 80);
     return () => clearTimeout(id);
-  }, [selected, getNode, getViewport, setViewport]);
+  }, [selected, again, getNode, getViewport, setViewport, move]);
   return (
     <div className={`flow-canvas flow-editing${connecting ? " connecting" : ""}`} ref={box}>
       <ReactFlow

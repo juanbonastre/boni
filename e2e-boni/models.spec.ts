@@ -1997,6 +1997,65 @@ test("the editor gives control (task 70): «Añadir paso» with a search and gro
   await page.screenshot({ path: `${SHOTS}/flow-step-io.png` });
 });
 
+test("in a flow's editor, a step pressed while the one chosen before is still coming into view opens its panel (task 339)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The page's time by hand, so the press falls in the middle of the motion's 200 ms on any machine.
+  await page.clock.install();
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/models": [MODELS],
+      "GET api/agent/flows": [FLOWS],
+      "GET api/agent/flows/:id": [FLOW_DETAIL],
+      "GET api/agent/flows/catalog": [FLOW_CATALOG],
+      "POST api/agent/flows/check": [FLOW_CHECK],
+      "GET api/agent/map": [MAP],
+    },
+  });
+  await openFlow(page);
+  await settled(page);
+  const canvas = page.locator(".flow-canvas");
+  const node = (id: string) => canvas.locator(`.react-flow__node[data-id="${id}"]`);
+  const box = async (id: string) => {
+    const b = await node(id).boundingBox();
+    if (!b) throw new Error(`no step ${id}`);
+    return b;
+  };
+  const area = await canvas.boundingBox();
+  if (!area) throw new Error("no canvas");
+  // Scrolled as with a wheel until only the foot of the trigger's box shows; then that box is chosen.
+  const first = await box("trigger");
+  await page.mouse.move(area.x + 60, area.y + 300);
+  await page.mouse.wheel(0, 2 * (first.y + first.height - area.y - 20));
+  await expect.poll(async () => Math.round((await box("trigger")).y)).toBeLessThan(area.y - 100);
+  await settled(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  const cut = await box("trigger");
+  const was = await box("m");
+  await page.mouse.click(cut.x + 30, area.y + 10);
+  const panel = page.locator(".flow-step-panel");
+  await expect(panel).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(16);
+        return (await box("m")).y - was.y;
+      },
+      { intervals: [0] },
+    )
+    .toBeGreaterThan(3);
+  const b = await box("m");
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  // Longer than what is left of the motion: the step is still under the pointer.
+  await page.clock.runFor(300);
+  const held = await box("m");
+  await page.mouse.up();
+  await expect(panel.locator(".flow-step-id")).toHaveText("m");
+  expect(held).toEqual(b);
+});
+
 test("steps connected by dragging as a person does (task 78): a step's dot to anywhere on another, or to the canvas for a new step; the canvas's right button adds one where it was", async ({
   page,
 }) => {

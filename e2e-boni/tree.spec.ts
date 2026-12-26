@@ -711,6 +711,99 @@ test("a collection's «Diagrama» (F6): Agenda with her daughters and who writes
   await expect(flows.locator("span")).toHaveText(["automatización eliminada", "1 ejecución"]);
 });
 
+/** Agenda's «Diagrama» dragged away from its place, and «Recolocar» pressed, its motion just begun (the page's time by hand). */
+async function rearranging(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The page's time by hand, so the press falls in the middle of the motion's 200 ms on any machine.
+  await page.clock.install();
+  await openApp(page, "/?still", { agent: AGENT, agenda: "mother" });
+  await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Agenda", exact: true })
+    .click();
+  await expect(page.locator(".topbar h1")).toHaveText("Agenda");
+  await setLayout(page, page.locator(".db"), "Diagrama");
+  const canvas = page.locator(".data-diagram");
+  const agenda = canvas
+    .locator(".dg-card-node")
+    .filter({ has: page.locator(".dg-name", { hasText: /^Agenda$/ }) });
+  await expect(agenda).toBeVisible();
+  const box = async () => {
+    const b = await agenda.boundingBox();
+    if (!b) throw new Error("no card");
+    return b;
+  };
+  const arranged = await box();
+  // The canvas dragged down and to the right by its empty corner.
+  const area = await canvas.boundingBox();
+  if (!area) throw new Error("no canvas");
+  const corner = { x: area.x + area.width - 30, y: area.y + 20 };
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x - 100, corner.y + 260, { steps: 8 });
+  await page.mouse.up();
+  const left = await box();
+  expect(left.y - arranged.y).toBeGreaterThan(200);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  // What the change of view reads again has come: a new schema places the cards at once, with no motion.
+  await page.clock.runFor(3000);
+  await page.waitForTimeout(300);
+  await page.locator(".data-tools").getByRole("button", { name: "Recolocar" }).click();
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(16);
+        return left.y - (await box()).y;
+      },
+      { intervals: [0] },
+    )
+    .toBeGreaterThan(3);
+  return { canvas, agenda, box, arranged, corner };
+}
+
+test("a collection's «Diagrama»: a card pressed while «Recolocar» still moves it opens its panel, and the motion goes on after it (task 339)", async ({
+  page,
+}) => {
+  const { box, arranged } = await rearranging(page);
+  const b = await box();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  // Longer than what is left of the motion: the card is still under the pointer.
+  await page.clock.runFor(300);
+  const held = await box();
+  await page.mouse.up();
+  await expect(page.locator(".data-panel")).toContainText("Agenda");
+  expect(held).toEqual(b);
+  // Then it goes on to its end.
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(16);
+        return Math.abs((await box()).y - arranged.y);
+      },
+      { intervals: [0] },
+    )
+    .toBeLessThan(2);
+});
+
+test("a collection's «Diagrama»: the canvas dragged while «Recolocar» moves it stays where it was left, also after a card is pressed (task 339)", async ({
+  page,
+}) => {
+  const { box, corner } = await rearranging(page);
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x - 60, corner.y + 40, { steps: 4 });
+  await page.mouse.up();
+  await page.clock.runFor(1000);
+  const left = await box();
+  await page.mouse.click(left.x + left.width / 2, left.y + left.height / 2);
+  await expect(page.locator(".data-panel")).toContainText("Agenda");
+  // In short steps: what the app draws after a timer begins its own time only then.
+  for (let i = 0; i < 20; i++) await page.clock.runFor(50);
+  expect(await box()).toEqual(left);
+});
+
 test("a collection's «Diagrama»: when everything is read again, its cards stay drawn where they are", async ({
   page,
 }) => {
