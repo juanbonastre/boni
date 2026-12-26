@@ -70,7 +70,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await app?.close();
   server?.kill();
-  rmSync(dir, { recursive: true, force: true });
+  // The server is still stopping, and may write a last file as its folder goes: tried again until it is empty.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 /** The desktop app's own log (Settings shows where): what its notices' stream did. */
