@@ -44,6 +44,14 @@ test("a saved place is kept; a new size from Boni resets the dragged size but no
   assert.equal(huge.height, W.MIN.height);
 });
 
+test("the day is a list: a widget of its own size, and then the one it is given (task 325)", () => {
+  const w = { id: "w", chart_id: "@today", size: "medium" };
+  const first = W.placementFor(w, null, AREA);
+  assert.deepEqual([first.width, first.height], [340, 380]);
+  const kept = W.placementFor(w, { ...first, width: 300, height: 600 }, AREA);
+  assert.deepEqual([kept.width, kept.height], [300, 600]);
+});
+
 test("each widget has a place of its own, remembered: none over another, whatever is hidden or their sizes", () => {
   const w = (id, size = "medium") => ({ id, chart_id: id, size });
   const start = W.placements([w("a", "large"), w("b", "small"), w("c")], {}, AREA);

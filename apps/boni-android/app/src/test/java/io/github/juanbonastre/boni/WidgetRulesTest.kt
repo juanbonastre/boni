@@ -54,6 +54,7 @@ class WidgetRulesTest {
     fun whatWasTypedAndWaitsIsNotAFigure() {
         assertTrue(WidgetRules.figures("charts.json"))
         assertTrue(WidgetRules.figures("chart-monthly-spending--comida.json"))
-        for (kept in listOf(Shell.QUEUE_FILE, Shell.UNSENT_FILE, "pages.json")) assertFalse(WidgetRules.figures(kept))
+        assertTrue(WidgetRules.figures(TodayRules.FILE))
+        for (kept in listOf(Shell.QUEUE_FILE, Shell.UNSENT_FILE, TodayRules.TICKS_FILE, "pages.json")) assertFalse(WidgetRules.figures(kept))
     }
 }

@@ -263,6 +263,11 @@ describe("the Boni API v1", () => {
       201,
       { id: "w-gasto-del-mes", chart_id: "gasto-del-mes", size: "small" },
     ]);
+    // «Hoy» (task 325) takes a chart's place, and is none of the charts.
+    const today = await json("POST", "/api/v1/widgets", { chart_id: "@today", size: "medium" });
+    expect(today).toMatchObject({ status: 201, body: { chart_id: "@today", size: "medium" } });
+    expect((await json("GET", "/api/v1/charts/@today")).status).toBe(404);
+    expect((await json("DELETE", `/api/v1/widgets/${today.body.id}`)).status).toBe(204);
     expect((await json("POST", "/api/v1/widgets", { chart_id: "no-existe" })).body.error).toEqual({
       code: "invalid",
       message: "No existe la gráfica no-existe",
@@ -379,7 +384,10 @@ describe("the Boni API v1", () => {
     // Marked as every other movement is, so a filter by «type» finds it (problem 306).
     const kinds = store.list("t_movimiento").map((s) => s.entity.values.f_type);
     expect(new Set(kinds)).toEqual(new Set(["movement"]));
-    const event = new TextDecoder().decode((await reader.read()).value);
+    // The capture is told at once; that a record changed, by an event of its own that older apps leave alone.
+    let event = "";
+    while (!event.startsWith("event: changed"))
+      event = new TextDecoder().decode((await reader.read()).value);
     expect(event).toMatch(/^event: changed\ndata: \{"what":"data","at":"[^"]+"\}\n\n$/);
     await reader.cancel();
 

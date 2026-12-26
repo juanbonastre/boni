@@ -50,7 +50,12 @@ export function useToday(): {
     };
   }, [server, user, again]);
   // What another device or Boni changes meanwhile shows by itself.
-  useEffect(() => watchDay(again), [server, user, again]);
+  const changed = useCallback(() => {
+    // A computer that slept over midnight: this comes before its timer.
+    setDay(deviceToday());
+    void again();
+  }, [again]);
+  useEffect(() => watchDay(changed), [server, user, changed]);
   return { day, items, failed, again };
 }
 

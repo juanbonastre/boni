@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A box not ticked, as the app's own (`.blk-check`); the widget of the day gives it its colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="18"
+    android:viewportHeight="18">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4.75,1.75h8.5a3,3 0,0 1,3 3v8.5a3,3 0,0 1,-3 3h-8.5a3,3 0,0 1,-3 -3v-8.5a3,3 0,0 1,3 -3z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#FFFFFFFF" />
+</vector>

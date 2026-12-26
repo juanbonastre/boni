@@ -5,7 +5,7 @@ import { V1Store } from "./store.ts";
 import type { MoneySource } from "./storeMoney.ts";
 
 /** What a listening app or widget is told of the money's changes, and what asking costs (A-63, A-15; task 317). */
-const START = { print: "a", version: 1, reads: 0, broken: false };
+const START = { print: "a", version: 1, reads: 0, broken: false, money: true };
 function service(before: (o: typeof START) => void = () => {}) {
   const o = { ...START };
   before(o);
@@ -25,11 +25,17 @@ function service(before: (o: typeof START) => void = () => {}) {
     store: new V1Store(openDb(":memory:")),
     tz: "Europe/Madrid",
     writable: true,
-    moneyOf: () => money,
+    moneyOf: () => (o.money ? money : null),
+    versionOf: () => o.version,
   });
+  /** Everything it is told; `heard`: of the money. */
+  const all: string[] = [];
   const heard: string[] = [];
-  const stop = v1.subscribe(1, (what) => heard.push(what));
-  return { v1, o, heard, stop };
+  const stop = v1.subscribe(1, (what) => {
+    all.push(what);
+    if (what !== "records") heard.push(what);
+  });
+  return { v1, o, heard, all, stop };
 }
 
 it("the first change after an app starts to listen is told, and each one once", () => {
@@ -85,4 +91,32 @@ it("nobody listening, nothing read", () => {
   o.version = 2;
   v1.checkData();
   expect(o.reads).toBe(reads);
+});
+
+it("any record that changes is told once, whatever the money says, for «Hoy» in a widget (task 325)", () => {
+  const { v1, o, all } = service();
+  v1.checkData();
+  expect(all).toEqual([]);
+  o.version = 2;
+  for (let i = 0; i < 10; i++) v1.checkData();
+  expect(all).toEqual(["records"]);
+  // One that begins to listen later hears of what changes from then on.
+  const late: string[] = [];
+  v1.subscribe(1, (what) => late.push(what));
+  v1.checkData();
+  o.version = 3;
+  o.print = "b";
+  v1.checkData();
+  expect(late).toEqual(["records", "data"]);
+});
+
+it("an account with no money there hears of its records too (task 325)", () => {
+  const { v1, o, all } = service((x) => {
+    x.money = false;
+  });
+  v1.checkData();
+  o.version = 2;
+  v1.checkData();
+  v1.checkData();
+  expect(all).toEqual(["records"]);
 });

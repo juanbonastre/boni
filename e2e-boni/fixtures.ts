@@ -734,6 +734,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         pageList[i] = { ...now, ...patch, version: ((now.version as number) ?? 1) + 1 };
         return [200, JSON.stringify({ page: pageList[i] })];
       };
+      /** The boxes written in the rows below, by `<row> <field>`: «Hoy» and what was left undone say them. */
+      const boxes = new Map<string, boolean>();
       // The user's collections as databases (apps/server/src/data.ts), kept in memory.
       const libros = {
         id: "t_libro",
@@ -3583,9 +3585,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                       opts.today ??
                       []),
                     ...movedToday,
-                  ],
+                  ].map((x) => {
+                    // As the row's box was left since.
+                    const it = x as { id: string; doneField?: string | null };
+                    const on = boxes.get(`${it.id} ${it.doneField}`);
+                    return on === undefined ? it : { ...it, done: on };
+                  }),
                   ...(opts.todayTotal !== undefined ? { total: opts.todayTotal } : {}),
-                  ...(left ? { left: { items: left, total: opts.leftTotal ?? left.length } } : {}),
+                  ...(left
+                    ? {
+                        left: {
+                          items: left.filter((x) => !boxes.get(`${x.id} ${x.doneField}`)),
+                          total: opts.leftTotal ?? left.length,
+                        },
+                      }
+                    : {}),
                 }),
               ];
         if (p === "api/data/types")
@@ -4231,6 +4245,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           updated: Date.now(),
           ...(bb.body !== undefined ? { body: bb.body } : {}),
         } as (typeof rows)[number];
+        for (const [f, v] of Object.entries(b.values ?? {})) boxes.set(`${m[1]} ${f}`, v === true);
         return [200, JSON.stringify({ row: rows[i] })];
       };
       // «Papelera» (apps/server/src/trash.ts): when each thing went, and the notes, files and conversations of the

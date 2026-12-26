@@ -791,6 +791,27 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   leaves the last good picture, with «Datos del 24 dic, 18:30» along its foot when it is not of today. Signed out, or
   with the session closed from elsewhere, it says «Entra en Boni para ver tu gráfica» and keeps which chart it was;
   pinned shortcuts are greyed out as «Boni» until their account is back (A-61).
+- **The widget of «Hoy»** (task 325) is the day on the computer's desktop and on the phone's home screen, to look at and
+  tick without opening anything. The same card and the same line in both: the date; what the calendars hold today, in
+  «Hoy»'s order; and «Sin hacer de días anteriores» under it, when there is any. One line each: its box, or a 3 px
+  `--accent` bar for an event; its name, cut with «…»; and at the right its hour, or its day for one left undone. Done,
+  it is struck and in `--muted`. A name opens its note in Boni. A press on a box shows at once, and without a
+  connection it is kept on the device and sent when it is back, once (on the computer, not one time of a task kept in one
+  record that repeats: it goes back and says so). A list of another day never shows.
+  - **On the computer** (`TodayCard.tsx`) it is added in Ajustes → Escritorio → «Añadir widget» → «Hoy», first in the
+    list and only once: 340 × 380 px, and it scrolls, with the heading of those left undone held at its foot. A change made elsewhere is in it in about four seconds. What it
+    shows without the server says so along its foot, as a chart does.
+  - **On Android** (`TodayWidget.kt`, `TodayRules.kt`) it is «Hoy» in the launcher's list, 4 × 3 cells and resizable, in
+    the app's theme and language. It is drawn by the system and not by the page: lines of 44 dp with a 48 dp box, as
+    many as fit, and under them «3 más hoy · 1 más sin hacer», which opens Boni. When not all fit, what is over goes first
+    (done, or an event that has begun), and one left undone always keeps its line. A launcher shows nothing live, so it
+    always says the hour it is of, beside the date; that hour is its button to ask again, its icon in `--accent` while it
+    does, and «Sin conexión · 18:40» when it could not. Too narrow for that, or with large letters, the reason is only
+    heard and the date is never what is cut. It asks on leaving Boni, on a change heard while Boni is open, every 30
+    minutes and at midnight. What was just ticked stays struck a few minutes, to be unticked. A box the app has still to
+    send is only shown: two lists asking for one box would leave it as the last to arrive. A tick not yet sent does not
+    hold signing out back: it waits on the phone, with nothing but which box it is, for its account to come back.
+  - Signed out it says «Entra en Boni para ver tu día» and nothing of the list stays on the device (A-61).
 - **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (a flow's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
   so the summary of 08:00 is seen at 08:00. From Material 3 («Notifications»: short, timely information from an app
@@ -1632,11 +1653,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   first, then by the hour, done last, a task with its box; a row opens its record, and Esc or its crumb comes back.
   Empty says «Nada en tus calendarios para hoy.», only once it was read: a list that could not be
   read says so, with «Reintentar». What changes elsewhere while it is on the screen shows by itself in seconds.
+  Ticked without a connection it stays ticked and says «Hecha, y se guardará al volver la red», with «Deshacer», here
+  and among those left undone (task 325). Of a task kept in one record that repeats only that day is ticked: that needs
+  the connection in the app, and it says so.
 - **«Sin hacer de días anteriores»** (task 323, `LeftUndone.tsx`): under «Hoy», here and on the phone's Inicio, the tasks
   of the calendars whose day passed with their box unticked, the latest first; never an event, nor a task with no day.
   Each says its day where the hour is, and its hour by its collection; its box ticks it and «Pasar a hoy» puts it on
   today at its hour, one press each, with «Deshacer», and the focus goes on to the next one. Pressed, its line dims and it leaves once the
-  server has it: refused or not reached it stays and says why, and one that changed elsewhere is read again. A task that
+  server has it: refused it stays and says why, as «Pasar a hoy» does when it is not reached, and one that changed elsewhere is read again. A task that
   repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.

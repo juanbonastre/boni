@@ -74,6 +74,28 @@
                 android:resource="@xml/chat_widget_info" />
         </receiver>
 
+        <!-- The day on the home screen (task 325): what the calendars hold today and what was left undone (TodayWidget). -->
+        <receiver
+            android:name=".TodayWidget"
+            android:exported="true"
+            android:label="@string/today_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_widget_info" />
+        </receiver>
+        <!-- Its boxes, its refresh and its midnight, and the clock put on another day: its own intents and the system's. -->
+        <receiver
+            android:name=".TodayReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- The buttons of a question's notice (task 148): only the notice's own intents reach it. -->
         <receiver
             android:name=".AnswerReceiver"

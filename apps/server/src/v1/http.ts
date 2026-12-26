@@ -230,8 +230,12 @@ export async function serveV1(
       case "GET /api/v1/events": {
         const stream = openStream(res, standing(db, token));
         stream.closed(
+          // The records' is an event of its own: an app from before it reloads everything for a change it does not know.
           svc.subscribe(c.account, (what) =>
-            stream.say("changed", { what, at: new Date().toISOString() }),
+            stream.say(what === "records" ? what : "changed", {
+              what,
+              at: new Date().toISOString(),
+            }),
           ),
         );
         return;

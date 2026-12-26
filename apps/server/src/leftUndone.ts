@@ -53,7 +53,7 @@ export function ownEvents(
 export const modelOf = (snap: CollectionSnapshot, tz: string): Model =>
   makeModel(snap.collections, snap.views, { defaultTz: tz });
 
-const lastDay = (ev: CalEvent, tz: string): CivilDay => whenEndDay(seenIn(ev, tz).when);
+export const lastDay = (ev: CalEvent, tz: string): CivilDay => whenEndDay(seenIn(ev, tz).when);
 
 /** Whether a rule puts an event on `day`: one of a series moved on its own is on no day of its rule. */
 const onItsRule = (ev: CalEvent, day: CivilDay): boolean => {
@@ -88,7 +88,7 @@ function dealtSince({ ev }: Left, { first, end }: Kept, today: CivilDay): boolea
 }
 
 /** Whether one day of a series kept in one record can be dealt with alone: its calendar keeps the days taken out. */
-const daysApart = (model: Model, ev: CalEvent): boolean =>
+export const daysApart = (model: Model, ev: CalEvent): boolean =>
   !!model.views.get(ev.calendarId)?.mapping.exdates;
 
 /** Of a series kept in one record, its last time that passed; null when that one was taken out of it. */

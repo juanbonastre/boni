@@ -2309,6 +2309,98 @@ html.widget-page body {
   font-weight: 600;
   white-space: nowrap;
 }
+/* The day in a widget (TodayCard.tsx): a line each, its box, its name and its hour; the lists move, the day stays. */
+.day-of::first-letter {
+  text-transform: uppercase;
+}
+.day-card .card-head {
+  min-height: 28px;
+  align-items: center;
+}
+.day-card .card-controls {
+  flex: none;
+}
+.day-lists {
+  flex: 1;
+  min-height: 0;
+  margin: 4px -6px 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.day-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-line {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding-right: 8px;
+  border-radius: 6px;
+}
+.day-line:hover {
+  background: var(--hover);
+}
+.day-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+.day-box .blk-check {
+  margin: 0;
+}
+.day-mark {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.day-title {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  overflow: hidden;
+  color: var(--text);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.day-title:focus-visible {
+  outline-offset: -2px;
+}
+.day-line.done .day-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.day-when {
+  flex: none;
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* Held at the foot while its tasks are further down: a long day does not hide that there are some. */
+.day-left {
+  position: sticky;
+  bottom: 0;
+  margin: 6px 0 0;
+  padding: 4px 6px 2px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.day-none {
+  margin: 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.day-empty {
+  flex: 1;
+}
 /* In a widget the controls are icons only, so the title keeps its room. */
 .chart-card.compact .ctl-text {
   display: none;

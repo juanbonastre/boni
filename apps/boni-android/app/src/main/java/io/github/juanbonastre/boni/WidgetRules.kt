@@ -42,6 +42,6 @@ object WidgetRules {
         return DateTimeFormatter.ofPattern("d MMM, HH:mm", locale).format(at).replace(".", "")
     }
 
-    /** The files of the page's store with an account's figures: they go when its session is over with the app closed. */
-    fun figures(file: String): Boolean = file == "charts.json" || file.startsWith("chart-")
+    /** The files of the store with an account's figures or its day: they go when its session is over with the app closed. */
+    fun figures(file: String): Boolean = file == "charts.json" || file.startsWith("chart-") || file == TodayRules.FILE
 }

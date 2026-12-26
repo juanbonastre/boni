@@ -525,6 +525,7 @@ export function makeApp(opts: ServerOptions): App {
       const store = moneyStore(account);
       return store ? new StoreMoney(store) : null;
     },
+    versionOf: (account) => (opts.agent?.hasData ? opts.agent.store(account).version() : undefined),
     rowsOf: (account, ids, device) => {
       const store = moneyStore(account);
       const def = store?.schema().types.t_movimiento;

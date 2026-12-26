@@ -39,8 +39,9 @@ class WidgetWorker(context: Context, params: WorkerParameters) : Worker(context,
         private const val NOW = "boni-widgets"
         private const val PERIODIC = "boni-widgets-periodic"
 
-        /** All widgets again, soon (a few changes in a row draw once). */
+        /** All widgets again, soon (a few changes in a row draw once), the day's too. */
         fun refresh(context: Context, delayMs: Long = 1_500) {
+            TodayWorker.refresh(context, delayMs)
             if (ChartWidget.ids(context).isEmpty()) return
             val request = OneTimeWorkRequestBuilder<WidgetWorker>()
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)

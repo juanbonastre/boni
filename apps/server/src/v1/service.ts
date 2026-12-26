@@ -60,6 +60,10 @@ const STATUSES: Record<string, string> = { pendiente: "Pendiente", conciliado: "
 const SOURCES: Record<string, string> = { manual: "Manual", banco: "Banco", boni: "Boni" };
 
 export type Change = "charts" | "widgets" | "data" | "shortcuts";
+/** What a listener is told: a change of these, or that some record or another did, of any collection. */
+export type Heard = Change | "records";
+/** What a widget shows in a chart's place: the day («Hoy»). No chart's id begins so. */
+export const TODAY = "@today";
 export interface Option {
   value: string;
   label: string;
@@ -115,6 +119,8 @@ export interface V1Options {
   outOfBoni?: (account: number, record: string, device: string) => boolean;
   /** The account's money in Boni (charts, lists, captures); null when it has no movements there. */
   moneyOf?: (account: number) => MoneySource | null;
+  /** The number of the last change of the account's store, whatever it keeps there; undefined when it has none. */
+  versionOf?: (account: number) => number | undefined;
   /** Movements by their ids, as the collection's table shows them (a chart's rows). */
   rowsOf?: (account: number, ids: readonly string[], device: string) => ListedRows | null;
 }
@@ -124,12 +130,15 @@ export class V1Service {
   private tz: string;
   private writable: boolean;
   private nowMs: () => number;
-  private listeners = new Map<number, Set<(what: Change) => void>>();
+  private listeners = new Map<number, Set<(what: Heard) => void>>();
   /** Each account's money as it was last seen, and the store's last change then. */
   private prints = new Map<number, { print: string; version: number | undefined }>();
+  /** Each account's store as its listeners were last told of it: its last change's number. */
+  private told = new Map<number, number | undefined>();
   private intoBoni: V1Options["intoBoni"];
   private outOfBoni: V1Options["outOfBoni"];
   private moneyOf: V1Options["moneyOf"];
+  private storeVersion: V1Options["versionOf"];
   private rowsOf: V1Options["rowsOf"];
 
   constructor(o: V1Options) {
@@ -139,6 +148,7 @@ export class V1Service {
     this.intoBoni = o.intoBoni;
     this.outOfBoni = o.outOfBoni;
     this.moneyOf = o.moneyOf;
+    this.storeVersion = o.versionOf;
     this.rowsOf = o.rowsOf;
     this.nowMs = o.now ?? Date.now;
   }
@@ -171,29 +181,44 @@ export class V1Service {
   }
 
   // ----- live changes -----
-  subscribe(account: number, l: (what: Change) => void): () => void {
+  subscribe(account: number, l: (what: Heard) => void): () => void {
     const set = this.listeners.get(account) ?? new Set();
     this.listeners.set(account, set);
     set.add(l);
     // What it hears of is what changes from now on.
     if (!this.prints.has(account)) this.look(account);
+    if (set.size === 1) this.told.set(account, this.versionOf(account));
     return () => set.delete(l);
   }
-  publish(account: number, what: Change): void {
+  publish(account: number, what: Heard): void {
     for (const l of this.listeners.get(account) ?? []) l(what);
   }
   /**
-   * Tells the listening accounts when their money changed (another device, the reconciliation). Asked every few
-   * seconds, so that a widget hears as soon as an open page does (A-63): with nothing written in the store since the
-   * last time, it reads its last change's number and nothing else (A-15).
+   * Tells the listening accounts when any record changed («Hoy» in a widget, task 325), and when their money did
+   * (another device, the reconciliation). Asked every few seconds, so that a widget hears as soon as an open page does
+   * (A-63): with nothing written in the store since the last time, it reads its last change's number and nothing else
+   * (A-15).
    */
   checkData(): void {
     for (const [account, set] of this.listeners) {
       if (!set.size) continue;
+      const version = this.versionOf(account);
+      if (version !== undefined && version !== this.told.get(account)) {
+        this.told.set(account, version);
+        this.publish(account, "records");
+      }
       const before = this.prints.get(account)?.print;
       const now = this.look(account);
       // With none before (it could not be read when they began to listen), it may have changed since.
       if (now !== undefined && before !== now) this.publish(account, "data");
+    }
+  }
+  /** The number of the last change of the account's store; undefined when it cannot be read. */
+  private versionOf(account: number): number | undefined {
+    try {
+      return this.storeVersion?.(account);
+    } catch {
+      return undefined;
     }
   }
   /** The money's fingerprint now, kept for the next look; undefined when it cannot be read. */
@@ -591,7 +616,8 @@ export class V1Service {
 
   // ----- widgets -----
   private knownChart(c: Caller, id: string): void {
-    if (!this.store.chart(c.account, id)) throw new Invalid(`No existe la gráfica ${id}`);
+    if (id !== TODAY && !this.store.chart(c.account, id))
+      throw new Invalid(`No existe la gráfica ${id}`);
   }
   addWidget(c: Caller, chartId: string, size: Widget["size"]): Widget {
     this.knownChart(c, chartId);

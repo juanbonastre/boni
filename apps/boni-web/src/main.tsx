@@ -7,14 +7,14 @@ import { PeekPage } from "./components/Peek.tsx";
 import { host } from "./host.ts";
 import { copyUnseen } from "./offline/unseen.ts";
 import { PicturePage } from "./Picture.tsx";
-import { androidBack, init } from "./store.ts";
+import { androidBack, init, openToday, TODAY_WIDGET } from "./store.ts";
 import { WidgetPage } from "./Widget.tsx";
 // Before the app's own, which change it: with the diagrams it would come after them (problem 410).
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 
 // One page, six roles: the main window, a page or a collection in a window of its own (`?window=1`: the shell says which,
-// `takeLaunch`), one desktop widget (`?widget=<id>&chart=<chart id>`), the picture of one
+// `takeLaunch`), one desktop widget (`?widget=<id>&chart=<chart id>`, or the day in a chart's place), the picture of one
 // chart for an Android home-screen widget (`?picture=<chart id>`), the desktop's peek (`?peek=1`: a note opened
 // from another app, in a small window), or nothing at all (`?copy=1`: this device's copy brought up to date unseen).
 const params = new URLSearchParams(location.search);
@@ -47,13 +47,14 @@ if (params.get("copy") === "1") {
   );
 } else if (widgetId && chartId) {
   document.documentElement.classList.add("widget-page");
-  void init("widget").then(() =>
+  void init("widget").then(async () => {
+    if (chartId === TODAY_WIDGET) await openToday();
     root.render(
       <StrictMode>
         <WidgetPage widgetId={widgetId} chartId={chartId} />
       </StrictMode>,
-    ),
-  );
+    );
+  });
 } else {
   // Android's Back button asks the page what to close (false: nothing open, the app goes to the background).
   (window as unknown as { __boniBack: () => boolean }).__boniBack = androidBack;
