@@ -219,6 +219,11 @@ error. Solo en la entrada tailnet (como el servidor de Boni, que nunca fue publi
   `private/` ni `restricted/`).
 - "Apuntar gasto" escribe la nota del movimiento con el mismo formato que antes, sin pisar nunca otra (`-2`, `-3`...), una
   sola vez por `client_id`; si el vault no responde queda en cola y se escribe al minuto. Necesita `BONI_WRITE=1`.
+  Lo que se dijo guardado y despues no se pudo escribir (su categoria se borro, el almacen lo rechaza) no se pierde ni se
+  reintenta sin fin: queda como `refused` y `GET /api/v1/actions/refused` lo devuelve con su motivo al dispositivo que lo
+  envio (a cualquiera, pasado un dia), que lo guarda entre lo suyo sin enviar y lo quita de aqui
+  (`DELETE /api/v1/actions/:id?refused=1`). Corregido, vuelve con el mismo `client_id`. Una categoria renombrada mientras
+  esperaba es la misma, y va por su registro, no por su titulo (tarea 332).
   El formulario pide ademas cada relacion que la coleccion de movimientos tenga con otra (las que no son ya del dinero), y
   el filtro `related` de las graficas las lee (tarea 236).
 - Graficas, atajos, widgets (por dispositivo), preferencias y capturas viven en `system.db`, por cuenta.

@@ -36,7 +36,15 @@ import { allLeft, editorsLeft } from "./automations/leftDrafts.ts";
 import { forgetNew } from "./automations/newDraft.ts";
 import type { InstalledPackage } from "./automations/packages.ts";
 import { DO, said } from "./automations/words.ts";
-import { ASIDE_FILE, inAccount, nobody, putAside, signedOut, takeAside } from "./core/account.ts";
+import {
+  ASIDE_FILE,
+  inAccount,
+  nobody,
+  notAside,
+  putAside,
+  signedOut,
+  takeAside,
+} from "./core/account.ts";
 import {
   type AccessLevel,
   type AccessPartEdit,
@@ -129,6 +137,7 @@ import { ChartRepository, type ChartState } from "./core/charts.ts";
 import { deviceZone, newId, nowIso, today } from "./core/clock.ts";
 import {
   type ActionRequest,
+  type ActionResult,
   type ChartCatalog,
   type ChartSpec,
   type FormComponent,
@@ -1920,17 +1929,24 @@ export function navigate(screen: string) {
     fromOutside();
     if (onPhone()) showTab("home");
     else showToday();
-  } else if (screen === "capture") openScreen(CAPTURE_SCREEN);
-  else if (screen.startsWith("shortcut:")) {
+  } else if (screen === "capture") {
+    const { panel, panelEdited } = get();
+    // The form is open with something typed in it: that one (task 332).
+    if (panel?.kind !== "screen" || panel.id !== CAPTURE_SCREEN || !panelEdited)
+      openScreen(CAPTURE_SCREEN);
+  } else if (screen.startsWith("shortcut:")) {
     const sc = get().shortcuts.find((x) => x.id === screen.slice(9));
-    set({ panel: null });
+    // One that saves at once leaves what is open, and what is typed in it, as it is.
+    if (!get().panelEdited) set({ panel: null });
     if (sc) void runShortcut(sc);
     else toast(get().t("shortcut.gone"));
   } else if (screen.startsWith("chart:")) {
     const id = screen.slice(6);
-    set({ panel: null, tab: "home" });
-    if (get().chartSpecs.some((c) => c.id === id)) showChart(id);
-    else toast(get().t("shortcut.chartGone"));
+    overPanel(() => {
+      set({ panel: null, tab: "home" });
+      if (get().chartSpecs.some((c) => c.id === id)) showChart(id);
+      else toast(get().t("shortcut.chartGone"));
+    });
   } else if (screen.startsWith("edit:")) {
     const spec = get().chartSpecs.find((c) => c.id === screen.slice(5));
     if (spec) openEditor(spec);
@@ -2223,6 +2239,7 @@ async function reloadAll() {
     loadWidgets().catch(() => undefined),
     loadCatalog(true).catch(() => undefined),
     loadShortcuts().catch(() => undefined),
+    takeRefused().catch(() => undefined),
     prefetch(),
     startPages(),
   ]);
@@ -2310,6 +2327,8 @@ async function onChanged(what: string, role: "main" | "widget") {
     else refreshInTime();
   } else if (what === "shortcuts") {
     if (role === "main") await loadShortcuts().catch(() => undefined);
+  } else if (what === "captures") {
+    await takeRefused().catch(() => undefined);
   } else if (role === "main") {
     // A server that comes back may be a newer one.
     void lookApps().catch(() => undefined);
@@ -2501,6 +2520,8 @@ export function walk(steps: number) {
 }
 
 // ---------- navigation ----------
+/** What was asked for over a panel with something typed: opened if that is discarded, else forgotten (task 332). */
+let overTyped: (() => void) | null = null;
 const FRESH_PANEL = { editPreview: null, panelEdited: false, discardAsk: false };
 export const showHome = () => set({ view: { kind: "home" } });
 /** Back from a chart or the conversation's screens: to the page open before, else the start. */
@@ -2516,7 +2537,16 @@ export const setChartDrill = (drill: string | null) =>
 /** A server screen in the panel; `values` fill its form (a shortcut's), `shortcut` names the one that did. */
 export const openScreen = (id: string, values?: F.Values, shortcut?: string) => {
   sideGivesWay();
-  set({ panel: { kind: "screen", id, values, shortcut }, ...FRESH_PANEL });
+  const { panel: open } = get();
+  // The same form, open already, is that one, with what is typed in it and what it is sending (task 332).
+  if (
+    open?.kind !== "screen" ||
+    open.id !== id ||
+    open.shortcut !== shortcut ||
+    open.again ||
+    (!shortcut && values)
+  )
+    set({ panel: { kind: "screen", id, values, shortcut }, ...FRESH_PANEL });
   // The one the device has shows at once, and is asked for again: a column added since is in the form (task 244).
   void loadScreen(id).catch(() => undefined);
 };
@@ -2669,10 +2699,24 @@ export const markPanelEdited = () => {
 };
 /** The user closes the panel (its close button, Back): with something typed in it the phone asks first. */
 export const dismissPanel = () => {
+  overTyped = null;
   if (get().panelEdited) set({ discardAsk: true });
   else closePanel();
 };
 export const keepEditing = () => set({ discardAsk: false });
+/** «Descartar»: the panel goes with what was typed, and what was asked for over it comes. */
+export const discardPanel = () => {
+  const next = overTyped;
+  overTyped = null;
+  closePanel();
+  next?.();
+};
+/** What the launcher, or a notice, asks to open in the panel: on the phone, something typed there is asked about first. */
+function overPanel(open: () => void) {
+  if (!onPhone() || !get().panel || !get().panelEdited) return open();
+  dismissPanel();
+  overTyped = open;
+}
 export const setEditPreview = (p: State["editPreview"]) => set({ editPreview: p });
 /** The editor's draft as it is typed: the card being edited shows its title and colour at once. */
 export const setEditDraft = (spec: ChartSpec) =>
@@ -2826,6 +2870,71 @@ async function prefetch() {
 }
 
 // ---------- captures and the offline queue ----------
+/** How long what is being sent waits for its answer before the queue sends it again: a request's own limit. */
+const SENDING_MS = 30_000;
+/** The last one the server failed on: it may have it, so the same thing asked again is the same one (task 332). */
+let unsure: { id: string; what: string } | null = null;
+/** What names a capture's values, for `unsure`. */
+const valuesKey = (action: string, values: F.Values) => JSON.stringify([action, values]);
+
+function captureRequest(action: string, values: Record<string, Json>): ActionRequest {
+  const same = unsure?.what === valuesKey(action, values) ? unsure.id : null;
+  return { action, client_id: same ?? newId(), values, created_at: nowIso() };
+}
+
+/**
+ * A capture sent to the server, kept on this device before it leaves: Boni closed before the answer, it goes later, and
+ * once (task 332). Answered, it is out of the queue; what the answer leaves to do is the caller's, which puts it back
+ * (`queue.put`) if nobody is left to correct it. Throws as `api.action`, with a request that was not heard still kept.
+ */
+async function sendCapture(request: ActionRequest): Promise<ActionResult> {
+  const id = request.client_id;
+  const what = valuesKey(request.action, request.values);
+  const { user } = get().settings;
+  // A device that cannot keep it still sends it.
+  await queue
+    .put({ request, hold_until: Date.now() + SENDING_MS, tried: true })
+    .catch(() => undefined);
+  if (unsure?.id === id) unsure = null;
+  const done = async () => {
+    await queue.dismiss(id);
+    // Its account left meanwhile (a session over answers so), and what waited was put aside: neither is it there.
+    if (hasLeft(user)) await inAside(() => notAside(store, user, id));
+    await countQueue();
+  };
+  try {
+    const r = await api.action(request);
+    await done();
+    return r;
+  } catch (e) {
+    if (!(e instanceof OfflineError)) {
+      if (e instanceof ApiError && e.status >= 500) unsure = { id, what };
+      await done();
+    }
+    throw e;
+  }
+}
+/** Whether `user`, who was in, is not any more: signed out, their session over or another one in. */
+const hasLeft = (user: string) => !!user && (away || get().settings.user !== user);
+/** A change of what was put aside, after the main window has put it there (`leaveAccount`). */
+async function inAside(change: () => Promise<void>) {
+  if (ownWindow) await new Promise((done) => setTimeout(done, 500));
+  await asides.run(change).catch(() => undefined);
+}
+/** It waits here to be sent; with its account gone while it was being sent, with the rest of that account's. */
+async function waitHere(item: QueuedAction, user: string) {
+  if (hasLeft(user))
+    return inAside(() => putAside(store, user, { drafts: {}, longNotes: {}, queue: [item] }));
+  await queue.put(item);
+  await countQueue();
+}
+/** Kept as refused, with why, and said wherever he is: his form is no longer there to say it. */
+async function keepRefused(item: QueuedAction, user: string) {
+  const known = get().rejected.map((i) => i.request.client_id);
+  await waitHere(item, user);
+  sayRefusedCaptures(known);
+}
+
 /** `again`: the refused capture that `values` correct: sent with its id and its day, it takes its place in the queue. */
 export async function submit(
   form: FormComponent,
@@ -2833,28 +2942,27 @@ export async function submit(
   again?: QueuedAction,
 ): Promise<SubmitOutcome> {
   const t = get().t;
-  const request = {
-    action: form.submit.action,
-    client_id: again?.request.client_id ?? newId(),
-    values,
-    created_at: again?.request.created_at ?? nowIso(),
-  };
-  const wait = (tried = false) =>
-    again ? queue.again(request.client_id, request, tried) : queue.add(request, { tried });
-  const sent = async () => {
-    if (!again) return;
-    await queue.dismiss(request.client_id);
-    await countQueue();
-  };
+  const {
+    panel: from,
+    settings: { user },
+  } = get();
+  const request = again
+    ? { ...again.request, action: form.submit.action, values }
+    : captureRequest(form.submit.action, values);
   const undo = () => void takeBack(request);
   if (!configured(get().settings)) {
-    await wait();
-    await countQueue();
+    await waitHere({ request }, user);
     return { kind: "queued", message: t("submit.queuedNoServer"), undo };
   }
+  /** Not saved: the form says why while it is open; closed, or one refused before, it stays among the refused. */
+  const refused = async (message: string, fieldErrors: Record<string, string> = {}) => {
+    const why = Object.keys(fieldErrors).length ? { field_errors: fieldErrors } : {};
+    const item: QueuedAction = { request, error: message, ...why };
+    if (get().panel !== from) await keepRefused(item, user);
+    else if (again) await waitHere(item, user);
+  };
   try {
-    const r = await api.action(request);
-    if (r.status === "ok" || r.status === "queued") await sent();
+    const r = await sendCapture(request);
     if (r.status === "ok") {
       afterCapture();
       // Said by the app, in its language and its format: the server's words are Spanish and its amount has no dot.
@@ -2863,20 +2971,21 @@ export async function submit(
     }
     if (r.status === "queued") return { kind: "queued", message: t("submit.queuedServer"), undo };
     if (r.status === "invalid") {
-      return {
-        kind: "invalid",
-        message: r.message || t("form.check"),
-        fieldErrors: r.field_errors ?? {},
-      };
+      const message = r.message || t("form.check");
+      const fieldErrors = r.field_errors ?? {};
+      await refused(message, fieldErrors);
+      return { kind: "invalid", message, fieldErrors };
     }
-    return { kind: "failed", message: r.message || t("submit.failed") };
+    const message = r.message || t("submit.failed");
+    await refused(message);
+    return { kind: "failed", message };
   } catch (e) {
     if (e instanceof OfflineError) {
       // Sent and never answered: the server may have it all the same.
-      await wait(e instanceof TimeoutError);
-      await countQueue();
+      await waitHere({ request, ...(e instanceof TimeoutError ? { tried: true } : {}) }, user);
       return { kind: "queued", message: t("submit.queuedOffline"), undo };
     }
+    await refused(errorText(t, e));
     return { kind: "failed", message: errorText(t, e) };
   }
 }
@@ -2927,25 +3036,43 @@ export async function sync(): Promise<number> {
   const known = get().rejected.map((i) => i.request.client_id);
   const n = await queue.flush((r) => api.action(r));
   await countQueue();
-  // Refused now, it is said wherever the user is: what waited looked sent (task 244).
-  const no = get().rejected.filter((i) => !known.includes(i.request.client_id));
-  if (no[0] && mainWindow) {
-    const { t } = get();
-    const what = captureWords(no[0]);
-    const [one] = no;
-    toast(
-      no.length > 1
-        ? t("queue.refusedN", { n: no.length })
-        : t("queue.refused", { what: what || t("capture.title") }),
-      { label: t("queue.correct"), run: () => void correctRejected(one) },
-    );
-  }
+  sayRefusedCaptures(known);
   if (n > 0) {
     charts.invalidate();
     refresh();
     hostRef.desktop?.broadcastRefresh();
   }
   return n;
+}
+/** Those refused now, but the `known` ones, are said wherever the user is: what waited looked sent (task 244). */
+function sayRefusedCaptures(known: string[]) {
+  const no = get().rejected.filter((i) => !known.includes(i.request.client_id));
+  const [one] = no;
+  if (!one || !mainWindow) return;
+  const { t } = get();
+  const what = captureWords(one);
+  toast(
+    no.length > 1
+      ? t("queue.refusedN", { n: no.length })
+      : t("queue.refused", { what: what || t("capture.title") }),
+    { label: t("queue.correct"), run: () => void correctRejected(one) },
+  );
+}
+/**
+ * What the server said it kept and refused since (task 332): among this device's refused ones, to be corrected as any,
+ * and only then let go of there. One round at a time, so one just corrected is not brought again by the round before.
+ */
+const refusals = new Serial();
+const takeRefused = () => refusals.run(refusedHere);
+async function refusedHere() {
+  if (!mainWindow || !configured(get().settings)) return;
+  const refused = await api.refused();
+  if (!refused.length) return;
+  const known = get().rejected.map((i) => i.request.client_id);
+  await queue.putBack(refused);
+  await countQueue();
+  sayRefusedCaptures(known);
+  for (const i of refused) await api.letGo(i.request.client_id).catch(() => undefined);
 }
 
 /** A capture in words («Cajas, 21 €»), as the form's fields read it. */
@@ -3004,10 +3131,12 @@ export async function correctRejected(item: QueuedAction) {
     if (Array.isArray(v)) values[f.id] = v.filter(there) as string[];
     else if (!there(v)) delete values[f.id];
   }
-  sideGivesWay();
-  set({
-    panel: { kind: "screen", id: CAPTURE_SCREEN, values, again: item },
-    ...FRESH_PANEL,
+  overPanel(() => {
+    sideGivesWay();
+    set({
+      panel: { kind: "screen", id: CAPTURE_SCREEN, values, again: item },
+      ...FRESH_PANEL,
+    });
   });
 }
 
@@ -3300,45 +3429,66 @@ export async function orderShortcuts(ids: string[]) {
   }
 }
 
+/** Two taps this close are one (a double click); and how long a shortcut is sent before it is said that it is. */
+const DOUBLE_TAP_MS = 500;
+const SLOW_MS = 400;
+/** The shortcuts being sent, and when each was last tapped. */
+const running = new Set<string>();
+const tapped = new Map<string, number>();
 /**
  * A tap on a shortcut. `open` (or a form it cannot fill completely): the form filled in. `save`: the capture is
  * sent at once, so what it counts shows at once (decided 2026-10-25), and its notice's Undo takes it out again.
  * Without a connection it goes through the offline queue, held back while its notice offers Undo; it survives
- * closing the app.
+ * closing the app. Tapped twice at once, or again before the server answers, it is one (task 332).
  */
 export async function runShortcut(sc: Shortcut) {
   const t = get().t;
   const form = formOf(get().screens[sc.screen]);
-  if (sc.mode === "open" || !form) {
-    openScreen(sc.screen, sc.values, sc.id);
-    return;
-  }
+  const fill = () => overPanel(() => openScreen(sc.screen, sc.values, sc.id));
+  if (sc.mode === "open" || !form) return fill();
   if (!canSaveDirectly(form, sc.values, today(), get().settings.language)) {
-    openScreen(sc.screen, sc.values, sc.id);
+    fill();
     toast(t("shortcut.incomplete"));
     return;
   }
-  const request = {
-    action: form.submit.action,
-    client_id: newId(),
-    values: F.payload(form, filledValues(form, sc.values, today()), get().settings.language),
-    created_at: nowIso(),
-  };
+  const saying = () => toast(t("shortcut.saving", { label: sc.label }));
+  if (running.has(sc.id)) return saying();
+  const now = performance.now();
+  if (now - (tapped.get(sc.id) ?? Number.NEGATIVE_INFINITY) < DOUBLE_TAP_MS) return;
+  tapped.set(sc.id, now);
+  running.add(sc.id);
+  const slow = setTimeout(saying, SLOW_MS);
+  try {
+    await saveShortcutCapture(sc, form, fill);
+  } finally {
+    clearTimeout(slow);
+    running.delete(sc.id);
+  }
+}
+
+async function saveShortcutCapture(sc: Shortcut, form: FormComponent, fill: () => void) {
+  const t = get().t;
+  const values = F.payload(form, filledValues(form, sc.values, today()), get().settings.language);
+  const request = captureRequest(form.submit.action, values);
+  const undo = { label: t("toast.undo"), run: () => void takeBack(request) };
+  const { user } = get().settings;
   let tried = false;
   if (configured(get().settings)) {
     try {
-      const r = await api.action(request);
+      const r = await sendCapture(request);
       if (r.status === "ok") {
         afterCapture();
-        toast(t("shortcut.logged", { label: sc.label }), {
-          label: t("toast.undo"),
-          run: () => void takeBack(request),
-        });
+        toast(t("shortcut.logged", { label: sc.label }), undo);
         return;
       }
-      if (r.status === "queued") return toast(r.message || t("submit.queuedServer"));
-      openScreen(sc.screen, sc.values, sc.id);
-      toast(r.message || t("form.check"));
+      if (r.status === "queued") return toast(t("submit.queuedServer"), undo);
+      const error = r.message || t("form.check");
+      const { panel, panelEdited } = get();
+      // What is being typed in another form stays: this one is with the refused, to correct it after.
+      if (panel && panelEdited)
+        return keepRefused({ request, error, field_errors: r.field_errors ?? {} }, user);
+      fill();
+      toast(error);
       return;
     } catch (e) {
       // Without a connection: the queue below.
@@ -3346,8 +3496,8 @@ export async function runShortcut(sc: Shortcut) {
       tried = e instanceof TimeoutError;
     }
   }
-  await queue.add(request, { holdUntil: Date.now() + DELETE_AFTER_MS, tried });
-  await countQueue();
+  const hold_until = Date.now() + DELETE_AFTER_MS;
+  await waitHere({ request, hold_until, ...(tried ? { tried } : {}) }, user);
   const timer = setTimeout(() => void sync().catch(() => 0), DELETE_AFTER_MS + 100);
   toast(t("shortcut.saving", { label: sc.label }), {
     label: t("toast.undo"),
@@ -3449,8 +3599,6 @@ export async function logout() {
 }
 
 export const suggestedDevice = () => hostRef.suggestedDevice();
-
-export const todayIso = () => today();
 
 // ---------- the agent ----------
 export const showChat = () => void (toMain("talk") || set({ view: { kind: "chat" } }));
@@ -9304,8 +9452,11 @@ export function newPageByPlus() {
 }
 /** A row «+» just made on the phone, open with the caret in its title. */
 export async function openRowByPlus(type: string, row: DataRow) {
-  await openNewRow(type, row.id, row);
   const it: Made = { kind: "row", id: row.id, type, first: row };
+  const { view } = get();
+  // Gone elsewhere while the server made it: he is not taken away from there, and no empty row is left (task 332).
+  if (view.kind !== "collection" || view.type !== type) return dropIfEmpty(it, Promise.resolve());
+  await openNewRow(type, row.id, row);
   if (onScreen(it, get().view)) madeByPlus = { it, sent: Promise.resolve() };
 }
 useStore.subscribe((s, prev) => {

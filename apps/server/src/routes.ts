@@ -53,6 +53,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/v1/screens/:id": "tailnet",
   "GET /api/v1/options/:source": "tailnet",
   "POST /api/v1/actions": "tailnet",
+  "GET /api/v1/actions/refused": "tailnet",
   "DELETE /api/v1/actions/:id": "tailnet",
   "GET /api/v1/charts": "tailnet",
   "POST /api/v1/charts": "tailnet",

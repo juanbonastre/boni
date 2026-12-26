@@ -274,10 +274,17 @@ export async function serveV1(
           svc.action(c, { action, client_id: clientId, values: b.values, created_at: createdAt }),
         );
       }
+      case "GET /api/v1/actions/refused":
+        return send(res, 200, { refused: svc.refused(c) });
       case "DELETE /api/v1/actions/:id": {
         const clientId = canonicalUuid(id);
         if (!clientId) throw new BadRequest("client_id: no es un UUID");
-        return send(res, 200, svc.undoAction(c, clientId));
+        // `?refused=1`: only if it is still refused (a device that has it now), never what was corrected and saved.
+        return send(
+          res,
+          200,
+          params.refused ? svc.letGo(c, clientId) : svc.undoAction(c, clientId),
+        );
       }
       case "GET /api/v1/charts":
         return send(res, 200, { charts: svc.store.charts(c.account) });

@@ -76,7 +76,12 @@ export function createByName(
   rec: ByName,
   device: string,
   /** Where the values came from when it is not the user typing them (a bank statement: `imported`, its file). */
-  o: { from?: { integrity: "imported"; source: SourceRef }; run?: string; by?: By } = {},
+  o: {
+    from?: { integrity: "imported"; source: SourceRef };
+    run?: string;
+    by?: By;
+    id?: string;
+  } = {},
 ): string {
   const meta = {
     actor: o.from ? ("import" as const) : ("user" as const),
@@ -96,7 +101,7 @@ export function createByName(
   const writes = propWrites(store, typeId, rec.values, l, meta);
   writes[def().titleField] = { value: rec.title, label: l(null) };
   if (rec.body) writes[BODY] = { value: rec.body, label: l(null) };
-  return store.create(typeId, writes, meta).entity.id;
+  return store.create(typeId, writes, meta, o.id).entity.id;
 }
 
 /** A word that may be several options of a list: whoever takes it from an assistant says which, and writes none. */
