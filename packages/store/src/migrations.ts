@@ -20,7 +20,7 @@ import { OBSERVATIONS_MIGRATION } from "./observations.ts";
 import { pageShownMigration } from "./pageShown.ts";
 import { partsMigration } from "./parts.ts";
 import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
-import { searchSaidMigration } from "./searchText.ts";
+import { searchRuleMigration, searchSaidMigration } from "./searchText.ts";
 
 /**
  * The per-user database's tables (docs/nucleo.md, 5.1). Numbered migrations, as in the calendar
@@ -618,6 +618,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   },
   // For which version of its record each entry of the search index was made (D-93, task 310).
   searchSaidMigration,
+  // By which rule each was made, and the conversation of a turn's (D-93, task 333).
+  searchRuleMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

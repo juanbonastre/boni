@@ -141,6 +141,7 @@ import {
   useTester,
 } from "./AutomationTest.tsx";
 import { iconOf } from "./automationIcons.ts";
+import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 
 /** How many characters of labels fit in the card's line (AU-79); what does not fit is «+N». */
@@ -1288,13 +1289,15 @@ function Canvas({
           />
         )}
         {state.open && (
-          <AutomationStepView
-            state={state}
-            apply={apply}
-            names={names}
-            collectionNames={collections}
-            lost={lost?.get(state.open)}
-          />
+          <Part look="over" on={state.open} close={() => apply((s) => ({ ...s, open: null }))}>
+            <AutomationStepView
+              state={state}
+              apply={apply}
+              names={names}
+              collectionNames={collections}
+              lost={lost?.get(state.open)}
+            />
+          </Part>
         )}
       </div>
       {menu && menuStep && (

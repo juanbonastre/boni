@@ -55,6 +55,18 @@ function aboutOf(e) {
   }
 }
 
+/** What the page shows for a "notify" event's click: its run, «Hoy» for what was left undone (task 331), or null. */
+function screenOf(e) {
+  const about = aboutOf(e);
+  if (about) return `run:${about.automation}:${about.run}`;
+  if (e.event !== "notify") return null;
+  try {
+    return JSON.parse(e.data).opens === "today" ? "today" : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The fields of a "run" event the page takes (runs.ts's `RunEvent`), or null: ids and counts, nothing else. */
 function runOf(e) {
   if (e.event !== "run") return null;
@@ -82,8 +94,8 @@ function runOf(e) {
 }
 
 /**
- * Keeps the agent's stream open while `target()` gives a server and a token; `onNotice(text, about)` for each notice
- * (`about`: the run it is about, or null) and
+ * Keeps the agent's stream open while `target()` gives a server and a token; `onNotice(text, screen)` for each notice
+ * (`screen`: what its click opens, or null for the window as it is) and
  * `onRun(run)` for each run's event. A session
  * that ended waits for the next `restart` (a new login); a server without the stream is asked again in ten minutes;
  * anything else reconnects as the live changes do (live.cjs). `fetch` is Electron's `net.fetch` (injectable in tests).
@@ -127,7 +139,7 @@ function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => 
         buffer = rest;
         for (const e of events) {
           const text = noticeOf(e);
-          if (text) onNotice(text, aboutOf(e));
+          if (text) onNotice(text, screenOf(e));
           const run = runOf(e);
           if (run) onRun(run);
         }
@@ -159,4 +171,4 @@ function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => 
   };
 }
 
-module.exports = { noticeBody, noticeOf, aboutOf, runOf, createNotices, RETRY_MS };
+module.exports = { noticeBody, noticeOf, aboutOf, screenOf, runOf, createNotices, RETRY_MS };

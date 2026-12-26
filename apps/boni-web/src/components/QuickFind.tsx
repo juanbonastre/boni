@@ -8,6 +8,7 @@ import { fileName, titleShown } from "../core/fileName.ts";
 import { fits, recordFits, sameTogether } from "../core/findOrder.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { dayText, lineOf, moneyText } from "../core/recordLine.ts";
+import { lineOfTalk, type TalkFound, wordsOfTalk } from "../core/talkFound.ts";
 import { phoneLayout } from "../host.ts";
 import {
   closeTrash,
@@ -17,9 +18,11 @@ import {
   moreTrash,
   newPage,
   openCollection,
+  openConversation,
   openFind,
   openPage,
   openSettings,
+  openTalkAt,
   openTitled,
   purgeFromTrash,
   restoreFromTrash,
@@ -39,14 +42,14 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { Sure } from "./Sure.tsx";
 import { ThingIcon } from "./ThingIcon.tsx";
 import { TrashColumns } from "./TrashColumns.tsx";
+import { FIND_PAUSE_MS, MAX_QUERY, useTalks } from "./useTalks.ts";
 
 /** So many are listed at most. */
 const MAX_SHOWN = 80;
-/** The longest search the server takes (apps/server related.ts); a longer paste is cut, and that is said (378). */
-const MAX_QUERY = 200;
 const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ");
-/** How long typing pauses before the records are asked for (a person types a word in ~200–300 ms). */
-export const FIND_PAUSE_MS = 150;
+/** So many conversations at most, after all the rest: Boni's own records never take the place of his (D-93). */
+const MAX_TALKS = 10;
+const LAST = 5;
 
 /** «Memoria», on the phone in Boni's tab. */
 const openMemory = () => {
@@ -84,8 +87,9 @@ interface Found {
  * Ctrl+K, as Notion's search: a box over the window (the whole screen on the phone), the actions, Boni's screens, the
  * collections, the pages and the records that match what is typed (every word anywhere in the name, accents and case
  * aside; tasks 169 and 221), the best first, arrows and Enter to run or open one, Esc to close. The records come from the
- * server's index after a pause in the typing, the wait shown where they will appear; the rest at once, from this
- * device. Records of one name are told apart by their day.
+ * server's index after a pause in the typing, and last the conversations where it was said, each with its line (D-93);
+ * the wait is shown where they will appear. The rest at once, from this device. Records of one name are told apart by
+ * their day.
  */
 export function QuickFind() {
   useBackLayer();
@@ -129,10 +133,13 @@ export function QuickFind() {
     const timer = setTimeout(() => void ask(typed, n), FIND_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [typed]);
+  const talks = useTalks(typed);
   const kept = typed && records.q === typed ? records.kept : undefined;
-  const searching = !!typed && (records.q !== typed || !!kept?.more);
+  const searching = !!typed && (records.q !== typed || !!kept?.more || talks.asking);
   const keptWords = useKeptWords(kept?.at ?? null);
-  const failed = typed ? records.failed : undefined;
+  // From the copy, which has no conversation: said with what else is not in it.
+  const failed = typed ? (records.failed ?? (kept ? undefined : talks.failed)) : undefined;
+  const missing = [...(kept?.missing ?? []), ...(talks.failed ? [t("chats.title")] : [])];
   const found = useMemo((): Found[] => {
     const words = wordsOf(typed);
     const all = [...pages].sort((a, b) => a.position - b.position);
@@ -198,7 +205,24 @@ export function QuickFind() {
         fit,
       };
     });
-    const list = [...actions, ...places, ...shown, ...collections, ...rows]
+    const conversation = (c: { conversation: string; title: string }, at?: TalkFound): Found => ({
+      key: c.conversation,
+      icon: <MessageCircle size={15} strokeWidth={1.8} />,
+      name: c.title || t("chats.untitled"),
+      beside: join([t("chats.one"), at && lineOfTalk(t, lang, at)]),
+      run: () =>
+        void (at
+          ? openTalkAt({ ...at, words: wordsOfTalk(at, lang) })
+          : openConversation(c.conversation)),
+      fit: LAST,
+    });
+    const saidIn = new Set(talks.found.map((f) => f.conversation));
+    // Those found by their title alone first, then where it was said.
+    const said = [
+      ...talks.titled.filter((c) => !saidIn.has(c.conversation)).map((c) => conversation(c)),
+      ...talks.found.map((f) => conversation(f, f)),
+    ].slice(0, MAX_TALKS);
+    const list = [...actions, ...places, ...shown, ...collections, ...rows, ...said]
       .sort((a, b) => a.fit - b.fit)
       .slice(0, MAX_SHOWN);
     // Two that say the same are told apart by when each last changed (379).
@@ -211,7 +235,7 @@ export function QuickFind() {
       const when = whenWords(t, lang === "en" ? "en" : "es", deviceZone(), at, Date.now());
       return { ...f, beside: join([f.beside, when]) };
     });
-  }, [typed, pages, types, records, t, lang, icons, phone]);
+  }, [typed, pages, types, records, talks.found, talks.titled, t, lang, icons, phone]);
   const active = Math.max(
     0,
     found.findIndex((f) => f.key === chosen),
@@ -326,16 +350,14 @@ export function QuickFind() {
           <p className="find-kept muted small" role="status">
             {[
               keptWords,
-              ...(kept.missing.length
-                ? [t("offline.without", { names: kept.missing.join(", ") })]
-                : []),
+              ...(missing.length ? [t("offline.without", { names: missing.join(", ") })] : []),
             ].join(" · ")}
           </p>
         )}
         {failed && (
           <LoadFailed
             failed={failed}
-            again={() => ask(typed, asked.current)}
+            again={() => Promise.all([ask(typed, asked.current), talks.again()])}
             className="find-failed"
           />
         )}

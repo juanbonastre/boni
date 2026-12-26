@@ -125,6 +125,14 @@ export interface NoticeMore {
   ask?: NoticeAsk;
   /** Who sends it sends it again when it does not fit in the hour: it is never counted as lost (`Push.notice`). */
   again?: true;
+  /** What a tap opens when it is about no run: «Hoy». An app from before opens Boni. */
+  opens?: "today";
+  /**
+   * One device is enough: the one that gave its address last, and the next only when it did not take it. `id`: sent
+   * again, it takes the place of the first on that phone; `ttl`: for how many seconds it waits for a phone that
+   * is off, which does not show it after.
+   */
+  one?: { id: string; ttl: number };
 }
 
 /** A question answered with buttons on the phone's notice itself (AU-247, task 148): what they say and where it points. */

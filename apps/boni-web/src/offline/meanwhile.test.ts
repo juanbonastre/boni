@@ -77,20 +77,22 @@ describe("D-110 · with network, what is kept shows while the server's comes", (
     d.holds = null;
     const seen: unknown[] = [];
     app.useStore.subscribe((s, was) => s.rows !== was.rows && seen.push(s.rows[w.T]?.rows.length));
-    // «At once» is before the app's wait ends (40 ms), however loaded this machine is; its end changes nothing then.
+    // «At once» is before the app's wait for it ends, which a slow machine made shorter than a real answer (40 ms, CI,
+    // 2026-12-26): here it ends when the server has answered.
     const real = globalThis.setTimeout;
-    const ends: (() => void)[] = [];
-    const timer = vi
+    const over: (() => unknown)[] = [];
+    const timers = vi
       .spyOn(globalThis, "setTimeout")
-      .mockImplementation(((f: () => void, ms?: number) =>
-        ms === 40 ? ends.push(f) : real(f, ms)) as typeof setTimeout);
+      .mockImplementation(((then: () => unknown, ms?: number) =>
+        ms === app.MEANWHILE_MS ? over.push(then) : real(then, ms)) as typeof setTimeout);
     try {
       await app.loadRows(w.T);
     } finally {
-      timer.mockRestore();
+      timers.mockRestore();
     }
-    expect(ends.length).toBeGreaterThan(0);
-    for (const end of ends) await end();
+    // The start's own page may still be on its way, with a wait of its own.
+    expect(over.length).toBeGreaterThan(0);
+    await Promise.all(over.map((end) => end()));
     expect(seen).toEqual([1]);
     await app.offlineCopy.switchOn(false);
     app.useStore.setState({ rows: {} });

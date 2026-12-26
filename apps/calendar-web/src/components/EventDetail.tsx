@@ -90,6 +90,7 @@ import {
   toIso,
 } from "./fields.tsx";
 import { Menu } from "./Menu.tsx";
+import { Part } from "./Part.tsx";
 import { RecurrenceModal } from "./RecurrenceModals.tsx";
 import { EventReminders } from "./Reminders.tsx";
 import { useFollowEvent } from "./useFollowEvent.ts";
@@ -181,7 +182,14 @@ function Popover({ ev }: { ev: CalEvent }) {
       // One of too many at once: the «+N» that stands for it.
       findInApp<HTMLElement>(`.ev-crowd[data-crowd~="${id}"]`);
     if (!anchor) {
-      setHidden(!overLimitField());
+      // The view failed (I-50) and its events went with it: what is being written stays in sight, where it was.
+      const fault = findInApp(".stage > .fault");
+      if (fault && !pop.style.top) {
+        const stage = (fault.parentElement as HTMLElement).getBoundingClientRect();
+        pop.style.left = `${Math.round(Math.max(8, stage.right - appRect().left - width - 8))}px`;
+        pop.style.top = `${Math.round(stage.top - appRect().top + 8)}px`;
+      }
+      setHidden(!fault && !overLimitField());
       return;
     }
     const a = anchor.getBoundingClientRect();
@@ -380,7 +388,11 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
         </div>
       )}
       {/* An external calendar's event (task 50): a record of the user's it is, or a new one made from it. */}
-      {isExternalId(ev.id) && <LinkExternal ev={ev} />}
+      {isExternalId(ev.id) && (
+        <Part on={ev}>
+          <LinkExternal ev={ev} />
+        </Part>
+      )}
       {/* A read-only calendar (a subscription): everything shows, nothing can be changed. */}
       <fieldset className="detail-fields" disabled={locked}>
         <div className="detail-title">
@@ -419,18 +431,20 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
         </div>
 
         <div className="detail-section">
-          {ev.linked || ev.linkLost ? (
-            <>
-              {/* A linked record's time is the external event's (task 50): shown, not edited here. */}
-              <fieldset className="when-locked" disabled={!!ev.linked}>
-                <WhenEditor ev={ev} fmt={fmt} />
-              </fieldset>
-              <LinkedRow ev={ev} />
-            </>
-          ) : (
-            <WhenEditor ev={ev} fmt={fmt} />
-          )}
-          {app.supportsRecurrence(ev.calendarId) && <RepeatRow ev={ev} />}
+          <Part on={ev}>
+            {ev.linked || ev.linkLost ? (
+              <>
+                {/* A linked record's time is the external event's (task 50): shown, not edited here. */}
+                <fieldset className="when-locked" disabled={!!ev.linked}>
+                  <WhenEditor ev={ev} fmt={fmt} />
+                </fieldset>
+                <LinkedRow ev={ev} />
+              </>
+            ) : (
+              <WhenEditor ev={ev} fmt={fmt} />
+            )}
+            {app.supportsRecurrence(ev.calendarId) && <RepeatRow ev={ev} />}
+          </Part>
         </div>
 
         <div className="detail-section">
@@ -499,12 +513,13 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
 
         <div className="detail-section props">
           {cal?.schema.map((p) => (
-            <PropEditor
-              key={p.id}
-              def={p}
-              value={ev.props[p.id] ?? null}
-              onChange={(v, over) => setProp(p.id, v, over)}
-            />
+            <Part key={p.id} on={ev}>
+              <PropEditor
+                def={p}
+                value={ev.props[p.id] ?? null}
+                onChange={(v, over) => setProp(p.id, v, over)}
+              />
+            </Part>
           ))}
           {places && (
             <div className="prop-row">
@@ -523,7 +538,9 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
               </div>
             </div>
           )}
-          <EventReminders ev={ev} locked={locked} />
+          <Part on={ev}>
+            <EventReminders ev={ev} locked={locked} />
+          </Part>
           {describes && (
             <div className="prop-row top">
               <span className="prop-icon">

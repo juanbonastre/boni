@@ -521,8 +521,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     collection, a row, a page, a page's tables and figures and «Buscar» come from the device's copy. One quiet line under the
     top bar says it once for the screen: «Guardado en este equipo hoy, 18:40» with «Reintentar» (`KeptNote.tsx`); «Buscar»
     says it at its foot. What is not in the copy says «No está en este equipo» in its place, with «Reintentar», never an empty
-    table nor a figure of what is there; «Buscar» adds «Sin Recetas: no está en este equipo». The line goes as the server
-    answers, and what was read from the copy is read again.
+    table nor a figure of what is there; «Buscar» adds «Sin Recetas, Conversaciones: no está en este equipo» (what was said to Boni is
+    never in the copy, task 333). The line goes as the server answers, and what was read from the copy is read again.
     With the server there and slow (task 322, D-110), what is kept is drawn where nothing was yet after 40 ms, with no line
     nor mark, and the server's takes its place without moving anything that did not change: no fade, no placeholder in
     between, and never under a cell being written in.
@@ -589,6 +589,21 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     «stalled» state of search UIs, apart from error and success. Boni departs from Gmail's «Still loading…»: it names
     the server, so a slow answer is not read as the app hanging. The same in the desktop app, the browser and Boni
     Android (its WebView runs this app; `Net.kt` needed no change).
+- **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
+  takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
+  editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a
+  quiet box with a line round it (`.fault`): «Esta parte ha fallado» and «Volver a intentar»; the buttons are 44 px on
+  the phone. What lies over the screen (a dialog, a panel) says it over the screen too, with the focus on «Volver a
+  intentar», «Cerrar» beside it and Esc closing it; closed, the focus goes back to where it was. It says no cause nor
+  code: that goes to the page's errors. What has no place of its own on the screen (a light, a menu, Boni's circle, a
+  notice) goes without a word and is back with what is shown next. A file of the app that could not be read is not a
+  fault: it goes on saying «Reintentar» (I-15). Tried again, the focus stays where the part was; it tries by itself
+  when what it shows is another (the next row, another week). What is written is kept above the part that draws it
+  (the store, a form), so it is still there; what is in no store keeps it with `useKept` in Boni, and Boni Calendar's
+  fields save it as if they had been left. In Boni Calendar the detail stays in sight although the view under it
+  failed. Above every part, or when the app cannot start, the whole window says «Algo ha fallado y Boni no puede
+  seguir.» with «Volver a cargar» (`.stopped`), never a blank one; inside another app's page only the calendar is made
+  again. **A new piece of a screen gets its `Part`** where the rest can go on without it.
 - **Surfaces nobody draws:** text selection in the accent's soft tint (`::selection`), a visible focus ring
   (2 px on a field as on a button; a page's name only when Tab brings the focus to it, until a key or a press; a table's
   cell draws its own, whole and inside its edge, whatever kind it holds, and so do the buttons of a table, whose box would
@@ -836,7 +851,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     one closed meanwhile says «Pregunta cerrada». With more options, a text or several questions there are no buttons:
     a tap opens the run to answer there. «Viene de fuera» in its header when something of it did. The permission is asked once (Android 13 and later), the first time the app opens with a session.
   - **Desktop:** while Boni runs, its window open or only in the tray, «Boni» as the title and the text; a click opens
-    the main window. Nothing inside the app: a notice is not a toast.
+    the main window (that of what was left undone, on «Hoy», there and on Android, task 331). Nothing inside the app: a notice is not a toast.
   - **Signed out**, there or from another device, its notices leave the screen and the system's list, and so do Boni
     Calendar's reminders, those set for later too (A-61). An answer that was on its way and could not go leaves one line
     that names nothing: «Sin enviar: toca para entrar en Boni».
@@ -1605,7 +1620,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Their text is all they say (D-93): the phones, addresses and webs of a record, its options by their names, its numbers
   and amounts (as a table writes them or plain), and every word of a page's blocks, also one with a format in a part of it.
   It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
-  title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Two
+  title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Last,
+  ten at most, the **conversations** (task 333): those with it in the title alone, then those where it was said,
+  «Conversación · Boni: …» beside the title, opened at the message. Two
   records with one title say what tells them apart («Agenda · 12 nov»; else the first words of their text, or when they
   changed). A title of signs only is found written whole; a search takes 200 characters and says when a paste is cut.
   The field is a combobox: the arrows move the marked result (`aria-activedescendant`), which is no stop of Tab. The name keeps its width and the path is what is
@@ -1673,6 +1690,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
   rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
   rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
+- **«Avisarme de lo que quedó sin hacer»** (task 331, `NoticesSettings.tsx`, A-17): in Ajustes › **Avisos**, a switch, off
+  until it is turned on, and under it, once on, «Hora» (every half hour; 09:00 at first) with «Siguiente: Hoy, 20:30» in
+  `--muted`, and whose hour it is when the server is in another zone («Es la hora de Asia/Tokyo»). It is the account's, the same on
+  every device. At that hour one notice says how many and the first three names, in the order of the list above: «Quedaron
+  7 tareas sin hacer: «Regar las plantas», «Llamar al taller», «Pagar el seguro» y 4 más.» Pressed, it opens «Hoy», which
+  asks for the list again. One a day in all, on the phone used last or, if it cannot be reached, on the computer; a day
+  with nothing left says nothing. Refused or with no connection, the switch and the hour go back to what the server has,
+  and a toast says why.
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
@@ -1843,6 +1868,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   bin (to the trash, with «Deshacer» in its notice; it comes back with its turns and with what was being written to it on
   this device) on hover or with the focus in it, each named with its conversation («Eliminar: Viaje a Lisboa»); «Nueva
   conversación» puts the caret in the bar; the search does without accents and capitals, as «Buscar», and says «Sin resultados» (task 222).
+  **The search looks in what was said too** (task 333, D-93): from two letters, a conversation where every word was
+  said in one message and its answer is listed with the line under its title (12 px, `--muted`, two lines at most, 13.5 px on
+  the phone; «Tú: …» or «Boni: …», cut near the word), in the same groups. Opening it goes to that message, a third down the
+  screen, its block outlined as what Boni lights is. The titles are found at once; the rest shows «Buscando en lo que se
+  dijo…», then whether there are more, or «Solo se ha buscado en los títulos.» with why and «Reintentar».
   **While Boni answers** (task 222) the list is used as ever: the conversation it answers in has a small spinner in the
   place of its buttons («Boni está contestando») and is the only one not deleted; an answer that comes where he is not
   looking is a toast, «Boni ha contestado en «Viaje a Lisboa»» with «Abrir». Before a row's buttons a pin («Fijar»): a pinned conversation goes to a «Fijadas» group above
@@ -2070,8 +2100,8 @@ AU-222). Who answers it or puts it away is what the server
 - **Settings** (Boni): one section at a time, chosen in a column on the left (tabs along the top on a phone or a narrow
   window, in as many lines as they take, so every one is seen; the arrows, Home and End go through them and Tab stops at
   the open one). Every tab's title is as tall and its rows at least 44 px, every field is the app's `.input`, and no tab
-  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Tus datos, Apariencia, Escritorio (only
-  those that apply).
+  opens with a sentence (task 225): Cuenta, Modelos, Privacidad, Decisiones, Correo, Avisos, Tus datos,
+  Apariencia, Escritorio (only those that apply).
   It opens on Cuenta, which asks for the server's address on the desktop and Android only: in a browser it is the page's
   own. **Apariencia**: the theme, the language and, in the desktop app only, «Tamaño» (−, the
   percentage, +: the windows' zoom in tenths from 70 % to 200 %, kept per computer; Ctrl+= / Ctrl+- / Ctrl+0 do the

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { noticeBody, noticeOf, aboutOf, runOf, createNotices } = require("./notices.cjs");
+const { noticeBody, noticeOf, aboutOf, screenOf, runOf, createNotices } = require("./notices.cjs");
 
 // Boni's notices on this computer (task 62, A-17): the agent's stream, and what a notification may say.
 
@@ -43,6 +43,17 @@ test("AU-102 · a notice about a run says which, so its notification opens it; i
   );
   assert.equal(aboutOf({ event: "run", data: '{"about":{"automation":"a_1","run":"r_1"}}' }), null);
   assert.equal(aboutOf({ event: "notify", data: "{no es json" }), null);
+});
+
+test("a click opens the notice's run, or «Hoy» for what was left undone (task 331); anything else, the window as it is", () => {
+  const screen = (more, event = "notify") =>
+    screenOf({ event, data: JSON.stringify({ text: "x", integrity: "own", ...more }) });
+  assert.equal(screen({ opens: "today" }), "today");
+  assert.equal(screen({ about: { automation: "a_1", run: "r_1" } }), "run:a_1:r_1");
+  assert.equal(screen({}), null);
+  assert.equal(screen({ opens: "settings" }), null);
+  assert.equal(screen({ opens: "today" }, "run"), null);
+  assert.equal(screenOf({ event: "notify", data: "{no es json" }), null);
 });
 
 test("F14d P2 · a «run» event gives its ids, state, step and counts to the windows, and nothing else", () => {
@@ -117,13 +128,13 @@ test("the agent's stream gives each notice once, with the session's token, from 
       );
     },
     target: () => ({ serverUrl: "https://boni.example", token: "tok" }),
-    onNotice: (t, about) => seen.push(about ? `${t} → ${about.run}` : t),
+    onNotice: (t, screen) => seen.push(screen ? `${t} → ${screen}` : t),
   });
   notices.restart();
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(asked, "https://boni.example/api/agent/events");
   assert.equal(auth, "Bearer tok");
-  assert.deepEqual(seen, ["Resumen de hoy", "Falló → r_2"]);
+  assert.deepEqual(seen, ["Resumen de hoy", "Falló → run:a_1:r_2"]);
   notices.stop();
 });
 

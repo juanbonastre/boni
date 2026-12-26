@@ -4,9 +4,17 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createConversation, fakePlanner, memoriesOf, recordTurn } from "@boni/agent";
+import {
+  createConversation,
+  deleteConversation,
+  fakePlanner,
+  memoriesOf,
+  recordTurn,
+  updateConversation,
+} from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
+import { issueSession } from "@boni/identity";
 import { clock, TIMED, under } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
@@ -594,6 +602,128 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
     });
     expect(gone.status).toBe(200);
     expect((await get(token, `/api/agent/conversations/${id}`)).status).toBe(404);
+  });
+
+  it("D-93 · what was said in one is found with its line, also far back; one in the trash never, and back from it again (task 333)", async () => {
+    const token = await login(base, "elena");
+    const store = host.store(1);
+    const now = Date.UTC(2026, 10, 3, 9);
+    const answer = (value: string) => [
+      {
+        component: "text",
+        data: {
+          template: { t: "v" as const, value, label: label("model", "public", []), derived: false },
+        },
+      },
+    ];
+    const talk = (said: [string, string][]) => {
+      const id = createConversation(store, { now });
+      const turns = said.map(([request, reply], i) =>
+        recordTurn(store, {
+          id: null,
+          conversation: id,
+          request,
+          run: `corrida-${id}-${i}`,
+          status: "done",
+          replies: answer(reply),
+          pending: null,
+          error: null,
+          at: now + i * 1000,
+        }),
+      );
+      return { id, turns };
+    };
+    const long = talk([
+      ["¿Qué llevo al médico?", "El volante.\nY la cartilla de vacunación, en el cajón."],
+      ...Array.from({ length: 299 }, (_, i): [string, string] => [`Mensaje ${i}`, "Apuntado"]),
+    ]);
+    const short = talk([["La vacunación del perro", "Es el martes"]]);
+    type Found = {
+      conversation: string;
+      title: string;
+      turn: string;
+      run: string;
+      mine: boolean;
+      line: unknown[];
+    };
+    const find = async (q: string, who = token) => {
+      const r = await get(who, `/api/agent/conversations?find=${encodeURIComponent(q)}`);
+      expect(r.status).toBe(200);
+      return (await r.json()) as {
+        found: Found[];
+        more: boolean;
+        titled: { conversation: string; title: string }[];
+      };
+    };
+    const first = {
+      conversation: long.id,
+      title: "¿Qué llevo al médico?",
+      last: now + 299_000,
+      turn: long.turns[0],
+      run: `corrida-${long.id}-0`,
+      mine: false,
+      line: ["Y la cartilla de vacunación, en el cajón."],
+    };
+    expect(await find("VACUNACION")).toMatchObject({
+      found: [{ conversation: short.id, mine: true, line: ["La vacunación del perro"] }, first],
+      more: false,
+    });
+    expect((await find("vacuna cartilla")).found).toEqual([first]);
+    expect((await find("médico volante")).found).toHaveLength(1);
+    for (const q of ["", "¿?", "corrida", "integrity", "volante martes"])
+      expect((await find(q)).found, q).toEqual([]);
+    // By its title too, which is not always said in it.
+    updateConversation(store, short.id, { title: "Veterinaria" });
+    expect(await find("veterin")).toEqual({
+      found: [],
+      more: false,
+      titled: [{ conversation: short.id, title: "Veterinaria" }],
+    });
+    // Another account finds none of it, and an assistant's key opens nothing of this.
+    expect((await find("vacunacion", await login(base, "otra"))).found).toEqual([]);
+    const key = issueSession(db, "elena", "lector", {
+      listener: "tailnet",
+      scope: ["read"],
+    })?.token;
+    const path = "/api/agent/conversations?find=vacunacion";
+    expect((await get(key as string, path)).status).toBe(403);
+    expect((await get(token, `/api/agent/conversations?find=${"a".repeat(200)}`)).status).toBe(200);
+    expect((await get(token, `/api/agent/conversations?find=${"a".repeat(201)}`)).status).toBe(400);
+
+    // A connected assistant's search finds none of it either, nor by naming where it is.
+    const ask = async (args: object) => {
+      const r = await post(
+        base,
+        issueSession(db, "elena", "asistente", { listener: "tailnet" })?.token as string,
+        "/api/mcp",
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "search", arguments: args },
+        },
+      );
+      return JSON.stringify(await r.json());
+    };
+    expect(await ask({ query: "cartilla" })).not.toContain("cajón");
+    expect(await ask({ query: "cartilla", collection: "turn" })).not.toContain("cajón");
+
+    const gone = await fetch(`${base}/api/agent/conversations/${long.id}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(gone.status).toBe(200);
+    expect((await find("cartilla")).found).toEqual([]);
+    expect((await find("vacunación")).found).toHaveLength(1);
+    await post(base, token, `/api/agent/conversations/${long.id}/restore`);
+    expect((await find("cartilla")).found).toEqual([first]);
+
+    // Said in more conversations than are listed: the last said, and that there are more.
+    const many = Array.from({ length: 51 }, (_, i) => talk([[`Barranco ${i}`, "vale"]]).id);
+    const all = await find("barranco");
+    expect(all.found.map((f) => f.conversation)).toEqual(many.slice(1).reverse());
+    expect(all.more).toBe(true);
+    for (const id of [long.id, short.id, ...many]) deleteConversation(store, id);
   });
 
   it("a device without the list keeps a conversation of its own; «Parar» ends a turn that waits", async () => {

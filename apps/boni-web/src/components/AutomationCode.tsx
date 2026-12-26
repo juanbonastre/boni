@@ -18,7 +18,7 @@ import {
   type Step,
 } from "@boni/automations";
 import { ChevronRight } from "lucide-react";
-import { lazy, Suspense, useMemo } from "react";
+import { useMemo } from "react";
 import { codeCitation } from "../automations/cite.ts";
 import type { StepTest } from "../automations/client.ts";
 import {
@@ -34,8 +34,10 @@ import { DO, KEY, type SaidNames, said } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
 import { carriesField, draggedOf, WouldTable } from "./AutomationRows.tsx";
 import type { CodeMark } from "./CodeEditor.tsx";
+import { alone } from "./Later.tsx";
 
-const CodeEditor = lazy(() => import("./CodeEditor.tsx"));
+// Not read yet and without a connection, it says so in its place, and asks again (task 330: the whole app went blank).
+const CodeEditor = alone(() => import("./CodeEditor.tsx"), "auto-code-editor loading");
 
 export function CodeParams({
   t,
@@ -139,30 +141,28 @@ export function SourceBox({
   }, [found, t, locale, names, failure, source]);
   return (
     <>
-      <Suspense fallback={<div className="auto-code-editor loading" aria-busy="true" />}>
-        <CodeEditor
-          value={source}
-          label={label}
-          readOnly={readOnly}
-          hint={hint ?? t("auto.code.hint")}
-          marks={marks}
-          onChange={setSource}
-          // A field of ENTRADA let go on it is written there by its key (AU-25), as this mode cites it.
-          drop={(e, before, peek) => {
-            if (!carriesField(e)) return null;
-            if (peek) return "";
-            const field = draggedOf(e);
-            return field
-              ? codeCitation(draft, step.id, field.from, field.path, piece.mode, before)
-              : "";
-          }}
-          complete={(text, at) =>
-            completions(text, at, "code", step, draft, context, piece.inputs).filter((o) =>
-              completesIn(piece, o),
-            )
-          }
-        />
-      </Suspense>
+      <CodeEditor
+        value={source}
+        label={label}
+        readOnly={readOnly}
+        hint={hint ?? t("auto.code.hint")}
+        marks={marks}
+        onChange={setSource}
+        // A field of ENTRADA let go on it is written there by its key (AU-25), as this mode cites it.
+        drop={(e, before, peek) => {
+          if (!carriesField(e)) return null;
+          if (peek) return "";
+          const field = draggedOf(e);
+          return field
+            ? codeCitation(draft, step.id, field.from, field.path, piece.mode, before)
+            : "";
+        }}
+        complete={(text, at) =>
+          completions(text, at, "code", step, draft, context, piece.inputs).filter((o) =>
+            completesIn(piece, o),
+          )
+        }
+      />
       <p className="auto-code-size" aria-live="polite">
         {t("auto.code.size", {
           got: source.length.toLocaleString(locale),

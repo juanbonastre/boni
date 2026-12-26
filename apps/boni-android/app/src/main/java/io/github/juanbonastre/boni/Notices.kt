@@ -20,9 +20,19 @@ import java.util.concurrent.Executors
 /**
  * A notice of Boni's as it arrives by UnifiedPush (the server's `Push.notice`, apps/server/src/reminders.ts): the run
  * it is about, which a tap opens (AU-102), and the question its buttons answer (AU-247). A server from before
- * sends neither, and its notices open Boni.
+ * sends neither, and its notices open Boni. `today`: it says what was left undone, and opens «Hoy» (task 331).
  */
-data class Notice(val id: String, val text: String, val at: Long, val about: About? = null, val ask: Ask? = null)
+data class Notice(
+    val id: String,
+    val text: String,
+    val at: Long,
+    val about: About? = null,
+    val ask: Ask? = null,
+    val today: Boolean = false,
+) {
+    /** The page's screen a tap opens (`navigate` in store.ts); null: Boni as it is. */
+    val screen get() = about?.screen ?: if (today) Launcher.TODAY else null
+}
 
 /** The run of an automation a notice is about. */
 data class About(val automation: String, val run: String) {
@@ -69,6 +79,7 @@ object NoticeRules {
                 o.optLong("at"),
                 about,
                 if (about == null) null else o.optJSONObject("ask")?.let { ask(it) },
+                o.optString("opens") == Launcher.TODAY,
             )
         } catch (e: Exception) {
             null
@@ -106,6 +117,7 @@ object NoticeRules {
             a.options?.let { ask.put("options", JSONArray(it)) }
             o.put("ask", ask)
         }
+        if (n.today) o.put("opens", Launcher.TODAY)
         return o.toString()
     }
 
@@ -274,7 +286,7 @@ object Notices {
         val tap = Intent(ctx, MainActivity::class.java)
             .setIdentifier(n.id)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        n.about?.let { tap.putExtra(Launcher.EXTRA_TARGET, it.screen) }
+        n.screen?.let { tap.putExtra(Launcher.EXTRA_TARGET, it) }
         val open = PendingIntent.getActivity(ctx, 0, tap, flags)
         // Plain text: no spans, no links (text a model wrote is painted as text).
         val notification = Notification.Builder(ctx, CHANNEL)

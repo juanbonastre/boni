@@ -35,6 +35,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { MailView } from "./MailView.tsx";
 import { BottomSheet, titleOf } from "./MobileParts.tsx";
 import { DocEditor, framedByTab, intoPage, PageLoading } from "./PageView.tsx";
+import { Part } from "./Part.tsx";
 import { RelatedSection } from "./Related.tsx";
 import { RowChip } from "./RowChip.tsx";
 import { useLargeTitle } from "./titleInView.tsx";
@@ -124,13 +125,15 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
           )}
           <span className="row-prop-name">{f.name}</span>
           <PropValue check={mobile && f.type === "checkbox"}>
-            <Cell
-              type={type}
-              field={f}
-              row={row}
-              titles={related?.titles ?? {}}
-              onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
-            />
+            <Part on={row}>
+              <Cell
+                type={type}
+                field={f}
+                row={row}
+                titles={related?.titles ?? {}}
+                onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
+              />
+            </Part>
           </PropValue>
           {mobile && <ContactButton field={f} value={row.values[f.id]} />}
           <button
@@ -161,13 +164,15 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
               <div key={f.id} className="row-prop row-prop-hidden">
                 <span className="row-prop-name">{f.name}</span>
                 <PropValue check={mobile && f.type === "checkbox"}>
-                  <Cell
-                    type={type}
-                    field={f}
-                    row={row}
-                    titles={related?.titles ?? {}}
-                    onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
-                  />
+                  <Part on={row}>
+                    <Cell
+                      type={type}
+                      field={f}
+                      row={row}
+                      titles={related?.titles ?? {}}
+                      onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
+                    />
+                  </Part>
                 </PropValue>
                 <button
                   type="button"
@@ -208,7 +213,9 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
             </div>
           )}
           {type.view === "mail" ? (
-            <MailView type={type} row={row} titles={related?.titles ?? {}} />
+            <Part on={row}>
+              <MailView type={type} row={row} titles={related?.titles ?? {}} />
+            </Part>
           ) : (
             <>
               {titleField && (
@@ -311,21 +318,33 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
               )}
               {shown && !mobile && propsList}
               {related && (related.groups.length > 0 || !!related.missing) && (
-                <RelatedSection type={type.id} groups={related.groups} missing={related.missing} />
+                <Part on={related}>
+                  <RelatedSection
+                    type={type.id}
+                    groups={related.groups}
+                    missing={related.missing}
+                  />
+                </Part>
               )}
               <NoteTooLong id={row.id} />
-              {doc && <DocEditor key={doc.id} doc={doc} />}
+              {doc && (
+                <Part key={doc.id} on={doc}>
+                  <DocEditor doc={doc} />
+                </Part>
+              )}
             </>
           )}
         </div>
       </div>
       {history && (
-        <HistoryPanel
-          id={row.id}
-          type={type.id}
-          mobile={mobile}
-          onClose={() => setRowHistory(false)}
-        />
+        <Part look="over" close={() => setRowHistory(false)}>
+          <HistoryPanel
+            id={row.id}
+            type={type.id}
+            mobile={mobile}
+            onClose={() => setRowHistory(false)}
+          />
+        </Part>
       )}
       {mobile && propsSheet && (
         <BottomSheet title={t("row.props")} close={() => setPropsSheet(false)}>

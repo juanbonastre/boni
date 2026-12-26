@@ -228,6 +228,28 @@ sus palabras (para eso está «Cambiarlo…»); y las descripciones para el deci
 - **Servidor anterior**: dice que el servidor es anterior a esta función.
 - **Volumen**: 500 recuerdos se leen en torno a una décima de segundo, al abrir y cuando algo cambia, no cada segundo.
 
+**Un aviso al día de lo que quedó sin hacer** (tarea 331, 2026-12-26; A-17). Es un ajuste de la cuenta (Ajustes ›
+Avisos, `leftNotice.ts`), apagado hasta que se enciende, y no una automatización: la plantilla «Avisarme cada día de unas
+filas» pide una colección y sus condiciones, y contaría de otra manera lo que «Hoy» ya sabe contar. A la hora elegida, en la
+zona del servidor, un aviso dice cuántas son y los tres primeros nombres, con la lista de «Hoy» y su mismo código; al
+tocarlo se abre «Hoy», que la vuelve a pedir. Uno al día en total y a un solo dispositivo: el móvil que se registró el
+último, si no lo recibe el siguiente, y si no el ordenador. Tras cambiar la hora o el reloj tampoco hay un segundo; el de las 23:50 que
+llega pasada la medianoche es el del día anterior, y no quita el de ese día.
+
+**Cuando falla (el aviso de lo que quedó sin hacer):**
+- **Límites**: tres nombres de 60 caracteres como mucho y «y 4 más»; cuenta en el tope de diez avisos por hora de A-17.
+- **Errores**: con el servidor apagado a esa hora, sin ningún dispositivo a mano o con la sesión cerrada, llega en
+  cuanto se puede ese mismo día (hasta tres horas después si ya es medianoche); si ningún dispositivo lo recoge se intenta
+  otra vez a los diez minutos. Un móvil apagado lo enseña al encenderlo ese mismo día, y al siguiente ya no. Si el
+  servidor se para justo al mandarlo, ese día no llega: antes ninguno que dos. El servidor no sabe si el móvil tiene
+  quitado el permiso de avisos de Boni, ni si el ordenador acaba de suspenderse: cuentan como avisados. Un ajuste que el
+  servidor rechaza vuelve a como estaba y lo dice.
+- **Conflicto**: encenderlo en un dispositivo y cambiar la hora en otro valen los dos. Lo marcado como hecho después del
+  aviso no sale al abrirlo.
+- **Vacío**: un día sin nada pendiente no avisa, y no se vuelve a mirar hasta el siguiente.
+- **Móvil**: la misma fila en Ajustes, y el aviso del sistema de siempre. Una app anterior lo enseña y al tocarlo abre
+  Boni donde estaba.
+
 Fuentes: [memoria e instrucciones de ChatGPT](https://iceberglakehouse.com/posts/2026-03-context-chatgpt/) (resumen de
 un tercero), [memoria de Claude](https://claude.com/blog/memory),
 [Agent Skills](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview),

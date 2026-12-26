@@ -1,5 +1,7 @@
 import { availableParallelism } from "node:os";
 import { defineConfig } from "@playwright/test";
+// A part of the app that fails as it is drawn fails the test, unless it put the fault (I-50).
+import "./packages/faults/src/index.ts";
 
 /**
  * Boni's desktop app (apps/boni-desktop) driven for real: Electron with a temporary profile, the real server

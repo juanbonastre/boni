@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { breakDrawing, expectFaults } from "../packages/faults/src/index.ts";
 import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
 import { ALL_DONE, books, TESTED, testOf } from "./automation-data.ts";
 import { openApp } from "./fixtures.ts";
@@ -418,6 +419,45 @@ test.describe("«Código»", () => {
     // A key is seen only where code is written (I-08's exception): not in another step's view, not on the cards.
     for (const where of [view(page), page.locator(".auto-canvas")])
       for (const key of ["· titulo", "· paginas"]) await expect(where).not.toContainText(key);
+  });
+
+  test("I-50 · the code editor that cannot be read, without a connection, says so in its place, and «Reintentar» opens it: the rest of the step goes on", async ({
+    page,
+  }) => {
+    let refuse = true;
+    await page.route(/\/assets\/CodeEditor-[^/]*\.js$/, (r) => (refuse ? r.abort() : r.continue()));
+    await openApp(page, "/?still", {
+      automations: [coded("a_01jx8x0t2v4x6z8b0d2f4h6c11") as never],
+      agent: BEFORE(),
+    });
+    await openCanvas(page, "Calcular con código", 4);
+    await openStep(page, "s_01jcodigo");
+    const again = view(page).getByRole("button", { name: "Reintentar" });
+    await expect(again).toBeVisible();
+    await param(page, "mode").getByText("Una vez con todas las filas").click();
+    refuse = false;
+    await again.click();
+    await expect(editorOf(page)).toBeVisible();
+    await expect(again).toHaveCount(0);
+  });
+
+  test("I-50 · a step's view that fails leaves the canvas and the code written in it, and opens again with it", async ({
+    page,
+  }) => {
+    expectFaults(page);
+    await openCode(page, coded("a_01jx8x0t2v4x6z8b0d2f4h6c12", ""));
+    await contentOf(page).click();
+    await page.keyboard.type("return 12", { delay: 40 });
+    await view(page).getByRole("button", { name: "Cerrar" }).click();
+    await breakDrawing(page, "auto-view");
+    await card(page, "s_01jcodigo").dblclick();
+    const part = page.locator(".fault");
+    await expect(part).toBeVisible();
+    await expect(card(page, "s_01jlimitar")).toBeVisible();
+    await breakDrawing(page, null);
+    await part.getByRole("button", { name: "Volver a intentar" }).click();
+    await expect(contentOf(page)).toHaveText("return 12");
+    await expect.poll(() => sourceIn(page)).toBe("return 12");
   });
 
   test("AU-25 · a field dragged from ENTRADA into JavaScript is written by its key where it is let go (`$json.titulo` with a current row, `$input.first().paginas` with all the rows), the entry shows its name, and the draft keeps it", async ({

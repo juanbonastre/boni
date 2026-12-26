@@ -7,6 +7,7 @@
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import { CATALOGUE, paramsOf } from "../packages/automations/src/catalogue.ts";
+import { breakDrawing, expectFaults } from "../packages/faults/src/index.ts";
 import { ALL_DONE, arrow, books, step, TESTED, testOf } from "./automation-data.ts";
 import {
   asked,
@@ -928,6 +929,25 @@ test.describe("the step's view", () => {
       await expect(cards(page)).toHaveCount(steps);
       await settled(page);
     }
+
+    test("I-50 · a step's view that fails on the phone is closed, and the canvas goes on", async ({
+      page,
+    }) => {
+      expectFaults(page);
+      await openApp(page, "/?still", { automations: [testOf(ALL_DONE)], agent: BEFORE() });
+      await openOnPhone(page, TESTED.name, 7);
+      await page.locator(".auto-zoom").getByRole("button", { name: "Encajar" }).tap();
+      await settled(page);
+      await breakDrawing(page, "auto-view");
+      await card(page, "s_01jsi").tap();
+      const part = page.locator(".fault");
+      await expect(part).toBeVisible();
+      await part.getByRole("button", { name: "Cerrar" }).tap();
+      await expect(part).toHaveCount(0);
+      await breakDrawing(page, null);
+      await card(page, "s_01jsi").tap();
+      await expect(view(page)).toBeVisible();
+    });
 
     test("AU-74 · on the phone the list is the collection's page and an automation opens its canvas to look at it and to test it: it pans and zooms with the fingers, a tap on a step opens it in one column with three tabs, «Entrada | Parámetros | Salida», with nothing to change; there is no «+», no step bar, no dragging, no menu that changes something and no «Probar paso»; «Probar» is there, and an ENTRADA or a SALIDA with no data says «Sin probar» with no button", async ({
       page,

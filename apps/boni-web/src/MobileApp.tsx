@@ -26,8 +26,8 @@ import { AuditView } from "./components/Audit.tsx";
 import { BlockPanel } from "./components/BlockPanel.tsx";
 import { ChartCard, ChartCardContent } from "./components/ChartCard.tsx";
 import { ChatView, focusComposer, InboxView, LogView } from "./components/Chat.tsx";
+import { Dialogs } from "./components/Dialogs.tsx";
 import { useDialogFocus } from "./components/dialogFocus.ts";
-import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
 import { ProposalPage } from "./components/InboxCards.tsx";
 import { KeptNote } from "./components/KeptNote.tsx";
@@ -37,20 +37,18 @@ import { Fab } from "./components/MobileCreate.tsx";
 import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
 import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/MobileParts.tsx";
-import { MovePage } from "./components/MovePage.tsx";
 import { useMenuKeys } from "./components/menuKeys.ts";
 import { OpeningPanel, useOpens } from "./components/PageEventPanel.tsx";
-import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
+import { Part } from "./components/Part.tsx";
 import { Unsent } from "./components/Rejected.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
 import { RowsOfPanel } from "./components/RowsPanel.tsx";
 import { RowView } from "./components/RowView.tsx";
-import { SettingsModal } from "./components/SettingsModal.tsx";
 import { EditorPanel } from "./components/SidePanel.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
-import { barSays, LeavingDialog, OfflineBar } from "./components/Waits.tsx";
+import { barSays, OfflineBar } from "./components/Waits.tsx";
 import { inAccount, signedOut } from "./core/account.ts";
 import { useBackLayer } from "./core/back.ts";
 import * as B from "./core/chartBuilder.ts";
@@ -109,7 +107,6 @@ export function MobileApp() {
   const tab = useStore((s) => s.tab);
   const view = useStore((s) => s.view);
   const panel = useStore((s) => s.panel);
-  const settingsOpen = useStore((s) => s.settingsOpen);
   const discardAsk = useStore((s) => s.discardAsk);
   const panelAway = useStore((s) => s.panelAway);
   // Nobody is in: every place says so, as Inicio does.
@@ -118,106 +115,135 @@ export function MobileApp() {
   const toastState = useStore((s) => s.toast);
   const fileChoice = useStore((s) => s.fileChoice);
   const [menu, setMenu] = useState<Menu | null>(null);
-  const findOpen = useStore((s) => s.findOpen);
-  const trashOpen = useStore((s) => s.trash != null);
   const chartOpen = view.kind === "chart";
   return (
     <div className="m-app">
-      <WaitLine />
-      <SlowNotice phone />
+      <Part look="none">
+        <WaitLine />
+        <SlowNotice phone />
+      </Part>
       {chartOpen ? (
-        <ChartScreen id={view.id} openMenu={setMenu} />
+        <Part on={view} close={goBack}>
+          <ChartScreen id={view.id} openMenu={setMenu} />
+        </Part>
       ) : (
         <>
-          <MobileTop openMenu={setMenu} />
-          <StaleNotice />
-          {(tab === "pages" || tab === "boni") && <KeptNote />}
-          {tab === "home" || nobody ? (
-            <MobileHome />
-          ) : tab === "pages" ? (
-            <MobilePages />
-          ) : tab === "inbox" ? (
-            view.kind === "proposal" ? (
+          <Part on={view}>
+            <MobileTop openMenu={setMenu} />
+          </Part>
+          <Part>
+            <StaleNotice />
+            {(tab === "pages" || tab === "boni") && <KeptNote />}
+          </Part>
+          <Part on={view} key={tab}>
+            {tab === "home" || nobody ? (
+              <MobileHome />
+            ) : tab === "pages" ? (
+              <MobilePages />
+            ) : tab === "inbox" ? (
+              view.kind === "proposal" ? (
+                <div className="m-scroll">
+                  <ProposalPage id={view.id} />
+                </div>
+              ) : (
+                <MobileInbox />
+              )
+            ) : view.kind === "inbox" ? (
+              <MobileInbox />
+            ) : view.kind === "log" ? (
+              <div className="m-scroll">
+                <LogView />
+              </div>
+            ) : view.kind === "memory" ? (
+              <div className="m-scroll">
+                <MemoryView />
+              </div>
+            ) : view.kind === "audit" ? (
+              <AuditView filter={view.filter} />
+            ) : view.kind === "proposal" ? (
               <div className="m-scroll">
                 <ProposalPage id={view.id} />
               </div>
+            ) : view.kind === "row" ? (
+              // A record opened from another app (Boni Calendar's «Abrir en Boni»).
+              <div className="m-scroll m-row">
+                <RowView mobile />
+              </div>
             ) : (
-              <MobileInbox />
-            )
-          ) : view.kind === "inbox" ? (
-            <MobileInbox />
-          ) : view.kind === "log" ? (
-            <div className="m-scroll">
-              <LogView />
-            </div>
-          ) : view.kind === "memory" ? (
-            <div className="m-scroll">
-              <MemoryView />
-            </div>
-          ) : view.kind === "audit" ? (
-            <AuditView filter={view.filter} />
-          ) : view.kind === "proposal" ? (
-            <div className="m-scroll">
-              <ProposalPage id={view.id} />
-            </div>
-          ) : view.kind === "row" ? (
-            // A record opened from another app (Boni Calendar's «Abrir en Boni»).
-            <div className="m-scroll m-row">
-              <RowView mobile />
-            </div>
-          ) : (
-            <ChatView compact />
+              <ChatView compact />
+            )}
+          </Part>
+          <Part on={view}>
+            <Fab openMenu={setMenu} />
+          </Part>
+          <Part look="none" on={view}>
+            <KeyboardBar />
+          </Part>
+          {someone && (
+            <Part on={tab}>
+              <TabBar />
+            </Part>
           )}
-          <Fab openMenu={setMenu} />
-          <KeyboardBar />
-          {someone && <TabBar />}
         </>
       )}
       {panel && (
         <div className="panel-keep" hidden={panelAway}>
-          <Sheet />
+          <Part look="over" on={panel} close={closePanel}>
+            <Sheet />
+          </Part>
         </div>
       )}
-      {settingsOpen && <SettingsModal />}
-      {findOpen && <QuickFind />}
-      {trashOpen && <TrashDialog />}
-      <MovePage />
-      <FileUseDialog />
-      <LeavingDialog />
-      {fileChoice && <FileChoiceSheet />}
-      {menu && <ActionSheet menu={menu} close={() => setMenu(null)} />}
+      <Dialogs />
+      {fileChoice && (
+        <Part look="over" on={fileChoice} close={() => fileChoice.answer(null)}>
+          <FileChoiceSheet />
+        </Part>
+      )}
+      {menu && (
+        <Part look="over" on={menu} close={() => setMenu(null)}>
+          <ActionSheet menu={menu} close={() => setMenu(null)} />
+        </Part>
+      )}
       {discardAsk && (
-        <ActionSheet
-          menu={{
-            title: t("mobile.discardTitle"),
-            items: [
-              {
-                label: t("mobile.discard"),
-                icon: <Trash2 size={20} strokeWidth={1.8} />,
-                danger: true,
-                run: discardPanel,
-              },
-            ],
-            cancel: t("mobile.keepEditing"),
-          }}
-          close={keepEditing}
-        />
+        <Part look="over" close={keepEditing}>
+          <ActionSheet
+            menu={{
+              title: t("mobile.discardTitle"),
+              items: [
+                {
+                  label: t("mobile.discard"),
+                  icon: <Trash2 size={20} strokeWidth={1.8} />,
+                  danger: true,
+                  run: discardPanel,
+                },
+              ],
+              cancel: t("mobile.keepEditing"),
+            }}
+            close={keepEditing}
+          />
+        </Part>
       )}
-      {toastState && (
-        <div className={`toast${chartOpen ? "" : " over-tabs"}`} role="status" key={toastState.id}>
-          <span>{toastState.text}</span>
-          {toastState.also && (
-            <button type="button" onClick={() => pressToast("also")}>
-              {toastState.also.label}
-            </button>
-          )}
-          {toastState.action && (
-            <button type="button" onClick={() => pressToast()}>
-              {toastState.action.label}
-            </button>
-          )}
-        </div>
-      )}
+      <Part look="none" on={toastState}>
+        {toastState && (
+          <div
+            className={`toast${chartOpen ? "" : " over-tabs"}`}
+            role="status"
+            key={toastState.id}
+          >
+            <span>{toastState.text}</span>
+            {toastState.also && (
+              <button type="button" onClick={() => pressToast("also")}>
+                {toastState.also.label}
+              </button>
+            )}
+            {toastState.action && (
+              <button type="button" onClick={() => pressToast()}>
+                {toastState.action.label}
+              </button>
+            )}
+          </div>
+        )}
+      </Part>
     </div>
   );
 }
@@ -573,7 +599,9 @@ function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void
         })}
       </div>
       <div className="m-chart-body">
-        <ChartCard key={id} chartId={id} focused bare className="focus" />
+        <Part key={id}>
+          <ChartCard chartId={id} focused bare className="focus" />
+        </Part>
       </div>
     </div>
   );
@@ -653,7 +681,7 @@ function Sheet() {
         </button>
         <h1 className="m-title">{title}</h1>
       </header>
-      {body}
+      <Part on={panel}>{body}</Part>
     </div>
   );
 }

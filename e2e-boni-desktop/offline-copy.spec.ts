@@ -651,7 +651,7 @@ test("DT-42 · a collection taken out leaves this computer at once, and says it 
   await w.keyboard.press("Control+k");
   await w.keyboard.type("huevos");
   await expect(
-    w.getByRole("dialog").getByText(/Sin Recetas: no está en este equipo/),
+    w.getByRole("dialog").getByText(/Sin Recetas, Conversaciones: no está en este equipo/),
   ).toBeVisible();
   await w.screenshot({ path: join(SHOTS, "offline-not-here.png") });
   await w.keyboard.press("Escape");
@@ -848,7 +848,7 @@ test("DT-46 · on a phone's size, and in English", async () => {
   await w.keyboard.press("Escape");
   await w.keyboard.press("Control+k");
   await w.keyboard.type("huevos");
-  await expect(w.getByText(/Without Recetas: not on this device/)).toBeVisible();
+  await expect(w.getByText(/Without Recetas, Conversations: not on this device/)).toBeVisible();
   await w.keyboard.press("Escape");
   await w
     .locator(".sidebar")

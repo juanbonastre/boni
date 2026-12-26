@@ -68,6 +68,7 @@ import {
 import { useBeside } from "./beside.ts";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep } from "./Popover.tsx";
 
 type Block = Page["spec"]["blocks"][number];
@@ -712,9 +713,17 @@ function scrollParent(el: HTMLElement): HTMLElement {
 export function ImageDialogs() {
   const s = useSyncExternalStore(watch, () => shownNow);
   const beside = useBeside();
-  const doc = useEditing(beside);
-  const blocks = doc?.spec.blocks ?? [];
   if (!s || s.beside !== beside) return null;
+  return (
+    <Part look="over" on={s} close={() => showImage(null)}>
+      <ImageShown s={s} />
+    </Part>
+  );
+}
+
+function ImageShown({ s }: { s: NonNullable<Shown> }) {
+  const doc = useEditing(s.beside);
+  const blocks = doc?.spec.blocks ?? [];
   const all = imagesOf(blocks);
   const here = all.find((i) => i.at.block === s.at.block && i.at.index === s.at.index);
   if (!here) return <Closer />;

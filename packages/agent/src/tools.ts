@@ -3,6 +3,7 @@ import {
   called,
   type FieldDef,
   type FieldType,
+  isTurn,
   join,
   type Label,
   label,
@@ -1116,8 +1117,10 @@ export function coreTools(): ToolRegistry {
       // Recent (task 71, decided 2026-11-05: a search offered too many mails): looked for among many, kept those
       // that came in within the days asked, newest first, then cut to the limit.
       const days = a.since ? optNum(a.since, 14, 365) : 0;
+      // What was said to Boni is for his own apps (D-93), and no name opens it here (`typeByKey`).
+      const others = Object.keys(store.schema().types).filter((id) => !isTurn({ id }));
       const ids = store.search(str(a.text), {
-        ...(def ? { type: def.id } : {}),
+        ...(def ? { type: def.id } : { types: others }),
         limit: days ? 500 : limit,
       });
       const types = store.schema().types;

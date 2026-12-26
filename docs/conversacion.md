@@ -131,6 +131,32 @@ Lo que no tomamos:
     - **Vacío**: eliminada en otro, queda una nueva con lo que se estaba escribiendo.
     - **Móvil**: igual, y al leer hacia arriba lo que llega no mueve la pantalla.
 
+- **Buscar en lo que se dijo** (tarea 333, D-93). «Buscar conversaciones» y «Buscar» (`Ctrl+K`) encuentran una conversación
+  por su título y por lo que el dueño o Boni escribieron en ella:
+  - Debajo del título sale la línea donde se dijo, recortada cerca de la palabra, con «Tú:» o «Boni:» delante. Al abrirla, la
+    conversación queda en ese mensaje, con su contorno encendido un momento, aunque sea el primero de trescientos.
+  - Todas las palabras tienen que estar en un mismo mensaje con su respuesta; mayúsculas y acentos no cuentan. De cada
+    conversación sale el último sitio donde se dijeron, y van antes las que lo dijeron hace menos.
+  - Se busca en lo que se lee: el mensaje, los nombres de lo señalado y la respuesta (textos, listas, tablas, la pregunta que
+    espera). No se busca en cómo se guarda (nombres de campos, identificadores). Un día que Boni puso como dato se busca
+    como «2026-12-29», no como «29 dic».
+  - En «Buscar» van al final, diez como mucho: no quitan el sitio a sus páginas ni a sus datos (D-93). Primero, las que
+    solo lo llevan en el título.
+  - Busca el servidor, en el índice de «Buscar», que apunta de qué conversación es cada turno
+    (`GET /api/agent/conversations?find=`). Solo lo pueden pedir las apps del dueño: ni una herramienta, ni el MCP, ni una
+    automatización, ni un modelo. La búsqueda general de un asistente o de un modelo tampoco encuentra ya ningún turno.
+  - **Cuando falla:**
+    - **Límites**: desde dos letras (con una, solo los títulos de la lista) y hasta 200. La lista da 50 conversaciones y dice si hay más. Tras actualizar el
+      servidor, lo dicho antes se va indexando solo, lo más nuevo primero (`docs/servidor.md`); hasta entonces se encuentra
+      por el título.
+    - **Errores**: sin red, o si el servidor no puede, la lista busca en los títulos y lo dice, con «Reintentar»; «Buscar»
+      enseña lo demás que encuentra y lo dice igual. Con un
+      servidor anterior, solo en los títulos, como antes.
+    - **Conflicto**: lo que se dice en otro dispositivo se encuentra en cuanto llega al servidor. Una conversación eliminada
+      no se encuentra, y recuperada sí. Si se elimina entre buscarla y abrirla, lo dice como siempre.
+    - **Vacío**: «Sin resultados», solo cuando el servidor ha contestado.
+    - **Móvil**: lo mismo en el cajón de conversaciones, que se cierra al elegir, y en «Buscar».
+
 ### 3.2 Un motor, muchas superficies
 
 Una conversación es la misma esté donde esté; la superficie solo cambia cómo se ve:

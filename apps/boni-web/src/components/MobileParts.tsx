@@ -8,6 +8,7 @@ import { useBackLayer } from "../core/back.ts";
 import { titleShown } from "../core/fileName.ts";
 import { useStore } from "../store.ts";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { Part } from "./Part.tsx";
 
 /**
  * A place's large title (Apple's), with a line above it (Inicio's day) and what goes on its right (the account's
@@ -131,7 +132,7 @@ export function BottomSheet({
             <X size={22} strokeWidth={1.8} />
           </button>
         </div>
-        {children}
+        <Part on={title}>{children}</Part>
       </div>
     </div>,
     document.querySelector(".m-app") ?? document.body,
