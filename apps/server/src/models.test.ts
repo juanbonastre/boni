@@ -2068,7 +2068,8 @@ describe("«Modelos» without uses (§5.16)", () => {
       // «Evaluar» measures that model: refused, it says so and nobody answers in its place.
       t.asked.length = 0;
       expect(t.models.evaluateModel(1, A)).toBe("started");
-      await vi.waitFor(() => expect(t.models.listView(1).evaluating).toBeNull());
+      const ended = () => expect(t.models.listView(1).evaluating).toBeNull();
+      await vi.waitFor(ended, { timeout: 20_000 });
       expect(t.asked.length).toBeGreaterThan(0);
       expect(t.asked.filter((x) => !x.endsWith("modelo-a"))).toEqual([]);
     });

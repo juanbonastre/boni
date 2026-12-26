@@ -54,6 +54,7 @@ import { calendarName } from "./calendarEdit.ts";
 import {
   type CalendarSource,
   calendarDefs,
+  candidatesIn,
   StoreCalendar,
   storedCalendarDefs,
   windowsOf,
@@ -404,6 +405,9 @@ export function makeApp(opts: ServerOptions): App {
    * none when it keeps none.
    */
   const storeCalendars = new Map<number, StoreCalendar>();
+  /** Open streams of accounts that had none yet (task 338): told the moment there is one. */
+  const awaiting = new Map<number, Set<(c: StoreCalendar) => void>>();
+  let started = false;
   const onStore = (account: number): boolean => {
     if (!opts.agent?.hasData) return false;
     try {
@@ -422,6 +426,9 @@ export function makeApp(opts: ServerOptions): App {
       storeCalendars.set(user.id, c);
       const id = user.id;
       c.subscribe(() => push?.changed([id]));
+      // Its first one, after the start (each account's is read there): its phones ask for their reminders too.
+      if (started) push?.changed([id]);
+      for (const f of awaiting.get(id) ?? []) f(c);
     }
     return c;
   };
@@ -437,6 +444,7 @@ export function makeApp(opts: ServerOptions): App {
       }
     }
   }
+  started = true;
   const webRoot = opts.webDir ? resolve(opts.webDir) : null;
   const boniRoot = opts.boniWebDir ? resolve(opts.boniWebDir) : null;
 
@@ -583,7 +591,15 @@ export function makeApp(opts: ServerOptions): App {
     }
   };
   flush();
-  const timers = [setInterval(flush, 60_000), setInterval(() => v1.checkData(), 4000)];
+  // A first calendar made in Boni, or by an assistant, for the devices that wait for it.
+  const look = () => {
+    for (const id of [...awaiting.keys()]) calendarOf({ id });
+  };
+  const timers = [
+    setInterval(flush, 60_000),
+    setInterval(() => v1.checkData(), 4000),
+    setInterval(look, 1000),
+  ];
   for (const t of timers) t.unref();
 
   const authed = (req: IncomingMessage, res: ServerResponse): User | null => {
@@ -2017,9 +2033,10 @@ export function makeApp(opts: ServerOptions): App {
     }
     const user = authed(req, res);
     if (!user) return;
-    // An account that keeps no calendar has none here.
     const calendar = calendarOf(user);
-    if (!calendar) return send(res, 403, { error: "no-calendar" });
+    const hasStore = !!opts.agent?.hasData;
+    /** Whether it keeps none for sure: a store that does not open now is an error, not an account with none. */
+    const keepsNone = () => calendarDefs((opts.agent as AgentHost).store(user.id)).length === 0;
     // Boni Calendar's own routes that run their action itself (`ROUTE_RUNS`): what it answers, or the answer each
     // refusal always had here (the calendar's codes, never the action's words).
     const calendarAction = async (
@@ -2049,36 +2066,18 @@ export function makeApp(opts: ServerOptions): App {
                 : [400, r.error];
         return { status: send(res, status, { error }) };
       }
-      calendar.changed();
+      // The one it adds may be the account's first.
+      (calendar ?? calendarOf(who))?.changed();
       return r;
     };
+    // The account's own, with a calendar or none (D-23, task 338): its session, its devices' addresses, its preferences
+    // and external calendars with their reminders, and the way to its first calendar.
     switch (route) {
       case "POST /api/logout":
         logout(db, tokenOf(req) ?? "");
         return send(res, 200, {});
       case "GET /api/me":
-        return send(res, 200, { user: { name: user.name }, write: calendar.writable });
-      case "POST /api/apply": {
-        if (!calendar.writable) return send(res, 403, { error: "read-only" });
-        const b = await bodyOf(req);
-        const base = Number(b.base);
-        if (!Number.isInteger(base) || !Array.isArray(b.changes))
-          return send(res, 400, { error: "bad-request" });
-        const r = await calendar.apply(
-          base,
-          b.changes as RowChange[],
-          windowsOf(tokenOf(req) ?? "", b.by),
-          sessionUser(db, tokenOf(req))?.device,
-          Array.isArray(b.over) && b.over.length ? windowsOf(tokenOf(req) ?? "", b.over) : [],
-          // An app from before task 306 does not say.
-          Number(b.rules) || 1,
-        );
-        if (r.ok) return send(res, 200, r);
-        // A value over a limit is the device's to fix: a client error with the reason, nothing of it written.
-        return "invalid" in r
-          ? send(res, 400, { error: "invalid", message: r.invalid })
-          : send(res, 409, { error: "conflict", conflict: r.conflict });
-      }
+        return send(res, 200, { user: { name: user.name }, write: writable });
       case "GET /api/account":
         return send(res, 200, readAccount(db, key, user.id));
       case "PUT /api/account/prefs": {
@@ -2122,6 +2121,125 @@ export function makeApp(opts: ServerOptions): App {
           });
         }
       }
+      case "GET /api/collections/candidates":
+        if (!hasStore) break;
+        return send(res, 200, candidatesIn((opts.agent as AgentHost).store(user.id)));
+      case "POST /api/collections/add": {
+        if (!hasStore) break;
+        if (!writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.type !== "string") return send(res, 400, { error: "bad-request" });
+        const r = await calendarAction(user, "calendars.add", (n) => ({
+          type: n.type(b.type as string),
+        }));
+        if (!("out" in r)) return r.status;
+        return send(res, 200, { id: (r.out as { id: string }).id });
+      }
+      case "GET /api/reminders": {
+        if (!hasStore) break;
+        // Its phone keeps the reminders it has.
+        if (!calendar && !keepsNone()) return send(res, 503, { error: "no-store" });
+        const q = url.searchParams;
+        const tz = q.get("tz") ?? "UTC";
+        try {
+          new Intl.DateTimeFormat("en", { timeZone: tz });
+        } catch {
+          return send(res, 400, { error: "tz" });
+        }
+        const hours = Math.min(14 * 24, Math.max(1, Number(q.get("hours")) || 7 * 24));
+        const notices = await noticesOfAccount(
+          calendar,
+          readAccount(db, key, user.id),
+          feeds,
+          user.id,
+          {
+            tz,
+            hours,
+            locale: q.get("locale") === "en" ? "en" : "es",
+            h24: q.get("h24") !== "0",
+          },
+        );
+        return send(res, 200, { notices });
+      }
+      case "PUT /api/push": {
+        const b = await bodyOf(req);
+        const endpoint = String(b.endpoint ?? "");
+        if (!push) return send(res, 404, { error: "no-push" });
+        if (!push.allowed(endpoint)) return send(res, 400, { error: "push-host" });
+        // Boni's app, for notices: only with the keys its device made, so a notice never travels in the clear.
+        if (b.for === "notices" && !validKeys(b.keys))
+          return send(res, 400, { error: "push-keys" });
+        push.register(
+          tokenHash(tokenOf(req) ?? ""),
+          user.id,
+          endpoint,
+          b.for === "notices" ? (b.keys as PushKeys) : undefined,
+        );
+        return send(res, 200, {});
+      }
+      case "DELETE /api/push":
+        push?.unregister(tokenHash(tokenOf(req) ?? ""));
+        return send(res, 200, {});
+      case "GET /api/stream": {
+        if (!hasStore) break;
+        if (!calendar && !keepsNone()) return send(res, 503, { error: "no-store" });
+        await calendar?.snapshot();
+        const stream = openStream(res, standing(db, tokenOf(req)));
+        const follow = (c: CalendarSource) =>
+          stream.closed(c.subscribe((changes) => stream.say("changes", changes)));
+        // One whose last calendar was taken away is still looked at: it says when there is another.
+        const watched = calendar ?? storeCalendars.get(user.id);
+        if (watched) follow(watched);
+        else {
+          // With none it hears of the account all the same, and of its first calendar.
+          const wait = awaiting.get(user.id) ?? new Set();
+          awaiting.set(user.id, wait);
+          const done = () => {
+            wait.delete(first);
+            if (!wait.size) awaiting.delete(user.id);
+          };
+          const first = (c: StoreCalendar) => {
+            done();
+            follow(c);
+            const say = ({ version }: { version: number }) =>
+              stream.say("changes", { version, full: true, upserts: [], removes: [] });
+            c.snapshot().then(say, (e) => console.warn("calendar", e));
+          };
+          wait.add(first);
+          stream.closed(done);
+        }
+        const onAccount = (updated: number) => stream.say("account", { updated });
+        const mine = accountListeners.get(user.id) ?? new Set();
+        accountListeners.set(user.id, mine);
+        mine.add(onAccount);
+        stream.closed(() => mine.delete(onAccount));
+        return;
+      }
+    }
+    // The rest is the calendar's: an account that keeps none is told so.
+    if (!calendar) return send(res, 403, { error: "no-calendar" });
+    switch (route) {
+      case "POST /api/apply": {
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        const base = Number(b.base);
+        if (!Number.isInteger(base) || !Array.isArray(b.changes))
+          return send(res, 400, { error: "bad-request" });
+        const r = await calendar.apply(
+          base,
+          b.changes as RowChange[],
+          windowsOf(tokenOf(req) ?? "", b.by),
+          sessionUser(db, tokenOf(req))?.device,
+          Array.isArray(b.over) && b.over.length ? windowsOf(tokenOf(req) ?? "", b.over) : [],
+          // An app from before task 306 does not say.
+          Number(b.rules) || 1,
+        );
+        if (r.ok) return send(res, 200, r);
+        // A value over a limit is the device's to fix: a client error with the reason, nothing of it written.
+        return "invalid" in r
+          ? send(res, 400, { error: "invalid", message: r.invalid })
+          : send(res, 409, { error: "conflict", conflict: r.conflict });
+      }
       case "PUT /api/collections/reminders": {
         if (!calendar.writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
@@ -2138,18 +2256,6 @@ export function makeApp(opts: ServerOptions): App {
           ...(b.eventColumn === true ? { eventColumn: true } : {}),
         });
         return r === "ok" ? send(res, 200, {}) : send(res, 409, { error: "conflict" });
-      }
-      case "GET /api/collections/candidates":
-        return send(res, 200, await calendar.candidates());
-      case "POST /api/collections/add": {
-        if (!calendar.writable) return send(res, 403, { error: "read-only" });
-        const b = await bodyOf(req);
-        if (typeof b.type !== "string") return send(res, 400, { error: "bad-request" });
-        const r = await calendarAction(user, "calendars.add", (n) => ({
-          type: n.type(b.type as string),
-        }));
-        if (!("out" in r)) return r.status;
-        return send(res, 200, { id: (r.out as { id: string }).id });
       }
       case "POST /api/collections/remove": {
         if (!calendar.writable) return send(res, 403, { error: "read-only" });
@@ -2209,48 +2315,6 @@ export function makeApp(opts: ServerOptions): App {
           name !== undefined && name !== was && store && calendarName(store, id) !== name;
         return send(res, 200, { version: calendar.changed(), ...(over ? { over: name } : {}) });
       }
-      case "GET /api/reminders": {
-        const q = url.searchParams;
-        const tz = q.get("tz") ?? "UTC";
-        try {
-          new Intl.DateTimeFormat("en", { timeZone: tz });
-        } catch {
-          return send(res, 400, { error: "tz" });
-        }
-        const hours = Math.min(14 * 24, Math.max(1, Number(q.get("hours")) || 7 * 24));
-        const notices = await noticesOfAccount(
-          calendar,
-          readAccount(db, key, user.id),
-          feeds,
-          user.id,
-          {
-            tz,
-            hours,
-            locale: q.get("locale") === "en" ? "en" : "es",
-            h24: q.get("h24") !== "0",
-          },
-        );
-        return send(res, 200, { notices });
-      }
-      case "PUT /api/push": {
-        const b = await bodyOf(req);
-        const endpoint = String(b.endpoint ?? "");
-        if (!push) return send(res, 404, { error: "no-push" });
-        if (!push.allowed(endpoint)) return send(res, 400, { error: "push-host" });
-        // Boni's app, for notices: only with the keys its device made, so a notice never travels in the clear.
-        if (b.for === "notices" && !validKeys(b.keys))
-          return send(res, 400, { error: "push-keys" });
-        push.register(
-          tokenHash(tokenOf(req) ?? ""),
-          user.id,
-          endpoint,
-          b.for === "notices" ? (b.keys as PushKeys) : undefined,
-        );
-        return send(res, 200, {});
-      }
-      case "DELETE /api/push":
-        push?.unregister(tokenHash(tokenOf(req) ?? ""));
-        return send(res, 200, {});
       case "GET /api/snapshot":
         return send(res, 200, await calendar.snapshot());
       case "GET /api/changes": {
@@ -2258,17 +2322,6 @@ export function makeApp(opts: ServerOptions): App {
         const since = Number(url.searchParams.get("since"));
         if (!Number.isInteger(since)) return send(res, 400, { error: "since" });
         return send(res, 200, calendar.changes(since));
-      }
-      case "GET /api/stream": {
-        await calendar.snapshot();
-        const stream = openStream(res, standing(db, tokenOf(req)));
-        stream.closed(calendar.subscribe((c) => stream.say("changes", c)));
-        const onAccount = (updated: number) => stream.say("account", { updated });
-        const mine = accountListeners.get(user.id) ?? new Set();
-        accountListeners.set(user.id, mine);
-        mine.add(onAccount);
-        stream.closed(() => mine.delete(onAccount));
-        return;
       }
       default:
         return send(res, 404, { error: "not-found" });
