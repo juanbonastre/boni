@@ -84,6 +84,18 @@ class NoticesTest {
         assertEquals(Notice("n1", "¿Sigo?", 5L, null, null), odd)
     }
 
+    /** What was left undone (task 331): as the server's `Push.notice` says it. */
+    @Test
+    fun theNoticeOfWhatWasLeftUndoneOpensToday() {
+        val left = notice(",\"opens\":\"today\"")
+        assertEquals("today", left?.screen)
+        assertTrue(Launcher.opens(left?.screen!!))
+        assertEquals(left, NoticeRules.parse(bytes(NoticeRules.json(left)), true))
+        assertEquals("run:a_1:r_1", notice(",$about")?.screen)
+        assertNull(notice(",\"opens\":\"settings\"")?.screen)
+        assertNull(notice("")?.screen)
+    }
+
     @Test
     fun aQuestionHasButtonsOnlyWhenTheySayWhatTheyAnswer() {
         assertEquals(

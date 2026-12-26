@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChartCard } from "./components/ChartCard.tsx";
+import { Part } from "./components/Part.tsx";
 import { MenuRow } from "./components/Popover.tsx";
 import { TodayCard } from "./components/TodayCard.tsx";
 import { dayOfInstant } from "./core/format.ts";
@@ -182,7 +183,7 @@ function Frame({
         setMenu({ x: e.clientX, y: e.clientY });
       }}
     >
-      {children(widgetMenu)}
+      <Part>{children(widgetMenu)}</Part>
       <div
         className="widget-resize"
         onPointerDown={(e) => onPointerDown(e, true)}

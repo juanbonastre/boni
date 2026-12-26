@@ -11,6 +11,7 @@ import {
   createConversation,
   endCutTurns,
   ensureSystemTypes,
+  findTalk,
   KIND_OF_ROLE,
   type LiveEvent,
   leaf,
@@ -186,6 +187,7 @@ import {
   screenRefs,
 } from "./screen.ts";
 import { openStream } from "./streams.ts";
+import type { LeftItem } from "./today.ts";
 import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
 
@@ -230,6 +232,8 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/runs/:id/automation      { name } -> { automation } «Guardar como automatización»: the turn's
  *                                               plan as a draft, its «Sí» lowered (AU-143; a personal device)
  *   GET  /api/agent/conversations            -> { conversations } the owner's conversations, the latest first;
+ *                            ?find= -> { found: [{ conversation, title, last, turn, run, mine, line }], more } those
+ *                            where it was said, with the line (`findTalk`)
  *                            ?since=&open=&turns= -> { version, conversations?, turns?, part?, gone? } what changed (`talkNews`)
  *   POST /api/agent/conversations            { title? } -> { conversation } a new one
  *   GET  /api/agent/conversations/:id        -> { conversation, version, turns } its turns as the devices show them
@@ -274,6 +278,9 @@ const OFF_MODEL: ModelProvider = {
 };
 const OFF_PROVIDERS: Providers = { planner: OFF_MODEL, reader: OFF_MODEL };
 
+/** What a connected device gets as it happens; false when its session is over and it got nothing. */
+type Listener = (event: string, data: unknown) => unknown;
+
 export interface AgentHostOptions {
   /** Where the users' stores live (`users/` in it); null: no agent. */
   dataDir: string | null;
@@ -302,7 +309,7 @@ export class AgentHost {
   toolTitle(name: string): string | null {
     return this.registry.get(name)?.title ?? null;
   }
-  private listeners = new Map<number, Set<(event: string, data: unknown) => void>>();
+  private listeners = new Map<number, Set<Listener>>();
   /** The account's mailbox as the inbox names it (its address), when it has one (mail.ts). */
   mailAccountOf: ((account: number) => string | null) | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
@@ -923,7 +930,7 @@ export class AgentHost {
     }
   }
 
-  subscribe(account: number, l: (event: string, data: unknown) => void): () => void {
+  subscribe(account: number, l: Listener): () => void {
     const set = this.listeners.get(account) ?? new Set();
     this.listeners.set(account, set);
     set.add(l);
@@ -931,6 +938,10 @@ export class AgentHost {
   }
   emit(account: number, event: string, data: unknown): void {
     for (const l of this.listeners.get(account) ?? []) l(event, data);
+  }
+  /** The same to one device alone, the last that connected; false when none is there to hear it. */
+  private emitToOne(account: number, event: string, data: unknown): boolean {
+    return [...(this.listeners.get(account) ?? [])].reverse().some((l) => l(event, data) !== false);
   }
 
   /**
@@ -984,6 +995,27 @@ export class AgentHost {
     this.emit(account, "notify", { text, integrity, ...(about ? { about } : {}) });
     this.pushNotice?.(account, text, about && { about });
   }
+  /** What was left undone, as «Hoy» lists it now (today.ts), or null without a calendar; set by the server. */
+  leftUndone: ((account: number) => Promise<{ items: LeftItem[]; total: number } | null>) | null =
+    null;
+  /**
+   * A notice for one device of the account and no more (task 331): the phone, which goes with him, and the computer
+   * only when no phone took it. False when nobody did. `one`: as `NoticeMore` says.
+   */
+  async notifyOne(
+    account: number,
+    text: string,
+    opens: "today",
+    one: { id: string; ttl: number },
+  ): Promise<boolean> {
+    if (this.phones?.(account)) {
+      const taken = await this.pushNotice?.(account, text, { opens, one, again: true });
+      if (taken) return true;
+    }
+    return this.emitToOne(account, "notify", { text, integrity: "own", opens });
+  }
+  /** Whether it has a phone that shows Boni's notices (`Push.shows`); set by the server. */
+  phones: ((account: number) => boolean) | null = null;
 
   /**
    * A turn about to run, watched from the device that gave `id`: what it does goes here as it happens. `run`, when it
@@ -1527,6 +1559,9 @@ function talkNews(
   };
 }
 
+/** The longest text sought in the conversations, as in «Buscar» (related.ts). */
+const MAX_FIND = 200;
+
 /** The owner's conversations (docs/conversacion.md 3.1) and the turns he watches live (3.5). */
 async function serveConversations(
   host: AgentHost,
@@ -1541,6 +1576,11 @@ async function serveConversations(
   switch (route) {
     case "GET /api/agent/conversations": {
       const q = new URL(req.url ?? "", "http://x").searchParams;
+      const asked = q.get("find");
+      if (asked !== null) {
+        if (asked.length > MAX_FIND) return send(res, 400, { error: "bad-request" });
+        return send(res, 200, findTalk(store, asked));
+      }
       if (!q.has("since")) return send(res, 200, { conversations: listConversations(store) });
       return send(res, 200, talkNews(host, who, q));
     }

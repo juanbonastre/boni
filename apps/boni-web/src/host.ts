@@ -136,7 +136,7 @@ export type ShellEvent =
   | { type: "refresh" }
   /**
    * Open something in the main window (tray, widget menu): "capture", "settings", "chart:<id>", "edit:<id>"; and what a
-   * window of its own leaves to it (task 170): "page:<id>", "collection:<id>", "talk", "conversation:<id>", "inbox".
+   * window of its own leaves to it (task 170): "page:<id>", "collection:<id>", "talk", "conversation:<id>" (and ":<turn>:<run>", at that message), "inbox".
    */
   | { type: "navigate"; screen: string }
   /** The settings changed (another window, the live connection, a login). */

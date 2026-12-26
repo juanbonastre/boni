@@ -2,7 +2,7 @@
  * What the device keeps shown while a slow server's answer comes, and that answer taking its place (docs/datos.md §11,
  * DT-52): the app's real store against the real server, whose answers wait until the test says.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Any, type App, type Device, until, type World, world } from "./devices.test-util.ts";
 
 let w: World;
@@ -77,7 +77,22 @@ describe("D-110 · with network, what is kept shows while the server's comes", (
     d.holds = null;
     const seen: unknown[] = [];
     app.useStore.subscribe((s, was) => s.rows !== was.rows && seen.push(s.rows[w.T]?.rows.length));
-    await app.loadRows(w.T);
+    // «At once» is before the app's wait for it ends, which a slow machine made shorter than a real answer (40 ms, CI,
+    // 2026-12-26): here it ends when the server has answered.
+    const real = globalThis.setTimeout;
+    const over: (() => unknown)[] = [];
+    const timers = vi
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation(((then: () => unknown, ms?: number) =>
+        ms === app.MEANWHILE_MS ? over.push(then) : real(then, ms)) as typeof setTimeout);
+    try {
+      await app.loadRows(w.T);
+    } finally {
+      timers.mockRestore();
+    }
+    // The start's own page may still be on its way, with a wait of its own.
+    expect(over.length).toBeGreaterThan(0);
+    await Promise.all(over.map((end) => end()));
     expect(seen).toEqual([1]);
     await app.offlineCopy.switchOn(false);
     app.useStore.setState({ rows: {} });

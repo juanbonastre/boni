@@ -153,6 +153,7 @@ import { historyColor, whoLabel } from "./History.tsx";
 import { ImageBlock, ImageDialogs, ImageMenu } from "./Images.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { PageChatBlock } from "./PageChatBlock.tsx";
+import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 import { usePageUndo } from "./pageUndo.ts";
 import { TemplatePill } from "./TemplatePill.tsx";
@@ -963,13 +964,16 @@ export function Blocks({ page }: { page: Page }) {
         keys={keys}
       />
     ),
-    given: givenView,
-    inText: (b) =>
-      b.type === "file" || b.type === "files" ? (
-        <ImageBlock block={b} />
-      ) : b.type === "page" ? (
-        <PageLink id={b.page} />
-      ) : null,
+    given: (b) => <Part on={b}>{givenView(b)}</Part>,
+    inText: (b) => (
+      <Part on={b}>
+        {b.type === "file" || b.type === "files" ? (
+          <ImageBlock block={b} />
+        ) : b.type === "page" ? (
+          <PageLink id={b.page} />
+        ) : null}
+      </Part>
+    ),
     name: (b) =>
       isText(b) ? t(`block.kind.${kindOf(b)}`) : kindName(t, catalogueKind(b.type), b.type),
   };
@@ -1032,7 +1036,9 @@ export function Blocks({ page }: { page: Page }) {
       const first = g[0] as Block;
       if (inRun(first))
         return (
-          <TextRun key={runKey.get(first.id) ?? first.id} ids={g.map((b) => b.id)} ctx={ctx} />
+          <Part key={runKey.get(first.id) ?? first.id} on={blocks}>
+            <TextRun ids={g.map((b) => b.id)} ctx={ctx} />
+          </Part>
         );
       if (first.type === "chart")
         return (
@@ -1115,7 +1121,12 @@ const copyBlocks = (md: string) => void copyText(markdownSaid(md), { type: OWN_B
 function FileChoice() {
   const beside = useBeside();
   const choice = useStore((s) => (s.inSide === beside ? s.fileChoice : null));
-  return choice && !document.querySelector(".m-app") ? <FileChoiceBox choice={choice} /> : null;
+  if (!choice || document.querySelector(".m-app")) return null;
+  return (
+    <Part look="over" on={choice} close={() => choice.answer(null)}>
+      <FileChoiceBox choice={choice} />
+    </Part>
+  );
 }
 
 function FileChoiceBox({ choice }: { choice: NonNullable<State["fileChoice"]> }) {
@@ -1453,7 +1464,7 @@ function BlockRow({
           </PopButton>
         </span>
       </div>
-      {children}
+      <Part on={block}>{children}</Part>
       {(isDataBlock(block) || block.type === "chart") && (
         <span
           className={`blk-resize${block.type === "graph" ? " corner" : ""}`}

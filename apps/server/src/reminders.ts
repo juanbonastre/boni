@@ -202,7 +202,7 @@ export class Push {
       .prepare(
         `SELECT p.token_hash, p.endpoint, p.p256dh, p.auth, d.trust FROM push p
          JOIN sessions s ON s.token_hash = p.token_hash JOIN devices d ON d.id = s.device_id
-         WHERE p.account_id = ? AND p.kind = ?`,
+         WHERE p.account_id = ? AND p.kind = ? ORDER BY p.updated DESC`,
       )
       .all(userId, kind) as {
       token_hash: string;
@@ -264,7 +264,7 @@ export class Push {
    * A notice of Boni's for the account's devices that show them (Boni's app), now: its text (cut at 500, as
    * `notify` cuts it), sealed for each device with its own keys. Returns how many devices it was sent to; none
    * past the hourly cap (said in the log): how many were left out goes in one, as soon as the hour lets it. `more`: the run a tap opens, and the question its buttons answer, for a
-   * device that may (AU-102, AU-247); an app from before shows the text alone.
+   * device that may (AU-102, AU-247); an app from before shows the text alone. `one`: a single device is told.
    */
   async notice(userId: number, text: string, more: NoticeMore = {}): Promise<number> {
     const rows = this.rows(userId, "notices");
@@ -278,38 +278,44 @@ export class Push {
     }
     recent.push(now);
     this.sentAt.set(userId, recent);
-    const said = { kind: "notice", id: randomUUID(), text: text.slice(0, 500), at: now };
-    const { about, ask } = more;
+    const said = {
+      kind: "notice",
+      id: more.one?.id ?? randomUUID(),
+      text: text.slice(0, 500),
+      at: now,
+    };
+    const { about, ask, opens } = more;
     const payload = (trust: (typeof rows)[number]["trust"]) => {
-      if (!about) return Buffer.from(JSON.stringify(said));
+      if (!about) return Buffer.from(JSON.stringify({ ...said, ...(opens ? { opens } : {}) }));
       if (!ask || !mayAnswer(ask, trust)) return Buffer.from(JSON.stringify({ ...said, about }));
       const { personal: _, ...buttons } = ask;
       return Buffer.from(JSON.stringify({ ...said, about, ask: buttons }));
     };
-    const sent = await Promise.all(
-      rows.map((r) => {
-        const keys = { p256dh: r.p256dh ?? "", auth: r.auth ?? "" };
-        if (!validKeys(keys)) {
-          this.unregister(r.token_hash);
-          return false;
-        }
-        let body: Buffer;
-        try {
-          body = encrypt(payload(r.trust), keys);
-        } catch {
-          // Keys that are not a point of the curve: that address can never be told anything.
-          this.unregister(r.token_hash);
-          return false;
-        }
-        // RFC 8030: how it is sealed, how long it may wait for the device (a day) and that it should wake it.
-        return this.post(userId, r.token_hash, r.endpoint, body, {
-          ...SEALED,
-          ttl: "86400",
-          urgency: "high",
-        });
-      }),
-    );
-    const n = sent.filter(Boolean).length;
+    const tell = async (r: (typeof rows)[number]): Promise<boolean> => {
+      const keys = { p256dh: r.p256dh ?? "", auth: r.auth ?? "" };
+      if (!validKeys(keys)) {
+        this.unregister(r.token_hash);
+        return false;
+      }
+      let body: Buffer;
+      try {
+        body = encrypt(payload(r.trust), keys);
+      } catch {
+        // Keys that are not a point of the curve: that address can never be told anything.
+        this.unregister(r.token_hash);
+        return false;
+      }
+      // RFC 8030: how it is sealed, how long it may wait for the device (a day at most) and that it should wake it.
+      return this.post(userId, r.token_hash, r.endpoint, body, {
+        ...SEALED,
+        ttl: String(more.one?.ttl ?? 86_400),
+        urgency: "high",
+      });
+    };
+    let n = 0;
+    if (more.one) {
+      for (const r of rows) if (n === 0 && (await tell(r))) n = 1;
+    } else n = (await Promise.all(rows.map(tell))).filter(Boolean).length;
     // One that reached nobody does not take the place of the next.
     if (!n) {
       const counted = this.sentAt.get(userId) ?? [];

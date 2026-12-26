@@ -66,6 +66,7 @@ export {
   createConversation,
   deleteConversation,
   endCutTurns,
+  findTalk,
   type HistoryTurn,
   history,
   listConversations,

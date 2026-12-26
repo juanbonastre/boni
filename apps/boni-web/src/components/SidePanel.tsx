@@ -27,6 +27,7 @@ import { BlockPanel, kindName } from "./BlockPanel.tsx";
 import { EditorForm } from "./editorFields.tsx";
 import { FormView } from "./FormView.tsx";
 import { OpeningPanel } from "./PageEventPanel.tsx";
+import { Part } from "./Part.tsx";
 import { RowPanel } from "./RowPanel.tsx";
 import { RowSide } from "./RowSide.tsx";
 import { RowsOfPanel } from "./RowsPanel.tsx";
@@ -94,21 +95,23 @@ export function SidePanel() {
           <X size={16} strokeWidth={1.8} />
         </button>
       </div>
-      {panel.kind === "edit" ? (
-        <EditorPanel key={panel.spec.id || "new"} initial={panel.spec} isNew={panel.isNew} />
-      ) : panel.kind === "block" ? (
-        <BlockPanel key={panel.id} id={panel.id} />
-      ) : panel.kind === "opening" ? (
-        <OpeningPanel />
-      ) : panel.kind === "row" ? (
-        <RowPanel key={panel.id} type={panel.type} id={panel.id} />
-      ) : panel.kind === "rows" || panel.kind === "chartRows" ? (
-        <RowsOfPanel panel={panel} />
-      ) : screen ? (
-        <ScreenPanel screen={screen} />
-      ) : (
-        <p className="muted panel-body">{t("chart.loading")}</p>
-      )}
+      <Part on={panel}>
+        {panel.kind === "edit" ? (
+          <EditorPanel key={panel.spec.id || "new"} initial={panel.spec} isNew={panel.isNew} />
+        ) : panel.kind === "block" ? (
+          <BlockPanel key={panel.id} id={panel.id} />
+        ) : panel.kind === "opening" ? (
+          <OpeningPanel />
+        ) : panel.kind === "row" ? (
+          <RowPanel key={panel.id} type={panel.type} id={panel.id} />
+        ) : panel.kind === "rows" || panel.kind === "chartRows" ? (
+          <RowsOfPanel panel={panel} />
+        ) : screen ? (
+          <ScreenPanel screen={screen} />
+        ) : (
+          <p className="muted panel-body">{t("chart.loading")}</p>
+        )}
+      </Part>
     </aside>
   );
 }
@@ -243,12 +246,14 @@ export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boo
     <>
       <div className="panel-body editor-form">
         {catalog ? (
-          <EditorForm
-            spec={spec}
-            cat={catalog}
-            problems={problems}
-            edit={(fn) => setDraft((d) => edited(d, fn))}
-          />
+          <Part on={spec}>
+            <EditorForm
+              spec={spec}
+              cat={catalog}
+              problems={problems}
+              edit={(fn) => setDraft((d) => edited(d, fn))}
+            />
+          </Part>
         ) : (
           <p className="muted">{t("editor.loading")}</p>
         )}
