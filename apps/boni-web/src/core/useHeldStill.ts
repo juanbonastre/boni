@@ -9,12 +9,17 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 
 /** How long after the release the motion goes on: past the click, and the second press of a double one. */
 const AFTER_MS = 300;
+/**
+ * No motion lasts longer (they are 200 ms). React Flow never says that one was cut short (the person dragged the canvas
+ * meanwhile): taken as still under way, a press much later would take the canvas back there.
+ */
+const LONGEST_MS = 500;
 
 export function useHeldStill(stage: RefObject<HTMLElement | null>) {
   const { getViewport, setViewport } = useReactFlow();
   const pressed = useRef(false);
   /** The motion under way, null when the canvas is still: what to do when a press stops it. */
-  const moving = useRef<{ cut?: () => void } | null>(null);
+  const moving = useRef<{ cut?: () => void; until: number } | null>(null);
   /** A press stopped a motion or put it off: it is done again after the release. */
   const owed = useRef(false);
   /** Grows when what was stopped is to be done again: an effect that moves the canvas depends on it. */
@@ -29,9 +34,10 @@ export function useHeldStill(stage: RefObject<HTMLElement | null>) {
       pressed.current = true;
       clearTimeout(timer);
       // Let go again, the motion a first press stopped is still owed (a double click).
-      if (!moving.current) return;
-      moving.current.cut?.();
+      const cut = moving.current;
       moving.current = null;
+      if (!cut || performance.now() > cut.until) return;
+      cut.cut?.();
       owed.current = true;
       // With no duration it is set at once, which ends the motion under way.
       void setViewport(getViewport());
@@ -63,7 +69,7 @@ export function useHeldStill(stage: RefObject<HTMLElement | null>) {
       cut?.();
       return;
     }
-    const mine = { cut };
+    const mine = { cut, until: performance.now() + LONGEST_MS };
     moving.current = mine;
     const still = () => {
       if (moving.current === mine) moving.current = null;

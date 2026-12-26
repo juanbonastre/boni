@@ -153,6 +153,9 @@ const pageOf = (chart: string) =>
   shell()
     .windows()
     .find((p) => !p.isClosed() && p.url().includes(`chart=${chart}`)) as Page;
+/** A widget's window is there to be looked at: after a start it opens a moment after Boni's (task 342). */
+const opened = (find: () => Page | undefined) =>
+  expect.poll(() => Boolean(find()), LONG).toBe(true);
 /** `charts` as widgets of this computer, in this order, once they are all on the screen. */
 async function add(w: Page, ...charts: string[]) {
   // It waits until the app is signed in.
@@ -173,8 +176,10 @@ async function add(w: Page, ...charts: string[]) {
   }, charts);
   const on = async () => (await shown()).map((x) => x.chart);
   await expect.poll(on, { timeout: 30_000 }).toEqual(expect.arrayContaining(charts));
-  for (const c of charts)
+  for (const c of charts) {
+    await opened(() => pageOf(c));
     await expect(pageOf(c).locator(".card-title")).not.toHaveText("", { timeout: 20_000 });
+  }
   return ids;
 }
 /** Boni's window closed: it goes on in the tray, with its widgets. */
@@ -360,6 +365,7 @@ async function addDay(w: Page) {
   await w.getByRole("button", { name: "Añadir widget" }).click();
   await w.getByRole("menuitem", { name: "Hoy", exact: true }).click();
   await expect.poll(async () => (await shown()).map((x) => x.chart), LONG).toEqual([DAY]);
+  await opened(day);
   await expect(day().locator(".day-line").first()).toBeVisible(LONG);
   // One is enough: it is not offered again.
   await w.getByRole("button", { name: "Añadir widget" }).click();
@@ -409,6 +415,7 @@ test("task 325 · «Hoy» on the desktop: the day and what was left undone, a ta
   const [before] = await shown();
   await again();
   await expect.poll(shown, LONG).toEqual([before]);
+  await opened(day);
   // Its name opens it in Boni.
   await expect(line("Llamar al taller")).toBeVisible(LONG);
   await line("Llamar al taller").getByRole("button").click();
@@ -432,6 +439,7 @@ test("task 325 · A-61 · with no server the widget says since when its list is,
   await expect(day().locator(".toast")).toContainText("se guardará al volver la red");
   await expect(day().locator(".card-note")).toContainText("datos de hoy");
   await again();
+  await opened(day);
   await expect(box("Llamar al taller")).toBeChecked(LONG);
   await expect(day().locator(".card-note")).toContainText("Sin conexión · datos de hoy", LONG);
   await day().screenshot({ path: test.info().outputPath("widget-today-offline.png") });
@@ -489,6 +497,7 @@ async function addView(w: Page) {
   await w.screenshot({ path: test.info().outputPath("add-view.png") });
   await w.getByRole("menuitem", { name: "Pagos · Lo que vence" }).click();
   await expect.poll(async () => (await shown()).map((x) => x.chart), LONG).toEqual([VIEW]);
+  await opened(pays);
   await expect(pays().locator(".day-line").first()).toBeVisible(LONG);
   await expect(w.locator(".widget-list")).toContainText("Pagos · Lo que vence");
 }
@@ -517,6 +526,7 @@ test("task 336 · a view of his on the desktop: the rows and the order of its ta
   const [before] = await shown();
   await again();
   await expect.poll(shown, LONG).toEqual([before]);
+  await opened(pays);
   await expect.poll(names, LONG).toEqual(["Dentista", "Luz", "Alquiler", "Seguro inventado"]);
   // A board's columns, one after another; more rows than fit are said.
   await setViews([{ ...DUE, name: "Por estado", layout: "board", group: "f_estado", filter: [] }]);
@@ -545,6 +555,7 @@ test("task 336 · A-61 · with no server the widget says since when its list is,
   await gone;
   await expect(pays().locator(".card-note")).toContainText("Sin conexión · datos de hoy", LONG);
   await again();
+  await opened(pays);
   await expect(pays().locator(".card-note")).toContainText("Sin conexión · datos de hoy", LONG);
   expect(await names()).toEqual(["Luz", "Alquiler", "Seguro inventado"]);
   await pays().screenshot({ path: test.info().outputPath("widget-view-offline.png") });

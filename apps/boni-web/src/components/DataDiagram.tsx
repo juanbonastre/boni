@@ -68,6 +68,7 @@ import {
   type Route,
 } from "../core/diagram.ts";
 import { number } from "../core/format.ts";
+import { useHeldStill } from "../core/useHeldStill.ts";
 import {
   addRelation,
   deleteRows,
@@ -341,6 +342,20 @@ function Canvas({
   const [edges, setEdges, onEdgesChange] = useEdgesState<RelationEdgeType>([]);
   const { getIntersectingNodes, getViewport, setViewport } = useReactFlow();
   const stage = useRef<HTMLDivElement>(null);
+  const { move, again } = useHeldStill(stage);
+  // Where the last motion goes: a press on a card stops it, and it goes on once the card is let go.
+  const going = useRef<Viewport | null>(null);
+  const glide = useCallback(
+    (to: Viewport) => {
+      going.current = to;
+      move(() => setViewport(to, { duration: 200 }));
+    },
+    [move, setViewport],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when a motion that a press stopped is owed
+  useEffect(() => {
+    if (again && going.current) glide(going.current);
+  }, [again]);
   const place = root ?? "";
   // The cards drawn before the last change: a new one is brought into view.
   const drawn = useRef<Set<string> | null>(null);
@@ -348,7 +363,8 @@ function Canvas({
     void loadDataUsage();
   }, []);
   const arrange = useCallback(
-    (again: boolean) => {
+    (anew: boolean) => {
+      going.current = null;
       const size = {
         width: stage.current?.clientWidth ?? 0,
         height: stage.current?.clientHeight ?? 0,
@@ -362,9 +378,12 @@ function Canvas({
       setEdges(edgesOf(diagram, l, t("data.many")));
       const was = drawn.current;
       drawn.current = new Set(l.cards.map((c) => c.id));
-      if (again) leftAt.delete(place);
+      if (anew) leftAt.delete(place);
       const own = leftAt.get(place);
-      if (!own) return void setViewport(firstView(l, size), again ? { duration: 200 } : undefined);
+      if (!own) {
+        const first = firstView(l, size);
+        return anew ? glide(first) : void setViewport(first);
+      }
       // As it was left; a card just made, out of sight, comes to the middle.
       const v = was ? getViewport() : own;
       const made = was && l.cards.find((c) => !was.has(c.id));
@@ -382,9 +401,9 @@ function Canvas({
         y: size.height / 2 - (made.y + made.height / 2) * v.zoom,
       };
       leftAt.set(place, next);
-      void setViewport(next, { duration: 200 });
+      glide(next);
     },
-    [diagram, usage, t, place, setNodes, setEdges, getViewport, setViewport],
+    [diagram, usage, t, place, setNodes, setEdges, getViewport, setViewport, glide],
   );
   const keepView = () => leftAt.set(place, getViewport());
   // Laid out when the schema or who uses it changes; the filters only dim, they move nothing.
