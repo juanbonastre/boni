@@ -109,16 +109,19 @@ test("the device's name in English on a phone: whole on the screen, taken up to 
   await page.keyboard.press("Enter");
   await expect.poll(() => asked).toHaveLength(1);
   expect(asked[0]).toHaveLength(80);
+  // Until the first is answered the form sends nothing more.
+  const connect = form(page).getByRole("button", { name: "Connect" });
+  await expect(connect).toBeEnabled();
   await name.fill("");
   await page.keyboard.press("Enter");
   await expect.poll(() => asked.slice(1)).toEqual(["navegador"]);
   // Between the password and «Connect»; Esc closes Settings.
-  await expect(form(page).getByRole("button", { name: "Connect" })).toBeEnabled();
+  await expect(connect).toBeEnabled();
   await inputs.nth(2).focus();
   await page.keyboard.press("Tab");
   await expect(name).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(form(page).getByRole("button", { name: "Connect" })).toBeFocused();
+  await expect(connect).toBeFocused();
   await name.focus();
   await page.keyboard.press("Escape");
   await expect(form(page)).toHaveCount(0);
