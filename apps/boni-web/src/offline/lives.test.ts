@@ -2,7 +2,8 @@
  * Random lives of three devices and an automation over the real server (docs/datos.md §11.9): the network is cut at any
  * request, answers are lost, apps are closed, rows are moved and deleted and columns taken out and brought back. In a
  * slow one, the server has what an app gave up much later, and in any order; with windows, each app has another beside;
- * in a waiting one, what each app reads comes some steps later, over what it showed of its copy meanwhile (DT-52).
+ * in a waiting one, what each app reads comes some steps later, over what it showed of its copy meanwhile (DT-52); in one
+ * of phones left behind, the copy goes on with the page still there and what it shows is of before (DT-51).
  * At the end, with all of it sent, nothing written was lost or written over in silence, and every device has what the
  * server has.
  */
@@ -28,8 +29,11 @@ function dice(seed: number) {
   };
 }
 
-/** What else a life has: a slow network, a window of its own beside each app's, or answers that come steps later. */
-type Kind = "slow" | "windows" | "waiting" | null;
+/**
+ * What else a life has: a slow network, a window of its own beside each app's, answers that come steps later, or phones
+ * whose copy the app brings with the page left behind (DT-51).
+ */
+type Kind = "slow" | "windows" | "waiting" | "behind" | null;
 interface Life {
   w: World;
   kind: Kind;
@@ -97,6 +101,15 @@ async function step(l: Life, rnd: () => number, n: number, words: readonly strin
     say(`${d.own ? "closes" : "opens"} a window of its own`);
     if (d.own) d.own.close();
     else await (await d.openOwn(w.T)).loadRows(w.T);
+    return;
+  }
+  if (l.kind === "behind" && rnd() < 0.2) {
+    d.behind(true);
+    const { net } = d;
+    d.net = "up";
+    say(`is left behind, and its copy is brought: ${await d.unseen()}`);
+    d.net = net;
+    d.behind(false);
     return;
   }
   if (l.kind === "slow" && d.slow && rnd() < 0.15) {
@@ -354,6 +367,7 @@ async function live(
   const rnd = dice(seed);
   try {
     for (const d of l.devices) {
+      d.phone = kind === "behind";
       await d.open();
       await d.copied();
       await d.app?.loadRows(w.T);
@@ -389,6 +403,10 @@ describe("D-106 · random lives of three devices (docs/datos.md §11.9)", () => 
   it.each(seeds.slice(0, more || 2))(
     "DT-52 · nor when what is read comes over what the copy showed meanwhile (%i)",
     (n) => live(n, 45, null, "waiting"),
+  );
+  it.each(seeds.slice(0, more || 2))(
+    "DT-51 · nor when a phone's copy is brought with its page left behind (%i)",
+    (n) => live(n, 45, null, "behind"),
   );
   it.each(seeds.slice(0, more || 2))("DT-48 · nor with two windows of the same app (%i)", (n) =>
     live(n, 45, null, "windows"),

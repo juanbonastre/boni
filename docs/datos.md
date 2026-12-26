@@ -1457,7 +1457,7 @@ ya guardada se pinta sin esperar al servidor.
   salte ni se pierda lo que se está escribiendo. Se mide antes y después; si no se nota, no se hace.
 - Pruebas: `CopyWorkerTest.kt`, una prueba en un teléfono (`phone-test/unsent.mjs`, a mano; escrita y **sin
   pasar todavía**), `offline/unseen.test.ts`, `offline/meanwhile.test.ts` y las vidas de `lives.test.ts` con respuestas
-  que llegan pasos después. El servidor lento, con la app de escritorio de verdad y no en `make e2e-boni`: el navegador
+  que llegan pasos después o con el móvil en segundo plano. El servidor lento, con la app de escritorio de verdad y no en `make e2e-boni`: el navegador
   no guarda copia (`e2e-boni-desktop/slow-copy.spec.ts`).
 
 **Como se construyó** (parte 3, tarea 322), donde el diseño no lo decía:
@@ -1482,6 +1482,15 @@ ya guardada se pinta sin esperar al servidor.
   y se dice por qué: con el servidor ahí no se hace pasar por lo que hay. Solo las listas de la barra se quedan, y se
   piden otra vez al minuto. De una colección grande cuyas partes no llegan todas, lo guardado que el servidor no ha dado
   cuenta como lo que falta («Cargar el resto»).
+- **Probado por otro hilo** (2026-12-26), que encontró seis fallos, arreglados con su prueba:
+  - Boni Android en segundo plano, sin cerrar, seguía enseñando por la mañana lo de anoche: al volver delante, si el
+    trabajo llevó la copia más allá, lo que está en la pantalla se lee otra vez.
+  - Y borrar ahí una fila que cambió por la noche la borraba sin preguntar: `seen` (DT-48) es hasta donde llega la
+    pantalla, no la copia, mientras aquella no se haya leído otra vez.
+  - Lo que se escribía justo al volver delante, mientras la app miraba qué se había enviado, no se enviaba nunca.
+  - Una fila borrada y recuperada antes de que contestara el servidor faltaba en la tabla cuando contestaba.
+  - Con una celda abierta al cerrarse la sesión, las filas de esa cuenta volvían a la memoria de la app.
+  - Una nota ya vista más nueva que la copia salía vieja un momento al abrirla otra vez.
 - **Medido** en la app de escritorio, 2.800 filas, en un contenedor, desde el clic (la mitad de tres):
 
   | La red tarda | Colección: antes, ahora | Página: antes, ahora | Cifra: antes, ahora |

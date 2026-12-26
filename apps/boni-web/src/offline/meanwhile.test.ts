@@ -543,4 +543,67 @@ describe("D-110 · with network, what is kept shows while the server's comes", (
     expect(titles(d).sort()).toEqual(["Dos, cambiada", "Una"]);
     expect(shown(d).find((r) => r.id === one)?.values[f("lugar")]).toBe("Horno");
   });
+
+  it("DT-52 · a row deleted and brought back before the server answers is there when it does", async () => {
+    const [one, two] = [await titled("Una"), await titled("Dos")];
+    const d = w.device("portatil");
+    const app = await slow(d);
+    const read = app.loadRows(w.T);
+    await until(() => expect(shown(d)).toHaveLength(2));
+    await app.deleteRows(w.T, [one]);
+    expect(shown(d).map((r) => r.id)).toEqual([two]);
+    app.undoStep();
+    await until(() => expect(now(one)?.entity.deleted).toBeUndefined());
+    // Its table is asked for again, and that one is slow too.
+    const asks = () => d.asked.filter((a) => a.startsWith(`GET api/data/types/${w.T}/rows`)).length;
+    await until(() => expect(asks()).toBeGreaterThan(1));
+    d.arrive();
+    await read;
+    await until(() => expect(titles(d).sort()).toEqual(["Dos", "Una"]));
+  });
+
+  it("DT-44 · DT-52 · signed out with the answer waiting for a cell to be left: nothing of the account that left is put", async () => {
+    await titled("Una");
+    for (const fails of [false, true]) {
+      const d = w.device(fails ? "movil" : "portatil");
+      const app = await slow(d);
+      const read = app.loadRows(w.T);
+      await until(() => expect(shown(d)).toHaveLength(1));
+      const cell = document.body.appendChild(document.createElement("input"));
+      cell.className = "db-input";
+      cell.focus();
+      if (fails) d.fails = (_, path) => path.includes("/rows");
+      d.arrive();
+      await new Promise((r) => setTimeout(r, 100));
+      d.signedIn("otra");
+      cell.remove();
+      await read;
+      expect(d.state.rows).toEqual({});
+      expect(d.state.notLoaded[`rows:${w.T}`]).toBeUndefined();
+      expect(d.state.toast).toBeNull();
+    }
+  });
+
+  it("DT-52 · a note this window saw newer than its copy is not shown older when it is opened again", async () => {
+    const [one, two] = [await titled("Una", {}, "Vieja."), await titled("Dos", {}, "Otra.")];
+    const d = w.device("portatil");
+    const app = await slow(d);
+    d.fails = (_, path) => /data\/copy/.test(path);
+    d.holds = null;
+    await edit(one, { body: "Nueva." });
+    await app.openRow(w.T, one);
+    expect(said(d)).toEqual(["Nueva."]);
+    // A change of here goes over the copy's, and says nothing of its text.
+    await app.editRowValue(w.T, one, f("lugar"), "Horno");
+    await app.openRow(w.T, two);
+    const seen: unknown[] = [];
+    d.holds = (method) => method === "GET";
+    const stop = app.useStore.subscribe((s) => s.row?.id === one && seen.push(s.row.body?.trim()));
+    const read = app.openRow(w.T, one);
+    await new Promise((r) => setTimeout(r, 150));
+    d.arrive();
+    await read;
+    stop();
+    expect(new Set(seen)).toEqual(new Set(["Nueva."]));
+  });
 });

@@ -295,6 +295,7 @@ import {
 } from "./host.ts";
 import { type T, translator } from "./i18n.ts";
 import { MADE_FILE, OFFLINE_FILE, OfflineCopy, whoseCopy } from "./offline/device.ts";
+import type { CopyState } from "./offline/keep.ts";
 import { MadeHere } from "./offline/made.ts";
 import type { Wrote } from "./offline/reader.ts";
 import { pageValues } from "./offline/sent.ts";
@@ -929,6 +930,7 @@ export const offlineCopy = new OfflineCopy({
   own: (id, own) => madeHere.own(id, own),
   seen: () => !hostRef.phone || document.visibilityState !== "hidden",
   upToDate: () => copyReadAgain(),
+  moved: (state) => screenAgain(state),
 });
 /** The same questions, answered by this device's copy. */
 const keptAgent = inAppLanguage(new AgentApi(offlineCopy.transport), ownWords);
@@ -1064,6 +1066,44 @@ export async function orKept<T>(
       throw no instanceof NotHereError ? no : e;
     });
   }
+}
+
+/**
+ * The phone's job brought the copy further with this page behind (docs/datos.md DT-51): what is on the screen, read
+ * hours ago, is read again. With no network that is the copy's, and nothing older than it is taken for what there is.
+ */
+async function screenAgain({ types }: CopyState) {
+  const mine = era;
+  await cellLeft();
+  if (mine !== era) return;
+  const here = (type: string) => types[type]?.whole === true;
+  const { rows, tables, side, view: v } = get();
+  const open = side ?? (v.kind === "row" ? v : null);
+  await Promise.all([
+    loadPages(),
+    loadTree(),
+    loadDataTypes(),
+    // Each asks its collection's tables again too.
+    ...Object.keys(rows)
+      .filter(here)
+      .map((type) => loadRows(type)),
+    ...Object.entries(tables)
+      .filter(([, t]) => here(t.type) && !rows[t.type])
+      .map(([key, t]) => loadTableRows(key, t.type, t.filter, t.controls, true)),
+    v.kind === "page" ? openPage(v.id, v) : null,
+    open?.type ? rowFromCopy(open.type, open.id) : null,
+  ]);
+  if (mine === era) refresh();
+}
+
+/** The open row as the copy has it now, when that is newer than what is on the screen. */
+async function rowFromCopy(type: string, id: string) {
+  const asked = rowAsked(id);
+  const got = await keptAgent.dataRow(id).catch(() => null);
+  const at = offlineCopy.lastAt;
+  if (!got || got.updated <= (openedRow(id)?.updated ?? 0)) return;
+  await rowCame(type, id, got, asked, true);
+  if (get().lost && openedRow(id)) sayFromCopy(`row:${id}`, at);
 }
 
 /** The server answers again: everything that was shown from the copy is read from it. */
@@ -1695,6 +1735,8 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     if (get().lost) reach.check();
     // On a phone, what the app sent while the page was hidden.
     offlineCopy.takeSent();
+    // And what it brought to the copy.
+    if (h.phone) void offlineCopy.look();
     offlineCopy.wake();
   });
   window.addEventListener("focus", () => offlineCopy.wake());
@@ -2000,6 +2042,9 @@ function leaveAccount(user: string) {
   const charted = s.chartSpecs.map((c) => c.id);
   era++;
   away = true;
+  // What was being read of its collections is nobody's.
+  readings.clear();
+  tableReadings.clear();
   // Its copy leaves the device with it, from any window (docs/datos.md DT-44).
   void offlineCopy.clear();
   undos = [];
@@ -6480,6 +6525,7 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
     if (item.kind === "row") {
       const type = item.type ?? "";
       const got = await broughtBack(agent.restoreRow(item.id));
+      isBack(item.id);
       await backAgain(item.id);
       if (got?.collection) await afterMyData();
       rowsChanged(type);
@@ -7959,6 +8005,7 @@ const PARTS = 4;
 /** A collection's rows: resolved with the first part here. `whole`, and from then on, the rest come behind it. */
 export async function loadRows(type: string, whole = false) {
   if (whole) readWhole.add(type);
+  const mine = era;
   const was = readings.get(type);
   const reading = newReading(get().rows[type]?.rows);
   // Asked again with what this device keeps still on the screen: it goes on being that, with what was done in it.
@@ -8022,6 +8069,7 @@ export async function loadRows(type: string, whole = false) {
   } catch (e) {
     // The server is there and does not give them: what this device kept is not what there is.
     if (meanwhile) await cellLeft();
+    if (mine !== era) return;
     if (meanwhile && readings.get(type) === reading) {
       const { [type]: _, ...rest } = get().rows;
       set({ rows: rest });
@@ -8247,7 +8295,13 @@ const dropRows = (type: string, gone: readonly string[]) => {
   });
 };
 
+/** Back from the trash: an answer on its way that has it is right. */
+const isBack = (id: string) => {
+  for (const r of [...readings.values(), ...tableReadings.values()]) r.gone.delete(id);
+};
+
 const putRow = (type: string, row: DataRow) => {
+  isBack(row.id);
   for (const r of [readings.get(type), ...tablesOf(type)]) r?.written.add(row.id);
   // A page's table of the collection takes it too: a new row first; the table's rules, read in the app over what
   // it holds, leave out one that does not match (as before, with the rows of the whole collection).
@@ -8547,6 +8601,7 @@ async function bringRowBack(id: string): Promise<void> {
     if (!kept) throw new OfflineError("not kept");
   }
   neverSent.delete(id);
+  isBack(id);
   if (!get().lost) void sendUnsent();
 }
 
@@ -9257,6 +9312,10 @@ function showRow(type: string, id: string, got: DataRow): boolean {
   return true;
 }
 
+/** Of when each row opened in this window is, as the server last gave it. */
+const rowSeen = new Map<string, number>();
+const seenRow = (got: DataRow) => void rowSeen.set(got.id, got.updated);
+
 /** The last reading of each row being opened: pressed one after another, one that answers late is not the row's now. */
 const rowReads = new Map<string, number>();
 let rowReadN = 0;
@@ -9282,9 +9341,10 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
         `row:${id}`,
         (a) => a.dataRow(id),
         (kept) => {
-          // One this window has seen newer in its table waits for the server's.
+          // One this window has seen newer, in its table or open before, waits for the server's.
           if (!kept || late() || openedRow(id) || (rowOf(type, id)?.updated ?? 0) > kept.updated)
             return;
+          if ((rowSeen.get(id) ?? 0) > (kept.given ?? kept.updated)) return;
           meanwhile = showRow(type, id, kept);
         },
       ));
@@ -9293,9 +9353,13 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
     if (meanwhile && got && openedRow(id)) {
       // It did not answer in the end: what is shown is what there is.
       if (isKept(`row:${id}`)) return;
+      seenRow(got);
       return await rowCame(type, id, got, asked, true);
     }
-    if (got && !isKept(`row:${id}`)) void backAgain(id);
+    if (got && !isKept(`row:${id}`)) {
+      void backAgain(id);
+      seenRow(got);
+    }
     if (got) showRow(type, id, got);
   } catch (e) {
     if (late()) return;
@@ -9708,6 +9772,8 @@ let unsent: UnsentWrite[] = [];
 let unsentKept = false;
 /** When the page last kept the list on the device (epoch ms), and what it kept then. */
 let keptAt = 0;
+/** How many times it has. */
+let keptN = 0;
 let keptThen: readonly UnsentWrite[] = [];
 /** The writes this window has kept or read there, by path and time: any other was left by another window. */
 const seen = new Set<string>();
@@ -9853,6 +9919,7 @@ function keepUnsent() {
   hostRef.embed?.waits?.(unsentKept);
   sayWaiting();
   keptAt = Date.now();
+  keptN++;
   keptThen = unsent;
   for (const w of unsent) seen.add(keyOf(w));
 }
@@ -9931,7 +9998,13 @@ async function forgetSent() {
   if (resending || !unsentKept) return;
   resending = true;
   try {
-    const kept = fromDevice(await store.read(UNSENT_FILE).catch(() => null));
+    let kept: UnsentWrite[];
+    let n: number;
+    // Kept here while it was read: what that list does not have was not sent, it is newer.
+    do {
+      n = keptN;
+      kept = fromDevice(await store.read(UNSENT_FILE).catch(() => null));
+    } while (n !== keptN);
     const before = unsent;
     unsent = stillKept(unsent, kept, keptAt);
     for (const w of before) if (!unsent.some((x) => x.path === w.path)) failing.delete(w.path);
@@ -11330,7 +11403,10 @@ function takeChanges(type: string, c: RowChanges["types"][string], all: boolean)
   // Nor does a part of the collection still to come bring back what was deleted meanwhile.
   for (const id of c.gone) readings.get(type)?.gone.add(id);
   // Nor does its end take away one changed elsewhere, which moved to the front as the parts came.
-  for (const r of news) readings.get(type)?.written.add(r.id);
+  for (const r of news) {
+    isBack(r.id);
+    readings.get(type)?.written.add(r.id);
+  }
   if (!news.length && !gone.length) return;
   const cur = get().rows[type];
   if (cur) {
@@ -11511,6 +11587,7 @@ async function rowAgain(type: string, id: string, meanwhile = false) {
     }
     return;
   }
+  if (got) seenRow(got);
   // Of one on the screen as this device kept it, whose own reading has not come: this one is newer, and takes its place.
   const first = !!got && asked.open() && !!openedRow(id) && rowReads.delete(id);
   await rowCame(type, id, got, asked, meanwhile || first);

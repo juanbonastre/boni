@@ -171,6 +171,10 @@ export class Look {
     const [r] = await rowsById(this.tables, [id]);
     return r && shownOf(r);
   }
+  /** Of when the copy's own of a record is, without what was written here over it. */
+  async given(id: string): Promise<number | undefined> {
+    return (await rowsById(this.tables, [id]))[0]?.updated;
+  }
   async texts(ids: readonly string[]): Promise<string[]> {
     const said = new Map<string, string>();
     for (const w of this.wrote) if (w.text !== undefined) said.set(w.row, w.text);
@@ -331,9 +335,10 @@ async function rows(l: Look, type: string) {
 async function row(l: Look, id: string) {
   const r = await l.one(id);
   if (!r || r.type === "page" || !l.schema.types[r.type]) throw new NotHere();
-  const [body] = await l.texts([id]);
+  const [[body], given] = await Promise.all([l.texts([id]), l.given(id)]);
   return {
     row: { id, type: r.type, values: r.values, updated: r.updated, body: body ?? "" },
+    given,
     columns: columnsOf([r])[id],
   };
 }

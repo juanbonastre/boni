@@ -195,6 +195,10 @@ export class Device {
   readonly asked: string[] = [];
   /** A phone: its picker gives these, and the page never has a file (`chooseFiles`). */
   picks: File[] | null = null;
+  /** Boni Android and not the desktop: hidden, it stays there with what it shows (`behind`). */
+  phone = false;
+  /** What was read of the list of what waits is on its way to the page until this ends. */
+  reading: Promise<void> | null = null;
   app: App | null = null;
   private transport: Transport | null = null;
   private settings: ClientSettings | null = null;
@@ -326,7 +330,11 @@ export class Device {
       },
       store: {
         read: async (n: string) => {
-          if (n === "unsent.json") return kind === "own" ? list.text() : this.lists.give();
+          if (n === "unsent.json") {
+            const text = kind === "own" ? list.text() : this.lists.give();
+            await this.reading;
+            return text;
+          }
           if (n === "made-offline.json") return this.disk(n);
           return files.get(n) ?? null;
         },
@@ -346,7 +354,12 @@ export class Device {
             uploadFile: (f: File, _: unknown, place?: string, name?: string) =>
               this.carry(f, place, name),
           }),
-      keepUnsent: (text: string) => (window.gone ? undefined : list.keep(text)),
+      keepUnsent: (text: string) => {
+        if (window.gone) return;
+        // Android's list is the page's as it gives it, but for what was answered (`Shell.keepUnsent`).
+        if (this.phone) rmSync(join(dir, "unsent.json"), { force: true });
+        return list.keep(text);
+      },
       everyUnsent: async () => this.lists.every(),
       changeMade: (ops: readonly MadeOp[]) => (window.gone ? null : changeMade(dir, ops)),
       getSettings: async () => settings,
@@ -358,19 +371,28 @@ export class Device {
         window.tell = cb;
         return () => undefined;
       },
-      desktop: {
-        takeLaunch: async () => launch,
-        openMain: () => undefined,
-        openWindow: () => undefined,
-        closeWindow: () => undefined,
-        windowShows: () => undefined,
-        tookUnsent: (done: unknown) => kind === "main" && !window.gone && this.lists.took(done),
-        setWidgets: () => undefined,
-        setLabels: () => undefined,
-        broadcastRefresh: () => undefined,
-        pageReady: () => undefined,
-      },
-      phone: null,
+      desktop: this.phone
+        ? null
+        : {
+            takeLaunch: async () => launch,
+            openMain: () => undefined,
+            openWindow: () => undefined,
+            closeWindow: () => undefined,
+            windowShows: () => undefined,
+            tookUnsent: (done: unknown) => kind === "main" && !window.gone && this.lists.took(done),
+            setWidgets: () => undefined,
+            setLabels: () => undefined,
+            broadcastRefresh: () => undefined,
+            pageReady: () => undefined,
+          },
+      phone: this.phone
+        ? {
+            pin: async () => false,
+            setTargets: () => undefined,
+            takeLaunch: async () => null,
+            pictureReady: () => undefined,
+          }
+        : null,
       live: true,
     } as unknown as Host;
     return { app, host, window };
@@ -443,6 +465,12 @@ export class Device {
   get state() {
     if (!this.app) throw new Error("closed");
     return this.app.useStore.getState();
+  }
+  /** Another app is in front of it, or it is again. */
+  behind(hidden: boolean) {
+    const value = hidden ? "hidden" : "visible";
+    Object.defineProperty(document, "visibilityState", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
   }
   /** Everything of the server's in its copy. */
   async copied() {
