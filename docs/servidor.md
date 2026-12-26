@@ -47,6 +47,12 @@ Todo en JSON bajo `/api`; salvo el inicio de sesion, con `Authorization: Bearer 
 | `PUT /api/push` `{ endpoint }` / `DELETE /api/push` | Direccion UnifiedPush de este dispositivo (solo en los hosts de `BONI_PUSH_HOSTS`); `{ endpoint, for: "notices", keys: { p256dh, auth } }`: la de la app de Boni para sus avisos, con las claves de Web Push del dispositivo (sin ellas, 400) |
 | Cualquier otra ruta | La app web (para abrir el calendario desde un navegador) |
 
+Una cuenta sin ningun calendario en Boni tiene lo suyo como cualquier otra (tarea 338): su sesion, sus preferencias, sus
+calendarios externos y sus avisos, la direccion de sus dispositivos, `/api/stream` (le dice lo que cambia de la cuenta, y
+su primer calendario cuando llega) y `/api/collections/candidates` y `add`, para añadirlo. Solo lo que es de un
+calendario (`snapshot`, `changes`, `apply` y el resto de `/api/collections/...`) contesta 403 `no-calendar`;
+`noCalendar.test.ts` tiene la lista.
+
 Una nota sin cambios conserva la misma fila, asi que el servidor sabe exactamente que cambio comparando filas. El vigilante del
 vault (el mismo del escritorio) detecta lo que llega por Syncthing. Las versiones parten del reloj al arrancar, asi que siguen
 creciendo tras un reinicio: un dispositivo con una version anterior pide una foto nueva.

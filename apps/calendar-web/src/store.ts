@@ -2309,6 +2309,8 @@ export const useApp = create<AppState>((set, get) => {
       if (get().source !== "server" || !server.remote) return;
       try {
         await server.remote.addCalendar(type);
+        // The account's first: read now, not when the stream says so.
+        if (get().remote.status === "undated") void server.refresh?.();
       } catch (e) {
         writeFailed(e);
       }
@@ -2935,17 +2937,21 @@ export const useApp = create<AppState>((set, get) => {
         const cached = await savedSnapshot(key);
         if (cached) show(cached);
       }
+      let answered = true;
       try {
         reload(await remote.snapshot());
-        // Then the account's calendars, downloaded by the server (the app's start could not yet).
+      } catch (e) {
+        fail(e);
+        // With no calendar in Boni the account has its external ones and its preferences all the same (task 338).
+        answered = e instanceof RemoteError && e.undated;
+      }
+      // Then the account's calendars, downloaded by the server (the app's start could not yet).
+      if (answered)
         void syncAccount(remote, key)
           .catch(notSynced)
           .then(() => {
             if (following(remote)) void get().loadExternal();
           });
-      } catch (e) {
-        fail(e);
-      }
       // Without a connection too: what waited from before is counted, and tried again until it goes.
       void writer.flush();
       if (!following(remote) || server.stream) return;
@@ -2964,7 +2970,8 @@ export const useApp = create<AppState>((set, get) => {
           if (following(remote)) void saveSnapshot(key, snap);
         }, 2000);
       };
-      let behind = false;
+      // What the first reading did not bring is asked for as the stream opens.
+      let behind = !answered;
       server.leftTimer = setInterval(() => void takeLeft(), LEFT_EVERY_MS);
       server.stream = remote.follow(
         (c) => {
@@ -2979,19 +2986,20 @@ export const useApp = create<AppState>((set, get) => {
           if (error?.kind === "unauthorized" || error?.undated) return fail(error);
           followed = live;
           if (live) {
-            // Its calendar is back: read whole, as what was here went.
+            // Its calendar may be back: read whole, as what was here went. Live only then, as an account with none has
+            // its stream too (task 338).
             const back = get().remote.status === "undated";
-            set({ remote: { status: "live" } });
+            if (!back) set({ remote: { status: "live" } });
             void writer.flush();
             void takeLeft();
             if (back) void server.refresh?.();
-            else if (behind) {
-              void remote.changes(server.version).then(apply).catch(fail);
-              void syncAccount(remote, key).catch(notSynced);
-            }
+            else if (behind) void remote.changes(server.version).then(apply).catch(fail);
+            if (behind) void syncAccount(remote, key).catch(notSynced);
             behind = false;
-          } else if (error || get().remote.status !== "undated") {
-            behind = true;
+            return;
+          }
+          behind = true;
+          if (error || get().remote.status !== "undated") {
             const message = error && serverProblem(error, cfg.url);
             set({ remote: { status: "offline", message } });
           }
