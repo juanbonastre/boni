@@ -28,6 +28,7 @@ import { AutomationPage } from "./AutomationEditor.tsx";
 import { bandShows } from "./conversionNotice.ts";
 import { DatabaseBlock } from "./DatabaseBlock.tsx";
 import { draftKept, FlowEditor } from "./FlowEditor.tsx";
+import { Part } from "./Part.tsx";
 import { LargeHeading, useLargeTitle } from "./titleInView.tsx";
 
 const FLOWS = SYS.flows.id;
@@ -85,13 +86,15 @@ function FlowsCollection() {
         {seeing && conversion && (
           <ConversionScreen list={conversion} onClose={() => setSeeing(false)} />
         )}
-        <DatabaseBlock
-          source={FLOWS}
-          view={view}
-          named={false}
-          onView={views.onView}
-          views={views.control}
-        />
+        <Part>
+          <DatabaseBlock
+            source={FLOWS}
+            view={view}
+            named={false}
+            onView={views.onView}
+            views={views.control}
+          />
+        </Part>
       </div>
     </div>
   );

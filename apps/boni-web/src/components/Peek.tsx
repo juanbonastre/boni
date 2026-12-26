@@ -11,6 +11,7 @@ import {
 } from "../store.ts";
 import { useTheme } from "../theme.ts";
 import { ProposalPage } from "./InboxCards.tsx";
+import { Part } from "./Part.tsx";
 import { RowView } from "./RowView.tsx";
 import { Account } from "./SettingsModal.tsx";
 import { StaleNotice } from "./StaleNotice.tsx";
@@ -111,34 +112,40 @@ export function PeekPage() {
           <X size={16} strokeWidth={1.8} />
         </button>
       </header>
-      <StaleNotice />
+      <Part look="none">
+        <StaleNotice />
+      </Part>
       <div className="peek-body">
-        {loggedIn ? (
-          proposal ? (
-            <ProposalPage key={proposal} id={proposal} onDone={close} />
+        <Part on={proposal ?? id}>
+          {loggedIn ? (
+            proposal ? (
+              <ProposalPage key={proposal} id={proposal} onDone={close} />
+            ) : (
+              <RowView />
+            )
           ) : (
-            <RowView />
-          )
-        ) : (
-          <div className="peek-login">
-            <p className="muted">{t("peek.login")}</p>
-            <Account />
+            <div className="peek-login">
+              <p className="muted">{t("peek.login")}</p>
+              <Account />
+            </div>
+          )}
+        </Part>
+      </div>
+      <Part look="none" on={toast}>
+        {toast && (
+          <div className="toast" role="status">
+            <span>{toast.text}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={dismissToast}
+              aria-label={t("settings.close")}
+            >
+              <X size={14} strokeWidth={1.8} />
+            </button>
           </div>
         )}
-      </div>
-      {toast && (
-        <div className="toast" role="status">
-          <span>{toast.text}</span>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={dismissToast}
-            aria-label={t("settings.close")}
-          >
-            <X size={14} strokeWidth={1.8} />
-          </button>
-        </div>
-      )}
+      </Part>
     </div>
   );
 }

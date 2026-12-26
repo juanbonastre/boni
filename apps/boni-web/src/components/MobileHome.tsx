@@ -1,4 +1,5 @@
 // Inicio on the phone (docs/design-guide.md, «El móvil»): what waits, what the owner was in, today, and his charts.
+
 import {
   ChevronDown,
   ChevronRight,
@@ -36,6 +37,7 @@ import {
 import { useChartData } from "./ChartCard.tsx";
 import { MobileLeft } from "./LeftUndone.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
+import { Part } from "./Part.tsx";
 import { RejectedList } from "./Rejected.tsx";
 import { SignedOut } from "./SignedOut.tsx";
 import { CalendarLink, dayWords, TodayLeft, useToday } from "./TodayView.tsx";
@@ -190,13 +192,17 @@ export function MobileHome() {
           <CalendarLink className="m-off-home" />
         </section>
       )}
-      <MobileLeft day={day} />
+      <Part>
+        <MobileLeft day={day} />
+      </Part>
       <section>
         <h2 className="m-label">{t("tab.charts")}</h2>
         {charts.length > 0 ? (
           <div className="m-list">
             {charts.map((spec) => (
-              <ChartRow key={spec.id} spec={spec} />
+              <Part key={spec.id} on={spec}>
+                <ChartRow spec={spec} />
+              </Part>
             ))}
           </div>
         ) : (
@@ -221,7 +227,9 @@ export function MobileHome() {
               <div className="m-list">
                 {off.map((spec) => (
                   <div key={spec.id} className="m-chart-line">
-                    <ChartRow spec={spec} />
+                    <Part on={spec}>
+                      <ChartRow spec={spec} />
+                    </Part>
                     <button
                       type="button"
                       className="m-icon"

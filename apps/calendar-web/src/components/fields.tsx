@@ -14,6 +14,7 @@ import { formatNumber, t } from "../i18n.ts";
 import { onSessionEnd, useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
 import { MonthGrid } from "./MonthGrid.tsx";
+import { takenByFault } from "./Part.tsx";
 import { useLayer } from "./useDialog.ts";
 import { useMenuPlace } from "./useMenuPlace.ts";
 
@@ -59,6 +60,25 @@ function useDraft(value: string, commit: (draft: string, over: boolean) => void)
     if (!typing.current) setDraft(value);
     if (!typing.current || past !== was.past) known.current = value;
   }, [value, past]);
+  const onBlur = () => {
+    const over = known.current !== value;
+    typing.current = false;
+    known.current = value;
+    if (discarding.current || given.current === draft) return;
+    given.current = draft;
+    commit(draft, over);
+  };
+  // A fault in a part round it takes the field away with what was being typed (I-50): saved as if it had been left.
+  const leave = useRef(onBlur);
+  useLayoutEffect(() => {
+    leave.current = onBlur;
+  });
+  useLayoutEffect(
+    () => () => {
+      if (typing.current && takenByFault()) leave.current();
+    },
+    [],
+  );
   return {
     draft,
     setDraft,
@@ -67,14 +87,7 @@ function useDraft(value: string, commit: (draft: string, over: boolean) => void)
       given.current = null;
       setDraft(e.target.value);
     },
-    onBlur: () => {
-      const over = known.current !== value;
-      typing.current = false;
-      known.current = value;
-      if (discarding.current || given.current === draft) return;
-      given.current = draft;
-      commit(draft, over);
-    },
+    onBlur,
     onEnter: (e: KeyboardEvent<HTMLElement>) => {
       given.current = null;
       saveOnEnter(e);
@@ -124,7 +137,8 @@ export function DraftInput({
   id?: string;
 }) {
   const { draft, onChange, onBlur, onEnter, discard } = useDraft(value, (v, over) => {
-    if (v !== value) onCommit(v, over);
+    // Over its limit only when a fault takes the field: what fits is saved, as when a session ends.
+    if (v !== value) onCommit(v.slice(0, limit), over);
   });
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   useEffect(() => {

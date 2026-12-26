@@ -588,6 +588,21 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     «stalled» state of search UIs, apart from error and success. Boni departs from Gmail's «Still loading…»: it names
     the server, so a slow answer is not read as the app hanging. The same in the desktop app, the browser and Boni
     Android (its WebView runs this app; `Net.kt` needed no change).
+- **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
+  takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
+  editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a
+  quiet box with a line round it (`.fault`): «Esta parte ha fallado» and «Volver a intentar»; the buttons are 44 px on
+  the phone. What lies over the screen (a dialog, a panel) says it over the screen too, with the focus on «Volver a
+  intentar», «Cerrar» beside it and Esc closing it; closed, the focus goes back to where it was. It says no cause nor
+  code: that goes to the page's errors. What has no place of its own on the screen (a light, a menu, Boni's circle, a
+  notice) goes without a word and is back with what is shown next. A file of the app that could not be read is not a
+  fault: it goes on saying «Reintentar» (I-15). Tried again, the focus stays where the part was; it tries by itself
+  when what it shows is another (the next row, another week). What is written is kept above the part that draws it
+  (the store, a form), so it is still there; what is in no store keeps it with `useKept` in Boni, and Boni Calendar's
+  fields save it as if they had been left. In Boni Calendar the detail stays in sight although the view under it
+  failed. Above every part, or when the app cannot start, the whole window says «Algo ha fallado y Boni no puede
+  seguir.» with «Volver a cargar» (`.stopped`), never a blank one; inside another app's page only the calendar is made
+  again. **A new piece of a screen gets its `Part`** where the rest can go on without it.
 - **Surfaces nobody draws:** text selection in the accent's soft tint (`::selection`), a visible focus ring
   (2 px on a field as on a button; a page's name only when Tab brings the focus to it, until a key or a press; a table's
   cell draws its own, whole and inside its edge, whatever kind it holds, and so do the buttons of a table, whose box would

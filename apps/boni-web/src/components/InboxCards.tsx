@@ -1,4 +1,5 @@
 // By its path: the calendar's rule for a start that moves, and nothing else of its package.
+
 import {
   END_PARTS,
   endsBeforeStart,
@@ -99,6 +100,7 @@ import { FlowPreview } from "./Later.tsx";
 import { LearningCard } from "./LearningCard.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { GmailMark, KeptMail } from "./MailIcons.tsx";
+import { Part, useKept } from "./Part.tsx";
 import { MenuRow, PointMenu } from "./Popover.tsx";
 import { AcceptedLines, RunProposalCard } from "./RunProposalCard.tsx";
 
@@ -190,10 +192,14 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
           "p" in x ? <ProposalCard key={x.p.id} p={x.p} /> : <RequestCard key={x.r.id} r={x.r} />,
         )}
         {instructions.map((c) => (
-          <InstructionsCard key={c.id} c={c} />
+          <Part key={c.id} on={c}>
+            <InstructionsCard c={c} />
+          </Part>
         ))}
         {learning.map((c) => (
-          <LearningCard key={learningKey(c)} c={c} />
+          <Part key={learningKey(c)} on={c}>
+            <LearningCard c={c} />
+          </Part>
         ))}
       </div>
     </aside>
@@ -678,7 +684,16 @@ function useCorrection(p: Proposal) {
   return { form, button, edits, ready, said };
 }
 
-export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }) {
+/** Wherever it is shown, a card that fails leaves the others to be answered. */
+export function ProposalCard(of: { p: Proposal; wide?: boolean }) {
+  return (
+    <Part on={of.p}>
+      <ProposalCardOf {...of} />
+    </Part>
+  );
+}
+
+function ProposalCardOf({ p, wide = false }: { p: Proposal; wide?: boolean }) {
   // What a run of an automation asked (AU-193): its own card, painted from the run's view.
   if (p.runAsked) return <RunProposalCard p={p} asked={p.runAsked} />;
   if (p.automation) return <AutomationProposalCard p={p} auto={p.automation} />;
@@ -1155,7 +1170,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
   const fix = useCorrection(p);
   // A time Boni suggests for a task (the first free hour): one tap takes it, and it goes with the acceptance.
   const ask = c?.suggestedTime?.outcome === "ask" ? c.suggestedTime : null;
-  const [takeTime, setTakeTime] = useState(false);
+  const [takeTime, setTakeTime] = useKept("time", false);
   // The right button (I-17): the card's menu where the pointer is, with «Ver en el mapa» (I-25).
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const taken = takeTime && ask ? ask : null;
@@ -1420,8 +1435,7 @@ const DAY_MS = 24 * 60 * 60_000;
  * came from outside keeps its mark); answering sends the choice's number or the typed text, never more.
  */
 export function RequestCard({ r }: { r: InboxRequest }) {
-  if (r.notice) return <NoticeCard r={r} />;
-  return <QuestionCard r={r} />;
+  return <Part on={r}>{r.notice ? <NoticeCard r={r} /> : <QuestionCard r={r} />}</Part>;
 }
 
 /**
@@ -1489,11 +1503,11 @@ function QuestionCard({ r }: { r: InboxRequest }) {
   const busy = useStore((s) => s.deciding[r.id]);
   const failed = useStore((s) => s.decideErrors[r.id]);
   const lang = useStore((s) => s.settings.language);
-  const [text, setText] = useState("");
+  const [text, setText] = useKept("text", "");
   // A number that does not read as one says so (AU-222), as the chat's own question does.
   const [bad, setBad] = useState(false);
   // «Varias opciones» (an automation's «Preguntar», AU-125): the options ticked so far, by their number.
-  const [ticked, setTicked] = useState<number[]>([]);
+  const [ticked, setTicked] = useKept<number[]>("ticked", []);
   const off = !!busy || !!failed?.gone;
   // Whole days left, rounded (a new question says 7; less than half a day, "hoy").
   const days = Math.round((r.expires - Date.now()) / DAY_MS);

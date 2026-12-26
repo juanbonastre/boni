@@ -7,6 +7,7 @@ import type { FormComponent, FormField, Json, Option } from "../core/contract.ts
 import * as F from "../core/formLogic.ts";
 import { phoneLayout } from "../host.ts";
 import { markPanelEdited, OPTION_LIST_LIMIT, optionList, useStore } from "../store.ts";
+import { Part } from "./Part.tsx";
 
 /** A source's options, `OPTION_LIST_LIMIT` at most; with `query`, those of all of them it matches. */
 export type OptionsLoader = (source: string, query?: string) => Promise<Option[]>;
@@ -178,15 +179,16 @@ export function FormView({
     >
       {fields.map((f) =>
         F.isVisible(f, values) && !folded(f) ? (
-          <FieldView
-            key={f.id}
-            field={f}
-            value={values[f.id] ?? null}
-            error={errors[f.id]}
-            loadOptions={loadOptions}
-            today={today}
-            set={(v) => set(f.id, v)}
-          />
+          <Part key={f.id} on={values[f.id]}>
+            <FieldView
+              field={f}
+              value={values[f.id] ?? null}
+              error={errors[f.id]}
+              loadOptions={loadOptions}
+              today={today}
+              set={(v) => set(f.id, v)}
+            />
+          </Part>
         ) : null,
       )}
       {foldedCount > 0 && (
@@ -203,15 +205,16 @@ export function FormView({
       {showMore &&
         fields.map((f) =>
           F.isVisible(f, values) && folded(f) ? (
-            <FieldView
-              key={f.id}
-              field={f}
-              value={values[f.id] ?? null}
-              error={errors[f.id]}
-              loadOptions={loadOptions}
-              today={today}
-              set={(v) => set(f.id, v)}
-            />
+            <Part key={f.id} on={values[f.id]}>
+              <FieldView
+                field={f}
+                value={values[f.id] ?? null}
+                error={errors[f.id]}
+                loadOptions={loadOptions}
+                today={today}
+                set={(v) => set(f.id, v)}
+              />
+            </Part>
           ) : null,
         )}
       {formError && (
