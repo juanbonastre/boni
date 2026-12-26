@@ -293,7 +293,7 @@ const count = async (l: Look, type: string): Promise<{ count?: number }> => {
 async function types(l: Look) {
   const out = [];
   for (const t of l.read.names.types) out.push({ ...t, ...(await count(l, t.id)) });
-  return { types: out };
+  return { types: out, seq: l.read.state.since };
 }
 
 async function tree(l: Look) {

@@ -121,7 +121,12 @@ export function openUndoBy(o: {
   onPurged: (seq: number) => boolean;
   undoOne: (seq: number, meta: OpMeta) => number;
   /** Values of before operation `seq` as the columns are now. */
-  asColumnsAre: (seq: number, type: string, values: Record<string, Value>) => Record<string, Value>;
+  asColumnsAre: (
+    seq: number,
+    type: string,
+    values: Record<string, Value>,
+    lost?: Set<string>,
+  ) => Record<string, Value>;
   /** Whether a collection has that column and it takes that value. */
   fits: (type: string, field: string, value: Value) => boolean;
   update: (
@@ -248,12 +253,21 @@ export function openUndoBy(o: {
         if (!same(had, now)) kept.push({ target, field, by: last?.by ?? null });
         continue;
       }
+      const lost = new Set<string>();
       const had =
         field === BODY
           ? (from.before.body ?? null)
-          : (o.asColumnsAre(from.seq, cur.entity.type, {
-              [field]: from.before.values?.[field] ?? null,
-            })[field] ?? null);
+          : (o.asColumnsAre(
+              from.seq,
+              cur.entity.type,
+              { [field]: from.before.values?.[field] ?? null },
+              lost,
+            )[field] ?? null);
+      // Its collection went inside another whose column has not what it said.
+      if (lost.size) {
+        kept.push({ target, field, by: wrote.at(-1)?.by ?? null });
+        continue;
+      }
       // Moved by another to a collection without that column, or where it is of another kind.
       if (movedBy && field !== BODY && !o.fits(cur.entity.type, field, had)) {
         kept.push({ target, field, by: movedBy.by });

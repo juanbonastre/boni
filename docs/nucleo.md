@@ -316,7 +316,9 @@ interface Label {
   deshacen y pasan por las políticas: `create_type`, `add_field`, `rename_field` (cambia `key` y `name`; el id no),
   `change_field_type` (con vista previa de la conversión; los valores anteriores quedan en el registro),
   `archive_field` (se oculta y los datos se conservan; borrarlos de verdad es otra operación, irreversible y con
-  confirmación), `create_relation`, `merge_types` (más adelante).
+  confirmación), `set_parent` (la colección dentro de otra; su inversa guarda las columnas propias de ella, `own`, y las de
+  las de dentro, `restore`), `set_field_id` (una columna archivada con otro id, para que no se tome por la de otra
+  colección: `docs/clases.md` §2.5), `create_relation`, `merge_types` (más adelante).
 - **Quién lo cambia:** si el dueño lo pide en el turno ("quiero llevar control de los libros que leo"), el agente crea el
   tipo, una vista y un atajo, y lo cuenta ("He creado Libros con título, autor, estado…" y un botón Deshacer). Si nace de
   contenido externo o de la jardinería periódica (duplicados, campos sin uso), va a la bandeja como propuesta.

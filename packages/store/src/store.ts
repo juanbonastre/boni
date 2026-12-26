@@ -19,9 +19,14 @@ import {
   type Entity,
   type EntityId,
   type FieldDef,
+  type FieldId,
+  freeId,
   join,
+  joinClashes,
   type Label,
   newId,
+  ownFields,
+  placeOf,
   plainTitle,
   raiseSensitivity,
   type Schema,
@@ -30,6 +35,7 @@ import {
   type TypeId,
   type Value,
   type ValueResult,
+  valueAs,
 } from "@boni/entities";
 import { type Access, openAccess } from "./access.ts";
 import {
@@ -238,6 +244,11 @@ const touches = (op: SchemaOp, field: string): boolean =>
       ? Object.values(op.roles).includes(field)
       : "field" in op && op.field === field;
 
+/** The run of a collection's move that needed more than one change. */
+const MOVE_RUN = "move-";
+/** Of a collection that changed more than this, its changes are not kept read. */
+const MOST_CHANGES = 1_000;
+
 /** Tables the read-only query API may read (views compile to SELECTs over them). */
 /** Not `field_prov`: it is a view (DT-11), and what reads through it could be called that by a query's own `WITH`. */
 const READABLE = new Set(["entities", "links", "types", "entities_fts"]);
@@ -280,11 +291,18 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
   /** A type's entities (not in the trash) without their labels, in one query: for a view's rows. `body` as `list`. */
   entities(type: TypeId, opts?: { deep?: boolean; body?: boolean }): Entity[];
   /**
-   * Moves a record to another collection keeping its id and its history (docs/clases.md §2.5): the values of the
-   * fields both share (the same id) stay; the others leave the record, kept in the operation's log (undo puts them
-   * back).
+   * Moves a collection and its branch under another mother (null: the root), keeping what its records hold. A deleted
+   * column with the id of one of its new mother's, and another thing, takes another id first, all in one run; one in
+   * use refuses the move (`joinClashes`), as does an option its records have and the mother's list has not. Back where
+   * it came from with nothing changed since, the move is taken back whole: each column is as it was.
    */
-  /** With `writes`, values given in the same operation (checked against the new collection). */
+  moveType(type: TypeId, parent: TypeId | null, meta: OpMeta): void;
+  /**
+   * Moves a record to another collection keeping its id and its history (docs/clases.md §2.5): the values of the
+   * columns both have stay (`placeOf`: the inherited one, or the one of its name), by what they say; the others leave
+   * the record, kept in the operation's log: undo puts them back, and so does moving it back there.
+   * With `writes`, values given in the same operation (checked against the new collection).
+   */
   retype(id: EntityId, type: TypeId, meta: OpMeta, writes?: Writes): StoredEntity;
   /**
    * What `fn` reads is the store as it is at one moment, whatever another connection writes meanwhile: for a thread
@@ -296,6 +314,23 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
    * (a reshape of the whole tree, `apps/server/src/reshape.ts`).
    */
   batch<T>(fn: () => T): T;
+  /**
+   * What a change held before it (`values`, of operation `seq`, its record in the collection `was` then) as the
+   * columns of `type`, where the record is now, would keep it.
+   */
+  asNow(
+    seq: number,
+    was: TypeId,
+    type: TypeId,
+    values: Record<FieldId, Value>,
+  ): Record<FieldId, Value>;
+  /**
+   * The columns a collection had at an operation, for what somebody wrote with them in sight in a record that is of
+   * `now`; null when they say the same there: it is of that one, or of one inside it, and neither has changed since.
+   */
+  columnsThen(type: TypeId, seq: number, now: TypeId): Map<FieldId, FieldDef> | null;
+  /** The options a column had before each change of its list or its kind, by id: the last name each had. */
+  optionsWere(type: TypeId, field: FieldId): ReadonlyMap<string, string>;
   /** The last operation on an entity (its number and the device that made it), or null. */
   lastChange(id: EntityId): { seq: number; device: string | null } | null;
   /** How many entities a type has (not in the trash), without reading them. */
@@ -1073,6 +1108,239 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         );
   }
 
+  const idsIn = (type: TypeId): string[] =>
+    branch(schema, type).flatMap((t) =>
+      db
+        .prepare("SELECT id FROM entities WHERE type = ?")
+        .all(t)
+        .map((r) => r.id as string),
+    );
+  const heldIn = (id: string, field: string): Value =>
+    readEntity(id, false)?.entity.values[field] ?? null;
+
+  /**
+   * What the records of a collection that has just changed mother (`prev`: the schema before) hold in the columns that
+   * are now the new one's, or its own again: the options by their names, never by their ids; those that change, by
+   * record. Refused when one does not fit: nothing of it would say so. `said` gets the columns read otherwise.
+   */
+  function joined(prev: Schema, type: TypeId, said: Set<string>) {
+    const out: [type: TypeId, id: string, values: Record<string, Value>][] = [];
+    for (const t of branch(schema, type)) {
+      const [was, is] = [prev.types[t], schema.types[t]];
+      if (!was || !is) continue;
+      const other = is.fields.flatMap((f) => {
+        const had = was.fields.find((x) => x.id === f.id);
+        if (!had || (had.from ?? t) === (f.from ?? t)) return [];
+        const same =
+          had.type === f.type &&
+          JSON.stringify(had.relation) === JSON.stringify(f.relation) &&
+          (had.options ?? []).every((o) => f.options?.find((x) => x.id === o.id)?.name === o.name);
+        return same ? [] : [[had, f] as const];
+      });
+      if (!other.length) continue;
+      for (const [f] of other) said.add(f.id);
+      for (const { entity: e } of readType(t, true, false)) {
+        const values: Record<string, Value> = {};
+        for (const [had, f] of other) {
+          const v = e.values[f.id] ?? null;
+          const next = valueAs(schema, had, f, v);
+          if (!next.whole)
+            throw new StoreError("invalid", `${f.key}: a value of "${t}" does not fit there`);
+          if (JSON.stringify(next.value) !== JSON.stringify(v)) values[f.id] = next.value;
+        }
+        if (Object.keys(values).length) out.push([t, e.id, values]);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Taking a move back gives a collection the columns of its own it had: one whose kind or options were put back since
+   * the move stays as it is now, and one of the mother it leaves that its records have written in goes with it, deleted.
+   */
+  function ownBack(op: Extract<SchemaOp, { op: "set_parent" }>): SchemaOp {
+    const def = schema.types[op.type];
+    if (!def || !op.own) return op;
+    const now = new Map(ownFields(def).map((f) => [f.id, f]));
+    const own = op.own.map((f) => {
+      const is = now.get(f.id);
+      if (!is) return f;
+      const { options: _o, relation: _r, ...rest } = f;
+      const { type, options, relation } = is;
+      return { ...rest, type, ...(options ? { options } : {}), ...(relation ? { relation } : {}) };
+    });
+    const comes = new Set([
+      ...own.map((f) => f.id),
+      ...((op.parent && schema.types[op.parent]?.fields) || []).map((f) => f.id),
+    ]);
+    const going = def.fields.filter((f) => f.from && !comes.has(f.id));
+    if (!going.length) return { ...op, own };
+    const written = new Set<string>();
+    /** The one of a collection inside that gets its own back, with its values, is no loss of this one's. */
+    const back = (t: TypeId, id: FieldId) => op.restore?.[t]?.some((r) => r.field.id === id);
+    for (const t of branch(schema, op.type)) {
+      const line = [t, ...ancestors(schema, t)];
+      const lost = going.filter((f) => !line.some((x) => back(x, f.id)));
+      for (const { entity: e } of lost.length ? readType(t, true, false) : [])
+        for (const f of lost) if ((e.values[f.id] ?? null) !== null) written.add(f.id);
+    }
+    // In use when one inside has it in use: it would have it deleted from here.
+    const inUse = (id: FieldId) => Object.keys(op.restore ?? {}).some((t) => back(t, id));
+    const kept = going.flatMap(({ from: _f, ...f }) =>
+      written.has(f.id) ? [inUse(f.id) ? f : { ...f, archived: true }] : [],
+    );
+    return { ...op, own: [...own, ...kept] };
+  }
+
+  /** What `fn` writes, or none of it when the store refuses it: whether it was done. */
+  function tried(fn: () => void): boolean {
+    db.exec("SAVEPOINT tried");
+    try {
+      fn();
+      db.exec("RELEASE tried");
+      return true;
+    } catch (e) {
+      if (!db.isTransaction) throw e;
+      db.exec("ROLLBACK TO tried");
+      db.exec("RELEASE tried");
+      schema = loadSchema();
+      access.forget();
+      if (!(e instanceof StoreError) || e.code === "broken" || e.code === "forbidden") throw e;
+      return false;
+    }
+  }
+
+  /**
+   * The move that brought a collection where it is: its operations, the newest first, where it was, its own columns
+   * there, and whether nothing of it has changed since.
+   */
+  function lastMove(type: TypeId) {
+    const rows = (
+      db
+        .prepare(
+          "SELECT seq, run, before ->> '$.op' AS op FROM ops WHERE target = ? AND kind = 'schema' AND undoes IS NULL ORDER BY seq DESC",
+        )
+        .all(type) as { seq: number; run: string | null; op: string }[]
+    )
+      .filter((r) => active(Number(r.seq)))
+      .map((r) => ({
+        seq: Number(r.seq),
+        run: r.run,
+        op: JSON.parse(r.op) as SchemaOp,
+      }));
+    const last = rows.find((r) => r.op.op === "set_parent");
+    if (!last) return null;
+    const seqs = last.run?.startsWith(MOVE_RUN)
+      ? db
+          .prepare("SELECT seq FROM ops WHERE run = ? AND undoes IS NULL ORDER BY seq DESC")
+          .all(last.run)
+          .map((r) => Number(r.seq))
+      : [last.seq];
+    const first = rows.findLast((r) => seqs.includes(r.seq) && r.op.op === "set_parent")?.op;
+    if (first?.op !== "set_parent") return null;
+    return {
+      seqs,
+      from: first.parent,
+      own: [
+        ...(first.own ?? []),
+        ...Object.values(first.restore ?? {}).flatMap((x) => x.map((r) => r.field)),
+      ],
+      op: first,
+      untouched: seqs.includes(rows[0]?.seq ?? 0),
+    };
+  }
+
+  function doMoveType(type: TypeId, parent: TypeId | null, meta: OpMeta): void {
+    const def = typeOf(type);
+    const was = def.parent ?? null;
+    if (was === parent) return;
+    const last = lastMove(type);
+    if (
+      last?.untouched &&
+      last.from === parent &&
+      tried(() => {
+        for (const seq of last.seqs) undoOne(inPlace(seq) ?? seq, meta);
+      })
+    )
+      return;
+    const clashes = () => (parent === null ? [] : joinClashes(schema, type, parent));
+    const m = meta.run ? meta : { ...meta, run: `${MOVE_RUN}${newId("o", now())}` };
+    const move = (to: TypeId | null) => doSchema({ op: "set_parent", type, parent: to }, m);
+    const aside = (at: TypeId, field: FieldDef) => {
+      const used = new Set(Object.values(schema.types).flatMap((t) => t.fields.map((f) => f.id)));
+      const to = freeId(field.id, (x) => used.has(x));
+      doSchema(
+        { op: "set_field_id", type: at, field: field.id, to, key: to.replace(/^f_/, "") },
+        m,
+      );
+    };
+    // Back where it was, with something changed since: each collection inside has its own columns back too.
+    if (last?.from === parent && last.op.own) {
+      const is = ownFields(def);
+      const had = last.op.own.flatMap(
+        (f) => is.find((x) => x.id === f.id) ?? (f.archived ? [] : f),
+      );
+      const own = [...had, ...is.filter((f) => !had.includes(f))];
+      if (tried(() => doSchema(ownBack({ ...last.op, own }), m))) return;
+    }
+    // What it has from the mother it leaves becomes its own, deleted, before it meets the new one's.
+    const outside =
+      clashes().some((c) => c.why === "outside") || (was !== null && unlike(type, parent));
+    if (outside && was !== null) move(null);
+    for (const c of clashes()) {
+      if (c.why === "aside" && ownFields(typeOf(c.at)).some((f) => f.id === c.field.id))
+        aside(c.at, c.field);
+      else if (c.why === "theirs") {
+        const at = c.other.from ?? (parent as TypeId);
+        if (typeOf(at).fields.some((f) => f.id === c.other.id)) aside(at, c.other);
+      }
+    }
+    // A deleted one of the same name and kind comes back in the mother's: not with an option hers has not.
+    if (parent !== null)
+      for (const t of branch(schema, type))
+        for (const f of ownFields(typeOf(t)))
+          if (
+            f.archived &&
+            !fitsAs(
+              t,
+              f,
+              typeOf(parent).fields.find((x) => x.id === f.id),
+            )
+          )
+            aside(t, f);
+    move(parent);
+    // Its own columns that were one with those of the mother it leaves are in use as they were, not deleted.
+    for (const f of last?.own ?? []) {
+      const is = ownFields(typeOf(type)).find((x) => x.id === f.id);
+      const had = def.fields.find((x) => x.id === f.id);
+      if (f.archived || !is?.archived || !had?.from || had.archived) continue;
+      const back: SchemaOp = { op: "archive_field", type, field: f.id, archived: false };
+      if (applySchemaOp(schema, back).ok) doSchema(back, m);
+    }
+  }
+  /** Whether what the records of a collection hold in a column fits, by what it says, in one of a new mother's. */
+  function fitsAs(type: TypeId, field: FieldDef, other: FieldDef | undefined): boolean {
+    if (!other) return true;
+    return branch(schema, type).every((t) =>
+      readType(t, true, false).every(
+        ({ entity: e }) => valueAs(schema, field, other, e.values[field.id] ?? null).whole,
+      ),
+    );
+  }
+  /** Whether something a collection has from the mother it leaves does not fit in the new one's column of that id. */
+  const unlike = (type: TypeId, parent: TypeId | null) =>
+    typeOf(type).fields.some(
+      (f) =>
+        f.from !== undefined &&
+        !fitsAs(
+          type,
+          f,
+          parent === null
+            ? undefined
+            : typeOf(parent).fields.find((x) => x.id === f.id && (x.from ?? parent) !== f.from),
+        ),
+    );
+
   function doSchema(
     op: SchemaOp,
     meta: OpMeta,
@@ -1110,6 +1378,35 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         ).run(id, JSON.stringify(next));
     const prev = schema;
     schema = r.schema;
+    /** The columns whose values say something else now: the filters that ask for them no longer read. */
+    const said = new Set<string>();
+    if (op.op === "set_parent")
+      for (const [t, id, values] of joined(prev, op.type, said)) {
+        changed[id] = Object.fromEntries(Object.keys(values).map((f) => [f, heldIn(id, f)]));
+        left[id] = values;
+        const e = readEntity(id) as StoredEntity;
+        writeRow({
+          ...e.entity,
+          type: t,
+          values: { ...e.entity.values, ...values },
+          version: e.entity.version + 1,
+        });
+      }
+    const relabel: [id: string, l: Label | null][] = [];
+    if (op.op === "set_field_id")
+      for (const id of idsIn(typeId)) {
+        const e = readEntity(id) as StoredEntity;
+        const old = e.entity.values[op.field];
+        if (old === undefined) continue;
+        changed[id] = { [op.field]: old, [op.to]: null };
+        left[id] = { [op.field]: null, [op.to]: old };
+        relabel.push([id, e.labels[op.field] ?? null]);
+        writeRow({
+          ...e.entity,
+          values: { ...e.entity.values, ...left[id] },
+          version: e.entity.version + 1,
+        });
+      }
     // Out of a collection, it stays as closed as it was inside it: moving opens nothing by itself (DT-20).
     if (op.op === "set_parent") {
       const line = ancestors(schema, op.type);
@@ -1122,13 +1419,12 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     // A field that changes type converts its values; what does not convert is left empty (and kept in the log). An
     // option taken out of a list goes from the values that had it (task 219).
     const lost = op.op === "set_options" ? optionsLost(prev, schema, typeId, op.field) : [];
-    if (op.op === "change_field_type" || lost.length || restoreValues) {
+    const ofField = op.op === "change_field_type" || op.op === "set_options";
+    if (op.op === "change_field_type" || lost.length || (ofField && restoreValues)) {
       const oldField = prev.types[typeId]?.fields.find((f) => "field" in op && f.id === op.field);
       const newField = schema.types[typeId]?.fields.find((f) => "field" in op && f.id === op.field);
       // The field is the same (by id) in every collection of the branch: their values change too.
-      const rows = branch(schema, typeId).flatMap(
-        (t) => db.prepare("SELECT id FROM entities WHERE type = ?").all(t) as { id: string }[],
-      );
+      const rows = idsIn(typeId).map((id) => ({ id }));
       for (const row of rows) {
         const e = readEntity(row.id) as StoredEntity;
         const fid = (op as { field: string }).field;
@@ -1165,6 +1461,22 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       undoes,
       left,
     );
+    changesRead = null;
+    if (op.op === "set_field_id")
+      for (const [id, l] of relabel) writeLabels(id, { [op.field]: null, [op.to]: l }, seq);
+    // Who had the column hidden has it hidden under its new id too.
+    if (op.op === "set_field_id")
+      for (const t of branch(schema, typeId))
+        access.api.carryField(t, op.field, op.to, meta.by ?? byOf(meta.actor, meta.device));
+    for (const f of said)
+      markKinds(db, branch(schema, typeId), f, {
+        seq,
+        ...(undoes !== undefined ? { undoes } : {}),
+        changed: true,
+      });
+    if (op.op === "set_parent" && undoes !== undefined)
+      for (const f of new Set(ownFields(schema.types[typeId] as TypeDef).map((x) => x.id)))
+        if (!said.has(f)) markKinds(db, [], f, { seq, undoes, changed: false });
     const field = "field" in op ? op.field : undefined;
     if (field !== undefined)
       markKinds(db, [...ancestors(schema, typeId), ...branch(schema, typeId)], fieldIdOf(field), {
@@ -1172,6 +1484,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         ...(undoes !== undefined ? { undoes } : {}),
         changed:
           op.op === "remove_field" ||
+          op.op === "set_field_id" ||
           Object.keys(changed).some(
             (id) => JSON.stringify(changed[id]) !== JSON.stringify(left[id]),
           ),
@@ -1232,6 +1545,93 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     JSON.parse(
       (db.prepare("SELECT after FROM ops WHERE seq = ?").get(seq) as { after: string }).after,
     ).op;
+
+  /**
+   * What a record left behind since it last went out of a collection it comes back to: the values that had no place in
+   * one it went to, all of them or a part, as their columns are now here. Null when there is none.
+   */
+  function leftIn(
+    e: Entity,
+    to: TypeDef,
+    state: FieldState,
+    said: ReadonlySet<FieldId>,
+  ): FieldState | null {
+    const out: FieldState = { values: {}, labels: {} };
+    const now = (f: FieldId) => (f in state.values ? state.values[f] : e.values[f]) ?? null;
+    let last = true;
+    for (const { row, content } of history.read(
+      "WHERE target = ? AND kind = 'update' ORDER BY seq DESC",
+      [e.id],
+    )) {
+      const before = content.before as FieldState | null;
+      const after = content.after as FieldState | null;
+      if (!before?.type || !after?.type) continue;
+      const [from, went] = [schema.types[before.type], schema.types[after.type]];
+      const gone: FieldState["values"] = {};
+      /** Those of which a part went, and what went says still what it said then: they come back whole. */
+      const parts = new Set<FieldId>();
+      for (const [f, v] of Object.entries(before.values)) {
+        if (v === null) continue;
+        const field = from?.fields.find((x) => x.id === f);
+        const place = field && went && placeOf(from as TypeDef, went, field);
+        // One that went with it, also to a column of another id, is where it was written since.
+        const put = place && (after.values[place.id] ?? null);
+        if ((put ?? null) === null) {
+          if ((after.values[f] ?? null) === null) gone[f] = v;
+        } else if (
+          last &&
+          place &&
+          JSON.stringify(e.values[place.id] ?? null) === JSON.stringify(put) &&
+          !valueAs(schema, field, place, v).whole
+        ) {
+          gone[f] = v;
+          parts.add(f);
+        }
+      }
+      for (const [f, v] of Object.entries(gone)) {
+        const lost = new Set<FieldId>();
+        const [[id, is] = []] = Object.entries(
+          valuesNow(Number(row.seq), before.type, to.id, { [f]: v }, lost),
+        );
+        const field = to.fields.find((x) => x.id === id);
+        if (!field || id === undefined || lost.size || id in out.values) continue;
+        if ((is ?? null) === null || !checkValue(field, is).ok) continue;
+        if (!parts.has(f) && (said.has(id) || now(id) !== null)) continue;
+        out.values[id] = is ?? null;
+        out.labels[id] = before.labels[f] ?? null;
+      }
+      if (before.type === to.id) return Object.keys(out.values).length ? out : null;
+      last = false;
+    }
+    return null;
+  }
+
+  /**
+   * A record a change of a column took something from that has left the collection since (it, or its collection, was
+   * moved), or null: taking the change back would not give it back there, and nothing would say so.
+   */
+  function outOfReach(op: OpRow, { op: back, values }: SchemaBefore): string | null {
+    if (back.op !== "change_field_type" && back.op !== "set_options") return null;
+    const made = schemaOp(op.seq);
+    const field = schema.types[back.type]?.fields.find((f) => f.id === back.field);
+    if (!field || !Object.keys(values).length) return null;
+    const inside = branch(schema, back.type);
+    const { options: _, ...rest } = field;
+    const as = (x: SchemaOp) =>
+      ({
+        ...rest,
+        ...("to" in x ? { type: x.to } : {}),
+        ...("options" in x && x.options ? { options: x.options } : {}),
+      }) as FieldDef;
+    for (const [id, v] of Object.entries(values)) {
+      const had = v[back.field] ?? null;
+      const kept = back.op === "change_field_type" && convertValue(as(back), as(made), had).ok;
+      if (had === null || kept) continue;
+      const e = readEntity(id, false)?.entity;
+      if (e && !inside.includes(e.type) && !undoneMaking(e)) return id;
+    }
+    return null;
+  }
 
   /** Whether a record is in the trash because its making was undone. */
   function undoneMaking(e: Entity): boolean {
@@ -1342,55 +1742,169 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       )
       .get(seq) !== undefined;
 
+  /** What takes each change of a collection back, the newest first, read once while the schema is the same (A-15). */
+  let changesRead: { of: Schema; by: Map<TypeId, { seq: number; op: SchemaOp }[]> } | null = null;
+  function changesBack(type: TypeId) {
+    if (changesRead?.of !== schema) changesRead = { of: schema, by: new Map() };
+    let all = changesRead.by.get(type);
+    if (!all) {
+      // Only what each did: what a change of kind took from its records is a value for each.
+      const rows = db
+        .prepare(
+          "SELECT seq, before ->> '$.op' AS op FROM ops WHERE target = ? AND kind = 'schema' ORDER BY seq DESC",
+        )
+        .all(type) as { seq: number; op: string }[];
+      all = rows.map((r) => ({ seq: Number(r.seq), op: JSON.parse(r.op) as SchemaOp }));
+      if (all.length <= MOST_CHANGES) changesRead.by.set(type, all);
+    }
+    return all;
+  }
+
+  /**
+   * The columns a collection had at an operation, by the id each had then: how each was, whose, and the id it has now.
+   * From those of now, the changes since of the collection and of each mother it had are taken back one by one.
+   */
+  function columnsAt(type: TypeId, seq: number) {
+    const own = new Map<TypeId, Map<FieldId, FieldDef>>();
+    const mother = new Map<TypeId, TypeId | null>();
+    /** The id now of a column by the one it had. */
+    const ids = new Map<FieldId, FieldId>();
+    let todo: { seq: number; type: TypeId; op: SchemaOp }[] = [];
+    const line = () => {
+      const out: TypeId[] = [];
+      for (let t: TypeId | null = type; t && !out.includes(t); t = mother.get(t) ?? null)
+        out.push(t);
+      return out;
+    };
+    const back = (t: TypeId, op: SchemaOp, inLine: boolean) => {
+      const has = own.get(t);
+      if (!has) return;
+      if (op.op === "set_parent") {
+        mother.set(t, op.parent);
+        own.set(t, new Map((op.own ?? []).map((f) => [f.id, f])));
+        for (const [d, fields] of Object.entries(op.restore ?? {}))
+          for (const { field: f } of fields) own.get(d)?.set(f.id, f);
+        return;
+      }
+      if (op.op === "add_field") has.set(op.field.id, op.field);
+      const f = "field" in op && typeof op.field === "string" ? has.get(op.field) : undefined;
+      if (!f) return;
+      if (op.op === "remove_field") {
+        has.delete(f.id);
+        for (const [d, was] of Object.entries(op.restore ?? {})) own.get(d)?.set(was.id, was);
+      } else if (op.op === "set_options") has.set(f.id, { ...f, options: op.options });
+      else if (op.op === "change_field_type") {
+        const { options: _o, relation: _r, ...rest } = f;
+        const { options, relation } = op;
+        has.set(f.id, {
+          ...rest,
+          type: op.to,
+          ...(options ? { options } : {}),
+          ...(relation ? { relation } : {}),
+        });
+      } else if (op.op === "set_field_id") {
+        has.delete(f.id);
+        has.set(op.to, { ...f, id: op.to });
+        if (!inLine) return;
+        ids.set(op.to, ids.get(f.id) ?? f.id);
+        ids.delete(f.id);
+      }
+    };
+    /** Reads the collections of the line not read yet, as they were at an operation. */
+    const enter = (at: number) => {
+      for (let t = line().find((x) => !own.has(x)); t; t = line().find((x) => !own.has(x))) {
+        const def = schema.types[t];
+        own.set(t, new Map((def ? ownFields(def) : []).map((f) => [f.id, f])));
+        mother.set(t, def?.parent ?? null);
+        for (const r of changesBack(t))
+          if (r.seq > at) back(t, r.op, false);
+          else if (r.seq > seq) todo.push({ ...r, type: t });
+      }
+      todo = todo.sort((a, b) => a.seq - b.seq);
+    };
+    enter(Number.MAX_SAFE_INTEGER);
+    for (let r = todo.pop(); r; r = todo.pop()) {
+      back(r.type, r.op, line().includes(r.type));
+      enter(r.seq);
+    }
+    const out = new Map<FieldId, { was: FieldDef; now: FieldId; home: TypeId }>();
+    for (const home of line())
+      for (const [id, was] of own.get(home) ?? [])
+        if (!out.has(id)) out.set(id, { was, now: ids.get(id) ?? id, home });
+    return out;
+  }
+
+  /** Whether a collection, or one it is in, has changed since an operation. */
+  function changedSince(type: TypeId, seq: number): boolean {
+    const later = db.prepare(
+      "SELECT 1 FROM ops WHERE target = ? AND kind = 'schema' AND seq > ? LIMIT 1",
+    );
+    return [type, ...ancestors(schema, type)].some((t) => later.get(t, seq) !== undefined);
+  }
+
   /**
    * A change's values from before as their columns are now (task 245): one that changed kind, or lost options, since
-   * operation `seq` takes them as that change took every other value, converted, or empty when they do not convert.
+   * operation `seq` takes them as that change took every other value, converted, or empty when they do not convert. One
+   * that is another collection's now, for its own was moved, takes them by what they say; `lost` gets those that have
+   * no place in it.
    */
-  function asColumnsAre(seq: number, type: string, values: FieldState["values"]) {
-    const chain: string[] = [];
-    for (let t: string | undefined = type; t && !chain.includes(t); t = schema.types[t]?.parent)
-      chain.push(t);
-    const later = chain
-      .flatMap(
-        (t) =>
-          db
-            .prepare(
-              "SELECT seq, before FROM ops WHERE target = ? AND kind = 'schema' AND seq > ? ORDER BY seq",
-            )
-            .all(t, seq) as { seq: number; before: string }[],
-      )
-      .sort((a, b) => a.seq - b.seq)
-      .map((o) => (JSON.parse(o.before) as SchemaBefore).op);
-    if (!later.length) return values;
-    const out = { ...values };
+  function asColumnsAre(
+    seq: number,
+    type: string,
+    values: FieldState["values"],
+    lost?: Set<FieldId>,
+  ) {
+    const def = schema.types[type];
+    if (!def || !changedSince(type, seq)) return values;
+    const were = columnsAt(type, seq);
+    const out: FieldState["values"] = {};
     for (const [id, v] of Object.entries(values)) {
-      const is = schema.types[type]?.fields.find((f) => f.id === id);
-      const backs = later.filter(
-        (o) => (o.op === "change_field_type" || o.op === "set_options") && o.field === id,
-      );
-      if (!is || v === null || !backs.length) continue;
-      // The column as it was then: its kind and its options, as the first change since says to put them back.
-      const kind = backs.find((o) => o.op === "change_field_type");
-      const [first] = backs;
-      const { options: _, ...rest } = is;
-      const options = first && "options" in first ? first.options : undefined;
-      const was = {
-        ...rest,
-        ...(kind ? { type: kind.to } : {}),
-        ...(options ? { options } : {}),
-      } as FieldDef;
-      if (was.type === is.type) {
+      const had = were.get(id);
+      const at = had?.now ?? id;
+      const is = def.fields.find((f) => f.id === at);
+      if (!had || !is || v === null) {
+        out[at] = v;
+        continue;
+      }
+      const { was } = had;
+      if (had.home !== (is.from ?? type)) {
+        const r = valueAs(schema, was, is, v);
+        out[at] = r.value;
+        if (!r.whole) lost?.add(at);
+      } else if (was.type === is.type) {
         const has = new Set((is.options ?? []).map((o) => o.id));
-        out[id] = without(
+        out[at] = without(
           v,
           (was.options ?? []).flatMap((o) => (has.has(o.id) ? [] : [o.id])),
         );
       } else {
         const c = convertValue(was, is, v);
-        out[id] = c.ok ? c.value : null;
+        out[at] = c.ok ? c.value : null;
       }
     }
     return out;
+  }
+
+  /** The values a record of `was` had at an operation, as a record of `type` holds them now. */
+  function valuesNow(
+    seq: number,
+    was: TypeId,
+    type: TypeId,
+    values: FieldState["values"],
+    lost?: Set<FieldId>,
+  ): FieldState["values"] {
+    const then = asColumnsAre(seq, was, values, lost);
+    const [from, to] = [schema.types[was], schema.types[type]];
+    if (was === type || !from || !to) return then;
+    return Object.fromEntries(
+      from.fields.flatMap((f) => {
+        const place = f.id in then ? placeOf(from, to, f) : undefined;
+        if (!place) return [];
+        const r = valueAs(schema, f, place, then[f.id] ?? null);
+        if (!r.whole) lost?.add(place.id);
+        return [[place.id, r.value]];
+      }),
+    );
   }
 
   const opRow = (seq: number) =>
@@ -1420,7 +1934,9 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       ? op.target
       : options && "way" in options
         ? options.way
-        : kindOf !== null && writtenSince(op, before as unknown as SchemaBefore);
+        : kindOf !== null &&
+          (writtenSince(op, before as unknown as SchemaBefore) ??
+            outOfReach(op, before as unknown as SchemaBefore));
     if (changed)
       throw new StoreError("conflict", `"${changed}" changed since operation ${seq}`, changed);
     const put = options && "op" in options ? options : null;
@@ -1433,17 +1949,18 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       case "update": {
         const state = before as unknown as FieldState;
         const type = state.type ?? readEntity(op.target)?.entity.type;
-        const values = type ? asColumnsAre(seq, type, state.values) : state.values;
+        const lost = new Set<FieldId>();
+        const values = type ? asColumnsAre(seq, type, state.values, lost) : state.values;
+        // Its collection went inside another whose column has not what it said: nothing would say that it is lost.
+        if (lost.size)
+          throw new StoreError("conflict", `"${op.target}" changed since operation ${seq}`, type);
         doUpdate(op.target, { ...state, values }, meta, undefined, seq, true);
         return version();
       }
-      case "schema":
-        return doSchema(
-          (put ?? (before as unknown as SchemaBefore)).op,
-          meta,
-          seq,
-          (put ?? (before as unknown as SchemaBefore)).values,
-        );
+      case "schema": {
+        const { op: back, values } = put ?? (before as unknown as SchemaBefore);
+        return doSchema(back.op === "set_parent" ? ownBack(back) : back, meta, seq, values);
+      }
       case "purge":
         throw new StoreError("undo", `"${op.target}" was deleted for good`, op.target);
     }
@@ -1573,6 +2090,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     tx,
     readEntity,
     chain: (type) => [typeOf(type), ...ancestors(schema, type).map(typeOf)],
+    columns: (type) => schema.types[type]?.fields,
     prepare,
     update: doWrites,
   });
@@ -1630,6 +2148,33 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     zone: opts.zone ?? "Europe/Madrid",
     schema: () => fresh(),
     applySchema: (op, meta) => tx(() => doSchema(op, meta)),
+    columnsThen(type, seq, now) {
+      fresh();
+      if (!schema.types[type] || !schema.types[now]) return null;
+      const same = [now, ...ancestors(schema, now)].includes(type);
+      if (same && !changedSince(now, seq)) return null;
+      return new Map([...columnsAt(type, seq)].map(([f, x]) => [f, x.was]));
+    },
+    optionsWere(type, field) {
+      const def = fresh().types[type]?.fields.find((f) => f.id === field);
+      const lists = db
+        .prepare(
+          `SELECT before ->> '$.op.options' AS options FROM ops WHERE target = ? AND kind = 'schema'
+           AND before ->> '$.op.op' IN ('change_field_type', 'set_options')
+           AND before ->> '$.op.field' = ? AND before ->> '$.op.options' IS NOT NULL ORDER BY seq`,
+        )
+        .all(def?.from ?? type, field) as { options: string }[];
+      return new Map(
+        lists.flatMap((x) =>
+          (JSON.parse(x.options) as NonNullable<FieldDef["options"]>).map((o) => [o.id, o.name]),
+        ),
+      );
+    },
+    asNow(seq, was, type, values) {
+      fresh();
+      return valuesNow(seq, was, type, values);
+    },
+    moveType: (type, parent, meta) => tx(() => doMoveType(type, parent, meta)),
     misfit(type, field, value, id) {
       const f = typeOf(type).fields.find((x) => x.id === field && !x.archived);
       if (!f) return `no field "${field}" in "${type}"`;
@@ -1684,11 +2229,42 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         if (!!from.system !== !!to.system || to.archived)
           throw new StoreError("invalid", `"${id}" cannot move to "${type}"`);
         const state: FieldState = { values: {}, labels: {}, type };
-        for (const [f, v] of Object.entries(cur.entity.values)) {
-          const field = to.fields.find((x) => x.id === f);
-          if (field && checkValue(field, v).ok) continue;
-          state.values[f] = null;
-          state.labels[f] = null;
+        const put = (f: string, value: Value, l: Label | null) => {
+          state.values[f] = value;
+          state.labels[f] = l;
+        };
+        const moved: [FieldDef, Value, Label | null][] = [];
+        // The columns there that are one it had written here: what they held when it left is older than that.
+        const said = new Set<FieldId>();
+        const held = Object.entries(cur.entity.values).map(([f, v]) => {
+          const field = from.fields.find((x) => x.id === f);
+          return { f, v, field, goes: field && placeOf(from, to, field) };
+        });
+        // What a deleted column held never takes the place of what one in use says.
+        const live = new Set(
+          held.flatMap((x) => (x.goes && !x.field?.archived && x.v !== null ? [x.goes.id] : [])),
+        );
+        for (const { f, v, field, goes } of held) {
+          const place = field?.archived && goes && live.has(goes.id) ? undefined : goes;
+          const same = place && (field?.from ?? from.id) === (place.from ?? to.id);
+          const as =
+            !place || !field
+              ? null
+              : same
+                ? checkValue(place, v).ok
+                  ? v
+                  : null
+                : valueAs(schema, field, place, v).value;
+          if (place?.id === f && JSON.stringify(as) === JSON.stringify(v)) continue;
+          put(f, null, null);
+          if (place) said.add(place.id);
+          if (place && as !== null) moved.push([place, as, cur.labels[f] ?? null]);
+        }
+        // Two of one name there were: the first that came keeps the place.
+        for (const [place, v, l] of moved) {
+          const has =
+            place.id in state.values ? state.values[place.id] : cur.entity.values[place.id];
+          if ((has ?? null) === null) put(place.id, v, l);
         }
         if (writes && Object.keys(writes).length) {
           const p = prepare(to, writes, meta);
@@ -1696,7 +2272,20 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           Object.assign(state.labels, p.labels);
           if (p.body !== undefined) state.body = p.body;
         }
-        return doUpdate(id, state, meta, undefined, undefined, true);
+        const back = from.id === to.id ? null : leftIn(cur.entity, to, state, said);
+        if (!back) return doUpdate(id, state, meta, undefined, undefined, true);
+        const all: FieldState = {
+          ...state,
+          values: { ...state.values, ...back.values },
+          labels: { ...state.labels, ...back.labels },
+        };
+        try {
+          return doUpdate(id, all, meta, undefined, undefined, true);
+        } catch (e) {
+          // Whoever moves it may not write in one of those: it goes without them, and nothing says so.
+          if (!(e instanceof StoreError) || e.code !== "forbidden") throw e;
+          return doUpdate(id, state, meta, undefined, undefined, true);
+        }
       }),
     lastChange: (id) => {
       const r = db

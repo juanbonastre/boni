@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
+import type { TypeDef } from "../packages/entities/src/schema.ts";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
@@ -555,7 +556,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
-      const { refusal, sameName, nameWith, kept, textMark } =
+      const { refusal, sameName, nameWith, nameKey, kept, textMark, placeOf } =
         w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
@@ -3538,7 +3539,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             | undefined;
           if (!col) return [404, '{"error":"not-found"}'];
           const want = (body ?? {}) as { name?: string; type?: string; target?: string };
-          const id = `f_hecho_${col.fields.length + 1}`;
+          // From its name, as the server's: two collections' columns of one name have one id.
+          const own = `f_${nameKey(want.name ?? "")}`;
+          const id = col.fields.some((f) => f.id === own) ? `${own}_${col.fields.length + 1}` : own;
           col.fields.push({
             id,
             name: want.name,
@@ -3845,14 +3848,19 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const moved = /^api\/data\/rows\/([^/]+)\/type$/.exec(p);
         if (moved && method === "PUT") {
           const to = String((body as { type?: string }).type ?? "");
-          // A book to another collection (its row's «Mover a…»): out of «Libros».
-          if (
-            to !== "t_libro" &&
-            userCols().some((c) => c.id === to) &&
-            rows.some((r) => r.id === moved[1])
-          ) {
-            rows = rows.filter((r) => r.id !== moved[1]);
-            return [200, "{}"];
+          // A book to another collection (its row's «Mover a…»): out of «Libros», saying the columns with a value that
+          // have no place there, as `moveRow` (apps/server/src/data.ts).
+          const [into, book] = [
+            userCols().find((c) => c.id === to),
+            rows.find((r) => r.id === moved[1]),
+          ];
+          if (into && book && to !== "t_libro") {
+            rows = rows.filter((r) => r !== book);
+            const [from, there] = [libros, into] as unknown as [TypeDef, TypeDef];
+            const left = from.fields.filter(
+              (f) => (book.values[f.id] ?? null) !== null && !placeOf(from, there, f),
+            );
+            return [200, JSON.stringify(left.length ? { left: left.map((f) => f.name) } : {})];
           }
           const n = treeNotes.find((x) => x.id === moved[1]);
           if (!n || !userCols().some((c) => c.id === to)) return [404, '{"error":"not-found"}'];
@@ -4983,7 +4991,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               return {
                 ok: true,
                 status: f.status,
-                body: JSON.stringify({ error: f.error ?? "", max: f.max }),
+                body: JSON.stringify({ error: f.error ?? "", max: f.max, ...f.with }),
               };
             if ("lost" in f) {
               answer(method, path, body);
@@ -5295,7 +5303,7 @@ export async function recorded(page: Page): Promise<Shell> {
 
 /** What happens to the requests whose «METHOD path» starts with `on`: answered with an error, or no connection. */
 export type Fault =
-  | { on: string; status: number; error?: string; max?: number }
+  | { on: string; status: number; error?: string; max?: number; with?: Record<string, unknown> }
   /** With `cutAfter`: the server never answers, and the shell cuts the request then (ms), as it does at its limit. */
   | { on: string; cutAfter?: number }
   /** The server does it, and its answer is lost on the way. */

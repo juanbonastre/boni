@@ -36,6 +36,23 @@ sola clase.
    valores de los campos que comparten; los que su nueva colección no tiene se archivan, nunca se pierden. Lo mismo al
    mover una colección de rama. (Hoy, mover un evento a otro calendario crea otra entidad y manda la vieja a la
    papelera: se acaba con esto.)
+
+   Qué es «el mismo campo» (tarea 327). El id de un campo sale del nombre con que se creó, y el de una opción igual:
+   entre dos colecciones hechas aparte, un mismo id puede ser dos cosas y dos ids la misma. Por eso:
+   - **Un registro** lleva cada valor al campo que viene de la misma colección, si no al que se llama igual (el título, al
+     título), y una opción a la que se llama igual; lo de una columna borrada nunca quita el sitio a lo de una en uso. Lo
+     que no tiene sitio, o solo en parte, se dice al moverlo, sigue en su historia y vuelve con «Deshacer», salvo donde
+     ya se escribió algo después. Un cambio cuyo valor ya no cabe donde está la fila no se deshace, y se dice. Moverla la
+     abre a quien ve la colección a la que va; lo que la primera le ocultaba de su historia sigue oculto (D-100).
+   - **Una colección** solo entra en otra si sus columnas en uso, y las de las que lleva dentro, caben allí. No cabe, y se
+     dice cuál y por qué: si son de otro tipo, si comparten id y se llaman distinto, si se llaman igual con otro id, o si a
+     la lista de allí le falta un valor que aquí se usa. Una columna borrada no estorba: se guarda aparte con sus valores,
+     o vuelve a verse si es la misma que una de allí. Conocido y dejado así: las vistas guardadas que filtran por un valor
+     de esa lista siguen pidiéndolo por su id, y hay que volver a elegirlo si allí se llama distinto.
+   - **Deshacer el movimiento** la deja como estaba si nada cambió desde entonces; si algo cambió, sale conservando lo de
+     ahora, y cada colección de dentro recupera las columnas que eran suyas.
+   - Entre un día y un instante manda lo más propio, si su columna sigue en uso: una colección con su papel `fecha`
+     dentro de otra con `inicio` sigue yendo por su día.
 6. **Notas.** Cualquier registro puede tener nota, su página. La mayoría no la tendrá (un gasto suele ser solo sus
    campos); si la tiene, es una página más con su información. Un cuerpo que solo es una plantilla vacía no cuenta.
 7. **El árbol.** Enseña las colecciones y, dentro, los registros con nota. Cada colección decide si sus notas salen en

@@ -381,6 +381,21 @@ export function limitCases(automation: string): LimitCase[] {
   add("PUT", "data/types/t_private_documentos/parent")("a collection back at the top", {
     parent: null,
   });
+  add("POST", "data/types/t_private_documentos/fields")(
+    "a column of the name of another collection's, of another kind",
+    column("Páginas"),
+  );
+  add("PUT", "data/types/t_private_documentos/parent")(
+    "a collection inside another whose column of that name is of another kind",
+    { parent: "t_libro" },
+    no("columns-differ", 409, {
+      why: "kind",
+      column: "Páginas",
+      at: "Documentos",
+      other: "Páginas",
+      into: "Libros",
+    }),
+  );
   add("DELETE", "data/types/t_libro")("a collection with rows", undefined, no("not-empty", 409));
   add("PUT", "data/types/t_libro/tree")(
     "whether its notes show, neither yes nor no",

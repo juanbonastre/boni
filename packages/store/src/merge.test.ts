@@ -405,6 +405,46 @@ describe.each([{}, { history: "ops" as const }])("with the history as %o", (mode
     s.applySchema({ op: "change_field_type", type: "t_tarea", field: "f_horas", to: "text" }, ana);
     expect(conflict(() => s.merge(x.id, w({ f_horas: "3" }), agent, { version }))).toBe("conflict");
   });
+
+  it("DT-15: a list that is the new mother's since its collection moved is another, unless it says the same", () => {
+    const s = start(mode);
+    const mother = (id: string, second: string): TypeDef => ({
+      ...tarea(),
+      id,
+      key: id,
+      name: id,
+      fields: tarea().fields.flatMap((f) =>
+        f.id === "f_titulo"
+          ? [f]
+          : f.options
+            ? [
+                {
+                  ...f,
+                  options: f.options.map((o) => (o.id === "o2" ? { ...o, name: second } : o)),
+                },
+              ]
+            : [],
+      ),
+    });
+    s.applySchema({ op: "create_type", type: mother("t_igual", "o2") }, ana);
+    s.applySchema({ op: "create_type", type: mother("t_otra", "Hecha") }, ana);
+    const e = task(s, { f_estado: "o1" });
+    s.applySchema({ op: "set_parent", type: "t_tarea", parent: "t_igual" }, ana);
+    s.update(e.id, w({ f_horas: 1 }), ana);
+    const read = { version: e.version };
+    s.merge(e.id, w({ f_estado: "o2" }), agent, read);
+    expect(s.get(e.id)?.entity.values.f_estado).toBe("o2");
+    const x = task(s, { f_estado: "o1" });
+    s.applySchema({ op: "set_parent", type: "t_tarea", parent: "t_otra" }, ana);
+    s.update(x.id, w({ f_horas: 1 }), ana);
+    const { version } = x;
+    expect(conflict(() => s.merge(x.id, w({ f_estado: "o2" }), agent, { version }))).toBe(
+      "conflict",
+    );
+    // A column of its own is the same one.
+    s.merge(x.id, w({ f_notas: "Sin prisa" }), agent, { version });
+    expect(s.get(x.id)?.entity.values).toMatchObject({ f_estado: "o1", f_notas: "Sin prisa" });
+  });
 });
 
 describe("many random lives of one record", () => {

@@ -679,7 +679,7 @@ class Reshape {
       const type = this.typeRef(m.collection);
       const parent = m.inside === null ? null : this.typeRef(m.inside);
       try {
-        this.store.applySchema({ op: "set_parent", type, parent }, this.meta);
+        this.store.moveType(type, parent, this.meta);
       } catch (e) {
         throw new Problem(`«${this.name(type)}»: ${e instanceof Error ? e.message : String(e)}`);
       }

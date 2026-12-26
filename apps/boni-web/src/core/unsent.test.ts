@@ -30,6 +30,7 @@ import {
   refusedPage,
   renamed,
   rowWrite,
+  seenAs,
   stillKept,
   type UnsentWrite,
   withoutFields,
@@ -51,6 +52,19 @@ const row: DataRow = {
 };
 
 describe("what was typed and has no answer yet (task 100)", () => {
+  it("D-12 · each field goes as its column was seen the last time it was written in", () => {
+    const t = (seq: number) => ({ id: "t_x", seq });
+    const write = (values: Record<string, string>, seq?: number) =>
+      seenAs(rowWrite("e_01", values, undefined, 10), seq === undefined ? undefined : t(seq));
+    let list = merged([], write({ a: "1", b: "1" }, 4));
+    list = merged(list, write({ b: "2" }, 7));
+    expect(list).toMatchObject([{ seen: { a: "t_x~4", b: "t_x~7" } }]);
+    // Written with none said (a server of before), it is not taken for the earlier one's.
+    list = merged(list, write({ a: "3" }));
+    expect(list[0]).toHaveProperty("seen", { b: "t_x~7" });
+    expect(partsOf(list[0] as UnsentWrite)).toHaveLength(2);
+  });
+
   it("keeps one write per page or row, the later one's fields over the earlier's", () => {
     let list: UnsentWrite[] = [];
     list = merged(list, rowWrite("r_01", { lugar: "Sala 2" }, undefined, 10));

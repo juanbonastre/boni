@@ -4,15 +4,27 @@
  * changed meanwhile. What clashes with another person's, or another device's, waits in the Bandeja (clashes.ts), in the
  * same transaction. No clock decides anything, and sending the same twice (its answer was lost) does it once.
  */
-import { type Label, label, MAX_LONGTEXT, rolesOf, type TypeDef, type Value } from "@boni/entities";
+import { isDeepStrictEqual } from "node:util";
+import {
+  checkValue,
+  type FieldDef,
+  type Label,
+  label,
+  MAX_LONGTEXT,
+  rolesOf,
+  type TypeDef,
+  type Value,
+} from "@boni/entities";
 import { BODY, type Clash, reaches, type UserStore, type Writer, type Writes } from "@boni/store";
 import { textMark } from "@boni/views";
 import { offerClashes, offerDrop } from "./clashes.ts";
 import {
   changedSince,
+  chosenIn,
   DataError,
   markOf,
   meta,
+  optionNames,
   ROW_ID,
   removeRow,
   trashTypes,
@@ -43,8 +55,11 @@ export interface Offered {
   not?: {
     fields: string[];
     name: string;
-    /** How each is called, in which collection; `gone`: it was deleted there, and «Restaurar» brings it back. */
-    columns: Record<string, { type: string; name: string; gone?: true }>;
+    /**
+     * How each is called, in which collection; `gone`: it was deleted there, and «Restaurar» brings it back;
+     * `said`: the names of the options chosen, which the column has no more.
+     */
+    columns: Record<string, { type: string; name: string; gone?: true; said?: string }>;
   };
   /** The text did not go in: the one there is, for the app to join it by blocks. `base`: what the row was made with. */
   text?: { now: string; base?: string; bodyMark?: string };
@@ -58,6 +73,8 @@ export interface OfferedWrite {
   bodyWas?: unknown;
   /** Which write waiting on the device it is: sent twice, it asks once. */
   entry?: unknown;
+  /** Of each field, the collection it was shown in and the change of the log its columns were of («t_x~4210»). */
+  seen?: unknown;
 }
 
 /** More versions of one row than this are not looked at. */
@@ -72,10 +89,83 @@ function fitting(store: UserStore, def: TypeDef, values: unknown, id?: string) {
   if (values !== undefined && !isMap(values)) throw new DataError("bad-values");
   const fits: Record<string, unknown> = {};
   const not: string[] = [];
-  for (const [f, v] of Object.entries(values ?? {}))
+  for (const [f, said] of Object.entries(values ?? {})) {
+    const field = def.fields.find((x) => x.id === f && !x.archived);
+    const v = field ? chosenIn(store, def.id, field, said) : said;
     if (store.misfit(def.id, f, v, id) === null) fits[f] = v;
     else not.push(f);
+  }
   return { fits, not };
+}
+
+/** «t_x~4210»: a collection, and the change of the log its columns were of. */
+const SEEN = /^([^~]{1,80})~(\d{1,15})$/;
+/** The columns a field's `seen` speaks of; null when they say the same now, or it says nothing. */
+function columnsSeen(store: UserStore, type: string, said: unknown, device: string) {
+  const [, of, at] = (typeof said === "string" && SEEN.exec(said)) || [];
+  if (!of || !at) return null;
+  // Of one this device may not read, it had no columns in sight.
+  if (!reaches(store.access.granted([`user:${device}`], of), "read")) return null;
+  const fields = store.columnsThen(of, Number(at), type);
+  return fields && { of, seq: Number(at), fields };
+}
+
+/**
+ * What a device wrote in a row as its columns are now, from how it saw them when it wrote it: `seen` says of each field
+ * the collection it was shown in and the change of the log its columns were of (an app of before does not say it). A
+ * list's option is what it was called, a column is the one it was, also where the row, or its collection, is another's
+ * now. `lost`: what has no place there, with the column it was.
+ */
+function asSeen(store: UserStore, type: string, b: OfferedWrite, device: string) {
+  const none = { values: b.values, was: b.was, lost: new Map<string, FieldDef & { of: string }>() };
+  const { seen } = b;
+  if (!isMap(b.values) || !isMap(seen)) return none;
+  const told = new Map<unknown, ReturnType<typeof columnsSeen>>();
+  const values: Record<string, unknown> = {};
+  const was: Record<string, unknown> = {};
+  const { lost } = none;
+  for (const [f, v] of Object.entries(b.values)) {
+    if (!told.has(seen[f])) told.set(seen[f], columnsSeen(store, type, seen[f], device));
+    const then = told.get(seen[f]);
+    const known = isMap(b.was) && Object.hasOwn(b.was, f) ? b.was[f] : undefined;
+    const column = then?.fields.get(f);
+    /** As the column has it now; none when it is no value of the column it was, so it was written later than that. */
+    const now = (x: unknown) => {
+      const r = column && checkValue(column, x);
+      const ids = new Set(column?.options?.map((o) => o.id));
+      if (!then || !r?.ok) return null;
+      if (column?.options && [r.value ?? []].flat().some((o) => !ids.has(String(o)))) return null;
+      return {
+        had: r.value,
+        is: Object.entries(store.asNow(then.seq, then.of, type, { [f]: r.value })),
+      };
+    };
+    const to = now(v);
+    const [place, value] = to?.is[0] ?? [];
+    const size = (x: unknown) => [x ?? []].flat().length;
+    if (!column || !to) values[f] = v;
+    else if (place === undefined || size(value) < size(to.had))
+      lost.set(f, { ...column, of: then?.of ?? type });
+    else values[place] = value;
+    if (Array.isArray(known) && !lost.has(f))
+      was[to && place !== undefined ? place : f] = known.map(
+        (k) => now(k)?.is[0]?.[1] ?? (to ? null : k),
+      );
+  }
+  return { values, was: b.was === undefined ? undefined : was, lost };
+}
+
+/** Whether what was written in a row with its columns in sight says something else by them as they are now. */
+export function columnsMoved(
+  store: UserStore,
+  id: string,
+  b: OfferedWrite,
+  device: string,
+): boolean {
+  const type = store.typesOf([id]).get(id);
+  if (type === undefined || !isMap(b.seen) || !isMap(b.values)) return false;
+  const { values, lost } = asSeen(store, type, b, device);
+  return lost.size > 0 || !isDeepStrictEqual(values, b.values);
 }
 
 const textLabel = (def: TypeDef, device: string): Label =>
@@ -120,7 +210,8 @@ export function makeRow(
       const writes: Writes = writesOf(store, type, fits, device);
       if (body) writes[BODY] = { value: body, label: textLabel(def, device) };
       store.create(type, writes, meta(device), id);
-      return answer(store, id, { own: [store.version()], not }, device);
+      const all = answer(store, id, { own: [store.version()], not }, device);
+      return withNames(store, all, b.values);
     }
     const may =
       trashTypes(store).some((t) => t.id === had) &&
@@ -216,17 +307,38 @@ function answer(
           not: {
             fields: not,
             name: store.schema().types[e.type]?.name ?? "",
-            columns: columnsOf(store, not, device),
+            columns: columnsOf(store, e.type, not, device),
           },
         }
       : {}),
   };
 }
 
+/** `a` with what the options that did not go in were called: nothing else says it once the column has them no more. */
+function withNames(
+  store: UserStore,
+  a: Offered,
+  values: unknown,
+  lost: ReadonlyMap<string, FieldDef> = new Map(),
+): Offered {
+  for (const [f, column] of Object.entries(a.not?.columns ?? {})) {
+    const v = isMap(values) ? values[f] : undefined;
+    const list = lost.get(f)?.options;
+    const names = [v].flat().map((x) => list?.find((o) => o.id === x)?.name);
+    const said = list
+      ? names.filter((n) => n !== undefined).join(", ")
+      : optionNames(store, a.row.type, f, v);
+    if (said) column.said = said;
+  }
+  return a;
+}
+
 /** How the columns of these are called, for the app to say them, and whether each was deleted (`gone`) and can come back. */
-function columnsOf(store: UserStore, fields: readonly string[], device: string) {
+function columnsOf(store: UserStore, type: string, fields: readonly string[], device: string) {
   const out: NonNullable<Offered["not"]>["columns"] = {};
-  for (const def of userTypes(store)) {
+  // The row's own first: that id may be a column of another collection too.
+  const all = userTypes(store);
+  for (const def of [...all.filter((t) => t.id === type), ...all.filter((t) => t.id !== type)]) {
     if (!reaches(store.access.granted([`user:${device}`], def.id), "read")) continue;
     for (const f of def.fields)
       if (fields.includes(f.id) && !out[f.id])
@@ -262,7 +374,11 @@ export function offerRow(
     const e = store.get(id);
     if (!e || e.entity.deleted !== undefined) throw new DataError("not-found");
     const def = collection(store, e.entity.type);
+    const { lost, ...said } = asSeen(store, def.id, b, device);
+    const written = b.values;
+    b = { ...b, ...said };
     const { fits, not } = fitting(store, def, b.values, id);
+    not.push(...lost.keys());
     const own: number[] = [];
     const mine = `user:${device}`;
     const writes: Writes = writesOf(store, def.id, fits, device);
@@ -366,7 +482,11 @@ export function offerRow(
     const entry = entryOf(b.entry);
     offerClashes(store, id, given, meta(device), now);
     offerClashes(store, id, left, meta(device), now, `${mine}/${entry}`);
-    return answer(store, id, { own, clashed: his, not, ...(text ? { text } : {}) }, device);
+    const all = answer(store, id, { own, clashed: his, not, ...(text ? { text } : {}) }, device);
+    // Its column is said as it was: that id may be another's where the row is now.
+    for (const [f, column] of lost)
+      if (all.not) all.not.columns[f] = { type: column.of, name: column.name };
+    return withNames(store, all, written, lost);
   });
 }
 

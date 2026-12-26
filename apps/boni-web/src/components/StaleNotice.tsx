@@ -89,8 +89,9 @@ function Line({ held: h }: { held: Held }) {
     string
   >;
   const column = h.kind === "cell" ? h.column : undefined;
-  // Kept from before the window opened: its column's name comes with the collections.
-  const called = h.kind === "cell" ? (field?.name ?? column?.name ?? h.name) : undefined;
+  // As the server called it: that id may be a column of another collection. Kept from before the window opened, its
+  // column's name comes with the collections.
+  const called = h.kind === "cell" ? h.name || (field?.name ?? column?.name) : undefined;
   if (h.kind === "cell" && called === undefined) return null;
   const what =
     h.kind === "cell"

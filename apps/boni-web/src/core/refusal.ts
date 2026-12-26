@@ -53,7 +53,7 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
   if (e.status === 401) return t("error.session");
   if (e.code === "personal-device-only") return t("ai.personal");
   if (!refused(e.status)) return t(again);
-  const body = (e.body ?? {}) as { max?: unknown; kind?: unknown; inside?: unknown };
+  const body = (e.body ?? {}) as Record<string, unknown>;
   // A server of before says that a value is too long and not how long it may be: only a name's limit is known here.
   const named = what !== "row" && what !== "page";
   const most = (key: string, usual: number) =>
@@ -91,6 +91,20 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
             names: inside.map((x) => (lang === "en" ? `“${x}”` : `«${x}»`)).join(", "),
           })
         : t("tree.notEmpty");
+    }
+    // A collection moved inside another: which column is in the way, and what to do about it.
+    case "columns-differ": {
+      const [column, at, other, into, missing] = [
+        body.column,
+        body.at,
+        body.other,
+        body.into,
+        [body.missing].flat().join(", "),
+      ].map((x) => String(x ?? ""));
+      const why = ["kind", "name", "taken", "options"].includes(String(body.why)) ? body.why : null;
+      return why === null
+        ? t(no)
+        : t(`tree.differ.${why}`, { column, at, other, into, missing } as Record<string, string>);
     }
     case "unreadable":
       return t("page.unreadable");

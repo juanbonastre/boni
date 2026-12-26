@@ -248,9 +248,10 @@ export function typeErrors(def: TypeDef, schema: Schema): string[] {
         }
     }
   }
-  // Two fields with one name in a branch: an inherited one and one of its own.
-  const names = new Set(def.fields.filter((f) => f.from).map((f) => f.name.trim().toLowerCase()));
-  for (const f of def.fields)
+  // Two fields with one name in a branch: an inherited one and one of its own. A deleted one keeps nobody from its name.
+  const live = def.fields.filter((f) => !f.archived);
+  const names = new Set(live.filter((f) => f.from).map((f) => f.name.trim().toLowerCase()));
+  for (const f of live)
     if (!f.from && names.has(f.name.trim().toLowerCase()))
       errors.push(`field "${f.key}": its mother already has a field called "${f.name}"`);
   if (def.description) {

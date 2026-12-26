@@ -502,6 +502,14 @@ const es = {
   "tree.notEmpty": "Solo se borra una colección vacía: mueve o borra antes lo que tiene.",
   "tree.holds": "Tiene dentro {names}: mueve o borra antes lo que tiene dentro.",
   "tree.failed": "No se pudo hacer el cambio.",
+  "tree.differ.kind":
+    "No cabe en «{into}»: la columna «{column}» de «{at}» es de otro tipo allí. Cambia antes el tipo de una de las dos.",
+  "tree.differ.name":
+    "No cabe en «{into}»: su columna «{other}» y la columna «{column}» de «{at}» se mezclarían, porque se crearon con el mismo nombre. Duplica «{column}» y elimina la primera.",
+  "tree.differ.taken":
+    "No cabe en «{into}»: allí ya hay otra columna «{column}». Cambia antes el nombre de una de las dos.",
+  "tree.differ.options":
+    "No cabe en «{into}»: su columna «{column}» no tiene estos valores que «{at}» sí usa: {missing}. Añádelos allí antes.",
   "db.collection": "Colección",
   "peek.open": "Abrir en Boni",
   "window.open": "Abrir en una ventana",
@@ -4205,6 +4213,7 @@ const es = {
   "db.rename": "Cambiar nombre",
   "db.moveTo": "Mover a",
   "db.movedTo": "Movida a {name}",
+  "db.movedToLeft": "Movida a {name}. Sin sitio allí: {columns}",
   "db.duplicate": "Duplicar",
   "db.duplicated": "Fila duplicada",
   "db.copyLink": "Copiar enlace",
@@ -5645,6 +5654,14 @@ const en: Record<Key, string> = {
   "tree.notEmpty": "Only an empty collection can be deleted: move or delete what it holds first.",
   "tree.holds": "It has {names} inside: move or delete what is inside first.",
   "tree.failed": "The change could not be made.",
+  "tree.differ.kind":
+    "It does not fit in “{into}”: the column “{column}” of “{at}” is of another type there. Change the type of one of the two first.",
+  "tree.differ.name":
+    "It does not fit in “{into}”: its column “{other}” and the column “{column}” of “{at}” would be mixed up, because they were made with the same name. Duplicate “{column}” and delete the first one.",
+  "tree.differ.taken":
+    "It does not fit in “{into}”: there is already another column “{column}” there. Change the name of one of the two first.",
+  "tree.differ.options":
+    "It does not fit in “{into}”: its column “{column}” does not have these values that “{at}” uses: {missing}. Add them there first.",
   "db.collection": "Collection",
   "peek.open": "Open in Boni",
   "window.open": "Open in a window",
@@ -9350,6 +9367,7 @@ const en: Record<Key, string> = {
   "db.rename": "Rename",
   "db.moveTo": "Move to",
   "db.movedTo": "Moved to {name}",
+  "db.movedToLeft": "Moved to {name}. No place there for: {columns}",
   "db.duplicate": "Duplicate",
   "db.duplicated": "Row duplicated",
   "db.copyLink": "Copy link",

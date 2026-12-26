@@ -1093,6 +1093,8 @@ Al volver la red no hay que hacer nada. Lo pendiente se envía y un aviso lo res
 | Cambió una columna | En el ordenador borró la columna | «Columna borrada», con «Restaurar», como ahora |
 | Cambió una fila | Borró la colección entera | «No enviado: la colección está en la papelera», con «Restaurar» y «Copiar lo escrito» |
 | Cambió dos columnas de una fila | La movió a otra colección que solo tiene una de ellas | Entran el texto y la columna que sigue; la otra, «No enviado: la fila está ahora en Evento», con «Copiar» |
+| Eligió un valor de una lista | La columna pasó a ser un texto, o la fila a otra colección con esa lista | Entra lo que eligió, por su nombre |
+| Eligió un valor de una lista | Quitó ese valor de la lista | «No enviado», con el nombre de lo que eligió y «Copiar» |
 | Creó una fila | — | Se crea una vez, aunque la respuesta se pierda |
 
 La barra «Sin conexión · 3 cambios por enviar» se pulsa y abre la lista de lo pendiente: qué fila o página, qué cambió,
@@ -1348,6 +1350,14 @@ cambio.
   misma dice haber enviado se trata como de otro.
 - **«Crear» lleva también `copy` con el mismo id**: un servidor de los de antes no lee `id` y haría una fila suya, y otra
   al repetirlo. Con `copy` cree que le piden duplicar una que no tiene, y la rechaza (404).
+- **Lo escrito se lee con las columnas que se veían al escribirlo** (tarea 327). Cada campo lleva `seen`, «colección~número»:
+  en qué tabla estaba y de qué cambio del registro eran sus columnas (`seq` en `GET /api/data/types`, también en la
+  copia). El servidor sabe qué columnas y opciones había entonces (`columnsThen`) y pasa cada valor a lo que es hoy por
+  su nombre (`asNow`), nunca por su id, que en otra colección o tras cambiar el tipo es otra cosa. Lo que no tiene sitio
+  vuelve en `not`, con el nombre de la columna y el de las opciones (`said`). Con red pasa igual en una ventana que aún
+  no ha visto el cambio: el servidor contesta `columns-changed` (409) y la app lo manda a juntar, como lo escrito sin
+  red. Sin `seen` (una app de antes) se lee con las de hoy. Conocido y dejado así: una fila *creada* no lo lleva, y si
+  entretanto su colección entró en otra donde ese id de opción se llama distinto, queda la de allí.
 - **Un número de `own` vale solo si ese cambio es del dispositivo**: al volver el servidor a una copia de seguridad los
   números se repiten, y el mismo puede ser de otro.
 - **Un id cogido se cambia también en lo que espera en `unsent.json`**: una fila del servidor cambiada aquí puede

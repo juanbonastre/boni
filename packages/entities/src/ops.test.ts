@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { label } from "./label.ts";
-import { applySchemaOp, type SchemaOp } from "./ops.ts";
+import { applySchemaOp, joinClashes, type SchemaOp } from "./ops.ts";
 import { rng } from "./random.test-util.ts";
 import { interfacesOf, rolesOf } from "./roles.ts";
 import type { FieldDef, FieldType, Schema, TypeDef } from "./schema.ts";
@@ -502,6 +502,69 @@ describe("collections as classes (docs/clases.md; D-10)", () => {
     }).schema;
     const r = applySchemaOp(clash, { op: "set_parent", type: "t_otra", parent: "t_cuentas" });
     expect(r.ok ? "" : r.error).toContain("is a number here");
+  });
+
+  it("D-12: a collection inside one that moves gets back, undone, the field that became the new mother's, in its place", () => {
+    let s = tree();
+    s = ok(s, { op: "add_field", type: "t_proyectos", field: field("f_nivel", "Nivel") }).schema;
+    s = ok(s, { op: "add_field", type: "t_urgente", field: field("f_nivel", "Nivel") }).schema;
+    s = ok(s, { op: "add_field", type: "t_urgente", field: field("f_motivo", "Motivo") }).schema;
+    const r = ok(s, { op: "set_parent", type: "t_tarea", parent: "t_proyectos" });
+    expect(ids(r.schema, "t_urgente")).toContain("f_nivel<t_proyectos");
+    expect(shape(ok(r.schema, r.inverse).schema)).toEqual(shape(s));
+  });
+
+  it("D-12: what keeps a column from being the new mother's is said, and a deleted one can take another id", () => {
+    const whys = (mine: FieldDef, theirs: FieldDef) => {
+      let s = tree();
+      s = ok(s, { op: "add_field", type: "t_proyectos", field: theirs }).schema;
+      s = ok(s, { op: "add_field", type: "t_urgente", field: mine }).schema;
+      const moved = applySchemaOp(s, { op: "set_parent", type: "t_tarea", parent: "t_proyectos" });
+      const said = joinClashes(s, "t_tarea", "t_proyectos").map((c) => `${c.at} ${c.why}`);
+      expect(moved.ok).toBe(!said.length);
+      return said;
+    };
+    const lugar = field("f_lugar", "Lugar");
+    expect(whys(lugar, lugar)).toEqual([]);
+    expect(whys(lugar, field("f_lugar", "Lugar", "number"))).toEqual(["t_urgente kind"]);
+    expect(whys(lugar, field("f_lugar", "Sala"))).toEqual(["t_urgente name"]);
+    expect(whys(lugar, field("f_sitio", "Lugar"))).toEqual(["t_urgente taken"]);
+    expect(whys({ ...lugar, archived: true }, field("f_lugar", "Sala"))).toEqual([
+      "t_urgente aside",
+    ]);
+    const s = ok(tree(), {
+      op: "add_field",
+      type: "t_tarea",
+      field: { ...lugar, archived: true },
+    }).schema;
+    const to = { op: "set_field_id", type: "t_tarea", to: "f_lugar_2", key: "lugar_2" } as const;
+    const r = ok(s, { ...to, field: "f_lugar" });
+    expect(ids(r.schema, "t_urgente")).toContain("f_lugar_2<t_tarea");
+    expect(shape(ok(r.schema, r.inverse).schema)).toEqual(shape(s));
+    // One in use keeps its id.
+    expect(applySchemaOp(s, { ...to, field: "f_hecha" }).ok).toBe(false);
+  });
+
+  it("D-12: moved inside one that goes by an instant, a collection with a day of its own keeps to its day", () => {
+    let s = tree();
+    s = ok(s, { op: "set_roles", type: "t_agenda", roles: { date: "f_fecha" } }).schema;
+    s = ok(s, {
+      op: "create_type",
+      type: type("t_citas", [field("f_titulo", "Título"), field("f_inicio", "Inicio", "datetime")]),
+    }).schema;
+    s = ok(s, { op: "set_roles", type: "t_citas", roles: { start: "f_inicio" } }).schema;
+    s = ok(s, { op: "set_parent", type: "t_agenda", parent: "t_citas" }).schema;
+    expect(rolesOf(s, "t_citas")).toEqual({ start: "f_inicio" });
+    expect(rolesOf(s, "t_agenda")).toEqual({ date: "f_fecha" });
+    expect(rolesOf(s, "t_urgente")).toEqual({ date: "f_fecha" });
+    // With its own day deleted, it goes by her instant.
+    const gone = {
+      op: "archive_field",
+      type: "t_agenda",
+      field: "f_fecha",
+      archived: true,
+    } as const;
+    expect(rolesOf(ok(s, gone).schema, "t_agenda")).toEqual({ start: "f_inicio" });
   });
 });
 

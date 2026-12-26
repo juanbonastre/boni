@@ -534,6 +534,7 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     it alone keeps the button in the bar once the server is back («1 cambio por enviar»). Back, nothing has to be done: one
     toast when all has gone, «Enviados 12 cambios», or «Enviados 12 cambios · 2 en la Bandeja» with «Ver». A row moved
     elsewhere says what of it did not go in in the notice of a tab that is behind: «No enviado: la fila está ahora en Evento».
+    A value of a list is always said by its name, also when the list lost it.
     Signing out with something to send asks first: «Quedan 3 cambios por enviar», with where they stay.
   - **A tab that is behind** (task 211). What is typed over something deleted or changed elsewhere (another tab, Boni
     Calendar) is never lost nor written over it. One line for each, in its own room under the top bar (`.stale-notice`),
@@ -1223,7 +1224,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   and the 2 px `--accent` line. One that does not go in stays on a 12 % `--bad` tint with why («Pasa de 1 GB», «Está
   vacío», «Sin conexión: añádelo otra vez») until its «×» or the next ones added; the others go on.
   «Mover a…» turns the menu into the list of the owner's other collections (never Boni's own), with the focus on the first; a click moves the note
-  there, out of this table, with a toast «Movida a X» and its Undo. A card of the
+  there, out of this table, with a toast «Movida a X» and its Undo; with values that have no column there it names them,
+  «Movida a X. Sin sitio allí: Estado, Páginas», and they come back with Undo (task 327). A card of the
   board, the gallery or the list opens the same menu where the pointer is (task 42), lit while it is open; its
   «Cambiar nombre» writes the card's title in place. **A collection of thousands of rows** (task 213) comes in parts
   of 2,000, the latest changed first, and the table reads them all by itself, up to 10,000; under it a line says what
@@ -3216,7 +3218,9 @@ AU-222). Who answers it or puts it away is what the server
   second, said in a toast with «Deshacer»; the arrow lands wherever it is left on the card (a dot on each card's left
   shows while it is drawn; task 77, 2026-11-05: nothing could be connected: the dots to land on were a
   pixel), and left on the canvas it opens the new collection's name form, the first then pointing to it. A card at
-  the top level dropped on another card or frame goes inside it, also with «Deshacer». **The right button** on a
+  the top level dropped on another card or frame goes inside it, also with «Deshacer», which puts it back in the parent it had (task 327). One that does not fit
+  stays, and the toast says which column, why and what to do («No cabe en «Obras»: la columna «Estado» de «Libros» es de
+  otro tipo allí. Cambia antes el tipo de una de las dos.»), here, in Padre and in the sidebar. **The right button** on a
   card or a mother's frame (task 77) opens its actions where the pointer is: Abrir, «Abrir {padre}» (one inside
   another), Cambiar nombre (the name form, filled), Nueva colección dentro, «Sacar de {padre}» (to its parent's
   parent, with «Deshacer») and Borrar (only an empty one, with «Deshacer»; one that is not says why, as «Mis datos»' bin does: task 238);

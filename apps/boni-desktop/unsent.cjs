@@ -145,6 +145,12 @@ const joined = (earlier, later) => {
     if (Object.keys(was).length) out.was = was;
     else delete out.was;
   }
+  // How each column was seen as it was written (`lateOf` in core/unsent.ts): a field written again, as the last time.
+  const seen = { ...earlier.seen };
+  for (const f of Object.keys(later.values ?? {})) delete seen[f];
+  Object.assign(seen, later.seen);
+  if (Object.keys(seen).length) out.seen = seen;
+  else delete out.seen;
   const made = madeOf(earlier, later);
   if (made) out.bodyMade = made;
   else delete out.bodyMade;

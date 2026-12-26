@@ -279,8 +279,11 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       if (typeof id !== "string" || !seen) throw new ToolError("not-found");
       if (Object.values(seen.labels).some((l) => l.noModel)) throw new ToolError("not-writable");
       const to = typeOf(c.store, a.type);
-      wrap(() => moveRow(s.store, id, { type: to.id }, who(s, [a.type], extra)));
-      return leaf({ id, type: typeName(to) }, code);
+      const went = wrap(() => moveRow(s.store, id, { type: to.id }, who(s, [a.type], extra)));
+      // What has no place there, by the names of those they may see: kept in its history.
+      const known = c.store.schema().types[seen.entity.type]?.fields.map((f) => f.name);
+      const left = went.left?.filter((n) => known?.includes(n));
+      return leaf({ id, type: typeName(to), ...(left?.length ? { left } : {}) }, code);
     },
   });
   r.register({

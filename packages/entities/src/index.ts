@@ -37,7 +37,16 @@ export {
   type Targets,
   theCalled,
 } from "./names.ts";
-export { applySchemaOp, type OpContext, type OpResult, type SchemaOp } from "./ops.ts";
+export {
+  applySchemaOp,
+  type JoinClash,
+  joinClashes,
+  type OpContext,
+  type OpResult,
+  type SchemaOp,
+  sameKind,
+} from "./ops.ts";
+export { optionAs, placeOf, valueAs } from "./places.ts";
 export {
   type Interface,
   interfacesOf,

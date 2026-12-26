@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   type Entity,
+  type FieldDef,
   join,
   type Label,
   type SchemaOp,
@@ -223,6 +224,8 @@ export function openMerger(o: {
     had: Readonly<Record<string, Value>>,
   ) => { values: Record<string, Value>; body?: string | null | undefined };
   update: (id: string, writes: Writes, meta: OpMeta) => StoredEntity;
+  /** The columns of a collection now, if it is there. */
+  columns: (type: string) => readonly FieldDef[] | undefined;
 }): Merger {
   const { db, history } = o;
 
@@ -299,21 +302,31 @@ export function openMerger(o: {
   }
 
   /**
-   * Whether one of these fields' columns changed kind, or lost or renamed an option, after `seq`: what was read is of
-   * another. An option more changes nothing of what was read (a write may bring its own).
+   * Whether one of these fields' columns changed kind, or lost or renamed an option, after `seq`, also for being another
+   * mother's column since its collection was moved: what was read is of another. An option more changes nothing of what
+   * was read (a write may bring its own).
    */
   function columnChanged(defs: readonly TypeDef[], seq: number, fields: readonly string[]) {
     // Each one's undo says how the column was.
     const ops = db.prepare(
-      "SELECT before FROM ops WHERE target = ? AND kind = 'schema' AND seq > ?",
+      "SELECT before ->> '$.op' AS op FROM ops WHERE target = ? AND kind = 'schema' AND seq > ?",
     );
+    const is = (id: string) => defs[0]?.fields.find((f) => f.id === id);
+    const others = (id: string, options: FieldDef["options"] = []) =>
+      options.some((x) => is(id)?.options?.find((y) => y.id === x.id)?.name !== x.name);
     return defs.some((d) =>
-      (ops.all(d.id, seq) as { before: string }[]).some((r) => {
-        const { op } = JSON.parse(r.before) as { op: SchemaOp };
-        if (op.op === "change_field_type") return fields.includes(op.field);
-        if (op.op !== "set_options" || !fields.includes(op.field)) return false;
-        const now = defs[0]?.fields.find((f) => f.id === op.field)?.options ?? [];
-        return op.options.some((x) => now.find((y) => y.id === x.id)?.name !== x.name);
+      (ops.all(d.id, seq) as { op: string }[]).some((r) => {
+        const op = JSON.parse(r.op) as SchemaOp;
+        if (op.op === "change_field_type" || op.op === "set_field_id")
+          return fields.includes(op.field);
+        if (op.op === "set_parent") {
+          const mother = op.parent === null ? [] : (o.columns(op.parent) ?? []);
+          return fields.some((id) => {
+            const was = op.own?.find((f) => f.id === id) ?? mother.find((f) => f.id === id);
+            return was && (was.type !== is(id)?.type || others(id, was.options));
+          });
+        }
+        return op.op === "set_options" && fields.includes(op.field) && others(op.field, op.options);
       }),
     );
   }

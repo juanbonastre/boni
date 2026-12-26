@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  ancestors,
   branch,
   checkValue,
   convertValue,
@@ -9,6 +10,7 @@ import {
   type FieldType,
   freeId,
   join,
+  joinClashes,
   type Label,
   label,
   MAX_LONGTEXT,
@@ -18,6 +20,8 @@ import {
   nameKey,
   nameTaken,
   nameWith,
+  optionAs,
+  placeOf,
   ROLE_TYPES,
   ROLES,
   rolesOf,
@@ -26,6 +30,7 @@ import {
   sameName,
   type TypeDef,
   type Value,
+  valueAs,
 } from "@boni/entities";
 import {
   AI_LEVELS,
@@ -675,6 +680,26 @@ export function asShown(
   return shownRows(store.schema().types, def, entities, (id) => store.get(id)?.entity ?? null);
 }
 
+/**
+ * An option chosen, by its id, where the column's list had it and is a text now, or takes several: what it says there.
+ * Whoever wrote it had not seen the change yet (without network, or in that same moment).
+ */
+export function chosenIn(store: UserStore, type: string, f: FieldDef, value: unknown): unknown {
+  if (f.type === "multiselect" && typeof value === "string")
+    return f.options?.some((o) => o.id === value) ? [value] : value;
+  if (f.type !== "text" && f.type !== "longtext") return value;
+  return optionNames(store, type, f.id, value) ?? value;
+}
+/** What the options of these ids were called in that column; undefined when they are not all options it had. */
+export function optionNames(store: UserStore, type: string, field: string, value: unknown) {
+  const ids = [value].flat();
+  if (!ids.length || !ids.every((x) => typeof x === "string" && /^o_\w+$/.test(x)))
+    return undefined;
+  const were = store.optionsWere(type, field);
+  const names = ids.map((x) => were.get(x as string));
+  return names.every((n) => n !== undefined) ? names.join(", ") : undefined;
+}
+
 export const writesOf = (
   store: UserStore,
   type: string,
@@ -690,7 +715,7 @@ export const writesOf = (
     const f = def.fields.find((x) => x.id === fid && !x.archived);
     if (!f) throw new DataError("bad-field");
     out[fid] = {
-      value,
+      value: chosenIn(store, type, f, value),
       label: label(
         "user",
         f.sensitivity ?? def.sensitivity,
@@ -1336,12 +1361,17 @@ function nameOf(v: unknown): string {
   if (name.length > MAX_NAME) throw new DataError("too-long");
   return name;
 }
-const taken = (def: TypeDef, name: string, but?: string) =>
-  nameTaken(
-    def.fields.filter((f) => !f.archived),
-    name,
-    but,
+/** Whether a column in use has that name, in the collection or in one inside it, which has its columns too. */
+const taken = (store: UserStore, def: TypeDef, name: string, but?: string) => {
+  const schema = store.schema();
+  return branch(schema, def.id).some((t) =>
+    nameTaken(
+      (schema.types[t]?.fields ?? []).filter((f) => !f.archived),
+      name,
+      but,
+    ),
   );
+};
 /** The colours an option may have, by name: the app's palette (its `--opt-…`). */
 const OPTION_COLORS: ReadonlySet<unknown> = new Set([
   "gray",
@@ -1467,7 +1497,7 @@ export function addColumn(
   if (from && from.id === def.titleField) throw new DataError("bad-body");
   let name = nameOf(b.name);
   const given = name;
-  if (from && name) for (let n = 2; taken(def, name); n++) name = nameWith(given, ` ${n}`);
+  if (from && name) for (let n = 2; taken(store, def, name); n++) name = nameWith(given, ` ${n}`);
   const kind = (from?.type ?? b.type) as FieldType;
   // A relation (drawn from «Mis datos», docs/flujos.md F6): to another of the user's collections, one or many.
   const target = from?.relation
@@ -1476,16 +1506,18 @@ export function addColumn(
       ? userTypes(store).find((t) => t.id === b.target && !t.system)
       : undefined;
   if (!name || !(COLUMN_TYPES.includes(kind) || target)) throw new DataError("bad-body");
-  if (taken(def, name)) throw new DataError("taken");
+  if (taken(store, def, name)) throw new DataError("taken");
   const at = from ? besideAt(def, { field: from.id, side: "right" }) : besideAt(def, b.beside);
   const l = label("user", def.sensitivity, [{ kind: "user-edit", id: device ?? "?" }]);
-  // A field's id is unique in its branch and its mothers (a daughter has her mother's fields).
+  // A field's id is unique in its branch and its mothers (a daughter has her mother's fields), and among the columns of
+  // other names anywhere: one collection inside another, two of one id would be one column.
   const schema = store.schema();
+  const line = new Set([...branch(schema, type), ...ancestors(schema, type)]);
   const all = new Set(
-    branch(schema, type).flatMap((t) => schema.types[t]?.fields.map((f) => f.id) ?? []),
+    Object.values(schema.types).flatMap((t) =>
+      t.fields.flatMap((f) => (line.has(t.id) || !sameName(f.name, name) ? f.id : [])),
+    ),
   );
-  for (let m = def.parent; m; m = schema.types[m]?.parent)
-    for (const f of schema.types[m]?.fields ?? []) all.add(f.id);
   const id = freeId(`f_${keyFrom(name) || "col"}`, (x) => all.has(x));
   const field: FieldDef = {
     id,
@@ -1582,7 +1614,7 @@ export function changeColumn(
   if (b.name !== undefined) {
     const name = nameOf(b.name);
     if (!name) throw new DataError("bad-body");
-    if (taken(def, name, f.id)) throw new DataError("taken");
+    if (taken(store, def, name, f.id)) throw new DataError("taken");
     if (name !== f.name)
       ops.push({ op: "rename_field", type, field: f.id, key: f.key, name, label: l });
   }
@@ -1631,13 +1663,16 @@ export function changeColumn(
     ops.push({ op: "set_options", type, field: f.id, options: next });
   }
   let undo: number | undefined;
-  refusedAs("bad-body", () => {
-    for (const op of ops) {
-      const seq = store.applySchema(op, meta(device));
-      if (op.op === "change_field_type" || (op.op === "set_options" && undo === undefined))
-        undo = seq;
-    }
-  });
+  // All of it or nothing: its new name does not stay when its new kind is refused.
+  refusedAs("bad-body", () =>
+    store.batch(() => {
+      for (const op of ops) {
+        const seq = store.applySchema(op, meta(device));
+        if (op.op === "change_field_type" || (op.op === "set_options" && undo === undefined))
+          undo = seq;
+      }
+    }),
+  );
   return undo === undefined ? {} : { undo, ...(emptied ? { emptied } : {}) };
 }
 
@@ -1685,8 +1720,10 @@ export function restoreColumn(
   const f = def.fields.find((x) => x.id === field && x.archived);
   if (!f) throw new DataError("not-found");
   // Its name may have been given to another column since it was taken out.
-  if (taken(def, f.name)) throw new DataError("taken");
-  store.applySchema({ op: "archive_field", type, field: f.id, archived: false }, meta(device));
+  if (taken(store, def, f.name)) throw new DataError("taken");
+  refusedAs("bad-body", () =>
+    store.applySchema({ op: "archive_field", type, field: f.id, archived: false }, meta(device)),
+  );
 }
 
 /** A deleted column as «Papelera» lists it: its collection, its name and kind, and when it was taken out. */
@@ -1748,6 +1785,54 @@ export function restoreCollection(store: UserStore, type: string, device?: strin
   store.applySchema({ op: "archive_type", type, archived: false }, meta(device));
 }
 
+/** Why a collection does not fit inside another as they are, for the app to say it (`columns-differ`). */
+export interface CannotJoin {
+  /** `options`: its records have some the other's list has not. The rest, as `JoinClash`. */
+  why: "kind" | "name" | "taken" | "options";
+  /** The column, the collection of the branch it is in, and the other's. */
+  column: string;
+  at: string;
+  other: string;
+  into: string;
+  /** For `options`: the first of those that are missing, by name. */
+  missing?: string[];
+}
+function cannotJoin(store: UserStore, type: string, parent: string): CannotJoin | null {
+  const schema = store.schema();
+  const into = schema.types[parent];
+  if (!into || schema.types[type]?.parent === parent || branch(schema, type).includes(parent))
+    return null;
+  for (const { why, at, field, other } of joinClashes(schema, type, parent))
+    if (why === "kind" || why === "name" || why === "taken")
+      return {
+        why,
+        column: field.name,
+        at: schema.types[at]?.name ?? "",
+        other: other.name,
+        into: into.name,
+      };
+  for (const at of branch(schema, type))
+    for (const f of schema.types[at]?.fields ?? []) {
+      const other = into.fields.find((x) => x.id === f.id);
+      if (f.from || f.archived || !f.options || !other) continue;
+      const missing = new Set<string>();
+      for (const e of usedAll(store, at, f.id))
+        for (const id of [e.values[f.id]].flat())
+          if (optionAs(f, other, String(id)) === undefined)
+            missing.add(f.options.find((o) => o.id === id)?.name ?? String(id));
+      if (missing.size)
+        return {
+          why: "options",
+          column: f.name,
+          at: schema.types[at]?.name ?? "",
+          other: other.name,
+          into: into.name,
+          missing: [...missing].slice(0, 5),
+        };
+    }
+  return null;
+}
+
 /** A collection moved under another (`parent: null`: to the root), with its whole branch. */
 export function moveCollection(store: UserStore, type: string, body: unknown, device?: Who): void {
   const parent = (body as { parent?: unknown } | null)?.parent;
@@ -1755,9 +1840,11 @@ export function moveCollection(store: UserStore, type: string, body: unknown, de
   if (!mine.some((t) => t.id === type)) throw new DataError("not-found");
   if (parent !== null && (typeof parent !== "string" || !mine.some((t) => t.id === parent)))
     throw new DataError("bad-body");
-  refusedAs("bad-body", () =>
-    store.applySchema({ op: "set_parent", type, parent: parent ?? null }, meta(device)),
-  );
+  if (typeof parent === "string") {
+    const why = cannotJoin(store, type, parent);
+    if (why) throw new DataError("columns-differ", { ...why });
+  }
+  refusedAs("bad-body", () => store.moveType(type, parent ?? null, meta(device)));
 }
 
 /**
@@ -1784,15 +1871,35 @@ export function renameCollection(
   store.applySchema({ op: "rename_type", type, key: def.key, name, label: l }, meta(device));
 }
 
-/** A record moved to another collection, keeping its id and its history (docs/clases.md §2.5). */
-export function moveRow(store: UserStore, id: string, body: unknown, device?: Who): void {
+/**
+ * A record moved to another collection, keeping its id and its history (docs/clases.md §2.5). `left`: the names of the
+ * columns whose value has no place there.
+ */
+export function moveRow(
+  store: UserStore,
+  id: string,
+  body: unknown,
+  device?: Who,
+): { left?: string[] } {
   const type = (body as { type?: unknown } | null)?.type;
   const mine = userTypes(store);
   const e = store.get(id);
-  if (!e || e.entity.deleted !== undefined || !mine.some((t) => t.id === e.entity.type))
-    throw new DataError("not-found");
-  if (typeof type !== "string" || !mine.some((t) => t.id === type)) throw new DataError("bad-body");
-  store.retype(id, type, meta(device));
+  const from = mine.find((t) => t.id === e?.entity.type);
+  if (!e || e.entity.deleted !== undefined || !from) throw new DataError("not-found");
+  const to = mine.find((t) => t.id === type);
+  if (!to) throw new DataError("bad-body");
+  const { entity: now } = store.retype(id, to.id, meta(device));
+  // What had no place there: kept in its history, and back with it.
+  const left = from.fields.flatMap((f) => {
+    if (f.archived || f.hidden || isEmptyValue(e.entity.values[f.id])) return [];
+    const place = placeOf(from, to, f);
+    const v = e.entity.values[f.id] ?? null;
+    if (!place || isEmptyValue(now.values[place.id])) return [f.name];
+    const same = (f.from ?? from.id) === (place.from ?? to.id);
+    // Of a list of several, some of them had no place.
+    return same || valueAs(store.schema(), f, place, v).whole ? [] : [f.name];
+  });
+  return left.length ? { left } : {};
 }
 
 /** Every record with a note of one collection, for «Todas las páginas» (its own, at most 2,000). */
