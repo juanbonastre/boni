@@ -1087,6 +1087,12 @@ export function undatedCollections(store: UserStore): Omit<CalendarCandidate, "c
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** What «+ Añadir calendario» offers of an account, with calendars already or none (task 338). */
+export const candidatesIn = (store: UserStore) => ({
+  candidates: calendarCandidates(store),
+  undated: undatedCollections(store),
+});
+
 /** The calendar of a collection back as it was when it was taken away; null when none is kept. */
 function restored(store: UserStore, type: string): { id: string } | null {
   const defs = storedCalendarDefs(store);
@@ -2726,7 +2732,7 @@ export class StoreCalendar implements CalendarSource {
   }
 
   async candidates() {
-    return { candidates: calendarCandidates(this.store), undated: undatedCollections(this.store) };
+    return candidatesIn(this.store);
   }
 
   async addCalendar(type: string): Promise<{ id: string } | null> {

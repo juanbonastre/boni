@@ -34,6 +34,17 @@ let sent: RowChange[][];
 let hold: Promise<void> | null;
 /** The server refuses the snapshot: the only calendar has no date (`no-calendar`). */
 let refused: boolean;
+/** The account's external calendars. */
+let externals: object[];
+/** With no calendar the stream opens all the same, for the account (task 338; an older server refuses it too). */
+let opens: boolean;
+/** No connection to the server. */
+let cut: boolean;
+/** So many snapshots not answered yet (a server on its way). */
+let failing = 0;
+/** An event of the stream, and its end. */
+let tell: (event: string, data: unknown) => void;
+let drop: () => void;
 let push: (event: unknown) => void;
 /** The server's definitions changed: a new version, and every device told to take a snapshot. */
 const define = (change: (c: Collection, s: RemoteSnapshot) => void) => {
@@ -49,6 +60,9 @@ beforeEach(async () => {
   sent = [];
   hold = null;
   refused = false;
+  externals = [];
+  opens = false;
+  cut = false;
   snap = {
     accounts: [{ id: "acc-boni", name: "Boni", email: "Boni" }],
     collections: [
@@ -79,26 +93,41 @@ beforeEach(async () => {
   const json = (x: unknown) => new Response(JSON.stringify(x));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     const body = typeof init.body === "string" ? JSON.parse(init.body) : {};
+    if (cut) throw new TypeError("Failed to fetch");
     switch (new URL(url).pathname) {
       case "/api/login":
         return json({ token: "t" });
       case "/api/snapshot":
+        if (failing > 0) {
+          failing--;
+          return new Response("", { status: 502 });
+        }
         if (refused) return new Response('{"error":"no-calendar"}', { status: 403 });
         return json(snap);
       case "/api/account":
-        return json({ prefs: {}, externals: [], updated: 1 });
+        return json({ prefs: {}, externals, updated: 1 });
+      case "/api/external":
+        return json({ text: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR", at: 1 });
+      case "/api/account/externals":
+        externals = body.externals;
+        return json({ updated: 2 });
       case "/api/stream":
-        if (refused) return new Response('{"error":"no-calendar"}', { status: 403 });
+        if (refused && !opens) return new Response('{"error":"no-calendar"}', { status: 403 });
         return new Response(
           new ReadableStream({
             start(c) {
-              push = (e) =>
+              tell = (event, data) =>
                 c.enqueue(
-                  new TextEncoder().encode(`event: changes\ndata: ${JSON.stringify(e)}\n\n`),
+                  new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
                 );
+              push = (e) => tell("changes", e);
+              drop = () => c.close();
             },
           }),
         );
+      case "/api/changes":
+        if (refused) return new Response('{"error":"no-calendar"}', { status: 403 });
+        return json({ version: snap.version, full: true });
       case "/api/apply":
         if (refused) return new Response('{"error":"no-calendar"}', { status: 403 });
         sent.push(body.changes);
@@ -164,6 +193,81 @@ describe("the only calendar loses its date column and gets it back (task 244)", 
     await vi.advanceTimersByTimeAsync(3000);
     expect(app().remote.status).toBe("live");
     expect(app().data.events.map((e) => e.title)).toEqual(["A", "B"]);
+  });
+
+  it("with none it has the account's external calendars, and its first one shows as soon as it is added (task 338)", async () => {
+    await app().disconnectServer();
+    refused = opens = true;
+    externals = [{ id: "x_1", name: "Festivos", url: "https://example.com/f.ics", color: "#f00" }];
+    await app().connectServer("https://boni.example.com", "elena", "x");
+    await settle();
+    expect(app().remote).toEqual({ status: "undated" });
+    expect(app().settings.externals.map((c) => c.name)).toEqual(["Festivos"]);
+    expect(app().external.status.x_1?.state).toBe("ok");
+    refused = false;
+    await app().addCalendar("t_docencia");
+    await settle();
+    expect(app().remote.status).toBe("live");
+    expect(app().views.map((v) => v.id)).toContain("docencia");
+  });
+
+  it("with none, what another device adds comes at once, and one added here never takes it off the account (task 338)", async () => {
+    const ext = (id: string) => ({
+      id,
+      name: id,
+      url: `https://example.com/${id}.ics`,
+      color: "#f00",
+    });
+    const names = () => app().settings.externals.map((c) => c.name);
+    await app().disconnectServer();
+    refused = opens = true;
+    await app().connectServer("https://boni.example.com", "elena", "x");
+    await settle();
+    expect(app().remote).toEqual({ status: "undated" });
+    externals = [ext("suyo")];
+    tell("account", { updated: 2 });
+    await settle();
+    expect(names()).toEqual(["suyo"]);
+    app().addExternal({ name: "mio", url: "https://example.com/mio.ics", color: "#0f0" });
+    await settle();
+    expect(externals).toMatchObject([{ name: "suyo" }, { name: "mio" }]);
+    // Said while its stream was down: asked for as it opens again.
+    drop();
+    externals = [...externals, ext("tercero")];
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(app().remote).toEqual({ status: "undated" });
+    expect(names()).toEqual(["suyo", "mio", "tercero"]);
+    // With no connection it is said, and one added then goes when there is.
+    cut = true;
+    drop();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(app().remote.status).toBe("offline");
+    app().addExternal({ name: "sin red", url: "https://example.com/red.ics", color: "#00f" });
+    await settle();
+    expect(externals).toHaveLength(3);
+    cut = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(app().remote).toEqual({ status: "undated" });
+    expect(externals).toMatchObject([{}, {}, {}, { name: "sin red" }]);
+    // Its first calendar, made elsewhere.
+    refused = false;
+    define(() => {});
+    await settle();
+    expect(app().remote.status).toBe("live");
+    expect(app().views.map((v) => v.id)).toContain("docencia");
+  });
+
+  it("opened as the server did not answer, it reads the account as the stream opens, before anything is sent (task 338)", async () => {
+    await app().disconnectServer();
+    refused = opens = true;
+    externals = [{ id: "x_1", name: "suyo", url: "https://example.com/f.ics", color: "#f00" }];
+    failing = 1;
+    await app().connectServer("https://boni.example.com", "elena", "x");
+    await settle();
+    expect(app().remote).toEqual({ status: "undated" });
+    app().addExternal({ name: "mio", url: "https://example.com/mio.ics", color: "#0f0" });
+    await settle();
+    expect(externals).toMatchObject([{ name: "suyo" }, { name: "mio" }]);
   });
 
   it("what was changed before is kept to be sent, not dropped as refused", async () => {

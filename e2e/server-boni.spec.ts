@@ -99,6 +99,15 @@ test.beforeAll(async () => {
         '---\ntype: movement\ndate: 2026-10-02\namount: -1.6\ncurrency: EUR\naccount: ing\ncategory: bebida/cafe\nmerchant: "Bar Ejemplo"\npeople: ["[[lucia-ferri]]"]\nstatus: pendiente\nsource: banco\n---\n',
     },
   );
+  // Another account, with a collection that has a day and no calendar at all (task 338).
+  seedAccount(
+    dir,
+    "sara",
+    PASSWORD,
+    [{ key: "viajes", name: "Viajes", folder: "viajes/", fields: { salida: "date" } }],
+    { "viajes/lisboa.md": "---\nsalida: 2025-09-18\n---\n\n# Lisboa\n" },
+  );
+  setRoles(dir, 2, "viajes", { date: "salida" });
   // Two proposals waiting in the inbox (as a mail read in the background leaves them: values by field key).
   // Movimiento gets its day's role (as `roles --apply` does): a calendar candidate, not a calendar yet.
   setRoles(dir, 1, "movimiento", { date: "date" });
@@ -143,7 +152,7 @@ test.afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function connect(page: Page) {
+async function connect(page: Page, user = "elena", said = "En directo") {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
@@ -153,10 +162,10 @@ async function connect(page: Page) {
   if (await tab.isVisible()) await tab.click();
   const form = page.locator(".modal .server-form");
   await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(1).fill(user);
   await form.locator("input").nth(2).fill(PASSWORD);
   await form.getByRole("button", { name: "Conectar" }).click();
-  await expect(page.locator(".modal")).toContainText("En directo");
+  await expect(page.locator(".modal")).toContainText(said);
   await page.keyboard.press("Escape");
 }
 async function token(device = "portatil-boni") {
@@ -536,6 +545,50 @@ test("problem 61 · a collection of tasks that is no calendar is offered under t
   await asked;
   await expect(page.locator(".cal-list .cal-name").first()).toBeVisible();
   await expect(offer).toHaveCount(0);
+});
+
+test("an account with no calendar adds its first one here, and signing out ends its session on the server (D-23, A-61, task 338)", async ({
+  page,
+}) => {
+  const undated = "Ningún calendario tiene una columna de fecha";
+  await connect(page, "sara", undated);
+  // An external calendar added as the connection fails, and the page reloaded: it goes to the account all the same.
+  const externals = "**/api/account/externals";
+  await page.route(externals, (r) => r.abort("connectionrefused"));
+  const sent = page.waitForRequest(externals);
+  await page.evaluate(() =>
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    (window as any).__app
+      .getState()
+      .addExternal({ name: "Festivos", url: "https://festivos.invalid/f.ics", color: "#f00" }),
+  );
+  const authorization = (await (await sent).allHeaders()).authorization ?? "";
+  await page.unroute(externals);
+  await page.reload();
+  await expect
+    .poll(async () => (await fetch(`${url}/api/account`, { headers: { authorization } })).json())
+    .toMatchObject({ externals: [{ name: "Festivos" }] });
+  const list = page.locator(".cal-list");
+  await list.getByRole("button", { name: "Añadir calendario", exact: true }).click();
+  await list.getByRole("menuitem", { name: /Viajes/ }).click();
+  await expect(list.locator(".cal-name", { hasText: "Viajes" })).toBeVisible();
+  await expect(page.locator(".bar", { hasText: "Lisboa" })).toHaveCount(1);
+  // The only one taken away and brought back.
+  await list.locator(".cal-row", { hasText: "Viajes" }).locator(".gear").click();
+  await page.locator(".modal").getByRole("button", { name: "Quitar calendario" }).click();
+  await expect(page.locator(".toast")).toContainText("Calendario quitado");
+  await expect(page.locator(".vault-notice")).toContainText(undated);
+  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(page.locator(".bar", { hasText: "Lisboa" })).toHaveCount(1);
+  await list.locator(".cal-row", { hasText: "Viajes" }).locator(".gear").click();
+  await page.locator(".modal").getByRole("button", { name: "Quitar calendario" }).click();
+  await expect(page.locator(".vault-notice")).toContainText(undated);
+  // Out, with none again.
+  const asked = page.waitForRequest("**/api/logout");
+  await page.keyboard.press("Control+,");
+  await page.locator(".modal").getByRole("button", { name: "Cerrar sesión" }).click();
+  const headers = { authorization: (await (await asked).allHeaders()).authorization ?? "" };
+  await expect.poll(async () => (await fetch(`${url}/api/account`, { headers })).status).toBe(401);
 });
 
 test("«Separar por»: a calendar split by a field is a folded group with one calendar per value, their colours kept; whole again", async ({

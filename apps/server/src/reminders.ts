@@ -25,7 +25,8 @@ import { encrypt, type PushKeys, validKeys } from "./webpush.ts";
  * in the device's timezone and language; external calendars that remind are downloaded here too.
  */
 export async function noticesOfAccount(
-  calendar: Pick<CalendarSource, "snapshot">,
+  /** None: only its external calendars remind (task 338). */
+  calendar: Pick<CalendarSource, "snapshot"> | null,
   account: Account,
   feeds: Feeds,
   userId: number,
@@ -38,7 +39,7 @@ export async function noticesOfAccount(
     waitMs?: number;
   },
 ): Promise<Notice[]> {
-  const snap = await calendar.snapshot();
+  const snap = (await calendar?.snapshot()) ?? { collections: [], views: [], rows: [] };
   // An outside event with no zone of its own is in the account's, as the app reads it.
   const zone = accountZone(snap.views) ?? opts.tz;
   const model = makeModel(snap.collections, snap.views, { defaultTz: opts.tz });

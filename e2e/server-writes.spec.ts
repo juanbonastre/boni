@@ -1182,12 +1182,14 @@ for (const phone of [false, true])
     expect(snap.status).toBe(403);
     await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
     await page.waitForSelector(".ev");
+    // The language once in: it is the account's, and what it had would take the place of one chosen before (task 338).
     await page.evaluate(
-      ([to, user, password, locale]) =>
+      async ([to, user, password, locale]) => {
         // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
-        (window as any).__app.getState().setSettings({ locale }) ??
-        // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
-        (window as any).__app.getState().connectServer(to, user, password),
+        const app = (window as any).__app.getState();
+        await app.connectServer(to, user, password);
+        app.setSettings({ locale });
+      },
       [url, who, PASSWORD, phone ? "en" : "es"],
     );
     const notice = page.locator(".vault-notice");
