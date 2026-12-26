@@ -1042,7 +1042,7 @@ export const sayFromCopy = (what: string, at: number | null) => {
 export const isKept = (what: string) => get().fromCopy[what] !== undefined;
 
 /** A server that answers in this long (ms) is the only one drawn: twice would cost more than it saves. */
-const MEANWHILE_MS = 40;
+export const MEANWHILE_MS = 40;
 /** What was read of the copy with the server there leaves the memory this long after the last time (ms). */
 const LET_GO_MS = 60_000;
 let forgetTimer: ReturnType<typeof setTimeout> | undefined;
