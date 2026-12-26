@@ -2885,7 +2885,9 @@ AU-222). Who answers it or puts it away is what the server
   on a step opens its own panel: its name, «Paso de «Leer correo»», what it does, its model and «42 llamadas · 0,21 US$
   en 7 días». The map fits what it shows whenever its
   boxes move, never on a hover, and holds still while one of them is pressed: a fit under way stops, and goes on a
-  moment after it is let go, so the press always opens what it was made on (task 337, `useHeldStill.ts`).
+  moment after it is let go, so the press always opens what it was made on (task 337, `useHeldStill.ts`; the same in the
+  editor of a flow of before and in the diagram of «Mis datos», task 339). A canvas the person drags meanwhile stays
+  where they leave it.
   **«Ver en el mapa»** (I-25), in the right-click menus of a collection, a page, a row,
   a block over a collection, an automation and a flow, opens it with that in the centre and its panel open. A block (a number, bars,
   a chart, a table, or a «Control» some block reads; §4.6 point 7) goes in the centre itself: a card with its kind's
