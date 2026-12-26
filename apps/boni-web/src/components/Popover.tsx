@@ -454,14 +454,17 @@ export const MenuSep = () => <div className="menu-sep" />;
 export function NextRow({
   label,
   value,
+  icon,
   onClick,
 }: {
   label: string;
   value?: string;
+  icon?: ReactNode;
   onClick: () => void;
 }) {
   return (
     <button type="button" role="menuitem" className="menu-item menu-next" onClick={onClick}>
+      {icon && <span className="menu-icon">{icon}</span>}
       <span className="menu-text">{label}</span>
       {value && <span className="menu-value">{value}</span>}
       <ChevronRight size={14} strokeWidth={2} className="menu-chev" aria-hidden="true" />

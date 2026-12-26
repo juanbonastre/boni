@@ -1,9 +1,6 @@
-// A table's calculation under a column and its rows grouped by a column (task 76; Notion's «Calcular» and «Agrupar»): what each kind of column can calculate, the result over the rows the view shows, and the groups in their order.
-import { compareWords } from "@boni/entities";
-import { type Calc, currencyOf, type DayGroup, isDay, periodOf, wallClock } from "@boni/views";
+// A table's calculation under a column (task 76; Notion's «Calcular»): what each kind of column can calculate and the result over the rows the view shows. Its groups («Agrupar») are `groupRows` of @boni/views.
+import { type Calc, currencyOf } from "@boni/views";
 import type { DataField, DataRow, DataType, DataValue } from "./agent.ts";
-import { deviceZone } from "./clock.ts";
-import { FIGURES } from "./rowOrder.ts";
 
 const NUMBERS = new Set(["number", "money", "duration"]);
 const DATES = new Set(["date", "datetime"]);
@@ -161,60 +158,4 @@ export function calcValue(
     default:
       return null;
   }
-}
-
-/** Whether a table can be grouped by a column (anything but a long text). */
-export const groupable = (field: DataField) => field.type !== "longtext";
-
-/**
- * A table's rows grouped by a column (Notion's «Agrupar»), each group in the rows' order: a list's by its options'
- * order, a box ticked first, a relation's by the titles it points to, anything else by its value, words in the order
- * its rows have (`compareWords`); what has no title after them, and the rows without one last. A row with several values (a multiple list, a relation to many) is in each of their groups, as Notion's.
- * `key` is the value (an option's id, a related row's id, the text; a date's, the day, week or month it is in, `by`,
- * a date-time's in `zone`: `periodOf`), "" for the rows without one.
- */
-export function groupRows(
-  rows: readonly DataRow[],
-  field: DataField,
-  titles: Record<string, string> = {},
-  zone = deviceZone(),
-  by: DayGroup = "day",
-): { key: string; rows: DataRow[] }[] {
-  const groups = new Map<string, DataRow[]>();
-  const put = (key: string, r: DataRow) => {
-    const g = groups.get(key);
-    if (g) g.push(r);
-    else groups.set(key, [r]);
-  };
-  for (const r of rows) {
-    const v = r.values[field.id];
-    if (field.type === "checkbox") put(v === true ? "true" : "false", r);
-    else if (isEmpty(v)) put("", r);
-    else if (Array.isArray(v)) for (const x of new Set(v)) put(x, r);
-    else if (v && typeof v === "object") put(String(v.amount), r);
-    else if (DATES.has(field.type)) {
-      const { day } = wallClock(String(v), zone);
-      put(isDay(day) ? periodOf(day, by) : day, r);
-    } else put(String(v), r);
-  }
-  const options = field.options?.map((o) => o.id) ?? [];
-  const rank = (k: string) => {
-    if (field.type === "checkbox") return k === "true" ? 0 : 1;
-    const i = options.indexOf(k);
-    return i < 0 ? options.length : i;
-  };
-  const numeric = NUMBERS.has(field.type);
-  const text = (k: string) => (field.relation ? (titles[k] ?? "") : k);
-  const compare = FIGURES.has(field.type)
-    ? (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-    : (a: string, b: string) => +!a - +!b || compareWords(a, b);
-  return [...groups.entries()]
-    .sort(([a], [b]) => {
-      if (field.type !== "checkbox" && (a === "" || b === "")) return a === "" ? 1 : -1;
-      const r = rank(a) - rank(b);
-      if (r) return r;
-      if (numeric) return Number(a) - Number(b);
-      return compare(text(a), text(b));
-    })
-    .map(([key, rows]) => ({ key, rows }));
 }

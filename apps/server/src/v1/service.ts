@@ -75,8 +75,10 @@ const SOURCES: Record<string, string> = { manual: "Manual", banco: "Banco", boni
 export type Change = "charts" | "widgets" | "data" | "shortcuts" | "captures";
 /** What a listener is told: a change of these, or that some record or another did, of any collection. */
 export type Heard = Change | "records";
-/** What a widget shows in a chart's place: the day («Hoy»). No chart's id begins so. */
+/** What a widget shows in a chart's place: the day («Hoy»), or a view he saved. No chart's id begins so. */
 export const TODAY = "@today";
+/** `@view:<collection>:<view>` (task 336). */
+const VIEW = /^@view:([A-Za-z0-9_-]{1,80}):(v_[a-z0-9]{1,24})$/;
 export interface Option {
   value: string;
   label: string;
@@ -136,8 +138,10 @@ export interface V1Options {
   outOfBoni?: (account: number, record: string, device: string) => boolean;
   /** The account's money in Boni (charts, lists, captures); null when it has no movements there. */
   moneyOf?: (account: number) => MoneySource | null;
-  /** The number of the last change of the account's store, whatever it keeps there; undefined when it has none. */
-  versionOf?: (account: number) => number | undefined;
+  /** What tells the last change of the account's store, whatever it keeps there; undefined when it has none. */
+  versionOf?: (account: number) => string | undefined;
+  /** Whether the account keeps that view of that collection. */
+  hasView?: (account: number, type: string, view: string) => boolean;
   /** Movements by their ids, as the collection's table shows them (a chart's rows). */
   rowsOf?: (account: number, ids: readonly string[], device: string) => ListedRows | null;
 }
@@ -151,11 +155,12 @@ export class V1Service {
   /** Each account's money as it was last seen, and the store's last change then. */
   private prints = new Map<number, { print: string; version: number | undefined }>();
   /** Each account's store as its listeners were last told of it: its last change's number. */
-  private told = new Map<number, number | undefined>();
+  private told = new Map<number, string | undefined>();
   private intoBoni: V1Options["intoBoni"];
   private outOfBoni: V1Options["outOfBoni"];
   private moneyOf: V1Options["moneyOf"];
   private storeVersion: V1Options["versionOf"];
+  private hasView: V1Options["hasView"];
   private rowsOf: V1Options["rowsOf"];
 
   constructor(o: V1Options) {
@@ -166,6 +171,7 @@ export class V1Service {
     this.outOfBoni = o.outOfBoni;
     this.moneyOf = o.moneyOf;
     this.storeVersion = o.versionOf;
+    this.hasView = o.hasView;
     this.rowsOf = o.rowsOf;
     this.nowMs = o.now ?? Date.now;
   }
@@ -230,8 +236,8 @@ export class V1Service {
       if (now !== undefined && before !== now) this.publish(account, "data");
     }
   }
-  /** The number of the last change of the account's store; undefined when it cannot be read. */
-  private versionOf(account: number): number | undefined {
+  /** What tells the last change of the account's store; undefined when it cannot be read. */
+  private versionOf(account: number): string | undefined {
     try {
       return this.storeVersion?.(account);
     } catch {
@@ -633,7 +639,10 @@ export class V1Service {
 
   // ----- widgets -----
   private knownChart(c: Caller, id: string): void {
-    if (id !== TODAY && !this.store.chart(c.account, id))
+    const [, type, view] = VIEW.exec(id) ?? [];
+    if (type && view) {
+      if (!this.hasView?.(c.account, type, view)) throw new Invalid("Esa vista ya no existe");
+    } else if (id !== TODAY && !this.store.chart(c.account, id))
       throw new Invalid(`No existe la gráfica ${id}`);
   }
   addWidget(c: Caller, chartId: string, size: Widget["size"]): Widget {

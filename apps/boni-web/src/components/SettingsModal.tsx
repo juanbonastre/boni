@@ -1,4 +1,4 @@
-import { CalendarCheck, Eye, EyeOff, Plus, X } from "lucide-react";
+import { CalendarCheck, Eye, EyeOff, Plus, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type AccessLevel,
@@ -13,6 +13,7 @@ import {
 import { localeOf, moment } from "../core/format.ts";
 import { useMailDraft } from "../core/mailDraft.ts";
 import { toneOf } from "../core/palette.ts";
+import { viewOf, viewWidget } from "../core/viewWidget.ts";
 import { host, phoneLayout, type Theme } from "../host.ts";
 import type { Lang } from "../i18n.ts";
 import {
@@ -25,6 +26,7 @@ import {
   checkMail,
   configured,
   forgetMail,
+  loadDataTypes,
   loadDecisions,
   loadMailAuthserv,
   login,
@@ -58,7 +60,7 @@ import { ModelsSettings } from "./ModelsSettings.tsx";
 import { NoticesSettings } from "./NoticesSettings.tsx";
 import { OfflineSettings } from "./OfflineSettings.tsx";
 import { Part } from "./Part.tsx";
-import { MenuRow, PopButton } from "./Popover.tsx";
+import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
 import { RecordedSection } from "./Recorded.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
@@ -282,7 +284,7 @@ function Appearance() {
 }
 
 /** "Escritorio" (the desktop shell only): start with the computer, the widgets on the desktop. */
-/** This computer's desktop widgets: each a chart or the day («Hoy»), shown or hidden here, removed with its X. */
+/** This computer's desktop widgets: each a chart, the day («Hoy») or a view he saved, shown or hidden here, removed with its X. */
 function DesktopWidgets() {
   const t = useStore((s) => s.t);
   const settings = useStore((s) => s.settings);
@@ -290,6 +292,30 @@ function DesktopWidgets() {
   const specs = useVisibleCharts();
   // One of the day is enough.
   const today = widgets.every((w) => w.chart_id !== TODAY_WIDGET);
+  // The views he saved that are a list of rows; one of each is enough too.
+  const types = useStore((s) => s.dataTypes);
+  useEffect(() => {
+    if (!types) void loadDataTypes();
+  }, [types]);
+  const saved = (types ?? [])
+    .filter((x) => !x.system)
+    .flatMap((x) =>
+      x.rowUi.views.map((v) => ({
+        chart: viewWidget({ type: x.id, view: v.id }),
+        name: `${x.name} · ${v.name}`,
+        listed: v.layout !== "calendar" && v.layout !== "diagram",
+      })),
+    );
+  const views = saved.filter((v) => v.listed && widgets.every((w) => w.chart_id !== v.chart));
+  const nameOf = (chart: string) => {
+    if (chart === TODAY_WIDGET) return t("home.today");
+    if (viewOf(chart))
+      return (
+        saved.find((v) => v.chart === chart)?.name ??
+        t(types ? "widgets.view.gone" : "widgets.view")
+      );
+    return specs.find((s) => s.id === chart)?.title ?? chart;
+  };
   return (
     <div className="setting column">
       <div className="setting-label">
@@ -300,8 +326,7 @@ function DesktopWidgets() {
         <ul className="nav-list widget-list">
           {widgets.map((w) => {
             const spec = specs.find((s) => s.id === w.chart_id);
-            const name =
-              w.chart_id === TODAY_WIDGET ? t("home.today") : (spec?.title ?? w.chart_id);
+            const name = nameOf(w.chart_id);
             const hidden = !settings.showWidgets || settings.hiddenWidgets.includes(w.id);
             return (
               <li key={w.id} className={`chart-row${hidden ? " off" : ""}`}>
@@ -339,7 +364,7 @@ function DesktopWidgets() {
           })}
         </ul>
       )}
-      {(today || specs.length > 0) && (
+      {(today || specs.length > 0 || views.length > 0) && (
         <PopButton
           className="btn"
           title={t("widgets.add")}
@@ -352,37 +377,78 @@ function DesktopWidgets() {
           }
         >
           {(close) => (
-            <div className="menu-list scroll" role="menu">
-              {today && (
-                <MenuRow
-                  label={t("home.today")}
-                  icon={<CalendarCheck size={14} strokeWidth={1.8} />}
-                  onClick={() => {
-                    close();
-                    void addWidget(TODAY_WIDGET);
-                  }}
-                />
-              )}
-              {specs.map((s) => (
-                <MenuRow
-                  key={s.id}
-                  label={s.title}
-                  icon={
-                    <span
-                      className="swatch"
-                      style={{ ["--c" as string]: toneOf(s.color) ?? ACCENT }}
-                    />
-                  }
-                  onClick={() => {
-                    close();
-                    void addWidget(s.id);
-                  }}
-                />
-              ))}
-            </div>
+            <AddWidget
+              today={today}
+              views={views}
+              add={(chart) => {
+                close();
+                void addWidget(chart);
+              }}
+            />
           )}
         </PopButton>
       )}
+    </div>
+  );
+}
+
+/** What «Añadir widget» offers: the day, the views he saved (in a list of their own, by their collections) and the charts. */
+function AddWidget({
+  today,
+  views,
+  add,
+}: {
+  today: boolean;
+  views: { chart: string; name: string }[];
+  add: (chart: string) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const specs = useVisibleCharts();
+  const [inViews, setInViews] = useState(false);
+  if (inViews)
+    return (
+      <div className="menu-list scroll" role="menu">
+        <BackRow
+          label={t("widgets.view")}
+          back={t("db.opt.back")}
+          onClick={() => setInViews(false)}
+        />
+        {views.map((v) => (
+          <MenuRow
+            key={v.chart}
+            label={v.name}
+            icon={<Table2 size={14} strokeWidth={1.8} />}
+            onClick={() => add(v.chart)}
+          />
+        ))}
+      </div>
+    );
+  return (
+    <div className="menu-list scroll" role="menu">
+      {today && (
+        <MenuRow
+          label={t("home.today")}
+          icon={<CalendarCheck size={14} strokeWidth={1.8} />}
+          onClick={() => add(TODAY_WIDGET)}
+        />
+      )}
+      {views.length > 0 && (
+        <NextRow
+          label={t("widgets.view")}
+          icon={<Table2 size={14} strokeWidth={1.8} />}
+          onClick={() => setInViews(true)}
+        />
+      )}
+      {specs.map((s) => (
+        <MenuRow
+          key={s.id}
+          label={s.title}
+          icon={
+            <span className="swatch" style={{ ["--c" as string]: toneOf(s.color) ?? ACCENT }} />
+          }
+          onClick={() => add(s.id)}
+        />
+      ))}
     </div>
   );
 }

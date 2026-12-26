@@ -1,12 +1,13 @@
 /**
  * The desktop's widgets (task 317), in the real app over the real server: each one keeps its place, says a number that
  * can be trusted (today's, or an older one that says since when), hears what the phone does with Boni only in the tray,
- * and goes with the account; the day's (task 325) with them. An invented account with money and a calendar in it.
+ * and goes with the account; the day's (task 325) and that of a view he saved (task 336) with them. An invented account with money and a calendar in it.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   type ElectronApplication,
   _electron as electron,
@@ -74,6 +75,16 @@ test.beforeEach(async () => {
         fields: { date: "date", category: { type: "relation", to: "categoria" } },
       },
       { key: "tareas", name: "Tareas", folder: "tareas/", calendar: TAREAS },
+      {
+        key: "pagos",
+        name: "Pagos",
+        folder: "pagos/",
+        fields: {
+          vence: "date",
+          importe: "money",
+          estado: { type: "select", options: ["Pendiente", "Pagado"] },
+        },
+      },
     ],
     {
       "tareas/a.md": task("Llamar al taller", HERE, 'startTime: "18:30"\nendTime: "19:00"\n'),
@@ -142,6 +153,9 @@ const pageOf = (chart: string) =>
   shell()
     .windows()
     .find((p) => !p.isClosed() && p.url().includes(`chart=${chart}`)) as Page;
+/** A widget's window is there to be looked at: after a start it opens a moment after Boni's (task 342). */
+const opened = (find: () => Page | undefined) =>
+  expect.poll(() => Boolean(find()), LONG).toBe(true);
 /** `charts` as widgets of this computer, in this order, once they are all on the screen. */
 async function add(w: Page, ...charts: string[]) {
   // It waits until the app is signed in.
@@ -162,8 +176,10 @@ async function add(w: Page, ...charts: string[]) {
   }, charts);
   const on = async () => (await shown()).map((x) => x.chart);
   await expect.poll(on, { timeout: 30_000 }).toEqual(expect.arrayContaining(charts));
-  for (const c of charts)
+  for (const c of charts) {
+    await opened(() => pageOf(c));
     await expect(pageOf(c).locator(".card-title")).not.toHaveText("", { timeout: 20_000 });
+  }
   return ids;
 }
 /** Boni's window closed: it goes on in the tray, with its widgets. */
@@ -334,9 +350,9 @@ test("A-61 · the session closed from elsewhere with Boni only in the tray: no w
   const back = await again();
   await expect(back.locator(".empty-state").first()).toBeVisible();
   await expect.poll(files, LONG).not.toContain("charts.json");
-  expect(files().filter((f) => /^(chart|widgets|pages|last-page|recent|today)/.test(f))).toEqual(
-    [],
-  );
+  expect(
+    files().filter((f) => /^(chart|widgets|pages|last-page|recent|today|view-)/.test(f)),
+  ).toEqual([]);
   expect(await shown()).toEqual([]);
 });
 
@@ -349,6 +365,7 @@ async function addDay(w: Page) {
   await w.getByRole("button", { name: "Añadir widget" }).click();
   await w.getByRole("menuitem", { name: "Hoy", exact: true }).click();
   await expect.poll(async () => (await shown()).map((x) => x.chart), LONG).toEqual([DAY]);
+  await opened(day);
   await expect(day().locator(".day-line").first()).toBeVisible(LONG);
   // One is enough: it is not offered again.
   await w.getByRole("button", { name: "Añadir widget" }).click();
@@ -398,6 +415,7 @@ test("task 325 · «Hoy» on the desktop: the day and what was left undone, a ta
   const [before] = await shown();
   await again();
   await expect.poll(shown, LONG).toEqual([before]);
+  await opened(day);
   // Its name opens it in Boni.
   await expect(line("Llamar al taller")).toBeVisible(LONG);
   await line("Llamar al taller").getByRole("button").click();
@@ -421,6 +439,7 @@ test("task 325 · A-61 · with no server the widget says since when its list is,
   await expect(day().locator(".toast")).toContainText("se guardará al volver la red");
   await expect(day().locator(".card-note")).toContainText("datos de hoy");
   await again();
+  await opened(day);
   await expect(box("Llamar al taller")).toBeChecked(LONG);
   await expect(day().locator(".card-note")).toContainText("Sin conexión · datos de hoy", LONG);
   await day().screenshot({ path: test.info().outputPath("widget-today-offline.png") });
@@ -434,4 +453,151 @@ test("task 325 · A-61 · with no server the widget says since when its list is,
   );
   await expect.poll(async () => (await shown()).length, LONG).toBe(0);
   await expect.poll(files, LONG).not.toContain("today.json");
+});
+
+const VIEW = "@view:t_pagos:v_vence";
+const pays = () =>
+  shell()
+    .windows()
+    .find((p) => !p.isClosed() && p.url().includes("chart=%40view")) as Page;
+/** The names on the widget, in their order. */
+const names = () => pays().locator(".day-title").allInnerTexts();
+const pay = (title: string, vence: string, amount: number, estado = "o_pendiente") =>
+  fromPhone("POST", "data/types/t_pagos/rows", {
+    values: {
+      f_title: title,
+      f_vence: vence,
+      f_importe: { amount, currency: "EUR" },
+      f_estado: estado,
+    },
+  });
+const setViews = (views: unknown[]) => fromPhone("PUT", "data/types/t_pagos/row-ui", { views });
+const DUE = {
+  id: "v_vence",
+  name: "Lo que vence",
+  layout: "table",
+  filter: [{ field: "f_estado", op: "is", value: "o_pendiente" }],
+  sort: { field: "f_vence" },
+};
+/** Payments with a view of those not paid yet, by their day; its widget added from Ajustes, as he does. */
+async function addView(w: Page) {
+  await ask(w, "GET", "api/v1/charts");
+  await pay("Seguro inventado", dayBefore(-20), 312.4);
+  await pay("Luz", dayBefore(-2), 48.9);
+  await pay("Agua", dayBefore(-5), 31, "o_pagado");
+  await pay("Alquiler", dayBefore(-9), 700);
+  await setViews([DUE, { id: "v_mes", name: "Por meses", layout: "calendar" }]);
+  await w.reload();
+  await w.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  await w.locator(".modal").getByRole("tab", { name: "Escritorio" }).click();
+  await w.getByRole("button", { name: "Añadir widget" }).click();
+  await w.getByRole("menuitem", { name: "Vista guardada" }).click();
+  // A calendar is no list of rows: it is not offered.
+  await expect(w.locator(".menu-list").getByRole("menuitem")).toHaveText(["Pagos · Lo que vence"]);
+  await w.screenshot({ path: test.info().outputPath("add-view.png") });
+  await w.getByRole("menuitem", { name: "Pagos · Lo que vence" }).click();
+  await expect.poll(async () => (await shown()).map((x) => x.chart), LONG).toEqual([VIEW]);
+  await opened(pays);
+  await expect(pays().locator(".day-line").first()).toBeVisible(LONG);
+  await expect(w.locator(".widget-list")).toContainText("Pagos · Lo que vence");
+}
+
+test("task 336 · a view of his on the desktop: the rows and the order of its table, what the phone does by itself with Boni only in the tray, in its place after a restart, and a row opens in Boni", async () => {
+  let w = await mainPage();
+  await addView(w);
+  expect(await names()).toEqual(["Luz", "Alquiler", "Seguro inventado"]);
+  await expect(pays().locator(".card-title")).toHaveText("Lo que vence");
+  await expect(pays().locator(".day-line").first()).toContainText(/48,90/);
+  await expect(pays().locator(".card-note")).toHaveCount(0);
+  await pays().screenshot({ path: test.info().outputPath("widget-view.png") });
+  // The same as its table, opened from the widget's own menu.
+  await pays().locator(".widget").click({ button: "right" });
+  await pays().getByRole("menuitem", { name: "Abrir en Boni" }).click();
+  const table = w.locator(".db-table tbody tr[data-row] td.is-title");
+  await expect(table).toHaveText(await names(), LONG);
+
+  await onlyTray();
+  await pay("Dentista", dayBefore(-1), 60);
+  await expect.poll(names, LONG).toEqual(["Dentista", "Luz", "Alquiler", "Seguro inventado"]);
+  await setViews([{ ...DUE, name: "Pagos por meses", group: "f_vence", groupSpan: "month" }]);
+  await expect(pays().locator(".card-title")).toHaveText("Pagos por meses", LONG);
+  await expect(pays().locator(".day-group").first()).toBeVisible();
+  await pays().screenshot({ path: test.info().outputPath("widget-view-groups.png") });
+  const [before] = await shown();
+  await again();
+  await expect.poll(shown, LONG).toEqual([before]);
+  await opened(pays);
+  await expect.poll(names, LONG).toEqual(["Dentista", "Luz", "Alquiler", "Seguro inventado"]);
+  // A board's columns, one after another; more rows than fit are said.
+  await setViews([{ ...DUE, name: "Por estado", layout: "board", group: "f_estado", filter: [] }]);
+  await expect(pays().locator(".day-group")).toHaveText(["Pendiente", "Pagado"], LONG);
+  await setViews([DUE]);
+  for (let i = 0; i < 30; i++) await pay(`Cuota ${i}`, dayBefore(-30), 5);
+  await expect(pays().locator(".day-none")).toHaveText("Se muestran 30 de 34", LONG);
+  await onlyTray();
+  // With the keys: from row to row, and Enter opens it.
+  await pays().getByRole("button", { name: /^Luz/ }).focus();
+  await pays().keyboard.press("Tab");
+  await expect(pays().getByRole("button", { name: /^Alquiler/ })).toBeFocused();
+  await pays().keyboard.press("Enter");
+  w = await mainPage();
+  await expect(w.locator(".doc-title")).toHaveValue("Alquiler", LONG);
+});
+
+test("task 336 · A-61 · with no server the widget says since when its list is, after a restart too; its view deleted, it says so; signed out, nothing of it is left", async () => {
+  let w = await mainPage();
+  await addView(w);
+  const port = (server as Server).port;
+  await onlyTray();
+  const { process: p } = server as Server;
+  const gone = new Promise<void>((resolve) => p.once("exit", () => resolve()));
+  p.kill();
+  await gone;
+  await expect(pays().locator(".card-note")).toContainText("Sin conexión · datos de hoy", LONG);
+  await again();
+  await opened(pays);
+  await expect(pays().locator(".card-note")).toContainText("Sin conexión · datos de hoy", LONG);
+  expect(await names()).toEqual(["Luz", "Alquiler", "Seguro inventado"]);
+  await pays().screenshot({ path: test.info().outputPath("widget-view-offline.png") });
+  server = await startServer(env(), port);
+  await expect(pays().locator(".card-note")).toHaveCount(0, { timeout: 60_000 });
+
+  // Deleted from the phone: it says so, with none of its rows, here nor on the disk.
+  expect(files().filter((f) => f.startsWith("view-"))).toEqual(["view-t_pagos.v_vence.json"]);
+  await setViews([]);
+  await expect(pays().locator(".day-empty")).toHaveText("Esta vista ya no existe", LONG);
+  await expect(pays().locator(".card-title")).toHaveText("Lo que vence");
+  await expect(pays().locator(".day-line")).toHaveCount(0);
+  await pays().screenshot({ path: test.info().outputPath("widget-view-gone.png") });
+  const kept = () =>
+    readFileSync(join(dir, "data", "boni", "store", "view-t_pagos.v_vence.json"), "utf8");
+  await expect.poll(kept).not.toContain("Alquiler");
+  await setViews([DUE]);
+  await expect.poll(names, LONG).toEqual(["Luz", "Alquiler", "Seguro inventado"]);
+  await expect.poll(kept).toContain("Alquiler");
+
+  // This computer made a shared device: it says why there is nothing, and keeps none of it.
+  const trust = (to: string) => {
+    const db = new DatabaseSync(join(dir, "system.db"));
+    db.prepare("UPDATE devices SET trust = ? WHERE name <> 'movil-ejemplo'").run(to);
+    db.close();
+  };
+  trust("shared");
+  await pay("Agua de noviembre", dayBefore(-3), 30);
+  await expect(pays().locator(".day-empty")).toHaveText(
+    "Solo se ve en un dispositivo personal",
+    LONG,
+  );
+  await expect.poll(() => files().filter((f) => f.startsWith("view-")), LONG).toEqual([]);
+  trust("personal");
+  await pay("Gas", dayBefore(-4), 40);
+  await expect.poll(names, LONG).toContain("Gas");
+  await expect.poll(kept).toContain("Gas");
+
+  w = await mainPage();
+  await w.evaluate(() =>
+    (window as unknown as { boniDesktop: { logout(): Promise<unknown> } }).boniDesktop.logout(),
+  );
+  await expect.poll(async () => (await shown()).length, LONG).toBe(0);
+  await expect.poll(() => files().filter((f) => f.startsWith("view-")), LONG).toEqual([]);
 });

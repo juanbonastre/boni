@@ -836,6 +836,21 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     send is only shown: two lists asking for one box would leave it as the last to arrive. A tick not yet sent does not
     hold signing out back: it waits on the phone, with nothing but which box it is, for its account to come back.
   - Signed out it says «Entra en Boni para ver tu día» and nothing of the list stays on the device (A-61).
+- **The widget of a saved view** (task 336, `ViewCard.tsx`, on the computer only) shows the first rows of a view he saved,
+  the same and in the same order as its table: the card, size and lines of «Hoy»'s, to look at and not to tick. It is
+  added in Ajustes → Escritorio → «Añadir widget» → «Vista guardada», which lists the views by collection («Pagos · Lo
+  que vence»), each once; a calendar or a diagram is no list of rows and is not there. Its title is the view's name, with
+  its collection's under it in `--muted`; the other way round while the view is still called after its layout («Tabla»).
+  - A line is one button, that opens the row in Boni: its name, cut with «…», and at the right its amount and its day,
+    of several the one the view goes by, or a word of it when it has neither. Under 240 px of card the amount goes and
+    the day stays whole. Its hint and a screen reader have it all. A row of a collection with a box «hecha» is struck
+    when done. A hidden column says nothing.
+  - Of a table that is grouped, each group's name over its rows, in the table's words, held at the top while they go by;
+    of a board, its columns one after another, as the board has them. What Boni proposes and is not yet accepted is not
+    there: it is in the table and in the Bandeja.
+  - 30 rows at most, and then «Se muestran 30 de 42». None: «No hay nada en esta vista.»
+  - What it shows without the server says so along its foot. A view that was deleted leaves only its name and «Esta vista
+    ya no existe»; on a device made a shared one, «Solo se ve en un dispositivo personal».
 - **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (a flow's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
   so the summary of 08:00 is seen at 08:00. From Material 3 («Notifications»: short, timely information from an app
@@ -1654,7 +1669,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   server behind it, keeping what was typed). Without a connection it stays, as an edit does: the same notice once
   («save.offline»), in the sidebar and kept on the device with what is typed in it, and made on the server when it is
   back (task 109, D-70); only a server that refuses it takes it away, with «page.error». **AI** is a placeholder for now: "/Pedir a Boni" says it is coming.
-- This computer's **desktop widgets** are listed in Settings → Escritorio (eye = shown here, X removes, "Añadir widget").
+- This computer's **desktop widgets** are listed in Settings → Escritorio (eye = shown here, X removes, "Añadir widget":
+  «Hoy», «Vista guardada» with a list of its own, and the charts).
   Settings has «Privacidad» (what the AI sees) after the account (one row per collection with its count and a three-way segmented
   control: "La ve", "Solo sabe que existe", "No la ve"; each option's tooltip says what it means) and "Tus datos": one button that downloads everything as a .zip
   (where the host can save a file; a toast says how it went). In the desktop app, "Tus datos" is the **daily copy on

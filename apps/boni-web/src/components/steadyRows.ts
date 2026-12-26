@@ -1,7 +1,8 @@
 // The rows of a table or of the phone's list, held where they were seen while the person is among them (tasks 277, 285).
+
+import { keepOrder } from "@boni/views";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
-import { keepOrder } from "../core/rowOrder.ts";
 
 /** What opens over the rows while they are used, drawn elsewhere on the page: pressing in it is not leaving them. */
 const OVER = ".pop-box, .modal, .toast, .db-selinfo, .m-scrim, .m-bottom-sheet";

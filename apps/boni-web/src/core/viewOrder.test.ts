@@ -1,10 +1,9 @@
 // A view's rows and columns (task 219): how they are ordered, what a new row starts with, what goes with a column.
-import type { DatabaseView } from "@boni/views";
+import { type DatabaseView, sortRows } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import type { DataField, DataRow, DataType, DataValue } from "./agent.ts";
 import { newRowValues } from "./newRow.ts";
 import { OPTION_COLORS, optionColorName } from "./optionColor.ts";
-import { sortRows } from "./rowOrder.ts";
 import { fieldsInOrder, movedTo, withoutField } from "./viewColumns.ts";
 
 const field = (id: string, type: string, more: Partial<DataField> = {}) =>

@@ -26,7 +26,7 @@ function service(before: (o: typeof START) => void = () => {}) {
     tz: "Europe/Madrid",
     writable: true,
     moneyOf: () => (o.money ? money : null),
-    versionOf: () => o.version,
+    versionOf: () => String(o.version),
   });
   /** Everything it is told; `heard`: of the money. */
   const all: string[] = [];

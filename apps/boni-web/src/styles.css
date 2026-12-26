@@ -2338,7 +2338,6 @@ html.widget-page body {
   min-height: 0;
   margin: 4px -6px 0;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .day-list {
   margin: 0;
@@ -2394,6 +2393,52 @@ html.widget-page body {
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+/* A view he saved (task 336): each line is one button, with no box before it. */
+.view-line {
+  padding-right: 0;
+}
+.view-line > button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 8px 0 6px;
+  border-radius: 6px;
+}
+.view-line > button:focus-visible {
+  outline-offset: -2px;
+}
+.view-line .day-title {
+  height: auto;
+}
+.view-line .view-word {
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Too narrow for both, the day stays whole and the amount goes: half of one would say another. */
+@container (max-width: 240px) {
+  .view-amount {
+    display: none;
+  }
+}
+/* The group on the screen says its name while its rows go by. */
+.day-group {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 8px 6px 2px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.day-group:first-child {
+  padding-top: 6px;
 }
 /* Held at the foot while its tasks are further down: a long day does not hide that there are some. */
 .day-left {
@@ -4503,6 +4548,10 @@ th.row-tools .add-col:hover {
 }
 .widget-list {
   margin: 4px 0;
+}
+/* In a column its breadth would be height. */
+.setting.column > .setting-label {
+  flex: none;
 }
 .setting.column > .btn {
   align-self: flex-start;

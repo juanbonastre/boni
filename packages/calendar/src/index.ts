@@ -3,6 +3,7 @@ export * from "./codec.ts";
 export * from "./collectionDef.ts";
 export * from "./collections.ts";
 export * from "./ical.ts";
+export { isZone } from "./icalZones.ts";
 export * from "./layout.ts";
 export * from "./link.ts";
 export * from "./mappingRoles.ts";

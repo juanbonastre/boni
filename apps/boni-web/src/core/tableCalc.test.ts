@@ -1,9 +1,10 @@
 // Tests of a table's calculations and groups (task 76), with rows shaped like the owner's and at his volume.
 
 import { measure, TIMED, under } from "@boni/pace";
+import { groupRows } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import type { DataField, DataRow, DataType } from "./agent.ts";
-import { calcsFor, calcValue, currencyIn, groupRows } from "./tableCalc.ts";
+import { calcsFor, calcValue, currencyIn } from "./tableCalc.ts";
 
 const estado: DataField = {
   id: "f_estado",
@@ -94,7 +95,7 @@ describe("a table's rows grouped by a column (task 76)", () => {
       row(3, { f_estado: null }),
     ];
     const keys = (f: DataField, titles?: Record<string, string>) =>
-      groupRows(rows, f, titles).map((g) => [g.key, g.rows.length]);
+      groupRows(rows, f, titles ?? {}, "UTC").map((g) => [g.key, g.rows.length]);
     expect(keys(estado)).toEqual([
       ["o_pendiente", 1],
       ["o_hecho", 1],
@@ -172,15 +173,15 @@ describe("a table's rows grouped by a column (task 76)", () => {
     // seconds). The median of nine rounds, after one to warm (it was the mean of ten until task 182).
     const round = measure(
       () => {
-        groupRows(many, estado);
-        groupRows(many, dia);
+        groupRows(many, estado, {}, "UTC");
+        groupRows(many, dia, {}, "UTC");
         for (const c of calcsFor(horas)) calcValue(c, horas, many);
         for (const c of calcsFor(dia)) calcValue(c, dia, many);
       },
       { on: "cpu", runs: 9, warm: 1 },
     );
     under(round, 250, "3,000 tasks grouped and calculated");
-    expect(groupRows(many, estado).map((g) => g.rows.length)).toEqual([2000, 1000]);
+    expect(groupRows(many, estado, {}, "UTC").map((g) => g.rows.length)).toEqual([2000, 1000]);
   });
 
   it("amounts in several currencies add up to nothing, also when another column says each one's (task 285)", () => {

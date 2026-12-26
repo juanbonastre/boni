@@ -141,6 +141,11 @@ const widthsOf = (v: unknown): Record<string, number> => {
 const GROUP = /^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/;
 /** Where a collection's `RowUi` is kept (the store's settings: the account's, on every device). */
 export const ROW_UI = "ui/row/";
+/** How many times some saved view of his changed since the server started, by store: they leave nothing in its log (task 336). */
+const viewChanges = new WeakMap<UserStore, number>();
+export const viewsMoved = (store: UserStore) => viewChanges.get(store) ?? 0;
+/** Every writer of `ROW_UI` that may change a view says it here: `setRowUi`, and the Undo of a run (runUndo.ts). */
+export const moveViews = (store: UserStore) => viewChanges.set(store, viewsMoved(store) + 1);
 export function rowUiOf(store: UserStore, typeId: string): RowUi {
   try {
     const v = JSON.parse(store.setting(`${ROW_UI}${typeId}`) ?? "{}") as Partial<RowUi>;
@@ -224,6 +229,7 @@ export function setRowUi(
     next.widths = w;
   }
   store.setSetting(`${ROW_UI}${typeId}`, JSON.stringify(next));
+  if (body.views !== undefined) moveViews(store);
   return next;
 }
 /** A pending proposal drawn as a row (`ghostRows`): its proposal's id, never an entity. */

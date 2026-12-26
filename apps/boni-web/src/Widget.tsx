@@ -3,7 +3,9 @@ import { ChartCard } from "./components/ChartCard.tsx";
 import { Part } from "./components/Part.tsx";
 import { MenuRow } from "./components/Popover.tsx";
 import { TodayCard } from "./components/TodayCard.tsx";
+import { ViewCard } from "./components/ViewCard.tsx";
 import { dayOfInstant } from "./core/format.ts";
+import { viewOf } from "./core/viewWidget.ts";
 import { host } from "./host.ts";
 import {
   charts,
@@ -15,6 +17,7 @@ import {
   useStore,
 } from "./store.ts";
 import { useTheme } from "./theme.ts";
+import { useShownView } from "./viewShown.ts";
 
 const DRAG_THRESHOLD = 4;
 
@@ -45,8 +48,8 @@ function useKeepsUp(behind: () => boolean) {
 }
 
 /**
- * One desktop widget: a chart's card, or the day's, in its own small window that sits on the desktop, below the other
- * windows (the shell makes it a "dock" window kept below, see apps/boni-desktop/widgets.cjs).
+ * One desktop widget: a chart's card, the day's or that of a view he saved, in its own small window that sits on the
+ * desktop, below the other windows (the shell makes it a "dock" window kept below, see apps/boni-desktop/widgets.cjs).
  */
 export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: string }) {
   const t = useStore((s) => s.t);
@@ -59,6 +62,17 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
         opens={[[t("widget.open"), () => desk.openMain("today")]]}
       >
         {(menu) => <TodayCard widgetMenu={menu} />}
+      </Frame>
+    );
+  const view = viewOf(chartId);
+  if (view)
+    return (
+      <Frame
+        widgetId={widgetId}
+        behind={() => !!useShownView.getState().missed}
+        opens={[[t("widget.open"), () => desk.openMain(chartId.slice(1))]]}
+      >
+        {(menu) => <ViewCard of={view} widgetMenu={menu} />}
       </Frame>
     );
   return (

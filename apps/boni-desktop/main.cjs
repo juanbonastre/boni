@@ -114,8 +114,8 @@ function broadcast(event, except) {
   }
 }
 
-/** The last list of «Hoy» in a widget (task 325). */
-const TODAY_FILE = "today.json";
+/** The last list of a widget: of «Hoy» (task 325), or of a view he saved (task 336; `viewFile`, the page's core/viewWidget.ts). */
+const isListFile = (name) => name === "today.json" || String(name).startsWith("view-");
 /**
  * The session ended from elsewhere with Boni only in the tray: the copy of the collections leaves this computer then,
  * and not when somebody opens the window (docs/datos.md DT-44). An open window empties it itself.
@@ -126,7 +126,7 @@ function dropCopy() {
   dropSent(P.store);
   // And its widgets with their numbers, or the next start would show them until the server says so again.
   for (const n of storeNames())
-    if (n.startsWith("chart-") || n === "widgets.json" || n === TODAY_FILE)
+    if (n.startsWith("chart-") || n === "widgets.json" || isListFile(n))
       fs.rmSync(path.join(P.store, n), { force: true });
   void session.defaultSession.clearStorageData({ storages: ["indexdb"] });
 }
@@ -152,7 +152,7 @@ const live = createLive({
       dropCopy();
       return;
     }
-    // Some record or another: only «Hoy» in a widget asks for it (task 325); every other has its own way to know.
+    // Some record or another: only a widget with a list asks for it (tasks 325 and 336); every other has its own way to know.
     if (what !== "records") copying.changed();
     broadcast({ type: "changed", what });
   },
@@ -1234,8 +1234,8 @@ ipcMain.handle("store:read", (e, name) => {
 });
 ipcMain.handle("store:write", (_e, name, text) => {
   if (typeof text !== "string") return;
-  // An answer that came as the account left: its day is not written after it was taken away (A-61).
-  if (name === TODAY_FILE && !inAccount()) return;
+  // An answer that came as the account left: its list is not written after it was taken away (A-61).
+  if (isListFile(name) && !inAccount()) return;
   const file = storeFile(name);
   fs.mkdirSync(P.store, { recursive: true });
   const tmp = path.join(P.store, `.${name}.${process.pid}.tmp`);

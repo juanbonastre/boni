@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
-import { cpu, TIMED, under } from "@boni/pace";
+import { cpu, TIMED, timeouts, under } from "@boni/pace";
 import { BODY, openUserStore } from "@boni/store";
 import { textMark } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -2222,4 +2222,91 @@ describe("what went wrong is said as what it is (task 294)", () => {
         body: { error: "too-large" },
       });
   });
+});
+
+describe("a widget with a view of his (task 336)", () => {
+  const views = [
+    {
+      id: "v_leido",
+      name: "Leídos",
+      layout: "table",
+      filter: [{ field: "f_estado", op: "is", value: "o_leido" }],
+      sort: { field: "f_titulo" },
+    },
+  ];
+  const ui = "/api/data/types/t_libro/row-ui";
+  const path = "/api/data/types/t_libro/views/v_leido?tz=Europe%2FMadrid";
+  const widget = { chart_id: "@view:t_libro:v_leido", size: "medium" };
+
+  it("is made only of a view there is, and its first rows are asked by themselves", async () => {
+    const t = await token();
+    expect((await call(t, "GET", path)).body).toEqual({ error: "view-gone" });
+    expect((await call(t, "POST", "/api/v1/widgets", widget)).body.error).toEqual({
+      code: "invalid",
+      message: "Esa vista ya no existe",
+    });
+    expect((await call(t, "PUT", ui, { views })).status).toBe(200);
+    expect(await call(t, "POST", "/api/v1/widgets", widget)).toMatchObject({
+      status: 201,
+      body: widget,
+    });
+    const store = host.store(1);
+    for (const [titulo, estado] of [
+      ["Zama", "o_leido"],
+      ["Aura", "o_leido"],
+      ["Emma", "o_leyendo"],
+    ])
+      store.create(
+        "t_libro",
+        { f_titulo: { value: titulo, label: L }, f_estado: { value: estado, label: L } },
+        { actor: "user" },
+      );
+    const { status, body } = await call(t, "GET", path);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ name: "Leídos", collection: "Libros" });
+    const titles = (body.rows as { title: string }[]).map((r) => r.title);
+    expect(titles.filter((x) => ["Zama", "Aura", "Emma"].includes(x))).toEqual(["Aura", "Zama"]);
+    expect((await call(t, "GET", `${path}&had=${body.mark}`)).body).toEqual({
+      mark: body.mark,
+      same: true,
+    });
+    expect((await call(t, "GET", `${path}x`)).status).toBe(400);
+  });
+
+  // Told with every other change of the account's records, looked for every 4 s.
+  const told = { timeout: 4 * timeouts().testTimeout };
+  it(
+    "a shared device gets none of it, and a view changed or deleted is told to the open widgets",
+    told,
+    async () => {
+      const t = await token();
+      await call(t, "PUT", ui, { views });
+      const tv = await token("tele-de-la-vista");
+      db.prepare("UPDATE devices SET trust = 'shared' WHERE name = 'tele-de-la-vista'").run();
+      expect(await call(tv, "GET", path)).toMatchObject({
+        status: 403,
+        body: { error: "personal-device-only" },
+      });
+      const stream = await fetch(`${base}/api/v1/events`, {
+        headers: { authorization: `Bearer ${t}` },
+      });
+      const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+      const next = async () => new TextDecoder().decode((await reader.read()).value);
+      await next();
+      // Its columns' widths are no widget's business.
+      await call(t, "PUT", ui, { widths: { f_paginas: 90 } });
+      await call(t, "PUT", ui, { views: [] });
+      expect(await next()).toContain('"what":"records"');
+      await reader.cancel();
+      // The widget stays, for him to take away: it says that its view is gone.
+      expect(await call(t, "GET", path)).toMatchObject({
+        status: 404,
+        body: { error: "view-gone" },
+      });
+      const { widgets } = (await call(t, "GET", "/api/v1/widgets")).body as {
+        widgets: { chart_id: string }[];
+      };
+      expect(widgets.map((w) => w.chart_id)).toContain(widget.chart_id);
+    },
+  );
 });

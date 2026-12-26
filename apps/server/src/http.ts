@@ -6,6 +6,7 @@ import {
   type CalEvent,
   dayToIso,
   formatReminderDefaults,
+  isZone,
   parseReminderDefaults,
   type RowChange,
   todayIn,
@@ -92,6 +93,7 @@ import {
   treeNotes,
   treeOf,
   updateRow,
+  viewsMoved,
 } from "./data.ts";
 import type { Db } from "./db.ts";
 import { receiveDrop } from "./drops.ts";
@@ -175,6 +177,7 @@ import { serveV1 } from "./v1/http.ts";
 import { V1Service } from "./v1/service.ts";
 import { V1Store } from "./v1/store.ts";
 import { StoreMoney } from "./v1/storeMoney.ts";
+import { savedView, viewFirst } from "./viewFirst.ts";
 import { type PushKeys, validKeys } from "./webpush.ts";
 
 /**
@@ -552,7 +555,13 @@ export function makeApp(opts: ServerOptions): App {
       const store = moneyStore(account);
       return store ? new StoreMoney(store) : null;
     },
-    versionOf: (account) => (opts.agent?.hasData ? opts.agent.store(account).version() : undefined),
+    hasView: (account, type, id) =>
+      !!opts.agent?.hasData && savedView(opts.agent.store(account), type, id) !== null,
+    versionOf: (account) => {
+      const store = opts.agent?.hasData ? opts.agent.store(account) : undefined;
+      // His views are not in the store's log, and a widget shows them (task 336).
+      return store && `${store.version()}.${viewsMoved(store)}`;
+    },
     rowsOf: (account, ids, device) => {
       const store = moneyStore(account);
       const def = store?.schema().types.t_movimiento;
@@ -1200,11 +1209,7 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/today" || route === "POST /api/data/today") {
           // Inicio's «Hoy» on the phone (today.ts): the device's timezone says which day it is.
           const tz = url.searchParams.get("tz") ?? "UTC";
-          try {
-            new Intl.DateTimeFormat("en", { timeZone: tz });
-          } catch {
-            return send(res, 400, { error: "tz" });
-          }
+          if (!isZone(tz)) return send(res, 400, { error: "tz" });
           const calendar = calendarOf(s.user);
           const at = {
             tz,
@@ -1359,6 +1364,19 @@ export function makeApp(opts: ServerOptions): App {
           const { ids, body } = read ? { ids: read.ids, body: null } : rowsRead(store, type, after);
           recordUserRead(store, s.device, "data.rows", type, ids, false, now());
           return read ? sendWritten(res, 200, read.json) : send(res, 200, body);
+        }
+        // The first rows of a view he saved, for a widget (viewFirst.ts, task 336): the device's timezone says the day.
+        if (route === "GET /api/data/types/:type/views/:view") {
+          const zone = url.searchParams.get("tz") ?? "UTC";
+          if (!isZone(zone)) return send(res, 400, { error: "tz" });
+          const got = viewFirst(store, params.type ?? "", params.view ?? "", {
+            zone,
+            today: dayToIso(todayIn(zone, now())),
+            device: s.device,
+            now: now(),
+            had: url.searchParams.get("had"),
+          });
+          return got ? send(res, 200, got) : send(res, 404, { error: "view-gone" });
         }
         // What changed since in the collections a screen shows (task 211): asked every few seconds while it is open.
         if (route === "GET /api/data/changes") {

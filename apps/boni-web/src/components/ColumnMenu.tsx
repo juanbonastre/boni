@@ -5,6 +5,7 @@ import {
   type Calc,
   DAY_GROUPS,
   type DatabaseView,
+  groupable,
   MAX_SORTS,
   sortFrom,
   sortsOf,
@@ -29,7 +30,7 @@ import {
 } from "lucide-react";
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import type { DataField, DataType } from "../core/agent.ts";
-import { calcsFor, groupable } from "../core/tableCalc.ts";
+import { calcsFor } from "../core/tableCalc.ts";
 import {
   addColumn,
   addColumnBeside,

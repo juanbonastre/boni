@@ -91,6 +91,7 @@ export * from "./pageValues.ts";
 export { pyRound, pySum } from "./pyround.ts";
 export * from "./recordSays.ts";
 export * from "./records.ts";
+export * from "./rowOrder.ts";
 export * from "./tableRows.ts";
 export {
   automationRowTarget,

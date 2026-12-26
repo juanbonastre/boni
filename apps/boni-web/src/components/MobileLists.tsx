@@ -1,10 +1,9 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
-import { type DatabaseView, filterRulesOf } from "@boni/views";
+import { type DatabaseView, filterRulesOf, sortRows } from "@boni/views";
 import { ChevronRight, Database, ListFilter, Search, Trash2, Workflow, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
 import { foundRows, type PhoneSection, phoneSections } from "../core/phoneList.ts";
-import { sortRows } from "../core/rowOrder.ts";
 import {
   listFilters,
   listSearches,

@@ -1,11 +1,10 @@
 // A table's rows filtered, ordered and grouped by a date-time as its cells show it: by the device's clock, here in
 // Madrid, at the edges of the day.
 
+import { groupRows, keepOrder, sortRows } from "@boni/views";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataRow, DataType } from "../core/agent.ts";
 import { deviceZone, instantOf } from "../core/clock.ts";
-import { keepOrder, sortRows } from "../core/rowOrder.ts";
-import { groupRows } from "../core/tableCalc.ts";
 import { translator } from "../i18n.ts";
 import { whoName } from "./Dash.tsx";
 import { calcText, filterRows } from "./DatabaseBlock.tsx";
@@ -72,7 +71,7 @@ describe("a table by the device's clock", () => {
     expect(by(false).filter((x) => x !== "sin")).toEqual(["23:30", "0:30", "8:00", "8:30"]);
     expect(by(true).filter((x) => x !== "sin")).toEqual(["8:30", "8:00", "0:30", "23:30"]);
     const aviso = tareas.fields[2] as (typeof tareas.fields)[number];
-    expect(groupRows(rows, aviso).map((g) => [g.key, ids(g.rows)])).toEqual([
+    expect(groupRows(rows, aviso, {}, deviceZone()).map((g) => [g.key, ids(g.rows)])).toEqual([
       ["2026-12-22", ["23:30"]],
       ["2026-12-23", ["8:30", "8:00", "0:30"]],
       ["", ["sin"]],

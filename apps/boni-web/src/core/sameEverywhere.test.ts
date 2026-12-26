@@ -1,6 +1,6 @@
 // The same order, numbers and search in a table, on the phone and in the chat (task 309): one table of cases for each,
 // run against every place that shows them.
-import type { DatabaseView } from "@boni/views";
+import { type DatabaseView, groupRows, sortRows } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import { calcText, ghostText } from "../components/DatabaseBlock.tsx";
 import { translator } from "../i18n.ts";
@@ -10,9 +10,7 @@ import { number } from "./format.ts";
 import { hasWords, wordsOf } from "./formLogic.ts";
 import { foundRows, phoneSections } from "./phoneList.ts";
 import { moneyText } from "./recordLine.ts";
-import { sortRows } from "./rowOrder.ts";
 import { valueText } from "./runText.ts";
-import { groupRows } from "./tableCalc.ts";
 
 const type = {
   id: "t_01m9plan",
@@ -66,6 +64,8 @@ describe("one order (task 309)", () => {
         groupRows(
           jumbled(names).map(([id, n]) => row(id, { f_tema: n })),
           field("f_tema"),
+          {},
+          "UTC",
         ).map((g) => g.key),
     ],
     [
@@ -73,7 +73,7 @@ describe("one order (task 309)", () => {
       (names) => {
         const titles = Object.fromEntries(jumbled(names));
         const rows = Object.keys(titles).map((id) => row(`x${id}`, { f_con: [id] }));
-        return groupRows(rows, field("f_con"), titles).map((g) => titles[g.key] as string);
+        return groupRows(rows, field("f_con"), titles, "UTC").map((g) => titles[g.key] as string);
       },
     ],
     [
@@ -91,7 +91,7 @@ describe("one order (task 309)", () => {
     });
   it("task 309 · groups with no title go after the ones with one, and the rows of none last", () => {
     const rows = [row("a", {}), row("b", { f_con: ["e_gone"] }), row("c", { f_con: ["e_1"] })];
-    expect(groupRows(rows, field("f_con"), { e_1: "Zoe" }).map((g) => g.key)).toEqual([
+    expect(groupRows(rows, field("f_con"), { e_1: "Zoe" }, "UTC").map((g) => g.key)).toEqual([
       "e_1",
       "e_gone",
       "",

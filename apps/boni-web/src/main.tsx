@@ -5,17 +5,19 @@ import { installBrowserBack } from "./browserBack.ts";
 import { readLater } from "./components/Later.tsx";
 import { Stopped, tellFault, Whole } from "./components/Part.tsx";
 import { PeekPage } from "./components/Peek.tsx";
+import { viewOf } from "./core/viewWidget.ts";
 import { host } from "./host.ts";
 import { copyUnseen } from "./offline/unseen.ts";
 import { PicturePage } from "./Picture.tsx";
 import { androidBack, init, openToday, TODAY_WIDGET, useStore } from "./store.ts";
+import { openView } from "./viewShown.ts";
 import { WidgetPage } from "./Widget.tsx";
 // Before the app's own, which change it: with the diagrams it would come after them (problem 410).
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 
 // One page, six roles: the main window, a page or a collection in a window of its own (`?window=1`: the shell says which,
-// `takeLaunch`), one desktop widget (`?widget=<id>&chart=<chart id>`, or the day in a chart's place), the picture of one
+// `takeLaunch`), one desktop widget (`?widget=<id>&chart=<chart id>`, or the day or a view of his in a chart's place), the picture of one
 // chart for an Android home-screen widget (`?picture=<chart id>`), the desktop's peek (`?peek=1`: a note opened
 // from another app, in a small window), or nothing at all (`?copy=1`: this device's copy brought up to date unseen).
 const params = new URLSearchParams(location.search);
@@ -60,7 +62,9 @@ if (params.get("copy") === "1") {
   document.documentElement.classList.add("widget-page");
   void init("widget")
     .then(async () => {
+      const view = viewOf(chartId);
       if (chartId === TODAY_WIDGET) await openToday();
+      else if (view) await openView(view);
       show(<WidgetPage widgetId={widgetId} chartId={chartId} />);
     })
     .catch(notStarted);
