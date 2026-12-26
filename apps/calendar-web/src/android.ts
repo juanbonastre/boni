@@ -21,6 +21,7 @@ export function androidHost(native: AndroidNative): {
   notes: NotesBridge | null;
   fetchText: NonNullable<Host["fetchText"]>;
   network: NonNullable<Host["network"]>;
+  deviceName: NonNullable<Host["deviceName"]>;
   notify: NonNullable<Host["notify"]>;
   openUrl: NonNullable<Host["openUrl"]>;
 } {
@@ -54,6 +55,10 @@ export function androidHost(native: AndroidNative): {
     fetchText: (url) => call<string>("fetchText", url),
     // An event's video call, in the phone's browser (task 49).
     openUrl: (url) => call<null>("openUrl", url),
+    deviceName: async () => {
+      const r = await call<string>("deviceName");
+      return (r.ok && r.value) || "";
+    },
     network: {
       allowed: async () => {
         const r = await call<boolean>("networkAllowed");

@@ -7,6 +7,117 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-26 (seventy-first) — server 0.8.147 · Boni desktop 0.4.112 · Boni Calendar desktop 0.8.41 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, «Hoy» as a widget on the computer's desktop and on the phone's home screen, with what was left
+undone from earlier days, and what the device keeps up to date with Boni closed. Besides, faults found by trying Boni on
+purpose in the conversation on two devices, in changing a collection's shape and in closing a session are mended.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day. With an
+  older server the new apps go on as until now, without the «Hoy» widget nor what was left undone.
+- **It goes straight over 0.8.146 (release 70)**. Who comes from an earlier one reads what release 70 needs too; that jump
+  was not tried.
+- The server, 0.8.147. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
+  one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- Its first start changes nothing in the shape of the database, and starts nothing long. A message that a server which
+  stopped left half answered says so from then on, and can be tried again.
+- Boni desktop 0.4.112 and Boni Calendar's 0.8.41, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». The apps of release 67 and of 70 go straight to these. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.666 and Boni Calendar's 0.1.239, from main, through Obtainium, on the same day.
+- **Putting a collection inside another may now be refused**, saying which column and why. Before, it was done and two
+  columns that were not the same became one.
+- The seven days of the history go on as they were: this release neither starts them again nor needs them ended.
+- **Going back to 0.8.146 is possible at any time**, and nothing written is lost. What changes while it runs
+  is this:
+  - a file sent again after its answer was lost may be kept twice;
+  - an option chosen without a connection, in a column made a text meanwhile, is written by its inner name and
+    stays so;
+  - a collection put inside another here and taken out there is shown without the columns both share until it is put in again;
+  - what «Hoy» changed in one day of a task that repeats is seen, but not taken back with one press.
+- Before putting an older app back, let it send what waits, although what waits here goes from Boni desktop 0.4.111 too.
+  The «Hoy» widget has nothing to show in that app: take it off first. On Android an older app needs this one
+  uninstalled, and what waited goes with it.
+
+Not verified: the apps on a real phone, and so how the «Hoy» widget is drawn there, whether Android brings the copy up to
+date every night and what it takes of the battery; a real model; the owner's own store and disk.
+
+What it brings:
+- «Hoy» as a widget, on the computer's desktop and on the phone's home screen: today's events and tasks and, under them,
+  what was left undone from earlier days. Tick a task there without opening Boni; its name opens its note.
+  - On the computer: Ajustes → Escritorio → «Añadir widget» → «Hoy».
+  - On the phone: hold the home screen, Widgets, Boni, «Hoy». Make it taller for more lines. It says the hour its list is
+    of; press that hour to ask again.
+- A task ticked without a connection, in either widget or in «Hoy» in the app, stays ticked and is sent when the
+  connection is back. Before, the app put it back as it was.
+- Ticking in «Hoy» a task that repeats and is kept in one record marks that day only. Before, it marked the whole series.
+- «Hoy» on the computer and Inicio on the phone show «Sin hacer de días anteriores» under today's list: the tasks of your
+  calendars whose day passed with their box unticked, the latest first. Tick one, press «Pasar a hoy» or open it; both
+  have «Deshacer», and Boni Calendar shows the change. Five are shown, the rest behind «Ver más».
+- A task that repeats is there once, for its last time only; putting it on today leaves the rest of the series alone.
+  Events and tasks with no day are not listed.
+- For a notice each day of the tasks left undone that do not repeat, the template «Avisarme cada día de unas filas»
+  already does it: choose the collection and, in its search, «Fecha, antes de, hoy» and «Hecha, sin marcar». A day with
+  none sends nothing. A task that repeats is better left out there (one more condition): it would be told every day.
+- **What changed last night is on the phone in the morning, also in airplane mode and without having opened Boni.** The
+  phone brings its copy up to date with Boni closed, every 6 hours or so, on Wi-Fi and with the battery not low. On the
+  computer it does it from the tray, within a quarter of an hour of a change. Also when Boni was left behind another app
+  and not closed: its screens are read again as it comes back.
+- **With a slow connection, what this device keeps is on the screen at once** and the server's takes its place when it
+  comes: collections, notes, pages and their figures. Measured on the computer with 2,800 rows and a connection that takes
+  0.4 s: a collection opens in 0.13 s instead of 0.59 s. Nothing moves as it comes, and what you are typing stays.
+- **What is typed on the phone just as Boni comes back to the front is always sent.** It could stay unsent if it had no
+  connection at that very moment.
+- **With several windows open, signing out and in again always brings the copy back.** Now and then it could stay without
+  one until Boni was started again.
+- To try it: at night change something on the computer with the phone on Wi-Fi; in the morning, before opening Boni on
+  the phone, turn airplane mode on and open it. Not tried on a real phone yet, nor what it takes of its battery.
+- The conversation with Boni open on two devices at once: what is written, corrected, undone, renamed, pinned or
+  deleted on one shows on the other in seconds, in one order. A question answered on one goes from the other, and what
+  was half written in it stays in the bar.
+- A message whose answer was lost is never done twice when it is tried again. One that did not arrive stays when another
+  conversation is opened, and when the app is closed it is back in the bar.
+- A conversation deleted on another device says so, with the way to bring it back; a message sent to it no longer goes to
+  another conversation.
+- Long conversations show whole (until now, only the last 200 messages), and reading further up is not pulled down when
+  something new comes.
+- If the server restarts while Boni answers, the message says so and can be tried again, in place of waiting for ever.
+- Changing a collection's shape no longer mixes up or loses values:
+  - A collection put inside another keeps what each row says: the values of a list go by their names, and one that does
+    not fit there stays where it is, with a notice that says which column, why and what to do. The collections inside it
+    are looked at too. A deleted column is no longer in the way.
+  - Taken back with «Deshacer», it is as it was; what was written or changed since stays.
+  - A row moved with «Mover a…» keeps what the other collection has a column for, by its name, and the notice says what
+    has no place there. «Deshacer» brings it back, never over something newer.
+  - In «Diagrama», «Deshacer» after leaving a collection on another puts it back in the one it was in.
+  - «Historial» shows the names of a list's values also after the column became a text or the row was moved.
+  - What was chosen without connection, or in a window that had not seen the change yet, arrives as what was chosen, also
+    when the column became a text, or the row or its collection was moved meanwhile; when there is no place for it, the
+    notice names it.
+  - What a field's limit hid from an assistant stays hidden in the row's history after the row is moved to another
+    collection.
+  - Left as it is: a saved view that filters by a value of the moved collection's list has to be given that value again
+    when the other collection's list calls it by another id.
+- A session closed from elsewhere, or that ends, loses nothing of what was being written in Boni: the message sent just
+  then, one being corrected, the words of an answer, and an automation half changed are there when the same account is
+  back. None of it is ever sent with another account that signs in meanwhile.
+- Boni Calendar shows nothing of the account once its session is closed from elsewhere, nor keeps a copy on the device;
+  until now the events stayed on the screen. What was not sent yet waits, and goes on signing in again.
+- A device signed out from elsewhere stops at once: what it was still sending is not written, and a file or an export it
+  was downloading is cut.
+- On the server's console, `password <user>` changes a forgotten password, and `revoke <user> <device>` says which devices
+  there are when the name is not one of them, in place of «0 sessions ended».
+- Whoever fails to sign in on purpose from the internet no longer keeps anybody from signing in from the private network.
+- A file sent again after a lost connection is kept once: pasted in a page with «Reintentar», added again to a table,
+  attached to a conversation or given as an answer, from the computer and from the phone. Before, the server could have
+  kept it already and there were two («foto (2).jpg»). Two files of the same name are still two, and so is the same
+  photo added twice on purpose. If Boni is closed in between, it may still be kept twice.
+- Two phones with Boni Calendar no longer have the same name («Android»): each logs in with its model, and
+  «Ajustes → Datos» shows the name and lets him give it another as he signs in. A phone that is already signed in keeps
+  the old name until it signs in again.
+- In a collection of more than 2,000 rows, a row brought back with «Deshacer» returns to its place and not to the end of
+  the table; one added elsewhere shows first, as in a small one.
+
 ## 2026-12-25 (seventieth) — server 0.8.146 · Boni desktop 0.4.111 · Boni Calendar desktop 0.8.40 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, working without a connection whole: rows are made, changed and deleted on the computer and the

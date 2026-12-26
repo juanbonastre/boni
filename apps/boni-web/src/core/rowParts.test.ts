@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  backInPlace,
   newReading,
   overKept,
   partGot,
@@ -49,6 +50,43 @@ describe("a collection read in parts", () => {
     // One made here meanwhile was in no part either: it stays.
     const all = withPart([row("nueva", 9), ...first], [row("b", 4)], reading);
     expect(whenWhole(all, reading).map((r) => r.id)).toEqual(["nueva", "a", "b"]);
+  });
+
+  it("a row that was not here goes by its date among those here, first, between two or last (task 329)", () => {
+    const here = [row("a", 9), row("c", 6), row("d", 5), row("f", 3)];
+    const part = "nabxcdef".split("").map((id, i) => row(id, 10 - i));
+    const ids = (r: Row[]) => r.map((x) => x.id).join("");
+    expect(ids(withPart(here, part, newReading(here)))).toBe("nabxcdef");
+    // In two parts, the new one where they meet.
+    const reading = newReading(here);
+    const first = withPart(here, part.slice(0, 3), reading);
+    expect(ids(first)).toBe("nabcdf");
+    expect(ids(withPart(first, part.slice(3), reading))).toBe("nabxcdef");
+    // One edited here stays where it is on the screen, and is no guide to where the others go.
+    const edited = [row("b", 8), row("c", 7), row("d", 6), row("e", 11)];
+    const server = [row("n", 12), row("e", 11), row("a", 9), row("b", 8), row("c", 7), row("d", 6)];
+    expect(ids(withPart(edited, server, newReading(edited)))).toBe("nabcde");
+  });
+
+  it("a row brought back goes where it was on the screen, whatever was edited, added or deleted since (task 329)", () => {
+    const was = "abcdef".split("").map((id) => row(id, 5));
+    const back = (now: string, ...gone: string[]) =>
+      backInPlace(
+        now.split("").map((id) => row(id, id === "c" ? 9 : 5)),
+        was,
+        gone,
+      )
+        .map((r) => r.id)
+        .join("");
+    expect(back("acdef", "b")).toBe("abcdef");
+    expect(back("bcdef", "a")).toBe("abcdef");
+    expect(back("cd", "a", "b", "e", "f")).toBe("abcdef");
+    // One added on top stays there; one that did not come back is not shown; none left, those that came.
+    expect(back("nbcdef", "a")).toBe("nabcdef");
+    expect(back("def", "c")).toBe("cdef");
+    expect(back("", "a", "f")).toBe("af");
+    // Here already, read again meanwhile: once.
+    expect(back("abcdef", "b")).toBe("abcdef");
   });
 
   it("one written while they come moved to the front, in no part: it stays, and the parts say one is missing", () => {

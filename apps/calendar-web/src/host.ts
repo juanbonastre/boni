@@ -53,6 +53,8 @@ export interface Host {
    * dialog can ask for): whether the app has it, and the settings page where it is turned on.
    */
   network?: { allowed(): Promise<boolean>; openSettings(): void };
+  /** What to call this device at the login where the host knows (a phone's model); "" or none: `suggestedDevice`. */
+  deviceName?: () => Promise<string>;
   /** Opens an outside http(s) address where the host can (the system's browser); none: a new browser tab. */
   openUrl?: (url: string) => void | Promise<unknown>;
   /**
