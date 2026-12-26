@@ -4,11 +4,9 @@ import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import v8 from "node:v8";
-import { runInNewContext } from "node:vm";
 import { fakePlanner } from "@boni/agent";
 import { label, newId } from "@boni/entities";
-import { cpu, TIMED, under } from "@boni/pace";
+import { cpu, settle, TIMED, under } from "@boni/pace";
 import { MAX_UPLOAD_BYTES } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
@@ -389,16 +387,19 @@ describe("a file dropped on Boni's window (A-24)", () => {
     const MB = 1024 * 1024;
     const total = 128;
     const piece = randomBytes(MB);
-    // What is held, not what waits to be collected: measured after a collection, every 8 MB, while the server takes
-    // it (it runs in this process). Sent by a plain client: fetch keeps a streamed body whole until it is answered.
-    v8.setFlagsFromString("--expose-gc");
-    const gc = runInNewContext("gc") as () => void;
-    gc();
-    const base0 = process.memoryUsage();
+    // What is held, not what waits to be freed: read every 8 MB while the server takes it (it runs in this process),
+    // after two collections. After one, the buffers it found dead still count until V8 frees them on another thread:
+    // 32.3 MB once on CI, 15 to 22 here, where what is held is 2 (task 326; `bigBackup.test.ts` reads it the same way).
+    // Sent by a plain client: fetch keeps a streamed body whole until it is answered.
+    const held = () => {
+      settle();
+      settle();
+      return process.memoryUsage();
+    };
+    const base0 = held();
     let peak = 0;
     const measure = () => {
-      gc();
-      const m = process.memoryUsage();
+      const m = held();
       peak = Math.max(peak, m.heapUsed - base0.heapUsed + (m.arrayBuffers - base0.arrayBuffers));
     };
     {
@@ -446,7 +447,7 @@ describe("a file dropped on Boni's window (A-24)", () => {
       expect(read).toBe(total * MB);
     }
     // Whole in memory it would be 128 MB at least; a part at a time it stays near a few parts.
-    expect(peak).toBeLessThan(32 * MB);
+    expect(peak).toBeLessThan(8 * MB);
   }, 60_000);
 });
 
