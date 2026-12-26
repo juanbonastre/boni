@@ -263,6 +263,41 @@ export interface TurnView extends TurnResult {
   pointed: Pointed[];
   /** The owner edited its message (§3.1): its run was taken back and a later turn redid it. */
   corrected: boolean;
+  /** The id its device sent it with; none from an older server. */
+  sent?: string;
+  /** Boni is on it now. */
+  working?: boolean;
+}
+/** The turns of a conversation as the server sent them, whole however long it is. */
+const parseTurns = (x: unknown): TurnView[] =>
+  (Array.isArray(x) ? x : []).filter(isObj).flatMap((t) => {
+    const id = str(t.id, 80);
+    const sent = str(t.sent, 80);
+    if (!id) return [];
+    return [
+      {
+        ...parseTurn(t),
+        id,
+        request: typeof t.request === "string" ? t.request.slice(0, 8000) : "",
+        at: typeof t.at === "number" ? t.at : 0,
+        pointed: parsePointed(t.pointed),
+        corrected: t.corrected === true,
+        ...(sent ? { sent } : {}),
+        ...(t.working === true ? { working: true } : {}),
+      },
+    ];
+  });
+const parseConversations = (x: unknown): ConversationSummary[] =>
+  (Array.isArray(x) ? x : []).slice(0, 500).flatMap((c) => parseConversation(c) ?? []);
+/** What changed in the conversations since this device last looked (the server's `talkNews`). */
+export interface TalkNews {
+  version: number;
+  conversations?: ConversationSummary[];
+  /** The open one's turns: all, or with `part` only those that changed. */
+  turns?: TurnView[];
+  part: boolean;
+  /** The open one is in the trash. */
+  gone: boolean;
 }
 /** A sent message's chips as the server kept them: only references, each with its words cut to a chip's. */
 export function parsePointed(x: unknown): Pointed[] {
@@ -3163,6 +3198,52 @@ export interface TodayItem {
   doneField: string | null;
 }
 
+/** A task whose day passed with its box unticked, under «Hoy» (task 323). */
+export interface LeftTask {
+  id: string;
+  type: string;
+  collection: string;
+  title: string;
+  /** Its day on this device's clock, the last one if it had several. */
+  day: string;
+  start: string | null;
+  /** Of a series kept in one record, which of its times. */
+  time: string | null;
+  /** Whether it can be put on today: one at the time of an outside event cannot. */
+  moves: boolean;
+}
+/** What the calendars hold today, and what was left undone before it. */
+export interface Today {
+  items: TodayItem[];
+  total: number;
+  left: LeftTask[];
+  leftTotal: number;
+}
+const DAY = /^\d{4}-\d\d-\d\d$/;
+const hourIn = (v: unknown): string | null =>
+  typeof v === "string" && /^\d\d:\d\d$/.test(v) ? v : null;
+const dayIn = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
+/** What was left undone, as «Hoy»'s answer says it; a server from before task 323 says none. */
+function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
+  if (!isObj(v) || !Array.isArray(v.items)) return { left: [], leftTotal: 0 };
+  const left = v.items.slice(0, 50).flatMap((x): LeftTask[] => {
+    if (!isObj(x)) return [];
+    const [id, type, day] = [str(x.id, 80), str(x.type, 80), dayIn(x.day)];
+    if (!id || !type || !day) return [];
+    return [
+      {
+        ...{ id, type, day },
+        collection: str(x.collection, 80) ?? "",
+        title: cut(x.title, 300),
+        start: hourIn(x.start),
+        time: dayIn(x.time),
+        moves: x.moves === true,
+      },
+    ];
+  });
+  return { left, leftTotal: typeof v.total === "number" ? v.total : left.length };
+}
+
 /** A step's words: the tool's name and up to 8 arguments, each a short text; its action's icon. */
 export interface StepWords {
   tool: string;
@@ -4397,6 +4478,8 @@ export class AgentApi {
     chips?: readonly Pointed[],
     /** The run of an earlier turn whose message the owner edited (§3.1): taken back first, or 409 «cannot-undo». */
     corrects?: string,
+    /** The id of this message: the same one sent again is answered with what came of the first. */
+    sent?: string,
   ) =>
     parseTurn(
       await this.call("POST", "turn", {
@@ -4406,6 +4489,7 @@ export class AgentApi {
         ...(screen ? { screen } : {}),
         ...(chips?.length ? { chips } : {}),
         ...(corrects ? { corrects } : {}),
+        ...(sent ? { sent } : {}),
       }),
     );
   /** `seen`: what the card showed (rule 3a): the server checks the question again before it takes the answer. */
@@ -4423,12 +4507,26 @@ export class AgentApi {
     parseTurn(await this.call("POST", "confirm", { run, confirmation, ...(live ? { live } : {}) }));
   async conversations(): Promise<ConversationSummary[]> {
     const b = await this.call("GET", "conversations");
-    return (isObj(b) && Array.isArray(b.conversations) ? b.conversations : [])
-      .slice(0, 500)
-      .flatMap((c) => {
-        const s = parseConversation(c);
-        return s ? [s] : [];
-      });
+    return parseConversations(isObj(b) ? b.conversations : null);
+  }
+  /** What other devices did in the list and in the open conversation; null, a server from before. */
+  async talk(since: number, open: string | null, turns: number): Promise<TalkNews | null> {
+    const q = new URLSearchParams({ since: String(since) });
+    if (open) {
+      q.set("open", open);
+      q.set("turns", String(turns));
+    }
+    const b = await this.call("GET", `conversations?${q}`, undefined, undefined, true);
+    if (!isObj(b) || typeof b.version !== "number") return null;
+    return {
+      version: b.version,
+      ...(Array.isArray(b.conversations)
+        ? { conversations: parseConversations(b.conversations) }
+        : {}),
+      ...(Array.isArray(b.turns) ? { turns: parseTurns(b.turns) } : {}),
+      part: b.part === true,
+      gone: b.gone === true,
+    };
   }
   async newConversation(o: { flow?: string } = {}): Promise<ConversationSummary> {
     const b = await this.call("POST", "conversations", o.flow ? { flow: o.flow } : {});
@@ -4438,25 +4536,15 @@ export class AgentApi {
   }
   async conversation(
     id: string,
-  ): Promise<{ conversation: ConversationSummary; turns: TurnView[] }> {
+  ): Promise<{ conversation: ConversationSummary; turns: TurnView[]; version?: number }> {
     const b = await this.call("GET", `conversations/${encodeURIComponent(id)}`);
     const c = isObj(b) ? parseConversation(b.conversation) : null;
     if (!c || !isObj(b)) throw new ApiError(0, "bad-answer", "bad answer");
-    const turns: TurnView[] = [];
-    for (const t of Array.isArray(b.turns) ? b.turns.slice(-200) : []) {
-      if (!isObj(t)) continue;
-      const id = str(t.id, 80);
-      if (!id) continue;
-      turns.push({
-        ...parseTurn(t),
-        id,
-        request: typeof t.request === "string" ? t.request.slice(0, 8000) : "",
-        at: typeof t.at === "number" ? t.at : 0,
-        pointed: parsePointed(t.pointed),
-        corrected: t.corrected === true,
-      });
-    }
-    return { conversation: c, turns };
+    return {
+      conversation: c,
+      turns: parseTurns(b.turns),
+      ...(typeof b.version === "number" ? { version: b.version } : {}),
+    };
   }
   async updateConversation(
     id: string,
@@ -5423,7 +5511,7 @@ export class AgentApi {
    * empty with no calendar; `total`, how many there are, the ones it leaves out too (a server before 0.8.136 does not
    * say it). Null from a server older than it.
    */
-  today = async (tz: string): Promise<{ items: TodayItem[]; total: number } | null> => {
+  today = async (tz: string): Promise<Today | null> => {
     let b: unknown;
     try {
       b = await this.call("GET", `?tz=${encodeURIComponent(tz)}`, undefined, "api/data/today");
@@ -5431,7 +5519,8 @@ export class AgentApi {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     }
-    if (!isObj(b) || !Array.isArray(b.items)) return { items: [], total: 0 };
+    if (!isObj(b) || !Array.isArray(b.items))
+      return { items: [], total: 0, left: [], leftTotal: 0 };
     const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
       if (!isObj(x)) return [];
       const id = str(x.id, 80);
@@ -5443,14 +5532,23 @@ export class AgentApi {
           type,
           collection: str(x.collection, 80) ?? "",
           title: cut(x.title, 300),
-          start: typeof x.start === "string" && /^\d\d:\d\d$/.test(x.start) ? x.start : null,
+          start: hourIn(x.start),
           task: x.task === true,
           done: x.done === true,
           doneField: str(x.doneField, 80),
         },
       ];
     });
-    return { items, total: typeof b.total === "number" ? b.total : items.length };
+    const total = typeof b.total === "number" ? b.total : items.length;
+    return { items, total, ...parseLeft(b.left) };
+  };
+  /** One left undone ticked, or put on today where this device is; the changes it made, for its «Deshacer». */
+  changeLeft = async (x: LeftTask, to: "done" | "today", tz: string): Promise<number[]> => {
+    const what = { id: x.id, day: x.day, time: x.time, to };
+    const path = `?tz=${encodeURIComponent(tz)}`;
+    const b = await this.call("POST", path, what, "api/data/today");
+    const undo = isObj(b) && Array.isArray(b.undo) ? b.undo : [];
+    return undo.filter((n): n is number => Number.isInteger(n));
   };
   /** A collection's rows, the latest changed first: a part of them, `next` the `after` of the one that follows. */
   dataRows = async (type: string, after?: string) => {

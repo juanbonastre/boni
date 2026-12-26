@@ -82,6 +82,7 @@ import {
   hostPicks,
   type LiveStep,
   leavePageChat,
+  leftInCard,
   lightKeys,
   loadConversations,
   loadInbox,
@@ -118,6 +119,7 @@ import {
   unqueue,
   uploadsOf,
   useStore,
+  watchTalk,
 } from "../store.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
 import { AskFile } from "./AskFile.tsx";
@@ -163,9 +165,21 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
     void loadConversations();
     void loadModelChoices("agent");
   }, []);
+  // What is said on other devices comes by itself (task 324).
+  useEffect(watchTalk, []);
+  // The conversation follows its end while he is there, as he sends, and as another opens; reading further up, what
+  // comes below moves nothing (task 324).
+  const conversation = useStore((s) => s.conversationId);
+  const atEnd = useRef(true);
+  const lastSeen = useRef<{ conversation: string | null; mine: string | undefined }>(undefined);
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: "end" });
-  }, [chat, live]);
+    // His own, just sent: the last one, with no answer yet.
+    const mine = chat.findLast((e) => !e.result && !e.error)?.id;
+    const was = lastSeen.current;
+    if (was?.conversation !== conversation || (mine && mine !== was.mine)) atEnd.current = true;
+    lastSeen.current = { conversation, mine };
+    if (atEnd.current) end.current?.scrollIntoView?.({ block: "end" });
+  }, [chat, live, conversation]);
   // The conversations on the left: folded away or widened by dragging, kept on this device (task 92).
   const [width, setWidth] = useState(listWidth);
   const [folded, setFolded] = useState(() => kept(LIST_FOLDED) === "1");
@@ -366,7 +380,14 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
             </button>
           </div>
         )}
-        <div className="chat-thread" aria-live="polite">
+        <div
+          className="chat-thread"
+          aria-live="polite"
+          onScroll={(e) => {
+            const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+            atEnd.current = scrollHeight - scrollTop - clientHeight < 80;
+          }}
+        >
           {chat.length === 0 &&
             (compact ? (
               // On the phone an empty chat greets, with things to try (Claude's, ChatGPT's): what any account
@@ -1337,6 +1358,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
         ))}
         {r?.pending?.kind === "ask" && (
           <AskBox
+            key={r.pending.id}
             entryId={entry.id}
             pending={r.pending}
             state={r.status === "waiting" ? r.error : null}
@@ -1350,8 +1372,8 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           />
         )}
         {/* It waits, and for no answer of his: an hour or another automation (AU-112, AU-119). Its answer comes here. */}
-        {r?.status === "waiting" && !r.pending && (
-          <p className="turn-stopped">{t("chat.runWaits")}</p>
+        {r?.status === "waiting" && !r.pending && !live && (
+          <p className="turn-stopped">{t(entry.working ? "chat.thinking" : "chat.runWaits")}</p>
         )}
         {r && <Notices t={t} result={r} />}
         {/* Done with nothing to say, as an automation that answers nothing (AU-142): never an empty turn. */}
@@ -1372,16 +1394,21 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
             <p className="turn-error">{agentErrorText(t, r.error)}</p>
           ))}
         {entry.error && <p className="turn-error">{entry.error}</p>}
-        {last && !live && !entry.corrected && mayWork(entry) && !RAN.test(entry.request) && (
-          <button
-            type="button"
-            className="btn small turn-retry"
-            disabled={busy}
-            onClick={() => void retryTurn(entry.id)}
-          >
-            {t("chat.retry")}
-          </button>
-        )}
+        {/* One that never arrived may have another device's messages under it. */}
+        {(last || !r) &&
+          !live &&
+          !entry.corrected &&
+          mayWork(entry) &&
+          !RAN.test(entry.request) && (
+            <button
+              type="button"
+              className="btn small turn-retry"
+              disabled={busy}
+              onClick={() => void retryTurn(entry.id)}
+            >
+              {t("chat.retry")}
+            </button>
+          )}
         {r?.run &&
           (r.status === "done" ? r.changed !== false : r.status === "stopped" && r.changed) &&
           !entry.corrected && (
@@ -1994,10 +2021,17 @@ function AskBox({
       ) : c === "file" ? (
         <FileAnswer entryId={entryId} question={pending.id} closed={pending.closed === true} />
       ) : (
-        <Typed entryId={entryId} control={c} closed={pending.closed === true} />
+        <Typed entryId={entryId} card={pending.id} control={c} closed={pending.closed === true} />
       )}
     </div>
   );
+}
+
+/** What he had half written in a card goes to the bar when the card goes, answered on another device (task 324). */
+function useLeftWords(entryId: string, card: string, words: string) {
+  const now = useRef(words);
+  now.current = words;
+  useEffect(() => () => leftInCard(entryId, card, now.current), [entryId, card]);
 }
 
 /** The property a question over categories names, from the schema the app has: its options, as the column's menu. */
@@ -2109,6 +2143,7 @@ function Choices({
   const field = askField(types, pending.field);
   const kind = pending.field ? null : newRowType(pending.options, types);
   const [out, setOut] = useState<Out | null>(null);
+  useLeftWords(entryId, pending.id, out && out.kind !== "more" ? out.text : "");
   // Several: the boxes ticked, and what «Nueva…» or «Más…» added (rows by id, options by name).
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [rows, setRows] = useState<{ id: string; title: string }[]>([]);
@@ -2318,10 +2353,12 @@ function YesNo({ entryId }: { entryId: string }) {
 /** Words, a number or a day (§3.4); a number or a day also has «Otra…», unless the question is `closed` (AU-222). */
 function Typed({
   entryId,
+  card,
   control,
   closed,
 }: {
   entryId: string;
+  card: string;
   control: "text" | "number" | "date";
   closed: boolean;
 }) {
@@ -2331,6 +2368,7 @@ function Typed({
   const [text, setText] = useState("");
   const [bad, setBad] = useState(false);
   const [out, setOut] = useState<Out | null>(null);
+  useLeftWords(entryId, card, out?.text || (control === "date" ? "" : text));
   const value = control === "number" ? parseNumber(text, lang) : null;
   // Something written is enough to answer: a number that is not one says so (a disabled button would make Enter do
   // nothing, with no word why).
@@ -2410,6 +2448,7 @@ function FileAnswer({
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
   const [out, setOut] = useState<Out | null>(null);
+  useLeftWords(entryId, question, out?.text ?? "");
   return (
     <>
       <AskFile question={question} busy={busy} answer={(file) => answerAsk(entryId, { file })}>

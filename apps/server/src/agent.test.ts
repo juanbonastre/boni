@@ -8,7 +8,7 @@ import { createConversation, fakePlanner, memoriesOf, recordTurn } from "@boni/a
 import { dayToIso, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
 import { clock, TIMED, under } from "@boni/pace";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost, acceptCorrected } from "./agent.ts";
 import { addUser, sessionUser, tokenHash } from "./auth.ts";
@@ -2036,5 +2036,46 @@ describe("«Memoria»: what Boni remembers, for the owner to correct, move or ta
     expect((await call("GET", "/api/data/memories")).status).toBe(403);
     expect((await call("DELETE", "/api/data/memories/e_x?version=1")).status).toBe(403);
     trust("personal");
+  });
+});
+
+describe("a message the server was answering when it stopped (task 324)", () => {
+  it("ends saying so when it starts again, and one that waits for his answer goes on waiting", async () => {
+    const token = await login(base, "elena");
+    const h = { headers: { authorization: `Bearer ${token}` } };
+    const made = await (await post(base, token, "/api/agent/conversations", {})).json();
+    const id = made.conversation.id as string;
+    plans.length = 0;
+    plans.push({
+      version: 1,
+      steps: [{ id: "q", op: "ask", control: "text", prompt: lit("¿Qué?") }],
+    });
+    await post(base, token, "/api/agent/turn", { text: "pregunta", conversation: id });
+    // The model never answers while this server lives.
+    let go = (_: unknown) => {};
+    plans.push(new Promise((r) => (go = r)));
+    const cut = post(base, token, "/api/agent/turn", { text: "a medias", conversation: id });
+    const kept = async () =>
+      (await (await fetch(`${base}/api/agent/conversations/${id}`, h)).json()).turns.map(
+        (t: { status: string; error: string | null; working?: boolean }) => [
+          t.status,
+          t.error,
+          t.working === true,
+        ],
+      );
+    await vi.waitFor(async () => expect(await kept()).toHaveLength(2));
+    expect(await kept()).toEqual([
+      ["waiting", null, false],
+      ["waiting", null, true],
+    ]);
+    const next = new AgentHost({ dataDir: dir, providers: null });
+    next.store(1);
+    next.close();
+    expect((await kept()).map((x: unknown[]) => x.slice(0, 2))).toEqual([
+      ["waiting", null],
+      ["stopped", "cut-short"],
+    ]);
+    go({ version: 1, steps: [] });
+    await cut;
   });
 });

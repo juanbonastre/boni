@@ -697,7 +697,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **Inicio is the day:** the date over its title, what waits in the Bandeja (an `--accent-soft` banner), «Seguir con»
     (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them:
     all day first, then by the hour, done last; a task with its box; at midnight it changes with the date on top, and
-    a list of another day never shows, task 220) and the charts kept on Inicio (each with its
+    a list of another day never shows, task 220), «Sin hacer de días anteriores» when there is any (task 323, below: each
+    with its box, its day under its name and «Pasar a hoy» in `--accent`, 48 px high) and the charts kept on Inicio (each with its
     total; its menu takes it off or puts it back; those off it wait folded under «Fuera de Inicio (2)», each with a
     pin that brings it back).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
@@ -1620,6 +1621,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   first, then by the hour, done last, a task with its box; a row opens its record, and Esc or its crumb comes back.
   Empty says «Nada en tus calendarios para hoy.», only once it was read: a list that could not be
   read says so, with «Reintentar». What changes elsewhere while it is on the screen shows by itself in seconds.
+- **«Sin hacer de días anteriores»** (task 323, `LeftUndone.tsx`): under «Hoy», here and on the phone's Inicio, the tasks
+  of the calendars whose day passed with their box unticked, the latest first; never an event, nor a task with no day.
+  Each says its day where the hour is, and its hour by its collection; its box ticks it and «Pasar a hoy» puts it on
+  today at its hour, one press each, with «Deshacer», and the focus goes on to the next one. Pressed, its line dims and it leaves once the
+  server has it: refused or not reached it stays and says why, and one that changed elsewhere is read again. A task that
+  repeats is there once, for its last time only: that one ticked, moved or deleted, no older one takes its place, and the
+  rest of the series is not touched. One at the time of an outside event has no «Pasar a hoy». Five are shown and the
+  rest wait behind «Ver 7 más» (the server gives 30 and how many there are); with none, nothing is said.
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
@@ -1820,7 +1829,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   written in a new conversation waits there, and those of a conversation deleted become its draft. **A message that
   failed** has «Reintentar» (small button) under its error, unless the model's key has no credit or is refused: the same message again in its place, only the last try kept
   on screen (a failure that changed something stays, with its «Deshacer lo que hizo»); a correction is tried again as a
-  correction, and when only the answer was lost it is shown and nothing is sent. The model's menu closes with `Esc`, the phone's Back or a press
+  correction, and when only the answer was lost it is shown and nothing is sent; one that never arrived keeps it with
+  another device's messages under it, stays when another conversation is opened, and is in the bar when the app is opened
+  again. **On several devices** (task 324; `core/talk.ts`): what is said on another shows in seconds, with «Boni está
+  pensando…» while it is answered there; a question answered there goes, its half-written words to the bar. The
+  conversation follows its end only while he is at it or as he sends: reading further up, nothing moves. One deleted
+  there leaves a new one with what he was writing, and the notice «Esta conversación se ha eliminado en otro
+  dispositivo» with «Recuperar». The model's menu closes with `Esc`, the phone's Back or a press
   outside, and nothing else closes with it. The owner's turns on the right in an `--accent-soft` bubble; the answers are painted by the code from the reply components
   (text with slots, a big number in tabular figures, a list, a table, and a chart: bars across, label, bar and value on
   one line, or a line with its first and last values, of numbers the tools gave, never the model's). The planner is

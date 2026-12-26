@@ -7,12 +7,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type BoxAnswer, CODE_FAILURES, STEP_FAILURES } from "@boni/automations";
+import { type BoxAnswer, CODE_FAILURES, STEP_FAILURES, TEMPLATES } from "@boni/automations";
+import { label } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "../agent.ts";
 import { lastSlot } from "../flowScheduler.ts";
+import { seed, typeId } from "../seed.test-util.ts";
 import { NOTICE_REASONS } from "./notices.ts";
 import { setEnabled } from "./publish.ts";
 import { newRunId } from "./record.ts";
@@ -33,6 +35,7 @@ import {
   ran,
   SCHEDULE,
   START,
+  type StepSpec,
   scheduler,
   seeded,
   ZONE,
@@ -574,6 +577,85 @@ const told = (s: UserStore, id: string) =>
   runs(s, id)
     .reverse()
     .map((r) => r.notice?.kind ?? null);
+
+describe("the template «Avisarme cada día de unas filas» for what was left undone (task 323)", () => {
+  it("AU-146 · AU-14 · with «Fecha, antes de hoy» and «Hecha, sin marcar» in its search it tells of them each day, and a day with none says nothing", async () => {
+    const HIS = label("user", "personal", [{ kind: "user-edit", id: "device:d_portatil" }]);
+    const s = files.store();
+    const cita = (day: string, done: boolean) =>
+      `---\ntitle: "Cosa"\nfecha: "${day}"\nhecha: ${done}\n---\n`;
+    seed(
+      s,
+      [
+        {
+          key: "cita",
+          name: "Cita",
+          folder: "citas/",
+          fields: { fecha: "date", hecha: "checkbox" },
+        },
+      ],
+      {
+        "citas/a.md": cita("2026-11-16", false),
+        "citas/b.md": '---\ntitle: "Sin la casilla"\nfecha: "2026-11-10"\n---\n',
+        "citas/c.md": cita("2026-11-16", true),
+        "citas/d.md": cita("2026-11-18", false),
+        "citas/e.md": '---\ntitle: "Sin día"\nhecha: false\n---\n',
+      },
+    );
+    const tell = TEMPLATES.find((x) => x.key === "tell");
+    const steps = (tell?.steps(() => "Filas que mirar") ?? []).map(
+      (x): StepSpec => [
+        x.id,
+        x.type,
+        {
+          ...x.params,
+          ...(x.action ? { action: x.action } : {}),
+          ...(x.id === "find"
+            ? {
+                collection: "cita",
+                where: [
+                  { field: "fecha", op: "before", value: "today" },
+                  { field: "hecha", op: "unchecked" },
+                ],
+              }
+            : {}),
+        },
+      ],
+    );
+    const a = made(s, steps);
+    ok(a.publish());
+    const t = scheduler(s);
+    // What «today» is in a search is the machine's clock, put at the hour that ticks.
+    const tick = async (now: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now });
+      try {
+        await t.at(now);
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    const said = () => {
+      const run = runs(s, a.id)[0] as RunSummary;
+      expect(run).toMatchObject({ state: "done", startedBy: "schedule" });
+      const of = (step: string) =>
+        s.journal.automationRunRows(run.id, a.step(step), "main", 0, 9).length;
+      return { found: of("find"), told: of("tell"), line: run.line };
+    };
+    // 08:00 in Madrid of the 18th: that day's own is not one of them.
+    await tick(at(7, 0, 18));
+    expect(said()).toMatchObject({ found: 2, told: 2 });
+    const done = s.schema().types[typeId("cita")]?.fields.find((f) => f.key === "hecha");
+    for (const e of s.list(typeId("cita")))
+      s.update(
+        e.entity.id,
+        { [done?.id as string]: { value: true, label: HIS } },
+        { actor: "user", device: "d_portatil" },
+      );
+    await tick(at(7, 0, 19));
+    expect(runs(s, a.id)).toHaveLength(2);
+    expect(said()).toMatchObject({ found: 0, told: 0 });
+  });
+});
 
 describe("a failure that started alone (F14d)", () => {
   it("AU-102 · a run that started alone and failed notifies once, with the automation's name, the step's and the reason in the app's words, and the notice opens that run; one started by hand notifies nothing", async () => {

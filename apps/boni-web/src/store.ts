@@ -61,6 +61,7 @@ import {
   isPurged,
   type LearnedCell,
   type LearningCard,
+  type LeftTask,
   type LiveEvent,
   type MailAuthserv,
   type MailGuide,
@@ -94,6 +95,7 @@ import {
   type TrashItem,
   type Tree,
   type TurnResult,
+  type TurnView,
   textChangedIn,
   wholeTexts,
 } from "./core/agent.ts";
@@ -219,6 +221,7 @@ import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcut
 import { wasCut, watchTransport } from "./core/slow.ts";
 import { addStep, clearSteps, lastStepAt, lastStepIsValue, runStep } from "./core/steps.ts";
 import { readJson, Serial, type TextStore } from "./core/storage.ts";
+import { unsent as notHere, resultOf, talkOf } from "./core/talk.ts";
 import {
   type Caret,
   type Changed,
@@ -443,6 +446,12 @@ export interface ChatEntry {
   corrected?: boolean;
   /** The run it corrects, for «Reintentar» to correct the same one when it did not arrive. */
   corrects?: string;
+  /** The id it was sent with: tried again, it goes with the same one, and the server never does it twice. */
+  sent?: string;
+  /** When the server took it: its place among what other devices write (core/talk.ts). */
+  at?: number;
+  /** Boni is on it for another device, or for this one after it lost the wait. */
+  working?: boolean;
 }
 /**
  * A step of a turn as it runs: what it is (the tool's title, or the kind of step), in the owner's words when the server
@@ -663,6 +672,9 @@ export interface State {
   todayTotal: number;
   /** The device's day that list is of. */
   todayDay: string | null;
+  /** What was left undone before that day (task 323), the latest first, and how many there are, the ones not sent too. */
+  todayLeft: LeftTask[];
+  todayLeftTotal: number;
   /**
    * «Memoria»: what Boni remembers, and whose it is (the server and the account); null until it is read. `gone`: what
    * was taken out elsewhere while he was writing on it.
@@ -1291,6 +1303,8 @@ export const useStore = create<State>(() => ({
   today: null,
   todayTotal: 0,
   todayDay: null,
+  todayLeft: [],
+  todayLeftTotal: 0,
   memories: null,
   rowHistory: false,
   longNotes: {},
@@ -2035,7 +2049,7 @@ function leaveAccount(user: string) {
   keepUnsent();
   const s = get();
   leftBy = { user, at: screenOf(s, onPhone()) };
-  const typed = { drafts: s.chatDrafts, longNotes: { ...s.longNotes } };
+  const typed = { drafts: draftsToKeep(s), longNotes: { ...s.longNotes } };
   // A form being filled in stays, unseen, with the screen it is drawn from: nowhere else has what was typed.
   const panelAway = s.panel !== null && s.panelEdited;
   const form = s.panel?.kind === "screen" ? s.panel.id : "";
@@ -2045,6 +2059,8 @@ function leaveAccount(user: string) {
   // What was being read of its collections is nobody's.
   readings.clear();
   tableReadings.clear();
+  listRead = -1;
+  readTalkWhole();
   // Its copy leaves the device with it, from any window (docs/datos.md DT-44).
   void offlineCopy.clear();
   undos = [];
@@ -3462,6 +3478,8 @@ export function agentErrorText(t: T, code: string): string {
   if (code.startsWith("P12-")) return t(`agent.error.limit.${code.slice(4)}`);
   const rule = /^(P\d{1,2}|R\d)/.exec(code)?.[1];
   if (rule) return t("agent.error.rule", { rule });
+  // The server stopped while it did it (task 324).
+  if (code === "cut-short") return t("agent.error.cutShort");
   return t("agent.error.generic", { code });
 }
 
@@ -3546,6 +3564,10 @@ async function agentCall(
 ): Promise<string | null> {
   let failed: string | null = null;
   const liveId = newId();
+  // What was asked of the conversation before this says nothing of it.
+  talkMoved++;
+  const card = entryOf(id)?.result?.pending?.id;
+  if (card) answeredHere.add(card);
   set({
     chatBusy: true,
     live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [] },
@@ -3596,6 +3618,8 @@ async function agentCall(
         : {}),
     });
     if (r.pending?.kind === "confirm") set((s) => ({ confirmFlip: !s.confirmFlip }));
+    // Answered on another device: what came of it is there (task 324).
+    if (r.error === "nothing-pending") readTalkWhole();
     // The planner took an earlier turn back (C1, «antes te he dicho X, pero es Y»): it shows «Corregido», as an
     // edited message's does, and what its Undo took back leaves the pages, the log and the Bandeja.
     if (r.corrects && r.corrects !== entry?.result?.corrects) correctedRun(r.corrects);
@@ -3615,6 +3639,9 @@ async function agentCall(
   } catch (e) {
     const code = e instanceof ApiError ? e.code : null;
     failed = code ?? "error";
+    // It may have arrived, its answer alone lost: read whole at the next look.
+    readTalkWhole();
+    if (card) answeredHere.delete(card);
     patchEntry(id, {
       error:
         code === "agent-off" || code === "chat-is-automation"
@@ -3623,11 +3650,13 @@ async function agentCall(
     });
   } finally {
     running = false;
+    talkMoved++;
     if (get().live?.id === liveId) set({ live: null });
     set({ chatBusy: false });
     void loadConversations();
     sayAnswered(conversation, !!entryOf(id)?.error);
     goOnWithQueue(id, conversation);
+    if (failed === "conversation-gone" && conversation) goneElsewhere(conversation);
   }
   return failed;
 }
@@ -3860,6 +3889,7 @@ async function madeFor(request: string): Promise<string> {
   makingChat = true;
   try {
     const made = await agent.newConversation();
+    talkMoved++;
     // Its title, as the server will give it from this first message (its first words).
     const title = request.length <= 60 ? request : `${request.slice(0, 57).trimEnd()}…`;
     // What the owner wrote on while the server made it is this conversation's draft now.
@@ -3888,11 +3918,14 @@ async function turnOf(
   into: string | null = get().conversationId,
   /** What was on the screen as he wrote it. */
   screen: ScreenRefs = screenNow(chips.map((p) => p.ref)),
+  /** Sent again: the id it went with the first time. */
+  sent: string = newId(),
 ): Promise<string | null> {
   const id = newId();
   const entry: ChatEntry = {
     id,
     request,
+    sent,
     result: null,
     error: null,
     ...(chips.length ? { pointed: chips } : {}),
@@ -3914,7 +3947,8 @@ async function turnOf(
     }
   return agentCall(
     id,
-    (live) => agent.turn(request, conversation ?? CONVERSATION, live, screen, chips, corrects),
+    (live) =>
+      agent.turn(request, conversation ?? CONVERSATION, live, screen, chips, corrects, sent),
     conversation,
   );
 }
@@ -3932,22 +3966,33 @@ export async function retryTurn(entryId: string): Promise<void> {
   set({ chatBusy: true });
   const kept = conversation ? await agent.conversation(conversation).catch(() => null) : null;
   set({ chatBusy: false });
+  // It arrived, and only its answer was lost: found by the id it was sent with, whatever another device wrote after it.
+  // A server from before says no ids: the last one, by its words.
   const last = kept?.turns.at(-1);
-  if (last?.request === e.request && !get().chat.some((x) => x.result?.run === last.run)) {
-    if (conversation) await loadTurns(conversation);
+  const there =
+    kept?.version !== undefined
+      ? kept.turns.find((x) => !!e.sent && x.sent === e.sent)
+      : last?.request === e.request && !get().chat.some((x) => x.result?.run === last.run)
+        ? last
+        : undefined;
+  if (there && conversation) {
+    if (!there.sent) set((s) => ({ chat: s.chat.filter((x) => x.id !== entryId) }));
+    await loadTurns(conversation);
     // It arrived and failed there: tried again as one the server kept.
-    if (last.status === "stopped") return corrected(last.id, e);
+    const now = get().chat.find((x) => x.result?.run === there.run);
+    if (there.status === "stopped" && now) return corrected(now.id, e);
     return runNext();
   }
   const old = e.corrects ? get().chat.find((x) => x.result?.run === e.corrects) : undefined;
   set((s) => ({ chat: s.chat.filter((x) => x.id !== entryId) }));
-  if (old && !old.corrected) return corrected(old.id, e);
-  await turnOf(e.request, e.pointed ?? []);
+  if (old && !old.corrected) return corrected(old.id, e, e.sent);
+  await turnOf(e.request, e.pointed ?? [], undefined, undefined, undefined, e.sent);
 }
-/** Turn `entryId` taken back for the words of `e`; where it cannot be, it is said and new words are not lost. */
-async function corrected(entryId: string, e: ChatEntry): Promise<void> {
-  const failed = await correctTurn(entryId, e.request);
-  if (failed === "corrected") return void (await turnOf(e.request, e.pointed ?? []));
+/** Turn `entryId` taken back for the words of `e` (`sent`: the id they went with, when they may have arrived); where it cannot be, it is said and new words are not lost. */
+async function corrected(entryId: string, e: ChatEntry, sent?: string): Promise<void> {
+  const failed = await correctTurn(entryId, e.request, sent);
+  if (failed === "corrected")
+    return void (await turnOf(e.request, e.pointed ?? [], undefined, undefined, undefined, sent));
   if (failed !== "cannot-undo" && failed !== "busy") return;
   toast(get().t(failed === "busy" ? "chat.busyNow" : "chat.cannotUndo"));
   if (!get().chat.some((x) => x.request === e.request))
@@ -3977,7 +4022,11 @@ function correctedRun(run: string) {
  * A later change in the way ("cannot-undo") or a turn still going ("busy") stops it with nothing done: the new turn
  * goes, and the edit stays open with its state word.
  */
-export async function correctTurn(entryId: string, text: string): Promise<string | null> {
+export async function correctTurn(
+  entryId: string,
+  text: string,
+  sent?: string,
+): Promise<string | null> {
   const request = text.trim();
   const s = get();
   const old = s.chat.find((e) => e.id === entryId);
@@ -3985,7 +4034,7 @@ export async function correctTurn(entryId: string, text: string): Promise<string
   // A device without the list corrects in its own conversation, as its turns go there (the server finds the run).
   if (!request || s.chatBusy || !old || !run) return "error";
   const n = s.chat.length;
-  const failed = await turnOf(request, old.pointed ?? [], run);
+  const failed = await turnOf(request, old.pointed ?? [], run, undefined, undefined, sent);
   const markOld = () =>
     set((x) => ({
       chat: x.chat.map((e) =>
@@ -4515,9 +4564,26 @@ export async function answerInWords(entryId: string, words: string) {
   const failed = await agentCall(entryId, (live) =>
     agent.answer(run, p.id, { words: text }, live, p.seen),
   );
-  // Refused (answered already, on another device): the question stays, and the words are not sent on their own.
+  // Answered already, on another device: the words are not sent on their own, they are in the bar for him to say.
+  if (get().chat.find((x) => x.id === entryId)?.result?.error === "nothing-pending")
+    return putDraft((d) => ({ ...d, text: d.text ? `${d.text}\n${text}` : text }));
   if (failed || get().chat.find((x) => x.id === entryId)?.result?.status === "waiting") return;
   await turnOf(text, []);
+}
+/** The cards answered from this window, by their id. */
+const answeredHere = new Set<string>();
+/** Those that went with their conversation, deleted on another device: their words follow the rest to the new bar. */
+const goneCards = new Set<string>();
+/**
+ * A question's card is gone with words he had half written in it: when it was answered on another device, they go to the
+ * bar (task 324). Answered here with something else, he left them.
+ */
+export function leftInCard(entryId: string, card: string, words: string) {
+  const text = words.trim();
+  const e = get().chat.find((x) => x.id === entryId);
+  const gone = goneCards.delete(card);
+  if (!text || answeredHere.has(card) || (!gone && (!e || e.result?.pending?.id === card))) return;
+  putDraft((d) => ({ ...d, text: d.text ? `${d.text}\n${text}` : text }));
 }
 /**
  * «Nueva…» (§3.4, rule 2): a row of the collection the options are rows of, made by the owner with what he wrote (his
@@ -4588,71 +4654,176 @@ export async function openConversation(id: string, over = false) {
       : { view: { kind: "chat" } as const }),
   }));
   const s = get();
-  const going = s.chatBusy && (s.live?.conversation ?? id) === id;
-  if (going || s.chat.some((e) => e.error)) return;
+  if (s.chatBusy && (s.live?.conversation ?? id) === id) return;
   await loadTurns(id);
 }
 /** The first turn of a new conversation has no conversation to come back to until the server makes it (a moment). */
 const canLeaveChat = () => !get().chatBusy || !!get().live?.conversation;
-/** The open conversation left for `next`: kept as it is while it has a turn going on or messages waiting. */
-function leftChat(s: State, next: string | null): Pick<State, "chatsAway"> {
+/**
+ * The open conversation left for `next`: kept as it is while it has a turn going on, messages waiting or one that did
+ * not arrive, which only this device has. Of one never made, what did not arrive goes back to the new one's bar.
+ */
+function leftChat(s: State, next: string | null): Pick<State, "chatsAway" | "chatDrafts"> {
   const { [next ?? ""]: _back, ...away } = s.chatsAway;
   const id = s.conversationId;
+  const { chatDrafts } = s;
+  if (id === null)
+    return { chatsAway: away, chatDrafts: withQueued(chatDrafts, notArrived(null, s.chat)) };
   const going =
-    id !== null &&
     id !== next &&
-    ((s.chatBusy && s.chat.some((e) => e.id === s.live?.entry || (!e.result && !e.error))) ||
+    (s.chat.some(notHere) ||
+      (s.chatBusy && s.chat.some((e) => e.id === s.live?.entry || (!e.result && !e.error))) ||
       s.chatQueue.some((q) => q.conversation === id));
-  return { chatsAway: going ? { ...away, [id]: s.chat } : away };
+  return { chatsAway: going ? { ...away, [id]: s.chat } : away, chatDrafts };
 }
-/** What came of a turn, as the server keeps it. */
-const resultOf = (x: Awaited<ReturnType<typeof agent.conversation>>["turns"][number]) => ({
-  run: x.run,
-  status: x.status,
-  replies: x.replies,
-  pending: x.pending,
-  proposals: x.proposals,
-  notices: x.notices,
-  ...(x.instead ? { instead: x.instead } : {}),
-  error: x.error,
-  // Whether its «Deshacer» has something left (a corrected turn's has not).
-  ...(x.changed !== undefined ? { changed: x.changed } : {}),
-});
+/** The messages of a conversation that did not arrive, as what waits to be sent is kept. */
+const notArrived = (conversation: string | null, chat: readonly ChatEntry[]) =>
+  chat.filter(notHere).map((e) => ({ conversation, request: e.request, pointed: e.pointed ?? [] }));
 /**
- * A conversation's turns, as the server keeps them, into the one open now. `quiet`: the one the device remembered
- * (I-35), which may be gone: then a new one starts, with nothing said.
+ * A conversation's turns, as the server keeps them, into the one shown now (core/talk.ts). `quiet`: the one the device
+ * remembered (I-35), which may be gone: then a new one starts, with nothing said.
  * What he sent while they were on their way is not among them: it stays, under them (task 222, problem 120).
  */
 async function loadTurns(id: string, quiet = false) {
   const turnsOf = (s: State) => (s.conversationId === id ? s.chat : s.chatsAway[id]);
   const before = new Set(turnsOf(get())?.map((e) => e.id));
-  const sentSince = (s: State) => (turnsOf(s) ?? []).filter((e) => !before.has(e.id));
+  const moved = talkMoved;
   try {
     const r = await agent.conversation(id);
-    const kept = new Set(r.turns.map((x) => x.run));
-    set((s) => {
-      // Left meanwhile with nothing going on in it: the server has it all.
-      if (!turnsOf(s)) return {};
-      const chat = [
-        ...r.turns.map((x) => ({
-          id: x.id,
-          request: x.request,
-          ...(x.pointed.length ? { pointed: x.pointed } : {}),
-          ...(x.corrected ? { corrected: true } : {}),
-          result: resultOf(x),
-          error: null,
-        })),
-        ...sentSince(s).filter((e) => !e.result || !kept.has(e.result.run)),
-      ];
-      return s.conversationId === id ? { chat } : { chatsAway: { ...s.chatsAway, [id]: chat } };
-    });
+    // A turn of his went or ended meanwhile: this says nothing of it, and the next look reads it whole.
+    const old = moved !== talkMoved;
+    putTurns(id, r.turns, old);
+    if (r.version !== undefined && !old) turnsRead = { id, at: r.version };
   } catch (e) {
-    if (!quiet || sentSince(get()).length) return void toast(errorText(get().t, e));
+    if (!quiet || turnsOf(get())?.some((x) => !before.has(x.id))) {
+      if (e instanceof ApiError && e.status === 404) goneElsewhere(id);
+      else toast(errorText(get().t, e));
+      return;
+    }
     // Kept after a restart but not read back (deleted on another device, or the server out of reach): a new
     // conversation, never one whose turns are not shown; what was being written to it goes to the new one.
     if (get().conversationId === id)
       set((s) => ({ conversationId: null, chat: [], chatDrafts: draftToNew(s.chatDrafts, id) }));
   }
+}
+/** What the server keeps of a conversation, joined with what is shown of it. `part`: not all of it, or not the latest. */
+function putTurns(id: string, turns: readonly TurnView[], part: boolean) {
+  set((s) => {
+    const open = s.conversationId === id;
+    const here = open ? s.chat : s.chatsAway[id];
+    // Left meanwhile with nothing going on in it: the server has it all.
+    if (!here) return {};
+    const chat = talkOf(here, turns, { part, live: s.live?.entry ?? null });
+    if (chat === here) return {};
+    return open ? { chat } : { chatsAway: { ...s.chatsAway, [id]: chat } };
+  });
+}
+
+// ------------------------------------------------------------ the conversation on several devices (task 324)
+
+/** Every how long the conversation on the screen asks what was said elsewhere. */
+const TALK_EVERY_MS = 4000;
+/** The store's version the list was read at, and the open conversation's turns. */
+let listRead = -1;
+let turnsRead: { id: string; at: number } | null = null;
+/** Goes up with everything this window does to a conversation: an answer asked for before it is not looked at. */
+let talkMoved = 0;
+/** The server is from before and says no version: asked again only as the window comes to the front. */
+let talkUnknown = false;
+let talkSeen = 0;
+let talkTimer: ReturnType<typeof setInterval> | null = null;
+let askingTalk = false;
+const readTalkWhole = () => {
+  turnsRead = null;
+};
+
+/**
+ * The conversation is on the screen: while it is and the window is seen, what other devices and windows did in it, and
+ * in the list, is asked every few seconds, and at once as the window comes back. The answer is how to stop.
+ */
+export function watchTalk(): () => void {
+  if (!talkSeen++) {
+    talkTimer = setInterval(() => void askTalk(), TALK_EVERY_MS);
+    document.addEventListener("visibilitychange", talkBack);
+    window.addEventListener("focus", talkBack);
+    void askTalk();
+  }
+  return () => {
+    if (--talkSeen || !talkTimer) return;
+    clearInterval(talkTimer);
+    talkTimer = null;
+    document.removeEventListener("visibilitychange", talkBack);
+    window.removeEventListener("focus", talkBack);
+  };
+}
+const talkBack = () => {
+  talkUnknown = false;
+  void askTalk();
+};
+
+export async function askTalk(): Promise<void> {
+  if (askingTalk || talkUnknown || away || document.visibilityState === "hidden") return;
+  if (!configured(get().settings)) return;
+  const [id, who, moved] = [get().conversationId, era, talkMoved];
+  askingTalk = true;
+  try {
+    const n = await agent.talk(listRead, id, turnsRead?.id === id ? turnsRead.at : -1);
+    if (who !== era) return;
+    if (!n) {
+      talkUnknown = true;
+      return;
+    }
+    // Something was done here meanwhile: this answer may be from before it.
+    if (moved !== talkMoved) return;
+    listRead = n.version;
+    if (n.conversations) set({ conversations: n.conversations });
+    if (!id || get().conversationId !== id) return;
+    if (n.gone) return goneElsewhere(id);
+    if (n.turns) putTurns(id, n.turns, n.part);
+    turnsRead = { id, at: n.version };
+  } catch {
+    // Without network, or the server busy: the next look says it.
+  } finally {
+    askingTalk = false;
+  }
+}
+
+/**
+ * A conversation open here was deleted on another device: a new one is opened, with what he was writing and what did
+ * not arrive in its bar, and «Restaurar» brings it back with them. A turn going on here ends first.
+ */
+function goneElsewhere(id: string) {
+  const s = get();
+  if (s.conversationId !== id || (s.chatBusy && (s.live?.conversation ?? id) === id)) return;
+  const t = s.t;
+  unqueueOf(id);
+  readTalkWhole();
+  for (const e of s.chat) if (e.result?.pending) goneCards.add(e.result.pending.id);
+  set((x) => {
+    const chatDrafts = withQueued(x.chatDrafts, notArrived(id, x.chat));
+    return {
+      conversationId: null,
+      chat: [],
+      conversations: x.conversations?.filter((c) => c.id !== id) ?? null,
+      // A new one already begun keeps its own words: these wait with the conversation.
+      chatDrafts: draftIn(chatDrafts, null).text ? chatDrafts : draftToNew(chatDrafts, id),
+    };
+  });
+  toast(t("chats.goneElsewhere"), {
+    label: t("obs.trash.restore"),
+    run: () =>
+      void broughtBack(agent.restoreConversation(id))
+        .then(async () => {
+          talkMoved++;
+          await loadConversations();
+          const now = get();
+          if (now.conversationId || now.chat.length) return;
+          if (!draftIn(now.chatDrafts, id).text)
+            set((x) => ({ chatDrafts: madeDraft(x.chatDrafts, id) }));
+          await openConversation(id);
+        })
+        .catch((e) => toast(errorText(t, e))),
+  });
 }
 /**
  * The open conversation read again while a turn of it waits for no answer of his (an hour, another automation: AU-112,
@@ -4702,6 +4873,7 @@ export async function renameConversation(id: string, title: string): Promise<boo
   if (!t) return true;
   try {
     const c = await agent.updateConversation(id, { title: t });
+    talkMoved++;
     if (c)
       set((s) => ({ conversations: (s.conversations ?? []).map((x) => (x.id === id ? c : x)) }));
     return true;
@@ -4714,6 +4886,7 @@ export async function renameConversation(id: string, title: string): Promise<boo
 export async function pinConversation(id: string, pinned: boolean) {
   try {
     const c = await agent.updateConversation(id, { pinned });
+    talkMoved++;
     if (c)
       set((s) => ({
         conversations: (s.conversations ?? [])
@@ -4732,6 +4905,7 @@ export async function removeConversation(id: string) {
   const t = get().t;
   try {
     const asks = await agent.deleteConversation(id);
+    talkMoved++;
     if (asks) void loadInbox();
     set((s) => ({ conversations: (s.conversations ?? []).filter((x) => x.id !== id) }));
     // What waited to be sent to it is not sent to the trash: it is its draft again.
@@ -4769,6 +4943,7 @@ export async function chooseModel(model: string) {
       }));
     }
     const c = await agent.updateConversation(id, { model });
+    talkMoved++;
     if (c)
       set((s) => ({ conversations: (s.conversations ?? []).map((x) => (x.id === c.id ? c : x)) }));
   } catch (e) {
@@ -7595,6 +7770,13 @@ async function restoreBoniWindow() {
   const id = get().conversationId;
   if (id && id === k.conversation && !s.conversationId) await loadTurns(id, true);
 }
+/** The bars as they are kept: with what waits to be sent and what did not arrive, which only this window has. */
+const draftsToKeep = (s: State) =>
+  withQueued(s.chatDrafts, [
+    ...notArrived(s.conversationId, s.chat),
+    ...Object.entries(s.chatsAway).flatMap(([id, chat]) => notArrived(id, chat)),
+    ...s.chatQueue,
+  ]);
 function keepBoniWindow() {
   windowTimer = undefined;
   const s = get();
@@ -7605,7 +7787,7 @@ function keepBoniWindow() {
       place: s.boniPlace,
       conversation: s.conversationId,
       // A message that waits is not sent yet: closed now, it comes back to the bar.
-      drafts: withQueued(s.chatDrafts, s.chatQueue),
+      drafts: draftsToKeep(s),
     }),
   );
 }
@@ -7621,6 +7803,8 @@ useStore.subscribe((s, prev) => {
       s.boniPlace === prev.boniPlace &&
       s.conversationId === prev.conversationId &&
       s.chatDrafts === prev.chatDrafts &&
+      s.chat === prev.chat &&
+      s.chatsAway === prev.chatsAway &&
       s.chatQueue === prev.chatQueue)
   )
     return;
@@ -11830,17 +12014,29 @@ export const toggleChatList = (open = !get().chatList) => set({ chatList: open }
 export async function loadToday(): Promise<NotLoaded | null> {
   if (!configured(get().settings)) return null;
   const day = today();
+  const asked = ++todayAsked;
   try {
     const got = await agent.today(deviceZone());
-    // Asked before midnight and answered after: that list is yesterday's, and another is on its way.
-    if (day === today())
-      set({ today: got?.items ?? null, todayTotal: got?.total ?? 0, todayDay: day });
+    // Asked before midnight and answered after: that list is yesterday's, and another is on its way. So is one asked
+    // for before a task was taken out of it.
+    if (day === today() && asked >= todayFrom)
+      set({
+        today: got?.items ?? null,
+        todayTotal: got?.total ?? 0,
+        todayDay: day,
+        todayLeft: got?.left ?? [],
+        todayLeftTotal: got?.leftTotal ?? 0,
+      });
     return null;
   } catch (e) {
     // Offline or a server that failed: the last list stays.
     return failedOf(e);
   }
 }
+
+/** The times «Hoy» was asked for, and the first of them whose answer still says how it is. */
+let todayAsked = 0;
+let todayFrom = 0;
 
 /** Whose what Boni remembers is, so another account's never shows. */
 export const memoriesKey = (s: Pick<State, "settings">) =>
@@ -11981,6 +12177,60 @@ export async function tickToday(item: TodayItem, undo = false) {
     flip(item.done);
     toast(whyNot(e, "row"));
   }
+}
+
+/** What tells one left undone from another: a series kept in one record has its times apart. */
+export const leftKey = (x: Pick<LeftTask, "id" | "time">) => `${x.id} ${x.time ?? ""}`;
+/**
+ * One left undone, ticked or put on today (task 323): out of its list once the server has it, with «Deshacer». Refused
+ * or not reached it stays, and it says why; one that changed elsewhere is read again. Whether it was done.
+ */
+export async function changeLeft(x: LeftTask, to: "done" | "today"): Promise<boolean> {
+  const of = memoriesKey(get());
+  const place = placeNow();
+  const t = get().t;
+  const title = x.title || t("page.untitled");
+  try {
+    const undo = await agent.changeLeft(x, to, deviceZone());
+    if (of !== memoriesKey(get())) return false;
+    todayFrom = todayAsked + 1;
+    const rest = get().todayLeft.filter((y) => leftKey(y) !== leftKey(x));
+    const gone = get().todayLeft.length - rest.length;
+    set((s) => ({ todayLeft: rest, todayLeftTotal: s.todayLeftTotal - gone }));
+    rowsChanged(x.type);
+    toastUndo(
+      t(to === "done" ? "today.done" : "today.moved", { title }),
+      () => undoLeft(of, undo, x.type, place),
+      place,
+    );
+    void loadToday();
+    return true;
+  } catch (e) {
+    if (of !== memoriesKey(get())) return false;
+    const changed = e instanceof ApiError && e.status === 409;
+    toast(changed ? t("memory.changed") : whyNot(e, "row"));
+    if (changed) void loadToday();
+    return false;
+  }
+}
+/** Back undone on the day it was; not reached, its «Deshacer» is still there. */
+async function undoLeft(of: string, seqs: number[], type: string, place: string) {
+  // The notice outlives a change of account: another's store has another change under that number.
+  if (of !== memoriesKey(get())) return;
+  const t = get().t;
+  try {
+    await agent.undoHand(seqs);
+  } catch (e) {
+    if (of !== memoriesKey(get())) return;
+    if (e instanceof ApiError && e.status < 500)
+      toast(e.status === 409 ? t("log.cannotUndo") : errorText(t, e));
+    else toastUndo(errorText(t, e), () => undoLeft(of, seqs, type, place), place);
+    return;
+  }
+  if (of !== memoriesKey(get())) return;
+  todayFrom = todayAsked + 1;
+  rowsChanged(type);
+  await loadToday();
 }
 
 /** A record by its id alone (a file just kept, something of «Hoy»): its page in «Páginas». */

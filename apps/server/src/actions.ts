@@ -180,6 +180,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/press": ["entities.create", "entities.update", "entities.delete", "flows.run"],
   // Boni Calendar: a record moved, made or deleted in the grid; a calendar of the list (calendarActions.ts).
   "POST /api/apply": ["entities.create", "entities.update", "entities.delete"],
+  // «Hoy»: a task left undone, ticked or put on today; one day of a series in one record is made an event apart.
+  "POST /api/data/today": ["entities.create", "entities.update"],
   // A stay or a trip made an event of his (docs/datos.md DT-28).
   "POST /api/observations/:series/promote": ["entities.create"],
   "POST /api/collections/add": ["calendars.add"],
@@ -368,6 +370,8 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
     "a page's button runs what it is set to do: one of four actions, chosen by the button",
   "POST /api/observations/:series/promote":
     "the event is made as the calendar makes its own (its defaults, where a split puts it), with what the series says",
+  "POST /api/data/today":
+    "a task of the calendar ticked or put on today as Boni Calendar does it, one day of a series alone (leftUndone.ts)",
   "POST /api/apply":
     "Boni Calendar's batch of changes, with its version: many creates, updates and deletes",
   "PUT /api/collections/reminders":

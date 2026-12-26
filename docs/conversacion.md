@@ -109,6 +109,28 @@ Lo que no tomamos:
 - **Varios chats.** «Conversaciones» en la barra lateral: buscar, fijar, cambiar el nombre, archivar (a la papelera).
   Una conversación nueva empieza vacía; la de un modo de extensión empieza con su bienvenida.
 
+- **La misma conversación en varios dispositivos** (tarea 324, D-19). Se puede tener abierta en varios a la vez, y escribir
+  desde todos:
+  - Con ella a la vista, la app pregunta cada 4 s (y al volver a la ventana) qué ha cambiado desde la última vez
+    (`GET /api/agent/conversations?since=&open=&turns=`). Casi siempre la respuesta es un número; si no, llegan solo la
+    lista o los turnos que cambiaron. Con un servidor anterior no pregunta.
+  - Lo del servidor se junta con lo que solo tiene este dispositivo (`core/talk.ts`): el orden es el de llegada al
+    servidor, y lo que va de camino o no llegó se queda.
+  - Cada mensaje lleva un identificador (`sent`) que se guarda con su turno. Enviado otra vez, recibe lo que salió del
+    primero: no se hace dos veces.
+  - Una tarjeta contestada en otro dispositivo se quita. Lo que estuviera a medio escribir en ella pasa a la barra.
+  - Eliminada en otro, lo dice, con «Recuperar», y lo escrito pasa a la barra. Un mensaje enviado a una eliminada no
+    va a otra conversación (`conversation-gone`).
+  - **Cuando falla:**
+    - **Límites**: con más de 2.000 cambios desde la última pregunta, o algo deshecho, la conversación se lee entera. Lo
+      que se deshace fuera del registro del almacén (un interruptor de una automatización) no quita «Deshacer» en el
+      otro hasta abrirla de nuevo; pulsarlo dice que ya no se puede.
+    - **Errores**: sin red no se dice nada, la siguiente pregunta lo trae. Si el servidor se para con un turno a medias, al
+      arrancar lo cierra (`cut-short`) y se puede reintentar.
+    - **Conflicto**: la misma tarjeta contestada en dos cuenta una vez; gana la primera y la otra enseña lo que salió.
+    - **Vacío**: eliminada en otro, queda una nueva con lo que se estaba escribiendo.
+    - **Móvil**: igual, y al leer hacia arriba lo que llega no mueve la pantalla.
+
 ### 3.2 Un motor, muchas superficies
 
 Una conversación es la misma esté donde esté; la superficie solo cambia cómo se ve:

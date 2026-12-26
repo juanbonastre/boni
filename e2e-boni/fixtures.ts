@@ -360,6 +360,13 @@ export interface Options {
   /** How many things there are today, the ones «Hoy» leaves out too (task 245); without it, the answer does not say. */
   todayTotal?: number;
   /**
+   * What was left undone before today (`left` of the same answer, task 323), kept here as the server keeps it: ticked or
+   * put on today it goes from it, and its «Deshacer» brings it back. Without it, a server of before.
+   */
+  left?: (Record<string, unknown> & { id: string; day: string; time: string | null })[];
+  /** How many were left undone, the ones the server leaves out too. */
+  leftTotal?: number;
+  /**
    * «Memoria» (`/api/data/memories`): what Boni remembers, as the server's `MemoryView`s, kept here as it keeps them
    * (its versions, its 409 «changed», its «Deshacer»); null: a server without it (0.8.133). Default: nothing.
    */
@@ -1036,6 +1043,38 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         | Memory[]
         | null;
       const memoryUndos = new Map<number, Memory[]>();
+      // «Hoy» as apps/server/src/leftUndone.ts changes it; each change's «Deshacer» is what there was before it.
+      let left = structuredClone(opts.left ?? null);
+      let movedToday: unknown[] = [];
+      const leftUndos = new Map<number, () => void>();
+      const leftAnswer = (method: string, p: string, body: unknown): [number, string] | null => {
+        if (method !== "POST") return null;
+        if (p === "api/data/audit/undo") {
+          const seq = (body as { seqs: number[] }).seqs[0] as number;
+          const back = leftUndos.get(seq);
+          if (!back) return null;
+          back();
+          leftUndos.delete(seq);
+          rowLog.push("$today");
+          return [200, '{"undone":1}'];
+        }
+        if (p !== "api/data/today") return null;
+        const b = body as { id: string; day: string; time: string | null; to: string };
+        const was = left ?? [];
+        const x = was.find((y) => y.id === b.id && y.day === b.day && y.time === (b.time ?? null));
+        if (!x || (b.to === "today" && x.moves === false)) return [409, '{"error":"changed"}'];
+        const undo = 700 + leftUndos.size;
+        const before = movedToday;
+        leftUndos.set(undo, () => {
+          left = was;
+          movedToday = before;
+        });
+        left = was.filter((y) => y !== x);
+        if (b.to === "today")
+          movedToday = [...before, { ...x, task: true, done: false, doneField: "f_fav" }];
+        rowLog.push("$today");
+        return [200, JSON.stringify({ undo: [undo] })];
+      };
       const memoryAnswer = (
         method: string,
         p: string,
@@ -3535,12 +3574,15 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 200,
                 JSON.stringify({
                   day: today,
-                  items:
-                    (w.__today as unknown[] | undefined) ??
-                    (new Date().getDate() === dayAtStart ? null : opts.nextDay) ??
-                    opts.today ??
-                    [],
+                  items: [
+                    ...((w.__today as unknown[] | undefined) ??
+                      (new Date().getDate() === dayAtStart ? null : opts.nextDay) ??
+                      opts.today ??
+                      []),
+                    ...movedToday,
+                  ],
                   ...(opts.todayTotal !== undefined ? { total: opts.todayTotal } : {}),
+                  ...(left ? { left: { items: left, total: opts.leftTotal ?? left.length } } : {}),
                 }),
               ];
         if (p === "api/data/types")
@@ -4241,6 +4283,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             404,
             JSON.stringify({ error: "not-found", ...(opts.purgeUnsaid ? {} : { purged: true }) }),
           ];
+        // What other devices said, asked every few seconds (task 324): a server from before, which knows no `since`, unless
+        // the test scripts it as "GET api/agent/conversations?since". It takes no turn of the list's own answers.
+        if (
+          p === "api/agent/conversations" &&
+          new URLSearchParams(path.split("?")[1]).has("since")
+        ) {
+          const said = opts.agent?.["GET api/agent/conversations?since"];
+          const n = agentCalls.since ?? 0;
+          agentCalls.since = n + 1;
+          return [
+            200,
+            JSON.stringify(said?.[Math.min(n, said.length - 1)] ?? { conversations: chats() }),
+          ];
+        }
         if (p === "api/agent/conversations" && method === "GET" && goneChats.size + purged.size)
           return [
             200,
@@ -4513,6 +4569,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           rowLog.push("$types");
         if (method !== "GET" && p.startsWith("api/pages") && !/\/(shown|feed)/.test(p))
           rowLog.push("$page");
+        const leftNow = leftAnswer(method, p, body);
+        if (leftNow) return leftNow;
         const remembered = memoryAnswer(method, p, path, body);
         if (remembered) return remembered;
         // The audit's and the server's own update (A-51) answer as the test says, like the agent's.

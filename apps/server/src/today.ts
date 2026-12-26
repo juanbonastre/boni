@@ -1,21 +1,21 @@
-// Inicio's «Hoy» on the phone (docs/design-guide.md, «El móvil»): what the calendars hold today, read as Boni Calendar reads them.
+// «Hoy» (docs/design-guide.md, «El móvil»): what the calendars hold today, read as Boni Calendar reads them, and what was
+// left undone before it.
 import {
   type CalEvent,
-  type CivilDay,
-  civilFromDays,
   daysAround,
+  dayToIso,
   expandAll,
-  isProposalId,
-  makeModel,
   overlapsDays,
   pad2,
-  rowToEvent,
+  seenIn,
   todayIn,
   toLocal,
+  whenStartDay,
 } from "@boni/calendar";
 import type { UserStore } from "@boni/store";
 import { recordUserRead } from "./audit.ts";
 import { type CalendarSource, taskDoneField } from "./calendarStore.ts";
+import { leftUndone, modelOf, ownEvents } from "./leftUndone.ts";
 
 /**
  * Inicio's «Hoy» on the phone (docs/design-guide.md, «El móvil»): what the owner's calendars hold today, read as Boni
@@ -38,13 +38,26 @@ export interface TodayItem {
   doneField: string | null;
 }
 
-/** At most this many: Inicio shows today, not an agenda. */
+/** A task whose day passed with its box unticked (task 323; leftUndone.ts). */
+export interface LeftItem {
+  id: string;
+  type: string;
+  collection: string;
+  title: string;
+  /** Its day where the device is, YYYY-MM-DD: the last one, if it had several. */
+  day: string;
+  /** "HH:MM" when it started that day at a time; null for all day. */
+  start: string | null;
+  /** Of a series kept in one record, which of its times: what a tick or «Pasar a hoy» says back. */
+  time: string | null;
+  /** Whether it can be put on today: not one at the time of an outside event, which that calendar rules. */
+  moves: boolean;
+}
+
+/** At most this many of each list: Inicio shows today, not an agenda. */
 const MAX = 30;
 
-const dayText = (d: CivilDay) => {
-  const { y, m, d: n } = civilFromDays(d);
-  return `${y}-${pad2(m)}-${pad2(n)}`;
-};
+const hour = (minute: number) => `${pad2(Math.floor(minute / 60))}:${pad2(minute % 60)}`;
 
 export async function todayOf(
   store: UserStore,
@@ -56,17 +69,16 @@ export async function todayOf(
     /** The events at the time of the outside ones they are linked to (`ExternalItems.linked`). */
     linked?: (own: CalEvent[]) => CalEvent[];
   },
-): Promise<{ day: string; items: TodayItem[]; total: number }> {
+): Promise<{
+  day: string;
+  items: TodayItem[];
+  total: number;
+  left: { items: LeftItem[]; total: number };
+}> {
   const day = todayIn(opts.tz, opts.now);
   const snap = await calendar.snapshot();
-  const model = makeModel(snap.collections, snap.views, { defaultTz: opts.tz });
-  const own: CalEvent[] = [];
-  for (const row of snap.rows) {
-    if (isProposalId(row.id)) continue;
-    const ev = rowToEvent(model, row);
-    if (ev) own.push(ev);
-  }
-  const events = opts.linked?.(own) ?? own;
+  const model = modelOf(snap, opts.tz);
+  const events = ownEvents(model, snap.rows, opts.linked);
   const types = store.schema().types;
   const items: (TodayItem & { at: number })[] = [];
   for (const e of expandAll(events, ...daysAround(day, day))) {
@@ -83,7 +95,7 @@ export async function todayOf(
       type: def.id,
       collection: def.name,
       title: e.title,
-      start: timed ? `${pad2(Math.floor(minute / 60))}:${pad2(minute % 60)}` : null,
+      start: timed ? hour(minute) : null,
       task: e.isTask,
       done: e.done,
       doneField: e.isTask ? (taskDoneField(store, def.id)?.id ?? null) : null,
@@ -93,8 +105,33 @@ export async function todayOf(
   // All day first, then by the hour; what is done after what is not.
   items.sort((a, b) => Number(a.done) - Number(b.done) || a.at - b.at);
   const kept = items.slice(0, MAX);
-  const byType = new Map<string, TodayItem[]>();
-  for (const it of kept) byType.set(it.type, [...(byType.get(it.type) ?? []), it]);
+  const past = leftUndone(events, model, day, opts.tz);
+  const left: (LeftItem & { doneField: string })[] = [];
+  let missed = 0;
+  for (const { ev, day: last } of past.slice(0, MAX)) {
+    const id = ev.seriesId ?? ev.id;
+    const def = types[store.get(id)?.entity.type ?? ""];
+    const box = def && taskDoneField(store, def.id);
+    if (!def || !box) {
+      missed++;
+      continue;
+    }
+    const { when } = seenIn(ev, opts.tz);
+    const timed = when.kind === "timed" && whenStartDay(when) === last;
+    left.push({
+      id,
+      type: def.id,
+      collection: def.name,
+      title: ev.title,
+      day: dayToIso(last),
+      start: timed ? hour(Math.floor(toLocal(when.start, opts.tz).minute)) : null,
+      time: ev.occurrenceDay === undefined ? null : dayToIso(ev.occurrenceDay),
+      moves: !ev.linked,
+      doneField: box.id,
+    });
+  }
+  const byType = new Map<string, Pick<TodayItem, "id" | "type" | "doneField">[]>();
+  for (const it of [...kept, ...left]) byType.set(it.type, [...(byType.get(it.type) ?? []), it]);
   for (const [type, list] of byType) {
     const def = types[type];
     if (!def) continue;
@@ -111,8 +148,9 @@ export async function todayOf(
   }
   // How many there are, for the list to say so when some are left out.
   return {
-    day: dayText(day),
+    day: dayToIso(day),
     items: kept.map(({ at: _, ...it }) => it),
     total: items.length,
+    left: { items: left.map(({ doneField: _, ...it }) => it), total: past.length - missed },
   };
 }

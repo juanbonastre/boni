@@ -1069,7 +1069,9 @@ test("Boni's window after a restart (F9, task 85, I-35): where the owner dragged
   // the turns coming back).
   const kept = JSON.parse(readFileSync(file, "utf8"));
   expect(kept).toMatchObject({ mode: "float", place: here, conversation: expect.any(String) });
-  expect(kept.drafts[kept.conversation].text).toBe("y lo de mañana");
+  // The first message did not arrive (no model): only this window has it, so it is kept before what he was writing (task 324).
+  const both = "¿qué hay hoy?\ny lo de mañana";
+  expect(kept.drafts[kept.conversation].text).toBe(both);
   // The app quit and started again.
   await (app as ElectronApplication).close();
   app = await launch();
@@ -1077,12 +1079,12 @@ test("Boni's window after a restart (F9, task 85, I-35): where the owner dragged
   await expect(win(w)).toBeVisible({ timeout: 20_000 });
   expect(await placed(w)).toEqual(here);
   // The same conversation: its draft is the one shown (each conversation has its own).
-  await expect(box(w)).toHaveValue("y lo de mañana");
+  await expect(box(w)).toHaveValue(both);
   // The owner goes on writing where he left off: the caret is after the draft, not before it (task 97: with it at the
   // start, a key pressed on this screen as the window came back made it « y lo de mañana»).
   await expect(box(w)).toBeFocused();
   await w.keyboard.type(" y el jueves", { delay: 40 });
-  await expect(box(w)).toHaveValue("y lo de mañana y el jueves");
+  await expect(box(w)).toHaveValue(`${both} y el jueves`);
   await shot(w, "window-restarted");
   // As it was found by the next test: closed.
   await box(w).press("Escape");

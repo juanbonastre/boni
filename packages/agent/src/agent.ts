@@ -852,6 +852,8 @@ interface RunState {
   chips?: TurnChip[];
   /** The run of the turn this one corrects (§3.1): kept with the turn. */
   corrects?: string;
+  /** The id its device gave the message (`turnSent`). */
+  sent?: string;
   /**
    * The earlier turn its plan took back (`turns.undo`, §3.1, C1) and the proposals of it that were waiting in the
    * Bandeja then. All or nothing (task 120): the run corrects it (`corrects`) only once it ends done; a stop after
@@ -1581,6 +1583,8 @@ export class Agent {
      * message, and its run was taken back first (`correct`). Kept with the turn; the planner sees the old one marked.
      */
     corrects?: string;
+    /** The id its device gave the message, kept with the turn (conversations.ts `turnSent`). */
+    sent?: string;
     /**
      * A message written in a page's chat (D-61): the chat's flow (kept with the run), what its «Agente» step says and
      * the scope its calls are decided in (P26). The planner writes the plan with only those actions, and what it says
@@ -1619,6 +1623,7 @@ export class Agent {
     if (req.screen && !req.flow && !req.button) st.env.set("screen", req.screen);
     if (req.chips?.length) st.chips = req.chips.slice(0, 20);
     if (req.corrects) st.corrects = req.corrects;
+    if (req.sent) st.sent = req.sent;
     this.emit(st, { type: "start", run });
     this.active.set(run, st);
     // The turn is kept before it is planned: a device that reloads sees it, running.
@@ -2523,7 +2528,7 @@ export class Agent {
   private record(st: RunState, status: TurnResult["status"], error: string | null): void {
     if (!st.conversation || st.origin.kind === "background") return;
     try {
-      st.turnRecord = recordTurn(this.o.store, {
+      const kept = recordTurn(this.o.store, {
         id: st.turnRecord ?? null,
         conversation: st.conversation,
         request: st.turn.text,
@@ -2536,7 +2541,10 @@ export class Agent {
         ...(st.origin.device ? { device: st.origin.device } : {}),
         ...(st.chips ? { chips: st.chips } : {}),
         ...(st.corrects ? { corrects: st.corrects } : {}),
+        ...(st.sent ? { sent: st.sent } : {}),
       });
+      // Its conversation in the trash, its turn is still this one, for when it is brought back.
+      if (kept) st.turnRecord = kept;
     } catch {
       // A conversation that cannot be written (gone) never stops the run.
     }
@@ -2708,10 +2716,7 @@ export class Agent {
           .map(([n, a]) => [n, { role: a.role, required: !!a.required, describe: a.describe }]),
       ),
     }));
-    const turns = this.historyOf(st)
-      // This turn is already kept (running): the history is the turns before it.
-      .filter((_h, i, all) => !(st.turnRecord && i === all.length - 1))
-      .slice(-10);
+    const turns = this.historyOf(st);
     // Each earlier turn's run, by code (C1): what `turns.undo` takes back is named as `$history[i].turn`.
     if (st.origin.kind === "turn" && turns.some((h) => h.run)) {
       const code = codeLabel("conversation");
@@ -2769,14 +2774,16 @@ export class Agent {
 
   /** The turns before this one, as a model may have them now. */
   private historyOf(st: RunState) {
-    return st.conversation
-      ? historyNow(
-          this.o.store,
-          st.conversation,
-          11,
-          (run) => this.o.automations?.readClosed(run) === true,
-        )
-      : [];
+    if (!st.conversation) return [];
+    const kept = historyNow(
+      this.o.store,
+      st.conversation,
+      11,
+      (run) => this.o.automations?.readClosed(run) === true,
+    );
+    // This turn is already kept (running): the history is the turns before it, and none sent from another device since.
+    const own = kept.findIndex((h) => h.run === st.id);
+    return (own < 0 ? kept : kept.slice(0, own)).slice(-10);
   }
 
   /** The user's flows of before that `flows.run` may start (docs/flujos.md F4): on, by hand or by the clock. */
@@ -2839,10 +2846,7 @@ export class Agent {
 
   /** What of the owner's entities the planner gets (the audit): the history as it sees it, and the memories. */
   private plannerSees(st: RunState): Seen[] {
-    const vals = this.historyOf(st)
-      .filter((_h, i, all) => !(st.turnRecord && i === all.length - 1))
-      .slice(-10)
-      .flatMap((h) => h.replies.flatMap((r) => Object.values(r.data)));
+    const vals = this.historyOf(st).flatMap((h) => h.replies.flatMap((r) => Object.values(r.data)));
     const screen = st.env.get("screen");
     if (screen) vals.push(screen);
     const seen = exposure(vals, "planner", (e) => this.o.store.get(e)?.entity.type);

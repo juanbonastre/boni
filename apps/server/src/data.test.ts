@@ -55,6 +55,7 @@ beforeAll(async () => {
     feeds: new Feeds(async () => ""),
     guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
     agent: host,
+    write: true,
   });
   http = serve(app, "tailnet");
   // On a busy machine the work between two requests can last past Node's 5 s of keep-alive, and the server closes the
@@ -994,13 +995,14 @@ describe("the tree (docs/clases.md §2.7; D-13)", () => {
     expect(store.schema().types[id]?.name).toBe("Recetas de casa");
   });
 
-  it("Inicio's «Hoy» on the phone: today in the calendars, by the device's timezone; a task's box by its calendar", async () => {
+  it("Inicio's «Hoy» on the phone: today in the calendars, by the device's timezone; a task's box by its calendar; one left undone, put on today, taken back and ticked", async () => {
     const t = await token();
     // Invented notes: one thing today (a task, not done) and one tomorrow, in a calendar of tasks.
     const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
     seed(host.store(1), [{ key: "agenda", name: "Agenda", folder: "agenda/", calendar: AGENDA }], {
       "agenda/a.md": `---\ntitle: "Llamar al fontanero"\ndate: "${day(0)}"\ncompleted: false\n---\n`,
       "agenda/b.md": `---\ntitle: "Tutoría"\ndate: "${day(1)}"\ncompleted: false\n---\n`,
+      "agenda/c.md": `---\ntitle: "Pagar el recibo"\ndate: "${day(-2)}"\ncompleted: false\n---\n`,
     });
     const types = (await call(t, "GET", "/api/data/types")).body.types as {
       id: string;
@@ -1023,6 +1025,25 @@ describe("the tree (docs/clases.md §2.7; D-13)", () => {
       },
     ]);
     expect((await call(t, "GET", "/api/data/today?tz=Marte%2FOlimpo")).status).toBe(400);
+    // The one of the day before yesterday, left undone (task 323): put on today, taken back and ticked.
+    const read = async () => (await call(t, "GET", "/api/data/today?tz=UTC")).body;
+    const send = (body: unknown, as = t) => call(as, "POST", "/api/data/today?tz=UTC", body);
+    const [x] = (r.body.left as { items: { id: string; day: string }[] }).items as [
+      { id: string; day: string },
+    ];
+    expect(x).toMatchObject({ title: "Pagar el recibo", day: day(-2), time: null });
+    const ask = { id: x.id, day: x.day, time: null };
+    expect((await send({ ...ask, to: "today" }, "")).status).toBe(401);
+    expect((await send({ ...ask, to: "nunca" })).status).toBe(400);
+    const moved = await send({ ...ask, to: "today" });
+    expect(moved.status).toBe(200);
+    expect(await read()).toMatchObject({ items: [{}, { id: x.id }], left: { total: 0 } });
+    expect((await send({ ...ask, to: "done" })).status).toBe(409);
+    const back = await call(t, "POST", "/api/data/audit/undo", { seqs: moved.body.undo });
+    expect(back.status).toBe(200);
+    expect(await read()).toMatchObject({ items: [{}], left: { total: 1 } });
+    expect((await send({ ...ask, to: "done" })).status).toBe(200);
+    expect(await read()).toMatchObject({ items: [{}], left: { total: 0 } });
   });
 });
 
