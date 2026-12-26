@@ -1,8 +1,9 @@
 import { type ControlBlock, controlValueOk, isDay, type PageBlock, spanOf } from "@boni/views";
-import { type FocusEvent, useEffect, useRef, useState } from "react";
+import { type FocusEvent, useEffect, useMemo, useRef, useState } from "react";
 import { numberText, parseNumber } from "../core/answers.ts";
 import { FIRST_YEAR, impossibleYear, LAST_YEAR } from "../core/chartProblems.ts";
-import { loadRows, useStore } from "../store.ts";
+import { loadRest, loadRows, useStore } from "../store.ts";
+import { tellApart } from "./mentionLines.ts";
 
 /**
  * A «Control» block (docs/sistema.md §4.6, F11; D-59): one value of the page, shown as a control the person changes,
@@ -179,17 +180,31 @@ export function useRecordChoices(target: string): {
 } {
   const t = useStore((s) => s.t);
   const titleField = useStore((s) => s.dataTypes?.find((d) => d.id === target)?.titleField ?? "");
-  const rows = useStore((s) => (target ? s.rows[target]?.rows : undefined));
+  const types = useStore((s) => s.dataTypes);
+  const lang = useStore((s) => s.settings.language);
+  const its = useStore((s) => (target ? s.rows[target] : undefined));
+  const rows = its?.rows;
+  // All of them: one past the first part could not be picked, and the one chosen was said to be unknown (task 334).
   useEffect(() => {
-    if (target && !rows) void loadRows(target);
+    if (!target) return;
+    if (!rows) void loadRows(target, true);
+    else if (its?.left && !its.left.loading) void loadRest(target);
   }, [target]);
-  const choices = (rows ?? [])
-    .map((r) => {
+  const choices = useMemo(() => {
+    const all = (rows ?? []).map((r) => {
       const v = r.values[titleField];
-      return { id: r.id, name: typeof v === "string" && v ? v : t("page.untitled") };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return { choices, loading: target !== "" && !rows };
+      const row = { ...r, type: r.type ?? target };
+      return { id: r.id, title: typeof v === "string" ? v : "", row, titles: its?.titles ?? {} };
+    });
+    const apart = tellApart(all, types ?? [], [], lang, t);
+    return all
+      .map(({ id, title }) => ({
+        id,
+        name: [title || t("page.untitled"), apart.get(id)].filter(Boolean).join(" · "),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [rows, its?.titles, types, lang]);
+  return { choices, loading: target !== "" && (!rows || its?.left?.loading === true) };
 }
 
 /** An option's choices: the field's options, or the records of the collection a relation points to, by title. */

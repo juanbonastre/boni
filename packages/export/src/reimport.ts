@@ -660,10 +660,13 @@ function importRecords(
   if (apply)
     for (const r of later)
       try {
-        // A record deleted before the export is not in it: what else its row points to comes back all the same.
-        for (const w of Object.values(r.writes)) {
+        // A record deleted before the export is not in it, and one moved to a collection the relation is not to is no
+        // longer taken: what else its row points to comes back all the same.
+        const type = store.get(r.id, { body: false })?.entity.type ?? "";
+        for (const [field, w] of Object.entries(r.writes)) {
           const ids = Array.isArray(w.value) ? w.value.map(String) : [String(w.value)];
-          const gone = ids.filter((id) => !store.get(id, { body: false }));
+          const one = (id: string) => (Array.isArray(w.value) ? [id] : id);
+          const gone = ids.filter((id) => store.misfit(type, field, one(id)) !== null);
           if (!gone.length) continue;
           w.value = Array.isArray(w.value) ? ids.filter((id) => !gone.includes(id)) : null;
           report.failed.push({ id: r.id, error: `it points to ${gone.join(", ")}, not here` });

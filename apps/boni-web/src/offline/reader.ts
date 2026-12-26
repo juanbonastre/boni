@@ -4,7 +4,7 @@
  * and the same code as the server's (packages/views), so the app reads both alike. Over the copy goes what was written
  * here (DT-45); what is not on the device is said, never taken for «there is none» (DT-46).
  */
-import { branch, type Entity, type Schema, type TypeDef } from "@boni/entities";
+import { branch, type Entity, plainTitle, type Schema, type TypeDef } from "@boni/entities";
 import {
   type BlockResult,
   blockRows,
@@ -14,7 +14,9 @@ import {
   type DayClock,
   type FilterItem,
   hasNote,
+  hasRelations,
   inPageOrder,
+  ownTypes,
   pageInfoOf,
   pageOfRecord,
   pointsTo,
@@ -347,16 +349,16 @@ async function related(l: Look, id: string) {
   const r = await l.one(id);
   const def = r && l.schema.types[r.type];
   if (!r || !def || r.type === "page") throw new NotHere();
-  const from = Object.values(l.schema.types).filter(
-    (t) => !t.system && pointsTo(l.schema, t, r.type).length > 0,
-  );
+  const from = ownTypes(l.schema).filter(hasRelations);
   const here = new Map<string, Shown[]>();
   for (const t of from) if (l.whole(t.id)) here.set(t.id, await l.own(t.id));
   const { rows: _r, columns: _c, ...named } = await listed(l, def, [r]);
   return {
     groups: relatedGroups(l.schema, r, (t) => here.get(t) ?? []),
     ...named,
-    missing: l.missing(from.map((t) => t.id)),
+    missing: l.missing(
+      from.filter((t) => pointsTo(l.schema, t, r.type).length > 0).map((t) => t.id),
+    ),
   };
 }
 
@@ -369,16 +371,15 @@ const pages = async (l: Look) => ({
   pages: inPageOrder((await l.own("page")).map((r) => pageInfoOf(pageOfRecord(r)))),
 });
 
-const sameTitle = (t: string) => t.normalize("NFC").trim().toLowerCase();
 /** What a mention names: by its whole title, the oldest first (the server's `titledRows`). */
 async function titled(l: Look, title: string) {
-  const want = sameTitle(title);
+  const want = plainTitle(title);
   const defs = Object.values(l.schema.types).filter((t) => !t.system || t.id === "page");
   const hits: Shown[] = [];
   for (const def of defs)
     if (l.whole(def.id))
       for (const r of await l.own(def.id))
-        if (want && sameTitle(String(r.values[def.titleField] ?? "")) === want) hits.push(r);
+        if (want && plainTitle(String(r.values[def.titleField] ?? "")) === want) hits.push(r);
   const missing = l.missing(defs.map((d) => d.id));
   if (!hits.length && missing.length) throw new NotHere(missing);
   hits.sort((a, b) => a.created - b.created);
@@ -387,6 +388,8 @@ async function titled(l: Look, title: string) {
   const texts = await l.texts(first.map((r) => r.id));
   return {
     count: hits.length,
+    // Another of that title may be in one of these: the only one here is not opened as if it were the only one.
+    ...(missing.length ? { missing } : {}),
     rows: first.map((r, i) => {
       const def = l.schema.types[r.type] as TypeDef;
       const name = String(r.values[def.titleField] ?? "");

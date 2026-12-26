@@ -3,9 +3,19 @@ import { cpu, TIMED, under } from "@boni/pace";
 import { BODY, openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import { createByName } from "./byName.ts";
-import { addFile, DataError, FILES_INTO, fileInline, listRows, rowUiOf, setRowUi } from "./data.ts";
+import {
+  addFile,
+  changedRows,
+  copyRow,
+  DataError,
+  FILES_INTO,
+  fileInline,
+  listRows,
+  rowUiOf,
+  setRowUi,
+} from "./data.ts";
 import { createPage } from "./pages.ts";
-import { foundRows, relatedTo, titledRows } from "./related.ts";
+import { foundRows, relatedReads, relatedTo, titledRows } from "./related.ts";
 import { seed, type TypeSpec, typeId } from "./seed.test-util.ts";
 
 /** Invented collections: people, projects that name one, and money under a mother (a payment names her branch). */
@@ -103,6 +113,57 @@ describe("what points to a record («Relacionado»)", () => {
       { actor: "user" },
     );
     expect(relatedTo(store, debt).groups).toEqual([]);
+  });
+
+  it("one moved to a collection its relations are not to keeps its links, seen from both ends (task 334)", () => {
+    const { store, id } = fresh();
+    const ana = id("personas/ana.md");
+    const by = { actor: "user", device: "prueba" } as const;
+    store.retype(ana, "t_deuda", by);
+    // «Con quién» and «Persona» are to people: the links are there, and «Relacionado» says them.
+    expect(relatedTo(store, ana).groups.map((g) => [g.fieldName, g.count])).toEqual([
+      ["Con quién", 1],
+      ["Persona", 2],
+    ]);
+    expect(relatedTo(store, id("proyectos/a.md")).titles).toEqual({ [ana]: "Ana Ejemplo" });
+    // And what changes in any of them asks for it again: also one that does not point to it yet.
+    expect(relatedReads(store, ana)).toEqual(
+      expect.arrayContaining(["t_deuda", "t_movimiento", "t_proyecto"]),
+    );
+    expect(relatedReads(store, id("proyectos/a.md"))).toEqual(
+      expect.arrayContaining(["t_proyecto", "t_persona", "t_deuda"]),
+    );
+  });
+
+  it("«Duplicar» leaves out what a relation no longer takes, and copies the rest (task 334)", () => {
+    const { store, id } = fresh();
+    const ana = id("personas/ana.md");
+    const by = { actor: "user", device: "prueba" } as const;
+    const title = store.schema().types.t_persona?.titleField as string;
+    const bea = store.create("t_persona", { [title]: { value: "Bea Ejemplo", label: own } }, by)
+      .entity.id;
+    const movement = id("finanzas/movimientos/m.md");
+    const who = fieldOf(store, "t_movimiento", "Con quién");
+    store.update(movement, { [who]: { value: [ana, bea], label: own } }, by);
+    store.retype(ana, "t_deuda", by);
+    const copy = copyRow(store, "t_movimiento", movement, "Bizum (copia)");
+    expect(copy.values[who]).toEqual([bea]);
+    // The one it was made from keeps both.
+    expect(store.get(movement)?.entity.values[who]).toEqual([ana, bea]);
+    const project = copyRow(store, "t_proyecto", id("proyectos/a.md"), "Proyecto A (copia)");
+    expect(project.values[fieldOf(store, "t_proyecto", "Persona")]).toBeUndefined();
+  });
+
+  it("a collection's changes say the new title of what its rows point to (task 334)", () => {
+    const { store, id } = fresh();
+    const ana = id("personas/ana.md");
+    const since = store.version();
+    const title = store.schema().types.t_persona?.titleField as string;
+    store.update(ana, { [title]: { value: "Ana Nueva", label: own } }, { actor: "user" });
+    const got = changedRows(store, ["t_proyecto", "t_deuda"], since);
+    expect(got.types.t_proyecto).toMatchObject({ rows: [], titles: { [ana]: "Ana Nueva" } });
+    // One with nothing that points to it hears only that it is not among its rows.
+    expect(got.types.t_deuda?.titles).toEqual({});
   });
 
   it("a record in the trash has nothing to show", () => {

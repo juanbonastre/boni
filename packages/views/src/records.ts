@@ -89,28 +89,30 @@ export interface RelatedGroup {
 
 const MAX_RELATED = 50;
 
-/** The fields of a collection that may point to a record of `type`. */
+/** A collection's relations that are on the screen. */
+const relationsOf = (t: TypeDef) =>
+  t.fields.filter((f) => f.type === "relation" && !f.archived && !f.hidden);
+
+/** The fields of a collection that may be made to point to a record of `type`: their target's branch has it (D-18). */
 export const pointsTo = (schema: Schema, t: TypeDef, type: string) =>
-  t.fields.filter(
-    (f) =>
-      f.type === "relation" &&
-      !f.archived &&
-      !f.hidden &&
-      branch(schema, f.relation?.target ?? "").includes(type),
-  );
+  relationsOf(t).filter((f) => branch(schema, f.relation?.target ?? "").includes(type));
+
+/** Whether a collection has any relation: one of its records may point to any record (`relatedGroups`). */
+export const hasRelations = (t: TypeDef) => relationsOf(t).length > 0;
 
 /**
- * What points to a record, grouped by collection and field: for every collection of the user's with a relation whose
- * target's branch holds the record's collection (D-18), the records whose value names it.
+ * What points to a record, grouped by collection and field: the records of the user's collections whose relations name
+ * it. Also through a relation to another collection than the one it is in now: a record moved out of it keeps its
+ * links, and they are seen from both ends (task 334).
  */
 export function relatedGroups(
   schema: Schema,
-  record: { id: string; type: string },
+  record: { id: string },
   recordsOf: (type: string) => readonly Pick<Entity, "id" | "values">[],
 ): RelatedGroup[] {
   const groups: RelatedGroup[] = [];
   for (const t of ownTypes(schema)) {
-    const fields = pointsTo(schema, t, record.type);
+    const fields = relationsOf(t);
     if (!fields.length) continue;
     const date = t.fields.find((f) => f.type === "date" && !f.archived && !f.hidden);
     const entities = recordsOf(t.id);

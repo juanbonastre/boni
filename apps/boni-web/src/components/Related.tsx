@@ -1,8 +1,66 @@
 import { ChevronRight } from "lucide-react";
+import { useEffect, useRef } from "react";
 import type { RelatedGroup } from "../core/agent.ts";
 import { titleShown } from "../core/fileName.ts";
-import { openRow, openRowBeside, toggleRelated, toggleRelatedGroup, useStore } from "../store.ts";
-import { useBeside } from "./beside.ts";
+import {
+  askRelated,
+  openRow,
+  openRowBeside,
+  relatedAgain,
+  toggleRelated,
+  toggleRelatedGroup,
+  useStore,
+} from "../store.ts";
+import { useBeside, type useOpenRow } from "./beside.ts";
+import { putQuietly, useOnScreen } from "./useOnScreen.ts";
+
+/** How often what points to an open row is asked for again when it did not come. */
+const AGAIN_MS = 10_000;
+
+/**
+ * The titles of what the open row points to; and its «Relacionado» and those titles say what changes, here or
+ * elsewhere, while it is open (A-63, task 334): what they were read from is looked at as a page's figures are.
+ */
+export function useRelated(at: ReturnType<typeof useOpenRow>): Record<string, string> {
+  const id = at?.id ?? "";
+  const related = at?.related;
+  const type = useStore((s) => s.dataTypes?.find((x) => x.id === at?.type));
+  const table = useStore((s) => (at ? s.rows[at.type]?.titles : undefined));
+  const titles = { ...table, ...related?.titles };
+  const again = async () => putQuietly(await relatedAgain(id));
+  const made = useOnScreen(again);
+  made.current = new Map(related?.made ? [["related", related.made]] : []);
+  // Something of theirs written in this window: at once.
+  const reads = related?.made?.reads ?? [];
+  const of = `${id} ${reads.join()}`;
+  const tick = useStore((s) =>
+    reads.reduce((n, x) => n + (s.rowTicks[x] ?? 0), reads.length ? s.refreshTick : 0),
+  );
+  const was = useRef({ of, tick });
+  useEffect(() => {
+    const before = was.current;
+    was.current = { of, tick };
+    // It fails with no network: what is on the screen stays, and what changed is heard of again.
+    if (before.of === of && tick !== before.tick) void again().catch(() => {});
+  }, [of, tick]);
+  // The row came to point to a record none of whose names is here (changed elsewhere, an Undo).
+  const unnamed = (type?.fields ?? [])
+    .filter((f) => f.type === "relation")
+    .flatMap((f) => [at?.row?.values[f.id]].flat())
+    .filter((x) => typeof x === "string" && titles[x] === undefined)
+    .join();
+  useEffect(() => {
+    if (unnamed && related) void askRelated(id);
+  }, [unnamed, !related]);
+  // Its answer failed as the row opened: with none, nothing would say what changes, and it is asked for again.
+  const lacks = !!at?.row && !related;
+  useEffect(() => {
+    if (!lacks) return;
+    const timer = setInterval(() => void askRelated(id), AGAIN_MS);
+    return () => clearInterval(timer);
+  }, [lacks, id]);
+  return titles;
+}
 
 /**
  * A row's «Relacionado» (decided 2026-10-29): what points to it from other collections, made from the relations (a

@@ -1,8 +1,8 @@
 /**
- * What points to a record: for every collection with a relation whose target's branch holds the record's collection
- * (D-18), the records whose value names it, grouped by collection and field, and the titles of what the record itself
- * points to. Computed from the relations alone, for any collection (D-14): a person's projects, movements and debts; a
- * project's tasks and events. It takes the place of the lists Obsidian's views drew (`![[person.base]]`).
+ * What points to a record: the records whose relations name it, grouped by collection and field, and the titles of what
+ * the record itself points to. Computed from the relations alone, for any collection (D-14): a person's projects,
+ * movements and debts; a project's tasks and events. It takes the place of the lists Obsidian's views drew
+ * (`![[person.base]]`).
  */
 import type { UserStore } from "@boni/store";
 import {
@@ -10,6 +10,8 @@ import {
   firstLine,
   foundRow,
   MAX_FOUND,
+  ownTypes,
+  pointsTo,
   type RelatedGroup,
   relatedGroups,
   sameSaid,
@@ -34,6 +36,32 @@ export function relatedTo(
   );
   const { rows: _, ...named } = asShown(store, own, [e]);
   return { groups, ...named };
+}
+
+/**
+ * The collections whose changes may change that answer (A-63): the record's own, those that point to it or may be made
+ * to, and those of what it points to, whose titles it says.
+ */
+export function relatedReads(store: UserStore, id: string): string[] {
+  const schema = store.schema();
+  const e = store.get(id, { body: false })?.entity;
+  const own = e && schema.types[e.type];
+  if (!own) return [];
+  const relations = own.fields.filter((f) => f.type === "relation" && !f.archived);
+  const named = relations
+    .flatMap((f) => [e.values[f.id]].flat())
+    .filter((x) => typeof x === "string");
+  return [
+    ...new Set([
+      own.id,
+      ...store.linksTo(id).map((l) => l.type),
+      ...ownTypes(schema)
+        .filter((t) => pointsTo(schema, t, own.id).length > 0)
+        .map((t) => t.id),
+      ...relations.flatMap((f) => f.relation?.target ?? []),
+      ...store.typesOf(named).values(),
+    ]),
+  ];
 }
 
 /** One of several of a title: how its text starts too, as it is written (problem 383). */
