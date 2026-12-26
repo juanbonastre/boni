@@ -46,7 +46,12 @@ export function rowsRead(store: UserStore, type: string, after: string | null) {
   const ids = out.rows.map((r) => r.id);
   return {
     ids,
-    body: { ...out, columns: systemColumns(store, ids), version: store.version() },
+    body: {
+      ...out,
+      columns: systemColumns(store, ids),
+      version: store.version(),
+      names: store.journal.automationNamesMark(),
+    },
   };
 }
 

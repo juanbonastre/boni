@@ -4,9 +4,9 @@
  * task 257), date-times by their instant, whatever offset each was written with. Rows with no value in a field go last in it,
  * whichever way it is sorted.
  */
+import { compareWords } from "@boni/entities";
 import { type DatabaseView, instantMs, sortsOf } from "@boni/views";
 import type { DataField, DataRow, DataType } from "./agent.ts";
-import { compareWords } from "./wordOrder.ts";
 
 /** What a value is compared by; null when there is none. */
 function keyOf(

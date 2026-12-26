@@ -8530,10 +8530,10 @@ export async function loadRows(type: string, whole = false) {
   /** Shown from what this device keeps while the server's came (DT-52). */
   let meanwhile = reading.kept !== undefined;
   try {
-    const { version, total, next, ...got } = await orKept(
+    const { version, names, total, next, ...got } = await orKept(
       `rows:${type}`,
       (a) => a.dataRows(type),
-      ({ version, total, next, ...kept }) => {
+      ({ version, names: _names, total, next, ...kept }) => {
         // Never older than what this window has seen of it.
         const seen = readVersions.get(type) ?? 0;
         if (get().rows[type] || readings.get(type) !== reading || seen > (version ?? 0)) return;
@@ -8562,7 +8562,7 @@ export async function loadRows(type: string, whole = false) {
     // Asked again meanwhile: that answer is the one that counts.
     if (readings.get(type) !== reading) return;
     // What changes while the other parts come is asked for from this one on.
-    readAt(type, version);
+    readAt(type, version, names);
     const more = next !== null && readWhole.has(type);
     if (meanwhile) reading.kept = total;
     // Rows that were here and are not in this part stay while the rest come: a table never shrinks and grows again.
@@ -8720,10 +8720,10 @@ export async function loadTableRows(
     loading: true,
   } as PageTable);
   try {
-    const { version, ...got } = await orKept(
+    const { version, names, ...got } = await orKept(
       `table:${key}`,
       (a) => a.tableRows({ id: key, source, filter: filter ?? [] }, controls),
-      ({ version, ...kept }) => {
+      ({ version, names: _names, ...kept }) => {
         const t = get().tables[key];
         if (!t || t.ask !== ask || t.got || (readVersions.get(source) ?? 0) > (version ?? 0))
           return;
@@ -8735,7 +8735,7 @@ export async function loadTableRows(
     );
     const since = tableReadings.get(key);
     if (since) await cellLeft();
-    readAt(source, version);
+    readAt(source, version, names);
     const r = { ...got, rows: withTyped(got.rows) };
     const missing = got.total - got.rows.length;
     const left = missing > 0 ? { n: missing, next: null, loading: false } : undefined;
@@ -10423,6 +10423,7 @@ function accountIs(user: string) {
   others = list.others;
   failing.clear();
   readVersions.clear();
+  readNames.clear();
   neverSent.clear();
   set({ held: [] });
   madeHere.read();
@@ -11748,6 +11749,8 @@ const CHANGES_EVERY_MS = 4000;
 /** The collections on the screen (a page may show one several times), and the version each one's rows were read at. */
 const watched = new Map<string, number>();
 const readVersions = new Map<string, number>();
+/** The names of automations those rows' columns say, as the server marks them (task 335). */
+const readNames = new Map<string, number>();
 /** What else on the screen is made of collections' rows (task 279), and what each was made of. */
 const screenReads = new ScreenReads();
 let screenParts = 0;
@@ -11756,9 +11759,21 @@ let askingChanges = false;
 let askChangesAgain = false;
 
 /** A collection's rows were read at `version`; with two reads (a page's two tables), the older one counts. */
-function readAt(type: string, version: number | undefined) {
+function readAt(type: string, version: number | undefined, names: number | undefined) {
   if (version !== undefined)
     readVersions.set(type, Math.min(readVersions.get(type) ?? version, version));
+  if (names !== undefined) readNames.set(type, Math.min(readNames.get(type) ?? names, names));
+}
+
+/** Whether what is shown of a collection names an automation («Creado por»). */
+const namesOne = (type: string) =>
+  [get().rows[type], ...Object.values(get().tables).filter((t) => t.type === type)].some((t) =>
+    Object.values(t?.columns ?? {}).some((c) => c.automations),
+  );
+/** A collection's rows on the screen, read again whole. */
+function readAgain(type: string) {
+  if (get().rows[type]) void loadRows(type);
+  else reloadTables(type);
 }
 
 /**
@@ -11902,15 +11917,18 @@ async function askChanges() {
     const got = await agent.dataChanges(types, since);
     if (!got || typingInCell()) return;
     for (const type of types) if (watched.has(type)) readVersions.set(type, got.version);
+    // An automation renamed changes no row: what names one is read again, its rows as they are.
+    const { names } = got;
+    const renamed =
+      names === undefined ? [] : types.filter((x) => (readNames.get(x) ?? names) < names);
+    if (names !== undefined)
+      for (const type of types) if (watched.has(type)) readNames.set(type, names);
     screenReads.heard(got);
     if (!selectingDrawn()) screenReads.ask();
     if (drawn !== null) shownIn(got);
     if (got.full) {
       await loadDataTypes();
-      for (const type of types) {
-        if (get().rows[type]) void loadRows(type);
-        else reloadTables(type);
-      }
+      for (const type of types) readAgain(type);
       const { side } = get();
       if (side) await rowAgain(side.type, side.id);
       return;
@@ -11927,6 +11945,7 @@ async function askChanges() {
     const c = side && got.types[side.type];
     if (side && (c?.gone.includes(side.id) || c?.rows.some((r) => r.id === side.id)))
       await rowAgain(side.type, side.id);
+    for (const type of renamed) if (namesOne(type)) readAgain(type);
   } catch {
     // No connection, or a server that failed: the next one asks for the same.
   } finally {

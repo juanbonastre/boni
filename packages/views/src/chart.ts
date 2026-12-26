@@ -1,3 +1,4 @@
+import { compareWords } from "@boni/entities";
 import { type ChartLang, type ChartWords, chartWords } from "./chartWords.ts";
 import {
   addDays,
@@ -172,7 +173,6 @@ export const fold = (v: unknown) =>
     .replace(/\p{Mn}/gu, "")
     .toLowerCase()
     .trim();
-const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Missing granularities become "month", as the Python model did when reading a spec. */
 export function normalized(spec: ChartSpec): ChartSpec {
@@ -756,7 +756,7 @@ export function computeChart<R>(
     const lab = labeler(p, x.field, xKeys, words);
     labels = new Map(xKeys.map((k) => [k, lab(k)]));
     if (spec.sort === "label")
-      xKeys.sort((a, b) => byText(fold(labels.get(a)), fold(labels.get(b))));
+      xKeys.sort((a, b) => compareWords(labels.get(a) ?? "", labels.get(b) ?? ""));
     else {
       // A ring or horizontal bars with negative values only go by their size: the largest first, and «Resto» gathers the
       // smallest (tasks 277 and 285). Bars asked for from the lowest value already have the largest first.

@@ -14,6 +14,7 @@ import {
   type UserStore,
 } from "@boni/store";
 import { type AuditNames, names, seenAs } from "./audit.ts";
+import { automationIn } from "./systemCollections.ts";
 
 /** The runs of these undos: only one of them is taken back by `back`. */
 const RUN = "undo-by-";
@@ -27,12 +28,19 @@ const OWN = new Set(["system", `user:${SERVER_DEVICE}`]);
 export interface UndoByAnswer {
   changes: number;
   records: number;
-  /** What another changed after: `field` null, the whole record; `$body`, its text. */
-  kept: (Kept & { type: string })[];
+  /** What another changed after: `field` null, the whole record; `$body`, its text. `name`: an automation's. */
+  kept: (Kept & { type: string; name?: string })[];
   keptAll: number;
   names: AuditNames;
   /** The run that did it, to take it back; null for what it would do. */
   run: string | null;
+}
+
+/** An automation's name, by how who did something is written; nothing for anyone else. */
+function named(store: UserStore, by: string | null): { name?: string } {
+  const id = by === null ? null : automationIn(by);
+  const name = id === null ? null : store.journal.automationName(id);
+  return name ? { name } : {};
 }
 
 /** Who changed something since `since`, the last first, each automation by its name. */
@@ -40,11 +48,7 @@ export function undoByActors(store: UserStore, since: number) {
   const actors = store
     .actorsSince(since)
     .filter((a) => !OWN.has(a.who))
-    .map((a) => {
-      const id = a.who.startsWith("automation:") ? a.who.slice("automation:".length) : null;
-      const name = id === null ? undefined : store.journal.automationName(id);
-      return { ...a, ...(name ? { name } : {}) };
-    });
+    .map((a) => ({ ...a, ...named(store, a.who) }));
   return { actors };
 }
 
@@ -84,8 +88,8 @@ export function undoBy(
     if (!dry) for (const r of done.runs) kept(r, run);
     const types = store.typesOf([...new Set(done.kept.map((k) => k.target))]);
     const told = done.kept
-      .map((k) => ({ ...k, type: types.get(k.target) ?? k.target }))
-      .slice(0, KEPT_TOLD);
+      .slice(0, KEPT_TOLD)
+      .map((k) => ({ ...k, type: types.get(k.target) ?? k.target, ...named(store, k.by) }));
     return {
       changes: done.changes,
       records: done.records.length,

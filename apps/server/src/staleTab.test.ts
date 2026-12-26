@@ -154,7 +154,7 @@ describe("a tab that is behind (task 211)", () => {
     const b = await newRow({ f_titulo: "Dos" });
     const { version } = (await call("GET", "data/types/t_tarea/rows")).body;
     const since = (v?: number) => call("GET", `data/changes?since=${v}&types=t_tarea`);
-    expect((await since(version)).body).toEqual({ version, types: {} });
+    expect((await since(version)).body).toEqual({ version, names: 0, types: {} });
     await call("PUT", `data/rows/${a}`, { values: { f_titulo: "Uno A" } });
     await call("DELETE", `data/rows/${b}`);
     // A page made meanwhile is none of the collection's.
@@ -195,7 +195,7 @@ describe("a tab that is behind (task 211)", () => {
       reads: ["t_tarea"],
     });
     const since = async (v: number) => (await call("GET", `data/changes?since=${v}&types=`)).body;
-    expect(await since(version)).toEqual({ version, types: {} });
+    expect(await since(version)).toEqual({ version, names: 0, types: {} });
     // A page made is no collection's: nothing asks again for it.
     await call("POST", "pages", { title: "Otra más" });
     const quiet = await since(version);
@@ -234,7 +234,11 @@ describe("a tab that is behind (task 211)", () => {
       const start = cpu();
       const got = changedRows(store, [], since);
       const ms = cpu() - start;
-      expect(got).toEqual({ version: since + 1990, types: {}, touched: { t_tarea: since + 1990 } });
+      expect(got).toEqual({
+        version: since + 1990,
+        types: {},
+        touched: { t_tarea: since + 1990 },
+      });
       under(ms, 300, "cpu");
     },
   );

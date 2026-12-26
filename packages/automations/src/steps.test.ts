@@ -59,7 +59,7 @@ async function exec(
 const jsons = (o: StepOutput, output = MAIN) => o[output]?.map((r) => r.json);
 
 describe("Transformar", () => {
-  it("sorts in a fixed order, never the locale's: empty values last either way, ties as they came", async () => {
+  it("sorts in a fixed order, whatever the machine's language: empty values last either way, ties as they came", async () => {
     const rows = [
       { n: 2, t: "b" },
       { n: null, t: "a" },
@@ -75,8 +75,35 @@ describe("Transformar", () => {
       rows,
     );
     expect(jsons(desc)?.map((j) => j.t)).toEqual(["Á", "a", "b", "a"]);
-    expect(compare("Z", "a")).toBeLessThan(0);
     expect(compare({ amount: 3, currency: "EUR" }, 2)).toBeGreaterThan(0);
+  });
+
+  it("sorts words as the tables do (task 335), and days and instants as time goes", async () => {
+    const sorted = async (...texts: string[]) =>
+      jsons(
+        await exec(
+          "sort",
+          { by: [{ field: "t" }] },
+          texts.map((t) => row({ t })),
+        ),
+      )?.map((j) => j.t);
+    expect(await sorted("Zoo", "Tema 10", "Álgebra", "Oca", "Tema 2", "Ñu", "biología")).toEqual([
+      "Álgebra",
+      "biología",
+      "Ñu",
+      "Oca",
+      "Tema 2",
+      "Tema 10",
+      "Zoo",
+    ]);
+    const times = [
+      "2026-09-30",
+      "2026-10-05",
+      "2026-10-05T08:00:00.000Z",
+      "2026-10-05T10:00:00.000Z",
+      "2026-12-01",
+    ];
+    expect(await sorted(...[...times].reverse())).toEqual(times);
   });
 
   it("limits to the first or the last rows, and refuses a count that is not a whole number", async () => {

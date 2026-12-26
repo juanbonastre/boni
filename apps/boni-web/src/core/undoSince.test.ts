@@ -22,5 +22,14 @@ describe("«Deshacer lo que hizo…» (docs/datos.md DT-17)", () => {
     expect(
       parseUndoneBy({ changes: 3, records: 2, kept: [{ target: "e", field: "f", by: "agent" }] }),
     ).toMatchObject({ changes: 3, records: 2, keptAll: 1 });
+    // The name of the automation that changed it after (task 335), and none for a name that is no text.
+    const by = "automation:a1";
+    const { kept } = parseUndoneBy({
+      kept: [
+        { by, name: "Repaso" },
+        { by, name: 3 },
+      ],
+    });
+    expect(kept.map((k) => k.name)).toEqual(["Repaso", undefined]);
   });
 });

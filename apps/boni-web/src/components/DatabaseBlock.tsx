@@ -1,4 +1,4 @@
-import { MAX_NAME } from "@boni/entities";
+import { compareWords, MAX_NAME } from "@boni/entities";
 import {
   addDays,
   automationRowTarget,
@@ -109,7 +109,7 @@ import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, currencyIn, groupable, groupRows } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { fieldsInOrder } from "../core/viewColumns.ts";
-import { compareWords } from "../core/wordOrder.ts";
+
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import {

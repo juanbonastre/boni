@@ -355,8 +355,8 @@ export interface AuditActor {
 export interface UndoneBy {
   changes: number;
   records: number;
-  /** `field` null: the whole record; `$body`: its text. */
-  kept: { target: string; type: string; field: string | null; by: string | null }[];
+  /** `field` null: the whole record; `$body`: its text. `name`: an automation's. */
+  kept: { target: string; type: string; field: string | null; by: string | null; name?: string }[];
   keptAll: number;
   names: AuditNames;
   run: string | null;
@@ -382,6 +382,7 @@ export function parseUndoneBy(b: unknown): UndoneBy {
     type: str(k.type, 80),
     field: typeof k.field === "string" ? k.field : null,
     by: typeof k.by === "string" ? k.by : null,
+    ...(typeof k.name === "string" && k.name ? { name: str(k.name, 200) } : {}),
   }));
   return {
     changes: num(o.changes),
