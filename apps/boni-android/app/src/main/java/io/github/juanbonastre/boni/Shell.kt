@@ -11,6 +11,8 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.URLEncoder
+import java.time.ZoneId
 
 /**
  * What the app owns for the page, once per process (the activity and the queue worker share it): the settings,
@@ -50,6 +52,8 @@ class Shell private constructor(context: Context) {
                     liveUnsupported = true
                     emitSettings()
                 }
+                // What the collections hold changed: the page has its own word for it («data»), the widget of the day this one.
+                "records" -> TodayWorker.refresh(app)
                 else -> {
                     if (what == "data" || what == "charts" || what == "all") WidgetWorker.refresh(app)
                     if (liveUnsupported) {
@@ -67,6 +71,7 @@ class Shell private constructor(context: Context) {
     private fun clearScreen() {
         CopyWorker.cancel(app)
         ChartWidget.signedOut(app)
+        TodayWidget.signedOut(app)
         Notices.clear(app)
         // A launcher that refuses its entries does not keep the session open.
         runCatching { Launcher.signedOut(app) }
@@ -389,11 +394,7 @@ class Shell private constructor(context: Context) {
         val made = MadeLogic.waiting(madeList(), user)
         if (list.isEmpty() && made.isEmpty()) return false
         val (server, token) = target() ?: return true
-        fun ask(method: String, path: String, body: JSONObject?): HttpAnswer? = try {
-            Http.send(method, "$server/$path", token, body?.toString()).also { if (it.status == 401) over(token) }
-        } catch (e: IOException) {
-            null
-        }
+        fun ask(method: String, path: String, body: JSONObject?) = asked(server, token, method, path, body)
         val stop = { foreground || stopped() }
         val send = { r: UnsentLogic.Request ->
             ask(r.method, r.path, r.body)?.also { if (UnsentLogic.taken(it.status)) noteSent(token, r, it.body) }
@@ -413,11 +414,53 @@ class Shell private constructor(context: Context) {
             MadeLogic.Flushed(0, false)
         }
         val retry = rows.retry || out.retry || drops.retry
+        // Out of the list, what was ticked in the app is only in the server's: the widget of the day reads it there.
+        if (rows.answered + out.answered + drops.answered > 0) TodayWorker.refresh(app)
         Log.i(
             MainActivity.TAG,
             "unsent: the worker sent ${out.answered} of ${list.size}, made ${rows.answered + drops.answered} of ${made.size}, again later: $retry",
         )
         return retry
+    }
+
+    /** A worker's request: null when the server was not reached. */
+    private fun asked(server: String, token: String, method: String, path: String, body: JSONObject?): HttpAnswer? = try {
+        Http.send(method, "$server/$path", token, body?.toString()).also { if (it.status == 401) over(token) }
+    } catch (e: IOException) {
+        null
+    }
+
+    // ---------- the widget of the day (TodayWidget, TodayRules) ----------
+    /** What `account` ticked on it and the server has not taken. */
+    fun ticks(account: String?): List<JSONObject> = TodayRules.ticksOf(storeRead(TodayRules.TICKS_FILE), account)
+
+    /** Those ticks changed, on the disk before it returns. */
+    fun changeTicks(fn: (String?) -> List<JSONObject>) = synchronized(TODAY_LOCK) {
+        val next = fn(storeRead(TodayRules.TICKS_FILE))
+        if (next.isEmpty()) storeRemove(TodayRules.TICKS_FILE) else storeWrite(TodayRules.TICKS_FILE, UnsentLogic.text(next))
+    }
+
+    /** What the app keeps unsent of who is in: its boxes are shown as it left them. */
+    fun waitingWrites(): List<JSONObject> = UnsentLogic.ofAccount(UnsentLogic.parse(storeRead(UNSENT_FILE)), str("user"))
+
+    /** Sends `account`'s ticks (`TodayRules.flush`); `taken` runs for each the server has. True when some are left. */
+    fun sendTicks(account: String, stopped: () -> Boolean, taken: (JSONObject) -> Unit): Boolean {
+        val list = ticks(account)
+        if (list.isEmpty()) return false
+        val (server, token) = target()?.takeIf { inAccount() == account } ?: return true
+        val can = MadeLogic.canOf(asked(server, token, "GET", "api/data/copy?can=1", null)) ?: return true
+        val send = { r: UnsentLogic.Request -> asked(server, token, r.method, r.path, r.body) }
+        return TodayRules.flush(list, "offer" in can, stopped, send) { w, took ->
+            if (took) taken(w)
+            changeTicks { TodayRules.without(it, w) }
+        }
+    }
+
+    /** The day, as the server says it now: null when it was not reached. */
+    fun today(): HttpAnswer? {
+        val (server, token) = target() ?: return null
+        val zone = URLEncoder.encode(ZoneId.systemDefault().id, "UTF-8")
+        return asked(server, token, "GET", "api/data/today?tz=$zone", null)
     }
 
     /** What the worker sent, for the page to show it over the device's copy; not once that session (`sent`) is over. */
@@ -454,7 +497,12 @@ class Shell private constructor(context: Context) {
         return File(storeDir, name)
     }
 
-    private fun lockFor(name: String) = if (name == UNSENT_FILE || name == MADE_FILE) UNSENT_LOCK else QUEUE_LOCK
+    private fun lockFor(name: String) = when (name) {
+        UNSENT_FILE, MADE_FILE -> UNSENT_LOCK
+        // Never the queue's, which is held while a capture is sent: a press on the home screen would wait for the network.
+        TodayRules.FILE, TodayRules.TICKS_FILE -> TODAY_LOCK
+        else -> QUEUE_LOCK
+    }
 
     fun storeRead(name: String): String? = synchronized(lockFor(name)) {
         storeFile(name).takeIf { it.exists() }?.readText()
@@ -479,7 +527,8 @@ class Shell private constructor(context: Context) {
     }
 
     /** All there are, for the page to take off the phone what is not to stay when the account leaves it. */
-    fun storeNames(): List<String> = storeDir.list().orEmpty().filter(Paths::storeName)
+    fun storeNames(): List<String> =
+        storeDir.list().orEmpty().filter { Paths.storeName(it) && it != TodayRules.TICKS_FILE }
 
     companion object {
         /** Where the page is served from (MainActivity): its databases are of it. */
@@ -496,6 +545,9 @@ class Shell private constructor(context: Context) {
 
         /** The same for `unsent.json`, held only while the file is read or written, never over the network. */
         val UNSENT_LOCK = Any()
+
+        /** The same for the files of the widget of the day, held only while one is read or written. */
+        private val TODAY_LOCK = Any()
 
         /** The activity is in front: the page sends the queue itself (minute ticks). */
         @Volatile var foreground = false

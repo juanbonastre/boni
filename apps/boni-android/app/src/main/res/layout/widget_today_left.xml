@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The heading of what was left undone, in the widget of the day (`TodayRules.LEFT_DP`). -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/today_note"
+    android:layout_width="match_parent"
+    android:layout_height="30dp"
+    android:ellipsize="end"
+    android:gravity="bottom"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:paddingHorizontal="16dp"
+    android:fontFamily="sans-serif-medium"
+    android:paddingBottom="4dp"
+    android:textSize="12sp" />

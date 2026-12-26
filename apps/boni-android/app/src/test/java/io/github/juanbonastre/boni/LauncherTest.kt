@@ -27,6 +27,8 @@ class LauncherTest {
         assertTrue(Launcher.opens(run))
         assertFalse(Launcher.valid(run))
         assertTrue(Launcher.opens("chart:monthly-spending"))
+        assertTrue(Launcher.opens("today")) // the widget of the day's
+        assertFalse(Launcher.valid("today"))
         assertFalse(Launcher.opens("run:a_1"))
         assertFalse(Launcher.opens("run:<b>x</b>:r_1"))
         assertFalse(Launcher.opens("settings"))

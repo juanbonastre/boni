@@ -1,9 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChartCard } from "./components/ChartCard.tsx";
 import { MenuRow } from "./components/Popover.tsx";
+import { TodayCard } from "./components/TodayCard.tsx";
 import { dayOfInstant } from "./core/format.ts";
 import { host } from "./host.ts";
-import { charts, isOffline, pressToast, refresh, removeWidget, useStore } from "./store.ts";
+import {
+  charts,
+  isOffline,
+  pressToast,
+  refresh,
+  removeWidget,
+  TODAY_WIDGET,
+  useStore,
+} from "./store.ts";
 import { useTheme } from "./theme.ts";
 
 const DRAG_THRESHOLD = 4;
@@ -12,9 +21,10 @@ const DRAG_THRESHOLD = 4;
  * Nobody opens a widget again nor comes back to its window: it looks by itself, once a minute, whether what it shows is
  * still of now. On a new day it asks again (this month is another one, with nothing written), and after an answer that
  * did not come; without the server it asks once, so that it says since when its numbers are; and one with no live
- * changes to hear, every quarter of an hour.
+ * changes to hear, every quarter of an hour. `behind`: what it shows is not the last the server would say.
  */
-function useKeepsUp() {
+function useKeepsUp(behind: () => boolean) {
+  const late = useRef(behind);
   useEffect(() => {
     let day = dayOfInstant(Date.now());
     let alone = false;
@@ -25,7 +35,7 @@ function useKeepsUp() {
       const offline = isOffline(s);
       minutes++;
       const deaf = s.settings.liveUnsupported && minutes % 15 === 0;
-      if (today !== day || (offline ? !alone : charts.behind) || deaf) refresh();
+      if (today !== day || (offline ? !alone : late.current()) || deaf) refresh();
       day = today;
       alone = offline;
     }, 60_000);
@@ -34,14 +44,54 @@ function useKeepsUp() {
 }
 
 /**
- * One desktop widget: a chart card in its own small window that sits on the desktop, below the other windows
- * (the shell makes it a "dock" window kept below, see apps/desktop/widgets.cjs). It is fully interactive: hover
- * for values, click to see a detail; its controls show under the pointer (the period, a menu); drag anywhere to move
- * it, the corner to resize it; right click opens the same menu.
+ * One desktop widget: a chart's card, or the day's, in its own small window that sits on the desktop, below the other
+ * windows (the shell makes it a "dock" window kept below, see apps/boni-desktop/widgets.cjs).
  */
 export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: string }) {
+  const t = useStore((s) => s.t);
+  const desk = host.desktop!;
+  if (chartId === TODAY_WIDGET)
+    return (
+      <Frame
+        widgetId={widgetId}
+        behind={() => !!useStore.getState().todayMissed}
+        opens={[[t("widget.open"), () => desk.openMain("today")]]}
+      >
+        {(menu) => <TodayCard widgetMenu={menu} />}
+      </Frame>
+    );
+  return (
+    <Frame
+      widgetId={widgetId}
+      behind={() => charts.behind}
+      opens={[
+        [t("widget.open"), () => desk.openMain(`chart:${chartId}`)],
+        [t("widget.edit"), () => desk.openMain(`edit:${chartId}`)],
+      ]}
+    >
+      {(menu) => <ChartCard chartId={chartId} compact className="widget-card" widgetMenu={menu} />}
+    </Frame>
+  );
+}
+
+/**
+ * What every widget has around its card. It is fully interactive: hover for values, click to see a detail; its controls
+ * show under the pointer (the period, a menu); drag anywhere to move it, the corner to resize it; right click opens the
+ * same menu, whose first lines (`opens`) are the card's own.
+ */
+function Frame({
+  widgetId,
+  behind,
+  opens,
+  children,
+}: {
+  widgetId: string;
+  behind: () => boolean;
+  opens: [string, () => void][];
+  children: (menu: (close: () => void) => ReactNode) => ReactNode;
+}) {
   useTheme();
-  useKeepsUp();
+  useKeepsUp(behind);
   const t = useStore((s) => s.t);
   const toast = useStore((s) => s.toast);
   const desk = host.desktop!;
@@ -65,9 +115,12 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
   // once it has moved a few pixels (a plain click stays a click on the chart).
   const onPointerDown = (e: React.PointerEvent, resize: boolean) => {
     if (e.button !== 0 || drag.current) return;
+    const on = e.target as HTMLElement;
     if (
       !resize &&
-      (e.target as HTMLElement).closest("button, .menu, .pop-box, .card-controls, .toast")
+      (on.closest("button, input, label, .menu, .pop-box, .card-controls, .toast") ||
+        // The bar of a list that scrolls: past the room of what is in it.
+        (on.scrollHeight > on.clientHeight && e.nativeEvent.offsetX >= on.clientWidth))
     )
       return;
     drag.current = { x: e.clientX, y: e.clientY, moved: false, resize };
@@ -92,8 +145,7 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
   };
 
   const items: [string, () => void][] = [
-    [t("widget.open"), () => desk.openMain(`chart:${chartId}`)],
-    [t("widget.edit"), () => desk.openMain(`edit:${chartId}`)],
+    ...opens,
     [t("widget.refresh"), () => refresh()],
     [t("widget.hide"), () => desk.widget.hide()],
     [t("widget.remove"), () => void removeWidget(widgetId)],
@@ -130,7 +182,7 @@ export function WidgetPage({ widgetId, chartId }: { widgetId: string; chartId: s
         setMenu({ x: e.clientX, y: e.clientY });
       }}
     >
-      <ChartCard chartId={chartId} compact className="widget-card" widgetMenu={widgetMenu} />
+      {children(widgetMenu)}
       <div
         className="widget-resize"
         onPointerDown={(e) => onPointerDown(e, true)}

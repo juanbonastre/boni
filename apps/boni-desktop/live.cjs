@@ -1,6 +1,7 @@
 // The server's live changes (GET /api/v1/events, server-sent events), held by the main process for every window:
 // one connection per app, whatever windows are open. Each `changed` event says what to load again (charts, widgets,
-// data); after a reconnection everything is loaded once, since events may have been missed.
+// data), and a `records` one that some record of any collection did; after a reconnection everything is loaded once,
+// since events may have been missed.
 
 /** Splits SSE text into complete events; returns them and the unfinished rest. */
 function parseSse(buffer) {
@@ -102,7 +103,7 @@ function createLive({ fetch, target, onChange, onState, log = () => {}, silentMs
         const { events, rest } = parseSse(buffer);
         buffer = rest;
         for (const e of events) {
-          if (e.event !== "changed") continue;
+          if (e.event !== "changed" && e.event !== "records") continue;
           try {
             const what = JSON.parse(e.data).what;
             if (typeof what === "string") onChange(what);

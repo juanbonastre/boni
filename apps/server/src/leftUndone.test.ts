@@ -337,6 +337,32 @@ describe("a task that repeats", () => {
     const id = (await o.today()).items[0]?.id;
     const ask = { id, day: "2026-10-21", time: "2026-10-21", to: "done" };
     expect(await o.change(ask)).toEqual({ error: "changed" });
+    // Today's, for the same reason, is shown with no box (task 325).
+    expect((await o.today()).items).toMatchObject([{ task: true, doneField: null }]);
+  });
+
+  it("in one record: today's is ticked alone, by the time the list says, and the others stay (task 325)", async () => {
+    const o = open(ONE);
+    const [x] = (await o.today()).items;
+    expect(x).toMatchObject({ time: "2026-10-22", day: "2026-10-22", done: false });
+    const ask = { id: x?.id, day: x?.day, time: x?.time, to: "done" };
+    const before = await daysOf(o, x?.title ?? "");
+    expect(await o.change(ask)).toHaveProperty("undo");
+    expect(await daysOf(o, x?.title ?? "")).toEqual(
+      before.map((d) => (d === "10-22" ? "10-22 ✓" : d)).sort(),
+    );
+    expect((await o.today()).items).toMatchObject([{ title: x?.title, done: true, time: null }]);
+    // Sent twice, it is ticked once.
+    expect(await o.change(ask)).toEqual({ error: "changed" });
+  });
+
+  it("each one left says the box a tick writes, for one made with no connection (task 325)", async () => {
+    const o = open({ "tareas/a.md": task("Pagar el seguro", "2026-10-19") });
+    const [x] = (await o.today()).left.items;
+    const box = Object.values(o.store.schema().types)
+      .find((t) => t.name === "Tareas")
+      ?.fields.find((f) => f.name === "Hecha");
+    expect(x?.doneField).toBe(box?.id);
   });
 
   it("in one record: a day that ended long ago or comes every few years is found too, and none before its first", async () => {

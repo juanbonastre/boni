@@ -79,6 +79,7 @@ import {
   type Painted,
   type Proposal,
   parseDecisions,
+  parseToday,
   type Reached,
   type Rejection,
   type Related,
@@ -89,8 +90,10 @@ import {
   type RunSummary,
   type ScreenRefs,
   type StepWords,
+  saidToday,
   stalePage,
   type Titled,
+  type Today,
   type TodayItem,
   type TrashedColumn,
   type TrashItem,
@@ -318,6 +321,7 @@ const FILES = {
   home: "home.json",
   screens: "screens.json",
   shortcuts: "shortcuts.json",
+  today: "today.json",
   pages: "pages.json",
   lastPage: "last-page.json",
   recent: "recent.json",
@@ -596,6 +600,8 @@ export interface State {
   widgets: Widget[];
   /** Incremented to make every chart card reload (one request per chart per tick). */
   refreshTick: number;
+  /** Incremented when the server says that some record changed: «Hoy» in a widget asks for its list again (`watchDay`). */
+  recordsTick: number;
   /** How many times the rows of each collection changed from here, by its id ("": of any): what counts them asks again. */
   rowTicks: Record<string, number>;
   pending: number;
@@ -676,6 +682,11 @@ export interface State {
   /** What was left undone before that day (task 323), the latest first, and how many there are, the ones not sent too. */
   todayLeft: LeftTask[];
   todayLeftTotal: number;
+  /** When the server said that list (epoch ms), and why it has not said it again since it was asked to. */
+  todayAt: number | null;
+  todayMissed: NotLoaded | null;
+  /** That list is the one the device kept: the server has said none since the widget opened. */
+  todayKept: boolean;
   /**
    * «Memoria»: what Boni remembers, and whose it is (the server and the account); null until it is read. `gone`: what
    * was taken out elsewhere while he was writing on it.
@@ -1269,6 +1280,7 @@ export const useStore = create<State>(() => ({
   catalog: null,
   widgets: [],
   refreshTick: 0,
+  recordsTick: 0,
   rowTicks: {},
   pending: 0,
   rejected: [],
@@ -1304,6 +1316,9 @@ export const useStore = create<State>(() => ({
   today: null,
   todayTotal: 0,
   todayDay: null,
+  todayAt: null,
+  todayMissed: null,
+  todayKept: false,
   todayLeft: [],
   todayLeftTotal: 0,
   memories: null,
@@ -1656,6 +1671,8 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   const left = fromDevice(kept);
   takeUnsent(left);
   unsentKept = left.length > 0;
+  // A widget never keeps what it only read: gone from the device's list, it was sent (`ticksKept`).
+  if (kind === "widget") keptAt = Date.now();
   wasOut = unsentKept;
   takeLeft(kept);
   // One past a limit waits for its change, and one in the trash for «Restaurar», not for the server.
@@ -1863,6 +1880,7 @@ function launchView(screen: string): View | null {
   if (/^proposal:[A-Za-z0-9_-]{1,100}$/.test(screen))
     return { kind: "proposal", id: screen.slice(9), back: { kind: "home" } };
   if (/^page:[A-Za-z0-9_-]{1,100}$/.test(screen)) return { kind: "page", id: screen.slice(5) };
+  if (screen === "today" && !onPhone()) return { kind: "today" };
   if (/^collection:[A-Za-z0-9_-]{1,100}$/.test(screen))
     return { kind: "collection", type: screen.slice(11) };
   return null;
@@ -1895,6 +1913,11 @@ export function navigate(screen: string) {
   } else if (screen === "inbox") {
     fromOutside();
     showInbox();
+  } else if (screen === "today") {
+    // A widget of the day (task 325): on the phone, Inicio says it.
+    fromOutside();
+    if (onPhone()) showTab("home");
+    else showToday();
   } else if (screen === "capture") openScreen(CAPTURE_SCREEN);
   else if (screen.startsWith("shortcut:")) {
     const sc = get().shortcuts.find((x) => x.id === screen.slice(9));
@@ -2269,6 +2292,8 @@ function refreshInTime() {
 /** The server said something changed (live), or everything after a (re)connection. */
 async function onChanged(what: string, role: "main" | "widget") {
   if (away || !configured(get().settings)) return;
+  // Some record or another: «Hoy» in a widget asks for its list; every other screen has its own way to know.
+  if (what === "records") return void set((s) => ({ recordsTick: s.recordsTick + 1 }));
   offlineCopy.wake();
   if (what === "charts") {
     await loadCharts().catch(() => undefined);
@@ -3341,6 +3366,8 @@ export async function loadWidgets(): Promise<Widget[]> {
   return widgets;
 }
 
+/** What a widget of the day (task 325) has for its chart: the server takes it as one (`TODAY`, v1/service.ts). */
+export const TODAY_WIDGET = "@today";
 export async function addWidget(chartId: string) {
   const t = get().t;
   try {
@@ -11609,6 +11636,11 @@ export function selectingDrawn(): boolean {
  * before says none. The answer is how to stop.
  */
 export function watchDay(changed: () => unknown): () => void {
+  // A widget is told (`records`), by the one connection of the app.
+  if (pageRole === "widget")
+    return useStore.subscribe((s, was) => {
+      if (s.recordsTick !== was.recordsTick || s.refreshTick !== was.refreshTick) changed();
+    });
   let at: number | null = null;
   let asking = false;
   let on = true;
@@ -12133,24 +12165,93 @@ export const toggleChatList = (open = !get().chatList) => set({ chatList: open }
 export async function loadToday(): Promise<NotLoaded | null> {
   if (!configured(get().settings)) return null;
   const day = today();
+  const of = memoriesKey(get());
   const asked = ++todayAsked;
+  // Asked before midnight and answered after: that list is yesterday's, and another is on its way. So is one asked
+  // for before a task was taken out of it or ticked, or by an account that is not in any more.
+  const late = () => day !== today() || asked < todayFrom || of !== memoriesKey(get());
   try {
     const got = await agent.today(deviceZone());
-    // Asked before midnight and answered after: that list is yesterday's, and another is on its way. So is one asked
-    // for before a task was taken out of it.
-    if (day === today() && asked >= todayFrom)
-      set({
-        today: got?.items ?? null,
-        todayTotal: got?.total ?? 0,
-        todayDay: day,
-        todayLeft: got?.left ?? [],
-        todayLeftTotal: got?.leftTotal ?? 0,
-      });
+    if (late()) return null;
+    const at = Date.now();
+    if (pageRole === "widget" && got)
+      await keep(FILES.today, {
+        ...{ of, day, at, zone: deviceZone() },
+        today: saidToday(got),
+      } satisfies KeptToday);
+    await showDay(day, at, got, late);
+    set({ todayMissed: null, todayKept: false });
     return null;
   } catch (e) {
     // Offline or a server that failed: the last list stays.
-    return failedOf(e);
+    const failed = failedOf(e);
+    if (!late()) set({ todayMissed: failed });
+    return failed;
   }
+}
+/** The day's list on the screen, with what was ticked here and waits for the server as it was left. */
+async function showDay(day: string, at: number, got: Today | null, late: () => boolean) {
+  const waits = await ticksKept();
+  if (late()) return;
+  const now = got && withTicks(got, waits);
+  set({
+    today: now?.items ?? null,
+    todayTotal: now?.total ?? 0,
+    todayDay: day,
+    todayAt: at,
+    todayLeft: now?.left ?? [],
+    todayLeftTotal: now?.leftTotal ?? 0,
+  });
+}
+/** The last list the server said, on the device for a widget to open on it (task 325): whose, of which day and when. */
+interface KeptToday {
+  of: string;
+  day: string;
+  at: number;
+  /** The timezone its hours are of. */
+  zone: string;
+  today: unknown;
+}
+/** A widget of the day opens on the list it kept, if it is of this day, zone and account. It says its hour until another comes. */
+export async function openToday() {
+  const kept = await readJson<Partial<KeptToday>>(store, FILES.today);
+  const day = today();
+  if (kept?.of !== memoriesKey(get()) || kept.day !== day || kept.zone !== deviceZone()) return;
+  if (typeof kept.at !== "number") return;
+  const asked = todayAsked;
+  set({ todayKept: true });
+  await showDay(day, kept.at, parseToday(kept.today), () => asked !== todayAsked);
+}
+
+/**
+ * What was written here and has not reached the server. A widget's page sends nothing of what it keeps: the main window
+ * does, and takes it out of the device's list, which is read again for it.
+ */
+async function ticksKept(): Promise<readonly UnsentWrite[]> {
+  if (pageRole !== "widget" || !hostRef.desktop) return unsent;
+  const n = keptN;
+  const kept = fromDevice(await store.read(UNSENT_FILE).catch(() => null));
+  if (n === keptN) unsent = stillKept(unsent, kept, keptAt);
+  return [...kept, ...unsent];
+}
+/** `got` with the boxes as they were left here: one not ticked any more before today is out of its list. */
+function withTicks(got: Today, waits: readonly UnsentWrite[]): Today {
+  const box = (id: string, field: string | null) => {
+    let last: RowWrite | null = null;
+    for (const w of waits)
+      if (field && w.kind === "row" && w.id === id && !w.gone && field in w.values)
+        if (!last || w.at >= last.at) last = w;
+    return field && last ? last.values[field] === true : null;
+  };
+  const left = got.left.filter((x) => x.time !== null || !box(x.id, x.doneField));
+  return {
+    ...got,
+    items: got.items.map((x) =>
+      x.time === null ? { ...x, done: box(x.id, x.doneField) ?? x.done } : x,
+    ),
+    left,
+    leftTotal: got.leftTotal - (got.left.length - left.length),
+  };
 }
 
 /** The times «Hoy» was asked for, and the first of them whose answer still says how it is. */
@@ -12270,32 +12371,57 @@ export async function forgetMemory(m: MemoryItem): Promise<string | null> {
   }
 }
 
-/** A task of «Hoy» ticked or unticked: at once on Inicio, then on the server (Undo in the toast). */
+/**
+ * A task of «Hoy» ticked or unticked: at once on the screen, then on the server («Deshacer» in the notice). Not reached,
+ * it stays as it was left and goes later, once, as what is written in a cell does (task 325); refused, it goes back.
+ */
 export async function tickToday(item: TodayItem, undo = false) {
-  if (!item.doneField) return;
+  const { doneField: field, id, type } = item;
+  if (!field) return;
+  const of = memoriesKey(get());
   const t = get().t;
-  const flip = (done: boolean) =>
+  const title = item.title || t("page.untitled");
+  const done = !item.done;
+  const flip = (on: boolean) =>
     set((s) => ({
-      today: s.today?.map((x) => (x.id === item.id ? { ...x, done } : x)) ?? null,
+      today:
+        s.today?.map((x) => (x.id === id && x.time === item.time ? { ...x, done: on } : x)) ?? null,
     }));
-  flip(!item.done);
+  const back = {
+    label: t("toast.undo"),
+    run: () => void tickToday({ ...item, done }, true),
+  };
+  flip(done);
+  // Of a series kept in one record, that day's alone: the calendar takes it out of the rest, with the server there.
+  if (item.time && item.day && done) {
+    const one = { id, day: item.day, time: item.time };
+    if (!(await dealWith(one, type, title, "done"))) flip(false);
+    return;
+  }
   try {
-    const values = { [item.doneField]: !item.done };
-    const tick = rowWrite(item.id, values, undefined, Date.now());
-    const saved = await agent.updateRow(item.id, values);
-    // What was typed in the same note and is kept stays kept: only the ticked field was answered (task 106).
-    settleUnsent(tick.path, tick.at, tick);
-    if (saved && get().rows[item.type]) putRow(item.type, saved);
-    rowsChanged(item.type);
-    if (!undo)
-      toast(t(item.done ? "today.undone" : "today.done", { title: item.title }), {
-        label: t("toast.undo"),
-        run: () => void tickToday({ ...item, done: !item.done }, true),
-      });
+    const saved = (await tick(id, field, done)) as DataRow | null | undefined;
+    if (of !== memoriesKey(get())) return;
+    if (saved && get().rows[type]) putRow(type, saved);
+    todayFrom = todayAsked + 1;
+    rowsChanged(type);
+    if (!undo) toast(t(done ? "today.done" : "today.undone", { title }), back);
+    void loadToday();
   } catch (e) {
+    if (of !== memoriesKey(get())) return;
+    // One that did not fit on the device has said so.
+    if (unreached(e))
+      return noRoom
+        ? undefined
+        : toast(t(done ? "today.kept" : "today.keptUndone", { title }), back);
     flip(item.done);
     toast(whyNot(e, "row"));
   }
+}
+/** A task's box, over the other value or none: kept on the device until the server has it (`sendWrite`). */
+async function tick(id: string, field: string, done: boolean): Promise<unknown> {
+  await ticksKept();
+  const was = { [field]: done ? [false, null] : [true] };
+  return await sendWrite(rowWrite(id, { [field]: done }, undefined, Date.now(), was));
 }
 
 /** What tells one left undone from another: a series kept in one record has its times apart. */
@@ -12305,32 +12431,83 @@ export const leftKey = (x: Pick<LeftTask, "id" | "time">) => `${x.id} ${x.time ?
  * or not reached it stays, and it says why; one that changed elsewhere is read again. Whether it was done.
  */
 export async function changeLeft(x: LeftTask, to: "done" | "today"): Promise<boolean> {
+  return await dealWith(x, x.type, x.title || get().t("page.untitled"), to, x);
+}
+/** One left undone out of the list, on the screen. */
+function outOfLeft(x: Pick<LeftTask, "id" | "time">) {
+  const rest = get().todayLeft.filter((y) => leftKey(y) !== leftKey(x));
+  const gone = get().todayLeft.length - rest.length;
+  set((s) => ({ todayLeft: rest, todayLeftTotal: s.todayLeftTotal - gone }));
+}
+/** The change itself, of one left undone (`left`) or of today's time of a series kept in one record. */
+async function dealWith(
+  x: Pick<LeftTask, "id" | "day" | "time">,
+  type: string,
+  title: string,
+  to: "done" | "today",
+  left?: LeftTask,
+): Promise<boolean> {
   const of = memoriesKey(get());
   const place = placeNow();
   const t = get().t;
-  const title = x.title || t("page.untitled");
   try {
     const undo = await agent.changeLeft(x, to, deviceZone());
     if (of !== memoriesKey(get())) return false;
     todayFrom = todayAsked + 1;
-    const rest = get().todayLeft.filter((y) => leftKey(y) !== leftKey(x));
-    const gone = get().todayLeft.length - rest.length;
-    set((s) => ({ todayLeft: rest, todayLeftTotal: s.todayLeftTotal - gone }));
-    rowsChanged(x.type);
+    if (left) outOfLeft(left);
+    rowsChanged(type);
     toastUndo(
       t(to === "done" ? "today.done" : "today.moved", { title }),
-      () => undoLeft(of, undo, x.type, place),
+      () => undoLeft(of, undo, type, place),
       place,
     );
     void loadToday();
     return true;
   } catch (e) {
     if (of !== memoriesKey(get())) return false;
+    // Not reached: ticked as any row's box is, which waits here. The one of a series in one record cannot.
+    if (left && to === "done" && left.doneField && left.time === null && unreached(e))
+      return await tickLeft(left, left.doneField, title);
     const changed = e instanceof ApiError && e.status === 409;
     toast(changed ? t("memory.changed") : whyNot(e, "row"));
     if (changed) void loadToday();
     return false;
   }
+}
+/** One left undone ticked with no connection: out of its list, and back in it with «Deshacer». */
+async function tickLeft(x: LeftTask, field: string, title: string): Promise<boolean> {
+  const of = memoriesKey(get());
+  const t = get().t;
+  let waits = false;
+  try {
+    await tick(x.id, field, true);
+  } catch (e) {
+    if (of !== memoriesKey(get())) return false;
+    waits = unreached(e);
+    if (!waits) {
+      toast(whyNot(e, "row"));
+      return false;
+    }
+  }
+  if (of !== memoriesKey(get())) return false;
+  todayFrom = todayAsked + 1;
+  const at = get().todayLeft.findIndex((y) => leftKey(y) === leftKey(x));
+  outOfLeft(x);
+  if (waits && noRoom) return true;
+  toastUndo(t(waits ? "today.kept" : "today.done", { title }), async () => {
+    if (of !== memoriesKey(get())) return;
+    await tick(x.id, field, false).catch((e) => unreached(e) || toast(whyNot(e, "row")));
+    if (of !== memoriesKey(get())) return;
+    todayFrom = todayAsked + 1;
+    const list = get().todayLeft;
+    if (at >= 0 && !list.some((y) => leftKey(y) === leftKey(x)))
+      set((s) => ({
+        todayLeft: [...list.slice(0, at), x, ...list.slice(at)],
+        todayLeftTotal: s.todayLeftTotal + 1,
+      }));
+    void loadToday();
+  });
+  return true;
 }
 /** Back undone on the day it was; not reached, its «Deshacer» is still there. */
 async function undoLeft(of: string, seqs: number[], type: string, place: string) {

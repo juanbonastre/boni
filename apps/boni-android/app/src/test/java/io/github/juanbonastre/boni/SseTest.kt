@@ -21,6 +21,8 @@ class SseTest {
     fun onlyChangedEventsCount() {
         assertNull(Sse.changed(SseEvent("message", "{\"what\":\"x\"}")))
         assertNull(Sse.changed(SseEvent("changed", "not json")))
+        // What the widget of the day hears (task 325), whatever it carries.
+        assertEquals("records", Sse.changed(SseEvent("records", "{}")))
         assertEquals("shortcuts", Sse.changed(SseEvent("changed", "{\"what\":\"shortcuts\",\"at\":\"2026-10-18T10:00:00Z\"}")))
     }
 

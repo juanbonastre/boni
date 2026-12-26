@@ -26,6 +26,32 @@
     <string name="sending_channel">Envíos</string>
     <string name="sending">Enviando lo guardado…</string>
     <string name="chat_widget_label">Conversación</string>
+    <!-- The day on the home screen (task 325). -->
+    <string name="today_label">Hoy</string>
+    <string name="today_description">Lo de hoy en tus calendarios y lo que quedó sin hacer</string>
+    <!-- Invented, in the picture of the widget in the launcher's list. -->
+    <string name="today_sample_event">Reunión de equipo</string>
+    <string name="today_sample_task">Comprar fruta</string>
+    <string name="today_sample_left">Renovar el carné de la biblioteca</string>
+    <string name="today_sample_day">23 dic</string>
+    <string name="today_left">Sin hacer de días anteriores</string>
+    <string name="today_none">Nada en tus calendarios para hoy.</string>
+    <!-- What did not fit, of today and of earlier days; both go one after the other. -->
+    <string name="today_more">%1$d más hoy</string>
+    <string name="today_more_left">%1$d más sin hacer</string>
+    <string name="today_signed_out">Entra en Boni para ver tu día</string>
+    <string name="today_offline">Sin conexión</string>
+    <string name="today_failed">No se ha podido actualizar</string>
+    <!-- The same beside the hour the list is of, where there is less room. -->
+    <string name="today_not_updated">Sin actualizar</string>
+    <string name="today_untitled">Sin título</string>
+    <!-- What a screen reader says of a box, of the hour, and of what has no box. -->
+    <string name="today_tick">Marcar como hecha: %1$s</string>
+    <string name="today_untick">Quitar la marca: %1$s</string>
+    <string name="today_done">Hecha</string>
+    <string name="today_of">Lista de las %1$s</string>
+    <string name="today_refresh">Actualizar</string>
+    <string name="today_updating">Actualizando</string>
     <!-- Its page ended several times in a row (Stopped.kt). -->
     <string name="stopped_title">Boni no consigue quedarse abierto</string>
     <string name="stopped_text">Su pantalla se ha cerrado varias veces seguidas. Suele ser falta de memoria en el móvil: cierra otras aplicaciones y vuelve a abrirlo.</string>

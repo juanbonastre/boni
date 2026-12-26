@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Plus, X } from "lucide-react";
+import { CalendarCheck, Eye, EyeOff, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type AccessLevel,
@@ -42,6 +42,7 @@ import {
   setWidgetHidden,
   showAutomation,
   suggestedDevice,
+  TODAY_WIDGET,
   toast,
   useStore,
   useVisibleCharts,
@@ -275,12 +276,14 @@ function Appearance() {
 }
 
 /** "Escritorio" (the desktop shell only): start with the computer, the widgets on the desktop. */
-/** This computer's desktop widgets: each a chart, shown or hidden here, removed with its X. */
+/** This computer's desktop widgets: each a chart or the day («Hoy»), shown or hidden here, removed with its X. */
 function DesktopWidgets() {
   const t = useStore((s) => s.t);
   const settings = useStore((s) => s.settings);
   const widgets = useStore((s) => s.widgets);
   const specs = useVisibleCharts();
+  // One of the day is enough.
+  const today = widgets.every((w) => w.chart_id !== TODAY_WIDGET);
   return (
     <div className="setting column">
       <div className="setting-label">
@@ -291,7 +294,8 @@ function DesktopWidgets() {
         <ul className="nav-list widget-list">
           {widgets.map((w) => {
             const spec = specs.find((s) => s.id === w.chart_id);
-            const name = spec?.title ?? w.chart_id;
+            const name =
+              w.chart_id === TODAY_WIDGET ? t("home.today") : (spec?.title ?? w.chart_id);
             const hidden = !settings.showWidgets || settings.hiddenWidgets.includes(w.id);
             return (
               <li key={w.id} className={`chart-row${hidden ? " off" : ""}`}>
@@ -329,7 +333,7 @@ function DesktopWidgets() {
           })}
         </ul>
       )}
-      {specs.length > 0 && (
+      {(today || specs.length > 0) && (
         <PopButton
           className="btn"
           title={t("widgets.add")}
@@ -343,6 +347,16 @@ function DesktopWidgets() {
         >
           {(close) => (
             <div className="menu-list scroll" role="menu">
+              {today && (
+                <MenuRow
+                  label={t("home.today")}
+                  icon={<CalendarCheck size={14} strokeWidth={1.8} />}
+                  onClick={() => {
+                    close();
+                    void addWidget(TODAY_WIDGET);
+                  }}
+                />
+              )}
               {specs.map((s) => (
                 <MenuRow
                   key={s.id}

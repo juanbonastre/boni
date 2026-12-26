@@ -3196,6 +3196,9 @@ export interface TodayItem {
   task: boolean;
   done: boolean;
   doneField: string | null;
+  /** Of a series kept in one record, which of its times and that time's day (task 325): it is ticked alone. */
+  time: string | null;
+  day: string | null;
 }
 
 /** A task whose day passed with its box unticked, under «Hoy» (task 323). */
@@ -3211,6 +3214,8 @@ export interface LeftTask {
   time: string | null;
   /** Whether it can be put on today: one at the time of an outside event cannot. */
   moves: boolean;
+  /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
+  doneField: string | null;
 }
 /** What the calendars hold today, and what was left undone before it. */
 export interface Today {
@@ -3238,11 +3243,46 @@ function parseLeft(v: unknown): Pick<Today, "left" | "leftTotal"> {
         start: hourIn(x.start),
         time: dayIn(x.time),
         moves: x.moves === true,
+        doneField: str(x.doneField, 80),
       },
     ];
   });
   return { left, leftTotal: typeof v.total === "number" ? v.total : left.length };
 }
+/** «Hoy»'s answer, from the server or as a widget kept it: checked, and with nothing in it what it does not say. */
+export function parseToday(b: unknown): Today {
+  if (!isObj(b) || !Array.isArray(b.items)) return { items: [], total: 0, left: [], leftTotal: 0 };
+  const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
+    if (!isObj(x)) return [];
+    const id = str(x.id, 80);
+    const type = str(x.type, 80);
+    if (!id || !type) return [];
+    const time = dayIn(x.time);
+    const day = dayIn(x.day);
+    return [
+      {
+        id,
+        type,
+        collection: str(x.collection, 80) ?? "",
+        title: cut(x.title, 300),
+        start: hourIn(x.start),
+        task: x.task === true,
+        done: x.done === true,
+        doneField: str(x.doneField, 80),
+        time: day && time,
+        day: time && day,
+      },
+    ];
+  });
+  const total = typeof b.total === "number" ? b.total : items.length;
+  return { items, total, ...parseLeft(b.left) };
+}
+/** The same, as `parseToday` reads it: what a widget keeps on the device. */
+export const saidToday = (x: Today) => ({
+  items: x.items,
+  total: x.total,
+  left: { items: x.left, total: x.leftTotal },
+});
 
 /** A step's words: the tool's name and up to 8 arguments, each a short text; its action's icon. */
 export interface StepWords {
@@ -5519,31 +5559,14 @@ export class AgentApi {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     }
-    if (!isObj(b) || !Array.isArray(b.items))
-      return { items: [], total: 0, left: [], leftTotal: 0 };
-    const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
-      if (!isObj(x)) return [];
-      const id = str(x.id, 80);
-      const type = str(x.type, 80);
-      if (!id || !type) return [];
-      return [
-        {
-          id,
-          type,
-          collection: str(x.collection, 80) ?? "",
-          title: cut(x.title, 300),
-          start: hourIn(x.start),
-          task: x.task === true,
-          done: x.done === true,
-          doneField: str(x.doneField, 80),
-        },
-      ];
-    });
-    const total = typeof b.total === "number" ? b.total : items.length;
-    return { items, total, ...parseLeft(b.left) };
+    return parseToday(b);
   };
   /** One left undone ticked, or put on today where this device is; the changes it made, for its «Deshacer». */
-  changeLeft = async (x: LeftTask, to: "done" | "today", tz: string): Promise<number[]> => {
+  changeLeft = async (
+    x: Pick<LeftTask, "id" | "day" | "time">,
+    to: "done" | "today",
+    tz: string,
+  ): Promise<number[]> => {
     const what = { id: x.id, day: x.day, time: x.time, to };
     const path = `?tz=${encodeURIComponent(tz)}`;
     const b = await this.call("POST", path, what, "api/data/today");

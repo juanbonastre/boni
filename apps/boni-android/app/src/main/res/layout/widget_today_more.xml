@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Under the lines of the widget of the day, how many did not fit (`TodayRules.MORE_DP`): a press opens the list in Boni. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/today_note"
+    android:layout_width="match_parent"
+    android:layout_height="34dp"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:paddingHorizontal="16dp"
+    android:textSize="12sp" />

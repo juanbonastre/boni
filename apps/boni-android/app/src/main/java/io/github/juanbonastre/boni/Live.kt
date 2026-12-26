@@ -32,8 +32,9 @@ object Sse {
         return events to rest
     }
 
-    /** What a `changed` event asks to load again, or null. */
+    /** What a `changed` event asks to load again, or null. «records» has an event of its own, for the widget of the day. */
     fun changed(e: SseEvent): String? {
+        if (e.event == "records") return "records"
         if (e.event != "changed") return null
         return try {
             JSONObject(e.data).optString("what").ifEmpty { null }

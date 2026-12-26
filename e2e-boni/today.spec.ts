@@ -96,7 +96,7 @@ test("problem 303 · «Hoy» with nothing says so; one that cannot be read says 
   await expect(page.locator(".today-page")).toContainText("Nada en tus calendarios para hoy.");
 });
 
-test("problem 303 · «Hoy»: a tick the server refuses or that has no connection goes back and says so; what another device changes shows by itself", async ({
+test("problem 303, task 325 · «Hoy»: a tick the server refuses goes back and says so; one that does not get there stays, and waits; what another device changes shows by itself", async ({
   page,
 }) => {
   await openApp(page, "/?still", { today: TODAY, changes: true });
@@ -104,6 +104,14 @@ test("problem 303 · «Hoy»: a tick the server refuses or that has no connectio
   const box = list(page).getByRole("checkbox", { name: "Hecha: Rayuela" });
   const ticked = async () =>
     (await recorded(page)).requests.filter((r) => r.startsWith("PUT api/data/rows/r1")).length;
+  const toast = page.locator(".toast");
+  const undo = toast.getByRole("button", { name: "Deshacer" });
+  await fault(page, { on: "PUT api/data/rows/r1", status: 400, error: "bad-values" });
+  await box.click();
+  await expect.poll(ticked).toBe(1);
+  await expect(toast).toBeVisible();
+  await expect(box).not.toBeChecked();
+  await expect(undo).toHaveCount(0);
   for (const f of [
     { on: "PUT api/data/rows/r1", status: 500 },
     { on: "PUT api/data/rows/r1" },
@@ -113,11 +121,17 @@ test("problem 303 · «Hoy»: a tick the server refuses or that has no connectio
     const before = await ticked();
     await box.click();
     await expect.poll(ticked).toBe(before + 1);
-    await expect(page.locator(".toast")).toBeVisible();
+    await expect(toast).toContainText("se guardará al volver la red: Rayuela");
+    await expect(box).toBeChecked();
+    await undo.click();
     await expect(box).not.toBeChecked();
-    await expect(page.locator(".toast").getByRole("button", { name: "Deshacer" })).toHaveCount(0);
   }
   await fault(page, null);
+  // Reached again, what waited goes with the next one: until then it is over what others say.
+  for (const says of ["Hecha: Rayuela", "Sin hacer: Rayuela"]) {
+    await box.click();
+    await expect(toast).toContainText(says);
+  }
   // Another device ticks one and adds another, with this one on the screen all the while.
   await page.evaluate(
     (l) => {

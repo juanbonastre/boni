@@ -1,7 +1,7 @@
 /**
  * The desktop's widgets (task 317), in the real app over the real server: each one keeps its place, says a number that
  * can be trusted (today's, or an older one that says since when), hears what the phone does with Boni only in the tray,
- * and goes with the account. An invented account with money in it.
+ * and goes with the account; the day's (task 325) with them. An invented account with money and a calendar in it.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -25,6 +25,29 @@ let app: ElectronApplication | null = null;
 let phone = "";
 /** Today where the server is: the charts count this month. */
 const TODAY = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date());
+/** The day it is on this computer, whose clock says what «Hoy» is. */
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const HERE = new Intl.DateTimeFormat("sv-SE").format(new Date());
+const dayBefore = (n: number) =>
+  new Date(Date.parse(`${HERE}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+/** An invented calendar of tasks and events. */
+const TAREAS = {
+  ...{ id: "tareas", name: "Tareas", folder: "tareas/", account: "Agenda", color: "#60a5fa" },
+  columns: [
+    { id: "title", name: "Título", type: "text" },
+    { id: "date", name: "Fecha", type: "date" },
+    { id: "startTime", name: "Hora de inicio", type: "time" },
+    { id: "endTime", name: "Hora de fin", type: "time" },
+    { id: "completed", name: "Hecha", type: "checkbox" },
+  ],
+  mapping: {
+    title: "title",
+    when: { kind: "split", date: "date", startTime: "startTime", endTime: "endTime" },
+    task: { column: "completed" },
+  },
+};
+const task = (title: string, date: string, more = "") =>
+  `---\ntitle: "${title}"\ndate: "${date}"\n${more}completed: false\n---\n`;
 const env = () => ({
   ...process.env,
   BONI_DB: join(dir, "boni-calendar.db"),
@@ -50,8 +73,13 @@ test.beforeEach(async () => {
         folder: "movimientos/",
         fields: { date: "date", category: { type: "relation", to: "categoria" } },
       },
+      { key: "tareas", name: "Tareas", folder: "tareas/", calendar: TAREAS },
     ],
     {
+      "tareas/a.md": task("Llamar al taller", HERE, 'startTime: "18:30"\nendTime: "19:00"\n'),
+      "tareas/b.md": task("Regar las plantas", HERE),
+      "tareas/c.md": task("Pagar el seguro inventado", dayBefore(3)),
+      "tareas/d.md": `---\ntitle: "Reunión del huerto"\ndate: "${HERE}"\nstartTime: "10:00"\nendTime: "11:00"\n---\n`,
       "categorias/comida.md": "---\nnombre: comida/restaurante\n---\n\n# comida/restaurante\n",
       "movimientos/a.md": `---\ndate: ${TODAY}\namount: -10\ncurrency: EUR\naccount: ing\ncategory: comida/restaurante\n---\n# Cena\n`,
     },
@@ -306,6 +334,104 @@ test("A-61 · the session closed from elsewhere with Boni only in the tray: no w
   const back = await again();
   await expect(back.locator(".empty-state").first()).toBeVisible();
   await expect.poll(files, LONG).not.toContain("charts.json");
-  expect(files().filter((f) => /^(chart|widgets|pages|last-page|recent)/.test(f))).toEqual([]);
+  expect(files().filter((f) => /^(chart|widgets|pages|last-page|recent|today)/.test(f))).toEqual(
+    [],
+  );
   expect(await shown()).toEqual([]);
+});
+
+const DAY = "@today";
+/** The day's widget, added from Ajustes as he does. */
+async function addDay(w: Page) {
+  await ask(w, "GET", "api/v1/charts");
+  await w.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  await w.locator(".modal").getByRole("tab", { name: "Escritorio" }).click();
+  await w.getByRole("button", { name: "Añadir widget" }).click();
+  await w.getByRole("menuitem", { name: "Hoy", exact: true }).click();
+  await expect.poll(async () => (await shown()).map((x) => x.chart), LONG).toEqual([DAY]);
+  await expect(day().locator(".day-line").first()).toBeVisible(LONG);
+  // One is enough: it is not offered again.
+  await w.getByRole("button", { name: "Añadir widget" }).click();
+  await expect(w.getByRole("menuitem").first()).toBeVisible();
+  await expect(w.getByRole("menuitem", { name: "Hoy", exact: true })).toHaveCount(0);
+  await w.keyboard.press("Escape");
+  await w.keyboard.press("Escape");
+}
+const day = () =>
+  shell()
+    .windows()
+    .find((p) => !p.isClosed() && p.url().includes("chart=%40today")) as Page;
+const line = (title: string) => day().locator(".day-line", { hasText: title });
+const box = (title: string) => line(title).getByRole("checkbox");
+/** A task's box on the server. */
+async function done(title: string) {
+  const { items } = await fromPhone("GET", `data/today?tz=${encodeURIComponent(ZONE)}`);
+  return (items as { title: string; done: boolean }[]).find((x) => x.title === title)?.done;
+}
+
+test("task 325 · «Hoy» on the desktop: the day and what was left undone, a task ticked from it, what the phone does by itself with Boni only in the tray, and in its place after a restart", async () => {
+  const w = await mainPage();
+  await addDay(w);
+  await expect(day().locator(".day-line")).toHaveCount(4);
+  await expect(line("Llamar al taller")).toContainText(/\d\d:30/);
+  await expect(line("Reunión del huerto").getByRole("checkbox")).toHaveCount(0);
+  await expect(day().locator(".day-lists")).toContainText("Sin hacer de días anteriores");
+  await expect(day().locator(".card-note")).toHaveCount(0);
+  await day().screenshot({ path: test.info().outputPath("widget-today.png") });
+  await box("Llamar al taller").click();
+  await expect.poll(() => done("Llamar al taller"), LONG).toBe(true);
+  await box("Pagar el seguro inventado").click();
+  await expect(line("Pagar el seguro inventado")).toHaveCount(0, LONG);
+  await onlyTray();
+  const { rows } = await fromPhone("GET", "data/types/t_tareas/rows");
+  const plants = (rows as { id: string; values: Record<string, unknown> }[]).find((r) =>
+    Object.values(r.values).includes("Regar las plantas"),
+  );
+  const { items } = await fromPhone("GET", `data/today?tz=${encodeURIComponent(ZONE)}`);
+  await fromPhone("PUT", `data/rows/${plants?.id}`, {
+    values: {
+      [(items as { id: string; doneField: string }[]).find((x) => x.id === plants?.id)
+        ?.doneField as string]: true,
+    },
+  });
+  await expect(box("Regar las plantas")).toBeChecked(LONG);
+  const [before] = await shown();
+  await again();
+  await expect.poll(shown, LONG).toEqual([before]);
+  // Its name opens it in Boni.
+  await expect(line("Llamar al taller")).toBeVisible(LONG);
+  await line("Llamar al taller").getByRole("button").click();
+  await expect((await mainPage()).locator(".doc-title")).toHaveValue("Llamar al taller", LONG);
+});
+
+test("task 325 · A-61 · with no server the widget says since when its list is, a tick stays through a restart and is made once the server is back; signed out, nothing of the day is left", async () => {
+  let w = await mainPage();
+  await addDay(w);
+  const port = (server as Server).port;
+  await onlyTray();
+  const stop = async () => {
+    const { process: p } = server as Server;
+    const gone = new Promise<void>((resolve) => p.once("exit", () => resolve()));
+    p.kill();
+    await gone;
+  };
+  await stop();
+  await box("Llamar al taller").click();
+  await expect(box("Llamar al taller")).toBeChecked();
+  await expect(day().locator(".toast")).toContainText("se guardará al volver la red");
+  await expect(day().locator(".card-note")).toContainText("datos de hoy");
+  await again();
+  await expect(box("Llamar al taller")).toBeChecked(LONG);
+  await expect(day().locator(".card-note")).toContainText("Sin conexión · datos de hoy", LONG);
+  await day().screenshot({ path: test.info().outputPath("widget-today-offline.png") });
+  server = await startServer(env(), port);
+  await expect.poll(() => done("Llamar al taller"), { timeout: 60_000 }).toBe(true);
+  await expect(day().locator(".card-note")).toHaveCount(0, { timeout: 60_000 });
+  expect(files()).toContain("today.json");
+  w = await mainPage();
+  await w.evaluate(() =>
+    (window as unknown as { boniDesktop: { logout(): Promise<unknown> } }).boniDesktop.logout(),
+  );
+  await expect.poll(async () => (await shown()).length, LONG).toBe(0);
+  await expect.poll(files, LONG).not.toContain("today.json");
 });

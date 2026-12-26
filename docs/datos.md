@@ -1531,7 +1531,7 @@ escritorio, los 40 ms, y que lo guardado no diga que lo es mientras el servidor 
 
 - Los ficheros y fotos sin red, y adjuntar uno: que los eche en falta. Encajaría guardar los que abre, con un tope.
 - Boni en el navegador; Boni Calendar, que ya funciona sin red con lo suyo (juntar las dos copias sería otro trabajo);
-  «Hoy» en Inicio, que sigue con su última lista.
+  «Hoy» en Inicio, que sigue con su última lista; una casilla que se marca en ella se guarda y se envía después (tarea 325).
 - La Bandeja, conversaciones, automatizaciones, Auditoría y el historial de una fila. También mover una fila de
   colección, borrar o mover una página, y crear o cambiar colecciones, columnas y vistas: siguen diciendo «Sin
   conexión».

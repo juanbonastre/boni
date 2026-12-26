@@ -44,7 +44,10 @@ test("the stream reports what changed, everything once at (re)connection, and a 
     fetch: async (_url, init) => {
       auth = init.headers.Authorization;
       return streaming(
-        [': connected\n\nevent: changed\ndata: {"what":"widgets"}\n\n'],
+        [
+          ': connected\n\nevent: changed\ndata: {"what":"widgets"}\n\n',
+          'event: records\ndata: {"what":"records"}\n\nevent: other\ndata: {"what":"x"}\n\n',
+        ],
         init.signal,
       );
     },
@@ -55,7 +58,7 @@ test("the stream reports what changed, everything once at (re)connection, and a 
   live.restart();
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(auth, "Bearer tok");
-  assert.deepEqual(seen, ["all", "widgets"]);
+  assert.deepEqual(seen, ["all", "widgets", "records"]);
   assert.equal(live.live, true);
   live.stop();
   assert.deepEqual(states, [true, false]);

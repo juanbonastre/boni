@@ -15,7 +15,7 @@ import {
 import type { UserStore } from "@boni/store";
 import { recordUserRead } from "./audit.ts";
 import { type CalendarSource, taskDoneField } from "./calendarStore.ts";
-import { leftUndone, modelOf, ownEvents } from "./leftUndone.ts";
+import { daysApart, lastDay, leftUndone, modelOf, ownEvents } from "./leftUndone.ts";
 
 /**
  * Inicio's «Hoy» on the phone (docs/design-guide.md, «El móvil»): what the owner's calendars hold today, read as Boni
@@ -36,6 +36,12 @@ export interface TodayItem {
   done: boolean;
   /** The checkbox that marks it done (a task's), by its id. */
   doneField: string | null;
+  /**
+   * Of a series kept in one record, which of its times this is and that time's last day, both YYYY-MM-DD: what a tick
+   * says back, as with one left undone, for the others to stay as they are (task 325). Null for any other.
+   */
+  time: string | null;
+  day: string | null;
 }
 
 /** A task whose day passed with its box unticked (task 323; leftUndone.ts). */
@@ -52,6 +58,8 @@ export interface LeftItem {
   time: string | null;
   /** Whether it can be put on today: not one at the time of an outside event, which that calendar rules. */
   moves: boolean;
+  /** The checkbox that marks it done, by its id: what a tick made with no connection writes when there is one. */
+  doneField: string;
 }
 
 /** At most this many of each list: Inicio shows today, not an agenda. */
@@ -90,6 +98,10 @@ export async function todayOf(
     const local = e.when.kind === "timed" ? toLocal(e.when.start, opts.tz) : null;
     const timed = local !== null && local.day === day;
     const minute = local ? Math.floor(local.minute) : 0;
+    const time = e.isTask ? (e.occurrenceDay ?? null) : null;
+    // In a calendar that keeps no days taken out, one time of it alone cannot be ticked.
+    const box =
+      e.isTask && (time === null || daysApart(model, e)) ? taskDoneField(store, def.id) : null;
     items.push({
       id,
       type: def.id,
@@ -98,7 +110,9 @@ export async function todayOf(
       start: timed ? hour(minute) : null,
       task: e.isTask,
       done: e.done,
-      doneField: e.isTask ? (taskDoneField(store, def.id)?.id ?? null) : null,
+      doneField: box?.id ?? null,
+      time: time === null ? null : dayToIso(time),
+      day: time === null ? null : dayToIso(lastDay(e, opts.tz)),
       at: timed ? minute : -1,
     });
   }
@@ -106,7 +120,7 @@ export async function todayOf(
   items.sort((a, b) => Number(a.done) - Number(b.done) || a.at - b.at);
   const kept = items.slice(0, MAX);
   const past = leftUndone(events, model, day, opts.tz);
-  const left: (LeftItem & { doneField: string })[] = [];
+  const left: LeftItem[] = [];
   let missed = 0;
   for (const { ev, day: last } of past.slice(0, MAX)) {
     const id = ev.seriesId ?? ev.id;
@@ -151,6 +165,6 @@ export async function todayOf(
     day: dayToIso(day),
     items: kept.map(({ at: _, ...it }) => it),
     total: items.length,
-    left: { items: left.map(({ doneField: _, ...it }) => it), total: past.length - missed },
+    left: { items: left, total: past.length - missed },
   };
 }

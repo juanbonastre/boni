@@ -138,6 +138,38 @@ test("task 323 · one changed on another device just before is not touched: it s
   await expect(rows).toHaveCount(3);
 });
 
+test("task 325 · ticked with no connection it goes, says that it will be saved, and is once the network is back; «Deshacer» brings it back", async ({
+  page,
+}) => {
+  const [first, ...rest] = LEFT;
+  await openApp(page, "/?still", {
+    today: [],
+    left: [{ ...first, doneField: "f_fav" }, ...rest] as typeof LEFT,
+  });
+  await goToday(page);
+  const rows = rowsOf(page);
+  const puts = async () =>
+    (await recorded(page)).requests.filter((r) => r.startsWith("PUT api/data/rows/r1")).length;
+  const network = (on: boolean) =>
+    page.evaluate((off) => {
+      (window as unknown as { __offline: boolean }).__offline = off;
+      window.dispatchEvent(new Event(off ? "offline" : "online"));
+    }, !on);
+  await network(false);
+  await rows.nth(0).getByRole("checkbox").click();
+  await expect(rows).toHaveCount(3);
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("se guardará al volver la red: Llamar al taller");
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expect(rows).toHaveCount(4);
+  await rows.nth(0).getByRole("checkbox").click();
+  await expect(rows).toHaveCount(3);
+  const before = await puts();
+  await network(true);
+  await expect.poll(puts).toBe(before + 1);
+  await expect(rows).toHaveCount(3);
+});
+
 test("task 323 · in English, by the keyboard: the focus goes on to the next one, and Ctrl+Z brings it back", async ({
   page,
 }) => {
@@ -207,6 +239,24 @@ test("task 323 · «Deshacer» with no connection is still there to press again;
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
+  test("task 325 · in English, with no connection: ticked it goes and says it will be saved", async ({
+    page,
+  }) => {
+    const [first, ...rest] = LEFT;
+    const left = [{ ...first, doneField: "f_fav" }, ...rest] as typeof LEFT;
+    await openApp(page, "/?still", { today: TODAY, left, language: "en" });
+    const rows = page.locator(".m-left").getByRole("listitem");
+    await expect(rows).toHaveCount(4);
+    await page.evaluate(() => {
+      (window as unknown as { __offline: boolean }).__offline = true;
+      window.dispatchEvent(new Event("offline"));
+    });
+    await rows.nth(0).locator(".m-tick").tap();
+    await expect(rows).toHaveCount(3);
+    await expect(page.locator(".toast")).toContainText(
+      "to be saved when the network is back: Llamar",
+    );
+  });
   test("task 323 · Inicio has them after «Hoy»: in reach of a finger, ticked, put on today and taken back", async ({
     page,
   }) => {

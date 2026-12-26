@@ -21,6 +21,8 @@ object Launcher {
     const val EXTRA_TARGET = "target"
     /** Boni's conversation (its circle and its home-screen widget, ChatWidget): the last one, over what is open. */
     const val CHAT = "chat"
+    /** The day (its home-screen widget, TodayWidget): Inicio. Never a launcher's entry. */
+    const val TODAY = "today"
     private const val PREFIX = "boni:"
     private val TARGET = Regex("^(shortcut|chart):[A-Za-z0-9_.-]{1,80}$")
 
@@ -31,7 +33,7 @@ object Launcher {
     private val RUN = Regex("^run:[A-Za-z0-9_-]{1,80}:[A-Za-z0-9_-]{1,80}$")
 
     /** What an intent may ask the page to open. */
-    fun opens(target: String): Boolean = valid(target) || RUN.matches(target)
+    fun opens(target: String): Boolean = valid(target) || target == TODAY || RUN.matches(target)
 
     /**
      * Whether the intent a window starts with was asked for now. Android gives an old one again when it makes the window
