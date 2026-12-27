@@ -85,7 +85,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 
 ## Last audit
 
-The audit of the seventy-second release, by the session that prepared it, on this repository's commit `42f10d1`, against the
+The audit of the seventy-second release, by the session that prepared it, on this repository's commit `6df967e`, against the
 method's `fa27492`: the method has not moved. The release audit and not the full one, with no agent: no line was added
 under «Changes» since the last audit, so only the rows whose facts changed and the seven that were partly done were looked
 at again; the rest keep their state with the script's facts. The method was read from a private copy, so the release pass
@@ -120,16 +120,16 @@ Against the last audit (33 done, 7 partly): no state changed. The seven are task
 | M-23 | done | `counts` exits 0; tests alone 2; accessibility 67 and date arithmetic 104 (both the same) (T-26) | |
 | M-24 | done | 249 rules: 155 named by a running test (154 before), 94 held by the baseline (the same) | |
 | M-25 | done | personal data, secrets and quotes 0; 14 T-17 tests; mail addresses and machine names not looked for in this clone, which lacks the private file | |
-| M-26 | done | the rule in `AGENTS.md`; of the last 12 pull requests, 186 and 189 say what they extend: the rest look for faults or finish a design already written | |
+| M-26 | done | the rule in `AGENTS.md`; of the last 13 pull requests, 186 and 189 say what they extend: the rest look for faults or finish a design already written | |
 | M-27 | done | `make rules` exits 0 | |
-| M-28 | partly | of the 12 pull requests merged since the last audit (185 to 196), 10 carry the table of what can go wrong; the others are tests only (194) and a mend of the search's order (196); nothing says yet which kinds of change need none | a line in `docs/agents/conformance.md` saying which kinds need no table |
+| M-28 | partly | of the 13 pull requests merged since the last audit (185 to 196 and 198), 10 carry the table of what can go wrong; the others are tests only (194), a mend of the search's order (196) and two of what waits to be sent (198); nothing says yet which kinds of change need none | a line in `docs/agents/conformance.md` saying which kinds need no table |
 | M-29 | done | the 10 ids cited under «Hard rules» are outside the baseline of unnamed rules | |
 | M-30 | done | rule in `AGENTS.md`; a cloud thread has its own machine | |
 | M-31 | partly | `AGENTS.md` says at most four sessions in the cloud and two that build on one computer (2026-12-22); the practice asks for two in all | the practice's text adapted, or the difference accepted in writing |
 | M-32 | done | `conformance-reviewer` Opus 5.6 medium, `explorer` Sonnet 5.6 low; test «every agent names its model and effort». By decision (T-06) not the practice's roles | |
-| M-33 | partly | 5 of the 6 documents over 100,000 characters open with an index; `docs/datos.md` (137,989 characters) has none; `explorer` on Sonnet 5.6 low, by decision (T-06), where the check asks for the cheapest model | an index at the head of `docs/datos.md`, and the practice's text brought to T-06 by the unsent line of 2026-12-22 on models |
+| M-33 | partly | 5 of the 6 documents over 100,000 characters open with an index; `docs/datos.md` (138,593 characters) has none; `explorer` on Sonnet 5.6 low, by decision (T-06), where the check asks for the cheapest model | an index at the head of `docs/datos.md`, and the practice's text brought to T-06 by the unsent line of 2026-12-22 on models |
 | M-34 | done | `AGENTS.md` and `docs/agents/project.md`: the report's first line and where the rest lives | |
-| M-35 | done | `scripts/changelog.mjs` from `lint`; T-20 tests; the release collects 10 fragments, none left | |
+| M-35 | done | `scripts/changelog.mjs` from `lint`; T-20 tests; the release collects 11 fragments, none left | |
 | M-36 | done | version step in `ci.yml`, for both web apps; each went up once in the batch; `desktop.yml` publishes each version once (T-24) | |
 | M-37 | done | `docs/method.md` with its 2 lines and 4 headings | |
 | M-38 | done | `scripts/method.mjs` from `lint`; no change without its line; 41 «Changes» lines (the same) | |

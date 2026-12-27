@@ -19,6 +19,7 @@ Needs:
   pudo cargar» and the widget with a view cannot be added.
 - **It goes straight over 0.8.146 (release 70) and over 0.8.147 (release 71)**; both were tried. Over 0.8.146 it brings what
   release 71 does too. Who comes from an earlier one reads what release 70 needs; that jump was not tried.
+  Better not to stop at 71: its app can go on sending, without end, a change to a row that had just been moved.
 - The server, 0.8.148. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
   one-time code. No copy by hand, because the piece copies the databases with the server stopped.
 - **Its first start changes the shape of the database**, in an instant, and then the server indexes everything again by
@@ -26,7 +27,7 @@ Needs:
   off halfway, it goes on where it was.
 - Boni desktop 0.4.113 and Boni Calendar's 0.8.42, after the server, with one button: «Actualizar», in Boni's «Ajustes →
   Escritorio». The apps of release 70 and of 71 go straight to these. An AppImage goes on being replaced by hand.
-- Boni Android 0.2.677 and Boni Calendar's 0.1.250, from main, through Obtainium, on the same day.
+- Boni Android 0.2.678 and Boni Calendar's 0.1.250, from main, through Obtainium, on the same day.
 - **Putting a collection inside another may be refused** since release 71, saying which column and why. Before, two columns
   that were not the same became one.
 - **An automation you already have may list in another order** where it sorts by a text, and a limit after it may leave
@@ -75,6 +76,11 @@ What it brings:
   - «Apuntar gasto» left open over midnight is saved on the day it is saved.
   - A shortcut of the phone's launcher no longer throws away an expense half typed: it asks first.
   - Going somewhere else while a new row or an expense is being saved: Boni stays there, and leaves no empty row.
+- **A new row made with a bad connection no longer loses what you write in it on that device.** If the row had reached the
+  server without this device knowing, and somebody wrote in its text on another device meanwhile, coming back to the
+  window as the connection returned put the other text in place of yours. Now both stay.
+- **A change to a row that had just been moved to another collection is sent once**, and waits in its notice when it has
+  no place there. Sent twice at the same moment, Boni could go on sending it without end.
 - Links between records hold. A row that is open, beside its table or in full, follows what changes on another device
   within seconds: its values, what points to it in «Relacionado», and the new name of what it links to. A table does the
   same with the names of what its rows link to.

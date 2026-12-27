@@ -167,6 +167,62 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
     expect(pending()).toEqual([]);
   });
 
+  it("DT-48 · task 340 · made here, its answer lost and written in elsewhere: coming back to the window as the network does, his text stays", async () => {
+    const d = w.device("portatil");
+    const app = await away(d);
+    const id = (await app.addRow(w.T, { [f("titulo")]: "Una" }))?.id as string;
+    await unheard(d, "lost", () => !!now(id));
+    await w.call("PUT", `data/rows/${id}`, { body: "De otro." });
+    await app.openRow(w.T, id);
+    await type(app, "De aquí.");
+    // The network is back, and what is on the screen is read again before what waits is sent.
+    const text = () => (d.state.rowDoc?.spec.blocks ?? []).map((b: Any) => b.text);
+    const from = d.asked.length;
+    d.net = (m) => (m === "GET" ? "up" : "down");
+    window.dispatchEvent(new Event("focus"));
+    await until(() => expect(d.asked.slice(from)).toContain(`GET api/data/rows/${id}`));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(text()).toEqual(["De aquí."]);
+    await heard(d);
+    await until(() => expect(lines(id).sort()).toEqual(["De aquí.", "De otro."]));
+    expect(text().sort()).toEqual(["De aquí.", "De otro."]);
+  });
+
+  it("DT-48 · task 340 · made here with nothing written in it, its answer lost and written in elsewhere: once back the note says it", async () => {
+    const d = w.device("portatil");
+    const app = await away(d);
+    const id = (await app.addRow(w.T, { [f("titulo")]: "Una" }))?.id as string;
+    await unheard(d, "lost", () => !!now(id));
+    await w.call("PUT", `data/rows/${id}`, { body: "De otro." });
+    await app.openRow(w.T, id);
+    await heard(d);
+    const text = () => (d.state.rowDoc?.spec.blocks ?? []).map((b: Any) => b.text);
+    await until(() => expect(text()).toEqual(["De otro."]));
+    expect(lines(id)).toEqual(["De otro."]);
+  });
+
+  it("DT-47 · task 340 · made here, open in two windows and written in both: nothing of either is lost as it goes", async () => {
+    const d = w.device("portatil");
+    const app = await away(d);
+    const id = (await app.addRow(w.T, { [f("titulo")]: "Una" }))?.id as string;
+    await app.openRow(w.T, id);
+    await type(app, "De la principal.");
+    const own = await d.openOwn(w.T);
+    await own.openRow(w.T, id);
+    const blocks = own.useStore.getState().rowDoc?.spec.blocks ?? [];
+    expect(blocks.map((b: Any) => b.text)).toEqual(["De la principal."]);
+    own.setPageBlocks([...blocks, { id: "otro", type: "text", text: "De la otra." }]);
+    await own.flushRowBody();
+    // It gets there with its answer lost, and another device writes in it.
+    await unheard(d, "lost", () => !!now(id));
+    const there = now(id)?.entity.body ?? "";
+    await w.call("PUT", `data/rows/${id}`, { body: `${there}\n\nDe otro.` });
+    await heard(d);
+    await until(() =>
+      expect(lines(id).sort()).toEqual(["De la otra.", "De la principal.", "De otro."]),
+    );
+  });
+
   it("DT-47 · its id was somebody else's: a row of the server's changed here to name it names the new one", async () => {
     const old = await titled("Vieja");
     const d = w.device("portatil");
@@ -426,6 +482,29 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
     // The app closed and open again, it is still said.
     await d.open();
     await until(() => expect(d.state.held).toHaveLength(1));
+  });
+
+  it("DT-49 · task 340 · moved there and written here, sent twice at once: it waits in its notice, and is not sent without end", async () => {
+    const id = await titled("Una");
+    const d = w.device("portatil");
+    const app = await d.open();
+    await app.loadRows(w.T);
+    await w.call("PUT", `data/rows/${id}/type`, { type: "t_evento" });
+    const puts = () => d.asked.filter((a) => a === `PUT api/data/rows/${id}`).length;
+    // The second one's answer comes once the first has been refused, sent to be joined and said.
+    let n = 0;
+    d.holds = (method) => method === "PUT" && ++n === 1;
+    const written = app.editRowValue(w.T, id, f("nota"), "De aquí");
+    d.tick();
+    await until(() => expect(d.state.held).toMatchObject([{ id, typed: "De aquí" }]));
+    await until(() => expect(d.waiting).toBe(1));
+    const before = puts();
+    d.arrive();
+    await written;
+    await new Promise((r) => setTimeout(r, 150));
+    expect(puts()).toBe(before);
+    expect(d.state.held).toHaveLength(1);
+    expect(d.waits()).toEqual([]);
   });
 
   it("DT-49 · its collection deleted there: a new row waits with its reason, and «Restaurar» of the list sends it", async () => {
