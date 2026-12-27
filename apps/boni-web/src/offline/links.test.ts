@@ -2,7 +2,7 @@
  * What links records to each other (relations, `[[menciones]]`, «Relacionado»), with the app's real store against the
  * real server: the other end renamed, moved or written elsewhere, and a title of which this device does not have all.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Any, until, type World, world } from "./devices.test-util.ts";
 
 let w: World;
@@ -153,5 +153,115 @@ describe("task 334 · links between records", () => {
     await d.copied();
     d.net = "down";
     expect(await app.openMention("Reunión")).toEqual({ kind: "opened" });
+  });
+});
+
+describe("D-71 · task 341 · a mention of a record that was renamed", () => {
+  let ahead = 0;
+  beforeEach(async () => {
+    const real = Date.now;
+    ahead = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + ahead);
+    // The server takes its clock as it starts.
+    await w.end();
+    w = await world();
+  });
+  afterEach(() => vi.restoreAllMocks());
+  /** Renamed after having had its title for some minutes. */
+  const rename = async (id: string, title: string) => {
+    ahead += 180_000;
+    await put(id, { [f("titulo")]: title });
+  };
+
+  it("opens it, and says what it is called now; with no network, what was known of it before", async () => {
+    const d = w.device("d");
+    const target = await add(w.T, "De antes");
+    await rename(target, "De ahora");
+    const app = await d.open();
+    await d.copied();
+    const { now, made } = await app.askNamed(["De antes", "Nadie"]);
+    expect([...now]).toEqual([["De antes", { id: target, type: w.T, title: "De ahora" }]]);
+    expect(made?.reads).toContain(w.T);
+    expect(app.namedNow("De antes")).toBe("De ahora");
+    expect(await app.openMention("De antes")).toEqual({ kind: "opened" });
+    expect(d.state.row?.id).toBe(target);
+    await app.openRow(w.T, await add(w.T, "Otra"));
+    d.net = "down";
+    expect(await app.openMention("De antes")).toEqual({ kind: "opened" });
+    expect(d.state.row?.id).toBe(target);
+    // Of one never asked, this device's copy does not know whether it was renamed: never «No existe».
+    expect(await app.openMention("Nadie")).toEqual({ kind: "offline" });
+    d.net = "up";
+    d.tick();
+    await until(async () => expect(await app.openMention("Nadie")).toEqual({ kind: "none" }));
+  });
+
+  it("with no network, what was known opens too when a collection is not on the device", async () => {
+    const d = w.device("d");
+    const target = await add(w.T, "De antes");
+    await rename(target, "De ahora");
+    const app = await d.open();
+    await d.copied();
+    await app.askNamed(["De antes"]);
+    await app.offlineCopy.keepType("t_evento", false);
+    d.net = "down";
+    expect(await app.openMention("De antes")).toEqual({ kind: "opened" });
+    expect(d.state.row?.id).toBe(target);
+  });
+
+  it("with no network, one that has the old title now is not opened by guessing when another is known to have had it", async () => {
+    const d = w.device("d");
+    const target = await add(w.T, "De antes");
+    await rename(target, "De ahora");
+    const app = await d.open();
+    await d.copied();
+    await app.askNamed(["De antes"]);
+    const other = await add(w.T, "De antes");
+    await d.copied();
+    d.net = "down";
+    // It was known of one, and this device's copy has another since: which is asked, each by its name.
+    expect(await app.openMention("De antes")).toMatchObject({
+      kind: "many",
+      count: 2,
+      rows: [{ id: other }, { id: target, title: "De ahora", was: true, collection: "Tareas" }],
+    });
+    // The server had said it may be of two: the one here is offered, never opened as if it were the only one.
+    d.net = "up";
+    d.tick();
+    await until(async () =>
+      expect((await app.askNamed(["De antes"])).either).toEqual(["De antes"]),
+    );
+    d.net = "down";
+    expect(await app.openMention("De antes")).toMatchObject({
+      kind: "many",
+      count: 1,
+      perhaps: true,
+      rows: [{ id: other }],
+    });
+    expect(d.state.view.kind).not.toBe("row");
+  });
+
+  it("a note being written with no network while what it mentions is renamed is as he wrote it, on every device", async () => {
+    const d = w.device("d");
+    const target = await add(w.T, "De antes");
+    const note = await add(w.T, "Notas");
+    await w.call("PUT", `data/rows/${note}`, { body: "Ver [[De antes]].\n" });
+    const app = await d.open();
+    await d.copied();
+    await app.openRow(w.T, note);
+    d.net = "down";
+    const blocks = d.state.rowDoc?.spec.blocks ?? [];
+    app.setPageBlocks([...blocks, { id: "b9", type: "text", text: "Y [[De antes]] otra vez." }]);
+    await app.flushRowBody();
+    const changes = w.store.lastChange(note)?.seq;
+    await rename(target, "De ahora");
+    // The renaming wrote nothing in the note: there is nothing for his text to be joined with.
+    expect(w.store.lastChange(note)?.seq).toBe(changes);
+    d.net = "up";
+    d.tick();
+    await until(() => expect(d.waits()).toEqual([]));
+    expect(w.store.get(note)?.entity.body).toBe("Ver [[De antes]].\n\nY [[De antes]] otra vez.\n");
+    expect(d.state.held).toEqual([]);
+    expect((await app.askNamed(["De antes"])).now.get("De antes")?.title).toBe("De ahora");
   });
 });

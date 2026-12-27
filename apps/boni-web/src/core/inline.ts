@@ -583,3 +583,12 @@ export function setLink(
 export function unlink(span: Span): Edit[] {
   return span.marks.map(([x, y]) => ({ at: x, del: y - x, ins: "" }));
 }
+
+/** The titles a text mentions (`[[Título]]`, with an alias or without), each once. */
+export const mentionedIn = (text: string): string[] =>
+  text.includes("[[")
+    ? [...new Set(readInline(text).spans.flatMap((s) => (s.target ? [s.target] : [])))]
+    : [];
+
+/** Whether a mention shows its note's title itself, not an alias of the writer's. */
+export const saysTitle = (s: Span): boolean => s.kind === "mention" && s.marks.length === 2;

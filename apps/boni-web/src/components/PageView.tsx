@@ -152,6 +152,7 @@ import { useDialogFocus } from "./dialogFocus.ts";
 import { historyColor, whoLabel } from "./History.tsx";
 import { ImageBlock, ImageDialogs, ImageMenu } from "./Images.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { useMentionNames } from "./mentionNames.ts";
 import { PageChatBlock } from "./PageChatBlock.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
@@ -626,6 +627,7 @@ export function Blocks({ page }: { page: Page }) {
   const { results, failureOf, pending } = useBlockResults(dataBlocks, controls);
   // What the automations showed in its blocks (AU-134), over their own data.
   const given = usePageShown(page.id, blocks);
+  const mentionNames = useMentionNames(blocks);
   const types = useStore((s) => s.dataTypes);
   const names = useMemo(
     () => (given.of.size || blocks.some(feedOf) ? namesOfBlocks(t, types, blocks) : {}),
@@ -987,6 +989,7 @@ export function Blocks({ page }: { page: Page }) {
     parts,
     given: given.of,
     acted: actedOn,
+    names: mentionNames,
     drag: shown,
     onDragStart: (id) => setDrag({ id, over: null, where: "below" }),
     onDragOver: (id, where) => {

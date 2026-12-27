@@ -23,7 +23,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { linkHref, type WrapKind } from "../core/inline.ts";
 import { openUrl } from "../host.ts";
-import { type MentionFound, openMention, openTitled, useStore } from "../store.ts";
+import { type MentionFound, namedNow, openMention, openTitled, useStore } from "../store.ts";
 import { mentionLines } from "./mentionLines.ts";
 import {
   formatOn,
@@ -87,6 +87,7 @@ export function FormatBar({
     if (bubble.open) void openIt();
   }, [bubble.open]);
   const said = found && found.target === target ? found.f : null;
+  const now = namedNow(target);
 
   // The field starts with the link's address (none for new words).
   useEffect(() => {
@@ -271,6 +272,10 @@ export function FormatBar({
             <span className="fmt-state" role="status">
               {t(said.kind === "none" ? "mention.none" : "mention.offline")}
             </span>
+          ) : now && !said ? (
+            <span className="fmt-state fmt-now" title={now}>
+              {t("mention.now", { title: now })}
+            </span>
           ) : null}
           {said !== "wait" &&
             said?.kind !== "many" &&
@@ -298,6 +303,8 @@ export function FormatBar({
                 {t("mention.more", { n: said.rows.length, total: said.count })}
               </li>
             )}
+            {said.unsure && <li className="fmt-state">{t("mention.trashed")}</li>}
+            {said.perhaps && <li className="fmt-state">{t("mention.perhaps")}</li>}
             {said.missing && (
               <li className="fmt-state">
                 {t("offline.without", { names: said.missing.join(", ") })}

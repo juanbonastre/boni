@@ -4226,6 +4226,27 @@ export interface Titled {
   says?: RecordSays;
   /** How its text starts, as it is written: only of several of one title (problem 383). */
   start?: string;
+  /** It had that title and has another now, `title` (task 341). */
+  was?: true;
+}
+/** What a title a note mentions is of (`GET api/data/titled`). */
+export interface TitledFound {
+  rows: Titled[];
+  count: number;
+  /** Read from this device's copy, the collections not in it, where there may be another of that title. */
+  missing?: string[];
+  /** One in the trash had that title too: the only one here may not be the one it named. */
+  unsure?: true;
+  /** One not known of here may have had it: the server still reads its history, or there is no network. */
+  perhaps?: true;
+  /** Read from this device's copy, which does not know what each record was called before. */
+  here?: true;
+}
+/** The record a title of before is of now, and what it is called (task 341). */
+export interface Named {
+  id: string;
+  type: string;
+  title: string;
 }
 
 /**
@@ -4238,10 +4259,7 @@ export const queryValue = (s: string) =>
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-export function parseTitled(
-  v: unknown,
-  max = 20,
-): { rows: Titled[]; count: number; missing?: string[] } {
+export function parseTitled(v: unknown, max = 20): TitledFound {
   const b = isObj(v) ? v : {};
   const s = (x: unknown, max = 300) => (typeof x === "string" ? x.slice(0, max) : "");
   const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, max).flatMap((r): Titled[] => {
@@ -4257,6 +4275,7 @@ export function parseTitled(
         updated: Number(r.updated) || 0,
         ...(says ? { says } : {}),
         ...(typeof r.start === "string" && r.start ? { start: s(r.start, 200) } : {}),
+        ...(r.was === true ? { was: true as const } : {}),
       },
     ];
   });
@@ -4265,7 +4284,26 @@ export function parseTitled(
     rows,
     count: Math.max(Number(b.count) || 0, rows.length),
     ...(missing.length ? { missing } : {}),
+    ...(b.unsure === true ? { unsure: true as const } : {}),
+    ...(b.perhaps === true ? { perhaps: true as const } : {}),
+    ...(b.here === true ? { here: true as const } : {}),
   };
+}
+/** What titles of before are of now: by each, the record that had it; `either`, those that may be of two. */
+export interface NamedFound {
+  now: Map<string, Named>;
+  either: string[];
+  made: MadeOf | null;
+}
+export function parseNamed(v: unknown): NamedFound {
+  const now = new Map<string, Named>();
+  const all = isObj(v) && isObj(v.now) ? Object.entries(v.now) : [];
+  for (const [title, x] of all)
+    if (isObj(x) && typeof x.id === "string" && typeof x.type === "string")
+      if (typeof x.title === "string" && x.title.trim())
+        now.set(title, { id: x.id, type: x.type, title: x.title.slice(0, 300) });
+  const either = isObj(v) && Array.isArray(v.either) ? v.either : [];
+  return { now, either: either.filter((x) => typeof x === "string"), made: madeIn(v) };
 }
 
 /** What «Buscar» (Ctrl+K) finds among the records and pages (task 169): `inTitle`, every word in its title. */
@@ -5978,6 +6016,9 @@ export class AgentApi {
     parseTitled(
       await this.call("GET", `?title=${queryValue(title)}`, undefined, "api/data/titled"),
     );
+  /** Of the titles a note mentions, what the records that had them are called now (task 341). */
+  dataNamed = async (titles: readonly string[]) =>
+    parseNamed(await this.call("POST", "", { titles }, "api/data/named"));
   /** What «Buscar» (Ctrl+K) finds among the records and pages by the words typed (task 169). */
   dataSearch = async (q: string) =>
     parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));

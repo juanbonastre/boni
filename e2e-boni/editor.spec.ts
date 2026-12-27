@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
-import { emit, inFull, openApp, recorded } from "./fixtures.ts";
+import { elsewhere, emit, inFull, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The page editor as a document (decided 2026-10-30, phase 1 of «Boni: el editor de páginas»; task 2g, its engine):
@@ -642,13 +642,16 @@ test("a note of three thousand paragraphs opens and is typed in without lag (A-1
       ? `## Día ${i / 50 + 1}`
       : i % 7 === 0
         ? `- Una cosa que pasó, la número ${i}`
-        : `Párrafo ${i}: lo que se **escribió** aquel día, con [sus](https://example.com) *detalles*.`,
+        : `Párrafo ${i}: lo que se **escribió** de [[Ficciones]], con [sus](https://example.com) *detalles*.`,
   );
-  const started = await openRayuela(page, `${paragraphs.join("\n\n")}\n`);
+  const started = await openRayuela(page, `${paragraphs.join("\n\n")}\n`, { changes: true });
   const text = page.locator(".row-doc .blk-input");
   await expect(text).toHaveCount(3000, { timeout: 15000 });
   const opened = clock() - started;
   await inFull(page);
+  // What thousands of mentions name is renamed: they show its name of now (task 341).
+  await elsewhere(page, "PUT", "api/data/rows/r2", { values: { f_titulo: "Cuentos" } });
+  await expect(text.nth(2999).locator(".md-mention")).toHaveText("Cuentos", { timeout: 15000 });
   const { usual, worst } = await typeTimed(page, text.nth(1501));
   console.info(
     `3000 paragraphs: opened in ${opened} ms; a letter shown ${usual} ms after its key (at worst ${worst})`,

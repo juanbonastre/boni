@@ -203,7 +203,9 @@ async function same(d: Device, s: Store, words: string[]) {
     if (all.length < 30) expect(byId(found.rows)).toEqual(byId(all as never));
     else expect(found.rows).toHaveLength(30);
     const named = plain(titledRows(s, q));
-    expect(await d.read("GET", `api/data/titled?title=${encodeURIComponent(q)}`)).toEqual(named);
+    // And that it is this device's, which knows no title of before (task 341).
+    const here = await d.read("GET", `api/data/titled?title=${encodeURIComponent(q)}`);
+    expect(here).toEqual({ ...named, here: true });
   }
 }
 

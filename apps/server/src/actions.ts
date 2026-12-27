@@ -612,6 +612,7 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/v1/charts/preview": "computes a chart, changes nothing",
   "POST /api/data/blocks": "computes a page's numbers, changes nothing",
   "POST /api/data/blocks/rows": "computes the rows a number counts, changes nothing",
+  "POST /api/data/named": "says what the records some titles named are called now, changes nothing",
   "POST /api/mcp": "the MCP: one more way to the actions",
   "POST /api/agent/conversations": "the conversation: a new one is where the owner asks",
   "PUT /api/agent/conversations/:id":

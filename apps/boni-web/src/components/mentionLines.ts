@@ -40,10 +40,15 @@ export function mentionLines(
   const day = (ms: number, by = days) => (ms > 0 ? by.format(ms) : "");
   const lines = rows.map((row): MentionLine => {
     const page = row.type === "page" ? pages.find((p) => p.id === row.id) : undefined;
-    const more = page
+    const its = page
       ? pathOf(page, pages, t("page.untitled"))
       : [lineOf("", row.says, lang).sub, plainText(row.start ?? "")].filter(Boolean).join(" · ");
-    const where = row.type === "page" ? t("mention.page") : row.collection;
+    const kind = row.type === "page" ? t("mention.page") : row.collection;
+    // One renamed since (task 341) goes by its name of now: the mention's is not its own.
+    const where = row.was
+      ? [row.title || t("page.untitled"), kind].filter(Boolean).join(" · ")
+      : kind;
+    const more = row.was ? [t("mention.was"), its].filter(Boolean).join(" · ") : its;
     return { row, where, when: day(row.updated), more };
   });
   for (const time of ["short", "medium"] as const) {

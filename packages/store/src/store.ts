@@ -68,6 +68,7 @@ import {
   syncDir,
   UNCITED_KEEP_MS,
 } from "./files.ts";
+import { formerTitles, type TitledBefore } from "./formerTitles.ts";
 import { type Content, type HistoryMode, type HistoryStore, openHistory } from "./history.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { openFile, sealedHash, sealFile } from "./keys.ts";
@@ -347,6 +348,13 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
    * the search index's titles, never by reading every record (a mention `[[Título]]`, task 110).
    */
   findByTitle(title: string): { id: EntityId; type: TypeId; title: string }[];
+  /**
+   * The entities that had that title for a while and have another now, the last to lose it first (task 341).
+   * It says what `learnTitles` has looked at.
+   */
+  titledBefore(title: string): TitledBefore;
+  /** Looks at some of the changes that `titledBefore` does not know yet, for some milliseconds; whether any is left. */
+  learnTitles(): boolean;
   linksTo(id: EntityId): { src: EntityId; field: string; type: TypeId }[];
   /**
    * The entities (not in the trash) with every word of `text` as the start of a word of theirs, accents and case
@@ -686,6 +694,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   const history = openHistory(db, { now, tx, mode: opts.history, readOnly });
   catchUp = history.catchUp;
   const index = searchIndex(db);
+  const titles = formerTitles(db, { now, tx });
   const observations = openObservations(db, { now, tx, files });
   const access = openAccess(db, {
     now,
@@ -2000,6 +2009,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const kept = earlier.all(e.id) as Record<string, unknown>[];
       for (const q of drop) q.run(e.id);
       history.unlabel(e.id);
+      titles.forget(e.id);
       logOp(
         "purge",
         e.id,
@@ -2342,6 +2352,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         .filter((r) => plainTitle(String(r.title)) === want)
         .map((r) => ({ id: r.id, type: r.type, title: String(r.title) }));
     },
+    titledBefore: (title) => titles.of(title, fresh()),
+    learnTitles: () => titles.learn(fresh()),
     linksTo: (id) =>
       db
         .prepare(

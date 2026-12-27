@@ -1525,6 +1525,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   collection not on the device, the only one found is listed too, over «Sin Evento: no está en este equipo», and not
   opened by itself: there may be another (task 334). «Buscando…» while the server answers. Typing
   inside a mention edits its text and never opens anything; the note is not written by any of this (D-66).
+  **A mention of a record renamed since shows its name of now** (task 341), in the text and in its tables, as any
+  mention; with the pointer over, «En el texto: …» says what is written, and with the caret in it that is what shows,
+  with «Ahora: …» in its menu. An alias stays. In the list of several, one that had that title goes by its name of now,
+  with «Se llamaba así» under it. One that may not be the only one is offered in the list and not opened, saying why:
+  «Hay otro en la papelera que se llamó así», or, with no network or while the server still reads its history, «Puede haber otro que se llamó así». When it fails (no network, an older server, an error) the mention says what is
+  written, nothing is said, and it is asked again (an older server, when something changes). A note's first 2,000 titles
+  are asked.
 - **Relacionado** (decided 2026-10-30): under the properties' line, one more quiet line with what points to the row
   from other collections, by count ("Relacionado · Deuda 1 · Movimiento 3 · Proyecto 2"), folded; unfolded, one group
   per collection and field ("Movimiento · en «Con quién»"), its rows newest first with their first date on the

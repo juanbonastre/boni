@@ -78,6 +78,8 @@ import {
   type MailView,
   type ModelChoices,
   type ModelKind,
+  type Named,
+  type NamedFound,
   newerApps,
   type Offered,
   type Origin,
@@ -101,6 +103,7 @@ import {
   saidToday,
   stalePage,
   type Titled,
+  type TitledFound,
   type Today,
   type TodayItem,
   type TrashedColumn,
@@ -2133,6 +2136,7 @@ function leaveAccount(user: string) {
   const charted = s.chartSpecs.map((c) => c.id);
   era++;
   away = true;
+  namedBefore.clear();
   // What was being read of its collections is nobody's.
   readings.clear();
   tableReadings.clear();
@@ -9647,28 +9651,66 @@ export async function openNoteAt(id: string) {
 export type MentionFound =
   | { kind: "opened" }
   | { kind: "none" }
-  /** `missing`: read from this device's copy, the collections not in it, where there may be another of that title. */
-  | { kind: "many"; rows: Titled[]; count: number; missing?: string[] }
+  | ({ kind: "many" } & TitledFound)
   | { kind: "offline" };
 
 /**
- * Opens the record a mention names, found by its whole title on the server (D-71): only when one record has it;
- * none, or several, are said where the mention is and nothing is opened.
+ * What was asked of the titles the notes opened here mention, known with no network too: the record that had each, or
+ * `null` for one that may be of two.
+ */
+const namedBefore = new Map<string, Named | null>();
+/** What the record a mention names is called now, when it is no longer what the mention says. */
+export const namedNow = (title: string): string | undefined => namedBefore.get(title)?.title;
+/** Asks what the records that had these titles are called now (task 341); `made`: what the answer was made of. */
+export async function askNamed(titles: readonly string[]): Promise<NamedFound> {
+  const mine = era;
+  const got = await agent.dataNamed(titles);
+  if (mine !== era) return { now: new Map(), either: [], made: null };
+  for (const title of titles) namedBefore.delete(title);
+  for (const [title, is] of got.now) namedBefore.set(title, is);
+  for (const title of got.either) namedBefore.set(title, null);
+  return got;
+}
+
+const titledBefore = (is: Named): Titled => ({
+  ...is,
+  collection: useStore.getState().dataTypes?.find((t) => t.id === is.type)?.name ?? "",
+  updated: 0,
+  was: true,
+});
+
+/**
+ * Opens the record a mention names, found by its whole title on the server (D-71): only when one record has it, or none
+ * has it now and one had it before it was renamed (task 341); none, or several, are said where the mention is and
+ * nothing is opened.
  */
 export async function openMention(title: string): Promise<MentionFound> {
-  let r: { rows: Titled[]; count: number; missing?: string[] };
+  const known = namedBefore.get(title);
+  let r: TitledFound | null = null;
   try {
     r = await orKept(null, (a) => a.dataTitled(title));
   } catch {
-    return { kind: "offline" };
+    // Not in this device's copy, which may not have every collection.
   }
+  // Nobody has it in the copy: it may have been renamed, and only what was asked before says to what.
+  if (!r || (r.here && !r.rows.length)) {
+    if (!known) return { kind: "offline" };
+    await openTitled(titledBefore(known), true);
+    return { kind: "opened" };
+  }
+  // One here has it now, and what was asked before says another had it: either, as the server would say.
+  if (r.here && known && !r.rows.some((x) => x.id === known.id))
+    r = { ...r, rows: [...r.rows, titledBefore(known)], count: r.count + 1 };
   // The only one on this device may not be the only one: it is chosen, not opened as if it were (DT-46).
-  const only = r.count === 1 && !r.missing ? r.rows[0] : undefined;
+  const perhaps = r.perhaps || (r.here && known === null && r.count === 1);
+  const only = r.count === 1 && !r.missing && !r.unsure && !perhaps ? r.rows[0] : undefined;
   if (only) {
     await openTitled(only, true);
     return { kind: "opened" };
   }
-  return r.rows.length ? { kind: "many", ...r } : { kind: "none" };
+  return r.rows.length
+    ? { kind: "many", ...r, ...(perhaps ? { perhaps: true } : {}) }
+    : { kind: "none" };
 }
 
 /** One of the records a mention names, opened as its own page (a page, a mail as a mail, a note as its page). */
