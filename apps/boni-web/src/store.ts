@@ -10936,6 +10936,7 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
   }
   const sent = Date.now();
   const turn = leaving(all);
+  const listed = unsent.some((x) => x.path === w.path);
   try {
     // A page's goes as its kept write is when its turn comes, and is taken out there (core/pageSend.ts).
     if (all.kind === "page") {
@@ -10975,8 +10976,11 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     // Its column is another since (`seen`): it goes to be joined, by what it said.
     if (e instanceof ApiError && e.code === "columns-changed") {
       void loadDataTypes();
+      // Sent twice at once (as it was written, and by the minute's turn), the other one was answered first: what became
+      // of it is decided and said, and sent again as it is it would be refused with no end (task 340).
+      if (listed && !unsent.some((x) => x.path === w.path)) return null;
       unsent = unsent.map((x) => (x.path === w.path ? lateWrite(x) : x));
-      return sendWrite(w, false);
+      return sendWrite(lateWrite(w), false);
     }
     const changed = changedIn(e);
     if (changed) return holdChanged(all, changed, sent, turn);
@@ -11147,7 +11151,11 @@ async function rowArrived(e: NewRow, a: Offered, more: boolean) {
   if (Object.keys(no).length) await holdNot(e.id, no, a, at);
   rowEverywhere(now, Object.keys(e.values));
   rowsChanged(e.type);
-  if (openNote(e.id)) void askRelated(e.id);
+  if (openNote(e.id)) {
+    void askRelated(e.id);
+    // What was written in it elsewhere meanwhile was not put on the screen (`rowCame`).
+    if (!a.text) void rowAgain(e.type, e.id);
+  }
   if (a.text) {
     const joined = joinNote(e.id, a.text.now);
     if (joined && joined !== "held") void sendWrite(joined, false).catch(() => undefined);
@@ -12284,6 +12292,7 @@ function rowAsked(id: string) {
   const turn = turns;
   const waiting = () => unsent.some((w) => w.id === id);
   const waited = waiting();
+  const made = !!madeHere.row(id);
   const v = get().view;
   const wasBeside = get().side?.id === id;
   /** Put in full since, from beside its table: it is the same one. */
@@ -12293,7 +12302,7 @@ function rowAsked(id: string) {
   };
   return {
     /** A text of here may have got there after it was read. */
-    text: () => onItsWay || lastSent.get(text) !== last,
+    text: () => onItsWay || made || lastSent.get(text) !== last,
     /** Some value of here got there after it was read: what is still on its way is over any answer. */
     values: () =>
       !waiting() &&
@@ -12317,6 +12326,9 @@ async function rowCame(
   const beside = () => get().side?.id === id;
   const row = openedRow(id);
   if (!asked.open() || !got || !row) return sayFromCopy(`row:${id}`, null);
+  // Made here, and on the server with its answer lost: what is written in it waits in its own entry, not in `unsent`,
+  // and is on the screen. Taken off it, it was not sent either (task 340): it is joined as it arrives (`rowArrived`).
+  if (madeHere.row(id)) return;
   // Restored elsewhere: what was typed while it was in the trash goes, as when it is opened again.
   void backAgain(id);
   // Moved to another collection. With the caret in its text it is the same page still: opened again, it would lose the
