@@ -1504,6 +1504,12 @@ ya guardada se pinta sin esperar al servidor.
   - Con una celda abierta al cerrarse la sesión, las filas de esa cuenta volvían a la memoria de la app.
   - Una nota ya vista más nueva que la copia salía vieja un momento al abrirla otra vez.
   - Abrir la copia justo mientras se le quitaban los ficheros podía dejar la ventana sin copia hasta recargarla (§11.7).
+- **Con las respuestas retrasadas al azar** (tarea 340, 2026-12-26) las vidas de `lives.test.ts` dieron otros dos, arreglados
+  con su prueba en `devices.test.ts`:
+  - Una fila hecha aquí que ya estaba en el servidor, con su respuesta perdida, se leía otra vez al volver a la ventana, y
+    lo escrito en su texto salía de la pantalla y no se enviaba. Mientras espera en `made-offline.json`, lo que hay en la
+    pantalla es de este dispositivo, y lo del servidor se junta al llegar.
+  - Un cambio enviado dos veces a la vez a una fila movida a otra colección se enviaba sin fin (`columns-changed`).
 - **Medido** en la app de escritorio, 2.800 filas, en un contenedor, desde el clic (la mitad de tres):
 
   | La red tarda | Colección: antes, ahora | Página: antes, ahora | Cifra: antes, ahora |
