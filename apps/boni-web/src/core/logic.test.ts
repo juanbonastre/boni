@@ -310,6 +310,33 @@ describe("offline queue", () => {
     await q.flush(async () => Promise.reject(new ApiError(502, "bad_gateway", "")));
     expect(await q.dismiss("b")).toMatchObject({ tried: true });
   });
+  it("task 343 · its connection cut on the way, it left; not when it never connected", async () => {
+    const left = async (words: string) => {
+      const q = new OfflineQueue(new MemoryStore());
+      await q.put({ request: req("a") });
+      await q.flush(async () => Promise.reject(new OfflineError(words)));
+      return "tried" in ((await q.items())[0] as object);
+    };
+    for (const cut of [
+      "net::ERR_CONNECTION_RESET",
+      "net::ERR_EMPTY_RESPONSE",
+      "net::ERR_NETWORK_CHANGED",
+      "Connection reset",
+      "Software caused connection abort",
+      "unexpected end of stream on com.android.okhttp.Address@1",
+    ])
+      expect([cut, await left(cut)]).toEqual([cut, true]);
+    for (const never of [
+      "net::ERR_CONNECTION_REFUSED",
+      "net::ERR_INTERNET_DISCONNECTED",
+      "net::ERR_NAME_NOT_RESOLVED",
+      "Failed to fetch",
+      "Failed to connect to /192.0.2.1:443",
+      "failed to connect to /192.0.2.1 (port 443): connect failed: ECONNABORTED (Software caused connection abort)",
+      'Unable to resolve host "boni.example.com": No address associated with hostname',
+    ])
+      expect([never, await left(never)]).toEqual([never, false]);
+  });
   it("reads the first client's queue file", async () => {
     const store = new MemoryStore();
     store.files.set(

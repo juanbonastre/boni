@@ -536,7 +536,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     toast when all has gone, «Enviados 12 cambios», or «Enviados 12 cambios · 2 en la Bandeja» with «Ver». A row moved
     elsewhere says what of it did not go in in the notice of a tab that is behind: «No enviado: la fila está ahora en Evento».
     A value of a list is always said by its name, also when the list lost it.
-    Signing out with something to send asks first: «Quedan 3 cambios por enviar», with where they stay.
+    Signing out with something to send asks first: «Quedan 3 cambios por enviar», with where they stay; the expenses that
+    wait count too (task 343).
   - **A tab that is behind** (task 211). What is typed over something deleted or changed elsewhere (another tab, Boni
     Calendar) is never lost nor written over it. One line for each, in its own room under the top bar (`.stale-notice`),
     stands until the person decides: «Página en la papelera · Notas» or «Fila borrada · Rayuela» with «Restaurar» (back
@@ -703,7 +704,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     volver», with «Deshacer» on the computer too, which takes it back wherever it is by then: still on the device it is
     never sent. On the phone «Guardar como atajo» is beside it (task 223).
     **It is there once, or Boni says why not** (task 332). It is on the device before it leaves, so Boni closed before
-    the answer sends it when it opens. A shortcut that saves at once, tapped again before the answer or twice in half a
+    the answer sends it when it opens. One cut on its way may be on the server, so with no network «Deshacer» does not say
+    «Deshecho»: it goes on waiting (task 343). A shortcut that saves at once, tapped again before the answer or twice in half a
     second, is one («Apuntando «Café»…» after 0.4 s); «+», one row. The day of the form is today's until one is chosen: left
     open over midnight, it follows it. Refused with its form closed, or with another one being written, it goes to
     «1 sin enviar» with its notice and «Corregir»; so does one the server said it kept and refused later. On the phone,

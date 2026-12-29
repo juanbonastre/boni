@@ -82,6 +82,21 @@ export const offlineError = (r: {
       ? new TimeoutError(r.timedOut)
       : new OfflineError(r.message);
 
+/** The connection went with the request on its way, in the words of Chromium's network and of Android's sockets. */
+const CUT_ON_ITS_WAY =
+  /ERR_(CONNECTION_(RESET|CLOSED|ABORTED|TIMED_OUT)|EMPTY_RESPONSE|NETWORK_CHANGED|NETWORK_IO_SUSPENDED|HTTP2|QUIC|INCOMPLETE|CONTENT_LENGTH|SOCKET_NOT)|connection reset|connection abort|unexpected end of stream|socket (is )?closed|broken pipe/i;
+/** It never got to connect, whatever ended the try (Android's «failed to connect to …: ECONNABORTED»). */
+const NEVER_CONNECTED = /fail(ed)? to connect|connect failed/i;
+
+/**
+ * Whether a request that got no answer may be at the server all the same: cut at its limit, or its connection lost
+ * once it was open (task 343: an expense so was said undone with no network, and counted). A browser says only
+ * «Failed to fetch», which is taken as never sent, as with no network.
+ */
+export const mayHaveArrived = (e: unknown): boolean =>
+  e instanceof TimeoutError ||
+  (e instanceof OfflineError && CUT_ON_ITS_WAY.test(e.message) && !NEVER_CONNECTED.test(e.message));
+
 /** No server configured yet. */
 export class NotConfiguredError extends Error {}
 

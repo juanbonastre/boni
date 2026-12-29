@@ -464,6 +464,29 @@ describe("D-106 · without network (docs/datos.md §11.2)", () => {
     expect(d.state.held).toEqual([]);
   });
 
+  for (const how of ["the network cut just then", "the app told of it before"])
+    it(`DT-49 · typed online in a column deleted there, ${how}: it waits in the notice all the same (task 343)`, async () => {
+      const id = await titled("Una");
+      const d = w.device("movil");
+      const app = await d.open();
+      await d.copied();
+      await app.loadRows(w.T);
+      await w.call("DELETE", `data/types/${w.T}/fields/${f("lugar")}`);
+      const told = how.startsWith("the app");
+      if (told) d.holds = (m) => m === "PUT";
+      else d.net = (m) => (m === "GET" ? "down" : "up");
+      const saving = app.editRowValue(w.T, id, f("lugar"), "Casa");
+      if (told) {
+        await until(() => expect(d.coming).toHaveLength(1));
+        await app.loadDataTypes();
+        d.arrive();
+      }
+      await saving;
+      expect(d.state.held).toMatchObject([
+        { kind: "cell", field: f("lugar"), typed: "Casa", column: { type: w.T } },
+      ]);
+    });
+
   it("DT-49 · moved there to a collection with only some of its columns: what fits goes in, and the rest says where it is", async () => {
     const id = await titled("Una");
     const d = w.device("movil");

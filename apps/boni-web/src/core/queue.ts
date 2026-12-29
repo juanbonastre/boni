@@ -1,4 +1,4 @@
-import { ApiError, OfflineError, TimeoutError } from "./api.ts";
+import { ApiError, mayHaveArrived, OfflineError } from "./api.ts";
 import type { ActionRequest, ActionResult } from "./contract.ts";
 import { readJson, Serial, type TextStore } from "./storage.ts";
 
@@ -198,7 +198,7 @@ export class OfflineQueue {
         return { is: { ...item, error: e.message } };
       // offline, a bad token or the server failing: try again later
       if (!(e instanceof OfflineError) && !(e instanceof ApiError)) throw e;
-      const unsent = e instanceof OfflineError && !(e instanceof TimeoutError);
+      const unsent = e instanceof OfflineError && !mayHaveArrived(e);
       return { is: unsent ? item : { ...item, tried: true }, stop: true };
     }
   }
