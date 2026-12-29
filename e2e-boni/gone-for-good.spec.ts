@@ -235,10 +235,10 @@ for (const purgeUnsaid of [false, true])
   }) => {
     await openBooks(page, { purgeUnsaid, changes: true });
     await elsewhere(page, "PUT", "api/data/rows/r1", { values: { f_relacionado: ["r2"] } });
-    await expect(cell(page, "Rayuela", 6)).toContainText("Ficciones");
+    await expect(line(page, "Rayuela").locator("td").nth(6)).toContainText("Ficciones");
     await purge(page, "data/rows", "r2");
     await expect(line(page, "Ficciones")).toHaveCount(0);
-    await cell(page, "Rayuela", 6).click();
+    await cell(page, "Rayuela", 6).locator("> svg").click();
     const list = page.locator(".menu-list");
     await list.getByRole("menuitemcheckbox", { name: "Pedro Páramo" }).click();
     const named = async () => (await book(page, "r1")).f_relacionado;
@@ -258,7 +258,7 @@ test("t01-05 · one only in the trash is listed as such, kept when another is ch
   await elsewhere(page, "PUT", "api/data/rows/r1", { values: { f_relacionado: ["r2"] } });
   await elsewhere(page, "DELETE", "api/data/rows/r2");
   await expect(line(page, "Ficciones")).toHaveCount(0);
-  await cell(page, "Rayuela", 6).click();
+  await cell(page, "Rayuela", 6).locator("> svg").click();
   const list = page.locator(".menu-list");
   await list.getByRole("menuitemcheckbox", { name: "Pedro Páramo" }).click();
   const named = async () => (await book(page, "r1")).f_relacionado;

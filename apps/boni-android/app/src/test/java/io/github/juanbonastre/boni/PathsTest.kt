@@ -43,6 +43,8 @@ class PathsTest {
         // The records a mention `[[Título]]` names (task 110), its title escaped strictly.
         assertTrue(Paths.apiRequest("GET", "api/data/titled?title=Reuni%C3%B3n%20%28martes%29"))
         assertFalse(Paths.apiRequest("GET", "api/data/titled?title=Reunión (martes)"))
+        // More of what points to a record than the first fifty (task 344).
+        assertTrue(Paths.apiRequest("GET", "api/data/rows/e_01abc/related?show=t_tarea%3Af_proyecto%3A200"))
         // What «Buscar» (Ctrl+K) finds among the records (task 169), its words escaped as strictly.
         assertTrue(Paths.apiRequest("GET", "api/data/search?q=ana%20ejemplo%20%28tfg%29"))
         assertFalse(Paths.apiRequest("GET", "api/data/search?q=ana ejemplo (tfg)"))

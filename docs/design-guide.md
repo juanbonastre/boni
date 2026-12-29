@@ -1240,7 +1240,18 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Solo se ha mirado en…» when the rest did not come), and Enter waits for them; a related
   record is called «un registro» while its title is not here, and «Sin título» only when it has none; decided
   2026-11-02: every property but the system's is editable, D-21; Boni Calendar shows the same relation by the same title, without the vault's
-  brackets), delete on hover with Undo. **Several days** in a cell (task 223) read «16 oct 2026, 23 oct 2026»; a click
+  brackets), delete on hover with Undo. **What a relation names opens** (task 344): in a table, on a card and in a
+  row's page, the name of a related record is a link to it (underlined under the pointer; always where there is none),
+  and the rest of its cell, with a pencil at its right (under the pointer, or always on a phone), opens the list to
+  change it. With the keyboard, `Tab` stops at the cell, which changes it, and then at each name, which opens it. From
+  a table, a card or the side panel it opens in the panel and the table stays; from a row in full it takes its place,
+  with «Atrás» to return. In a table or a card the names stay on one line: those that fit,
+  whole, and then «…» (a first one longer than the line is cut); one with no room shows while the keyboard is on it.
+  Where there is room for them all (the row's page, a column with «Ajustar texto») each is whole, 20 of them and then «y 280
+  más», which on the page is a press that gives the rest. A relation nobody can change
+  there still opens. It opens in the collection it is in now. When it fails, what is open stays (on a phone, the properties too) and a line says why:
+  «Esa fila se borró…» with a way to «Papelera», «Borrado para siempre», «No está en este equipo» with no
+  network and no copy of it, or «No se pudo cargar». **Several days** in a cell (task 223) read «16 oct 2026, 23 oct 2026»; a click
   opens a box with a field for each, its cross and «Añadir un día», saved as one change when it closes. A value too
   long for its cell ends in «…». **On a card** (board, gallery) a value that does not say what it is (a date, a
   number, a box, a text) has its column's name before it, muted; a list's pill, a link or a file has none. A row with
@@ -1538,7 +1549,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   right, a click opening one. Each group folds by its name, with the same chevron (decided 2026-10-30); the collection
   keeps the line and its groups open or folded for all its rows, on every device, as the properties. Made from the
   relations alone, for any collection (a person's projects and debts, a project's tasks); it takes the place of
-  Obsidian's views. Nothing points to the row: no line at all. A record moved to another collection keeps its links, and
+  Obsidian's views. Nothing points to the row: no line at all. A
+  group comes with its first 50 and, under them, «Cargar más (851 más)» (task 344): each press gives four times as many
+  (50, 200, 800…, 20,000 at most), and they are still there when something changes or on coming back to the row while
+  the app is open. When more do not come, those that were there stay and a line says why, and the button asks again;
+  with a server from before it that press brings none, and «y 851 más» takes its place, with nothing to press.
+  A record moved to another collection keeps its links, and
   this line says them all. Open, in the panel or in full, the row follows what changes elsewhere or in another window
   within seconds: its values, this line and the names of what it points to (task 334, A-63); nothing being written
   moves.

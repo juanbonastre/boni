@@ -18,6 +18,7 @@ import { contactLink, openContact, openUrl } from "../host.ts";
 import {
   editRowValue,
   loadDataTypes,
+  openLinked,
   readRow,
   setPageFocus,
   setPropHidden,
@@ -67,6 +68,9 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
     setPropAt(at);
     setPropsSheet(true);
   };
+  /** A record a relation names: here too beside its table, the table in sight (task 344). */
+  const openLink = (id: string, target: string) =>
+    void openLinked(id, target, beside, () => setPropsSheet(false));
   const fresh = useStore((s) => s.rowNew !== null && s.rowNew === row?.id);
   // With History open, each property in the colour of who changed it last (decided 2026-10-30).
   const marks = useStore((s) => (beside ? null : s.historyMarks));
@@ -133,6 +137,8 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                 row={row}
                 titles={titles}
                 onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
+                onOpen={openLink}
+                whole
               />
             </Part>
           </PropValue>
@@ -172,6 +178,8 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                       row={row}
                       titles={titles}
                       onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
+                      onOpen={openLink}
+                      whole
                     />
                   </Part>
                 </PropValue>
@@ -321,6 +329,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
               {related && (related.groups.length > 0 || !!related.missing) && (
                 <Part on={related}>
                   <RelatedSection
+                    id={row.id}
                     type={type.id}
                     groups={related.groups}
                     missing={related.missing}

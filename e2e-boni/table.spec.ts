@@ -1179,6 +1179,13 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
     const seen: string[] = [];
     for (let i = 0; i < 14; i++) {
       await page.keyboard.press("Tab");
+      // A linked name is a stop of its own inside its cell, with its own line (task 344).
+      const name = page.locator(".db-rel-open:focus-visible");
+      if (await name.count()) {
+        await expect(name).toHaveCSS("outline-style", "solid");
+        expect(seen.at(-1)).toBe("Relacionado");
+        await page.keyboard.press("Tab");
+      }
       const { column, ...sides } = await edges();
       expect(sides, `${column}, ${theme}`).toEqual(whole);
       seen.push(column);
@@ -1225,6 +1232,9 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
     expect(sides, `${column}, going back`).toEqual(whole);
     if (i === 13) expect(column).toBe("Título");
     await page.keyboard.press("Shift+Tab");
+    // A linked name, before its cell (task 344).
+    if (await page.locator(".db-rel-open:focus-visible").count())
+      await page.keyboard.press("Shift+Tab");
   }
   await page.screenshot({ path: `${SHOTS}/cell-focus-pinned.png` });
 });

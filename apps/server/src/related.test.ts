@@ -1,6 +1,7 @@
 import { createConversation, ensureSystemTypes, recordTurn } from "@boni/agent";
 import { cpu, TIMED, under } from "@boni/pace";
 import { BODY, openUserStore, type UserStore } from "@boni/store";
+import { readShow, showSaid } from "@boni/views";
 import { afterEach, describe, expect, it } from "vitest";
 import { createByName } from "./byName.ts";
 import {
@@ -171,6 +172,38 @@ describe("what points to a record («Relacionado»)", () => {
     expect(got.types.t_proyecto).toMatchObject({ rows: [], titles: { [ana]: "Ana Nueva" } });
     // One with nothing that points to it hears only that it is not among its rows.
     expect(got.types.t_deuda?.titles).toEqual({});
+  });
+
+  it("task 344 · more than the first fifty of a group when it is asked for, in the same order; the others as they were", () => {
+    const { store, id } = fresh();
+    const ana = id("personas/ana.md");
+    const by = { actor: "user", device: "prueba" } as const;
+    const f = (name: string) => fieldOf(store, "t_proyecto", name);
+    const title = store.schema().types.t_proyecto?.titleField as string;
+    store.batch(() => {
+      for (let i = 0; i < 300; i++)
+        store.create(
+          "t_proyecto",
+          {
+            [title]: { value: `Obra ${String(i).padStart(3, "0")}`, label: own },
+            [f("Persona")]: { value: ana, label: own },
+          },
+          by,
+        );
+    });
+    const key = `t_proyecto:${f("Persona")}`;
+    const group = (said: string | null) =>
+      relatedTo(store, ana, readShow(said)).groups.find((g) => `${g.type}:${g.field}` === key);
+    const first = group(null);
+    expect([first?.count, first?.rows.length]).toEqual([302, 50]);
+    const more = group(showSaid({ [key]: 200 }));
+    expect([more?.count, more?.rows.length]).toEqual([302, 200]);
+    expect(more?.rows.slice(0, 50)).toEqual(first?.rows);
+    expect(group(`${key}:999999`)?.rows).toHaveLength(302);
+    expect(readShow(`${key}:999999`)).toEqual({ [key]: 20_000 });
+    // Never fewer than the first fifty, and what says nothing is passed over.
+    for (const said of [`${key}:3`, "nada", `${key}:`, `${key}:-4`, `:::,,${key}:x`])
+      expect(group(said)?.rows).toHaveLength(50);
   });
 
   it("a record in the trash has nothing to show", () => {

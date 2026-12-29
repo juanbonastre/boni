@@ -1,12 +1,14 @@
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RelatedGroup } from "../core/agent.ts";
 import { titleShown } from "../core/fileName.ts";
 import {
   askRelated,
+  moreRelated,
   openRow,
   openRowBeside,
   relatedAgain,
+  relatedAsked,
   toggleRelated,
   toggleRelatedGroup,
   useStore,
@@ -70,10 +72,13 @@ export function useRelated(at: ReturnType<typeof useOpenRow>): Record<string, st
  * collection keeps what was open for all its rows, on every device.
  */
 export function RelatedSection({
+  id,
   type,
   groups,
   missing = [],
 }: {
+  /** The row it is of. */
+  id: string;
   type: string;
   groups: RelatedGroup[];
   /** Without network, the collections that may point to it and are not on this device (docs/datos.md DT-46). */
@@ -138,7 +143,7 @@ export function RelatedSection({
                 </h4>
                 {!shut && (
                   <>
-                    <ul>
+                    <ul data-group={key}>
                       {g.rows.map((r) => (
                         <li key={r.id}>
                           <button
@@ -157,11 +162,7 @@ export function RelatedSection({
                         </li>
                       ))}
                     </ul>
-                    {g.count > g.rows.length && (
-                      <p className="muted small">
-                        {t("row.relatedMore", { n: g.count - g.rows.length })}
-                      </p>
-                    )}
+                    <MoreRelated id={id} group={g} />
                   </>
                 )}
               </section>
@@ -170,5 +171,42 @@ export function RelatedSection({
         </div>
       )}
     </>
+  );
+}
+
+/** What is left of a group, and the press that brings more of it (task 344). */
+function MoreRelated({ id, group: g }: { id: string; group: RelatedGroup }) {
+  const t = useStore((s) => s.t);
+  const [busy, setBusy] = useState(false);
+  const at = useRef<HTMLButtonElement>(null);
+  const n = g.count - g.rows.length;
+  if (n <= 0) return null;
+  const key = `${g.type}:${g.field}`;
+  // A server from before gives the first fifty whatever it is asked for.
+  if (!busy && relatedAsked(id, key) > g.rows.length)
+    return <p className="muted small">{t("row.relatedMore", { n })}</p>;
+  const more = async () => {
+    if (busy) return;
+    const list = at.current?.parentElement?.querySelector(`ul[data-group="${CSS.escape(key)}"]`);
+    const had = g.rows.length;
+    setBusy(true);
+    await moreRelated(id, key, had);
+    setBusy(false);
+    // With the last ones the button goes: the focus is on the first that came, never lost.
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      list?.querySelectorAll<HTMLElement>("button")[had]?.focus({ preventScroll: true });
+    });
+  };
+  return (
+    <button
+      ref={at}
+      type="button"
+      className="db-add-row row-related-more"
+      aria-busy={busy}
+      onClick={() => void more()}
+    >
+      {busy ? t("db.loading") : t("db.loadMore", { n })}
+    </button>
   );
 }

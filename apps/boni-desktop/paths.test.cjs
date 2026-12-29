@@ -27,6 +27,8 @@ test("the page reaches only Boni's APIs through the shell", () => {
     "api/data/files/upload?name=Factura%20FAC-2026-0142%20%28taller%29.pdf",
     // The records a mention `[[Título]]` names (task 110), its title escaped strictly (queryValue in agent.ts).
     "api/data/titled?title=Reuni%C3%B3n%20%28martes%29",
+    // More of what points to a record than the first fifty (task 344).
+    "api/data/rows/e_01abc/related?show=t_tarea%3Af_proyecto%3A200",
     // What the records its mentions named are called now (task 341).
     "api/data/named",
     // What «Buscar» (Ctrl+K) finds among the records (task 169), its words escaped as strictly.
