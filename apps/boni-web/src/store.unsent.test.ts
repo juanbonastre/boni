@@ -12,6 +12,7 @@ import type { DataRow } from "./core/agent.ts";
 import { type KeptWrite, rowWrite } from "./core/unsent.ts";
 import type { ClientSettings, Host } from "./host.ts";
 
+/** None: the server was not reached; a status of 0: the same, in the words of its body. */
 type Answer = { status: number; body?: unknown } | null;
 type Asked = { method: string; path: string; body: Record<string, unknown> };
 type Store = typeof import("./store.ts");
@@ -91,9 +92,9 @@ async function open(o: {
         } else a = (await o.other?.(w)) ?? { status: 404, body: { error: "none" } };
         const text = JSON.stringify(a?.body ?? {});
         shell?.answered(ticket, a !== null && shellRules.taken(a.status), text);
-        return a
+        return a?.status
           ? { ok: true, status: a.status, body: text }
-          : { ok: false, offline: true, message: "refused" };
+          : { ok: false, offline: true, message: a ? String(a.body) : "refused" };
       },
     },
     store: {
@@ -626,5 +627,77 @@ describe("a note's text with answers late or lost (task 248)", () => {
     expect(has()).toEqual(["Uno, aquí.", "De fuera.", "Más."]);
     expect(texts()).toEqual(["Uno, aquí.", "De fuera.", "Más."]);
     expect(boni.canUndoPage()).toBe(true);
+  });
+});
+
+describe("an expense and the network going (task 343)", () => {
+  const FORM = {
+    submit: { action: "gasto.apuntar" },
+    sections: [],
+    fields: [],
+  } as unknown as Parameters<Store["submit"]>[0];
+  const DOWN = { status: 0, body: "net::ERR_CONNECTION_REFUSED" };
+  const CUT = { status: 0, body: "net::ERR_CONNECTION_RESET" };
+  /** The app whose server is down for all but a capture, answered as each test says. */
+  async function noting(capture = DOWN) {
+    const heard: unknown[] = [];
+    const say: { capture: { status: number; body?: unknown } } = { capture };
+    const app = await open({
+      other: ({ method, path, body }) => {
+        if (!path.startsWith("api/v1/actions")) return undefined;
+        if (method !== "POST" || path !== "api/v1/actions") return DOWN;
+        if (say.capture.status) heard.push(body);
+        return say.capture;
+      },
+    });
+    const queue = () => JSON.parse(app.files.get("queue.json") ?? "[]") as { tried?: boolean }[];
+    return { app, heard, say, queue };
+  }
+
+  it("cut on its way, it may be there: undone with no network, it is not said undone and waits", async () => {
+    const { queue } = await noting(CUT);
+    const r = await boni.submit(FORM, { importe: 3 });
+    expect(r.kind).toBe("queued");
+    expect(queue()).toMatchObject([{ tried: true }]);
+    if (r.kind === "queued") r.undo?.();
+    await vi.waitFor(() => expect(toast()).toBe(state().t("error.offline")));
+    expect(queue()).toMatchObject([{ tried: true }]);
+  });
+
+  it("never sent, it is undone with no network", async () => {
+    const { queue } = await noting();
+    const r = await boni.submit(FORM, { importe: 3 });
+    if (r.kind === "queued") r.undo?.();
+    await vi.waitFor(() => expect(toast()).toBe(state().t("shortcut.undone")));
+    expect(queue()).toEqual([]);
+  });
+
+  it("opened again with one that waits, it goes at once, not at the next minute", async () => {
+    const heard: unknown[] = [];
+    const request = { action: "gasto.apuntar", client_id: "k1", values: { importe: 3 } };
+    const app = await open({
+      files: { "queue.json": [{ request }] },
+      other: ({ path, body }) => {
+        if (path !== "api/v1/actions") return undefined;
+        heard.push(body);
+        return { status: 200, body: { status: "ok", message: "" } };
+      },
+    });
+    await vi.waitFor(() => expect(app.files.has("queue.json")).toBe(false));
+    expect(heard).toMatchObject([{ client_id: "k1" }]);
+  });
+
+  it("signing out counts it too, and signed in again it goes at once", async () => {
+    const { app, heard, say, queue } = await noting();
+    await boni.submit(FORM, { importe: 3 });
+    const out = boni.logout();
+    await vi.waitFor(() => expect(state().leaving?.n).toBe(1));
+    state().leaving?.answer(true);
+    await out;
+    await vi.waitFor(() => expect(queue()).toEqual([]));
+    say.capture = { status: 200, body: { status: "ok", message: "" } };
+    await signIn("ejemplo.uno");
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    await vi.waitFor(() => expect(app.files.has("queue.json")).toBe(false));
   });
 });

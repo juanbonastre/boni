@@ -118,6 +118,7 @@ import { inAppLanguage } from "./core/agentWords.ts";
 import {
   ApiError,
   BoniApi,
+  mayHaveArrived,
   NotConfiguredError,
   NotHereError,
   OfflineError,
@@ -1836,6 +1837,8 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     void sendUnsent();
     if (!ownWindow) void restoreBoniWindow();
     void countQueue();
+    // The captures too, which only one window sends: an app opened for less than a minute left them there (task 343).
+    if (!ownWindow) void sync().catch(() => 0);
     void reloadAll();
     // Boni may have been in the tray while its server was updated, or the window closed while the apps were.
     if (!ownWindow) {
@@ -2214,6 +2217,8 @@ function comeBack(user: string) {
         }));
         await queue.putBack(kept.queue);
         await countQueue();
+        // At once, as the rest of what waited: not at the next minute (task 343).
+        if (get().settings.user === user) void sync().catch(() => 0);
       })
       .catch(() => undefined);
   // Where it was, unless a page it wrote in is no more.
@@ -3012,7 +3017,7 @@ export async function submit(
   } catch (e) {
     if (e instanceof OfflineError) {
       // Sent and never answered: the server may have it all the same.
-      await waitHere({ request, ...(e instanceof TimeoutError ? { tried: true } : {}) }, user);
+      await waitHere({ request, ...(mayHaveArrived(e) ? { tried: true } : {}) }, user);
       return { kind: "queued", message: t("submit.queuedOffline"), undo };
     }
     await refused(errorText(t, e));
@@ -3523,7 +3528,7 @@ async function saveShortcutCapture(sc: Shortcut, form: FormComponent, fill: () =
     } catch (e) {
       // Without a connection: the queue below.
       if (!(e instanceof OfflineError)) return toast(errorText(t, e));
-      tried = e instanceof TimeoutError;
+      tried = mayHaveArrived(e);
     }
   }
   const hold_until = Date.now() + DELETE_AFTER_MS;
@@ -3578,7 +3583,7 @@ export async function removeWidget(id: string) {
         lost ? undefined : { label: t("toast.undo"), run: () => void addWidget(w.chart_id) },
       );
   } catch (e) {
-    const undone = e instanceof OfflineError && !(e instanceof TimeoutError);
+    const undone = e instanceof OfflineError && !mayHaveArrived(e);
     toast(undone ? t("db.offline") : errorText(t, e));
   }
 }
@@ -3623,7 +3628,8 @@ export async function logout() {
   const saves = Promise.all([flushRowBody(), ...pageSaves.values()]);
   await Promise.race([saves, new Promise((r) => setTimeout(r, LAST_SAVES_MS))]);
   // What the server does not have yet waits here for this account: said before leaving it (DT-50).
-  const n = await waitsInAll();
+  const captures = (await queue.items().catch(() => [])).filter((i) => !i.error).length;
+  const n = (await waitsInAll()) + captures;
   if (n) {
     const go = await new Promise<boolean>((answer) => set({ leaving: { n, answer } }));
     set({ leaving: null });
@@ -8916,7 +8922,8 @@ export async function editCell(
   /** Undone or done again (Ctrl+Z), no new change: all it puts back, as it was. */
   again?: Record<string, DataValue>,
 ) {
-  const def = get().dataTypes?.find((x) => x.id === type);
+  const knew = get().dataTypes ?? [];
+  const def = knew.find((x) => x.id === type);
   if (readOnly(type) || (def && !fieldEditable(def, field))) return;
   const before = rowOf(type, id);
   if (!before) return;
@@ -8980,7 +8987,7 @@ export async function editCell(
     forget?.();
     putRow(type, before);
     for (const [f, v] of Object.entries(values)) openRowBack(id, f, v, had(f));
-    if (!OWN(type) && (await holdColumns(id, { [field]: value }))) return;
+    if (!OWN(type) && (await holdColumns(id, { [field]: value }, e, knew))) return;
     toast(OWN(type) ? myDataError(e) : whyNot(e, "row"));
   }
 }
@@ -10087,7 +10094,8 @@ export async function editRowValue(
   openRowTakes(id, { [field]: value });
   if (rowOf(type, id)) await editCell(type, id, field, value, from, again);
   else {
-    const def = get().dataTypes?.find((x) => x.id === type);
+    const knew = get().dataTypes ?? [];
+    const def = knew.find((x) => x.id === type);
     const before = row ? { ...row.values, [field]: from ?? null } : null;
     const values =
       again ??
@@ -10110,7 +10118,7 @@ export async function editRowValue(
       if (unreached(e) || isGone(e)) return;
       forget?.();
       for (const [f, v] of Object.entries(values)) openRowBack(id, f, v, had(f));
-      if (await holdColumns(id, { [field]: value })) return;
+      if (await holdColumns(id, { [field]: value }, e, knew)) return;
       toast(whyNot(e, "row"));
     }
   }
@@ -10716,7 +10724,7 @@ function sayRefused(w: UnsentWrite, e: unknown) {
   // Of no column the app knows, there is none to look for.
   const known = (get().dataTypes ?? []).some((d) => d.fields.some((f) => f.id in w.values));
   if (!known) return toast(whyNot(e, "row"));
-  void holdColumns(w.id, w.values).then((held) => {
+  void holdColumns(w.id, w.values, e).then((held) => {
     if (!held) toast(whyNot(e, "row"));
   });
 }
@@ -11522,18 +11530,29 @@ function showChanged(
 /**
  * The server refused what was written in a row's fields: the collections are read again, and what was typed in a column
  * deleted elsewhere waits in the notice, which can bring the column back (problem 90); its table no longer has it.
- * False when no column of these is gone: the refusal is another.
+ * False when no column of these is gone: the refusal is another. `before`: the collections as they were when it was
+ * written, for a column the app has since learnt is gone. When they cannot be read, the refusal `e` says it of the only
+ * one there is (task 343: with the network cut just then, what was typed was dropped).
  */
-async function holdColumns(id: string, values: Record<string, DataValue>): Promise<boolean> {
-  const before = get().dataTypes ?? [];
-  const now = await loadDataTypes();
+async function holdColumns(
+  id: string,
+  values: Record<string, DataValue>,
+  e: unknown,
+  before = get().dataTypes ?? [],
+): Promise<boolean> {
+  const read = await loadDataTypes();
+  const now = read && !isKept("types") ? read : null;
   const path = rowWrite(id, {}, undefined, 0).path;
+  const noField =
+    e instanceof ApiError && e.code === "bad-field" && Object.keys(values).length === 1;
+  const gone = (field: string) =>
+    now ? !now.some((d) => d.fields.some((f) => f.id === field)) : noField;
   const cells = Object.entries(values).flatMap(([field, typed]): Held[] => {
     // The collection the column was of, not a daughter that had it from her.
     const had = before.filter((d) => d.fields.some((f) => f.id === field));
     const home = had.find((d) => d.fields.some((f) => f.id === field && !f.inherited)) ?? had[0];
     const name = home?.fields.find((f) => f.id === field)?.name;
-    if (!home || !name || !now || now.some((d) => d.fields.some((f) => f.id === field))) return [];
+    if (!home || !name || !gone(field)) return [];
     return [{ kind: "cell", path, id, field, typed, now: null, column: { type: home.id, name } }];
   });
   if (!cells.length) return false;

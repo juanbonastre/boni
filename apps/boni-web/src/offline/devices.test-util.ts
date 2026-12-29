@@ -50,6 +50,8 @@ export const until = (holds: () => void | Promise<void>) =>
  * gives it up and the server has it later (`deliver`).
  */
 export type Net = "up" | "down" | "lost" | "late" | "over";
+/** What the desktop says of a connection that went with the request on its way. */
+const CUT = "net::ERR_CONNECTION_RESET";
 
 export interface World {
   store: Any;
@@ -187,7 +189,7 @@ export class Device {
   diesAt: string | null = null;
   /** The answers that are slow to come, as the server read them when it was asked, until `arrive`. */
   holds: ((method: string, path: string) => boolean) | null = null;
-  private readonly coming: (() => void)[] = [];
+  readonly coming: (() => void)[] = [];
   /** What the server answers with an error (500). */
   fails: ((method: string, path: string) => boolean) | null = null;
   /** The server is one of before this: it does not say what it can do. */
@@ -337,7 +339,7 @@ export class Device {
           }
           return got
             ? { ok: true, status: got.status, body: got.text }
-            : { ok: false, offline: true, message: "refused" };
+            : { ok: false, offline: true, message: net === "lost" ? CUT : "refused" };
         },
       },
       store: {
