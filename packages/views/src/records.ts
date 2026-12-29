@@ -88,6 +88,24 @@ export interface RelatedGroup {
 }
 
 const MAX_RELATED = 50;
+/** So many of a group at most, asked for more. */
+const MOST_RELATED = 20_000;
+
+/** How many of some groups are asked for, by `type:field`; of the rest, the first fifty. */
+export type RelatedShow = Readonly<Record<string, number>>;
+/** As a request says it: `type:field:200,type:field:50`. What is not that is passed over. */
+export const showSaid = (show: RelatedShow): string =>
+  Object.entries(show)
+    .map(([group, n]) => `${group}:${n}`)
+    .join(",");
+export function readShow(said: string | null): RelatedShow {
+  const show: Record<string, number> = {};
+  for (const x of (said ?? "").split(",")) {
+    const [, group, n] = /^([^:]+:[^:]+):(\d{1,6})$/.exec(x) ?? [];
+    if (group) show[group] = Math.min(Number(n), MOST_RELATED);
+  }
+  return show;
+}
 
 /** A collection's relations that are on the screen. */
 const relationsOf = (t: TypeDef) =>
@@ -103,12 +121,13 @@ export const hasRelations = (t: TypeDef) => relationsOf(t).length > 0;
 /**
  * What points to a record, grouped by collection and field: the records of the user's collections whose relations name
  * it. Also through a relation to another collection than the one it is in now: a record moved out of it keeps its
- * links, and they are seen from both ends (task 334).
+ * links, and they are seen from both ends (task 334). The first fifty of each, or as many as `show` asks for (task 344).
  */
 export function relatedGroups(
   schema: Schema,
   record: { id: string },
   recordsOf: (type: string) => readonly Pick<Entity, "id" | "values">[],
+  show: RelatedShow = {},
 ): RelatedGroup[] {
   const groups: RelatedGroup[] = [];
   for (const t of ownTypes(schema)) {
@@ -139,7 +158,7 @@ export function relatedGroups(
         field: f.id,
         fieldName: f.name,
         count: rows.length,
-        rows: rows.slice(0, MAX_RELATED),
+        rows: rows.slice(0, Math.max(MAX_RELATED, show[`${t.id}:${f.id}`] ?? 0)),
       });
     }
   }

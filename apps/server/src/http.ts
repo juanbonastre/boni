@@ -14,7 +14,7 @@ import {
 import { rolesOf } from "@boni/entities";
 import { assistantSession } from "@boni/identity";
 import { setLanguage, type UserStore } from "@boni/store";
-import { automationRowTarget, dataRowTarget, flowRowTarget } from "@boni/views";
+import { automationRowTarget, dataRowTarget, flowRowTarget, readShow } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
 import { type AgentHost, serveAgent, tryFlow } from "./agent.ts";
@@ -1513,7 +1513,7 @@ export function makeApp(opts: ServerOptions): App {
           );
         if (route === "GET /api/data/rows/:id/related")
           return send(res, 200, {
-            ...relatedTo(store, params.id ?? ""),
+            ...relatedTo(store, params.id ?? "", readShow(url.searchParams.get("show"))),
             // For what is open to follow what changes elsewhere (A-63).
             ...madeOf(store, relatedReads(store, params.id ?? "")),
           });

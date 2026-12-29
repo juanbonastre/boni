@@ -6937,11 +6937,13 @@ body:has(.toast) .db-selinfo {
 /* The cell with the keyboard's focus, of any kind: drawn by the cell itself and inside its edge, since the cell cuts
    what goes out of it (`overflow`), as the field its value is written in does (`.db-input`). */
 .db-table td:not(.sel-col, .row-tools):has(> :focus-visible:not(.db-input)),
+.db-table td:has(> .db-rel-cell > .db-cell:focus-visible),
 .db-table td:has(> .ghost-cell > .ghost-open:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .db-table td:not(.sel-col, .row-tools) > :focus-visible:not(.db-input),
+.db-table td > .db-rel-cell > .db-cell:focus-visible,
 .db-table td > .ghost-cell > .ghost-open:focus-visible {
   outline: none;
 }
@@ -7232,7 +7234,88 @@ textarea.db-input {
   flex: 1 1 auto;
   min-width: 0;
 }
-/* A relation's cell: the titles it points to, and its picker's search box and notes. */
+/* A relation's cell: the names it points to, each opening its record, over the button that changes it, which is the
+   whole cell under them and keeps its pencil's place free. */
+.db-rel-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+}
+.db-rel-cell > .db-cell {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  justify-content: flex-end;
+  border-radius: inherit;
+  color: var(--muted);
+}
+.db-rel-cell > .db-cell > svg {
+  flex: none;
+  opacity: 0;
+}
+.db-rel-cell:hover > .db-cell > svg,
+.db-rel-cell > .db-cell:is(:focus-visible, .active) > svg {
+  opacity: 1;
+}
+/* One line: the names that fit, whole, and then «…». Its margins are no padding: the next line showed in it. */
+.db-rel-names {
+  position: relative;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  min-width: 0;
+  margin: 6px 28px 6px 8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.db-rel-names > * {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.db-rel-open {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.db-rel-open:hover > .db-rel-text,
+.db-rel-open.more:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.db-rel-open.more {
+  color: var(--muted);
+}
+.db-rel-names .db-rel-open:focus-visible {
+  outline-offset: -2px;
+}
+.db-rel-names.whole,
+.db-table td.wrap .db-rel-names {
+  display: block;
+}
+:is(.db-rel-names.whole, .db-table td.wrap .db-rel-names) :is(.db-rel-open, .db-rel) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* With no pointer to pass over them, they say they are pressed: each act has its mark. */
+@media (hover: none) {
+  .db-rel-cell > .db-cell > svg {
+    opacity: 1;
+  }
+  .db-rel-text,
+  .db-rel-open.more {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
+}
 .db-rel {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7347,6 +7430,14 @@ textarea.db-input {
 .db-card-title .db-cell {
   font-weight: 600;
   min-height: 30px;
+}
+.db-card-prop .db-rel-cell {
+  min-height: 26px;
+}
+.db-card-prop .db-rel-names {
+  margin-block: 3px;
+  font-size: 13px;
+  color: var(--text-2);
 }
 .db-card-prop .db-cell,
 .db-card-prop .db-ro {
@@ -7623,6 +7714,8 @@ textarea.db-input {
   align-items: center;
   gap: 4px;
   position: absolute;
+  /* Over the last column's names, in a list (.db-rel-cell). */
+  z-index: 1;
   right: 6px;
   top: 6px;
   height: 22px;
@@ -10312,6 +10405,14 @@ button.rows-panel-row:hover {
 .row-related-row:hover {
   background: var(--hover);
 }
+/* Thousands of them cost what is on the screen. */
+.row-related-group li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 31px;
+}
+.row-related-more {
+  width: auto;
+}
 .row-related-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -11493,6 +11594,18 @@ body.dragging-image * {
   border-radius: inherit;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+/* Each a finger tall, the pencil's side too. */
+.m-bottom-sheet .row-prop-value > .db-rel-cell {
+  min-height: 48px;
+  border-radius: inherit;
+}
+.m-bottom-sheet .db-rel-names {
+  margin: 0 44px 0 12px;
+  font-size: 16px;
+}
+.m-bottom-sheet .db-rel-open {
+  min-height: 44px;
 }
 .m-bottom-sheet .row-prop-value .db-empty {
   color: var(--muted);

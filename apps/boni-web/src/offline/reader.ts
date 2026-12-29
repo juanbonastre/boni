@@ -20,6 +20,8 @@ import {
   pageInfoOf,
   pageOfRecord,
   pointsTo,
+  type RelatedShow,
+  readShow,
   relatedGroups,
   sayer,
   shownRows,
@@ -345,7 +347,7 @@ async function row(l: Look, id: string) {
   };
 }
 
-async function related(l: Look, id: string) {
+async function related(l: Look, id: string, show: RelatedShow) {
   const r = await l.one(id);
   const def = r && l.schema.types[r.type];
   if (!r || !def || r.type === "page") throw new NotHere();
@@ -354,7 +356,7 @@ async function related(l: Look, id: string) {
   for (const t of from) if (l.whole(t.id)) here.set(t.id, await l.own(t.id));
   const { rows: _r, columns: _c, ...named } = await listed(l, def, [r]);
   return {
-    groups: relatedGroups(l.schema, r, (t) => here.get(t) ?? []),
+    groups: relatedGroups(l.schema, r, (t) => here.get(t) ?? [], show),
     ...named,
     missing: l.missing(
       from.filter((t) => pointsTo(l.schema, t, r.type).length > 0).map((t) => t.id),
@@ -487,7 +489,7 @@ async function picked(
 
 const ROWS = /^api\/data\/types\/([^/?]+)\/rows(?:\?|$)/;
 const ONE = /^api\/data\/rows\/([^/?]+)$/;
-const RELATED = /^api\/data\/rows\/([^/?]+)\/related$/;
+const RELATED = /^api\/data\/rows\/([^/?]+)\/related(?:\?|$)/;
 const PAGE = /^api\/pages\/([^/?]+)$/;
 
 /** The day in the zone the server counts them in. */
@@ -539,7 +541,8 @@ export async function fromCopy(
   let m = method === "GET" ? ROWS.exec(path) : null;
   if (m) return answer(false, (l) => rows(l, id(m as RegExpExecArray)));
   m = method === "GET" ? RELATED.exec(path) : null;
-  if (m) return answer(false, (l) => related(l, id(m as RegExpExecArray)));
+  if (m)
+    return answer(false, (l) => related(l, id(m as RegExpExecArray), readShow(query.get("show"))));
   // Without what waits to be sent: the app puts it over them, and joins texts from what the server has.
   m = method === "GET" ? ONE.exec(path) : null;
   if (m) return answer(true, (l) => row(l, id(m as RegExpExecArray)));

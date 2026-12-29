@@ -585,7 +585,10 @@ test("a collection as a Notion database: table, board, calendar; cells edited in
   // A relation is edited with its picker: the collection's rows by title, filtered as one types.
   const related = page.locator(".row-prop", { hasText: "Relacionado" });
   await expect(related).toContainText("Ficciones");
-  await related.getByRole("button", { name: "Relacionado: Ficciones", exact: true }).click();
+  await related
+    .getByRole("button", { name: "Relacionado: Ficciones", exact: true })
+    .locator("> svg")
+    .click();
   await page.getByRole("textbox", { name: "Buscar por título" }).fill("pedro");
   await expect(page.getByRole("menuitemcheckbox")).toHaveCount(1);
   await page.getByRole("menuitemcheckbox", { name: "Pedro Páramo" }).click();

@@ -155,7 +155,9 @@ test.describe("on a computer", () => {
     await openMine(page);
     const mother = line(page, "Libros").getByRole("button", { name: /^Padre/ });
     const move = async (to: RegExp) => {
-      await mother.click();
+      // By its pencil: over the middle of the cell is the name, which opens it (task 344).
+      const pencil = mother.locator("> svg");
+      await ((await pencil.count()) ? pencil : mother).click();
       await page
         .locator(".pop-box")
         .getByRole("menuitem")

@@ -10,8 +10,10 @@ import {
   type PageTemplate,
   pageErrors,
   type RecordSays,
+  type RelatedShow,
   type SavedView,
   savedViewsOf,
+  showSaid,
   withoutRetired,
 } from "@boni/views";
 import { translator } from "../i18n.ts";
@@ -6006,10 +6008,15 @@ export class AgentApi {
       throw new ApiError(r.status, "bad-answer", "bad-answer");
     return { id: b.id, name: typeof b.name === "string" ? b.name.slice(0, 200) : name };
   };
-  /** What points to a row, and the titles of what it points to. */
-  dataRelated = async (id: string) =>
+  /** What points to a row, and the titles of what it points to; `show`: how many of a group, over the first fifty. */
+  dataRelated = async (id: string, show: RelatedShow = {}) =>
     parseRelated(
-      await this.call("GET", `/${encodeURIComponent(id)}/related`, undefined, "api/data/rows"),
+      await this.call(
+        "GET",
+        `/${encodeURIComponent(id)}/related${Object.keys(show).length ? `?show=${queryValue(showSaid(show))}` : ""}`,
+        undefined,
+        "api/data/rows",
+      ),
     );
   /** The records a mention `[[Título]]` names: by their whole title, at most twenty, with how many there are. */
   dataTitled = async (title: string) =>

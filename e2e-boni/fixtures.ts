@@ -161,6 +161,8 @@ export interface Options {
    * come in parts, as the server's; `window.__parts`: «held», the parts after the first wait; «cut», they fail.
    */
   books?: number;
+  /** Those books name this one («Relacionado»), so that many point to it (task 344); with `relatedMade`. */
+  booksName?: string;
   /**
    * More columns of «Libros», there before the app opens, each with its value in «Rayuela»: also of the kinds the
    * server does not make from a table (a duration, money, an hour, a file). «Hora fin» is `f_hora_fin`.
@@ -1020,6 +1022,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               f_paginas: 100 + ((i * 37) % 900),
               f_fin: `2026-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 28) + 1).padStart(2, "0")}`,
               f_fav: i % 5 === 0,
+              ...(opts.booksName ? { f_relacionado: [opts.booksName] } : {}),
             },
             updated: -i,
           })),
@@ -1169,11 +1172,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...[...rows, ...gone].map((r) => [r.id, String(r.values.f_titulo ?? "")]),
         ]);
       /** The books whose relation names a row (packages/views/src/records.ts, `relatedGroups`). */
-      const booksNaming = (id: string) => {
+      /** `show`: how many are asked for (packages/views/src/records.ts `readShow`). */
+      const booksNaming = (id: string, show = 0) => {
         const by = rows.filter((r) => ((r.values.f_relacionado ?? []) as string[]).includes(id));
         const it = { type: "t_libro", collection: libros.name, field: "f_relacionado" };
         const its = by.map((r) => ({ id: r.id, title: r.values.f_titulo }));
-        return by.length ? [{ ...it, fieldName: "Relacionado", count: by.length, rows: its }] : [];
+        return by.length
+          ? [
+              {
+                ...it,
+                fieldName: "Relacionado",
+                count: by.length,
+                rows: its.slice(0, Math.max(50, show)),
+              },
+            ]
+          : [];
       };
       /** What was deleted for good, for what points to it (`asShown`). */
       const purgedIds = () => (purged.size && !opts.purgeUnsaid ? { purged: [...purged] } : {});
@@ -4212,7 +4225,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [
             200,
             JSON.stringify({
-              groups: opts.relatedMade ? booksNaming(relatedOf) : (opts.relatedGroups ?? []),
+              groups: opts.relatedMade
+                ? booksNaming(
+                    relatedOf,
+                    Number(/%3A(\d+)$/.exec(path.split("?show=")[1] ?? "")?.[1] ?? 0),
+                  )
+                : (opts.relatedGroups ?? []),
               ...(opts.relatedMade ? madeOfBooks() : {}),
               titles: {
                 ...titlesOf(),

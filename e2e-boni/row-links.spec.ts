@@ -18,7 +18,9 @@ import {
 const line = (page: Page, id: string) => page.locator(`.main .db [data-row="${id}"]`);
 const doc = (page: Page) => page.locator(".row-doc");
 const counts = (page: Page) => doc(page).locator(".row-related-counts");
-const relation = (page: Page) => doc(page).locator('[data-prop="f_relacionado"] .db-cell');
+/** What it says; pressed on its pencil's side, it opens the list. */
+const relation = (page: Page) => doc(page).locator('[data-prop="f_relacionado"] .row-prop-value');
+const change = (page: Page) => relation(page).locator(".db-cell > svg");
 const list = (page: Page) => page.locator(".menu-list");
 const choices = (page: Page) => list(page).getByRole("menuitemcheckbox");
 const put = (page: Page, id: string, values: Record<string, unknown>) =>
@@ -91,7 +93,7 @@ test.describe("on the computer", () => {
   }) => {
     await open(page, "r1");
     await put(page, "r3", { f_titulo: "Ficciones", f_estado: "o_leido" });
-    await relation(page).click();
+    await change(page).click();
     await page.keyboard.type("ficciones", { delay: 30 });
     await expect(choices(page)).toHaveCount(2);
     const said = await choices(page).locator(".menu-sub").allTextContents();
@@ -119,7 +121,7 @@ test.describe("on the computer", () => {
   }) => {
     await open(page, "r1", { collections: [PEOPLE], rayuelaNames: ["x1", "r2"] });
     await expect(relation(page)).toHaveText("Ana Ejemplo, Ficciones");
-    await relation(page).click();
+    await change(page).click();
     const moved = choices(page).filter({ hasText: "Ana Ejemplo (ahora en Personas)" });
     await expect(moved).toHaveAttribute("aria-checked", "true");
     await moved.click();
@@ -136,7 +138,7 @@ test.describe("on the computer", () => {
     page,
   }) => {
     await open(page, "r1", { books: 2200 });
-    await relation(page).click();
+    await change(page).click();
     await list(page).getByRole("textbox").fill("ejemplo 2199");
     await expect(choices(page)).toHaveText(["Libro de ejemplo 2199"]);
     await page.keyboard.press("Enter");
@@ -154,7 +156,7 @@ test.describe("a server that fails", () => {
     await page.evaluate(() => {
       (window as unknown as { __parts?: string }).__parts = "cut";
     });
-    await relation(page).click();
+    await change(page).click();
     await expect(list(page).getByRole("status")).toHaveText("Solo se ha mirado en 2000 de 2203");
     await expect(
       choices(page).filter({ hasText: "Ana Ejemplo (ahora en Personas)" }),
@@ -199,7 +201,7 @@ test.describe("on the phone, in English", () => {
     await page.getByRole("button", { name: /Libros/ }).tap();
     await page.getByText("Rayuela", { exact: true }).first().click();
     await page.locator(".m-row-chips .m-chip").filter({ hasText: "Ficciones" }).click();
-    await page.locator('[data-prop="f_relacionado"] .db-cell').tap();
+    await page.locator('[data-prop="f_relacionado"] .db-cell > svg').tap();
     await expect(choices(page).filter({ hasText: "Ana Ejemplo (now in Personas)" })).toBeVisible();
     const twins = choices(page).filter({ hasText: "Ficciones" });
     await expect(twins).toHaveCount(2);

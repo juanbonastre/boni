@@ -390,7 +390,7 @@ test.describe("on the phone", () => {
     await page.keyboard.press("Escape");
     await expect(sheet(page)).toHaveCount(0);
     await chip.tap();
-    await expect(prop(page, "Relacionado")).toContainText(name);
+    await expect(sheet(page).locator('[data-prop="f_relacionado"]')).toContainText(name);
     await expect(sheet(page)).not.toContainText("Sin título");
   });
 

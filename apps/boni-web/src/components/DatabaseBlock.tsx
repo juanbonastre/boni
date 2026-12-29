@@ -62,6 +62,7 @@ import {
 } from "lucide-react";
 import {
   createContext,
+  Fragment,
   type ReactNode,
   useContext,
   useEffect,
@@ -133,6 +134,7 @@ import {
   nameCollection,
   newFiles,
   openFile,
+  openLinked,
   openNewRowBeside,
   openProposal,
   openRowBeside as openRow,
@@ -2978,11 +2980,17 @@ export function Cell({
   empty,
   onSave,
   onProblem,
+  onOpen = onSave ? undefined : openBeside,
+  whole = false,
 }: {
   type: DataType;
   field: DataField;
   row: DataRow;
   titles: Record<string, string>;
+  /** A record a relation names, pressed: in a table, beside it. None (a card of the Bandeja): its names open nothing. */
+  onOpen?: OpenLinked;
+  /** With room for all its links (a row's page), not one line of them. */
+  whole?: boolean;
   /** How many decimals its column's numbers show. */
   decimals?: number;
   /** What it says with nothing in it (a card's title: «Sin título»). */
@@ -3003,6 +3011,12 @@ export function Cell({
     // An option is its pill here too, as in the rows of the same column that are changed (problem 486).
     const ids = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
     const named = field.options?.length ? ids.filter((id) => optionOf(field, id)) : [];
+    if (field.type === "relation" && ids.length)
+      return (
+        <div className="db-rel-cell">
+          <LinkedNames {...{ field, titles, onOpen, whole }} picked={ids} />
+        </div>
+      );
     return (
       <span className="db-ro">
         {named.length ? (
@@ -3052,6 +3066,8 @@ export function Cell({
           row={row.id}
           picked={ids}
           titles={titles}
+          onOpen={onOpen}
+          whole={whole}
           onNamed={(named) => knowTitles(type.id, named)}
           onPick={(next) =>
             save(field.relation?.many ? (next.length ? next : null) : (next[0] ?? null))
@@ -3503,6 +3519,77 @@ function DatesCell({
   );
 }
 
+/** Opens a record a relation names: its id, and the collection the relation is to. */
+type OpenLinked = (id: string, target: string) => void;
+const openBeside: OpenLinked = (id, target) => void openLinked(id, target, true);
+/** So many names at most in a cell: each is a button, and a page of rows has many cells (A-15). */
+const NAMES = 20;
+
+/**
+ * What a relation points to, by its names, each a press that opens its record (task 344). They are over the button
+ * that changes the relation, which takes the presses beside them.
+ */
+function LinkedNames({
+  field,
+  picked,
+  titles,
+  onOpen,
+  whole,
+}: {
+  field: DataField;
+  picked: readonly string[];
+  titles: Record<string, string>;
+  onOpen?: OpenLinked;
+  whole: boolean;
+}) {
+  const t = useStore((s) => s.t);
+  const target = field.relation?.target ?? "";
+  const def = useStore((s) => s.dataTypes?.find((x) => x.id === target));
+  const [all, setAll] = useState(false);
+  const shown = all ? picked : picked.slice(0, NAMES);
+  const rest = picked.length - shown.length;
+  return (
+    <span className={`db-rel-names${whole ? " whole" : ""}`}>
+      {shown.map((id, i) => {
+        const name = linkedName(titles[id], t, def);
+        // Inside the name's box: one cut short ends in «…» and nothing after it.
+        const comma = i < picked.length - 1 && ",";
+        return (
+          <Fragment key={id}>
+            {onOpen ? (
+              <button
+                type="button"
+                className="db-rel-open"
+                aria-label={t("db.rel.open", { title: name, name: field.name })}
+                title={name}
+                onClick={() => onOpen(id, target)}
+                // One the table's line has no room for shows while it has the focus, and the line goes back after it.
+                onBlur={(e) => e.currentTarget.parentElement?.scrollTo(0, 0)}
+              >
+                <span className="db-rel-text">{name}</span>
+                {comma}
+              </button>
+            ) : (
+              <span className="db-rel">
+                {name}
+                {comma}
+              </span>
+            )}{" "}
+          </Fragment>
+        );
+      })}
+      {rest > 0 &&
+        (whole ? (
+          <button type="button" className="db-rel-open more" onClick={() => setAll(true)}>
+            {t("db.rel.more", { n: rest })}
+          </button>
+        ) : (
+          <span>{t("db.rel.more", { n: rest })}</span>
+        ))}
+    </span>
+  );
+}
+
 /** How many pages of «Papelera» are read to know whether something is in it. */
 const TRASH_PAGES = 20;
 /** Those of `ids` in «Papelera», with their titles; null when it could not be read whole. */
@@ -3550,10 +3637,14 @@ function RelationPicker({
   row,
   picked,
   titles,
+  onOpen,
+  whole = false,
   onNamed,
   onPick,
 }: {
   field: DataField;
+  onOpen?: OpenLinked;
+  whole?: boolean;
   /** The row whose relation it is. */
   row: string;
   picked: string[];
@@ -3582,7 +3673,8 @@ function RelationPicker({
   const [known, setKnown] = useState<Record<string, string>>({});
   /** The ones it names that are not there (task 244), listed to be taken off: `left`, in the trash still. */
   const [gone, setGone] = useState<Gone[]>([]);
-  const titleOf = (id: string) => linkedName(titles[id] || known[id] || titles[id], t, targetType);
+  const nameOf = (id: string) => titles[id] || known[id] || titles[id];
+  const titleOf = (id: string) => linkedName(nameOf(id), t, targetType);
   const load = async () => {
     const n = ++loads.current;
     if (!target) return setRows([]);
@@ -3677,10 +3769,11 @@ function RelationPicker({
       many ? (picked.includes(r.id) ? kept.filter((x) => x !== r.id) : [...kept, r.id]) : [r.id],
     );
   };
-  return (
+  const links = !!onOpen && picked.length > 0;
+  const change = (
     <PopButton
       className="db-cell"
-      title={field.name}
+      title={links ? t("db.rel.change", { name: field.name }) : field.name}
       name={cellName(t, field, picked.map(titleOf).join(", "))}
       onTyped={setQ}
       align="start"
@@ -3695,7 +3788,13 @@ function RelationPicker({
         }
       }}
       label={
-        picked.length ? <span className="db-rel">{picked.map(titleOf).join(", ")}</span> : <Blank />
+        links ? (
+          <Pencil size={13} strokeWidth={1.8} aria-hidden="true" />
+        ) : picked.length ? (
+          <span className="db-rel">{picked.map(titleOf).join(", ")}</span>
+        ) : (
+          <Blank />
+        )
       }
     >
       {(close) => (
@@ -3775,6 +3874,23 @@ function RelationPicker({
         </div>
       )}
     </PopButton>
+  );
+  // Its names open what they name; the rest of the cell, all of it under them, changes the relation.
+  return links ? (
+    <div className="db-rel-cell">
+      {change}
+      <LinkedNames
+        {...{ field, picked, onOpen, whole }}
+        titles={Object.fromEntries(
+          picked.flatMap((id) => {
+            const name = nameOf(id);
+            return name === undefined ? [] : [[id, name]];
+          }),
+        )}
+      />
+    </div>
+  ) : (
+    change
   );
 }
 

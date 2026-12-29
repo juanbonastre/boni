@@ -265,3 +265,182 @@ describe("D-71 · task 341 · a mention of a record that was renamed", () => {
     expect((await app.askNamed(["De antes"])).now.get("De antes")?.title).toBe("De ahora");
   });
 });
+
+describe("task 344 · from a record to what it is linked to", () => {
+  it("opens it where it is now, whatever collection its relation is to; beside its table, or as a page", async () => {
+    const d = w.device("d");
+    const [target, from] = [await add(w.T, "Una"), await add(w.T, "Otra")];
+    const app = await d.open();
+    await app.loadRows(w.T);
+    await app.openCollection(w.T);
+    await app.openLinked(target, w.T, true);
+    expect(d.state.side).toMatchObject({ id: target, type: w.T });
+    expect(d.state.view.kind).toBe("collection");
+    await w.call("PUT", `data/rows/${target}/type`, { type: "t_evento" });
+    await app.openRow(w.T, from);
+    await app.openLinked(target, w.T, false);
+    expect(d.state.view).toMatchObject({ kind: "row", id: target, type: "t_evento" });
+  });
+
+  it("one that is gone says so and what is open stays", async () => {
+    const d = w.device("d");
+    const [target, from] = [await add(w.T, "Una"), await add(w.T, "Otra")];
+    const app = await d.open();
+    await app.openRow(w.T, from);
+    w.store.remove(target, { actor: "user" });
+    await app.openLinked(target, w.T, false);
+    expect(d.state.toast?.text).toBe(d.state.t("db.rowTrashed"));
+    expect(d.state.toast?.action?.label).toBe(d.state.t("page.trash"));
+    w.store.purge([target], { actor: "user" });
+    await app.openLinked(target, w.T, false);
+    expect(d.state.toast?.text).toBe(d.state.t("db.rel.purged"));
+    expect(d.state.row?.id).toBe(from);
+  });
+
+  it("with no network, what this device keeps opens; what it does not, says so", async () => {
+    const d = w.device("d");
+    const [here, away, from] = [
+      await add(w.T, "Una"),
+      await add("t_evento", "Un evento"),
+      await add(w.T, "Otra"),
+    ];
+    const app = await d.open();
+    await d.copied();
+    await app.offlineCopy.keepType("t_evento", false);
+    await app.openRow(w.T, from);
+    d.net = "down";
+    await app.openLinked(away, "t_evento", false);
+    expect(d.state.toast?.text).toBe(d.state.t("offline.notHere"));
+    expect(d.state.row?.id).toBe(from);
+    await app.openLinked(here, w.T, false);
+    expect(d.state.row?.id).toBe(here);
+  });
+
+  it("the last one pressed is the one that opens, and one that answers late does not take the screen", async () => {
+    const d = w.device("d");
+    const [one, two, from] = [await add(w.T, "Una"), await add(w.T, "Dos"), await add(w.T, "Otra")];
+    const app = await d.open();
+    await app.openRow(w.T, from);
+    await Promise.all([app.openLinked(one, w.T, false), app.openLinked(two, w.T, false)]);
+    expect(d.state.row?.id).toBe(two);
+    const late = app.openLinked(one, w.T, false);
+    await app.openCollection(w.T);
+    await late;
+    expect(d.state.view.kind).toBe("collection");
+  });
+
+  it("«Relacionado» gives more of a group, and has them still when something changes, on coming back and with no network", async () => {
+    const d = w.device("d");
+    const target = await add(w.T, "Una");
+    for (let i = 0; i < 60; i++) await add(w.T, `Otra ${i}`, { [f("con")]: target });
+    const app = await d.open();
+    await app.openRow(w.T, target);
+    const got = () => d.state.related?.groups[0];
+    await until(() => expect([got()?.count, got()?.rows.length]).toEqual([60, 50]));
+    const group = `${w.T}:${f("con")}`;
+    await app.moreRelated(target, group, 50);
+    expect(got()?.rows).toHaveLength(60);
+    await add(w.T, "Una más", { [f("con")]: target });
+    (await app.relatedAgain(target))();
+    expect(got()?.rows).toHaveLength(61);
+    await d.copied();
+    await app.openCollection(w.T);
+    d.net = "down";
+    await app.openRow(w.T, target);
+    await until(() => expect(got()?.rows).toHaveLength(61));
+  });
+
+  it("asked for more with no network and not here, what there was stays, it says why, and it can be asked again", async () => {
+    const d = w.device("d");
+    const target = await add(w.T, "Una");
+    const { body } = await w.call("POST", "data/types/t_evento/fields", {
+      name: "Tarea",
+      type: "relation",
+      target: w.T,
+    });
+    for (let i = 0; i < 52; i++) await add("t_evento", `Evento ${i}`, { [body.id]: target });
+    const app = await d.open();
+    await d.copied();
+    await app.offlineCopy.keepType("t_evento", false);
+    await app.openRow(w.T, target);
+    const rows = () => d.state.related?.groups[0]?.rows;
+    await until(() => expect(rows()).toHaveLength(50));
+    const group = `t_evento:${body.id}`;
+    d.net = "down";
+    await app.moreRelated(target, group, 50);
+    expect(d.state.toast?.text).toBe(d.state.t("offline.notHere"));
+    expect(rows()).toHaveLength(50);
+    expect(app.relatedAsked(target, group)).toBe(0);
+    d.net = "up";
+    d.tick();
+    await until(async () => {
+      await app.moreRelated(target, group, 50);
+      expect(rows()).toHaveLength(52);
+    });
+  });
+
+  it("two groups asked for that both fail can both be asked for again; with no network the others stay, and go on following changes", async () => {
+    const d = w.device("d");
+    const target = await add(w.T, "Una");
+    const field = async (name: string) =>
+      (await w.call("POST", "data/types/t_evento/fields", { name, type: "relation", target: w.T }))
+        .body.id as string;
+    const [one, two] = [await field("Tarea"), await field("Otra tarea")];
+    for (let i = 0; i < 52; i++) {
+      await add("t_evento", `Evento ${i}`, { [one]: target, [two]: target });
+      await add(w.T, `Otra ${i}`, { [f("con")]: target });
+    }
+    const app = await d.open();
+    await d.copied();
+    await app.offlineCopy.keepType("t_evento", false);
+    await app.openRow(w.T, target);
+    const groups = [`t_evento:${one}`, `t_evento:${two}`, `${w.T}:${f("con")}`] as const;
+    const rows = () =>
+      groups.map(
+        (x) => d.state.related?.groups.find((g) => `${g.type}:${g.field}` === x)?.rows.length,
+      );
+    await until(() => expect(rows()).toEqual([50, 50, 50]));
+    const made = d.state.related?.made;
+    expect(made).toBeTruthy();
+    d.net = "down";
+    await Promise.all([
+      app.moreRelated(target, groups[0], 50),
+      app.moreRelated(target, groups[1], 50),
+    ]);
+    expect(groups.map((g) => app.relatedAsked(target, g))).toEqual([0, 0, 0]);
+    await app.moreRelated(target, groups[2], 50);
+    expect(rows()).toEqual([50, 50, 52]);
+    expect(d.state.related?.made).toEqual(made);
+  });
+
+  it("one made here that the server does not have yet opens, and is not said to be deleted", async () => {
+    const d = w.device("d");
+    const from = await add(w.T, "Otra");
+    const app = await d.open();
+    await d.copied();
+    d.net = "down";
+    await app.openCollection(w.T);
+    await app.addRow(w.T);
+    const made = d.state.waits.made[0]?.id ?? "";
+    expect(made).not.toBe("");
+    await app.openRow(w.T, from);
+    d.net = (_, path) => (path.includes("related") || path.includes(from) ? "down" : "up");
+    await app.openLinked(made, w.T, false);
+    expect(d.state.row?.id).toBe(made);
+  });
+
+  it("one deleted here with no network is said to be deleted, not opened", async () => {
+    const d = w.device("d");
+    const [target, from] = [await add(w.T, "Una"), await add(w.T, "Otra")];
+    const app = await d.open();
+    await d.copied();
+    await app.openCollection(w.T);
+    await app.loadRows(w.T);
+    d.net = "down";
+    await app.deleteRows(w.T, [target]);
+    await app.openRow(w.T, from);
+    await app.openLinked(target, w.T, false);
+    expect(d.state.toast?.text).toBe(d.state.t("db.rowTrashed"));
+    expect(d.state.row?.id).toBe(from);
+  });
+});
