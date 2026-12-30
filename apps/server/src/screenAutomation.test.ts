@@ -78,7 +78,7 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
     expect(deepLabel(v)).toMatchObject({ integrity: "own" });
   });
 
-  it("a flow and the automation it became share an id, and each is said as itself", () => {
+  it("a flow of before and the automation it became share an id: the automation is said, the flow is not there any more (AU-152)", () => {
     const s = files.store();
     const a = made(s, STEPS);
     ok(a.publish());
@@ -93,7 +93,7 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
       enabled: false,
       created: NOW,
     });
-    expect(one(s, { kind: "flow", id: a.id })).toMatchObject({ kind: "flow", name: "El de antes" });
+    expect(one(s, { kind: "flow", id: a.id })).toEqual({ kind: "gone" });
     expect(one(s, auto(a.id))).toMatchObject({ kind: "automation", name: "Revisar pedidos" });
   });
 

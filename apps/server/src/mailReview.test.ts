@@ -168,8 +168,7 @@ describe("«Medir releyendo» reads again as much as its setting says, never pas
     let reads = 0;
     const h = {
       ds,
-      guide: empty,
-      read: async () => {
+      repeat: async () => {
         reads++;
         return [];
       },

@@ -206,6 +206,8 @@ ningún valor (`corrected`, `proposalEdits.ts`), salvo la hora que propuso Boni,
 Con la F16 de las automatizaciones (decidido el 2026-11-18, decisión 30; `docs/automatizaciones.md` §5.17, AU-250) el ámbito
 «Aceptar propuestas» (`mail.accept`) se va: lo que «Leer correo» guarda sin preguntar lo decide el «Permiso» de su
 paso, con la misma cuenta y la misma pausa, y las decisiones de antes cuentan.
+Hecho con la tarea 130 (2026-12-30): el interruptor «Solo» ya no está en Ajustes › Decisiones, donde cada ámbito enseña
+su acierto, y nada acepta solo una propuesta fuera del «Permiso» de un paso.
 
 **Hecho, F4 (2026-11-03; A-14):** las tres señales de corrección del plan de la tarea 13 ya tienen cada una su
 aprendiz sobre el procedimiento, y cada aprendiz ajusta solo algo acotado:

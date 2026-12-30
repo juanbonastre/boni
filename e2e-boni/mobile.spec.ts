@@ -1,11 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
-  FLOW_CATALOG,
-  FLOW_CHECK,
-  FLOW_DETAIL,
-  FLOW_TEST,
-  FLOWS,
   LONG_SENDER,
   MAIL,
   MAP,
@@ -15,6 +10,7 @@ import {
   ROW_HISTORY_AUTOMATION,
 } from "./agent-scenarios.ts";
 import { audit } from "./audit.ts";
+import { LEER_CORREO } from "./automation-data.ts";
 import { EXAMPLES, emit, iconsWhole, openApp, recorded, touch } from "./fixtures.ts";
 
 /**
@@ -992,13 +988,9 @@ test("«Flujos» on the phone (F8): the map to look at, a flow to try or run, ne
     agent: {
       "GET api/agent/models": [MODELS],
       "GET api/agent/map": [MAP],
-      "GET api/agent/flows": [FLOWS],
-      "GET api/agent/flows/:id": [FLOW_DETAIL],
-      "GET api/agent/flows/catalog": [FLOW_CATALOG],
-      "POST api/agent/flows/check": [FLOW_CHECK],
-      "POST api/agent/flows/:id/test": [FLOW_TEST],
     },
     automations: [
+      LEER_CORREO,
       {
         id: "a_01jx8p3k5m7n9q2r4t6v8w0y1z",
         name: "Revisar gastos",
@@ -1013,7 +1005,7 @@ test("«Flujos» on the phone (F8): the map to look at, a flow to try or run, ne
   // Its two views, as on the computer; no «Nueva»: an automation is made on the computer (AU-74).
   await expect(page.getByRole("tab", { name: "Mapa" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Nueva" })).toHaveCount(0);
-  // The automation of the new format among the flows of before, as the list says it (AU-61), inside the phone.
+  // Each as the list says it (AU-61), inside the phone.
   await expect(page.getByText("Revisar gastos", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Sin publicar").first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
@@ -1032,18 +1024,15 @@ test("«Flujos» on the phone (F8): the map to look at, a flow to try or run, ne
     })
     .toBeGreaterThanOrEqual(0.5);
   await page.screenshot({ path: `${SHOTS}/phone-flows-map.png` });
-  // A flow's page: looked at, tried or run; never changed (no «Guardar», no «Añadir paso»).
+  // Its page: looked at, run or switched; never changed (AU-74).
   await page.getByRole("tab", { name: "Tabla" }).tap();
   await page.getByText("Leer correo", { exact: true }).first().tap();
-  await expect(page.locator(".flow-crumbs")).toContainText("Leer correo");
-  await expect(page.locator(".flow-editor .fl-node").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Guardar" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Añadir paso" })).toHaveCount(0);
-  // Tried on the phone: «Probar» runs it dry and each step says what it did.
-  await page.getByRole("button", { name: "Probar", exact: true }).tap();
-  await expect(page.locator(".flow-test-bar")).toBeVisible();
+  await expect(page.locator(".auto-head .auto-name")).toHaveText("Leer correo");
+  await expect(page.locator(".auto-card").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publicar", exact: true })).toHaveCount(0);
+  await expect(page.locator(".auto-add-top, .auto-out-add")).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/phone-flow.png` });
-  // Back in «Flujos», its rows are not renamed, deleted or changed here (§4.4: edited on the computer).
+  // Back in the list, its rows are not renamed, deleted or changed here (§4.4: edited on the computer).
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tab", { name: "Tabla" })).toBeVisible();
   await expect(page.locator(".db-table .db-check")).toHaveCount(0);
@@ -1059,7 +1048,6 @@ test("in English, a finger on a card while the map is still fitting opens its pa
     agent: {
       "GET api/agent/models": [MODELS],
       "GET api/agent/map": [MAP],
-      "GET api/agent/flows": [FLOWS],
     },
   });
   await tab(page, "Pages");

@@ -33,13 +33,11 @@ export function viewKey(v: View): string {
     case "audit":
       return `audit:${JSON.stringify(v.filter)}`;
     case "flows":
-      return v.flow
-        ? `flow:${v.flow}`
-        : v.automation !== undefined
-          ? `automation:${v.automation ?? ""}`
-          : v.map
-            ? `map:${v.map.n}`
-            : "flows";
+      return v.automation !== undefined
+        ? `automation:${v.automation ?? ""}`
+        : v.map
+          ? `map:${v.map.n}`
+          : "flows";
     default:
       return v.kind;
   }

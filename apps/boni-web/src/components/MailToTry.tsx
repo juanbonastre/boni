@@ -1,7 +1,6 @@
 /**
  * «Probar con…» (task 63, point 6; AU-220 for «Llega un correo»): a mail of the mail's collection to try with, instead
- * of the latest. Beside «Probar» of a flow of before started by a mail, and of an automation whose trigger is «Llega un
- * correo».
+ * of the latest. Beside «Probar» of an automation whose trigger is «Llega un correo».
  */
 import { ListFilter } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

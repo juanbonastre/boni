@@ -1633,6 +1633,8 @@ que un paso espere al dueño.
   conversación, el mapa y los textos del MCP dicen «Automatizaciones» y «automatización». Los nombres de dentro
   (`flows.*`, las herramientas `flows_*` del MCP) siguen hasta la F16. «Flujo» solo queda en la marca «Formato
   anterior» (AU-151).
+  Desde la tarea 130 «Formato anterior» no sale en ningún sitio y las acciones `flows.*` y las herramientas `flows_*`
+  no existen (AU-152).
 - **AU-61** (F14b, hecho) · La lista sigue siendo una página de colección, «Tabla | Mapa», con seis columnas:
   Nombre · Se inicia (su disparador) · Estado («Encendida», «Apagada» o «Sin publicar») · Última ejecución ·
   Ejecuciones · De («Tú», «Boni» o «Página «Gastos»»). «Nueva» abre el lienzo vacío. Las que inicia el usuario llevan
@@ -1642,6 +1644,7 @@ que un paso espere al dueño.
   llama «Nueva automatización» hasta que el dueño le cambie el nombre. Una sin disparador dice «—» en «Se inicia». Sin
   ninguna automatización, la página dice lo que cualquier colección vacía, con su «Nueva». El «Mapa» enseña lo
   mismo que hoy, los flujos de antes: una automatización sin publicar no corre, y entra en él al publicarse (F14d).
+  Desde la tarea 130 la lista y el «Mapa» son solo de automatizaciones (AU-152).
 
 **El editor** (pantalla 2)
 
@@ -3134,7 +3137,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   quitarlos al copiar, que deja un lienzo con huecos y sin nada que los explique. La prueba: las de arriba,
   `apps/boni-web/src/automations/boni.test.ts`, `e2e-boni/automations-mail-panels.spec.ts` («AU-127 · …») y, en la app
   de escritorio con el servidor y un buzón inventado, `e2e-boni-desktop/automations-before.spec.ts`.
-- **AU-221** (F16, en parte) · Las automatizaciones de Boni son cuatro: «Traer correo», «Leer correo», «Revisar
+- **AU-221** (F16, hecho) · Las automatizaciones de Boni son cuatro: «Traer correo», «Leer correo», «Revisar
   instrucciones» (que junta «Revisar la guía» de hoy y el revisor de los agentes: AU-211) y «Aviso del
   presupuesto». Están en la lista con «De: Boni», se abren en el lienzo, se cambian, se prueban y se apagan, y se
   puede volver a la de Boni; no se eliminan.
@@ -3182,6 +3185,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   de Boni» a esa versión los conserva. La prueba de P1 sigue valiendo para la versión de la conversión, que no
   lleva ninguno. Falta lo que se va con el formato de antes: la prueba diferencial y «Volver al formato anterior»
   (AU-224, AU-152).
+  Hecho (tarea 130, 2026-12-30): las cuatro nacen de su dibujo (`keepBoni`) sin escribir un flujo, en una cuenta nueva
+  y en una de antes, y una versión nueva de Boni las sigue igual a las cuatro. Pruebas: `models.test.ts` y `mail.test.ts`
+  («AU-221 · …»).
 - **AU-128** (sin fase) · Lo que sale fuera (una petición HTTP, un webhook, enviar un correo) no entra en estas
   fases: va después, en la F20 (decisión 9 del §10). Cuando entre, el destino lo escribe el dueño y nunca sale de un
   dato ni de un modelo (P2), lo que vuelve cuenta como de fuera, y las claves se guardan en el servidor sin que el
@@ -3772,7 +3778,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   ejecución en «Ejecuciones». Lo que lee y escribe queda en la auditoría como con el de antes (cada lectura con lo
   que vio, cada escritura con su acción), y P12 cuenta sus bytes y sus lecturas sensibles. El motor nuevo es el de
   todos los turnos por defecto (decidido el 2026-12-02), y la vuelta atrás es un ajuste del servidor, sin pantalla:
-  `BONI_TURN_ENGINE=before` corre cada turno en el motor de antes; sin el ajuste, o con otro valor, el nuevo. Lo
+  `BONI_TURN_ENGINE=before` corre cada turno en el motor de antes (se fue después: AU-266); sin él, el nuevo. Lo
   lee un solo sitio al arrancar (`turnEngineOn`), y la prueba diferencial de AU-230 corre en `make check`. Un plan
   que el traductor no dice entero se queda en el de antes en ese turno, y el registro del servidor dice el motivo
   (`translation`).
@@ -3930,6 +3936,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   por el MCP ya no se propone un flujo del formato de antes, así que uno que cambia o borra una fila por su id no se
   puede proponer hasta que exista el paso «Modificar/Eliminar» (`flows_propose` lo rechaza con su problema,
   `untranslated`, sin escribir nada); los que ya existen siguen corriendo en el motor de antes.
+  Hecho (tarea 130, 2026-12-30): los cuatro alias `flows_*` se quitaron con el motor de antes; quedan las cuatro
+  `automations_*`.
 - **AU-231** (F16, hecho) · El chat y las automatizaciones se tocan de dos maneras, y son distintas (decisión
   19).
   **El chat de una página es una automatización.** Está en la lista, se abre en el lienzo y el dueño cambia sus pasos.
@@ -4240,6 +4248,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   Falta: lo de esa lista cerrada, los ids que no se siguen (arriba), `zip`, y un `entities.get` de una fila que ya llega.
   Un flujo con algo de eso se queda en el motor de antes y lo dice, y un turno corre paso a paso (AU-267), así que nada
   deja de funcionar; hacerles un paso, o que el dueño los rehaga a mano, se decide antes de quitar el motor (AU-152).
+  Desde la tarea 130 no hay motor de antes en el que quedarse: un flujo con algo sin paso queda apagado con su porqué
+  (AU-150) y archivado.
 - **AU-224** (F16, hecho) · Convertida, hace lo mismo. Con las mismas entradas y las mismas respuestas de los
   modelos, la automatización convertida hace las mismas llamadas a lectores con el mismo valor de entrada, las
   mismas lecturas, y pide a la política las mismas escrituras, en el mismo orden y con las mismas etiquetas de lo
@@ -4294,6 +4304,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   él cambió; sus horas siguen contando desde cuando contaban, y una de la papelera se corrige cuando se recupera. Si
   después vuelve a la anterior, se queda como él la deja. La prueba: `plan-to-automation.test.ts` («AU-223 ·
   a path into a list…») y `convertedLists.test.ts`.
+  Desde la tarea 130 el motor de antes no está: las pruebas dicen lo que la automatización propone y guarda, con los
+  valores que daba entonces, sin comparar con él.
 - **AU-225** (F16, hecho) · Cuándo se convierte, qué ve el dueño, cómo lo comprueba y cómo vuelve. Una vez: al abrir
   su almacén tras el despliegue que la trae, por código, sin modelo y sin que él haga nada. Para el dueño es un solo
   momento: se decidió (2026-11-17) que nada de estas fases se despliega hasta acabar la F16, así que ese despliegue es
@@ -4355,7 +4367,10 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   «Volver al formato anterior» ni para «Convertir otra vez»: las dos se quedan como están mientras el motor de antes
   sigue dentro y se van con él (AU-152). «Formato anterior» tampoco gana nada: los flujos que no se convierten ya
   dicen «Apagada» con su porqué (AU-150), y la clave se va con AU-152.
-- **AU-226** (F16, en parte) · Lo que estaba a medias al convertir no se pierde ni se hace dos veces. Una propuesta
+  Desde la tarea 130 no hay vuelta atrás: «Volver al formato anterior» y «Convertir otra vez» se quitaron con el motor
+  de antes (AU-152). Una que había vuelto al flujo es otra vez su automatización en la apertura siguiente, con el
+  interruptor que tenía; si mientras tanto él cambió el flujo, lo apagó o lo eliminó, vuelve apagada, y una versión suya se queda en el archivo. La conversión y su lista siguen para una copia de antes. La prueba: `convert.test.ts` («AU-152 · AU-225 · …»).
+- **AU-226** (F16, hecho) · Lo que estaba a medias al convertir no se pierde ni se hace dos veces. Una propuesta
   de un flujo que espera en la Bandeja guarda el acto ya resuelto: se acepta o se rechaza como siempre, sin motor.
   Una ejecución de antes que espera (una pregunta, o una confirmación en una conversación: `waiting_runs`) la
   reanuda el motor que la empezó mientras exista, nunca el otro; al quitarlo (AU-152), la que aún espere se cierra
@@ -4378,6 +4393,10 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   (tarea 130): la prueba de que ese cambio no relee ni salta ningún correo, con dos esperando su turno, y lo
   mismo al volver al formato anterior (`apps/server/src/mail.test.ts`, «AU-226 · …»). Falta: cerrar con «Caducada ·
   Ejecutar otra vez» lo que aún espere cuando se quite el motor, que va con AU-152.
+  Hecho (tarea 130, 2026-12-30): al abrir la cuenta, antes de convertir, lo que aún esperaba en el motor de antes (una
+  pregunta, una confirmación, un flujo propuesto) se cierra como «Caducada» (`endFlowWaits`); una propuesta de escribir
+  sigue en la Bandeja y se acepta igual. Pruebas: `packages/agent/test/requests.test.ts` y `convert.test.ts`
+  («AU-226 · …»).
 - **AU-227** (F16, hecho) · El historial de antes y el volumen. Las ejecuciones de un flujo siguen en
   «Ejecuciones» de su automatización como filas de resumen, marcadas «De antes»: cuándo, cómo acabó, cuánto tardó y
   qué versión, como las recortadas de AU-103, sin sus pasos (que siguen en «Registro», donde están hoy). Se copian
@@ -4397,7 +4416,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   «AU-253 AU-220 · …»). Hecho el 2026-12-24 (tarea 130): las «De antes» no ocupan sitio entre las 100 enteras. Lo
   hacían: tras «Volver al formato anterior» y convertir otra vez, las copiadas eran más nuevas que las propias y
   recortaban hasta treinta antes de tiempo (`pruneAutomationRuns`; `convert.test.ts`, «AU-227 · …»).
-- **AU-228** (F16, en parte) · El orden. En cada commit de `main`, a cada flujo o automatización lo corre un motor
+- **AU-228** (F16, hecho) · El orden. En cada commit de `main`, a cada flujo o automatización lo corre un motor
   y solo uno, y todo lo que corría sigue corriendo, salvo lo que la conversión alcanza y no puede convertir, que se
   apaga con su aviso (AU-150; apagada ya, decidido el 2026-12-03). Primero entran el traductor y los pasos de «Boni», sin que nada
   los use. Luego la conversión, que en la misma transacción crea la automatización y deja de correr el flujo, y que
@@ -4424,11 +4443,14 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   escrituras, todas preguntadas y ninguna hecha (la regla cambia a propósito: P7 antes, «Preguntar» ahora, AU-230).
   Falta: Boni, el chat de página, el MCP y
   las propuestas del asistente, y la prueba de que los ficheros mudados no importan el motor de antes. Revisión de la fase (2026-12-03, tarea 130): falta que corra la prueba de que los ficheros mudados no importan `flows.ts` ni `Agent.background` (`convert.test.ts`, «AU-228 · …», es `it.todo`), y una de que los dos motores cuentan en el mismo presupuesto y en los mismos topes del día.
+  Hecho (tarea 130, 2026-12-30): queda un solo motor para lo guardado, y ningún fichero importa el de antes
+  (`convert.test.ts`, «AU-152 AU-228 · …»).
 - **AU-151** (F14b, hecho) · Mientras tanto conviven: la lista enseña las dos clases y un flujo de antes abre el
   editor de antes, marcado «formato anterior».
   En la F14b: «Nueva» crea siempre una automatización del formato nuevo. Un flujo de antes abre su editor de siempre,
   con «Formato anterior» junto a su nombre, y sigue encendido, apagado y ejecutándose como estaba.
-- **AU-152** (F16, pendiente) · Al terminar se quitan el motor de listas, el editor viejo y sus pruebas, y los
+  Se acabó con la tarea 130 (2026-12-30): la lista enseña solo automatizaciones (AU-152).
+- **AU-152** (F16, hecho) · Al terminar se quitan el motor de listas, el editor viejo y sus pruebas, y los
   principios y la guía de diseño se reescriben en el mismo PR.
   En la F16: es el último PR de la fase. No puede salir mientras quede un flujo que modifica o elimina una fila por
   un id que el traductor no sigue hasta su colección (AU-223: desde C1d sigue el de una búsqueda, una creación, el
@@ -4501,7 +4523,18 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     (`flowToolsGone`, `agent.ts`).
   - **Lo que lo prueba, además:** con lo de antes fuera, una «Acción de Boni» corre de verdad y en «Probar», una
     propuesta se acepta, y una respuesta y una confirmación siguen su ejecución.
-- **AU-229** (F16, en parte) · El teléfono, el escritorio y el MCP no se quedan atrás. El teléfono ve, ejecuta,
+  - **Hecho (tarea 130, 2026-12-30).** Se quitaron el editor de antes, `flows.ts`, `flowScheduler.ts`, `flowActions.ts`,
+    sus rutas, sus acciones y sus herramientas del MCP, y las entradas del agente que recibían un flujo entero. Se queda
+    lo que dice el plan corregido: el lenguaje de planes y su ejecutor de un paso, el traductor, los lectores, las
+    piezas y las tablas `flows`, `flow_drafts`, `flow_conversions`, `runs` y `run_steps`, que nada borra. La conversión
+    sigue corriendo al abrir una cuenta, para una copia de antes. Un botón de página o un mensaje que nombraba un flujo
+    abre o inicia la automatización con ese id. Sobre las versiones propias de «Leer correo»: corre la de Boni, y la
+    suya queda en el archivo, dicho en «Lo que cambia» («Funciona la de Boni; la que cambiaste queda guardada»).
+    Una convertida nacía cerrada a las páginas, y el botón que iniciaba su flujo se habría quedado sin efecto: al abrir
+    la cuenta, la que un botón nombra se abre a las páginas en una versión «De Boni», salvo que la que corre sea del
+    dueño (`convertedButtons.ts`, AU-111). Pruebas: `convert.test.ts` («AU-152 …»), `convertedButtons.test.ts`,
+    `flowsCollection.test.ts` («AU-152 · …») y `e2e-boni/automations-before.spec.ts` («AU-152 · …»).
+- **AU-229** (F16, hecho) · El teléfono, el escritorio y el MCP no se quedan atrás. El teléfono ve, ejecuta,
   enciende y apaga las convertidas como cualquier otra (AU-74), ve el aviso de la conversión y sigue sin editar. Una
   app anterior al despliegue no se rompe: cuando el motor de antes se quita (AU-152), `GET /api/agent/flows` contesta
   una versión más con la lista vacía, y después se va. `Net.kt` y `paths.cjs` no cambian: dejan pasar `api/agent`
@@ -4512,6 +4545,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   mira, se ejecuta y se enciende o apaga, sin «Publicar» ni «⋯»; una en el flujo de antes dice «Formato anterior» y no tiene interruptor; ir y volver entre el flujo y la automatización no se ofrece. Las rutas nuevas están
   bajo `api/agent`, así que `Net.kt` y `paths.cjs` no cambian («AU-229 · …»). Falta: `GET /api/agent/flows` con la
   lista vacía cuando se quite el motor de antes (AU-152), y el MCP (AU-144).
+  Hecho (tarea 130, 2026-12-30): `GET /api/agent/flows` contesta una lista vacía durante una versión, y ninguna otra ruta
+  de los flujos contesta (`agent.test.ts`, «AU-229 · …»). Ya no hay una «en el flujo de antes» en el teléfono.
 
 ### 5.14 Dónde se cumple cada condición
 
@@ -4775,11 +4810,9 @@ herramientas de un «Agente», los cuatro lectores en el editor, la respuesta de
   y en la tarjeta al escribirlo, y no se publica. Los topes de Boni (45 llamadas al día, una sugerencia al día, un
   aviso al mes) se dicen y no se cambian; al pasar el de medir, no sugiere nada hasta otro día.
 - **Errores**: sin red o si el servidor lo rechaza, el número escrito se queda y la cabecera dice «Sin guardar ·
-  Reintentar»; una copia que no se hace lo dice en un aviso y deja abierta la original. En el panel del chat, «No se
-  pudo guardar.» y lo escrito sigue ahí.
-- **Conflicto**: una automatización cambiada en otra pestaña no se copia hasta que elige «Recargar» o «Sobrescribir». El
-  panel del chat enseña lo que hay al abrirse y guarda sobre la versión que enseñó: si cambió después, se rechaza y lo
-  dice, sin perder lo escrito.
+  Reintentar»; una copia que no se hace lo dice en un aviso y deja abierta la original. El panel del chat no guarda nada
+  (tarea 130): solo lleva a su automatización.
+- **Conflicto**: una automatización cambiada en otra pestaña no se copia hasta que elige «Recargar» o «Sobrescribir».
 - **Vacío**: una pieza sin nada que cambiar dice «Nada que cambiar»; un chat cuya automatización se borró dice «Este
   chat ya no existe.».
 - **Móvil**: los paneles se abren para leer, sin nada que cambiar, y no hay «Duplicar» (AU-74). El panel del chat se abre
@@ -5289,6 +5322,7 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   cuarentena, etiquetas, cuenta de llamadas, presupuesto) y su código recibe la fila, así que el motor de antes se
   puede quitar sin ellas. La prueba: `packages/automations/src/boni-steps.test.ts` y
   `apps/server/src/automations/mail.test.ts` («AU-249 · …»). Hecho (S2b, primer PR): las piezas del catálogo como dice la tabla (13; «Ya propuesto», el «Crear» de la invitación y «Aceptar solas» fuera), con sus paneles («Reglas», «Busca», «Indicaciones», «Ejemplos», «Solo conocidos») y sus límites, y sus lectores por el puerto de los modelos (`AiPort.piece`, `pieceRead`). Hecho (S2b, PR 2a): el código de las piezas en el puerto del servidor sobre la fila (`mailPieces.ts`: cada pieza lee otra vez el correo guardado que nombra la fila), `serverAi.piece`, «Leer correo» dibujada por Boni con sus diez pasos desde la configuración (`mailAutomation.ts`) y corriendo en el motor nuevo por `runBoni`, «Probar» del disparador con un correo guardado, y «Traer correo» por `runBoni`. Hecho (E2, primer PR): los paneles de sus pasos en el editor (`AutomationMail.tsx`, `automations/mail.ts`): cada pieza enseña solo los parámetros de su tabla, «Reglas» como tabla «Remitente | Qué hacer | Colección» (la colección, solo entre las de la «Decisora»), «Indicaciones», y «Ejemplos» como pares «Correo» (con «de fuera») y «Debe dar», pintados como texto; en el teléfono, solo para leer (`apps/boni-web/src/automations/panel.test.ts`, `mail.test.ts` y `e2e-boni/automations-mail-panels.spec.ts`, «AU-249 · …»). Hecho (S2b, PR 2b): Ajustes → Correo con el buzón y «Leer correo · Abrir», sin las colecciones ni la guía, en cuanto es una automatización (`MailView.automation`; `e2e-boni/agent.spec.ts` «AU-249 · …»); la guía de la conversación (`Mails.readingGuide`) leída de los paneles de la «Lectora» publicada, y la de antes al volver al flujo (`apps/server/src/mail.test.ts` «AU-249 AU-254 AU-251 · …»); y la conversión encendida. Falta: quitar `mailPlan`, `ensureFlow` del correo y `bindingsFor` con el motor de antes (AU-152). Sin prueba aquí: que a un modelo que planifica un «Ejemplo» le llegue como «No leyó «Ejemplos» · viene de fuera» es la vista de AU-197 (hoy ningún modelo que planifica lee una automatización: `automations.read` es solo de su mano; llega con F19). Revisión de la fase (2026-12-03, tarea 130): falta también que «Aceptar solas» (`autoAccept.ts`) y `logRead` se vayan; hoy siguen solo en el camino de antes, y se van con él (AU-152).
+  Desde la tarea 130, `mailPlan`, `ensureFlow` y `bindingsFor` no están (AU-152).
 - **AU-250** (F16, en parte) · Lo que «Leer correo» guarda lo decide una celda, no una pieza (decisión 30). «Crear en la elegida» tiene una fila por colección de la «Decisora» con la celda «Crear», y lo que crea pasa
   por `decide` con el origen `automation` y esa celda (P28), como un paso «Colección». Nace en «Preguntar» en todas
   (AU-230); un «Sí» lo pone su mano en un dispositivo personal (decisión 13); con «Sí» la fila se guarda marcada
@@ -5454,6 +5488,8 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   valores y etiquetas de fuera) que el flujo de antes; lo que cambia sale en «Lo que cambia» con dos frases más de
   la lista cerrada: «Ya no acepta sola: lo decide «Permiso»» y «Su duda es una pregunta en la Bandeja, y caduca». La
   prueba: `apps/server/src/automations/convert.test.ts` y `apps/server/src/automations/mail.test.ts` («AU-254 · …»). Hecho (S2b, PR 2a): las dos en una transacción (`convertBoniFlows`), «Leer correo» dibujada desde la configuración (colecciones, guía y reglas en los paneles), sus versiones de antes sin traducir, todas las celdas en «Preguntar» con «Solo» o sin él, sin regenerarse después, y una última versión de su mano que no se convierte. Hecho (S2b, PR 2b): las dos frases en `CHANGES` (`permissionDecides` cuando «Solo» estaba encendido, `doubtAsks` siempre; `readMailChanges`), «Volver al formato anterior» que deja el flujo como estaba y la guía de Ajustes otra vez (`apps/server/src/mail.test.ts` «AU-249 AU-254 AU-251 · …»), la diferencial del correo (AU-224) y la conversión encendida (sin `MAIL_CONVERTS`). Hecho en P1 de la F16: la pantalla, la de AU-225 para toda convertida (la franja con «Lo que cambia», «⋯ → Volver al formato anterior» por `POST /api/agent/automations/:id/conversion`; `e2e-boni/automations-before.spec.ts`, «AU-225 · …»).
+  Desde la tarea 130 no hay «Volver al formato anterior» ni un «Leer correo» de su mano que siga en el motor de antes:
+  corre la de Boni, y la guía de Ajustes se guarda como archivo (AU-152).
 
 - **AU-255** (F16, en parte) · Lo que una pieza da a leer a un modelo (decisión 33). En el motor nuevo la
   respuesta de un paso de Boni lleva la etiqueta de la fila que recibe (AU-230), y la fila de «Llega un correo» es
@@ -5887,7 +5923,7 @@ Flow» (1977).
   llegaba a la app ya montado por el traductor, así que un día se leía en su forma ISO, la respuesta entera de un
   lector como `[object Object]`, y lo de fuera sin su marca. Ese texto va ahora paso a paso (`reply:text.values`), y
   llega con cada valor aparte, como antes.
-- **AU-266** (F16, en parte) · Qué tiene que ser verdad antes de AU-152. Además de lo que AU-152 ya pide (ningún
+- **AU-266** (F16, hecho) · Qué tiene que ser verdad antes de AU-152. Además de lo que AU-152 ya pide (ningún
   flujo que modifique o elimine por un id que el traductor no sigue, y la palabra del dueño de que las convertidas
   valen): (1) `TURN_BEFORE` está vacía y `Agent.turn` no tiene camino al motor de antes para un turno del
   planificador ni para un botón (AU-264, AU-263); (2) la medida de AU-256, pasada en su servidor, da cero turnos al
@@ -5900,6 +5936,8 @@ Flow» (1977).
   prueba lo guarda (`turn.test.ts`, «AU-266 · …»). Faltan la (2), con la entrega que lleva esto en su servidor: como ya
   ningún plan va al de antes, la medida da cero siempre, así que lo que hay que mirar esos días es que ningún turno
   acabe en `engine-invalid` o `turn-not-the-step`; la (4), por los flujos y el chat de página de antes; y la (5).
+  Hecho (tarea 130, 2026-12-30): el dueño pidió quitarlo ya. Antes de empezar se miró en su servidor que nada suyo usaba el motor de antes (2), la (4) y la
+  (5) las cumple el mismo cambio, y `BONI_TURN_ENGINE` se fue con él (6).
 - **AU-267** (F16, hecho) · Un turno que el traductor no dice igual corre en el motor nuevo paso a paso. La medida
   (AU-256), leída el 2026-12-24, dice que los turnos que seguían en el motor de antes eran casi todos por lo que T3
   y T5 dejaron (una respuesta que cita la fila recién creada o sin título, una condición sobre una fila por su sitio, un
@@ -7115,7 +7153,8 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
       quiera, y eso es una versión suya de «Leer correo», con «Volver al de Boni» (AU-221). Prueba:
       `apps/server/src/automations/boni.test.ts` («AU-127 · the mail automation, converted, reads an invented
       mail and proposes what the old flow proposed…»).
-21. **El despliegue de la F16 sale con el motor de antes todavía dentro, dormido.** El diseño de la F16 (tarea 130)
+21. **El despliegue de la F16 sale con el motor de antes todavía dentro, dormido.** (Cerrada: el 2026-12-30 el dueño
+    pidió quitarlo, y se fue con la tarea 130, AU-152; ya no hay vuelta al formato anterior.) El diseño de la F16 (tarea 130)
     preguntó: «¿El despliegue de la F16 sale con el motor de antes todavía dentro, dormido, o ya quitado?», con la
     recomendación de dejarlo dentro. **Decidido el 2026-11-17: la recomendada** (la misma respuesta de la decisión 20). La
     otra respuesta era que saliera ya quitado. Por ejemplo, un resumen programado de la mañana que, convertido, sale
@@ -7131,7 +7170,7 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
       ellas (AU-225); sus flujos que no se convierten están apagados (AU-150).
     - La retirada (AU-152) se mezcla cuando el dueño dice que las convertidas valen, y sale en un despliegue pequeño
       después. Hasta entonces los dos motores están en `main` y cada flujo corre en uno solo (AU-228). Prueba:
-      `apps/server/src/automations/convert.test.ts` («AU-152 · after the removal nothing imports the old engine…»).
+      `apps/server/src/automations/convert.test.ts` («AU-152 AU-228 · nothing that runs writes a flow of before…»).
 
 22. **De los cuatro usos quedan tres filas «De la cuenta».** El diseño de «Modelos» sin usos (tarea 154, §5.16)
     preguntó qué queda de los cuatro usos, con la recomendación de tres filas «De la cuenta» encima de la lista.

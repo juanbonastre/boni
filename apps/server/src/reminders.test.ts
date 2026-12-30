@@ -3,7 +3,6 @@ import { createServer as createHttp, type Server as HttpServer } from "node:http
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakePlanner } from "@boni/agent";
 import { fromLocal, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
 import { setTrust } from "@boni/identity";
@@ -12,11 +11,10 @@ import type { UserStore } from "@boni/store";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser, tokenHash } from "./auth.ts";
-import { made, ok, ran, START } from "./automations/run.test-util.ts";
+import { made, ok, ran, SCHEDULE, START, scheduler } from "./automations/run.test-util.ts";
 import { settled } from "./automations/runs.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
-import { FlowScheduler } from "./flowScheduler.ts";
 import { makeServer } from "./http.ts";
 import { LeftNotices } from "./leftNotice.ts";
 import { NOTICES_PER_HOUR, Push } from "./reminders.ts";
@@ -235,7 +233,7 @@ describe("Boni's notices by UnifiedPush (task 62, A-17)", () => {
       .filter((r) => r.url.startsWith(`/${topic}`))
       .map((r) => JSON.parse(decrypt(r.body, keys.keys, keys.privateKey).toString()));
 
-  it("a scheduled flow's «Avisar» reaches the phone with Boni closed, sealed for it alone; the calendar's address only hears «reminders»", async () => {
+  it("a scheduled automation's «Avisar» reaches the phone with Boni closed, sealed for it alone; the calendar's address only hears «reminders»", async () => {
     const phone = deviceKeys();
     const boni = await session("elena", "pixel-boni");
     const calendarApp = await session("elena", "pixel-calendario");
@@ -267,37 +265,16 @@ describe("Boni's notices by UnifiedPush (task 62, A-17)", () => {
     );
     raw.length = 0;
 
-    // The 08:00 summary, a flow drawn without code: «Avisar» with the day. The agent runs it as work of its own.
-    agent.providersFor = () => ({ planner: fakePlanner([]), reader: fakePlanner([]) });
-    const clock = Date.parse("2026-11-06T07:00:30Z");
-    store.journal.saveFlow({
-      id: "resumen",
-      name: "Resumen diario",
-      trigger: { schedule: { every: "day", at: "08:00" } },
-      inputs: [],
-      plan: {
-        version: 1,
-        steps: [{ id: "a", op: "call", tool: "notify", args: { text: { ref: "$today" } } }],
-      },
-      layout: null,
-      by: "user",
-      enabled: true,
-      created: clock - 86_400_000,
-    });
-    const lines: string[] = [];
-    const scheduler = new FlowScheduler({
-      host: agent,
-      accounts: () => [1],
-      tz: TZ,
-      now: () => clock,
-      log: (l) => lines.push(l),
-    });
-    await Promise.all(scheduler.tick());
-    agent.providersFor = null;
-    expect(lines).toEqual(["flows 1: «Resumen diario» v1 (2026-11-06 08:00): done"]);
+    // The 08:00 summary, an automation: «Avisar», started at its hour.
+    const a = made(store, [
+      SCHEDULE([{ key: "r_dia", every: "day", at: "08:00" }]),
+      ["Avisar", "notify", { text: "Hoy: Dentista" }],
+    ]);
+    ok(a.publish());
+    await scheduler(store, TZ).at(Date.UTC(2026, 10, 18, 7, 0, 30));
     await expect.poll(() => raw.filter((r) => r.url.startsWith("/upBoni1")).length).toBe(1);
     const [notice] = opened("upBoni1", phone);
-    expect(notice).toMatchObject({ kind: "notice", text: "2026-11-06" });
+    expect(notice).toMatchObject({ kind: "notice", text: "Hoy: Dentista" });
     expect(typeof notice.id).toBe("string");
     const sent = raw.find((r) => r.url.startsWith("/upBoni1"));
     expect(sent?.headers).toMatchObject({
@@ -306,7 +283,7 @@ describe("Boni's notices by UnifiedPush (task 62, A-17)", () => {
       urgency: "high",
     });
     // The distributor holds bytes: not a word of the notice in the clear.
-    expect(sent?.body.includes(Buffer.from("2026-11-06"))).toBe(false);
+    expect(sent?.body.includes(Buffer.from("Dentista"))).toBe(false);
     expect(pushLog.at(-1)).toBe("push 1: notice sent to 1 of 1 devices");
     // Boni Calendar's address hears nothing of it.
     expect(raw.some((r) => r.url.startsWith("/upCal1"))).toBe(false);
