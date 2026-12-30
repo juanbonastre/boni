@@ -413,12 +413,18 @@ export const fedBlocks = (store: UserStore): ReadonlyMap<string, FedBlock[]> =>
 
 /**
  * What this server knows of pages and automations beside the first of it: an app offers each only when it is here, so it
- * goes on working with the server of before (F17's third part). `assistant`: «El asistente» of «La pueden iniciar» (AU-142).
+ * goes on working with the server of before (F17's third part). `assistant`: «El asistente» of «La pueden iniciar» (AU-142);
+ * `web`: «Consultar una web» (IN-01).
  */
-export const KNOWS = ["rows", "feeds", "open", "names", "assistant", "changes"] as const;
+export const KNOWS = ["rows", "feeds", "open", "names", "assistant", "changes", "web"] as const;
+/** On a personal device, also this: only there he allows a web's address (IN-07). */
+export const ALLOWS_WEB = "web-allow";
 
 /** What the app needs to connect a page and the automations: those a button may start, and the buttons of each. */
-export function pagesAndAutomations(store: UserStore): {
+export function pagesAndAutomations(
+  store: UserStore,
+  personal = false,
+): {
   startable: Startable[];
   buttons: Record<string, PageButton[]>;
   /** Every automation that runs, as the others may call it: with it, this server knows F18's steps (AU-112). */
@@ -432,7 +438,7 @@ export function pagesAndAutomations(store: UserStore): {
   return {
     events: true,
     callable: callables(store),
-    knows: KNOWS,
+    knows: personal ? [...KNOWS, ALLOWS_WEB] : KNOWS,
     feeds: Object.fromEntries(fedBlocks(store)),
     startable: store.journal
       .automations()

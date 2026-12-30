@@ -218,7 +218,7 @@ export function made(
   o: { arrows?: readonly ArrowSpec[]; at?: number; pack?: string } = {},
 ) {
   const ids = new Map<string, string>();
-  const hand = { ...HAND, now: o.at ?? NOW };
+  const hand = { ...OWNER, now: o.at ?? NOW };
   const of = o.pack === undefined ? undefined : { package: o.pack };
   const view = ok(createAutomation(s, docOf(steps, ids, o.arrows), hand, undefined, of));
   const id = view.id;

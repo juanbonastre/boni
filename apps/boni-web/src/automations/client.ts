@@ -35,6 +35,8 @@ import type {
   StepFailure,
   StepState,
   WaitRecord,
+  WebRecord,
+  WebSite,
   WriteAction,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
@@ -110,6 +112,8 @@ export interface StepTest {
   batch?: BatchRecord;
   /** Which page an «Abrir página» would open, or opened. */
   pageOpen?: PageOpenRecord;
+  /** What a «Consultar una web» asked and what came back (IN-12): never what the site wrote but for its rows. */
+  web?: WebRecord;
 }
 
 /** What a «Código»'s requests would save in a test (AU-181), as the server keeps it: the counts and the first rows. */
@@ -308,6 +312,8 @@ export interface PublishView {
   outside: string[];
   /** The automations its writes may start (AU-113), null for itself; none from a server of before. */
   starts: { collection: string; name: string | null; back?: true }[];
+  /** The sites it may ask, with what starts each (IN-08); none from a server of before. */
+  webs: WebSite[];
   /** The saved functions it would take (AU-147), sent back as `rev` is; absent with none, or from a server of before. */
   functions?: Record<string, string>;
 }
@@ -592,7 +598,11 @@ export interface AutomationsClient {
    * `PUT automations/:id/draft`: the whole draft, over the `rev` it started from; answers its new `rev` and the steps
    * whose test is now stale. Refused with 409 `stale` when the server has a newer draft (another tab or device).
    */
-  save(id: string, draft: Automation, rev: number): Promise<{ rev: number; stale: string[] }>;
+  save(
+    id: string,
+    draft: Automation,
+    rev: number,
+  ): Promise<{ rev: number; stale: string[]; lowered: string[] }>;
   /** `PUT automations/:id/layout`: the boxes that moved, no others. */
   place(id: string, places: readonly Place[]): Promise<void>;
   /** `POST automations/:id/duplicate`, with the copy's name already worded (i18n: «<name> (copia)»). */
@@ -957,6 +967,9 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
         stale: Array.isArray(o.stale)
           ? o.stale.filter((s): s is string => typeof s === "string")
           : [],
+        lowered: Array.isArray(o.lowered)
+          ? o.lowered.filter((s): s is string => typeof s === "string")
+          : [],
       };
     },
     duplicate: async (id, copyName) =>
@@ -1252,6 +1265,7 @@ export function publishViewOf(x: unknown): PublishView {
       ? o.outside.filter((s): s is string => typeof s === "string")
       : [],
     starts: list<PublishView["starts"][number]>(o.starts),
+    webs: list<WebSite>(o.webs),
     ...(isObj(o.functions) && Object.keys(o.functions).length
       ? { functions: o.functions as Record<string, string> }
       : {}),

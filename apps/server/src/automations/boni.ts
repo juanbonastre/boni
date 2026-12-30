@@ -167,6 +167,7 @@ export class BoniFault extends StepFault {
 export function stepErrorCode(e: StepError): string {
   if (e.ai?.code) return e.ai.code;
   if (e.people?.code) return e.people.code;
+  if (e.web?.code) return e.web.code;
   const boni = /^boni: ([a-z0-9.-]{1,40})$/.exec(e.message)?.[1];
   if (boni && (e.failure?.code ?? "other") === "other") return `boni.${boni}`;
   return e.failure?.code ?? e.rule ?? "other";

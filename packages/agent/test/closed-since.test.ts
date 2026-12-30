@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { historyNow } from "../src/closedSince.ts";
 import { createConversation, history } from "../src/conversations.ts";
 import { fakePlanner } from "../src/providers.ts";
+import { codeLabel, leaf, rec } from "../src/values.ts";
 import { type Env, makeEnv, PERSONAL } from "./fixture.ts";
 
 let env: Env;
@@ -99,6 +100,32 @@ describe("what is closed to the models after it was read", () => {
     expect(values()).toEqual([[true, true], [true]]);
     env.store.setAiAccess("t_mov", "visible", "portatil");
     expect(values().flat()).not.toContain(true);
+  });
+
+  it("what it said from the screen names no collection either: with anything closed since, it is closed (D-113)", async () => {
+    let now = Date.UTC(2026, 9, 20, 9);
+    env = makeEnv([], { now: () => now });
+    const planner = fakePlanner([
+      { version: 1, steps: [says("Son {a}", ref("$screen.total"))] },
+      { version: 1, steps: [says("De nada")] },
+    ]);
+    const agent = env.agent(planner);
+    const conversation = createConversation(env.store, { now: 1 });
+    const label = { ...codeLabel("screen"), integrity: "user" as const };
+    const screen = rec({ total: leaf(41, label) }, label);
+    for (const text of ["¿cuántos hay?", "gracias"]) {
+      const r = await agent.turn({ text, origin: PERSONAL, conversation, screen });
+      expect(r.error).toBeNull();
+    }
+    const shut = () =>
+      historyNow(env.store, conversation).map((t) => {
+        const a = t.replies[0]?.data.a;
+        return a?.t === "v" ? !!a.label.noModel : null;
+      });
+    expect(shut()[0]).toBe(false);
+    now += 3_600_000;
+    level("restricted");
+    expect(shut()[0]).toBe(true);
   });
 
   it("a memory of it stays closed with the record in the trash and deleted for good", async () => {

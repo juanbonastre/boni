@@ -3017,12 +3017,8 @@ export class Mails {
         const e = store.get(mail);
         if (!e) return {};
         const v = this.relationsOf(account, store, e, [collection])[collection];
-        const found = v ? (plain(v) as { key?: unknown; id?: unknown }[] | null) : null;
-        const out: Record<string, string> = {};
-        for (const p of Array.isArray(found) ? found : [])
-          if (typeof p?.key === "string" && typeof p.id === "string" && !(p.key in out))
-            out[p.key] = p.id;
-        return out;
+        // One id by field, as `prefillValue` binds them.
+        return v ? (plain(v) as Record<string, string>) : {};
       },
       target: (collection) => {
         const def = Object.values(store.schema().types).find((t) => t.key === collection);

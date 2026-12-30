@@ -41,6 +41,7 @@ import { dayToIso, todayIn } from "@boni/calendar";
 import { type Label, label } from "@boni/entities";
 import { languageOf, openUserStore, type StoreOptions, type UserStore } from "@boni/store";
 import { type Around, accessList, setAccess } from "./accessList.ts";
+import type { AccountService } from "./accountActions.ts";
 import { areasView, setAuto } from "./accuracy.ts";
 import { serverRegistry } from "./actions.ts";
 import { aloneRuns, measure } from "./autoAccept.ts";
@@ -105,6 +106,7 @@ import {
   noticeText,
   onPeople,
 } from "./automations/waits.ts";
+import { setWebsOn, websView } from "./automations/web.ts";
 import { leaving } from "./automations/words.ts";
 import { pressButton } from "./buttons.ts";
 import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
@@ -163,6 +165,7 @@ import { learningOn, setLearning } from "./learning.ts";
 import type { Mails } from "./mail.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
+import type { Dated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { type ChatEdit, chatTurnOf, chatView, createChat, updateChat } from "./pageChat.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
@@ -184,6 +187,7 @@ import {
   fileOnScreen,
   MAX_POINTED,
   type PointedRef,
+  pageRead,
   pageScreen,
   pointedRef,
   type SavedChart,
@@ -255,6 +259,8 @@ import type { TurnsService } from "./turnActions.ts";
  *   PUT  /api/agent/visibility/:type         { level: visible | opaque | hidden } (a personal device only)
  *   GET  /api/agent/access                   -> { types: [{ id, actors }] } who reaches each collection (accessList.ts)
  *   PUT  /api/agent/access/:type             { actor, level | null } -> { id, actors } (a personal device only)
+ *   GET  /api/agent/webs                     -> { on, askers: [{ id, name, hosts }] } the automations that ask a web (IN-13)
+ *   PUT  /api/agent/webs                     { on } -> the same (a personal device only)
  *   GET  /api/agent/extensions               -> { extensions: [{ id, name, description, version, preset, enabled, needs, … }] }
  *   PUT  /api/agent/extensions/:id           { enabled } (a personal device only; off, the extension does nothing)
  *   GET  /api/agent/extensions/proposals     -> { proposals: [card] } versions proposed through the MCP (personal only)
@@ -317,6 +323,8 @@ export class AgentHost {
   private listeners = new Map<number, Set<Listener>>();
   /** The account's mailbox as the inbox names it (its address), when it has one (mail.ts). */
   mailAccountOf: ((account: number) => string | null) | null = null;
+  /** What an account's calendars hold between two days, the repeated events on each of theirs (http.ts gives it). */
+  datedOf: ((account: number, from: number, to: number) => Promise<Dated[]>) | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
   devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */
@@ -578,6 +586,7 @@ export class AgentHost {
               trust: origin.trust,
               zone: this.tz,
             },
+            { byTurn: true },
           );
           if ("error" in r) return { run: null, status: "refused", error: r.error };
           if ("refused" in r) return { run: null, status: "refused", error: r.refused };
@@ -713,6 +722,23 @@ export class AgentHost {
           ...(run.device ? { device: run.device } : {}),
         },
       };
+    // What he asks of his whole account in the conversation (`wide`, P30: his own turn alone, never a flow's).
+    if (name === "account")
+      return {
+        store,
+        tz: this.tz,
+        now: () => this.now(),
+        mailAccount: this.mailAccountOf?.(account) ?? null,
+        calendars: this.datedOf
+          ? async (from, to) => (await this.datedOf?.(account, from, to)) ?? []
+          : undefined,
+        page: (page, from) =>
+          pageRead(store, page, from, {
+            today: this.today(),
+            zone: this.tz,
+            chart: (id) => this.savedChart?.(account, id) ?? null,
+          }),
+      } satisfies AccountService;
     const who = { account, device: run.device ?? "agent", trust: "personal" as const };
     if (name === "inbox")
       return {
@@ -1300,6 +1326,8 @@ const OFF_ROUTES = new Set([
   "PUT /api/agent/visibility/:type",
   "GET /api/agent/access",
   "PUT /api/agent/access/:type",
+  "GET /api/agent/webs",
+  "PUT /api/agent/webs",
 ]);
 
 /**
@@ -2461,6 +2489,16 @@ async function answerAgent(
       const store = host.store(who.account);
       const r = setProtection(store, params.type ?? "", b, who.device);
       return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+    }
+    case "GET /api/agent/webs":
+      return send(res, 200, websView(host.store(who.account)));
+    case "PUT /api/agent/webs": {
+      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const on = ((await bodyOf(req)) as { on?: unknown } | null)?.on;
+      if (typeof on !== "boolean") return send(res, 400, { error: "bad-request" });
+      const store = host.store(who.account);
+      setWebsOn(store, on);
+      return send(res, 200, websView(store));
     }
     case "GET /api/agent/extensions": {
       // The installed extensions (docs/extensiones.md 3): what each is, what it asks for, on or off; the

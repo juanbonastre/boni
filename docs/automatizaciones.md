@@ -1427,6 +1427,15 @@ que un paso espere al dueño.
   pasos en el editor, con sus palabras y «Recortó 3 textos» (P2). Hecho en el cierre de la F15 (2026-12-04, tarea
   129): «Lo que hizo» de un lector, una línea con sus llamadas, el modelo, el tiempo y «recortó 3 textos»
   (`readerDid`); y el de un «Agente» dice también lo que recortó (`automations-ai.spec.ts`).
+  Una lista que no cabe en «Resumir» (tarea 362, 2026-12-30), cuando su «Texto» es solo la lista, no se corta a mitad de
+  una fila: el paso manda las primeras que quepan
+  enteras, sin sus campos vacíos, y si le falta alguna el resumen empieza diciéndolo («Solo los 30 primeros de 72.»).
+  Lo escribe el código, no el modelo, y va delante porque un aviso corta lo que pasa de 300 caracteres. Si se pide otra
+  vez, la lista se queda en la mitad y se dice la cuenta de entonces. El orden es el de la lista: qué va primero lo
+  decide «Ordenar» o el orden de «Buscar», no el paso. A «Resumir» le llega además cada fecha con cómo queda respecto a hoy
+  (`withDays`) y qué día es hoy, como a los lectores de una respuesta: su instrucción lo daba por hecho y el puerto no lo
+  ponía. Por eso la llamada lleva también la hora y la zona; esas notas no cuentan en los 4.000 caracteres. La
+  prueba: `ai-steps.test.ts` («AU-57 · a list too long…») y `ai.test.ts` del servidor («AU-57 · a reader that writes for him…»).
   Desde la tarea 154 (§5.16): donde este punto dice «el uso «Lector»» será la clase de llamada «Lectura», con la
   evaluación del modelo (AU-234, AU-235); su «Modelo» admite también una etiqueta (AU-238).
   Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): los cuatro se añaden en el editor, bajo «Usar IA»,
@@ -3177,7 +3186,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   fases: va después, en la F20 (decisión 9 del §10). Cuando entre, el destino lo escribe el dueño y nunca sale de un
   dato ni de un modelo (P2), lo que vuelve cuenta como de fuera, y las claves se guardan en el servidor sin que el
   código ni un modelo las vean.
-  Su diseño, propuesto y sin construir, es `docs/internet.md` (2026-12-30).
+  Su diseño es `docs/internet.md` (2026-12-30); de él está construida la primera parte, «Consultar una web» (D-120).
 
 ### 5.11 Páginas y toda la app
 

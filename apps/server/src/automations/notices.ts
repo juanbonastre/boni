@@ -26,6 +26,7 @@ import {
   type StepError,
   type StepFailureCode,
   UPLOAD_TYPE,
+  type WebFailureCode,
 } from "@boni/automations";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { MAIL_FLOW } from "../flows.ts";
@@ -125,10 +126,39 @@ function docOf(store: UserStore, r: AutomationRunRow) {
   }
 }
 
+/** Why a web gave no rows (IN-09): what the site wrote in its answer is never here, only its number and its name. */
+export const WEB_REASONS: Record<WebFailureCode, string> = {
+  "web.address": "falta la dirección",
+  "web.permission": "esa dirección no tiene permiso",
+  "web.off": "las consultas a webs están apagadas",
+  "web.changed": "la automatización cambió mientras se pedía la web",
+  "web.start": "así iniciada no puede consultar webs",
+  "web.today": "ya se han pedido todas las webs de hoy",
+  "web.silent": "la web no contestó",
+  "web.status": "la web contestó con un error",
+  "web.moved": "la web envía a otro sitio",
+  "web.private": "esa dirección lleva a una red privada",
+  "web.certificate": "el certificado de la web no vale",
+  "web.large": "la respuesta de la web es demasiado grande",
+  "web.type": "la web no contestó con datos",
+  "web.list": "la lista elegida no está en la respuesta",
+  "web.empty": "la lista llegó vacía",
+  "web.many": "la web dio demasiadas filas",
+  "web.columns": "la web dio demasiadas columnas",
+  "web.field": "falta un campo necesario en lo que llegó",
+  "web.untested": "hay que probar ese paso en la app",
+};
+
 /** Why it failed, by code: a code's own failure (`why`) first, then the step's; a run refused before it ran. */
 function reasonOf(error: (StepError & { refused?: unknown }) | null): string {
   if (!error) return NOTICE_REASONS.other;
   if (error.refused) return "no pudo empezar";
+  if (error.web) {
+    const { status } = error.web.detail ?? {};
+    return error.web.code === "web.status" && typeof status === "number"
+      ? `la web contestó ${status}`
+      : (WEB_REASONS[error.web.code] ?? NOTICE_REASONS.other);
+  }
   const code = (error.why?.code ?? error.failure?.code) as keyof typeof NOTICE_REASONS | undefined;
   return (code && NOTICE_REASONS[code]) || NOTICE_REASONS.other;
 }

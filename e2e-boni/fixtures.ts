@@ -52,6 +52,8 @@ export interface AutoTestSpec {
   shown?: Record<string, unknown>;
   /** What a «Poner valor» would put in its test (AU-134), as the server keeps it with the step. */
   pageSet?: Record<string, unknown>;
+  /** What a «Consultar una web» asked and what came back (IN-12, `WebRecord`). */
+  web?: Record<string, unknown>;
   /** What it would call (AU-112), until when it would wait and its groups (AU-119). */
   called?: Record<string, unknown>;
   wait?: { until: number };
@@ -329,6 +331,8 @@ export interface Options {
   beforeStop?: boolean;
   /** A server that has all of that and starts nothing by a change of his data (AU-113, AU-117; up to 0.8.140). */
   beforeChanges?: boolean;
+  /** A server from before «Consultar una web» (docs/internet.md, F20a). */
+  beforeWebs?: boolean;
   /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
   beforeFeeds?: boolean;
   /** A server of before the assistant could run an automation (AU-142): «La pueden iniciar» has no «El asistente». */
@@ -1902,6 +1906,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(spec.notices ? { notices: spec.notices } : {}),
         ...(spec.shown ? { shown: spec.shown } : {}),
         ...(spec.pageSet ? { pageSet: spec.pageSet } : {}),
+        ...(spec.web ? { web: spec.web } : {}),
         ...(spec.called ? { called: spec.called } : {}),
         ...(spec.wait ? { wait: spec.wait } : {}),
         ...(spec.batch ? { batch: spec.batch } : {}),
@@ -2188,6 +2193,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 "names",
                 ...(opts.beforeAssistant ? [] : ["assistant"]),
                 ...(opts.beforeCalls || opts.beforeChanges ? [] : ["changes"]),
+                ...(opts.beforeWebs ? [] : ["web", ...(opts.sharedDevice ? [] : ["web-allow"])]),
               ],
             }),
       });

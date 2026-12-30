@@ -2097,6 +2097,24 @@ button.refused {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
 }
+/* The automations that ask a web (IN-13), each with its sites. */
+.webs-setting {
+  margin-bottom: 16px;
+}
+.webs-askers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.webs-askers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
 .setting-note {
   margin: 0 0 8px;
 }
@@ -14161,6 +14179,23 @@ tr[data-boni-pointed] > td {
   font-size: 12.5px;
   line-height: 1.5;
 }
+/* What was on the screen before the conversation filled it: a quiet line, not one of the chips he put there. */
+.chat-about {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 2px;
+  padding-left: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+/* A finger's «×». */
+.m-app .chat-about .chat-chip-x {
+  width: 36px;
+  height: 36px;
+  margin: -6px 0;
+}
 /* A sent message's chips, over it on its side: what it was about, without a «×». */
 .turn-pointed {
   align-self: flex-end;
@@ -15753,6 +15788,7 @@ button.auto-log-line {
 }
 .auto-out-stale {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--warn, #d9a441);
@@ -16252,6 +16288,47 @@ button.auto-log-line {
 }
 .auto-param-cost.over {
   color: var(--bad);
+}
+/* The address of a web (IN-02): its pieces under each other, a day on a line of its own between them. */
+.auto-web-address {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auto-web-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--accent);
+}
+/* A day cut in half says another: each takes its own line before it is cut. */
+.auto-web-form {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+.auto-web-day .input {
+  flex: 1 0 auto;
+  width: auto;
+}
+.auto-web-put {
+  align-self: flex-start;
+}
+.auto-web-address > .auto-param-cost,
+.auto-web-asked {
+  overflow-wrap: anywhere;
+}
+.auto-web-asked {
+  margin: 2px 0 0;
+}
+.auto-web-allow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
 }
 /* «Lo que hizo» of an «Agente» (AU-54): its cost, then what each unit read, asked and saved, as plain text. */
 .auto-did {

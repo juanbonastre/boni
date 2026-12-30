@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { TodayItem } from "../core/agent.ts";
 import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
 import type { NotLoaded } from "../core/notLoaded.ts";
+import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { host } from "../host.ts";
 import type { Lang } from "../i18n.ts";
 import { loadToday, openRowHere, tickToday, useStore, watchDay } from "../store.ts";
@@ -102,9 +103,17 @@ export function TodayView() {
         {items ? (
           items.length ? (
             <>
-              <ul className="today-list" aria-label={t("home.today")}>
+              <ul
+                className="today-list"
+                aria-label={t("home.today")}
+                data-boni-action="entities.dated"
+              >
                 {items.map((x) => (
-                  <li key={x.id} className="today-item">
+                  <li
+                    key={x.id}
+                    className="today-item"
+                    {...pointAttrs({ kind: "row", id: x.id }, chipTitle(x.collection, x.title))}
+                  >
                     <span className="today-time">{x.start ?? t("home.allDay")}</span>
                     <span className="today-box">
                       {x.doneField && (

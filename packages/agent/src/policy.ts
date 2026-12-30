@@ -46,6 +46,11 @@ export interface Call {
    * box, a request or a browser. No other origin reads it.
    */
   yes?: boolean;
+  /**
+   * An automation's request to a web (origin `automation`, P31): the address and its permission are the ones the server
+   * read of the document that counts, before any step started. Never from a model, the box, a request or a browser.
+   */
+  web?: boolean;
   /** Accepting the proposal of an automation's run (AU-193): its removals are the confirmation P5 asks for. */
   ofRun?: boolean;
   /**
@@ -321,6 +326,7 @@ function byReach(call: Call, tool: ToolDef): Decision | null {
 function byAutomation(call: Call, tool: ToolDef, external: boolean): Decision {
   switch (tool.effect) {
     case "read":
+      if (tool.wide) return deny("P30", "wide-outside-turn");
       return tool.sees ? deny("P23", "file-outside-turn") : allow("P1");
     case "memory":
       return external ? deny("P9", "external-to-memory") : deny("P28", "not-an-automation's");
@@ -340,7 +346,10 @@ function byAutomation(call: Call, tool: ToolDef, external: boolean): Decision {
     // with a text from outside or a model's; what has a recipient stays denied below.
     case "notify":
       return allow("P1");
+    // «Consultar una web» (P31): the owner allowed that address, and nothing but the day goes in it.
     case "egress":
+      if (call.web === true && !external && !call.control && !call.byAgent) return allow("P31");
+      return deny("P28", "automation-egress");
     case "send":
       return deny("P28", "automation-egress");
     case "write_irreversible":
@@ -523,7 +532,10 @@ export function decide(
     }
     // A file the owner dropped, read whole for a reader, its images too (docs/sistema.md §4.7, A-24): the file is one the
     // screen gave (its keys his), in his own turn, never in a flow, background work, a mini-app or from outside (P23).
+    // What reads across the whole account (`wide`): his own turn, on a personal device, nothing else (P30).
     case "read": {
+      if (tool.wide && (origin.kind !== "turn" || !personal || call.flow))
+        return deny("P30", "wide-outside-turn");
       if (!tool.sees) return allow("P1");
       const chosen = entries.map(([k, v]) =>
         tool.args[k]?.role === "target" ? choosing(v) : deepLabel(v),

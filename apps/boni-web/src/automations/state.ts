@@ -22,6 +22,7 @@ import {
 import type { Opened, Pin, Place, StepTest, TestAnswer, TestRequest } from "./client.ts";
 import type { NewDraft } from "./newDraft.ts";
 import { type Places, placeFor, withPlaces } from "./places.ts";
+import { allowed } from "./web.ts";
 
 /**
  * Where a new step will go: the four ways of AU-65. Its box is placed once, as it is added (`placeFor` of
@@ -370,11 +371,12 @@ export type { Places };
 
 /**
  * The server kept the draft: its `rev`, and the steps whose test it says is stale (AU-92). `sent`: the draft that
- * save carried; when the draft changed while it was out, what changed after it is still owed, and goes next.
+ * save carried; when the draft changed while it was out, what changed after it is still owed, and goes next. `lowered`: the
+ * webs it left with no permission, which here go off too (IN-07), or the screen would say one there is not.
  */
 export function saved(
   state: EditorState,
-  answer: { rev: number; stale: string[] },
+  answer: { rev: number; stale: string[]; lowered?: readonly string[] },
   sent?: Automation,
 ): EditorState {
   const after = sent !== undefined && sent !== state.draft;
@@ -389,6 +391,7 @@ export function saved(
   }
   return {
     ...state,
+    draft: (answer.lowered ?? []).reduce((d, step) => allowed(d, step, false), state.draft),
     rev: answer.rev,
     tests,
     pins,

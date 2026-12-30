@@ -688,6 +688,7 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
   "POST flows/:id/revert": (b) => b.preset === true || typeof b.version === "number",
   "PUT decisions/:area": (b) => typeof b.auto === "boolean",
   "PUT learning": (b) => typeof b.on === "boolean",
+  "PUT webs": (b) => typeof b.on === "boolean",
 };
 
 /** «Modelos» (apps/server/src/models.ts): a key's shape, a tag's name, and the models and tags there are. */

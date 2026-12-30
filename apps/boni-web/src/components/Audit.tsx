@@ -225,7 +225,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
         )}
         {!error && !loading && lines.length === 0 && <p className="muted">{t("audit.empty")}</p>}
         {lines.length > 0 && (
-          <div className="audit-table">
+          <div className="audit-table" data-boni-action="entities.changes">
             <div className="audit-tr audit-th" aria-hidden="true">
               <span>{t("audit.col.when")}</span>
               <span>{t("audit.col.who")}</span>

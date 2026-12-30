@@ -4,6 +4,7 @@
  */
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { LeftTask } from "../core/agent.ts";
+import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { dayText } from "../core/recordLine.ts";
 import { changeLeft, leftKey, openRowById, openRowHere, useStore } from "../store.ts";
 import { Tick } from "./MobileParts.tsx";
@@ -90,7 +91,12 @@ export function LeftUndone({ day }: { day: string }) {
           const title = x.title || t("page.untitled");
           const going = left.going.get(leftKey(x));
           return (
-            <li key={leftKey(x)} className="today-item" aria-busy={!!going}>
+            <li
+              key={leftKey(x)}
+              className="today-item"
+              aria-busy={!!going}
+              {...pointAttrs({ kind: "row", id: x.id }, chipTitle(x.collection, x.title))}
+            >
               <span className="today-time">{dayText(x.day, lang, day)}</span>
               <span className="today-box">
                 <input

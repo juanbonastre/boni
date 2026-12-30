@@ -2873,14 +2873,29 @@ export const parseDecisions = (b: unknown): DecisionsView => ({
   cells: (isObj(b) && Array.isArray(b.cells) ? b.cells : []).flatMap(learnedCellOf),
   mayDecide: isObj(b) && b.mayDecide === true,
 });
+/** What is open, as the server reads it (apps/server/src/screenRefs.ts, where each is said). */
+export interface OpenRef {
+  kind: string;
+  id: string | null;
+  /** Of a collection, the view (its tab) it shows, the filter over it that is not saved in it, and what he looks for. */
+  view?: string;
+  filter?: FilterItem[];
+  search?: string;
+  /** Of «Automatizaciones», the automation open, and the run of one he is looking at. */
+  automation?: string;
+  run?: string;
+  /** The screen a server from before does not know by its kind. */
+  screen?: "today" | "memory";
+  /** He is in the conversation, and this is what he had open before it. */
+  before?: true;
+}
 /**
  * What is on the screen as the owner writes (docs/sistema.md §4.7, F9; task 85), by reference only: what is open, the
  * Bandeja's cards in the order it shows them, the rows he chose, what he pointed at. The server makes them values
  * from what the store holds, through the models' view.
  */
 export interface ScreenRefs {
-  /** What is open; of a collection, the view (its tab) it shows; of «Automatizaciones», the automation open, by its id. */
-  open: { kind: string; id: string | null; view?: string; automation?: string } | null;
+  open: OpenRef | null;
   inbox: { kind: "proposal" | "question"; id: string }[];
   chosen: string[];
   /** What the owner pointed at for this message (`Ctrl+Shift+E`): blocks, rows, cards, paragraphs, nodes, steps. */
@@ -3220,6 +3235,11 @@ export interface LeftTask {
   moves: boolean;
   /** The checkbox a tick writes, to be made with no connection (task 325); null from a server before it. */
   doneField: string | null;
+}
+/** «Las automatizaciones pueden consultar webs» (IN-13): the switch, and the sites each automation may ask. */
+export interface WebsState {
+  on: boolean;
+  askers: { id: string; name: string; hosts: string[] }[];
 }
 /** «Avisarme de lo que quedó sin hacer»: its switch, its hour ("HH:MM", in `zone`) and when the next one is. */
 export interface LeftNotice {
@@ -6122,6 +6142,21 @@ export class AgentApi {
     const b = await this.call("GET", "access");
     const list = isObj(b) && Array.isArray(b.types) ? b.types : [];
     return new Map(list.filter(isObj).map((t) => [String(t.id), parseReached(t.actors)]));
+  }
+  /** Whether his automations may ask a web, and the sites each may (IN-13); `on` changes it. */
+  async webs(on?: boolean): Promise<WebsState> {
+    const b = await this.call(
+      on === undefined ? "GET" : "PUT",
+      "webs",
+      on === undefined ? undefined : { on },
+    );
+    if (!isObj(b) || typeof b.on !== "boolean") throw new ApiError(502, "bad-answer", "bad-answer");
+    const askers = (Array.isArray(b.askers) ? b.askers : []).filter(isObj).flatMap((a) => {
+      const [id, name] = [str(a.id, 80), str(a.name, 200)];
+      const hosts = (Array.isArray(a.hosts) ? a.hosts : []).flatMap((h) => str(h, 253) ?? []);
+      return id && hosts.length ? [{ id, name: name ?? "", hosts }] : [];
+    });
+    return { on: b.on, askers };
   }
   setAccess = async (id: string, actor: string, level: AccessLevel | null) =>
     void (await this.call("PUT", `access/${encodeURIComponent(id)}`, { actor, level }));

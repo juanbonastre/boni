@@ -126,6 +126,8 @@ export class MadeHere {
     const it = { ...this.of(id), ...what, ...point };
     return this.change({ do: "drop", ...it, entry: `${id}@${Date.now()}`, at: Date.now() });
   }
+  /** That deletion was sent, and its answer lost: the server may have done it. */
+  wasSent = (id: string) => void this.change({ do: "try", ...this.of(id) });
   /** «Deshacer» of a deletion that waits. False: there is none, or it was sent and may be done on the server. */
   async undelete(id: string): Promise<boolean> {
     await this.settled(id);

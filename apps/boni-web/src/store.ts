@@ -83,6 +83,7 @@ import {
   type NamedFound,
   newerApps,
   type Offered,
+  type OpenRef,
   type Origin,
   type Page,
   type PageChat,
@@ -119,12 +120,14 @@ import { inAppLanguage } from "./core/agentWords.ts";
 import {
   ApiError,
   BoniApi,
+  GIVEN_UP,
   mayHaveArrived,
   NotConfiguredError,
   NotHereError,
   OfflineError,
   TimeoutError,
   type Transport,
+  type TransportAnswer,
 } from "./core/api.ts";
 import type { SystemColumns } from "./core/audit.ts";
 import { backStep } from "./core/back.ts";
@@ -196,6 +199,7 @@ import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { forgetStarts } from "./core/once.ts";
+import { placeIn } from "./core/otherLayout.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
@@ -241,7 +245,7 @@ import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
-import { wasCut, watchTransport } from "./core/slow.ts";
+import { quick, wasCut, watchTransport } from "./core/slow.ts";
 import { addStep, clearSteps, lastStepAt, lastStepIsValue, runStep } from "./core/steps.ts";
 import { readJson, Serial, type TextStore } from "./core/storage.ts";
 import { unsent as notHere, resultOf, talkOf } from "./core/talk.ts";
@@ -341,6 +345,7 @@ const FILES = {
   catalog: "catalog.json",
   home: "home.json",
   screens: "screens.json",
+  options: "options.json",
   shortcuts: "shortcuts.json",
   today: "today.json",
   pages: "pages.json",
@@ -854,6 +859,12 @@ export interface State {
   boniPlace: Place | null;
   /** Rows chosen in each table on screen (its selection), by the table: the screen gives them to Boni (F9). */
   chosenRows: Record<string, string[]>;
+  /** What each table on screen leaves out without saving it: what is looked for in it, the phone's «Pendientes». */
+  tableNow: Record<string, { type: string; search: string; rules: FilterItem[] }>;
+  /** The run of an automation on the screen, on its own canvas. */
+  runOpen: string | null;
+  /** What he had open before the conversation filled the screen (chatAbout.ts): what his messages there go with. */
+  chatAbout: { name: string; refs: ScreenRefs } | null;
   /** When Boni last opened something on the screen (F9): the main area lights for a moment. */
   lit: number;
   /**
@@ -898,9 +909,31 @@ export const deviceFiles = store;
 let era = 0;
 /** Every request of the app, watched for a slow server (core/slow.ts, task 175) and one out of reach (core/reach.ts). */
 const slowWatched = watchTransport(
-  { request: (m, p, b) => hostRef.transport.request(m, p, b) },
+  {
+    request: (m, p, b) => (quick(p, b) ? whileThere(m, p, b) : hostRef.transport.request(m, p, b)),
+  },
   requestTimeout,
 );
+/**
+ * What answers in seconds, for as long as the server may be there (task 353): one that takes long makes it asked, and
+ * with the server out of reach a reading has no answer. A write waits for its own: let go of, it may still arrive after
+ * newer ones, and nobody would know of it.
+ */
+function whileThere(...[method, path, body]: Parameters<Transport["request"]>) {
+  return new Promise<TransportAnswer>((answer, failed) => {
+    const ended = reach.waits(() => {
+      if (method !== "GET") return;
+      ended();
+      answer({ ok: false, offline: true, message: GIVEN_UP });
+    });
+    void hostRef.transport.request(method, path, body).then((r) => {
+      ended();
+      // One given up may be answered after all.
+      if (r.ok) reach.tried(true);
+      answer(r);
+    }, failed);
+  });
+}
 const transport: Transport = {
   async request(method, path, body) {
     const asked = era;
@@ -1410,6 +1443,9 @@ export const useStore = create<State>(() => ({
   boniWindow: "closed",
   boniPlace: null,
   chosenRows: {},
+  tableNow: {},
+  runOpen: null,
+  chatAbout: null,
   lit: 0,
   screenLight: null,
   boniFilter: null,
@@ -1688,21 +1724,34 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   if (away && !ownWindow) await nobodyIn(get().settings.user);
   if (kind !== "widget") window.addEventListener("keydown", zoomKeys);
   account = get().settings.user;
-  const [widgets, specs, catalog, home, screens, shortcuts, pages, last, kept, launch, cells] =
-    await Promise.all([
-      readJson<{ widgets: Widget[] }>(h.store, FILES.widgets),
-      readJson<{ charts: unknown[] }>(h.store, FILES.charts),
-      readJson<ChartCatalog>(h.store, FILES.catalog),
-      readJson<unknown>(h.store, FILES.home),
-      readJson<Record<string, unknown>>(h.store, FILES.screens),
-      readJson<{ shortcuts: unknown[] }>(h.store, FILES.shortcuts),
-      readJson<{ pages: PageInfo[] }>(h.store, FILES.pages),
-      readJson<{ page: Page }>(h.store, FILES.lastPage),
-      h.store.read(UNSENT_FILE).catch(() => null),
-      // A boni:// link that made the window (Boni Calendar's «Abrir en Boni»): taken before anything is painted.
-      role === "main" ? (h.desktop?.takeLaunch?.() ?? addressLaunch(h)) : null,
-      kind === "main" ? heldKept() : [],
-    ]);
+  const [
+    widgets,
+    specs,
+    catalog,
+    home,
+    screens,
+    options,
+    shortcuts,
+    pages,
+    last,
+    kept,
+    launch,
+    cells,
+  ] = await Promise.all([
+    readJson<{ widgets: Widget[] }>(h.store, FILES.widgets),
+    readJson<{ charts: unknown[] }>(h.store, FILES.charts),
+    readJson<ChartCatalog>(h.store, FILES.catalog),
+    readJson<unknown>(h.store, FILES.home),
+    readJson<Record<string, unknown>>(h.store, FILES.screens),
+    readJson<Record<string, Option[]>>(h.store, FILES.options),
+    readJson<{ shortcuts: unknown[] }>(h.store, FILES.shortcuts),
+    readJson<{ pages: PageInfo[] }>(h.store, FILES.pages),
+    readJson<{ page: Page }>(h.store, FILES.lastPage),
+    h.store.read(UNSENT_FILE).catch(() => null),
+    // A boni:// link that made the window (Boni Calendar's «Abrir en Boni»): taken before anything is painted.
+    role === "main" ? (h.desktop?.takeLaunch?.() ?? addressLaunch(h)) : null,
+    kind === "main" ? heldKept() : [],
+  ]);
   // Its page or its collection has the whole window (task 170).
   if (ownWindow) set({ sidebarOpen: false });
   // Two of the same page (two tabs of a browser closed with it unsaved) are joined, and kept as one.
@@ -1770,6 +1819,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     catalog,
     home: home ? parseScreen(home) : null,
     screens: Object.fromEntries(Object.entries(screens ?? {}).map(([k, v]) => [k, parseScreen(v)])),
+    options: options ?? {},
     pages: cachedPages,
     // The window opens on what the link names, loading (task 169); otherwise on the last page.
     ...(role === "main" && launch && launchView(launch)
@@ -1792,6 +1842,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
       if (role === "main") void (e.left ? leftElsewhere() : Promise.resolve()).then(catchUp);
     } else if (e.type === "changed") void onChanged(e.what, role);
     else if (e.type === "refresh") void onChanged("all", role);
+    else if (e.type === "network") reach.check();
     else if (e.type === "navigate") navigate(e.screen);
     else if (e.type === "settings") onSettingsChanged(e.settings);
     // The update of the apps is the main window's to say, and to start Boni again for.
@@ -1802,7 +1853,8 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   window.addEventListener("online", reach.check);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (get().lost) reach.check();
+    // The phone's network may have gone while nobody looked, and nothing says so to a page that is hidden.
+    if (get().lost || h.phone) reach.check();
     // On a phone, what the app sent while the page was hidden.
     offlineCopy.takeSent();
     // And what it brought to the copy.
@@ -2861,6 +2913,16 @@ export async function keep(file: string, value: unknown) {
   await store.write(file, JSON.stringify(value)).catch(() => undefined);
 }
 
+/** A source's list as the server has it now, kept on the device: without network a form still needs its lists (I-51). */
+async function askOptions(source: string): Promise<Option[]> {
+  const list = await api.options(source, "", OPTION_LIST_LIMIT);
+  set((s) => ({ options: { ...s.options, [source]: list } }));
+  // One after another: several lists come at once, and an older file must not end last.
+  optionsKept = optionsKept.then(() => keep(FILES.options, get().options));
+  return list;
+}
+let optionsKept = Promise.resolve();
+
 /**
  * The whole list of a source (categories, people: tens of items), filtered here. The one known answers at once, and is
  * asked for again behind it: what was made since is in `options`, which an open list follows (task 244).
@@ -2868,10 +2930,7 @@ export async function keep(file: string, value: unknown) {
 export async function optionList(source: string, query = ""): Promise<Option[]> {
   if (query) return api.options(source, query, OPTION_LIST_LIMIT);
   const known = get().options[source];
-  const asked = api.options(source, "", OPTION_LIST_LIMIT).then((list) => {
-    set((s) => ({ options: { ...s.options, [source]: list } }));
-    return list;
-  });
+  const asked = askOptions(source);
   if (!known) return asked;
   asked.catch(() => undefined); // offline: the one known stays
   return known;
@@ -2899,14 +2958,7 @@ async function prefetch() {
         if ((f.type === "choice" || f.type === "multi_choice") && f.source) sources.add(f.source);
       }
     }
-    await Promise.all(
-      [...sources].map((src) =>
-        api
-          .options(src, "", OPTION_LIST_LIMIT)
-          .then((list) => set((s) => ({ options: { ...s.options, [src]: list } })))
-          .catch(() => undefined),
-      ),
-    );
+    await Promise.all([...sources].map((src) => askOptions(src).catch(() => undefined)));
   } catch {
     // offline: what the device kept is shown; next round
   }
@@ -3215,19 +3267,20 @@ export async function retryRejected(item: QueuedAction) {
  */
 export async function correctRejected(item: QueuedAction) {
   let screen = get().screens[CAPTURE_SCREEN];
+  let known = false;
   try {
     screen = await loadScreen(CAPTURE_SCREEN);
-    set({ options: {} });
+    known = true;
   } catch {
-    // Without a connection, the form and the lists this device has.
+    // Without a connection, the form this device has; its lists may be of before, and take nothing out.
   }
   const form = formOf(screen);
   if (!form) return toast(get().t("error.offline"));
   const values = { ...item.request.values } as F.Values;
   for (const f of form.fields) {
     const v = values[f.id];
-    if ((f.type !== "choice" && f.type !== "multi_choice") || !f.source || !v) continue;
-    const list = await optionList(f.source).catch(() => null);
+    if (!known || (f.type !== "choice" && f.type !== "multi_choice") || !f.source || !v) continue;
+    const list = await askOptions(f.source).catch(() => null);
     if (!list || list.length >= OPTION_LIST_LIMIT) continue;
     const there = (x: unknown) => list.some((o) => o.value === x);
     if (Array.isArray(v)) values[f.id] = v.filter(there) as string[];
@@ -4527,23 +4580,59 @@ export function inboxOrder(
     .map((x) => ("p" in x ? { p: x.p } : { r: x.r }));
 }
 
-/** The screens a server from before does not know, as one it does. */
-const SAID_AS: Readonly<Record<string, string>> = { today: "home", memory: "chat" };
+/** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
+const SAID_AS: Readonly<Record<string, { kind: string; screen: "today" | "memory" }>> = {
+  today: { kind: "home", screen: "today" },
+  memory: { kind: "chat", screen: "memory" },
+};
+/** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
+function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
+  const now = Object.values(s.tableNow).find((x) => x.type === type);
+  const filter = [
+    ...(now?.rules ?? []),
+    ...(s.boniFilter?.type === type ? s.boniFilter.rules : []),
+  ];
+  return { ...(filter.length ? { filter } : {}), ...(now?.search ? { search: now.search } : {}) };
+}
+/** The screens a tab of the phone shows over its own (MobileApp.tsx); any other view there is under it, not seen. */
+const IN_TAB: Readonly<Record<Tab, readonly View["kind"][] | null>> = {
+  home: [],
+  pages: null,
+  boni: ["inbox", "log", "audit", "memory", "proposal", "row"],
+  inbox: ["proposal"],
+};
+/** The screen open, the phone's tabs said as the computer's screens. */
+export function screenView({ tab, view }: State): View {
+  if (!phoneLayout()) return view;
+  const shown = IN_TAB[tab];
+  const under = !!shown && view.kind !== "chart" && !shown.includes(view.kind);
+  return placeIn(false, { tab, view: under ? { kind: "home" } : view }).view;
+}
 /**
  * What is on the screen as the owner writes (docs/sistema.md §4.7, F9; task 85), by reference: what is open (of a
  * collection, the view it shows), the Bandeja's cards when it is open, in its order, the rows chosen in its tables,
  * what he pointed at for this message, what is in view, what he was on (the focus) and what the right panel shows.
- * The server makes them values; what is closed to the models or no longer there it leaves out.
+ * The server makes them values; what is closed to the models or no longer there it leaves out. With the conversation
+ * filling the screen, what he had open before it (task 351).
  */
 export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   const s = get();
-  const v = s.view as {
+  const marked = pointed.length ? { pointed: pointed.slice(-MAX_POINTED) } : {};
+  if (s.chatAbout && screenView(s).kind === "chat") return { ...s.chatAbout.refs, ...marked };
+  return { ...refsOf(s), ...marked };
+}
+/** The screen of `s`, by reference; what is in view is read from the page, still that screen's. */
+export function refsOf(s: State): ScreenRefs {
+  const v = screenView(s) as {
     kind: string;
     id?: string;
     type?: string;
     flow?: string;
     automation?: string | null;
+    map?: { run?: string; automation?: string };
   };
+  const said = SAID_AS[v.kind];
+  const run = v.kind !== "flows" ? null : v.map?.automation ? v.map.run : s.runOpen;
   const id =
     v.kind === "collection"
       ? (v.type ?? null)
@@ -4561,10 +4650,13 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
     // (0.8.133 refuses a kind it does not).
     // An automation goes in a field of its own, not as the flow whose id it may keep: a server from before leaves it out.
     open: {
-      kind: SAID_AS[v.kind] ?? v.kind,
+      kind: said?.kind ?? v.kind,
       id,
       ...(view ? { view } : {}),
       ...(v.kind === "flows" && v.automation ? { automation: v.automation } : {}),
+      ...(run ? { run } : {}),
+      ...(v.kind === "collection" && v.type ? filteredNow(s, v.type) : {}),
+      ...(said ? { screen: said.screen } : {}),
     },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
@@ -4576,7 +4668,6 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
             )
         : [],
     chosen: [...new Set(Object.values(s.chosenRows).flat())].slice(0, 50),
-    ...(pointed.length ? { pointed: pointed.slice(-MAX_POINTED) } : {}),
     ...(visible.length ? { visible } : {}),
     ...(focus ? { focus } : {}),
     ...(panel ? { panel } : {}),
@@ -4744,6 +4835,21 @@ export const setChosenRows = (table: string, ids: readonly string[]) =>
     const rest = Object.fromEntries(Object.entries(s.chosenRows).filter(([k]) => k !== table));
     return { chosenRows: ids.length ? { ...rest, [table]: [...ids] } : rest };
   });
+
+/** What a table leaves out without its view keeping it, for the screen (F9); nothing when it closes. */
+export const setTableNow = (
+  table: string,
+  now: { type: string; search: string; rules: FilterItem[] } | null,
+) =>
+  set((s) => {
+    if (!now && !s.tableNow[table]) return s;
+    const rest = Object.fromEntries(Object.entries(s.tableNow).filter(([k]) => k !== table));
+    return { tableNow: now ? { ...rest, [table]: now } : rest };
+  });
+/** The run on the screen, for the same; null when it closes. */
+export const setRunOpen = (run: string | null) => set({ runOpen: run });
+/** «Quitar» of what the conversation goes with: from then on his messages there go without it. */
+export const forgetChatAbout = () => set({ chatAbout: null });
 
 /**
  * The conversation over the screen (F9, C4): `Ctrl+E` and the circle open it over what is open, or close it; on the
@@ -4971,7 +5077,10 @@ export async function addOptionRow(type: string, title: string): Promise<string 
   const name = title.replace(/\s+/g, " ").trim();
   const def = get().dataTypes?.find((x) => x.id === type);
   if (!name || !def) return null;
-  return (await addRow(type, { [def.titleField]: name }))?.id ?? null;
+  const id = (await addRow(type, { [def.titleField]: name }))?.id;
+  // The server is to know the row before it is told that it is the answer.
+  if (id) await madeHere.settled(id);
+  return id ?? null;
 }
 /** A file of the page's (dropped, or chosen in the page's own dialog) as its host sends one; null where it cannot. */
 export function outgoing(file: File): Outgoing | null {
@@ -7466,8 +7575,11 @@ export async function deletePage(id: string, quiet = false) {
 /** Why something was not saved, in words (core/refusal.ts); with no connection, that and nothing else (problem 363). */
 const whyNot = (e: unknown, what: Saving) =>
   !(e instanceof ApiError) && isOffline(get())
-    ? get().t("db.offline")
+    ? noneDone(e)
     : refusalText(get().t, get().settings.language, e, what);
+/** «Sin conexión», and that nothing was done unless the server may have it all the same (its answer was lost). */
+const noneDone = (e: unknown) =>
+  mayHaveArrived(e) ? errorText(get().t, e) : get().t("db.offline");
 /** Words `key`, or «Sin conexión» while that is why. */
 const orOffline = (key: string) => get().t(isOffline(get()) ? "error.offline" : key);
 /** Why a collection was not made or renamed. */
@@ -9265,6 +9377,8 @@ function madeLater() {
   wasOut = true;
 }
 
+/** A new row is on the screen this long (ms) after it was asked for, whether or not the server has answered. */
+const ROW_WAITS_MS = 500;
 /**
  * A new row: with its id from the start and on this device before it is sent, so that with no answer it stays and is
  * made once all the same (DT-47).
@@ -9274,9 +9388,29 @@ async function makeRow(type: string, values: Record<string, DataValue>): Promise
   if (!e) return agent.createRow(type, values);
   if (!get().lost)
     try {
-      const row = await madeHere.send(e.id);
+      const sending = madeHere.send(e.id);
+      const late = Symbol();
+      const row = await Promise.race([
+        sending,
+        new Promise<typeof late>((ok) => setTimeout(ok, ROW_WAITS_MS, late)),
+      ]);
+      if (row === late) {
+        const waits = madeHere.row(e.id);
+        // Shown as it waits (task 353): what becomes of it is said as of any other that waits.
+        if (waits) {
+          sending.catch((no) => {
+            if (!unreached(no)) return void sendUnsent();
+            madeLater();
+            // The network may be back since it left: then nothing else would send it before the next minute.
+            void reach.settled().then(() => {
+              if (!get().lost) void sendUnsent();
+            });
+          });
+          return rowOfMade(waits);
+        }
+      }
       // Gone from the list with no answer here: another window sent it.
-      return row ?? (await agent.dataRow(e.id));
+      return (await sending) ?? (await agent.dataRow(e.id));
     } catch (no) {
       if (!unreached(no)) {
         madeHere.forget(e.id);
@@ -9310,6 +9444,8 @@ async function removeRow(type: string, id: string): Promise<void> {
   const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
   const what = { type: made?.type ?? type, title: titleHere(type, id) };
   if (!at || !madeHere.delete(id, what, at)) throw no ?? new OfflineError("not kept");
+  // The server may have it: «Deshacer» has to ask it for the row back.
+  if (mayHaveArrived(no)) madeHere.wasSent(id);
   // Answered while that was being read: a change of this device's all the same.
   void offlineCopy.point(id).then((now) => now && madeHere.own(id, now.own));
   if (made) neverSent.set(id, made);
@@ -9389,10 +9525,10 @@ export async function duplicateRow(type: string, id: string, title: string, show
 const notDone = async (e: unknown): Promise<string | null> => {
   if (e instanceof TimeoutError) return errorText(get().t, e);
   if (!(e instanceof OfflineError)) return null;
-  // Its failure has just asked whether the server is there: the answer, or a second at most.
+  // Its failure has just asked whether the server is there: the answer, or two seconds at most.
   if (!isOffline(get()))
-    await Promise.race([reach.settled(), new Promise((ok) => setTimeout(ok, 1000))]);
-  return isOffline(get()) ? get().t("db.offline") : null;
+    await Promise.race([reach.settled(), new Promise((ok) => setTimeout(ok, 2000))]);
+  return isOffline(get()) ? noneDone(e) : null;
 };
 
 /**

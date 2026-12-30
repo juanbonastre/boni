@@ -205,6 +205,8 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/agent/access/:type": "tailnet",
   "GET /api/agent/visibility": "tailnet",
   "PUT /api/agent/visibility/:type": "tailnet",
+  "GET /api/agent/webs": "tailnet",
+  "PUT /api/agent/webs": "tailnet",
   "GET /api/agent/extensions": "tailnet",
   "PUT /api/agent/extensions/:id": "tailnet",
   "GET /api/agent/extensions/proposals": "tailnet",

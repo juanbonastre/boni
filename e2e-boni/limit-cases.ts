@@ -772,6 +772,7 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "agent/confirm")("a card confirmed with no run", {}, no("bad-request"));
   add("POST", "agent/flows")("a flow's name over its limit", { name: x(81) }, no("bad-request"));
   add("PUT", "agent/learning")("learning, neither on nor off", { on: 1 }, no("bad-request"));
+  add("PUT", "agent/webs")("asking webs, neither on nor off", { on: "no" }, no("bad-request"));
 
   add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"))(
     "a control changed that says no control",
