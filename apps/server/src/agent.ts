@@ -41,6 +41,7 @@ import { dayToIso, todayIn } from "@boni/calendar";
 import { type Label, label } from "@boni/entities";
 import { languageOf, openUserStore, type StoreOptions, type UserStore } from "@boni/store";
 import { type Around, accessList, setAccess } from "./accessList.ts";
+import type { AccountService } from "./accountActions.ts";
 import { areasView, setAuto } from "./accuracy.ts";
 import { serverRegistry } from "./actions.ts";
 import { aloneRuns, measure } from "./autoAccept.ts";
@@ -163,6 +164,7 @@ import { learningOn, setLearning } from "./learning.ts";
 import type { Mails } from "./mail.ts";
 import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
+import type { Dated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { type ChatEdit, chatTurnOf, chatView, createChat, updateChat } from "./pageChat.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
@@ -184,6 +186,7 @@ import {
   fileOnScreen,
   MAX_POINTED,
   type PointedRef,
+  pageRead,
   pageScreen,
   pointedRef,
   type SavedChart,
@@ -317,6 +320,8 @@ export class AgentHost {
   private listeners = new Map<number, Set<Listener>>();
   /** The account's mailbox as the inbox names it (its address), when it has one (mail.ts). */
   mailAccountOf: ((account: number) => string | null) | null = null;
+  /** What an account's calendars hold between two days, the repeated events on each of theirs (http.ts gives it). */
+  datedOf: ((account: number, from: number, to: number) => Promise<Dated[]>) | null = null;
   /** The devices of the account that can still ask in its name, by name (accessList.ts); set by the server. */
   devicesOf: ((account: number) => ReadonlySet<string>) | null = null;
   /** The accounts' mailboxes (mail.ts), for the actions of «Conectores» (connectorActions.ts); set by the server. */
@@ -713,6 +718,23 @@ export class AgentHost {
           ...(run.device ? { device: run.device } : {}),
         },
       };
+    // What he asks of his whole account in the conversation (`wide`, P30: his own turn alone, never a flow's).
+    if (name === "account")
+      return {
+        store,
+        tz: this.tz,
+        now: () => this.now(),
+        mailAccount: this.mailAccountOf?.(account) ?? null,
+        calendars: this.datedOf
+          ? async (from, to) => (await this.datedOf?.(account, from, to)) ?? []
+          : undefined,
+        page: (page, from) =>
+          pageRead(store, page, from, {
+            today: this.today(),
+            zone: this.tz,
+            chart: (id) => this.savedChart?.(account, id) ?? null,
+          }),
+      } satisfies AccountService;
     const who = { account, device: run.device ?? "agent", trust: "personal" as const };
     if (name === "inbox")
       return {

@@ -40,11 +40,13 @@ import {
   fieldsForReader,
   fillSchema,
   type Instead,
+  type Json,
   LINK_FIX,
   labelEachSchema,
   type ModelProvider,
   type ModelRequest,
   modulesOf,
+  PROSE_READERS,
   planSchema,
   READER_PROMPTS,
   READER_SCHEMAS,
@@ -58,6 +60,7 @@ import {
   stoodIn,
   summarizeEachSchema,
   weekdayOf,
+  withDays,
 } from "@boni/agent";
 import type {
   AgentCall,
@@ -152,7 +155,14 @@ export function readerRequest(call: ReaderCall): ModelRequest {
   const list = kind === "label_each" || kind === "summarize_each";
   // The second call of AU-59 reads the same input shortened, between new markers: each text, never fewer of them (A-32),
   // as the step expects an answer for every one it sent (task 129: a list cut in half could never answer well).
-  const texts = call.again ? call.texts.map(shortenText) : call.texts;
+  // A list was already shortened by the engine, by whole items.
+  const prose = PROSE_READERS.has(kind);
+  const dated = prose
+    ? call.texts.map((t, i) => withToday(t, !!call.json?.includes(i), call))
+    : call.texts;
+  const texts = call.again
+    ? dated.map((t, i) => (call.again?.short?.includes(i) ? t : shortenText(t)))
+    : dated;
   const flat = list ? texts.map((t, i) => `[${i + 1}]\n${t}`).join("\n\n") : (texts[0] ?? "");
   const { marker, text } = delimit(flat);
   return {
@@ -161,6 +171,7 @@ export function readerRequest(call: ReaderCall): ModelRequest {
     system: READER_PROMPTS[kind],
     input: {
       marker,
+      ...(prose ? { today: dayIn(call.now, call.zone) } : {}),
       content: text,
       ...(list ? { count: texts.length } : {}),
       ...(options.length ? { options } : {}),
@@ -183,6 +194,22 @@ export const dayIn = (now: number, zone: string): string =>
     month: "2-digit",
     day: "2-digit",
   }).format(now);
+
+/** A text for a prose reader with each of its dates told from today, as the prompt says they come (task 362). */
+function withToday(
+  text: string,
+  json: boolean,
+  { now, zone }: Pick<ReaderCall, "now" | "zone">,
+): string {
+  let v: Json = text;
+  try {
+    if (json) v = JSON.parse(text) as Json;
+  } catch {
+    // Cut in the middle: as it came.
+  }
+  const said = withDays(v, dayIn(now, zone), zone);
+  return typeof said === "string" ? said : JSON.stringify(said);
+}
 
 /** What the «Decisora» asks the decision model, in each order of its options. */
 const DECIDE_INSTRUCTIONS =

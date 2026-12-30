@@ -12,7 +12,13 @@ import {
   readStore,
 } from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
-import { languageOf, type ProposalRow, type RunRow, type UserStore } from "@boni/store";
+import {
+  languageOf,
+  type ProposalRow,
+  type RecentOp,
+  type RunRow,
+  type UserStore,
+} from "@boni/store";
 import { aloneByProposal, aloneRuns } from "./autoAccept.ts";
 import { changeStartOf } from "./automations/calls.ts";
 import { type RunProposalView, triggerMail } from "./automations/proposal.ts";
@@ -134,6 +140,15 @@ function ranBy(
   return { by, flow, input };
 }
 
+/** Who wrote an operation of no run, by what the log keeps of its writer. */
+const wroteBy = (by: string): Origin["by"] => {
+  if (by.startsWith("user")) return "user";
+  if (by.startsWith("mcp:")) return "assistant";
+  if (by === "import") return "import";
+  if (by.startsWith("connector")) return "connector";
+  return "boni";
+};
+
 /** Where a record comes from, or null when the store has no such record. */
 export function recordOrigin(
   store: UserStore,
@@ -169,15 +184,7 @@ export function recordOrigin(
     proposal = taken[0];
     alone = aloneByProposal(store).has(proposal.id);
   }
-  const by = (): Origin["by"] => {
-    if (ran) return ran.by;
-    if (made.by.startsWith("user")) return "user";
-    if (made.by.startsWith("mcp:")) return "assistant";
-    if (made.by === "import") return "import";
-    if (made.by.startsWith("connector")) return "connector";
-    return "boni";
-  };
-  const who = by();
+  const who = ran?.by ?? wroteBy(made.by);
   const flow = ran?.flow ?? null;
   const stretch = Object.values(now?.labels ?? {})
     .flatMap((l) => l.sources)
@@ -242,6 +249,44 @@ export function recordOrigin(
     series: stretch
       ? { id: stretch[1] as string, from: Number(stretch[2]), to: Number(stretch[3]) }
       : null,
+  };
+}
+
+/**
+ * Who made one change of the log, as `originFacts` says who made a record: the owner on a device, the conversation, an
+ * assistant, or the automation or flow whose run it was (one he accepted from the Bandeja is that run's).
+ */
+export function changeFacts(
+  store: UserStore,
+  op: Pick<RecentOp, "by" | "device" | "run">,
+  o: { mailAccount: string | null },
+): Pick<RecordOrigin, "by" | "device" | "flow"> {
+  const j = store.journal;
+  const auto = op.run ? j.automationRun(op.run) : null;
+  const its = auto ? j.automation(auto.automation) : null;
+  if (auto && its)
+    return {
+      by: "flow",
+      device: null,
+      flow: automationFact(store, its.id, j.automationDraft(its.id)?.name ?? "", auto.version),
+    };
+  let run = op.run ? j.run(op.run) : null;
+  if (run?.origin === "accepted") {
+    const p = run.proposal ? j.proposal(run.proposal) : null;
+    run = p ? j.run(p.run) : null;
+  }
+  const ran = run ? ranBy(store, run, o.mailAccount) : null;
+  const by = ran?.by ?? wroteBy(op.by);
+  const flow = ran?.flow ? j.flow(ran.flow) : null;
+  return {
+    by,
+    device:
+      by === "assistant"
+        ? (run?.device ?? op.by.slice("mcp:".length, 40))
+        : by === "user"
+          ? op.device
+          : null,
+    flow: ran?.flow ? { id: ran.flow, name: flow?.name ?? ran.flow, version: null } : null,
   };
 }
 

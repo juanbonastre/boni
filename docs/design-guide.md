@@ -1804,7 +1804,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   and the window stay beside it, never over its cards, and the window is narrower (280 px at the least, while they fit) so
   that some of the page is seen on its left. Each message goes with what is on the
   screen, by reference (what is open, the Bandeja's cards in its order when it is seen, the rows chosen, what was
-  pointed at); on the phone the conversation is the Boni tab, and the circle is on the home screen (below). What is
+  pointed at), with the filter of the moment and what is looked for in the table; on the phone the conversation is the Boni tab, and the circle is on the home screen (below).
+  **When the conversation fills the screen** (the phone's Boni, «Ampliar», «Conversación»; task 351, D-113) it goes with what was
+  there before: a line over the box says it, «Sobre «Libros»», 12.5 px in `--muted` with no background, as it is not one of the
+  chips he put there, and its «×» (18 px, 36 px on the phone; «Escribir sin esto») takes it off for what he writes next. None from
+  Inicio, «Hoy» or a list of places, and none in the window, where what it is about is in sight. What is
   being written to a conversation (its text and its chips) is its
   draft: it stays when the window closes, widens or docks. When Boni opens something («ábreme Libros», I-30) the main area is outlined in `--accent` (2 px,
   10 px radius) for 1.4 s, fading, never in the way of a click; the conversation says «Abierto: Libros» in `--muted`;

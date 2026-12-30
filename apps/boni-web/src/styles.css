@@ -14161,6 +14161,23 @@ tr[data-boni-pointed] > td {
   font-size: 12.5px;
   line-height: 1.5;
 }
+/* What was on the screen before the conversation filled it: a quiet line, not one of the chips he put there. */
+.chat-about {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 2px;
+  padding-left: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+/* A finger's «×». */
+.m-app .chat-about .chat-chip-x {
+  width: 36px;
+  height: 36px;
+  margin: -6px 0;
+}
 /* A sent message's chips, over it on its side: what it was about, without a «×». */
 .turn-pointed {
   align-self: flex-end;

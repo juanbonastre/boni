@@ -16,6 +16,7 @@ import {
 } from "@boni/agent";
 import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
+import { withAccountActions } from "./accountActions.ts";
 import {
   withAskActions,
   withAutomationActions,
@@ -72,7 +73,9 @@ export function serverRegistry(): ToolRegistry {
                                 withFailureActions(
                                   withTurnActions(
                                     withDataActions(
-                                      withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                      withAccountActions(
+                                        withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -438,6 +441,10 @@ export const MCP_MODULES: Readonly<Record<string, string>> = {
   query: "it answers rows in the MCP's own shape, and counts and sums (two actions in one)",
   read: "it reads a note by id or by its collection and title, with its text whole",
   origin: "it says where a note came from in the MCP's own words",
+  timeline:
+    "it answers his dated notes, from the same code as the action (datedRecords), together with what Boni records by itself",
+  recent_changes:
+    "it answers the log's operations one by one with their numbers, to ask again from one, in the MCP's own words",
   inbox: "it answers the Bandeja's cards with their day, in the MCP's own words",
   create:
     "the MCP's writer names properties by their names, makes an option that is missing and links by title, as an assistant; the core's refuses those",
@@ -662,6 +669,11 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.query": "query",
   "entities.get": "read",
   "entities.origin": "origin",
+  "entities.dated": "timeline",
+  "entities.changes": "recent_changes",
+  "pages.read": {
+    why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
+  },
   "inbox.pending": "inbox",
   "inbox.accept": { why: "The owner's touch: his card, in his app" },
   "inbox.reject": { why: "The owner's touch: his card, in his app" },
