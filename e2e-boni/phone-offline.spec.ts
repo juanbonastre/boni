@@ -10,7 +10,7 @@ test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true
 test.setTimeout(90_000);
 
 const TYPE = "t_movimiento";
-/** What there is on the device is on the screen by now, long before a request ends by itself (15 s). */
+/** What there is on the device is on the screen by now, long before a request ends by itself (10 s). */
 const SOON = { timeout: 8_000 };
 
 let server: HomeServer;
@@ -78,6 +78,7 @@ for (const net of ["airplane", "silent"] as const)
     await expect(name(page)).toBeVisible({ timeout: 3_000 });
     await name(page).fill("Taxi de ejemplo");
     await expect(waits(page)).toHaveAccessibleName("Sin conexión. 1 cambio por enviar", SOON);
+    expect(await phone.saidSlow()).toBe(false);
 
     await phone.reopen();
     await openTable(page);
@@ -119,27 +120,30 @@ test("I-51 · an expense of «+» noted with the app opened in airplane mode is 
   expect(await all()).toBe(1201);
 });
 
-test("I-51 · without the copy it is said plainly, and nothing is left halfway: no collection, no row", async ({
-  page,
-}) => {
-  phone.keep("offline.json", JSON.stringify({ on: false, out: [] }));
-  await phone.open(page);
-  await openTable(page);
-  await expect(item(page, "Gasto 7")).toBeVisible();
-  await phone.network("airplane");
-  await plus(page).tap();
-  await expect(page.locator(".toast")).toContainText("Sin conexión: no se ha hecho nada", SOON);
-  await expect(name(page)).toHaveCount(0);
+for (const net of ["airplane", "silent"] as const)
+  test(`I-51 · without the copy, ${net === "airplane" ? "in airplane mode" : "with no signal"}, it is said plainly, and nothing is left halfway: no collection, no row`, async ({
+    page,
+  }) => {
+    phone.keep("offline.json", JSON.stringify({ on: false, out: [] }));
+    await phone.open(page);
+    await openTable(page);
+    await expect(item(page, "Gasto 7")).toBeVisible();
+    await phone.network(net);
+    await plus(page).tap();
+    await expect(page.locator(".toast")).toContainText("Sin conexión: no se ha hecho nada", {
+      timeout: 15_000,
+    });
+    await expect(name(page)).toHaveCount(0);
 
-  await phone.reopen();
-  await tab(page, "Páginas").tap();
-  await expect(page.locator(".load-failed").first()).toContainText("Sin conexión", SOON);
-  expect(await phone.saidSlow()).toBe(false);
-  await phone.network("up");
-  await item(page, "Movimiento").tap(SOON);
-  await expect(item(page, "Gasto 7")).toBeVisible(SOON);
-  expect(await phone.rows(TYPE)).toHaveLength(1200);
-});
+    await phone.reopen();
+    await tab(page, "Páginas").tap();
+    await expect(page.locator(".load-failed").first()).toContainText("Sin conexión", SOON);
+    expect(await phone.saidSlow()).toBe(false);
+    await phone.network("up");
+    await item(page, "Movimiento").tap(SOON);
+    await expect(item(page, "Gasto 7")).toBeVisible(SOON);
+    expect(await phone.rows(TYPE)).toHaveLength(1200);
+  });
 
 test("I-51 · with the copy half made, the collection says that it is not on this device, and a row made in it is not lost", async ({
   page,

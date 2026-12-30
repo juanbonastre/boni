@@ -50,12 +50,13 @@ describe("I-51 · a request with no answer", () => {
     const row = await app.addRow(w.T, { [title()]: "Taxi" });
     expect(row?.values[title()]).toBe("Taxi");
     await until(() => expect(d.state.lost).toBe(true));
-    await until(() => expect(d.state.toast?.text).toBe(d.state.t("save.offline")));
     expect(d.waits()).toMatchObject([{ kind: "new-row", id: row?.id }]);
+    expect(d.state.waits.made).toHaveLength(1);
 
     d.net = "up";
     d.tell({ type: "network" });
-    // What was left waiting ends after it was given up, and changes nothing.
+    await until(() => expect(d.state.lost).toBe(false));
+    // What was left waiting ends with no answer once the network is back: it goes again without waiting for a minute.
     d.arrive();
     await until(async () => expect(await there()).toEqual(["Taxi"]));
     await until(() => expect(d.waits()).toEqual([]));
@@ -74,6 +75,53 @@ describe("I-51 · a request with no answer", () => {
     d.arrive();
     await until(() => expect(d.waits()).toEqual([]));
     expect(await there()).toEqual(["Taxi"]);
+  });
+
+  it("a deletion whose answer was lost, undone: the row is back, not deleted in silence", async () => {
+    const d = w.device("movil");
+    const app = await withCopy(d);
+    const id = (await app.addRow(w.T, { [title()]: "Taxi" }))?.id as string;
+    await until(async () => expect(await there()).toEqual(["Taxi"]));
+    await until(() => expect(d.waits()).toEqual([]));
+    d.net = (method) => (method === "DELETE" ? "lost" : "down");
+    await app.deleteRows(w.T, [id]);
+    expect(await there()).toEqual([]);
+    // With no network nobody can say that it is back: it is said that it is not.
+    await until(() => expect(d.state.lost).toBe(true));
+    app.undoStep();
+    await until(() => expect(d.state.toast?.text).toBe(d.state.t("db.offline")));
+    expect(d.waits()).toMatchObject([{ kind: "drop-row", id }]);
+    d.net = "up";
+    d.tell({ type: "network" });
+    await until(() => expect(d.waits()).toEqual([]));
+    await app.restoreFromTrash({ kind: "row", id, type: w.T });
+    expect(await there()).toEqual(["Taxi"]);
+  });
+
+  it("a write a slow server has is never given up, nor said not done, though the question fails meanwhile", async () => {
+    const d = w.device("movil");
+    const app = await withCopy(d);
+    d.net = (_, path) => (path === "api/v1/me" ? "down" : "up");
+    d.holds = (method) => method === "POST";
+    const made = app.createCollectionNamed("Libros");
+    await until(() => expect(d.state.lost).toBe(true));
+    expect(d.state.toast).toBeNull();
+    d.net = "up";
+    d.arrive();
+    expect(await made).not.toBeNull();
+  });
+
+  it("offline, a write whose answer was lost is not said to have done nothing", async () => {
+    const d = w.device("movil");
+    const app = await withCopy(d);
+    await d.out();
+    await until(() => expect(d.state.lost).toBe(true));
+    d.net = (method) => (method === "POST" ? "lost" : "down");
+    expect(await app.createCollectionNamed("Libros")).toBeNull();
+    expect(d.state.toast?.text).toBe(d.state.t("error.offline"));
+    d.net = "down";
+    expect(await app.createCollectionNamed("Discos")).toBeNull();
+    await until(() => expect(d.state.toast?.text).toBe(d.state.t("db.offline")));
   });
 
   it("the server fails once it was on the screen: it stays with what was written, and goes when it can", async () => {

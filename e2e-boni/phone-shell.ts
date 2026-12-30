@@ -147,7 +147,7 @@ export class Phone {
   /** `Paths.connectMs`. */
   private connectMs(path: string) {
     if (this.net === "airplane") return 1_500;
-    return path === "api/v1/me" ? 4_000 : 15_000;
+    return path === "api/v1/me" ? 3_000 : 10_000;
   }
   /** A connection is tried again 1, 3 and 7 seconds after it left, and it opens once there is a network. */
   private async connected(ms: number) {

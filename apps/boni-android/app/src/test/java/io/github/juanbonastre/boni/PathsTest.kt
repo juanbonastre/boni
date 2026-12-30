@@ -75,7 +75,7 @@ class PathsTest {
         // «I-51»: with no network under the VPN at once, and the page's question before what made it ask.
         assertEquals(1_500, Paths.connectMs("api/pages", network = false))
         assertEquals(1_500, Paths.connectMs(Paths.REACH, network = false))
-        assertEquals(4_000, Paths.connectMs(Paths.REACH, network = true))
-        assertEquals(15_000, Paths.connectMs("api/pages", network = true))
+        assertEquals(3_000, Paths.connectMs(Paths.REACH, network = true))
+        assertEquals(10_000, Paths.connectMs("api/pages", network = true))
     }
 }

@@ -6,8 +6,8 @@
  * is reached.
  *
  * A request may also be left waiting, neither answered nor refused: behind a VPN that is what having no network looks
- * like (task 353). One that takes long raises the doubt too, and the server found out of reach, whoever waits for one
- * asked before that question is told that there is no answer, not after the request's own limit.
+ * like (task 353). One that takes long raises the doubt too, and the server found out of reach, whoever waits for a
+ * reading asked before that question is told that there is no answer, not after the request's own limit.
  */
 
 /** How often a server that cannot be reached is asked again. */

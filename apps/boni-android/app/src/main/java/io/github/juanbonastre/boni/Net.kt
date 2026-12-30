@@ -46,11 +46,9 @@ object Paths {
      */
     fun connectMs(path: String, network: Boolean): Int = when {
         !network -> 1_500
-        path == REACH -> 4_000
-        else -> CONNECT_MS
+        path == REACH -> 3_000
+        else -> 10_000
     }
-
-    const val CONNECT_MS = 15_000
 
     /** A request the page may make: one of the API's methods on one of those paths, never outside them. */
     fun apiRequest(method: String, path: String): Boolean =
@@ -74,7 +72,7 @@ object Http {
         body: String?,
         timeoutMs: Int = 30_000,
         accept: String = "application/json",
-        connectMs: Int = Paths.CONNECT_MS,
+        connectMs: Int = 15_000,
     ): HttpAnswer {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {

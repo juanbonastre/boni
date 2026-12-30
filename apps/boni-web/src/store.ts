@@ -906,12 +906,14 @@ const slowWatched = watchTransport(
   requestTimeout,
 );
 /**
- * A request that answers in seconds, for as long as the server may be there: found out of reach meanwhile, this one has
- * no answer (task 353). It may arrive all the same, as with any whose answer is lost on the way.
+ * What answers in seconds, for as long as the server may be there (task 353): one that takes long makes it asked, and
+ * with the server out of reach a reading has no answer. A write waits for its own: let go of, it may still arrive after
+ * newer ones, and nobody would know of it.
  */
 function whileThere(...[method, path, body]: Parameters<Transport["request"]>) {
   return new Promise<TransportAnswer>((answer, failed) => {
     const ended = reach.waits(() => {
+      if (method !== "GET") return;
       ended();
       answer({ ok: false, offline: true, message: GIVEN_UP });
     });
@@ -2903,9 +2905,11 @@ export async function keep(file: string, value: unknown) {
 async function askOptions(source: string): Promise<Option[]> {
   const list = await api.options(source, "", OPTION_LIST_LIMIT);
   set((s) => ({ options: { ...s.options, [source]: list } }));
-  void keep(FILES.options, get().options);
+  // One after another: several lists come at once, and an older file must not end last.
+  optionsKept = optionsKept.then(() => keep(FILES.options, get().options));
   return list;
 }
+let optionsKept = Promise.resolve();
 
 /**
  * The whole list of a source (categories, people: tens of items), filtered here. The one known answers at once, and is
@@ -3251,20 +3255,20 @@ export async function retryRejected(item: QueuedAction) {
  */
 export async function correctRejected(item: QueuedAction) {
   let screen = get().screens[CAPTURE_SCREEN];
-  let listOf = optionList;
+  let known = false;
   try {
     screen = await loadScreen(CAPTURE_SCREEN);
-    listOf = askOptions;
+    known = true;
   } catch {
-    // Without a connection, the form and the lists this device has.
+    // Without a connection, the form this device has; its lists may be of before, and take nothing out.
   }
   const form = formOf(screen);
   if (!form) return toast(get().t("error.offline"));
   const values = { ...item.request.values } as F.Values;
   for (const f of form.fields) {
     const v = values[f.id];
-    if ((f.type !== "choice" && f.type !== "multi_choice") || !f.source || !v) continue;
-    const list = await listOf(f.source).catch(() => null);
+    if (!known || (f.type !== "choice" && f.type !== "multi_choice") || !f.source || !v) continue;
+    const list = await askOptions(f.source).catch(() => null);
     if (!list || list.length >= OPTION_LIST_LIMIT) continue;
     const there = (x: unknown) => list.some((o) => o.value === x);
     if (Array.isArray(v)) values[f.id] = v.filter(there) as string[];
@@ -5008,7 +5012,10 @@ export async function addOptionRow(type: string, title: string): Promise<string 
   const name = title.replace(/\s+/g, " ").trim();
   const def = get().dataTypes?.find((x) => x.id === type);
   if (!name || !def) return null;
-  return (await addRow(type, { [def.titleField]: name }))?.id ?? null;
+  const id = (await addRow(type, { [def.titleField]: name }))?.id;
+  // The server is to know the row before it is told that it is the answer.
+  if (id) await madeHere.settled(id);
+  return id ?? null;
 }
 /** A file of the page's (dropped, or chosen in the page's own dialog) as its host sends one; null where it cannot. */
 export function outgoing(file: File): Outgoing | null {
@@ -7503,8 +7510,11 @@ export async function deletePage(id: string, quiet = false) {
 /** Why something was not saved, in words (core/refusal.ts); with no connection, that and nothing else (problem 363). */
 const whyNot = (e: unknown, what: Saving) =>
   !(e instanceof ApiError) && isOffline(get())
-    ? get().t("db.offline")
+    ? noneDone(e)
     : refusalText(get().t, get().settings.language, e, what);
+/** «Sin conexión», and that nothing was done unless the server may have it all the same (its answer was lost). */
+const noneDone = (e: unknown) =>
+  mayHaveArrived(e) ? errorText(get().t, e) : get().t("db.offline");
 /** Words `key`, or «Sin conexión» while that is why. */
 const orOffline = (key: string) => get().t(isOffline(get()) ? "error.offline" : key);
 /** Why a collection was not made or renamed. */
@@ -9323,7 +9333,14 @@ async function makeRow(type: string, values: Record<string, DataValue>): Promise
         const waits = madeHere.row(e.id);
         // Shown as it waits (task 353): what becomes of it is said as of any other that waits.
         if (waits) {
-          sending.catch((no) => (unreached(no) ? madeLater() : void sendUnsent()));
+          sending.catch((no) => {
+            if (!unreached(no)) return void sendUnsent();
+            madeLater();
+            // The network may be back since it left: then nothing else would send it before the next minute.
+            void reach.settled().then(() => {
+              if (!get().lost) void sendUnsent();
+            });
+          });
           return rowOfMade(waits);
         }
       }
@@ -9362,6 +9379,8 @@ async function removeRow(type: string, id: string): Promise<void> {
   const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
   const what = { type: made?.type ?? type, title: titleHere(type, id) };
   if (!at || !madeHere.delete(id, what, at)) throw no ?? new OfflineError("not kept");
+  // The server may have it: «Deshacer» has to ask it for the row back.
+  if (mayHaveArrived(no)) madeHere.wasSent(id);
   // Answered while that was being read: a change of this device's all the same.
   void offlineCopy.point(id).then((now) => now && madeHere.own(id, now.own));
   if (made) neverSent.set(id, made);
@@ -9444,8 +9463,7 @@ const notDone = async (e: unknown): Promise<string | null> => {
   // Its failure has just asked whether the server is there: the answer, or two seconds at most.
   if (!isOffline(get()))
     await Promise.race([reach.settled(), new Promise((ok) => setTimeout(ok, 2000))]);
-  if (!isOffline(get())) return null;
-  return mayHaveArrived(e) ? errorText(get().t, e) : get().t("db.offline");
+  return isOffline(get()) ? noneDone(e) : null;
 };
 
 /**
