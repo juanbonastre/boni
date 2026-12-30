@@ -319,7 +319,7 @@ todo con Deshacer y en el diario.
 
 ## 5. Fases (un PR cada una; el dueño prueba cada una en su app)
 
-Una fase está «en main» cuando su PR está fusionado con el CI en verde, y «hecha» cuando el dueño la ha probado con sus datos y se cumple su criterio (`AGENTS.md`, desde el 2026-11-05).
+Una fase está «en main» cuando su PR está fusionado con el CI en verde, y «hecha» cuando se cumple su criterio y no le falta nada (`AGENTS.md`, desde el 2026-12-30; antes la daba por hecha el dueño).
 
 | Fase | Qué | Criterio de hecho |
 |---|---|---|
