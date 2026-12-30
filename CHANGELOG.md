@@ -7,6 +7,97 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-30 (seventy-fourth) — server 0.8.150 · Boni desktop 0.4.115 · Boni Calendar desktop 0.8.43 · Boni Android
+
+What it brings is, above all, that Boni works on the phone without network also with the VPN on, that one chat sees
+whatever is on the screen, that a tap on a property changes that property, and that the summary of the tasks arrives again
+as a notice. Boni also remembers what failed these days, and changes an automation from a sentence.
+
+Needs:
+- In this order: the server, Boni's desktop app, Boni Calendar's on the computer and Boni Android, all on the same day. Boni
+  Calendar does not change on the phone.
+- **It goes over 0.8.149 (release 73)**, which was tried. The jump from an earlier one was not.
+- The server, 0.8.150. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
+  one-time code. No copy by hand, because the piece copies the databases with the server stopped. The database keeps its form.
+- **Its first start puts right the automations converted from the old format that read a list as nothing**: a new version
+  «De Boni», with the same hour and the same switch. The one before stays in «Versiones», and going back to it is respected.
+- Boni desktop 0.4.115 and Boni Calendar desktop 0.8.43, after the server, with one button: «Actualizar», in Boni's «Ajustes →
+  Escritorio». An AppImage goes on being replaced by hand.
+- Boni Android 0.2.698, from main, through Obtainium. It is the one that works without network with the VPN on, and it does so
+  with an older server too.
+- With an older server the new apps go on as until now: «Pedir a Boni», «Escribir con IA» and «Qué falló» are not there, a long
+  test is lost on screen after 30 seconds, and the chat does not know the filter nor what is being searched.
+- **The history's old form is emptied by itself** some days after the move of release 64, whatever version runs. It was tried
+  with this one, cut halfway too: nothing changes in what is seen, and from then on no release before 64 can be put back.
+- **Going back to 0.8.149 is possible at any time**, and nothing written is lost. What changes while it runs
+  is this:
+  - the automations put right stay right, and a summary of a long list no longer says how many rows it read;
+  - a mail's card comes again without the person and the project it names;
+  - what fails meanwhile is not remembered; what was remembered is there again with this one;
+  - one refusal of the notices server is again enough for it to say that the key is bad.
+- Before putting an older app back, let it send what waits. On Android an older app needs this one uninstalled, and what
+  waited goes with it.
+
+Not verified: the apps on a real phone, airplane mode with a real VPN included; the owner's own store, mail and disk; a real
+model's answers in the chat about what is on the screen.
+
+What it brings:
+- Working without network on the phone, now also with the VPN on, as in airplane mode or with no signal. What Boni asked
+  was then left waiting instead of refused: «Movimientos» and the rest did not open, a new row did not appear and the app
+  said «Servidor lento».
+  - It says «Sin conexión» in a few seconds and opens what is kept on the phone.
+  - A new row in a table opens at once to be written, also with a slow server, and is sent once when the network is back.
+  - An expense of «+» can be noted with Boni opened without network: its categories and people are kept on the phone.
+  - With «Disponible sin conexión» off, it says that there is no connection and that nothing was done.
+- One chat for everything: Boni's conversation goes with what you were looking at, also when it fills the screen. On the phone,
+  open a list, a record or a page and go to «Boni»: over the box it says «Sobre «Libros»», and «¿cuál es el más antiguo?» is about
+  that list. The «×» takes it off.
+- Boni also knows the filter you have on and what you are searching for in a table, which day «Hoy» is, and the run of an
+  automation you have open («¿por qué falló?»).
+- You can ask with several conditions at once («gastos de más de 50 € en octubre»), for what there is on some days in all your
+  calendars and collections («¿qué tengo del lunes al viernes?»), for what changed lately («¿qué se cambió ayer?») and for what a
+  page says without opening it. What you closed to the AI stays closed.
+- On the phone, a tap on a property under a record's title changes that property at once, without opening the list of them
+  all: a box is ticked or unticked, an option, a relation or a day opens only its own list or calendar, and a
+  number only its field. A notice offers to undo it, and what was unticked or emptied stays there to be put back with
+  another tap. «Propiedades» still opens them all.
+- On the phone, a tap outside a sheet closes it and no longer presses what was under it.
+- A summary of your tasks arrives again as a notice. Automations converted from the old format could read a list as
+  nothing: the summary had no text, the phone dropped the notice, and the run said «Completada». Boni puts them right by
+  itself when the server starts, as a new version («De Boni»); the one before stays in «Versiones».
+- An «Avisar» whose text comes out empty is not sent, and its run says «Aviso vacío».
+- A summary of a long list reads as many whole rows as fit, and starts by saying so when some are left out («Solo los 30
+  primeros de 72.»). It also knows which dates are past, today or to come.
+- «Leer correo» fills again the person who writes and the project a mail names, when the collection it proposes to has a
+  field for them: since it became an automation, the step «Buscar relaciones» found them and left the fields empty.
+- Boni remembers for 14 days everything that stopped working by itself (mail, external calendars, models, the daily copy, the
+  phone's notices, automations on a schedule), also what passed before it was worth a notice, with what the server was going
+  through then. Ask it «¿por qué falló a las 16:32?», or look in Ajustes → Servidor → «Medidas», «Qué falló».
+- An assistant reads the same with the new tool `server_failures`.
+- Boni no longer blames a key, a password or an address for what may be a passing failure of another server. It asks
+  again first (a model's provider after two seconds, the phone's notices for three minutes, the mail at its next check),
+  and only then says what to change. If after an hour the cause is still not sure, the notice says so.
+- When something fails while the server's disk is very slow, the notice says that this may be why, also when it works again.
+- A notice that the notices server refuses for a moment is no longer lost: it is sent again for about three minutes, and the
+  phone shows it once.
+- «Pedir a Boni», at the foot of an automation's canvas beside «Probar»: say what you want changed («añade un aviso si se
+  pasa del presupuesto») and Boni shows the change over the draft, step by step, with what each value was and will be.
+  Untick what you do not want, then «Aceptar». Nothing changes before that, and one «Deshacer» takes it all back.
+- «Escribir con IA», under the code of a «Código» and under any expression: say what it should do and use the code it
+  proposes, or not.
+- The model gets what you ask, the draft and the names of your collections, fields and options, never what your rows
+  hold. A permission at «Sí» comes down to «Preguntar» in the steps it changes.
+- «Probar» in an automation shows the answer of a test however long it takes. It was lost on screen after 30 seconds, as
+  «Tiempo de espera agotado», though the server went on. It says «Probando…» until it ends, also if the connection is cut
+  for a moment. A step you change meanwhile comes back marked «desactualizada», and what comes of a test never shows in
+  another automation you opened since.
+- In Boni Calendar on the computer, a note or a proposal you ask for is no longer lost while its window loads. If Boni's
+  address had been changed with something written and not sent yet, the calendar could take that window to send it, and
+  the note did not open.
+- The tools of the move from Obsidian are gone from the server's `cli.ts`: `reshape` (with its `--undo`) and `embeds`.
+  Notes, their links and their files stay exactly as they are; what that move did can no longer be undone with one
+  command. Nothing in the apps changes.
+
 ## 2026-12-30 (seventy-third) — server 0.8.149 · Boni desktop 0.4.114 · Boni Android
 
 What it brings is, above all, that a mail is no longer lost whole for one thing Boni cannot use in it, that a mention goes on
