@@ -126,6 +126,8 @@ export interface ConfirmRow {
   when?: { day: string; start?: string };
   /** What the proposal of an automation's run would change: said as its card in the Bandeja says it. */
   asks?: RunAsks;
+  /** A new collection's columns (D-128), each with its kind and, a list, its options. */
+  columns?: { name: string; type: string; options?: string[] }[];
   /** What the card of a proposal says of it now, worded as its card in the Bandeja (`inbox.state.*`). */
   word?: (typeof CARD_STATES)[number];
 }
@@ -196,6 +198,8 @@ export interface Notice {
   code: string;
   rule?: string;
   n?: number;
+  /** Where the turn put what he said, by the names he gave (D-128); `n`, how many there are in all. */
+  in?: string[];
 }
 /** A model that answered in place of the chosen one (`of`), whose provider refused the account: why, a fixed code. */
 export interface OtherModel {
@@ -3069,12 +3073,26 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
             },
           }
         : {}),
+      ...columnsOf(r.columns),
       ...cardWord(r.word),
     });
   }
   return { tool, title, rows };
 }
 
+/** A new collection's columns, all of them or none: a card never shows only some of what it asks. */
+const columnsOf = (v: unknown): Pick<ConfirmRow, "columns"> => {
+  if (!Array.isArray(v) || !v.length) return {};
+  const columns = v.flatMap((x) => {
+    const name = isObj(x) ? str(x.name, 80) : null;
+    const type = isObj(x) ? str(x.type, 20) : null;
+    if (!isObj(x) || !name || !type) return [];
+    if (!Array.isArray(x.options)) return [{ name, type }];
+    const options = x.options.filter((o): o is string => typeof o === "string");
+    return options.length === x.options.length ? [{ name, type, options }] : [];
+  });
+  return columns.length === v.length ? { columns } : {};
+};
 /** A proposal's word, only one this app knows. */
 const cardWord = (v: unknown): Pick<ConfirmRow, "word"> => {
   const word = CARD_STATES.find((x) => x === v);
@@ -3147,6 +3165,7 @@ export function parseTurn(v: unknown): TurnResult {
       code: str(n.code, 40) ?? "",
       ...(typeof n.rule === "string" ? { rule: n.rule.slice(0, 10) } : {}),
       ...(typeof n.n === "number" ? { n: n.n } : {}),
+      ...(Array.isArray(n.in) ? { in: strs(n.in) } : {}),
     })),
     ...(others.length ? { instead: others } : {}),
     error: typeof v.error === "string" ? v.error.slice(0, 80) : null,

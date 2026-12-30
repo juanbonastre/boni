@@ -11,15 +11,18 @@ import {
   freeId,
   join,
   joinClashes,
+  keyFrom,
   type Label,
   label,
   MAX_LONGTEXT,
   MAX_NAME,
   MAX_OPTIONS,
   MAX_TEXT,
-  nameKey,
+  NewCollectionError,
+  type NewColumn,
   nameTaken,
   nameWith,
+  newCollection,
   optionAs,
   placeOf,
   ROLE_TYPES,
@@ -1261,26 +1264,8 @@ export function setNotesInTree(store: UserStore, type: string, on: boolean): voi
 }
 
 /**
- * A name as a key (ASCII, for ids and exports); "" when nothing of it is left. A key starts with a letter: one that would
- * not («2026») has one before it.
- */
-const keyFrom = (name: string) =>
-  nameKey(name)
-    .replace(/^(?=\d)/, "n_")
-    .slice(0, 30);
-
-/** A column a new collection comes with. */
-export interface NewColumn {
-  name: string;
-  type: FieldType;
-  /** A list's options, by their names. */
-  options?: readonly string[];
-}
-
-/**
- * A new collection of the user's (docs/clases.md): at the root, with a title of its own; inside another (`parent`),
- * with her fields and her title. Its name is used once, and so is each of its columns' (`more`: what an assistant makes
- * at once, D-103).
+ * A new collection of the user's (docs/clases.md), as `newCollection` makes it: at the root, with a title of its own;
+ * inside another (`parent`), with her fields and her title. `more`: what an assistant makes at once (D-103).
  */
 export function createCollection(
   store: UserStore,
@@ -1289,76 +1274,29 @@ export function createCollection(
   more: { title?: string; description?: string; columns?: readonly NewColumn[] } = {},
 ): { id: string } {
   const b = (body && typeof body === "object" ? body : {}) as { name?: unknown; parent?: unknown };
-  const name = nameOf(b.name);
-  if (!name) throw new DataError("bad-body");
-  const types = userTypes(store);
-  const mother = typeof b.parent === "string" ? types.find((t) => t.id === b.parent) : undefined;
+  const mother =
+    typeof b.parent === "string" ? userTypes(store).find((t) => t.id === b.parent) : undefined;
   if (b.parent !== undefined && b.parent !== null && !mother) throw new DataError("not-found");
-  const knows = knownTo(who);
-  if (
-    nameTaken(
-      types.filter((t) => knows(t.id)),
-      name,
-    )
-  )
-    throw new DataError("taken");
-  const all = store.schema().types;
-  const key = keyFrom(name) || "coleccion";
-  // Its key is said later (automations_describe): with a collection whoever asks does not know of, a number after the
-  // name would tell that there is one of that name, so then every key gets letters of its own (DT-22).
-  const id = Object.keys(all).some((t) => !knows(t))
-    ? `t_${key.slice(0, 28)}_${randomUUID().slice(0, 4)}`
-    : freeId(`t_${key}`, (x) => !!all[x], `t_${key.slice(0, 26)}`);
-  const l = editLabel(who, "personal");
-  const own: FieldDef[] = mother
-    ? []
-    : [
-        {
-          id: "f_titulo",
-          key: "titulo",
-          name: nameOf(more.title) || titleColumn(store),
-          type: "text",
-          label: l,
-        },
-      ];
-  for (const c of more.columns ?? []) {
-    const column = nameOf(c.name);
-    const had = [...(mother?.fields ?? []).filter((f) => !f.archived), ...own];
-    if (!column) throw new DataError("bad-body");
-    if (nameTaken(had, column)) throw new DataError("column-taken", { name: column });
-    const used = [...(mother?.fields ?? []), ...own];
-    const fid = freeId(`f_${keyFrom(column) || "col"}`, (x) => used.some((f) => f.id === x));
-    own.push({
-      id: fid,
-      key: fid.slice(2),
-      name: column,
-      type: c.type,
-      ...(c.options
-        ? {
-            options: optionsFrom(
-              c.options.map((o) => ({ name: o })),
-              [],
-              l,
-            ),
-          }
-        : {}),
-      label: l,
-    });
+  let def: TypeDef;
+  try {
+    def = newCollection(
+      store.schema().types,
+      {
+        name: typeof b.name === "string" ? b.name : "",
+        title: more.title?.trim() || titleColumn(store),
+        ...(mother ? { mother } : {}),
+        ...(more.description ? { description: more.description } : {}),
+        ...(more.columns ? { columns: more.columns } : {}),
+      },
+      editLabel(who, "personal"),
+      { knows: knownTo(who), letters: () => randomUUID().slice(0, 4) },
+    );
+  } catch (e) {
+    if (e instanceof NewCollectionError) throw new DataError(e.code, e.detail);
+    throw e;
   }
-  const def: TypeDef = {
-    id,
-    key: id.slice(2).replace(/_/g, "-"),
-    name,
-    ...(mother ? { parent: mother.id } : {}),
-    fields: own,
-    titleField: mother ? mother.titleField : "f_titulo",
-    sensitivity: mother?.sensitivity ?? "personal",
-    schemaVersion: 1,
-    label: l,
-    ...(more.description ? { description: { text: more.description, label: l } } : {}),
-  };
   refusedAs("bad-body", () => store.applySchema({ op: "create_type", type: def }, meta(who)));
-  return { id };
+  return { id: def.id };
 }
 
 // ------------------------------------------------------------------ columns (task 40: as Notion's properties)

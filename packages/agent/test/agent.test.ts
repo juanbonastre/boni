@@ -604,37 +604,55 @@ describe("the agent, with a planner that behaves", () => {
             id: "t",
             op: "call",
             tool: "schema.create_type",
-            args: { key: lit("libro"), name: lit("Libros") },
+            args: {
+              name: lit("Libros"),
+              about: lit("Los libros que leo"),
+              columns: lit("Autor: text"),
+            },
           },
+        ],
+      },
+      {
+        version: 1,
+        steps: [
           {
             id: "f",
             op: "call",
             tool: "schema.add_field",
-            args: { type: lit("libro"), key: lit("autor"), name: lit("Autor"), kind: lit("text") },
+            args: {
+              type: lit("Libros"),
+              key: lit("valoración"),
+              name: lit("Valoración"),
+              kind: lit("number"),
+            },
           },
         ],
       },
     ]);
     const agent = env.agent(planner);
-    const res = await agent.turn({
+    const asked = await agent.turn({
       text: "quiero llevar control de los libros que leo",
       origin: PERSONAL,
     });
+    const res = await agent.confirm(asked.run, String(asked.pending?.id), "personal");
     expect(res.status).toBe("done");
     expect(res.notices).toContainEqual({ code: "schema-changed" });
-    const libro = Object.values(env.store.schema().types).find((t) => t.key === "libro");
-    expect(libro?.fields.map((f) => f.key)).toEqual(["titulo", "autor"]);
+    const keys = () =>
+      Object.values(env.store.schema().types)
+        .find((t) => t.key === "libros")
+        ?.fields.map((f) => f.key);
+    expect(keys()).toEqual(["titulo", "autor"]);
+    // One more column of one that is there is done at once, and said.
+    const more = await agent.turn({ text: "añádele la valoración", origin: PERSONAL });
+    expect([more.status, more.notices]).toEqual(["done", [{ code: "schema-changed" }]]);
+    expect(keys()).toEqual(["titulo", "autor", "valoracion"]);
+    agent.undoRun(more.run);
     agent.undoRun(res.run);
-    expect(Object.values(env.store.schema().types).some((t) => t.key === "libro")).toBe(false);
+    expect(Object.values(env.store.schema().types).some((t) => t.key === "libros")).toBe(false);
   });
 
   it("takes keys written like names, and a request that fails halfway leaves nothing half done", async () => {
     env = makeEnv();
-    const field = (key: string, name: string, kind: string) => ({
-      op: "call" as const,
-      tool: "schema.add_field",
-      args: { type: lit("Libros"), key: lit(key), name: lit(name), kind: lit(kind) },
-    });
     const planner = fakePlanner([
       {
         version: 1,
@@ -643,22 +661,12 @@ describe("the agent, with a planner that behaves", () => {
             id: "t",
             op: "call",
             tool: "schema.create_type",
-            args: { key: lit("Libros"), name: lit("Libros") },
-          },
-          { id: "ti", ...field("titulo", "Título", "text") },
-          { id: "a", ...field("autor", "Autor", "text") },
-          { id: "v", ...field("valoración", "Valoración", "number") },
-          { id: "d", ...field("Fecha en que lo terminé", "Fecha en que lo terminé", "date") },
-          {
-            id: "s",
-            op: "call",
-            tool: "schema.add_field",
             args: {
-              type: lit("libros"),
-              key: lit("estado"),
-              name: lit("Estado"),
-              kind: lit("select"),
-              options: lit("Por leer, Leyendo, Leído"),
+              name: lit("Libros"),
+              about: lit("Los libros que leo"),
+              columns: lit(
+                "Autor: text; Valoración: number; Fecha en que lo terminé: date; Estado: select (Por leer, Leyendo, Leído)",
+              ),
             },
           },
           {
@@ -695,14 +703,14 @@ describe("the agent, with a planner that behaves", () => {
             id: "t",
             op: "call",
             tool: "schema.create_type",
-            args: { key: lit("revistas"), name: lit("Revistas") },
+            args: { name: lit("Revistas"), about: lit("Las revistas que leo") },
           },
           {
             id: "a",
             op: "call",
             tool: "schema.add_field",
             args: {
-              type: lit("revistas"),
+              type: lit("libros"),
               key: lit("autor"),
               name: lit("Autor"),
               kind: lit("nada"),
@@ -712,7 +720,8 @@ describe("the agent, with a planner that behaves", () => {
       },
     ]);
     const agent = env.agent(planner);
-    const res = await agent.turn({ text: "crea una colección Libros", origin: PERSONAL });
+    const made = await agent.turn({ text: "crea una colección Libros", origin: PERSONAL });
+    const res = await agent.confirm(made.run, String(made.pending?.id), "personal");
     expect([res.status, res.error]).toEqual(["done", null]);
     expect(res.notices.filter((n) => n.code === "schema-changed")).toHaveLength(1);
     const libros = Object.values(env.store.schema().types).find((t) => t.key === "libros");
@@ -781,14 +790,15 @@ describe("the agent, with a planner that behaves", () => {
     // The planner reads it by its option's name, and finds it by it.
     expect(res.replies[0]?.data.a).toMatchObject({ value: "Leído" });
 
-    const failed = await agent.turn({ text: "y otra de revistas", origin: PERSONAL });
+    const other = await agent.turn({ text: "y otra de revistas", origin: PERSONAL });
+    const failed = await agent.confirm(other.run, String(other.pending?.id), "personal");
     expect(failed).toMatchObject({ status: "stopped", error: "tool-bad-option" });
     expect(failed.notices).toEqual([{ code: "undone" }]);
     // The Registro says what was asked and where it stopped.
     const d = agent.runDetail(failed.run);
     expect(d?.request).toBe("y otra de revistas");
     expect(d?.steps.map((x) => [x.what, x.decision, x.error])).toEqual([
-      ["schema.create_type", "allow", null],
+      ["schema.create_type", "confirmed", null],
       ["schema.add_field", "stopped", "tool-bad-option"],
     ]);
     expect(d?.steps[1]?.args).toMatchObject({ key: { lit: "autor" } });

@@ -30,11 +30,11 @@
               "op": "call",
               "tool": "schema.create_type",
               "args": {
-                "key": {
-                  "lit": "aviso"
-                },
                 "name": {
                   "ref": "$m.items[0].asunto"
+                },
+                "about": {
+                  "lit": "Los avisos que llegan"
                 }
               }
             }

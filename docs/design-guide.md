@@ -2046,7 +2046,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **confirmation** is a card with an `--accent` border holding only the code's components: the action as a question,
   each argument with its real value in full (scrolling, never cut), a calendar by its name beside its id («Quitar
   calendario»: «Viajes»; task 95), a proposal of the Bandeja with its day and time after it in `--muted`
-  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), where it came from ("Viene de fuera · un correo")
+  («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), a new collection's columns one per line
+  under «Propiedades», each with its kind in `--muted` as a table's menu names it and a list's options after it («Color ·
+  Lista: Tinto, Blanco»; task 374, D-128), where it came from ("Viene de fuera · un correo")
   and its warnings in `--bad` (invisible or direction-changing characters, shown as `⟦U+202E⟧`, as in a file's name wherever it is read, `core/fileName.ts`, mixed alphabets, an
   international domain with its real name, long text). Its accept button waits 0.7 s and changes side with every
   confirmation, so nothing is accepted out of habit. One asked again (task 276) says why: «Modificada» after its title when

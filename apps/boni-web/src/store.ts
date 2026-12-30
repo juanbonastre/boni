@@ -3803,6 +3803,9 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
   if (code === "tool-corrected") return t("agent.error.turnCorrected");
+  // A new collection that could not be made (D-128): one is there with that name, or two of its columns share one.
+  if (code === "tool-type-exists") return t("agent.error.collectionExists");
+  if (code === "tool-column-taken") return t("agent.error.columnTaken");
   // A proposal he told Boni to accept or reject that could not be (task 256): why, or how many of several.
   const undecided = /^tool-proposal-(stale|gone|by-hand|changed|failed)$/.exec(code)?.[1];
   if (undecided) return t(`agent.error.proposal.${undecided}`);

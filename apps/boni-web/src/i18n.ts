@@ -2569,6 +2569,7 @@ const es = {
   "flow.desc.entities.create":
     "Crea el registro; si lo que lleva viene de fuera, lo deja en la Bandeja.",
   "flow.desc.entities.update": "Cambia unos campos de un registro.",
+  "flow.desc.entities.append": "Añade texto al final de un registro.",
   "flow.desc.entities.query": "Busca registros de una colección.",
   "flow.desc.entities.origin":
     "Dice de dónde viene un registro: quién lo hizo y cuándo, la automatización, su correo y el «Aceptar».",
@@ -3233,6 +3234,7 @@ const es = {
   "audit.tool.entities.aggregate": "Contó",
   "audit.tool.entities.create": "Creó",
   "audit.tool.entities.update": "Editó",
+  "audit.tool.entities.append": "Añadió texto",
   "audit.tool.entities.delete": "Borró",
   "audit.tool.schema.describe": "Miró las colecciones",
   "audit.tool.schema.create_type": "Creó una colección",
@@ -4137,6 +4139,7 @@ const es = {
   "db.col.kinds.multiselect": "Lista múltiple",
   "db.col.kinds.date": "Fecha",
   "db.col.kinds.datetime": "Fecha y hora",
+  "db.col.kinds.time": "Hora",
   "db.col.kinds.checkbox": "Casilla",
   "db.col.kinds.url": "Enlace",
   "db.col.kinds.email": "Correo",
@@ -4531,6 +4534,7 @@ const es = {
   "chat.w.create": "Creando en {type}",
   "chat.w.createTitled": "Creando «{title}» en {type}",
   "chat.w.update": "Cambiando «{title}»",
+  "chat.w.append": "Añadiendo texto a «{title}»",
   "chat.w.delete": "Borrando «{title}»",
   "chat.w.schema": "Mirando tus colecciones",
   "chat.w.createType": "Creando la colección «{name}»",
@@ -4665,6 +4669,10 @@ const es = {
   "notice.schema-changed": "Boni ha cambiado tus tipos o campos (puedes deshacerlo).",
   "notice.proposals": "{n} propuestas en la bandeja",
   "notice.proposals.one": "1 propuesta en la bandeja",
+  "notice.saved-in": "Guardado en {where}.",
+  "notice.added-to": "Añadido a {where}.",
+  "notice.where.name": "«{name}»",
+  "notice.where.more": "{where} y {n} más",
   "notice.budget": "Se ha llegado al límite de hoy para el trabajo en segundo plano.",
   "turn.instead": "Ha respondido {model} en lugar de {of}: {why}.",
   "notice.undone": "No ha quedado nada a medias: lo que había hecho se ha deshecho.",
@@ -5034,6 +5042,8 @@ const es = {
   "agent.error.turnCannotUndo":
     "No se puede deshacer lo que hizo ese mensaje: algo ha cambiado después. No se ha hecho nada.",
   "agent.error.turnBusy": "Ese mensaje aún se está haciendo. No se ha hecho nada.",
+  "agent.error.collectionExists": "Ya hay una colección con ese nombre.",
+  "agent.error.columnTaken": "Dos de sus propiedades se llaman igual.",
   "agent.error.turnCorrected": "Ese mensaje ya estaba corregido. No se ha hecho nada.",
   "agent.error.proposal.stale":
     "Esa propuesta había caducado: los datos cambiaron después. No se ha hecho nada.",
@@ -5119,6 +5129,9 @@ const es = {
   "argname.view": "Vista",
   "argname.icon": "Icono",
   "argname.parent": "Dentro de",
+  "argname.inside": "Dentro de",
+  "argname.about": "Qué va en ella",
+  "argname.columns": "Propiedades",
   "mobile.keepEditing": "Seguir editando",
   // Boni's own names, as the server writes them (its pages, records, columns and options): core/ownNames.ts.
   "own.type.calls": "Llamadas a modelos",
@@ -7824,6 +7837,7 @@ const en: Record<Key, string> = {
   "flow.desc.entities.create":
     "Makes the record; when what it carries comes from outside, it leaves it in the Inbox.",
   "flow.desc.entities.update": "Changes some fields of a record.",
+  "flow.desc.entities.append": "Adds text at the end of a record.",
   "flow.desc.entities.query": "Looks for records of a collection.",
   "flow.desc.entities.origin":
     "Says where a record comes from: who made it and when, the automation, its mail and the «Accept».",
@@ -8491,6 +8505,7 @@ const en: Record<Key, string> = {
   "audit.tool.entities.aggregate": "Counted",
   "audit.tool.entities.create": "Created",
   "audit.tool.entities.update": "Edited",
+  "audit.tool.entities.append": "Added text",
   "audit.tool.entities.delete": "Deleted",
   "audit.tool.schema.describe": "Looked at the collections",
   "audit.tool.schema.create_type": "Created a collection",
@@ -9399,6 +9414,7 @@ const en: Record<Key, string> = {
   "db.col.kinds.multiselect": "Multi-select",
   "db.col.kinds.date": "Date",
   "db.col.kinds.datetime": "Date and time",
+  "db.col.kinds.time": "Time",
   "db.col.kinds.checkbox": "Checkbox",
   "db.col.kinds.url": "Link",
   "db.col.kinds.email": "E-mail",
@@ -9793,6 +9809,7 @@ const en: Record<Key, string> = {
   "chat.w.create": "Creating in {type}",
   "chat.w.createTitled": "Creating “{title}” in {type}",
   "chat.w.update": "Changing “{title}”",
+  "chat.w.append": "Adding text to “{title}”",
   "chat.w.delete": "Deleting “{title}”",
   "chat.w.schema": "Looking at your collections",
   "chat.w.createType": "Creating the collection “{name}”",
@@ -9925,6 +9942,10 @@ const en: Record<Key, string> = {
   "notice.schema-changed": "Boni changed your types or fields (you can undo it).",
   "notice.proposals": "{n} proposals in the inbox",
   "notice.proposals.one": "1 proposal in the inbox",
+  "notice.saved-in": "Saved in {where}.",
+  "notice.added-to": "Added to {where}.",
+  "notice.where.name": "“{name}”",
+  "notice.where.more": "{where} and {n} more",
   "notice.budget": "Today's limit for background work was reached.",
   "turn.instead": "{model} answered in place of {of}: {why}.",
   "notice.undone": "Nothing was left half done: what it had done was undone.",
@@ -10295,6 +10316,8 @@ const en: Record<Key, string> = {
   "agent.error.turnCannotUndo":
     "What that message did can't be undone: something changed since. Nothing was done.",
   "agent.error.turnBusy": "That message is still being done. Nothing was done.",
+  "agent.error.collectionExists": "There is already a collection with that name.",
+  "agent.error.columnTaken": "Two of its properties have the same name.",
   "agent.error.turnCorrected": "That message was already corrected. Nothing was done.",
   "agent.error.proposal.stale":
     "That proposal had expired: the data changed since. Nothing was done.",
@@ -10377,6 +10400,9 @@ const en: Record<Key, string> = {
   "argname.view": "View",
   "argname.icon": "Icon",
   "argname.parent": "Inside",
+  "argname.inside": "Inside",
+  "argname.about": "What goes in it",
+  "argname.columns": "Properties",
   "mobile.keepEditing": "Keep editing",
   // Boni's own names, in English (core/ownNames.ts).
   "own.type.calls": "Model calls",

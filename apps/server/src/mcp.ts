@@ -22,7 +22,6 @@ import {
   branch,
   called,
   type FieldDef,
-  type FieldType,
   type Interface,
   interfacesOf,
   isTurn,
@@ -30,7 +29,12 @@ import {
   label,
   MAX_DESCRIPTION,
   MAX_NAME,
+  MAX_NEW_COLUMNS,
   MAX_OPTIONS,
+  NEW_COLUMN_TYPES,
+  NewCollectionError,
+  type NewColumn,
+  newColumn,
   optionsCalled,
   ownFields,
   plainName,
@@ -88,7 +92,7 @@ import type { KeptCopy } from "./backups.ts";
 import { Ambiguous, optionIn } from "./byName.ts";
 import { calendarDefs } from "./calendarStore.ts";
 import { offerClashes } from "./clashes.ts";
-import { createCollection, DataError, type NewColumn } from "./data.ts";
+import { createCollection, DataError } from "./data.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
 import type { FailuresOf } from "./failureActions.ts";
 import { MAX_RUNS, runFacts } from "./flowActions.ts";
@@ -1404,21 +1408,13 @@ function instructionsOf(c: Ctx, v: ReturnType<typeof view>): StoredEntity | null
 /** The first sentence of a tool's description: enough to choose it (its whole text comes with tools/list). */
 const firstSentence = (text: string) => /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
 
-/** Property types a model may give a new collection (relations and files are made in Boni itself). */
-const NEW_FIELD_TYPES: readonly FieldType[] = [
-  "text",
-  "longtext",
-  "number",
-  "select",
-  "multiselect",
-  "checkbox",
-  "date",
-  "datetime",
-  "time",
-  "url",
-  "email",
-  "phone",
-];
+/** Why a new collection's property is refused (`newColumn`), said to the assistant after its name. */
+const COLUMN_REFUSED: Readonly<Record<string, string>> = {
+  "column-type": `type is one of ${NEW_COLUMN_TYPES.join(", ")}`,
+  "column-not-a-list": "only a select or a multiselect has options",
+  "column-needs-options": "a {type} needs its options",
+  "column-many-options": `at most ${MAX_OPTIONS} options`,
+};
 
 /** What a collection can do, as the apps name it (docs/clases.md §6). */
 const CAN: Record<Interface, string> = {
@@ -1989,7 +1985,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "append",
-    actions: ["entities.update"],
+    actions: ["entities.append"],
     description: "Adds text at the end of a note (a log entry, a capture).",
     inputSchema: obj({ ...REF, text: { type: "string" } }, ["text"]),
     call(c, a) {
@@ -2232,7 +2228,7 @@ const TOOLS: Tool[] = [
   {
     name: "create_collection",
     actions: ["schema.create_type", "schema.add_field"],
-    description: `A new collection, only when the owner asks for one: its name, what goes in it (description) and its properties ({name, type, options}; types: ${NEW_FIELD_TYPES.join(", ")}). Every note of it also has a title (title_property, «Título» unless said) and a text of its own. Inside another collection (inside): it has that one's properties too, and that one's queries include it. One run: \`undo\` takes it back while it is empty.`,
+    description: `A new collection, only when the owner asks for one: its name, what goes in it (description) and its properties ({name, type, options}; types: ${NEW_COLUMN_TYPES.join(", ")}). Every note of it also has a title (title_property, «Título» unless said) and a text of its own. Inside another collection (inside): it has that one's properties too, and that one's queries include it. One run: \`undo\` takes it back while it is empty.`,
     inputSchema: obj(
       {
         name: { type: "string" },
@@ -2252,31 +2248,28 @@ const TOOLS: Tool[] = [
       const props = Array.isArray(a.properties) ? (a.properties as Args[]) : [];
       if (props.some((p) => typeof p !== "object" || p === null))
         throw new ToolFail("properties: each is {name, type, options}");
-      if (props.length > 60) throw new ToolFail("properties: at most 60");
+      if (props.length > MAX_NEW_COLUMNS)
+        throw new ToolFail(`properties: at most ${MAX_NEW_COLUMNS}`);
       for (const p of props) {
         const odd = unknownIn(p, ["name", "type", "options"], "properties: one of them");
         if (odd) throw new ToolFail(`${odd}. Nothing was done`);
       }
       const columns = props.map((p): NewColumn => {
         const pname = str(p.name, "properties.name", 80).trim();
-        const type = String(p.type ?? "text") as FieldType;
-        if (!NEW_FIELD_TYPES.includes(type))
-          throw new ToolFail(`${pname}: type is one of ${NEW_FIELD_TYPES.join(", ")}`);
-        if (type !== "select" && type !== "multiselect") {
-          if (p.options !== undefined && p.options !== null)
-            throw new ToolFail(`${pname}: only a select or a multiselect has options`);
-          return { name: pname, type };
+        const some = p.options !== undefined && p.options !== null;
+        try {
+          return newColumn({
+            name: pname,
+            type: String(p.type ?? "text"),
+            options: some
+              ? (Array.isArray(p.options) ? p.options : []).map((o) => str(o, "options", 80))
+              : null,
+          });
+        } catch (e) {
+          if (!(e instanceof NewCollectionError)) throw e;
+          const why = COLUMN_REFUSED[e.code]?.replace("{type}", () => String(p.type));
+          throw new ToolFail(why ? `${pname}: ${why}` : saidCode(new DataError(e.code)));
         }
-        // The same option said twice is one.
-        const options: string[] = [];
-        for (const o of Array.isArray(p.options) ? p.options : []) {
-          const word = str(o, "options", 80).trim();
-          if (!options.some((x) => sameName(x, word))) options.push(word);
-        }
-        if (!options.length) throw new ToolFail(`${pname}: a ${type} needs its options`);
-        if (options.length > MAX_OPTIONS)
-          throw new ToolFail(`${pname}: at most ${MAX_OPTIONS} options`);
-        return { name: pname, type, options };
       });
       const w = writer(c);
       const lbl = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }], false);
