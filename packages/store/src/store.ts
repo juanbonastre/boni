@@ -311,8 +311,7 @@ export interface UserStore extends ChangesStore, CopyStore, Merger, UndoBy {
    */
   still<T>(fn: () => T): T;
   /**
-   * Many changes as one transaction: other connections see all of them or none, and an error takes all of them back
-   * (a reshape of the whole tree, `apps/server/src/reshape.ts`).
+   * Many changes as one transaction: other connections see all of them or none, and an error takes all of them back.
    */
   batch<T>(fn: () => T): T;
   /**

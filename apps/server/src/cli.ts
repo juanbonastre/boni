@@ -4,7 +4,6 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
-  readFileSync,
   rmSync,
   writeSync,
 } from "node:fs";
@@ -30,11 +29,9 @@ import { addUser, listUsers } from "./auth.ts";
 import { conversionReport, wireDryConversion } from "./automations/convert.ts";
 import { checkCopies, opensNot } from "./backups.ts";
 import { diagnose } from "./diagnose.ts";
-import { embedCounts, embedDoubts } from "./embeds.ts";
 import { checkConciliacion } from "./money/check.ts";
 import { storeFiles } from "./money/storeFiles.ts";
 import { removeDerived } from "./observations/derived.ts";
-import { planFromNote, reshape, undoReshape } from "./reshape.ts";
 import { applyRoles, rolesLines, rolesToSet, undoRoles } from "./roles.ts";
 import { codeHash, runInSandbox, sandboxSocket } from "./sandbox.ts";
 import { loadKey } from "./secret.ts";
@@ -68,10 +65,6 @@ import { V1Store } from "./v1/store.ts";
  *   node src/cli.ts token <name> <device> [--scope read,write,extensions:propose | --app]
  *       a session for an assistant's tools (Boni's MCP) and nothing else, shown once; with --scope, only those; with
  *       --app, one for a script of the owner's over the server's other routes
- *   node src/cli.ts reshape <name> (--plan <file.json> | --plan-note <id>) [--apply]
- *       the account's tree reshaped as a plan says (src/reshape.ts): a dry run with counts by default; applied, one
- *       run in one transaction. The plan may live in a note of the account (its first ```json block).
- *   node src/cli.ts reshape <name> --undo <run>      that reshape taken back whole
  *   node src/cli.ts roles <name> [--apply]           what each collection can do, worked out from its calendar's
  *       definition and the money's movements (src/roles.ts): a dry run lists the roles; applied, one run
  *   node src/cli.ts roles <name> --undo <run>        those roles taken back whole
@@ -80,8 +73,6 @@ import { V1Store } from "./v1/store.ts";
  *   node src/cli.ts split-check <name>               the calendars picked by hand over one field (one definition
  *       each, from the first restructurings) that would become one definition split by it (src/split.ts, D-24)
  *   node src/cli.ts split <name> --apply | --undo    that change made, the colours kept; or taken back whole
- *   node src/cli.ts embeds <name> [--dudosas]        the `![[…]]` the vault left in the texts, counted; or the files
- *       still embedded, one per line with where files of that name are (src/embeds.ts)
  *   node src/cli.ts sandbox-check                    whether the box of the extensions' functions answers (its socket,
  *       BONI_SANDBOX_SOCKET), with how long a small call took and how many steps it used
  *   node src/cli.ts conciliacion-check <name> [--month YYYY-MM] [--detalle]
@@ -330,62 +321,6 @@ try {
     );
     console.log("Its token (shown only now; revoke it with: revoke <name> <device>):");
     console.log(r.token);
-  } else if (cmd === "reshape") {
-    const usage =
-      "Usage: reshape <name> (--plan <file.json> | --plan-note <id>) [--apply] | reshape <name> --undo <run>";
-    const [name] = args.filter((a) => !a.startsWith("--"));
-    const user = listUsers(db).find((u) => u.name === name);
-    const opt = (k: string) => {
-      const i = args.indexOf(k);
-      return i >= 0 ? args[i + 1] : undefined;
-    };
-    if (!name || !user) throw new Error(usage);
-    if (paths.system === ":memory:") throw new Error("No data folder (BONI_DB)");
-    const store = openUserStore(join(dirname(paths.system), "users", `${user.id}.db`));
-    try {
-      const undo = opt("--undo");
-      if (undo) {
-        console.log(`Deshecho: ${undoReshape(store, undo, "cli")} cambios de ${undo}.`);
-      } else {
-        const file = opt("--plan");
-        const note = opt("--plan-note");
-        const plan = file
-          ? JSON.parse(readFileSync(file, "utf8"))
-          : note
-            ? planFromNote(store, note)
-            : undefined;
-        if (plan === undefined) throw new Error(usage);
-        const apply = args.includes("--apply");
-        // A dry run works on a copy, so the apps go on writing meanwhile (the real one is one transaction).
-        const copy = apply
-          ? null
-          : `${join(dirname(paths.system), "users", `${user.id}`)}.ensayo.db`;
-        if (copy) {
-          rmSync(copy, { force: true });
-          store.copyTo(copy);
-        }
-        const on = copy ? openUserStore(copy) : store;
-        let r: ReturnType<typeof reshape>;
-        try {
-          r = reshape(on, plan, { apply, device: "cli" });
-        } finally {
-          if (copy) {
-            on.close();
-            removeStoreCopy(copy);
-          }
-        }
-        for (const line of r.lines) console.log(line);
-        for (const p of r.problems) console.log(`PROBLEMA: ${p}`);
-        if (r.problems.length) process.exitCode = 1;
-        else if (r.applied)
-          console.log(
-            `Hecho, en una sola ejecución (${r.run}). Para deshacerlo todo: reshape ${name} --undo ${r.run}`,
-          );
-        else console.log("Ensayo: no se ha cambiado nada (añade --apply).");
-      }
-    } finally {
-      store.close();
-    }
   } else if (cmd === "roles") {
     const usage = "Usage: roles <name> [--apply] | roles <name> --undo <run>";
     const [name] = args.filter((a) => !a.startsWith("--"));
@@ -455,17 +390,6 @@ try {
           );
         else console.log("Ensayo: no se ha cambiado nada (split <name> --apply).");
       }
-    } finally {
-      store.close();
-    }
-  } else if (cmd === "embeds") {
-    const user = listUsers(db).find((u) => u.name === args[0]);
-    if (!user) throw new Error("Usage: embeds <name> [--dudosas]");
-    if (paths.system === ":memory:") throw new Error("No data folder (BONI_DB)");
-    const store = openUserStore(join(dirname(paths.system), "users", `${user.id}.db`));
-    try {
-      const lines = args.includes("--dudosas") ? embedDoubts(store) : embedCounts(store);
-      for (const line of lines) console.log(line);
     } finally {
       store.close();
     }
@@ -551,7 +475,7 @@ try {
     }
   } else {
     console.log(
-      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | password <name> | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | check-backups [folder] | reshape <name> (--plan <file> | --plan-note <id>) [--apply] | reshape <name> --undo <run> | embeds <name> [--dudosas] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
+      "Commands: add-user <name> | users | devices <name> | revoke <name> [device] | password <name> | token <name> <device> | import-boni <boni.sqlite3> <name> [--apply] | export <name> <file.zip> | import-export <file.zip> <name> | restore <name> <file.db.sealed> <out.db> | check-backups [folder] | sandbox-check | conciliacion-check <name> [--month YYYY-MM] [--detalle] | conversion-check <name> [--detalle]",
     );
   }
 } catch (e) {

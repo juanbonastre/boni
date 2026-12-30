@@ -1264,7 +1264,7 @@ export function setNotesInTree(store: UserStore, type: string, on: boolean): voi
  * A name as a key (ASCII, for ids and exports); "" when nothing of it is left. A key starts with a letter: one that would
  * not («2026») has one before it.
  */
-export const keyFrom = (name: string) =>
+const keyFrom = (name: string) =>
   nameKey(name)
     .replace(/^(?=\d)/, "n_")
     .slice(0, 30);

@@ -1,13 +1,13 @@
 /**
- * D-17: nothing finds a record by the path its note had in the vault. Only the reshape reads that hidden field, to
- * clear it away (`reshape.ts`); the tests' seed writes it to have something to clear.
+ * D-17: nothing finds a record by the path its note had in the vault. An account that came from one may still keep it
+ * in a hidden field; only the tests' seed names it, to write it as that import did.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = import.meta.dirname;
-const ALLOWED = new Set(["paths.ts", "reshape.ts", "seed.test-util.ts"]);
+const ALLOWED = new Set(["seed.test-util.ts"]);
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -18,7 +18,7 @@ function sources(dir: string): string[] {
 }
 
 describe("records are known by their id (D-17)", () => {
-  it("no server code but the reshape reads the vault's path", () => {
+  it("no server code reads the vault's path", () => {
     const readers = sources(ROOT)
       .filter((p) => !ALLOWED.has(relative(ROOT, p)))
       .filter((p) =>

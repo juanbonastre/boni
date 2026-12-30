@@ -13,7 +13,6 @@ import { xlsx } from "./money/xlsx.test-util.ts";
 import { flate, latin, type Obj, pdf, textPdf } from "./pdf.test-util.ts";
 import { PDF_TEXT_MAX, readPdf } from "./pdf.ts";
 import { ReadingWork } from "./readingWork.ts";
-import { jsonBlock } from "./reshape.ts";
 
 /**
  * What comes from outside is read within a bound of time and size, and a failure reading it never loses what brings
@@ -227,11 +226,6 @@ describe("A-55 · what comes from outside is read within its bound", () => {
 
   for (const [what, read] of Object.entries(MAILS))
     it(`a mail with ${what}`, TIMED, () => void within(what, read));
-
-  it("a note or an answer full of openings of a block", TIMED, () => {
-    const text = "```json ".repeat(BIG / 8);
-    within("json blocks", () => jsonBlock(text));
-  });
 
   it(
     "the attachments of one mail share one count: fifty that take the most take as one",

@@ -1027,9 +1027,8 @@ export function openParts(
      * limited one, or copies its records, opens nothing. A field the other has not is left out; a filter stays, and one
      * it cannot read there closes all (`limitsOf`).
      */
-    carry(from: TypeId, to: TypeId, by: string, actor?: { from: string; to: string }): string[] {
+    carry(from: TypeId, to: TypeId, by: string, actor?: { from: string; to: string }): void {
       const all = parts.list();
-      const made: string[] = [];
       const def = o.schema().types[to];
       const same = (a: Part, b: Omit<Part, "id" | "at">) =>
         a.type === b.type &&
@@ -1045,7 +1044,6 @@ export function openParts(
         const level = least(p.level, had?.level ?? "admin") as PartLevel;
         if (had?.level === level) continue;
         const id = had?.id ?? `g${newId("o", o.now()).slice(1)}`;
-        if (!had) made.push(id);
         db.prepare(
           `INSERT INTO grant_parts (id, actor, type, field, filter, kinds, level, at, by)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1062,7 +1060,6 @@ export function openParts(
           by,
         );
       }
-      return made;
     },
     /** A field that takes another's values is held as that one is, for whoever it was held. */
     carryField(type: TypeId, from: FieldId, to: FieldId, by: string): void {
