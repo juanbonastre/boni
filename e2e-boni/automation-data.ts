@@ -165,6 +165,7 @@ export const testOf = (
     failedAt?: string;
     problems?: unknown[];
     tested?: unknown;
+    running?: number;
   } = {},
   base: { id: string; name: string } = TESTED,
 ) => ({
@@ -174,6 +175,7 @@ export const testOf = (
     steps,
     ...(more.kept !== undefined ? { kept: Date.now() - more.kept } : {}),
     ...(more.state ? { state: more.state } : {}),
+    ...(more.running ? { running: more.running } : {}),
     ...(more.failedAt ? { failedAt: more.failedAt } : {}),
     ...(more.problems ? { problems: more.problems } : {}),
     tested: (more.tested as Record<string, Record<string, unknown>>) ?? {

@@ -89,8 +89,10 @@ import {
   setDeleted,
   type TestAnswer,
   testAutomation,
+  testLater,
   testRows,
   testSample,
+  testSoon,
   withTitles,
 } from "./service.ts";
 
@@ -1554,6 +1556,49 @@ const tested = async (id: string, request: Parameters<typeof testAutomation>[2])
   ok(await testAutomation(store, id, request, OWNER)) as TestAnswer;
 
 describe("«Probar» and «Probar paso»", () => {
+  it("AU-64 · AU-90 · a test longer than its request is answered `running`, and its answer is asked for with its id: again when it was lost, never of another automation, with the steps changed meanwhile marked, and kept though nobody asks", async () => {
+    const { id, step, doc } = made(reviewing());
+    const other = made(reviewing()).id;
+    const request = { trigger: step("Inicio"), fields: { minimo: 10 } };
+    let go = () => {};
+    const gate = new Promise<void>((r) => {
+      go = r;
+    });
+    const testing = gate.then(() => testAutomation(store, id, request, OWNER));
+    const first = ok(await testSoon(store, id, testing, 1));
+    if (first.state !== "running") throw new Error("it should still run");
+    expect(ok(await testLater(store, id, first.test, 1))).toEqual(first);
+    expect(await testLater(store, other, first.test, 1)).toEqual({ error: "not-found" });
+    expect(await testLater(store, id, "otra", 1)).toEqual({ error: "not-found" });
+    const waiting = testLater(store, id, first.test);
+    go();
+    const answer = ok(await waiting) as TestAnswer;
+    expect(answer.state).toBe("done");
+    expect(answer.tests[step("Marcar")]?.state).toBe("done");
+    expect(ok(await testLater(store, id, first.test))).toEqual(answer);
+    // One that ends within the wait is answered at once, as ever.
+    expect((ok(await testSoon(store, id, tested(id, request))) as TestAnswer).state).toBe("done");
+    // A step changed since it was tested comes marked, as the editor may have saved it while the test ran (AU-92).
+    expect(answer.tests[step("Marcar")]?.stale).toBe(false);
+    const changed = structuredClone(doc);
+    const marks = changed.steps.find((s) => s.name === "Marcar");
+    if (!marks) throw new Error("no step");
+    marks.params = {};
+    ok(keepDraft(store, id, changed, HAND));
+    const later = ok(await testLater(store, id, first.test)) as TestAnswer;
+    expect(later.tests[step("Marcar")]?.stale).toBe(true);
+    expect(later.tests[step("Inicio")]?.stale).toBe(false);
+    expect(store.journal.automationTests(id).map((t) => t.step)).toContain(step("Marcar"));
+    // One that breaks says so to who asks.
+    let fail = (_: Error) => {};
+    const breaks = new Promise<never>((_, no) => {
+      fail = no;
+    });
+    const broken = ok(await testSoon(store, id, breaks, 1));
+    fail(new Error("roto"));
+    if (broken.state !== "running") throw new Error("it should still run");
+    await expect(testLater(store, id, broken.test)).rejects.toThrow("roto");
+  });
   it("AU-90 · «Probar» reads and computes for real on the store and writes nothing: the operation log is as long after it as before, nothing is proposed or notified and no run is left in the journal", async () => {
     bulk(3000);
     // The run's «rows written» at its ceiling: «Marcar» would write 3,000, and this is about writing none (AU-17).

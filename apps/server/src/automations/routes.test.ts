@@ -23,7 +23,7 @@ import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { ROUTES } from "../routes.ts";
 import { AUTOMATION_ACTIONS, AUTOMATION_ROUTES } from "./routes.ts";
-import { PREVIEW_CHARS } from "./service.ts";
+import { PREVIEW_CHARS, type TestAnswer, testSoon } from "./service.ts";
 
 const SIGN_IN = "una contraseña larga de ejemplo";
 /** C1's and C2's routes (E's are checked with every route of AUTOMATION_ROUTES in automations.test.ts). */
@@ -309,6 +309,20 @@ describe("C1's and C2's routes (AU-168, AU-62, AU-05)", () => {
     expect((await call("GET", `${path}/test/rows?step=s_marcar&side=out&name=otra`)).status).toBe(
       400,
     );
+    // One that takes long (task 347): the editor says that it asks again, and does it by the test's id.
+    const asked = { trigger: "s_inicio", fields: { nota: "hola" } };
+    const soon = await call("POST", `${path}/test`, { ...asked, later: true });
+    expect(soon.body.state).toBe("done");
+    let end = (_: TestAnswer) => {};
+    const slow = new Promise<TestAnswer>((r) => {
+      end = r;
+    });
+    const late = (await testSoon(host.store(1), id, slow, 1)) as { state: string; test: string };
+    expect(late.state).toBe("running");
+    end(soon.body as unknown as TestAnswer);
+    const answer = await call("GET", `${path}/test?test=${late.test}`);
+    expect([answer.status, answer.body.state]).toEqual([200, "done"]);
+    expect((await call("GET", `${path}/test?test=otra`)).status).toBe(404);
     expect((await call("GET", `${path}/test/rows?step=s_nadie&side=out&name=main`)).status).toBe(
       404,
     );
