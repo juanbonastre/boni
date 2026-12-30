@@ -1,13 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import {
-  FLOW_CATALOG,
-  FLOW_CHECK,
-  FLOW_DETAIL,
-  FLOWS_WITH_SUMMARY,
-  MAP,
-  MODELS,
-} from "./agent-scenarios.ts";
-import { ALL_DONE, step, testOf, withRuns } from "./automation-data.ts";
+import { MAP, MODELS } from "./agent-scenarios.ts";
+import { ALL_DONE, budgetNotice, LEER_CORREO, step, testOf, withRuns } from "./automation-data.ts";
 import { openApp, openInTree, TEMPLATE } from "./fixtures.ts";
 
 /**
@@ -18,10 +11,14 @@ import { openApp, openInTree, TEMPLATE } from "./fixtures.ts";
  */
 const FIXED = new Date("2026-10-20T10:00:00+02:00");
 
-async function open(page: Page, agent: Record<string, unknown[]> = {}) {
+async function open(
+  page: Page,
+  agent: Record<string, unknown[]> = {},
+  automations: Parameters<typeof openApp>[2]["automations"] = undefined,
+) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: FIXED });
-  await openApp(page, "/?still", { agent });
+  await openApp(page, "/?still", { agent, automations });
   // The start page shown, and so in «Recientes»: every capture has the same sidebar.
   await expect(page.locator(".sidebar").getByRole("list", { name: "Recientes" })).toHaveText(
     "Gastos",
@@ -48,14 +45,13 @@ test("the start page (Gastos)", async ({ page }) => {
 const FLOW_AGENT = {
   "GET api/agent/models": [MODELS],
   "GET api/agent/map": [MAP],
-  "GET api/agent/flows": [FLOWS_WITH_SUMMARY],
-  "GET api/agent/flows/:id": [FLOW_DETAIL],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
-  "POST api/agent/flows/check": [FLOW_CHECK],
 };
 
+/** Boni's own, as every account has them: «Leer correo» and «Aviso del presupuesto». */
+const OWN = [LEER_CORREO, { ...budgetNotice("aviso-presupuesto"), published: { versions: 1 } }];
+
 test("Flujos", async ({ page }) => {
-  await open(page, FLOW_AGENT);
+  await open(page, FLOW_AGENT, OWN);
   await page
     .locator(".sidebar")
     .getByRole("button", { name: "Automatizaciones", exact: true })
@@ -65,7 +61,7 @@ test("Flujos", async ({ page }) => {
 });
 
 test("Flujos: el mapa", async ({ page }) => {
-  await open(page, FLOW_AGENT);
+  await open(page, FLOW_AGENT, OWN);
   await page
     .locator(".sidebar")
     .getByRole("button", { name: "Automatizaciones", exact: true })
@@ -77,14 +73,13 @@ test("Flujos: el mapa", async ({ page }) => {
 });
 
 test("Flujos: un flujo", async ({ page }) => {
-  await open(page, FLOW_AGENT);
+  await open(page, FLOW_AGENT, OWN);
   await page
     .locator(".sidebar")
     .getByRole("button", { name: "Automatizaciones", exact: true })
     .click();
   await page.locator(".db-table").getByText("Leer correo", { exact: true }).click();
-  await page.locator(".flow-editor .flow-canvas .fl-node").first().waitFor();
-  await page.getByRole("button", { name: "Añadir paso" }).waitFor();
+  await page.locator(".auto-card").first().waitFor();
   await page.waitForTimeout(400); // the canvas fits the flow with a short motion
   await shot(page, "flujos-flujo");
 });

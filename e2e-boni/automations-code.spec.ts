@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { breakDrawing, expectFaults } from "../packages/faults/src/index.ts";
-import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
+import { MAP, MODELS } from "./agent-scenarios.ts";
 import { ALL_DONE, books, TESTED, testOf } from "./automation-data.ts";
 import { openApp } from "./fixtures.ts";
 
@@ -18,15 +18,10 @@ import { openApp } from "./fixtures.ts";
  * e2e-boni-desktop/automations-code.spec.ts.
  */
 
-/** What the flows of before need to be listed and opened (agent-scenarios.ts). */
+/** What the server answers before anything is done: «Modelos» and the map (agent-scenarios.ts). */
 const BEFORE = () => ({
   "GET api/agent/models": [MODELS],
   "GET api/agent/map": [MAP],
-  "GET api/agent/flows": [FLOWS],
-  "GET api/agent/flows/:id": [{ ...FLOW_DETAIL, enabled: true }],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
-  "POST api/agent/flows/check": [FLOW_CHECK],
-  "PUT api/agent/flows/:id/enabled": [{ ...FLOW_DETAIL, enabled: false }],
 });
 const FIVE_MIN = 5 * 60_000;
 /**

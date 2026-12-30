@@ -42,7 +42,7 @@ export const ASK_PARAMS = {
   collection: "collection",
 } as const;
 /**
- * «Respuesta» (AU-125): the controls the Bandeja already has (`FLOW_ASKS`: a choice or a text), and a number, a civil
+ * «Respuesta» (AU-125): the controls the Bandeja already has (a choice or a text), and a number, a civil
  * day, «Una fila de…» a collection and «Un archivo» (AU-222). «Una fila de…» offers the rows of its «Colección» that
  * reach the step (the first `ASK_LIMITS.rows`), each by its title, and its answer is the row's id. «Un archivo» is
  * answered only in a conversation (a run of «Mensaje de chat»), with a file he uploads there: its answer is the id of

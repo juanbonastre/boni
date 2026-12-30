@@ -1,17 +1,7 @@
 // How right Boni's decisions are, per area and per level of confidence, and each area's «Solo»: what the Registro and Settings show (docs/fiabilidad.md §3.3, §3.4).
-import { AUTONOMY, type CostClass, earned, type Level, levelsOf } from "@boni/agent";
+import { AUTONOMY, type CostClass, type Level, levelsOf } from "@boni/agent";
 import type { UserStore } from "@boni/store";
-import {
-  AUTO_AREA,
-  AUTO_COST,
-  type AutoState,
-  autoStates,
-  judgeAlone,
-  measure,
-  setAutoState,
-} from "./autoAccept.ts";
-import { onNewEngine } from "./automations/boni.ts";
-import { MAIL_FLOW } from "./flows.ts";
+import { AUTO_AREA, AUTO_COST, type AutoState, judgeAlone, measure } from "./autoAccept.ts";
 import { CELL_AREA } from "./learning.ts";
 
 /** An area's last decisions, counted: how many Boni took alone, asked or left, and what the owner made of the ones alone. */
@@ -71,20 +61,12 @@ export function accuracy(store: UserStore): AreaAccuracy[] {
 }
 
 /**
- * The areas with a «Solo» switch (docs/fiabilidad.md §3.4): the others decide inside a proposal the owner decides. With
- * «Leer correo» an automation, its «Permiso» is what says what goes in alone (AU-250), and the switch would do nothing.
- */
-const switchable = (store: UserStore, area: string): boolean =>
-  area === AUTO_AREA && !onNewEngine(store, MAIL_FLOW);
-
-/**
  * Every area for Settings and the Registro, judged up to `now`. «Aceptar solas» (`AUTO_AREA`) shows from the first
  * mail decided, before any decision of its own: the rule replayed over the owner's decisions (autoAccept.ts `measure`) is
- * what judges it and what earns its switch, so its `judged` and `right` are that replay's.
+ * what judges it, so its `judged` and `right` are that replay's.
  */
 export function areasView(store: UserStore, now: number): AreaView[] {
   judgeAlone(store, now);
-  const states = autoStates(store);
   const areas = accuracy(store);
   const m = measure(store);
   const mail = areas.find((a) => a.area === AUTO_AREA) ?? {
@@ -111,30 +93,15 @@ export function areasView(store: UserStore, now: number): AreaView[] {
       right: m.right,
     });
   return all.map((a) => {
-    const solo = switchable(store, a.area);
-    const s = solo ? states[a.area] : undefined;
+    // No area has a «Solo» of its own: a step's «Permiso» says what goes in alone (AU-250). Kept for an older app.
     return {
       ...a,
-      switchable: solo && a.cost !== "C",
-      auto: s?.on === true,
-      autoBy: s?.by ?? null,
-      autoAt: s?.at ?? null,
-      earned: solo && earned(a.judged, a.right),
+      switchable: false,
+      auto: false,
+      autoBy: null,
+      autoAt: null,
+      earned: false,
       earnsWith: { ...AUTONOMY },
     };
   });
-}
-
-/** The owner turns an area's «Solo» in Settings: on only once earned (docs/fiabilidad.md §3.4); off whenever he wants. */
-export function setAuto(
-  store: UserStore,
-  area: string,
-  on: boolean,
-  now: number,
-): "ok" | "not-switchable" | "not-earned" {
-  const a = areasView(store, now).find((x) => x.area === area);
-  if (!a?.switchable) return "not-switchable";
-  if (on && !a.earned) return "not-earned";
-  setAutoState(store, area, on, "owner", now);
-  return "ok";
 }

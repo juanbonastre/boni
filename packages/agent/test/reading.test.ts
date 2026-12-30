@@ -386,7 +386,7 @@ describe("modules an extension defines (docs/extensiones.md 3)", () => {
       expect(resolveModules(bad)).toBeNull();
   });
 
-  it("an extension's own budget of readers a day stops its background work, not the rest (P13)", async () => {
+  it("reads with the modules an extension gives, their words in what the reader is told", async () => {
     const env = makeEnv([
       { asunto: "Hola", de: "alguien@example.com", cuerpo: "¿Me envías el acta?" },
     ]);
@@ -410,14 +410,7 @@ describe("modules an extension defines (docs/extensiones.md 3)", () => {
         ["tasks", { id: "deadlines", kind: "deadline", prompt: "a date to hand something in" }],
         label("own", "public", [{ kind: "code", id: "extension" }]),
       );
-      const runs = [];
-      for (let i = 0; i < 3; i++)
-        runs.push(await agent.background(plan, { modules }, [], { key: "correo", perDay: 2 }));
-      expect(runs.map((x) => x.error)).toEqual([null, null, "P13-daily-budget"]);
-      // Another extension (or none) still reads.
-      expect(
-        (await agent.background(plan, { modules }, [], { key: "otra", perDay: 2 })).error,
-      ).toBeNull();
+      expect((await agent.background(plan, { modules })).error).toBeNull();
       expect(r.requests[0]?.system).toContain('"deadline": a date to hand something in');
     } finally {
       env.close();

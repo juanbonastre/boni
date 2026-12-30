@@ -1,16 +1,16 @@
 /**
  * A page's button pressed (docs/sistema.md §4.6 points 4 and 5, D-60): the server reads the button and the values it
  * passes from the saved page (never from what the app says), and runs what it names as a turn of the owner's: an action of
- * the one list as a plan of one call, or a flow by hand with its form filled (its trigger is «Botón», `manual`). The
- * policy decides it as that action (its confirmation, its Undo); what it passes carries the label of whoever wrote
- * the page last (the owner's when his device or Boni's code did, the model's when a run did).
+ * the one list as a plan of one call. The policy decides it as that action (its confirmation, its Undo); what it passes
+ * carries the label of whoever wrote the page last (the owner's when his device or Boni's code did, the model's when a
+ * run did).
  *
  * A button that names an automation starts its published version, if its «Disparado por el usuario» is open to pages
  * (docs/automatizaciones.md AU-111, AU-131, phase F17): the same «Ejecutar» as his hand's (automations/runs.ts), with
  * «Campos que pide» filled from the button. It answers as soon as it started; the app follows the run. What a page starts
  * by itself, as a control changes or as it opens (AU-116), comes by the same way with its `event` (automations/pageEvents.ts).
  */
-import { conversation, fieldName, leaf, rec, runnableNames, typeName, type Val } from "@boni/agent";
+import { conversation, fieldName, leaf, rec, typeName, type Val } from "@boni/agent";
 import { type Cell, type FieldLabel, ROW_FIELD } from "@boni/automations";
 import { type FieldDef, isDay, join, type Label, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
@@ -43,28 +43,6 @@ type Who = { account: number; device: string; trust: "personal" | "shared" | "am
 export type Out = { status: number; body: unknown };
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const LIVE = /^[A-Za-z0-9-]{8,80}$/;
-
-/** A record's title, as a flow's form takes it (the text a person would type). */
-function titleOf(store: UserStore, id: string): string | null {
-  const s = store.get(id);
-  if (!s || s.entity.deleted !== undefined) return null;
-  const def = store.schema().types[s.entity.type];
-  const v = def ? s.entity.values[def.titleField] : undefined;
-  return typeof v === "string" ? v : null;
-}
-
-/** What a control holds, as text for a flow's form: an option's name, a record's title, a month, a number. */
-function asText(store: UserStore, v: ButtonArg, c: ControlBlock | undefined): string | null {
-  if (c?.kind === "option" && typeof v === "string") {
-    const f = c.collection
-      ? store.schema().types[c.collection]?.fields.find((x) => x.id === c.field)
-      : undefined;
-    if (f?.type === "relation") return titleOf(store, v);
-    const o = f?.options?.find((x) => x.id === v);
-    if (o) return o.name;
-  }
-  return String(v);
-}
 
 /** A value of the button as a field of the record takes it; null when it cannot be one. */
 function asField(f: FieldDef, v: ButtonArg): unknown {
@@ -120,10 +98,9 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
   if (does === "flow" && button.flow) {
     const from = { block: button.id, button: button.label };
     const what = { flow: button.flow, inputs: button.inputs };
-    const started = await startAutomation(store, page, what, from, hand, onceOf(b.once));
-    if (started) return started;
+    return startAutomation(store, page, what, from, hand, onceOf(b.once));
   }
-  // The rest is a turn of the agent's: not with the models off.
+  // An action is a turn of the agent's: not with the models off.
   if (!host.onFor(who.account)) return { status: 503, body: { error: "agent-off" } };
   const asked =
     typeof b.conversation === "string" && ID.test(b.conversation) ? b.conversation : null;
@@ -135,10 +112,7 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
     ...(c ? { conversation: c.id } : {}),
     ...(live ? { live: host.liveStart(who.account, live) } : {}),
   };
-  const run =
-    does === "flow"
-      ? flowTurn(store, button, controls, said)
-      : actionTurn(store, button, controls, said);
+  const run = actionTurn(store, button, controls, said);
   if ("error" in run) return { status: 409, body: run };
   const r = await host.agent(who.account).turn({ ...base, ...run });
   if (r.proposals.length) host.emit(who.account, "proposals", { n: r.proposals.length });
@@ -146,9 +120,8 @@ export async function pressButton(host: AgentHost, who: Who, raw: unknown): Prom
 }
 
 /**
- * The automation a button or an event of the page names, started as its form asks; null when it names a flow of before,
- * which a button runs as it did (a converted flow keeps its id: its button starts the automation once it is open to pages,
- * and until then its flow).
+ * The automation a button or an event of the page names, started as its form asks, once it is open to pages. A button of
+ * before names a flow by its id, which its automation keeps.
  */
 export async function startAutomation(
   store: UserStore,
@@ -157,18 +130,14 @@ export async function startAutomation(
   by: { block: string; button: string; event?: PageEventKind; acts?: true },
   hand: RunHand,
   once?: string,
-): Promise<Out | null> {
+): Promise<Out> {
   const controls = controlsOf(page.spec.blocks);
   const said = passLabel(store, page.id);
   const a = startableOf(store, id);
   if (!a) {
     const row = store.journal.automation(id);
-    if (!row || store.journal.flow(id)) return null;
-    const error = row.deleted
-      ? "no-flow"
-      : row.published === null
-        ? "unpublished"
-        : "not-for-pages";
+    const error =
+      !row || row.deleted ? "no-flow" : row.published === null ? "unpublished" : "not-for-pages";
     return { status: 409, body: { error } };
   }
   const passed = passedTo(store, a.inputs, inputs, controls, said);
@@ -289,32 +258,6 @@ function asInput(
   if (typeof v === "boolean") return { value: String(v) };
   const said = heldWords(store, c, v);
   return { ...said, value: String(said.value).slice(0, 2000) };
-}
-
-/** A flow by hand, as «Ejecutar» runs it (agent.ts), its form filled with what the button passes. */
-function flowTurn(
-  store: UserStore,
-  button: ButtonBlock,
-  controls: readonly ControlBlock[],
-  said: Label,
-) {
-  const f = button.flow ? store.journal.flow(button.flow) : null;
-  if (!f) return { error: "no-flow" } as const;
-  // Off while it cannot be converted (AU-150): the engine of before does not run it.
-  if (store.journal.flowOff(f.id)) return { error: "flow-unconvertible" } as const;
-  const names = runnableNames(f.trigger);
-  if (!names || names.includes("today")) return { error: "not-manual" } as const;
-  const { values, from } = buttonValues(button.inputs, controls);
-  const bind: Record<string, Val> = {};
-  for (const n of names) {
-    const v = values[n] ?? null;
-    const c = controls.find((x) => x.id === from[n]);
-    const text = v === null ? "" : (asText(store, v, c) ?? "");
-    // A record's title with its own label, as an automation takes it (`asInput`).
-    const own = v === null || typeof v === "boolean" ? undefined : heldWords(store, c, v).label;
-    bind[n] = leaf(text.slice(0, 2000), own ? join(said, own) : said);
-  }
-  return { flow: { id: f.id, version: f.version, by: f.by, plan: f.plan, bind } };
 }
 
 /** An action of the list as a plan of one call: its collection, the record a control holds, the values it sets. */

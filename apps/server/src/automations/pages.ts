@@ -331,8 +331,6 @@ export function startableOf(
 ): (Startable & { trigger: string }) | null {
   const row = store.journal.automation(id);
   if (!row || row.deleted || row.published === null) return null;
-  // Back on the flow of before (AU-228: one id, one engine): its button runs the flow.
-  if (store.journal.flowConversion(id)?.state === "reverted") return null;
   const doc = publishedOf(store, id)?.automation;
   const trigger = doc && pageTrigger(doc);
   if (!doc || !trigger) return null;

@@ -105,13 +105,10 @@ describe("the words of «Automatizaciones»", () => {
     expect(es("map.group.flow")).toBe("Por automatización");
     expect(es("find.action.automations.create")).toContain("Automatizaciones");
     expect(en("nav.flows")).toBe("Automations");
-    // No word of the app says «flujo» (nor «flow»), the conversion's own neither: what an automation was made from is
-    // its «formato anterior» (AU-225, decision 21; problem 497).
+    // No word of the app says «flujo» (nor «flow»), the conversion's own neither (AU-225; problem 497).
     expect(KEYS.filter((k) => /flujo/i.test(es(k)))).toEqual([]);
     expect(KEYS.filter((k) => /\bflows?\b/i.test(en(k)))).toEqual([]);
-    expect(es("auto.conv.back")).toBe("Volver al formato anterior");
-    expect(es("auto.formerFormat")).toBe("Formato anterior");
-    expect(en("auto.formerFormat")).toBe("Former format");
+    expect(es("auto.conv.skipped", { n: 2 })).toBe("2 versiones de antes no se pudieron convertir");
   });
   it("AU-86 · a new step is named by its action's phrase and its collection («Buscar filas en Gastos»; with no collection, «Buscar filas»), and a name another step has takes the first free number («Filtrar 2»)", () => {
     const names = namer(translator("es"), { gastos: "Gastos" });

@@ -6,7 +6,7 @@
  */
 import { expect, type Page } from "@playwright/test";
 import { CATALOGUE, type ParamSpec } from "../packages/automations/src/catalogue.ts";
-import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
+import { MAP, MODELS } from "./agent-scenarios.ts";
 import { ALL_DONE, arrow, books, step, testOf } from "./automation-data.ts";
 
 export const SHOTS = "e2e-boni/screenshots";
@@ -25,15 +25,10 @@ export const AUTOMATIONS = [
     updated: 1761800000000,
   },
 ];
-/** What the flows of before need to be listed and opened (agent-scenarios.ts). */
-export const BEFORE = (flows: unknown = FLOWS) => ({
+/** What the server answers before anything is done: «Modelos» and the map (agent-scenarios.ts). */
+export const BEFORE = () => ({
   "GET api/agent/models": [MODELS],
   "GET api/agent/map": [MAP],
-  "GET api/agent/flows": [flows],
-  "GET api/agent/flows/:id": [{ ...FLOW_DETAIL, enabled: true }],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
-  "POST api/agent/flows/check": [FLOW_CHECK],
-  "PUT api/agent/flows/:id/enabled": [{ ...FLOW_DETAIL, enabled: false }],
 });
 export async function list(page: Page) {
   await page

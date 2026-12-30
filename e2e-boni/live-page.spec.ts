@@ -242,7 +242,7 @@ test("A-63 · a chart and a block fed by an automation are asked again alone, an
         feeds: { "": euros },
       },
     ],
-    agent: BEFORE({ flows: [] }),
+    agent: BEFORE(),
   } as never);
   await page
     .locator(".sidebar")
