@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { calendarDef } from "../apps/server/src/seed.test-util.ts";
+import { openData, signIn } from "./calendar-page.ts";
 import { mcpOf, seedAccount, titleInStore } from "./server-data.ts";
 
 /**
@@ -104,48 +105,56 @@ test.afterAll(() => {
 });
 
 async function connect(page: Page, password = PASSWORD) {
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  const form = page.locator(".modal .server-form");
-  await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill("elena");
-  await form.locator("input").nth(2).fill(password);
-  await form.getByRole("button", { name: "Conectar" }).click();
+  await signIn(page, url, "elena", password);
+  await openData(page);
 }
 
-test("problems 337 and 531 · signing in says that the sample and its changes go, and calls the browser as Boni does", async ({
+test("A-64 · what was tried in the invented calendar of the tests stays out of the account signed in to, which knows the browser as Boni does (problems 337 and 531, task 360)", async ({
   page,
 }) => {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("n");
   await page.locator(".palette-input").fill("Prueba mañana 10-11");
   await page.keyboard.press("Enter");
   await expect(page.locator(".detail")).toBeVisible();
   await page.keyboard.press("Escape");
+  const sent: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/apply") && sent.push(r.postData() ?? ""));
   const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("login"));
-  await connect(page);
-  await expect(page.locator(".toast")).toContainText("Los eventos de ejemplo");
+  await openData(page);
+  const form = page.locator(".modal .server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(2).fill(PASSWORD);
+  await form.getByRole("button", { name: "Conectar" }).click();
   expect((await asked).postDataJSON().device).toBe("navegador");
   await expect(page.locator(".modal")).toContainText("Conectado como elena · navegador");
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(1);
+  await expect(page.locator(".ev", { hasText: /Prueba|Clase FUP/ })).toHaveCount(0);
+  expect(sent).toEqual([]);
 });
 
 test("a browser logs in to the server and shows its calendar, live", async ({ page }) => {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await page.waitForSelector(".ev");
-  await connect(page, "mal");
-  await expect(page.locator(".modal")).toContainText("Usuario o contraseña incorrectos");
+  const form = page.locator(".sign-in .server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(2).fill("mal");
+  await form.getByRole("button", { name: "Conectar" }).click();
+  await expect(form).toContainText("Usuario o contraseña incorrectos");
 
-  await page.locator(".modal .server-form input").nth(2).fill(PASSWORD);
-  await page.locator(".modal .server-form").getByRole("button", { name: "Conectar" }).click();
+  await connect(page);
   await expect(page.locator(".modal")).toContainText("Conectado como elena");
   await expect(page.locator(".modal")).toContainText("En directo");
   await expect(page.locator(".modal")).not.toContainText(/\d+ notas?/);
   await page.screenshot({ path: "e2e/screenshots/server-settings.png" });
   await page.keyboard.press("Escape");
-  // The account's entry, not the sample data.
   await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(1);
-  await expect(page.locator(".ev", { hasText: "Clase FUP" })).toHaveCount(0);
 
   // Made in Boni meanwhile (an assistant, a page): it shows up without reloading.
   const made = await mcp.call("create", {
@@ -159,7 +168,9 @@ test("a browser logs in to the server and shows its calendar, live", async ({ pa
   });
 });
 
-test("the last copy shows without a connection, and logging out goes back", async ({ page }) => {
+test("the last copy shows without a connection, and logging out leaves only the way in (A-64)", async ({
+  page,
+}) => {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await connect(page);
   await expect(page.locator(".modal")).toContainText("En directo");
@@ -177,9 +188,14 @@ test("the last copy shows without a connection, and logging out goes back", asyn
   await startServer();
   await expect(page.locator(".modal")).toContainText("En directo", { timeout: 15_000 });
   await page.locator(".modal").getByRole("button", { name: "Cerrar sesión" }).click();
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".ev", { hasText: "Clase FUP" }).first()).toBeVisible();
-  await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(0);
+  // The same account at hand, and nothing under it: also when the page is opened again.
+  const inputs = page.locator(".sign-in .server-form input");
+  await expect(inputs.nth(1)).toHaveValue("elena");
+  const nothing = page.locator(".ev, .cal-row, .sidebar, .topbar, .modal");
+  await expect(nothing).toHaveCount(0);
+  await page.reload();
+  await expect(inputs.nth(1)).toHaveValue("");
+  await expect(nothing).toHaveCount(0);
 });
 
 test("with a server, an event opens its note where the device opens notes", async ({ page }) => {
@@ -197,13 +213,8 @@ test("with a server, an event opens its note where the device opens notes", asyn
     };
   });
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  const form = page.locator(".modal .server-form");
-  await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill("elena");
-  await form.locator("input").nth(2).fill(PASSWORD);
-  await form.getByRole("button", { name: "Conectar" }).click();
+  await signIn(page, url, "elena", PASSWORD);
+  await openData(page);
   await expect(page.locator(".modal")).toContainText("En directo");
   await page.keyboard.press("Escape");
   await page.locator(".ev", { hasText: "Clase del servidor" }).click();
@@ -236,13 +247,8 @@ test("with Boni's desktop app: a double click peeks at the note, the button open
     };
   });
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  const form = page.locator(".modal .server-form");
-  await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill("elena");
-  await form.locator("input").nth(2).fill(PASSWORD);
-  await form.getByRole("button", { name: "Conectar" }).click();
+  await signIn(page, url, "elena", PASSWORD);
+  await openData(page);
   await expect(page.locator(".modal")).toContainText("En directo");
   await page.keyboard.press("Escape");
   // Rows are known by their record's id: that is what opens in Boni.
@@ -883,13 +889,10 @@ test("external calendars and preferences belong to the account: every device see
       }),
     );
   }, feedUrl);
-  // Before it connects, the device downloads its calendar itself (a plain browser: blocked by CORS here).
-  const direct = laptop.waitForRequest((r) => r.url().includes("ejemplo.ics"));
-  await laptop.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await laptop.waitForSelector(".ev");
-  await direct;
+  // Nobody is in to see it yet (A-64): it is kept, and not asked for.
   const asked: string[] = [];
   laptop.on("request", (r) => r.url().includes("ejemplo.ics") && asked.push(r.url()));
+  await laptop.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await connect(laptop);
   await expect(laptop.locator(".modal")).toContainText("En directo");
   await expect(laptop.getByText("añadidos a tu cuenta: 1")).toBeVisible();
@@ -1023,16 +1026,16 @@ test("two phones of one account have each its name, their model or the one he gi
   await expect(modal(one)).toContainText("Conectado como elena · modelo uno");
   // Of the same model: he gives it another name.
   const two = await phone("modelo uno");
-  await two.waitForSelector(".ev");
-  await two.keyboard.press("Control+,");
-  const name = modal(two).getByRole("textbox", { name: "Nombre de este dispositivo" });
+  const name = two.getByRole("textbox", { name: "Nombre de este dispositivo" });
   await expect(name).toHaveValue("modelo uno");
   await name.fill("  el de casa ");
-  const form = modal(two).locator(".server-form");
+  const form = two.locator(".sign-in .server-form");
   await form.locator("input").nth(0).fill(url);
   await form.locator("input").nth(1).fill("elena");
   await form.locator("input").nth(2).fill(PASSWORD);
   await two.keyboard.press("Enter");
+  await expect(two.locator(".sign-in")).toHaveCount(0);
+  await openData(two);
   await expect(modal(two)).toContainText("Conectado como elena · el de casa");
   expect(cli("devices", "elena")).toMatch(/el de casa[\s\S]*modelo uno/);
 
@@ -1054,15 +1057,13 @@ test("after too many failed logins the server makes new ones wait, and the app s
   page,
 }) => {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  const form = page.locator(".modal .server-form");
+  const form = page.locator(".sign-in .server-form");
   await form.locator("input").nth(0).fill(url);
   await form.locator("input").nth(1).fill("nadie");
   for (let i = 0; i < 6; i++) {
     await form.locator("input").nth(2).fill(`mal-${i}`);
     await form.getByRole("button", { name: "Conectar" }).click();
-    await expect(page.locator(".modal .server-error")).toBeVisible();
+    await expect(form.locator(".server-error")).toBeVisible();
   }
-  await expect(page.locator(".modal .server-error")).toContainText("Demasiados intentos fallidos");
+  await expect(form.locator(".server-error")).toContainText("Demasiados intentos fallidos");
 });

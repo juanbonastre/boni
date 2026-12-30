@@ -15,7 +15,7 @@ import {
   validate,
 } from "@boni/automations";
 import { afterEach, describe, expect, it } from "vitest";
-import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../flows.ts";
+import { BUDGET_FLOW, FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "../boniIds.ts";
 import {
   BONI_AUTHOR,
   BONI_STORED,
@@ -58,18 +58,9 @@ const call = (o: Partial<BoniCall>): BoniCall => ({
 });
 
 describe("Boni's own automations (F16)", () => {
-  it.todo(
-    "AU-221 · the four that were flows are automations with Boni as the author of its versions; the person's changes are their own versions, «Volver al de Boni» publishes Boni's last one, and none can be deleted",
-  );
-  it.todo(
-    "AU-221 · the version of Boni's that ships with the phase is drawn by hand in the new format and, on invented mail, asks for the same as the old flow did",
-  );
   // A deploy with a new drawing of Boni's (AU-221) runs in automations/mail.test.ts; the published path of each of
   // Boni's triggers, the empty mailbox, the review's day and the year of mail (AU-220) run in mail.test.ts,
-  // automations/mail.test.ts and models.test.ts. What is left goes with the engine of before (AU-152).
-  it.todo(
-    "AU-220 · none of Boni's triggers starts a run through the old scheduler: `FlowScheduler` is gone (AU-152)",
-  );
+  // automations/mail.test.ts and models.test.ts. The engine of before is gone (AU-152), and its scheduler: nothing else starts one.
   // What the mail's proposes, against the flow of before, runs in mail.test.ts («AU-224 AU-254 · …»).
   it("AU-127 · the caps of Boni's automations are in the code: no step takes one, whatever name it is given", () => {
     const CAPS = ["perDay", "perSender", "limit", "maxPerDay", "cap", "calls"];
@@ -182,7 +173,7 @@ describe("the port of Boni's code on the server (F16 S1)", () => {
   it("AU-221 · S2: which of Boni's automations a run is comes from its stored id and its author, never from the document: a person's automation under one of those ids is none of Boni's", () => {
     const store = f.store();
     try {
-      // The ids of the four flows of before, the same as flows.ts names them.
+      // The ids the four had as flows, which they keep (boniIds.ts).
       expect(BONI_STORED).toEqual({
         [FETCH_FLOW]: "fetchMail",
         [MAIL_FLOW]: "readMail",

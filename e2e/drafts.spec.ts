@@ -9,7 +9,7 @@ const NEAR = "Bienvenida de curso";
 const OTHER = "Dentista";
 
 async function open(page: Page) {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await expect(ev(page, OTHER)).toBeVisible();
 }
 
@@ -325,7 +325,7 @@ test.describe("on a phone, in English", () => {
     await page.addInitScript(() =>
       localStorage.setItem("boni-calendar:settings", JSON.stringify({ locale: "en" })),
     );
-    await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+    await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
     // Of today: a phone shows three days.
     await ev(page, NEAR).tap();
     const id = await idOf(page, NEAR);

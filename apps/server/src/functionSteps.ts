@@ -65,23 +65,6 @@ export function activeFunction(
   return i && fn ? { manifest: i.manifest, fn } : null;
 }
 
-/** Every active extension's functions, as a step names them, with their code and their tests' names (the editor's
- * catalogue: its panel shows both, to read). */
-export function activeFunctions(
-  store: UserStore,
-): { id: string; name: string; code: string; tests: string[] }[] {
-  return installed(store)
-    .filter((i) => i.enabled)
-    .flatMap((i) =>
-      (i.manifest.functions ?? []).map((f) => ({
-        id: `${i.manifest.id}/${f.name}`,
-        name: `${i.manifest.name} · ${f.name}`,
-        code: f.code,
-        tests: (i.manifest.tests ?? []).filter((x) => x.function === f.name).map((x) => x.name),
-      })),
-    );
-}
-
 /** A value with its keys in order, as text: what the fingerprint is taken of. */
 const canonical = (v: unknown): string => {
   if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;

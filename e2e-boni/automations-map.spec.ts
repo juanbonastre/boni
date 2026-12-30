@@ -1,15 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import {
-  FLOW_CATALOG,
-  FLOW_DETAIL,
-  FLOWS,
-  MAP,
-  MODELS,
-  ORIGIN_MAIL,
-  ORIGIN_USER,
-  RUN_BOOK,
-  TEXT_REPLY,
-} from "./agent-scenarios.ts";
+import { MAP, MODELS, ORIGIN_MAIL, ORIGIN_USER, RUN_BOOK, TEXT_REPLY } from "./agent-scenarios.ts";
 import { autoNode, mapWith, TESTED, withRuns } from "./automation-data.ts";
 import { fault, mapSettled, openApp, recorded as saw } from "./fixtures.ts";
 
@@ -30,9 +20,6 @@ const ACCEPTED = {
 const NODE = autoNode(TESTED.id, TESTED.name, { runs: 4 });
 const AGENT = {
   "GET api/agent/models": [MODELS],
-  "GET api/agent/flows": [FLOWS],
-  "GET api/agent/flows/:id": [FLOW_DETAIL],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
   "GET api/agent/map": [mapWith([NODE])],
 };
 const WORDS = {
@@ -293,6 +280,8 @@ test.describe("an automation's run on the map", () => {
       "Falló en «Modificar filas en Libros»",
     );
     await expect(mapStep(page, "Modificar filas en Libros")).toHaveClass(/run-bad/);
+    // The step that stopped it, lit for a moment (docs/sistema.md §4.7).
+    await expect(mapStep(page, "Modificar filas en Libros")).toHaveAttribute("data-boni-lit", "");
     // One cut halfway: the steps after it say that it did not get there.
     await openRun(page, 3);
     await onMap(page);
@@ -388,15 +377,10 @@ test.describe("an automation's run on the map", () => {
     page,
   }) => {
     await wide(page);
-    // «Leer correo» converted: the map has it as an automation, and the run in the journal is still the flow's.
-    const map = JSON.parse(JSON.stringify(MAP).replaceAll("flow:leer-correo", "auto:leer-correo"));
-    for (const n of map.nodes)
-      if (n.id === "auto:leer-correo")
-        Object.assign(n, autoNode("leer-correo", "Leer correo"), { plan: null, steps: [] });
     await openApp(page, "/?still", {
       agent: {
         ...AGENT,
-        "GET api/agent/map": [map],
+        "GET api/agent/map": [MAP],
         "GET api/agent/origin/:id": [ORIGIN_MAIL],
         "GET api/agent/runs/:id": [RUN_BOOK],
       },

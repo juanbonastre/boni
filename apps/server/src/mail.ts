@@ -1,11 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Duplex } from "node:stream";
 import {
-  type Budget,
   codeLabel,
-  EndRun,
-  type FillField,
-  type From,
   GUIDE_LIMITS,
   guideValue,
   leaf,
@@ -24,19 +20,17 @@ import {
   BONI_MODULES,
   BONI_PARAMS,
   BONI_TRIGGERS,
-  REVIEW_CAP,
   type StepError,
 } from "@boni/automations";
 import { dayToIso, systemTimeZone, todayIn } from "@boni/calendar";
 import { type FieldDef, label, newId, rolesOf, type TypeDef } from "@boni/entities";
-import type { ExtensionManifest, RouteSpec } from "@boni/extensions";
+import type { ExtensionManifest } from "@boni/extensions";
 import { wrappedKeysIn } from "@boni/identity";
 import { gmailThreadUrl, ImapError, ImapReader, type Message } from "@boni/mail";
 import {
   type AutomationRunRow,
   BODY,
   CONNECTION,
-  type FlowRow,
   open,
   type ProposalRow,
   reaches,
@@ -46,22 +40,16 @@ import {
 } from "@boni/store";
 import { readAccount } from "./account.ts";
 import type { AgentHost } from "./agent.ts";
-import { AUTO_AREA, acceptAlone, autoOn } from "./autoAccept.ts";
 import { ACCEPT_RUN, runRowOf } from "./automations/acceptRunName.ts";
 import {
   type BoniRow,
   boniEnabled,
-  onNewEngine,
+  boniOf,
   setReviewedText,
   stepErrorCode,
 } from "./automations/boni.ts";
 import { asKept } from "./automations/closed.ts";
-import {
-  type BoniFlow,
-  convertBoniFlows,
-  followBoniFlow,
-  keepBoniFlows,
-} from "./automations/convert.ts";
+import { keepBoni } from "./automations/convert.ts";
 import {
   countedAgain,
   downUntil,
@@ -69,11 +57,10 @@ import {
   type UnreadMail,
   unreadMails,
 } from "./automations/mailAgain.ts";
-import { drawReadMail, readMailChanges } from "./automations/mailAutomation.ts";
+import { drawFetchMail, drawReadMail, readMailChanges } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP, mailCapLeft, mailSender } from "./automations/mailCap.ts";
 import {
   authenticatedMail,
-  fromItsSender,
   type MailHooks,
   mailLabel,
   panelCollections,
@@ -102,19 +89,11 @@ import {
 import { type AgentReviewCtx, agentReviewOf, setMailReviewing } from "./automations/reviewing.ts";
 import { mailWaits, putAwayInvitations, runBoni, withdrawMailWaits } from "./automations/runs.ts";
 import { publishedOf } from "./automations/service.ts";
+import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW } from "./boniIds.ts";
 import type { Db } from "./db.ts";
 import { extension, MAIL_EXTENSION } from "./extensions.ts";
 import type { Feeds } from "./feeds.ts";
 import { ATTACHMENT_MAX, attachmentText, TEXT_MAX } from "./fileReading.ts";
-import {
-  collectionKeysOf,
-  ensureFlow,
-  FETCH_FLOW,
-  inputsOf,
-  MAIL_FLOW,
-  REVIEW_FLOW,
-  stepsOf,
-} from "./flows.ts";
 import { HEALTH, type Thing } from "./health.ts";
 import { proposalSays } from "./inboxCard.ts";
 import {
@@ -166,7 +145,7 @@ import {
 import { dueField, type Target, TargetMemo } from "./mailTargets.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { timed } from "./perf.ts";
-import { type MailPieces, PIECES } from "./pieces.ts";
+import type { MailPieces } from "./pieces.ts";
 import { type Named, ownText, type Prefill, prefillOf } from "./prefill.ts";
 import { ReadingWork } from "./readingWork.ts";
 import { decrypt, type SecretKey } from "./secret.ts";
@@ -407,9 +386,6 @@ function mailOfProposal(
   }
 }
 
-/** Boni's «Traer correo» and «Leer correo» as automations: converted together (AU-226), the second drawn (AU-254). */
-const FETCH_BONI: BoniFlow = { id: FETCH_FLOW, boni: "fetchMail" };
-
 /**
  * A mail as the reader reads it (docs/flujos.md: bound to the flow as `$text`): its headers that have a value, its
  * text, and what the code read of its attachments. The same lines the plan used to join from the record's fields.
@@ -429,63 +405,7 @@ export function mailAsText(values: Record<string, unknown>, body: string | undef
   if (v("adjuntos_texto")) text += `\n\nAdjuntos:\n${v("adjuntos_texto")}`;
   return text;
 }
-/** The module whose items are events (a calendar invitation's event follows its route): "events" unless an extension names its own. */
-const eventModule = (m: ExtensionManifest) =>
-  (resolveModules(plain(modulesOfManifest(m))) ?? []).find((x) => x.kind === "event")?.id ??
-  "events";
-const budgetOf = (m: ExtensionManifest) =>
-  m.needs.budget ? { key: m.id, perDay: m.needs.budget.readersPerDay } : undefined;
-
-/**
- * The readings the reviewer makes to measure a guide (mail the owner already decided, read again): their own allowance
- * per day, one review's worth (20 mails read twice, and some margin), counted in the account's day but never in the
- * mail's own budget nor in each sender's, so measuring never leaves new mail unread (task 37; P13 in
- * docs/nucleo.md). The reviewer looks once a day at most (learning.ts); a sender cannot make it read.
- */
-export const MEASURE_PER_DAY = REVIEW_CAP.perDay;
-const measureBudget = (m: ExtensionManifest): Budget => ({
-  key: `${m.id}:measure`,
-  perDay: MEASURE_PER_DAY,
-  bySender: false,
-});
-
 export { dueField, fillFields, type Target } from "./mailTargets.ts";
-
-/** The relations the code found, bound to the plan by code (never written in it): `{ <field key>: <record id> }`. */
-export const prefillValue = (prefill: readonly Prefill[]) => {
-  const l = label("own", "personal", [{ kind: "code", id: "prefill" }]);
-  return rec(Object.fromEntries(prefill.map((p) => [p.key, leaf(p.id, l)])), l);
-};
-
-/** How many entries of a related collection a relation field offers (the latest changed). */
-
-/** The first rule of the guide for mail from `address`. */
-export function ruleFor(guide: MailGuide, address: string): MailRule | null {
-  const a = address.trim().toLowerCase();
-  return (
-    guide.rules.find((r) => (r.from.startsWith("@") ? a.endsWith(r.from) : a === r.from)) ?? null
-  );
-}
-
-/** The fields bound to the plan: made by code (only code may name them as a reader's fields). */
-export const fieldsValue = (fields: FillField[], refs: From[] = []) => ({
-  ...leaf(
-    fields as unknown as Parameters<typeof leaf>[0],
-    label("own", "personal", [{ kind: "code", id: "fill" }]),
-  ),
-  ...(refs.length ? { refs } : {}),
-});
-/** The collections the reader chooses among, bound as `$options` (made by code, with the entries they name). */
-export const optionsValue = (targets: Target[]) => {
-  const l = label("own", "personal", [{ kind: "code", id: "options" }]);
-  return list(
-    targets.map((t) => ({
-      ...leaf(t.option, l),
-      ...(t.optionRefs?.length ? { refs: t.optionRefs } : {}),
-    })),
-    l,
-  );
-};
 
 /** Where the mailbox's address is among a mail's recipients: in Para, only in Cc, or neither (a list). */
 export function userIn(mailbox: string, para: unknown, cc: unknown): UserIn {
@@ -494,9 +414,6 @@ export function userIn(mailbox: string, para: unknown, cc: unknown): UserIn {
     typeof v === "string" && me.includes("@") && v.toLowerCase().includes(me);
   return has(para) ? "to" : has(cc) ? "cc" : "group";
 }
-
-/** The modules a mail is read with (docs/nucleo.md 7.4b): what it asks the user to do, and to attend. */
-export const MAIL_MODULES = ["tasks", "events"];
 
 /** How many days back «Plegar hilo» looks in a thread (task 46), unless its step says otherwise (F7: its setting). */
 export const FOLD_DAYS = 60;
@@ -520,346 +437,6 @@ export function faultOf(error: string | null): string {
   }
 }
 
-/**
- * The background plan for one mail (docs/nucleo.md 7.4b, 7.12; the preset of the flow «Leer correo», docs/flujos.md):
- * read the mail once with `read_message` (its headers and text, where the user is among its recipients, the
- * modules), pick a collection when there are several (only if something is for the user), and one
- * `entities.create` per task or event in the chosen one. Every value comes from the mail, so the policy
- * sends each one to the inbox (P4, P7); nothing here is written by itself.
- *
- * It is the same plan for every mail of a configuration (the collections marked for mail, the modules, the routes,
- * the guide): what varies with the mail is bound by code as the flow's inputs (`mailBindings`): the record
- * (`$mail`), the mail as the reader reads it (`$text`), its subject, where the user is among its recipients, whether
- * the owner asked for it (`$asked`) or to read it again (`$again`), the collections the plan writes in (`$writes`), and per
- * collection, by its key, the fields the reader fills (`$fill.<key>`). What the code works out around the models is done by Boni's pieces, as steps of the plan
- * that show on its canvas (docs/sistema.md §4.2, pieces.ts): the guide's rules (`only`: the collection a rule sends
- * the sender to, or the run ends there), what the sender has waiting (`known`), the invitation's event (`inv`), the
- * relations the mail names (`prefill.<key>`), and, once proposed, folding the thread and «Aceptar solas».
- */
-export function mailPlan(
-  targets: Target[],
-  o: {
-    /** The extension's module ids (each one's items go where its route says). */
-    modules?: string[];
-    /** The reader gets `$modules` (the extension's definitions, bound by code) instead of built-in ids. */
-    boundModules?: boolean;
-    /** Per module: propose in the collection the reader picks among `targets` (default), in a fixed one
-     * (`fixed`), or nothing. */
-    routes?: Record<string, RouteSpec>;
-    fixed?: Target[];
-    /** The plan reads `$guide` (the code binds it: Agent.background). */
-    guide?: boolean;
-    /**
-     * When the decider is unsure of the collection, the owner is asked in the panel of requests (decided 2026-10-24)
-     * instead of the reader choosing alone. Only for the live reading (a re-reading to measure never asks).
-     */
-    askWhenUnsure?: boolean;
-    /**
-     * The module whose items are events (task 45): a calendar invitation's event comes from the mail's own fields,
-     * read from the .ics by code and bound as `$inv` (uid, titulo, dia, inicio, fin, nota, linea), and follows this
-     * module's route; no reader in between. Its steps run only when the mail is one (`$inv.uid`).
-     */
-    invitation?: string;
-    /** Boni's pieces as steps (the flow «Leer correo»); without them (a reading that only measures, no flow), the
-     * plan reads `$only`, `$known`, `$inv` and `$prefill` as bound values, as it did before F7. */
-    pieces?: boolean;
-  } = {},
-): unknown {
-  const withPieces = o.pieces !== false;
-  const modules = o.modules ?? MAIL_MODULES;
-  const route = (m: string): RouteSpec => o.routes?.[m] ?? { propose: "chosen" };
-  const chosen = modules.filter((m) => {
-    const r = route(m);
-    return "propose" in r && r.propose === "chosen";
-  });
-  const text = { ref: "$text" };
-  const mail = { ref: "$mail" };
-  // Boni's pieces before the reading (pieces.ts): their step names are what the rest of the plan reads.
-  const before = withPieces
-    ? [
-        { id: "only", op: "call", tool: "mail.rule", args: { mail, asked: { ref: "$asked" } } },
-        { id: "known", op: "call", tool: "mail.known", args: { mail, again: { ref: "$again" } } },
-        ...(o.invitation
-          ? [{ id: "inv", op: "call", tool: "mail.invitation", args: { mail } }]
-          : []),
-      ]
-    : [];
-  const steps: unknown[] = [
-    { id: "m", op: "call", tool: "entities.get", args: { id: mail } },
-    ...before,
-    {
-      id: "r",
-      op: "read",
-      reader: "read_message",
-      input: text,
-      params: {
-        modules: o.boundModules
-          ? { ref: "$modules" }
-          : { fn: "list", args: modules.map((m) => ({ lit: m })) },
-        user_in: { ref: "$userIn" },
-        known: { ref: "$known" },
-        ...(o.guide ? { guide: { ref: "$guide" } } : {}),
-      },
-    },
-  ];
-  // The collection the reading goes to: the one a rule of the guide names for this sender (`$only`, the decider's
-  // `given`), else the decider's choice; with one collection there is nothing to choose.
-  const choosing = targets.length > 1;
-  const choice = { ref: "$c.choice" };
-  /** Of each collection the decider may choose, what the plan needs of it (its key, a field's key), as `case`: the
-   * options and what each gives, written in the plan (D-48: one of a literal list), null for one it has not. */
-  const per = (of: (t: Target) => string | null | undefined) => {
-    const pairs = targets.flatMap((t) => {
-      const v = of(t);
-      return v ? [{ lit: t.option }, { lit: v }] : [];
-    });
-    return pairs.length ? { fn: "case", args: [choice, ...pairs] } : null;
-  };
-  const chosenKey = per((t) => t.key);
-  // Each item's other fields and its note (reader `fill`, Jev when there is one): read with the mail and the
-  // item, walked along the items when creating (`zip`).
-  const fillStep = (id: string, module: string, t: Target, when?: unknown) => ({
-    id,
-    op: "read",
-    reader: "fill",
-    each: { ref: `$r.${module}` },
-    ...(when ? { when } : {}),
-    input: {
-      fn: "concat",
-      args: [
-        text,
-        { lit: "\n\nElemento: " },
-        { ref: "$item.title" },
-        { lit: "\nPalabras del correo que lo piden: " },
-        { ref: "$item.quote" },
-      ],
-    },
-    params: { fields: { ref: `$fill.${t.key}` } },
-  });
-  // The record: the relations the code found (task 51), then what the reader filled (its choice first), then the
-  // item's own title, day and hours (`merge`: a later value wins, an empty one never).
-  const create = (id: string, module: string, t: Target, when?: unknown) => {
-    const filled = !!t.fill?.length;
-    const own = {
-      fn: "obj",
-      args: [
-        { lit: "title" },
-        { ref: "$item.title" },
-        ...(t.date ? [{ lit: t.date }, { ref: "$item.due" }] : []),
-        ...(t.time ? [{ lit: t.time }, { ref: "$item.start" }] : []),
-        ...(t.endTime ? [{ lit: t.endTime }, { ref: "$item.end" }] : []),
-        ...(filled ? [{ lit: "body" }, { ref: "$zip.note" }] : []),
-      ],
-    };
-    const step = {
-      id,
-      op: "call",
-      tool: "entities.create",
-      each: { ref: `$r.${module}` },
-      ...(filled ? { zip: { ref: `$${id}_f` } } : {}),
-      ...(when ? { when } : {}),
-      why: { ref: "$item.quote" },
-      args: {
-        type: { lit: t.key },
-        values: {
-          fn: "merge",
-          args: [{ ref: `$prefill.${t.key}` }, ...(filled ? [{ ref: "$zip.values" }] : []), own],
-        },
-      },
-    };
-    return filled ? [fillStep(`${id}_f`, module, t, when), step] : [step];
-  };
-  /** A day, a start and an end into the chosen collection's own fields for them (none: left out). */
-  const dated = (values: [unknown, unknown, unknown]) =>
-    (
-      [
-        [per((t) => t.date), values[0]],
-        [per((t) => t.time), values[1]],
-        [per((t) => t.endTime), values[2]],
-      ] as const
-    ).flatMap(([k, v]) => (k ? [k, v] : []));
-  /** «Crear en la elegida»: the item's fields read for the chosen collection (only when one has fields to fill),
-   * then the record in it: the relations the code found for it, what was filled, the item's own title and day. */
-  const createInChosen = (id: string, module: string) => {
-    const filled = targets.some((t) => t.fill?.length);
-    const fill = {
-      id: `${id}_f`,
-      op: "read",
-      reader: "fill",
-      each: { ref: `$r.${module}` },
-      when: choice,
-      input: fillStep(`${id}_f`, module, targets[0] as Target).input,
-      params: { fields: { ref: "$fill" }, collection: chosenKey },
-    };
-    const own = {
-      fn: "obj",
-      args: [
-        { lit: "title" },
-        { ref: "$item.title" },
-        ...dated([{ ref: "$item.due" }, { ref: "$item.start" }, { ref: "$item.end" }]),
-        ...(filled ? [{ lit: "body" }, { ref: "$zip.note" }] : []),
-      ],
-    };
-    const step = {
-      id,
-      op: "call",
-      tool: "entities.create",
-      each: { ref: `$r.${module}` },
-      ...(filled ? { zip: { ref: `$${id}_f` } } : {}),
-      when: choice,
-      why: { ref: "$item.quote" },
-      args: {
-        type: chosenKey,
-        values: {
-          fn: "merge",
-          args: [
-            { fn: "pick", args: [{ ref: "$prefill" }, chosenKey] },
-            ...(filled ? [{ ref: "$zip.values" }] : []),
-            own,
-          ],
-        },
-      },
-    };
-    return filled ? [fill, step] : [step];
-  };
-  if (chosen.length && choosing) {
-    // With an invitation the collection is chosen even when the reader finds nothing else.
-    const found = o.invitation
-      ? { fn: "or", args: [{ ref: "$r.all" }, { ref: "$inv.uid" }] }
-      : { ref: "$r.all" };
-    steps.push({
-      id: "c",
-      op: "read",
-      reader: "classify",
-      input: text,
-      params: {
-        options: { ref: "$options" },
-        question: {
-          lit: "¿En cuál de estas colecciones apuntaría el destinatario lo que este mensaje le pide hacer o a lo que tiene que ir?",
-        },
-        ...(o.askWhenUnsure
-          ? {
-              ask: {
-                fn: "concat",
-                args: [
-                  { lit: "¿A qué colección va «" },
-                  { fn: "first", args: [{ ref: "$subject" }, { lit: "este correo" }] },
-                  { lit: "»?" },
-                ],
-              },
-            }
-          : {}),
-        // A rule of the guide already says where it goes: that is the choice, and no model is asked.
-        given: { ref: "$only" },
-      },
-      when: found,
-    });
-  }
-  if (choosing) {
-    // «Crear en la elegida» (docs/sistema.md §4.2): one «Rellenadora» and one «Crear» for every thing the reader
-    // finds (`$r.all`: its tasks and its events in one list; decided 2026-11-06), in the collection chosen; each
-    // collection's own fields come from `case`, all of them in the plan. When a kind goes elsewhere (a route to a
-    // fixed collection, or none), each kind that goes to the chosen one walks its own list; with no kind to read,
-    // nothing is created (and no step reads a choice no decider made).
-    if (chosen.length > 0 && chosen.length === modules.length)
-      steps.push(...createInChosen("n", "all"));
-    else for (const module of chosen) steps.push(...createInChosen(`n_${module}`, module));
-  } else
-    targets.forEach((t, i) => {
-      for (const module of chosen) steps.push(...create(`n${i}_${module}`, module, t, null));
-    });
-  for (const module of modules) {
-    const r = route(module);
-    if (!("propose" in r) || r.propose === "chosen") continue;
-    const t = o.fixed?.find((x) => x.id === r.propose.collection);
-    if (t) steps.push(...create(`f_${module}`, module, t));
-  }
-  // The invitation's event (task 45): the mail's own fields into the collection its module's route says; its
-  // place and link as the record's note, and the invitation's line as the reason the card shows. Only a mail that
-  // is an invitation has `$inv.uid`: the steps stay, their condition says.
-  const invite = (id: string, t: Target, when?: unknown) => ({
-    id,
-    op: "call",
-    tool: "entities.create",
-    when: when ? { fn: "and", args: [{ ref: "$inv.uid" }, when] } : { ref: "$inv.uid" },
-    why: { ref: "$inv.linea" },
-    args: {
-      type: { lit: t.key },
-      values: {
-        fn: "obj",
-        args: [
-          { lit: "title" },
-          { ref: "$inv.titulo" },
-          ...(t.date ? [{ lit: t.date }, { ref: "$inv.dia" }] : []),
-          ...(t.time ? [{ lit: t.time }, { ref: "$inv.inicio" }] : []),
-          ...(t.endTime ? [{ lit: t.endTime }, { ref: "$inv.fin" }] : []),
-          { lit: "body" },
-          { ref: "$inv.nota" },
-        ],
-      },
-    },
-  });
-  if (o.invitation) {
-    const r = route(o.invitation);
-    if ("propose" in r && r.propose === "chosen" && choosing) {
-      // The invitation's event in the chosen collection, as any other proposal.
-      const owns = [
-        { lit: "title" },
-        { ref: "$inv.titulo" },
-        ...dated([{ ref: "$inv.dia" }, { ref: "$inv.inicio" }, { ref: "$inv.fin" }]),
-        { lit: "body" },
-        { ref: "$inv.nota" },
-      ];
-      steps.push({
-        id: "inv_create",
-        op: "call",
-        tool: "entities.create",
-        when: { fn: "and", args: [{ ref: "$inv.uid" }, choice] },
-        why: { ref: "$inv.linea" },
-        args: { type: chosenKey, values: { fn: "obj", args: owns } },
-      });
-    } else if ("propose" in r && r.propose === "chosen")
-      targets.forEach((t, i) => {
-        steps.push(invite(`inv${i}`, t));
-      });
-    else if ("propose" in r) {
-      const t = o.fixed?.find((x) => x.id === r.propose.collection);
-      if (t) steps.push(invite("inv_f", t));
-    }
-  }
-  if (withPieces) {
-    // «Buscar relaciones» (piece) after the «Rellenadora», right before the first «Crear», as docs/sistema.md §4.2
-    // orders them; the collections it looks in come from the code (`$writes`): a step's collection changes in one
-    // place.
-    const first = steps.findIndex((s) => (s as { tool?: unknown }).tool === "entities.create");
-    steps.splice(first < 0 ? steps.length : first, 0, {
-      id: "prefill",
-      op: "call",
-      tool: "mail.relations",
-      args: { mail, types: { ref: "$writes" } },
-    });
-    // Boni's pieces after the proposals: one thread, one proposal (D-29), over the days its setting says; then
-    // «Aceptar solas» when «Solo» is on.
-    steps.push(
-      {
-        id: "fold",
-        op: "call",
-        tool: "inbox.fold",
-        args: { mail, again: { ref: "$again" }, days: { lit: FOLD_DAYS } },
-      },
-      { id: "alone", op: "call", tool: "inbox.accept_alone", args: {} },
-    );
-  }
-  return { version: 1, steps };
-}
-
-/** A plan with Boni's pieces in it (F7): what it does around its models is in it, not around it. One saved before
- * the pieces existed has none, and the code still does those things for it. */
-export const usesPieces = (plan: unknown): boolean =>
-  stepsOf(plan).some(
-    (s) => s.op === "call" && (PIECES as readonly string[]).includes(String(s.tool)),
-  );
-
 /** What a device sees: everything but the password. */
 export type MailView = Omit<MailSettings, "password"> & {
   configured: true;
@@ -881,8 +458,6 @@ const MAILBOX: Thing = { key: "mail", kind: "mail" };
 /** «Leer correo» when its run cannot start and the mail waits in the queue (task 189). */
 const READING: Thing = { key: "reading", kind: "reading" };
 const CODE = label("own", "personal", [{ kind: "code", id: "mail" }]);
-/** What the code tells a reader of outside text about the mail itself (where the user is, what waits): nothing of the owner's (A14, R1). */
-const PUBLIC = label("own", "public", [{ kind: "code", id: "mail" }]);
 const FIELDS: [key: string, name: string, type: FieldDef["type"]][] = [
   ["asunto", "Asunto", "text"],
   ["de", "De", "email"],
@@ -1094,17 +669,13 @@ export class MailError extends Error {
   }
 }
 
-/** What a mail's plan needs (`planContext`), made once for the mail read in a row. */
+/** What reading mail needs (`planContext`), made once for the mail read in a row. */
 interface PlanContext {
   store: UserStore;
   s: MailSettings;
   targets: Target[];
-  fixed: Target[];
   m: ExtensionManifest;
-  agent: ReturnType<AgentHost["agent"]>;
   guide: MailGuide;
-  withGuide: boolean;
-  bound: Record<string, Val>;
 }
 
 export interface MailsOptions {
@@ -1146,34 +717,8 @@ interface ReviewCtx {
   text?: { allowed: boolean; outside: readonly string[] };
 }
 
-/** How many new decisions make Boni's «Revisar la guía» look, as its trigger comes (F7: a setting of the flow). */
+/** How many new decisions make Boni's «Revisar instrucciones» look when it is first drawn. */
 const REVIEW_EVERY_DEFAULT = MAIL_EXTENSION.learning?.every ?? 20;
-
-/**
- * Boni's «Revisar la guía» (docs/sistema.md §4.2, D-51): «Tus decisiones» → «Revisora» (the reviewer's model) →
- * «Medir releyendo» → «Sugerencia». What it learns from and what it suggests are the pieces' (mail.ts `piecesFor`).
- */
-const REVIEW_PLAN = {
-  version: 1,
-  steps: [
-    { id: "d", op: "call", tool: "guide.decisions", args: {} },
-    {
-      id: "r",
-      op: "read",
-      reader: "review_reading",
-      input: { ref: "$d.lines" },
-      params: { options: { ref: "$d.options" } },
-      when: { ref: "$d.lines" },
-    },
-    {
-      id: "m",
-      op: "call",
-      tool: "guide.measure",
-      args: { reading: { ref: "$r" }, mails: { lit: MEASURE } },
-    },
-    { id: "s", op: "call", tool: "guide.suggest", args: {} },
-  ],
-};
 
 /**
  * «Leer correo»'s guide as its panels hold it (AU-249): what «Revisar instrucciones» reviews and measures once both
@@ -1262,28 +807,6 @@ function changeOf(
   };
 }
 
-/**
- * «Traer correo» and «Leer correo» converted together, in one transaction or none (AU-226, AU-254), the second
- * drawn by `draw`: a writer of drafts, listed in `DRAFT_WRITERS` (every «Sí» lowered by `convertBoniFlows`). What
- * cannot convert stays a flow and runs on the engine of before.
- */
-function convertMailFlows(
-  store: UserStore,
-  account: number,
-  draw: NonNullable<BoniFlow["draw"]>,
-  now: number,
-): void {
-  try {
-    convertBoniFlows(
-      store,
-      [FETCH_BONI, { id: MAIL_FLOW, boni: "readMail", draw, changes: readMailChanges }],
-      now,
-    );
-  } catch (e) {
-    console.warn(`mail ${account}: «Leer correo» not converted (${(e as Error).message})`);
-  }
-}
-
 export class Mails {
   private o: MailsOptions;
   private busy = new Map<number, Promise<MailState>>();
@@ -1304,10 +827,10 @@ export class Mails {
   constructor(o: MailsOptions) {
     this.o = o;
     this.tz = o.tz ?? systemTimeZone();
-    // Boni's pieces of «Leer correo» run this code, as steps of the flow (docs/sistema.md §4.2).
+    // Boni's pieces of «Traer correo» and «Revisar instrucciones» run this code (docs/sistema.md §4.2).
     o.host.pieces = (account) => this.piecesFor(account);
-    // «Flujos» shows Boni's «Leer correo» as the code makes it now.
-    o.host.mailFlowCurrent = (account) => this.keepFlowCurrent(account);
+    // «Automatizaciones» shows Boni's as the code draws them now.
+    o.host.mailCurrent = (account) => this.keepCurrent(account);
   }
 
   /**
@@ -1316,61 +839,7 @@ export class Mails {
    */
   piecesFor(account: number): MailPieces {
     const store = () => this.o.host.store(account);
-    const mailOf = (id: string) => {
-      const e = store().get(id);
-      if (!e || e.entity.deleted !== undefined) throw new ToolError("not-found");
-      return e;
-    };
     return {
-      rule: (id, asked) => {
-        const from = String(mailOf(id).entity.values.f_de ?? "");
-        const rule = ruleFor(this.guide(account), from);
-        if (rule?.action === "skip" && !asked) {
-          console.log(`mail ${account}: the guide says not to read ${from}: not read`);
-          throw new EndRun("guide-skip");
-        }
-        const s = this.settings(account);
-        const only =
-          rule?.action === "collection" && s
-            ? (this.targets(store(), s).find((t) => t.id === rule.collection)?.option ?? null)
-            : null;
-        return leaf(only, PUBLIC);
-      },
-      known: (id, again) => {
-        const v = mailOf(id).entity.values;
-        const from = String(v.f_de ?? "");
-        const inv =
-          typeof v.f_evento_uid === "string" && v.f_evento_uid
-            ? String(v.f_evento_titulo ?? "")
-            : "";
-        const known = [
-          ...(inv ? [inv.slice(0, 200)] : []),
-          ...(from && !again ? this.known(store(), from) : []),
-        ].slice(0, 20);
-        return list(
-          known.map((k) => leaf(k, PUBLIC)),
-          PUBLIC,
-        );
-      },
-      invitation: async (id) => this.invitationOf(account, mailOf(id)),
-      relations: (id, keys) => rec(this.relationsOf(account, store(), mailOf(id), keys), CODE),
-      fold: (id, again, proposals, days) =>
-        leaf(again ? 0 : this.foldThread(account, store(), mailOf(id), [...proposals], days), CODE),
-      acceptAlone: async (proposals) => {
-        const st = store();
-        const made = proposals.filter((p) => st.journal.proposal(p)?.status !== "stale");
-        if (!made.length || !autoOn(st, AUTO_AREA)) return leaf(0, CODE);
-        return leaf(
-          await acceptAlone(
-            st,
-            this.o.host.agent(account),
-            made,
-            this.now(),
-            this.itsSender(account),
-          ),
-          CODE,
-        );
-      },
       reviewDecisions: (dry) => {
         // An «Agente»'s review under way (AU-211, part 2b): its cases, from outside; its step's collections.
         const agent = dry ? null : agentReviewOf(store());
@@ -1563,7 +1032,7 @@ export class Mails {
     const { readWith: _r, refused: _x, box: _b, ...state } = this.state(account);
     let automation: string | null = null;
     try {
-      if (this.o.host.hasData && onNewEngine(this.o.host.store(account), MAIL_FLOW))
+      if (this.o.host.hasData && boniOf(this.o.host.store(account), MAIL_FLOW))
         automation = MAIL_FLOW;
     } catch {
       automation = null;
@@ -1638,7 +1107,7 @@ export class Mails {
    */
   readingGuide(account: number): Val | null {
     const store = this.o.host.store(account);
-    if (onNewEngine(store, MAIL_FLOW)) {
+    if (boniOf(store, MAIL_FLOW)) {
       const p =
         publishedOf(store, MAIL_FLOW)?.automation.steps.find((x) => x.type === "boni.mailReader")
           ?.params ?? null;
@@ -1661,7 +1130,7 @@ export class Mails {
   /** The collections «Leer correo» chooses among once it is an automation, by key, from its published panel; null before. */
   readingCollections(account: number): string[] | null {
     const store = this.o.host.store(account);
-    if (!onNewEngine(store, MAIL_FLOW)) return null;
+    if (!boniOf(store, MAIL_FLOW)) return null;
     return panelCollections(publishedOf(store, MAIL_FLOW)?.automation);
   }
 
@@ -1767,10 +1236,6 @@ export class Mails {
       .slice(0, 12);
   }
 
-  /** The mail extension's module ids for this account (the flow editor's, docs/flujos.md). */
-  moduleIdsOf(account: number): string[] {
-    return moduleIds(this.manifest(account));
-  }
   /** The mail extension's manifest for this account (the preset until the store has one). */
   manifest(account: number): ExtensionManifest {
     return this.o.host.hasData
@@ -1783,36 +1248,6 @@ export class Mails {
     return !this.o.host.hasData
       ? true
       : (extension(this.o.host.store(account), MAIL_EXTENSION.id)?.enabled ?? true);
-  }
-
-  /** Reads one mail with a guide as the mail plan would, without proposing anything: the titles it keeps. */
-  private async readOnce(account: number, mail: string, g: MailGuide): Promise<string[] | null> {
-    const s = this.settings(account);
-    const store = this.o.host.store(account);
-    const e = store.get(mail);
-    if (!s || !e) return null;
-    const v = e.entity.values;
-    if (ruleFor(g, String(v.f_de ?? ""))?.action === "skip") return null;
-    const withGuide = !!(g.instructions || g.examples.length);
-    const m = this.manifest(account);
-    const r = await this.o.host.agent(account).background(
-      mailPlan([], {
-        guide: withGuide,
-        modules: moduleIds(m),
-        boundModules: true,
-        pieces: false,
-      }),
-      {
-        modules: modulesOfManifest(m),
-        ...(withGuide ? { guide: guideOf(g) } : {}),
-        ...this.mailBindings(asKept(store, e), s.user),
-        known: list([], PUBLIC),
-      },
-      ["r"],
-      measureBudget(m),
-    );
-    const all = (r.kept?.r as { all?: { title: string }[] } | undefined)?.all;
-    return all ? all.map((x) => x.title) : null;
   }
 
   /**
@@ -1886,40 +1321,36 @@ export class Mails {
       if (this.reviewOff(account)) return null;
       const store = this.o.host.store(account);
       const targets = this.targets(store, s);
-      // «Revisar instrucciones» as an automation (AU-211): it reviews «Leer correo»'s panels once that is one too,
-      // and what it suggests waits as a change of its draft; else the guide, as before.
-      const { asAutomation, panels, guide } = this.reviewed(account, store, targets);
+      // It reviews «Leer correo»'s panels (AU-211), and what it suggests waits as a change of its draft.
+      const { panels, guide } = this.reviewed(store, targets);
+      if (!panels) return null;
       const now = this.now();
       const tried = Object.entries(st.tried ?? {}).filter(([, at]) => now - at < TRIED_FOR);
       const excluded = new Set([
         ...(st.refused ?? []),
         ...tried.map(([from]) => from),
         // A suggestion he turned down: a week (AU-211).
-        ...(asAutomation ? parkedItems(store, now) : []),
+        ...parkedItems(store, now),
       ]);
       const type = st.type;
       let ds: Decision[] | null = null;
       const theDs = () => (ds ??= decisions(store, type, (v) => userIn(s.user, v.f_para, v.f_cc)));
       let found: MailRule[] | null = null;
       const candidates = () => (found ??= ruleCandidates(theDs(), targets, guide, excluded));
-      // «Revisar la guía» (docs/sistema.md §4.2, D-51): Boni's flow, its steps the pieces over this review; off, or
-      // without models, the reviewer does not look. With too few decisions there is nothing to review (no run).
-      const flow = this.reviewFlow(store);
+      // With too few decisions there is nothing to review (no run).
       if (auto) {
-        // How many new decisions make it look: the flow's trigger says it (F7), within the code's caps.
+        // How many new decisions make it look: its trigger's «Cada cuántas decisiones», as published, within the
+        // code's caps.
         const own = this.manifest(account).learning?.every;
-        // As an automation, its trigger's «Cada cuántas decisiones», as published.
-        const setting = asAutomation
-          ? publishedOf(store, REVIEW_FLOW)?.automation.steps.find(
-              (x) => x.type === BONI_TRIGGERS.decisions,
-            )?.params[BONI_PARAMS.every]
-          : (flow?.trigger as { every?: unknown } | null)?.every;
+        const setting = publishedOf(store, REVIEW_FLOW)?.automation.steps.find(
+          (x) => x.type === BONI_TRIGGERS.decisions,
+        )?.params[BONI_PARAMS.every];
         const every = own === undefined ? undefined : reviewEvery(setting, own);
         if (
           every === undefined ||
           !mayReview({
             learning: learningOn(store),
-            waiting: !!st.suggestion || (asAutomation && pendingSuggestion(store) !== null),
+            waiting: !!st.suggestion || pendingSuggestion(store) !== null,
             // The budget is every learner's (AU-212): an automation's suggestion counts too.
             suggestedAt: Math.max(st.suggestedAt ?? 0, lastSuggested(store) ?? 0) || null,
             lookedAt: st.reviewedAt ?? null,
@@ -1939,34 +1370,27 @@ export class Mails {
         guide,
         targets,
         ds: theDs(),
-        read: (mail: string, g: MailGuide) => this.readOnce(account, mail, g),
-        // «Leer correo» as an automation (AU-211, part 2b): measured by repeating its published «Lectora».
-        ...(panels
-          ? {
-              repeat: (mail: string, c: ReviewCandidate | null) =>
-                this.repeatReader(account, store, panels, targets, mail, c),
-            }
-          : {}),
+        // Measured by repeating «Leer correo»'s published «Lectora» (AU-211, part 2b).
+        repeat: (mail: string, c: ReviewCandidate | null) =>
+          this.repeatReader(account, store, panels, targets, mail, c),
         now: this.now(),
         excluded,
         candidates: candidates(),
       };
-      const reader = panels?.steps.find((x) => x.type === READER_TYPE);
-      const agent = this.agentOf(account);
+      const reader = panels.steps.find((x) => x.type === READER_TYPE);
       let suggestion: Suggestion | null = null;
       // What the code found is parked for a week only when it was measured (a review whose «Revisora» stopped
       // measured nothing: it is tried again next time).
       let measured = false;
-      const on = asAutomation ? boniEnabled(store, REVIEW_FLOW) : !!flow?.enabled;
-      if (on && flow && agent && reviewInput(host.ds, host.targets)) {
-        const input = reviewInput(host.ds, host.targets);
+      const input = reviewInput(host.ds, host.targets);
+      if (input) {
         const ctx: ReviewCtx = {
           host,
-          ...(panels && reader
+          ...(reader
             ? {
                 text: {
                   allowed: !excluded.has(textItem(MAIL_FLOW, reader.id)),
-                  outside: [input && "value" in input ? String(input.value) : ""],
+                  outside: ["value" in input ? String(input.value) : ""],
                 },
               }
             : {}),
@@ -1976,15 +1400,7 @@ export class Mails {
         if (ctx.text?.allowed) setReviewedText(store, guide.instructions);
         let run: string | null = null;
         try {
-          run = asAutomation
-            ? await this.reviewRun(account, store, host.ds.length)
-            : (
-                await agent.background(flow.plan, {}, ["r"], undefined, {
-                  id: REVIEW_FLOW,
-                  version: flow.version,
-                  by: flow.by,
-                })
-              ).run;
+          run = await this.reviewRun(account, store, host.ds.length);
         } finally {
           this.reviewCtx.delete(account);
           setReviewedText(store, null);
@@ -2016,13 +1432,12 @@ export class Mails {
           [...tried, ...dropped.map((r) => [r.from, this.now()] as [string, number])].slice(-200),
         );
       if (suggestion) {
-        // A change of «Leer correo»'s draft, waiting in the Bandeja (AU-211); else in the guide's place, as before.
-        if (panels) keepSuggestion(store, instructionsOf(suggestion, targets, panels));
-        else after.suggestion = suggestion;
+        // A change of «Leer correo»'s draft, waiting in the Bandeja (AU-211).
+        keepSuggestion(store, instructionsOf(suggestion, targets, panels));
         after.suggestedAt = this.now();
         markSuggested(store, after.suggestedAt);
         // A suggestion is a decision of docs/fiabilidad.md: class B (it touches his guide), always asked, as sure
-        // as the candidate guide was on the mail measured; the owner's answer judges it (`answerSuggestion`).
+        // as the candidate was on the mail measured; the owner's answer judges it.
         store.journal.addDecision({
           id: randomUUID(),
           run: suggestion.run ?? suggestion.id,
@@ -2041,8 +1456,7 @@ export class Mails {
         });
       }
       this.saveState(account, after);
-      if (suggestion && panels) this.o.host.emit(account, "requests", {});
-      else if (suggestion) this.o.host.emit(account, "mail-suggestion", { id: suggestion.id });
+      if (suggestion) this.o.host.emit(account, "requests", {});
       return suggestion;
     } finally {
       this.reviewing.delete(account);
@@ -2086,25 +1500,15 @@ export class Mails {
     }
   }
 
-  /**
-   * What a review works on: whether «Revisar instrucciones» is an automation (AU-211), «Leer correo»'s published
-   * version when that is one too (its panels are the guide then), and the guide.
-   */
+  /** What a review works on (AU-211): «Leer correo»'s published version, whose panels are the guide; null with none. */
   private reviewed(
-    account: number,
     store: UserStore,
     targets: readonly Target[],
-  ): { asAutomation: boolean; panels: Automation | null; guide: MailGuide } {
-    const asAutomation = onNewEngine(store, REVIEW_FLOW);
-    const panels =
-      asAutomation && onNewEngine(store, MAIL_FLOW)
-        ? (publishedOf(store, MAIL_FLOW)?.automation ?? null)
-        : null;
-    return {
-      asAutomation,
-      panels,
-      guide: panels ? guideOfPanels(panels, targets) : this.guide(account),
-    };
+  ): { panels: Automation | null; guide: MailGuide } {
+    const panels = boniOf(store, MAIL_FLOW)
+      ? (publishedOf(store, MAIL_FLOW)?.automation ?? null)
+      : null;
+    return { panels, guide: panels ? guideOfPanels(panels, targets) : EMPTY_GUIDE };
   }
 
   /**
@@ -2702,21 +2106,10 @@ export class Mails {
       return st;
     }
     const store = this.o.host.store(account);
-    // Boni's «Traer correo» (docs/sistema.md §4.2): turned off, the mailbox is not looked at and nothing is brought;
-    // what waits to be read is read all the same («Leer correo» is a flow of its own).
-    // A flow that cannot be kept current never stops the mail: it is brought as before, with no run.
-    let fetching: FlowRow | null = null;
-    try {
-      fetching = this.fetchFlow(store);
-    } catch (e) {
-      console.warn(`mail ${account}: «Traer correo» not kept (${(e as Error).message})`);
-    }
-    // Off, or stopped at this version without bringing the mail (D-50): the mailbox is not looked at, Ajustes says
-    // why, and no run is made until it is turned on or changed.
-    // As an automation (F16 S2b), its switch is the automation's.
-    const fetchOn = onNewEngine(store, FETCH_FLOW)
-      ? boniEnabled(store, FETCH_FLOW)
-      : !!fetching?.enabled;
+    // Boni's «Traer correo»: turned off, the mailbox is not looked at and nothing is brought; what waits to be read is
+    // read all the same. One that cannot be kept never stops the mail: it is brought with no run.
+    this.keepFetch(account, store);
+    const fetching = boniOf(store, FETCH_FLOW) ? store.journal.automation(FETCH_FLOW) : null;
     // The owner does not let the mail write in its collection (Ajustes → Privacidad, DT-20): asked before the mailbox is
     // looked at, so no mail is passed over. Allowed again, it goes on from where it was.
     const closed = !!st.type && !reaches(store.access.granted([CONNECTION], st.type), "write");
@@ -2724,9 +2117,10 @@ export class Mails {
       ? "fetch-closed"
       : !fetching
         ? null
-        : !fetchOn
+        : !boniEnabled(store, FETCH_FLOW)
           ? "fetch-off"
-          : st.fetchStopped === fetching.version
+          : // Stopped at this version without bringing the mail (D-50): no run is made until it is turned on or changed.
+            st.fetchStopped === fetching.published
             ? "fetch-stopped"
             : null;
     if (idle) {
@@ -2838,20 +2232,14 @@ export class Mails {
       // en Correos» brings the mail. Without the agent (no models for this account) the mail is brought all the same,
       // with no run; with the flow off, nothing is brought (above, before the mailbox is opened). The look back for
       // mail lost before (task 34's rescan, once) brings what it finds with no run of its own.
-      const agent = uids.length && fetching ? this.agentOf(account) : null;
+      const byRun = uids.length > 0 && fetching && this.agentOn(account);
       let stopped = false;
       if (uids.length || rescan.length) {
-        if (agent && fetching) {
+        if (byRun) {
           this.bringing.set(account, bring);
           let ran: { status: string } | null = null;
           try {
-            ran = onNewEngine(store, FETCH_FLOW)
-              ? await this.fetchByAutomation(store)
-              : await agent.background(fetching.plan, {}, [], undefined, {
-                  id: FETCH_FLOW,
-                  version: fetching.version,
-                  by: fetching.by,
-                });
+            ran = await this.fetchByAutomation(store);
           } finally {
             // The piece never took what was found: the run stopped before «Guardar en Correos».
             stopped = this.bringing.delete(account);
@@ -2859,18 +2247,19 @@ export class Mails {
           const failed = this.bringError.get(account);
           this.bringError.delete(account);
           if (failed) throw failed;
-          const once = st.stoppedOnce?.version === fetching.version ? st.stoppedOnce : null;
+          const version = fetching.published ?? 0;
+          const once = st.stoppedOnce?.version === version ? st.stoppedOnce : null;
           if (stopped && (!once || this.now() - once.at < HEALTH.sureMs)) {
             // Once may be a passing failure of that run (A-53): the mail is still in the mailbox, and the next check
             // tries again before it is left stopped.
-            st.stoppedOnce = once ?? { version: fetching.version, at: this.now() };
+            st.stoppedOnce = once ?? { version, at: this.now() };
             console.warn(
-              `mail ${account}: «Traer correo» v${fetching.version} ran without bringing the mail (${ran?.status ?? "?"}): tried again at the next check`,
+              `mail ${account}: «Traer correo» v${version} ran without bringing the mail (${ran?.status ?? "?"}): tried again at the next check`,
             );
           } else if (stopped) {
-            st.fetchStopped = fetching.version;
+            st.fetchStopped = version;
             console.warn(
-              `mail ${account}: «Traer correo» v${fetching.version} ran without bringing the mail (${ran?.status ?? "?"}): no run until it changes`,
+              `mail ${account}: «Traer correo» v${fetching.published} ran without bringing the mail (${ran?.status ?? "?"}): no run until it changes`,
             );
           } else {
             delete st.fetchStopped;
@@ -2891,7 +2280,7 @@ export class Mails {
         st.rescans = [...new Set([...(st.rescans ?? []), RESCAN.id])];
       st.lastError = !stopped
         ? null
-        : st.fetchStopped === fetching?.version
+        : st.fetchStopped === (fetching?.published ?? 0)
           ? "fetch-stopped"
           : "failed";
     } catch (e) {
@@ -2926,11 +2315,7 @@ export class Mails {
   }
 
   /**
-   * The marked collections the models may see, as plan targets (a hidden one is never offered). Each option
-   * shows the collection's name and up to three of its latest titles, so a reader that only gets names (and
-   * guesses) knows what each one holds: only titles that are the owner's or his data's, not sensitive, and none
-   * from a collection the models may only know exists (R3). Options are the one thing of the owner's a reader of
-   * outside text may get (A14), and its answer can only be one of them.
+   * The marked collections the models may see, as plan targets (a hidden one is never offered).
    */
   private targets(store: UserStore, s: MailSettings): Target[] {
     return this.targetsFor(store, s.collections);
@@ -2943,57 +2328,30 @@ export class Mails {
     return this.targetMemo.targetsFor(store, ids);
   }
 
-  /**
-   * What a mail's plan needs, made once for the mail read in a row: the collections it may propose into (marked,
-   * and those a route names), the agent, the owner's guide and what code binds. Null without a collection, unless
-   * «Leer correo» is an automation.
-   */
+  /** What reading mail needs, made once for the mail read in a row. Null without a collection, unless «Leer correo» is there. */
   private planContext(account: number, s: MailSettings): PlanContext | null {
     const store = this.o.host.store(account);
     const targets = this.targets(store, s);
-    const m = this.manifest(account);
-    // Collections a route names by id, whether or not they are marked (never a hidden or system one).
-    const fixedIds = Object.values(m.routes ?? {}).flatMap((r) =>
-      "propose" in r && r.propose !== "chosen" ? [r.propose.collection] : [],
-    );
-    const fixed = this.targetsFor(store, fixedIds);
-    // As an automation it reads with the collections of its own panel (AU-249): these, marked before it was one, may be
-    // gone, and its mail is still read and still goes through his automations (AU-220; task 287).
-    if (!targets.length && !fixed.length && !onNewEngine(store, MAIL_FLOW)) return null;
-    const guide = this.guide(account);
-    const withGuide = !!(guide.instructions || guide.examples.length);
-    const bound: Record<string, Val> = {
-      modules: modulesOfManifest(m),
-      ...(withGuide ? { guide: guideOf(guide) } : {}),
-    };
-    return {
-      store,
-      s,
-      targets,
-      fixed,
-      m,
-      agent: this.o.host.agent(account),
-      guide,
-      withGuide,
-      bound,
-    };
+    // It reads with the collections of its own panel (AU-249): those marked when it was drawn may be gone, and its mail
+    // is still read and still goes through his automations (AU-220; task 287).
+    if (!targets.length && !boniOf(store, MAIL_FLOW)) return null;
+    return { store, s, targets, m: this.manifest(account), guide: this.guide(account) };
   }
 
   /**
-   * Boni's «Leer correo» kept current when «Flujos» is opened, not only when a mail is read: a new build or a change
-   * of the configuration shows at once (2026-11-05: after the deploy of the pieces, the old version showed until the
-   * next mail). A version the user saved stays as he left it. Nothing without a mailbox, a collection or the agent.
+   * Boni's three automations of the mail kept as its code draws them now, when «Automatizaciones» or the map is opened
+   * and not only when a mail comes (AU-221): made when they are not there. Nothing without a mailbox or a model.
    */
-  keepFlowCurrent(account: number): void {
+  keepCurrent(account: number): void {
     if (!this.o.host.on || !this.o.host.hasData) return;
     const s = this.settings(account);
     if (!s) return;
     try {
-      this.fetchFlow(this.o.host.store(account));
+      const store = this.o.host.store(account);
+      this.keepFetch(account, store);
       const c = this.planContext(account, s);
-      if (c) this.keepMailFlows(account, c);
-      // After «Leer correo», which it is converted with (AU-221: a new account gets all three at once).
-      this.reviewFlow(this.o.host.store(account));
+      if (c) this.keepReading(account, c);
+      this.keepReview(store);
     } catch (e) {
       console.warn(
         `mail ${account}: «Leer correo» not brought up to date (${(e as Error).message})`,
@@ -3001,29 +2359,36 @@ export class Mails {
     }
   }
 
-  /**
-   * «Leer correo» kept as it runs: while it is a flow, its version kept current (`mailFlow`); then «Traer correo» and
-   * «Leer correo» converted together, in one transaction or none (AU-226, AU-254): the first translated, the second
-   * drawn from the configuration (`drawReadMail`), born «Preguntar» in every collection. Once it is an automation,
-   * no configuration regenerates it (AU-249): what runs is what was adopted, or what he published; a new drawing of
-   * Boni's comes as a new version «De Boni» with the panels of the one that runs (`followBoniFlow`, AU-221).
-   */
-  private keepMailFlows(account: number, c: PlanContext): void {
-    const store = c.store;
-    const draw = () => this.drawn(account, c);
-    if (!onNewEngine(store, MAIL_FLOW) || !onNewEngine(store, FETCH_FLOW)) {
-      if (!onNewEngine(store, MAIL_FLOW)) this.mailFlow(c);
-      convertMailFlows(store, account, draw, this.now());
-    }
+  /** «Traer correo» kept (`keepBoni`). */
+  private keepFetch(account: number, store: UserStore): void {
+    const draw = () => drawFetchMail(FETCH_FLOW);
     try {
-      followBoniFlow(store, { id: MAIL_FLOW, boni: "readMail", draw }, this.now());
+      keepBoni(store, { id: FETCH_FLOW, boni: "fetchMail", draw }, this.now());
     } catch (e) {
-      console.warn(`mail ${account}: «Leer correo» not followed (${(e as Error).message})`);
+      console.warn(`mail ${account}: «Traer correo» not kept (${(e as Error).message})`);
+    }
+  }
+
+  /**
+   * «Leer correo» kept (`keepBoni`): drawn from the configuration (`drawReadMail`), born «Preguntar» in every collection.
+   * Once it is there no configuration draws it again (AU-249): what runs is what was made, or what he published; a new
+   * drawing of Boni's comes as a new version «De Boni» with the panels of the one that runs (AU-221).
+   */
+  private keepReading(account: number, c: PlanContext): void {
+    const draw = () => this.drawn(c);
+    try {
+      keepBoni(
+        c.store,
+        { id: MAIL_FLOW, boni: "readMail", draw, changes: readMailChanges },
+        this.now(),
+      );
+    } catch (e) {
+      console.warn(`mail ${account}: «Leer correo» not kept (${(e as Error).message})`);
     }
   }
 
   /** «Leer correo» as Boni draws it from this configuration (AU-254): its collections, guide and rules by key. */
-  private drawn(account: number, c: PlanContext) {
+  private drawn(c: PlanContext) {
     const keyOf = (typeId: string | undefined) =>
       c.targets.find((t) => t.id === typeId)?.key ?? null;
     return drawReadMail({
@@ -3068,9 +2433,9 @@ export class Mails {
       relations: (mail, collection) => {
         const e = store.get(mail);
         if (!e) return {};
-        const v = this.relationsOf(account, store, e, [collection])[collection];
-        // One id by field, as `prefillValue` binds them.
-        return v ? (plain(v) as Record<string, string>) : {};
+        return Object.fromEntries(
+          this.relationsOf(account, store, e, collection).map((p) => [p.key, p.id]),
+        );
       },
       target: (collection) => {
         const def = Object.values(store.schema().types).find((t) => t.key === collection);
@@ -3142,10 +2507,6 @@ export class Mails {
   }
 
   /**
-   * «Traer correo» as an automation (F16 S2b): its published version run by `runBoni`, its trigger's row empty (the
-   * code's); its «Guardar en Correos» takes the bring set for this account, as the flow's did.
-   */
-  /**
    * Whether this run of «Traer correo» fails for what the look at the mailbox tells by itself (`MAILBOX`): it could not
    * bring the mail, or it stopped before it tried. A step he added after that is not.
    */
@@ -3155,6 +2516,10 @@ export class Mails {
     );
   }
 
+  /**
+   * One run of «Traer correo»: its published version, by `runBoni`, its trigger's row empty (the code's); its «Guardar en
+   * Correos» takes the bring set for this account.
+   */
   private async fetchByAutomation(store: UserStore): Promise<{ status: string }> {
     const trigger =
       publishedOf(store, FETCH_FLOW)?.automation.steps.find((x) => x.type === BONI_TRIGGERS.mailbox)
@@ -3289,74 +2654,28 @@ export class Mails {
     this.foldCards(account, store, mail, this.cardsOf(store, r));
   }
 
-  /**
-   * Boni's «Traer correo» (docs/sistema.md §4.2, D-50): new mail in the mailbox, brought into the mail's collection by
-   * its piece «Guardar en Correos». The latest version when the user saved one, else Boni's, saved only when it changed.
-   */
-  private fetchFlow(store: UserStore): FlowRow {
-    return ensureFlow(
-      store,
-      {
-        id: FETCH_FLOW,
-        name: "Traer correo",
-        trigger: { connector: "mail" },
-        plan: {
-          version: 1,
-          steps: [{ id: "save", op: "call", tool: "mail.save", args: {} }],
-        },
-        by: "preset",
-      },
-      this.now(),
-    );
-  }
-
-  /**
-   * Boni's «Revisar la guía» (D-51), kept as «Traer correo» is; null when it cannot be kept. Once «Leer correo» is an
-   * automation, it is one too, drawn by hand (AU-211): «Revisar instrucciones», with the flow's «Cada cuántas
-   * decisiones» and its switch. What cannot convert stays the flow, and runs on the engine of before.
-   */
-  private reviewFlow(store: UserStore): FlowRow | null {
-    let flow: FlowRow;
+  /** «Revisar instrucciones» kept (`keepBoni`, AU-211), once «Leer correo» is there: it reviews that one's panels. */
+  private keepReview(store: UserStore): void {
+    if (!boniOf(store, MAIL_FLOW)) return;
+    const every = () => {
+      // A flow of before keeps its «Cada cuántas decisiones».
+      const t = store.journal.flow(REVIEW_FLOW)?.trigger as { every?: unknown } | null | undefined;
+      return reviewEvery(t?.every, REVIEW_EVERY_DEFAULT);
+    };
+    const draw = () => drawReview({ id: REVIEW_FLOW, every: every(), mails: MEASURE });
     try {
-      flow = ensureFlow(
-        store,
-        {
-          id: REVIEW_FLOW,
-          name: "Revisar la guía",
-          trigger: { learning: "mail", every: REVIEW_EVERY_DEFAULT },
-          plan: REVIEW_PLAN,
-          by: "preset",
-        },
-        this.now(),
-      );
+      keepBoni(store, { id: REVIEW_FLOW, boni: "reviewGuide", draw }, this.now());
     } catch (e) {
-      console.warn(`mail: «Revisar la guía» not kept (${(e as Error).message})`);
-      return null;
+      console.warn(`mail: «Revisar instrucciones» not kept (${(e as Error).message})`);
     }
-    // Converted once «Leer correo» is, then kept with Boni's drawing (`keepBoniFlows`, AU-221).
-    if (onNewEngine(store, MAIL_FLOW)) {
-      const every = reviewEvery(
-        (flow.trigger as { every?: unknown } | null)?.every,
-        REVIEW_EVERY_DEFAULT,
-      );
-      const draw = () => drawReview({ id: REVIEW_FLOW, every, mails: MEASURE });
-      try {
-        keepBoniFlows(store, [{ id: REVIEW_FLOW, boni: "reviewGuide", draw }], this.now());
-      } catch (e) {
-        console.warn(`mail: «Revisar instrucciones» not converted (${(e as Error).message})`);
-      }
-    }
-    return flow;
   }
 
-  /** «Revisar la guía» is off, or the account has no models: no review (D-51; Ajustes says so for «Revisar ahora»). */
+  /** «Revisar instrucciones» is off, or the account has no models: no review (D-51; Ajustes says so for «Revisar ahora»). */
   reviewOff(account: number): boolean {
     if (!this.o.host.hasData) return true;
     const store = this.o.host.store(account);
-    const flow = this.reviewFlow(store);
-    // As an automation, its own switch (AU-211).
-    const on = onNewEngine(store, REVIEW_FLOW) ? boniEnabled(store, REVIEW_FLOW) : !!flow?.enabled;
-    return !on || !this.agentOf(account);
+    this.keepReview(store);
+    return !boniEnabled(store, REVIEW_FLOW) || !this.agentOn(account);
   }
 
   /** «Probar» of «Revisar la guía»: what a review would work on now (nothing is kept, nothing measured). */
@@ -3366,13 +2685,13 @@ export class Mails {
     if (!s || !st.type) return null;
     const store = this.o.host.store(account);
     const targets = this.targets(store, s);
-    const { asAutomation, guide } = this.reviewed(account, store, targets);
+    const { guide } = this.reviewed(store, targets);
     const now = this.now();
     const tried = Object.entries(st.tried ?? {}).filter(([, at]) => now - at < TRIED_FOR);
     const excluded = new Set([
       ...(st.refused ?? []),
       ...tried.map(([from]) => from),
-      ...(asAutomation ? parkedItems(store, now) : []),
+      ...parkedItems(store, now),
     ]);
     const ds = decisions(store, st.type, (v) => userIn(s.user, v.f_para, v.f_cc));
     return {
@@ -3381,7 +2700,8 @@ export class Mails {
         guide,
         targets,
         ds,
-        read: (mail, g) => this.readOnce(account, mail, g),
+        // «Probar» measures nothing.
+        repeat: () => Promise.resolve(null),
         now,
         excluded,
         candidates: ruleCandidates(ds, targets, guide, excluded),
@@ -3389,117 +2709,27 @@ export class Mails {
     };
   }
 
-  /** The account's agent, or null when it has no models (then «Traer correo» brings the mail with no run). */
-  private agentOf(account: number): ReturnType<AgentHost["agent"]> | null {
-    if (!this.o.host.on) return null;
+  /** Whether the account has an agent; with no models it has none, and the mail is brought with no run. */
+  private agentOn(account: number): boolean {
+    if (!this.o.host.on) return false;
     try {
-      return this.o.host.agent(account);
+      this.o.host.agent(account);
+      return true;
     } catch {
-      return null;
+      return false;
     }
   }
 
   /**
-   * The flow «Leer correo» to run (docs/flujos.md): the latest version when the user saved it (his edit runs as he
-   * left it), else Boni's plan for this configuration, saved as a new version only when it changed.
-   */
-  private mailFlow(c: PlanContext): FlowRow {
-    return ensureFlow(
-      c.store,
-      {
-        id: MAIL_FLOW,
-        name: "Leer correo",
-        trigger: { created: "correo" },
-        plan: mailPlan(c.targets, {
-          guide: c.withGuide,
-          modules: moduleIds(c.m),
-          boundModules: true,
-          ...(c.m.routes ? { routes: c.m.routes } : {}),
-          fixed: c.fixed,
-          askWhenUnsure: true,
-          invitation: eventModule(c.m),
-        }),
-        by: "preset",
-      },
-      this.now(),
-    );
-  }
-
-  /**
-   * What a mail binds to a flow of the mail (docs/flujos.md, its inputs): the reading's context (the modules, the
-   * guide, the options), the guide's rule (`$only`), per collection the flow writes in (by its key) the fields its
-   * reader fills and the relations the code found in the mail (task 51), and the mail itself (`mailBindings`): the
-   * same for the live reading and for «Probar».
-   */
-  private async bindingsFor(
-    account: number,
-    c: PlanContext,
-    e: NonNullable<ReturnType<UserStore["get"]>>,
-    plan: unknown,
-    o: { only: string | null; again: boolean; asked: boolean },
-  ): Promise<Record<string, Val>> {
-    const v = e.entity.values;
-    const from = String(v.f_de ?? "");
-    // What the plan reads from outside its own steps: a plan with Boni's pieces gets the old values from them
-    // (`only`, `known`, `inv`, `prefill` are its steps); one saved before them still gets them bound here.
-    const wants = new Set(inputsOf(plan).map((i) => i.id));
-    const types = c.store.schema().types;
-    // Per collection the flow writes in (by its key): the fields its reader fills.
-    const known_ = [...c.targets, ...c.fixed];
-    const fill: Record<string, Val> = {};
-    for (const key of collectionKeysOf(plan)) {
-      const def = Object.values(types).find((x) => x.key === key);
-      const t =
-        known_.find((x) => x.key === key) ??
-        (def ? this.targetsFor(c.store, [def.id])[0] : undefined);
-      fill[key] = fieldsValue(t?.fill ?? [], t?.fillRefs ?? []);
-    }
-    const old: Record<string, Val> = {};
-    if (wants.has("prefill"))
-      old.prefill = rec(this.relationsOf(account, c.store, e, collectionKeysOf(plan)), CODE);
-    if (wants.has("only")) old.only = leaf(o.only, PUBLIC);
-    if (wants.has("inv")) old.inv = await this.invitationOf(account, e);
-    if (wants.has("known")) {
-      const inv =
-        typeof v.f_evento_uid === "string" && v.f_evento_uid ? String(v.f_evento_titulo ?? "") : "";
-      const known = [
-        ...(inv ? [inv.slice(0, 200)] : []),
-        ...(from && !o.again ? this.known(c.store, from) : []),
-      ].slice(0, 20);
-      old.known = list(
-        known.map((k) => leaf(k, PUBLIC)),
-        PUBLIC,
-      );
-    }
-    const own = new Set(stepsOf(plan).map((x) => x.id));
-    const all: Record<string, Val> = {
-      ...c.bound,
-      options: optionsValue(c.targets),
-      fill: rec(fill, CODE),
-      writes: list(
-        collectionKeysOf(plan).map((k) => leaf(k, CODE)),
-        CODE,
-      ),
-      asked: leaf(o.asked, CODE),
-      again: leaf(o.again, CODE),
-      ...this.mailBindings(asKept(c.store, e), c.s.user),
-      ...old,
-    };
-    // A name a step of the plan has is the step's, never bound.
-    return Object.fromEntries(Object.entries(all).filter(([k]) => !own.has(k)));
-  }
-
-  /**
-   * The relations the mail plainly names (task 51, phases B and C), for each collection key: the sender as a record
-   * of a related collection by name, a record whose title the sender's own words carry; set by code, the reader's
-   * choice first (`merge`). The piece «Buscar relaciones» and the bindings of a plan saved before the pieces.
+   * The relations the mail plainly names (task 51, phases B and C) in a collection (by key): the sender as a record of
+   * a related collection by name, a record whose title the sender's own words carry; found by code.
    */
   private relationsOf(
     account: number,
     store: UserStore,
     e: NonNullable<ReturnType<UserStore["get"]>>,
-    keys: readonly string[],
-  ): Record<string, Val> {
+    key: string,
+  ): Prefill[] {
     const v = e.entity.values;
     const types = store.schema().types;
     const titled = new Map<string, Named[]>();
@@ -3519,82 +2749,20 @@ export class Mails {
       sender: String(v.f_de_nombre ?? ""),
       text: ownText(String(v.f_asunto ?? ""), e.entity.body ?? ""),
     };
-    const out: Record<string, Val> = {};
-    for (const key of keys) {
-      const def = Object.values(types).find((x) => x.key === key);
-      const found = def ? prefillOf(def, types, recordsOf, words) : [];
-      if (found.length)
-        console.log(
-          `mail ${account}: by code for «${def?.name ?? key}»: ${found
-            .map((p) => `${p.name} ← «${p.title.slice(0, 40)}» (${p.by})`)
-            .join(", ")}`,
-        );
-      out[key] = prefillValue(found);
-    }
-    return out;
+    const def = Object.values(types).find((x) => x.key === key);
+    const found = def ? prefillOf(def, types, recordsOf, words) : [];
+    if (found.length)
+      console.log(
+        `mail ${account}: by code for «${def?.name ?? key}»: ${found
+          .map((p) => `${p.name} ← «${p.title.slice(0, 40)}» (${p.by})`)
+          .join(", ")}`,
+      );
+    return found;
   }
 
   /**
-   * A calendar invitation's event (task 45), read from its .ics by code into the mail's hidden fields, with the
-   * mail's own labels; already in one of the account's external calendars, it comes without its uid and the plan
-   * proposes no event. The piece «Leer invitación» and the bindings of a plan saved before the pieces.
-   */
-  private async invitationOf(
-    account: number,
-    e: NonNullable<ReturnType<UserStore["get"]>>,
-  ): Promise<Val> {
-    const inv = this.hiddenBindings(e).inv as Val;
-    const v = e.entity.values;
-    const uid = typeof v.f_evento_uid === "string" ? v.f_evento_uid : "";
-    if (!uid || inv.t !== "rec") return inv;
-    const store = this.o.host.store(account);
-    const off = this.calledOff(account, store, e);
-    const his = !off && this.followHis(account, store, e);
-    const already = off || his ? null : await this.calendarWith(account, uid);
-    if (!off && !his && !already) return inv;
-    console.log(
-      `mail ${account}: invitation «${String(v.f_evento_titulo ?? "").slice(0, 60)}» ${off ? "called off" : his ? "of an event he has" : `already in calendar «${already}»`}: not proposed`,
-    );
-    return rec({ ...inv.fields, uid: leaf(null, CODE) }, inv.label);
-  }
-
-  /**
-   * A mail to try a flow with («Probar», docs/flujos.md F3): the one asked for, else the latest kept; what it binds to
-   * that plan, as the live reading would. Null without a configured mailbox, a collection or a mail.
-   */
-  async sample(
-    account: number,
-    mail: string | null,
-    plan: unknown,
-  ): Promise<{ bind: Record<string, Val>; mail: string; subject: string } | null> {
-    const s = this.settings(account);
-    const st = this.state(account);
-    if (!s || !st.type) return null;
-    const c = this.planContext(account, s);
-    if (!c || (!c.targets.length && !c.fixed.length)) return null;
-    const e = mail
-      ? c.store.get(mail)
-      : (c.store
-          .list(st.type)
-          .filter((x) => x.entity.deleted === undefined)
-          .sort((a, b) => b.entity.created - a.entity.created)[0] ?? null);
-    if (!e || e.entity.type !== st.type || e.entity.deleted !== undefined) return null;
-    const rule = ruleFor(c.guide, String(e.entity.values.f_de ?? ""));
-    const only =
-      rule?.action === "collection"
-        ? (c.targets.find((t) => t.id === rule.collection)?.option ?? null)
-        : null;
-    return {
-      // As a new mail is read (`asked` false): a sender the guide never reads ends the try at its rule.
-      bind: await this.bindingsFor(account, c, e, plan, { only, again: true, asked: false }),
-      mail: e.entity.id,
-      subject: String(e.entity.values.f_asunto ?? ""),
-    };
-  }
-
-  /**
-   * One mail's plan: its proposals land in the inbox. `asked`: the owner asked for it (a guide rule that says never to
-   * read the sender does not stop it then). How many proposals, and why the plan stopped if it did.
+   * One mail read: its proposals land in the inbox. `asked`: the owner asked for it (a rule that says never to read the
+   * sender does not stop it then). How many proposals, and why the run stopped if it did.
    */
   private async proposeOne(
     account: number,
@@ -3608,58 +2776,7 @@ export class Mails {
     if (!e || e.entity.deleted !== undefined) return none;
     // Read again, what it changes of an event he has is proposed again too.
     this.followHis(account, c.store, e);
-    // As an automation (AU-249): its document alone, run by `runBoni`; nothing of the engine of before.
-    if (onNewEngine(c.store, MAIL_FLOW))
-      return this.proposeByAutomation(account, c.store, id, asked, again);
-    const v = e.entity.values;
-    const from = String(v.f_de ?? "");
-    // The flow «Leer correo» (docs/flujos.md): the version the user saved, or Boni's kept current with the
-    // configuration. With Boni's pieces in it (docs/sistema.md §4.2) the guide's rules, the thread and «Aceptar
-    // solas» are its steps; a version saved before them gets them from the code here, as it did.
-    const flow = this.mailFlow(c);
-    const pieces = usesPieces(flow.plan);
-    const rule = ruleFor(c.guide, from);
-    if (!pieces && rule?.action === "skip" && !asked) return none;
-    // Asked from the conversation (task 54): what this mail already proposed is said, not made again; asked again,
-    // its pending proposals give way and the mail is read afresh (decided 2026-11-04: the user can have it
-    // proposed again).
-    const mine = asked ? this.proposalsOf(c.store, id) : { pending: [], decided: [] };
-    if (asked && !again && (mine.pending.length || mine.decided.length))
-      return { ...none, already: mine.pending.length, decided: mine.decided.length };
-    if (again) for (const p of mine.pending) c.store.journal.setProposal(p.id, "stale", this.now());
-    // The guide's rule that sends this sender's mail to one collection: an input of the flow (`$only`).
-    const only =
-      rule?.action === "collection"
-        ? (c.targets.find((t) => t.id === rule.collection)?.option ?? null)
-        : null;
-    // Off, the mail is kept and not read.
-    if (!flow.enabled) {
-      console.log(`mail ${account}: flow «${flow.name}» v${flow.version} is off: not read`);
-      return { ...none, stopped: "flow-off" };
-    }
-    try {
-      const bound = await this.bindingsFor(account, c, e, flow.plan, { only, again, asked });
-      const r = await c.agent.background(flow.plan, bound, [], budgetOf(c.m), {
-        id: flow.id,
-        version: flow.version,
-        input: id,
-        by: flow.by,
-      });
-      const stopped = r.status === "stopped" ? (r.error ?? "stopped") : null;
-      if (stopped && r.error) console.warn(`mail ${account}: plan stopped (${r.error})`);
-      this.logRead(account, c.store, from, r.proposals);
-      if (!pieces && !again) this.foldThread(account, c.store, e, r.proposals);
-      // What stays after the thread's fold (a repeat gave way): the proposals this reading made.
-      const made = r.proposals.filter((p) => c.store.journal.proposal(p)?.status !== "stale");
-      // «Solo» on for the mail's proposals (docs/fiabilidad.md §3.4): the ones like those the owner always kept are
-      // accepted here, each a decision he judges by leaving it or undoing it.
-      if (!pieces && made.length && autoOn(c.store, AUTO_AREA))
-        await acceptAlone(c.store, c.agent, made, this.now(), this.itsSender(account));
-      return { n: made.length, stopped, already: 0, decided: mine.decided.length, asks: 0 };
-    } catch (err) {
-      console.error(`mail ${account}: ${(err as Error).message}`);
-      return { ...none, stopped: (err as Error).message };
-    }
+    return this.proposeByAutomation(account, c.store, id, asked, again);
   }
 
   /** The proposals a mail made (last 60 days): the ones still waiting, and the ones the owner accepted. */
@@ -3906,7 +3023,7 @@ export class Mails {
 
   /** The mails left unread by a passing failure (mailAgain.ts) that may be read again now, out of the queue. */
   private toReadAgain(account: number, store: UserStore, st: MailState): UnreadMail[] {
-    if (!onNewEngine(store, MAIL_FLOW) || !boniEnabled(store, MAIL_FLOW)) return [];
+    if (!boniEnabled(store, MAIL_FLOW)) return [];
     const now = this.now();
     const day = dayOf(now, this.tz);
     const queue = new Set(st.pending ?? []);
@@ -3953,14 +3070,12 @@ export class Mails {
     if (!c) return;
     this.tellLeft(account, st);
     const version = this.readingVersion(account);
-    try {
-      this.keepMailFlows(account, c);
-    } catch (e) {
-      console.warn(`mail ${account}: «Leer correo» not kept (${(e as Error).message})`);
-    }
-    const byAutomation = onNewEngine(c.store, MAIL_FLOW);
+    this.keepReading(account, c);
+    // It cannot be made: the mail waits, and he is told as of one that does not start (health.ts).
+    if (!boniOf(c.store, MAIL_FLOW))
+      return this.o.host.health.failed(account, READING, "not-started");
     // No model could be asked a moment ago: every mail keeps its turn until it is time to try one again.
-    let down = byAutomation && downUntil(c.store, MAIL_FLOW, this.now()) > this.now();
+    let down = downUntil(c.store, MAIL_FLOW, this.now()) > this.now();
     // His own automations that start with «Llega un correo» (AU-220), read once for the whole check.
     const fresh = new Set(st.fresh ?? []);
     const his = fresh.size ? mailAutomations(c.store) : [];
@@ -3982,26 +3097,23 @@ export class Mails {
       if (read >= perCheck || down) break;
       // The day's cap (AU-253): past it no run starts and the mail waits in the queue for the next day. The day's
       // whole share spent, none does; a sender's, the mail of the others goes on.
-      if (byAutomation) {
-        const left = (sender: string | null) =>
-          mailCapLeft(c.store, MAIL_FLOW, sender, this.tz, this.now());
-        if (!left(null)) {
-          capped = true;
-          break;
-        }
-        // Not `mailSender`, which reads the settings each time: a queue of 500 is walked whole at each check.
-        const e = c.store.get(id);
-        const sender = e && e.entity.type === st.type ? senderOf(e) : null;
-        if (sender && !left(sender)) {
-          capped = true;
-          continue;
-        }
+      const left = (sender: string | null) =>
+        mailCapLeft(c.store, MAIL_FLOW, sender, this.tz, this.now());
+      if (!left(null)) {
+        capped = true;
+        break;
+      }
+      // Not `mailSender`, which reads the settings each time: a queue of 500 is walked whole at each check.
+      const e = c.store.get(id);
+      const sender = e && e.entity.type === st.type ? senderOf(e) : null;
+      if (sender && !left(sender)) {
+        capped = true;
+        continue;
       }
       read++;
       st.pending = st.pending.filter((x) => x !== id);
       // Read since it was put in the queue, by his hand («Proponer tarea», «Reintentar»), or waiting for his answer.
       if (
-        byAutomation &&
         startedWith(c.store, MAIL_FLOW, id, (st.rereadAt ?? -1) + 1) &&
         !unread().some((m) => m.mail === id)
       ) {
@@ -4020,10 +3132,7 @@ export class Mails {
       n += r.n;
       // The cap reached in the middle of its run (task 229): the mail keeps its turn in the queue for the next day,
       // as the ones no run started for, up to its tries (mailAgain.ts, which has the other passing failures).
-      const why =
-        byAutomation && r.stopped === "failed"
-          ? unread().find((m) => m.mail === id)?.why
-          : undefined;
+      const why = r.stopped === "failed" ? unread().find((m) => m.mail === id)?.why : undefined;
       if (why === "cap" || why === "down") {
         ran = true;
         if (why === "cap") {
@@ -4035,10 +3144,8 @@ export class Mails {
         }
         continue;
       }
-      const passes =
-        !byAutomation || !r.stopped || r.stopped === "failed" || r.stopped === "flow-off";
+      const passes = !r.stopped || r.stopped === "failed" || r.stopped === "flow-off";
       if (passes && fresh.has(id)) await this.passFresh(account, c.store, st, his, id);
-      if (!byAutomation) continue;
       if (r.stopped === "flow-off") {
         off = true;
         continue;
@@ -4051,8 +3158,7 @@ export class Mails {
       ran = true;
     }
     // Then what a passing failure left unread (task 229), once every mail of the queue that could be read was.
-    if (byAutomation && !off && !held && !down && read < perCheck)
-      n += await this.readAgain(account, c, st);
+    if (!off && !held && !down && read < perCheck) n += await this.readAgain(account, c, st);
     if (!held) await this.passLeft(account, c.store, st, his);
     if (down) await this.passWithoutModel(account, c.store, st, his);
     if (off) console.log(`mail ${account}: «Leer correo» is off: mail kept, not read`);
@@ -4088,55 +3194,6 @@ export class Mails {
     // The learner looks in the background when learning.ts says it may: every `learning.every` new decisions
     // of the owner's (the extension's manifest), or when his corrections already show a rule; at most once a day.
     if (c.m.learning) void this.reviewNow(account, true).catch(() => null);
-  }
-
-  /**
-   * The mail's hidden fields for its plan, bound by code with the mail's own labels: what the code read of the
-   * attachments (`$adjuntos`) and the invitation's event (`$inv`). `entities.get` leaves hidden fields out, so a
-   * `$m.` reference to one stopped the plan (bad-ref: every mail with a readable attachment, until 2026-11-03).
-   */
-  /**
-   * What a mail binds to the flow «Leer correo» (docs/flujos.md, its inputs): the record, the mail as text, its
-   * subject, where the user is among its recipients, what that sender has waiting, and the hidden fields. An
-   * invitation already in a calendar of the account is bound without its uid: the flow then proposes no event.
-   */
-  private mailBindings(
-    e: NonNullable<ReturnType<UserStore["get"]>>,
-    mailbox: string,
-  ): Record<string, Val> {
-    const v = e.entity.values;
-    const l = e.labels.f_asunto ?? e.labels.f_de ?? CODE;
-    return {
-      mail: leaf(e.entity.id, CODE),
-      text: leaf(mailAsText(v, e.entity.body), l),
-      subject: leaf(typeof v.f_asunto === "string" ? v.f_asunto : "", l),
-      userIn: leaf(userIn(mailbox, v.f_para, v.f_cc), PUBLIC),
-      adjuntos: this.hiddenBindings(e).adjuntos as Val,
-    };
-  }
-
-  private hiddenBindings(e: NonNullable<ReturnType<UserStore["get"]>>): Record<string, Val> {
-    const v = e.entity.values;
-    const val = (fid: string): Val =>
-      leaf(
-        typeof v[fid] === "string" && v[fid] ? (v[fid] as string) : null,
-        e.labels[fid] ?? e.labels.f_asunto ?? CODE,
-      );
-    return {
-      adjuntos: val("f_adjuntos_texto"),
-      inv: rec(
-        {
-          uid: val("f_evento_uid"),
-          titulo: val("f_evento_titulo"),
-          dia: val("f_evento_dia"),
-          inicio: val("f_evento_inicio"),
-          fin: val("f_evento_fin"),
-          nota: val("f_evento_nota"),
-          linea: val("f_invitacion"),
-        },
-        e.labels.f_evento_uid ?? e.labels.f_asunto ?? CODE,
-      ),
-    };
   }
 
   /** The thread of a recent mail (30 days) with this subject, for a reply that lost its thread headers. */
@@ -4290,13 +3347,6 @@ export class Mails {
     return changed;
   }
 
-  /** Whether a proposal's mail is from who it says (AU-250): a forged one of a sender he knows is never accepted alone. */
-  private itsSender(account: number): (p: ProposalRow) => boolean {
-    const store = this.o.host.store(account);
-    const hooks = this.hooksFor(account);
-    return (p) => fromItsSender(store, hooks, mailOfProposal(store.journal, p));
-  }
-
   /** The name of the account's external calendar that already holds the event `uid`, or null. */
   private async calendarWith(account: number, uid: string): Promise<string | null> {
     const feeds = this.o.feeds;
@@ -4307,44 +3357,6 @@ export class Mails {
       if (copy && feedHas(copy.text, uid)) return ext.name;
     }
     return null;
-  }
-
-  /**
-   * What a reading made, in the log, so the log can say why a card looks as it does (decided 2026-11-03: every
-   * suggestion came at 9:00): each proposal's title, collection, day and hours.
-   */
-  private logRead(account: number, store: UserStore, from: string, ids: string[]): void {
-    const made = ids.flatMap((id) => {
-      const p = store.journal.proposal(id);
-      if (!p) return [];
-      const rows = (p.view as { rows?: { arg: string; value: unknown }[] }).rows ?? [];
-      const of = (arg: string) => rows.find((r) => r.arg === arg)?.value;
-      const text = (v: unknown) => (typeof v === "string" ? v : "");
-      const day = rows.map((r) => text(r.value)).find((x) => /^\d{4}-\d\d-\d\d$/.test(x));
-      const times = rows.map((r) => text(r.value)).filter((x) => /^\d\d:\d\d$/.test(x));
-      const when = `${day ?? ""}${times.length ? ` ${times.join("–")}` : ""}`.trim();
-      return [
-        `«${text(of("values.title")).slice(0, 60)}» (${text(of("type"))}${when ? `, ${when}` : ""})`,
-      ];
-    });
-    console.log(
-      `mail ${account}: read <${from}>: ${made.length ? made.join("; ") : "nothing proposed"}`,
-    );
-  }
-
-  /** The titles of the proposals from `sender`'s mail still waiting in the inbox (the latest 20). */
-  private known(store: UserStore, sender: string): string[] {
-    const titles = store.journal
-      .proposals("pending")
-      .filter((p) => p.tool === "entities.create" && p.sources.includes(`mail:${sender}`))
-      .sort((a, b) => b.created - a.created)
-      .map((p) => {
-        const rows = (p.view as { rows?: { arg: string; value: unknown }[] }).rows ?? [];
-        return rows.find((r) => r.arg === "values.title")?.value;
-      })
-      .filter((v): v is string => typeof v === "string" && v !== "")
-      .map((v) => v.slice(0, 200));
-    return [...new Set(titles)].slice(0, 20);
   }
 
   /** Every `everyMs`, the accounts whose mailbox is on. */

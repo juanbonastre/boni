@@ -43,67 +43,48 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 const titleOf = (s: UserStore) => s.schema().types[typeId("pedido")]?.titleField as string;
-const lit = (v: unknown) => ({ lit: v });
 
 describe("who reads and writes a collection", () => {
-  it("the flows whose steps name it, and who did in the last days, flows first", () => {
+  it("the automations whose steps name it, and who did in the last days, automations first", () => {
     const agenda = createCollection(store, { name: "Agenda" }, "portatil").id;
     const tarea = createCollection(store, { name: "Tarea", parent: agenda }, "portatil").id;
     const evento = createCollection(store, { name: "Evento", parent: agenda }, "portatil").id;
     const keyOf = (id: string) => store.schema().types[id]?.key as string;
-    store.journal.saveFlow({
-      id: "leer-correo",
-      name: "Leer correo",
-      trigger: { created: "correo" },
-      inputs: [],
-      plan: {
-        version: 1,
-        steps: [
-          {
-            id: "c",
-            op: "call",
-            tool: "entities.create",
-            args: { type: lit(keyOf(tarea)), values: lit("x") },
-          },
-        ],
-      },
-      layout: null,
-      by: "preset",
-      enabled: true,
-      created: 1,
-    });
-    store.journal.saveFlow({
-      id: "resumen",
-      name: "Resumen diario",
-      trigger: { schedule: { every: "day", at: "08:00" } },
-      inputs: [],
-      plan: {
-        version: 1,
-        steps: [
-          { id: "q", op: "call", tool: "entities.query", args: { type: lit(keyOf(evento)) } },
-          { id: "n", op: "call", tool: "notify", args: { text: lit("x") } },
-        ],
-      },
-      layout: null,
-      by: "user",
-      enabled: false,
-      created: 1,
-    });
+    const writes = made(store, [
+      ["Inicio", "manual"],
+      [
+        "Crear",
+        "collection",
+        {
+          collection: keyOf(tarea),
+          action: "create",
+          fields: [{ field: "titulo", value: "x" }],
+          permission: "yes",
+        },
+      ],
+    ]);
+    ok(writes.publish());
+    const reads = made(store, [
+      ["Inicio", "manual"],
+      ["Buscar", "collection", { collection: keyOf(evento), action: "find" }],
+    ]);
+    ok(reads.publish());
+    store.journal.setAutomationEnabled(reads.id, false);
     // The owner wrote two tasks from his laptop and his phone: «Tú», twice.
     createRow(store, tarea, { f_titulo: "Una" }, "portatil");
     createRow(store, tarea, { f_titulo: "Otra" }, "movil");
     const u = usageOf(store, { now: NOW + 1000, tz: "Europe/Madrid" });
     expect(u.types[tarea]?.writes).toEqual([
-      { id: "leer-correo", name: "Leer correo", kind: "flow", n: 0, on: true },
+      { id: writes.id, name: "Revisar pedidos", kind: "flow", n: 0, on: true },
       { id: "user", name: "Tú", kind: "user", n: 2 },
     ]);
     expect(u.types[evento]?.reads).toEqual([
-      { id: "resumen", name: "Resumen diario", kind: "flow", n: 0, on: false },
+      { id: reads.id, name: "Revisar pedidos", kind: "flow", n: 0, on: false },
     ]);
     expect(u.types[agenda]).toBeUndefined();
-    // Thirty days later, what the owner did then is out; the flows stay.
+    // Thirty days later, what the owner did then is out; the automations stay.
     const later = usageOf(store, { now: NOW + 31 * 86_400_000, tz: "Europe/Madrid" });
-    expect(later.types[tarea]?.writes.map((w) => w.id)).toEqual(["leer-correo"]);
+    expect(later.types[tarea]?.writes.map((w) => w.id)).toEqual([writes.id]);
   });
 });
 

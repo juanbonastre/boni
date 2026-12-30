@@ -33,7 +33,7 @@ async function open(page: Page) {
       fetchText: async (url: string) => w.__serve?.(url) ?? { ok: true, value: feed },
     };
   }, FEED);
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.locator(".add-account").click();
   const form = page.locator(".ext-form");

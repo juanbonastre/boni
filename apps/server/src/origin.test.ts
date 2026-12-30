@@ -109,7 +109,7 @@ describe("«¿De dónde viene?» (F8)", () => {
         flow: "leer-correo",
         flowVersion: 3,
         started: NOW - 30 * MIN,
-        owner: "flow:leer-correo",
+        owner: "auto:leer-correo",
       },
       input: { id: w.mail, title: "Reunión el jueves", collection: "Correo" },
       proposal: {
@@ -329,7 +329,7 @@ describe("«¿De dónde viene?» (F8)", () => {
     ).entity.id;
     expect(recordOrigin(store, made, { mailAccount: null })).toMatchObject({
       by: "flow",
-      run: { id: "r_vieja", flow: "leer-correo", owner: "flow:leer-correo" },
+      run: { id: "r_vieja", flow: "leer-correo", owner: "auto:leer-correo" },
       input: { id: old, title: "Cambio de horario", collection: "Correo" },
       proposal: { title: "Avisar del horario" },
     });

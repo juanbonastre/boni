@@ -670,7 +670,7 @@ describe("what one did since a moment, taken back", () => {
     const ask = { jsonrpc: "2.0", id: 1, method: "tools/call", params };
     const none = undefined;
     // biome-ignore format: only the last one is said
-    await mcpAnswer(store, "asistente", ask, none, none, none, none, none, none, none, none, none, slow);
+    await mcpAnswer(store, "asistente", ask, none, none, none, none, none, none, none, none, slow);
     const r = await mcp("set_properties", { id: e.id, properties: { lugar: "Biblioteca" } });
     expect(r.json.not_written).toHaveLength(1);
     expect(now(e.id, "lugar")).toBe("Despacho");

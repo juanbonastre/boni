@@ -134,8 +134,7 @@ function checked(
   if (!v) return { error: "automation-unpublished" };
   const trigger = assistantTrigger(v.doc);
   if (!trigger) return { error: "automation-closed" };
-  if (!row.enabled || store.journal.flowConversion(id)?.state === "reverted")
-    return { error: "automation-off" };
+  if (!row.enabled) return { error: "automation-off" };
   // «Reintentar» and «Deshacer y reintentar» are his hand's alone.
   if (args.retry || args.undo) return { error: "automation-fields" };
   const given = args.fields;
@@ -281,7 +280,7 @@ const refusalOf = (r: RunRefusal | { error: string }): NotRun =>
     ? "automation-gone"
     : r.refused === "running"
       ? "automation-running"
-      : r.refused === "off" || r.refused === "reverted"
+      : r.refused === "off"
         ? "automation-off"
         : r.refused === "unpublished"
           ? "automation-unpublished"

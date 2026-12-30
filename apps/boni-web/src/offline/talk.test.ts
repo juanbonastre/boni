@@ -367,20 +367,15 @@ describe("the session closed from elsewhere (A-61, task 328)", () => {
     expect(t.asked).not.toContain("crea Leche");
   });
 
-  it("nor one made for a model or an automation he chose just then", async () => {
-    for (const act of [
-      () => A.chooseModel("un-modelo"),
-      () => A.runFlowInChat("f_1", "Resumen de ejemplo", {}),
-    ]) {
-      A.newConversation();
-      const going = act();
-      a.signedIn("otra");
-      const asked = a.asked.length;
-      await going;
-      expect(a.state).toMatchObject({ conversationId: null, chat: [], view: { kind: "home" } });
-      expect(a.asked.slice(asked).filter((x) => /^(POST|PATCH|PUT)/.test(x))).toEqual([]);
-      a.signedIn("ejemplo");
-    }
+  it("nor one made for a model he chose just then", async () => {
+    A.newConversation();
+    const going = A.chooseModel("un-modelo");
+    a.signedIn("otra");
+    const asked = a.asked.length;
+    await going;
+    expect(a.state).toMatchObject({ conversationId: null, chat: [], view: { kind: "home" } });
+    expect(a.asked.slice(asked).filter((x) => /^(POST|PATCH|PUT)/.test(x))).toEqual([]);
+    a.signedIn("ejemplo");
   });
 
   it("what he was writing is there when he is back, also when its conversation cannot be read then", async () => {
