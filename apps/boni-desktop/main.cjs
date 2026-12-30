@@ -16,6 +16,7 @@ const {
   session,
   shell,
   Tray,
+  utilityProcess,
 } = require("electron");
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -37,6 +38,7 @@ const { createCopying } = require("./copying.cjs");
 const { changeMade, dropSent, madeWaiting, noteSent } = require("./made.cjs");
 const autostart = require("./autostart.cjs");
 const { createUpdates } = require("./update.cjs");
+const { createVoice } = require("./voice.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
 const DEV_UI = path.join(__dirname, "..", "boni-web", "dist", "index.html");
@@ -1337,6 +1339,38 @@ function calendarRuns() {
   }
 }
 
+// ---------- dictation (docs/conversacion.md §3.7, D-124): the sound stays in this computer ----------
+const voice = createVoice({
+  dir: path.join(app.getPath("userData"), "voice"),
+  fetch: (url, init) => net.fetch(url, init),
+  start: (files) =>
+    utilityProcess.fork(path.join(__dirname, "voice-worker.cjs"), [files], {
+      serviceName: "Boni voice",
+    }),
+  log,
+});
+ipcMain.handle("voice:state", () => voice.state());
+ipcMain.handle("voice:get", (e) => {
+  let told = -1;
+  return voice.get((have, bytes) => {
+    const percent = Math.floor((have / bytes) * 100);
+    if (percent === told || e.sender.isDestroyed()) return;
+    told = percent;
+    e.sender.send("boni:event", { type: "voice", have, bytes });
+  });
+});
+ipcMain.on("voice:cancel", () => voice.cancel());
+ipcMain.on("voice:warm", () => voice.warm());
+ipcMain.handle("voice:recognise", (_e, pcm) => voice.recognise(pcm));
+/** Of the microphone and the camera, only the first, and only for Boni's own page; the rest, as Electron has it. */
+function allowMicrophone() {
+  session.defaultSession.setPermissionRequestHandler((web, permission, answer, details) => {
+    if (permission !== "media") return answer(true);
+    const kinds = details.mediaTypes ?? [];
+    answer(web.getURL().startsWith("file:") && kinds.length === 1 && kinds[0] === "audio");
+  });
+}
+
 // ---------- settings and shell actions ----------
 ipcMain.handle("settings:get", () => clientSettings());
 ipcMain.handle("settings:set", (_e, patch) => setSettings(patch));
@@ -1443,6 +1477,7 @@ function oldDesklets(done) {
 
 function start() {
   Menu.setApplicationMenu(null);
+  allowMicrophone();
   const cached = readJson(path.join(P.store, "widgets.json"));
   widgetList = Array.isArray(cached?.widgets) ? cached.widgets : [];
   const background = process.argv.includes("--background");
@@ -1533,6 +1568,8 @@ if (!process.env.BONI_SCREENSHOT && !app.requestSingleInstanceLock()) {
     if (settled) return;
     settled = true;
     e.preventDefault();
+    voice.cancel();
+    voice.close();
     void unsent.settle().then(() => {
       dropFiles();
       app.exit(0);

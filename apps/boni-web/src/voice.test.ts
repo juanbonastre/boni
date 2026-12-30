@@ -1,0 +1,180 @@
+/** The microphone of a dictation (D-124): when it closes, where the words go, and a download that is left. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { VoiceGot, VoiceHost } from "./host.ts";
+
+const host: { voice: VoiceHost } = vi.hoisted(() => ({ voice: {} as never }));
+vi.mock("./host.ts", () => ({ host }));
+
+const settle = () => vi.advanceTimersByTimeAsync(1);
+let stopped: number;
+let hear: (x: Float32Array) => void;
+let module: () => Promise<void>;
+let recognise: (pcm: ArrayBufferView) => Promise<string>;
+let voice: typeof import("./voice.ts");
+const written: [string | null, string][] = [];
+const write = (place: string | null, said: string) => void written.push([place, said]);
+/** So many seconds of a sound, half a second at a time, the clock with it. */
+function sound(seconds: number, loud: number) {
+  for (let s = 0; s < seconds && voice.useVoice.getState().phase === "listening"; s += 0.5) {
+    vi.setSystemTime(Date.now() + 500);
+    hear(Float32Array.from({ length: 8000 }, (_, i) => loud * Math.sin(i / 8)));
+  }
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.resetModules();
+  written.length = 0;
+  stopped = 0;
+  module = async () => undefined;
+  recognise = async () => "Compra pan.";
+  host.voice = {
+    state: async () => ({ ready: true, bytes: 10, have: 10 }),
+    get: async () => "ready",
+    cancel: () => undefined,
+    warm: () => undefined,
+    recognise: (pcm: ArrayBufferView) => recognise(pcm),
+  } as unknown as VoiceHost;
+  const track = { stop: () => stopped++, onended: null };
+  vi.stubGlobal("navigator", {
+    mediaDevices: {
+      getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }),
+    },
+  });
+  vi.stubGlobal("document", { baseURI: "file:///", hidden: false, addEventListener: () => {} });
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      audioWorklet = { addModule: () => module() };
+      createMediaStreamSource = () => ({ connect: () => undefined });
+      resume = async () => undefined;
+      close = async () => undefined;
+    },
+  );
+  vi.stubGlobal(
+    "AudioWorkletNode",
+    class {
+      port = {
+        set onmessage(f: (e: { data: Float32Array }) => void) {
+          hear = (data) => f({ data });
+        },
+      };
+    },
+  );
+  voice = await import("./voice.ts");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+const listen = async (place: string | null) => {
+  void voice.startVoice(place, write);
+  await settle();
+  expect(voice.useVoice.getState().phase).toBe("listening");
+};
+
+it("D-124 · with no voice for 30 seconds the microphone closes, and says that nothing was heard", async () => {
+  await listen("k_1");
+  sound(29, 0);
+  expect(stopped).toBe(0);
+  sound(2, 0);
+  expect(stopped).toBe(1);
+  expect(voice.useVoice.getState()).toMatchObject({ phase: "off", problem: "silence" });
+});
+
+it("D-124 · it closes after ten minutes, however much is said, and what was said last is written", async () => {
+  await listen("k_1");
+  for (let s = 0; s < 597; s += 3) {
+    sound(2, 0.3);
+    sound(1, 0);
+  }
+  expect(stopped).toBe(0);
+  sound(6, 0.3);
+  expect(stopped).toBe(1);
+  await settle();
+  // One for each time he rested, and the one it closed on.
+  expect(written).toHaveLength(200);
+  expect(voice.dictationOf(voice.useVoice.getState(), "k_1")).toBe("off");
+});
+
+it("D-124 · stopped while it still opens, it closes: the button never says «off» over an open microphone", async () => {
+  module = () => new Promise(() => undefined);
+  void voice.startVoice("k_1", write);
+  await settle();
+  expect(voice.useVoice.getState().phase).toBe("opening");
+  voice.stopVoice();
+  expect(stopped).toBe(1);
+});
+
+it("what is said while the conversation is being made goes to it, and the microphone goes on", async () => {
+  const answers: ((said: string) => void)[] = [];
+  recognise = () => new Promise((ok) => answers.push(ok));
+  await listen(null);
+  sound(1, 0.3);
+  sound(1, 0);
+  expect(answers).toHaveLength(1);
+  voice.madeVoice("k_9");
+  expect(voice.useVoice.getState()).toMatchObject({ phase: "listening", place: "k_9" });
+  answers[0]?.("Compra pan.");
+  await settle();
+  expect(written).toEqual([["k_9", "Compra pan."]]);
+  expect(stopped).toBe(0);
+});
+
+it("the last words of one conversation don't keep another from dictating; each has its own", async () => {
+  const answers: ((said: string) => void)[] = [];
+  recognise = () => new Promise((ok) => answers.push(ok));
+  await listen("k_1");
+  sound(1, 0.3);
+  voice.awayVoice();
+  expect(voice.dictationOf(voice.useVoice.getState(), "k_1")).toBe("ending");
+  await listen("k_2");
+  sound(1, 0.3);
+  voice.stopVoice();
+  answers[0]?.("Uno");
+  await settle();
+  answers[1]?.("Dos");
+  await settle();
+  expect(written).toEqual([
+    ["k_1", "Uno"],
+    ["k_2", "Dos"],
+  ]);
+});
+
+it("D-124 · once the account leaves, nothing it said is kept or written", async () => {
+  recognise = async () => {
+    throw new Error("ended");
+  };
+  await listen("k_1");
+  sound(1, 0.3);
+  voice.stopVoice();
+  await settle();
+  expect(voice.wordsMissing(voice.useVoice.getState(), "k_1")).toBe(true);
+  voice.forgetVoice();
+  recognise = async () => "Compra pan.";
+  voice.againVoice();
+  await settle();
+  expect(written).toEqual([]);
+});
+
+it("a download left and asked for again waits for the first to stop; left while it waits, it never starts", async () => {
+  const ends: ((got: VoiceGot) => void)[] = [];
+  host.voice.get = () => new Promise((ok) => ends.push(ok));
+  void voice.getVoice();
+  await settle();
+  voice.leaveVoice(null);
+  void voice.getVoice();
+  await settle();
+  expect(ends).toHaveLength(1);
+  ends[0]?.("cancelled");
+  await settle();
+  expect(ends).toHaveLength(2);
+  expect(voice.useVoice.getState().phase).toBe("getting");
+  voice.leaveVoice(null);
+  void voice.getVoice();
+  await settle();
+  voice.leaveVoice(null);
+  ends[1]?.("cancelled");
+  await settle();
+  expect(ends).toHaveLength(2);
+});

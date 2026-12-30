@@ -287,21 +287,55 @@ Las reglas:
     elegido sube como lo soltado (la 85 y la 114, `sistema.md` §4.7);
   - el modelo;
   - la etiqueta del modo, si lo hay;
-  - más adelante, el micrófono.
+  - el micrófono, junto a enviar (§3.7).
 - **Atajos.** Intro envía y Mayúsculas+Intro hace un salto de línea, como hoy. «/» abre las acciones de los
   modos de las extensiones, como `/conciliar`.
 
-### 3.7 La voz, más adelante
+### 3.7 La voz
 
-La voz es otra entrada a la misma conversación, no otro sistema. Va en dos pasos:
+La voz es otra entrada a la misma conversación, no otro sistema: lo que se dice entra como lo que se escribe, con las
+mismas herramientas, tarjetas y permisos. Va por partes; está hecha la primera (tarea 81, D-124).
 
-1. **Pulsar para hablar.** Se transcribe con el papel `voice` (en el dispositivo si se puede) y entra como texto en la
-   barra.
-2. **Tiempo real,** con una sesión del proveedor (como OpenAI Realtime o Gemini Live) conectada a la misma
-   conversación, las mismas herramientas y la misma política:
-   - se puede interrumpir a Boni mientras habla;
-   - Boni lee en alto las tarjetas;
-   - lo que pida confirmación se confirma con un toque en la pantalla, nunca solo con la voz.
+**1. Dictar en la barra (hecho).** El micrófono, junto a enviar, en las apps del ordenador y del teléfono. En un
+navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
+
+- **Cómo se usa.** Se pulsa y se habla; el botón se enciende, un anillo crece con la voz y al lado va el tiempo. Lo dicho
+  se escribe en la barra a cada pausa, detrás de lo que hubiera. Se termina con el mismo botón, con Intro o con Escape;
+  el texto se corrige si hace falta y se envía a mano. Mientras se dicta no se envía nada.
+- **Quién lo pasa a texto.** El propio aparato, con Parakeet TDT 0.6b v3 (NVIDIA, CC-BY-4.0: 25 idiomas, el español entre
+  ellos) y sherpa-onnx (Apache-2.0). Se eligió midiendo tres con 96 frases inventadas y ruido: falla el 8 % de las
+  palabras, frente al 13 % de Canary 180m, y Kroko corta palabras. No hay papel `voice` de un proveedor ni coste.
+- **Qué hace cada parte.** La página abre el micrófono y corta lo que oye donde la voz descansa (`core/voice.ts`,
+  `voice.ts`); así las palabras de un trozo llegan mientras se dice el siguiente. La app solo descarga el
+  reconocedor y dice las palabras de cada trozo (`VoiceHost` en `host.ts`): en el ordenador, un proceso aparte
+  (`voice.cjs`, `voice-worker.cjs`), que ocupa cerca de 1 GB y se cierra a los tres minutos sin uso; en el teléfono,
+  `Voice.kt`, que lo suelta al minuto y medio.
+- **La descarga.** 488 MB una sola vez en cada aparato, cuando el dueño pulsa «Descargar». Viene de la publicación oficial
+  de sherpa-onnx, con su SHA-256 escrito en el código; sigue por donde iba si se corta, y ocupa 670 MB.
+- **El sonido no se guarda ni sale del aparato.** El micrófono solo está abierto mientras se dicta: se cierra al
+  terminar, al cambiar de conversación, al esconder la app, tras 30 segundos sin voz y a los 10 minutos.
+- **Cuando falla:**
+  - **Límites**: quien habla sin pausas se corta a los 25 segundos por el momento más callado. Un nombre propio poco común
+    puede salir mal escrito; por eso no se envía solo. `Ctrl+Z` no quita lo dictado: se borra como cualquier texto.
+  - **Errores**: sin permiso, sin micrófono, sin red, sin espacio o sin voz, la barra lo dice en una línea. Si el
+    reconocedor falla, lo dicho se guarda en memoria, en su conversación, hasta que «Reintentar» (o volver a dictar) lo
+    escribe o «×» lo descarta. Al recargar la app o al salir de la cuenta se pierde lo que aún no tenía palabras.
+  - **Conflicto**: lo que se escriba a mano mientras se dicta se queda, y lo dicho va detrás. Al cambiar de conversación,
+    las últimas palabras llegan a la conversación en la que se dijeron; si era una nueva que se estaba creando, a ella,
+    y se sigue dictando.
+  - **Vacío**: un golpe o un ruido no escribe nada.
+  - **Móvil**: igual, con el permiso del micrófono de Android la primera vez. Una app anterior no enseña el botón.
+
+**2. La conversación hablada (después).** Boni contesta en voz alta y se le puede interrumpir. Se estudiaron los modelos
+hechos para voz (GPT-Live, Gemini Live, Muse) y se descartaron por su precio y porque el sonido sale fuera. Se hace por piezas,
+en el aparato y cambiables: este mismo reconocedor, Smart Turn v3 para saber cuándo se ha terminado de hablar, el chat
+de Boni para pensar y una voz local (Supertonic 3). Boni lee en alto las tarjetas; lo que pida confirmación se confirma
+con un toque en la pantalla, nunca solo con la voz.
+
+**3. «Oye Boni» (después).** Escucha siempre, así que tiene sus propias reglas: el detector corre solo en el teléfono;
+recuerda dos segundos de sonido, que se van borrando, y no los pasa a texto; ningún sonido sale del teléfono antes de la
+frase; se oye y se ve cuando se activa, y queda apuntado; con el teléfono bloqueado puede apuntar, pero no leer datos en
+voz alta; viene apagado y se apaga con un toque.
 
 Por eso las piezas de §3.1 a §3.5 se hacen pensando en ella: eventos en vivo, turnos guardados, tarjetas con su texto, y
 poder parar.
