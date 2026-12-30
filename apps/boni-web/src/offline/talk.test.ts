@@ -556,15 +556,101 @@ describe("a bad connection leaves nothing in the wrong place (task 346)", () => 
     A.setDraftText("crea Leche\ncrea Pan\ncrea Vino");
     // Still with none: they stay where he sees them.
     await send("crea Leche\ncrea Pan\ncrea Vino");
-    expect(bars(a)).toEqual(["crea Leche\ncrea Pan\ncrea Vino"]);
+    await until(() => expect(bars(a)).toEqual(["crea Leche\ncrea Pan\ncrea Vino"]));
     expect(a.state.chatBusy).toBe(false);
     a.net = "up";
     await send("crea Leche\ncrea Pan\ncrea Vino");
     expect(a.state.conversationId).toBe(id);
+    await until(() => expect(requests(a)).toHaveLength(4));
+    await until(() => expect(a.state.chatBusy).toBe(false));
     expect(bars(a)).toEqual([]);
     await agree();
     expect(requests(a)).toEqual(["hola", "crea Leche", "crea Pan", "crea Vino"]);
     expect(await t.list()).toHaveLength(1);
+  });
+
+  describe("opened with no network, what he sends while the server says what it has", () => {
+    const CHECK = (m: string, p: string) => m === "GET" && p.endsWith(`agent/conversations/${id}`);
+    const send = (words: string) => {
+      const going = A.sendTurn(words);
+      A.setDraftText("");
+      return going;
+    };
+    beforeEach(async () => {
+      cut(a, "agent/turn", "down");
+      await A.sendTurn("crea Leche");
+      a.net = "down";
+      A = await reopened(a);
+      await until(() => expect(a.state.conversationId).toBeNull());
+      a.net = "up";
+    });
+
+    it("closed then, it is in the bar", async () => {
+      a.holds = CHECK;
+      void send("crea Leche");
+      A = await reopened(a);
+      a.holds = null;
+      a.arrive();
+      await until(() => expect(bars(a)).toEqual(["crea Leche"]));
+    });
+
+    it("an example touched is a message of its own, and the bar's words stay", async () => {
+      await A.sendTurn("hola de ejemplo");
+      expect(a.state.conversationId).not.toBe(id);
+      expect(bars(a)).toEqual(["crea Leche"]);
+      expect((await t.kept(id)).map((x) => x.request)).toEqual(["hola"]);
+    });
+
+    it("another message waits after it, in the same conversation", async () => {
+      a.holds = CHECK;
+      void send("crea Leche");
+      await until(() => expect(a.waiting).toBe(1));
+      void send("crea Vino");
+      a.arrive();
+      await until(() => expect(requests(a)).toEqual(["hola", "crea Leche", "crea Vino"]));
+      await until(() => expect(a.state.chatBusy).toBe(false));
+      await agree();
+      expect(await t.list()).toHaveLength(1);
+    });
+
+    it("if it cannot be asked, all he wrote is in the bar, in order", async () => {
+      a.net = "down";
+      a.holds = CHECK;
+      void send("crea Leche");
+      await until(() => expect(a.waiting).toBe(1));
+      void send("crea Vino");
+      a.arrive();
+      await until(() => expect(bars(a)).toEqual(["crea Leche\ncrea Vino"]));
+      expect(a.state).toMatchObject({ chatBusy: false, chatQueue: [] });
+    });
+
+    it("sent while Boni answers in another, or taken back and sent again, it is there once", async () => {
+      await A.sendTurn("de otra");
+      const other = a.state.conversationId;
+      cut(a, "agent/turn", "lost");
+      A.setDraftText("");
+      await A.openConversation(id);
+      await A.sendTurn("crea Pan");
+      await A.sendTurn("crea Vino");
+      a.net = "down";
+      A = await reopened(a);
+      await until(() => expect(a.state.conversationId).toBeNull());
+      a.net = "up";
+      await A.openConversation(other as string);
+      const slow = A.sendTurn("lento va");
+      await waits(1);
+      A.newConversation();
+      const words = a.state.chatDrafts.new?.text as string;
+      expect(words).toContain("crea Pan\ncrea Vino");
+      await send(words);
+      A.unqueue(a.state.chatQueue[0]?.id as string);
+      await send(a.state.chatDrafts[id]?.text as string);
+      t.go();
+      await slow;
+      await until(() => expect(a.state).toMatchObject({ chatBusy: false, chatQueue: [] }));
+      for (const x of ["crea Pan", "crea Vino"])
+        expect(t.asked.filter((y) => y.includes(x))).toEqual([x]);
+    });
   });
 
   it("the empty conversation of a first message, used for another, is not given to that one", async () => {

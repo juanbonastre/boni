@@ -84,9 +84,9 @@ export function withQueued(drafts: Drafts, queue: readonly Back[]): Drafts {
   return [...queue].reverse().reduce(
     (all, q) =>
       withDraft(all, q.conversation, (d) => ({
-        text: d.text ? `${q.request}\n${d.text}` : q.request,
+        text: [q.request, d.text].filter(Boolean).join("\n"),
         pointed: [...q.pointed, ...d.pointed],
-        ...both(q.sent ? [unheardOf(q, q.sent)] : q.unheard, d.unheard),
+        ...both(q.unheard ?? (q.sent ? [unheardOf(q, q.sent)] : []), d.unheard),
       })),
     drafts,
   );

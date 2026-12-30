@@ -155,6 +155,37 @@ describe.each([
     await until(() => expect(there()).toEqual([12]));
   });
 
+  it("corrected to what another refused one says, both are kept", async () => {
+    failing(how);
+    const first = await leftRefused(20);
+    app.closePanel();
+    app.openScreen("capture-expense");
+    await leftRefused(12);
+    d.fails = null;
+    await app.correctRejected(first);
+    await save(12, first);
+    expect(waits()).toHaveLength(1);
+    const [other] = d.state.rejected as Any[];
+    await app.retryRejected(other);
+    expect(there()).toEqual([12, 12]);
+  });
+
+  it("undone while the server fails still, it is not said undone and waits", async () => {
+    failing(how);
+    await save(12);
+    d.net = "down";
+    const r = await save(14);
+    d.net = "up";
+    // The one corrected cannot be taken out; the correction never arrived.
+    const [corrected] = waits()[0].request.replaces;
+    expect(corrected).toBeTruthy();
+    d.fails = (m, p) => m === "DELETE" && p.includes(corrected) && "before";
+    if (r.kind === "queued") r.undo?.();
+    await until(() => expect(d.state.toast).not.toBeNull());
+    expect(d.state.toast?.text).not.toBe(d.state.t("shortcut.undone"));
+    expect(waits()).toHaveLength(1);
+  });
+
   it("with a server from before, which does not know what it replaces, it is there once too", async () => {
     d.old = true;
     failing(how);

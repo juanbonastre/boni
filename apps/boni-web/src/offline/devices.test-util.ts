@@ -336,10 +336,10 @@ export class Device {
           const { id: _, replaces: _r, ...known } = (body ?? {}) as Record<string, unknown>;
           const asked =
             this.old && method === "POST" && /\/(rows|actions)$/.test(path) ? known : body;
-          const fails = there && this.fails?.(method, path);
-          const sent =
-            there && fails !== "before" ? await this.send(this.name, method, path, asked) : null;
-          const a = fails ? FAILED : sent;
+          const before = there && this.fails?.(method, path) === "before";
+          const sent = there && !before ? await this.send(this.name, method, path, asked) : null;
+          // Asked again once it answered: a test may say so while it was on its way.
+          const a = before || (sent && this.fails?.(method, path)) ? FAILED : sent;
           if (this.holds?.(method, path)) await new Promise<void>((go) => this.coming.push(go));
           const got = net === "lost" ? null : this.old && /copy\?can/.test(path) ? NO_ROUTE : a;
           if (window.gone && got && method !== "GET" && taken(got.status)) {
