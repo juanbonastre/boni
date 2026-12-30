@@ -7,8 +7,9 @@ The method is the owner's way of working written as text: numbered practices (M-
 why, the layer that imposes it and the fact that checks it, plus the audit and the procedures to start a project and
 keep it current. It is a private repository of the owner's account, `metodo` (a working name), cloned beside this
 repository's main checkout; a cloud thread attaches it and clones it there. Its history starts on 2026-12-30: its first
-commit, tagged `fa27492`, is the tree that this file calls so, and the earlier commits named here are not in it. Nothing in `make check` or CI reads it: they read this file, through `scripts/method.mjs`
-(`docs/principios.md`, T-19). `node scripts/method.mjs --report` prints what the check looks at.
+commit, `4de8c22`, is the tree that this file calls `fa27492`, and the earlier commits named here are not in it. Nothing
+in `make check` or CI reads it: they read this file, through `scripts/method.mjs` (`docs/principios.md`, T-19).
+`node scripts/method.mjs --report` prints what the check looks at.
 
 Its procedures are asked for with a sentence, not a command:
 
