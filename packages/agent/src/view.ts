@@ -16,7 +16,9 @@ export interface Handle {
 }
 
 function shape(v: Val): Pick<Handle, "kind" | "size" | "fields"> {
-  if (v.t === "list") return { kind: "list", size: v.items.length };
+  // How many of what the owner keeps from the models is something of them: asked with one condition after another, a
+  // value is found by halves.
+  if (v.t === "list") return { kind: "list", ...(v.label.noModel ? {} : { size: v.items.length }) };
   if (v.t === "rec") return { kind: "record", fields: Object.keys(v.fields) };
   const x = v.value;
   if (typeof x === "string") return { kind: "text", size: [...x].length };

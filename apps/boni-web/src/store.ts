@@ -83,6 +83,7 @@ import {
   type NamedFound,
   newerApps,
   type Offered,
+  type OpenRef,
   type Origin,
   type Page,
   type PageChat,
@@ -198,6 +199,7 @@ import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { forgetStarts } from "./core/once.ts";
+import { placeIn } from "./core/otherLayout.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import type { PageLinks } from "./core/pageLinks.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
@@ -857,6 +859,12 @@ export interface State {
   boniPlace: Place | null;
   /** Rows chosen in each table on screen (its selection), by the table: the screen gives them to Boni (F9). */
   chosenRows: Record<string, string[]>;
+  /** What each table on screen leaves out without saving it: what is looked for in it, the phone's «Pendientes». */
+  tableNow: Record<string, { type: string; search: string; rules: FilterItem[] }>;
+  /** The run of an automation on the screen, on its own canvas. */
+  runOpen: string | null;
+  /** What he had open before the conversation filled the screen (chatAbout.ts): what his messages there go with. */
+  chatAbout: { name: string; refs: ScreenRefs } | null;
   /** When Boni last opened something on the screen (F9): the main area lights for a moment. */
   lit: number;
   /**
@@ -1435,6 +1443,9 @@ export const useStore = create<State>(() => ({
   boniWindow: "closed",
   boniPlace: null,
   chosenRows: {},
+  tableNow: {},
+  runOpen: null,
+  chatAbout: null,
   lit: 0,
   screenLight: null,
   boniFilter: null,
@@ -4568,23 +4579,59 @@ export function inboxOrder(
     .map((x) => ("p" in x ? { p: x.p } : { r: x.r }));
 }
 
-/** The screens a server from before does not know, as one it does. */
-const SAID_AS: Readonly<Record<string, string>> = { today: "home", memory: "chat" };
+/** The screens a server from before does not know, as one it does; `screen` says which it is to the others. */
+const SAID_AS: Readonly<Record<string, { kind: string; screen: "today" | "memory" }>> = {
+  today: { kind: "home", screen: "today" },
+  memory: { kind: "chat", screen: "memory" },
+};
+/** What filters the open collection now and its view does not keep (task 351): Boni's filter, the phone's, the search. */
+function filteredNow(s: State, type: string): Pick<OpenRef, "filter" | "search"> {
+  const now = Object.values(s.tableNow).find((x) => x.type === type);
+  const filter = [
+    ...(now?.rules ?? []),
+    ...(s.boniFilter?.type === type ? s.boniFilter.rules : []),
+  ];
+  return { ...(filter.length ? { filter } : {}), ...(now?.search ? { search: now.search } : {}) };
+}
+/** The screens a tab of the phone shows over its own (MobileApp.tsx); any other view there is under it, not seen. */
+const IN_TAB: Readonly<Record<Tab, readonly View["kind"][] | null>> = {
+  home: [],
+  pages: null,
+  boni: ["inbox", "log", "audit", "memory", "proposal", "row"],
+  inbox: ["proposal"],
+};
+/** The screen open, the phone's tabs said as the computer's screens. */
+export function screenView({ tab, view }: State): View {
+  if (!phoneLayout()) return view;
+  const shown = IN_TAB[tab];
+  const under = !!shown && view.kind !== "chart" && !shown.includes(view.kind);
+  return placeIn(false, { tab, view: under ? { kind: "home" } : view }).view;
+}
 /**
  * What is on the screen as the owner writes (docs/sistema.md §4.7, F9; task 85), by reference: what is open (of a
  * collection, the view it shows), the Bandeja's cards when it is open, in its order, the rows chosen in its tables,
  * what he pointed at for this message, what is in view, what he was on (the focus) and what the right panel shows.
- * The server makes them values; what is closed to the models or no longer there it leaves out.
+ * The server makes them values; what is closed to the models or no longer there it leaves out. With the conversation
+ * filling the screen, what he had open before it (task 351).
  */
 export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
   const s = get();
-  const v = s.view as {
+  const marked = pointed.length ? { pointed: pointed.slice(-MAX_POINTED) } : {};
+  if (s.chatAbout && screenView(s).kind === "chat") return { ...s.chatAbout.refs, ...marked };
+  return { ...refsOf(s), ...marked };
+}
+/** The screen of `s`, by reference; what is in view is read from the page, still that screen's. */
+export function refsOf(s: State): ScreenRefs {
+  const v = screenView(s) as {
     kind: string;
     id?: string;
     type?: string;
     flow?: string;
     automation?: string | null;
+    map?: { run?: string; automation?: string };
   };
+  const said = SAID_AS[v.kind];
+  const run = v.kind !== "flows" ? null : v.map?.automation ? v.map.run : s.runOpen;
   const id =
     v.kind === "collection"
       ? (v.type ?? null)
@@ -4602,10 +4649,13 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
     // (0.8.133 refuses a kind it does not).
     // An automation goes in a field of its own, not as the flow whose id it may keep: a server from before leaves it out.
     open: {
-      kind: SAID_AS[v.kind] ?? v.kind,
+      kind: said?.kind ?? v.kind,
       id,
       ...(view ? { view } : {}),
       ...(v.kind === "flows" && v.automation ? { automation: v.automation } : {}),
+      ...(run ? { run } : {}),
+      ...(v.kind === "collection" && v.type ? filteredNow(s, v.type) : {}),
+      ...(said ? { screen: said.screen } : {}),
     },
     // The Bandeja's cards when they are on the screen: its panel, or its own screen.
     inbox:
@@ -4617,7 +4667,6 @@ export function screenNow(pointed: readonly PointedRef[] = []): ScreenRefs {
             )
         : [],
     chosen: [...new Set(Object.values(s.chosenRows).flat())].slice(0, 50),
-    ...(pointed.length ? { pointed: pointed.slice(-MAX_POINTED) } : {}),
     ...(visible.length ? { visible } : {}),
     ...(focus ? { focus } : {}),
     ...(panel ? { panel } : {}),
@@ -4785,6 +4834,21 @@ export const setChosenRows = (table: string, ids: readonly string[]) =>
     const rest = Object.fromEntries(Object.entries(s.chosenRows).filter(([k]) => k !== table));
     return { chosenRows: ids.length ? { ...rest, [table]: [...ids] } : rest };
   });
+
+/** What a table leaves out without its view keeping it, for the screen (F9); nothing when it closes. */
+export const setTableNow = (
+  table: string,
+  now: { type: string; search: string; rules: FilterItem[] } | null,
+) =>
+  set((s) => {
+    if (!now && !s.tableNow[table]) return s;
+    const rest = Object.fromEntries(Object.entries(s.tableNow).filter(([k]) => k !== table));
+    return { tableNow: now ? { ...rest, [table]: now } : rest };
+  });
+/** The run on the screen, for the same; null when it closes. */
+export const setRunOpen = (run: string | null) => set({ runOpen: run });
+/** «Quitar» of what the conversation goes with: from then on his messages there go without it. */
+export const forgetChatAbout = () => set({ chatAbout: null });
 
 /**
  * The conversation over the screen (F9, C4): `Ctrl+E` and the circle open it over what is open, or close it; on the
