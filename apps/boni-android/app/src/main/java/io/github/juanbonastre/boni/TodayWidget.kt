@@ -8,8 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.text.SpannableString
@@ -50,18 +48,9 @@ class TodayWidget : AppWidgetProvider() {
     /** Why the list shown is not of now. */
     enum class Missed { OFFLINE, FAILED }
 
-    /** The app's colours, in its theme (styles.css). */
-    private class Colours(light: Boolean) {
-        val background = if (light) R.drawable.widget_background_light else R.drawable.widget_background
-        val text = Color.parseColor(if (light) "#1B1C20" else "#E9EAED")
-        val muted = Color.parseColor(if (light) "#5F636D" else "#8B8F99")
-        val accent = Color.parseColor(if (light) "#4B5CE0" else "#7B8CFF")
-    }
-
     companion object {
         /** The list, its ticks and what is on the screen change together, and never after their account has left. */
         private val LOCK = Any()
-        private const val HEAD_DP = 44 + 2 * 6
         /**
          * The least width, with the letters at their size, for the day whole; for that and why the list is not of now; and
          * for the why with the day in short.
@@ -126,14 +115,11 @@ class TodayWidget : AppWidgetProvider() {
 
         /** Every one there is, from what is kept; `updating`: it was just asked for by hand. */
         fun draw(context: Context, updating: Boolean = false) = synchronized(LOCK) {
-            val manager = AppWidgetManager.getInstance(context)
             val ids = ids(context)
             if (ids.isEmpty()) return
             val shell = Shell.get(context)
             val account = shell.inAccount()
-            val settings = shell.clientSettings()
-            val locale = Locale.forLanguageTag(settings.optString("language"))
-            val ctx = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(locale) })
+            val locale = WidgetCard.locale(context)
             val day = LocalDate.now()
             val kept = shell.storeRead(TodayRules.FILE)
             val zone = ZoneId.systemDefault()
@@ -142,77 +128,52 @@ class TodayWidget : AppWidgetProvider() {
                 mine = TodayRules.boxes(shell.ticks(account)),
                 app = TodayRules.waiting(shell.waitingWrites()),
             )
-            val look = Look(ctx, colours(context, settings.optString("theme")), day, locale, account, lists, TodayRules.since(kept, account, day, zone), missed(context), updating)
-            for (id in ids) {
-                val o = manager.getAppWidgetOptions(id)
-                fun dp(key: String, or: Int) = o.getInt(key, 0).takeIf { it > 0 } ?: or
-                // As launchers report them: upright, the least width and the most height; on its side, the other two.
-                val upright = views(look, dp(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250), dp(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 220))
-                val onSide = views(look, dp(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250), dp(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 220))
-                manager.updateAppWidget(id, RemoteViews(onSide, upright))
-            }
+            val look = Look(
+                WidgetCard.words(context), WidgetCard.colours(context), day, locale, account, lists,
+                TodayRules.since(kept, account, day, zone), missed(context), updating,
+            )
+            for (id in ids) WidgetCard.put(context, id) { width, height -> views(look, width, height) }
             // The next day's list is due at its start. The list says its day, so a phone asleep then shows no lie.
             context.getSystemService(AlarmManager::class.java).setWindow(
                 AlarmManager.RTC, TodayRules.midnight(day, zone), 10 * 60_000L, midnight(context),
             )
         }
 
-        private fun colours(context: Context, theme: String): Colours {
-            val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-            return Colours(theme == "light" || (theme == "system" && night != Configuration.UI_MODE_NIGHT_YES))
-        }
-
         /** All that is said, whatever the size. */
         private class Look(
-            val ctx: Context, val colours: Colours, val day: LocalDate, val locale: Locale, val account: String?,
+            val ctx: Context, val colours: WidgetCard.Colours, val day: LocalDate, val locale: Locale, val account: String?,
             val lists: TodayRules.Lists?, val since: Long?, val missed: Missed?, val updating: Boolean,
         )
 
-        /** One of them whole. Each part's visibility is said: a launcher puts this over the view it already has. */
+        /** One of them whole. */
         private fun views(l: Look, width: Int, height: Int): RemoteViews {
-            val v = RemoteViews(l.ctx.packageName, R.layout.widget_today)
-            val c = l.colours
             val lists = l.lists
-            v.setInt(R.id.today_root, "setBackgroundResource", c.background)
             // Larger letters take the room of a narrower one: the day is never what is cut.
             val room = width / l.ctx.resources.configuration.fontScale
             val why = l.missed != null && room >= WHY_DP
-            v.setTextViewText(R.id.today_day, TodayRules.heading(l.day, l.locale, short = room < if (why) WIDE_WHY_DP else WIDE_DP))
-            v.setTextColor(R.id.today_day, c.text)
-            v.setOnClickPendingIntent(R.id.today_day, opensToday(l.ctx))
-            v.setOnClickPendingIntent(R.id.today_text, opensToday(l.ctx))
-            v.setViewVisibility(R.id.today_refresh, if (l.account == null) View.GONE else View.VISIBLE)
             val hour = l.since?.takeIf { lists != null }?.let { TodayRules.hour(it, ZoneId.systemDefault()) }
-            val reason = when (l.missed) {
-                Missed.OFFLINE -> l.ctx.getString(R.string.today_offline)
-                Missed.FAILED -> l.ctx.getString(R.string.today_not_updated)
-                null -> null
-            }
-            v.setTextViewText(R.id.today_since, listOfNotNull(reason.takeIf { why && hour != null }, hour).joinToString(" · "))
-            v.setTextColor(R.id.today_since, c.muted)
-            // Asked for by hand: the list is still of its hour until another comes.
-            v.setInt(R.id.today_refresh_icon, "setColorFilter", if (l.updating) c.accent else c.muted)
-            val said = listOfNotNull(reason, hour?.let { l.ctx.getString(R.string.today_of, it) }, l.ctx.getString(if (l.updating) R.string.today_updating else R.string.today_refresh))
-            v.setContentDescription(R.id.today_refresh, said.joinToString(". "))
-            v.setOnClickPendingIntent(R.id.today_refresh, own(l.ctx, REFRESH, null))
-            v.removeAllViews(R.id.today_rows)
-            v.setViewVisibility(R.id.today_rows, if (lists == null) View.GONE else View.VISIBLE)
-            v.setViewVisibility(R.id.today_text, if (lists == null) View.VISIBLE else View.GONE)
-            v.setTextColor(R.id.today_text, c.muted)
-            v.setTextViewText(
-                R.id.today_text,
-                if (lists != null) ""
-                else l.ctx.getString(
-                    when {
-                        l.account == null -> R.string.today_signed_out
-                        l.updating || l.missed == null -> R.string.widget_loading
-                        l.missed == Missed.OFFLINE -> R.string.today_offline
-                        else -> R.string.today_failed
-                    },
-                ),
+            val head = WidgetCard.Head(
+                title = TodayRules.heading(l.day, l.locale, short = room < if (why) WIDE_WHY_DP else WIDE_DP),
+                hour = hour,
+                of = hour?.let { l.ctx.getString(R.string.today_of, it) },
+                reason = when (l.missed) {
+                    Missed.OFFLINE -> l.ctx.getString(R.string.today_offline)
+                    Missed.FAILED -> l.ctx.getString(R.string.today_not_updated)
+                    null -> null
+                },
+                why = why, updating = l.updating, signedIn = l.account != null,
             )
+            val text = if (lists != null) null else l.ctx.getString(
+                when {
+                    l.account == null -> R.string.today_signed_out
+                    l.updating || l.missed == null -> R.string.widget_loading
+                    l.missed == Missed.OFFLINE -> R.string.today_offline
+                    else -> R.string.today_failed
+                },
+            )
+            val v = WidgetCard.views(l.ctx, l.colours, head, text, opensToday(l.ctx), own(l.ctx, REFRESH, null))
             if (lists != null && l.account != null) {
-                for (row in TodayRules.rows(lists, height - HEAD_DP)) v.addView(R.id.today_rows, row(l, l.account, row))
+                for (row in TodayRules.rows(lists, height - WidgetCard.HEAD_DP)) v.addView(R.id.today_rows, row(l, l.account, row))
             }
             return v
         }
@@ -229,11 +190,7 @@ class TodayWidget : AppWidgetProvider() {
             m.left.takeIf { it > 0 }?.let { ctx.getString(R.string.today_more_left, it) },
         ).joinToString(" · ")
 
-        private fun note(l: Look, layout: Int, text: String) = RemoteViews(l.ctx.packageName, layout).apply {
-            setTextViewText(R.id.today_note, text)
-            setTextColor(R.id.today_note, l.colours.muted)
-            setOnClickPendingIntent(R.id.today_note, opensToday(l.ctx))
-        }
+        private fun note(l: Look, layout: Int, text: String) = WidgetCard.note(l.ctx, l.colours, layout, text, opensToday(l.ctx))
 
         private fun line(l: Look, account: String, x: TodayRules.Line) = RemoteViews(l.ctx.packageName, R.layout.widget_today_line).apply {
             val c = l.colours
@@ -253,7 +210,7 @@ class TodayWidget : AppWidgetProvider() {
                 if (!box) R.drawable.ic_today_mark else if (x.done) R.drawable.ic_today_box_done else R.drawable.ic_today_box,
             )
             setInt(R.id.today_box, "setColorFilter", if (box && !x.done) c.muted else c.accent)
-            setOnClickPendingIntent(R.id.today_line, opens(l.ctx, x.id))
+            setOnClickPendingIntent(R.id.today_line, WidgetCard.record(l.ctx, x.id))
             // With nothing to tick it is no button of its own: a press on it is one on its line.
             val t = x.tick
             if (t != null) {
@@ -262,35 +219,16 @@ class TodayWidget : AppWidgetProvider() {
             }
         }
 
-        private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-
         /** To this app's own receiver. */
         private fun own(context: Context, action: String, link: String?): PendingIntent {
             val intent = Intent(context, TodayReceiver::class.java).setAction(action)
             if (link != null) intent.setData(Uri.parse(link))
-            return PendingIntent.getBroadcast(context, 0, intent, FLAGS)
+            return PendingIntent.getBroadcast(context, 0, intent, WidgetCard.FLAGS)
         }
 
         private fun midnight(context: Context) = own(context, MIDNIGHT, null)
 
-        private fun opensToday(context: Context): PendingIntent = PendingIntent.getActivity(
-            context, 0,
-            Intent(context, MainActivity::class.java)
-                .setAction("io.github.juanbonastre.boni.TODAY")
-                .putExtra(Launcher.EXTRA_TARGET, Launcher.TODAY)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            FLAGS,
-        )
-
-        /** A record, by the link other apps open it with (Links). */
-        private fun opens(context: Context, id: String): PendingIntent = PendingIntent.getActivity(
-            context, 0,
-            Intent(context, MainActivity::class.java)
-                .setAction(Intent.ACTION_VIEW)
-                .setData(Uri.parse("boni://note?id=$id"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            FLAGS,
-        )
+        private fun opensToday(context: Context) = WidgetCard.screen(context, Launcher.TODAY, "TODAY")
     }
 }
 

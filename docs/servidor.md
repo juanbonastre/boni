@@ -324,6 +324,7 @@ que estar también **fuera de la máquina del servidor**: si se pierde su disco,
 | En `backups/` | Qué es |
 |---|---|
 | `boni-calendar-<día>.db` | `system.db` de ese día: cuentas, dispositivos, sesiones, ajustes y la clave de cada cuenta (envuelta con `secret.key`). Su nombre es de cuando era otra base: vuelve como `system.db`, no como `boni-calendar.db` |
+| `boni-calendar-<día>.db.sealed` | La misma, cifrada con `secret.key`: la única que sale de la máquina del servidor (D-115). La otra dice en claro las cuentas, sus dispositivos y lo que se apuntó por la API v1 |
 | `user-<id>-<día>.db.sealed` y `….files` | El almacén de una cuenta ese día, cifrado, y la lista de los archivos que nombra |
 | `user-<id>-files/` | Los archivos de esa cuenta, cifrados, una vez cada uno para todas sus copias: sin esta carpeta vuelve todo menos los adjuntos |
 | `user-<id>-before-…-<día>.db.sealed` | La copia de antes de un cambio grande de los datos; se guarda 30 días |
@@ -337,7 +338,9 @@ le da su ruta detrás.
 
 **Desde cero**, en una carpeta de datos nueva que pueda escribir el usuario del contenedor (el 1000):
 1. Poner en ella `backups/` y `secret.key` (o dar `BONI_SECRET_KEY` a cada orden). No arrancar todavía el servidor.
-2. `cp backups/boni-calendar-<día>.db system.db`, con el día más nuevo.
+2. `cp backups/boni-calendar-<día>.db system.db`, con el día más nuevo. Si solo está la cifrada (`….db.sealed`, la que
+   tiene la copia del ordenador): `docker run --rm -v <carpeta>:/data <imagen> node apps/server/src/cli.ts restore-system
+   /data/backups/boni-calendar-<día>.db.sealed`, que la deja en su sitio y no escribe sobre otra.
 3. `docker run --rm -v <carpeta>:/data <imagen> node apps/server/src/cli.ts users` dice las cuentas y su número.
 4. Por cada cuenta: `docker run --rm -v <carpeta>:/data <imagen> node apps/server/src/cli.ts restore <cuenta>
    /data/backups/user-<id>-<día>.db.sealed /data/users/<id>.db`. Sus archivos van solos a `users/<id>/files`. Si se corta
@@ -366,7 +369,51 @@ Una copia se abre con la versión que la hizo o con una más nueva, que pone el 
   un archivo dañado o que falta se nombra y los demás vuelven; la orden termina con error.
 - **Conflicto**: `restore` nunca escribe sobre un almacén que esté, ni al lado del registro (`-wal`) de otro.
 - **Vacío**: sin `system.db`, sin la clave de la cuenta o sin `secret.key`, `restore` dice cuál falta y no crea nada en su sitio.
-- **Lo que Boni no ve**: que `backups/` salga de la máquina. Eso lo hace y lo vigila otra cosa.
+- **Lo que el servidor no ve**: que `backups/` salga de la máquina. Lo hace la app del ordenador, que avisa si se queda vieja (abajo).
+
+## Las copias, también en el ordenador (2026-12-30, tarea 359, D-115)
+Con la app de escritorio de Boni abierta, las copias selladas de la cuenta se traen solas a una carpeta de ese ordenador
+(`mirror.cjs`; el servidor las da con `copiesOut.ts`). Viene encendido; el interruptor, la carpeta y cómo va están en Ajustes →
+«Tus datos».
+
+- **Qué viaja**: `GET /api/backups` dice las copias de la cuenta (nombre, tamaño, instante y si se abrieron bien) y `GET
+  /api/backups/part?name=&from=` da una parte de una, de 4 MB como mucho, con el sha256 de lo que leyó el disco. Solo a un
+  dispositivo personal de la cuenta, y nunca por la entrada pública. Todo va sellado: `secret.key` no está en `backups/`, no viaja
+  y no se guarda en el ordenador, así que **hay que tenerla en otro sitio**: sin ella esa carpeta no se abre.
+- **Cada cosa una vez**: un fichero que ya está, con su tamaño y su instante, no se vuelve a pedir. Un día nuevo trae el
+  almacén de ese día y los adjuntos nuevos. Un adjunto no cambia bajo su nombre: el que está solo se cambia por uno más
+  largo. Se mira cada seis horas; tras un fallo, a los diez minutos o a la hora.
+- **Sin forzar el disco del servidor**: lee una parte cada vez para todos, y la app espera entre parte y parte el doble de lo
+  que tardó la última (hasta un minuto): a un disco atascado se le pide menos. Atiende ocho peticiones a la vez entre todas
+  las cuentas (cada una ocupa memoria hasta que se envía); a la novena le dice que espere.
+- **Lo que se queda**: los últimos 14 días, y otros tantos con todos sus archivos si a los últimos les falta alguno. Las
+  copias de antes de un cambio grande, mientras el servidor las tenga y 30 días. Se decide con lo que hay en el ordenador: que
+  el servidor ya no tenga un día no lo quita de aquí. Cada servidor y cuenta tiene su carpeta,
+  `servidor-<código>`, donde el código sale de la clave de la cuenta: uno hecho de nuevo empieza otra y no toca la de antes.
+
+**Recuperar Boni desde el ordenador**: los pasos «Desde cero» de arriba, con `servidor-<código>/` como `backups/` y `secret.key`
+de donde esté guardada. En un servidor con varias cuentas, la app de cada una trae solo las suyas: `check-backups` dice
+`BAD` de las otras.
+
+**Cuando falla**
+- **Límites**: no empieza si después no van a quedar 5 GB libres, contando solo lo que va a traer. Un nombre que no es el de una copia no se da ni se
+  escribe. Con una conexión que cobra por datos (lo que dice NetworkManager) espera, también a mitad, salvo con «Traer ahora».
+- **Errores**: un fichero recibe su nombre cuando está entero, comprobado y en el disco, y una copia, después de su lista y de
+  sus adjuntos: un corte, el disco lleno o el ordenador dormido no dejan media con el nombre de una buena, y sigue donde iba.
+  Una copia que el servidor no pudo abrir no se trae, y una a la que le faltan archivos no ocupa el sitio de la que ya está. Un
+  adjunto que el servidor no puede leer se deja para la próxima y lo demás viene. Ajustes dice por qué no se pudo; también
+  que la última del servidor está dañada, o que no hace copias nuevas desde hace más de tres días. Tras siete días sin una
+  copia nueva, con Boni abierto al menos dos horas seguidas, sale un aviso, y otro cada siete. Lo apuntado con el reloj
+  adelantado no cuenta.
+- **Conflicto**: si el servidor quita o rehace una copia mientras se trae, se deja y se pide la lista otra vez. La de un día
+  rehecha ocupa su sitio junto con su lista, o ninguna de las dos. Una copia que tiene más del doble que la última (sin contar
+  los 640 KB que ocupa una cuenta vacía) no se borra, ni la cambia la de ese mismo día: puede ser la de antes de perder el
+  almacén o de borrar algo por error. Ajustes lo dice.
+- **Vacío**: con un servidor sin copias o de antes de esto, no se borra nada y no hay aviso; Ajustes lo dice.
+  Con la carpeta vacía donde ya había copias, su disco no está puesto: no se traen otra vez, salvo con «Traer ahora».
+- **Móvil**: no aplica, la app del móvil no trae copias (ocupan gigas).
+- **Lo que no ve**: que el disco del ordenador estropee después un fichero que llegó bien, ni un adjunto que el servidor dio dañado con su mismo tamaño. Lo dice `check-backups` con esa
+  carpeta y la clave.
 
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
