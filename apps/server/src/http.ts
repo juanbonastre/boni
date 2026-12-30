@@ -59,6 +59,7 @@ import {
   storedCalendarDefs,
   windowsOf,
 } from "./calendarStore.ts";
+import type { CopiesOut } from "./copiesOut.ts";
 import { COPY_CAN, copyAsked } from "./copy.ts";
 import {
   addColumn,
@@ -188,6 +189,9 @@ import { StoreMoney } from "./v1/storeMoney.ts";
 import { savedView, viewFirst } from "./viewFirst.ts";
 import { type PushKeys, validKeys } from "./webpush.ts";
 
+/** How long a part of a copy waits for whoever asked for it to read on. */
+const COPY_IDLE_MS = 120_000;
+
 /**
  * The server's HTTP API (JSON), all under /api, every call but login with `Authorization: Bearer
  * <token>`:
@@ -231,6 +235,8 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *        POST /api/mail/review (the reviewer now) · POST /api/mail/suggestion { id, accept } (the owner's answer) ·
  *        POST /api/mail/propose { id } (a mail's tasks proposed now, from the conversation: task 30) ·
  *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
+ *   GET  /api/backups -> the account's sealed copies · GET /api/backups/part?name=&from= -> bytes of one: for its desktop
+ *        app, which keeps them on another computer (copiesOut.ts, D-115; a personal device, on the tailnet only)
  * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
  * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
  * conversation API (/api/agent/...) is agent.ts, on the tailnet only too.
@@ -277,6 +283,8 @@ export interface ServerOptions {
    * still have theirs, and whole collections are read here: a thread kept for them is worth it only in a server that stays.
    */
   reads?: ReadThreads;
+  /** The accounts' sealed copies, for their desktop apps (copiesOut.ts); 503 where the server makes none. */
+  copies?: CopiesOut;
   /** What Boni records by itself (observations/); over `agent`'s stores and with nothing done by the hour without it. */
   observations?: Observations;
 }
@@ -2059,6 +2067,33 @@ export function makeApp(opts: ServerOptions): App {
             "cache-control": "no-store",
           }),
       );
+    }
+    if (route === "GET /api/backups" || route === "GET /api/backups/part") {
+      // The account's sealed copies, to be kept on another computer (D-115), from a personal device only.
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (!opts.copies) return send(res, 503, { error: "no-copies" });
+      const leave = opts.copies.enter();
+      if (!leave) return send(res, 429, { error: "too-many" });
+      res.once("close", leave);
+      if (route === "GET /api/backups") return send(res, 200, await opts.copies.list(s.user.id));
+      const from = Number(url.searchParams.get("from") ?? 0);
+      const p = await opts.copies.part(s.user.id, url.searchParams.get("name") ?? "", from);
+      if (!p) return send(res, 404, { error: "not-found" });
+      res.writeHead(200, {
+        ...CORS,
+        ...SAFE,
+        "content-type": "application/octet-stream",
+        "content-length": p.bytes.length,
+        "cache-control": "no-store",
+        "x-boni-size": p.size,
+        "x-boni-made": p.made,
+        "x-boni-sha256": p.sha256,
+      });
+      // Whoever stops reading half way (a computer that went to sleep) does not keep its place.
+      res.setTimeout(COPY_IDLE_MS, () => res.destroy());
+      return void res.end(p.bytes);
     }
     if (route === "POST /api/login") {
       const b = await bodyOf(req);
