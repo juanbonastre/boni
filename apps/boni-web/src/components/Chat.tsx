@@ -1141,6 +1141,8 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.scroll");
     case "flows.runs":
       return t("chat.w.runs");
+    case "server.failures":
+      return t("chat.w.failures");
     default:
       return null;
   }

@@ -176,6 +176,8 @@ export async function lived(store: UserStore, c: Case, onNew: boolean, restarts 
       ...(c.limits ? { limits: c.limits } : {}),
       store,
       registry: serverRegistry(),
+      // As the server gives it while nothing has failed (A-53).
+      idle: () => ["server.failures"],
       planner: fakePlanner([c.plan]),
       reader,
       ...(c.unsure

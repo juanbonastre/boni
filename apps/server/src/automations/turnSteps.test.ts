@@ -1284,6 +1284,8 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
           const agent = new Agent({
             store,
             registry: serverRegistry(),
+            // As the server gives it while nothing has failed (A-53).
+            idle: () => ["server.failures"],
             planner: fakePlanner([
               plan(
                 Q,
@@ -1335,6 +1337,8 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
       const agent = new Agent({
         store,
         registry: serverRegistry(),
+        // As the server gives it while nothing has failed (A-53).
+        idle: () => ["server.failures"],
         onDecide: ({ run, step }) => {
           if (step === "d") atLast(run);
         },
@@ -1461,6 +1465,8 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
       const agent = new Agent({
         store,
         registry: serverRegistry(),
+        // As the server gives it while nothing has failed (A-53).
+        idle: () => ["server.failures"],
         planner: fakePlanner([plan(create("a", lit("Antes")), said("r", ref("$a.title")))]),
         reader: fakePlanner([]),
         now: () => Date.now(),

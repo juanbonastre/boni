@@ -35,13 +35,13 @@ const CONNECTIONS: Record<string, string> = {
   openrouter: "OpenRouter",
   typesafe: "TypeSafe",
 };
-const named = (s: Said) => {
+const named = (s: Pick<Said, "name">) => {
   const n = s.name ?? "";
   return n.length > 60 ? `${n.slice(0, 59)}…` : n;
 };
 
 /** The thing, as the subject of a sentence. */
-function what(s: Said, en: boolean): string {
+function what(s: Pick<Said, "kind" | "name">, en: boolean): string {
   const n = named(s);
   switch (s.kind) {
     case "mail":
@@ -49,6 +49,7 @@ function what(s: Said, en: boolean): string {
     case "reading":
       return en ? "the automation «Leer correo»" : "la automatización «Leer correo»";
     case "calendar":
+      if (!n) return en ? "an external calendar" : "un calendario externo";
       return en ? `the calendar «${n}»` : `el calendario «${n}»`;
     case "models": {
       const c = CONNECTIONS[n] ?? n;
@@ -63,6 +64,7 @@ function what(s: Said, en: boolean): string {
     case "push":
       return en ? "the notices on your phone" : "los avisos en el móvil";
     case "automation":
+      if (!n) return en ? "an automation" : "una automatización";
       return en ? `the automation «${n}»` : `la automatización «${n}»`;
   }
 }
@@ -316,4 +318,88 @@ export function backText(
       : ` Sigue sin funcionar: ${list(some(still, en), en)}.`
     : "";
   return fitting(`${text}${mail}${rest}`, disk(things, en, true));
+}
+
+/** The thing by itself, as the history of failures names it (failures.ts). */
+export const thingText = (s: Pick<Said, "kind" | "name">, language: AppLanguage): string => {
+  const text = what(s, language === "en");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+};
+
+/** Why a try failed, by its code, whatever became of it since: the notice's words also say what to do now. */
+const REASONS: Record<string, [es: string, en: string]> = {
+  "mail auth": [
+    "El servidor de correo no aceptó el usuario o la contraseña.",
+    "The mail server did not accept the user or password.",
+  ],
+  "mail fetch-stopped": [
+    "«Traer correo» se ejecutó sin guardar el correo.",
+    "«Traer correo» ran without keeping the mail.",
+  ],
+  "mail protocol": [
+    "El servidor de correo contestó algo que Boni no entiende.",
+    "The mail server answered something Boni does not understand.",
+  ],
+  "mail failed": ["Boni no pudo guardar el correo.", "Boni could not keep the mail."],
+  "reading not-started": ["No podía empezar.", "It could not start."],
+  "calendar not-calendar": [
+    "Su dirección no dio un calendario.",
+    "Its address did not give a calendar.",
+  ],
+  "models bad-key": ["El proveedor no aceptó la clave.", "The provider did not accept the key."],
+  "models no-api-key": ["No tenía clave.", "It had no key."],
+  "models no-credit": ["La cuenta no tenía saldo.", "The account had no credit."],
+  "models spend-limit": [
+    "La cuenta llegó a su límite de gasto.",
+    "The account reached its spending limit.",
+  ],
+  "models rate-limit": [
+    "El proveedor pidió esperar: demasiadas llamadas seguidas.",
+    "The provider asked to wait: too many calls in a row.",
+  ],
+  "models overloaded": ["El proveedor estaba saturado.", "The provider was overloaded."],
+  "models server-error": [
+    "El proveedor tuvo un fallo suyo.",
+    "The provider had a fault of its own.",
+  ],
+  "model no-model": ["Su proveedor ya no lo ofrece.", "Its provider no longer offers it."],
+  "model forbidden": ["Su proveedor no dejó usarlo.", "Its provider did not let it be used."],
+  "budget budget": ["Se gastó el presupuesto del mes.", "The month's budget was spent."],
+  "copies disk-full": ["No quedaba sitio en el disco del servidor.", "The server's disk was full."],
+  "copies store-gone": [
+    "Al arrancar faltaba el almacén de una cuenta.",
+    "At the start an account's store was missing.",
+  ],
+  "copies damaged": ["La copia se hizo, pero no se abría.", "The copy was made, but did not open."],
+  "copies incomplete": ["A la copia le faltaban archivos.", "The copy lacked files."],
+  "push push-refused": [
+    "El servidor de avisos (ntfy) no aceptó la clave de Boni.",
+    "The notices server (ntfy) did not accept Boni's key.",
+  ],
+  "push push-failed": [
+    "El servidor de avisos (ntfy) contestó con un error.",
+    "The notices server (ntfy) answered with an error.",
+  ],
+  "automation failed": ["Una ejecución suya falló.", "One of its runs failed."],
+};
+/** Why it failed, from its last code, whether that is sure, and whether the server's disk may be why. */
+export function reasonText(
+  s: Pick<Said, "kind" | "code" | "unsure" | "slow">,
+  language: AppLanguage,
+): string {
+  const en = language === "en";
+  const status = /^http-(\d{3})/.exec(s.code)?.[1];
+  const [es, english] =
+    REASONS[`${s.kind} ${s.code}`] ??
+    (s.code === "network" || s.code === "timeout"
+      ? ["No respondía.", "It did not answer."]
+      : status
+        ? [`Contestó con un error (${status}).`, `It answered with an error (${status}).`]
+        : ["No se sabe por qué.", "It is not known why."]);
+  const doubt = !s.unsure
+    ? ""
+    : en
+      ? " It was not sure that this was why: it may have been a passing fault of that server."
+      : " No es seguro que fuera por eso: pudo ser un fallo pasajero de ese servidor.";
+  return `${en ? english : es}${doubt}${disk([{ ...s, since: 0 }], en, true)}`;
 }

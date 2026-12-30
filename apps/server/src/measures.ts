@@ -152,10 +152,12 @@ export type ModelMeasures = Omit<MeasuresView, "size" | "copies"> & {
 
 /** The routes and files of what Boni records by itself (observations/): a slow one of them would say that it does (D-99). */
 const RECORDED = /\/api\/observations|\b(?:observations|keeper|derived|segments|analysis)\.ts\b/;
+/** Whether a name of the code may be told to a model: not one of those. */
+export const unrecordedName = (name: string): boolean => !RECORDED.test(name);
 const unrecorded = (slow: SlowView): SlowView => ({
   ...slow,
   days: slow.days.flatMap((d) => {
-    const [work, held] = [d.work, d.held].map((l) => l.filter((x) => !RECORDED.test(x.name)));
+    const [work, held] = [d.work, d.held].map((l) => l.filter((x) => unrecordedName(x.name)));
     return work?.length || held?.length ? [{ ...d, work: work ?? [], held: held ?? [] }] : [];
   }),
 });

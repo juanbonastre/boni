@@ -3596,6 +3596,18 @@ export interface ServerMeasuresView {
         lost: number;
       }[]
     | null;
+  /** What failed of what Boni does alone (A-53), the newest first; not there on a server from before. */
+  failures?: { since: number; list: FailureLine[] };
+}
+export interface FailureLine {
+  /** What and why, in the server's words, which are Boni's own (as a notice's). */
+  what: string;
+  why: string;
+  since: number;
+  until: number | null;
+  /** `unknown`: nobody knows when it ended. */
+  state: "failing" | "works" | "unknown";
+  told: boolean;
 }
 export interface AppVersions {
   boni: string;

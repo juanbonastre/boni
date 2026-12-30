@@ -126,6 +126,8 @@ function engine(
     ...(limits ? { limits } : {}),
     store,
     registry: serverRegistry(),
+    // As the server gives it while nothing has failed (A-53).
+    idle: () => ["server.failures"],
     planner: fakePlanner(plans),
     reader: scriptedReader(reads),
     now: () => Date.now(),

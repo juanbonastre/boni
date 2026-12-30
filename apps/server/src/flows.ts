@@ -608,6 +608,7 @@ export interface FlowCheck {
  * flow (`flows.test` would never end), and asking the mail's own work sooner (bringing it, reading one again for the
  * Bandeja, reading days again, the guide's review), which Boni's own flows and its scheduler already do, on its
  * budget. And running one of his automations (AU-142): another one calls it with «Llamar automatización».
+ * And asking what failed (A-53): it is a question of his.
  */
 export const TURN_ONLY: ReadonlySet<string> = new Set([
   "flows.test",
@@ -616,6 +617,7 @@ export const TURN_ONLY: ReadonlySet<string> = new Set([
   "connectors.mail_reread",
   "connectors.mail_review",
   "automations.run",
+  "server.failures",
 ]);
 
 /** A tool that runs a flow (`flows.run`; `flows.test`, dry) or only a turn's: never a step of another flow. */
