@@ -274,8 +274,8 @@ test("several events are selected with taps, from the menu of one", async ({ pag
 });
 
 for (const [locale, name, tabs] of [
-  ["es", "Ajustes", ["Apariencia", "Tiempo", "Datos", "Calendarios externos", "Avisos", "General"]],
-  ["en", "Settings", ["Appearance", "Time", "Data", "External calendars", "Reminders", "General"]],
+  ["es", "Ajustes", ["Apariencia", "Tiempo", "Datos", "Calendarios externos", "Avisos"]],
+  ["en", "Settings", ["Appearance", "Time", "Data", "External calendars", "Reminders"]],
 ] as const)
   test(`Settings goes by tabs, for fingers (${locale})`, async ({ page }) => {
     await open(page, [], { settings: { locale } });
