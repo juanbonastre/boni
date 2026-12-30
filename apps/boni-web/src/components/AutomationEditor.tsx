@@ -21,6 +21,7 @@ import {
   isRefused,
   type Opened,
   type PublishView,
+  TEST_GONE,
 } from "../automations/client.ts";
 import { wholeDraft } from "../automations/functions.ts";
 import {
@@ -582,6 +583,15 @@ export function AutomationPage({
   }, [t]);
 
   /**
+   * Whether the test just asked is still the one this editor waits for (task 347): not once he opened another
+   * automation, or this one again. What comes for one he left is not painted nor said.
+   */
+  const waitingFor = useCallback(() => {
+    const mine = latest.current?.testing;
+    return () => !away.current && Boolean(mine) && latest.current?.testing === mine;
+  }, []);
+
+  /**
    * «Probar» and «Probar paso» (AU-64, AU-90, AU-91): what the draft owes goes first, since the server tests the
    * draft it has; a draft that could not be sent is not tested. One test at a time.
    */
@@ -596,8 +606,10 @@ export function AutomationPage({
         const from = trigger ?? triggerFor(s.draft, step);
         if (!from) return;
         apply((cur) => askTest(cur, step));
+        const still = waitingFor();
         void (async () => {
           await keep();
+          if (!still()) return;
           const cur = latest.current;
           if (!cur?.id || cur.owed.draft) {
             apply(testLost);
@@ -610,11 +622,13 @@ export function AutomationPage({
             ...(step ? { step } : {}),
           };
           try {
-            const answer = await client.test(cur.id, request);
-            apply((x) => tested(x, answer, Date.now(), request));
+            const answer = await client.test(cur.id, request, still);
+            if (answer) apply((x) => tested(x, answer, Date.now(), request));
           } catch (e) {
+            if (!still()) return;
             apply(testLost);
-            toast(errorText(t, e));
+            const forgotten = e instanceof ApiError && e.code === TEST_GONE;
+            toast(forgotten ? t("auto.ask.expired") : errorText(t, e));
           }
         })();
       },
@@ -623,13 +637,15 @@ export function AutomationPage({
         if (!s?.id || s.testing) return;
         const id = s.id;
         apply((cur) => askTest(cur, null));
+        const still = waitingFor();
         void (async () => {
           // The test that waits keeps its trigger and fields (the server's): only the answers go.
           const request = { trigger: "", fields: {}, answers };
           try {
-            const answer = await client.test(id, request);
-            apply((x) => tested(x, answer, Date.now()));
+            const answer = await client.test(id, request, still);
+            if (answer) apply((x) => tested(x, answer, Date.now()));
           } catch (e) {
+            if (!still()) return;
             apply(testLost);
             // Nothing waits any more (another test since, a restart): «Prueba caducada», and «Probar» asks again.
             toast(
@@ -665,7 +681,7 @@ export function AutomationPage({
         );
       },
     }),
-    [apply, keep, notSaved, t],
+    [apply, keep, notSaved, waitingFor, t],
   );
 
   /** «Duplicar» (AU-62): the copy, named «<nombre> (copia)», opened once what is owed has arrived. */

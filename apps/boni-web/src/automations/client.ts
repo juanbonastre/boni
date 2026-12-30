@@ -51,6 +51,7 @@ import {
   parseAskedRow,
   queryValue,
 } from "../core/agent.ts";
+import { ApiError, OfflineError } from "../core/api.ts";
 import { forgetStarts, startOnce } from "../core/once.ts";
 import { type PageButton, pageButtonOf } from "../core/pageLinks.ts";
 import { type FunctionView, functionListOf } from "./functions.ts";
@@ -592,8 +593,11 @@ export interface AutomationsClient {
   /** `DELETE automations/:id`, and `POST automations/:id/restore` for its «Deshacer». */
   remove(id: string): Promise<void>;
   restore(id: string): Promise<void>;
-  /** `POST automations/:id/test`. */
-  test(id: string, request: TestRequest): Promise<TestAnswer>;
+  /**
+   * `POST automations/:id/test`. One that takes long is answered `running`, and asked for until it ends (`GET
+   * automations/:id/test`, task 347), a lost connection meanwhile included. Null: `still` said nobody waits for it.
+   */
+  test(id: string, request: TestRequest, still?: () => boolean): Promise<TestAnswer | null>;
   /** `GET automations/:id/test/rows`: 50 rows at most, and how many there are. */
   rows(
     id: string,
@@ -900,6 +904,12 @@ export function testAnswerOf(x: unknown): TestAnswer {
   };
 }
 
+/** The pauses (ms) before asking again for a test whose question was lost with the connection: about a minute in all. */
+export const ASK_AGAIN = [1_000, 3_000, 8_000, 20_000, 30_000];
+
+/** The code of the error `test` throws when the server no longer has the long test it was asked for. */
+export const TEST_GONE = "test-gone";
+
 /** The calls over the app's one way to the server. */
 export function automationsClient(api: AutomationsApi): AutomationsClient {
   return {
@@ -928,8 +938,32 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
     restore: async (id) => void (await api.automations("POST", path(id, "/restore"))),
     place: async (id, places) =>
       void (await api.automations("PUT", path(id, "/layout"), { places })),
-    test: async (id, request) =>
-      testAnswerOf(await api.automations("POST", path(id, "/test"), request)),
+    test: async (id, request, still = () => true) => {
+      const running = (x: unknown) =>
+        isObj(x) && x.state === "running" && typeof x.test === "string" ? x.test : null;
+      let r = await api.automations("POST", path(id, "/test"), { ...request, later: true });
+      let lost = 0;
+      for (let test = running(r); test !== null; test = running(r)) {
+        if (!still()) return null;
+        try {
+          r = await api.automations(
+            "GET",
+            path(id, `/test?${new URLSearchParams({ test }).toString()}`),
+          );
+          lost = 0;
+        } catch (e) {
+          // A server started again since has no such test: said as what it is, not as an automation that is not there.
+          if (e instanceof ApiError && e.status === 404)
+            throw new ApiError(404, TEST_GONE, e.message);
+          // The test goes on in the server: a cut connection only loses this question.
+          if (!(e instanceof OfflineError) || lost >= ASK_AGAIN.length) throw e;
+          const pause = ASK_AGAIN[lost++];
+          await new Promise((done) => setTimeout(done, pause));
+        }
+      }
+      // He may have left while the last question waited.
+      return still() ? testAnswerOf(r) : null;
+    },
     rows: async (id, at) => {
       const q = new URLSearchParams({
         step: at.step,

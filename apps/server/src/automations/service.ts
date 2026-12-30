@@ -20,7 +20,7 @@
  * characters. One with problems of `validate` is kept all the same: a draft may be half made.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { type ReadStore, readWhole, TRIGGER_NAMES, type Trust } from "@boni/agent";
 import {
   type AskAnswer,
@@ -1018,6 +1018,88 @@ export async function testAutomation(
     return p ? [{ step, print: p.print, at: p.at, record: p.record, rows: p.rows }] : [];
   });
   return keptTest(store, id, { input, execution, request }, execution.ran, saved, hand, pinnedKept);
+}
+
+/**
+ * How long a request waits for a test before it answers `running` (task 347): under the 30 s the apps give a request
+ * (`paths.cjs`, `Net.kt`), as a test that calls models may take as long as a run (AU-17).
+ */
+export const TEST_WAIT = 20_000;
+/** A test that goes on after its request was answered: what it gives is asked for by its id (`testLater`). */
+export interface RunningTest {
+  state: "running";
+  test: string;
+}
+interface LateTest {
+  automation: string;
+  done: Promise<TestAnswer | ServiceError>;
+  ended: boolean;
+}
+/**
+ * The tests answered `running`, by their id: in memory, as the ones that wait for their panel (`waitingTests`). One that
+ * ended stays, since its answer may be lost on the way and asked for again; at most `LATE_TESTS` of those, the oldest
+ * dropped. What a test keeps (AU-91) is in the store whether its answer is asked for or not.
+ */
+const lateTests = new WeakMap<UserStore, Map<string, LateTest>>();
+const LATE_TESTS = 20;
+
+/** What `done` gives within `wait` ms, else null. */
+async function within<T>(done: Promise<T>, wait: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((r) => {
+    timer = setTimeout(() => r(null), wait);
+  });
+  try {
+    return await Promise.race([done, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The answer with the steps' tests as they are now: a step changed while the test ran is stale (AU-92). */
+function asItIs(store: UserStore, id: string, answer: TestAnswer | ServiceError) {
+  const now = "error" in answer ? answer : automationView(store, id);
+  return "error" in now ? answer : { ...(answer as TestAnswer), tests: now.tests };
+}
+
+/** A test (`testAutomation`) for an app that can ask again: its answer, or `running` when it takes longer than `wait`. */
+export async function testSoon(
+  store: UserStore,
+  id: string,
+  done: Promise<TestAnswer | ServiceError>,
+  wait = TEST_WAIT,
+): Promise<TestAnswer | RunningTest | ServiceError> {
+  const now = await within(done, wait);
+  if (now) return asItIs(store, id, now);
+  const late = lateTests.get(store) ?? new Map<string, LateTest>();
+  lateTests.set(store, late);
+  const test = randomUUID();
+  const kept: LateTest = { automation: id, done, ended: false };
+  late.set(test, kept);
+  const ended = () => {
+    kept.ended = true;
+    // Last of the ones that ended, however long ago it started.
+    late.delete(test);
+    late.set(test, kept);
+    const over = [...late].filter(([, t]) => t.ended);
+    for (const [key] of over.slice(0, -LATE_TESTS)) late.delete(key);
+  };
+  // A test that breaks is said to who asks for it; with nobody asking it must not take the server down.
+  done.then(ended, ended);
+  return { state: "running", test };
+}
+
+/** The answer of a test that was answered `running`; again `running` after `wait`; not found once a restart forgot it. */
+export async function testLater(
+  store: UserStore,
+  id: string,
+  test: string,
+  wait = TEST_WAIT,
+): Promise<TestAnswer | RunningTest | ServiceError> {
+  const t = lateTests.get(store)?.get(test);
+  if (!t || t.automation !== id) return NOT_FOUND;
+  const now = await within(t.done, wait);
+  return now ? asItIs(store, id, now) : { state: "running", test };
 }
 
 /** One step of a test that keeps nothing (`tryOnly`): its state and its counts, never a row nor a text. */

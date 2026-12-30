@@ -800,8 +800,17 @@ export function makeApp(opts: ServerOptions): App {
             ...(b.step !== undefined ? { step: b.step } : {}),
             // The answers of the test's panel to the test that waits (AU-203).
             ...(b.answers !== undefined ? { answers: b.answers } : {}),
+            // The app asks again for one that takes long (task 347): the route below.
+            ...(b.later === true ? { later: true } : {}),
           });
         }
+        // The answer of a test that was answered `running`, or `running` again: it waits for it (`TEST_WAIT`).
+        case "GET /api/agent/automations/:id/test":
+          return automation("automations.read", {
+            id,
+            part: "test",
+            test: url.searchParams.get("test") ?? "",
+          });
         // The last test's rows, a page at a time (AU-71, AU-72), and the sample a step's expressions preview with
         // (AU-20): reads of the automation, so automations.read, told which part.
         case "GET /api/agent/automations/:id/test/rows": {

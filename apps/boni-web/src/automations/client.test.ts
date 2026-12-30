@@ -1,14 +1,17 @@
 /** What the editor asks the server, as the apps' allowed paths see it (paths.cjs, Net.kt). */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseAsk, parseDecisions } from "../core/agent.ts";
+import { ApiError, OfflineError, TimeoutError } from "../core/api.ts";
 import {
+  ASK_AGAIN,
   automationsClient,
   conversionListOf,
   PREVIEW_QUERY_CHARS,
   previewFits,
   runAsksOf,
+  TEST_GONE,
 } from "./client.ts";
 
 /**
@@ -89,6 +92,70 @@ describe("the line under an expression asked of the server", () => {
     expect(wide.length).toBeLessThanOrEqual(2000);
     expect(previewFits(wide)).toBe(false);
     expect(PREVIEW_QUERY_CHARS).toBeLessThan(16 * 1024);
+  });
+});
+
+describe("«Probar» of one that takes long (task 347)", () => {
+  const done = { state: "done", ms: 40_000, ran: ["s_01"], tests: {} };
+  const running = { state: "running", test: "7b1f" };
+  const request = { trigger: "s_01", fields: {} };
+  /** A client whose answers come in this order, an error thrown; and what it asked. */
+  const answering = (answers: unknown[]) => {
+    const asked: string[] = [];
+    const client = automationsClient({
+      automations: async (method: string, path: string, body?: { later?: boolean }) => {
+        asked.push(`${method} api/agent/automations/${path}${body?.later ? " later" : ""}`);
+        const next = answers.shift();
+        if (next instanceof Error) throw next;
+        return next;
+      },
+    } as never);
+    return { asked, client };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it("AU-64 · it is asked for by its id until it ends, through the paths the apps let by; an older server's whole answer is taken as it is", async () => {
+    const { asked, client } = answering([running, running, done]);
+    expect(await client.test("a_01", request)).toMatchObject({ state: "done", ms: 40_000 });
+    const question = "GET api/agent/automations/a_01/test?test=7b1f";
+    expect(asked).toEqual(["POST api/agent/automations/a_01/test later", question, question]);
+    expect(allowed(question.slice(4))).toBe(true);
+    const old = answering([done]);
+    expect(await old.client.test("a_01", request)).toMatchObject({ state: "done" });
+    expect(old.asked).toHaveLength(1);
+  });
+
+  it("AU-64 · a connection lost meanwhile is only that question: it is asked again, and given up after about a minute without one; a refusal is said at once", async () => {
+    vi.useFakeTimers();
+    const off = () => new OfflineError("sin red");
+    const back = answering([running, off(), new TimeoutError(30), running, off(), done]);
+    const answer = back.client.test("a_01", request);
+    await vi.runAllTimersAsync();
+    expect(await answer).toMatchObject({ state: "done" });
+    const never = answering([running, ...Array.from({ length: 9 }, off)]);
+    const lost = never.client.test("a_01", request).catch((e) => e);
+    await vi.runAllTimersAsync();
+    expect(await lost).toBeInstanceOf(OfflineError);
+    expect(never.asked).toHaveLength(2 + ASK_AGAIN.length);
+    const gone = answering([running, new ApiError(404, "not-found", "")]);
+    await expect(gone.client.test("a_01", request)).rejects.toMatchObject({
+      status: 404,
+      code: TEST_GONE,
+    });
+    // The first request lost: nobody knows whether it runs, so it is said, never sent twice.
+    const first = answering([off()]);
+    await expect(first.client.test("a_01", request)).rejects.toBeInstanceOf(OfflineError);
+    expect(first.asked).toHaveLength(1);
+  });
+
+  it("AU-64 · nobody asks for the test of an automation he has left", async () => {
+    const { asked, client } = answering([running, running, done]);
+    let here = 2;
+    expect(await client.test("a_01", request, () => here-- > 1)).toBeNull();
+    expect(asked).toHaveLength(2);
+    // Left while the last question waited: its answer is nobody's either.
+    const last = answering([running, done]);
+    expect(await last.client.test("a_01", request, () => last.asked.length < 2)).toBeNull();
   });
 });
 

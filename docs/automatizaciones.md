@@ -1664,6 +1664,14 @@ que un paso espere al dueño.
   con problema en su tarjeta y el «Registro» dice cuántos hay; un clic en él lleva al primero. El «Registro» dice «Sin
   probar» antes de la primera prueba; después, un estado, «Completada» o «Falló en «Filtrar»», y un clic selecciona ese paso (si se eliminó, su nombre sin
   enlace); cuándo, cuántos pasos, cuánto tardó y que no escribió nada, al pasar el ratón y al desplegarlo.
+  Una prueba puede tardar lo que una ejecución (AU-17), y las apps cortan una petición a los 30 s (tarea 347,
+  2026-12-30): a los 20 s el servidor contesta que sigue (`running`, con el nombre de esa prueba) y la app vuelve a
+  preguntar hasta que acaba, con «Probando…» todo el rato. Si se corta la conexión, la prueba sigue en el servidor y la
+  app pregunta otra vez cinco veces, con un minuto de pausas en total; después dice que no hay conexión. Lo probado queda guardado en cualquier caso
+  (AU-91), y se ve al volver a abrirla. Un paso cambiado mientras se probaba vuelve marcado «desactualizada» (AU-92), y
+  lo que llega de una automatización que ya no está abierta ni se pinta ni se dice. Si el servidor se reinició, dice «Prueba caducada» y se prueba otra vez. Una app
+  de antes recibe la respuesta entera, como hasta ahora (`testSoon` y `testLater`, `service.ts`; `automations.test.ts`,
+  `client.test.ts` y `e2e-boni/automations.spec.ts`, «AU-64 · a test longer than its request…»).
   Hecho en E: todo lo de arriba; el «Registro» que se despliega es de la F14d (AU-101).
 - **AU-65** (F14b, hecho) · Un paso se añade de cuatro maneras, y las cuatro abren el mismo panel: el «+» de
   arriba, el «+» de una salida sin conectar (o arrastrar desde ella), el «+» de una flecha seleccionada y el clic

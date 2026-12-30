@@ -119,6 +119,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "DELETE /api/agent/automations/:id": "tailnet",
   "POST /api/agent/automations/:id/restore": "tailnet",
   "POST /api/agent/automations/:id/test": "tailnet",
+  "GET /api/agent/automations/:id/test": "tailnet",
   "GET /api/agent/automations/:id/test/rows": "tailnet",
   "GET /api/agent/automations/:id/test/sample": "tailnet",
   "GET /api/agent/automations/:id/test/preview": "tailnet",

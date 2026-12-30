@@ -12,8 +12,9 @@
  * The server PR adds the routes, their actions and the app's first controls together.
  *
  * Every path is under `/api/agent/`, which Boni desktop's `paths.cjs` and Boni Android's `Net.kt` already allow: no
- * new prefix, so neither file changes. Both give such a path 30 seconds: a test that may take longer is a fault to
- * fix in the engine (AU-164, A-15), not a reason to add it to their slow paths.
+ * new prefix, so neither file changes. Both give such a path 30 seconds: a test may take longer since it calls models
+ * (AU-17), so past 20 s it is answered `running` and asked for again (`testSoon`, task 347), never added to their slow
+ * paths: a connection held for minutes is one a phone loses.
  *
  * The list of actions is also the planner's, so each action says what it is outside the owner's hand. The ones that
  * change an automation are his touch. The two that read (`automations.read`, `automations.test`) give the owner's hand
@@ -256,6 +257,7 @@ export const AUTOMATION_ROUTES: Readonly<Record<string, { action: string; runs: 
   "DELETE /api/agent/automations/:id": { action: "automations.delete", runs: "setDeleted" },
   "POST /api/agent/automations/:id/restore": { action: "automations.restore", runs: "setDeleted" },
   "POST /api/agent/automations/:id/test": { action: "automations.test", runs: "testAutomation" },
+  "GET /api/agent/automations/:id/test": { action: "automations.read", runs: "testLater" },
   "GET /api/agent/automations/:id/test/rows": { action: "automations.read", runs: "testRows" },
   "GET /api/agent/automations/:id/test/sample": { action: "automations.read", runs: "testSample" },
   "GET /api/agent/automations/:id/test/preview": {
