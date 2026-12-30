@@ -3,7 +3,7 @@ import { TEXT_REPLY } from "./agent-scenarios.ts";
 import { openApp, recorded } from "./fixtures.ts";
 
 /**
- * One conversation that goes with what the owner was looking at (task 351, D-111): over a table with a search, widened
+ * One conversation that goes with what the owner was looking at (task 351, D-113): over a table with a search, widened
  * to the whole screen, and on the phone, where the conversation always covers it; and written without it when he says so.
  */
 const SHOTS = "e2e-boni/screenshots";
@@ -24,7 +24,7 @@ const write = async (page: Page, text: string) => {
 };
 const agent = { "POST api/agent/turn": [TEXT_REPLY] };
 
-test("D-111 · a table's search goes with the message, and «Ampliar» keeps what he was looking at until he takes it off", async ({
+test("D-113 · a table's search goes with the message, and «Ampliar» keeps what he was looking at until he takes it off", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -62,7 +62,7 @@ test("D-111 · a table's search goes with the message, and «Ampliar» keeps wha
   expect((await screenOf(page, "otra cosa")).open).toEqual({ kind: "chat", id: null });
 });
 
-test("D-111 · on the phone «Boni» goes with the list he comes from, with what it leaves out; from Inicio, with nothing", async ({
+test("D-113 · on the phone «Boni» goes with the list he comes from, with what it leaves out; from Inicio, with nothing", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -96,7 +96,7 @@ test("D-111 · on the phone «Boni» goes with the list he comes from, with what
   await expect(about).toHaveCount(0);
 });
 
-test("D-111 · in English it says so too, over «Hoy» the day is named", async ({ page }) => {
+test("D-113 · in English it says so too, over «Hoy» the day is named", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { language: "en", agent });
   await page.locator(".sidebar").getByRole("button", { name: "Libros" }).first().click();

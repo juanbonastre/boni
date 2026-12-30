@@ -1,5 +1,5 @@
 /**
- * What the owner asks of his whole account in the conversation, without naming a collection (docs/sistema.md §4.7, D-111):
+ * What the owner asks of his whole account in the conversation, without naming a collection (docs/sistema.md §4.7, D-113):
  * what falls on some days, what changed lately and what a page says that is not open. An assistant had them by the MCP
  * (`timeline`, `recent_changes`) and Boni's own chat did not. They only read, and only what a model reads whole; and only
  * in his own turn (`wide`, P30): what runs by itself names the collections it reads.
@@ -20,8 +20,8 @@ import {
   type Val,
 } from "@boni/agent";
 import { isoToDay, MS_DAY, todayIn } from "@boni/calendar";
-import { branch, join, type Label, rolesOf, type TypeDef } from "@boni/entities";
-import type { RecentOp, StoredEntity, UserStore } from "@boni/store";
+import { branch, join, type Label, type TypeDef } from "@boni/entities";
+import type { Change, StoredEntity, UserStore } from "@boni/store";
 import { type Dated, datedRecords, MAX_DATED_DAYS } from "./observations/timeline.ts";
 import { changeFacts } from "./origin.ts";
 
@@ -43,9 +43,13 @@ const serviceOf = (s: unknown): AccountService => {
 };
 
 const code = codeLabel("account");
-/** The operations looked at for the latest changes, and how many records are read at once among them. */
-const MOST_OPS = 2000;
-const AT_ONCE = 200;
+/** The operations looked at for the latest changes: this many at a time, back to so many. */
+const AT_ONCE = 2000;
+const MOST_OPS = 100_000;
+/** The most dated records given at once. */
+const MOST_DATED = 300;
+/** What he made and went on writing within this is one thing he made; changed later, it is a change. */
+const SAME_SITTING = 3_600_000;
 
 const count = (v: Val | undefined, def: number, max: number): number => {
   if (!v) return def;
@@ -73,78 +77,104 @@ function named(s: StoredEntity, def: TypeDef): Record<string, Val> {
   };
 }
 
-/** The label of the days a record is on: of every field that says when it is. */
-const whenLabel = (s: StoredEntity, def: TypeDef, roles: Readonly<Record<string, string>>): Label =>
-  join(
-    code,
-    ...Object.values(roles).flatMap((f) =>
-      f !== def.titleField && s.labels[f] ? [s.labels[f] as Label] : [],
-    ),
-  );
+/** The label of when a record is: of every field that says it (`datedRecords`). */
+const whenLabel = (s: StoredEntity, fields: readonly string[]): Label[] =>
+  fields.flatMap((f) => (s.labels[f] ? [s.labels[f] as Label] : []));
 
 /** The collections of the owner's: not Boni's own records, but his pages, which he writes too. */
 const his = (def: TypeDef | undefined): def is TypeDef =>
   !!def && (!def.system || def.id === "page");
 
-const WHAT: Readonly<Record<RecentOp["kind"], string | null>> = {
+const WHAT: Readonly<Record<Change["kind"], string>> = {
   create: "made",
   update: "changed",
   delete: "deleted",
   restore: "restored",
-  schema: null,
-  purge: null,
 };
 
-/** The latest changes of the log, one for each record each run or person touched, newest first. */
+/** One record each run or person touched: its latest change there, whether it was made in it and whether it was taken back. */
+interface Touched {
+  op: Change;
+  made: boolean;
+  undone: boolean;
+  row: StoredEntity;
+  def: TypeDef;
+}
+
+/**
+ * The latest changes of the log, one for each record each run or person touched, newest first. Only the collections the
+ * models may read are looked at: what happens in a closed one neither shows nor takes the place of what does.
+ */
 function changes(
   s: AccountService,
   ro: ReadStore,
   o: { type: string | null; since: number; limit: number },
 ): Val[] {
-  const types = s.store.schema().types;
+  const all = s.store.schema().types;
   const inside = o.type ? new Set(branch(s.store.schema(), o.type)) : null;
-  const seen = new Map<string, { op: RecentOp; made: boolean }>();
-  for (const op of s.store.recentOps(MOST_OPS)) {
-    if (op.at < o.since) break;
-    if (!WHAT[op.kind]) continue;
-    const key = `${op.target} ${op.run ?? op.by}`;
-    const had = seen.get(key);
-    // What made it and then wrote it is one change: it was made.
-    if (had) had.made ||= op.kind === "create";
-    else seen.set(key, { op, made: op.kind === "create" });
-  }
-  const found = [...seen.values()];
-  const out: Val[] = [];
-  for (let i = 0; i < found.length && out.length < o.limit; i += AT_ONCE) {
-    const part = found.slice(i, i + AT_ONCE);
-    const rows = ro.getMany(part.map((x) => x.op.target));
-    for (const [n, { op, made }] of part.entries()) {
+  const level = s.store.aiAccess();
+  const types = Object.values(all)
+    .filter(
+      (t) => his(t) && (level[t.id] ?? "visible") === "visible" && (inside?.has(t.id) ?? true),
+    )
+    .map((t) => t.id);
+  const floor = o.since ? s.store.versionAt(o.since) : 0;
+  const seen = new Map<string, Touched | null>();
+  const undone = new Set<number>();
+  const out: Touched[] = [];
+  let upto = s.store.version();
+  const last = Math.max(floor, upto - MOST_OPS);
+  while (upto > last && out.length < o.limit) {
+    const after = Math.max(last, upto - AT_ONCE);
+    const ops = s.store
+      .changes({ after, limit: AT_ONCE, types })
+      .changes.filter((c) => c.seq <= upto)
+      .reverse();
+    const rows = ro.getMany(ops.map((op) => op.target));
+    for (const [n, op] of ops.entries()) {
+      if (op.undoes !== null) undone.add(op.undoes);
       const row = rows[n];
-      const def = row ? types[row.entity.type] : undefined;
-      if (!row || !his(def) || (inside && !inside.has(def.id))) continue;
+      const def = row ? all[row.entity.type] : undefined;
       // Only known to exist: what happened to it is not said either.
-      if (Object.values(row.labels).some((l) => l.noModel)) continue;
-      if (out.length >= o.limit) break;
-      const by = changeFacts(s.store, op, { mailAccount: s.mailAccount });
-      out.push(
-        rec(
-          {
-            ...named(row, def),
-            at: leaf(new Date(op.at).toISOString(), code),
-            change: leaf(made && op.kind === "update" ? "made" : (WHAT[op.kind] as string), code),
-            by: leaf(by.by, code),
-            // A package's automation has its name from who made it; an assistant gives its own.
-            who: by.flow
-              ? leaf(by.flow.name, by.flow.outside ? outside : code)
-              : leaf(by.device, by.by === "assistant" ? outside : code),
-            undone: leaf(op.undoes !== null, code),
-          },
-          code,
-        ),
-      );
+      if (!row || !def || Object.values(row.labels).some((l) => l.noModel)) continue;
+      const key = `${op.target} ${op.run ?? op.by ?? op.actor}`;
+      const had = seen.get(key);
+      const made = op.kind === "create";
+      // What made it and then wrote it is one change: it was made.
+      if (had && (!made || op.run || had.op.at - op.at <= SAME_SITTING)) {
+        had.made ||= made;
+        continue;
+      }
+      if (out.length >= o.limit) continue;
+      const it = { op, made, undone: undone.has(op.seq), row, def };
+      seen.set(key, it);
+      out.push(it);
     }
+    upto = after;
   }
-  return out;
+  return out.map(({ op, made, undone: back, row, def }) => {
+    const by = changeFacts(
+      s.store,
+      { ...op, by: op.by ?? op.actor },
+      { mailAccount: s.mailAccount },
+    );
+    const what =
+      op.undoes !== null ? "undid" : made && op.kind === "update" ? "made" : WHAT[op.kind];
+    return rec(
+      {
+        ...named(row, def),
+        at: leaf(new Date(op.at).toISOString(), code),
+        change: leaf(what, code),
+        by: leaf(by.by, code),
+        // A package's automation has its name from who made it; an assistant gives its own.
+        who: by.flow
+          ? leaf(by.flow.name, by.flow.outside ? outside : code)
+          : leaf(by.device, by.by === "assistant" ? outside : code),
+        undone: leaf(back, code),
+      },
+      code,
+    );
+  });
 }
 const outside: Label = { ...code, integrity: "external" };
 
@@ -162,7 +192,7 @@ export function withAccountActions(r: ToolRegistry): ToolRegistry {
       from: { role: "value", required: true, describe: '"YYYY-MM-DD" or "today"' },
       to: { role: "value", describe: "the last day, included (default: that one day)" },
       type: { role: "type", describe: "only of this type" },
-      limit: { role: "limit", describe: "at most this many (default 100, max 300)" },
+      limit: { role: "limit", describe: "at most this many (max 300); without it, all of them" },
     },
     async run(c, a) {
       const s = serviceOf(c.service);
@@ -175,11 +205,12 @@ export function withAccountActions(r: ToolRegistry): ToolRegistry {
       const only = a.type ? typeByKey(ro, String(plain(a.type))) : null;
       const schema = s.store.schema();
       const inside = only ? new Set(branch(schema, only.id)) : null;
-      const found = await datedRecords(
+      const whole = readWhole(s.store, s.now, s.tz);
+      const { found, placedBy } = await datedRecords(
         {
           base: s.store,
           store: s.store,
-          whole: readWhole(s.store, s.now, s.tz),
+          whole,
           types: Object.values(ro.schema().types).filter((t) => !t.system && !t.archived),
           calendars: s.calendars,
           tz: s.tz,
@@ -187,21 +218,23 @@ export function withAccountActions(r: ToolRegistry): ToolRegistry {
         from,
         to,
       );
-      const out: Val[] = [];
-      const read: Label[] = [];
-      const most = count(a.limit, 100, 300);
-      for (const { d, s: row } of found) {
+      const mine = found.filter((x) => inside?.has(x.s.entity.type) ?? true);
+      // Cut without a word it would read as all there is.
+      if (!a.limit && mine.length > MOST_DATED) throw new ToolError("too-many-rows");
+      const out = mine.slice(0, count(a.limit, MOST_DATED, MOST_DATED)).flatMap(({ d, s: row }) => {
         const def = schema.types[row.entity.type];
-        if (!def || (inside && !inside.has(def.id))) continue;
-        const when = whenLabel(row, def, rolesOf(schema, def.id) as Record<string, string>);
-        // Which ones are there says when each is.
-        read.push(when);
-        if (out.length < most)
-          out.push(
-            rec({ ...named(row, def), start: leaf(d.start, when), end: leaf(d.end, when) }, code),
-          );
-      }
-      return list(out, read.length ? join(code, ...read) : code);
+        if (!def) return [];
+        const when = join(code, ...whenLabel(row, placedBy.get(def.id) ?? []));
+        const days = { start: leaf(d.start, when), end: leaf(d.end, when) };
+        return [rec({ ...named(row, def), ...days }, code)];
+      });
+      // Which ones are there, and which are not, is said by the days of them all.
+      const read = [...placedBy]
+        .filter(([id]) => inside?.has(id) ?? true)
+        .flatMap(([id, fields]) =>
+          whole.list(id, { body: false }).flatMap((x) => whenLabel(x, fields)),
+        );
+      return list(out, join(code, ...read));
     },
   });
   r.register({
@@ -213,7 +246,7 @@ export function withAccountActions(r: ToolRegistry): ToolRegistry {
     wide: true,
     title: "Ver qué ha cambiado",
     describe:
-      "What was made, changed or deleted lately, newest first, of every collection and the pages: each with id, type, title, collection (its name), at, change (made, changed, deleted, restored), undone, and who did it (who: the automation's, the assistant's or the device's name; when null say by in words: user is the owner, chat this conversation, boni Boni on its own; never show by's code)",
+      "What was made, changed or deleted lately, newest first, of every collection and the pages: each with id, type, title, collection (its name), at, change (made, changed, deleted, restored, undid: it took back an earlier one), undone (it was taken back since), and who did it (who: the automation's, the assistant's or the device's name; when null say by in words: user is the owner, chat this conversation, boni Boni on its own; never show by's code)",
     args: {
       days: { role: "limit", describe: "only of the last this many days (1 to 30)" },
       type: { role: "type", describe: "only of this type" },

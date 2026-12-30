@@ -2090,7 +2090,7 @@ const TOOLS: Tool[] = [
       if (to - from >= MAX_DATED_DAYS)
         throw new ToolFail(`at most ${MAX_DATED_DAYS} days at a time`);
       const v = view(c);
-      const notes = await datedRecords(
+      const { found: notes } = await datedRecords(
         {
           base: c.base,
           store: c.store,

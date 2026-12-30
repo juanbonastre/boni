@@ -367,13 +367,19 @@ export function automationReader(
   };
   /**
    * The run he is looking at (task 351): which it is, how it ended, when, and what each of its steps did, as pointing at the
-   * step says it. Null when it is gone, or no longer keeps what it ran.
+   * step says it; the one that failed is always there. It goes with every message, pointed at or not, so when the run
+   * read anything closed to the models no step says what it did: that one went on and another did not says what was
+   * there. Null when it is gone, or no longer keeps what it ran.
    */
   const ran = (runId: string, mayHide: (type: string) => boolean): Val | null => {
     const row = store.journal.automationRun(runId);
     const a = row && seenBefore(store, row.automation, { run: runId });
     if (!row || !a) return null;
     const records = store.journal.automationRunSteps(runId);
+    const shut = readClosed(runId) || [...reached(a.doc)].some((c) => !open(c) || mayHide(c));
+    const all = ordered(a.doc);
+    const failed = all.findIndex((s) => s.id === row.step);
+    const steps = all.filter((_, i) => i < MAX_STEPS || (i === failed && !shut));
     return rec(
       {
         id: leaf(runId, code),
@@ -382,21 +388,20 @@ export function automationReader(
         ...(row.test ? { test: leaf(true, code) } : {}),
         at: leaf(new Date(row.at).toISOString(), code),
         steps: list(
-          ordered(a.doc)
-            .slice(0, MAX_STEPS)
-            .map((s) =>
-              rec(
-                {
-                  id: part(a, s.id, MADE.test(s.id)),
-                  type: part(a, s.type, stepType(s.type) !== undefined),
-                  ...(s.name && !names(s.name) ? { name: leaf(s.name, a.words) } : {}),
-                  ...didIn(a, row, s.id, mayHide, records),
-                },
-                code,
-              ),
+          steps.map((s) =>
+            rec(
+              {
+                id: part(a, s.id, MADE.test(s.id)),
+                type: part(a, s.type, stepType(s.type) !== undefined),
+                ...(s.name && !names(s.name) ? { name: leaf(s.name, a.words) } : {}),
+                ...(shut ? {} : didIn(a, row, s.id, mayHide, records)),
+              },
+              code,
             ),
+          ),
           code,
         ),
+        ...(all.length > steps.length ? { more: leaf(all.length - steps.length, code) } : {}),
       },
       code,
     );

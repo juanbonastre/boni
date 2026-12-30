@@ -187,7 +187,7 @@ export function MobileList({ type }: { type: string }) {
   const boxed =
     !!done && !boni && !filterRulesOf(view.filter ?? []).some((r) => r.field === done.id);
   const show = boxed ? filter : "all";
-  // What the list leaves out and its view does not say, for Boni (F9, task 351): what is looked for, «Por hacer», «Hechas».
+  // What the list leaves out and its view does not say, for Boni (F9, task 351): what is looked for, «Pendientes», «Hechas».
   const listKey = useId();
   const looks = query.trim();
   const box = show === "all" ? undefined : done?.id;

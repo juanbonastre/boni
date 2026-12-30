@@ -855,7 +855,7 @@ export interface State {
   boniPlace: Place | null;
   /** Rows chosen in each table on screen (its selection), by the table: the screen gives them to Boni (F9). */
   chosenRows: Record<string, string[]>;
-  /** What each table on screen leaves out without saving it: what is looked for in it, the phone's «Por hacer». */
+  /** What each table on screen leaves out without saving it: what is looked for in it, the phone's «Pendientes». */
   tableNow: Record<string, { type: string; search: string; rules: FilterItem[] }>;
   /** The run of an automation on the screen, on its own canvas. */
   runOpen: string | null;
@@ -4559,10 +4559,11 @@ const IN_TAB: Readonly<Record<Tab, readonly View["kind"][] | null>> = {
   inbox: ["proposal"],
 };
 /** The screen open, the phone's tabs said as the computer's screens. */
-export function screenView(s: State): View {
-  const shown = IN_TAB[s.tab];
-  const under = phoneLayout() && !!shown && s.view.kind !== "chart" && !shown.includes(s.view.kind);
-  return placeIn(false, under ? { tab: s.tab, view: { kind: "home" } } : s).view;
+export function screenView({ tab, view }: State): View {
+  if (!phoneLayout()) return view;
+  const shown = IN_TAB[tab];
+  const under = !!shown && view.kind !== "chart" && !shown.includes(view.kind);
+  return placeIn(false, { tab, view: under ? { kind: "home" } : view }).view;
 }
 /**
  * What is on the screen as the owner writes (docs/sistema.md §4.7, F9; task 85), by reference: what is open (of a

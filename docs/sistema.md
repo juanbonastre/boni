@@ -1298,17 +1298,20 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
       y el planificador lo sabe: dice que ahí no hay ninguno. Un turno que no escribe nada no resalta nada solo.
     - **Móvil**: la conversación ocupa la pantalla entera, así que no hay controles a la vista que mandar ni nada que
       resaltar: el turno contesta como siempre.
-- **Undécima parte (2026-12-30; la 351; D-111 y P30): un solo chat que lo ve todo.** Decidido el 2026-12-30: nada de
+- **Undécima parte (2026-12-30; la 351; D-113 y P30): un solo chat que lo ve todo.** Decidido el 2026-12-30: nada de
   chats en distintas partes de la app; el de Boni se abre con distintos contextos. Compartir la cuenta con otras
   personas queda para más adelante. Se miró pantalla por pantalla qué sabía el chat de lo abierto y a qué datos llegaba.
   - **Lo que tiene delante.** Una fila, una nota, una página, un evento, una gráfica, una propuesta y una automatización ya
     iban. Faltaban, y van desde esta parte (`OpenRef` en `screenRefs.ts`):
-    - el filtro puesto y no guardado en la vista: el de `screen.filter` y, en el teléfono, «Por hacer» y «Hechas»
+    - el filtro puesto y no guardado en la vista: el de `screen.filter` y, en el teléfono, «Pendientes» y «Hechas»
       (`filter`, sumado al de la vista), y lo que se busca en la tabla (`search`). Son lo único que la app dice con
-      palabras y no por referencia: las escribió el dueño. El servidor comprueba la forma del filtro y deja fuera el campo que
-      no conoce o está cerrado; sobre una colección cerrada no dice nada;
+      palabras y no por referencia, y van con etiqueta de modelo, no de dueño: un filtro lo pudo poner Boni, así que nada
+      se manda a una dirección leída ahí (P2). El servidor comprueba la forma del filtro y deja fuera el campo que no conoce
+      o está cerrado; sobre una colección cerrada no dice nada. Solo de la colección abierta: lo que se busca en una tabla
+      dentro de una página no va;
     - la ejecución abierta de una automatización, en su lienzo o en el mapa (`run`): cómo acabó, cuándo y qué hizo cada
-      paso, como lo dice un paso señalado en ella (A-22): cuántas filas, solo si nada de lo que leyó está cerrado;
+      paso, como lo dice un paso señalado en ella (A-22). Si leyó algo cerrado a los modelos, ni cuántas filas ni qué hizo
+      cada paso: que uno siguiera o no dice lo que había;
     - «Hoy» y «Memoria» (`screen`), que iban como Inicio y Conversación, y las filas de «Hoy» y de «Sin hacer de días
       anteriores» entre lo que se ve.
   - **Lo que tenía antes de pasar al chat** (`chatAbout.ts`). En el teléfono la conversación tapa la pantalla, y en el
@@ -1321,26 +1324,31 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
   - **A qué llega.** Un asistente conectado por el MCP leía más que Boni. En un turno del dueño, Boni tiene ya:
     - `entities.query` y `entities.aggregate` con varias condiciones (`where`, las mismas reglas que `screen.filter`) y
       `entities.query` con orden (`sort`, `order`). La etiqueta del resultado cuenta todos los campos comparados, no
-      solo los que salen;
+      solo los que salen. El chat de una página (§4.6) usa la misma consulta y también las tiene, en sus colecciones;
     - `entities.dated`: lo que cae en unos días (31 como mucho) en todas las colecciones, con lo que se repite en
       cada uno de sus días; el mismo código que `timeline` del MCP (`observations/timeline.ts`);
     - `entities.changes`: lo último hecho o cambiado, y quién; como `recent_changes`;
     - `pages.read`: una página que no está abierta, con sus bloques y sus cifras, como si lo estuviera.
     Las tres últimas miran en toda la cuenta, así que solo existen en un turno suyo desde un dispositivo personal (P30):
-    ni un flujo, ni una automatización, ni un botón las tienen. Una prueba (D-111) compara lo que lee el MCP con lo que lee
+    ni un flujo, ni una automatización, ni un botón las tienen. Una prueba (D-113) compara lo que lee el MCP con lo que lee
     Boni: una lectura nueva allí pide aquí la suya o su porqué.
+  - **Lo cerrado a los modelos** no sale por ninguno de estos caminos, ni se nota: no ocupa sitio entre los cambios, no
+    deja un hueco entre los bloques de una página y una lista suya no dice cuántas son (`nucleo.md` §7.3). Lo que se
+    cierre después también se cierra en lo ya dicho: como estas lecturas no nombran una colección, su turno entero va
+    cerrado al modelo si desde entonces se cerró algo (`closedSince.ts`).
   - **Con versiones distintas:** un servidor anterior no lee los campos nuevos de lo abierto y contesta como antes; de lo
     que había antes de pasar al chat sabe qué es, y no que ya no está delante.
   - **Lo que sigue fuera:** «Dónde has estado» no se da al chat si no se pide; un calendario al que solo se está
     suscrito no sale en `entities.dated`. El chat de una página (§4.6, D-61) sigue como estaba. Nada de esto está medido
     con un modelo de verdad.
   - **Cuando falla (undécima parte):**
-    - **Límites**: 20 reglas y 200 letras de búsqueda; 40 pasos de una ejecución; 31 días; 30 bloques de una página por
-      lectura, y dice que hay más.
-    - **Errores**: un filtro mal formado se deja fuera y el mensaje sigue; unos días que no lo son paran el paso con su
-      código (`bad-days`), y la conversación lo dice como cualquier otro.
+    - **Límites**: 20 reglas y 200 letras de búsqueda; 40 pasos de una ejecución, siempre con el que falló, y dice cuántos
+      faltan; 31 días y 300 cosas, y si hay más lo dice y no da una parte por todo; 100 cambios, buscados en las últimas
+      100 000 operaciones; 30 bloques de una página por lectura, y dice cuántos quedan.
+    - **Errores**: un filtro mal formado se deja fuera y el mensaje sigue; unos días que no lo son o tienen demasiado paran el paso
+      con su código (`bad-days`, `too-many-rows`), y la conversación lo dice como cualquier otro.
     - **Conflicto**: lo que había antes se resuelve con cada mensaje: borrado mientras tanto, deja de decirse; cambiado,
-      va como está ahora.
+      va como está ahora. La línea guarda el nombre que tenía.
     - **Vacío**: sin nada antes no hay línea y el mensaje va como hasta ahora.
     - **Móvil**: la línea va igual sobre la barra, con la «×» de 36 px.
 - **Falta:**

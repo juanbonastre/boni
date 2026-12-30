@@ -4,7 +4,19 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decide, fakePlanner, leaf, toolsFor } from "@boni/agent";
+import {
+  decide,
+  deepLabel,
+  fakePlanner,
+  historyNow,
+  leaf,
+  plain,
+  readStore,
+  toolsFor,
+  toPlannerView,
+  UNNAMED_READS,
+  type Val,
+} from "@boni/agent";
 import { label } from "@boni/entities";
 import { issueSession } from "@boni/identity";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -20,10 +32,11 @@ import { LoginGuard } from "./limits.ts";
 import { MCP_READS, mcpTools } from "./mcp.ts";
 import { createPage } from "./pages.ts";
 import { applyRoles, rolesToSet } from "./roles.ts";
+import { pageRead } from "./screen.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
 
 /**
- * What the owner asks of his whole account in the conversation (docs/sistema.md §4.7, D-111): some days, the last changes, a
+ * What the owner asks of his whole account in the conversation (docs/sistema.md §4.7, D-113): some days, the last changes, a
  * page that is not open, and a query with several conditions; over HTTP with a scripted planner (no model, no network)
  * and beside what an assistant is told by the MCP.
  */
@@ -32,6 +45,8 @@ const NOW = Date.UTC(2026, 10, 3, 9, 0);
 const BY = { actor: "user" as const, device: "portatil-ejemplo" };
 const lit = (v: unknown) => ({ lit: v });
 const ref = (r: string) => ({ ref: r });
+/** The clock of his server, which a test may move. */
+let now = NOW;
 let dir: string;
 let db: Db;
 let app: App;
@@ -113,7 +128,7 @@ beforeAll(async () => {
   host = new AgentHost({
     dataDir: dir,
     providers: { planner, reader: planner },
-    now: () => NOW,
+    now: () => now,
     tz: "Europe/Madrid",
   });
   host.turnBox = jsBox();
@@ -185,8 +200,8 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("the general chat reaches what an assistant does (D-111)", () => {
-  it("D-111: every tool of the MCP that only reads is one of the chat's actions, or says why it is not", () => {
+describe("the general chat reaches what an assistant does (D-113)", () => {
+  it("D-113: every tool of the MCP that only reads is one of the chat's actions, or says why it is not", () => {
     /** What an assistant reads (`guide` is the memories and the collections, which each turn has) and Boni's own chat does not, each with its reason. */
     const NOT_THE_CHATS: Readonly<Record<string, string>> = {
       server_status: "the server's version and its updates: «Ajustes» says them, on a screen",
@@ -298,13 +313,19 @@ describe("the general chat reaches what an assistant does (D-111)", () => {
     const first = await asked("pages.read", { page: page.id });
     expect(first.turn.error).toBeNull();
     // The number over a closed collection is not said.
-    expect(first.items).toHaveLength(29);
+    expect(first.items).toHaveLength(30);
     expect(first.items.slice(0, 2)).toMatchObject([
       { kind: "text", text: "La página del pan" },
       { kind: "number", title: "Horas" },
     ]);
+    // Its figure, as the page shows it; how many are left counts only what it may read: a gap would say one is closed.
+    const read = plain(
+      pageRead(store, page.id, 0, { today: "2026-11-03", zone: "Europe/Madrid" }) as Val,
+    );
+    expect(read).toMatchObject({ more: 2, next: 31 });
+    expect((read as { blocks: unknown[] }).blocks[1]).toMatchObject({ total: 3 });
     const rest = await asked("pages.read", { page: page.id, from: 31 });
-    expect(rest.items.map((x) => x.text)).toEqual(["Línea 27", "Línea 28", "Línea 29"]);
+    expect(rest.items.map((x) => x.text)).toEqual(["Línea 28", "Línea 29"]);
     expect((await asked("pages.read", { page: "e_ninguna" })).turn.error).toBe("tool-no-such-page");
   });
 
@@ -364,6 +385,163 @@ describe("the general chat reaches what an assistant does (D-111)", () => {
       );
   });
 
+  it("«¿qué se cambió?»: an old record changed now was not made now, one taken back says so, and what happens in a closed collection takes no place", async () => {
+    const store = host.store(1);
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const title = field("tarea", "title");
+    const run = async () => (await asked("entities.changes", { type: "tarea", limit: 5 })).items;
+    const by = { actor: "user" as const, device: "otro-ejemplo" };
+    // Made two days ago by the same hand that changes it now.
+    now = NOW - 2 * 86_400_000;
+    const made = store.create(idOf("tarea"), { [title]: { value: "Vieja", label: own } }, by);
+    now = NOW;
+    store.update(made.entity.id, { [title]: { value: "Vieja y cambiada", label: own } }, by);
+    const op = store.recentOps(1)[0]?.seq as number;
+    expect((await run()).map((x) => x.change).slice(0, 2)).toEqual(["changed", "made"]);
+    // Taken back: the change says it was, and what took it back is that.
+    store.undo(op, by);
+    expect((await asked("entities.changes", { limit: 1 })).items).toMatchObject([
+      { title: "Vieja", change: "undid" },
+    ]);
+    const secret = ids.get("d/hoy.md") as string;
+    const seen = (await asked("entities.changes", { limit: 5 })).items;
+    store.batch(() => {
+      for (let i = 0; i < 2100; i++)
+        store.update(secret, { [field("diario", "title")]: { value: `n ${i}`, label: own } }, BY);
+    });
+    expect((await asked("entities.changes", { limit: 5 })).items).toEqual(seen);
+  });
+
+  it("what a whole-account read said is kept from the planner once he closes the collection, the collection's name and the day too", async () => {
+    const store = host.store(1);
+    const spec = {
+      version: 1 as const,
+      blocks: [
+        {
+          id: "n",
+          type: "number" as const,
+          title: "Horas",
+          collection: idOf("tarea"),
+          measure: "sum" as const,
+          field: field("tarea", "horas"),
+          period: "all" as const,
+        },
+      ],
+    };
+    const page = createPage(store, { title: "Suma", spec }, BY.device);
+    const talk = (await send("personal", "/api/agent/conversations", {})) as {
+      conversation: { id: string };
+    };
+    const conversation = talk.conversation.id;
+    // After the seed closed what it closes.
+    now = NOW + 1000;
+    const say = async (tool: string, args: Record<string, string>, data: unknown) => {
+      plans.push({
+        version: 1,
+        steps: [
+          {
+            id: "s1",
+            op: "call",
+            tool,
+            args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, lit(v)])),
+          },
+          { id: "r", op: "reply", ...(data as object) },
+        ],
+      });
+      const t = await send("personal", "/api/agent/turn", { text: "x", conversation });
+      expect((t as unknown as Turn).error).toBeNull();
+    };
+    const rows = { component: "list", data: { items: ref("$s1"), fields: lit("title") } };
+    await say("entities.dated", { from: "2026-11-03", type: "tarea" }, rows);
+    await say("entities.dated", { from: "2026-11-05" }, rows);
+    await say("entities.changes", {}, rows);
+    await say(
+      "pages.read",
+      { page: page.id },
+      { component: "list", data: { items: ref("$s1.blocks"), fields: lit("title,total") } },
+    );
+    const told = () =>
+      historyNow(store, conversation, 10).map((t) =>
+        JSON.stringify(Object.values(t.replies[0]?.data ?? {}).map((v) => toPlannerView(v, "$h"))),
+      );
+    const clear = told();
+    expect(clear[1]).toContain('"Tarea"');
+    expect(clear[3]).toMatch(/"total":\d+/);
+    now = NOW + 2000;
+    store.setAiAccess(idOf("tarea"), "private", "prueba");
+    const shut = told();
+    store.setAiAccess(idOf("tarea"), "visible", "prueba", { unlock: true });
+    now = NOW;
+    expect(shut.join()).not.toMatch(/"Tarea"|"tarea"|2026-11/);
+    expect(shut[3]).not.toMatch(/"total":\d+/);
+  });
+
+  it("A-01 · a day that an event's repetition decides, when that came from outside, is from outside: what is made with it waits for his yes", async () => {
+    const store = host.store(1);
+    const mail = label("external", "personal", [{ kind: "mail", id: "m" }]);
+    const rule = field("agenda", "recurrence");
+    const event = ids.get("agenda/clase.md") as string;
+    store.update(event, { [rule]: { value: "FREQ=WEEKLY;BYDAY=WE", label: mail } }, BY);
+    plans.push({
+      version: 1,
+      steps: [
+        {
+          id: "s1",
+          op: "call",
+          tool: "entities.dated",
+          args: { from: lit("2026-11-04"), type: lit("agenda") },
+        },
+        {
+          id: "s2",
+          op: "call",
+          tool: "entities.create",
+          args: {
+            type: lit("tarea"),
+            values: { fn: "obj", args: [lit("title"), ref("$s1[0].start")] },
+          },
+        },
+      ],
+    });
+    const turn = (await send("personal", "/api/agent/turn", { text: "x" })) as unknown as Turn;
+    expect(turn.notices).toMatchObject([{ code: "proposals" }]);
+  });
+
+  it("A-01 · the label of a filtered or ordered list counts every field compared, also of what it leaves out", () => {
+    const store = host.store(1);
+    const mail = label("external", "personal", [{ kind: "mail", id: "m2" }]);
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const make = (title: string, horas: number, l: typeof own) =>
+      store.create(
+        idOf("tarea"),
+        {
+          [field("tarea", "title")]: { value: title, label: own },
+          [field("tarea", "horas")]: { value: horas, label: l },
+        },
+        BY,
+      ).entity.id;
+    const out = make("De fuera", 500, mail);
+    const given = (args: Record<string, unknown>) =>
+      deepLabel(
+        serverRegistry()
+          .get("entities.query")
+          ?.run(
+            { store: readStore(store, () => NOW, "Europe/Madrid"), zone: "Europe/Madrid" } as never,
+            Object.fromEntries(
+              Object.entries({ type: "tarea", ...args }).map(([k, v]) => [
+                k,
+                leaf(v as never, own),
+              ]),
+            ),
+            own,
+          ) as Val,
+      ).integrity;
+    const where = { horas: { lt: 2 } };
+    expect(given({ where })).toBe("external");
+    expect(given({ sort: "horas", order: "asc", limit: 1 })).toBe("external");
+    store.remove(out, BY);
+    expect(given({ where })).not.toBe("external");
+  });
+
   it("P30: the whole account is read only in his own turn on a personal device, or by his assistant: no flow, no automation and nothing on its own", () => {
     const registry = serverRegistry();
     const wide = registry.all().filter((t) => t.wide);
@@ -372,6 +550,8 @@ describe("the general chat reaches what an assistant does (D-111)", () => {
       "entities.dated",
       "pages.read",
     ]);
+    // What they said is kept when he closes anything after (closedSince.ts).
+    expect(wide.filter((t) => !UNNAMED_READS.has(t.name))).toEqual([]);
     const counters = { writes: 0, sensitiveReads: 0 };
     const code = label("own", "public", [{ kind: "code", id: "prueba" }]);
     for (const tool of wide) {
@@ -396,6 +576,13 @@ describe("the general chat reaches what an assistant does (D-111)", () => {
   });
 });
 
+/** A field's id, by its collection's key and its own. */
+function field(type: string, key: string): string {
+  const t = host.store(1).schema().types[idOf(type)];
+  const f = key === "title" ? t?.titleField : t?.fields.find((x) => x.key === key)?.id;
+  if (!f) throw new Error(`no ${type}.${key}`);
+  return f;
+}
 /** A seeded collection's id, by its key. */
 function idOf(key: string): string {
   const t = Object.values(host.store(1).schema().types).find((x) => x.key === key);

@@ -1680,7 +1680,20 @@ export interface Closed {
   any(ids: readonly string[]): boolean;
   /** Whether one of these words names, as a plan does, a collection where he closed something from `since` on. */
   named(words: readonly string[], since: number): boolean;
+  /** Whether he closed something of any collection from `since` on. */
+  since(at: number): boolean;
 }
+
+/**
+ * The tools that read collections their call does not name: a page's figures, and what looks in the whole account (every
+ * `wide` one). What a turn said from them may be of any collection closed since (closedSince.ts).
+ */
+export const UNNAMED_READS: ReadonlySet<string> = new Set([
+  "pages.figures",
+  "pages.read",
+  "entities.dated",
+  "entities.changes",
+]);
 
 /**
  * Whether the owner keeps a record from the models now, by its id: what was read of it before (a memory, an answer of
@@ -1692,7 +1705,8 @@ export function closedNow(store: UserStore): Closed {
   const v = accessNow(store);
   const byRule = v.rules.filter((r) => r.level !== "visible");
   const some = byRule.length > 0 || Object.values(v.levels).some((l) => l !== "visible");
-  if (!some) return { some, has: () => false, any: () => false, named: () => false };
+  if (!some)
+    return { some, has: () => false, any: () => false, named: () => false, since: () => false };
   const shut = (type: string) => (v.levels[type] ?? "visible") !== "visible";
   const ruled = (type: string) => {
     const line = [type, ...ancestors({ types: v.types }, type)];
@@ -1725,6 +1739,7 @@ export function closedNow(store: UserStore): Closed {
       learn(ids);
       return ids.some((id) => known.get(id) === true);
     },
+    since: (from) => [...store.aiClosedAt().values()].some((at) => at >= from),
     named(words, since) {
       const types = [...store.aiClosedAt()].flatMap(([id, at]) =>
         at >= since && v.types[id] ? [v.types[id]] : [],

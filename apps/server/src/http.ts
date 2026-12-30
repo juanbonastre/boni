@@ -500,7 +500,7 @@ export function makeApp(opts: ServerOptions): App {
         linked: (own) => external.linked(account, readAccount(db, key, account).externals, own),
       });
     };
-    // The conversation's `entities.dated` and the MCP's `timeline` place his events with the same code (D-111).
+    // The conversation's `entities.dated` and the MCP's `timeline` place his events with the same code (D-113).
     agentHost.datedOf = async (account, from, to) => {
       const calendar = calendarOf({ id: account });
       return calendar ? calendarDated(calendar, from, to, agentHost.tz) : [];

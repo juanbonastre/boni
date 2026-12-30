@@ -122,6 +122,16 @@ export function rolesDated(
 /** The most days one question may ask for. */
 export const MAX_DATED_DAYS = 31;
 
+/** The columns by which a calendar places its records: when they are, how they repeat and which days are left out. */
+const columnsThatPlace = ({
+  mapping: m,
+}: ReturnType<typeof calendarDefs>[number]["def"]): string[] => {
+  const { kind: _, ...when } = m.when;
+  return [...Object.values(when), m.recurrence, m.exdates, m.series?.id, m.series?.rule].filter(
+    (c): c is string => typeof c === "string",
+  );
+};
+
 /** Who asks what is dated: an assistant by the MCP (`timeline`) or the owner in the chat (`entities.dated`). */
 export interface DatedAsk {
   /** The account's store, and as who asks has it (`access.as`: the same one for the owner's own chat). */
@@ -138,13 +148,14 @@ export interface DatedAsk {
 
 /**
  * Everything with a day between two, of every collection, in order, each with its record: only what who asks reads whole,
- * since which day one is on says what it holds. One code for the chat and the MCP, so both answer the same (D-111).
+ * since which day one is on says what it holds. `placedBy`: the fields that say when a record of each collection is, a
+ * repeated event's rule and its exceptions among them. One code for the chat and the MCP, so both answer the same (D-113).
  */
 export async function datedRecords(
   o: DatedAsk,
   from: number,
   to: number,
-): Promise<{ d: Dated; s: StoredEntity }[]> {
+): Promise<{ found: { d: Dated; s: StoredEntity }[]; placedBy: Map<string, string[]> }> {
   const schema = o.store.schema();
   const all = o.base.schema().types;
   const fields = (t: TypeDef | undefined) =>
@@ -180,10 +191,25 @@ export async function datedRecords(
         ),
       );
   }
+  const placedBy = new Map<string, string[]>();
+  const placing = (o.calendars ? calendarDefs(o.base) : []).map((p) => ({
+    types: branch(schema, p.type),
+    columns: columnsThatPlace(p.def),
+  }));
+  for (const t of o.types) {
+    if (!may(t)) continue;
+    const roles = Object.entries(rolesOf(schema, t.id)).flatMap(([r, f]) =>
+      r === "title" ? [] : [f],
+    );
+    const columns = placing.flatMap((p) => (p.types.includes(t.id) ? p.columns : []));
+    const mapped = t.fields.filter((f) => columns.includes(f.id) || columns.includes(f.key));
+    placedBy.set(t.id, [...new Set([...roles, ...mapped.map((f) => f.id)])]);
+  }
   dated.sort((x, y) => (x.start < y.start ? -1 : x.start > y.start ? 1 : 0));
-  return dated.flatMap((d) => {
+  const found = dated.flatMap((d) => {
     const s = o.whole.get(d.id);
     const t = s && schema.types[s.entity.type];
     return s && s.entity.deleted === undefined && t && may(t) ? [{ d, s }] : [];
   });
+  return { found, placedBy };
 }

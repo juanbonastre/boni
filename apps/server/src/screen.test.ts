@@ -1218,7 +1218,7 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
     expect(JSON.stringify(got)).not.toContain("solo el código");
   });
 
-  it("D-111 · the open collection is said as he sees it: what filters it now and its view does not keep, and what he looks for; nothing of that over one closed to the models", () => {
+  it("D-113 · the open collection is said as he sees it: what filters it now and its view does not keep, and what he looks for; nothing of that over one closed to the models", () => {
     const { store, typeOf } = withFlows();
     const libro = typeOf("libro");
     const field = (key: string) => libro.fields.find((f) => f.key === key);
@@ -1244,6 +1244,22 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
       { field: "estado", op: "is", value: "Leído" },
     ]);
     expect(seen.search).toBe("primero");
+    // Its words may be a model's (`screen.filter`): nothing is sent to an address read there (P2).
+    const to = "alguien@ejemplo.example";
+    const words = screenOf(
+      store,
+      screenRefs({
+        open: {
+          kind: "collection",
+          id: libro.id,
+          filter: [{ field: libro.titleField, op: "is", value: to }],
+          search: to,
+        },
+      }) as never,
+    ) as Val;
+    const labels = JSON.stringify(words).split(`"value":"${to}"`).slice(1);
+    expect(labels).toHaveLength(2);
+    for (const l of labels) expect(l).toMatch(/^,"label":\{"integrity":"model"/);
     // What is not a filter, or names a field it has not, says nothing, and never refuses the message.
     for (const filter of [[{ field: "x y", op: "is" }], [{ sql: "1" }], [{ field: "f", op: "is" }]])
       expect(open({ filter }).view.filter).toHaveLength(1);
@@ -1261,7 +1277,7 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
     );
   });
 
-  it("D-111 · says «Hoy» and «Memoria» by their names, and what he had open before the conversation filled the screen as that", () => {
+  it("D-113 · says «Hoy» and «Memoria» by their names, and what he had open before the conversation filled the screen as that", () => {
     const { store, rowOf } = withFlows();
     const open = (o: Record<string, unknown>) =>
       (plain(screenOf(store, screenRefs({ open: o }) as never) as Val) as { open: unknown }).open;
