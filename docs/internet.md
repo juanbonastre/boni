@@ -1,8 +1,8 @@
 # Boni e internet: consultar una web y contestar un correo
 
 Propuesta (2026-12-30, tarea 367). Es el diseño de la F20, la fase que `docs/automatizaciones.md` dejó aparte (decisión 9
-de su §10, AU-128). **Nada de esto está construido.** Los puntos van numerados (IN-nn), cada uno con su fase; lo que falta
-por decidir está en el §9.
+de su §10, AU-128). **Nada de esto está construido.** Los puntos van numerados (IN-nn), cada uno con su fase; lo decidido
+está en el §9.
 
 ## Índice
 
@@ -147,7 +147,8 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
   paso la inician su horario, el botón de una página suya y la mano del dueño («Ejecutar» y «Reintentar»), nunca otra
   automatización, el asistente, un control que cambia, el menú de una fila ni una página que se abre: que se pida
   también puede decir algo. Los campos que pide un «Disparado por el usuario» no llegan a la petición.
-- **IN-07** (F20a) · El permiso lo pone su mano, y es de esa dirección exacta. Cambiarla lo apaga. En lo que llega
+- **IN-07** (F20a) · El permiso lo pone su mano, desde un dispositivo personal, y es de esa dirección exacta: nunca Boni, una
+  automatización ni una herramienta del MCP. Cambiarla lo apaga. En lo que llega
   escrito por otro (AU-188):
   - si lo escribe un modelo (el asistente, «Pedir a Boni», un asistente conectado), la dirección llega **vacía** y la
     propuesta dice con palabras qué sitio hace falta. Un modelo que ha visto sus datos podría esconderlos en ella. Que falte
@@ -327,7 +328,8 @@ prueba y en el PR de su fase: «ningún dato decide qué pide a internet una aut
 
 ## 9. Decisiones
 
-Las dos cambian una regla que hoy dice lo contrario. **Sin contestar.**
+Las dos cambian una regla que hoy dice lo contrario. **Elegidas las recomendadas el 2026-12-30 por la coordinación del
+proyecto**, porque son el lado prudente y se cambian con facilidad. El dueño no las ha contestado: puede cambiarlas.
 
 1. **Que una automatización consulte una web sin preguntar cada vez.** Hoy una automatización no puede pedir nada a internet
    (los calendarios, el correo y los modelos salen por su propio código).
