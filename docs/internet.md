@@ -1,4 +1,4 @@
-# Boni e internet: consultar una web y contestar un correo
+# Boni e internet: consultar una web, buscar y contestar un correo
 
 Propuesta (2026-12-30, tarea 367). Es el diseño de la F20, la fase que `docs/automatizaciones.md` dejó aparte (decisión 9
 de su §10, AU-128). **Nada de esto está construido.** Los puntos van numerados (IN-nn), cada uno con su fase; lo decidido
@@ -8,11 +8,12 @@ está en el §9.
 
 - **0. Resumen**: qué se vería, la primera parte y lo que siempre pide un toque.
 - **1. Lo que ya hay**: qué dicen los otros diseños y qué piezas existen en el código.
-- **2. Cómo lo hacen otros**: qué se toma de cada uno, con su fuente.
+- **2. Cómo lo hacen otros**: qué se toma de cada uno, con su fuente; y el estudio de los navegadores para agentes, los
+  buscadores y lo que les ha fallado (§2.1 a §2.5).
 - **3. Qué se abre**: cada peligro, por dónde entraría y qué lo para.
 - **4. F20a · Consultar una web**: la primera parte, con sus reglas.
 - **5. F20b · Contestar un correo, hasta Borradores**: Boni escribe y el dueño envía.
-- **6. Lo que viene después**: claves, enviar desde Boni y preguntar a internet en el chat.
+- **6. Lo que viene después**: preguntar a internet en el chat, leer páginas, claves y enviar desde Boni.
 - **7. Lo que siempre pide un «Sí»**: la tabla entera.
 - **8. Fases y tamaño**.
 - **9. Decisiones**.
@@ -27,6 +28,9 @@ está en el §9.
 - **Lo que la hace segura es que nada de los datos puede ir en la petición.** La dirección es un texto fijo; lo único que
   cambia es el día. Y ningún dato decide si se pide ni cuántas veces, porque las consultas van antes que todo lo demás. Un
   correo malicioso o un modelo no tienen nada que torcer ahí.
+- **La segunda parte es preguntar a internet en el chat (F20e)**, con un buscador y un modelo aparte que solo recibe la
+  pregunta: una página con trampa puede mentir, pero no llevarse nada, porque ahí no hay nada suyo (IN-32).
+- **Boni no maneja un navegador con sus cuentas abiertas.** Nadie lo tiene resuelto todavía (§2.4).
 - **Contestar un correo (F20b) no es enviarlo.** Boni prepara la respuesta, el dueño la lee en una tarjeta y con un toque
   queda en los Borradores de su correo, dentro de su hilo. La envía él, desde su correo.
 - **El servidor no se abre a internet.** Todo son peticiones que salen de él. Nada de fuera puede llamarle (A-03).
@@ -71,6 +75,79 @@ terceros hay una dirección sin clave que lleva el día
 (`https://api.esios.ree.es/archives/70/download_json?locale=es&date=AAAA-MM-DD`); el resto de sus datos pide una clave
 personal gratuita. No se ha podido abrir desde aquí. La F20a empieza por pedirla de verdad: si exige clave, la F20c va
 pegada a ella. Que lleve el día es la razón de IN-03.
+
+### 2.1 Tres cosas distintas
+
+Estudio del 2026-12-30. De las páginas de GitHub, Claude y OpenRouter se leyó la propia; del resto, lo que enseña de ellas
+el buscador, y va marcado con *(b)*. «Salir a internet» junta tres cosas con muy distinto peligro:
+
+| Qué | Con qué se hace hoy | Qué puede salir mal |
+|---|---|---|
+| **Buscar** | Un servicio con su propio índice, al que se le manda la frase | La frase lleva algo suyo |
+| **Leer una página** | Una petición normal y sacar el texto; un navegador solo si la página se monta con JavaScript | La página da órdenes a quien la lee |
+| **Actuar en una página** (pulsar, rellenar, con la sesión abierta) | Un navegador que maneja un modelo | Las dos anteriores, y que haga algo en su nombre |
+
+Los asistentes grandes van en ese orden: primero buscar, después leer, y el navegador solo para lo que no se puede de otra
+forma *(b)*.
+
+### 2.2 Navegadores hechos para agentes
+
+| Cuál | Qué es | Dónde corre y licencia | Qué cuesta y pesa | Para Boni |
+|---|---|---|---|---|
+| **[Lightpanda](https://github.com/lightpanda-io/browser)** | Motor propio, sin pantalla. Versión 1.0 en octubre de 2026, muy comentada este mes *(b)* | Servidor propio (Linux, macOS); AGPL-3.0 | Gratis. Un fichero de 78 MB. Estadísticas de uso encendidas de fábrica: se apagan | **El candidato**, si hace falta un navegador para leer |
+| **[Obscura](https://github.com/h4ckf0r0day/obscura)** | Motor propio en Rust, de abril de 2026 *(b)*; va por la 0.2 | Servidor propio; Apache-2.0 | Gratis. Imagen de 57 MB | Bloquea la red privada de fábrica, pero es joven y presume de hacerse pasar por otro navegador |
+| **[Browslet](https://github.com/GMAn0n/browslet)** | Chromium recortado, del 16 de diciembre de 2026 *(b)* | Mac y Linux, siempre con ventana; código cerrado | 140 dólares al mes; 703 MB con una pestaña, según ellos | No |
+| **[Dew](https://techcrunch.com/2026/12/03/dews-new-web-browser-is-an-arc-alternative-featuring-ai-agents/)**, Strawberry *(b)* | Navegadores para personas con un agente dentro, de este otoño | Su ordenador | Gratis o por meses | No es una pieza para un servidor |
+| **[agent-browser](https://github.com/vercel-labs/agent-browser)**, **[Playwright MCP](https://github.com/microsoft/playwright-mcp)**, **[Browser Use](https://github.com/browser-use/browser-use)**, **[Stagehand](https://github.com/browserbase/stagehand)** | No son navegadores: el mando con el que un modelo maneja uno | Servidor propio o su nube; licencias libres | Gratis más Chromium y un modelo en cada paso | Solo para actuar, que no se hace. Playwright MCP avisa: «not a security boundary»; Browser Use, de su lista de sitios: «not a sandbox» |
+
+De los recientes, los dos que son de verdad una pieza para un servidor propio son Lightpanda y Obscura.
+
+**Medido en el contenedor de la sesión**, una vez cada uno y sin poder cargar todo lo que las páginas piden a otros sitios:
+Lightpanda 1.0.11 gastó 14 MB como mucho con una página local montada con JavaScript, que leyó bien, y 45 MB con la de un
+paquete en pypi.org. Chromium, con esa misma, unos 420 MB, y ocupa 393 MB en disco. Con `--block-private-networks`
+Lightpanda se negó a abrir una dirección interna; sin él, la abrió. Falta medirlo en el servidor de casa y con las páginas
+que el dueño use. La cifra de su fabricante, 123 MB frente a 2 GB con cien páginas, no se ha repetido.
+
+### 2.3 Buscadores
+
+| Servicio | Precio por 1.000 búsquedas | Qué hace falta | Qué guarda |
+|---|---|---|---|
+| **[Exa o Parallel, por OpenRouter](https://openrouter.ai/docs/guides/features/server-tools/web-search)** | 7 dólares Exa, 1 o 5 Parallel, más lo que lea el modelo | La clave de OpenRouter de «Modelos» | Cada uno, lo que digan sus normas: «no guardar nada» de OpenRouter no les alcanza |
+| **Brave** *(b)* | 5 dólares, con 5 de regalo al mes | Cuenta y tarjeta | La búsqueda, 90 días. Sus normas no dejan guardar los resultados |
+| **Tavily, Perplexity** *(b)* | De 5 a 8 dólares | Cuenta | — |
+| **[SearXNG](https://github.com/searxng/searxng)** | Gratis, en el servidor propio (AGPL-3.0) | Otro programa que mantener | Nada, pero cada buscador ve la dirección de casa. Google y Bing lo bloquean a menudo *(b)* |
+
+Leer una página que ya se tiene es más fácil: sacar el texto principal lo hacen bibliotecas libres dentro del propio
+servidor (Defuddle, Readability, Trafilatura), con resultados parecidos entre ellas *(b)*, sin mandar la página a nadie.
+
+### 2.4 Lo que les ha fallado
+
+- **[Comet](https://brave.com/blog/comet-prompt-injection/)** (2025) *(b)*: un comentario escondido en una página hacía que, al pedirle un resumen,
+  sacara del correo abierto un código de acceso y lo publicara.
+- **[OpenAI](https://openai.com/index/hardening-atlas-against-prompt-injection/)** *(b)* dice que es difícil que esto se resuelva del todo, y
+  [cerró su navegador Atlas](https://help.openai.com/en/articles/20001371-chatgpt-atlas-retirement) el 9 de agosto de 2026.
+- **[Claude en Chrome](https://claude.com/resources/articles/claude-in-chrome-generally-available)** (agosto de 2026): los ataques de su prueba más dura
+  acertaban el 17,6 % con un modelo de hace un año y el 3,8 % con uno nuevo; con todas sus defensas, entre 0 y 0,3 %. En
+  una prueba de fuera, otro modelo se queda en el 11 % aun con parte de ellas *(b)*. Ellos mismos escriben que
+  [un 1 % sigue siendo un riesgo serio](https://www.anthropic.com/research/prompt-injection-defenses).
+- **[Gemini en Chrome](https://9to5google.com/2025/12/08/gemini-chrome-agentic-security/)** *(b)*: otro modelo, que no ve la página, revisa cada
+  acción; solo toca los sitios de la tarea y pide permiso para comprar o entrar en una cuenta.
+- **[La herramienta de navegador de Claude](https://platform.claude.com/docs/en/agents-and-tools/tool-use/browser-use-tool)** manda usarla en una máquina aparte,
+  sin contraseñas ni red interna, con lista de sitios y una persona que confirme lo importante.
+- Los asistentes para el servidor de casa (OpenClaw, Hermes) han acumulado fallos graves este año, varios por una página que
+  llegaba al propio asistente *(b)*.
+
+Todos coinciden: el modelo que lee páginas se puede engañar, así que lo que importa es **qué tiene a mano cuando lo
+engañan**. Es la regla de dos de arriba, y la que ya siguen los lectores de Boni (A-01).
+
+### 2.5 Qué cambia aquí
+
+1. **La primera parte se queda como está.** Una dirección fija y cada día la misma, sin modelo, no mejora con ninguno de
+   estos: ni hay que buscar, ni que leer una página, ni que pulsar. Un navegador pondría peso y peligro por nada.
+2. **Buscar pasa de último a segundo.** Es lo que casi todos llaman «consultar internet», y hay una forma pequeña y segura
+   de hacerlo que el diseño no tenía: IN-32.
+3. **Un navegador, solo para leer páginas que sin él salen vacías** (IN-33), y sería Lightpanda.
+4. **Actuar en páginas, no** (§10). Quien lo quiera tiene ya a Claude en su Chrome, en su ordenador y delante de él.
 
 ## 3. Qué se abre
 
@@ -293,12 +370,26 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   propuesta (A19). Nunca desde una automatización, un asistente ni un widget. Si se corta en el momento de enviar, no se
   repite: se mira en «Enviados» y, si no se sabe, se dice. Solo tiene sentido si, usados los borradores, el paso de más
   molesta.
-- **IN-32** (F20e, con su propio diseño) · **Preguntar a internet en el chat** («¿a qué hora cierra la biblioteca?»). Es
-  lo más delicado, porque el modelo que escribiría la búsqueda ha visto sus datos. La idea de partida: se busca con las
-  palabras exactas del dueño y ninguna más, las enseña antes de salir, y lo encontrado lo lee un modelo aparte que no ve
-  sus datos. Cuesta dinero por pregunta y pide una evaluación con modelos de verdad.
-- **Leer páginas y no solo datos** (F20e): el texto de una página en un «Extraer», que ya es un lector en cuarentena. Una
-  llamada a un modelo por consulta.
+- **IN-32** (F20e) · **Preguntar a internet en el chat** («¿a qué hora cierra la biblioteca?»). Va detrás de la F20a:
+  - **Busca un modelo aparte que no tiene nada suyo.** Recibe la pregunta, la fecha y la herramienta de buscar, y nada más:
+    ni la conversación, ni sus datos, ni la memoria, ni otra herramienta. Una página con trampa puede hacer que conteste una
+    mentira; no puede sacar nada, porque no hay nada. Es la llamada de un lector (AU-197) con un buscador;
+  - **qué sale**: si es lo que el dueño acaba de escribir, tal cual y antes de que Boni lea nada suyo en ese turno, sale sin
+    preguntar, y se ve debajo: «Buscado: …». Si Boni tiene que poner algo (su ciudad, lo hablado antes), enseña la frase
+    entera en una tarjeta, se puede corregir y no sale sin su toque. El texto lo copia el código del mensaje; el modelo
+    del chat solo decide que hay que buscar. Es una fila nueva de la política: hoy P3 preguntaría siempre;
+  - **qué vuelve**: la respuesta y sus fuentes, con etiqueta `external`. Las fuentes son la lista que da el buscador, no lo
+    que escriba el modelo, y se ve el sitio de cada una. No se carga ninguna imagen;
+  - **con qué**: el buscador de OpenRouter, porque la clave ya está en «Modelos»: ni cuenta ni programa nuevos. Entre uno y
+    dos céntimos de dólar por pregunta (calculado, no medido), dentro del presupuesto de «Modelos» y con un tope al día. Al
+    lado del interruptor se dice que el buscador recibe la pregunta y puede guardarla;
+  - lo que queda: el buscador sabe qué se pregunta y cuándo.
+  Pide una evaluación corta con un modelo de verdad: que acierta con la fuente, y que páginas con trampa no cambian nada
+  fuera de su respuesta.
+- **IN-33** (F20f) · **Leer páginas y no solo datos**: el texto principal de una página, con su dirección fija y su permiso
+  como en la F20a, en un «Extraer», que ya es un lector en cuarentena. Una llamada a un modelo por consulta. Si la página sale
+  vacía porque se monta con JavaScript, entonces Lightpanda, en su propio contenedor, sin la red de casa, sin
+  sesiones y nuevo cada vez. Hasta que haya un caso así, no se instala.
 
 ## 7. Lo que siempre pide un «Sí»
 
@@ -306,6 +397,8 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 |---|---|---|
 | Consultar una web en una automatización | Una vez por dirección, al darle permiso y publicar. Después corre sola | Es la decisión 1 (§9) |
 | Cambiar la dirección, o recibirla de un modelo, un paquete o una plantilla | Otra vez | No |
+| Buscar en internet lo que acaba de escribir en el chat (F20e) | No: lo pide él. Se ve qué se buscó | Es la decisión 3 (§9) |
+| Buscar algo que Boni completó con lo suyo (F20e) | Cada vez, viendo la frase | No |
 | Guardar lo que trae | Lo que diga el «Permiso» de su paso «Colección», como hoy | Sí, como hoy |
 | Dejar una respuesta en Borradores | Cada vez, viendo el texto y la dirección | No |
 | Enviar (si llega la F20d) | Cada vez | No |
@@ -317,19 +410,21 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | Fase | Qué trae | Se da por hecha cuando | Tamaño |
 |---|---|---|---|
 | **F20a** Consultar una web | §4 | El precio de la luz llega cada mañana a una colección y avisa de las tres horas más baratas, y un asistente que lo intenta no consigue una sola petición | De mediana a grande: 2 PR (la política, la descarga, el orden del motor y los topes; el editor, «Publicar» y Ajustes), y una sesión que intente romperla antes de fusionar el primero |
+| **F20e** Preguntar a internet en el chat | IN-32 | Desde el teléfono, pregunta un horario y ve la respuesta con su fuente y lo que se buscó | Mediana: 1 o 2 PR y la evaluación corta |
 | **F20b** Respuestas en Borradores | §5 | Desde el teléfono, contesta un correo de verdad y lo envía desde su correo, en su hilo | Mediana: 2 PR (la pieza del buzón y la política; la tarjeta) y una evaluación corta de quien redacta |
 | **F20c** Claves | IN-30 | Una web con clave funciona y la clave no aparece en ningún sitio donde se busca | Pequeña: 1 PR, cuando haga falta |
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
-| **F20e** Preguntar a internet en el chat | IN-32 | — | Grande, con su diseño antes |
+| **F20f** Leer páginas | IN-33 | El texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR; con navegador, otro |
 
-F20a y F20b no dependen una de otra y no tocan los mismos ficheros. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a, F20e, F20b, F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 
 ## 9. Decisiones
 
-Las dos cambian una regla que hoy dice lo contrario. **Elegidas las recomendadas el 2026-12-30 por la coordinación del
+Las tres cambian una regla que hoy dice lo contrario. **En las dos primeras, elegidas las recomendadas el 2026-12-30 por la coordinación del
 proyecto**, porque son el lado prudente y se cambian con facilidad. El dueño no las ha contestado: puede cambiarlas.
+**La tercera está abierta**, porque cuesta dinero, y no hace falta hasta empezar la F20e.
 
 1. **Que una automatización consulte una web sin preguntar cada vez.** Hoy una automatización no puede pedir nada a internet
    (los calendarios, el correo y los modelos salen por su propio código).
@@ -341,6 +436,10 @@ proyecto**, porque son el lado prudente y se cambian con facilidad. El dueño no
      puede acabar en un correo enviado.
    - La otra: que Boni la envíe al tocar «Enviar» en su tarjeta. Es más cómodo; a cambio, Boni pasa a poder escribir a
      otros en su nombre, y eso no se deshace. Se puede pasar de la primera a esta más adelante sin tirar nada.
+3. **Con qué se busca, y si pregunta antes.**
+   - Recomendada: **por OpenRouter, sin preguntar cuando la frase es suya tal cual**. De uno a dos céntimos por pregunta.
+   - La otra: SearXNG en su servidor. No cuesta por búsqueda; a cambio hay otro programa que cuidar, y se queda sin
+     resultados cuando los buscadores lo bloquean.
 
 Se dan por elegidas, y se cambian con facilidad: empezar por la web y no por el correo; HTTPS y sin claves en la primera
 parte; que un paso así no pueda ir detrás de un dato; y los números de IN-10.
@@ -351,7 +450,8 @@ parte; que un paso así no pueda ir detrás de un dato; y los números de IN-10.
   fuera, Boni lo pregunta a su hora.
 - **Mandar datos a una web** (`POST` y parecidos): es la manera de que sus datos salgan sin que nadie mire. Si un día hay un
   caso, entra con su propio diseño.
-- **Pagar, comprar, reservar o manejar un navegador** en su nombre.
+- **Pagar, comprar, reservar o manejar un navegador** en su nombre: junta sus cuentas, páginas de cualquiera y actuar
+  hacia fuera, y ni quien fabrica los modelos lo da por resuelto (§2.4).
 - **Consultar aparatos de su red** (un contador, una bombilla): es lo que IN-04 impide a propósito.
 - **Conectar herramientas de terceros** por MCP: sigue como en `docs/nucleo.md` §7.10b.
 
