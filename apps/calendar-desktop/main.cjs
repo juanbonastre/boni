@@ -464,8 +464,11 @@ ipcMain.on("peek:waits", (e, yes) => {
   if (origin) remember("waits", origin, yes === true);
 });
 let sentLast = "";
+/** Notes and proposals asked for and not on the screen yet: their window, still loading, is not taken to send. */
+let asked = 0;
 async function sendWaiting() {
-  if (quitting) return;
+  // Asking for one has just tried to close what sessions are left (`showAsked`): that waits for the next minute too.
+  if (quitting || asked > 0) return;
   if (originsOf("out").length > 0) return void closeSessions();
   if (signingOut || (peekWin && !peekWin.isDestroyed() && peekWin.isVisible())) return;
   // One address after another: one that cannot send (signed out) does not hold the rest.
@@ -575,6 +578,14 @@ handle("notes:signed-out", async (server) => {
  * calendar's own, as its page has it. Its page not loaded, the next time tries again.
  */
 async function showPeek(channel, value, server) {
+  asked += 1;
+  try {
+    await showAsked(channel, value, server);
+  } finally {
+    asked -= 1;
+  }
+}
+async function showAsked(channel, value, server) {
   const origin = prefs.boniUrl || serverOrigin(server);
   if (!origin) throw new NoteError("no-address", "No address of Boni's");
   await closeSessions();
