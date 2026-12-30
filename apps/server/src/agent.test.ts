@@ -20,10 +20,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost, acceptCorrected } from "./agent.ts";
 import { addUser, sessionUser, tokenHash } from "./auth.ts";
-import { convertFlow } from "./automations/convert.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
-import { ensureFlow, flowCatalog } from "./flows.ts";
+import { flowBefore } from "./flowsBefore.test-util.ts";
+import { SYS_FLOWS } from "./flowsCollection.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import type { MemoryView } from "./memories.ts";
@@ -264,60 +264,6 @@ describe("the conversation API", () => {
     ).json()) as { status: string };
     expect(done.status).toBe("done");
     expect(host.store(1).get("e_pan")?.entity.deleted).toBeDefined();
-  });
-
-  it("a question from background work waits in the panel and goes on when answered", async () => {
-    const token = await login(base, "elena");
-    const other = await login(base, "otra");
-    const h = { authorization: `Bearer ${token}` };
-    const events: string[] = [];
-    const off = host.subscribe(1, (event) => events.push(event));
-    const ask = (title: string) => ({
-      version: 1,
-      steps: [
-        {
-          id: "q",
-          op: "ask",
-          control: "choice",
-          prompt: lit("¿Qué título le pongo?"),
-          options: { fn: "list", args: [lit(title), lit("Otra cosa")] },
-        },
-        {
-          id: "c",
-          op: "call",
-          tool: "entities.create",
-          args: { type: lit("tarea"), values: { fn: "obj", args: [lit("titulo"), { ref: "$q" }] } },
-        },
-      ],
-    });
-    const r = await host.agent(1).background(ask("Revisar la caldera"));
-    const r2 = await host.agent(1).background(ask("Llamar al fontanero"));
-    off();
-    expect(r.status).toBe("waiting");
-    expect(events.filter((e) => e === "requests")).toHaveLength(2);
-    const list = (await (await fetch(`${base}/api/agent/requests`, { headers: h })).json()) as {
-      requests: { id: string; run: string; view: { prompt: { value: string } } }[];
-    };
-    expect(list.requests.map((x) => x.run)).toEqual([r.run, r2.run]);
-    expect(list.requests[0]?.view.prompt.value).toBe("¿Qué título le pongo?");
-    const [first, second] = list.requests;
-    // Another account cannot answer it (its store has no such request).
-    expect(
-      (await post(base, other, `/api/agent/requests/${first?.id}/answer`, { choice: 0 })).status,
-    ).toBe(404);
-    const done = (await (
-      await post(base, token, `/api/agent/requests/${first?.id}/answer`, { choice: 0 })
-    ).json()) as { status: string; proposals: string[] };
-    expect(done).toMatchObject({ status: "done" });
-    expect(done.proposals).toHaveLength(1);
-    expect(
-      await (await post(base, token, `/api/agent/requests/${second?.id}/dismiss`)).json(),
-    ).toEqual({ dismissed: true });
-    const after = (await (await fetch(`${base}/api/agent/requests`, { headers: h })).json()) as {
-      requests: unknown[];
-    };
-    expect(after.requests).toEqual([]);
-    expect((await fetch(`${pub}/api/agent/requests`, { headers: h })).status).toBe(404);
   });
 
   it("is only on the tailnet, needs a session, and says when it is off", async () => {
@@ -1440,380 +1386,38 @@ describe("The owner's conversations (docs/conversacion.md 3.1, 3.5)", () => {
   });
 });
 
-describe("flows over the API (docs/flujos.md, F2)", () => {
-  const call = (token: string, method: string, path: string, body?: unknown) =>
-    fetch(`${base}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${token}` },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+describe("the flows of before over the API (AU-229)", () => {
+  it("AU-229 · an app of before asks for its flows and is told there are none; nothing else of them answers", async () => {
+    const h = { authorization: `Bearer ${await login(base, "elena")}` };
+    flowBefore(host.store(1), {
+      id: "de-antes",
+      name: "De antes",
+      trigger: { manual: true },
+      plan: { version: 1, steps: [] },
     });
-  const tally = {
-    version: 1,
-    steps: [
-      {
-        id: "n",
-        op: "call",
-        tool: "entities.aggregate",
-        args: { type: lit("tarea"), op: lit("count") },
-      },
-      {
-        id: "r",
-        op: "reply",
-        component: "text",
-        data: { template: { ref: "$titulo" }, a: { ref: "$n" } },
-      },
-    ],
-  };
-
-  it("are made, checked, saved over their version, turned on, run by hand, gone back and deleted", async () => {
-    const token = await login(base, "elena");
-    const made = (await (
-      await call(token, "POST", "/api/agent/flows", { name: "Cuántas tareas" })
-    ).json()) as {
-      id: string;
-      version: number;
-      enabled: boolean;
-    };
-    expect(made).toMatchObject({ version: 1, enabled: false, trigger: { manual: true } });
-    // The checklist of an empty flow, and of the one it will be.
-    const trigger = { manual: true, inputs: [{ name: "titulo" }] };
-    const empty = (await (
-      await call(token, "POST", "/api/agent/flows/check", {
-        trigger,
-        plan: { version: 1, steps: [] },
-      })
-    ).json()) as { problems: unknown[] };
-    expect(empty.problems).toEqual([{ step: null, at: null, code: "no-steps" }]);
-    const checked = (await (
-      await call(token, "POST", "/api/agent/flows/check", { trigger, plan: tally })
-    ).json()) as {
-      problems: unknown[];
-      refs: Record<string, { ref: string }[]>;
-    };
-    expect(checked.problems).toEqual([]);
-    expect(checked.refs.r?.map((x) => x.ref)).toEqual(["$titulo", "$n"]);
-    // Saved over the version it started from; again over the same one, refused; with a problem, refused and said.
-    const save = (body: unknown) => call(token, "PUT", `/api/agent/flows/${made.id}`, body);
-    const saved = await save({ base: 1, trigger, plan: tally });
-    expect(saved.status).toBe(200);
-    expect(await saved.json()).toMatchObject({ version: 2, by: "user", plan: tally });
-    expect((await save({ base: 1, trigger, plan: tally })).status).toBe(409);
-    const broken = await save({
-      base: 2,
-      trigger,
-      plan: { version: 1, steps: [{ id: "a", op: "call", tool: "entities.get", args: {} }] },
-    });
-    expect(broken.status).toBe(400);
-    expect(await broken.json()).toMatchObject({
-      error: "invalid",
-      problems: [{ step: "a", code: "missing-argument" }],
-    });
-    // On, then run by hand: the plan is the saved one (no planner), the form's value the owner's own.
-    expect(
-      (await (
-        await call(token, "PUT", `/api/agent/flows/${made.id}/enabled`, { enabled: true })
-      ).json()) as unknown,
-    ).toMatchObject({ enabled: true });
-    const before = plans.length;
-    const ran = (await (
-      await call(token, "POST", `/api/agent/flows/${made.id}/run`, {
-        inputs: { titulo: "Tienes {a}" },
-      })
-    ).json()) as { status: string; replies: { data: Record<string, unknown> }[] };
-    expect(plans.length).toBe(before);
-    expect(ran.status).toBe("done");
-    expect(ran.replies[0]?.data).toMatchObject({
-      template: { value: "Tienes {a}", integrity: "user" },
-      // What the tool counted (the tests before this one change the owner's tasks).
-      a: { value: expect.any(Number) },
-    });
-    const list = (await (await call(token, "GET", "/api/agent/flows")).json()) as {
-      flows: { id: string; runs: number }[];
-    };
-    expect(list.flows.find((f) => f.id === made.id)?.runs).toBe(1);
-    // «Probar» (F3): the draft dry, with the form's value; what it gives, step by step, and nothing written.
-    const tried = (await (
-      await call(token, "POST", `/api/agent/flows/${made.id}/test`, {
-        plan: tally,
-        trigger,
-        inputs: { titulo: "Hay {a}" },
-      })
-    ).json()) as {
-      status: string;
-      steps: Record<string, { decision: string; out: { t: string } }>;
-    };
-    expect(tried.status).toBe("done");
-    expect(tried.steps.n).toMatchObject({ decision: "allow", out: { t: "number" } });
-    expect(
-      (
-        await call(token, "POST", `/api/agent/flows/${made.id}/test`, {
-          plan: { version: 1, steps: [] },
-          trigger,
-        })
-      ).status,
-    ).toBe(400);
-    // Back to its first version (a new one), then deleted: out of the list.
-    expect(
-      await (
-        await call(token, "POST", `/api/agent/flows/${made.id}/revert`, { version: 1 })
-      ).json(),
-    ).toMatchObject({
-      version: 3,
-      steps: 0,
-    });
-    expect((await call(token, "DELETE", `/api/agent/flows/${made.id}`)).status).toBe(200);
-    const after = (await (await call(token, "GET", "/api/agent/flows")).json()) as {
-      flows: { id: string }[];
-    };
-    expect(after.flows.map((f) => f.id)).not.toContain(made.id);
-    // Boni's own flows are turned off, never deleted.
-    ensureFlow(
-      host.store(1),
-      { id: "de-boni", name: "De Boni", trigger: { manual: true }, plan: tally, by: "preset" },
-      1,
-    );
-    expect((await call(token, "DELETE", "/api/agent/flows/de-boni")).status).toBe(409);
-    // The catalog: the registry's tools and the account's collections.
-    const catalog = (await (await call(token, "GET", "/api/agent/flows/catalog")).json()) as {
-      tools: { name: string }[];
-      collections: { key: string }[];
-    };
-    expect(catalog.tools.map((t) => t.name)).toContain("entities.create");
-    expect(catalog.collections.map((c) => c.key)).toContain("tarea");
-  });
-
-  it("AU-228 · S1: a converted flow answers the old editor's writes with flow-converted, and «Ejecutar» starts its automation", async () => {
-    const token = await login(base, "elena");
-    const made = (await (
-      await call(token, "POST", "/api/agent/flows", { name: "Cuenta convertida" })
-    ).json()) as { id: string };
-    const count = {
-      version: 1,
-      steps: [
-        {
-          id: "n",
-          op: "call",
-          tool: "entities.aggregate",
-          args: { type: { lit: "tarea" }, op: { lit: "count" } },
-        },
-      ],
-    };
-    const trigger = { manual: true };
-    expect(
-      (await call(token, "PUT", `/api/agent/flows/${made.id}`, { base: 1, trigger, plan: count }))
-        .status,
-    ).toBe(200);
-    expect(
-      (await call(token, "PUT", `/api/agent/flows/${made.id}/enabled`, { enabled: true })).status,
-    ).toBe(200);
-    const store = host.store(1);
-    expect(convertFlow(store, made.id, Date.now())).toMatchObject({ state: "converted" });
-    const writes: [string, string, unknown][] = [
-      ["PUT", "", { base: 2, trigger, plan: count }],
-      ["PUT", "/draft", { base: 2, trigger, plan: count }],
-      ["DELETE", "/draft", undefined],
-      ["PUT", "/enabled", { enabled: false }],
-      ["POST", "/revert", { version: 1 }],
-      ["DELETE", "", undefined],
-    ];
-    for (const [method, path, body] of writes) {
-      const r = await call(token, method, `/api/agent/flows/${made.id}${path}`, body);
-      expect([method, path, r.status, await r.json()]).toEqual([
-        method,
-        path,
-        409,
-        { error: "flow-converted" },
-      ]);
+    const list = await fetch(`${base}/api/agent/flows`, { headers: h });
+    expect([list.status, await list.json()]).toEqual([200, { flows: [] }]);
+    for (const [method, path] of [
+      ["POST", ""],
+      ["GET", "/de-antes"],
+      ["PUT", "/de-antes"],
+      ["POST", "/de-antes/run"],
+      ["PUT", "/de-antes/enabled"],
+    ] as const) {
+      const r = await fetch(`${base}/api/agent/flows${path}`, { method, headers: h });
+      expect([method, path, r.status]).toEqual([method, path, 404]);
     }
-    expect(store.journal.automation(made.id)?.enabled).toBe(true);
-    // «Ejecutar» of before starts the published automation, not the flow (AU-225).
-    const ran = await call(token, "POST", `/api/agent/flows/${made.id}/run`, { inputs: {} });
-    expect(ran.status).toBe(200);
-    const body = (await ran.json()) as { automation: { id: string; run: string; state: string } };
-    expect(body.automation.id).toBe(made.id);
-    expect(store.journal.automationRun(body.automation.run)?.automation).toBe(made.id);
   });
+});
 
-  it("AU-150 · S1: a flow that cannot be converted answers «Ejecutar» and its switch with flow-unconvertible, and its list says it is off and why; his switch stays as it was", async () => {
-    const token = await login(base, "elena");
-    const made = (await (
-      await call(token, "POST", "/api/agent/flows", { name: "Arreglo sin colección" })
-    ).json()) as { id: string };
-    const plan = {
-      version: 1,
-      steps: [
-        {
-          id: "n",
-          op: "call",
-          tool: "entities.aggregate",
-          args: { type: { lit: "tarea" }, op: { lit: "count" } },
-        },
-      ],
-    };
-    const trigger = { manual: true };
-    expect(
-      (await call(token, "PUT", `/api/agent/flows/${made.id}`, { base: 1, trigger, plan })).status,
-    ).toBe(200);
-    expect(
-      (await call(token, "PUT", `/api/agent/flows/${made.id}/enabled`, { enabled: true })).status,
-    ).toBe(200);
-    const store = host.store(1);
-    // Kept by the conversion, as one whose running version has a step the new engine lacks (convert.test.ts).
-    const why = { step: "u", what: "tool:entities.update", reason: "noCollection" };
-    store.journal.keepFlow(made.id, Date.now(), { reasons: [why], skipped: 0, changes: [] });
-    const ran = await call(token, "POST", `/api/agent/flows/${made.id}/run`, { inputs: {} });
-    expect([ran.status, await ran.json()]).toEqual([409, { error: "flow-unconvertible" }]);
-    const on = await call(token, "PUT", `/api/agent/flows/${made.id}/enabled`, { enabled: true });
-    expect([on.status, await on.json()]).toEqual([400, { error: "unconvertible" }]);
-    expect(store.journal.flow(made.id)?.enabled).toBe(true);
-    expect(store.journal.flowRuns(made.id).runs).toBe(0);
-    const list = (await (await call(token, "GET", "/api/agent/flows")).json()) as {
-      flows: { id: string; enabled: boolean; off: unknown }[];
-    };
-    expect(list.flows.find((f) => f.id === made.id)).toMatchObject({
-      enabled: false,
-      off: [{ what: "tool:entities.update", reason: "noCollection" }],
-    });
-  });
-
-  it("a flow on a schedule runs by hand too, given today in the server's zone (F4)", async () => {
-    const token = await login(base, "elena");
-    const made = (await (
-      await call(token, "POST", "/api/agent/flows", { name: "Resumen diario" })
-    ).json()) as { id: string };
-    const trigger = { schedule: { every: "day", at: "08:00" } };
-    const plan = {
-      version: 1,
-      steps: [{ id: "r", op: "reply", component: "text", data: { template: { ref: "$today" } } }],
-    };
-    const saved = await call(token, "PUT", `/api/agent/flows/${made.id}`, {
-      base: 1,
-      trigger,
-      plan,
-    });
-    expect(saved.status).toBe(200);
-    await call(token, "PUT", `/api/agent/flows/${made.id}/enabled`, { enabled: true });
-    const ran = (await (
-      await call(token, "POST", `/api/agent/flows/${made.id}/run`, {})
-    ).json()) as { status: string; replies: { data: Record<string, { value: unknown }> }[] };
-    expect(ran.status).toBe("done");
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(
-      Date.now(),
-    );
-    expect(ran.replies[0]?.data.template?.value).toBe(today);
-    // A flow a record starts is not run by hand.
-    ensureFlow(
-      host.store(1),
-      { id: "al-llegar", name: "Al llegar", trigger: { created: "correo" }, plan, by: "preset" },
-      1,
-    );
-    expect((await call(token, "POST", "/api/agent/flows/al-llegar/run", {})).status).toBe(409);
-    // What brings the records that start it (docs/sistema.md §4.2: «viene del conector Correo»): the key of the
-    // collection the mail's connector fills, the editor's to compare with its draft's trigger; none without a mail.
-    // The catalog gives the app each collection's id (a guide's rule names one by it); the MCP's gives none.
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    host.store(1).applySchema(
-      {
-        op: "create_type",
-        type: {
-          id: "t_correo_via",
-          key: "correo",
-          name: "Correos",
-          fields: [
-            { id: "t_correo_via_t", key: "asunto", name: "Asunto", type: "text", label: own },
-          ],
-          titleField: "t_correo_via_t",
-          sensitivity: "personal",
-          schemaVersion: 1,
-          label: own,
-        },
-      },
-      { actor: "user" },
-    );
-    const mailKey = async () =>
-      (
-        (await (await call(token, "GET", "/api/agent/flows/al-llegar")).json()) as {
-          mailKey: unknown;
-        }
-      ).mailKey;
-    host.mailTypeOf = () => "t_correo_via";
-    expect(await mailKey()).toBe("correo");
-    host.mailTypeOf = () => "t_otra";
-    expect(await mailKey()).toBeNull();
-    host.mailTypeOf = null;
-    const catalog = (await (await call(token, "GET", "/api/agent/flows/catalog")).json()) as {
-      collections: { id?: string; key: string }[];
-    };
-    expect(catalog.collections.find((c) => c.key === "correo")?.id).toBe("t_correo_via");
-    expect(
-      flowCatalog(host.tools, host.store(1), ["tasks"]).collections.every((c) => !("id" in c)),
-    ).toBe(true);
-  });
-
-  it("keep a flow's draft apart: it never runs, a shared device cannot write it, «Guardar» and «Descartar» end it (task 80)", async () => {
-    const token = await login(base, "elena");
-    const made = (await (
-      await call(token, "POST", "/api/agent/flows", { name: "Borrador de prueba" })
-    ).json()) as { id: string };
-    const trigger = { manual: true, inputs: [{ name: "titulo" }] };
-    expect(
-      (await call(token, "PUT", `/api/agent/flows/${made.id}`, { base: 1, trigger, plan: tally }))
-        .status,
-    ).toBe(200);
-    expect(
-      (await call(token, "PUT", `/api/agent/flows/${made.id}/enabled`, { enabled: true })).status,
-    ).toBe(200);
-    // A change that is incomplete, kept as the draft of the version it started from.
-    const half = { version: 1, steps: [...tally.steps, { id: "x", op: "call" }] };
-    const keep = (body: unknown) => call(token, "PUT", `/api/agent/flows/${made.id}/draft`, body);
-    const kept = await keep({ base: 2, trigger, plan: half });
-    expect(kept.status).toBe(200);
-    expect(await kept.json()).toMatchObject({ draft: { base: 2, plan: half } });
-    expect((await keep({ base: 9, trigger, plan: half })).status).toBe(400);
-    expect(
-      (await call(token, "PUT", "/api/agent/flows/nadie/draft", { base: 1, trigger, plan: half }))
-        .status,
-    ).toBe(404);
-    // Read back with the flow, which is still its saved version and on.
-    const detail = (await (
-      await call(token, "GET", `/api/agent/flows/${made.id}?days=7`)
-    ).json()) as Record<string, unknown>;
-    expect(detail).toMatchObject({
-      version: 2,
-      enabled: true,
-      draft: { base: 2, plan: half },
-      renamable: true,
-    });
-    // It runs the saved version: the draft's incomplete step would fail.
-    const ran = (await (
-      await call(token, "POST", `/api/agent/flows/${made.id}/run`, {
-        inputs: { titulo: "Tienes {a}" },
-      })
-    ).json()) as { status: string };
-    expect(ran.status).toBe("done");
-    // A shared device cannot write or drop it.
-    const s = sessionUser(db, token);
-    const trust = (t: string) =>
-      db.prepare("UPDATE devices SET trust = ? WHERE name = ?").run(t, s?.device ?? "");
-    trust("shared");
-    expect((await keep({ base: 2, trigger, plan: tally })).status).toBe(403);
-    expect((await call(token, "DELETE", `/api/agent/flows/${made.id}/draft`)).status).toBe(403);
-    trust("personal");
-    // «Descartar»: the flow as it was saved, no draft.
-    const dropped = await call(token, "DELETE", `/api/agent/flows/${made.id}/draft`);
-    expect(dropped.status).toBe(200);
-    expect(await dropped.json()).toMatchObject({ version: 2, draft: null, plan: tally });
-    // «Guardar» makes the draft a version and ends it.
-    const done = {
-      version: 1,
-      steps: [tally.steps[0], { ...tally.steps[1], data: { template: { lit: "Hay" } } }],
-    };
-    expect((await keep({ base: 2, trigger, plan: done })).status).toBe(200);
-    expect(
-      (await call(token, "PUT", `/api/agent/flows/${made.id}`, { base: 2, trigger, plan: done }))
-        .status,
-    ).toBe(200);
-    expect(host.store(1).journal.flowDraft(made.id)).toBeNull();
+describe("«Automatizaciones», asked for by itself", () => {
+  it("AU-221 · AU-152 · Boni's own are brought up to date before its rows are read, as on the map", async () => {
+    const h = { authorization: `Bearer ${await login(base, "elena")}` };
+    const current = vi.spyOn(host, "boniCurrent");
+    const r = await fetch(`${base}/api/data/types/${SYS_FLOWS}/rows`, { headers: h });
+    expect(r.status).toBe(200);
+    expect(current).toHaveBeenCalledWith(1);
+    current.mockRestore();
   });
 });
 

@@ -8,8 +8,8 @@ Servidor propio para que todos los dispositivos usen el mismo calendario, como N
 > también (`v1/storeMoney.ts`; «Apuntar gasto» crea el movimiento en Boni), y se fueron el espejo Markdown, la importación
 > del vault, el modo `core` y los comandos `mirror` de `cli.ts` (`add-user <nombre>` ya no lleva carpeta; mover las
 > categorías es `money <nombre>`). Las copias diarias son solo de `system.db` y de cada almacén. Las apps de Boni Calendar
-> tampoco tienen ya modo sin servidor (parte B): sin servidor muestran el calendario de ejemplo. Lo que sigue describe
-> cada fase tal como se hizo: donde habla del vault o del espejo, es historia.
+> tampoco tienen ya modo sin servidor (parte B): sin sesión solo está la pantalla para entrar (tarea 360, A-64). Lo que
+> sigue describe cada fase tal como se hizo: donde habla del vault o del espejo, es historia.
 
 ## Principios
 - **La verdad son las notas del vault.** El servidor lee y escribe el vault con las mismas reglas que las apps (reutiliza
@@ -79,8 +79,8 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
   dispositivo guarda solo su token de sesion (nunca la contrasena), en su propio almacenamiento.
 - La app muestra la ultima copia al abrirse (IndexedDB del dispositivo) y luego la del servidor; sigue los cambios en vivo y,
   si se corta la conexion, se reconecta sola (esperando cada vez mas, hasta un minuto) y pide lo que se perdio.
-- Si la sesion se revoca (`cli.ts revoke`), la app lo dice y pide volver a iniciarla. "Cerrar sesion" vuelve a la carpeta
-  local (o a los datos de ejemplo en un navegador).
+- Si la sesion se revoca (`cli.ts revoke`), la app lo dice y pide volver a iniciarla. "Cerrar sesion" deja solo la
+  pantalla para entrar (A-64).
 - El servidor admite peticiones de cualquier origen (CORS): las apps de escritorio y Android no se sirven desde el.
 
 ## Escritura (fase 3)

@@ -5,9 +5,9 @@ import type { UserStore } from "@boni/store";
 import { computeBlock, type DataBlock, templatePage } from "@boni/views";
 import { accuracy } from "./accuracy.ts";
 import { aloneRuns, measure } from "./autoAccept.ts";
+import { REVIEW_MEASURE_PER_DAY, reviewMeasureKey } from "./automations/repeat.ts";
 import { calendarDefs, StoreCalendar } from "./calendarStore.ts";
 import { MAIL_EXTENSION } from "./extensions.ts";
-import { MEASURE_PER_DAY } from "./mail.ts";
 import { measureStore, TURN_MEASURE_DAYS } from "./measures.ts";
 import { proposalsByRun, runInfo } from "./runInfo.ts";
 import { SYS_ACTIVITY, SYS_CALLS, SYS_RUNS, systemCollections } from "./systemCollections.ts";
@@ -124,7 +124,7 @@ export async function diagnose(
     day: "2-digit",
   }).format(o.now);
   out.push(
-    `lecturas en segundo plano hoy (${civil}): todas ${store.journal.spent(civil, "reader")} de ${RUN_LIMITS.readersPerDay}; correo ${store.journal.spent(civil, `reader:ext:${MAIL_EXTENSION.id}`)} de ${MAIL_EXTENSION.needs.budget?.readersPerDay ?? "—"}; medir guías ${store.journal.spent(civil, `reader:ext:${MAIL_EXTENSION.id}:measure`)} de ${MEASURE_PER_DAY}`,
+    `lecturas en segundo plano hoy (${civil}): todas ${store.journal.spent(civil, "reader")} de ${RUN_LIMITS.readersPerDay}; correo ${store.journal.spent(civil, `reader:ext:${MAIL_EXTENSION.id}`)} de ${MAIL_EXTENSION.needs.budget?.readersPerDay ?? "—"}; medir guías ${store.journal.spent(civil, reviewMeasureKey(MAIL_EXTENSION.id))} de ${REVIEW_MEASURE_PER_DAY}`,
   );
   // Which engine each turn of the last 90 days would take today (AU-256): counts and codes only.
   const onBefore = Object.values(engines.before).reduce((n, k) => n + k, 0);

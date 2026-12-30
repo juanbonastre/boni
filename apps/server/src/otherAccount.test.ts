@@ -171,7 +171,6 @@ beforeAll(async () => {
   his.page = (
     (await made("/api/pages", { title: `Página ${MARK} ${SECRET}` })).page as { id: string }
   ).id;
-  his.flow = (await made("/api/agent/flows", { name: `Flujo ${MARK}` })).id as string;
   his.automation = (
     await made("/api/agent/automations", {
       automation: {

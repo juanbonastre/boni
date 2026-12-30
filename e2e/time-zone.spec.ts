@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { calendarDef } from "../apps/server/src/seed.test-util.ts";
-import { PHONE } from "./calendar-page.ts";
+import { openData, PHONE, signIn } from "./calendar-page.ts";
 import { mcpOf, seedAccount } from "./server-data.ts";
 
 /**
@@ -106,13 +106,8 @@ test.afterAll(() => {
 
 async function connect(page: Page, who: Account) {
   await page.goto(`/?now=${NOW}`);
-  await page.locator(".grid-head").waitFor();
-  await page.keyboard.press("Control+,");
-  const form = page.locator(".modal .server-form");
-  await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill(who);
-  await form.locator("input").nth(2).fill(PASSWORD);
-  await form.getByRole("button", { name: "Conectar" }).click();
+  await signIn(page, url, who, PASSWORD);
+  await openData(page);
   await expect(page.locator(".modal")).toContainText("En directo");
   await page.keyboard.press("Escape");
   await expect(ev(page, "Cita en Madrid")).toHaveCount(1);

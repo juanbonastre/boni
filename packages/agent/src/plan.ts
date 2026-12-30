@@ -31,8 +31,7 @@ export type ReaderKind = (typeof READERS)[number];
 export const CODE_READERS: readonly ReaderKind[] = ["fill", "read_message", "review_reading"];
 /**
  * The controls of a question (docs/conversacion.md §3.4): choose one or several, words, a number, a civil day, a file,
- * yes or no, and the rehearsal (what the rest of the plan would do, saved or not with one button). Background work
- * asks only with the first two (its card in the Bandeja, `FLOW_ASKS`): the others are the conversation's.
+ * yes or no, and the rehearsal (what the rest of the plan would do, saved or not with one button). Only a turn asks.
  */
 export const ASK_CONTROLS = [
   "choice",
@@ -45,8 +44,6 @@ export const ASK_CONTROLS = [
   "rehearsal",
 ] as const;
 export type AskControl = (typeof ASK_CONTROLS)[number];
-/** What a flow's question may be: it waits in the Bandeja, whose card chooses or takes words. */
-export const FLOW_ASKS: readonly AskControl[] = ["choice", "text"];
 /** The questions whose options may be a property's (`field`): a choice among categories. */
 const FIELD_ASKS: readonly AskControl[] = ["choice", "several"];
 export const REPLY_COMPONENTS = ["text", "number", "list", "table", "chart", "run"] as const;
@@ -137,32 +134,9 @@ const REPLY_DATA: Readonly<Record<(typeof REPLY_COMPONENTS)[number], string[]>> 
   run: ["run", "caption"],
 };
 
-/**
- * What a plan may say besides the tools, for whoever writes plans by hand (docs/flujos.md: the flow editor's catalog
- * of nodes): each reader with its parameters (and which are required), the ask controls, the reply components with
- * their data, the functions with their arity, and the limits.
- */
-export function planVocabulary() {
-  return {
-    readers: Object.fromEntries(
-      READERS.map((r) => [
-        r,
-        {
-          params: READER_PARAMS[r],
-          required: r === "classify" ? ["options"] : r === "fill" ? ["fields"] : [],
-        },
-      ]),
-    ) as Record<ReaderKind, { params: string[]; required: string[] }>,
-    asks: [...FLOW_ASKS],
-    replies: { ...REPLY_DATA } as Record<string, string[]>,
-    fns: { ...FNS },
-    limits: { steps: MAX_STEPS, each: MAX_EACH, nesting: MAX_NESTING },
-  };
-}
-
 /** What the validator needs to know of the tools the planner may use. */
 export interface PlanCatalog {
-  /** `objects`: the arguments that take a JSON object as it is, {"lit": {...}} (a flow's trigger and plan). */
+  /** `objects`: the arguments that take a JSON object as it is, {"lit": {...}} (an automation's trigger and plan). */
   args(tool: string): {
     names: readonly string[];
     required: readonly string[];

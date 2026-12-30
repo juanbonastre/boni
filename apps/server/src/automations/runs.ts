@@ -75,8 +75,8 @@ import {
 } from "@boni/store";
 import { controlsOf } from "@boni/views";
 import { handLabel } from "../actions.ts";
+import { MAIL_FLOW } from "../boniIds.ts";
 import { isFileRow } from "../fileActions.ts";
-import { MAIL_FLOW } from "../flows.ts";
 import { getPage } from "../pages.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { asksInTurn, keepRan, turnRunEnded } from "./assistantRuns.ts";
@@ -1295,8 +1295,8 @@ export function goOn(
 /**
  * Goes on with a waiting run by its turn: the version it started with, its steps as they were, and the lowest «Sí»
  * between that version's and the one published now (`lowerYes`: a step that is not the same in both asks, so waiting
- * never keeps a «Sí» the owner took back), and a cell paused since asks (AU-210). Off, deleted or sent back to its flow
- * meanwhile, it is cancelled.
+ * never keeps a «Sí» the owner took back), and a cell paused since asks (AU-210). Off or deleted meanwhile, it is
+ * cancelled.
  */
 async function carryOn(
   store: UserStore,
@@ -1310,9 +1310,7 @@ async function carryOn(
   const id = r.automation;
   const row = store.journal.automation(id);
   const v = r.version === null ? null : store.journal.automationVersion(id, r.version);
-  // Back on the flow of before (AU-225, AU-228: one id, one engine), it is cancelled as when off.
-  const reverted = store.journal.flowConversion(id)?.state === "reverted";
-  if (!row || row.deleted || !row.enabled || !v || reverted) {
+  if (!row || row.deleted || !row.enabled || !v) {
     cancelWait(store, r, Date.now());
     return null;
   }

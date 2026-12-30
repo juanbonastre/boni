@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ElectronApplication, _electron as electron, expect, test } from "@playwright/test";
-import { openUserStore } from "../packages/store/src/index.ts";
+import { FORMAT } from "../packages/automations/src/format.ts";
 import { startServer } from "./server.ts";
 
 /**
  * Boni's notices on the desktop (task 62, A-17): with its window closed Boni goes on in the tray, and a notice of the
- * account (a flow's «Avisar», run on the server) shows as a system notification with its text as text; a click opens
- * the window. A server of its own with the agent on (an invented key: a flow by hand calls no model) and a profile of
+ * account (an automation's «Avisar», run on the server) shows as a system notification with its text as text; a click opens
+ * the window. A server of its own with the agent on (an invented key: this automation calls no model) and a profile of
  * its own, never the owner's.
  */
 const ROOT = join(import.meta.dirname, "..");
@@ -24,31 +24,6 @@ test.beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "boni-desktop-notices-"));
   const env = { ...process.env, BONI_DB: join(dir, "boni-calendar.db"), BONI_PASSWORD: PASSWORD };
   execFileSync("node", ["apps/server/src/cli.ts", "add-user", "ejemplo"], { cwd: ROOT, env });
-  mkdirSync(join(dir, "users"), { recursive: true });
-  const store = openUserStore(join(dir, "users", "1.db"));
-  // A flow of the account's that only notifies, as one drawn in «Flujos» with «Avisar».
-  store.journal.saveFlow({
-    id: "aviso",
-    name: "Aviso de prueba",
-    trigger: { manual: true },
-    inputs: [],
-    plan: {
-      version: 1,
-      steps: [
-        {
-          id: "a",
-          op: "call",
-          tool: "notify",
-          args: { text: { lit: "Resumen de hoy: <b>3</b> tareas" } },
-        },
-      ],
-    },
-    layout: null,
-    by: "user",
-    enabled: true,
-    created: Date.now() - 60_000,
-  });
-  store.close();
   const started = await startServer({ ...env, ANTHROPIC_API_KEY: "clave-inventada-0005" });
   server = started.process;
   SERVER = started.url;
@@ -124,21 +99,51 @@ test("a notice with the window closed: a system notification from the tray, its 
   });
   await expect.poll(mainWindows).toBe(0);
 
-  // The flow runs on the server (as «Ejecutar» or its time would run it): its «Avisar» reaches this computer.
+  // The automation runs on the server (as «Ejecutar» or its time would run it): its «Avisar» reaches this computer.
   const login = await fetch(`${SERVER}/api/v1/login`, {
     method: "POST",
     body: JSON.stringify({ user: "ejemplo", password: PASSWORD, device: "movil-ejemplo" }),
   });
   const { token } = (await login.json()) as { token: string };
   const headers = { authorization: `Bearer ${token}` };
-  const aviso = async () => {
-    const run = await fetch(`${SERVER}/api/agent/flows/aviso/run`, {
-      method: "POST",
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`${SERVER}/api/agent/automations${path}`, {
+      method,
       headers,
-      body: "{}",
+      ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    expect(run.status).toBe(200);
+    const text = await r.text();
+    expect(r.status, `${method} ${path}: ${text.slice(0, 300)}`).toBe(200);
+    return JSON.parse(text);
   };
+  // One that only notifies, as drawn in the canvas with «Avisar».
+  const { id } = await call("POST", "", {
+    automation: {
+      format: FORMAT,
+      id: "",
+      version: 0,
+      name: "Aviso de prueba",
+      steps: [
+        { id: "s_01kxinicio000", name: "Inicio", type: "manual", params: {} },
+        {
+          id: "s_01kxavisar000",
+          name: "Avisar",
+          type: "notify",
+          params: { text: "Resumen de hoy: <b>3</b> tareas" },
+        },
+      ],
+      arrows: [
+        {
+          from: { step: "s_01kxinicio000", output: "main" },
+          to: { step: "s_01kxavisar000", input: "main" },
+        },
+      ],
+      settings: {},
+    },
+  });
+  const { rev } = await call("GET", `/${id}/publish`);
+  await call("POST", `/${id}/publish`, { rev });
+  const aviso = () => call("POST", `/${id}/run`, { trigger: "s_01kxinicio000", fields: {} });
   await aviso();
   const shown = () => a.evaluate(() => (globalThis as unknown as Kept).shown);
   // Markup in a notice shows as it is: never bold, never a link.

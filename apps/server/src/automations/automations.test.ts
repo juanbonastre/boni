@@ -9,15 +9,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  decide,
-  ensureSystemTypes,
-  fakePlanner,
-  leaf,
-  type Origin,
-  type StepReach,
-  ToolRegistry,
-} from "@boni/agent";
+import { decide, fakePlanner, leaf, type Origin, type StepReach, ToolRegistry } from "@boni/agent";
 import {
   AGENT_TYPE,
   AUTOMATION_LIMITS,
@@ -36,7 +28,7 @@ import {
 import { type Label, label, newId } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
-import { automationRowTarget, flowRowTarget, SYS } from "@boni/views";
+import { automationRowTarget, SYS } from "@boni/views";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTION_MCP, ACTIONS, ROUTE_ACTIONS, ROUTE_RUNS, runAction } from "../actions.ts";
 import { AgentHost } from "../agent.ts";
@@ -50,13 +42,11 @@ import {
   deletedAutomationRows,
   flowsCollection,
   SYS_FLOWS,
-  updateFlowRow,
   withFlows,
 } from "../flowsCollection.ts";
 import { makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { mcpAnswer, mcpToolNames } from "../mcp.ts";
-import { createPage } from "../pages.ts";
 import { ROUTES } from "../routes.ts";
 import { seed } from "../seed.test-util.ts";
 import { systemCollections } from "../systemCollections.ts";
@@ -679,23 +669,6 @@ describe("where an automation lives", () => {
 
   // The list is Boni's collection of flows extended with a row per automation (flowsCollection.ts); its page is
   // `FlowsView.tsx`. A flow of before is saved as its own routes save it (store.journal.saveFlow).
-  const flowOfBefore = (
-    id: string,
-    name: string,
-    more: Partial<Parameters<UserStore["journal"]["saveFlow"]>[0]> = {},
-  ) =>
-    store.journal.saveFlow({
-      id,
-      name,
-      trigger: { manual: true, inputs: [] },
-      inputs: [],
-      plan: { version: 1, steps: [] },
-      layout: null,
-      by: "user",
-      enabled: false,
-      created: NOW - 5_000,
-      ...more,
-    });
   const listed = () => flowsCollection(store);
   const F = SYS.flows;
   const optionName = (field: string, id: unknown) =>
@@ -755,14 +728,13 @@ describe("where an automation lives", () => {
   });
 
   it(
-    "AU-61 · with a thousand automations and flows the list answers within its time (A-15): no draft is parsed to list it",
+    "AU-61 · with a thousand automations the list answers within its time (A-15): no draft is parsed to list it",
     TIMED,
     () => {
       const one = reviewing().doc;
       store.journal.automations();
       for (let i = 0; i < 1000; i++)
         ok(createAutomation(store, { ...one, name: `Automatización ${i}` }, HAND));
-      for (let i = 0; i < 40; i++) flowOfBefore(`f_${i}`, `Flujo ${i}`, { enabled: i % 2 === 0 });
       const read = vi.spyOn(store.journal, "automationDraft");
       const sys = () =>
         withFlows(store, systemCollections(store, { now: NOW, tz: OWNER.zone, usdToEur: 0.9 }));
@@ -771,107 +743,55 @@ describe("where an automation lives", () => {
       const start = cpu();
       const page = listRows(store, SYS_FLOWS, sys());
       const ms = cpu() - start;
-      timing("the list with 1000 automations and 40 flows (listRows, CPU)", ms);
-      expect(page.rows).toHaveLength(1040);
+      timing("the list with 1000 automations (listRows, CPU)", ms);
+      expect(page.rows).toHaveLength(1000);
       expect(read).not.toHaveBeenCalled();
-      under(ms, 250, "cpu", "the list with 1000 automations and 40 flows");
+      under(ms, 250, "cpu", "the list with 1000 automations");
       read.mockRestore();
     },
   );
 
-  it("AU-60 · Boni's collection of automations says «Automatizaciones» in its name and in what it tells an assistant; the internal names (flows.*, flows_*) stay until F16", () => {
+  it("AU-60 · Boni's collection of automations says «Automatizaciones» in its name and in what it tells an assistant; no action nor tool of the format of before is left", () => {
     const { type } = listed();
     expect(type.name).toBe("Automatizaciones");
     // Its key and its fields' ids stay: a saved view or filter keeps working.
     expect(type.key).toBe("flujos");
     expect(type.id).toBe(F.id);
-    // The actions keep their names and say automation in their titles (what «Buscar» and a card show).
-    const flows = ACTIONS.all().filter((t) => t.name.startsWith("flows."));
-    expect(flows.length).toBeGreaterThan(3);
-    for (const t of flows) expect(t.title, t.name).not.toMatch(/flujo/i);
+    expect(ACTIONS.all().filter((t) => t.name.startsWith("flows."))).toEqual([]);
     for (const t of ACTIONS.all().filter((x) => x.name.startsWith("automations.")))
       expect(t.title, t.name).toMatch(/automatización/);
-    expect(mcpToolNames().filter((n) => n.startsWith("flows_"))).toEqual([
-      "flows_describe",
-      "flows_propose",
-      "flows_test",
-      "flows_runs",
-    ]);
+    expect(mcpToolNames().filter((n) => n.startsWith("flows_"))).toEqual([]);
   });
 
-  it("AU-60 · the MCP's texts (the guide and the descriptions of the flows_* tools) say automation where they said flow; the tools keep their names until F16", async () => {
+  it("AU-60 · the MCP's texts (the descriptions of its tools) say automation where they said flow", async () => {
     const answer = (await mcpAnswer(store, "d_asistente", {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/list",
     })) as { result: { tools: { name: string; description: string; inputSchema: unknown }[] } };
     const tools = answer.result.tools;
-    // Prose only: the tools' names, the argument «flow» and the code «by: flow» are names, not words.
+    // Prose only: the code «by: flow» is a name, not a word.
     const prose = (t: { description: string; inputSchema: unknown }) =>
-      `${t.description} ${JSON.stringify(t.inputSchema)}`
-        .replace(/flows_[a-z]+/g, "")
-        .replace(/"flow"|\bflow:|by: flow/g, "");
-    for (const t of tools.filter((x) => x.name.startsWith("flows_"))) {
-      expect(t.description, t.name).toMatch(/automation/);
-      expect(prose(t), t.name).not.toMatch(/\bflows?\b/i);
-    }
+      `${t.description} ${JSON.stringify(t.inputSchema)}`.replace(/"flow"|\bflow:|by: flow/g, "");
     for (const t of tools) expect(prose(t), t.name).not.toMatch(/\bflows?\b/i);
   });
 
-  it("AU-61 · a flow of before says «Encendida» or «Apagada» and only it does; «De» says whose each is (the user's, Boni's or a page's, with the page's name); with no automation and no flow the collection has no rows", () => {
+  it("AU-61 · «De» says whose each is: the user's, or Boni's; the map lists none until it is published (F14d)", () => {
     expect(listed().rows).toEqual([]);
-    ensureSystemTypes(store);
-    const page = createPage(store, { title: "Gastos" });
-    flowOfBefore("mio", "Apuntar tarea");
-    flowOfBefore("de-boni", "Leer correo", { by: "preset", enabled: true });
-    flowOfBefore("chat", "Conversación", { trigger: { chat: { page: page.id } }, enabled: true });
-    const { id } = made();
-    const { rows } = listed();
-    const by = (row: string) => optionName(F.by, rows.find((r) => r.id === row)?.values[F.by]);
-    const state = (row: string) =>
-      optionName(F.state, rows.find((r) => r.id === row)?.values[F.state]);
-    expect(state(`${F.row}de-boni`)).toBe("Encendida");
-    expect(state(`${F.row}mio`)).toBe("Apagada");
-    expect(state(`${F.automation}${id}`)).toBe("Sin publicar");
-    expect(by(`${F.row}mio`)).toBe("Tú");
-    expect(by(`${F.row}de-boni`)).toBe("Boni");
-    expect(by(`${F.row}chat`)).toBe("Página «Gastos»");
-    expect(by(`${F.automation}${id}`)).toBe("Tú");
-    // Only the flows of before are on or off.
-    expect(
-      rows.filter((r) => r.values[F.state] !== F.unpublished).every((r) => r.id.startsWith(F.row)),
-    ).toBe(true);
-  });
-
-  it("AU-61 · the map lists the flows of before and no automation of the new format, which does not run until it is published (F14d)", () => {
-    flowOfBefore("mio", "Apuntar tarea");
     const { id } = made(draft([["Inicio", "manual"]], [], "Nueva automatización"));
+    const row = listed().rows.find((r) => r.id === `${F.automation}${id}`);
+    expect(optionName(F.by, row?.values[F.by])).toBe("Tú");
+    expect(optionName(F.state, row?.values[F.state])).toBe("Sin publicar");
     const map = JSON.stringify(
       flowMap(store, { now: NOW, days: 7, tz: OWNER.zone, mailType: null, mailAccount: null }),
     );
-    expect(map).toContain("Apuntar tarea");
     expect(map).not.toContain(id);
     expect(map).not.toContain("Nueva automatización");
   });
 
-  it("AU-151 · the list has the flows of before and the automations side by side, each saying its format; a flow of before still saves, turns on and off and runs through its own routes, untouched by this phase", () => {
-    flowOfBefore("mio", "Apuntar tarea");
+  it("AU-151 · a row of the table is its automation, changed in its editor; «Eliminar» there is its own, with its Undo", () => {
     const { id } = made();
-    const { rows } = listed();
-    // Side by side: the automations first, then the flows of before; each row says which it is by its id.
-    expect(rows.map((r) => [automationRowTarget(r.id), flowRowTarget(r.id)])).toEqual([
-      [id, null],
-      [null, "mio"],
-    ]);
-    // A flow of before changes as it always did, by its own functions; the automation is not touched.
-    updateFlowRow(store, `${F.row}mio`, { [F.title]: "Apuntar una tarea" }, () => [], NOW);
-    updateFlowRow(store, `${F.row}mio`, { [F.state]: F.on }, () => [], NOW);
-    expect(store.journal.flow("mio")).toMatchObject({
-      name: "Apuntar una tarea",
-      enabled: true,
-      version: 2,
-    });
-    expect(ok(automationView(store, id)).rev).toBe(1);
+    expect(listed().rows.map((r) => automationRowTarget(r.id))).toEqual([id]);
     // A row of an automation is changed in its editor, never by the table: its name and state are fixed there.
     const table = listRows(
       store,

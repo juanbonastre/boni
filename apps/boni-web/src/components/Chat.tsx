@@ -1176,8 +1176,6 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.highlight");
     case "screen.scroll":
       return t("chat.w.scroll");
-    case "flows.runs":
-      return t("chat.w.runs");
     case "calendar.free":
       return t("chat.w.free");
     case "server.failures":
@@ -1932,7 +1930,7 @@ function ReplyView({ reply }: { reply: Reply }) {
             ? target.type.name
             : target.kind === "run"
               ? t("chat.aRun")
-              : target.kind === "flow" || target.kind === "automation"
+              : target.kind === "automation"
                 ? t("chat.aFlow")
                 : (target.title ?? t("inbox.element"));
       return what ? (
@@ -3052,7 +3050,6 @@ function Accuracy({ t, areas, lang }: { t: T; areas: AreaAccuracy[]; lang: strin
                     pct: Math.round((100 * a.right) / a.judged),
                   })
                 : t("accuracy.judged.none")}
-              {a.switchable && a.auto ? ` · ${t("accuracy.solo")}` : ""}
             </span>
             {a.judged > 0 && (
               <button
@@ -3155,7 +3152,7 @@ export function LogView() {
         </p>
       )}
       {accuracy.length > 0 && <Accuracy t={t} areas={accuracy} lang={lang} />}
-      <ul className="log-list" data-boni-action="flows.runs">
+      <ul className="log-list">
         {logEntries(runs, rejected).map((e) => {
           if ("run" in e) return line(e.run);
           if ("rejected" in e)
