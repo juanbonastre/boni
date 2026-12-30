@@ -6,6 +6,7 @@ import {
   type Account,
   accountZone,
   addMonths,
+  byMonth,
   type CalEvent,
   type CalendarData,
   type CalendarDef,
@@ -16,6 +17,7 @@ import {
   type CollectionProvider,
   type CollectionSnapshot,
   calendarDefs,
+  civilFromDays,
   daysAround,
   diffRows,
   type EventChange,
@@ -1073,7 +1075,7 @@ export const useApp = create<AppState>((set, get) => {
   const daysOf = ({ recurrence: r, when }: CalEvent): string => {
     if (!r) return "";
     const week = r.freq === "weekly" ? [...(r.byWeekday ?? [weekday(whenStartDay(when))])] : [];
-    const month = r.nth ? [r.nth, ...(r.byWeekday ?? [])] : [];
+    const month = r.nth ? [r.nth, ...(r.byWeekday ?? [])] : (r.on ?? []);
     return JSON.stringify([r.freq, r.interval, week.sort(), month, r.offset ?? 0]);
   };
   /**
@@ -2441,7 +2443,16 @@ export const useApp = create<AppState>((set, get) => {
       if ("recurrence" in patch) {
         const { events } = get().data;
         const { past } = get();
-        get().updateEvents(ids, patch, "all");
+        const { recurrence: r } = patch;
+        const master = first && events.find((e) => e.id === first.seriesId);
+        const [day, start] = [first, master].map((e) => e && civilFromDays(whenStartDay(e.when)).d);
+        // On several days of the month until now, and each month on this one's: the series is counted from its first,
+        // which may be on another.
+        const had = master?.recurrence;
+        const own =
+          r?.freq === "monthly" && !byMonth(r) && had && byMonth(had) && day && day !== start;
+        const said = own ? { ...patch, recurrence: { ...r, on: [{ n: day, wd: null }] } } : patch;
+        get().updateEvents(ids, said, "all");
         return sayEnded(events, get().past !== past);
       }
       const half = { ids, patch: first ? typedIn(first, patch) : patch };

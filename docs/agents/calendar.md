@@ -53,8 +53,8 @@ tests guard most of them.
     the store (`editEvents`, `removeEvents`, `finishDrag`), which ask the user. Never write to `data.events` with an
     occurrence id; keep occurrence objects stable (`OccurrenceCache`): segments and layouts are cached on identity.
   - A rule kept in another zone's clock says how many days apart the two are (`Recurrence.offset`, `rule.ts`; `WKST`,
-    `X-OFFSET`, task 245). Move a rule with `moveRule`: «the second Tuesday» (`nth`) does not move all its days alike. A
-    new kind of rule goes up in `RULES_READ`, and the server guards it from older apps (`olderApps.ts`, D-107).
+    `X-OFFSET`, task 245). Move a rule with `moveRule`: «the second Tuesday» (`nth`) and several days of a
+    month (`on`, D-116) do not move alike. A new kind goes up in `RULES_READ`; the server guards it (`olderApps.ts`, D-107).
   - A series kept as one row per occurrence (`series: { id, rule }`, `series.ts`), made up to 12 months ahead
     (`makeSeries`). The server tops up open-ended ones (`extendSeries`, no gap refilled) on the days their last rows
     follow (`goesOn`); a device's change that reaches the last row it knew takes the newer ones (`dropToppedUp`, D-82).

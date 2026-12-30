@@ -320,6 +320,11 @@ slate `#94a3b8`.
   the last). In the dialog, «Cae» chooses among the same for a repetition by months. One of these put on another day goes
   on by the weekday and the week of that day, and one that is «the day after the second Tuesday» (another zone's clock)
   says so and is kept. In the detail the repetition is read whole, on two lines where one is not enough (the phone).
+- **Several days of the month** (task 365, D-116): under «Cae» there are two more, «varios martes» and «varios días». The
+  chosen one opens its buttons under it: «1.º» to «4.º» and «Último», or a grid of the numbers, seven to a row, and
+  «Último» (36 px under a finger). The event's own day is on and cannot be taken off; a line under them says so, and that
+  a month without a 29th, 30th or 31st skips it. It reads «Cada mes, el segundo y el cuarto martes». The event put on
+  another day takes the others with it («el segundo y el cuarto miércoles»).
 - **Tasks:** an event can be switched to Task in the detail or the context menu; tasks show a checkbox in the card,
   also a task of the whole day (its bar in the week's all-day row and in the month) and a month chip, where the box
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A

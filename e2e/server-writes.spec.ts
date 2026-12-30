@@ -500,6 +500,67 @@ test("D-107 · every third Monday on a real server: refused it goes back and is 
   await expect.poll(days).toEqual(all);
 });
 
+test("D-116 · the first and the third Monday on a real server: refused it goes back and is said, without a connection it waits over a reload, and an app that cannot read it does not take it away (task 365)", async ({
+  page,
+}) => {
+  await connect(page, "petra");
+  const boni = mcp("petra");
+  const guardia = noteOf("petra", GUARDIA);
+  const row = page.locator(".popover .prop-row", { hasText: "Repetir" });
+  const rule = async () => JSON.stringify((await boni.read(guardia))?.properties ?? {});
+  const pick = async () => {
+    await ev(page, "Guardia").first().click();
+    await row.locator(".choice-btn").click();
+    await page
+      .locator(".choice-menu")
+      .getByRole("menuitemradio", { name: "Personalizado…" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Repetición personalizada" });
+    await dialog.locator(".select").selectOption("monthly");
+    await dialog.getByRole("radio", { name: "varios lunes" }).check();
+    await dialog.getByRole("button", { name: "primer lunes" }).click();
+    await dialog.getByRole("button", { name: "Guardar" }).click();
+  };
+  const was = await rule();
+  await page.route("**/api/apply", (r) =>
+    r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+  );
+  await pick();
+  await expect(page.locator(".toast")).toContainText("No se pudo guardar: se ha recargado");
+  await expect(row).not.toContainText("el primer y el tercer lunes");
+  await page.keyboard.press("Escape");
+
+  await page.unroute("**/api/apply");
+  await page.route("**/api/apply", (r) => r.abort("internetdisconnected"));
+  await pick();
+  await expect(row).toContainText("Cada mes, el primer y el tercer lunes");
+  await page.reload();
+  await ev(page, "Guardia").first().click();
+  await expect(row).toContainText("Cada mes, el primer y el tercer lunes");
+  expect(await rule()).toBe(was);
+  await page.unroute("**/api/apply");
+  await page.reload();
+  await expect.poll(rule).toContain("BYDAY=1MO,3MO");
+  const made = await page.waitForFunction(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+    const events = (window as any).__app?.getState().data.events as any[] | undefined;
+    return events?.find((e) => e.title.startsWith("Guardia") && e.series)?.series.id as
+      | string
+      | undefined;
+  });
+  const sid = (await made.jsonValue()) as string;
+  const days = async () => (await seriesOf(page, sid)).notes.slice(0, 4).map((n) => n.at);
+  const all = ["2025-09-15 10:00", "2025-10-06 10:00", "2025-10-20 10:00", "2025-11-03 10:00"];
+  await expect.poll(days).toEqual(all);
+
+  // Another device, whose app is from before: it says nothing of repetitions, and writes that there is none.
+  const change = await otherDevice("petra");
+  await change(guardia, { title: "Guardia de noche", series_rule: "" });
+  await expect(ev(page, "Guardia de noche").first()).toBeVisible();
+  expect(await rule()).toContain("BYDAY=1MO,3MO");
+  await expect.poll(days).toEqual(all);
+});
+
 test("a stale change another tab already sent does not take a new event with it: it is saved and still there after a reload (task 209)", async ({
   browser,
 }) => {

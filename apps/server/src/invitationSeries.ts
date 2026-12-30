@@ -4,10 +4,11 @@
  */
 import { codeLabel, plain, type Val } from "@boni/agent";
 import {
+  byMonth,
   type CivilDay,
   dayToIso,
   formatRule,
-  isNthDay,
+  isMonthDay,
   isoToDay,
   normalizeTitle,
   occurrenceDays,
@@ -51,13 +52,23 @@ export const FOLLOW = "records.follow_invitation";
 /** How far a day may go from another to be that one moved, when the invitation gives the one and not the other. */
 export const NEAR = 6;
 
-/** By how many days he put a whole series elsewhere: none while one of its events is on a day of the series. */
+/**
+ * By how many days he put a whole series elsewhere: none while one of its events is on a day of the series, unless all
+ * are explained by a move and not by none (the second Tuesday and Thursday, both two days later: one is on the other's).
+ */
 export function shiftOf(days: readonly string[], series: ReadonlySet<string>): number {
-  if (days.some((d) => series.has(d))) return 0;
+  const last = [...series].reduce((a, b) => (a > b ? a : b), "");
+  const all = (n: number) =>
+    days.every((d) => {
+      const at = moved(d, -n);
+      return series.has(at) || at > last;
+    });
+  const some = days.some((d) => series.has(d));
+  if (some && all(0)) return 0;
   const on = (n: number) => days.filter((d) => series.has(moved(d, -n))).length;
   let best = 0;
   for (const n of Array.from({ length: NEAR }, (_, i) => [i + 1, -i - 1]).flat())
-    if (on(n) > (best ? on(best) : 0)) best = n;
+    if ((!some || all(n)) && on(n) > (best ? on(best) : 0)) best = n;
   return best;
 }
 
@@ -351,20 +362,26 @@ function toldBy(store: UserStore, e: Mail, was: Mail, now: number) {
   );
   const by = shiftOf(his.ahead.map(dayToIso), new Set(before.map((s) => s.day)));
   const far = (s: Span) => Math.abs(dayOf(s.day) - dayOf(at.day));
-  const [near] = his.rule.nth ? [...before].sort((a, b) => far(a) - far(b)) : before;
+  const [near] = byMonth(his.rule) ? [...before].sort((a, b) => far(a) - far(b)) : before;
   const usual = fit(f, spanOf(old.when, f.zone));
   const there = before.filter((s) => s.day === moved(at.day, -by));
   const its = there.find((s) => s.start === usual.start) ?? there[0] ?? near;
   if (!its) return null;
-  /** The day he has for one of the invitation's: of the second Wednesday for the second Tuesday, the nearest. */
+  const said = ruleIn(old, f.zone);
+  /**
+   * The day he has for one of the invitation's: of the second Wednesday for the second Tuesday, the nearest. One its rule
+   * does not say (added to it, or the day it ends) is only as far as he put the series.
+   */
   const hisDay = (day: string): string => {
     if (day === its.day) return at.day;
     const d = dayOf(day) + by;
-    const [on] = !his.rule.nth
-      ? [d]
-      : Array.from({ length: NEAR + 1 }, (_, i) => [d + i, d - i])
-          .flat()
-          .filter((x) => isNthDay(his.rule, x));
+    const apart = !!said && byMonth(said) && !isMonthDay(said, dayOf(day));
+    const [on] =
+      !byMonth(his.rule) || apart
+        ? [d]
+        : Array.from({ length: NEAR + 1 }, (_, i) => [d + i, d - i])
+            .flat()
+            .filter((x) => isMonthDay(his.rule, x));
     return dayToIso(on ?? d);
   };
   const kept = inOne(fields, old, spansOf(old, f.zone, today, to), f);
@@ -432,7 +449,8 @@ export function changeOfOne(
     const own = his.rule.until ?? null;
     const end = a?.until == null ? null : dayOf(hisDay(dayToIso(a.until)));
     // One told by the month ends some days from there when he put it on another weekday.
-    const ended = own !== null && (end === null || Math.abs(own - end) > (his.rule.nth ? 27 : 0));
+    const ended =
+      own !== null && (end === null || Math.abs(own - end) > (byMonth(his.rule) ? 27 : 0));
     const kept = goesOn && !ended && a?.until === x.rule.until;
     const until = [
       kept ? own : x.rule.until == null ? null : moveDay(x.rule.until),
