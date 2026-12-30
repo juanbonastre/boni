@@ -886,6 +886,11 @@ export async function openContact(link: string): Promise<"opened" | "error"> {
   return "opened";
 }
 
+/** The site of an outside address, as the browser reads it (never as a text says it); "" when it is not one. */
+export function siteOf(url: string): string {
+  return opensOutside(url) && URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : "";
+}
+
 /** An outside http(s) address, opened where the host can; only http(s), at most 2000 characters (task 55). */
 export async function openUrl(url: string): Promise<"opened" | "error"> {
   if (!opensOutside(url)) return "error";

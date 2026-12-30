@@ -473,8 +473,10 @@ describe("an automation proposed by a model (F16)", () => {
     trust("personal");
     expect((await send(token, "PUT", path, { on: false })).body).toMatchObject({ on: false });
     expect((await send(token, "PUT", path, { on: true })).body).toMatchObject({ on: true });
-    // No assistant has it, nor a tool that asks a web.
-    expect(Object.keys(ACTION_MCP).filter((t) => /web/.test(t))).toEqual([]);
+    // No assistant has it, nor a tool that asks a web: the only action that goes out is the chat's search (D-121).
+    expect(Object.entries(ACTION_MCP).filter(([t]) => /web/.test(t))).toEqual([
+      ["web.search", { why: expect.any(String) }],
+    ]);
     expect((await toolNames()).filter((t) => /web/.test(t))).toEqual([]);
   });
 

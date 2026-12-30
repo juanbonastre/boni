@@ -31,6 +31,7 @@ import {
   markOf,
   modelsErrors,
   OpenAIProvider,
+  OpenRouterSearch,
   type Privacy,
   ProviderError,
   parseChoice,
@@ -84,6 +85,8 @@ import type { SecretKey } from "./secret.ts";
  * then does the page say so. Anthropic's own API deletes what it receives within 30 days.
  */
 const OPENROUTER = "https://openrouter.ai/api/v1";
+/** The model that searches the internet for the conversation (`searcher`). */
+const SEARCH_MODEL = "anthropic/claude-haiku-5.5";
 const CONFIG = "models/config";
 const KEYS = "models/keys";
 const WARNED = "models/warned";
@@ -215,6 +218,8 @@ export interface ModelsOptions {
     v: Pick<RoleView, "role" | "connection" | "model" | "zdr">,
     key: string,
   ) => ModelProvider;
+  /** Tests only: who searches the internet with a key (default: OpenRouter). */
+  makeSearcher?: (key: string) => ModelProvider;
 }
 
 /** A role as the page shows it. */
@@ -426,6 +431,25 @@ export class AccountModels {
         : null;
     this.built.set(account, { sig, providers });
     return providers;
+  }
+
+  /**
+   * Who asks the internet for the account's conversation (D-121): one model for everybody, cheap and named in Ajustes, so
+   * that a question costs the same whatever model plans. It gets the question and nothing of his. Null without a key.
+   */
+  searcher(account: number): ModelProvider | null {
+    const connection = "openrouter";
+    const key = this.keyFor(account, connection);
+    if (!key) return null;
+    const made = this.o.makeSearcher
+      ? this.o.makeSearcher(key)
+      : new OpenRouterSearch({ apiKey: key, model: SEARCH_MODEL, baseURL: OPENROUTER });
+    return watched(this.o.host.health, account, made, {
+      connection,
+      model: SEARCH_MODEL,
+      server: this.keySource(account, connection) === "server",
+      current: () => this.keyFor(account, connection) === key,
+    });
   }
 
   /** The zone the account's days and months are in. */

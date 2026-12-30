@@ -136,6 +136,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "A-53 · «¿por qué falló a las 16:32?»: in his chat, what failed then and what the disk did reaches the reader; with nothing failed the planner is not offered it",
     },
   ],
+  "web.search": [
+    {
+      file: "apps/server/src/webSearch.test.ts",
+      test: "D-121 · «busca a qué hora cierra…»: his words go out, the answer comes with its pages, and its cost is in «Modelos»",
+    },
+  ],
   "screen.open": [
     { file: SCREEN, test: OPEN_TEST },
     { file: SCREEN, test: RUN_TEST },
@@ -442,9 +448,9 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
 };
 /**
  * Effects no tool of the registry has yet, with their policy ready (docs/nucleo.md §7.5): a write with no Undo
- * (deleting goes to the trash), and a tool that fetches or sends, registered only on purpose.
+ * (deleting goes to the trash), and a tool that sends, registered only on purpose.
  */
-const NO_TOOL_YET = ["write_irreversible", "egress", "send"];
+const NO_TOOL_YET = ["write_irreversible", "send"];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

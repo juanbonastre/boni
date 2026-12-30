@@ -651,7 +651,11 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
     (b.conversation === undefined || str(b.conversation, 80)) &&
     (b.screen === undefined || screenRefs(b.screen) !== null),
   "POST answer": (b) => str(b.run, 80) && str(b.ask, 80) && isAnswer(b),
-  "POST confirm": (b) => str(b.run, 80) && str(b.confirmation, 80),
+  // `query`: a search's phrase as he left it on its card (D-121).
+  "POST confirm": (b) =>
+    str(b.run, 80) &&
+    str(b.confirmation, 80) &&
+    (b.query === undefined || (str(b.query, 500) && String(b.query).trim() !== "")),
   "POST decline": (b) => str(b.run, 80) && str(b.confirmation, 80),
   "POST conversations": (b) =>
     (b.title === undefined || str(b.title, 120)) && (b.flow === undefined || str(b.flow, 80)),
@@ -689,6 +693,7 @@ const BODIES: Record<string, (b: Rec) => boolean> = {
   "PUT decisions/:area": (b) => typeof b.auto === "boolean",
   "PUT learning": (b) => typeof b.on === "boolean",
   "PUT webs": (b) => typeof b.on === "boolean",
+  "PUT search": (b) => typeof b.on === "boolean",
 };
 
 /** «Modelos» (apps/server/src/models.ts): a key's shape, a tag's name, and the models and tags there are. */

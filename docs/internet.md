@@ -3,7 +3,8 @@
 Propuesta (2026-12-30, tarea 367). Es el diseño de la F20, la fase que `docs/automatizaciones.md` dejó aparte (decisión 9
 de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo decidido está en el §9.
 
-**Estado (2026-12-30): construida la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120). Lo demás no.
+**Estado (2026-12-30): construidas la F20a, «Consultar una web»** (tarea 369, IN-01 a IN-13, D-120), **y la F20e, buscar en
+internet desde el chat** (tarea 370, IN-32, D-121). Lo demás no.
 
 ## Índice
 
@@ -45,7 +46,7 @@ de su §10, AU-128). Los puntos van numerados (IN-nn), cada uno con su fase; lo 
 | El destino nunca sale de un modelo, de un dato de fuera ni de un valor montado a trozos | P2, P14 (`docs/nucleo.md` §7.5) | Se queda tal cual |
 | En segundo plano no se sale; una automatización no descarga ni envía | P7, P28 (`byAutomation`, `automation-egress`) | Gana una sola excepción, P31 (IN-08) |
 | Descargar solo de direcciones públicas, mirado al conectar y en cada redirección, con tope de tamaño y tiempo | `packages/net` (`fetchText`), ya usado por los calendarios de fuera y el catálogo de modelos | Se usa, más estrecho (IN-04) |
-| Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | Existen; ninguna herramienta real las usa todavía |
+| Clases de efecto `egress` y `send`, y la red como capacidad que solo ellas reciben | `packages/agent/src/tools.ts` (`Caps`) | `egress` la usa solo buscar desde el chat (IN-32); `send`, nadie |
 | El «Sí» lo pone la mano del dueño y lo que llega escrito por otro llega sin él | AU-188 (`lowerYes`) | El permiso de salir sigue la misma regla (IN-07) |
 | Lo que viene de fuera se guarda con su etiqueta, y con «Sí» se guarda solo | AU-186, AU-170, decisión 11 de `docs/automatizaciones.md` | Vale igual para lo que trae una web |
 | El JavaScript de un «Código» no tiene red | A-08, AU-34 | No cambia: el código no pide nada a internet |
@@ -395,6 +396,16 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
     dos céntimos de dólar por pregunta (calculado, no medido), dentro del presupuesto de «Modelos» y con un tope al día. Al
     lado del interruptor se dice que el buscador recibe la pregunta y puede guardarla;
   - lo que queda: el buscador sabe qué se pregunta y cuándo.
+
+  Construida así (tarea 370, D-121, P33): la acción `web.search` del chat, que cualquier modelo que planifique puede pedir y
+  que hace siempre el código (`packages/agent/src/search.ts`), con la herramienta de buscar de OpenRouter sobre Exa y un
+  modelo fijo y barato (Haiku), el mismo para todos, para que cada pregunta cueste lo mismo. Como mucho 2 búsquedas de 5
+  páginas por pregunta, 3 preguntas por mensaje y 30 al día, contadas al salir: también la que falla. La que OpenRouter
+  rechaza sin buscar (la clave, el saldo) se repite una vez para estar seguros, como cualquier llamada a un modelo, y
+  cuenta una: no se cobra. Una respuesta sin ninguna página no se da. El interruptor, lo de hoy y su coste están en Ajustes → Privacidad; el mes, en «Modelos».
+  La frase se deja en una línea y sin signos invisibles antes de enseñarla, para que la tarjeta y lo que sale sean lo
+  mismo. Corregirla la convierte en palabras suyas; si la tarjeta había caducado, la nueva trae lo que él escribió. Lo que se quiere guardar después sale como propuesta,
+  porque es de fuera (P4).
   Pide una evaluación corta con un modelo de verdad: que acierta con la fuente, y que páginas con trampa no cambian nada
   fuera de su respuesta.
 - **IN-33** (F20f) · **Leer páginas y no solo datos**: el texto principal de una página, con su dirección fija y su permiso
@@ -427,7 +438,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
 | **F20d** Enviar | IN-31 | — | Mediana: 2 PR, solo si los borradores se quedan cortos |
 | **F20f** Leer páginas | IN-33 | El texto de una página que él elija llega a un «Extraer» | Mediana: 1 PR; con navegador, otro |
 
-**Orden**: F20a (hecha), F20e, F20b, F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
+**Orden**: F20a y F20e (hechas), F20b, F20f, y F20c y F20d cuando hagan falta. Las tres primeras no dependen unas de otras. Entran en `docs/principios.md`, cada uno con su
 prueba y en el PR de su fase: «ningún dato decide qué pide a internet una automatización, si lo pide ni cuántas veces» y
 «Boni no envía un correo; lo que deja en Borradores lo tocó él».
 
@@ -494,3 +505,19 @@ entraran sin la mano del dueño, ni llegar a una red privada. Encontró seis fal
 | Dos columnas del mismo nombre podían taparse sin avisar | Cada una sale con un nombre propio |
 | De una página, se decía que una automatización así escribe y usa IA | Ya no; y un bloque no se alimenta de ella |
 | En un dispositivo compartido, al deshacer, el permiso se veía encendido sin estarlo | El servidor dice cuál no se quedó, y se apaga |
+
+### 11.2 La F20e, ya construida
+
+Otro revisor intentó romperla. No consiguió que saliera una frase sin la tarjeta que le tocaba, que una segunda tarjeta
+dejara salir la primera, ni que un «Sí» repetido buscara dos veces. Encontró ocho fallos, arreglados con su prueba:
+
+| Qué encontró | Qué cambió |
+|---|---|
+| Si la búsqueda no era el primer paso del plan, salía la frase original y no la que él había corregido | La corrección va con el paso de su tarjeta; si no coincide, no sale nada |
+| La frase podía llevar letras que no se ven, y la tarjeta no lo decía, ni enseñaba entera una larga | Se quitan antes de enseñarla; se ve entera, con quién la escribió y sus avisos |
+| Algo cerrado a los modelos podía llegar, con su «Sí», al modelo que busca | P33 lo niega (`kept-from-models`) |
+| La frase buscada volvía del buscador como si fuera de confianza | Sigue siendo de quien era |
+| Corregir una tarjeta caducada devolvía la frase sin corregir | La tarjeta nueva trae lo que él escribió |
+| Una llamada rechazada por la clave o el saldo se repite y cuenta una | Se dice así: no se cobra |
+| Entre las páginas cabía una dirección de la red de casa, y en la respuesta una escrita por el modelo | Solo sitios públicos por su nombre; la escrita se quita |
+| Una frase demasiado larga enseñaba su tarjeta y fallaba después | Se dice antes de la tarjeta |

@@ -62,6 +62,7 @@ import { OfflineSettings } from "./OfflineSettings.tsx";
 import { Part } from "./Part.tsx";
 import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
 import { RecordedSection } from "./Recorded.tsx";
+import { SearchSetting } from "./SearchSetting.tsx";
 import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
@@ -181,6 +182,7 @@ export function SettingsModal() {
               {section === "models" && <ModelsSettings />}
               {section === "ai" && (
                 <>
+                  <SearchSetting />
                   <WebsSetting />
                   <AiVisibility />
                 </>

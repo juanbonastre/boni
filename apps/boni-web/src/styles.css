@@ -3367,6 +3367,28 @@ html.widget-page body {
 .reply-ext {
   padding-left: 0;
 }
+/* What the internet answered: its words, then its pages with the site each one is. */
+.reply-web .reply-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.reply-web ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.reply-web li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.reply-web .link-btn {
+  text-align: left;
+}
 /* A list's sections (its `group` field): a small upper-case label with the count, then its lines. */
 .reply-section + .reply-section {
   margin-top: 10px;
@@ -3513,6 +3535,14 @@ html.widget-page body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+/* The whole phrase is in sight: what goes out is never under a scroll. */
+.confirm-card .input.confirm-query {
+  height: auto;
+  min-height: 54px;
+  padding: 6px 8px;
+  resize: vertical;
+  field-sizing: content;
 }
 .confirm-row {
   display: grid;

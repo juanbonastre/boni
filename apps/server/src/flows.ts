@@ -613,6 +613,7 @@ export interface FlowCheck {
  */
 export const TURN_ONLY: ReadonlySet<string> = new Set([
   "flows.test",
+  "web.search",
   "connectors.mail_check",
   "connectors.mail_propose",
   "connectors.mail_reread",
