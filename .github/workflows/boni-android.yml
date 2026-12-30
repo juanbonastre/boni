@@ -19,7 +19,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Signed releases (for Obtainium) use the same four repository secrets as android.yml: KEYSTORE_BASE64,
-# KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD. Without them the APK is debug-signed and only kept as an artifact.
+# KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD. Only `sign` reads them, on main; `apk` signs with a debug key of its own,
+# and that APK is only kept as an artifact.
 # The token reads the code (T-24); only `release`, which publishes, may write to the repository.
 permissions:
   contents: read
@@ -30,10 +31,9 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    # What `release` needs from this job: the build's number and whether it is signed.
+    # What `release` needs from this job: the build's number.
     outputs:
       number: ${{ steps.number.outputs.number }}
-      signed: ${{ steps.keystore.outputs.signed }}
     timeout-minutes: 10 # slowest green run: 4.3 min
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -71,27 +71,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: "8.11.1"
-      - name: Keystore
-        id: keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No KEYSTORE_BASE64 secret: debug-signed APK as an artifact only, no release."
-          fi
       - name: Unit tests
         working-directory: apps/boni-android
         run: gradle :app:testReleaseUnitTest --no-daemon --stacktrace
       - name: Build APK
         working-directory: apps/boni-android
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleRelease --no-daemon --stacktrace
       - name: Name APK
         run: cp apps/boni-android/app/build/outputs/apk/release/app-release.apk "boni-android-0.2.$ANDROID_BUILD_NUMBER.apk"
@@ -115,13 +99,73 @@ jobs:
           retention-days: 14
           path: boni-prueba-*.apk
 
+      # A library or plugin that gradle/verification-metadata.xml does not name with its SHA-256 stops the build (D-130).
+      # On a pull request that changes one, this writes the file as it would be, to be read and committed.
+      - name: Hashes to review
+        if: failure() && github.event_name == 'pull_request'
+        working-directory: apps/boni-android
+        run: gradle --write-verification-metadata sha256 :app:testReleaseUnitTest :app:assembleRelease :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && github.event_name == 'pull_request'
+        with:
+          name: boni-android-hashes
+          retention-days: 14
+          path: apps/boni-android/gradle/verification-metadata.xml
+
+  # The signing key is only here (T-24): on main, in a job that installs nothing and runs none of the repository's code nor
+  # its dependencies'. Whoever has that key can publish an update that phones install over the real app. It takes the
+  # APK that `apk` built, signs it again with the runner's own Android tools and checks that the signer is the one
+  # phones already have (SIGNER: the certificate's SHA-256, public in every APK).
+  sign:
+    needs: apk
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5 # new on 2026-12-30, no green run yet: a download, a signature and an upload of one APK
+    permissions: {}
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: boni-android-apk
+      - name: Sign
+        id: sign
+        env:
+          SIGNER: fd3ce6266d8890d2f41b0d5b7e3038a8af084fb556959b9047c483507fd03326
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No KEYSTORE_BASE64 secret: no release."
+            exit 0
+          fi
+          umask 077
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --v1-signing-enabled false --v3-signing-enabled false --v4-signing-enabled false boni-android-*.apk
+          rm "$RUNNER_TEMP/release.jks"
+          "$tools/zipalign" -c -p 4 boni-android-*.apk
+          "$tools/apksigner" verify --print-certs boni-android-*.apk > certs.txt
+          test "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$SIGNER"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: boni-android-apk-signed
+          retention-days: 14
+          path: boni-android-*.apk
+
   # A signed build of main becomes a GitHub release that Obtainium installs (filter: titles starting with
   # "Boni Android"; tags boni-android-v…). Boni Calendar's are "Boni Calendar Android" / calendar-android-v….
-  # Its own job, so the build (its dependencies' scripts, Gradle, the signing key) never runs with a token that
-  # can write to the repository (T-24): it takes the APK that `apk` uploaded and publishes it.
+  # Its own job, so neither the build (its dependencies' scripts, Gradle) nor the signing key is ever beside a token
+  # that can write to the repository (T-24): it takes the APK that `sign` uploaded and publishes it.
   release:
-    needs: apk
-    if: needs.apk.outputs.signed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [apk, sign]
+    if: needs.sign.outputs.signed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5 # new on 2026-12-04, no green run yet: a download and an upload of one APK
     permissions:
@@ -129,9 +173,47 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: boni-android-apk
+          name: boni-android-apk-signed
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: boni-android-v0.2.${{ needs.apk.outputs.number }}
           name: Boni Android 0.2.${{ needs.apk.outputs.number }}
           files: boni-android-*.apk
+
+  # Tries the steps of `sign` on GitHub's machine with a key made here, over a published APK. Not to be merged.
+  rehearsal:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: A key and an APK
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/try.jks" -storepass trytry12 -keypass trytry12 -alias a \
+            -keyalg RSA -keysize 2048 -validity 100 -dname CN=t
+          keytool -list -v -keystore "$RUNNER_TEMP/try.jks" -storepass trytry12 -alias a |
+            sed -n 's/.*SHA256: //p' | tr -d : | tr A-F a-f > signer.txt
+          curl -sSfLO https://github.com/juanbonastre/boni/releases/download/boni-android-v0.2.698/boni-android-0.2.698.apk
+          ls "$ANDROID_HOME/build-tools"
+      - name: Sign
+        env:
+          KEYSTORE_PASSWORD: trytry12
+          KEY_ALIAS: a
+          KEY_PASSWORD: trytry12
+        run: |
+          export KEYSTORE_BASE64="$(base64 "$RUNNER_TEMP/try.jks")" SIGNER="$(cat signer.txt)"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No KEYSTORE_BASE64 secret: no release."
+            exit 0
+          fi
+          umask 077
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --v1-signing-enabled false --v3-signing-enabled false --v4-signing-enabled false boni-android-*.apk
+          rm "$RUNNER_TEMP/release.jks"
+          "$tools/zipalign" -c -p 4 boni-android-*.apk
+          "$tools/apksigner" verify --print-certs boni-android-*.apk > certs.txt
+          test "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$SIGNER"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          cat certs.txt "$GITHUB_OUTPUT"
