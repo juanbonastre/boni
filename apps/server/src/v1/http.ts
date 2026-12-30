@@ -263,6 +263,9 @@ export async function serveV1(
         const clientId = canonicalUuid(b.client_id);
         if (!clientId) throw new BadRequest("client_id: no es un UUID");
         if (!isObj(b.values)) throw new BadRequest("values: tiene que ser un objeto");
+        const replaces = (Array.isArray(b.replaces) ? b.replaces : []).map((x) => canonicalUuid(x));
+        if ((b.replaces !== undefined && !Array.isArray(b.replaces)) || replaces.includes(null))
+          throw new BadRequest("replaces: tiene que ser una lista de UUID");
         let createdAt: string | null = null;
         if (b.created_at !== undefined && b.created_at !== null) {
           createdAt = instant(b.created_at, o.tz);
@@ -271,7 +274,13 @@ export async function serveV1(
         return send(
           res,
           200,
-          svc.action(c, { action, client_id: clientId, values: b.values, created_at: createdAt }),
+          svc.action(c, {
+            action,
+            client_id: clientId,
+            values: b.values,
+            created_at: createdAt,
+            replaces: replaces.flatMap((x) => x ?? []),
+          }),
         );
       }
       case "GET /api/v1/actions/refused":

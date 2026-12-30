@@ -266,6 +266,8 @@ export interface ActionRequest {
   client_id: string;
   values: Record<string, Json>;
   created_at?: string | null;
+  /** Captures the server failed on, which it may have: this one corrects them, and they go (task 346). */
+  replaces?: string[];
 }
 
 export interface ActionResult {

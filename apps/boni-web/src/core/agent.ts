@@ -4710,8 +4710,9 @@ export class AgentApi {
       gone: b.gone === true,
     };
   }
-  async newConversation(o: { flow?: string } = {}): Promise<ConversationSummary> {
-    const b = await this.call("POST", "conversations", o.flow ? { flow: o.flow } : {});
+  /** `first`: the id its first message goes with, so asked again (its answer was lost) it is the same one (task 346). */
+  async newConversation(o: { flow?: string; first?: string } = {}): Promise<ConversationSummary> {
+    const b = await this.call("POST", "conversations", o);
     const c = isObj(b) ? parseConversation(b.conversation) : null;
     if (!c) throw new ApiError(0, "bad-answer", "bad answer");
     return c;

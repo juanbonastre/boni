@@ -118,6 +118,11 @@ Lo que no tomamos:
     servidor, y lo que va de camino o no llegó se queda.
   - Cada mensaje lleva un identificador (`sent`) que se guarda con su turno. Enviado otra vez, recibe lo que salió del
     primero: no se hace dos veces.
+  - El primer mensaje de una conversación la crea con ese mismo identificador (`first`): si la respuesta se pierde y se
+    pide otra vez, es la misma. Si no se puede crear, el mensaje se queda donde se escribió, con «Reintentar»; solo con
+    un servidor sin lista de conversaciones va a la del dispositivo (tarea 346).
+  - Al cerrar la app, lo que no llegó o iba de camino vuelve a la barra con su identificador. Al abrirla, si el servidor
+    lo tiene, sale de la barra; si no se puede preguntar y se envía tal cual, es el mismo mensaje (tarea 346).
   - Una tarjeta contestada en otro dispositivo se quita. Lo que estuviera a medio escribir en ella pasa a la barra.
   - Eliminada en otro, lo dice, con «Recuperar», y lo escrito pasa a la barra. Un mensaje enviado a una eliminada no
     va a otra conversación (`conversation-gone`).
