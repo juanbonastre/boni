@@ -74,7 +74,16 @@ export interface ReaderCall {
    * The second and last call of AU-59, after an answer that did not fit (`fault` names the rule it broke, a key): the
    * port asks again with the input shortened, as the readers do (`shortenInput`).
    */
-  again?: { fault: string };
+  again?: {
+    fault: string;
+    /** The places of the texts already shortened here: a list, by whole items, so what was read of it is known. */
+    short?: number[];
+  };
+  /** The places of the texts that are a list or a record written as JSON, never a text that came looking like it. */
+  json?: number[];
+  /** When it is read and where the owner lives: a text for him says each date from today (`withDays`). */
+  now: number;
+  zone: string;
 }
 
 /**
@@ -264,6 +273,40 @@ export const READER_BATCH = 50;
 /** A text longer than this (in characters) is cut before it goes to a reader, and the step's record says how many. */
 export const READER_TEXT_CHARS = 4000;
 
+/**
+ * A list a reader is given that does not fit: its first items, each whole and without its empty fields, so what the
+ * model reads is as many as fit and code knows how many (task 362). One too long by itself is cut as any text.
+ */
+interface Packed {
+  items: string[];
+  read: number;
+}
+const isEmpty = (v: unknown) =>
+  v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
+function pack(items: readonly string[], max: number): { text: string; read: number; cut?: true } {
+  let size = 2;
+  let read = 0;
+  for (const i of items) {
+    size += [...i].length + (read ? 1 : 0);
+    if (size > max) break;
+    read++;
+  }
+  if (read || !items.length) return { text: `[${items.slice(0, read).join()}]`, read };
+  return { text: [...(items[0] as string)].slice(0, max).join(""), read: 1, cut: true };
+}
+const packable = (v: readonly unknown[]): string[] =>
+  v.map(
+    (x) =>
+      JSON.stringify(
+        isObj(x) ? Object.fromEntries(Object.entries(x).filter(([, y]) => !isEmpty(y))) : x,
+      ) ?? "null",
+  );
+/** What a summary of part of a list starts with, so it never passes for one of the whole; first, as a notice is cut. */
+const onlyFirst = (locale: string, read: number, of: number): string =>
+  locale.startsWith("en")
+    ? `Only the first ${read === 1 ? "one" : read} of ${of}.`
+    : `Solo ${read === 1 ? "el primero" : `los ${read} primeros`} de ${of}.`;
+
 /** What an AI step's record keeps of its calls (AU-54): how many, the models that answered, how long, what was cut. */
 export interface AiRecord {
   calls: number;
@@ -298,6 +341,9 @@ export function noteModel(record: AiRecord, model: string | undefined, instead?:
 /** What a reader step gives for one row of its input: the output row's new values, or its failure. */
 export type ReaderOutcome = { values: Record<string, Cell>; label: Label } | { fault: AiFault };
 
+/** What one row asks of a reader, apart from its text. */
+type Asked = Omit<ReaderCall, "texts" | "use" | "model" | "json" | "now" | "zone">;
+
 interface ReaderInput {
   step: Step;
   rows: readonly Row[];
@@ -313,6 +359,8 @@ interface ReaderInput {
    */
   retry?(n: number): Promise<void>;
   now(): number;
+  zone: string;
+  locale: string;
   /** The label of what a model wrote, for this step. */
   model: Label;
   /** Where the calls are counted as they are made, so a run that stops halfway still says what it spent (AU-54). */
@@ -507,7 +555,10 @@ export async function readRows(
     index: number;
     text: string;
     label: Label;
-    call: Omit<ReaderCall, "texts" | "use" | "model">;
+    call: Asked;
+    /** Its text is a list or a record as JSON. */
+    json: boolean;
+    list?: Packed;
   };
   const sent: Sent[] = [];
   for (const [index, row] of rows.entries()) {
@@ -530,7 +581,20 @@ export async function readRows(
       return got.value;
     };
     try {
-      const text = textOf(take(P.text, type !== "write") ?? null);
+      const given = take(P.text, type !== "write") ?? null;
+      let text = textOf(given);
+      let list: Packed | undefined;
+      if (type === "summarize" && Array.isArray(given) && given.length) {
+        const whole = [...text].length <= READER_TEXT_CHARS;
+        const items = whole ? given.map((x) => JSON.stringify(x) ?? "null") : packable(given);
+        list = { items, read: items.length };
+        if (!whole) {
+          const got = pack(items, READER_TEXT_CHARS);
+          text = got.text;
+          list.read = got.read;
+          if (got.cut || got.read < items.length) record.cut++;
+        }
+      }
       const call: Sent["call"] = { reader: spec.reader };
       if (type === "classify") {
         const options = optionsOf(take(P.options, true) as Cell);
@@ -573,6 +637,8 @@ export async function readRows(
         text: chars.length > READER_TEXT_CHARS ? chars.slice(0, READER_TEXT_CHARS).join("") : text,
         label: join(input.model, ...labels),
         call,
+        json: typeof given === "object" && given !== null,
+        ...(list ? { list } : {}),
       });
     } catch (e) {
       if (e instanceof AiFault) outcomes[index] = { fault: e };
@@ -600,16 +666,41 @@ export async function readRows(
         batches.push(group.slice(i, i + READER_BATCH));
   } else for (const s of toRead) batches.push([s]);
 
+  /** The second call of AU-59: a list shortened here to half, by whole items; any other text, by the port. */
+  const againOf = (call: ReaderCall, batch: Sent[], fault: string): ReaderCall => {
+    const short: number[] = [];
+    for (const [i, s] of batch.entries()) {
+      if (!s.list || s.list.read < 2) continue;
+      const half = pack(s.list.items.slice(0, Math.ceil(s.list.read / 2)), READER_TEXT_CHARS);
+      s.text = half.text;
+      s.list.read = half.read;
+      short.push(i);
+    }
+    return {
+      ...call,
+      texts: batch.map((s) => s.text),
+      again: { fault, ...(short.length ? { short } : {}) },
+    };
+  };
+  const told = (s: Sent, v: Cell): Cell =>
+    s.list && s.list.read < s.list.items.length && typeof v === "string" && v
+      ? `${onlyFirst(input.locale, s.list.read, s.list.items.length)} ${v}`
+      : v;
+
   for (const batch of batches) {
     const first = batch[0] as Sent;
     const reader: ReaderName =
       first.call.reader === "label_each" && batch.length === 1 ? "classify" : first.call.reader;
+    const json = batch.flatMap((s, i) => (s.json ? [i] : []));
     const call: ReaderCall = {
       ...first.call,
       reader,
       use: "reader",
       model: modelId,
       texts: batch.map((s) => s.text),
+      ...(json.length ? { json } : {}),
+      now: input.now(),
+      zone: input.zone,
     };
     let fault = "";
     let values: Cell[] | undefined;
@@ -623,7 +714,7 @@ export async function readRows(
     for (let attempt = 0; attempt < 2 && !values; attempt++) {
       input.modelCall();
       record.calls++;
-      const asked = attempt ? { ...call, again: { fault } } : call;
+      const asked = attempt ? againOf(call, batch, fault) : call;
       let reply = await read(asked);
       // «Reintentar si el modelo falla»: only after a timeout or a provider's 5xx, each retry waited, counted and timed
       // first.
@@ -650,7 +741,9 @@ export async function readRows(
       for (const [k, s] of batch.entries())
         outcomes[s.index] = {
           values: spec.out
-            ? { [spec.out]: values[k] as Cell }
+            ? {
+                [spec.out]: type === "summarize" ? told(s, values[k] as Cell) : (values[k] as Cell),
+              }
             : (values[k] as Record<string, Cell>),
           label: s.label,
         };
@@ -666,10 +759,7 @@ export async function readRows(
 }
 
 /** What a reader step gives for an empty text: its fields, empty. */
-function emptyValues(
-  type: ReaderType,
-  call: Omit<ReaderCall, "texts" | "use" | "model">,
-): Record<string, Cell> {
+function emptyValues(type: ReaderType, call: Asked): Record<string, Cell> {
   const out = READER_TYPES[type].out;
   if (out) return { [out]: null };
   return Object.fromEntries((call.fields ?? []).map((f) => [f.key, null]));

@@ -249,7 +249,7 @@ describe("the reader steps (F15)", () => {
     const e = await go(listed, { collections: db(4, OUTSIDE), ai });
     expect(e.state).toBe("done");
     const keys = new Set(ai.calls.flatMap((c) => Object.keys(c)));
-    expect([...keys].sort()).toEqual(["model", "options", "reader", "texts", "use"]);
+    expect([...keys].sort()).toEqual(["model", "now", "options", "reader", "texts", "use", "zone"]);
     // Grouped by what goes with them: the rows with the same options share a call, in their order.
     expect(ai.calls.map((c) => [c.options, c.texts])).toEqual([
       [
@@ -312,6 +312,96 @@ describe("the reader steps (F15)", () => {
     });
     expect(none.calls).toEqual([]);
     expect(empty.steps[reader]?.out.main?.map((r) => r.json.resumen)).toEqual([null, null, null]);
+  });
+
+  it("AU-57 · a list too long for one call is read by whole items, the first ones, without their empty fields; the summary starts by saying how many of how many, also when it was asked again with half (task 362)", async () => {
+    const summed = async (
+      n: number,
+      long: number,
+      port: ReturnType<typeof scripted>,
+      length = "short",
+      locale = "es",
+    ) => {
+      const lista = ROWS(n, (i) => `${i} ${"a".repeat(long)}`).map((r) => ({ ...r, [kind]: null }));
+      const row: Row = { json: { lista }, label: OWN, path: null, parent: null };
+      const { automation } = reading("summarize", { text: cite("lista"), length });
+      const got = await readRows({
+        step: automation.steps[2] as Step,
+        rows: [row],
+        scope: (current) => ({ current, literal: OWN, row: () => row }),
+        resolve,
+        port,
+        modelCall: () => {},
+        now: () => 0,
+        zone: "Europe/Madrid",
+        locale,
+        model: OWN,
+      });
+      const one = got.outcomes[0];
+      if (!one || "fault" in one) throw one?.fault ?? new Error("nothing read");
+      return { said: one.values.resumen, cut: got.record.cut };
+    };
+    const line = (call: ReaderCall): ReaderReply => ({
+      answer: call.reader === "summarize" ? { text: "Hay" } : { items: [{ line: "Hay" }] },
+      model: MODEL,
+    });
+    const read = (ai: ReturnType<typeof scripted>, i = 0) =>
+      JSON.parse(ai.calls[i]?.texts[0] ?? "") as Record<string, unknown>[];
+    // 70 rows shaped like his tasks: what goes is a list that can be read, of the first ones, and no empty field.
+    const ai = scripted(line);
+    const got = await summed(70, 100, ai);
+    const first = read(ai);
+    expect(first.length).toBeGreaterThan(10);
+    expect(first.length).toBeLessThan(70);
+    expect(first.map((r) => r[amount])).toEqual(first.map((_, i) => i));
+    expect(first[0]).not.toHaveProperty(kind);
+    expect([...(ai.calls[0]?.texts[0] ?? "")].length).toBeLessThanOrEqual(READER_TEXT_CHARS);
+    expect(got).toEqual({ said: `Solo los ${first.length} primeros de 70. Hay`, cut: 1 });
+    expect((await summed(70, 100, scripted(line), "short", "en")).said).toMatch(/^Only the first /);
+    // One that fits says nothing and goes as it is, empty fields and all.
+    const small = scripted(line);
+    expect(await summed(3, 10, small, "medium")).toEqual({ said: "Hay", cut: 0 });
+    expect(read(small)[0]).toHaveProperty(kind, null);
+    // Items that do not fit one by one: the first is cut as any text, and counted.
+    const huge = scripted(line);
+    const alone = await summed(2, 5000, huge);
+    expect(alone).toEqual({ said: "Solo el primero de 2. Hay", cut: 1 });
+    expect(huge.calls[0]?.texts[0]).toHaveLength(READER_TEXT_CHARS);
+    expect(await summed(1, 5000, scripted(line))).toEqual({ said: "Hay", cut: 1 });
+    // Asked again, a list is halved here by whole items, and what is said is what was read then.
+    const twice = scripted((c, n) => (n === 1 ? { answer: { text: 7 }, model: MODEL } : line(c)));
+    expect((await summed(5, 10, twice, "long")).said).toBe("Solo los 3 primeros de 5. Hay");
+    expect(read(twice, 1)).toHaveLength(3);
+    expect(twice.calls[1]?.again).toMatchObject({ short: [0] });
+  });
+
+  it("AU-57 · only «Resumir» says what it left of a list, so the others get theirs as before: whole on the second call, for the port to shorten (task 362)", async () => {
+    const lista = ROWS(5).map((r) => ({ ...r, [kind]: null }));
+    const row: Row = { json: { lista }, label: OWN, path: null, parent: null };
+    for (const [type, params] of [
+      ["classify", { options: OPTIONS }],
+      ["extract", { fields: [{ key: "dia", name: "Día", type: "date" }] }],
+      ["write", { instructions: "Escribe" }],
+    ] as const) {
+      const port = scripted((c, n) => (n === 1 ? { answer: {}, model: MODEL } : valid(c)));
+      await readRows({
+        step: reading(type, { text: cite("lista"), ...params }).automation.steps[2] as Step,
+        rows: [row],
+        scope: (current) => ({ current, literal: OWN, row: () => row }),
+        resolve,
+        port,
+        modelCall: () => {},
+        now: () => 0,
+        zone: "Europe/Madrid",
+        locale: "es",
+        model: OWN,
+      });
+      expect(
+        port.calls.map((c) => c.texts),
+        type,
+      ).toEqual([[JSON.stringify(lista)], [JSON.stringify(lista)]]);
+      expect(port.calls[1]?.again, type).not.toHaveProperty("short");
+    }
   });
 
   it("AU-57 · «Clasificar» returns one of its options or nothing; an output outside the shape is retried once and then fails the step", async () => {
@@ -566,6 +656,8 @@ describe("the reader steps (F15)", () => {
         port,
         modelCall: () => {},
         now: () => 0,
+        zone: "Europe/Madrid",
+        locale: "es",
         model: OWN,
       });
       under(now() - t1, 250, "clock", "batching 3,000 rows for a list reader");

@@ -6,7 +6,7 @@
 import type { Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { type HistoryTurn, history } from "./conversations.ts";
-import { type Closed, closedNow } from "./tools.ts";
+import { type Closed, closedNow, UNNAMED_READS } from "./tools.ts";
 import type { Val } from "./values.ts";
 
 const kept = (l: Label): Label => ({ ...l, noModel: true });
@@ -28,7 +28,8 @@ const wordsOf = (x: unknown): string[] =>
 /**
  * What a turn's run read that is closed now, by who had it in clear: `any`, someone in the run; `model`, one of its
  * models. `unsaid`: its plan names a collection where something was closed after it ran, so what it computed from
- * several records (a sum, a count) and no record or audit says where from may be of it.
+ * several records (a sum, a count) and no record or audit says where from may be of it. So may what it said from a tool
+ * that names none (`UNNAMED_READS`) or from the screen, when he closed anything since.
  */
 function sawClosed(store: UserStore, run: string, closed: Closed) {
   const actions = store.audit.actions({ run, limit: 1000 });
@@ -42,10 +43,12 @@ function sawClosed(store: UserStore, run: string, closed: Closed) {
       ),
     );
   const ran = store.journal.run(run);
+  const words = ran ? wordsOf(ran.plan) : [];
+  const unnamed = words.some((w) => UNNAMED_READS.has(w) || w.startsWith("$screen"));
   return {
     any: saw(actions),
     model: saw(actions.filter((a) => a.by.startsWith("model:"))),
-    unsaid: !!ran && closed.named(wordsOf(ran.plan), ran.started),
+    unsaid: !!ran && (closed.named(words, ran.started) || (unnamed && closed.since(ran.started))),
   };
 }
 
@@ -65,7 +68,7 @@ export function closedSinceRead(store: UserStore, run: string, vals: readonly Va
   const from = leaves.map((v) => [...(v.from ? [v.from] : []), ...(v.refs ?? [])].map((x) => x.e));
   if (closed.any(from.flat())) return true;
   const said = store.journal.run(run);
-  if (!said || ![...store.aiClosedAt().values()].some((at) => at >= said.started)) return false;
+  if (!said || !closed.since(said.started)) return false;
   if (from.every((ids) => ids.length)) return false;
   const saw = sawClosed(store, run, closed);
   return saw.any || saw.unsaid;
