@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const B = require("./backup.cjs");
+const M = require("./mirror.cjs");
 
 const VERSION = 2;
 
@@ -50,6 +51,8 @@ const DEFAULTS = {
   backupBytes: 0,
   backupError: "",
   backupFailedAt: 0,
+  // The server's sealed copies kept here (mirror.cjs): on until the owner turns it off.
+  mirror: M.cleanState(null),
   // The windows' zoom (Ctrl+= / Ctrl+- / Ctrl+0, or Ajustes › Apariencia): 1 is the page's own size.
   zoom: 1,
 };
@@ -107,6 +110,7 @@ function loadSettings(file) {
     backupBytes: Number.isFinite(s.backupBytes) ? s.backupBytes : 0,
     backupError: typeof s.backupError === "string" ? s.backupError.slice(0, 40) : "",
     backupFailedAt: Number.isFinite(s.backupFailedAt) ? s.backupFailedAt : 0,
+    mirror: M.cleanState(s.mirror),
     zoom:
       typeof s.zoom === "number" && s.zoom >= ZOOM_MIN && s.zoom <= ZOOM_MAX
         ? Math.round(s.zoom * 10) / 10
@@ -164,6 +168,17 @@ function clientView(settings, extra) {
       error: settings.backupError || null,
       running: Boolean(extra?.backupRunning),
     },
+    mirror: {
+      on: settings.mirror.on,
+      dir: settings.mirror.dir,
+      keep: M.KEEP,
+      last: settings.mirror.last || null,
+      day: settings.mirror.day || null,
+      bytes: settings.mirror.bytes,
+      held: settings.mirror.held,
+      error: settings.mirror.error || null,
+      ...extra?.mirrorNow,
+    },
     ...extra,
   };
 }
@@ -191,6 +206,13 @@ function applyPatch(settings, patch) {
   if (typeof patch.backupDir === "string") {
     const d = B.cleanDir(patch.backupDir);
     if (d) next.backupDir = d;
+  }
+  if (typeof patch.mirrorOn === "boolean" && patch.mirrorOn !== settings.mirror.on)
+    next.mirror = { ...next.mirror, on: patch.mirrorOn, since: 0, error: "", failedAt: 0 };
+  if (typeof patch.mirrorDir === "string") {
+    const dir = B.cleanDir(patch.mirrorDir);
+    // Another folder has nothing yet.
+    if (dir && dir !== settings.mirror.dir) next.mirror = M.cleanState({ on: next.mirror.on, dir });
   }
   if (patch.resetWidgets === true) {
     next.widgets = {};

@@ -23,7 +23,9 @@ import {
   copyingPath,
   hashOnDisk,
   noRoom,
+  openFile,
   pruneBackupFiles,
+  sealFile,
   type UserStore,
   wrappedKeyProvider,
 } from "@boni/store";
@@ -32,16 +34,23 @@ import { noteBeside } from "./perf.ts";
 
 /** A day's copy of system.db, and a sealed copy of an account's store: the daily ones and those kept apart (`before-…`). */
 const SYSTEM = /^boni-calendar-\d{4}-\d{2}-\d{2}\.db$/;
-const SEALED = /^user-(\d+)-(?:[a-z0-9-]+-)?(\d{4}-\d{2}-\d{2})\.db\.sealed$/;
+export const SEALED = /^user-(\d+)-(?:[a-z0-9-]+-)?(\d{4}-\d{2}-\d{2})\.db\.sealed$/;
+/** system.db's copy as it may leave the machine (`sealSystemCopy`). */
+export const SYSTEM_SEALED = /^boni-calendar-\d{4}-\d{2}-\d{2}\.db\.sealed$/;
 
-/** The accounts whose data key a system.db holds, wrapped. */
-const keysHeld = (db: Pick<DatabaseSync, "prepare">): number[] =>
-  (db.prepare("SELECT account_id AS id FROM data_keys").all() as { id: number }[]).map((r) =>
-    Number(r.id),
+/** The accounts whose data key a system.db holds, each with its key, wrapped. */
+const keysHeld = (db: Pick<DatabaseSync, "prepare">): Map<string, Buffer> =>
+  new Map(
+    (
+      db.prepare("SELECT account_id AS id, wrapped FROM data_keys").all() as {
+        id: number;
+        wrapped: Uint8Array;
+      }[]
+    ).map((r) => [String(r.id), Buffer.from(r.wrapped)]),
   );
 
 /** A copy of system.db opened and checked: the accounts whose key it holds. It throws when it is not whole. */
-function checkSystemCopy(file: string): number[] {
+function checkSystemCopy(file: string): Map<string, Buffer> {
   const copy = new DatabaseSync(file, { readOnly: true });
   try {
     const ok = (copy.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
@@ -56,8 +65,8 @@ function checkSystemCopy(file: string): number[] {
 function systemCopyStands(db: Db, file: string): boolean {
   if (!existsSync(file)) return false;
   try {
-    const held = new Set(checkSystemCopy(file));
-    return keysHeld(db).every((id) => held.has(id));
+    const held = checkSystemCopy(file);
+    return [...keysHeld(db).keys()].every((id) => held.has(id));
   } catch {
     return false;
   }
@@ -100,6 +109,54 @@ export function backupNow(db: Db, dir: string, keep: number, now = new Date()): 
     .sort();
   for (const old of copies.slice(0, Math.max(0, copies.length - keep))) rmSync(join(dir, old));
   return file;
+}
+
+/** What a sealed copy of system.db is sealed as. */
+const SYSTEM_AAD = "boni-system-copy";
+
+/**
+ * The last copy of system.db made (`made`, or the last by its instant: a day's name is only as good as the clock was), sealed with secret.key beside it, for whoever keeps the copies on another computer
+ * (copiesOut.ts): the plain one names the accounts and their devices, and holds the password's hash and captures as they
+ * were sent. The sealed ones of days whose plain copy is gone go too.
+ */
+export function sealSystemCopy(
+  dir: string,
+  master: Buffer,
+  made: string | null = null,
+): string | null {
+  const names = readdirSync(dir);
+  const plain = names.filter((n) => SYSTEM.test(n)).sort();
+  for (const n of names)
+    if (SYSTEM_SEALED.test(n) && !plain.includes(n.slice(0, -".sealed".length)))
+      rmSync(join(dir, n), { force: true });
+  const at = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  let from = made;
+  for (const n of plain.map((x) => join(dir, x)))
+    if (!made && (!from || at(n) >= at(from))) from = n;
+  if (!from) return null;
+  const file = `${from}.sealed`;
+  // Made again that day (`backupNow`), it is sealed again.
+  if (!made && at(file) >= at(from)) return null;
+  const partial = `${file}.partial`;
+  try {
+    sealFile(master, from, partial, SYSTEM_AAD);
+    renameSync(partial, file);
+  } finally {
+    rmSync(partial, { force: true });
+  }
+  return file;
+}
+
+/** A sealed copy of system.db back into a database, whole and checked, or nothing at `dest`. */
+export function openSystemCopy(sealed: string, master: Buffer, dest: string): void {
+  const opening = `${dest}.opening`;
+  try {
+    openFile(master, sealed, opening, SYSTEM_AAD);
+    checkSystemCopy(opening);
+    renameSync(opening, dest);
+  } finally {
+    rmSync(opening, { force: true });
+  }
 }
 
 /** An account's sealed copies, oldest first by day: the daily ones, or with `all` also those kept apart. */
@@ -246,6 +303,13 @@ export class CopiesSeen {
   put(name: string, state: CopyState, lost = 0): void {
     const at = statSync(join(this.dir, name), { throwIfNoEntry: false });
     if (at) this.seen.set(name, { made: at.mtimeMs, state, lost });
+  }
+
+  /** How the copy of that name on disk now came out; null: not opened yet, or made again since. */
+  stateOf(name: string): CopyState {
+    const was = this.seen.get(name);
+    const at = was && statSync(join(this.dir, name), { throwIfNoEntry: false });
+    return at && was.made === at.mtimeMs ? was.state : null;
   }
 
   /** The account's copies on disk now, the newest first. */
@@ -504,6 +568,7 @@ export function startBackups(
       }
       const made = backupNow(db, dir, keep);
       if (made) console.log(`backup ${made}`);
+      if (stores) sealSystemCopy(dir, stores.master, made);
     } catch (e) {
       say(failed(e));
     }
@@ -587,7 +652,8 @@ export function checkCopies(
 ): { copies: number; bad: number; good: boolean } {
   const names = readdirSync(dir).sort();
   const out = { copies: 0, bad: 0, good: true };
-  let keys: string | null = null;
+  /** The accounts' wrapped keys, of the newest whole copy of system.db. */
+  let keys = new Map<string, Buffer>();
   const line = (name: string, bad: boolean, text: string) => {
     out.copies++;
     if (bad) out.bad++;
@@ -599,46 +665,46 @@ export function checkCopies(
     const day = /(\d{4}-\d{2}-\d{2})\.db(\.sealed)?$/.exec(name)?.[1] as string;
     if (day > (newest.get(whose) ?? "")) newest.set(whose, day);
   };
-  for (const n of names.filter((x) => SYSTEM.test(x))) {
+  for (const n of names.filter((x) => SYSTEM.test(x) || SYSTEM_SEALED.test(x))) {
+    const sealed = SYSTEM_SEALED.test(n);
+    const file = sealed ? tmp : join(dir, n);
     try {
-      const held = checkSystemCopy(join(dir, n));
-      keys = join(dir, n);
+      if (sealed) openSystemCopy(join(dir, n), master, tmp);
+      keys = checkSystemCopy(file);
       whole("", n);
-      line(n, false, `the keys of ${held.length} accounts`);
+      line(n, false, `the keys of ${keys.size} accounts`);
     } catch (e) {
-      line(n, true, (e as Error).message);
+      if (sealed && noRoom(e)) throw new Error(`not checked, ${tmp}: ${(e as Error).message}`);
+      line(n, true, opensNot(e));
+    } finally {
+      if (sealed) rmSync(tmp, { force: true });
     }
   }
-  const system = keys ? new DatabaseSync(keys, { readOnly: true }) : null;
   const known = new Map<string, boolean>();
-  const accounts = new Set((system ? keysHeld(system) : []).map(String));
-  try {
-    for (const n of names) {
-      const account = SEALED.exec(n)?.[1];
-      if (!account) continue;
-      accounts.add(account);
-      const file = join(dir, n);
-      try {
-        const wrapped = system ? wrappedKeysIn(system) : null;
-        if (!wrapped?.get(account))
-          throw new Error("no whole copy of system.db here holds its account's key");
-        const key = wrappedKeyProvider(master, wrapped).dataKey(account);
-        const r = checkBackup(file, key, join(dir, `user-${account}-files`), tmp, known);
-        const lost = r.missing.length;
-        line(
-          n,
-          lost > 0,
-          `${(statSync(file).size / 1e6).toFixed(1)} MB, ${r.records} records, ${r.files} files${lost ? `, ${lost} of them would not come back: ${r.missing.map((m) => m.damaged ?? m.sha256).join(", ")}` : ""}`,
-        );
-        if (!lost && !n.includes("-before-")) whole(account, n);
-      } catch (e) {
-        // The disk's refusal is not the copy's fault: no copy is called bad for it.
-        if (noRoom(e)) throw new Error(`not checked, ${tmp}: ${(e as Error).message}`);
-        line(n, true, opensNot(e));
-      }
+  const accounts = new Set(keys.keys());
+  for (const n of names) {
+    const account = SEALED.exec(n)?.[1];
+    if (!account) continue;
+    accounts.add(account);
+    const file = join(dir, n);
+    try {
+      if (!keys.has(account))
+        throw new Error("no whole copy of system.db here holds its account's key");
+      const wrapped = { get: (id: string) => keys.get(id) ?? null, put: () => {} };
+      const key = wrappedKeyProvider(master, wrapped).dataKey(account);
+      const r = checkBackup(file, key, join(dir, `user-${account}-files`), tmp, known);
+      const lost = r.missing.length;
+      line(
+        n,
+        lost > 0,
+        `${(statSync(file).size / 1e6).toFixed(1)} MB, ${r.records} records, ${r.files} files${lost ? `, ${lost} of them would not come back: ${r.missing.map((m) => m.damaged ?? m.sha256).join(", ")}` : ""}`,
+      );
+      if (!lost && !n.includes("-before-")) whole(account, n);
+    } catch (e) {
+      // The disk's refusal is not the copy's fault: no copy is called bad for it.
+      if (noRoom(e)) throw new Error(`not checked, ${tmp}: ${(e as Error).message}`);
+      line(n, true, opensNot(e));
     }
-  } finally {
-    system?.close();
   }
   const limit = dayOf(now.getTime() - OLD_DAYS * MS_DAY);
   for (const whose of ["", ...[...accounts].sort()]) {

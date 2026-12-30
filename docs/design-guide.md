@@ -1719,7 +1719,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (where the host can save a file; a toast says how it went). In the desktop app, "Tus datos" is the **daily copy on
   this computer** (decided 2026-10-23): the switch "Copia diaria en este equipo" with what it does and how many are kept,
   then "Última copia" (date · size, "Haciendo la copia…", or why the last try failed, in `--bad`) with "Hacer copia
-  ahora", then the folder in a closed disclosure whose summary is the path. Above it, in the desktop app and on Android,
+  ahora", then the folder in a closed disclosure whose summary is the path. Under it, with the same three parts, «Copias
+  del servidor en este equipo» (task 359, D-115), on from the start: its line says «hoy, 18:40 · la última es del 30 dic
+  2026 · 11,2 GB», «Trayendo 3,2 GB de 11 GB» or why not, in `--bad` only when it does not pass by itself, with «Traer
+  ahora». Above the daily one, in the desktop app and on Android,
   «Disponible sin conexión» (task 284): the switch with «Actualizado hoy, 18:40 · 13 MB», «Guardando · 3 de 20 colecciones»
   or why it could not («Sin espacio en este equipo · actualizado el 24 dic», with «Reintentar»), and a closed disclosure
   with each collection, its tick and what it takes; what does not fit says «No cabe».
