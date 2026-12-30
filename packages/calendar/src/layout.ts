@@ -130,6 +130,8 @@ export interface SpanItem {
   id: string;
   startDay: CivilDay;
   endDay: CivilDay; // inclusive
+  /** Placed before the others when negative (what is just made), and after them when positive (a done task). */
+  rank?: number;
 }
 
 export interface PlacedSpan {
@@ -152,21 +154,18 @@ export function layoutSpans(
     .filter((it) => it.endDay >= rangeStart && it.startDay <= rangeEnd)
     .sort(
       (a, b) =>
+        (a.rank ?? 0) - (b.rank ?? 0) ||
         a.startDay - b.startDay ||
         b.endDay - b.startDay - (a.endDay - a.startDay) ||
         a.id.localeCompare(b.id),
     );
-  const laneEnds: number[] = [];
+  const lanes: [CivilDay, CivilDay][][] = [];
   return inRange.map((it) => {
     const startDay = Math.max(it.startDay, rangeStart);
     const endDay = Math.min(it.endDay, rangeEnd);
-    let lane = laneEnds.findIndex((e) => e < startDay);
-    if (lane < 0) {
-      lane = laneEnds.length;
-      laneEnds.push(endDay);
-    } else {
-      laneEnds[lane] = endDay;
-    }
+    let lane = lanes.findIndex((l) => l.every(([from, to]) => to < startDay || from > endDay));
+    if (lane < 0) lane = lanes.push([]) - 1;
+    lanes[lane]?.push([startDay, endDay]);
     return {
       id: it.id,
       lane,
@@ -176,4 +175,32 @@ export function layoutSpans(
       clippedEnd: it.endDay > rangeEnd,
     };
   });
+}
+
+/**
+ * Of the spans placed in lanes, those seen in a row of `max` lines, and the ones left out of each day: a day with more
+ * than `max` gives its last line to «+N más».
+ */
+export function fitSpans(
+  placed: readonly PlacedSpan[],
+  max: number,
+): { shown: PlacedSpan[]; more: Map<CivilDay, string[]> } {
+  const full = new Set<CivilDay>();
+  const each = (s: PlacedSpan, on: (day: CivilDay) => void) => {
+    for (let d = s.startDay; d <= s.endDay; d++) on(d);
+  };
+  for (const s of placed) if (s.lane >= max) each(s, (d) => full.add(d));
+  const more = new Map<CivilDay, string[]>();
+  const shown = placed.filter((s) => {
+    let fits = s.lane < max - 1;
+    if (s.lane === max - 1) {
+      fits = true;
+      each(s, (d) => {
+        if (full.has(d)) fits = false;
+      });
+    }
+    if (!fits) each(s, (d) => more.set(d, [...(more.get(d) ?? []), s.id]));
+    return fits;
+  });
+  return { shown, more };
 }
