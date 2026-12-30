@@ -267,11 +267,11 @@ describe("«Ajustes»: the limits", () => {
     expect(limitField(draft([trigger, analista]), "modelCalls")).toBe(
       AUTOMATION_LIMITS.modelCalls.default,
     );
-    expect(withLimit(draft([trigger, analista]), "modelCalls", "41")).toBe("over");
+    expect(withLimit(draft([trigger, analista]), "modelCalls", "201")).toBe("over");
     expect(t("auto.limitName.modelCalls")).toBe("Llamadas a modelos");
   });
   it("AU-17 · a field shows the default in its unit, and a value typed is kept in the draft until its ceiling", () => {
-    expect(limitField(WRITING, "ms")).toBe(60);
+    expect(limitField(WRITING, "ms")).toBe(300);
     expect(limitField(WRITING, "rowsWritten")).toBe(1_000);
     const longer = withLimit(WRITING, "ms", "120");
     expect(longer).toMatchObject({ settings: { limits: { ms: 120_000 } } });
@@ -287,10 +287,10 @@ describe("«Ajustes»: the limits", () => {
   });
   it("AU-17 · a limit put back to its default leaves the settings as they were before it changed", () => {
     const changed = withLimit(WRITING, "ms", "120") as Automation;
-    const back = withLimit(changed, "ms", "60") as Automation;
+    const back = withLimit(changed, "ms", "300") as Automation;
     expect(back.settings).toEqual({});
     const both = withLimit(changed, "rowsWritten", "50") as Automation;
-    expect((withLimit(both, "ms", "60") as Automation).settings).toEqual({
+    expect((withLimit(both, "ms", "300") as Automation).settings).toEqual({
       limits: { rowsWritten: 50 },
     });
   });

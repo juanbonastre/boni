@@ -767,15 +767,27 @@ describe("readers and functions", () => {
     });
     expect(checkReaderOutput("summarize_each", lines(["a", "b"]), ["x", "y"], 2)).toBeNull();
     expect(checkReaderOutput("summarize_each", kinds, [], 2)).toBeNull();
-    expect(checkReaderOutput("label_each", { choices: ["b", "a", "b"] }, ["a", "b"], 3)).toEqual({
+    // label_each: each choice with the number of its text; a list that slipped is refused with its count right.
+    const labels = (...choices: [number, string][]) => ({
+      choices: choices.map(([n, choice]) => ({ n, choice })),
+    });
+    const three = labels([3, "b"], [1, "b"], [2, "a"]);
+    expect(checkReaderOutput("label_each", three, ["a", "b"], 3)).toEqual({
       choices: ["b", "a", "b"],
       counts: [
         { option: "a", n: 1 },
         { option: "b", n: 2 },
       ],
     });
-    expect(checkReaderOutput("label_each", { choices: ["c"] }, ["a", "b"], 1)).toBeNull();
-    expect(checkReaderOutput("label_each", { choices: ["a"] }, ["a", "b"], 2)).toBeNull();
+    expect(checkReaderOutput("label_each", labels([1, "c"]), ["a", "b"], 1)).toBeNull();
+    expect(checkReaderOutput("label_each", labels([1, "a"]), ["a", "b"], 2)).toBeNull();
+    for (const slipped of [
+      labels([1, "a"], [1, "b"]),
+      labels([1, "a"], [3, "b"]),
+      labels([0, "a"], [1, "b"]),
+      { choices: ["a", "b"] },
+    ])
+      expect(checkReader("label_each", slipped, ["a", "b"], 2)).toEqual({ fault: "number" });
     // A refused answer says the rule it breaks, never its content (task 29).
     expect(checkReader("summarize_each", lines(["a"]), [], 2)).toEqual({ fault: "count" });
     expect(checkReader("summarize_each", kinds, [], 2)).toEqual({ fault: "item-keys" });
@@ -789,7 +801,7 @@ describe("readers and functions", () => {
     expect(checkReader("summarize_each", lines(["a", "https://x.example"]), [], 2)).toEqual({
       fault: "line-link-or-html",
     });
-    expect(checkReader("label_each", { choices: ["c"] }, ["a", "b"], 1)).toEqual({
+    expect(checkReader("label_each", labels([1, "c"]), ["a", "b"], 1)).toEqual({
       fault: "choice",
     });
     expect(checkReader("classify", { choice: "c" }, ["a", "b"])).toEqual({ fault: "choice" });
@@ -806,7 +818,7 @@ describe("readers and functions", () => {
       properties: { items: { items: { properties: { kind: { enum: ["x", "y"] } } } } },
     });
     expect(readerSchema("label_each", ["x", "y"])).toMatchObject({
-      properties: { choices: { items: { enum: ["x", "y"] } } },
+      properties: { choices: { items: { properties: { choice: { enum: ["x", "y"] } } } } },
     });
     expect(readerSchema("classify", ["x", "y"])).toMatchObject({
       properties: { choice: { enum: ["x", "y"] } },

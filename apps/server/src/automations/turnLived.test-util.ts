@@ -148,7 +148,12 @@ export async function lived(store: UserStore, c: Case, onNew: boolean, restarts 
     const n = [...text].length;
     if (req.kind === "classify") return { choice: i.options?.[0] };
     if (req.kind === "label_each")
-      return { choices: Array.from({ length: i.count ?? 0 }, () => i.options?.[0]) };
+      return {
+        choices: Array.from({ length: i.count ?? 0 }, (_, k) => ({
+          n: k + 1,
+          choice: i.options?.[0],
+        })),
+      };
     if (req.kind === "extract_tasks")
       return {
         tasks: [

@@ -403,7 +403,7 @@ test.describe("the header and «Publicar»", () => {
               ],
               arrows: { added: [], removed: [] },
               triggers: [],
-              limits: [{ limit: "ms", from: 60_000, to: 120_000 }],
+              limits: [{ limit: "ms", from: 300_000, to: 120_000 }],
             },
           },
         },
@@ -416,7 +416,7 @@ test.describe("the header and «Publicar»", () => {
     await expect(part(page, "Qué cambia respecto a la versión 1").locator("li")).toHaveText([
       "Nombre: «Revisar pendientes» → «Revisar pendientes»",
       "Cambia «Modificar filas en Libros»: parámetros",
-      "Tiempo: 60 s → 120 s",
+      "Tiempo: 300 s → 120 s",
     ]);
     await part(page, "Qué cambia respecto a la versión 1")
       .getByRole("button", { name: "Cambia «Modificar filas en Libros»: parámetros" })
@@ -967,9 +967,9 @@ test.describe("the settings", () => {
     await expect(screen(page)).toHaveAccessibleName("Ajustes");
     const time = screen(page).getByLabel("Tiempo");
     const rows = screen(page).getByLabel("Filas escritas");
-    await expect(time).toHaveValue("60");
+    await expect(time).toHaveValue("300");
     await expect(rows).toHaveValue("1000");
-    await expect(screen(page)).toContainText("Por defecto 60 s · máximo 600 s");
+    await expect(screen(page)).toContainText("Por defecto 300 s · máximo 600 s");
     await expect(screen(page)).toContainText("Por defecto 1000 · máximo 20.000");
     await expect(screen(page).getByLabel("Llamadas a modelos")).toHaveCount(0);
     // Over the maximum: refused, and the draft keeps what it had.

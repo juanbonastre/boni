@@ -4652,7 +4652,9 @@ export class Agent {
       const fresh = [...(((checked as Record<string, unknown>)[key] as Json[]) ?? [])];
       const all = many.items.map((_, i) => said?.[i] ?? (fresh.shift() as Json));
       if (said) {
-        const whole = checkReader(step.reader, { [key]: all }, options, all.length);
+        // label_each's are kept by place: numbered again, as its answer comes.
+        const as = key === "choices" ? all.map((choice, i) => ({ n: i + 1, choice })) : all;
+        const whole = checkReader(step.reader, { [key]: as }, options, all.length);
         checked = "ok" in whole ? whole.ok : null;
       }
       if (st.rehearsing) {

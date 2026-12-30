@@ -157,9 +157,10 @@ export class OpenAIProvider implements ModelProvider {
     }
     // OpenRouter routes only to providers that take every parameter asked for: none takes `reasoning`, ask without.
     if (
-      res.status === 404 &&
       "reasoning" in body &&
-      /support all parameters|no endpoints/i.test(text)
+      ((res.status === 404 && /support all parameters|no endpoints/i.test(text)) ||
+        // A model that always reasons refuses to be asked not to (Sonnet and Opus 5.6 among them, 2026-12-30).
+        (res.status === 400 && /reasoning is mandatory/i.test(text)))
     ) {
       this.noReasoning = true;
       return this.complete(req, call);

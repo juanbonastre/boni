@@ -54,25 +54,29 @@ describe("the automation steps' reader shapes (F15)", () => {
       properties: { choice: { anyOf: [{ type: "string", enum: options }, { type: "null" }] } },
     });
     expect(labelEachSchema(options)).toMatchObject({
-      properties: { choices: { items: { type: "string", enum: options } } },
+      properties: {
+        choices: { items: { properties: { n: {}, choice: { type: "string", enum: options } } } },
+      },
     });
+    const choices = [
+      { n: 1, choice: "aviso" },
+      { n: 2, choice: null },
+    ];
     expect(checkReader("classify", { choice: null }, options)).toEqual({ fault: "choice" });
     expect(checkReader("classify", { choice: null }, options, 0, true)).toEqual({
       ok: { choice: null },
     });
-    expect(checkReader("label_each", { choices: ["aviso", null] }, options, 2)).toEqual({
+    expect(checkReader("label_each", { choices }, options, 2)).toEqual({
       fault: "choice",
     });
-    expect(checkReader("label_each", { choices: ["aviso", null] }, options, 2, true)).toMatchObject(
-      {
-        ok: {
-          choices: ["aviso", null],
-          counts: [
-            { option: "factura", n: 0 },
-            { option: "aviso", n: 1 },
-          ],
-        },
+    expect(checkReader("label_each", { choices }, options, 2, true)).toMatchObject({
+      ok: {
+        choices: ["aviso", null],
+        counts: [
+          { option: "factura", n: 0 },
+          { option: "aviso", n: 1 },
+        ],
       },
-    );
+    });
   });
 });

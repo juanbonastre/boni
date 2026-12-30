@@ -13,6 +13,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import {
+  AGENT_PROMPT,
   fakePlanner,
   LINK_FIX,
   type ModelProvider,
@@ -34,6 +35,7 @@ import {
 import { type Label, label } from "@boni/entities";
 import { clock, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
+import { FILTER_OPS } from "@boni/views";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { handLabel, OWNER_ONLY, runAction, serverRegistry } from "../actions.ts";
 import { AgentHost, serveAgent } from "../agent.ts";
@@ -810,6 +812,88 @@ describe("«Modelo» with a model, a tag or nothing (§5.16)", () => {
       (r) => r.includes("/api/agent/models") && !/^(GET|HEAD) /.test(r),
     );
     expect(writes.filter((r) => !(r in OWNER_ONLY))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- AU-59: a list asked again
+
+describe("a list a reader answered badly (AU-59, A-32)", () => {
+  it("AU-59 · AU-57 · it is asked again with every one of its texts, each shortened, and the second answer goes to its rows", async () => {
+    // Task 129: asked again with half of the texts, no answer could be the one the step expects.
+    const t = server({
+      read: (req, n) => {
+        const count = (req.input as { count: number }).count;
+        const all = Array.from({ length: count }, (_, i) => ({ n: i + 1, choice: "aviso" }));
+        // The first time a text is told twice and another is missing.
+        return { choices: n === 1 ? all.map((x, i) => (i === 1 ? { ...x, n: 1 } : x)) : all };
+      },
+    });
+    orders(t.s, 9);
+    const a = made(t.s, [
+      START,
+      ["Buscar", "collection", { collection: "pedido", action: "find" }],
+      ["Clasificar", "classify", { text: cite("$json.nota"), options: ["aviso", "otro"] }],
+    ]);
+    ok(a.publish());
+    expect((await ran(t.s, a.id, a.step("Inicio"), { nota: "x" })).state).toBe("done");
+    const asked = t.sent.map((x) => x.req.input as Record<string, unknown>);
+    expect(asked.map((x) => [x.count, x.refused])).toEqual([
+      [10, undefined],
+      [10, "number"],
+    ]);
+    // A long text is what gets shorter; the list never does.
+    const long = "palabra ".repeat(100).trim();
+    const again = readerRequest({
+      use: "reader",
+      model: null,
+      reader: "label_each",
+      texts: [long, "corto"],
+      options: ["aviso"],
+      again: { fault: "number" },
+    }).input as { count: number; content: string };
+    expect(again.count).toBe(2);
+    expect(again.content).toContain("[2]\ncorto");
+    expect(again.content).toContain("[…]");
+    expect(again.content.length).toBeLessThan(long.length);
+  });
+});
+
+// ---------------------------------------------------------------- AU-198: the query the model is taught
+
+describe("the shape of a query, as the «Agente»'s prompt says it (AU-198)", () => {
+  it("AU-198 · the prompt names every operator a filter has, and its own example runs as it is and gives the rows it says", async () => {
+    // Task 129: without the shape in the prompt, real models wrote others and each was refused as `bad-query`.
+    for (const op of FILTER_OPS) expect(AGENT_PROMPT, op).toMatch(new RegExp(`\\b${op}\\b`));
+    const example = /For example,[^{]*(\{"lit": [\s\S]*?"limit": 10\}\})/.exec(AGENT_PROMPT)?.[1];
+    const query = JSON.parse(String(example).replaceAll("\n", " ")) as { lit: unknown };
+    const t = server({
+      plan: (_, n) => (n === 1 ? plan(FIND("s1", "compra", query.lit)) : plan(answer("s1"))),
+    });
+    const bought = (day: string, amount: number) =>
+      `---\nday: ${day}\namount: ${amount}\n---\n# Compra de ${amount}\n`;
+    seed(
+      t.s,
+      [
+        {
+          key: "compra",
+          name: "Compra",
+          folder: "compras/",
+          fields: { day: "date", amount: "number" },
+        },
+      ],
+      {
+        "compras/a.md": bought("2026-03-01", 60),
+        "compras/b.md": bought("2026-03-31", 90),
+        "compras/c.md": bought("2026-03-10", 50),
+        "compras/d.md": bought("2026-04-01", 70),
+      },
+    );
+    const a = made(t.s, [START, AGENT([conn("compra")])]);
+    ok(a.publish());
+    expect((await ran(t.s, a.id, a.step("Inicio"), { nota: "x" })).state).toBe("done");
+    const second = JSON.stringify(t.sent[1]?.req.input);
+    expect(second).not.toContain("refused");
+    expect([...second.matchAll(/"amount":(\d+)/g)].map((m) => Number(m[1]))).toEqual([90, 60]);
   });
 });
 

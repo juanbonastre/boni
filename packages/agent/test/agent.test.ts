@@ -45,6 +45,61 @@ describe("the agent, with a planner that behaves", () => {
     expect(JSON.stringify(req?.input)).toContain("entities.aggregate");
   });
 
+  it("a checkbox nobody has ticked is unticked: counted and found by «equals: false», and not by true (task 129)", async () => {
+    env = makeEnv();
+    const sys = { actor: "import" as const };
+    const mine = label("imported", "personal", [{ kind: "vault", id: "tareas.md" }]);
+    const task = (done: boolean, id: string) =>
+      env.store.create(
+        "t_tarea",
+        {
+          f_titulo: { value: id, label: mine },
+          f_hecho: { value: done, label: mine },
+        },
+        sys,
+        id,
+      );
+    task(true, "e_done");
+    task(false, "e_undone");
+    // The fixture's own task never had its checkbox touched: it holds no value.
+    const where = (equals: boolean) => ({
+      type: lit("tarea"),
+      field: lit("hecho"),
+      equals: lit(equals),
+    });
+    const count = (id: string, equals: boolean) => ({
+      id,
+      op: "call",
+      tool: "entities.aggregate",
+      args: { ...where(equals), op: lit("count") },
+    });
+    const planner = fakePlanner([
+      {
+        version: 1,
+        steps: [
+          count("a", false),
+          count("b", true),
+          { id: "q", op: "call", tool: "entities.query", args: where(false) },
+          ...["$a", "$b"].map((of, i) => ({
+            id: `r${i}`,
+            op: "reply",
+            component: "number",
+            data: { value: ref(of), caption: lit("tareas") },
+          })),
+          {
+            id: "r2",
+            op: "reply",
+            component: "number",
+            data: { value: { fn: "count", args: [ref("$q")] }, caption: lit("tareas") },
+          },
+        ],
+      },
+    ]);
+    const res = await env.agent(planner).turn({ text: "¿cuántas pendientes?", origin: PERSONAL });
+    expect([res.status, res.error]).toEqual(["done", null]);
+    expect(res.replies.map((x) => (x.data.value as { value: unknown }).value)).toEqual([2, 1, 2]);
+  });
+
   it("creates what the owner asks for, quoting him, and undoes the whole run", async () => {
     env = makeEnv();
     const planner = fakePlanner([
@@ -1056,7 +1111,10 @@ describe("the agent, with a planner that behaves", () => {
         },
       ],
     };
-    const reader = fakePlanner([{ items: [{ line: "Comprar pan, mañana" }] }, { choices: ["a"] }]);
+    const reader = fakePlanner([
+      { items: [{ line: "Comprar pan, mañana" }] },
+      { choices: [{ n: 1, choice: "a" }] },
+    ]);
     const res = await env
       .agent(fakePlanner([plan]), reader)
       .turn({ text: "¿Qué tengo pendiente?", origin: PERSONAL });
@@ -1115,7 +1173,10 @@ describe("the agent, with a planner that behaves", () => {
         },
       ],
     };
-    const reader = fakePlanner([{ items: [{ line: "Comprar pan, mañana" }] }, { choices: ["a"] }]);
+    const reader = fakePlanner([
+      { items: [{ line: "Comprar pan, mañana" }] },
+      { choices: [{ n: 1, choice: "a" }] },
+    ]);
     const res = await env
       .agent(fakePlanner([plan]), reader)
       .turn({ text: "¿Qué tengo pendiente?", origin: PERSONAL });
@@ -1281,7 +1342,12 @@ describe("the agent, with a planner that behaves", () => {
           { line: "Lucía pregunta si quedamos el jueves 22", kind: "piden algo" },
         ],
       },
-      { choices: ["personal", "publicidad"] },
+      {
+        choices: [
+          { n: 1, choice: "personal" },
+          { n: 2, choice: "publicidad" },
+        ],
+      },
     ]);
     const res = await env
       .agent(fakePlanner([plan]), reader)

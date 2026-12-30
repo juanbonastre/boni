@@ -430,7 +430,7 @@
   "reads": ["label_each: [1]\nLlamar a Marta\n\n[2]\nPedir sillas a Ana"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"l","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"label_each","out":{"choices":["urgente","urgente"],"counts":[{"option":"urgente","n":2},{"option":"normal","n":0}]}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":63,"output":9},[]],["model.planner","allow",null,{"input":10808,"output":108},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":63,"output":17},[]],["model.planner","allow",null,{"input":10808,"output":108},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader summarizes each of two things he said, and the second line is a row": {

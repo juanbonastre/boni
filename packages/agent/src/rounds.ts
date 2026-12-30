@@ -171,6 +171,16 @@ export type AgentReply =
   | { fault: AgentFault; errors: string[]; rounds: number; seen: Seen[] }
   | { refused: string; rounds: number; seen: Seen[] };
 
+/**
+ * The port's refusals that are an answer nobody could read (no JSON in it, a provider's body that was none, or one that
+ * went on until its room ran out): asked again once in the round, like a plan that is not valid (A-33, task 129).
+ */
+const UNREADABLE: ReadonlySet<string> = new Set([
+  "model-not-json",
+  "model-bad-body",
+  "model-max-tokens",
+]);
+
 const ANSWER = "answer";
 /** What a reply of the code to the model is labelled: the code's words, never a model's. */
 const SAID = codeLabel("agent");
@@ -466,7 +476,11 @@ class Rounds {
     let again: AgentRequest["again"];
     for (let attempt = 0; attempt < 2; attempt++) {
       const got = await this.ask(again);
-      if ("refused" in got) return { refused: got.refused };
+      if ("refused" in got) {
+        if (attempt || !UNREADABLE.has(got.refused)) return { refused: got.refused };
+        again = { fault: "plan", errors: [got.refused.slice("model-".length)] };
+        continue;
+      }
       const checked = this.check(got.plan);
       if ("plan" in checked) return checked;
       again = { fault: "plan", errors: checked.errors.slice(0, 20) };
@@ -688,6 +702,8 @@ with the reasons; write it again.
 The plan: {"version": 1, "steps": [...]}, at most 40 steps, each {"id", "op": "call", "tool", "args": {name: expr}}
 with a unique id (lowercase letters, digits, _), and optionally "when": expr and "each": {"ref": "$step"} (once per
 item, the item is "$item"). Only "call": no other op runs here.
+Your whole reply is that JSON object, from its first { to its last }: no words before or after it, no tags and no
+tool-call syntax. The tools below are named in its steps; nothing is called by you.
 Tools: find {collection, query} (query: {"lit": {...}} with "where", "sort" and "limit"), get {collection, id},
 count {collection, query}, sum {collection, field, query}; create {collection, fields}, update {collection, id,
 fields}, trash {collection, id}; answer {<the answer's fields>}, which ends the rounds. Collections by their key.
@@ -697,10 +713,21 @@ max, pick, item, field, filter_eq, concat, obj, merge, list, length, eq, ne, gt,
 case; obj(key, value, ...) builds the "fields" of create and update). The code writes the fields a connection lists
 as "fixed": never give them, and leave "fields" out when it leaves you none.
 
+A query, every part optional: {"lit": {"where": [{"field": "<field key>", "op": "<op>", "value": x}], "sort":
+[{"field": "<field key>", "direction": "asc" | "desc"}], "limit": n}}. "where" and "sort" are always lists, and every
+rule of "where" must hold; {"join": "or", "rules": [rules]} in it holds when one of its rules does. Ops: any field:
+empty, not_empty (no value); text: is, is_not, contains, not_contains; number and money: is, gt, lt; checkbox: checked,
+unchecked (no value); option: is, is_not, with the option's id; relation: is, is_not, with the row's id; date: is,
+before, after, on_or_before, on_or_after, with a day "YYYY-MM-DD", or is with two days "YYYY-MM-DD/YYYY-MM-DD" for
+the days between them, both included. For example, the first ten of a month above 50, dearest first: {"lit": {"where":
+[{"field": "day", "op": "is", "value": "2026-03-01/2026-03-31"}, {"field": "amount", "op": "gt", "value": 50}],
+"sort": [{"field": "amount", "direction": "desc"}], "limit": 10}}. All the rows: {"lit": {}}. A call refused with
+"bad-query" had a query of another shape: write it again in this one, once.
+
 Read what you need first and write in a later round: a round sees only what earlier rounds gave. Some values come as
 handles ({"handle": "..."}) instead of their text: you may pass them on, never read them. Write only what the
-instructions ask, only in the connected collections, only with values that fit each field. When you are done, call
-answer.
+instructions ask, only in the connected collections, only with values that fit each field, and each thing once: what an
+earlier round shows as {"planned": ...} is already written, never ask for it again. When you are done, call answer.
 
 When "answer" has "cites" (the reply of a chat), "texto" is the reply's words with {a}, {b}, {c} or {d} where a
 figure goes, and each figure goes in a, b, c or d by ref to what a tool gave ({"ref": "$round1.s1.total"}), never

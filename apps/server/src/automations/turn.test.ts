@@ -162,7 +162,9 @@ function scriptedReader(reads: string[]) {
     const n = [...text].length;
     if (req.kind === "classify") return { choice: options[n % Math.max(1, options.length)] };
     if (req.kind === "label_each")
-      return { choices: Array.from({ length: i.count ?? 0 }, () => options[0]) };
+      return {
+        choices: Array.from({ length: i.count ?? 0 }, (_, k) => ({ n: k + 1, choice: options[0] })),
+      };
     if (req.kind === "extract_tasks")
       return {
         tasks: [{ title: `Tarea de ${n} letras`, due: null, sender: null, message_id: null }],

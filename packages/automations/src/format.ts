@@ -191,13 +191,14 @@ export interface AutomationSettings {
 /**
  * The four limits of a run (AU-17, decision 12 of §10): each one's default, and its ceiling, which is written here
  * and no setting reaches. A document that asks for more than a ceiling does not validate (`limit.over`): it is never
- * cut down. Time and rows written are the ones accepted on 2026-11-16; model calls are P12's own number, and
- * steps are reasoned, not measured. Not `RUN_LIMITS`: that is P12's, in `packages/agent`.
+ * cut down. Rows written are the ones accepted on 2026-11-16; steps are reasoned, not measured. Time and model calls
+ * were 60 s and 20 (at most 40) until they were measured with real models (task 129, 2026-12-30): a reader of one text
+ * a call takes from 0.4 to 1.4 s, so «Resumir» medium or long stopped at its 21st row and saved nothing. Not `RUN_LIMITS`: that is P12's, in `packages/agent`.
  */
 export const AUTOMATION_LIMITS = {
-  ms: { default: 60_000, ceiling: 600_000 },
+  ms: { default: 300_000, ceiling: 600_000 },
   rowsWritten: { default: 1_000, ceiling: 20_000 },
-  modelCalls: { default: 20, ceiling: 40 },
+  modelCalls: { default: 100, ceiling: 200 },
   steps: { default: 200, ceiling: 1_000 },
 } as const satisfies Record<RunLimit, { default: number; ceiling: number }>;
 

@@ -512,16 +512,18 @@ describe("a plan translated to an automation (F16)", () => {
     expect(e.asked).toHaveLength((MAX_STEPS - 1) * MAX_EACH);
     expect(e.asked.at(-1)?.values[NOTE_TITLE]?.value).toBe(`Tarea de ejemplo ${MAX_EACH}`);
     expect(e.asked.at(-1)?.values[NOTE_TEXT]?.value).toBe("Nota: Ejemplo");
-    // Only the limits it would pass are said: none for a plan of an ordinary size, and a reader for each row of a list
-    // keeps the 40 calls to a model a flow had.
+    // Only the limits it would pass are said: none for a plan of an ordinary size, nor for a reader for each row of a
+    // list, whose 50 calls fit in what a run is born with; three of those readers say theirs.
     expect(big.automation.settings.limits).toEqual({
       steps: big.automation.steps.length,
       rowsWritten: (MAX_STEPS - 1) * MAX_EACH,
     });
     expect(convert(plan(steps[0], steps[1]), trigger).automation.settings).toEqual({});
     const read = { id: "r", op: "read", reader: "summarize", each: ref("$q"), input: ref("$item") };
-    expect(convert(plan(steps[0], read), trigger).automation.settings).toEqual({
-      limits: { modelCalls: RUN_LIMITS.maxModelCalls },
+    expect(convert(plan(steps[0], read), trigger).automation.settings).toEqual({});
+    const reads = ["r", "s", "t"].map((id) => ({ ...read, id }));
+    expect(convert(plan(steps[0], ...reads), trigger).automation.settings).toEqual({
+      limits: { modelCalls: 3 * MAX_EACH },
     });
   });
 

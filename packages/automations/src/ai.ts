@@ -419,7 +419,16 @@ export function answerOf(
       const choices = answer.choices;
       if (keys !== "choices" || !Array.isArray(choices)) return { fault: "keys" };
       if (choices.length !== count) return { fault: "count" };
-      return choices.every(choice) ? { values: choices as Cell[] } : { fault: "choice" };
+      // Each choice by the number of its text: a list that slipped by one has a right count and wrong rows.
+      const values: Cell[] = [];
+      for (const x of choices) {
+        const n = isObj(x) && Object.keys(x).sort().join() === "choice,n" ? x.n : 0;
+        if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > count || n - 1 in values)
+          return { fault: "number" };
+        if (!choice((x as { choice: unknown }).choice)) return { fault: "choice" };
+        values[n - 1] = (x as { choice: Cell }).choice;
+      }
+      return { values };
     }
     case "classify":
       if (keys !== "choice") return { fault: "keys" };

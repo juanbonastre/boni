@@ -828,6 +828,8 @@ function matching(
       if (typeof part !== "string" || !part) throw new ToolError("bad-argument");
       return typeof v === "string" && fold(v).includes(fold(part));
     }
+    // A checkbox nobody has ever ticked holds no value: it is unticked, as the views' `unchecked` says.
+    if (f.type === "checkbox" && given === false) return v !== true;
     return JSON.stringify(v) === want;
   });
   return { kept, read };

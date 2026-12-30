@@ -60,12 +60,15 @@ function scripted(
   };
 }
 const MODEL = "modelo-de-ejemplo";
+/** The choices of a list as a model gives them: each with the number of its text. */
+const numbered = (choices: readonly unknown[]) =>
+  choices.map((choice, i) => ({ n: i + 1, choice }));
 /** An answer of the right shape for any reader: the first option, a line, a text, every field empty. */
 function valid(call: ReaderCall): ReaderReply {
   const first = call.options?.[0] ?? null;
   switch (call.reader) {
     case "label_each":
-      return { answer: { choices: call.texts.map(() => first) }, model: MODEL };
+      return { answer: { choices: numbered(call.texts.map(() => first)) }, model: MODEL };
     case "classify":
       return { answer: { choice: first }, model: MODEL };
     case "summarize_each":
@@ -315,7 +318,7 @@ describe("the reader steps (F15)", () => {
     const { automation, reader } = reading("classify", { text: cite(body), options: OPTIONS });
     // One option or nothing: «nada» is the reader's null.
     const some = scripted((c) => ({
-      answer: { choices: c.texts.map((_, i) => (i ? null : "aviso")) },
+      answer: { choices: numbered(c.texts.map((_, i) => (i ? null : "aviso"))) },
       model: MODEL,
     }));
     const e = await go(automation, { collections: db(3), ai: some });
@@ -323,7 +326,9 @@ describe("the reader steps (F15)", () => {
 
     // Outside its options the first time, right the second: asked again once, saying why, and both calls count.
     const late = scripted((c, n) =>
-      n === 1 ? { answer: { choices: c.texts.map(() => "inventada") }, model: MODEL } : valid(c),
+      n === 1
+        ? { answer: { choices: numbered(c.texts.map(() => "inventada")) }, model: MODEL }
+        : valid(c),
     );
     const again = await go(automation, { collections: db(3), ai: late });
     expect(again.state).toBe("done");
@@ -331,7 +336,10 @@ describe("the reader steps (F15)", () => {
     expect(again.steps[reader]?.ai?.calls).toBe(2);
 
     // Wrong twice: the rows of that batch fail by «Si falla»; with «Parar» (the default), the step and the run.
-    const never = scripted((c) => ({ answer: { choices: c.texts.map(() => 7) }, model: MODEL }));
+    const never = scripted((c) => ({
+      answer: { choices: numbered(c.texts.map(() => 7)) },
+      model: MODEL,
+    }));
     const failed = await go(automation, { collections: db(3), ai: never });
     expect(never.calls).toHaveLength(2);
     expect(failed.state).toBe("failed");
@@ -474,6 +482,37 @@ describe("the reader steps (F15)", () => {
     expect(JSON.stringify(step?.error)).not.toContain(SECRET);
   });
 
+  it("AU-57 · each choice goes to the row of its number, whatever order they come in; a list that slipped (a row twice and one missing, or no numbers) is refused although its count is right, and asked again", async () => {
+    const { automation, reader } = reading("classify", { text: cite(body), options: OPTIONS });
+    const [first, second] = OPTIONS as [string, string];
+    const given = (choices: unknown[]) => scripted(() => ({ answer: { choices }, model: MODEL }));
+    const backwards = given([
+      { n: 3, choice: null },
+      { n: 1, choice: first },
+      { n: 2, choice: second },
+    ]);
+    const e = await go(automation, { collections: db(3), ai: backwards });
+    expect(e.steps[reader]?.out.main?.map((r) => r.json.clase)).toEqual([first, second, null]);
+    for (const slipped of [
+      [
+        { n: 1, choice: first },
+        { n: 1, choice: first },
+        { n: 2, choice: second },
+      ],
+      [
+        { n: 1, choice: first },
+        { n: 2, choice: second },
+        { n: 4, choice: null },
+      ],
+      [first, second, null],
+    ]) {
+      const ai = given(slipped);
+      const failed = await go(automation, { collections: db(3), ai });
+      expect(ai.calls.map((c) => c.again)).toEqual([undefined, { fault: "number" }]);
+      expect(failed.error).toMatchObject({ ai: { code: "ai.reply", detail: { why: "number" } } });
+    }
+  });
+
   it("AU-206 · a reader's calls count, retries included: the call that would pass «Llamadas a modelos» is not made and the run stops with `run.limit`", async () => {
     const { automation, reader } = reading("classify", { text: cite(body), options: OPTIONS });
     automation.settings = { limits: { modelCalls: 3 } };
@@ -495,8 +534,8 @@ describe("the reader steps (F15)", () => {
     "AU-57 · 3,000 rows shaped like his go through a list reader in batches: what costs is the calls, not the engine (A-15)",
     TIMED,
     async () => {
-      // At most 40 calls a run (the ceiling of «Llamadas a modelos», AU-206) at 50 rows a call: 2,000 rows in one run;
-      // 1,000 with the default 20. Measured on 2026-11-17 (five runs): the 2,000-row run, its search, 40 batches and
+      // With 40 calls a run at 50 rows a call, 2,000 rows (5,000 with the default 100 of «Llamadas a modelos», AU-206;
+      // real models took from 1 to 5 s a call, 2026-12-30). Measured on 2026-11-17 (five runs): the 2,000-row run, its search, 40 batches and
       // 2,000 units, 65 to 77 ms; the batching alone of 3,000 rows into 60 calls, 35 to 57 ms. What a batch size decides
       // is how many calls a run makes, which its limit counts; a model's own time per call is not measured here.
       const ai = scripted();

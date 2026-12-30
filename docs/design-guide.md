@@ -2862,7 +2862,7 @@ AU-222). Who answers it or puts it away is what the server
   No puede modificar ni eliminar nada.»: a «Sí» cell says «crear filas en», a «Preguntar» one «proponer filas nuevas
   / cambios / eliminaciones en», AU-200); who decides what it reads when that is not the same («Lee lo que hace su código
   en Tareas.», or «Lee lo que decida la IA en Tareas.» of one that writes nothing); and the fields with a fixed value («Valor fijo en Tareas: Día y Hecha.»). Under «Se ejecuta»'s select, one line in 12 px `--muted`: the rows of the
-  last test and the run's cap of model calls («Llegaron 41 filas en la última prueba · hasta 20 llamadas a modelos por
+  last test and the run's cap of model calls («Llegaron 101 filas en la última prueba · hasta 100 llamadas a modelos por
   ejecución»; before a test, the cap alone), `--bad` when «Una vez por fila» needs more calls than the cap (AU-55,
   AU-206). In SALIDA, «Lo que hizo» above the answer: a small heading, its cost in `--muted` («2 rondas · 3 llamadas
   al modelo · claude-… · 3,6 s», and «recortó 2 textos» when it cut long texts; a reader's step says only this line,

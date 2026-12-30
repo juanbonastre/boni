@@ -118,7 +118,7 @@ describe("the difference between two versions (F14d)", () => {
       },
     ]);
     // A limit written out at its default is the same limit.
-    expect(diffAutomations(a, { ...a, settings: { limits: { ms: 60_000 } } }).limits).toEqual([]);
+    expect(diffAutomations(a, { ...a, settings: { limits: { ms: 300_000 } } }).limits).toEqual([]);
     // A fixed value of modify (decision 18 of §10) changes the connection, as one of create does.
     const fixedA = withCode("return []", [
       { ...connect(alfa), update: { ...YES, fixed: { [fieldOf(alfa)]: "uno" } } },
@@ -209,7 +209,7 @@ describe("what stops a publish and what is worth a look (F14d)", () => {
       ].sort((x, y) => (x.step < y.step ? -1 : 1)),
       { code: "output.pinned", step: s.id("Sí") },
       // `steps` written at its default is not a change.
-      { code: "limit.changed", detail: { limit: "ms", value: 120_000, default: 60_000 } },
+      { code: "limit.changed", detail: { limit: "ms", value: 120_000, default: 300_000 } },
     ]);
   });
 });

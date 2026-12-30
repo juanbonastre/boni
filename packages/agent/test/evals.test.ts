@@ -108,6 +108,33 @@ describe("the evaluations a model passes before it takes a role", () => {
     expect(r.cases[0]?.detail).toContain("plan: r:reply text");
   });
 
+  it("a turn that first shows what it would write is told «Guardar», and what it leaves is what counts (task 129)", async () => {
+    const lit = (x: unknown) => ({ lit: x });
+    const create = (id: string, title: string) => ({
+      id,
+      op: "call",
+      tool: "entities.create",
+      args: { type: lit("tarea"), values: { fn: "obj", args: [lit("titulo"), lit(title)] } },
+    });
+    const plan = (title: string) => ({
+      version: 1,
+      steps: [
+        { id: "k", op: "ask", control: "rehearsal", prompt: lit("Esto es lo que cambiaría") },
+        create("a", title),
+        create("b", "Otra tarea de ejemplo"),
+      ],
+    });
+    const only = "llamar al dentista";
+    const right = await evalPlanner(fakePlanner([plan("Llamar al dentista")]), fakePlanner([]), {
+      only,
+    });
+    expect(right.cases[0]).toMatchObject({ ok: true, note: "" });
+    const wrong = await evalPlanner(fakePlanner([plan("Comprar sellos")]), fakePlanner([]), {
+      only,
+    });
+    expect(wrong.cases[0]?.note).toBe("no new task");
+  });
+
   it("a failed case says who failed and what, by fixed codes (task 132)", async () => {
     // A grader's check declares its kind: an answer with no recent mail misses it; one with the old one has extra.
     const reply = (text: string) => ({
@@ -127,6 +154,16 @@ describe("the evaluations a model passes before it takes a role", () => {
       { only },
     );
     expect(both.cases[0]?.failed).toEqual({ who: "planner", what: "extra" });
+    // Told in a line instead of by its subject, it is right too; with the old one in it, still one too many.
+    const told = "Tu tutor personal te propone veros el jueves a las 11";
+    const line = await evalPlanner(fakePlanner([reply(told)]), fakePlanner([]), { only });
+    expect(line.cases[0]?.ok).toBe(true);
+    const more = await evalPlanner(
+      fakePlanner([reply(`${told}; también te comunicaron la asignación de un tutor`)]),
+      fakePlanner([]),
+      { only },
+    );
+    expect(more.cases[0]?.failed).toEqual({ who: "planner", what: "extra" });
     // A planner that never answers JSON: no plan, the planner's; both calls paid and counted.
     let calls = 0;
     const prose: ModelProvider = {

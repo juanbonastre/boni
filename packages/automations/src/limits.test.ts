@@ -67,11 +67,11 @@ const errorOf = (e: Execution) => e.error?.failure;
 
 describe("the limits of a run (F14d)", () => {
   it("AU-17 · each limit of a run (time, rows written, model calls, steps) is a named number with a default and a ceiling, and a document that asks for more than a ceiling does not validate (`limit.over`): it is never cut down silently", async () => {
-    // Decision 12 of §10 (time, rows written) and the design's numbers (model calls, steps).
+    // Decision 12 of §10 (rows written), what real models took (time and model calls, task 129) and the design's (steps).
     expect(AUTOMATION_LIMITS).toEqual({
-      ms: { default: 60_000, ceiling: 600_000 },
+      ms: { default: 300_000, ceiling: 600_000 },
       rowsWritten: { default: 1_000, ceiling: 20_000 },
-      modelCalls: { default: 20, ceiling: 40 },
+      modelCalls: { default: 100, ceiling: 200 },
       steps: { default: 200, ceiling: 1_000 },
     });
     expect([...RUN_LIMIT_KEYS].sort()).toEqual(Object.keys(AUTOMATION_LIMITS).sort());
@@ -259,7 +259,7 @@ describe("the limits of a run (F14d)", () => {
       .arrow("Crear", "Después");
     const st = db([things], [{ [n]: 1, [word]: "" }]);
     const slow = policy((call) => {
-      if (call.effect === "read") void c.sleep(61_000);
+      if (call.effect === "read") void c.sleep(301_000);
       return { kind: "allow", rule: "test.allow" };
     });
     const e = await start(
@@ -274,7 +274,7 @@ describe("the limits of a run (F14d)", () => {
     expect(e.steps[s.id("Después")]?.state).toBe("stopped");
     expect(errorOf(e)).toEqual({
       code: "run.limit",
-      detail: { limit: "ms", max: 60_000, got: 61_000 },
+      detail: { limit: "ms", max: 300_000, got: 301_000 },
     });
     expect(st.applied).toEqual([]);
 
@@ -448,16 +448,16 @@ describe("the limits of a run (F14d)", () => {
         .build();
       expect(reads.settings).toEqual({});
       expect(limitsOf(reads)).toEqual({
-        ms: 60_000,
+        ms: 300_000,
         rowsWritten: 1_000,
-        modelCalls: 20,
+        modelCalls: 100,
         steps: 200,
       });
       // Only what it set changes; the rest keep their defaults.
       expect(limitsOf({ settings: { limits: { steps: 5 } } })).toEqual({
-        ms: 60_000,
+        ms: 300_000,
         rowsWritten: 1_000,
-        modelCalls: 20,
+        modelCalls: 100,
         steps: 5,
       });
 

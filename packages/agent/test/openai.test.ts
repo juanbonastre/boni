@@ -179,10 +179,35 @@ describe("the OpenAI-compatible provider", () => {
     expect(s.calls[2]?.body.reasoning).toBeUndefined();
     await off.complete(reader);
     expect(s.calls[3]?.body.reasoning).toBeUndefined();
+    // A model that always reasons refuses the asking itself: the same, once and for good (task 129).
+    answers = [
+      () =>
+        new Response(
+          '{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}',
+          { status: 400 },
+        ),
+      () => ok('{"a":"w"}'),
+      () => ok('{"a":"v"}'),
+    ];
+    const from = s.calls.length;
+    const always = new OpenAIProvider({
+      apiKey: KEY,
+      model: "m",
+      baseURL: OR,
+      reasoning: "off",
+      fetch: s.f,
+    });
+    expect((await always.complete(reader)).json).toEqual({ a: "w" });
+    await always.complete(reader);
+    expect(s.calls.slice(from).map((c) => c.body.reasoning)).toEqual([
+      { enabled: false },
+      undefined,
+      undefined,
+    ]);
     // Not asked: nothing sent (the planner may reason).
     answers = [() => ok('{"a":"x"}')];
     await new OpenAIProvider({ apiKey: KEY, model: "m", baseURL: OR, fetch: s.f }).complete(reader);
-    expect(s.calls[4]?.body.reasoning).toBeUndefined();
+    expect(s.calls.at(-1)?.body.reasoning).toBeUndefined();
     // Out of room: how many tokens it wrote and how many were reasoning, numbers only.
     answers = [
       () =>

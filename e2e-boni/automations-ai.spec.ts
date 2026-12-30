@@ -433,7 +433,7 @@ test.describe("«Probar» of an «Agente» (F15)", () => {
   test("AU-55 · AU-206 · beside «Se ejecuta» it says the rows of its last test and the run's limit of calls, red when «Una vez por fila» cannot reach them, and only the limit before a test", async ({
     page,
   }) => {
-    const rows = Array.from({ length: 41 }, (_, i) => ({
+    const rows = Array.from({ length: 101 }, (_, i) => ({
       json: { titulo: `Tarea ${i + 1}` },
       label: {},
     }));
@@ -448,7 +448,7 @@ test.describe("«Probar» of an «Agente» (F15)", () => {
     await openAgent(page, tested);
     const cost = param(page, "mode").locator(".auto-param-cost");
     await expect(cost).toHaveText(
-      "Llegaron 41 filas en la última prueba · hasta 20 llamadas a modelos por ejecución",
+      "Llegaron 101 filas en la última prueba · hasta 100 llamadas a modelos por ejecución",
     );
     await expect(cost).toHaveClass(/\bover\b/);
     // Once with all its rows it is one unit of work: the same line, not red.
@@ -458,7 +458,7 @@ test.describe("«Probar» of an «Agente» (F15)", () => {
   test("AU-55 · before any test, beside «Se ejecuta» only the limit of calls", async ({ page }) => {
     await openAgent(page, ordering("a_01jx8x0t2v4x6z8b0d2f4h6a08"));
     await expect(param(page, "mode").locator(".auto-param-cost")).toHaveText(
-      "Hasta 20 llamadas a modelos por ejecución",
+      "Hasta 100 llamadas a modelos por ejecución",
     );
   });
 });
