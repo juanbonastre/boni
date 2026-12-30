@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type CatalogueModel,
+  type DirectModel,
   type EvalCase,
   type ListedModel,
   MODEL_CONNECTIONS,
@@ -787,8 +788,8 @@ function Panel({
 }
 
 /**
- * «Añadir modelo» (AU-233): the finder of before, OpenRouter's catalogue with the route that keeps nothing, and the
- * decision models; a model added enters at the end of the list, «Sin evaluar», offered nowhere until evaluated.
+ * «Añadir modelo» (AU-233): the Claude models his own Anthropic key reaches (D-122, there even when OpenRouter's list
+ * cannot be read), OpenRouter's catalogue with the route that keeps nothing, and the decision models; a model added enters at the end of the list, «Sin evaluar», offered nowhere until evaluated.
  */
 export function AddPanel({
   t,
@@ -826,6 +827,9 @@ export function AddPanel({
         .slice(0, 60),
     [catalogue, q],
   );
+  const direct = (view?.direct ?? []).filter(
+    (m) => !q || `anthropic ${calledModel(m.model)} ${m.model}`.toLowerCase().includes(q),
+  );
   const hasKey = (c: ModelConnection) =>
     view?.connections.some((x) => x.connection === c && (x.mine || x.server)) ?? true;
   const add = async () => {
@@ -845,7 +849,10 @@ export function AddPanel({
       );
     }
   };
-  const option = (o: ModelChoice, item?: CatalogueModel) => (
+  const option = (
+    o: ModelChoice,
+    item?: Omit<DirectModel, "model"> & { name: string; note: string },
+  ) => (
     <li key={`${o.connection}|${o.model}`}>
       <button
         type="button"
@@ -860,9 +867,16 @@ export function AddPanel({
             <span className="muted small">
               {t("models.perM", { in: usd(item.input), out: usd(item.output) })}
             </span>
-            <span className="muted small">
-              {t("models.providers", { n: item.providers.length })}
-            </span>
+            {item.long && (
+              <span className="muted small">
+                {t("models.perMLong", {
+                  in: usd(item.long.input),
+                  out: usd(item.long.output),
+                  n: usd(item.long.over),
+                })}
+              </span>
+            )}
+            <span className="muted small">{item.note}</span>
           </>
         ) : (
           <span className="muted small">{t(`models.conn.${o.connection}`)}</span>
@@ -887,9 +901,36 @@ export function AddPanel({
         </p>
       )}
       {failed && <p className="decide-error">{t("models.noCatalogue")}</p>}
-      {catalogue && shown.length === 0 && <p className="muted small">{t("models.empty")}</p>}
+      {(catalogue || failed) && shown.length + direct.length === 0 && (
+        <p className="muted small">{t("models.empty")}</p>
+      )}
       <ul className="models-pick">
-        {shown.map((m) => option({ connection: "openrouter", model: m.id, zdr: true }, m))}
+        {direct.length > 0 && (
+          <li className="models-sub" aria-hidden="true">
+            {t("models.direct")}
+          </li>
+        )}
+        {direct.map((m) =>
+          option(
+            { connection: "anthropic", model: m.model, zdr: false },
+            {
+              ...m,
+              name: calledModel(m.model),
+              note: `${t("models.conn.anthropic")} · ${t("models.privacy.deletes-in-30-days")}`,
+            },
+          ),
+        )}
+        {direct.length > 0 && shown.length > 0 && (
+          <li className="models-sub" aria-hidden="true">
+            {t("models.viaRouter")}
+          </li>
+        )}
+        {shown.map((m) =>
+          option(
+            { connection: "openrouter", model: m.id, zdr: true },
+            { ...m, note: t("models.providers", { n: m.providers.length }) },
+          ),
+        )}
         {!q && (
           <li className="models-sub" aria-hidden="true">
             {t("models.deciders")}

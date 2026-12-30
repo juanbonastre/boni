@@ -2196,6 +2196,41 @@ test("AU-251 · each row of a run's proposal is a card of its own, from its mail
   await page.screenshot({ path: `${SHOTS}/inbox-run-rows.png` });
 });
 
+test("AU-251 · a mail's row says why it is asked, in the mail's words, and the note the reading left, each read as text (task 357)", async ({
+  page,
+}) => {
+  const card = rowCard("p_fila0", 0, "Revisar actas");
+  const note = {
+    arg: "values.body",
+    role: "content",
+    value: "Las tiene Pedro en la secretaría.",
+    integrity: "external",
+    sources: ["mail"],
+    marks: [],
+  };
+  const asked = {
+    ...card,
+    view: { ...card.view, rows: [...card.view.rows, note] },
+    card: { ...card.card, mode: "detailed" },
+  };
+  await openApp(page, "/?still", {
+    agent: { "GET api/agent/proposals": [{ proposals: [asked] }] },
+  });
+  await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Bandeja/ })
+    .click();
+  const first = page.locator(".inbox-panel .inbox-card").first();
+  await expect(first.locator(".inbox-why")).toHaveText(
+    "Por qué: «antes del jueves revisad las actas»",
+  );
+  await expect(first.locator(".inbox-body")).toHaveText(note.value);
+  await first.getByRole("button", { name: "Abrir propuesta" }).click();
+  const pp = page.locator(".proposal-page");
+  await expect(pp.locator(".pp-why")).toHaveText("«antes del jueves revisad las actas»");
+  await expect(pp.locator(".inbox-body")).toHaveText(note.value);
+});
+
 test("AU-251 · «Unir» on a row's card goes into the entry he had at that moment, and the toast says which (task 314)", async ({
   page,
 }) => {

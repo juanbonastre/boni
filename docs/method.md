@@ -91,6 +91,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-30 · method · docs/agents/outside-review.md, docs/agents/usability-review.md, AGENTS.md · two reviews of the whole have a written procedure, run once each: what comes from outside, checked door by door against its first source, and what a person would not understand, found by agents that only see the screen and refuted by others with planted false claims; without it the next one starts from nothing, and a result with no count and no attempt to refute it looks the same whether it is right or not · sent 30656e9
 - 2026-12-30 · method · AGENTS.md, .claude/skills/brief-session/SKILL.md, .claude/skills/change-cycle/SKILL.md · at most eight sessions build at once in the cloud, the coordinator gives out the numbers of tasks and rules, and a change that many open pull requests build on goes in first, alone; twelve and fourteen at once emptied the plan's usage, sessions started together took the same number, and nineteen pull requests were open over an engine that one of them removed · sent 30656e9
 - 2026-12-30 · project · docs/agents/project.md · a thread may attach the method's repository, and no other; the way of working could not go back to it from the cloud
+- 2026-12-30 · project · docs/agents/project.md · the page no longer repeats the number of pnpm, which `package.json` says and pnpm fetches by itself
 
 ## Last audit
 

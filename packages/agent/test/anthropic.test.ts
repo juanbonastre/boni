@@ -126,6 +126,7 @@ describe("the Anthropic provider", () => {
       [[() => ok("no es json")], "not-json"],
       [[() => ok("{}", { stop_reason: "max_tokens" })], "max-tokens"],
       [[() => ok("{}", { stop_reason: "refusal" })], "refusal"],
+      [[() => ok("{}", { stop_reason: "schema_enforcement_failed" })], "not-json"],
     ] as const) {
       const s = stub([...answers]);
       const e = await new AnthropicProvider({ apiKey: KEY, model: "m", fetch: s.f, maxRetries: 0 })
