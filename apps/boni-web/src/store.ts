@@ -119,12 +119,14 @@ import { inAppLanguage } from "./core/agentWords.ts";
 import {
   ApiError,
   BoniApi,
+  GIVEN_UP,
   mayHaveArrived,
   NotConfiguredError,
   NotHereError,
   OfflineError,
   TimeoutError,
   type Transport,
+  type TransportAnswer,
 } from "./core/api.ts";
 import type { SystemColumns } from "./core/audit.ts";
 import { backStep } from "./core/back.ts";
@@ -241,7 +243,7 @@ import { type OnScreen, ScreenReads } from "./core/screenReads.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
-import { wasCut, watchTransport } from "./core/slow.ts";
+import { quick, wasCut, watchTransport } from "./core/slow.ts";
 import { addStep, clearSteps, lastStepAt, lastStepIsValue, runStep } from "./core/steps.ts";
 import { readJson, Serial, type TextStore } from "./core/storage.ts";
 import { unsent as notHere, resultOf, talkOf } from "./core/talk.ts";
@@ -341,6 +343,7 @@ const FILES = {
   catalog: "catalog.json",
   home: "home.json",
   screens: "screens.json",
+  options: "options.json",
   shortcuts: "shortcuts.json",
   today: "today.json",
   pages: "pages.json",
@@ -898,9 +901,31 @@ export const deviceFiles = store;
 let era = 0;
 /** Every request of the app, watched for a slow server (core/slow.ts, task 175) and one out of reach (core/reach.ts). */
 const slowWatched = watchTransport(
-  { request: (m, p, b) => hostRef.transport.request(m, p, b) },
+  {
+    request: (m, p, b) => (quick(p, b) ? whileThere(m, p, b) : hostRef.transport.request(m, p, b)),
+  },
   requestTimeout,
 );
+/**
+ * What answers in seconds, for as long as the server may be there (task 353): one that takes long makes it asked, and
+ * with the server out of reach a reading has no answer. A write waits for its own: let go of, it may still arrive after
+ * newer ones, and nobody would know of it.
+ */
+function whileThere(...[method, path, body]: Parameters<Transport["request"]>) {
+  return new Promise<TransportAnswer>((answer, failed) => {
+    const ended = reach.waits(() => {
+      if (method !== "GET") return;
+      ended();
+      answer({ ok: false, offline: true, message: GIVEN_UP });
+    });
+    void hostRef.transport.request(method, path, body).then((r) => {
+      ended();
+      // One given up may be answered after all.
+      if (r.ok) reach.tried(true);
+      answer(r);
+    }, failed);
+  });
+}
 const transport: Transport = {
   async request(method, path, body) {
     const asked = era;
@@ -1688,21 +1713,34 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   if (away && !ownWindow) await nobodyIn(get().settings.user);
   if (kind !== "widget") window.addEventListener("keydown", zoomKeys);
   account = get().settings.user;
-  const [widgets, specs, catalog, home, screens, shortcuts, pages, last, kept, launch, cells] =
-    await Promise.all([
-      readJson<{ widgets: Widget[] }>(h.store, FILES.widgets),
-      readJson<{ charts: unknown[] }>(h.store, FILES.charts),
-      readJson<ChartCatalog>(h.store, FILES.catalog),
-      readJson<unknown>(h.store, FILES.home),
-      readJson<Record<string, unknown>>(h.store, FILES.screens),
-      readJson<{ shortcuts: unknown[] }>(h.store, FILES.shortcuts),
-      readJson<{ pages: PageInfo[] }>(h.store, FILES.pages),
-      readJson<{ page: Page }>(h.store, FILES.lastPage),
-      h.store.read(UNSENT_FILE).catch(() => null),
-      // A boni:// link that made the window (Boni Calendar's «Abrir en Boni»): taken before anything is painted.
-      role === "main" ? (h.desktop?.takeLaunch?.() ?? addressLaunch(h)) : null,
-      kind === "main" ? heldKept() : [],
-    ]);
+  const [
+    widgets,
+    specs,
+    catalog,
+    home,
+    screens,
+    options,
+    shortcuts,
+    pages,
+    last,
+    kept,
+    launch,
+    cells,
+  ] = await Promise.all([
+    readJson<{ widgets: Widget[] }>(h.store, FILES.widgets),
+    readJson<{ charts: unknown[] }>(h.store, FILES.charts),
+    readJson<ChartCatalog>(h.store, FILES.catalog),
+    readJson<unknown>(h.store, FILES.home),
+    readJson<Record<string, unknown>>(h.store, FILES.screens),
+    readJson<Record<string, Option[]>>(h.store, FILES.options),
+    readJson<{ shortcuts: unknown[] }>(h.store, FILES.shortcuts),
+    readJson<{ pages: PageInfo[] }>(h.store, FILES.pages),
+    readJson<{ page: Page }>(h.store, FILES.lastPage),
+    h.store.read(UNSENT_FILE).catch(() => null),
+    // A boni:// link that made the window (Boni Calendar's «Abrir en Boni»): taken before anything is painted.
+    role === "main" ? (h.desktop?.takeLaunch?.() ?? addressLaunch(h)) : null,
+    kind === "main" ? heldKept() : [],
+  ]);
   // Its page or its collection has the whole window (task 170).
   if (ownWindow) set({ sidebarOpen: false });
   // Two of the same page (two tabs of a browser closed with it unsaved) are joined, and kept as one.
@@ -1770,6 +1808,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     catalog,
     home: home ? parseScreen(home) : null,
     screens: Object.fromEntries(Object.entries(screens ?? {}).map(([k, v]) => [k, parseScreen(v)])),
+    options: options ?? {},
     pages: cachedPages,
     // The window opens on what the link names, loading (task 169); otherwise on the last page.
     ...(role === "main" && launch && launchView(launch)
@@ -1792,6 +1831,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
       if (role === "main") void (e.left ? leftElsewhere() : Promise.resolve()).then(catchUp);
     } else if (e.type === "changed") void onChanged(e.what, role);
     else if (e.type === "refresh") void onChanged("all", role);
+    else if (e.type === "network") reach.check();
     else if (e.type === "navigate") navigate(e.screen);
     else if (e.type === "settings") onSettingsChanged(e.settings);
     // The update of the apps is the main window's to say, and to start Boni again for.
@@ -1802,7 +1842,8 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   window.addEventListener("online", reach.check);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (get().lost) reach.check();
+    // The phone's network may have gone while nobody looked, and nothing says so to a page that is hidden.
+    if (get().lost || h.phone) reach.check();
     // On a phone, what the app sent while the page was hidden.
     offlineCopy.takeSent();
     // And what it brought to the copy.
@@ -2861,6 +2902,16 @@ export async function keep(file: string, value: unknown) {
   await store.write(file, JSON.stringify(value)).catch(() => undefined);
 }
 
+/** A source's list as the server has it now, kept on the device: without network a form still needs its lists (I-51). */
+async function askOptions(source: string): Promise<Option[]> {
+  const list = await api.options(source, "", OPTION_LIST_LIMIT);
+  set((s) => ({ options: { ...s.options, [source]: list } }));
+  // One after another: several lists come at once, and an older file must not end last.
+  optionsKept = optionsKept.then(() => keep(FILES.options, get().options));
+  return list;
+}
+let optionsKept = Promise.resolve();
+
 /**
  * The whole list of a source (categories, people: tens of items), filtered here. The one known answers at once, and is
  * asked for again behind it: what was made since is in `options`, which an open list follows (task 244).
@@ -2868,10 +2919,7 @@ export async function keep(file: string, value: unknown) {
 export async function optionList(source: string, query = ""): Promise<Option[]> {
   if (query) return api.options(source, query, OPTION_LIST_LIMIT);
   const known = get().options[source];
-  const asked = api.options(source, "", OPTION_LIST_LIMIT).then((list) => {
-    set((s) => ({ options: { ...s.options, [source]: list } }));
-    return list;
-  });
+  const asked = askOptions(source);
   if (!known) return asked;
   asked.catch(() => undefined); // offline: the one known stays
   return known;
@@ -2899,14 +2947,7 @@ async function prefetch() {
         if ((f.type === "choice" || f.type === "multi_choice") && f.source) sources.add(f.source);
       }
     }
-    await Promise.all(
-      [...sources].map((src) =>
-        api
-          .options(src, "", OPTION_LIST_LIMIT)
-          .then((list) => set((s) => ({ options: { ...s.options, [src]: list } })))
-          .catch(() => undefined),
-      ),
-    );
+    await Promise.all([...sources].map((src) => askOptions(src).catch(() => undefined)));
   } catch {
     // offline: what the device kept is shown; next round
   }
@@ -3215,19 +3256,20 @@ export async function retryRejected(item: QueuedAction) {
  */
 export async function correctRejected(item: QueuedAction) {
   let screen = get().screens[CAPTURE_SCREEN];
+  let known = false;
   try {
     screen = await loadScreen(CAPTURE_SCREEN);
-    set({ options: {} });
+    known = true;
   } catch {
-    // Without a connection, the form and the lists this device has.
+    // Without a connection, the form this device has; its lists may be of before, and take nothing out.
   }
   const form = formOf(screen);
   if (!form) return toast(get().t("error.offline"));
   const values = { ...item.request.values } as F.Values;
   for (const f of form.fields) {
     const v = values[f.id];
-    if ((f.type !== "choice" && f.type !== "multi_choice") || !f.source || !v) continue;
-    const list = await optionList(f.source).catch(() => null);
+    if (!known || (f.type !== "choice" && f.type !== "multi_choice") || !f.source || !v) continue;
+    const list = await askOptions(f.source).catch(() => null);
     if (!list || list.length >= OPTION_LIST_LIMIT) continue;
     const there = (x: unknown) => list.some((o) => o.value === x);
     if (Array.isArray(v)) values[f.id] = v.filter(there) as string[];
@@ -4971,7 +5013,10 @@ export async function addOptionRow(type: string, title: string): Promise<string 
   const name = title.replace(/\s+/g, " ").trim();
   const def = get().dataTypes?.find((x) => x.id === type);
   if (!name || !def) return null;
-  return (await addRow(type, { [def.titleField]: name }))?.id ?? null;
+  const id = (await addRow(type, { [def.titleField]: name }))?.id;
+  // The server is to know the row before it is told that it is the answer.
+  if (id) await madeHere.settled(id);
+  return id ?? null;
 }
 /** A file of the page's (dropped, or chosen in the page's own dialog) as its host sends one; null where it cannot. */
 export function outgoing(file: File): Outgoing | null {
@@ -7466,8 +7511,11 @@ export async function deletePage(id: string, quiet = false) {
 /** Why something was not saved, in words (core/refusal.ts); with no connection, that and nothing else (problem 363). */
 const whyNot = (e: unknown, what: Saving) =>
   !(e instanceof ApiError) && isOffline(get())
-    ? get().t("db.offline")
+    ? noneDone(e)
     : refusalText(get().t, get().settings.language, e, what);
+/** «Sin conexión», and that nothing was done unless the server may have it all the same (its answer was lost). */
+const noneDone = (e: unknown) =>
+  mayHaveArrived(e) ? errorText(get().t, e) : get().t("db.offline");
 /** Words `key`, or «Sin conexión» while that is why. */
 const orOffline = (key: string) => get().t(isOffline(get()) ? "error.offline" : key);
 /** Why a collection was not made or renamed. */
@@ -9265,6 +9313,8 @@ function madeLater() {
   wasOut = true;
 }
 
+/** A new row is on the screen this long (ms) after it was asked for, whether or not the server has answered. */
+const ROW_WAITS_MS = 500;
 /**
  * A new row: with its id from the start and on this device before it is sent, so that with no answer it stays and is
  * made once all the same (DT-47).
@@ -9274,9 +9324,29 @@ async function makeRow(type: string, values: Record<string, DataValue>): Promise
   if (!e) return agent.createRow(type, values);
   if (!get().lost)
     try {
-      const row = await madeHere.send(e.id);
+      const sending = madeHere.send(e.id);
+      const late = Symbol();
+      const row = await Promise.race([
+        sending,
+        new Promise<typeof late>((ok) => setTimeout(ok, ROW_WAITS_MS, late)),
+      ]);
+      if (row === late) {
+        const waits = madeHere.row(e.id);
+        // Shown as it waits (task 353): what becomes of it is said as of any other that waits.
+        if (waits) {
+          sending.catch((no) => {
+            if (!unreached(no)) return void sendUnsent();
+            madeLater();
+            // The network may be back since it left: then nothing else would send it before the next minute.
+            void reach.settled().then(() => {
+              if (!get().lost) void sendUnsent();
+            });
+          });
+          return rowOfMade(waits);
+        }
+      }
       // Gone from the list with no answer here: another window sent it.
-      return row ?? (await agent.dataRow(e.id));
+      return (await sending) ?? (await agent.dataRow(e.id));
     } catch (no) {
       if (!unreached(no)) {
         madeHere.forget(e.id);
@@ -9310,6 +9380,8 @@ async function removeRow(type: string, id: string): Promise<void> {
   const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
   const what = { type: made?.type ?? type, title: titleHere(type, id) };
   if (!at || !madeHere.delete(id, what, at)) throw no ?? new OfflineError("not kept");
+  // The server may have it: «Deshacer» has to ask it for the row back.
+  if (mayHaveArrived(no)) madeHere.wasSent(id);
   // Answered while that was being read: a change of this device's all the same.
   void offlineCopy.point(id).then((now) => now && madeHere.own(id, now.own));
   if (made) neverSent.set(id, made);
@@ -9389,10 +9461,10 @@ export async function duplicateRow(type: string, id: string, title: string, show
 const notDone = async (e: unknown): Promise<string | null> => {
   if (e instanceof TimeoutError) return errorText(get().t, e);
   if (!(e instanceof OfflineError)) return null;
-  // Its failure has just asked whether the server is there: the answer, or a second at most.
+  // Its failure has just asked whether the server is there: the answer, or two seconds at most.
   if (!isOffline(get()))
-    await Promise.race([reach.settled(), new Promise((ok) => setTimeout(ok, 1000))]);
-  return isOffline(get()) ? get().t("db.offline") : null;
+    await Promise.race([reach.settled(), new Promise((ok) => setTimeout(ok, 2000))]);
+  return isOffline(get()) ? noneDone(e) : null;
 };
 
 /**

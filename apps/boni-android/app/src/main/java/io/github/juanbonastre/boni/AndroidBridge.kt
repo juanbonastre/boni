@@ -33,7 +33,12 @@ class AndroidBridge(
     private val onCopied: ((String) -> Unit)? = null,
 ) {
     private val ui = Handler(Looper.getMainLooper())
+    // What the phone answers by itself never waits behind the network: with the server out of reach every request holds
+    // its thread for as long as it is left waiting, and the page could read neither its files nor its copy (task 353).
     private val pool = Executors.newFixedThreadPool(4)
+    private val network = Executors.newFixedThreadPool(8)
+    // Nor does the question of whether the server is there wait behind what made the page ask it.
+    private val reaching = Executors.newFixedThreadPool(2)
     // A file attached from the phone goes on its own thread, one after another (task 114): a long one never holds
     // the page's requests; and the picker waits for the owner on another.
     private val sending = Executors.newSingleThreadExecutor()
@@ -43,15 +48,16 @@ class AndroidBridge(
     private val account = shell.inAccount()
 
     /** Its page is gone: a widget's picture is drawn often, and each one's threads end with it. */
-    fun close() = listOf(pool, sending, picking).forEach { it.shutdown() }
+    fun close() = listOf(pool, network, reaching, sending, picking).forEach { it.shutdown() }
 
     @JavascriptInterface
     fun call(id: String, method: String, args: String) {
-        val runner = when (method) {
-            "uploadFile" -> sending
-            // They wait for the owner: the picker, the phone's question about its places.
-            "chooseFiles", "setRecorder" -> picking
-            else -> pool
+        val runner = when (lane(method, args)) {
+            Lane.UPLOAD -> sending
+            Lane.OWNER -> picking
+            Lane.NETWORK -> network
+            Lane.REACH -> reaching
+            Lane.PHONE -> pool
         }
         val work = Runnable {
             val out = try {
@@ -183,7 +189,23 @@ class AndroidBridge(
         }
     }
 
+    /** What a call waits for, each on threads of its own. */
+    internal enum class Lane { PHONE, NETWORK, REACH, UPLOAD, OWNER }
+
     internal companion object {
+        /** How `JSON.stringify` writes that question. */
+        private const val REACHES = "[\"GET\",\"${Paths.REACH}\""
+
+        fun lane(method: String, args: String): Lane = when (method) {
+            "uploadFile" -> Lane.UPLOAD
+            // They wait for the owner: the picker, the phone's question about its places.
+            "chooseFiles", "setRecorder" -> Lane.OWNER
+            // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
+            "request" -> if (args.startsWith(REACHES)) Lane.REACH else Lane.NETWORK
+            "login", "logout" -> Lane.NETWORK
+            else -> Lane.PHONE
+        }
+
         private val LINK = Regex("^https?://\\S{1,2000}$")
         private val PHONE = Regex("^tel:\\+?\\d{3,30}$")
         private val MAIL = Regex("^mailto:[^\\s@?&]{1,200}@[^\\s@?&]{1,200}$")

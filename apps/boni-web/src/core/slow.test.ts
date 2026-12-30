@@ -167,6 +167,15 @@ describe("the watched transport (task 175)", () => {
     expect(s.offline).toBe(false);
   });
 
+  it("I-51 · a connection that never came is «Sin conexión», however long it took", async () => {
+    const message = "failed to connect to boni.example/192.0.2.1 (port 443) after 15000ms";
+    const t = watchTransport(host(30_000, { ...failed, message }), limit);
+    const p = t.request("GET", "api/v1/home");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await p).toEqual({ ...failed, message });
+    expect(slowState().cut).toBeNull();
+  });
+
   it("a refusal at once stays «Sin conexión», and shows nothing new", async () => {
     const t = watchTransport(host(50, failed), limit);
     const p = t.request("GET", "api/v1/home");

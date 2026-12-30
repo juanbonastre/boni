@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASK_EVERY, type Reached, reachOf } from "./reach.ts";
+import { ASK_EVERY, DOUBT_AFTER, type Reached, reachOf } from "./reach.ts";
 
 /** A server whose answer the test sets, and what the app was told of it. */
 function world() {
@@ -85,5 +85,58 @@ describe("whether the server can be reached (task 220, problem 235)", () => {
     s.hidden = false;
     await vi.advanceTimersByTimeAsync(ASK_EVERY);
     expect(s.asked).toBe(2);
+  });
+
+  it("I-51 · a request that waits raises the doubt, and with the server out of reach whoever waits is told", async () => {
+    const { s, reach } = world();
+    const given: string[] = [];
+    reach.waits(() => given.push("read"));
+    reach.waits(() => given.push("write"));
+    const ended = reach.waits(() => given.push("ended"));
+    ended();
+    await vi.advanceTimersByTimeAsync(DOUBT_AFTER - 1);
+    expect(s.asked).toBe(0);
+    s.answer = "no";
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.asked).toBe(1);
+    expect([given, s.said]).toEqual([["read", "write"], [true]]);
+  });
+
+  it("I-51 · with the server there, or not known, a request that takes long is left alone", async () => {
+    const { s, reach } = world();
+    const given: string[] = [];
+    reach.waits(() => given.push("slow"));
+    await vi.advanceTimersByTimeAsync(DOUBT_AFTER);
+    s.answer = "unknown";
+    reach.waits(() => given.push("slower"));
+    await vi.advanceTimersByTimeAsync(DOUBT_AFTER * 20);
+    expect([given, s.said, s.asked]).toEqual([[], [], 2]);
+  });
+
+  it("I-51 · a question asked before a request left says nothing of it", async () => {
+    let answer: (r: Reached) => void = () => undefined;
+    let asked = 0;
+    const reach = reachOf({
+      ask: () =>
+        new Promise((ok) => {
+          asked++;
+          answer = ok;
+        }),
+      changed: () => undefined,
+      hidden: () => false,
+    });
+    const given: string[] = [];
+    reach.check();
+    const wait = reach.waits(() => given.push("later"));
+    answer("no");
+    await settled();
+    expect(given).toEqual([]);
+    // Nor is another asked for by this one while nobody knows: the next one does say it.
+    await vi.advanceTimersByTimeAsync(ASK_EVERY);
+    answer("no");
+    await settled();
+    expect(asked).toBeGreaterThan(1);
+    expect(given).toEqual(["later"]);
+    wait();
   });
 });
