@@ -144,6 +144,7 @@ describe("a run in words", () => {
       "el modelo no respondió (el proveedor rechazó la llamada)",
     );
     // In the chat, a reason the owner can act on is said; a passing one is «try again».
+    expect(agentErrorText(t, "cannot-mark-done")).toBe(t("inbox.noDoneBox"));
     expect(agentErrorText(t, "model-no-credit")).toBe(
       "No se ha podido hacer: el modelo no respondió (la cuenta del proveedor no tiene saldo).",
     );

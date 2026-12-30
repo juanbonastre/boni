@@ -12,7 +12,7 @@ import { Menu } from "./Menu.tsx";
 /** What "properties" opens for a calendar: its schema, or for an external one its Settings section. */
 export const propertiesOf = (id: string): Partial<AppState> =>
   isExternalCalendar(id)
-    ? { settingsOpen: true, settingsFocus: "external" }
+    ? { settingsOpen: true, settingsFocus: "external", settingsFor: id }
     : { schemaCalendarId: id };
 
 /** The sidebar's groups: Boni's calendars as one («Calendarios»; decided 2026-11-02) and the external ones. */
