@@ -2,9 +2,10 @@
 // `performance.now()`, `process.threadCpuUsage()` or an elapsed `Date.now() - start` of its own, keeps no clock helper
 // of its own (`cpu.test-util.ts`), and checks an elapsed time with `under(ms, bound, kind)`, never with a bare
 // `expect(ms).toBeLessThan(...)`, and checks it as the kind of clock it read: an elapsed `clock()` checked as
-// "cpu" put a wall-clock time under this thread's CPU factor and said «of CPU time» when it failed (task 182). The
-// files listed below are left, each with its reason.
-import { readdirSync, readFileSync } from "node:fs";
+// "cpu" put a wall-clock time under this thread's CPU factor and said «of CPU time» when it failed (task 182). And no
+// vitest test waits a fixed 5 s or less, which a loaded machine alone spends: its package's limits and its own come from
+// `timeouts()` (task 350). The files listed below are left, each with its reason.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -38,6 +39,38 @@ function files(dir: string, out: string[] = []): string[] {
     if (e.isDirectory()) files(p, out);
     else if (TEST.test(e.name)) out.push(relative(ROOT, p));
   }
+  return out;
+}
+
+/** vitest's own limit for a test, in ms: one written this short fails on a loaded machine with the code right. */
+const FIXED = 5000;
+/** A test vitest runs, or a helper of one. Not the browser's specs (Playwright's) nor the scripts' (Node's runner). */
+const VITEST = /\.test\.tsx?$|\.test-util\.ts$/;
+
+/** The fixed limits of 5 s or less, or for a whole file, that a vitest test writes (task 350). */
+function fixedLimits(file: string, text: string): string[] {
+  const out: string[] = [];
+  const say = (at: number) =>
+    out.push(
+      `${file}:${text.slice(0, at).split("\n").length}: a fixed limit; take it from timeouts() of @boni/pace`,
+    );
+  const short = (n = "") => Number(n.replaceAll("_", "")) <= FIXED;
+  // `{ timeout: 5000 }`, of a test, `vi.waitFor` or `expect.poll`.
+  for (const m of text.matchAll(/\btimeout:\s*(\d[\d_]*)\b(?!\s*\*)/g))
+    if (short(m[1])) say(m.index);
+  // A test's or a hook's last argument, `}, 5000);`: the call it closes opens on the last line indented as it is.
+  const lines = text.split("\n");
+  lines.forEach((l, i) => {
+    const m = /^(\s*)\}, (\d[\d_]*)\);/.exec(l);
+    if (!m || !short(m[2])) return;
+    const opens = lines
+      .slice(0, i)
+      .findLast((o) => o.startsWith(`${m[1]}`) && /^\S/.test(o.slice(m[1]?.length)));
+    if (/^\s*(?:it|test|describe|before|after)(?:\.\w+|All|Each)?\b/.test(opens ?? ""))
+      out.push(`${file}:${i + 1}: a fixed limit; take it from timeouts() of @boni/pace`);
+  });
+  // A file's own limits, whatever they are: `vi.setConfig({ testTimeout: 8000 })`.
+  for (const m of text.matchAll(/\b(?:testTimeout|hookTimeout):\s*\d/g)) say(m.index);
   return out;
 }
 
@@ -84,6 +117,7 @@ function breaks(file: string, text: string): string[] {
       out.push(
         `${file}:${lineOf(m.index)}: «${m[1]}» is an elapsed time bounded with expect(); use under(ms, bound, kind)`,
       );
+  if (VITEST.test(file)) out.push(...fixedLimits(file, text));
   return out;
 }
 
@@ -93,6 +127,56 @@ describe("T-11: a test that bounds time goes through @boni/pace (task 134)", () 
       .filter((f) => !f.startsWith("packages/pace/") && !(f in LEFT))
       .flatMap((f) => breaks(f, readFileSync(join(ROOT, f), "utf8")));
     expect(found).toEqual([]);
+  });
+
+  it("T-11: every package whose tests vitest runs takes its limits from timeouts(), never the fixed 5 s (tasks 263 and 350)", () => {
+    const read = (f: string) =>
+      existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), "utf8") : "";
+    const packages = ["apps", "packages"]
+      .flatMap((d) => readdirSync(join(ROOT, d)).map((n) => `${d}/${n}`))
+      .filter((p) => /"test": "[^"]*vitest/.test(read(`${p}/package.json`)));
+    // Boni Calendar's was one of the two that kept vitest's own.
+    expect(packages).toContain("apps/calendar-web");
+    const fixed = packages.filter((p) => {
+      const config = read(`${p}/vitest.config.ts`) + read(`${p}/vite.config.ts`);
+      return !/^[^/]*\btimeouts\(\)/m.test(config) || /\b(?:test|hook)Timeout:/.test(config);
+    });
+    expect(fixed).toEqual([]);
+  });
+
+  it("T-11: a fixed limit of 5 s or less in a vitest test is found, and a longer or a stretched one let be (task 350)", () => {
+    const said = (n: number) =>
+      `x.test.ts:${n}: a fixed limit; take it from timeouts() of @boni/pace`;
+    const bad = [
+      "await vi.waitFor(ready, { timeout: 5000, interval: 10 });",
+      "await expect",
+      "  .poll(() => heard, {",
+      "    timeout: 5_000,",
+      "  })",
+      'it("a", { timeout: 800 }, f);',
+      '  it("b", async () => {',
+      "    await ready();",
+      "  }, 3_000);",
+      "vi.setConfig({ testTimeout: 60_000 });",
+    ].join("\n");
+    expect(breaks("x.test.ts", bad)).toEqual([said(1), said(4), said(6), said(9), said(10)]);
+    const fine = [
+      "const LIMIT = timeouts().testTimeout / 2;",
+      "await vi.waitFor(ready, { timeout: LIMIT, interval: 10 });",
+      "const told = { timeout: 4 * timeouts().testTimeout };",
+      "const long = { timeout: 5 * LIMIT };",
+      'it("a year of runs", { timeout: 120_000 }, f);',
+      '  it("a slow start", async () => {',
+      "    const tick = setInterval(() => {",
+      "      n += 1;",
+      "    }, 20);",
+      "  }, 60_000);",
+      '    const other = createFlow(store, { name: "Otro" }, 3000);',
+    ].join("\n");
+    expect(breaks("x.test.ts", fine)).toEqual([]);
+    // Playwright's and Node's runners have limits of their own.
+    expect(breaks("e2e/x.spec.ts", bad)).toEqual([]);
+    expect(breaks("scripts/x.test.mjs", bad)).toEqual([]);
   });
 
   it("T-11: what it finds, and what it lets be", () => {
