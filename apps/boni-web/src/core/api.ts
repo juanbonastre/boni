@@ -82,11 +82,15 @@ export const offlineError = (r: {
       ? new TimeoutError(r.timedOut)
       : new OfflineError(r.message);
 
+/** What a request is told when the server turns out to be out of reach while it waits (core/reach.ts `waits`). */
+export const GIVEN_UP = "connection abort: the server is out of reach";
 /** The connection went with the request on its way, in the words of Chromium's network and of Android's sockets. */
 const CUT_ON_ITS_WAY =
   /ERR_(CONNECTION_(RESET|CLOSED|ABORTED|TIMED_OUT)|EMPTY_RESPONSE|NETWORK_CHANGED|NETWORK_IO_SUSPENDED|HTTP2|QUIC|INCOMPLETE|CONTENT_LENGTH|SOCKET_NOT)|connection reset|connection abort|unexpected end of stream|socket (is )?closed|broken pipe/i;
 /** It never got to connect, whatever ended the try (Android's «failed to connect to …: ECONNABORTED»). */
 const NEVER_CONNECTED = /fail(ed)? to connect|connect failed/i;
+/** That, of a request's `message`: however long it took, the server did not have it. */
+export const neverConnected = (message: string) => NEVER_CONNECTED.test(message);
 
 /**
  * Whether a request that got no answer may be at the server all the same: cut at its limit, or its connection lost

@@ -589,7 +589,15 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     frozen: the seconds move), web.dev's offline UX guidance (say the state and what can still be done) and the
     «stalled» state of search UIs, apart from error and success. Boni departs from Gmail's «Still loading…»: it names
     the server, so a slow answer is not read as the app hanging. The same in the desktop app, the browser and Boni
-    Android (its WebView runs this app; `Net.kt` needed no change).
+    Android (its WebView runs this app).
+  - **A server out of reach is not a slow one** (task 353, I-51; on the phone). Behind a VPN, airplane mode or no signal refuses
+    nothing: requests are left waiting. One with no answer after 1 s makes the app ask whether the server is there, and if
+    it is not, the bar says «Sin conexión» and what the device has is shown, before «Servidor lento» would come (with a
+    network that is there but takes nothing, that notice may be seen for a moment first); with
+    «Sin conexión» in the bar that notice is not shown. A new row opens to be written half a second after it is asked
+    for, answered or not, and waits as any other change («1 cambio por enviar»). On a device with no copy nothing is
+    made and a toast says it: «Sin conexión: no se ha hecho nada». A form's lists (an expense's categories) are kept on
+    the device, so it can be filled in with the app opened without network.
 - **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
   takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
   editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a

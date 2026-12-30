@@ -130,6 +130,8 @@ export type ShellEvent =
    * and what it could not send is the main one's.
    */
   | { type: "elsewhere"; left?: boolean }
+  /** A network of the phone's came or went (Networks.kt): behind a VPN the page's own events do not say it. */
+  | { type: "network" }
   /** The server changed something (live): load that again. "all" after a (re)connection or a login. */
   | { type: "changed"; what: "charts" | "widgets" | "data" | "shortcuts" | "records" | "all" }
   /** Reload charts and lists (tray "Refresh", a change made in another window). */

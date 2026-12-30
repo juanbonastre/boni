@@ -70,6 +70,14 @@ class Shell private constructor(context: Context) {
         onState = { emitSettings() },
     )
 
+    init {
+        // The page's own events say nothing of it behind a VPN.
+        Networks.watch(app) { emit?.invoke(JSONObject().put("type", "network")) }
+    }
+
+    /** How long to wait for the connection of a request to `path`, as the phone's networks are now. */
+    private fun connectMs(path: String) = Paths.connectMs(path, Networks.any(app))
+
     /** Nobody is in: nothing of the account that was is on the home screen nor among the notices (A-61). */
     private fun clearScreen() {
         CopyWorker.cancel(app)
@@ -231,7 +239,7 @@ class Shell private constructor(context: Context) {
         var reached = false
         var answer = ""
         return try {
-            val r = Http.send(method, "$server/$path", token, body, timeoutMs = Paths.timeoutMs(path))
+            val r = Http.send(method, "$server/$path", token, body, Paths.timeoutMs(path), connectMs = connectMs(path))
             // A server failing (5xx), or one that refuses the write, did not take it: it stays kept (as on the desktop).
             reached = UnsentLogic.taken(r.status)
             answer = r.body
@@ -432,7 +440,8 @@ class Shell private constructor(context: Context) {
 
     /** A worker's request: null when the server was not reached. */
     private fun asked(server: String, token: String, method: String, path: String, body: JSONObject?): HttpAnswer? = try {
-        Http.send(method, "$server/$path", token, body?.toString()).also { if (it.status == 401) over(token) }
+        Http.send(method, "$server/$path", token, body?.toString(), connectMs = connectMs(path))
+            .also { if (it.status == 401) over(token) }
     } catch (e: IOException) {
         null
     }
@@ -489,7 +498,7 @@ class Shell private constructor(context: Context) {
     fun sendAction(request: JSONObject): QueueLogic.Outcome {
         val (server, token) = target() ?: return QueueLogic.Outcome.Retry
         return try {
-            val r = Http.send("POST", "$server/api/v1/actions", token, request.toString())
+            val r = Http.send("POST", "$server/$ACTIONS", token, request.toString(), connectMs = connectMs(ACTIONS))
             if (r.status == 401) over(token)
             QueueLogic.outcome(r.status, r.body)
         } catch (e: IOException) {
@@ -517,7 +526,9 @@ class Shell private constructor(context: Context) {
         UNSENT_FILE, MADE_FILE -> UNSENT_LOCK
         // Never the queue's, which is held while a capture is sent: a press on the home screen would wait for the network.
         TodayRules.FILE, TodayRules.TICKS_FILE -> TODAY_LOCK
-        else -> if (ListRules.isFile(name)) TODAY_LOCK else QUEUE_LOCK
+        QUEUE_FILE -> QUEUE_LOCK
+        // The rest of what the app opens with, and the lists of the views he saved, for the same reason (task 353).
+        else -> FILES_LOCK
     }
 
     fun storeRead(name: String): String? = synchronized(lockFor(name)) {
@@ -556,14 +567,19 @@ class Shell private constructor(context: Context) {
         /** What was made and deleted without network, and what the worker sent with no page to note it (docs/datos.md §11.6). */
         const val MADE_FILE = "made-offline.json"
 
-        /** Page writes and the worker's flush never interleave inside the process. */
+        private const val ACTIONS = "api/v1/actions"
+
+        /** Page writes and the worker's flush of the queue never interleave inside the process. */
         val QUEUE_LOCK = Any()
 
         /** The same for `unsent.json`, held only while the file is read or written, never over the network. */
         val UNSENT_LOCK = Any()
 
-        /** The same for the files of the widgets made of lines (the day, the views he saved), held only while one is read or written. */
+        /** The same for the files of the widget of the day, held only while one is read or written. */
         private val TODAY_LOCK = Any()
+
+        /** The same for the page's other files. */
+        private val FILES_LOCK = Any()
 
         /** The activity is in front: the page sends the queue itself (minute ticks). */
         @Volatile var foreground = false
