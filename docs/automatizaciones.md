@@ -5354,8 +5354,9 @@ automatewithai) y las páginas de Zapier de correo a tarea.
 - **AU-251** (F16, hecho) · Una tarjeta por cosa. La propuesta de una ejecución sigue siendo una en el registro
   (AU-193). Cuando lo único que pide es crear filas, y son cinco o menos, la Bandeja la pinta como una tarjeta por
   fila, con la tarjeta de siempre: el título y los valores, la marca de fuera, de dónde viene cuando la ejecución
-  empezó con un correo (remitente, asunto, la frase del correo y «Abrir correo»: de la fila del disparador,
-  calculado al pintar y siempre como texto), el cruce con el calendario de hoy (`inboxCard.ts`: «Ya está en el
+  empezó con un correo (remitente, asunto y «Abrir correo»: de la fila del disparador, calculado al pintar; y la
+  frase del correo de la que sale, `CHOSEN.quote`, guardada con lo pedido y nunca aplicada; siempre como texto), la
+  nota que dejó la lectura (`CHOSEN.note`), que al aceptar queda como texto del registro (tarea 357), el cruce con el calendario de hoy (`inboxCard.ts`: «Ya está en el
   calendario», la hora libre, lo que se solapa), su «Antes» si el hilo la cambió, y [Aceptar] [Corregir]
   [Descartar]. Aceptar una fila guarda esa fila por `decide` con el origen aceptado, desde un dispositivo personal;
   las demás siguen esperando; lo corregido es de su mano. «Unir» (la tarjeta dice «Posible duplicado») no crea la fila:
