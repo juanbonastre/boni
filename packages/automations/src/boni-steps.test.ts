@@ -63,7 +63,7 @@ function port(
     ...(automation ? { automation } : {}),
     calls,
     async run(c) {
-      const { read, ...rest } = c;
+      const { read, left: _, ...rest } = c;
       calls.push({ ...structuredClone(rest), ...(read ? { read } : {}) });
       return answer(c);
     },
@@ -545,6 +545,13 @@ const decider = (
   port("readMail", async (c) => {
     if (c.type !== "boni.mailDecider") return { value: c.name, label: OWN };
     const reply = await c.read?.({ texts: texts(c), options });
+    // What its code left out of the answer (task 345): a code and how many; anything else is not kept.
+    for (const [why, n] of [
+      ["link", 1],
+      ["link", 2],
+      ["Ver https://example.com", 1],
+    ] as const)
+      c.left?.(why, n);
     if (!reply) throw new Error("the step gave no reader");
     if ("refused" in reply) throw new Error(reply.refused);
     const chosen = (reply.answer as { collection?: string | null }).collection;
@@ -795,6 +802,7 @@ describe("«Leer correo» remade (F16, §5.17)", () => {
     const record = e.steps[s.id("Decisora")]?.ai;
     expect(record?.calls).toBe(1);
     expect(record?.models).toEqual(["modelo-ejemplo"]);
+    expect(record?.left).toEqual({ link: 3 });
     // What it answers about the mail is from outside: a model's answer never raises it.
     expect(e.steps[s.id("Decisora")]?.out.main?.[0]?.label.integrity).toBe("external");
 

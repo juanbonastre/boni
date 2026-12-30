@@ -172,6 +172,37 @@ function countWords(
   });
 }
 
+/** Why something of a model's answer could not be used (packages/agent `LEFT_WHY`); any other code says nothing. */
+const LEFT = [
+  "answer",
+  "shape",
+  "actor",
+  "kind",
+  "title",
+  "link",
+  "due",
+  "time",
+  "count",
+  "option",
+  "box",
+  "cut",
+] as const;
+const leftReasons = (t: T, codes: readonly string[]): string =>
+  LEFT.filter((c) => codes.includes(c))
+    .map((c) => t(`auto.run.left.${c}`))
+    .join(", ");
+
+/** «Dejó fuera 2 cosas que no valían: un enlace en un título, una hora que no existe» (task 345); null when nothing. */
+function leftWords(t: T, lang: Lang, left: Record<string, number> | undefined): string | null {
+  const n = Object.values(left ?? {}).reduce((sum, x) => sum + x, 0);
+  if (!left || !n) return null;
+  const said = t(n === 1 ? "auto.run.left.one" : "auto.run.left", {
+    n: n.toLocaleString(localeOf(lang)),
+  });
+  const reasons = leftReasons(t, Object.keys(left));
+  return reasons ? `${said}: ${reasons}` : said;
+}
+
 /**
  * What it did, in one line (AU-99), from what the log says it saved and what it proposed: «Creó 1 fila en Tareas ·
  * con datos de fuera», «Propuso modificar 12 filas en Gastos», «Sin cambios». A proposal is counted, and nothing
@@ -192,7 +223,10 @@ export function didWords(
     ...(line?.writes ?? []).map((c) => countWords(t, lang, c, false, names)),
     ...(waiting ? [] : (line?.asked ?? [])).map((c) => countWords(t, lang, c, true, names)),
   ];
-  if (!parts.length) return waiting ? null : t("auto.run.did.nothing");
+  const left = leftWords(t, lang, line?.left);
+  if (!parts.length && !waiting) parts.push(t("auto.run.did.nothing"));
+  if (left) parts.push(left);
+  if (!parts.length) return null;
   // What an «Agente» saved without asking, an AI chose (AU-200, AU-204): said in the same line, before «con datos de fuera».
   if (line?.byAgent && line.writes.length) parts.push(t("auto.conn.byAgent"));
   if (line?.outside) parts.push(t("auto.run.did.outside"));
@@ -215,7 +249,14 @@ export function failureWords(
   if (r.error?.message === MANY) return null;
   const f = stepFailure(r.error);
   if (!f || typeof f.code !== "string") return null;
-  return said(t, "failure", f as never, localeOf(lang), names);
+  const text = said(t, "failure", f as never, localeOf(lang), names);
+  // What of the answer was of no use (task 345), when the server says it.
+  const why = r.error?.failure?.detail?.why;
+  const reasons =
+    typeof why === "string" && /^boni: model-bad-answer$/.test(r.error?.message ?? "")
+      ? leftReasons(t, why.split(","))
+      : "";
+  return reasons ? `${text}: ${reasons}` : text;
 }
 
 /**

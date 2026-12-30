@@ -168,8 +168,6 @@ export function readMessageSchema(mods: readonly ReadingModule[]): object {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const okText = (v: unknown, max: number) =>
-  typeof v === "string" && [...v].length <= max && !LINK_OR_HTML.test(v);
 
 /** What the plan gets: per module, the items the user has to do or attend; `all` is every one of them. */
 export interface ReadItem {
@@ -182,51 +180,171 @@ export interface ReadItem {
 }
 export type Reading = Record<string, ReadItem[]> & { all: ({ module: string } & ReadItem)[] };
 
+/** The most items one mail gives, and the longest a quote or a title is kept, in characters. */
+export const READ_LIMITS = { items: 30, text: 200 } as const;
+
 /**
- * The reader's answer checked again by the code and decided: null when anything is off (the step fails);
- * otherwise only the items whose actor is the recipient and whose kind is an active module's, by module.
+ * Why the code could not use something of an answer: a closed list of codes, for the run to say and for the reader
+ * asked again. Never a word of the answer, which was written from someone else's text.
+ */
+export const LEFT_WHY = [
+  /** The whole answer: no list of items in it. */
+  "answer",
+  /** An item that is none. */
+  "shape",
+  "actor",
+  "kind",
+  /** No title. */
+  "title",
+  /** A title with a link, a web address or HTML. */
+  "link",
+  "due",
+  "time",
+  /** More items than `READ_LIMITS.items`: the ones past them. */
+  "count",
+  /** Of the fill (filling.ts): a value that is none of its field's options, a box with neither yes nor no. */
+  "option",
+  "box",
+  /** The answer was cut off by the call's length. */
+  "cut",
+] as const;
+export type LeftWhy = (typeof LEFT_WHY)[number];
+/** How many things were left out of an answer, by why. */
+export type Left = Partial<Record<LeftWhy, number>>;
+
+/** The code of an answer nothing of which could be used: what a step that asked for it fails with. */
+export const BAD_ANSWER = "model-bad-answer";
+
+/** Counts one more thing left out. */
+export const leaveOut = (left: Left, why: LeftWhy, n = 1): void => {
+  left[why] = (left[why] ?? 0) + n;
+};
+export const leftCount = (left: Left): number =>
+  Object.values(left).reduce((sum: number, n) => sum + (n ?? 0), 0);
+
+/** A model's way of writing null: the word, or nothing. */
+const isNone = (v: unknown) => v === null || v === undefined || v === "" || v === "null";
+/** `s` within `max` characters, its end cut and marked. */
+const fitted = (s: string, max: number): string => {
+  const chars = [...s];
+  return chars.length <= max
+    ? s
+    : `${chars
+        .slice(0, max - 1)
+        .join("")
+        .trimEnd()}…`;
+};
+/** The hour as HH:MM («9:30» is 09:30), null when there is none, undefined when it is no hour. */
+function hourOf(v: unknown): string | null | undefined {
+  if (isNone(v)) return null;
+  if (typeof v !== "string") return undefined;
+  const t = /^\d:\d\d$/.test(v) ? `0${v}` : v;
+  return TIME.test(t) ? t : undefined;
+}
+
+export interface CheckedReading {
+  reading: Reading;
+  /** What the user would have been asked and could not be used. Empty: the answer was good whole. */
+  left: Left;
+}
+
+/**
+ * The reader's answer checked again by the code and decided: only the items whose actor is the recipient and whose
+ * kind is an active module's, by module. Each item is judged alone (task 345): what can be put right without guessing
+ * is (a long quote or title cut, the zero of an hour), one that cannot is left out and counted in `left`, and the
+ * others stay. What would not be kept anyway (a notice, what another does) is never a fault. Null when the answer is
+ * no list of items.
  * The quote is there so the model reads before it decides; it is kept as the proposal's reason (`why`), shown
  * to the user as the mail's words, never applied.
  */
-export function checkReadMessage(out: unknown, mods: readonly ReadingModule[]): Reading | null {
-  if (!isObj(out) || Object.keys(out).join() !== "items" || !Array.isArray(out.items)) return null;
-  if (out.items.length > 30) return null;
+export function checkReadMessage(
+  out: unknown,
+  mods: readonly ReadingModule[],
+): CheckedReading | null {
+  if (!isObj(out) || !Array.isArray(out.items)) return null;
   const kinds = new Map(mods.map((m) => [m.kind, m.id]));
   const reading = { all: [] } as unknown as Reading;
   for (const m of mods) reading[m.id] = [];
+  const left: Left = {};
   const seen = new Set<string>();
   for (const i of out.items) {
-    if (!isObj(i)) return null;
-    // The times came later (decided 2026-11-02): an answer without them is still whole.
-    const keys = Object.keys(i).filter((k) => k !== "start" && k !== "end");
-    if (keys.sort().join() !== "actor,due,kind,quote,title") return null;
-    const time = (v: unknown) =>
-      v === undefined || v === null ? null : typeof v === "string" && TIME.test(v) ? v : undefined;
-    const start = time(i.start);
-    const end = time(i.end);
-    if (start === undefined || end === undefined) return null;
-    if (typeof i.quote !== "string" || [...i.quote].length > 200) return null;
-    if (!ACTORS.includes(i.actor as (typeof ACTORS)[number])) return null;
-    if (i.kind !== NOTICE && !kinds.has(i.kind as string)) return null;
-    if (!okText(i.title, 200) || !(i.title as string).trim()) return null;
-    if (i.due !== null && !isDay(i.due)) return null;
-    const module = kinds.get(i.kind as string);
-    if (i.actor !== "recipient" || !module) continue;
-    const title = (i.title as string).trim();
-    const key = `${module}\u0000${title.toLowerCase()}`;
+    const got = readItem(i, kinds);
+    if (got === null) continue;
+    if (typeof got === "string") {
+      leaveOut(left, got);
+      continue;
+    }
+    const { module, item, whole } = got;
+    // By the whole title: two long ones that differ past the cut are two things.
+    const key = `${module}\u0000${whole.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const item = {
-      title,
-      due: i.due as string | null,
-      start,
-      end,
-      quote: (i.quote as string).trim(),
-    };
+    if (reading.all.length >= READ_LIMITS.items) {
+      leaveOut(left, "count");
+      continue;
+    }
     reading[module]?.push(item);
     reading.all.push({ module, ...item });
   }
-  return reading;
+  return { reading, left };
+}
+
+/** One item: what is kept of it, null when it asks nothing of the user, or why it cannot be used. */
+function readItem(
+  i: unknown,
+  kinds: ReadonlyMap<string, string>,
+): { module: string; item: ReadItem; whole: string } | LeftWhy | null {
+  if (!isObj(i)) return "shape";
+  const module = kinds.get(i.kind as string);
+  if (i.kind === NOTICE || i.actor === "sender" || i.actor === "other") return null;
+  if (i.actor !== "recipient") return "actor";
+  if (!module) return "kind";
+  if (typeof i.title !== "string" || !i.title.trim()) return "title";
+  // The whole title, before it is cut: nothing of a refused one is kept.
+  if (LINK_OR_HTML.test(i.title)) return "link";
+  const due = isNone(i.due) ? null : i.due;
+  if (i.due === undefined || (due !== null && !isDay(due))) return "due";
+  // The times came later (decided 2026-11-02): an answer without them is still whole.
+  const start = hourOf(i.start);
+  const end = hourOf(i.end);
+  if (start === undefined || end === undefined) return "time";
+  const whole = i.title.trim();
+  return {
+    module,
+    whole,
+    item: {
+      title: fitted(whole, READ_LIMITS.text),
+      due,
+      start,
+      end,
+      quote: typeof i.quote === "string" ? fitted(i.quote.trim(), READ_LIMITS.text) : "",
+    },
+  };
+}
+
+/**
+ * Told a reader of a message asked again (AU-59, task 345), by why its answer could not be used: the code's words,
+ * never the answer's.
+ */
+const READ_FIXES: Partial<Record<LeftWhy, string>> = {
+  answer: 'answer with one object that has "items", a list',
+  shape: "every item is an object with all the schema's keys",
+  actor: '"actor" is one of the schema\'s values',
+  kind: '"kind" is one of the schema\'s values',
+  title: '"title" is never empty',
+  link: 'a "title" never has a link, a web address or HTML: leave the address out and say the rest',
+  due: '"due" is a real day as YYYY-MM-DD, or null',
+  time: '"start" and "end" are a time of day as HH:MM with two digits each, or null',
+  option: "a value is one of its field's options written exactly the same, or null",
+  box: "a checkbox is true, false or null",
+  cut: "the answer was too long and was cut off: keep every text short and list only what the schema asks",
+};
+/** The rule broken, as the second call says it (`fault`: the codes, joined by commas); undefined for none it knows. */
+export function readFix(fault: string): string | undefined {
+  const said = fault.split(",").flatMap((c) => READ_FIXES[c as LeftWhy] ?? []);
+  return said.length
+    ? `Part of your previous answer was refused by the code's checks. Answer again, whole, with this right: ${said.join("; ")}.`
+    : undefined;
 }
 
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];

@@ -2333,6 +2333,11 @@ class Run {
                           model: modelLabelOf(this.input.automation.id, step.id),
                           record: ai,
                         }),
+                      left: (why, n) => {
+                        if (!/^[a-z-]{1,20}$/.test(why)) return;
+                        ai.left ??= {};
+                        ai.left[why] = (ai.left[why] ?? 0) + n;
+                      },
                     }
                   : {}),
               });

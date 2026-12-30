@@ -40,21 +40,32 @@ describe("filling a proposal's fields (filling.ts)", () => {
 
   it("a reader's answer: each value one of its field's, the note plain text without links", () => {
     expect(checkFill({ values: { f0: "Alta", f1: true }, note: "En el aula 3." }, FIELDS)).toEqual({
-      values: { prioridad: "o_alta", hecho: true },
-      note: "En el aula 3.",
+      filled: { values: { prioridad: "o_alta", hecho: true }, note: "En el aula 3." },
+      left: {},
     });
     expect(checkFill({ values: { f0: null, f1: null }, note: null }, FIELDS)).toEqual({
-      values: { prioridad: null, hecho: null },
-      note: null,
+      filled: { values: { prioridad: null, hecho: null }, note: null },
+      left: {},
     });
-    // An option it made up, an extra field: refused.
-    expect(checkFill({ values: { f0: "Urgente", f1: null }, note: null }, FIELDS)).toBeNull();
-    expect(checkFill({ values: { f0: null, f1: null, f2: "x" }, note: null }, FIELDS)).toBeNull();
+    // An option it made up, a box that is neither: that field stays empty and the other is filled (task 345).
+    expect(checkFill({ values: { f0: "Urgente", f1: true }, note: null }, FIELDS)).toEqual({
+      filled: { values: { prioridad: null, hecho: true }, note: null },
+      left: { option: 1 },
+    });
+    expect(checkFill({ values: { f0: "Baja", f1: "sí" }, note: 3 }, FIELDS)).toEqual({
+      filled: { values: { prioridad: "o_baja", hecho: null }, note: null },
+      left: { box: 1 },
+    });
+    // A field that is none of them is not read, by its name or its number.
+    expect(
+      checkFill({ values: { f0: null, f1: null, f2: "x", prioridad: "Alta" }, x: 1 }, FIELDS),
+    ).toEqual({ filled: { values: { prioridad: null, hecho: null }, note: null }, left: {} });
+    expect(checkFill({ note: "Nada" }, FIELDS)).toBeNull();
     // A link in the note: the note is dropped, not the values.
     expect(
       checkFill({ values: { f0: "Baja", f1: null }, note: "Mira https://example.com" }, FIELDS)
-        ?.note,
-    ).toBeNull();
+        ?.filled,
+    ).toEqual({ values: { prioridad: "o_baja", hecho: null }, note: null });
   });
 
   it("each field is a decision with its confidence: taken, or left empty (docs/fiabilidad.md)", () => {

@@ -48,6 +48,7 @@ import {
   planSchema,
   READER_PROMPTS,
   READER_SCHEMAS,
+  readFix,
   readMessagePiecePrompt,
   readMessageSchema,
   roundArgNames,
@@ -199,14 +200,18 @@ const DECIDE_INSTRUCTIONS =
  * - **«Rellenadora»** (`fill`): the chosen collection's fields as the code reads them from its definition
  *   (`fillOf`: its closed choices and checkboxes, as today; no relation), never a value of a row.
  *
+ * Asked again because the code could not use something of its answer, a reader is told what by the code's words
+ * (`readFix`), never by the answer's.
+ *
  * Null when the call asks for nothing a model can answer (a fill with no field to fill).
  */
 export function pieceRequest(call: PieceCall, store: UserStore): ModelRequest | null {
-  const texts = call.again ? (shortenInput(call.texts) as string[]) : call.texts;
-  const [first = "", ...rest] = texts;
+  // Asked again, it reads the same (task 345): half of what that sender has waiting would have it proposed twice.
+  const [first = "", ...rest] = call.texts;
   const { marker, text } = delimit(first);
   const today = dayIn(call.now, call.zone);
-  const again = call.again ? { shortened: true, refused: call.again.fault } : {};
+  const fix = call.again && readFix(call.again.fault);
+  const again = call.again ? { refused: call.again.fault, ...(fix ? { fix } : {}) } : {};
   if (call.reader === "read_message") {
     const mods = modulesOf(call.modules ?? []);
     const known = rest.length ? delimit(rest.join("\n")) : null;

@@ -24,13 +24,21 @@
  * `known` (AU-250) is his own decisions only: see `knownSender`.
  */
 import {
+  BAD_ANSWER,
   calibrate,
   checkFill,
   checkReadMessage,
   closedNow,
+  type Filled,
   type FillField,
+  type Left,
+  type LeftWhy,
+  leaveOut,
+  leftCount,
   levelsOf,
   modulesOf,
+  READ_LIMITS,
+  type Reading,
   resolve,
 } from "@boni/agent";
 import {
@@ -99,6 +107,8 @@ export interface MailHooks {
   threadMails(mail: string, days: number): Set<string>;
   /** The mail an old engine's proposal came from (its run's input), or "". */
   mailOfProposal(p: ProposalRow): string;
+  /** When he last asked for his mail to be read again («Volver a leer»): no failure from before counts as a try. */
+  rereadAt?(): number | undefined;
   /** Whether his event of the invitation in a mail was taken away before `at` (epoch ms): invited again, it is new. */
   eventGone?(mail: Mail, at: number): boolean;
 }
@@ -416,24 +426,120 @@ const none = (): BoniAnswer => ({ rows: [], label: CODE_LABEL });
 /** A day or hour as the reading gives it, or null. */
 const textOr = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
-/** What a reader answered, checked, asked once more when its answer did not fit (AU-59). */
+/** An answer as its check judged it: what is good in it, how many things that is, and what could not be used. */
+interface Judged<T> {
+  value: T;
+  kept: number;
+  left: Left;
+}
+type Read<T> = Judged<T> & { label: Label };
+
+/** The answer was cut off by the call's length (`ProviderError` «max-tokens»): nothing of it came. */
+const CUT = "model-max-tokens";
+/** The refusals that say a model answered nothing of use for this mail, not that none could be asked. */
+const UNUSABLE: ReadonlySet<string> = new Set([
+  BAD_ANSWER,
+  CUT,
+  "model-refusal",
+  "model-not-json",
+  "model-bad-body",
+]);
+
+/** The first `n` things of `left`. */
+const atMost = (left: Left, n: number): Left => {
+  const some: Left = {};
+  let room = n;
+  for (const [why, many] of Object.entries(left) as [LeftWhy, number][]) {
+    if (room <= 0) break;
+    leaveOut(some, why, Math.min(many, room));
+    room -= many;
+  }
+  return some;
+};
+
+/**
+ * Two readings of the same mail as one: everything good of the first, and what only the second gives (task 345). The
+ * second lists again what the first had, sometimes in other words: each thing of the first stands for one alike of the
+ * second, so two alike things of one mail are still two. What the first left out and the second gives no thing for is
+ * left out all the same, and said.
+ */
+export function bothReadings(was: Judged<Reading>, now: Judged<Reading>): Judged<Reading> {
+  const rest = [...now.value.all];
+  const take = (same: (title: string) => boolean) => {
+    const at = rest.findIndex((x) => same(x.title));
+    if (at >= 0) rest.splice(at, 1);
+    return at >= 0;
+  };
+  const reworded = was.value.all.filter(
+    (i) => !take((t) => normalizeTitle(t) === normalizeTitle(i.title)),
+  );
+  for (const i of reworded) take((t) => likeTitle(t, i.title));
+  const missing = leftCount(was.left) - rest.length;
+  const left =
+    leftCount(now.left) >= missing ? { ...now.left } : atMost(was.left, Math.max(0, missing));
+  const room = READ_LIMITS.items - was.value.all.length;
+  if (rest.length > room) leaveOut(left, "count", rest.length - room);
+  const all = [...was.value.all, ...rest.slice(0, room)];
+  const value = { all } as unknown as Reading;
+  for (const { module, ...item } of all) {
+    value[module] ??= [];
+    value[module].push(item);
+  }
+  return { value, kept: all.length, left };
+}
+
+/** How many fields of a fill have a value. */
+const filledIn = (f: Filled) => Object.values(f.values).filter((v) => v !== null).length;
+
+/** Two fills of the same thing as one: each field as the first gave it, or else the second. */
+function bothFills(was: Judged<Filled>, now: Judged<Filled>): Judged<Filled> {
+  const values = { ...now.value.values };
+  for (const [k, v] of Object.entries(was.value.values)) if (v !== null) values[k] = v;
+  const value = { values, note: was.value.note ?? now.value.note };
+  const kept = filledIn(value);
+  return { value, kept, left: atMost(now.left, Object.keys(values).length - kept) };
+}
+
+/**
+ * What a reader answered, checked, and asked once more when something of it could not be used (AU-59), saying what by
+ * code. What is good in either answer stays (`both`, task 345): one bad thing never takes the good ones with it. When
+ * neither has a good thing and something was left out, the piece fails, also if the second only says there is nothing;
+ * after an answer that could not be read at all, a second good one that says there is nothing is believed.
+ */
 async function readChecked<T>(
   call: BoniCall,
   r: Parameters<NonNullable<BoniCall["read"]>>[0],
-  check: (answer: unknown) => T | null,
-): Promise<{ value: T; label: Label } | { refused: string }> {
+  check: (answer: unknown) => Judged<T> | null,
+  both: (was: Judged<T>, now: Judged<T>) => Judged<T>,
+): Promise<Read<T> | { refused: string; why?: string }> {
   if (!call.read) throw new BoniFault("no-reader");
-  let reply: PieceReply = await call.read(r);
-  if ("refused" in reply) return reply;
-  let value = check(reply.answer);
-  if (value === null) {
-    reply = await call.read({ ...r, again: { fault: "shape" } });
-    if ("refused" in reply) return reply;
-    value = check(reply.answer);
+  const first = await call.read(r);
+  let was: Read<T> | null = null;
+  let bad: Left;
+  if ("refused" in first) {
+    if (first.refused !== CUT) return first;
+    bad = { cut: 1 };
+  } else {
+    const got = check(first.answer);
+    // Past the most a mail gives it is not asked again: the first ones are good, and it would give as many.
+    if (got && Object.keys(got.left).every((k) => k === "count"))
+      return { ...got, label: first.label };
+    if (got) was = { ...got, label: first.label };
+    bad = got ? got.left : { answer: 1 };
   }
-  if (value === null) throw new BoniFault("model-bad-answer");
-  return { value, label: reply.label };
+  const second = await call.read({ ...r, again: { fault: Object.keys(bad).join(",") } });
+  const got = "refused" in second ? null : check(second.answer);
+  const now = got && !("refused" in second) ? { ...got, label: second.label } : null;
+  const best = was && now ? { ...both(was, now), label: join(was.label, now.label) } : (now ?? was);
+  if (best && (best.kept || !leftCount(best.left))) return best;
+  if ("refused" in second) return second;
+  return { refused: BAD_ANSWER, why: Object.keys(got && best ? best.left : { answer: 1 }).join() };
 }
+
+/** Keeps in the step's record what was left out of an answer that was used (`AiRecord.left`). */
+const sayLeft = (call: BoniCall, left: Left): void => {
+  for (const [why, n] of Object.entries(left)) call.left?.(why, n);
+};
 
 /**
  * The collection his answer names, among the «Decisora»'s: by its key, by its name now, or as the question's option it
@@ -555,7 +661,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     );
     const raw = param(call, BONI_PARAMS.modules);
     const mods = modulesOf(Array.isArray(raw) ? (raw as string[]) : ["tasks", "events"]);
-    const got = await readChecked<NonNullable<ReturnType<typeof checkReadMessage>>>(
+    const got = await readChecked<Reading>(
       call,
       {
         texts: [
@@ -564,9 +670,14 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
         ],
         userIn: hooks.userIn(v),
       },
-      (a) => checkReadMessage(a, mods),
+      (a) => {
+        const x = checkReadMessage(a, mods);
+        return x && { value: x.reading, kept: x.reading.all.length, left: x.left };
+      },
+      bothReadings,
     );
-    if ("refused" in got) throw new BoniFault(got.refused);
+    if ("refused" in got) throw new BoniFault(got.refused, got.why);
+    sayLeft(call, got.left);
     const base: Record<string, Cell> = { id: e.entity.id };
     if (typeof row.json.rule === "string") base.rule = row.json.rule;
     return {
@@ -719,15 +830,18 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
       const a = r.answer as { choice?: unknown; confidence?: unknown };
       return typeof a?.choice === "string" && typeof a.confidence === "number"
         ? { choice: a.choice, confidence: a.confidence }
-        : { refused: "model-bad-answer" };
+        : { refused: BAD_ANSWER };
     };
     const c = await ask(open);
-    // No decision model in «Modelos»: nobody decides, he is asked.
-    if ("refused" in c)
-      return c.refused === "no-model" ? doubt() : Promise.reject(new BoniFault(c.refused));
+    // No decision model in «Modelos», or no answer of its of any use (task 345): nobody decides, he is asked. Failing
+    // would take the mail's other things with this one.
+    const undecided = (why: string) => {
+      if (why === "no-model" || UNUSABLE.has(why)) return doubt();
+      throw new BoniFault(why);
+    };
+    if ("refused" in c) return undecided(c.refused);
     const r = await ask([...open].reverse());
-    if ("refused" in r)
-      return r.refused === "no-model" ? doubt() : Promise.reject(new BoniFault(r.refused));
+    if ("refused" in r) return undecided(r.refused);
     // As the old decider (agent.ts `decideChoice`): sure only when both orders agree, with the lesser confidence,
     // calibrated by what came of its earlier choices.
     const p =
@@ -770,7 +884,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     const fields = fillOf(store, key, t.fill);
     let lab = CODE_LABEL;
     if (fields.length) {
-      const read = readChecked<NonNullable<ReturnType<typeof checkFill>>>(
+      const read = readChecked<Filled>(
         call,
         {
           texts: [
@@ -782,17 +896,26 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
           ],
           collection: key,
         },
-        (a) => checkFill(a, fields),
+        (a) => {
+          const x = checkFill(a, fields);
+          return x && { value: x.filled, kept: filledIn(x.filled), left: x.left };
+        },
+        bothFills,
       );
       const got = await (answer === undefined
         ? read
         : read.catch((err) => {
-            if (err instanceof BoniFault) return { refused: err.code };
+            if (err instanceof BoniFault) return { refused: err.code, why: undefined };
             throw err;
           }));
       if ("refused" in got) {
-        if (answer === undefined) throw new BoniFault(got.refused);
+        // What the mail asks is read already: a fill nobody can use leaves its fields empty and takes nothing with it.
+        const why = got.why ?? (got.refused === CUT ? "cut" : "answer");
+        if (UNUSABLE.has(got.refused))
+          sayLeft(call, Object.fromEntries(why.split(",").map((c) => [c, 1])));
+        else if (answer === undefined) throw new BoniFault(got.refused);
       } else {
+        sayLeft(call, got.left);
         for (const [k, v] of Object.entries(got.value.values))
           if (values[k] === undefined) values[k] = v as Cell;
         lab = got.label;

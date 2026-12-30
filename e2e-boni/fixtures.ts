@@ -82,6 +82,8 @@ export interface FakeRun {
     waits?: "time" | "automation";
     /** Its «Responder»'s first 200 characters (AU-202). */
     reply?: string;
+    /** What of a model's answer was left out, by why (task 345). */
+    left?: Record<string, number>;
   } | null;
   /** That reply whole, as its view gives it. Left out: a server of before. */
   reply?: { step: string; text: string };

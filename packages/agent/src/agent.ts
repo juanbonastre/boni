@@ -104,6 +104,8 @@ import {
 } from "./readers.ts";
 import {
   checkReadMessage,
+  type Left,
+  leftCount,
   type ReadingModule,
   readGuide,
   readMessagePrompt,
@@ -4518,6 +4520,8 @@ export class Agent {
     let fault: string | null = null;
     // A prose answer sent back for a relative day (task 72): fixed by the second answer, or kept.
     let relative: "fixed" | "kept" | null = null;
+    // What of a mail's reading could not be used (task 345), for the step's entry in the journal.
+    let left: Left | undefined;
     // AU-59 (task 124): a first answer the code refuses goes back to the reader with its input shortened
     // (shortenInput: a list's first half, a text's first half, a record's values so), at most READER_RETRIES times
     // in the step, whatever reads it does; the second answer stands or the step fails saying which reader and why.
@@ -4596,14 +4600,22 @@ export class Agent {
         const schema = readMessageSchema(mods);
         const first = await readChecked(system, schema, {}, (o) => {
           const x = checkReadMessage(o, mods);
-          return x ? { ok: x } : { fault: "reading" };
+          left = x?.left;
+          // What is good in it is kept (task 345); one with nothing good is asked again.
+          return x && (x.reading.all.length || !leftCount(x.left))
+            ? { ok: x.reading }
+            : { fault: "reading" };
         });
         let r = "ok" in first ? first.ok : null;
         if ("fault" in first) fault = first.fault;
         if (r && relativeDayInProposal(r) && retried()) relative = "kept";
         else if (r && relativeDayInProposal(r)) {
           const again = checkReadMessage(await read(system, schema, { fix: RELATIVE_FIX }), mods);
-          if (again) r = again;
+          // Not one with less in it than the first: a relative day is worth less than a thing lost.
+          if (again && !leftCount(again.left) && again.reading.all.length >= r.all.length) {
+            r = again.reading;
+            left = again.left;
+          }
           relative = relativeDayInProposal(r) ? "kept" : "fixed";
         }
         checked = r;
@@ -4670,6 +4682,7 @@ export class Agent {
       reader: step.reader,
       ...(relative ? { relativeDay: relative } : {}),
       ...(retries ? { attempt: 2, shortened: true } : {}),
+      ...(left && leftCount(left) ? { left } : {}),
       // What it gave the next step, cut to what the map's panel shows (task 91: «lo que ha enviado al siguiente paso»);
       // a mail's reading by its kinds of thing, without `all`, which repeats them.
       out: smallJson(
@@ -4832,7 +4845,7 @@ export class Agent {
     const extra = { fields: fieldsForReader(fields) };
     const first = await readChecked(READER_PROMPTS.fill, fillSchema(fields), extra, (o) => {
       const x = checkFill(o, fields);
-      return x ? { ok: x } : { fault: "fill" };
+      return x ? { ok: x.filled } : { fault: "fill" };
     });
     let r = "ok" in first ? first.ok : null;
     if (r && relativeDayInProposal(r) && retried()) onRelative("kept");
@@ -4841,7 +4854,7 @@ export class Agent {
         await read(READER_PROMPTS.fill, fillSchema(fields), { ...extra, fix: RELATIVE_FIX }),
         fields,
       );
-      if (again) r = again;
+      if (again && !leftCount(again.left)) r = again.filled;
       onRelative(relativeDayInProposal(r) ? "kept" : "fixed");
     }
     return r;

@@ -14,6 +14,7 @@
  */
 import {
   type Agent,
+  BAD_ANSWER,
   codeLabel,
   deepLabel,
   type Json,
@@ -38,6 +39,7 @@ import {
   boniPiece,
   Denied,
   NOT_PERMITTED,
+  StepFault,
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
@@ -145,10 +147,13 @@ export function boniTestRow(
 }
 
 /** The fixed codes a Boni unit fails with: what the agent stopped on, never a text of outside. */
-export class BoniFault extends Error {
+export class BoniFault extends StepFault {
   readonly code: string;
-  constructor(code: string) {
-    super(`boni: ${code}`);
+  /** `why`: what of a model's answer could not be used, its codes joined by commas (packages/agent `LEFT_WHY`). */
+  constructor(code: string, why?: string) {
+    // A bad answer always says why, if only that it was none: without it, a check of before judged it (mailAgain.ts).
+    const said = why ?? (code === BAD_ANSWER ? "answer" : undefined);
+    super(`boni: ${code}`, { code: "other", ...(said ? { detail: { why: said } } : {}) });
     this.code = code;
   }
 }

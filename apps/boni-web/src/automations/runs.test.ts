@@ -401,6 +401,47 @@ describe("what «Ejecuciones» says of a run", () => {
     });
     expect(didWords(es, "es", asksOnly, names)).toBeNull();
   });
+  it("AU-255 · what of a model's answer could not be used is said by how many and why, in the code's words only (task 345)", () => {
+    const names = (k: string) => (k === "c_tareas" ? "Tareas" : undefined);
+    const of = (left: unknown, asked = 1) =>
+      runSummaryOf({
+        id: "r_1",
+        state: "done",
+        line: {
+          writes: [],
+          asked: asked
+            ? [{ collection: "c_tareas", name: "Tareas", action: "create", n: asked }]
+            : [],
+          outside: false,
+          left,
+        },
+      });
+    expect(didWords(es, "es", of({ link: 1, time: 1 }), names)).toBe(
+      "Propuso crear 1 fila en Tareas · dejó fuera 2 cosas que no valían: un título llevaba un enlace, una hora que no existe",
+    );
+    expect(didWords(en, "en", of({ box: 1 }, 0), names)).toBe(
+      "No changes · left out 1 thing of no use: a checkbox with neither yes nor no",
+    );
+    // A code this app does not know is counted and never painted; a server of before says nothing.
+    expect(didWords(es, "es", of({ "<b>": 1 }), names)).toBe(
+      "Propuso crear 1 fila en Tareas · dejó fuera 1 cosa que no valía",
+    );
+    for (const left of [undefined, {}, { link: 0 }, "link"])
+      expect(didWords(es, "es", of(left), names)).toBe("Propuso crear 1 fila en Tareas");
+    const failed = (why?: string) =>
+      summary({
+        state: "failed",
+        error: {
+          message: "boni: model-bad-answer",
+          failure: { code: "other", ...(why ? { detail: { why } } : {}) },
+        } as never,
+      });
+    expect(failureWords(es, "es", failed("link,due"))).toBe(
+      "La respuesta del modelo no valía: un título llevaba un enlace, una fecha que no existe",
+    );
+    for (const why of [undefined, "<b>"])
+      expect(failureWords(es, "es", failed(why))).toBe("La respuesta del modelo no valía");
+  });
   it("AU-204 · AU-200 · what an «Agente» saved without asking says «decidido por un modelo» in the run's line, before «con datos de fuera»; what it only proposed does not", () => {
     const names = (k: string) => (k === "c_tareas" ? "Tareas" : undefined);
     const saved = summary({

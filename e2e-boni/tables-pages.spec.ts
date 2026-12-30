@@ -625,3 +625,136 @@ test.describe("mail that waits because 20 questions wait for an answer", () => {
     await expect(how(page)).toHaveText([/^Falló en «Preguntar»/]);
   });
 });
+
+test.describe("a mail of which something could not be used (task 345)", () => {
+  const ID = "a_01jx8x0t2v4x6z8b0d2f4m0c02";
+  const LOST =
+    "Leer correo dejó un correo sin leer: lo intentó varias veces y ninguna salió bien. Ábrelo desde aquí o prueba otra vez con «Reintentar».";
+  const step = (state: string, more: object = {}) => ({
+    ...{ state, in: { main: 1 }, out: {}, ms: 5, retries: 0, failed: 0, asked: 0 },
+    ...more,
+  });
+  const run = (id: string, ago: number, more: Partial<FakeRun>): FakeRun => ({
+    id,
+    at: Date.now() - 3_600_000 * ago,
+    version: 1,
+    startedBy: "schedule",
+    trigger: "trigger",
+    fields: { id: "m1" },
+    steps: { trigger: step("done", { out: { main: 1 } }), "p-reader": step("done") },
+    ...more,
+  });
+  const bad = {
+    message: "boni: model-bad-answer",
+    failure: { code: "other", detail: { why: "link,due" } },
+  };
+  const RUNS = (mail = "m1") => [
+    run("r_01jfuera", 1, {
+      state: "done",
+      fields: { id: mail },
+      line: {
+        writes: [],
+        asked: [{ collection: "tareas", name: "Tareas", action: "create", n: 1 }],
+        outside: true,
+        left: { link: 1, time: 1 },
+      },
+    }),
+    run("r_01jperdido", 5, {
+      state: "failed",
+      step: "p-reader",
+      error: { step: "p-reader", ...bad } as never,
+      notice: { kind: "failed", text: LOST },
+      steps: { trigger: step("done"), "p-reader": step("failed", { failed: 1, error: bad }) },
+    }),
+  ];
+  const options = (mail?: string): Options => ({
+    automations: [{ ...readMail(ID), published: { versions: 1 }, runs: RUNS(mail) } as never],
+    agenda: true,
+    mail: true,
+  });
+  const bar = (page: Page) => page.locator(".auto-run-bar");
+  const toRuns = async (page: Page, es = true) => {
+    await page
+      .locator(".sidebar")
+      .getByRole("button", { name: es ? "Automatizaciones" : "Automations", exact: true })
+      .click();
+    if (!es) await page.getByRole("tab", { name: "Table" }).click();
+    await page.locator(".db-table tbody tr").first().getByText("Leer correo").click();
+    await page
+      .locator(".auto-head")
+      .getByRole("tab", { name: es ? "Ejecuciones" : "Runs" })
+      .click();
+  };
+
+  test("task 345 · its run says how many things were left out and why, and one left unread why, with the mail to open from there", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const language of ["es", "en"] as const) {
+      const es = language === "es";
+      await openApp(page, "/?still", { ...options(), language });
+      await toRuns(page, es);
+      await page.locator(".auto-runs-item").first().click();
+      await expect(bar(page)).toContainText(
+        es
+          ? "dejó fuera 2 cosas que no valían: un título llevaba un enlace, una hora que no existe"
+          : "left out 2 things of no use: a title had a link, a time that does not exist",
+      );
+      await page.screenshot({ path: `${SHOTS}/mail-left-out-${language}.png` });
+      await page.locator(".auto-runs-item").nth(1).click();
+      await expect(bar(page).locator(".auto-run-why")).toHaveText(
+        es
+          ? "La respuesta del modelo no valía: un título llevaba un enlace, una fecha que no existe"
+          : "The model's answer was of no use: a title had a link, a date that does not exist",
+      );
+      await expect(bar(page)).toContainText(LOST);
+      await expect(
+        bar(page).getByRole("button", { name: es ? "Reintentar" : "Retry" }),
+      ).toBeVisible();
+      await page.screenshot({ path: `${SHOTS}/mail-lost-${language}.png` });
+      // By the keyboard, as any other: the mail itself, read in its page.
+      await bar(page)
+        .getByRole("button", { name: es ? "Abrir el correo" : "Open the mail" })
+        .focus();
+      await page.keyboard.press("Enter");
+      await expect(bar(page)).toHaveCount(0);
+      await expect(page.locator(".mail-view").first()).toBeVisible();
+    }
+  });
+
+  test("task 345 · a mail that is gone, or no network, is said, and the run stays where it was", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "/?still", options("m_ya_no_esta"));
+    await toRuns(page);
+    const open = bar(page).getByRole("button", { name: "Abrir el correo" });
+    await open.click();
+    await expect(page.locator(".toast")).toContainText(/no|encuentra/i);
+    await expect(open).toBeVisible();
+    await offline(page, true);
+    await open.click();
+    await expect(page.locator(".toast").last()).toContainText(/conexión|dispositivo/i);
+    await expect(open).toBeVisible();
+  });
+
+  test("task 345 · on a phone both are read whole within the screen, and the mail opens", async ({
+    browser,
+  }) => {
+    await onPhone(browser, options(), async (page) => {
+      await page.locator(".m-tabs").getByRole("button", { name: "Páginas" }).tap();
+      await page.locator(".m-item-main", { hasText: "Automatizaciones" }).tap();
+      await page.getByText("Leer correo", { exact: true }).first().tap();
+      await page.locator(".auto-head").getByRole("tab", { name: "Ejecuciones" }).tap();
+      await page.locator(".auto-runs-item").nth(1).tap();
+      await expect(page.locator(".auto-run-why")).toContainText("una fecha que no existe");
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+      await page.screenshot({ path: `${SHOTS}/mail-lost-phone.png` });
+      await bar(page).getByRole("button", { name: "Abrir el correo" }).tap();
+      await expect(page.locator(".mail-view").first()).toBeVisible();
+      await page.screenshot({ path: `${SHOTS}/mail-opened-phone.png` });
+    });
+  });
+});

@@ -5,8 +5,10 @@ import { checkReader } from "../src/readers.ts";
 import {
   checkReadMessage,
   guideValue,
+  type LeftWhy,
   MODULES,
   modulesOf,
+  readFix,
   readGuide,
   readMessagePrompt,
   readMessageSchema,
@@ -40,13 +42,13 @@ describe("reading a message by modules (docs/nucleo.md 7.4b)", () => {
       MODULES,
     );
     // The quote stays with each item: the proposal shows it as its reason (`why`).
-    expect(r?.tasks).toEqual([
+    expect(r?.reading.tasks).toEqual([
       { title: "Enviar el informe a Lucía", due: "2026-10-23", start: null, end: null, quote: "…" },
     ]);
-    expect(r?.events).toEqual([
+    expect(r?.reading.events).toEqual([
       { title: "Reunión con Lucía", due: "2026-10-27", start: null, end: null, quote: "…" },
     ]);
-    // The times the mail gives (decided 2026-11-02), checked by the code: HH:MM or null; anything else is no answer.
+    // The times the mail gives (decided 2026-11-02), checked by the code: HH:MM or null; anything else is not used.
     const timed = checkReadMessage(
       {
         items: [
@@ -64,8 +66,8 @@ describe("reading a message by modules (docs/nucleo.md 7.4b)", () => {
       },
       MODULES,
     );
-    expect(timed?.events?.[0]).toMatchObject({ start: "10:30", end: "11:00" });
-    expect(timed?.tasks?.[0]).toMatchObject({ start: null, end: null });
+    expect(timed?.reading.events?.[0]).toMatchObject({ start: "10:30", end: "11:00" });
+    expect(timed?.reading.tasks?.[0]).toMatchObject({ start: null, end: null });
     expect(
       checkReadMessage(
         {
@@ -73,34 +75,106 @@ describe("reading a message by modules (docs/nucleo.md 7.4b)", () => {
         },
         MODULES,
       ),
-    ).toBeNull();
-    expect(r?.all.map((i) => i.module)).toEqual(["tasks", "events"]);
+    ).toEqual({ reading: { all: [], tasks: [], events: [] }, left: { time: 1 } });
+    expect(r?.reading.all.map((i) => i.module)).toEqual(["tasks", "events"]);
   });
 
-  it("a kind of a module that is off is refused, not kept", () => {
+  it("a kind of a module that is off is left out, not kept", () => {
     const tasksOnly = modulesOf(["tasks"]);
-    expect(checkReadMessage({ items: [item("recipient", "event", "Reunión")] }, tasksOnly)).toBe(
-      null,
+    expect(checkReadMessage({ items: [item("recipient", "event", "Reunión")] }, tasksOnly)).toEqual(
+      { reading: { all: [], tasks: [] }, left: { kind: 1 } },
     );
-    expect(checkReadMessage({ items: [] }, tasksOnly)).toEqual({ all: [], tasks: [] });
+    expect(checkReadMessage({ items: [] }, tasksOnly)).toEqual({
+      reading: { all: [], tasks: [] },
+      left: {},
+    });
   });
 
-  it("refuses anything off the form: links, HTML, unknown actors, bad days, extra keys", () => {
-    const bad = [
-      { items: [item("recipient", "task", "Ver https://example.com/x")] },
-      { items: [item("recipient", "task", "<img src=x>")] },
-      { items: [item("boss", "task", "Enviar")] },
-      { items: [item("recipient", "task", "Enviar", "mañana")] },
-      { items: [item("recipient", "task", "Enviar", "2026-02-30x")] },
-      { items: [item("recipient", "task", "Enviar", "2026-02-30")] },
-      { items: [{ ...item("recipient", "task", "Enviar"), send_to: "a@example.com" }] },
-      { items: [item("recipient", "task", "   ")] },
-      { items: [{ ...item("recipient", "task", "Enviar"), quote: "x".repeat(201) }] },
-      { items: Array.from({ length: 31 }, () => item("sender", "task", "x")) },
-      { tasks: [] },
-      null,
+  it("D-111 · one item off is left out alone and counted by why, and the good ones beside it stay (task 345)", () => {
+    const task = item("recipient", "task", "Enviar");
+    const off: [unknown, Partial<Record<LeftWhy, number>>][] = [
+      [item("recipient", "task", "Ver https://example.com/x"), { link: 1 }],
+      // Its link past what a title is cut to: refused whole, never cut into a good one.
+      [item("recipient", "task", `${"x".repeat(250)} www.example.com`), { link: 1 }],
+      [item("recipient", "task", "<img src=x>"), { link: 1 }],
+      [item("boss", "task", "Enviar"), { actor: 1 }],
+      [item("recipient", "deal", "Enviar"), { kind: 1 }],
+      [item("recipient", "task", "Enviar", "mañana"), { due: 1 }],
+      [item("recipient", "task", "Enviar", "2026-02-30x"), { due: 1 }],
+      [item("recipient", "task", "Enviar", "2026-02-30"), { due: 1 }],
+      [{ ...task, due: undefined }, { due: 1 }],
+      [{ ...task, start: "25:00" }, { time: 1 }],
+      [{ ...task, end: 930 }, { time: 1 }],
+      [item("recipient", "task", "   "), { title: 1 }],
+      [{ ...task, title: ["Enviar"] }, { title: 1 }],
+      ["Enviar", { shape: 1 }],
+      [null, { shape: 1 }],
     ];
-    for (const b of bad) expect(checkReadMessage(b, MODULES)).toBeNull();
+    const good = item("recipient", "event", "Reunión con Lucía", "2026-10-27");
+    for (const [bad, left] of off) {
+      const r = checkReadMessage({ items: [bad, good] }, MODULES);
+      expect(r?.reading.all.map((i) => i.title)).toEqual(["Reunión con Lucía"]);
+      expect(r?.left).toEqual(left);
+    }
+    // Two long titles that differ only past the cut are two things.
+    const long = (end: string) => item("recipient", "task", `${"x".repeat(210)} ${end}`);
+    expect(
+      checkReadMessage({ items: [long("A"), long("B"), long("A")] }, MODULES)?.reading.all,
+    ).toHaveLength(2);
+    // No list of items: no answer at all.
+    for (const b of [{ tasks: [] }, { items: "Enviar" }, [], null, "x"])
+      expect(checkReadMessage(b, MODULES)).toBeNull();
+  });
+
+  it("what can be put right without guessing is, and what would not be kept is no fault (task 345)", () => {
+    const task = item("recipient", "task", "Enviar el acta", "2026-10-23");
+    const one = (x: object) => {
+      const r = checkReadMessage({ items: [{ ...task, ...x }] }, MODULES);
+      expect(r?.left).toEqual({});
+      return r?.reading.all[0];
+    };
+    const cut = one({ quote: "ñ".repeat(201) })?.quote ?? "";
+    expect([...cut].length).toBe(200);
+    expect(cut.endsWith("ñ…")).toBe(true);
+    expect([...(one({ title: "😀".repeat(201) })?.title ?? "")].length).toBe(200);
+    expect(one({ quote: null })?.quote).toBe("");
+    expect(one({ start: "9:30", end: "10:05" })).toMatchObject({ start: "09:30", end: "10:05" });
+    expect(one({ due: "", start: "null", end: "" })).toMatchObject({
+      due: null,
+      start: null,
+      end: null,
+    });
+    // A key it was not asked for is not read, and goes nowhere.
+    expect(Object.keys(one({ send_to: "ejemplo.uno@example.com" }) ?? {})).toEqual([
+      "module",
+      "title",
+      "due",
+      "start",
+      "end",
+      "quote",
+    ]);
+    const others = [
+      { ...item("recipient", "notice", "https://example.com"), quote: "x".repeat(300) },
+      { ...item("sender", "task", ""), due: "mañana" },
+      item("other", "deal", "<b>"),
+    ];
+    expect(checkReadMessage({ items: [...others, task] }, MODULES)).toMatchObject({
+      reading: { all: [{ title: "Enviar el acta" }] },
+      left: {},
+    });
+  });
+
+  it("a mail gives at most 30 things: the first ones stay and the rest are counted (task 345)", () => {
+    const items = Array.from({ length: 33 }, (_, n) => item("recipient", "task", `Tarea ${n}`));
+    const r = checkReadMessage({ items }, MODULES);
+    expect(r?.reading.all).toHaveLength(30);
+    expect(r?.reading.tasks).toHaveLength(30);
+    expect(r?.left).toEqual({ count: 3 });
+  });
+
+  it("a reader asked again is told what was off by the code's words, never the answer's (task 345)", () => {
+    expect(readFix("link,time")).toMatch(/never has a link.*HH:MM/);
+    expect(readFix("https://example.com")).toBeUndefined();
   });
 
   it("a guide's example with a day that does not exist is not taken (task 294)", () => {
