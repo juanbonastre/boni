@@ -727,13 +727,14 @@ test("T-24 · the jobs that publish hold no secret and run no build; no checkout
 test("T-24 · the Android signing key is read only by a job of main that runs nobody else's code", () => {
   // Whoever has the key can publish an update that phones install over the real app, so it is never on a machine that
   // runs a dependency (pnpm's, Gradle's) nor in a pull request's run.
+  // Any way of naming the secrets: one, all of them (`toJSON(secrets)`), inherited; GitHub's expressions ignore case.
+  const secret = /\$\{\{[^}]*\bsecrets\b|\bsecrets: inherit\b/i;
   const signing = [];
   for (const { path, text } of workflowFiles()) {
     const jobs = path.startsWith(".github/workflows/") ? jobsIn(text) : [];
-    const inJobs = jobs.reduce((n, j) => n + j.body.split("secrets.").length - 1, 0);
-    assert.equal(text.split("secrets.").length - 1, inJobs, `${path}: a secret outside a job`);
-    for (const { id, body } of jobs)
-      if (/\bsecrets\b\s*[.[:]|secrets: inherit/.test(body)) signing.push({ path, id, body, jobs });
+    const outside = jobs.reduce((rest, j) => rest.replace(j.body, () => ""), text);
+    assert.doesNotMatch(outside, secret, `${path}: a secret outside a job`);
+    for (const { id, body } of jobs) if (secret.test(body)) signing.push({ path, id, body, jobs });
   }
   assert.deepEqual(signing.map(({ path, id }) => `${path} ${id}`).sort(), [
     ".github/workflows/android.yml sign",
@@ -752,7 +753,14 @@ test("T-24 · the Android signing key is read only by a job of main that runs no
     // It fetches nothing, and takes the runner's own Android tools.
     assert.ok(!/\b(gradle|pnpm|npm|npx|node|curl|wget|sdkmanager|git)\b/.test(body), path);
     // What is published is what was signed, by the key phones know.
-    assert.match(body, /\n {10}SIGNER: [0-9a-f]{64}\n/, path);
+    for (const line of [
+      "SIGNER: fd3ce6266d8890d2f41b0d5b7e3038a8af084fb556959b9047c483507fd03326\n",
+      '"$tools/apksigner" sign --ks ',
+      "--v1-signing-enabled false --v3-signing-enabled false --v4-signing-enabled false ",
+      '"$tools/apksigner" verify --print-certs ',
+      `test "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$SIGNER"\n`,
+    ])
+      assert.ok(body.includes(line), `${path}: ${line}`);
     const signed = /\n {10}name: (\S+-signed)\n/.exec(body)[1];
     const release = jobs.find((j) => j.id === "release").body;
     assert.ok(release.includes(`\n          name: ${signed}\n`), path);

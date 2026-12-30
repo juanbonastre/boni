@@ -100,7 +100,8 @@ jobs:
           path: boni-prueba-*.apk
 
       # A library or plugin that gradle/verification-metadata.xml does not name with its SHA-256 stops the build (D-130).
-      # On a pull request that changes one, this writes the file as it would be, to be read and committed.
+      # On a pull request that changes one, this writes the file as it would be, to be read and committed. If no version
+      # changed, or the new file says `also-trust`, a library changed after it was published: find out why, don't commit it.
       - name: Hashes to review
         if: failure() && github.event_name == 'pull_request'
         working-directory: apps/boni-android
@@ -179,41 +180,3 @@ jobs:
           tag_name: boni-android-v0.2.${{ needs.apk.outputs.number }}
           name: Boni Android 0.2.${{ needs.apk.outputs.number }}
           files: boni-android-*.apk
-
-  # Tries the steps of `sign` on GitHub's machine with a key made here, over a published APK. Not to be merged.
-  rehearsal:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: A key and an APK
-        run: |
-          keytool -genkeypair -keystore "$RUNNER_TEMP/try.jks" -storepass trytry12 -keypass trytry12 -alias a \
-            -keyalg RSA -keysize 2048 -validity 100 -dname CN=t
-          keytool -list -v -keystore "$RUNNER_TEMP/try.jks" -storepass trytry12 -alias a |
-            sed -n 's/.*SHA256: //p' | tr -d : | tr A-F a-f > signer.txt
-          curl -sSfLO https://github.com/juanbonastre/boni/releases/download/boni-android-v0.2.698/boni-android-0.2.698.apk
-          ls "$ANDROID_HOME/build-tools"
-      - name: Sign
-        env:
-          KEYSTORE_PASSWORD: trytry12
-          KEY_ALIAS: a
-          KEY_PASSWORD: trytry12
-        run: |
-          export KEYSTORE_BASE64="$(base64 "$RUNNER_TEMP/try.jks")" SIGNER="$(cat signer.txt)"
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "No KEYSTORE_BASE64 secret: no release."
-            exit 0
-          fi
-          umask 077
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
-            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
-            --v1-signing-enabled false --v3-signing-enabled false --v4-signing-enabled false boni-android-*.apk
-          rm "$RUNNER_TEMP/release.jks"
-          "$tools/zipalign" -c -p 4 boni-android-*.apk
-          "$tools/apksigner" verify --print-certs boni-android-*.apk > certs.txt
-          test "$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | sort -u)" = "$SIGNER"
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-          cat certs.txt "$GITHUB_OUTPUT"

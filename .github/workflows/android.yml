@@ -77,7 +77,8 @@ jobs:
           path: boni-calendar-*.apk
 
       # A library or plugin that gradle/verification-metadata.xml does not name with its SHA-256 stops the build (D-130).
-      # On a pull request that changes one, this writes the file as it would be, to be read and committed.
+      # On a pull request that changes one, this writes the file as it would be, to be read and committed. If no version
+      # changed, or the new file says `also-trust`, a library changed after it was published: find out why, don't commit it.
       - name: Hashes to review
         if: failure() && github.event_name == 'pull_request'
         working-directory: apps/calendar-android
