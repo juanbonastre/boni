@@ -402,13 +402,11 @@ describe("«Acción de Boni» does no more than the owner lets those it is for (
     expect(after).not.toContain("tomates");
   });
 
-  it("what is of every collection (the Bandeja, his flows' runs) is not for one he limited", async () => {
-    for (const all of ["inbox.pending", "flows.runs"]) {
-      const id = his(doc(START, action(all, {})));
-      expect([all, await ran(id)]).toEqual([all, ["done", null]]);
-      lets(`automation:${id}`, "none");
-      expect([all, (await ran(id))[0]]).toEqual([all, "failed"]);
-    }
+  it("what is of every collection (the Bandeja) is not for one he limited", async () => {
+    const id = his(doc(START, action("inbox.pending", {})));
+    expect(await ran(id)).toEqual(["done", null]);
+    lets(`automation:${id}`, "none");
+    expect((await ran(id))[0]).toBe("failed");
   });
 
   it("DT-20: Privacidad lists what it reaches, whichever way its step names it", () => {

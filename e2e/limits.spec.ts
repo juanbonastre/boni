@@ -9,7 +9,7 @@ const LONG = "Notas de la reunión del jueves sobre el presupuesto. ".repeat(240
 const OVER = "Máximo 10.000 caracteres";
 
 async function open(page: Page) {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
 }
 const ev = (page: Page, title: string) => page.locator(".ev", { hasText: title }).first();

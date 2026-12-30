@@ -53,7 +53,6 @@ import {
   type Cell,
   CHOSEN,
   EXAMPLE_SOURCE,
-  type PieceReply,
   type Row,
 } from "@boni/automations";
 import { join, type Label, label, rolesOf } from "@boni/entities";
@@ -70,7 +69,7 @@ import { ACCEPT_RUN } from "./acceptRunName.ts";
 import { BoniFault } from "./boni.ts";
 import { cellOfArea } from "./cells.ts";
 import { asKept } from "./closed.ts";
-import { NONE_OPTION } from "./mailAutomation.ts";
+import { doubtOptions, NONE_OPTION } from "./mailAutomation.ts";
 import type { RunProposalView } from "./proposal.ts";
 
 /** What the mail's code gives the pieces of one store (mail.ts `Mails.hooksFor`): the connector's, never a row's. */
@@ -245,13 +244,6 @@ function undoneOf(
     if (!e || senderOf(e) !== sender) return [];
     return [{ at: d.resultAt ?? d.at, right: false }];
   });
-}
-
-/** Whether the mail `id` is from who it says: his provider authenticated its sender (`authenticatedMail`). */
-export function fromItsSender(store: UserStore, hooks: MailHooks | null, id: string): boolean {
-  const e = hooks ? mailOf(store, hooks, id) : null;
-  const sender = e ? senderOf(e) : null;
-  return !!hooks && !!e && !!sender && authenticatedMail(e, sender, hooks.trustedAuthserv);
 }
 
 /** The title field's key of a collection, by key. */
@@ -553,8 +545,13 @@ function answeredKey(
   answer: Cell,
 ): string | null | undefined {
   const types = Object.values(store.schema().types);
-  const names = panel.map((k) => types.find((t) => t.key === k)?.name);
-  const named = panel.find((k, i) => k === answer || names[i] === answer);
+  const names = doubtOptions(
+    panel.map((key) => ({ key, name: types.find((t) => t.key === key)?.name ?? key })),
+  );
+  const named =
+    panel.find((k, i) => k === answer || names[i] === answer) ??
+    // One that shared its name when the version was made said its key beside it.
+    panel.find((k) => typeof answer === "string" && answer.endsWith(` (${k})`));
   if (named || answer === NONE_OPTION) return named;
   for (const s of doc?.steps ?? []) {
     const options = s.type === ASK_TYPE ? s.params[ASK_PARAMS.options] : null;

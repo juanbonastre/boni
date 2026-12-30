@@ -154,23 +154,26 @@ describe("the map, a flow's steps, a note's paragraphs and what is in view (F9, 
 
   it("a node of the map is what its id stands for", () => {
     expect(mapRef("col:t_01abc")).toEqual({ kind: "collection", id: "t_01abc" });
-    expect(mapRef("flow:leer-correo")).toEqual({ kind: "flow", id: "leer-correo" });
+    // A flow of before has no node of its own any more (AU-152).
+    expect(mapRef("flow:leer-correo")).toBeNull();
     expect(mapRef("auto:leer-correo")).toEqual({
       kind: "flow",
       id: "leer-correo",
       automation: true,
     });
     expect(mapRef("page:e_01p")).toEqual({ kind: "row", id: "e_01p" });
-    expect(mapRef("step:flow:leer-correo:clasificar")).toEqual({
+    expect(mapRef("step:auto:leer-correo:clasificar")).toEqual({
       kind: "step",
       flow: "leer-correo",
       step: "clasificar",
+      automation: true,
     });
-    // An unfolded flow's trigger is pointed at as its steps are: the server tells what starts it.
-    expect(mapRef("step:flow:leer-correo:trigger")).toEqual({
+    // An unfolded automation's trigger is pointed at as its steps are: the server tells what starts it.
+    expect(mapRef("step:auto:leer-correo:trigger")).toEqual({
       kind: "step",
       flow: "leer-correo",
       step: "trigger",
+      automation: true,
     });
     expect(mapRef("conn:mail")).toEqual({ kind: "node", id: "conn:mail" });
     expect(mapRef("boni:inbox")).toEqual({ kind: "node", id: "boni:inbox" });
@@ -302,9 +305,9 @@ describe("the controls of the screen (task 167)", () => {
               <td><button data-boni-action="automations.run" data-y="70">▷</button></td></tr>
             <tr ${ref({ kind: "row", id: "e2" })}><td><button data-boni-action="automations.run" data-y="90">▷</button></td></tr>
           </tbody></table>
-          <button data-boni-action="flows.test" data-y="100" disabled>Probar</button>
-          <button data-boni-action="flows.save" data-y="110" data-shown="no">Guardar</button>
-          <button data-boni-action="flows.run" data-y="2000">Ejecutar</button>
+          <button data-boni-action="automations.test" data-y="100" disabled>Probar</button>
+          <button data-boni-action="automations.publish" data-y="110" data-shown="no">Guardar</button>
+          <button data-boni-action="automations.run" data-y="2000">Ejecutar</button>
         </section>
       </main>
       <div class="chat-layout"><button data-boni-action="turns.undo" data-y="20">Deshacer</button></div>

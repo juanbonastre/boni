@@ -55,6 +55,7 @@ class WidgetRulesTest {
         assertTrue(WidgetRules.figures("charts.json"))
         assertTrue(WidgetRules.figures("chart-monthly-spending--comida.json"))
         assertTrue(WidgetRules.figures(TodayRules.FILE))
+        assertTrue(WidgetRules.figures(ListRules.View("t_pago", "v_proximos").file))
         for (kept in listOf(Shell.QUEUE_FILE, Shell.UNSENT_FILE, TodayRules.TICKS_FILE, "pages.json")) assertFalse(WidgetRules.figures(kept))
     }
 }

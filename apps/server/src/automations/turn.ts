@@ -1,12 +1,11 @@
 /**
- * A turn of the conversation on the new engine (docs/automatizaciones.md AU-143, AU-230, F16): the server's port the
+ * A turn of the conversation on the automations' engine (docs/automatizaciones.md AU-143, AU-230, F16): the server's port the
  * account's agent runs a turn's plan through (`AgentOptions.turnEngine`), once `turnRoute` made it an automation.
  *
  * It is a turn, not a run of an automation (decision 19): its origin is the turn's, set by the server and never
  * `automation`; every act goes to `decide` with the turn's counters and limits (`turnPolicy`); what it writes carries
  * the turn's run in the operations' log, so the turn's Undo takes it back; nothing is kept in «Ejecuciones» (the
- * journal of the turn is the agent's, `runs` and `run_steps`). The way back to the old engine is the setting
- * `BONI_TURN_ENGINE=before` (`turnEngineOn`), read once at the server's start.
+ * journal of the turn is the agent's, `runs` and `run_steps`).
  */
 import { keepsClosed, plannerCollections, type TurnEngine, type TurnOnNew } from "@boni/agent";
 import {
@@ -22,16 +21,6 @@ import type { UserStore } from "@boni/store";
 import { storeCollections } from "./collections.ts";
 import { serverDates } from "./dates.ts";
 import { turnPolicy } from "./policy.ts";
-
-/**
- * Whether turns run on the new engine: yes unless the server's setting says `before` (the way back, with no UI). Any
- * other value is the new engine, so a typo never silently picks the old one.
- */
-export function turnEngineOn(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
-  return env.BONI_TURN_ENGINE !== "before";
-}
 
 /**
  * «Responder» reaches the owner as the turn's reply, which the agent gives the conversation as the engine reaches it

@@ -7,7 +7,6 @@ import {
   dataRowTarget,
   type FilterItem,
   filterRulesOf,
-  flowRowTarget,
   liveRules,
   MAX_VIEWS,
   type MarkdownSource,
@@ -390,14 +389,12 @@ export type View =
   /** «Memoria» (docs/preferencias.md §4): what Boni remembers of him, to correct it or take it out. */
   | { kind: "memory" }
   /**
-   * «Flujos» (docs/sistema.md §4.4, F8): Boni's collection of flows with its views («Tabla», «Mapa»); `flow`: one flow
-   * on a page of its own, in its editor; `automation`: an automation of the new format in its editor (F14b,
-   * docs/automatizaciones.md §5.7), null for «Nueva»'s empty canvas; `map`: the map opened on something («Ver en el
+   * «Automatizaciones» (docs/automatizaciones.md §5.7): Boni's collection of them with its views («Tabla», «Mapa»);
+   * `automation`: one in its editor (F14b), null for «Nueva»'s empty canvas; `map`: the map opened on something («Ver en el
    * mapa»), `n` new each time.
    */
   | {
       kind: "flows";
-      flow?: string;
       automation?: string | null;
       /**
        * F14d P2: the automation's «Ejecuciones» tab (AU-99), on one run; `start`, new each time, runs it there
@@ -410,7 +407,7 @@ export type View =
         center: string | null;
         pages?: boolean;
         run?: string;
-        /** Whose run it is, when it is an automation's (task 300); without it, one of the journal's (a flow's, the conversation's). */
+        /** Whose run it is, when it is an automation's (task 300); without it, one of the journal's (the conversation's). */
         automation?: string;
         /** «¿De dónde viene?»: the record asked about (its title) and where it comes from. */
         origin?: { title: string; origin: Origin };
@@ -678,7 +675,7 @@ export interface State {
   shownTick: number;
   /** The owner's conversations, the latest first; null until they come. */
   conversations: ConversationSummary[] | null;
-  /** The pages' chats read so far (D-61), by flow; null: it is no chat any more. */
+  /** The pages' chats read so far (D-61), by automation; null: it is no chat any more. */
   pageChats: Record<string, PageChat | null>;
   /** The conversation open in the chat; null: a new one, made with its first message. */
   conversationId: string | null;
@@ -1637,10 +1634,9 @@ function applySettings(settings: ClientSettings) {
   const t = get().t;
   hostRef.desktop?.setLabels(
     Object.fromEntries(
-      ["open", "capture", "widgets", "autostart", "refresh", "settings", "quit"].map((k) => [
-        k,
-        t(`tray.${k}`),
-      ]),
+      ["open", "capture", "widgets", "autostart", "refresh", "settings", "quit", "copyLate"].map(
+        (k) => [k, t(`tray.${k}`)],
+      ),
     ),
   );
 }
@@ -2852,9 +2848,6 @@ export function goBack(): boolean {
     case "visit":
       returnTo(step?.to as Visited, step?.leaves.trail ?? [], []);
       break;
-    case "flow":
-      showFlows();
-      break;
     case "row":
       void flushRowBody();
       openCollection((s.view as { type: string }).type);
@@ -3833,7 +3826,7 @@ export function agentErrorText(t: T, code: string): string {
     code,
   )?.[1];
   if (kept) return t(`agent.error.automation.${kept}`);
-  // A flow of before that is an automation now, asked for by its flow: it is run as one, if it lets the assistant.
+  // A flow of before that is an automation now, asked for by its flow: a server before AU-152, or a turn kept from it.
   if (code === "tool-flow-converted") return t("agent.error.automation.closed");
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
@@ -4630,18 +4623,12 @@ export function refsOf(s: State): ScreenRefs {
     kind: string;
     id?: string;
     type?: string;
-    flow?: string;
     automation?: string | null;
     map?: { run?: string; automation?: string };
   };
   const said = SAID_AS[v.kind];
   const run = v.kind !== "flows" ? null : v.map?.automation ? v.map.run : s.runOpen;
-  const id =
-    v.kind === "collection"
-      ? (v.type ?? null)
-      : v.kind === "flows"
-        ? (v.flow ?? null)
-        : (v.id ?? null);
+  const id = v.kind === "collection" ? (v.type ?? null) : (v.id ?? null);
   const view = v.kind === "collection" && v.type ? s.activeViews[v.type] : undefined;
   const dom = typeof document !== "undefined";
   const visible = dom ? visibleRefs() : [];
@@ -4686,7 +4673,6 @@ export type OpenTarget = (
   | { kind: "collection"; type: DataType }
   | { kind: "record"; id: string; title: string | null; type: string | null }
   | { kind: "run"; run: string }
-  | { kind: "flow"; flow: string }
   | { kind: "automation"; automation: string }
 ) & {
   /** «Ver en el mapa» (F8 with F9): on the map of «Flujos», a run drawn on it with the step that stopped it lit. */
@@ -4721,13 +4707,11 @@ export function openTarget(r: Reply, types: readonly DataType[] | null): OpenTar
     const run = text(d.run);
     return run && d.run.integrity === "own" ? { kind: "run", run, map: true } : null;
   }
-  if (d.flow) {
-    const flow = text(d.flow);
-    return flow && !outside(d.flow) ? { kind: "flow", flow, map } : null;
-  }
-  if (d.automation) {
-    const automation = text(d.automation);
-    return automation && !outside(d.automation) ? { kind: "automation", automation, map } : null;
+  // One a conversation named by its flow of before is the automation of the same id (F16).
+  const its = d.automation ?? d.flow;
+  if (its) {
+    const automation = text(its);
+    return automation && !outside(its) ? { kind: "automation", automation, map } : null;
   }
   const rec = d.record?.t === "rec" && !outside(d.record) ? d.record : null;
   const id = rec?.fields.id;
@@ -4798,9 +4782,8 @@ function screenActs(replies: readonly Reply[], wrote: readonly string[] = []) {
 }
 
 /**
- * What an «open» reply opens, once (F9): a place, a collection, a record, an automation, a flow or a run, on the map
- * if asked; the
- * whole area lit only when nothing in it is (`area`).
+ * What an «open» reply opens, once (F9): a place, a collection, a record, an automation or a run, on the map if
+ * asked; the whole area lit only when nothing in it is (`area`).
  */
 function openOnScreen(target: OpenTarget, area = true) {
   const s = get();
@@ -4811,8 +4794,6 @@ function openOnScreen(target: OpenTarget, area = true) {
     else if (target.place === "log") showLog();
     else showAllPages();
   } else if (target.kind === "run") showRun(target.run);
-  else if (target.kind === "flow")
-    target.map ? showMap(`flow:${target.flow}`) : showFlow(target.flow);
   else if (target.kind === "automation")
     target.map ? showMap(`auto:${target.automation}`) : showAutomation(target.automation);
   else if (target.kind === "collection")
@@ -4876,37 +4857,8 @@ export function widenBoniWindow() {
   showChat();
 }
 /**
- * A flow run by hand (docs/flujos.md, F2): a turn of a new conversation, so its replies, questions and confirmations
- * are where they always are. Its plan is the saved one; what the user typed in its form is his.
- */
-export async function runFlowInChat(id: string, name: string, inputs: Record<string, string>) {
-  if (get().chatBusy) return;
-  const request = `«${name}»`;
-  const entry = newId();
-  let conversation: string | undefined;
-  const mine = era;
-  try {
-    const made = await agent.newConversation();
-    conversation = made.id;
-    // His account left meanwhile: nothing of it goes to the next one's window, nor runs as the next one's.
-    if (mine !== era) return;
-    set((s) => ({ conversations: [{ ...made, title: request }, ...(s.conversations ?? [])] }));
-  } catch {
-    if (mine !== era) return;
-    conversation = undefined;
-  }
-  set({
-    conversationId: conversation ?? null,
-    chat: [{ id: entry, request, result: null, error: null }],
-    view: { kind: "chat" },
-    panel: null,
-  });
-  await agentCall(entry, (live) => agent.runFlow(id, inputs, conversation, live));
-}
-/**
- * A page's button that runs an action or a flow (docs/sistema.md §4.6, D-60): the page is saved first (the server
- * reads the button and what it passes from the saved page), then its turn runs in a new conversation, as a flow run
- * by hand does. An action done at once says so where the owner is, with «Deshacer»; a turn that waits on him (a
+ * A page's button that runs an action (docs/sistema.md §4.6, D-60): the page is saved first (the server reads the
+ * button and what it passes from the saved page), then its turn runs in a new conversation. An action done at once says so where the owner is, with «Deshacer»; a turn that waits on him (a
  * confirmation, a question), answers or fails opens Boni's window on it.
  */
 /** `as`: the button and the controls he pressed it with (`pressedAs`): the server runs it with no others. */
@@ -6278,31 +6230,6 @@ export async function setLearning(on: boolean): Promise<boolean> {
   }
 }
 
-/**
- * The owner turns an area's «Solo» (docs/fiabilidad.md §3.4): on only once earned, and only from a personal device. The
- * switch flips at once and goes back if the server says no.
- */
-export async function setDecisionAuto(area: string, auto: boolean): Promise<boolean> {
-  const { t, accuracy } = useStore.getState();
-  set({ accuracy: accuracy.map((a) => (a.area === area ? { ...a, auto } : a)) });
-  try {
-    const d = await agent.setDecisionAuto(area, auto);
-    set(decisionsRead(d));
-    return true;
-  } catch (e) {
-    set({ accuracy });
-    const status = e instanceof ApiError ? e.status : 0;
-    toast(
-      status === 403
-        ? t("ai.personal")
-        : status === 409
-          ? t("decisions.notYet")
-          : t("decisions.failed"),
-    );
-    return false;
-  }
-}
-
 // ------------------------------------------------------------------ pages (docs/extensiones.md 6)
 
 type Block = Page["spec"]["blocks"][number];
@@ -7440,7 +7367,7 @@ export async function newSubpageBlock(block: string) {
 }
 
 /**
- * «/Chat» (D-61): the page's chat, a flow made for this page, put where «/» was typed; its panel opens to say what
+ * «/Chat» (D-61): the page's chat, an automation made for this page, put where «/» was typed; its panel opens to say what
  * it says and may do. A row's note has none (its menu does not offer it, PageView.tsx).
  */
 export async function newChatBlock(block: string) {
@@ -7467,7 +7394,7 @@ export async function newChatBlock(block: string) {
     toast(errorText(get().t, e));
   }
 }
-/** A page's chat as the server has it now, kept by flow (null: it is no chat any more). */
+/** A page's chat as the server has it now, kept by its automation (null: it is no chat any more). */
 export async function loadPageChat(flow: string): Promise<PageChat | null> {
   try {
     const c = await agent.pageChat(flow);
@@ -7477,19 +7404,6 @@ export async function loadPageChat(flow: string): Promise<PageChat | null> {
     if (e instanceof ApiError && e.status === 404)
       set((s) => ({ pageChats: { ...s.pageChats, [flow]: null } }));
     return null;
-  }
-}
-/** The chat's panel's «Guardar»: a new version of its flow; the error code when it could not. */
-export async function savePageChat(
-  flow: string,
-  edit: Parameters<typeof agent.savePageChat>[1],
-): Promise<string | null> {
-  try {
-    const c = await agent.savePageChat(flow, edit);
-    if (c) set((s) => ({ pageChats: { ...s.pageChats, [flow]: c } }));
-    return null;
-  } catch (e) {
-    return e instanceof ApiError ? e.code : "error";
   }
 }
 /**
@@ -8126,15 +8040,13 @@ export const showFlows = () => set({ view: { kind: "flows" }, panel: null });
 /** «Paquetes», over «Automatizaciones»' list (AU-145): from its «⋯» and from «Buscar». */
 export const showPackages = () => {
   const { view } = get();
-  const there = view.kind === "flows" && view.flow === undefined && view.automation === undefined;
+  const there = view.kind === "flows" && view.automation === undefined;
   set({
     ...(phoneLayout() ? { tab: "pages" as const } : {}),
     ...(there ? {} : { view: { kind: "flows" as const }, panel: null }),
     packagesOpen: true,
   });
 };
-/** One flow on a page of its own, in its editor. */
-export const showFlow = (id: string) => set({ view: { kind: "flows", flow: id }, panel: null });
 let runStarts = 0;
 /** An automation's screen, on its «Ejecuciones» with `runs`, or on the cell `cell`. */
 const automationView = (
@@ -8154,7 +8066,7 @@ const automationView = (
     : {}),
   ...(cell ? { cell } : {}),
 });
-/** An automation of the new format in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
+/** An automation in its editor; null: «Nueva», the empty canvas, with nothing saved (AU-61). */
 export const showAutomation = (
   id: string | null,
   runs?: { run?: string; start?: boolean },
@@ -8168,7 +8080,7 @@ export const showAutomation = (
   });
 let mapAsks = 0;
 /**
- * «Ver en el mapa» of a row: an automation's or a flow's row that one, a row of «Mis datos» what it is (Boni's own
+ * «Ver en el mapa» of a row: an automation's that one, a row of «Mis datos» what it is (Boni's own
  * records are on no map), any other its collection.
  */
 export function showMapOf(type: string, row: string) {
@@ -8187,7 +8099,7 @@ export function showMapOf(type: string, row: string) {
 }
 /**
  * «Ver en el mapa» (docs/sistema.md §4.4; I-25): «Flujos» on its map, with this in the centre (a map node's id:
- * `col:<collection>`, `auto:<id>`, `flow:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
+ * `col:<collection>`, `auto:<id>`, `page:<id>`, `boni:chat`…); `pages`: with the pages shown while it is there (a page);
  * `run`: that run drawn on it, of `automation` when it is an automation's.
  */
 export const showMap = (
@@ -8210,7 +8122,7 @@ export const showMap = (
       map: {
         center,
         ...(o.pages ? { pages: true } : {}),
-        // A run drawn on it (§4.4, «una ejecución encima»): its flow unfolded, the way it went.
+        // A run drawn on it (§4.4, «una ejecución encima»): the way it went.
         ...(o.run ? { run: o.run } : {}),
         ...(o.automation ? { automation: o.automation } : {}),
         ...(o.origin ? { origin: o.origin } : {}),
@@ -8227,7 +8139,7 @@ export const showMap = (
 
 /**
  * A run's «Recorrido» (task 90; decided 2026-11-06: with the map, a separate run view has no purpose): the
- * map with that run drawn on it, centred on where it belongs (its flow, the conversation, the reviewer, the Bandeja),
+ * map with that run drawn on it, centred on where it belongs (its automation, the conversation, the reviewer, the Bandeja),
  * its words in its card. The Registro keeps the list of runs and each one's words.
  */
 export const showRun = (run: string) => showMap(null, { run });
@@ -8240,7 +8152,7 @@ export function leaveRun(): boolean {
 }
 
 /**
- * «¿De dónde viene?» of a record (docs/sistema.md §4.4): what a flow or the conversation proposed or wrote, on the map
+ * «¿De dónde viene?» of a record (docs/sistema.md §4.4): what an automation or the conversation proposed or wrote, on the map
  * with that run drawn on it and the way it came told in words; what someone wrote, said in a notice.
  */
 export async function showOrigin(id: string, title: string) {
@@ -8253,7 +8165,7 @@ export async function showOrigin(id: string, title: string) {
   }
   if (!o) return toast(t("origin.none"));
   if (o.run)
-    return showMap(o.run.owner ?? (o.run.flow ? `flow:${o.run.flow}` : "boni:chat"), {
+    return showMap(o.run.owner ?? (o.run.flow ? `auto:${o.run.flow}` : "boni:chat"), {
       run: o.run.id,
       origin: { title, origin: o },
     });
@@ -9289,15 +9201,6 @@ export async function editCell(
   }
 }
 
-/**
- * A flow's new name from its editor (task 80): the same change as its «Nombre» in «Flujos» (a version with the
- * same steps), so the list says it at once, its rows here too.
- */
-export async function renameFlow(id: string, name: string): Promise<void> {
-  const saved = await agent.updateRow(SYS.flows.row + id, { [SYS.flows.title]: name });
-  if (saved) putRow(SYS.flows.id, saved);
-}
-
 /** `null` for what the server says is not there; any other failure is thrown: it says nothing of the thing (problem 164). */
 const orGone = (e: unknown): null => {
   if (e instanceof ApiError && e.status === 404) return null;
@@ -10065,12 +9968,10 @@ export async function openRow(
   /** What was open before it, when it is not what is on the screen (a link's, that was finding out what it is). */
   before?: View,
 ) {
-  // A row of «Automatizaciones» opens its editor: the new one, or a flow's of before (AU-151).
+  // A row of «Automatizaciones» opens its editor.
   if (type === SYS.flows.id) {
     const automation = automationRowTarget(id);
-    if (automation) return showAutomation(automation);
-    const flow = flowRowTarget(id);
-    if (flow) showFlow(flow);
+    if (automation) showAutomation(automation);
     return;
   }
   // A run of «Ejecuciones» opens what it did: an automation's in its editor, any other on the map («Recorrido»).
@@ -11855,8 +11756,7 @@ function showGone() {
  * as before.
  */
 function holdGone(w: UnsentWrite, why: unknown): boolean {
-  if (w.kind === "row" && (dataRowTarget(w.id) ?? flowRowTarget(w.id) ?? automationRowTarget(w.id)))
-    return false;
+  if (w.kind === "row" && (dataRowTarget(w.id) ?? automationRowTarget(w.id))) return false;
   // Deleted here too: there is nothing to say of what was written in it before.
   if (madeHere.gone(w.id)) {
     letGo([w]);

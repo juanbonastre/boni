@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { cpu, TIMED, under } from "@boni/pace";
 import { afterEach, describe, expect, it } from "vitest";
-import { CALLS_BY_STEP } from "./journal.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { openUserStore } from "./store.ts";
 
@@ -90,77 +89,6 @@ describe("the journal's model calls by when (task 43)", () => {
     const again = openUserStore(path);
     cleanups.push(() => again.close());
     expect(again.journal.modelCallsIn(from, to)).toHaveLength(300);
-  });
-});
-
-describe("a flow's steps: their model calls (task 90)", () => {
-  it("counts each step's calls and cost in a period, its tries and other flows apart, from an index (A-15)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "boni-journal-"));
-    const path = join(dir, "user.db");
-    const store = openUserStore(path);
-    cleanups.push(() => {
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const j = store.journal;
-    const start = Date.UTC(2026, 9, 1);
-    // A model's texts as big as a mail's reading: the rows that hold them must not be read to count.
-    const big = "x".repeat(20_000);
-    const run = (id: string, flow: string, origin: string, at: number) =>
-      j.startRun({ id, turn: null, origin, device: null, started: at, flow, flowVersion: 1 });
-    const call = (r: string, step: string | null, cost: number, at: number) =>
-      j.modelCall({
-        run: r,
-        role: step ? "reader" : "planner",
-        provider: "anthropic",
-        model: "claude-haiku-4-5",
-        promptHash: "h",
-        request: { text: big },
-        response: { text: big },
-        usage: { input: 1000, output: 100, cost },
-        at,
-        step,
-      });
-    store.batch(() => {
-      for (let i = 0; i < 30; i++) {
-        const at = start + i * DAY;
-        run(`m${i}`, "leer-correo", "background", at);
-        call(`m${i}`, "r", 0.002, at + 10);
-        if (i % 3 === 0) call(`m${i}`, "n0_tasks_f", 0.001, at + 20);
-      }
-      // A try of the editor, another flow, a planner's call and one before the period: none counts.
-      run("t1", "leer-correo", "test", start + DAY);
-      call("t1", "r", 0.5, start + DAY + 10);
-      run("o1", "otro", "background", start + DAY);
-      call("o1", "r", 0.5, start + DAY + 10);
-      run("p1", "leer-correo", "background", start + 2 * DAY);
-      call("p1", null, 0.5, start + 2 * DAY + 10);
-      run("old", "leer-correo", "background", start - DAY);
-      call("old", "r", 0.5, start - DAY + 10);
-    });
-    const got = j
-      .callsByStep("leer-correo", start, start + 30 * DAY)
-      .sort((a, b) => a.step.localeCompare(b.step));
-    expect(got.map((x) => ({ ...x, cost: Math.round(x.cost * 1000) / 1000 }))).toEqual([
-      { step: "n0_tasks_f", calls: 10, cost: 0.01 },
-      { step: "r", calls: 30, cost: 0.06 },
-    ]);
-    // Served by the index that covers what it sums: the rows with the texts are never read.
-    const db = new DatabaseSync(path);
-    try {
-      // The method's own statement, not a copy of it.
-      const plan = (
-        db.prepare(`EXPLAIN QUERY PLAN ${CALLS_BY_STEP}`).all("leer-correo", 0, 1) as {
-          detail: string;
-        }[]
-      )
-        .map((r) => r.detail)
-        .join("; ");
-      expect(plan).toContain("COVERING INDEX model_calls_step");
-      expect(plan).toContain("runs_flow");
-    } finally {
-      db.close();
-    }
   });
 });
 
@@ -269,26 +197,6 @@ describe("flows (docs/flujos.md, F1)", () => {
     expect(j.run("run-3")).toMatchObject({ flow: null, flowVersion: null, input: null });
     expect(j.flowRuns("leer-correo")).toEqual({ runs: 2, last: 3000 });
     expect(j.flowRuns("nadie")).toEqual({ runs: 0, last: null });
-    expect(j.runsOfFlow("leer-correo", 10).map((r) => r.id)).toEqual(["run-2", "run-1"]);
-    expect(j.runsOfFlow("leer-correo", 1).map((r) => r.id)).toEqual(["run-2"]);
-    expect(j.runsOfFlow(null, 10).map((r) => r.id)).toEqual(["run-2", "run-1"]);
-    for (const [run, step, decision] of [
-      ["run-1", "m", "allow"],
-      ["run-1", "r", "allow"],
-      ["run-2", "m", "allow"],
-      ["run-2", "r", "deny"],
-      ["run-3", "m", "allow"],
-    ] as const)
-      j.step({ run, step, kind: "call", decision, rule: null, detail: null, at: 4000 });
-    expect(j.stepCountsOf("leer-correo", 0, 10_000)).toEqual([
-      { step: "m", decision: "allow", n: 2 },
-      { step: "r", decision: "allow", n: 1 },
-      { step: "r", decision: "deny", n: 1 },
-    ]);
-    expect(j.stepCountsOf("leer-correo", 2500, 10_000)).toEqual([
-      { step: "m", decision: "allow", n: 1 },
-      { step: "r", decision: "deny", n: 1 },
-    ]);
   });
 
   it("counts the calls of an effect that went through, by run and step: allowed and not refused by its tool, whatever the step is called; none of a «Probar»", () => {
@@ -369,52 +277,6 @@ describe("flows (docs/flujos.md, F1)", () => {
     expect(j.callsDone("notify", { run: "b" })).toEqual([{ run: "b", step: "s1", n: 2 }]);
     expect(j.callsDone("notify", { run: "f" })).toEqual([]);
     expect(j.callsDone("write", { from: 0, to: 10_000 })).toEqual([{ run: "h", step: "w", n: 1 }]);
-  });
-
-  it("keeps one draft per flow beside its versions, read back as written, replaced and dropped (task 80)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "boni-journal-"));
-    const store = openUserStore(join(dir, "user.db"));
-    cleanups.push(() => {
-      store.close();
-      rmSync(dir, { recursive: true, force: true });
-    });
-    const j = store.journal;
-    expect(j.flowDraft("resumen")).toBeNull();
-    const plan = { version: 1, steps: [{ id: "a", op: "reply" }] };
-    j.saveFlowDraft({
-      id: "resumen",
-      base: 1,
-      trigger: { manual: true },
-      plan,
-      device: "d1",
-      updated: 1000,
-    });
-    expect(j.flowDraft("resumen")).toEqual({
-      id: "resumen",
-      base: 1,
-      trigger: { manual: true },
-      plan,
-      device: "d1",
-      updated: 1000,
-    });
-    j.saveFlowDraft({
-      id: "resumen",
-      base: 2,
-      trigger: {},
-      plan: { steps: [] },
-      device: null,
-      updated: 2000,
-    });
-    expect(j.flowDraft("resumen")).toMatchObject({
-      base: 2,
-      plan: { steps: [] },
-      device: null,
-      updated: 2000,
-    });
-    // A draft is no version: the list of flows does not see it.
-    expect(j.flows()).toEqual([]);
-    j.deleteFlowDraft("resumen");
-    expect(j.flowDraft("resumen")).toBeNull();
   });
 });
 

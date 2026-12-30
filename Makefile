@@ -74,6 +74,9 @@ e2e-boni-desktop: ## Boni's desktop app driven for real (virtual screen; E2E_SCR
 	$(SCREEN) sh -c 'pnpm --filter @boni/boni-web build && pnpm --filter boni prepare-web && \
 		pnpm exec playwright test -c playwright.boni-desktop.config.ts $(ARGS)'
 
+# Only these builds have the invented calendar they measure (A-64); `make package` builds again, without it.
+bench-chrome bench-electron: export BONI_TEST_PAGES = 1
+
 bench-chrome: build ## Smoothness benchmark in a real Chrome window
 	@(pnpm --filter @boni/calendar-web exec vite preview --port 4173 --strictPort >/dev/null 2>&1 & echo $$! > .preview.pid); sleep 3; \
 	node bench/run-chrome.mjs; kill `cat .preview.pid`; rm -f .preview.pid
@@ -92,5 +95,6 @@ package: build ## Build the .deb and AppImage into release/
 	pnpm --filter boni-calendar-desktop dist
 
 bench-electron: build ## Smoothness benchmark inside Electron (opens a window)
-	BONI_START_QUERY="bench=auto&now=2025-09-17T14:29&tz=Europe/Madrid" BONI_BENCH_OUT=bench/results/electron.json \
+	pnpm --filter boni-calendar-desktop prepare-web
+	BONI_START_QUERY="sample&bench=auto&now=2025-09-17T14:29&tz=Europe/Madrid" BONI_BENCH_OUT=bench/results/electron.json \
 		pnpm --filter boni-calendar-desktop exec electron . --no-sandbox

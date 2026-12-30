@@ -16,7 +16,7 @@ const or = (t: T, k: string, fallback: string) => {
 };
 
 /**
- * A step's name, the one the editor, the map, a flow's preview, the Registro and «Copiar» give it (I-27): a reader's
+ * A step's name, the one the map, a run's path, the Registro and «Copiar» give it (I-27): a reader's
  * in a word («Lectora»), a tool's title («Crear»), a question or a reply; its id only when Boni has no name for it.
  */
 export function stepName(t: T, s: { op: string; what: string; title?: string | null }): string {
@@ -179,7 +179,7 @@ export function runWords(t: T, d: RunDetail, money: (usd: number) => string): Ru
 }
 
 /**
- * Dollars as every place says them (the map, a flow's page, the Registro): cents, and a small amount to its first
+ * Dollars as every place says them (the map, a run, the Registro): cents, and a small amount to its first
  * figures («0,004 US$», never «0,00 US$»).
  */
 export function moneyText(lang: string, usd: number): string {
