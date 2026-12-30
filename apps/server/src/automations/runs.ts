@@ -185,6 +185,8 @@ export interface RunLine {
   reply?: string;
   /** A «Preguntar» of the run ended by «sin respuesta» (AU-125, AU-203): its line says so. */
   noAnswer?: boolean;
+  /** What a piece's code left out of a model's answer because it could not use it, by why (`AiRecord.left`, task 345). */
+  left?: Record<string, number>;
   /** While it waits for nobody's answer: for an hour (AU-119), or for the automation it called (AU-112). */
   waits?: "time" | "automation";
 }
@@ -483,6 +485,9 @@ export function marksOf(e: Pick<Execution, "steps" | "reply"> | undefined): Part
     s.agent?.units.some((u) => u.lines.some((l) => "state" in l && l.state === "applied")),
   );
   const noAnswer = steps.some((s) => s.ask?.ended === "noAnswer");
+  const left: Record<string, number> = {};
+  for (const s of steps)
+    for (const [why, n] of Object.entries(s.ai?.left ?? {})) left[why] = (left[why] ?? 0) + n;
   const waiting = steps.filter((s) => s.state === "waiting");
   const waits = waiting.some((s) => s.ask || s.confirm)
     ? undefined
@@ -495,6 +500,7 @@ export function marksOf(e: Pick<Execution, "steps" | "reply"> | undefined): Part
     ...(byAgent ? { byAgent } : {}),
     ...(e.reply ? { reply: [...e.reply.text].slice(0, REPLY_LINE).join("") } : {}),
     ...(noAnswer ? { noAnswer } : {}),
+    ...(Object.keys(left).length ? { left } : {}),
     ...(waits ? { waits } : {}),
   };
 }

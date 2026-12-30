@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readStore, type ToolRegistry } from "@boni/agent";
+import { BAD_ANSWER, readStore, type ToolRegistry } from "@boni/agent";
 import {
   type Automation,
   CATALOGUE,
@@ -20,7 +20,7 @@ import type { Label } from "@boni/entities";
 import { type AutomationRunRow, type Level, reaches, type UserStore } from "@boni/store";
 import { declared } from "../accessList.ts";
 import { proposalDoc, proposeAutomation } from "./assistant.ts";
-import { boniOwn, stepErrorCode } from "./boni.ts";
+import { boniOwn, refusalCode, stepErrorCode } from "./boni.ts";
 import { libraryOf } from "./library.ts";
 import { type Held, heldOf } from "./mailAgain.ts";
 import { summaryOf } from "./runs.ts";
@@ -265,6 +265,11 @@ export function runForMcp(
     ms: s.ms,
     step: s.step,
     error: s.error ? stepErrorCode(s.error) : null,
+    // What of a model's answer could not be used, by code: left out of what it did, or why it failed (task 345).
+    ...(s.line?.left ? { left: s.line.left } : {}),
+    ...(refusalCode(s.error ?? undefined) === BAD_ANSWER && s.error?.failure?.detail?.why
+      ? { why: String(s.error.failure.detail.why).split(",") }
+      : {}),
     // Said only of a mail's that found 20 runs waiting: `waiting`, it is read again by itself; `past`, it was.
     ...(s.held ? { held: s.held } : {}),
     undone: s.undone,

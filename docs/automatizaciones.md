@@ -1448,7 +1448,8 @@ que un paso espere al dueño.
   «Probar paso» (`code.test.ts`, `e2e-boni/automations-agent.spec.ts`, «AU-58 · …»). En el móvil se abren para leer.
 - **AU-59** (Antes, hecho) · Tarea 124, en el motor de hoy (`docs/nucleo.md` §7.4). Un lector cuya salida no vale se reintenta una vez acortando la entrada y, si vuelve
   a fallar, el paso falla diciendo qué lector y por qué; no para la automatización con un código (hoy:
-  `R2-reader-output-invalid`, el fallo del resumen de la mañana). Se arregla ya en el motor de hoy (decisión 7 del
+  `R2-reader-output-invalid`, el fallo del resumen de la mañana). En las piezas de «Leer correo» la segunda vez va el
+  texto entero, con lo que falló dicho por un código (tarea 345, AU-255). Se arregla ya en el motor de hoy (decisión 7 del
   §10) y el motor nuevo lo hereda con los pasos de IA (F15).
   Un texto con un enlace o HTML no vale (P9): en el motor nuevo el reintento se lo dice al modelo, y si vuelve a
   traerlo, el paso dice «La respuesta del modelo traía un enlace o HTML» (tarea 251; `ai-steps.test.ts`).
@@ -5307,7 +5308,7 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   lectura falla por algo que pasa se vuelve a leer solo (tarea 229, `mailAgain.ts`), y son tres casos: el tope del día
   alcanzado a mitad de su ejecución (conserva su sitio en la cola para el día siguiente, y las del dueño lo esperan);
   20 ejecuciones ya esperando cuando tenía una duda (se lee cuando se contesta o caduca una, tarde lo que tarde); y una
-  respuesta del modelo que no vale o no se entiende (una hora después, y luego dos). Los casos del tope y de la
+  respuesta del modelo que no vale, no se entiende, se corta, o que no quiere dar (una hora después, y luego dos). Los casos del tope y de la
   respuesta se intentan tres veces en total y luego quedan como fallo (no cuentan las que inicia la mano del dueño, ni
   las de antes de un «Volver a leer»). Desde la tarea 253 hay dos más. **Sin modelos**: el proveedor no responde, la
   clave no vale, no hay saldo, presupuesto o modelo. El correo espera el tiempo que haga falta, porque el fallo no es
@@ -5327,7 +5328,12 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   de un fallo (AU-102) hay uno que dice que hay correo en espera, una vez mientras espere alguno, que ni abre ni cierra
   la racha de fallos. La que se deja a los 30 días sí falló. En una automatización del dueño, que no vuelve a leer nada,
   es un fallo como antes. Una app con un servidor de antes la enseña como la enseñaba. Lo sostienen `mail.test.ts`
-  («AU-253 AU-102 · …») y `e2e-boni/tables-pages.spec.ts`. La prueba:
+  («AU-253 AU-102 · …») y `e2e-boni/tables-pages.spec.ts`. El correo que agota sus intentos se dice (tarea 345,
+  D-111): un aviso por correo, también a mitad de una racha y aunque otra cosa explique los fallos, sea cual sea el motivo
+  del último («dejó un correo sin leer…»), y lleva a su ejecución, que tiene «Abrir el correo» y «Reintentar». El primer
+  aviso de una racha por una respuesta que no vale dice que se leerá otra vez por su cuenta. Los que quedaron sin leer
+  por la comprobación de antes de la 345, que rechazaba una respuesta entera por una sola cosa y no guardaba el porqué,
+  se leen una vez más, con el tope de siempre (`judgedBefore`). La prueba:
   `apps/server/src/automations/mail.test.ts` («AU-253 · …»). Hecho (S2b, PR 2a): el tope de 150 y 20 por remitente contado antes de cada llamada (`mailCap.ts`), el correo que espera en la cola al pasarlo con un aviso por racha, «Proponer tarea» y «Otra vez» como ejecuciones de su mano, «Volver a leer» que retira las tarjetas pendientes y pone los correos a la cola, `logRead` solo en el camino de antes, y lo que cada correo pide al registro medido con un año de propuestas. Hecho (S2b, PR 2b): «Volver a leer» sobre ejecuciones, y empezar la siguiente, listar y recortar con 11.000 ejecuciones medidos con `@boni/pace` («AU-253 AU-220 · …»: listar 40 ms y recortar 200 ms de CPU, empezar 500 ms). Hecho (E2, primer PR): el panel de «Llega un correo» dice el tope («Tope»: «150 llamadas al día · 20 por remitente · 500 en cola», de `MAIL_CAP` en el núcleo, que el servidor usa), sin nada que cambiar («AU-253 · …» en `apps/boni-web/src/automations/mail.test.ts` y `e2e-boni/automations-mail-panels.spec.ts`). Hecho (tarea 187, PR de lo decidido): pasado el tope de una del dueño, el correo no pasa por ella, no queda en ninguna cola, y el primer vistazo al buzón de un día siguiente da un aviso por automatización con la cuenta del día (`mailRuns.ts` `skippedNotice`; `apps/server/src/mail.test.ts`, «AU-253 · past his automation's day cap…»). Falta: que el panel de «Llega un correo» de una del dueño no diga «500 en cola», que solo vale para «Leer correo».
   Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): «500 en cola» solo se dice en «Leer correo», la de
   Boni; en una del dueño el panel dice «150 llamadas al día · 20 por remitente»
@@ -5386,6 +5392,19 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   `packages/automations/src/boni-steps.test.ts`. Hecho (primer PR): el puerto de los modelos (`pieceRead`) cuenta cada llamada, solo da a leer textos de fuera sin `noModel` (una fila suya falla con `ai.private`), toma del panel solo lo fijado en el paso, comprueba las opciones de la «Decisora» contra su panel y la colección de la «Rellenadora», lleva los «Ejemplos» como de fuera y etiqueta la respuesta con todo lo que leyó. Hecho (S2b, PR 2a): las peticiones de `serverAi.piece`: el correo entre marcas, lo ya propuesto del remitente (hasta 20 de 200, solo pendientes de ese remitente y sin corregir) entre las suyas, los «Ejemplos» entre las suyas, la «Decisora» por el modelo de decisión y los campos de la «Rellenadora» de la definición de la colección. Falta: medir otra vez a mano el texto de la «Lectora» con la evaluación antes del despliegue (`docs/correo.md` §4.5). Revisión de la fase (2026-12-03, tarea 130): falta solo la evaluación a mano del texto de la «Lectora» antes del despliegue (`docs/correo.md` §4.5), que no es código.
   Desde la tarea 281, lo ya propuesto del remitente llega de verdad al lector: toda tarjeta de una fila lleva entre sus
   fuentes la propia automatización, y por eso ninguna contaba como «solo de ese remitente».
+  Desde la tarea 345 (D-111) la respuesta de un lector se comprueba cosa por cosa (`checkReadMessage`, `checkFill`). Lo
+  que se arregla sin adivinar, se arregla: una cita o un título de más de 200 caracteres se cortan (el enlace se busca
+  antes de cortar) y a «9:30» se le pone el cero. Lo que no, se deja fuera, solo eso, y se cuenta con un código de una
+  lista cerrada (`LEFT_WHY`), nunca con palabras de la respuesta. Entonces se pregunta una segunda vez, con el correo
+  entero (en estos lectores no se acorta: A-32) y los códigos de lo que falló. De las dos respuestas se queda todo lo
+  bueno, cada cosa una vez (`bothReadings`: las de la primera, y de la segunda las que no se parecen a ninguna; dos cosas
+  parecidas de un mismo correo siguen siendo dos), y lo que ninguna dio se dice en la línea de la ejecución: «dejó fuera
+  1 cosa que no valía: un título llevaba un enlace». Si ninguna trae nada bueno y algo se dejó fuera, la lectura falla y
+  se intenta más tarde (AU-253), también cuando la segunda dice que no hay nada; tras una respuesta que no se pudo leer
+  en absoluto, una segunda bien hecha que dice que no hay nada se cree. Una respuesta de la «Decisora» que no vale es una
+  duda (AU-252), y una de la «Rellenadora» deja vacíos los campos que iba a rellenar: ninguna de las dos se lleva el
+  resto del correo. Con la celda «Crear» en «Sí», eso se guarda igual, con su título, su día y sus horas, y la ejecución
+  dice lo que faltó. Lo sostienen `mail.test.ts` de `apps/server/src` y de `automations` («… (task 345)»).
 
 **Las preguntas, contestadas.** **Decidido el 2026-11-18: las recomendadas**, en las cuatro: son las decisiones
 30 a 33 del §10. Se quedan aquí como se le hicieron, con cuándo pasa cada una, qué ve y las salidas sobre un

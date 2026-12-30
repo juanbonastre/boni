@@ -1,5 +1,6 @@
 import { LINK_OR_HTML } from "@boni/entities";
 import type { DecisionAnswers, DecisionQuestion } from "./decider.ts";
+import { type Left, leaveOut } from "./reading.ts";
 
 /**
  * Filling a proposal's properties (decided 2026-10-23: the AI may judge whether to fill in data or not,
@@ -127,29 +128,33 @@ export function cleanNote(v: unknown): string | null {
   return t;
 }
 
-/** The reader's answer checked by the code: each value one of its field's, the note plain text. */
-export function checkFill(out: unknown, fields: readonly FillField[]): Filled | null {
-  if (!isObj(out) || Object.keys(out).sort().join() !== "note,values" || !isObj(out.values))
-    return null;
+/**
+ * The reader's answer checked by the code: each value one of its field's, the note plain text. Each field is judged
+ * alone (task 345): one with a value that is none of its own stays empty and is counted in `left`, and the others are
+ * filled. What names no field is not read. Null when the answer has no values.
+ */
+export function checkFill(
+  out: unknown,
+  fields: readonly FillField[],
+): { filled: Filled; left: Left } | null {
+  if (!isObj(out) || !isObj(out.values)) return null;
   const vals = out.values;
-  if (Object.keys(vals).some((k) => !/^f\d{1,2}$/.test(k) || Number(k.slice(1)) >= fields.length))
-    return null;
   const values: Filled["values"] = {};
+  const left: Left = {};
   for (const [i, f] of fields.entries()) {
     const v = vals[`f${i}`];
-    if (v === null || v === undefined) {
-      values[f.key] = null;
-    } else if (f.kind === "check") {
-      if (typeof v !== "boolean") return null;
-      values[f.key] = v;
-    } else {
-      const n = optionNames(f).indexOf(v as string);
-      if (n < 0) return null;
-      values[f.key] = (f.options[n] as FillField["options"][number]).value;
+    values[f.key] = null;
+    if (v === null || v === undefined) continue;
+    if (f.kind === "check") {
+      if (typeof v === "boolean") values[f.key] = v;
+      else leaveOut(left, "box");
+      continue;
     }
+    const n = optionNames(f).indexOf(v as string);
+    if (n < 0) leaveOut(left, "option");
+    else values[f.key] = (f.options[n] as FillField["options"][number]).value;
   }
-  if (out.note !== null && typeof out.note !== "string") return null;
-  return { values, note: cleanNote(out.note) };
+  return { filled: { values, note: cleanNote(out.note) }, left };
 }
 
 // ------------------------------------------------------------------ with a decider (Jev)

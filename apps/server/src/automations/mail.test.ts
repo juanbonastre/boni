@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join as pathJoin } from "node:path";
 import { Readable } from "node:stream";
-import { type ModelRequest, ScriptedProvider } from "@boni/agent";
+import { type Left, type ModelRequest, type Reading, ScriptedProvider } from "@boni/agent";
 import {
   ANSWER_FIELD,
   ASK_TYPE,
@@ -59,6 +59,7 @@ import {
 } from "./mailAutomation.ts";
 import { MAIL_CAP, mailCapLeft, mailCapOf } from "./mailCap.ts";
 import {
+  bothReadings,
   knownSender,
   type MailHooks,
   mailLabel,
@@ -1386,6 +1387,53 @@ describe("mail as an automation (§5.17)", () => {
     }
   });
 
+  it("D-111 AU-255 · of two answers about one mail every good thing stays, each once, and what neither gives is counted (task 345)", () => {
+    const of = (titles: string[], left: Left = {}) => {
+      const all = titles.map((title) => ({
+        ...{ module: "tasks", title, due: null },
+        ...{ start: null, end: null, quote: "" },
+      }));
+      return { value: { all, tasks: all } as unknown as Reading, kept: all.length, left };
+    };
+    const [A, B, C] = ["Pagar la matrícula", "Firmar el acta", "Enviar el informe a Lucía"];
+    const [X, Y, Z] = ["Reservar una mesa", "Llamar al taller", "Pedir cita"];
+    const cases: [string[], Left, string[], Left, string[], Left][] = [
+      // The second puts it right, or says the same in other words.
+      [[A], { link: 1 }, [A, X], {}, [A, X], {}],
+      [[C], { link: 1 }, ["Enviar a Lucía el informe", X], {}, [C, X], {}],
+      // It names others: none of the first is lost.
+      [[A, B], { link: 1 }, [X, Y, Z], {}, [A, B, X, Y, Z], {}],
+      [[A, B, C], { link: 1 }, [X, Y, Z], { due: 1 }, [A, B, C, X, Y, Z], { due: 1 }],
+      // What the first left out and the second no longer names is still said.
+      [[A], { link: 5 }, [A], { link: 1 }, [A], { link: 5 }],
+      [[], { link: 3 }, [X], {}, [X], { link: 2 }],
+      [[], { link: 2 }, [], {}, [], { link: 2 }],
+      // Two alike things of one mail are two.
+      [
+        [C],
+        { link: 1 },
+        ["Enviar el informe a Lucía por correo", C],
+        {},
+        [C, "Enviar el informe a Lucía por correo"],
+        {},
+      ],
+    ];
+    for (const [a, la, b, lb, all, left] of cases) {
+      const got = bothReadings(of(a, la), of(b, lb));
+      expect(got.value.all.map((i) => i.title)).toEqual(all);
+      expect([got.value.tasks?.length ?? 0, got.kept, got.left]).toEqual([
+        all.length,
+        all.length,
+        left,
+      ]);
+    }
+    const many = Array.from({ length: 30 }, (_, i) => `Cosa ${i}`);
+    expect(bothReadings(of(many, { link: 1 }), of([X]))).toMatchObject({
+      kept: 30,
+      left: { count: 1 },
+    });
+  });
+
   it("AU-252 · the «Decisora» chooses only when both orders agree and its calibrated confidence reaches 0.6; a rule's or a lone collection needs no model, and with no decision model it doubts", async () => {
     const s = mailStore();
     try {
@@ -1431,9 +1479,13 @@ describe("mail as an automation (§5.17)", () => {
       ).toMatchObject({
         rows: [{ output: BONI_DOUBT }],
       });
-      expect((await decide(() => ({ refused: "no-model" }))).a).toMatchObject({
-        rows: [{ output: BONI_DOUBT }],
-      });
+      // Nor is the mail lost with one it cannot decide, whatever it answers (task 345); with none to ask, it waits.
+      for (const refused of ["no-model", "model-bad-answer", "model-max-tokens", "model-refusal"])
+        expect((await decide(() => ({ refused }))).a).toMatchObject({
+          rows: [{ output: BONI_DOUBT }],
+        });
+      for (const refused of ["daily-cap", "model-overloaded"])
+        await expect(decide(() => ({ refused }))).rejects.toMatchObject({ code: refused });
       const rule = await decide(sure("tarea", 0.9), { rule: "evento" });
       expect(rule.asked).toEqual([]);
       expect(rule.a).toMatchObject({ rows: [{ json: { collection: "evento" } }] });

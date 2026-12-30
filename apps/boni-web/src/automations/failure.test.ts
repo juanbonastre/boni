@@ -49,6 +49,9 @@ describe("a step stopped by its model's provider says why, and whose key (task 1
       "Demasiadas peticiones seguidas al proveedor: prueba otra vez en un momento",
     );
     expect(words(es, piece("budget"))).toBe("Presupuesto del mes agotado");
+    expect(words(es, piece("model-bad-answer"))).toBe("La respuesta del modelo no valía");
+    expect(words(es, piece("model-max-tokens"))).toBe("La respuesta del modelo se cortó");
+    expect(words(en, piece("model-refusal"))).toBe("The model declined to answer");
     expect(words(es, piece("daily-cap"))).toBe("Se llegó al tope de llamadas de hoy");
   });
 

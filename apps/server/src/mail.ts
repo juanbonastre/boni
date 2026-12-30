@@ -3049,6 +3049,7 @@ export class Mails {
         );
       },
       mailOfProposal: (p) => mailOfProposal(store.journal, p),
+      rereadAt: () => this.state(account).rereadAt,
       eventGone: (from, at) => eventGone(store, from, this.knownOf(account, store), at),
     };
   }

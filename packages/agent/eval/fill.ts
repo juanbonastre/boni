@@ -295,7 +295,7 @@ async function readerOnly(c: Case) {
     schema: fillSchema(FIELDS),
     maxTokens: 1000,
   });
-  const f = checkFill(r.json, FIELDS);
+  const f = checkFill(r.json, FIELDS)?.filled;
   return {
     values: f?.values ?? null,
     note: f?.note ?? null,
