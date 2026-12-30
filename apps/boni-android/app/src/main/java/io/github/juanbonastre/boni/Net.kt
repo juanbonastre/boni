@@ -36,6 +36,22 @@ object Paths {
 
     fun timeoutMs(path: String): Int = if (SLOW_PATH.matches(path)) 180_000 else 30_000
 
+    /** The smallest question there is, with which the page finds out whether the server is there (core/reach.ts). */
+    const val REACH = "api/v1/me"
+
+    /**
+     * How long to wait for the connection itself. Behind a VPN one that goes nowhere is not refused, it is left waiting,
+     * also in airplane mode (task 353): with no `network` under it the answer is known at once, and the page's question
+     * does not take as long as what made it ask. A server that is only busy connects all the same.
+     */
+    fun connectMs(path: String, network: Boolean): Int = when {
+        !network -> 1_500
+        path == REACH -> 4_000
+        else -> CONNECT_MS
+    }
+
+    const val CONNECT_MS = 15_000
+
     /** A request the page may make: one of the API's methods on one of those paths, never outside them. */
     fun apiRequest(method: String, path: String): Boolean =
         method in METHODS && API_PATH.matches(path) && !path.contains("..")
@@ -58,11 +74,12 @@ object Http {
         body: String?,
         timeoutMs: Int = 30_000,
         accept: String = "application/json",
+        connectMs: Int = Paths.CONNECT_MS,
     ): HttpAnswer {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
-            conn.connectTimeout = 15_000
+            conn.connectTimeout = connectMs
             conn.readTimeout = timeoutMs
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Accept", accept)

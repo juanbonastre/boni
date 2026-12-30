@@ -1,6 +1,6 @@
 // When the server is slow (task 175, docs/design-guide.md «Waiting», I-44): a request that should answer in seconds and has not after 5 s shows one notice, «Servidor lento», until it ends; one cut at the hosts' limit says «Tiempo de espera agotado».
 import { useSyncExternalStore } from "react";
-import type { Transport, TransportAnswer } from "./api.ts";
+import { neverConnected, type Transport, type TransportAnswer } from "./api.ts";
 
 /**
  * After this long a request that answers in under a second (the server's reads, saves and pages) is slow: ten times
@@ -158,7 +158,10 @@ export function watchTransport(t: Transport, limitFor: (path: string) => number)
 }
 
 const cutAnswer = (r: TransportAnswer, elapsed: number, limit: number): TransportAnswer =>
-  !r.ok && r.offline && wasCut(elapsed, limit) ? { ...r, timedOut: Math.round(limit / 1000) } : r;
+  // Waiting for a connection that never came is no slow server, even as long as the limit (task 353).
+  !r.ok && r.offline && wasCut(elapsed, limit) && !neverConnected(r.message)
+    ? { ...r, timedOut: Math.round(limit / 1000) }
+    : r;
 
 export const slowState = (): SlowState => state;
 

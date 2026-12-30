@@ -523,6 +523,10 @@ export class Device {
       if (!passed || ended !== "done") throw new Error(`copy: ${passed} ${ended}`);
     });
   }
+  /** The shell says this to its window. */
+  tell(e: ShellEvent) {
+    this.window?.tell(e);
+  }
   /** Out of reach, and the app knows it. */
   async out() {
     this.net = "down";
