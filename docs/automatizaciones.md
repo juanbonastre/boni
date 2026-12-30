@@ -3192,6 +3192,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   fases: va después, en la F20 (decisión 9 del §10). Cuando entre, el destino lo escribe el dueño y nunca sale de un
   dato ni de un modelo (P2), lo que vuelve cuenta como de fuera, y las claves se guardan en el servidor sin que el
   código ni un modelo las vean.
+  Su diseño, propuesto y sin construir, es `docs/internet.md` (2026-12-30).
 
 ### 5.11 Páginas y toda la app
 

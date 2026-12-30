@@ -649,6 +649,81 @@ test("the daily copy on this computer: its folder first, then on; a whole zip la
   await w.keyboard.press("Escape");
 });
 
+test("D-115 · the server's copies on this computer: brought when asked, sealed, and their line says the day and the size", async () => {
+  const w = await (app as ElectronApplication).firstWindow();
+  const real = join(homedir(), "Copias", "Boni servidor");
+  const before = existsSync(real);
+  await w.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  await w.locator(".settings-nav").getByRole("tab", { name: "Tus datos" }).click();
+  const status = w.locator(".mirror-status");
+  await expect(status).toHaveText("Todavía no se han traído");
+  const on = w.getByRole("checkbox", { name: "Copias del servidor en este equipo" });
+  await expect(on).toBeChecked();
+  const kept = join(dir, "copias", "servidor");
+  const folder = w.getByRole("button", { name: /^Dónde se guardan/ });
+  const choose = async (to: string) => {
+    await w.locator("#mirror-dir").fill(to);
+    await w.locator("#mirror-dir").press("Enter");
+    await expect(folder).toContainText(to);
+  };
+  await folder.click();
+  await choose(kept);
+  const now = w.getByRole("button", { name: "Traer ahora" });
+  // The server opens its copies in its first moments, to see that they are whole: until then it says so.
+  await expect(async () => {
+    await now.click();
+    await expect(status).toHaveText(/^Hoy, .* · la última es del .* · [\d,]+ (KB|MB)$/, {
+      timeout: 5000,
+    });
+  }).toPass({ timeout: 45_000 });
+  await shot(w, "server-copies");
+  const [home] = readdirSync(kept);
+  expect(home).toMatch(/^servidor-[0-9a-f]{16}$/);
+  const here = readdirSync(join(kept, home as string));
+  expect(here.filter((n) => /^user-1-\d{4}-\d{2}-\d{2}\.db\.sealed$/.test(n))).toHaveLength(1);
+  // Sealed, all of it.
+  expect(here.filter((n) => n.endsWith(".db"))).toEqual([]);
+  // Off, it cannot be asked for, and what is here stays.
+  await on.uncheck();
+  await expect(now).toBeDisabled();
+  expect(readdirSync(join(kept, home as string))).toEqual(here);
+  await on.check();
+  // A folder that cannot be there is said in red.
+  const bad = join(dir, "users", "1.db", "copias");
+  await choose(bad);
+  await now.click();
+  await expect(status).toHaveText("No existe esa carpeta");
+  // By keyboard, in the order they are seen: the switch, the button, the folder.
+  await on.focus();
+  await w.keyboard.press("Tab");
+  await expect(now).toBeFocused();
+  await w.keyboard.press("Tab");
+  await expect(folder).toBeFocused();
+  await expect(status).toHaveClass(/bad/);
+  await choose(kept);
+  // In English too.
+  const speak = (language: string) =>
+    w.evaluate(
+      (l) =>
+        (
+          window as unknown as { boniDesktop: { setSettings(p: object): void } }
+        ).boniDesktop.setSettings({ language: l }),
+      language,
+    );
+  await speak("en");
+  await expect(w.getByRole("button", { name: "Bring now" })).toBeVisible();
+  await expect(status).toHaveText("Not brought yet");
+  await speak("es");
+  // Typed and left with Esc, the folder is the one it was.
+  await w.locator("#mirror-dir").fill(bad);
+  await w.locator("#mirror-dir").press("Escape");
+  await w.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  await w.locator(".settings-nav").getByRole("tab", { name: "Tus datos" }).click();
+  await expect(folder).toContainText(kept);
+  expect(existsSync(real)).toBe(before);
+  await w.keyboard.press("Escape");
+});
+
 test("a boni:// link opens a record by its id in the running app", async () => {
   const w = await (app as ElectronApplication).firstWindow();
   await w.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();

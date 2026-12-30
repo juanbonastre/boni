@@ -10,6 +10,7 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { AutomationScheduler } from "./automations/scheduler.ts";
 import { backupsKept, CopiesSeen, startBackups } from "./backups.ts";
+import { CopiesOut } from "./copiesOut.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
 import { forgetGone, recheckCalendars } from "./health.ts";
@@ -382,6 +383,7 @@ const app = makeApp({
   mails,
   update: new ServerUpdate(process.env.BONI_UPDATE || null),
   ...(measures ? { measures } : {}),
+  ...(copiesSeen ? { copies: new CopiesOut(copiesSeen, (a) => keys.dataKey(String(a))) } : {}),
   ...(reads ? { reads } : {}),
   ...(observations ? { observations } : {}),
   trustedProxies: new Set(

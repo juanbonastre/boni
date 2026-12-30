@@ -60,6 +60,7 @@ import { OfflineSettings } from "./OfflineSettings.tsx";
 import { Part } from "./Part.tsx";
 import { BackRow, MenuRow, NextRow, PopButton } from "./Popover.tsx";
 import { RecordedSection } from "./Recorded.tsx";
+import { CopyFolder, ServerCopies } from "./ServerCopies.tsx";
 import { ServerUpdate } from "./ServerUpdate.tsx";
 import { beforeIsNull, offIsNull, useRead } from "./useRead.ts";
 
@@ -184,6 +185,7 @@ export function SettingsModal() {
                   {offline && <OfflineSettings />}
                   {host.saveExport && <ExportData />}
                   {settings.backup && <BackupSettings />}
+                  {settings.mirror && <ServerCopies />}
                 </>
               )}
               {section === "server" && <ServerUpdate />}
@@ -683,8 +685,6 @@ function BackupSettings() {
   const t = useStore((s) => s.t);
   const b = useStore((s) => s.settings.backup);
   const lang = useStore((s) => s.settings.language);
-  const [dir, setDir] = useState(b?.dir ?? "");
-  useEffect(() => setDir(b?.dir ?? ""), [b?.dir]);
   if (!b) return null;
   const when = (ms: number) => moment(ms, localeOf(lang));
   const size = (n: number) =>
@@ -698,9 +698,6 @@ function BackupSettings() {
       : b.last
         ? t("backup.last", { when: when(b.last), size: size(b.bytes) })
         : t("backup.none");
-  const commitDir = () => {
-    if (dir.trim() && dir.trim() !== b.dir) void saveSettings({ backupDir: dir.trim() });
-  };
   return (
     <>
       <div className="setting">
@@ -739,27 +736,13 @@ function BackupSettings() {
           </button>
         </div>
       </div>
-      <Disclosure title={t("backup.dir")} summary={b.dir}>
-        <div className="setting">
-          <div className="setting-label">
-            <label htmlFor="backup-dir">{t("backup.dir")}</label>
-            <span className="muted small">{t("backup.dirHelp")}</span>
-          </div>
-          <div className="setting-control">
-            <input
-              id="backup-dir"
-              className="input"
-              value={dir}
-              spellCheck={false}
-              onChange={(e) => setDir(e.target.value)}
-              onBlur={commitDir}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") commitDir();
-              }}
-            />
-          </div>
-        </div>
-      </Disclosure>
+      <CopyFolder
+        id="backup-dir"
+        title={t("backup.dir")}
+        help={t("backup.dirHelp")}
+        dir={b.dir}
+        choose={(backupDir) => void saveSettings({ backupDir })}
+      />
     </>
   );
 }

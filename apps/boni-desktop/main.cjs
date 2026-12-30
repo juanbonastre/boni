@@ -29,6 +29,7 @@ const { createLive } = require("./live.cjs");
 const { createNotices, noticeBody } = require("./notices.cjs");
 const S = require("./settings.cjs");
 const BK = require("./backup.cjs");
+const { createMirror, LOOK_MS: MIRROR_MS } = require("./mirror.cjs");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
@@ -63,6 +64,8 @@ let labels = {
   refresh: "Actualizar",
   settings: "Ajustes",
   quit: "Salir",
+  copyLate:
+    "Las copias del servidor en este equipo llevan {days} días sin ponerse al día. En Ajustes, «Tus datos», pone por qué.",
 };
 const widgetWindows = new Map(); // widget id -> { win, widget }
 let lastShown = "";
@@ -105,6 +108,7 @@ function clientSettings() {
     liveUnsupported,
     sessionEnded,
     backupRunning,
+    mirrorNow: mirror.view(),
   });
 }
 
@@ -931,6 +935,31 @@ async function runBackup(now = false) {
   }
 }
 
+// ---------- the server's sealed copies, kept here too (mirror.cjs) ----------
+const mirror = createMirror({
+  fetch: (url, init) => net.fetch(url, init),
+  target: () =>
+    inAccount()
+      ? {
+          serverUrl: settings.serverUrl,
+          token: settings.token,
+          who: `${settings.user} ${settings.serverUrl}`,
+        }
+      : null,
+  state: () => settings.mirror,
+  keep(patch) {
+    settings = { ...settings, mirror: { ...settings.mirror, ...patch } };
+    save();
+  },
+  changed: () => quitting || broadcast({ type: "settings", settings: clientSettings() }),
+  tell: (days) =>
+    showNotice(
+      labels.copyLate.replace("{days}", () => String(days)),
+      "settings:data",
+    ),
+  log,
+});
+
 /**
  * The kept zoom on the main window, those of their own and the peek (the widgets keep their size: they are made to fit). The page changes
  * it (Ajustes › Apariencia, Ctrl+= / Ctrl+- / Ctrl+0) through the settings.
@@ -973,6 +1002,8 @@ function setSettings(patch) {
   }
   updateTray();
   if (patch?.backupNow === true || (settings.backupOn && !before.backupOn)) void runBackup(true);
+  if (patch?.mirrorNow === true) void mirror.run(true);
+  else if (settings.mirror.on && !before.mirror.on) void mirror.run(false);
   broadcast({ type: "settings", settings: clientSettings() });
   return clientSettings();
 }
@@ -1491,6 +1522,9 @@ function start() {
     // The daily copy: a minute after start, then every quarter of an hour it checks whether one is due.
     setTimeout(() => void runBackup(), 60_000);
     setInterval(() => void runBackup(), 15 * 60_000);
+    // The server's copies: not at once, a start has better things to ask of it. A start from the source only brings
+    // them when asked: gigabytes, into the folder of whoever runs it.
+    if (packaged()) setInterval(() => void mirror.look(), MIRROR_MS);
     setInterval(tick, 60_000);
   };
   if (settings.version < S.VERSION) {
