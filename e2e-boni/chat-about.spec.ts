@@ -57,6 +57,7 @@ test("D-111 · a table's search goes with the message, and «Ampliar» keeps wha
   // Taken off by the keyboard: what he writes next is about nothing on a screen.
   await about.getByRole("button", { name: "Escribir sin esto" }).press("Enter");
   await expect(about).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Escribe a Boni…" })).toBeFocused();
   await write(page, "otra cosa");
   expect((await screenOf(page, "otra cosa")).open).toEqual({ kind: "chat", id: null });
 });
@@ -88,6 +89,11 @@ test("D-111 · on the phone «Boni» goes with the list he comes from, with what
     search: "ficciones",
     before: true,
   });
+  // Opened again it starts with nothing: what was on the screen is of that time, not kept.
+  await page.reload();
+  await tab(/^Boni/).click();
+  await expect(page.getByRole("textbox", { name: "Escribe a Boni…" })).toBeVisible();
+  await expect(about).toHaveCount(0);
 });
 
 test("D-111 · in English it says so too, over «Hoy» the day is named", async ({ page }) => {

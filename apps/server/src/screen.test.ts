@@ -1248,6 +1248,10 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
     for (const filter of [[{ field: "x y", op: "is" }], [{ sql: "1" }], [{ field: "f", op: "is" }]])
       expect(open({ filter }).view.filter).toHaveLength(1);
     expect(open({ filter: "todo", search: 3 })).not.toHaveProperty("search");
+    // Bounded: twenty rules and two hundred characters.
+    const long = open({ filter: Array(30).fill(now[0]), search: "a".repeat(300) });
+    expect(long.view.filter).toHaveLength(21);
+    expect(long.search).toHaveLength(200);
     // Closed to the models: it says that something is open, and nothing he looks for in it.
     const shut = screenRefs({
       open: { kind: "collection", id: typeOf("privado").id, search: "secreto", filter: now },
@@ -1271,6 +1275,10 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
       record: { title: "El primero" },
     });
     expect(open({ kind: "row", id: rowOf("libro"), before: "si" })).not.toHaveProperty("before");
+    // Deleted since, elsewhere too: it is no longer said.
+    const gone = rowOf("libro");
+    store.remove(gone, { actor: "user" });
+    expect(open({ kind: "row", id: gone, before: true })).toEqual({ kind: "row", before: true });
   });
 
   it("a question of the Bandeja says what it asks, its options and where it comes from; its words only when nothing it read was kept", () => {

@@ -775,7 +775,11 @@ function Composer({ inWindow }: { inWindow: boolean }) {
             type="button"
             className="chat-chip-x"
             onPointerDown={keepFocus}
-            onClick={forgetChatAbout}
+            onClick={(e) => {
+              forgetChatAbout();
+              // Pressed by the keyboard, its focus goes on to where he writes; by a finger it never left there.
+              if (e.detail === 0) area.current?.focus();
+            }}
             title={t("chat.aboutOff")}
             aria-label={t("chat.aboutOff")}
           >
