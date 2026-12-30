@@ -9,6 +9,7 @@
  * and, only while the run shown is under way and the window is seen, every few seconds. Nothing asks rows but the
  * step's view, a page at a time; every name and value is painted as plain text (A-01).
  */
+import { BONI_TRIGGERS } from "@boni/automations";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -46,6 +47,7 @@ import {
   errorText,
   openProposal,
   openRow,
+  openRowById,
   showAutomation,
   showMap,
   toast,
@@ -398,6 +400,13 @@ function RunDetail({
   };
   const did = didWords(t, lang, r, (key) => collections[key]);
   const changedIn = r.change && types?.find((d) => d.key === r.change?.collection);
+  // The mail it read (AU-220): the trigger's row names it, and it opens from here (task 345).
+  const mailId = view.fields.id;
+  const mail =
+    typeof mailId === "string" &&
+    doc?.steps.some((s) => s.id === view.trigger && s.type === BONI_TRIGGERS.mail)
+      ? mailId
+      : null;
   const why = failureWords(t, lang, r, saidNames(types));
   const limit = look && bad(r) && r.state === "failed" ? stoppedByLimit(look) : null;
   const hasSteps = Object.keys(view.steps).length > 0;
@@ -533,6 +542,11 @@ function RunDetail({
               onClick={() => r.change && void openRow(changedIn.id, r.change.row)}
             >
               {t("auto.changed.open")}
+            </button>
+          )}
+          {mail && (
+            <button type="button" className="link-btn" onClick={() => void openRowById(mail)}>
+              {t("auto.run.mail")}
             </button>
           )}
           {why && <span className={bad(r) ? "auto-run-why bad" : "auto-run-why"}>{why}</span>}

@@ -241,7 +241,7 @@ export interface PieceRead {
    */
   collection?: string;
   userIn?: (typeof BONI_USER_IN)[number];
-  /** The second call of AU-59, after an answer its code refused: the rule it broke, a key. */
+  /** The second call of AU-59, after an answer its code refused: the rules it broke, their keys joined by commas. */
   again?: { fault: string };
 }
 
@@ -280,6 +280,11 @@ export interface BoniCall {
    * (`ai.private`), and labels the answer with all it read; it never lowers a label.
    */
   read?(r: PieceRead): Promise<PieceReply>;
+  /**
+   * Says that the piece's code left `n` things out of an answer because it could not use them (task 345): `why` is a
+   * code of its own, never the answer's text. Kept in the step's record (`AiRecord.left`); only with `read`.
+   */
+  left?(why: string, n: number): void;
 }
 
 /**

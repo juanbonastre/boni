@@ -34,6 +34,9 @@ export const MODEL_REFUSALS = [
   "model-spend-limit-account",
   "model-spend-limit-server",
   "model-rate-limit",
+  "model-bad-answer",
+  "model-max-tokens",
+  "model-refusal",
   "other",
 ] as const;
 

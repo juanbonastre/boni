@@ -276,6 +276,11 @@ export interface AiRecord {
    * Of `calls`, the ones «Reintentar si el modelo falla» asked again after a timeout or a provider's 5xx (`AI_RETRY`).
    */
   retried?: number;
+  /**
+   * What the code left out of the answers of a Boni piece because it could not be used, by why (`BoniCall.left`, task
+   * 345): how many of each code. Never a word of the answer.
+   */
+  left?: Record<string, number>;
   /** The models among `models` that answered in place of the step's own (`Instead`), each once. */
   instead?: (Instead & { model: string })[];
 }

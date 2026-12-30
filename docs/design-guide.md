@@ -2425,7 +2425,10 @@ AU-222). Who answers it or puts it away is what the server
   missed is «Omitida: Boni estaba apagado», with neither «Reintentar» nor «Deshacer»). A mail's of «Leer correo» that
   found 20 questions without an answer is «En espera», muted, and once it is read again «Esperó y se volvió a leer»; its
   bar says what it waits for, not in `--bad`, its «Preguntar» on the canvas is not painted as failed, and «Fallos» leaves
-  it out (task 242). How long it took is said of every run that ended; «Completada» is the word of a
+  it out (task 242). What of a model's answer Boni could not use is said in the line of a mail's run, after what it
+  proposed: «dejó fuera 2 cosas que no valían: un título llevaba un enlace, una hora que no existe», in the app's words and
+  never the answer's; a failed one says the same after «La respuesta del modelo no valía:». The bar of a run that a mail
+  started has «Abrir el correo», a link beside its line (task 345). How long it took is said of every run that ended; «Completada» is the word of a
   step that ended well on the canvas, so a run and a step say it alike. On the right the run chosen (the newest when none is): a bar with the date
   in full, its line («Completada · 0,9 s · Manual · versión 2 · Creó 1 fila en Tareas · Propuso modificar 3 filas
   en Libros · con datos de fuera»; a collection gone is «una colección eliminada»), why it failed in the app's

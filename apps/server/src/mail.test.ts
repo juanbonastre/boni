@@ -7574,6 +7574,190 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     }
   });
 
+  it("D-111 AU-255 · one thing the code cannot use in an answer is asked again saying what, and left out alone: the rest of the mail is proposed, and the run says how many and why (task 345)", async () => {
+    const [good] = ONE_TASK.items;
+    const bad = { ...good, title: "Mirar https://example.com/ejemplo", start: "10:00" };
+    let answers: unknown[] = [];
+    let n = 0;
+    const a = await clocked({ answers: () => answers[n++] });
+    const lastOf = () => {
+      const page = runsOf(a.store, MAIL_FLOW, { filter: "all" });
+      return "runs" in page ? page.runs[0] : undefined;
+    };
+    const read = async (at: number, given: unknown[]) => {
+      [answers, n] = [given, 0];
+      a.arrive(`Correo ${at}`, "Envíame el informe el viernes, por favor.");
+      const [cards, sent] = [a.store.journal.proposals("pending").length, a.given.length];
+      await a.checkAt(at);
+      return {
+        state: lastOf()?.state,
+        left: lastOf()?.line?.left,
+        cards: a.store.journal.proposals("pending").length - cards,
+        asked: a.given.slice(sent).map((x) => JSON.parse(x)),
+      };
+    };
+    try {
+      // The second answer puts it right: nothing is left out.
+      const both = { items: [good, { ...bad, title: "Mirar el ejemplo" }] };
+      const first = await read(NOW, [{ items: [good, bad] }, both]);
+      expect(first).toMatchObject({ state: "done", left: undefined, cards: 2 });
+      expect(first.asked).toHaveLength(2);
+      expect(first.asked[0]).not.toHaveProperty("refused");
+      expect(first.asked[1]).toMatchObject({ refused: "link" });
+      expect(first.asked[1].fix).toMatch(/never has a link/);
+      expect(first.asked[1].fix).not.toContain("example.com");
+      // It reads the same as the first time, but for the markers: the mail whole.
+      const bare = (x: { content: string; marker: string }) => x.content.replaceAll(x.marker, "");
+      expect(bare(first.asked[1])).toBe(bare(first.asked[0]));
+      expect(first.asked[1]).not.toHaveProperty("shortened");
+
+      // It insists, answers nothing of use, gives fewer, or is not there: what was good stays, and what was not is said.
+      const mix = (t: string) => ({ items: [{ ...good, title: t }, bad] });
+      for (const [i, second] of [mix("Enviar el acta 0"), { nada: true }, { items: [] }].entries())
+        expect(
+          await read(NOW + (i + 1) * HOUR, [mix(`Enviar el acta ${i}`), second]),
+        ).toMatchObject({
+          state: "done",
+          left: { link: 1 },
+          cards: 1,
+        });
+      expect(
+        runsForMcp({ store: a.store, as: [] } as never, { id: MAIL_FLOW })?.runs[0],
+      ).toMatchObject({ state: "done", left: { link: 1 } });
+      // Good whole: not asked twice.
+      expect((await read(NOW + 5 * HOUR, [ONE_TASK])).asked).toHaveLength(1);
+      // Nothing of it of use, twice: the mail was not read, and why is kept.
+      const none = await read(NOW + 6 * HOUR, [{ items: [bad] }, { items: [bad] }]);
+      expect(none).toMatchObject({ state: "failed", cards: 0 });
+      expect(lastOf()?.error).toMatchObject({
+        message: "boni: model-bad-answer",
+        failure: { code: "other", detail: { why: "link" } },
+      });
+      expect(
+        runsForMcp({ store: a.store, as: [] } as never, { id: MAIL_FLOW })?.runs[0],
+      ).toMatchObject({ error: "boni.model-bad-answer", why: ["link"] });
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-255 · an answer cut off is asked again at once, and an hour later when it is cut again (task 345)", async () => {
+    let cuts = 1;
+    const a = await clocked({
+      answers: () => (cuts-- > 0 ? Promise.reject(new ProviderError("max-tokens")) : ONE_TASK),
+    });
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      expect(a.states()).toEqual(["done"]);
+      expect(JSON.parse(a.given[1] ?? "{}")).toMatchObject({ refused: "cut" });
+      cuts = 2;
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW + HOUR);
+      expect(a.states()).toEqual(["failed", "done"]);
+      await a.checkAt(NOW + 2 * HOUR + 1);
+      expect(a.states()).toEqual(["done", "failed", "done"]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 AU-102 · a mail given up because no answer was of use is said once, also in the middle of a streak and whatever explains the failures (task 345)", async () => {
+    let answer: unknown = { nada: true };
+    const a = await clocked({ answers: () => answer });
+    try {
+      vi.spyOn(a.host.health, "explains").mockReturnValue(true);
+      const told = (re: RegExp) => a.notices.filter((x) => re.test(x)).length;
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW);
+      expect(JSON.parse(a.runs().at(-1)?.notice ?? "{}").text).toMatch(/Lo leerá otra vez/);
+      await a.checkAt(NOW + HOUR + 1);
+      expect(told(/dejó un correo sin leer/)).toBe(0);
+      for (const h of [3, 4, 5, 30]) await a.checkAt(NOW + h * HOUR + h);
+      expect(a.states()).toHaveLength(6);
+      // One for each of the two, and never of what it says.
+      expect(told(/dejó un correo sin leer/)).toBe(2);
+      expect(a.notices.join()).not.toMatch(/informe|entrega/i);
+
+      // His hand reads it from that run.
+      answer = ONE_TASK;
+      const hand = { ...OWNER, now: Date.now() };
+      await retryRun(a.store, MAIL_FLOW, a.runs()[0]?.id as string, {}, hand);
+      await settled(a.store);
+      expect(a.states()[0]).toBe("done");
+      expect(told(/dejó un correo sin leer/)).toBe(2);
+
+      // After «Volver a leer» its tries start again: failing once more is not giving it up.
+      answer = { nada: true };
+      a.arrive("Tercera entrega", "Y el del martes.");
+      for (const h of [40, 42]) await a.checkAt(NOW + h * HOUR);
+      const inside = a.m as unknown as { saveState(n: number, s: object): void };
+      inside.saveState(1, { ...a.m.state(1), rereadAt: NOW + 43 * HOUR });
+      await a.checkAt(NOW + 45 * HOUR);
+      expect(told(/dejó un correo sin leer/)).toBe(2);
+    } finally {
+      vi.restoreAllMocks();
+      a.done();
+    }
+  });
+
+  it("AU-253 AU-102 · a mail whose tries end by another reason, or that its model would not answer about, is said to be left unread too (task 345)", async () => {
+    let answer: () => unknown = () => ({ nada: true });
+    const a = await clocked({ answers: () => answer() });
+    try {
+      const told = () => a.notices.filter((x) => /dejó un correo sin leer/.test(x)).length;
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      await a.checkAt(NOW + 2 * HOUR);
+      expect([a.states().length, told()]).toEqual([2, 0]);
+      // The third stops at the day's cap, in the middle of the run.
+      answer = () => {
+        a.spend(NOW + 5 * HOUR, "mail-cap", MAIL_CAP.perDay);
+        return { nada: true };
+      };
+      await a.checkAt(NOW + 5 * HOUR);
+      expect([a.states().length, told()]).toEqual([3, 1]);
+      answer = () => Promise.reject(new ProviderError("refusal"));
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      for (const h of [30, 32, 35, 60, 90]) await a.checkAt(NOW + h * HOUR);
+      expect([a.states().length, told()]).toEqual([6, 2]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · a mail given up by the check of before, which said no reason, is read once more; if it fails again it is given up for good (task 345)", async () => {
+    let answer: unknown = { nada: true };
+    const a = await clocked({ answers: () => answer });
+    try {
+      const old = { message: "boni: model-bad-answer", failure: { code: "other" } };
+      a.spend(NOW, "mail-cap", MAIL_CAP.perDay);
+      for (const x of ["Uno", "Dos", "Tres"]) a.arrive(x, "Envíame el informe, por favor.");
+      await a.checkAt(NOW);
+      const [one, two, late] = a.pending() as [string, string, string];
+      const inside = a.m as unknown as { saveState(n: number, s: object): void };
+      inside.saveState(1, { ...a.m.state(1), pending: [] });
+      for (let i = 0; i < 5; i++) row(a, `r_uno_${i}`, one, NOW + i, old);
+      for (let i = 0; i < 3; i++) row(a, `r_dos_${i}`, two, NOW + 9 + i, old);
+      const failed = a.runs().length;
+      await a.checkAt(NOW + DAY);
+      expect(a.runs().length - failed).toBe(2);
+      for (const d of [2, 3, 4]) await a.checkAt(NOW + d * DAY);
+      expect(a.runs().length - failed).toBe(2);
+      // Older than 30 days, it is left as it was.
+      row(a, "r_tres", late, NOW + 5 * DAY, old);
+      answer = ONE_TASK;
+      await a.checkAt(NOW + 36 * DAY);
+      expect(a.runs().length - failed).toBe(3);
+      expect(unreadMails(a.store, MAIL_FLOW, NOW + 6 * DAY).map((m) => [m.mail, m.tries])).toEqual([
+        [late, 1],
+      ]);
+    } finally {
+      a.done();
+    }
+  });
+
   it("AU-253 · what is read again goes after new mail and has its own share of the day: past it, new mail is still read and the rest waits for another day", async () => {
     let answer: unknown = { nada: true };
     const a = await clocked({ answers: () => answer });
@@ -8083,6 +8267,43 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     });
   };
 
+  it("AU-255 · a fill nobody can use leaves the fields empty and takes neither the card nor the rest of the mail with it (task 345)", async () => {
+    let fills: unknown[] = [];
+    const a = await clocked({
+      answers: () => (fills.length ? fills.shift() : ONE_TASK),
+    });
+    try {
+      a.store.applySchema(
+        {
+          op: "add_field",
+          type: "t_agenda",
+          field: { id: "t_agenda_h", key: "hecha", name: "Hecha", type: "checkbox", label: OWN },
+        },
+        { actor: "user" },
+      );
+      const cases: [unknown[], object | undefined][] = [
+        [[ONE_TASK, { values: { f0: true }, note: null }], undefined],
+        [[ONE_TASK, { values: { f0: "sí" } }, { values: { f0: "sí" } }], { box: 1 }],
+        [[ONE_TASK, { nada: true }, { nada: true }], { answer: 1 }],
+      ];
+      for (const [i, [given, left]] of cases.entries()) {
+        fills = [...given];
+        a.arrive(`Entrega ${i}`, "Envíame el informe el viernes, por favor.");
+        await a.checkAt(NOW + i * HOUR);
+        expect(fills).toEqual([]);
+        const page = runsOf(a.store, MAIL_FLOW, { filter: "all" });
+        const [run] = "runs" in page ? page.runs : [];
+        expect([run?.state, run?.line?.left, run?.line?.asked]).toEqual([
+          "done",
+          left,
+          [expect.objectContaining({ collection: "agenda", n: 1 })],
+        ]);
+      }
+    } finally {
+      a.done();
+    }
+  });
+
   it("AU-203 AU-190 · his answer survives a restart that cuts the run as it goes on with it, three times and no more (task 253)", async () => {
     const a = await asking();
     try {
@@ -8179,6 +8400,13 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
         return unreadMails(a.store, MAIL_FLOW, NOW + 3 * DAY).map((m) => [m.why, m.tries]);
       };
       expect([again(1), again(2), again(3)]).toEqual([[["answer", 1]], [["answer", 1]], []]);
+      // The last cut of each says that its mail is left unread, the ones before do not (task 345).
+      const said = (id: string) =>
+        /dejó un correo sin leer/.test(a.store.journal.automationRun(id)?.notice ?? "");
+      expect(["r_cortado", "r_malo"].map((x) => [2, 3].map((n) => said(`${x}_${n}`)))).toEqual([
+        [false, true],
+        [false, true],
+      ]);
     } finally {
       a.done();
     }

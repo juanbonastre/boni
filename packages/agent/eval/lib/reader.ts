@@ -3,6 +3,7 @@ import type { ModelProvider, Usage } from "../../src/providers.ts";
 import { delimit } from "../../src/readers.ts";
 import {
   checkReadMessage,
+  leftCount,
   MODULES,
   readMessagePrompt,
   readMessageSchema,
@@ -63,10 +64,11 @@ export async function evalReader(
         out.tokens += r.usage.input + r.usage.output;
         out.cost += r.usage.cost ?? 0;
         const checked = checkReadMessage(r.json, MODULES);
-        if (!checked) {
+        // As the server judges it (task 345): what is good is kept, and nothing of it is no answer.
+        if (!checked || (!checked.reading.all.length && leftCount(checked.left))) {
           problem = "invalid answer";
           failed = { who, what: "invalid-answer" };
-        } else kept = checked.all;
+        } else kept = checked.reading.all;
       } catch (e) {
         problem = String((e as { code?: string }).code ?? "failed");
         failed = callFail(problem, who);

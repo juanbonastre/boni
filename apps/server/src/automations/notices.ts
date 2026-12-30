@@ -7,7 +7,8 @@
  *   before it that marks the streak (store's `streakMark`) ended well, ran another version, or there is none. It goes
  *   to the app and to the phone (`AgentHost.notify`): the only thing of a run that reaches the phone.
  *   A mail of «Leer correo» that waits because 20 runs are without an answer did not fail (mailAgain.ts, AU-253): it
- *   tells the same two ways that mail waits, once while any does, and marks no streak.
+ *   tells the same two ways that mail waits, once while any does, and marks no streak. One left unread for good,
+ *   its tries spent, tells too, once for each, in the middle of a streak as well (`lost`).
  * - **What it saved** tells once per run, in the app only: the counts and the collections' names of its line, with
  *   «Deshacer» beside it (the screen's).
  *
@@ -28,7 +29,7 @@ import {
 } from "@boni/automations";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { MAIL_FLOW } from "../flows.ts";
-import { firstHeld, NO_ROOM, noRoom } from "./mailAgain.ts";
+import { firstHeld, mailLeft, NO_ROOM, noRoom } from "./mailAgain.ts";
 import type { RunCount, RunLine } from "./runs.ts";
 
 /** `held`: mail waits for his answers (AU-253). `paused` and `suggested` are what Boni learned of a cell (learning.ts, AU-209, AU-210): in the app only. */
@@ -38,6 +39,8 @@ export type NoticeKind = "failed" | "held" | "wrote" | "paused" | "suggested";
 export interface RunNotice {
   kind: NoticeKind;
   text: string;
+  /** A mail of «Leer correo» was left unread for good: said whatever else explains it (task 345). */
+  lost?: true;
   /** It was not sent: something already told explained it (health.ts, task 208). The streak is still to be told. */
   explained?: boolean;
 }
@@ -192,12 +195,25 @@ export function noticeOf(store: UserStore, r: AutomationRunRow): RunNotice | nul
         text: `${nameOf(store, r, docOf(store, r))} tiene correo en espera: ya hay ${ASK_LIMITS.waiting} preguntas sin contestar. Lo leerá por su cuenta cuando contestes alguna.`,
       };
   } else if (FAILED.has(r.state)) {
+    // One mail given up is said once, in the middle of a streak too (task 345): nothing else will say it was not read.
+    const mail = mailLeft(store, r, r.ended ?? r.at);
+    if (mail === "lost")
+      return {
+        kind: "failed",
+        lost: true,
+        text: `${nameOf(store, r, docOf(store, r))} dejó un correo sin leer: lo intentó varias veces y ninguna salió bien. Ábrelo desde aquí o prueba otra vez con «Reintentar».`,
+      };
     const before = store.journal.streakMark(r.id, NO_ROOM_OF[r.automation]);
     const opens =
       !before ||
       before.state === "done" ||
       before.version !== r.version ||
       !!before.notice?.includes('"explained":true');
+    if (opens && mail === "again")
+      return {
+        kind: "failed",
+        text: `${nameOf(store, r, docOf(store, r))} no pudo leer un correo: la respuesta del modelo no valió. Lo leerá otra vez por su cuenta.`,
+      };
     if (opens) return { kind: "failed", text: failureText(store, r) };
   }
   let line: RunLine | null = null;
