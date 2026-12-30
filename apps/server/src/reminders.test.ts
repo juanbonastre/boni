@@ -7,6 +7,7 @@ import { fakePlanner } from "@boni/agent";
 import { fromLocal, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
 import { setTrust } from "@boni/identity";
+import { timeouts } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
@@ -22,6 +23,9 @@ import { NOTICES_PER_HOUR, Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
 import { decrypt, deviceKeys } from "./webpush.test-util.ts";
+
+/** How long a wait lasts before it fails: as long as this machine's load asks for, never a fixed 5 s (T-11). */
+const WAIT = timeouts().testTimeout / 2;
 
 /** Phase 5: the account's reminders for a device that is not running the calendar, and UnifiedPush. */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -203,7 +207,7 @@ describe("UnifiedPush", () => {
       },
       { actor: "user", device: "boni" },
     );
-    await expect.poll(() => posted.length, { timeout: 5000 }).toBeGreaterThan(0);
+    await expect.poll(() => posted.length, { timeout: WAIT }).toBeGreaterThan(0);
     expect(posted[0]).toEqual({
       url: "/upInventado123?up=1",
       auth: "Bearer tk_inventado",
@@ -214,7 +218,7 @@ describe("UnifiedPush", () => {
     await call(t, "PUT", "/api/account/prefs", { prefs: { h24: true } });
     await expect
       .poll(() => (db.prepare("SELECT COUNT(*) AS n FROM push").get() as { n: number }).n, {
-        timeout: 5000,
+        timeout: WAIT,
       })
       .toBe(0);
   });

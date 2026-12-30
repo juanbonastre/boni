@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { todayIn } from "@boni/calendar";
+import { timeouts } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser, sessionUser } from "./auth.ts";
@@ -16,6 +17,9 @@ import { Push } from "./reminders.ts";
 import { ROUTES } from "./routes.ts";
 import { seed } from "./seed.test-util.ts";
 import { deviceKeys } from "./webpush.test-util.ts";
+
+/** How long a wait lasts before it fails: as long as this machine's load asks for, never a fixed 5 s (T-11). */
+const WAIT = timeouts().testTimeout / 2;
 
 /**
  * An account that keeps no calendar in Boni (task 338): what is the account's own answers it as any other's (its
@@ -214,7 +218,7 @@ describe("an account with no calendar (task 338)", () => {
     // Made in Boni, not by the calendar's route.
     const id = addCalendar(host.store(1), "t_viajes")?.id;
     await expect
-      .poll(() => heard, { timeout: 5000 })
+      .poll(() => heard, { timeout: WAIT })
       .toMatch(/event: changes\ndata: .*"full":true/);
     expect(told).toHaveBeenCalledWith([1]);
     told.mockRestore();
