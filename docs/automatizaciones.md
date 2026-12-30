@@ -3186,6 +3186,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   fases: va después, en la F20 (decisión 9 del §10). Cuando entre, el destino lo escribe el dueño y nunca sale de un
   dato ni de un modelo (P2), lo que vuelve cuenta como de fuera, y las claves se guardan en el servidor sin que el
   código ni un modelo las vean.
+  Su diseño, propuesto y sin construir, es `docs/internet.md` (2026-12-30).
 
 ### 5.11 Páginas y toda la app
 
@@ -4929,6 +4930,13 @@ explica nada dentro de la app: son nombres y valores.
   where it is used, keeps its evaluation and leaves every reference answering «no-model»») y
   `e2e-boni/models.spec.ts` («AU-233 · a model added is «Sin evaluar» and is offered nowhere» y «AU-233 AU-241 ·
   «Quitar» a model or a key in use asks first and says where it is used»).
+  Lo de los Claude directos, **cuando falla** (tarea 363):
+  - **Límites**: los 30 modelos de la lista (AU-232): «Como mucho 30 modelos.», y lo elegido se queda elegido.
+  - **Errores**: sin la lista de OpenRouter se dice y los Claude siguen ahí. Si añadirlo falla o no hay red, se dice al
+    lado de «Añadir», con lo elegido como estaba. Una clave que Anthropic rechaza, como las demás (tarea 133).
+  - **Conflicto**: si otro equipo lo añadió antes, «Ya está en la lista.».
+  - **Vacío**: con un servidor de antes no hay grupo de Claude; una búsqueda sin nada, «Ningún modelo coincide.».
+  - **Móvil**: no aplica, porque ahí «Modelos» solo se lee (AU-243).
 - **AU-234** (FM, hecho) · Una evaluación por modelo (decidido el 2026-11-18, decisión 25). «Evaluar» en un modelo
   corre, de una vez, todos los casos que ese modelo puede contestar y da un resultado: «22 de 24». No se elige qué
   evaluar. Los casos son los inventados de hoy y no se escribe ninguno nuevo: para un modelo que contesta como
@@ -5048,7 +5056,8 @@ explica nada dentro de la app: son nombres y valores.
   un dispositivo personal; en los demás no sale). Sin etiquetas: en el chat se elige un modelo. Una conversación
   nueva nace con «El de la cuenta» y guarda el id del modelo solo si él lo cambia (`conversations.model`, como
   hoy). Los lectores de un turno usan «De la cuenta · Lectura». El chat de una página es una automatización
-  (decisión 19) y su modelo es el «Modelo» de su «Agente» (AU-238). Las pruebas:
+  (decisión 19) y su modelo es el «Modelo» de su «Agente» (AU-238). Con el plan de Claude del dueño encendido, el chip
+  ofrece también sus modelos, que ningún paso puede tener (D-126, `docs/suscripciones.md`). Las pruebas:
   `apps/server/src/models.test.ts` («AU-242 · a conversation is offered the account's and the evaluated models
   that answer as an agent, and one whose model is gone answers with the account's») y `e2e-boni/models.spec.ts`
   («AU-242 AU-243 · the chat's chip ends in «Añadir modelo» only on a personal device» y la de un dispositivo

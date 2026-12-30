@@ -329,6 +329,9 @@ test("D-122 · «Añadir modelo» offers the Claude of his own Anthropic key wit
   );
   await panel.getByRole("textbox", { name: "Buscar un modelo" }).pressSequentially("opus");
   const opus = panel.getByRole("button", { name: /^Claude Opus 5\.6/ });
+  // Tab goes from the search to what it found.
+  await page.keyboard.press("Tab");
+  await expect(opus).toBeFocused();
   await expect(panel.locator(".models-option")).toHaveCount(1);
   await expect(opus).toContainText("4 $ / 20 $ por millón de tokens");
   await expect(opus).toContainText("Anthropic (directa) · Borra lo que recibe en 30 días");
@@ -338,7 +341,7 @@ test("D-122 · «Añadir modelo» offers the Claude of his own Anthropic key wit
   await page.screenshot({ path: `${SHOTS}/models-direct.png` });
   // Refused, what was picked stays, to try again.
   await compare.getByRole("button", { name: "Añadir" }).click();
-  await expect(compare.getByRole("alert")).toBeVisible();
+  await expect(compare.getByRole("alert")).toHaveText("Como mucho 30 modelos.");
   await compare.getByRole("button", { name: "Añadir" }).click();
   await expect(panel.locator("h3").first()).toHaveText("Claude Opus 5.6");
   await expect(panel.getByRole("region", { name: "Evaluación" })).toContainText("Sin evaluar");
@@ -373,6 +376,7 @@ test("D-122 · in English and in a narrow window, a Claude picked stays picked w
   ]);
   const haiku = panel.getByRole("button", { name: /^Claude Haiku 5\.5/ });
   await expect(haiku).toContainText("$0.1 / $0.5 per million tokens");
+  await expect(haiku).toContainText("$0.5 / $2.5 when the call passes 100,000 tokens");
   await expect(haiku).toContainText("Anthropic (direct) · Deletes what it gets within 30 days");
   await haiku.click();
   await fault(page, { on: "POST api/agent/models/list" });
@@ -380,6 +384,13 @@ test("D-122 · in English and in a narrow window, a Claude picked stays picked w
   await expect(panel.locator(".models-compare").getByRole("alert")).toBeVisible();
   await expect(haiku).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: `${SHOTS}/models-direct-en.png` });
+  // A search with nothing to show says so; Esc goes back to the list, nothing added.
+  await fault(page, null);
+  await panel.getByRole("textbox", { name: "Search a model" }).fill("zzz");
+  await expect(panel).toContainText("No model matches.");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(4);
 });
 
 test("AU-233 AU-241 · «Quitar» a model or a key in use asks first and says where it is used", async ({

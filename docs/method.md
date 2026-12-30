@@ -1,7 +1,7 @@
 # The method this project follows
 
 Method: metodo at fa27492 (set up 2026-12-04)
-Last audit: 2026-12-30 · method fa27492 · release 2026-12-30 (seventy-third) · 31 done, 9 partly, 0 missing, 0 does not apply
+Last audit: 2026-12-30 · method fa27492 · release 2026-12-30 (seventy-fourth) · 30 done, 10 partly, 0 missing, 0 does not apply
 
 The method is the owner's way of working written as text: numbered practices (M-01 to M-40), each with its rule, its
 why, the layer that imposes it and the fact that checks it, plus the audit and the procedures to start a project and
@@ -88,54 +88,56 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 
 ## Last audit
 
-The audit of the seventy-third release, on this repository's commit `0b3446d`, against the method's `fa27492`: the method has
-not moved. The full one, since the rewrite of the instructions of 2026-12-30 (task 289) reopened more than ten rows: an
-agent that built none of it answered the table on `97da3d5`, with the script's facts, and the session that prepared the
-release read the queue and brought the figures to `0b3446d`. The method was read from a private copy, so the release pass was
-not run: the twelve `method` lines above without `sent` still wait for a session that may write where the original is.
+The audit of the seventy-fourth release, on this repository's commit `1aaf0aa`, against the method's `fa27492`: the method has
+not moved. The full one, since more than ten rows were reopened (two lines under «Changes», the nine that were partly done
+and the figures that moved): an agent that built none of it answered the table on `bd0db07`, with the script's facts, and
+the session that prepared the release read the queue and brought the figures to `1aaf0aa`. The method was read from a private
+copy, so the release pass was not run: the fourteen `method` lines above without `sent` still wait for a session that may
+write where the original is.
 
-Against the last audit (33 done, 7 partly), four rows changed state. M-05 is done: the four guides are named. M-06, M-30 and
-M-32 are partly: the rewrite left out a clause of each. All nine are task 226 of the queue.
+Against the last audit (31 done, 9 partly), one row changed state. M-14 is partly: since 2026-12-30 the session that finishes
+a task marks it done, by a decision written here, and the practice still says that it is the owner's word. M-36 found that
+Boni Calendar's desktop app had changed without a new version: this release gives it one. All ten are task 226 of the queue.
 
 | Id | State | Fact | What is missing |
 |---|---|---|---|
-| M-01 | done | `AGENTS.md` 103 lines (169 before); `CLAUDE.md` imports it with `@AGENTS.md`; test «AGENTS.md stays short»; the numbered steps are now in the `change-cycle` skill | |
+| M-01 | done | `AGENTS.md` 105 lines (103 before); `CLAUDE.md` imports it with `@AGENTS.md`; test «AGENTS.md stays short»; the numbered steps are in the `change-cycle` skill | |
 | M-02 | done | `make map` and its 2 tests; 9 lines in `map-pending.json` (the same) | |
-| M-03 | done | 250 rules with a row (249 before); test «principles name files that exist» | |
+| M-03 | done | 253 rules with a row (250 before; new: D-112, D-113 and I-51); test «principles name files that exist» | |
 | M-04 | done | `AGENTS.md`, «Where things are», names Boni's MCP for the owner's data, the queue and his machines; hosts and home paths 0; machine names not looked for in this clone (M-25) | |
 | M-05 | done | «Where things are» of `AGENTS.md` names the 4 guides of `docs/agents/` and when to read each, without the folder, so the practice's literal search does not find them; 4 files in `.claude/rules/` with `paths:` | |
-| M-06 | partly | the rule in step 1 of `change-cycle` and in `AGENTS.md` («One task of the queue, one branch»); the tasks of the batch read (129, 341 and 343 to 346): the first line of each agreed with what happened | two clauses the rewrite of 2026-12-30 left out: at most one task «now», and the first line says the task's state; or the owner's word that they are not needed |
-| M-07 | done | hooks path `scripts/git-hooks`; 14 T-14 tests; protection with administrators, no force push; required `check` and `e2e` | |
+| M-06 | partly | the rule in step 1 of `change-cycle` and in `AGENTS.md` («One task of the queue, one branch»); since 2026-12-30 `AGENTS.md` also asks that the first line of a task left open says what it waits for; eight tasks of the batch read (89, 351 to 354, 356, 362, and 230, which waits for it): the first line of each agreed with what happened, but 351, which still says its pull request is waiting to merge | the clause «at most one task «now»», still left out, and the first line saying the state of every task, not only of one that waits; or the owner's word that they are not needed |
+| M-07 | done | hooks path `scripts/git-hooks`; 14 T-14 tests; protection with administrators, no force push, no deletion; required `check` and `e2e` | |
 | M-08 | done | `make -n check`: lint, typecheck, tests behind the queue; CI runs the same. By decision (T-25) the timed tests run in CI's `timed` job, required through `e2e`, and a branch of documents gets a short check | |
 | M-09 | done | `commit-rules` 4 times in the Makefile; three hooks; 19 T-15 tests | |
 | M-10 | partly | probes: `--no-verify` → 2, `-c core.hooksPath=` → 2, `git status` → 0; cloud threads, the default, do not load the session hook: there the rule is only written | the refusal acting in cloud threads, or that limit accepted in the practice's text |
 | M-11 | partly | probes: `pnpm exec playwright test` → 2, `make e2e` → 0, an `echo` → 0; 8 T-18 tests; the same hook, so not enforced in cloud threads | the same as M-10 |
 | M-12 | done | test «crash lets the action through»; one session hook | |
-| M-13 | done | auto-merge allowed; the last 20 merged had it; the rule is now step 11 of `change-cycle` | |
-| M-14 | done | «How a change is made» of `AGENTS.md`; main's `ci` green on every commit since the last release. `docs/agents/conformance.md` still sends to the `change-cycle` skill for when a task leaves the queue, which that skill no longer says | |
-| M-15 | done | both desktop suites in CI; seed `e2e/server-data.ts`; `runs.test.ts` bounds requests over a year of hourly runs; guide `docs/agents/tests.md` | |
-| M-16 | done | 30 tests that do not run (the same), all listed; 15 T-16 tests; `counts` exits 0 | |
+| M-13 | done | auto-merge allowed; the last 20 merged had it (squash); the rule is step 11 of `change-cycle` | |
+| M-14 | partly | `AGENTS.md`: merged with main's `ci` green is «en main», and a red main is fixed first. Since 2026-12-30 the session that finishes a task marks it «hecha», by a decision logged in `docs/method.md`; the practice still says «Done» is the owner's word. `change-cycle` says again when a task is done; `docs/agents/conformance.md` still speaks of «the owner's own trial» | the practice's text brought to that decision (its `method` line is not sent, M-40), and the last point of `docs/agents/conformance.md` worded as `AGENTS.md` |
+| M-15 | done | both desktop suites in CI; seed `e2e/server-data.ts`; the server's `runs.test.ts` bounds requests over a year of hourly runs; guide `docs/agents/tests.md` | |
+| M-16 | done | 28 tests that do not run (30 before: AU-39 and AU-141 are built), all listed; 15 T-16 tests; `counts` exits 0 | |
 | M-17 | done | `ci-plan.mjs`; 14 tests | |
-| M-18 | done | required checks `check,e2e`; 10 of 10 jobs of `ci.yml` with a time limit; only pull requests' runs are cancelled | |
+| M-18 | done | required checks `check,e2e`; 10 of 10 jobs of `ci.yml` with a time limit, and every job of the other 4 workflows; only pull requests' runs are cancelled | |
 | M-19 | done | the queue in the Makefile; 2 tests of the order | |
-| M-20 | done | `packages/pace`; T-11 in 2 test files; no test with its own clock; the rule is now in `.claude/rules/tests.md` | |
+| M-20 | done | `packages/pace`; T-11 in 2 test files; no test with its own clock; new since the last audit: a fixed limit of 5 s or less in a vitest test, or a package without `timeouts()`, is refused; Playwright's specs are not covered | |
 | M-21 | done | `screens.yml`; 19 captures | |
-| M-22 | done | no evaluation in the workflows; the cap rows A-33, A-38 and D-53 name their tests | |
+| M-22 | done | no evaluation in the workflows; the cap rows A-33, A-38 and D-53 name their tests; the batch's new callers (AU-141, AU-39) run only when asked for, through one function that looks at the month's budget first (test AU-141) | |
 | M-23 | done | `counts` exits 0; tests alone 2, accessibility 67, date arithmetic 104 (all the same) (T-26) | |
-| M-24 | done | 250 rules: 157 named by a running test (155 before), 93 held by the baseline (94 before) | |
-| M-25 | done | personal data, secrets and quotes 0; 14 T-17 tests; mail addresses and machine names not looked for in this clone, which lacks the private file. Some commit messages since the last release carry a session's link, which the change of 2026-12-09 leaves out and no check refuses | |
-| M-26 | done | the rule in `AGENTS.md` and in steps 3 and 4 of `change-cycle`; 8 of the last 20 pull requests say what they extend, most of the others being fixes or releases | |
+| M-24 | done | 253 rules: 161 named by a running test (157 before), 92 held by the baseline (93 before) | |
+| M-25 | done | personal data, secrets and quotes 0; 14 T-17 tests; mail addresses and machine names not looked for in this clone, which lacks the private file. 6 of the 14 commits since the last release carry a session's link, which the change of 2026-12-09 leaves out and no check refuses | |
+| M-26 | done | the rule in `AGENTS.md` and in steps 3 and 4 of `change-cycle`; 15 of the last 20 pull requests say what they extend (8 before) | |
 | M-27 | done | `make rules` exits 0 | |
-| M-28 | partly | of the last 20 pull requests, 12 carry the table of what can go wrong and 7 the point-by-point table; 5 tell their review in prose and 7 name none; which kinds need none is written now (`conformance-review` and `change-cycle`) | the point table in every reviewed pull request and, in one that has no review, the exemption that applies |
+| M-28 | partly | of the last 20 pull requests, 11 carry the table of what can go wrong (12 before) and 9 a table by points (7 before), 5 of these with only the points found wrong; 6 tell their review without it and 5 name none: 2 say why (211, 212), 3 do not (201, 202 and the release, 208) | the point table in every reviewed pull request and, in one that has no review, the exemption that applies |
 | M-29 | done | the 7 ids cited under «Hard rules» are outside the baseline of unnamed rules | |
-| M-30 | partly | rule in `AGENTS.md`; the worktree in `brief-session` and `docs/agents/project.md`; a cloud thread has its own machine | the clause on the coordinating session (it reads no code and checks results), left out by the rewrite of 2026-12-30; or the owner's word that it is not needed |
+| M-30 | partly | rule in `AGENTS.md`; the worktree in `brief-session` and `docs/agents/project.md`; a cloud thread has its own machine | the clause on the coordinating session (it reads no code and checks results), still left out; or the owner's word that it is not needed |
 | M-31 | partly | `AGENTS.md`: in the cloud as many sessions as have work that does not touch the same files, while the plan's usage lasts; two that build on one computer; the practice asks for two in all | the practice's text adapted, or the difference accepted in writing |
-| M-32 | partly | `conformance-reviewer` Opus 5.6 medium, `explorer` Sonnet 5.6 low; test «every agent names its model and effort». By decision (T-06) not the practice's roles | «every subagent call names its model», left out by the rewrite of 2026-12-30; or the owner's word that it is not needed |
-| M-33 | partly | 5 of the 6 documents over 100,000 characters open with an index; `docs/datos.md` (138,601 characters) has none; `explorer` on Sonnet 5.6 low, by decision (T-06), where the check asks for the cheapest model | an index at the head of `docs/datos.md`, and the practice's text brought to T-06 |
+| M-32 | partly | `conformance-reviewer` Opus 5.6 medium, `explorer` Sonnet 5.6 low; test «every agent names its model and effort». By decision (T-06) not the practice's roles | «every subagent call names its model», still left out; or the owner's word that it is not needed |
+| M-33 | partly | 5 of the 6 documents over 100,000 characters open with an index; `docs/datos.md` (139,633 characters, 138,601 before) has none; `explorer` on Sonnet 5.6 low, by decision (T-06), where the check asks for the cheapest model | an index at the head of `docs/datos.md`, and the practice's text brought to T-06 |
 | M-34 | done | `AGENTS.md`, «How a session works»: the report's first line; the brief's points in `brief-session` | |
-| M-35 | done | `scripts/changelog.mjs` from `lint`; T-20 tests; the release collects 6 fragments, none left | |
-| M-36 | done | version step in `ci.yml`, for both web apps; Boni's went up once in the batch, Boni Calendar's web app did not change | |
+| M-35 | done | `scripts/changelog.mjs` from `lint`; T-20 tests; this release collects the 12 fragments and leaves none | |
+| M-36 | done | version step in `ci.yml`, for both web apps; Boni desktop went up once in the batch, to 0.4.115. Boni Calendar's web app did not change, but its desktop's `main.cjs` did (task 348) and no one had raised it: this release does, to 0.8.43. CI looks only at the web apps | |
 | M-37 | done | `docs/method.md` with its 2 lines and 4 headings | |
-| M-38 | done | `scripts/method.mjs` from `lint`; no change without its line; 42 «Changes» lines (41 before) | |
+| M-38 | done | `scripts/method.mjs` from `lint`; the way-of-working files changed since the last release are in its 2 new lines; 44 «Changes» lines (42 before) | |
 | M-39 | done | «Last audit:» names this release; M-39 tests | |
-| M-40 | partly | `AGENTS.md` «The method» points to the pass; 12 `method` lines not sent (11 before) | those lines taken to the method from a session that may write there, each marked `sent <commit>` |
+| M-40 | partly | `AGENTS.md` «The method» points to the pass; 14 `method` lines not sent (12 before) | those lines taken to the method from a session that may write there, each marked `sent <commit>` |

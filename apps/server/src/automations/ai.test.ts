@@ -488,7 +488,9 @@ describe("which model an AI step runs on (AU-199)", () => {
     expect(ids("reading")).toEqual([OTHER, READER]);
     expect(ids("agent")).toEqual([PLANNER]);
     // The conversation's planners are «El de la cuenta» and the same models as the «Agente»'s.
-    expect(t.models.plannerChoices(1).map((c) => [c.id, c.current])).toEqual([[PLANNER, true]]);
+    expect(t.models.plannerChoices(1, "personal").map((c) => [c.id, c.current])).toEqual([
+      [PLANNER, true],
+    ]);
     // Without its key, it is not a choice.
     t.models.setKey(1, "openrouter", null);
     expect(ids("reading")).toEqual([READER]);

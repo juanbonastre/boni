@@ -44,6 +44,9 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "POST /api/observations/:series/cuts": "tailnet",
   "POST /api/observations/cuts/:cut/restore": "tailnet",
   "DELETE /api/observations/cuts/:cut": "tailnet",
+  // The account's sealed copies, for its desktop app to keep elsewhere (copiesOut.ts, D-115): never on the public entry.
+  "GET /api/backups": "tailnet",
+  "GET /api/backups/part": "tailnet",
   "GET /healthz": "tailnet",
   "POST /api/v1/login": "tailnet",
   "POST /api/v1/logout": "tailnet",
@@ -175,6 +178,9 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/agent/models/roles/:role": "tailnet",
   "PUT /api/agent/models/keys/:connection": "tailnet",
   "PUT /api/agent/models/budget": "tailnet",
+  // The owner's own Claude plan for the chat (subscription.ts, D-126).
+  "GET /api/agent/models/plan": "tailnet",
+  "PUT /api/agent/models/plan": "tailnet",
   "POST /api/agent/models/evaluate": "tailnet",
   "GET /api/agent/models/list": "tailnet",
   "GET /api/agent/models/choices": "tailnet",

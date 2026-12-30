@@ -111,6 +111,10 @@ const ANTHROPIC_PRICES: Record<string, [number, number]> = {
   "claude-haiku-5-5": [0.1, 0.5],
   "claude-haiku-4-5": [1, 5],
 };
+/** A model that costs more once a call's input passes `over` tokens, the whole call at that price. */
+const LONG_PRICES: Record<string, { over: number; input: number; output: number }> = {
+  "claude-haiku-5-5": { over: 100_000, input: 0.5, output: 2.5 },
+};
 const FAMILY: [RegExp, [number, number]][] = [
   [/fable|mythos/, [10, 50]],
   [/opus/, [5, 25]],
@@ -121,8 +125,11 @@ const FAMILY: [RegExp, [number, number]][] = [
 /** What a call to Anthropic's API cost, in dollars (Haiku 5.5 costs more past 100K input tokens). */
 export function anthropicCost(model: string, input: number, output: number): number {
   const id = model.replace(/-\d{8}$/, "");
-  let [i, o] = ANTHROPIC_PRICES[id] ?? FAMILY.find(([re]) => re.test(id))?.[1] ?? [10, 50];
-  if (id === "claude-haiku-5-5" && input > 100_000) [i, o] = [0.5, 2.5];
+  const over = LONG_PRICES[id];
+  const [i, o] =
+    over && input > over.over
+      ? [over.input, over.output]
+      : (ANTHROPIC_PRICES[id] ?? FAMILY.find(([re]) => re.test(id))?.[1] ?? [10, 50]);
   return (input * i + output * o) / 1_000_000;
 }
 
@@ -131,6 +138,8 @@ export interface DirectModel {
   model: string;
   input: number;
   output: number;
+  /** What a call costs once its input passes `over` tokens, when it is more. */
+  long?: { over: number; input: number; output: number };
 }
 
 /**
@@ -145,22 +154,22 @@ export const DIRECT_MODELS: readonly DirectModel[] = [
 ].map((model) => {
   const price = ANTHROPIC_PRICES[model];
   if (!price) throw new Error(`${model}: no price`);
-  return { model, input: price[0], output: price[1] };
+  const long = LONG_PRICES[model];
+  return { model, input: price[0], output: price[1], ...(long ? { long } : {}) };
 });
 
 /**
  * How a use calls a Claude on Anthropic's API, by what that model takes (the API's documentation, 2026-12-30). The
  * planner reasons at medium effort and asks for the API's own fallback when the model declines; no Haiku has that
- * fallback. A reader reads and fills a schema: from 5 on a model reasons unless told otherwise, and its reasoning
- * comes out of the answer's room, so it does at the lowest effort. Older models that refuse `effort` never get it.
+ * fallback. A reader (the reviewer too) fills a schema: from 5 on a model reasons, most of them always, and its
+ * reasoning comes out of the answer's room, so it does at the lowest effort. Older models that refuse `effort` never get it.
  */
 export function anthropicOptions(
   model: string,
   role: Role,
 ): { effort?: "low" | "medium"; fallbacks?: boolean } {
   const reasons = Number(/^claude-[a-z]+-(\d+)/.exec(model)?.[1] ?? 0) >= 5;
-  if (role === "reader") return reasons ? { effort: "low" } : {};
-  if (role !== "planner") return {};
+  if (role !== "planner") return reasons ? { effort: "low" } : {};
   return {
     ...(reasons || /^claude-(opus-4-[5-8]|sonnet-4-6)/.test(model)
       ? { effort: "medium" as const }

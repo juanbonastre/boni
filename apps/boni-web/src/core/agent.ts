@@ -1672,7 +1672,9 @@ export interface ModelsView {
     refused?: string;
   }[];
   /** The Claude models his own Anthropic key reaches, in dollars per million tokens (D-122); none from an older server. */
-  direct: { model: string; input: number; output: number }[];
+  direct: DirectModel[];
+  /** This account has its own Claude plan on the server, and this device may use it (D-126). */
+  plan: boolean;
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -1686,6 +1688,19 @@ export interface ModelsView {
   over: boolean;
   evaluations: ModelEvaluation[];
   evaluating: (ModelChoice & { role: ModelRole }) | null;
+}
+/** A Claude his own key reaches; `long`: what a call costs once its input passes `over` tokens. */
+export interface DirectModel {
+  model: string;
+  input: number;
+  output: number;
+  long?: { over: number; input: number; output: number };
+}
+/** The owner's Claude plan as the server finds it now (D-126): `state`, «ready» or why it cannot answer. */
+export interface ClaudePlan {
+  on: boolean;
+  state: string;
+  version: string;
 }
 export interface CatalogueModel {
   id: string;
@@ -1786,6 +1801,8 @@ export interface ModelChoices {
     state: "ok" | "no-model" | "expired";
   }[];
   models: (ModelChoice & { id: string; privacy: ModelPrivacy; server: boolean })[];
+  /** What only the chat may be answered with: the models of the owner's own Claude plan (D-126). */
+  chat: { id: string; model: string }[];
   personal: boolean;
 }
 /** What a change would leave without: the server's `409` before it is done (AU-233, AU-241). */
@@ -2615,8 +2632,22 @@ export function parseModels(b: unknown): ModelsView | null {
     direct: (Array.isArray(b.direct) ? b.direct : [])
       .filter(isObj)
       .slice(0, 20)
-      .map((m) => ({ model: s200(m.model, 120), input: num(m.input), output: num(m.output) }))
+      .map((m) => ({
+        model: s200(m.model, 120),
+        input: num(m.input),
+        output: num(m.output),
+        ...(isObj(m.long)
+          ? {
+              long: {
+                over: num(m.long.over),
+                input: num(m.long.input),
+                output: num(m.long.output),
+              },
+            }
+          : {}),
+      }))
       .filter((m) => m.model),
+    plan: b.plan === true,
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),
@@ -2820,9 +2851,18 @@ export function parseModelChoices(b: unknown): ModelChoices | null {
             ]
           : [];
       }),
+    chat: (Array.isArray(b.chat) ? b.chat : [])
+      .filter(isObj)
+      .slice(0, 10)
+      .map((m) => ({ id: s200(m.id, 120), model: s200(m.model, 120) }))
+      .filter((m) => m.id && m.model),
     personal: b.personal !== false,
   };
 }
+export const parseClaudePlan = (b: unknown): ClaudePlan | null =>
+  isObj(b) && typeof b.state === "string"
+    ? { on: b.on === true, state: s200(b.state, 30), version: s200(b.version, 20) }
+    : null;
 export const parseModelWhere = (v: unknown): ModelWhere => ({
   ...usesOf(v),
   tagsLeft: (isObj(v) && Array.isArray(v.tagsLeft) ? v.tagsLeft : [])
@@ -5195,6 +5235,10 @@ export class AgentApi {
     parseModels(await this.call("PUT", `models/keys/${connection}`, { key }));
   setModelBudget = async (b: { monthlyEur?: number; warnAt?: number; usdToEur?: number }) =>
     parseModels(await this.call("PUT", "models/budget", b));
+  /** The owner's Claude plan (D-126): asked of the server, which asks Claude Code beside it. */
+  claudePlan = async () => parseClaudePlan(await this.call("GET", "models/plan"));
+  setClaudePlan = async (on: boolean) =>
+    parseClaudePlan(await this.call("PUT", "models/plan", { on }));
   dismissRequest = async (id: string) =>
     void (await this.call("POST", `requests/${encodeURIComponent(id)}/dismiss`));
   /** Boni's decisions counted per area, with each area's «Solo» (an older server: none). */

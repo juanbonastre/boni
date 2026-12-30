@@ -856,9 +856,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     send is only shown: two lists asking for one box would leave it as the last to arrive. A tick not yet sent does not
     hold signing out back: it waits on the phone, with nothing but which box it is, for its account to come back.
   - Signed out it says «Entra en Boni para ver tu día» and nothing of the list stays on the device (A-61).
-- **The widget of a saved view** (task 336, `ViewCard.tsx`, on the computer only) shows the first rows of a view he saved,
-  the same and in the same order as its table: the card, size and lines of «Hoy»'s, to look at and not to tick. It is
-  added in Ajustes → Escritorio → «Añadir widget» → «Vista guardada», which lists the views by collection («Pagos · Lo
+- **The widget of a saved view** (task 336, `ViewCard.tsx`; on the phone, task 364) shows the first rows of a view he saved,
+  the same and in the same order as its table: the card, size and lines of «Hoy»'s, to look at and not to tick. On the
+  computer it is added in Ajustes → Escritorio → «Añadir widget» → «Vista guardada», which lists the views by collection («Pagos · Lo
   que vence»), each once; a calendar or a diagram is no list of rows and is not there. Its title is the view's name, with
   its collection's under it in `--muted`; the other way round while the view is still called after its layout («Tabla»).
   - A line is one button, that opens the row in Boni: its name, cut with «…», and at the right its amount and its day,
@@ -871,6 +871,17 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - 30 rows at most, and then «Se muestran 30 de 42». None: «No hay nada en esta vista.»
   - What it shows without the server says so along its foot. A view that was deleted leaves only its name and «Esta vista
     ya no existe»; on a device made a shared one, «Solo se ve en un dispositivo personal».
+  - **On Android** (`ListWidget.kt`, `ListRules.kt`) it is «Una lista de Boni» in the launcher's list, 4 × 3 cells and
+    resizable, as many as he wants. Putting it asks which view, from the same list as on the computer, asked of the
+    server then; without it, it says so with «Volver a intentar». Holding the widget changes it. What each line says and
+    the groups' names are the computer's; the head is «Hoy»'s: «Próximos pagos · Pagos», the collection in `--muted` and
+    the first to be cut, and the hour it is of, which is its button to ask again, with its day when it is not of today.
+    It does not scroll: the lines of 44 dp that fit, and «12 más» under them. A line opens its row in Boni; the head and
+    «12 más», the view. It asks when «Hoy» does, so a change made elsewhere is in it at the next of those. A server that
+    fails leaves the last list with «Sin actualizar · 18:40» («No se ha podido actualizar» when there is none), and a
+    view gone or closed says so until the server says another thing. With no view saved, choosing one says how to save
+    it on the computer. Signed out it says «Entra en Boni para ver tu lista», nothing of it
+    stays on the device, and which view it was does (A-61).
 - **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (a flow's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
   so the summary of 08:00 is seen at 08:00. From Material 3 («Notifications»: short, timely information from an app
@@ -1719,7 +1730,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (where the host can save a file; a toast says how it went). In the desktop app, "Tus datos" is the **daily copy on
   this computer** (decided 2026-10-23): the switch "Copia diaria en este equipo" with what it does and how many are kept,
   then "Última copia" (date · size, "Haciendo la copia…", or why the last try failed, in `--bad`) with "Hacer copia
-  ahora", then the folder in a closed disclosure whose summary is the path. Above it, in the desktop app and on Android,
+  ahora", then the folder in a closed disclosure whose summary is the path. Under it, with the same three parts, «Copias
+  del servidor en este equipo» (task 359, D-115), on from the start: its line says «hoy, 18:40 · la última es del 30 dic
+  2026 · 11,2 GB», «Trayendo 3,2 GB de 11 GB» or why not, in `--bad` only when it does not pass by itself, with «Traer
+  ahora». Above the daily one, in the desktop app and on Android,
   «Disponible sin conexión» (task 284): the switch with «Actualizado hoy, 18:40 · 13 MB», «Guardando · 3 de 20 colecciones»
   or why it could not («Sin espacio en este equipo · actualizado el 24 dic», with «Reintentar»), and a closed disclosure
   with each collection, its tick and what it takes; what does not fit says «No cabe».
@@ -1967,7 +1981,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   written, up to about eight lines, with no resize grip; inside, below the text, the model the conversation plans with, by its name
   («Claude Opus 5.5»; `calledModel`, wherever a model is named; one the code does not know is said by its id)
   (a quiet chip; its menu lists «El de la cuenta» with the model that answers it and the models offered for «Agente»,
-  never a tag, and on a personal device off the phone ends in «Añadir modelo», which opens Ajustes → Modelos; §5.16
+  never a tag, then those of the owner's own Claude plan where it is on, each with a muted «de tu plan», the chip then saying
+  «Claude Opus 5.6 · tu plan» (D-126), and on a personal device off the phone ends in «Añadir modelo», which opens Ajustes → Modelos; §5.16
   AU-242; what it offers follows a change in Modelos with the chat left open, as a step's «Modelo» does) and a round
   button on the right: an arrow that sends, or a square that stops the turn («Parar»; the turn then says «Parado.» in
   muted text, never as an error). **What is sent while Boni answers waits its turn** (task 222): its bubble at 65 %
@@ -3293,7 +3308,11 @@ AU-222). Who answers it or puts it away is what the server
   per million tokens and providers; each group cheapest first; readers only those that answer a fixed form) and, the model picked, «Añadir»: it
   enters at the end «Sin evaluar», asking for its connection's key in «Claves» when missing. On the phone and on a
   shared device the page only reads: no grip, no «Mover», «Cambiar», «Quitar», «Evaluar», «Añadir modelo» nor tag
-  field, and a muted «Solo lectura en este dispositivo» (AU-243). Then the month's spending against the budget (a
+  field, and a muted «Solo lectura en este dispositivo» (AU-243). **«Tu plan de Claude»** (task 363, D-126), only for the
+  account whose plan the server has and on a personal device: one box with a switch, «Contestar en el chat con mi plan de
+  Claude»; under it, muted, what it spends and where it is used, what Anthropic keeps, with «Verlo en Claude», and its state in
+  a line («Listo: Claude Code 2.1.358, con la sesión iniciada», «Falta iniciar sesión: …», «El contenedor de Claude Code no
+  contesta en tu servidor»). Not ready, it cannot be turned on and «Mirar otra vez» asks again. Then the month's spending against the budget (a
   tile with its bar; each model's € is on its row) and «Cambiar el presupuesto», by the line that says the budget and
   its warning («Presupuesto: 10,00 € al mes, aviso al 80 %»; with Boni's «Aviso del presupuesto» turned off, «…,
   aviso apagado»; with a budget of 0 €, «Sin presupuesto», and the tile's bar never in its warning colour: states in

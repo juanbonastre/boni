@@ -1330,7 +1330,12 @@ export const MODELS = {
     { connection: "typesafe", mine: false, server: false },
   ],
   direct: [
-    { model: "claude-haiku-5-5", input: 0.1, output: 0.5 },
+    {
+      model: "claude-haiku-5-5",
+      input: 0.1,
+      output: 0.5,
+      long: { over: 100_000, input: 0.5, output: 2.5 },
+    },
     { model: "claude-opus-5-6", input: 4, output: 20 },
   ],
   budget: { monthlyEur: 10, warnAt: 0.8 },

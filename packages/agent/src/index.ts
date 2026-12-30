@@ -35,7 +35,7 @@ export {
   type Would,
   withDays,
 } from "./agent.ts";
-export { AnthropicProvider, apiSchema, ProviderError } from "./anthropic.ts";
+export { AnthropicProvider, apiSchema, charged, jsonIn, ProviderError } from "./anthropic.ts";
 export {
   ASK_CHANGE_HASH,
   ASK_CHANGE_PROMPT,

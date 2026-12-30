@@ -3632,6 +3632,9 @@ html.widget-page body {
   z-index: 30;
   display: flex;
   flex-direction: column;
+  /* As wide as its longest name with what is said beside it, never past the phone. */
+  width: max-content;
+  max-width: min(320px, calc(100vw - 100px));
   min-width: 240px;
   padding: 4px;
   background: var(--surface);
@@ -9110,8 +9113,9 @@ button.ghost-open:hover {
   padding: 2px 0;
 }
 
-/* The daily copy's state: in --bad when the last try failed. */
+/* The state of the copies on this computer: in --bad when the last try failed. */
 .backup-status.bad,
+.mirror-status.bad,
 .setting-note.bad {
   color: var(--bad);
 }

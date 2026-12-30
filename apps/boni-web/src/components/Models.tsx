@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type CatalogueModel,
+  type DirectModel,
   type EvalCase,
   type ListedModel,
   MODEL_CONNECTIONS,
@@ -850,7 +851,7 @@ export function AddPanel({
   };
   const option = (
     o: ModelChoice,
-    item?: { name: string; input: number; output: number; note: string },
+    item?: Omit<DirectModel, "model"> & { name: string; note: string },
   ) => (
     <li key={`${o.connection}|${o.model}`}>
       <button
@@ -866,6 +867,15 @@ export function AddPanel({
             <span className="muted small">
               {t("models.perM", { in: usd(item.input), out: usd(item.output) })}
             </span>
+            {item.long && (
+              <span className="muted small">
+                {t("models.perMLong", {
+                  in: usd(item.long.input),
+                  out: usd(item.long.output),
+                  n: usd(item.long.over),
+                })}
+              </span>
+            )}
             <span className="muted small">{item.note}</span>
           </>
         ) : (
@@ -891,7 +901,7 @@ export function AddPanel({
         </p>
       )}
       {failed && <p className="decide-error">{t("models.noCatalogue")}</p>}
-      {catalogue && shown.length + direct.length === 0 && (
+      {(catalogue || failed) && shown.length + direct.length === 0 && (
         <p className="muted small">{t("models.empty")}</p>
       )}
       <ul className="models-pick">
