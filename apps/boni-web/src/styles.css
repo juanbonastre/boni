@@ -2145,6 +2145,20 @@ button.refused {
   padding: 0;
   list-style: none;
 }
+.measures-failures {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.measures-failures li {
+  display: grid;
+  gap: 1px;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.measures-failures li > :first-child {
+  font-size: 13.5px;
+}
 .measures-slow li {
   display: flex;
   flex-wrap: wrap;
@@ -2157,7 +2171,7 @@ button.refused {
   font-size: 13.5px;
   overflow-wrap: anywhere;
 }
-.measures-slow .measures-bad {
+.measures .measures-bad {
   color: var(--bad);
 }
 .measures-slow code {

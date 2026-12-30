@@ -386,19 +386,30 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
 
 | Qué hace solo | Qué pasaba al fallar | Cuándo se dice ahora |
 |---|---|---|
-| Traer el correo (cada 5 minutos) | Solo se veía en Ajustes → Correo | Usuario o contraseña rechazados, o «Traer correo» parada: al momento. Sin respuesta: tras una hora |
-| Leer el correo («Leer correo») | Avisaba con un código si no podía empezar, y no al volver | Si no puede empezar: al momento, y cuando vuelve. Apagada o en su tope del día, como antes: un aviso de esa automatización |
+| Traer el correo (cada 5 minutos) | Solo se veía en Ajustes → Correo | Usuario o contraseña rechazados: a la segunda revisión, cinco minutos después. «Traer correo» parada: cuando falla otra vez, en la siguiente revisión. Sin respuesta: tras una hora |
+| Leer el correo («Leer correo») | Avisaba con un código si no podía empezar, y no al volver | Si no puede empezar: a la segunda revisión, y cuando vuelve. Apagada o en su tope del día, como antes: un aviso de esa automatización |
 | Descargar los calendarios externos | Nada: se veía la última copia | Tras una hora; mientras fallan, el servidor los prueba cada diez minutos |
-| Llamar a modelos | Fallaba cada automatización que los usa | Clave, saldo, límite de gasto o modelo retirado: al momento, una vez para todas. Sin respuesta, o un modelo que no deja usar: tras una hora |
+| Llamar a modelos | Fallaba cada automatización que los usa | Clave, saldo, límite de gasto o modelo retirado: al momento, si al preguntar otra vez a los dos segundos contesta lo mismo; una vez para todas. Sin respuesta, o un modelo que no deja usar: tras una hora |
 | El presupuesto del mes | Avisaba al acercarse (D-53), no al gastarse | Al gastarse, aunque «Aviso del presupuesto» esté apagado; y cuando vuelve a haber |
 | La copia diaria | Una línea en el registro | Disco lleno, o falta el almacén de una cuenta que tiene copias: al momento. Lo demás, también una que se hace y no se abre o a la que le faltan archivos (A-58): al fallar otra vez, 65 minutos después |
-| Los avisos al móvil (ntfy) | Una línea en el registro | En el ordenador: clave rechazada, al momento; sin respuesta, tras una hora |
+| Los avisos al móvil (ntfy) | Una línea en el registro | En el ordenador: clave rechazada, si lo sigue estando a los tres minutos; sin respuesta, tras una hora |
 | Una automatización con hora | Avisaba al fallar, una vez por racha | Igual, y además cuando vuelve a acabar bien (como mucho una vuelta cada seis horas) |
 | Lo que queda del motor anterior de flujos y pasar los archivos al disco | Una línea en el registro | Igual: los flujos con hora ya son automatizaciones, y los archivos se siguen leyendo donde estaban |
 
 - **Una vez.** Lo dicho no se repite en cada intento ni al reiniciar el servidor. La vuelta se dice donde se dijo el
   fallo, y lo que se dice tarde a un dispositivo es lo que sigue fallando entonces. Lo que vuelve a fallar en las seis horas
   siguientes a su vuelta tiene que durar más para decirse (tres horas; una, si es de lo que se dice al momento).
+- **La causa, solo si es segura** (tarea 352, 2026-12-30). Lo que contesta otro servidor puede ser un problema suyo y pasajero:
+  ntfy rechaza una clave buena mientras no puede leer sus cuentas, por ejemplo con el disco parado. Por eso, lo que
+  manda a cambiar algo (una clave, una contraseña, una dirección, un modelo) solo se dice cuando se ha contestado lo mismo
+  otra vez, con tres minutos entre medias (`sureMs`, `BLAMES`). Si pasa una hora sin estar seguro, el aviso dice lo que se sabe y que
+  no es seguro que sea por la clave; cuando lo es, se dice esa causa, una vez.
+- **El disco del servidor.** Si mientras algo falla un guardado, o dejar lo guardado en el disco, tardó cinco segundos o más
+  (`slowDisk`, de lo que ya se mide), el aviso y el de la vuelta lo dicen: «puede ser por eso». No, si la causa es segura. Con el disco así, ntfy rechazando a Boni no cuenta como clave mala.
+- **El aviso que se estaba mandando** cuando ntfy rechaza a Boni se intenta cinco veces más en tres minutos y no se ve dos veces
+  en el móvil: un rechazo llega antes de repartirlo, y el mismo aviso ocupa su sitio. Con varios a la vez prueba uno y los demás esperan: ntfy bloquea
+  a quien falla mucho. Lo que ya se manda otra vez por su cuenta (los avisos de esta sección, el de lo que quedó sin hacer) se
+  intenta una vez, para que un fallo no llegue después de su vuelta. Otro fallo (sin respuesta, un error suyo) no se intenta otra vez, porque pudo haberlo repartido.
 - **Un corte, un aviso.** Lo que cae por el mismo corte de red va junto, y su vuelta también. Si una parte no vuelve, a la
   hora se dice lo que volvió y lo que sigue sin funcionar. Es el mismo corte mientras nada de fuera contesta; si algo
   contesta, lo que falla se dice por separado.
@@ -410,14 +421,28 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
 - **Lo que quita o apaga** (el correo, un calendario) no es un fallo ni una vuelta.
 - **En el registro**, una línea por fallo, aviso y vuelta, con la cuenta por su número: `health 1: mail is failing (auth)`,
   `health 1: told: mail stopped working (auth)`, `health 1: mail works again, after 95 min`.
-- **Dónde se guarda**: en los datos de la cuenta (`health` en sus ajustes), fuera del registro de operaciones. Los tiempos
+- **El historial** (tarea 355, 2026-12-30). Un aviso dice lo que se sabe en ese momento; lo que pasó se pregunta después. Cada
+  fallo se guarda 14 días, también el que pasó antes de merecer un aviso (`failures.ts`): qué fue, sus códigos, desde
+  cuándo, hasta cuándo, cuántos intentos, si la causa es segura y si se avisó. Con él va lo que el servidor medía entonces, de
+  lo que ya mide para «Medidas»: lo que tardó un guardado en el disco (`slowDisk`), cuánto estuvo el servidor sin contestar y por
+  qué función, y lo que tardó de más, en los tres minutos de antes de cada intento y en el suyo. Son códigos, horas y nombres del
+  código: de un calendario o una automatización solo su número, y el nombre se busca al enseñárselo a su dueño.
+- **Preguntar por él**: «¿por qué falló a las 16:32?» en el chat de Boni (la acción `server.failures`, por día y por hora, con
+  cinco minutos de margen; sin día, la última vez que fue esa hora), un asistente con `server_failures`, y Ajustes → Servidor →
+  «Medidas», «Qué falló». Sin ningún fallo guardado, la acción no se ofrece al planificador, y así no alarga cada turno. A un modelo
+  no se le dice el nombre de un calendario ni de una automatización, ni que algo de lo que Boni recoge solo iba lento (D-99).
+- **Dónde se guarda**: en los datos de la cuenta (`health` y `failures` en sus ajustes), fuera del registro de operaciones. Los tiempos
   están en `HEALTH` y las palabras en `healthWords.ts`.
 
 **Cuando falla:**
 - **Límites**: diez avisos por hora al móvil (A-17); el que no cabe se intenta después. Un aviso tiene como mucho 500
-  caracteres y nombra cuatro cosas; esperan como mucho veinte.
-- **Errores**: si no se alcanza el móvil, se intenta cada diez minutos, y si el fallo se arregla antes no recibe ni el fallo
-  ni la vuelta. Que los avisos al móvil no funcionan solo se dice en el ordenador; cada diez minutos se prueban con un
+  caracteres y nombra cuatro cosas; esperan como mucho veinte. Del historial, 200 fallos por cuenta, los más nuevos; un modelo recibe
+  veinte y cuántos más hay. De lo que se quitó o que nadie probó en
+  tres horas (un modelo que no se ha vuelto a usar) se dice que no se sabe cuándo acabó; una copia o una automatización con hora
+  siguen fallando hasta su siguiente intento. Si el historial no se puede leer o escribir un momento, no se pierde lo que había y
+  los avisos siguen igual.
+- **Errores**: un aviso rechazado más de tres minutos, o que esperaba cuando el servidor se para, no llega al móvil. Si no se
+  alcanza el móvil para decirle un fallo, se intenta cada diez minutos, y si se arregla antes no recibe ni el fallo ni la vuelta. Que los avisos al móvil no funcionan solo se dice en el ordenador; cada diez minutos se prueban con un
   mensaje que la app no enseña. Un disco lleno no impide avisar. Una automatización con hora que coincide con un corte
   corto avisa de su fallo al momento, porque ese trabajo se perdió; si algo ya avisado lo explica, no avisa otra vez. El
   servidor entero parado no lo ve esto, porque se para con él: lo vigila otra pieza, fuera de Boni.
@@ -441,6 +466,7 @@ minute» del registro, que siguen donde estaban.
   suman el almacén (DT-06).
 - **Historial**: en qué paso va su cambio a hechos y si algo no cuadra (`docs/datos.md` §6.2): cuentas, nunca lo que dice un cambio. Lo
   dan `server_measures`, `diagnose` y la ruta de la app, que aún no lo enseña.
+- **Qué falló**: lo de «Cuando algo deja de funcionar», «El historial». A un asistente se lo da `server_failures`.
 - **Copias**: cuántas guarda el servidor de la cuenta y si cada una volvería entera (A-58): las que no, por su día y con qué les
   pasa. Al arrancar, después de la más nueva, abre las demás una a una en otro hilo; hasta que acaba (unos minutos) dice cuántas
   quedan. Una antigua dañada se dice aquí y no avisa: el aviso es de la más nueva. A un modelo no se le dice cuántos

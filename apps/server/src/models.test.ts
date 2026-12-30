@@ -42,9 +42,13 @@ import { Feeds } from "./feeds.ts";
 import { flowMap } from "./flowMap.ts";
 import { BUDGET_FLOW, checkFlow, ensureFlow, saveUserFlow } from "./flows.ts";
 import { deleteAutomationRow, flowsCollection } from "./flowsCollection.ts";
+import { HEALTH } from "./health.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { AccountModels, BUDGET_PLAN, BUDGET_TRIGGER, catalogueOf, serveModels } from "./models.ts";
+
+// A provider that refuses is asked again at once here (A-53).
+Object.assign(HEALTH, { askAgainMs: 1 });
 
 /** «Modelos» over HTTP with invented keys (never real ones) and no model calls. */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -1974,6 +1978,7 @@ describe("«Modelos» without uses (§5.16)", () => {
   });
 
   describe("when a provider refuses the account (A-54, task 133)", () => {
+    const ASKED_TWICE: ReadonlySet<string> = new Set(["forbidden", "no-model"]);
     const req = { role: "reader" as const, system: "", input: {}, schema: {}, maxTokens: 10 };
     /** What a step's call answers, or the code it fails with. */
     const answer = async (
@@ -1999,7 +2004,8 @@ describe("«Modelos» without uses (§5.16)", () => {
       t.evaluated(A, ["agent"]);
       t.evaluated(B, ["reading"], 31);
       expect(await answer(t, "reading")).toBe("no-credit");
-      expect(t.asked).toEqual(["reader:claude-haiku-4-5", "reader:claude-haiku-4-5"]);
+      // Asked twice before its refusal is believed (A-53), and once when it is known.
+      expect(t.asked).toEqual(Array(3).fill("reader:claude-haiku-4-5"));
       // Evaluated: it answers, and only it.
       t.evaluated(C, ["reading"]);
       expect(await answer(t, "reading")).toEqual({ model: "ejemplo/modelo-c", instead: gone });
@@ -2016,7 +2022,9 @@ describe("«Modelos» without uses (§5.16)", () => {
         t.refuses.anthropic = code;
         t.asked.length = 0;
         expect(await answer(t, "reading")).toBe(code);
-        expect(t.asked).toEqual(["reader:claude-haiku-4-5"]);
+        // A model its provider does not give is asked for twice too (A-53).
+        expect(new Set(t.asked)).toEqual(new Set(["reader:claude-haiku-4-5"]));
+        expect(t.asked).toHaveLength(ASKED_TWICE.has(code) ? 2 : 1);
       }
     });
 
@@ -2029,7 +2037,7 @@ describe("«Modelos» without uses (§5.16)", () => {
       t.refuses.openrouter = "spend-limit";
       // B goes with the same account; the server's reader works, and nobody evaluated it.
       expect(await answer(t, "reading")).toBe("spend-limit");
-      expect(t.asked).toEqual(["reader:ejemplo/modelo-a"]);
+      expect(t.asked).toEqual(["reader:ejemplo/modelo-a", "reader:ejemplo/modelo-a"]);
       t.evaluated(SERVER_READING, ["reading"]);
       expect(await answer(t, "reading")).toEqual({
         model: "claude-haiku-4-5",
@@ -2039,7 +2047,10 @@ describe("«Modelos» without uses (§5.16)", () => {
       t.refuses.anthropic = "bad-key";
       t.asked.length = 0;
       expect(await answer(t, "reading")).toBe("spend-limit");
-      expect(t.asked).toEqual(["reader:ejemplo/modelo-a", "reader:claude-haiku-4-5"]);
+      expect(t.asked).toEqual([
+        "reader:ejemplo/modelo-a",
+        ...Array(2).fill("reader:claude-haiku-4-5"),
+      ]);
       // Nor does the row promise the one that is refused too.
       const row = t.models.listView(1).account.find((r) => r.kind === "reading");
       expect(row).not.toHaveProperty("instead");
@@ -2084,7 +2095,7 @@ describe("«Modelos» without uses (§5.16)", () => {
       expect(t.models.setAccountRow(1, "decision", JEV)).toBe("done");
       t.refuses.openrouter = "no-credit";
       expect(await answer(t, "decision")).toBe("no-credit");
-      expect(t.asked).toEqual(["decider:typesafe/jev-1.14"]);
+      expect(t.asked).toEqual(["decider:typesafe/jev-1.14", "decider:typesafe/jev-1.14"]);
       t.models.setKey(1, "typesafe", MY_KEY);
       t.load(TYPESAFE);
       t.evaluated(TYPESAFE, ["decision"]);
@@ -2093,7 +2104,7 @@ describe("«Modelos» without uses (§5.16)", () => {
       t.refuses.anthropic = "no-credit";
       t.asked.length = 0;
       expect(await answer(t, "reading")).toBe("no-credit");
-      expect(t.asked).toEqual(["reader:claude-haiku-4-5"]);
+      expect(t.asked).toEqual(Array(2).fill("reader:claude-haiku-4-5"));
     });
 
     it("the row of the account says who answers meanwhile and why, and stops when the provider accepts it; the notice says it too", async () => {

@@ -141,7 +141,15 @@ export interface StoreBackups {
   copy?: (account: number, file: string, key: Buffer, files: string) => Promise<BackupFiles>;
 }
 
-const storeAt = (o: StoreBackups, a: number) => existsSync(join(o.usersDir, `${a}.db`));
+/** Not there, for sure: one that the disk does not let be looked at is not said to be lost (its copy says why it fails). */
+const storeAt = (o: StoreBackups, a: number): boolean => {
+  try {
+    statSync(join(o.usersDir, `${a}.db`));
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+};
 const sealedAt = (dir: string, a: number, now: Date) =>
   join(dir, `user-${a}-${dayOf(now.getTime())}.db.sealed`);
 

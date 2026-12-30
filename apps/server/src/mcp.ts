@@ -90,6 +90,7 @@ import { calendarDefs } from "./calendarStore.ts";
 import { offerClashes } from "./clashes.ts";
 import { createCollection, DataError, type NewColumn } from "./data.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
+import type { FailuresOf } from "./failureActions.ts";
 import { MAX_RUNS, runFacts } from "./flowActions.ts";
 import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
@@ -177,6 +178,8 @@ interface Ctx {
   dated?: (from: number, to: number) => Promise<Dated[]>;
   /** What Boni records by itself that this assistant may see (observations/service.ts). */
   recorded?: (from: number, to: number) => Promise<SeriesTold[]>;
+  /** What failed of what Boni does alone (failures.ts); none without the agent. */
+  failures?: FailuresOf;
 }
 /** Leaves one change waiting for the owner's «Sí» and gives its id: the action, with its arguments as the policy reads them. */
 export type ProposeWrite = (action: string, args: Record<string, Val>) => string;
@@ -981,6 +984,7 @@ export const MCP_READS: ReadonlySet<string> = new Set([
   "timeline",
   "server_status",
   "server_measures",
+  "server_failures",
   "extensions_describe",
   "flows_test",
   "flows_runs",
@@ -1109,6 +1113,13 @@ const ACTION_TOOLS: readonly {
     description:
       'Gives a collection\'s properties the roles the apps use it by, or takes them away (roles: {role: its property, or null}): "date" (a day) or "start" (an instant) puts it in Boni Calendar\'s list to add, with "time", "endTime", "endDate" or "end"; "done" (a checkbox) makes its records tasks; "amount" (a number) with a day, and "category", makes it money.',
     required: ["type", "roles"],
+  },
+  {
+    name: "server_failures",
+    action: "server.failures",
+    description:
+      "What stopped working of what Boni does alone in the last 14 days, the newest first, up to 20 (`more`: how many are left out), and what this server measured then; for «why did it fail at 16:32?». day (YYYY-MM-DD): only that day's; time (HH:MM, in the account's zone): only what was failing within five minutes of it, on that day or, without it, the last time it was that hour. `kept_since`: before it nothing is known. Each with `what` and `why` in the owner's language (`sure` false: the cause is not certain), `kind`, `id` (an automation's or an external calendar's), `from`, `until` (null: `state` failing, or unknown when it ended), `codes` in the order they came, `tries`, `told` (when the owner got a notice; null: it passed before), `slowest_write_ms` (the server's disk kept a write waiting over 5 s), `server_held_ms` and `held_by` (it answered nobody for that long) and `slow` (what else took longer than it may; `beside`: nobody waited for it).",
+    required: [],
   },
   {
     name: "calendars",
@@ -1344,7 +1355,12 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
         const out = await def.run(
           {
             store: readStore(c.store, c.now, c.tz),
-            service: { store: c.base, seen: c.store, meta },
+            service: {
+              store: c.base,
+              seen: c.store,
+              meta,
+              ...(c.failures ? { failures: c.failures } : {}),
+            },
           } as never,
           args,
           said,
@@ -3076,7 +3092,7 @@ export async function mcpAnswer(
   aside?: AsideRead,
   propose?: ProposeWrite,
   mailType: string | null = null,
-  around: Pick<Ctx, "dated" | "recorded"> = {},
+  around: Pick<Ctx, "dated" | "recorded" | "failures"> = {},
 ): Promise<unknown | null> {
   const c: Ctx = {
     ...(actions ? { actions } : {}),

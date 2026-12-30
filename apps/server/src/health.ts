@@ -4,6 +4,10 @@
  * automations) says here how each try went, with a fixed code; this decides when that is worth a notice:
  *
  * - **At once** for what does not pass by itself (`AT_ONCE`: a password or a key refused, no credit, a full disk).
+ * - **Sure of the cause.** What another server answers may be its own trouble (ntfy refuses a good key while its disk is
+ *   stalled), so a cause that sends him to change something (`BLAMES`) is only said once it was answered again
+ *   (`isSure`). Until then the rest of these rules hold as for what may pass; told unsure, the words say so, and the
+ *   cause is told once it is sure (task 352).
  * - **After an hour failing** for the rest (a network cut, a server that does not answer), counted between two tries
  *   that failed with none between them that worked: a cut that passes tells nothing.
  * - **Never per try.** What was told stays told, across restarts, until it works again; then that is told, once. What
@@ -14,14 +18,18 @@
  *
  * It goes to the phone and to the desktop. One that could not be reached is tried again until it can or the thing
  * works again: then neither its failure nor its return is told there. Everything is kept in the account's store,
- * outside the operation log, and said in the server's log by its key and code, never by a name or an address.
+ * outside the operation log, and said in the server's log by its key and code, never by a name or an address. What
+ * failed, told or not, is remembered some days with what was slow then (`past`, failures.ts).
  */
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ACCOUNT_REFUSED, type Kind, type ModelProvider } from "@boni/agent";
 import { MS_DAY } from "@boni/calendar";
 import { languageOf, type UserStore } from "@boni/store";
+import { FailureLog } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import { backText, downText, type HealthKind } from "./healthWords.ts";
+import { slowDisk } from "./perf.ts";
 
 export const HEALTH = {
   /** How long what may pass by itself fails before it is told. */
@@ -29,6 +37,10 @@ export const HEALTH = {
   /** The same for what was told to work again less than `quietMs` ago. */
   againMs: 3 * 3_600_000,
   quietMs: 6 * 3_600_000,
+  /** How long the same answer has to last, in two tries at least, for its cause to be sure. */
+  sureMs: 3 * 60_000,
+  /** How long a model's provider that refused is given before the same call is made again. */
+  askAgainMs: 2000,
   /** Two failed tries further apart than this say nothing of the time between them. */
   staleMs: 3 * 3_600_000,
   /** Told, and not tried again in this long (a model he no longer uses): forgotten. */
@@ -54,6 +66,21 @@ export const AT_ONCE: ReadonlySet<string> = new Set([
   "push-refused",
   "not-started",
 ]);
+/** What puts the blame on something of his, by what another answered once: to be answered again before it is said. */
+const BLAMES: Partial<Record<HealthKind, RegExp>> = {
+  mail: /^(?:auth|protocol)$/,
+  reading: /^not-started$/,
+  calendar: /^(?:http-4(?:0[134]|10)|not-calendar)$/,
+  models: /^(?:bad-key|no-credit|spend-limit)$/,
+  model: /^(?:no-model|forbidden)$/,
+  push: /^push-refused$/,
+};
+/** Whether why it fails is known, and not only what one try was told. */
+const isSure = (f: Failing): boolean =>
+  !BLAMES[f.kind]?.test(f.code) ||
+  !!f.twice ||
+  !!f.sure?.includes(f.code) ||
+  f.last - (f.same ?? f.last) >= HEALTH.sureMs;
 /** What a cut of the server's own network looks like from each thing that needs it. */
 const CUT: ReadonlySet<string> = new Set(["network", "timeout"]);
 /** What is reached over the internet, and what it answered when it answered badly: the network works. */
@@ -72,14 +99,22 @@ export interface Thing {
   server?: boolean;
   /** The model Boni uses meanwhile, when the account is refused and another he admitted may stand in (A-54). */
   instead?: { model: string; kind: Kind };
+  /** Who says it asked again before saying so, and was answered the same. */
+  twice?: boolean;
 }
 
 export interface Failing extends Omit<Thing, "key"> {
   code: string;
   since: number;
   last: number;
+  /** Since when every try has failed with this same code (for `push`, with the server's disk well: `slowDisk`). */
+  same?: number;
+  /** The longest a write waited for the server's disk while it failed, when that was very long: it may be why. */
+  slow?: number;
   /** The notice that told it. */
   told?: string;
+  /** Told without being sure of the cause: told again, once, when it is. */
+  vague?: boolean;
   /** When it worked again, while its return waits to be told. */
   back?: number;
   /** The codes of `AT_ONCE` told of it. */
@@ -137,9 +172,12 @@ export class Health {
   private answered = new Map<number, number>();
   /** The notices on their way to a phone now. */
   private sending = new Set<string>();
+  /** Every failure of the last days, told or not (task 355). */
+  readonly past: FailureLog;
 
   constructor(host: HealthHost) {
     this.host = host;
+    this.past = new FailureLog(host);
   }
 
   private state(account: number): State {
@@ -181,6 +219,18 @@ export class Health {
     return this.host.hasStore(account) ? this.state(account).failing : {};
   }
 
+  /** Whether it is known already to be failing now, and for this. */
+  knows(account: number, key: string, code: string): boolean {
+    const f = this.failing(account)[key];
+    return (
+      f?.code === code &&
+      !f.back &&
+      !f.renewed &&
+      isSure(f) &&
+      this.host.now() - f.last <= (f.told ? HEALTH.forgetMs : HEALTH.staleMs)
+    );
+  }
+
   /** How a try went: null, it worked; else the code of why not. */
   report(account: number, thing: Thing, code: string | null): void {
     if (code === null) this.works(account, thing.key);
@@ -204,10 +254,31 @@ export class Health {
     const unused = f?.kind === "model" || f?.kind === "models" ? HEALTH.forgetMs : Infinity;
     if (f && now - f.last > (f.told ? unused : HEALTH.staleMs)) f = undefined;
     const fresh = !f;
-    if (fresh) this.log(account, `${key} is failing (${code})`);
+    const slow = slowDisk(now, f?.last);
+    if (fresh)
+      this.log(
+        account,
+        `${key} is failing (${code})${slow ? `, with a write that took ${Math.round(slow / 1000)} s` : ""}`,
+      );
     else if (before !== code && AT_ONCE.has(code))
       this.log(account, `${key} is failing now for another reason (${code})`);
-    f = { since: now, ...f, ...what, code, last: now };
+    const same = !fresh && before === code ? (f?.same ?? now) : now;
+    f = { since: now, ...f, ...what, code, last: now, same };
+    if (slow) {
+      f.slow = Math.max(f.slow ?? 0, slow);
+      // The notices server may be on this same disk: what it answers meanwhile says nothing of the key.
+      if (f.kind === "push" && slowDisk(now)) f.same = now;
+    }
+    const sure = isSure(f);
+    this.past.tried(account, {
+      key,
+      kind: f.kind,
+      code,
+      since: f.back ? now : f.since,
+      sure,
+      said,
+      first: fresh,
+    });
     // It failed again before its return was told: he still knows it as failing.
     delete f.back;
     const renewed = !!f.renewed;
@@ -216,11 +287,16 @@ export class Health {
     if (said) {
       f.told ??= randomUUID();
       f.heard = { phone: true, desktop: true };
-    } else if (f.told && AT_ONCE.has(code) && !f.sure?.includes(code)) this.leave(s, f);
+    } else if (
+      f.told &&
+      sure &&
+      ((AT_ONCE.has(code) && !f.sure?.includes(code)) || (f.vague && BLAMES[f.kind]?.test(code)))
+    )
+      this.leave(s, f);
     else if (f.told && f.part && this.isApart(account, s, f, now)) this.leave(s, f);
     const quiet = now - (s.returned[key] ?? Number.NEGATIVE_INFINITY) < HEALTH.quietMs;
     const grace = AT_ONCE.has(code)
-      ? quiet
+      ? quiet || !sure
         ? HEALTH.graceMs
         : 0
       : quiet
@@ -236,6 +312,7 @@ export class Health {
     delete f.told;
     delete f.part;
     delete f.apart;
+    delete f.vague;
     if (!Object.values(s.failing).some((x) => x.told === notice))
       s.out = s.out.filter((o) => o.notice !== notice || o.way !== "down");
   }
@@ -267,6 +344,7 @@ export class Health {
       if (same) {
         f.told = same;
         f.part = true;
+        this.past.told(account, [key]);
         this.log(account, `${key} is part of what was told`);
         this.save(account, s);
         return;
@@ -286,11 +364,17 @@ export class Health {
     const notice = randomUUID();
     for (const [, x] of with_) {
       x.told = notice;
-      if (AT_ONCE.has(x.code)) x.sure = [...(x.sure ?? []), x.code];
+      if (!isSure(x)) x.vague = true;
+      else if (AT_ONCE.has(x.code) && !x.sure?.includes(x.code))
+        x.sure = [...(x.sure ?? []), x.code];
     }
     this.log(
       account,
-      `told: ${with_.map(([k, x]) => `${k} stopped working (${x.code})`).join(", ")}`,
+      `told: ${with_.map(([k, x]) => `${k} stopped working (${x.code}${isSure(x) ? "" : ", not sure"})`).join(", ")}`,
+    );
+    this.past.told(
+      account,
+      with_.map(([k]) => k),
     );
     // That the phone's notices do not work cannot be told on the phone.
     const phone = with_.some(([, x]) => x.kind !== "push");
@@ -306,6 +390,7 @@ export class Health {
   private onWorks(account: number, key: string): void {
     if (OUTSIDE.test(key)) this.answered.set(account, this.host.now());
     if (!this.host.hasStore(account)) return;
+    this.past.ended(account, key);
     const s = this.state(account);
     const f = s.failing[key];
     if (!f || f.back) return;
@@ -321,6 +406,8 @@ export class Health {
       return;
     }
     f.back = now;
+    const slow = slowDisk(now, f.last);
+    if (slow) f.slow = Math.max(f.slow ?? 0, slow);
     this.tellBack(account, s, f.told, now);
     this.save(account, s);
     this.flush(account);
@@ -348,7 +435,7 @@ export class Health {
     // A device that never heard of a failure does not hear of its return either.
     for (const device of ["phone", "desktop"] as const) {
       const things = back
-        .map(([, f]) => f)
+        .map(([, f]) => ({ ...f, unsure: !isSure(f) }))
         .filter((f) => f.heard?.[device] || (device === "phone" && this.sending.has(notice)));
       if (!things.length || (device === "phone" && things.every((f) => f.kind === "push")))
         continue;
@@ -376,13 +463,14 @@ export class Health {
     });
   }
 
-  /** It is no longer his to know about: he turned it off or removed it. */
-  drop(account: number, key: string): void {
+  /** It is no longer his to know about: he turned it off or removed it, or (`worked`) he saw it work again himself. */
+  drop(account: number, key: string, worked = false): void {
     this.safely(account, () => {
       if (!this.host.hasStore(account)) return;
       const s = this.state(account);
       const f = s.failing[key];
       if (!f) return;
+      if (!f.back) this.past.ended(account, key, !worked);
       delete s.failing[key];
       this.leave(s, f);
       this.save(account, s);
@@ -419,10 +507,19 @@ export class Health {
           : [];
       const text =
         o.text ??
-        (of.length ? downText(of, languageOf(this.host.store(account)), this.host.tz) : null);
+        (of.length
+          ? downText(
+              of.map((f) => ({ ...f, unsure: !isSure(f) })),
+              languageOf(this.host.store(account)),
+              this.host.tz,
+            )
+          : null);
       if (text === null) continue;
       const heard = (device: "phone" | "desktop") => {
-        for (const f of of) f.heard = { ...f.heard, [device]: true };
+        for (const f of of) {
+          f.heard = { ...f.heard, [device]: true };
+          if (!isSure(f)) f.vague = true;
+        }
       };
       if (o.desktop && this.host.listening(account)) {
         o.desktop = false;
@@ -456,6 +553,8 @@ export class Health {
   /** What only time brings: a return that waited for the rest, and the devices not reached yet. */
   tick(account: number): void {
     if (!this.host.hasStore(account)) return;
+    // Kept from the server's first minute on, so that one with no failure says since when it has none.
+    this.past.tick(account);
     const s = this.state(account);
     const waiting = new Set(
       Object.values(s.failing).flatMap((f) => (f.back && f.told ? [f.told] : [])),
@@ -485,6 +584,7 @@ export class Health {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.states.clear();
+    this.past.close();
   }
 }
 
@@ -527,7 +627,18 @@ const ONE_MODEL: ReadonlySet<string> = new Set(["no-model", "forbidden"]);
 /** Codes of an answer that came back, whatever was wrong with it: the provider works. */
 const ANSWERED: ReadonlySet<string> = new Set(["not-json", "max-tokens", "refusal", "too-long"]);
 
-/** `p`, telling `health` how each call of the account to it goes. What he stopped, or a request it refuses, says nothing. */
+/** It answered that it does not take the account or the model. */
+const refuses = (code: string): boolean => ACCOUNT_REFUSED.has(code) || ONE_MODEL.has(code);
+const codeOf = (e: unknown): string => {
+  const c = (e as { code?: unknown } | null)?.code;
+  return typeof c === "string" ? c : "";
+};
+
+/**
+ * `p`, telling `health` how each call of the account to it goes. What he stopped, or a request it refuses, says nothing.
+ * A provider that refuses the account or the model is asked again a moment later before that is believed (A-53): a
+ * refusal that was its own passing trouble neither fails the run nor is told. One known to refuse is asked once.
+ */
 export function watched(
   health: Health,
   account: number,
@@ -554,23 +665,51 @@ export function watched(
     privacy: p.privacy,
     model: o.model,
     async complete(req, call) {
+      /** What it refused with, answered twice. */
+      let sure = "";
+      const ask = async () => {
+        try {
+          return await p.complete(req, call);
+        } catch (e) {
+          const code = codeOf(e);
+          if (!refuses(code)) throw e;
+          if (health.knows(account, ONE_MODEL.has(code) ? one.key : all.key, code)) {
+            sure = code;
+            throw e;
+          }
+          // Stopped meanwhile: it is not asked again, and one answer is not sure.
+          await sleep(HEALTH.askAgainMs, undefined, { signal: call?.signal }).catch(() => {
+            throw e;
+          });
+          if (o.current && !o.current()) throw e;
+          try {
+            return await p.complete(req, call);
+          } catch (e2) {
+            const then = codeOf(e2);
+            if (then === code) sure = code;
+            // Not reached this time: the refusal is what is known, and another model may answer (A-54).
+            throw then !== "timeout" && DOWN.test(then) && !call?.signal?.aborted ? e : e2;
+          }
+        }
+      };
       try {
-        const r = await p.complete(req, call);
+        const r = await ask();
         if (o.current && !o.current()) return r;
         health.works(account, all.key);
         health.works(account, one.key);
         return r;
       } catch (e) {
         if (o.current && !o.current()) throw e;
-        const said = (e as { code?: unknown } | null)?.code;
         // Cut by its own time limit, not by his «Parar».
         const late =
           call?.signal?.aborted &&
           (call.signal.reason as { name?: unknown } | undefined)?.name === "TimeoutError";
-        const code = late ? "timeout" : typeof said === "string" ? said : "";
-        if (ONE_MODEL.has(code)) health.failed(account, one, code);
+        const own = codeOf(e);
+        const code = late && !refuses(own) ? "timeout" : own;
+        const twice = sure === code;
+        if (ONE_MODEL.has(code)) health.failed(account, { ...one, twice }, code);
         else if (ACCOUNT_REFUSED.has(code))
-          health.failed(account, { ...all, instead: o.instead?.() }, code);
+          health.failed(account, { ...all, twice, instead: o.instead?.() }, code);
         else if (AT_ONCE.has(code) || DOWN.test(code))
           health.failed(account, { ...all, instead: undefined }, code);
         else if (ANSWERED.has(code)) health.works(account, all.key);

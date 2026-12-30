@@ -41,6 +41,7 @@ import { handLabel, OWNER_ONLY, runAction, serverRegistry } from "../actions.ts"
 import { AgentHost, serveAgent } from "../agent.ts";
 import { addUser } from "../auth.ts";
 import { openDb } from "../db.ts";
+import { HEALTH } from "../health.ts";
 import { mcpTools } from "../mcp.ts";
 import { AccountModels } from "../models.ts";
 import { createPage, updatePage } from "../pages.ts";
@@ -96,6 +97,9 @@ import {
   noticeCardId,
   noticePlace,
 } from "./waits.ts";
+
+// A provider that refuses is asked again at once here (A-53).
+Object.assign(HEALTH, { askAgainMs: 1 });
 
 const files = folder("ia");
 /** A speaker of the account (`ambient`): it speaks, never confirms. */
@@ -642,7 +646,8 @@ describe("«Modelo» with a model, a tag or nothing (§5.16)", () => {
     expect((await go(reader)).error).toMatchObject({
       ai: { code: "ai.refused", detail: { why: "model-no-credit-server" } },
     });
-    expect(t.sent.map((x) => x.model)).toEqual(["claude-haiku-4-5"]);
+    // Asked twice before its refusal is believed (A-53).
+    expect(t.sent.map((x) => x.model)).toEqual(["claude-haiku-4-5", "claude-haiku-4-5"]);
     t.evaluated("reading", "modelo-a");
     t.evaluated("agent", "modelo-a");
     for (const [a, name, of] of [
@@ -687,9 +692,11 @@ describe("«Modelo» with a model, a tag or nothing (§5.16)", () => {
     };
     const instead = { of: "claude-haiku-4-5", why: "spend-limit" };
     expect(await read()).toEqual({ answer: { items: [] }, model: "modelo-a", instead });
-    expect(t.sent.map((x) => x.model)).toEqual(["claude-haiku-4-5", "modelo-a"]);
+    // The one chosen is asked twice before its refusal is believed (A-53).
+    const twice = ["claude-haiku-4-5", "claude-haiku-4-5"];
+    expect(t.sent.map((x) => x.model)).toEqual([...twice, "modelo-a"]);
     // The same request, word for word: nothing more goes to the one that stands in (AU-240).
-    expect(t.sent[1]?.req).toEqual(t.sent[0]?.req);
+    expect(t.sent[2]?.req).toEqual(t.sent[0]?.req);
     t.answers.read = () => {
       throw new ProviderError(
         t.sent.at(-1)?.model.startsWith("claude") ? "spend-limit" : "max-tokens",

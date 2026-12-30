@@ -78,7 +78,7 @@ export function startCheckpoints(o: {
   minFree?: number;
   log?: (line: string) => void;
   /** Told of the milliseconds of each sync and of each checkpoint. */
-  onDone?: (ms: number) => void;
+  onDone?: (ms: number, what: "sync" | "checkpoint") => void;
 }): { stop: () => Promise<void> } {
   const log = o.log ?? (() => {});
   let worker: Worker | null = null;
@@ -99,7 +99,7 @@ export function startCheckpoints(o: {
   w.on("message", (c: Checkpointed | { failed: string } | { again: string }) => {
     if ("failed" in c) return log(`wal checkpoint failed: ${c.failed}`);
     if ("again" in c) return log(`wal written again: ${basename(c.again)}`);
-    o.onDone?.(c.ms);
+    o.onDone?.(c.ms, "checkpoint");
     log(
       `wal checkpoint: ${basename(c.path)} ${c.moved} of ${c.frames} frames (${(c.bytes / 1e6).toFixed(1)} MB) in ${c.ms} ms`,
     );
@@ -133,7 +133,7 @@ export function startCheckpoints(o: {
     }
     // A write in the same instant as the last one seen would not show: then it is synced again the next time.
     if (now - wal.mtimeMs > 100) synced.set(path, wal.mtimeMs);
-    o.onDone?.(Math.round(performance.now() - t0));
+    o.onDone?.(Math.round(performance.now() - t0), "sync");
   };
   let syncing = false;
   let round = Promise.resolve();

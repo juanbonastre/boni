@@ -20,7 +20,7 @@ import { Mails } from "./mail.ts";
 import { ServerMeasures } from "./measuring.ts";
 import { memory, memoryLine } from "./memory.ts";
 import { AccountModels } from "./models.ts";
-import { note, noteBeside, watchSlowness } from "./perf.ts";
+import { note, noteBeside, noteDisk, watchSlowness } from "./perf.ts";
 import { ReadThreads } from "./readThreads.ts";
 import { Push, renewCalendars } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
@@ -123,6 +123,7 @@ const agent = new AgentHost({
     cacheBytes: mem.cache,
     onSlowCommit: (ms, walBytes) => {
       note("commit", ms, 250);
+      noteDisk(ms);
       console.warn(`slow commit: ${ms} ms, wal ${(walBytes / 1e6).toFixed(1)} MB`);
     },
   },
@@ -357,7 +358,11 @@ if (agent.hasData) for (const u of listUsers(db)) agent.store(u.id);
 const slowDays = new SlowDays(onDisk ? join(dirname(dbPath), "slow-days.json") : null, tz);
 const stopSlowness = watchSlowness(console.warn, {
   sample: true,
-  keep: (minute) => slowDays.add(minute),
+  keep: (minute) => {
+    slowDays.add(minute);
+    // Beside what failed around it, to be asked about later (failures.ts, task 355).
+    agent.health.past.measured(minute);
+  },
 });
 const measures = agent.hasData ? new ServerMeasures(agent, slowDays, copiesSeen) : null;
 // Whole collections are read by a thread of its own (DT-36), started now: until it is ready, the server reads them.
@@ -367,7 +372,11 @@ const checkpoints = onDisk
   ? startCheckpoints({
       paths: () => agent.storePaths(),
       log: console.warn,
-      onDone: (ms) => noteBeside("wal checkpoint", ms, 250),
+      onDone: (ms, what) => {
+        noteBeside("wal checkpoint", ms, 250);
+        // A checkpoint writes a great deal and takes long on a disk that is well.
+        if (what === "sync") noteDisk(ms);
+      },
     })
   : null;
 // What Boni records by itself (docs/datos.md §6.5): its months closed, and what he deleted gone, once an hour.

@@ -130,6 +130,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "flows.delete": [{ file: DATA_ACTIONS, test: FLOW_TEST }],
   "flows.test": [{ file: DATA_ACTIONS, test: FLOW_TEST }],
   "flows.runs": [{ file: SCREEN, test: RUN_TEST }],
+  "server.failures": [
+    {
+      file: "apps/server/src/failures.test.ts",
+      test: "A-53 · «¿por qué falló a las 16:32?»: in his chat, what failed then and what the disk did reaches the reader; with nothing failed the planner is not offered it",
+    },
+  ],
   "screen.open": [
     { file: SCREEN, test: OPEN_TEST },
     { file: SCREEN, test: RUN_TEST },

@@ -74,6 +74,36 @@ const MEASURES = {
     buttons: 3,
     unreadable: 0,
   },
+  failures: {
+    since: Date.parse("2025-03-02T09:00:00Z"),
+    list: [
+      {
+        what: "Los avisos en el móvil",
+        why: "No respondía. A la vez, el disco del servidor iba muy lento (escribir en él tardó 28 s): pudo ser por eso.",
+        since: Date.parse("2025-03-04T15:32:00Z"),
+        until: Date.parse("2025-03-04T15:46:00Z"),
+        state: "works",
+        told: false,
+      },
+      {
+        what: "El calendario «Trabajo»",
+        why: "No respondía.",
+        since: Date.parse("2025-03-04T09:00:00Z"),
+        until: null,
+        state: "failing",
+        told: true,
+      },
+      // Something that comes and goes: two weeks of it are many lines.
+      ...Array.from({ length: 60 }, (_, i) => ({
+        what: "Tu correo",
+        why: "No respondía.",
+        since: Date.parse("2025-03-03T20:00:00Z") - i * 1_200_000,
+        until: i === 0 ? null : Date.parse("2025-03-03T20:05:00Z") - i * 1_200_000,
+        state: i === 0 ? "unknown" : "works",
+        told: false,
+      })),
+    ],
+  },
   copies: [
     { day: "2025-03-04", before: false, state: "whole", lost: 0 },
     { day: "2025-03-03", before: false, state: "incomplete", lost: 3 },
@@ -348,6 +378,7 @@ test.describe("on the phone", () => {
     await expect(box.getByText(/^12 times · up to 1\.7 s/)).toBeVisible();
     await expect(box.getByText("Old engine · condition")).toBeVisible();
     await expect(box.getByText("3 files missing")).toBeVisible();
+    await expect(box.getByText(/^Failing since: /)).toBeVisible();
     expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     await page.screenshot({ path: `${SHOTS}/settings-measures-phone.png` });
   });
@@ -370,8 +401,22 @@ test("A-56 · «Medidas» asks the server only when it is opened, and says the s
   await page.keyboard.press("Enter");
   const box = modal.locator(".measures");
   await expect(box.getByRole("heading", { name: "Espacio · 412 MB" })).toBeVisible();
+  // What failed, the newest first, with when it was back and why (A-53); the rest of two weeks, when asked.
+  const failed = box.locator("section").first();
+  await expect(failed.getByRole("heading", { name: "Qué falló · 14 días" })).toBeVisible();
+  await expect(failed.locator("li")).toHaveCount(6);
+  await expect(failed.locator("li").nth(0)).toHaveText(
+    /^Los avisos en el móvil4 mar 2025.*volvió: 4 mar 2025.*No respondía\. A la vez, el disco del servidor iba muy lento/,
+  );
+  await expect(failed.locator("li").nth(1)).toHaveText(
+    /^El calendario «Trabajo»Falla desde: 4 mar/,
+  );
+  await expect(failed.locator("li").nth(2)).toHaveText(/sin saber cuándo volvió/);
+  await failed.getByRole("button", { name: "Ver más" }).click();
+  await expect(failed.locator("li")).toHaveCount(62);
+  await expect(failed.getByRole("button", { name: "Ver más" })).toHaveCount(0);
   // The copies that would not come back, each by its day; the rest in one line (A-58).
-  const copies = box.locator("section").nth(1);
+  const copies = box.locator("section").nth(2);
   await expect(copies.getByRole("heading", { name: "Copias · 5" })).toBeVisible();
   await expect(copies.locator("li")).toHaveText([
     "3 mar 2025Faltan 3 archivos",
@@ -381,7 +426,7 @@ test("A-56 · «Medidas» asks the server only when it is opened, and says the s
     "Se recuperan enteras: 2 · la última, 4 mar 2025",
     "Por comprobar: 1",
   ]);
-  const space = box.locator("section").nth(2).locator(".barlist-row");
+  const space = box.locator("section").nth(3).locator(".barlist-row");
   await expect(space).toHaveText([
     "Textos de los modelos180 MB",
     "Ficheros112 MB",
@@ -394,7 +439,7 @@ test("A-56 · «Medidas» asks the server only when it is opened, and says the s
     "Otras6 MB",
   ]);
   // One line per thing, whatever the day: how often in all and the worst.
-  const slow = box.locator("section").first().locator("li");
+  const slow = box.locator("section").nth(1).locator("li");
   await expect(slow).toHaveText([
     /^store\.ts backupTo ← backups\.ts backupStoresNow1 vez · 9,4 s · 4 mar 2025/,
     /^GET \/api\/agent\/automations\/:id\/runs\/:run\/rows1 vez · 2,2 s · 4 mar 2025/,

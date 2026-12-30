@@ -3229,8 +3229,10 @@ AU-222). Who answers it or puts it away is what the server
   «Actualizando a la …» and the step in words; the seconds without an answer are part of it, not an error. At the end one
   sentence stays (`.server-ended`): updated, muted, or in `--bad` back to the one before and why. Without the piece beside
   the server, one muted sentence says it is updated by hand. On the phone, the same rows in one column. Last, closed,
-  **«Medidas»** (2026-12-24, task 247, A-56; only when the server says it has them): asked when it is opened, four short
-  lists. «Lentitud · 14 días»: «Servidor parado» and «Tardó de más», one line per thing whatever the day, the worst first,
+  **«Medidas»** (2026-12-24, task 247, A-56; only when the server says it has them): asked when it is opened, five short
+  lists. «Qué falló · 14 días» (task 355, A-53): what fails still first, then the newest, six in all and «Ver más» for the rest, each in three lines: the thing as
+  its notice names it («Los avisos en el móvil»), muted «30 dic, 16:32 · volvió: 30 dic, 16:46» (in `--bad` «Falla desde: …»
+  while it fails) and, muted, why; with none, «Sin fallos desde: …». «Lentitud · 14 días»: «Servidor parado» and «Tardó de más», one line per thing whatever the day, the worst first,
   its name (a route or a function of the code in monospace, a word for the few that have one: «Guardar», «Copia diaria»)
   and muted «12 veces · hasta 1,7 s · 4 mar, 11:00»; with none, «Nada lento desde: …». «Copias · 14» (task 259, A-58):
   one line for each that would not come back, its day and in `--bad` «Faltan 3 archivos» or «No se puede abrir»; the rest

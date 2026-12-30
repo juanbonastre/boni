@@ -24,6 +24,10 @@ export interface Said {
   name?: string;
   server?: boolean;
   instead?: { model: string; kind: Kind };
+  /** Why it fails is only what one try was told (health.ts `isSure`): said so, and nothing of his is blamed. */
+  unsure?: boolean;
+  /** How long a write waited for the server's disk while it failed, when that was very long. */
+  slow?: number;
 }
 
 const CONNECTIONS: Record<string, string> = {
@@ -31,13 +35,13 @@ const CONNECTIONS: Record<string, string> = {
   openrouter: "OpenRouter",
   typesafe: "TypeSafe",
 };
-const named = (s: Said) => {
+const named = (s: Pick<Said, "name">) => {
   const n = s.name ?? "";
   return n.length > 60 ? `${n.slice(0, 59)}…` : n;
 };
 
 /** The thing, as the subject of a sentence. */
-function what(s: Said, en: boolean): string {
+function what(s: Pick<Said, "kind" | "name">, en: boolean): string {
   const n = named(s);
   switch (s.kind) {
     case "mail":
@@ -45,6 +49,7 @@ function what(s: Said, en: boolean): string {
     case "reading":
       return en ? "the automation «Leer correo»" : "la automatización «Leer correo»";
     case "calendar":
+      if (!n) return en ? "an external calendar" : "un calendario externo";
       return en ? `the calendar «${n}»` : `el calendario «${n}»`;
     case "models": {
       const c = CONNECTIONS[n] ?? n;
@@ -59,6 +64,7 @@ function what(s: Said, en: boolean): string {
     case "push":
       return en ? "the notices on your phone" : "los avisos en el móvil";
     case "automation":
+      if (!n) return en ? "an automation" : "una automatización";
       return en ? `the automation «${n}»` : `la automatización «${n}»`;
   }
 }
@@ -96,8 +102,50 @@ function meanwhile(s: Said, en: boolean): string {
     : ` Mientras tanto, para «${es}» Boni usa ${m}, que ya evaluaste.`;
 }
 
+/** What is known when the cause is not sure (task 352). */
+function unknown(s: Said, en: boolean): string {
+  const t = (es: string, english: string) => (en ? english : es);
+  const known =
+    s.kind === "push"
+      ? t(
+          "El servidor de avisos (ntfy) rechaza a Boni, pero no es seguro que sea por la clave.",
+          "The notices server (ntfy) refuses Boni, but it is not sure that the key is why.",
+        )
+      : s.kind === "mail" && s.code === "auth"
+        ? t(
+            "El servidor de correo no deja entrar a Boni, pero no es seguro que sea por la contraseña.",
+            "The mail server does not let Boni in, but it is not sure that the password is why.",
+          )
+        : t("Aún no se sabe por qué.", "Why is not known yet.");
+  return `${known} ${t(
+    "No tienes que hacer nada por ahora: Boni sigue probando y te avisa cuando lo sepa o cuando vuelva.",
+    "For now you need do nothing: Boni keeps trying and tells you when it knows or when it is back.",
+  )}`;
+}
+
+/** What a server's disk that is stalled can cause: its own answers late, or a neighbour's that cannot read its data. */
+const BY_DISK = /^(?:network|timeout|failed|push-failed)$/;
+/** That the server's disk was very slow while these failed, when that may be why. */
+function disk(things: readonly Said[], en: boolean, over: boolean): string {
+  const slow = Math.max(
+    0,
+    ...things
+      .filter((s) => s.kind !== "automation" && (s.unsure || BY_DISK.test(s.code)))
+      .map((s) => s.slow ?? 0),
+  );
+  if (!slow) return "";
+  const n = Math.round(slow / 1000);
+  return en
+    ? ` At the same time the server's disk was very slow (a write took ${n} s): that ${over ? "may have been" : "may be"} why.`
+    : ` A la vez, el disco del servidor iba muy lento (escribir en él tardó ${n} s): ${over ? "pudo" : "puede"} ser por eso.`;
+}
+/** With `more` when it still fits in a notice. */
+const fitting = (text: string, more: string) =>
+  text.length + more.length <= 500 ? `${text}${more}` : text;
+
 /** Why, and what to do: a sentence or two. */
 function why(s: Said, en: boolean): string {
+  if (s.unsure) return unknown(s, en);
   const t = (es: string, english: string) => (en ? english : es);
   const itself = t(
     "No tienes que hacer nada si es algo pasajero: Boni sigue probando y te avisa cuando vuelva.",
@@ -221,14 +269,21 @@ export function downText(things: readonly Said[], language: AppLanguage, tz: str
   const [one] = things;
   if (!one) return "";
   const since = when(Math.min(...things.map((x) => x.since)), en, tz);
+  const slow = disk(things, en, false);
   if (things.length === 1)
-    return en
-      ? `Not working: ${what(one, en)}, since ${since}. ${why(one, en)}${meanwhile(one, en)}`
-      : `Ha dejado de funcionar: ${what(one, en)}, desde ${since}. ${why(one, en)}${meanwhile(one, en)}`;
+    return fitting(
+      en
+        ? `Not working: ${what(one, en)}, since ${since}. ${why(one, en)}${meanwhile(one, en)}`
+        : `Ha dejado de funcionar: ${what(one, en)}, desde ${since}. ${why(one, en)}${meanwhile(one, en)}`,
+      slow,
+    );
   const names = list(some(things, en), en);
-  return en
-    ? `Boni cannot connect since ${since}. Not working: ${names}. Check that the server has internet; Boni keeps trying and tells you when it is back.`
-    : `Boni no consigue conectarse desde ${since}. No funciona: ${names}. Mira si el servidor tiene internet; Boni sigue probando y te avisa cuando vuelva.`;
+  return fitting(
+    en
+      ? `Boni cannot connect since ${since}. Not working: ${names}. Check that the server has internet; Boni keeps trying and tells you when it is back.`
+      : `Boni no consigue conectarse desde ${since}. No funciona: ${names}. Mira si el servidor tiene internet; Boni sigue probando y te avisa cuando vuelva.`,
+    slow,
+  );
 }
 
 /** At most four by name, so a notice keeps its last sentence (500 characters). */
@@ -262,5 +317,89 @@ export function backText(
       ? ` Still not working: ${list(some(still, en), en)}.`
       : ` Sigue sin funcionar: ${list(some(still, en), en)}.`
     : "";
-  return `${text}${mail}${rest}`;
+  return fitting(`${text}${mail}${rest}`, disk(things, en, true));
+}
+
+/** The thing by itself, as the history of failures names it (failures.ts). */
+export const thingText = (s: Pick<Said, "kind" | "name">, language: AppLanguage): string => {
+  const text = what(s, language === "en");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+};
+
+/** Why a try failed, by its code, whatever became of it since: the notice's words also say what to do now. */
+const REASONS: Record<string, [es: string, en: string]> = {
+  "mail auth": [
+    "El servidor de correo no aceptó el usuario o la contraseña.",
+    "The mail server did not accept the user or password.",
+  ],
+  "mail fetch-stopped": [
+    "«Traer correo» se ejecutó sin guardar el correo.",
+    "«Traer correo» ran without keeping the mail.",
+  ],
+  "mail protocol": [
+    "El servidor de correo contestó algo que Boni no entiende.",
+    "The mail server answered something Boni does not understand.",
+  ],
+  "mail failed": ["Boni no pudo guardar el correo.", "Boni could not keep the mail."],
+  "reading not-started": ["No podía empezar.", "It could not start."],
+  "calendar not-calendar": [
+    "Su dirección no dio un calendario.",
+    "Its address did not give a calendar.",
+  ],
+  "models bad-key": ["El proveedor no aceptó la clave.", "The provider did not accept the key."],
+  "models no-api-key": ["No tenía clave.", "It had no key."],
+  "models no-credit": ["La cuenta no tenía saldo.", "The account had no credit."],
+  "models spend-limit": [
+    "La cuenta llegó a su límite de gasto.",
+    "The account reached its spending limit.",
+  ],
+  "models rate-limit": [
+    "El proveedor pidió esperar: demasiadas llamadas seguidas.",
+    "The provider asked to wait: too many calls in a row.",
+  ],
+  "models overloaded": ["El proveedor estaba saturado.", "The provider was overloaded."],
+  "models server-error": [
+    "El proveedor tuvo un fallo suyo.",
+    "The provider had a fault of its own.",
+  ],
+  "model no-model": ["Su proveedor ya no lo ofrece.", "Its provider no longer offers it."],
+  "model forbidden": ["Su proveedor no dejó usarlo.", "Its provider did not let it be used."],
+  "budget budget": ["Se gastó el presupuesto del mes.", "The month's budget was spent."],
+  "copies disk-full": ["No quedaba sitio en el disco del servidor.", "The server's disk was full."],
+  "copies store-gone": [
+    "Al arrancar faltaba el almacén de una cuenta.",
+    "At the start an account's store was missing.",
+  ],
+  "copies damaged": ["La copia se hizo, pero no se abría.", "The copy was made, but did not open."],
+  "copies incomplete": ["A la copia le faltaban archivos.", "The copy lacked files."],
+  "push push-refused": [
+    "El servidor de avisos (ntfy) no aceptó la clave de Boni.",
+    "The notices server (ntfy) did not accept Boni's key.",
+  ],
+  "push push-failed": [
+    "El servidor de avisos (ntfy) contestó con un error.",
+    "The notices server (ntfy) answered with an error.",
+  ],
+  "automation failed": ["Una ejecución suya falló.", "One of its runs failed."],
+};
+/** Why it failed, from its last code, whether that is sure, and whether the server's disk may be why. */
+export function reasonText(
+  s: Pick<Said, "kind" | "code" | "unsure" | "slow">,
+  language: AppLanguage,
+): string {
+  const en = language === "en";
+  const status = /^http-(\d{3})/.exec(s.code)?.[1];
+  const [es, english] =
+    REASONS[`${s.kind} ${s.code}`] ??
+    (s.code === "network" || s.code === "timeout"
+      ? ["No respondía.", "It did not answer."]
+      : status
+        ? [`Contestó con un error (${status}).`, `It answered with an error (${status}).`]
+        : ["No se sabe por qué.", "It is not known why."]);
+  const doubt = !s.unsure
+    ? ""
+    : en
+      ? " It was not sure that this was why: it may have been a passing fault of that server."
+      : " No es seguro que fuera por eso: pudo ser un fallo pasajero de ese servidor.";
+  return `${en ? english : es}${doubt}${disk([{ ...s, since: 0 }], en, true)}`;
 }

@@ -123,7 +123,7 @@ export const noticeText = (n: Notice): string =>
 export interface NoticeMore {
   about?: { automation: string; run: string };
   ask?: NoticeAsk;
-  /** Who sends it sends it again when it does not fit in the hour: it is never counted as lost (`Push.notice`). */
+  /** Who sends it sends it again when it does not fit in the hour: it is never counted as lost, nor tried again there when it is refused (`Push`). */
   again?: true;
   /** What a tap opens when it is about no run: «Hoy». An app from before opens Boni. */
   opens?: "today";
