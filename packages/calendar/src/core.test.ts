@@ -5,6 +5,7 @@ import {
   civilFromDays,
   daySegments,
   daysFromCivil,
+  fitSpans,
   formatMinute,
   fromLocal,
   fromLocalNear,
@@ -206,6 +207,33 @@ describe("layoutSpans", () => {
     });
     expect(by.short?.lane).toBe(1);
     expect(by.later?.lane).toBe(1);
+  });
+  it("gives the first lines to what ranks first, and a free line to what ranks last", () => {
+    const out = layoutSpans(
+      [
+        { id: "a-done", startDay: 1, endDay: 1, rank: 1 },
+        { id: "b", startDay: 1, endDay: 3 },
+        { id: "c", startDay: 5, endDay: 5 },
+        { id: "d-done", startDay: 4, endDay: 4, rank: 1 },
+        { id: "e-new", startDay: 3, endDay: 3, rank: -1 },
+      ],
+      0,
+      6,
+    );
+    const lane = Object.fromEntries(out.map((s) => [s.id, s.lane]));
+    expect(lane).toEqual({ "e-new": 0, b: 1, c: 0, "a-done": 0, "d-done": 0 });
+  });
+  it("a day with more than fits gives its last line to the count of the rest", () => {
+    const one = (id: string, startDay: number, endDay = startDay) => ({ id, startDay, endDay });
+    const placed = layoutSpans(
+      [one("long", 1, 3), one("a", 2), one("b", 2), one("c", 2), one("d", 3), one("e", 3)],
+      0,
+      6,
+    );
+    const { shown, more } = fitSpans(placed, 3);
+    expect(shown.map((s) => s.id).sort()).toEqual(["a", "d", "e", "long"]);
+    expect([...more]).toEqual([[2, ["b", "c"]]]);
+    expect(fitSpans(placed, 4)).toEqual({ shown: placed, more: new Map() });
   });
 });
 

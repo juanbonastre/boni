@@ -3790,6 +3790,8 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "changed") return t("inbox.changed");
   // A proposal that would end before it starts is not accepted (problem 26).
   if (code === "end-before-start") return t("inbox.endBeforeStart");
+  // Its collection has no box to tick any more (task 375).
+  if (code === "cannot-mark-done") return t("inbox.noDoneBox");
   // A rehearsal's «Descartar» (§3.4): nothing of it was done.
   if (code === "not-saved") return t("agent.error.notSaved");
   // An earlier turn the planner asked to take back (C1) that could not be, as the edited message's say it.

@@ -194,9 +194,18 @@ export const CREATE_CHOSEN = "boni.createChosen";
 /**
  * The fields of a row «Crear en la elegida» creates from: the collection's key (one of its cells) and the values by
  * field id. Boni's code («Rellenadora») writes them; the engine reads them and asks its cell. `before`: what «Plegar
- * hilo» found was already asked or made of the same thing, which this row changes or repeats.
+ * hilo» found was already asked or made of the same thing, which this row changes or repeats. `quote`: the mail's words
+ * it comes from, shown with its proposal as its reason and never saved. `note`: what the reading adds that the title
+ * does not say, saved as the record's text (`CHOSEN_BODY`, the store's key of it).
  */
-export const CHOSEN = { collection: "collection", values: "values", before: "before" } as const;
+export const CHOSEN = {
+  collection: "collection",
+  values: "values",
+  before: "before",
+  quote: "quote",
+  note: "note",
+} as const;
+export const CHOSEN_BODY = "$body";
 
 const PIECE_BY_TYPE = new Map(BONI_PIECES.map((p) => [p.type, p]));
 /** The piece of a type, or undefined. */
