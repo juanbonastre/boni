@@ -24,6 +24,10 @@ export interface Said {
   name?: string;
   server?: boolean;
   instead?: { model: string; kind: Kind };
+  /** Why it fails is only what one try was told (health.ts `isSure`): said so, and nothing of his is blamed. */
+  unsure?: boolean;
+  /** How long a write waited for the server's disk while it failed, when that was very long. */
+  slow?: number;
 }
 
 const CONNECTIONS: Record<string, string> = {
@@ -96,8 +100,50 @@ function meanwhile(s: Said, en: boolean): string {
     : ` Mientras tanto, para «${es}» Boni usa ${m}, que ya evaluaste.`;
 }
 
+/** What is known when the cause is not sure (task 352). */
+function unknown(s: Said, en: boolean): string {
+  const t = (es: string, english: string) => (en ? english : es);
+  const known =
+    s.kind === "push"
+      ? t(
+          "El servidor de avisos (ntfy) rechaza a Boni, pero no es seguro que sea por la clave.",
+          "The notices server (ntfy) refuses Boni, but it is not sure that the key is why.",
+        )
+      : s.kind === "mail" && s.code === "auth"
+        ? t(
+            "El servidor de correo no deja entrar a Boni, pero no es seguro que sea por la contraseña.",
+            "The mail server does not let Boni in, but it is not sure that the password is why.",
+          )
+        : t("Aún no se sabe por qué.", "Why is not known yet.");
+  return `${known} ${t(
+    "No tienes que hacer nada por ahora: Boni sigue probando y te avisa cuando lo sepa o cuando vuelva.",
+    "For now you need do nothing: Boni keeps trying and tells you when it knows or when it is back.",
+  )}`;
+}
+
+/** What a server's disk that is stalled can cause: its own answers late, or a neighbour's that cannot read its data. */
+const BY_DISK = /^(?:network|timeout|failed|push-failed)$/;
+/** That the server's disk was very slow while these failed, when that may be why. */
+function disk(things: readonly Said[], en: boolean, over: boolean): string {
+  const slow = Math.max(
+    0,
+    ...things
+      .filter((s) => s.kind !== "automation" && (s.unsure || BY_DISK.test(s.code)))
+      .map((s) => s.slow ?? 0),
+  );
+  if (!slow) return "";
+  const n = Math.round(slow / 1000);
+  return en
+    ? ` At the same time the server's disk was very slow (a write took ${n} s): that ${over ? "may have been" : "may be"} why.`
+    : ` A la vez, el disco del servidor iba muy lento (escribir en él tardó ${n} s): ${over ? "pudo" : "puede"} ser por eso.`;
+}
+/** With `more` when it still fits in a notice. */
+const fitting = (text: string, more: string) =>
+  text.length + more.length <= 500 ? `${text}${more}` : text;
+
 /** Why, and what to do: a sentence or two. */
 function why(s: Said, en: boolean): string {
+  if (s.unsure) return unknown(s, en);
   const t = (es: string, english: string) => (en ? english : es);
   const itself = t(
     "No tienes que hacer nada si es algo pasajero: Boni sigue probando y te avisa cuando vuelva.",
@@ -221,14 +267,21 @@ export function downText(things: readonly Said[], language: AppLanguage, tz: str
   const [one] = things;
   if (!one) return "";
   const since = when(Math.min(...things.map((x) => x.since)), en, tz);
+  const slow = disk(things, en, false);
   if (things.length === 1)
-    return en
-      ? `Not working: ${what(one, en)}, since ${since}. ${why(one, en)}${meanwhile(one, en)}`
-      : `Ha dejado de funcionar: ${what(one, en)}, desde ${since}. ${why(one, en)}${meanwhile(one, en)}`;
+    return fitting(
+      en
+        ? `Not working: ${what(one, en)}, since ${since}. ${why(one, en)}${meanwhile(one, en)}`
+        : `Ha dejado de funcionar: ${what(one, en)}, desde ${since}. ${why(one, en)}${meanwhile(one, en)}`,
+      slow,
+    );
   const names = list(some(things, en), en);
-  return en
-    ? `Boni cannot connect since ${since}. Not working: ${names}. Check that the server has internet; Boni keeps trying and tells you when it is back.`
-    : `Boni no consigue conectarse desde ${since}. No funciona: ${names}. Mira si el servidor tiene internet; Boni sigue probando y te avisa cuando vuelva.`;
+  return fitting(
+    en
+      ? `Boni cannot connect since ${since}. Not working: ${names}. Check that the server has internet; Boni keeps trying and tells you when it is back.`
+      : `Boni no consigue conectarse desde ${since}. No funciona: ${names}. Mira si el servidor tiene internet; Boni sigue probando y te avisa cuando vuelva.`,
+    slow,
+  );
 }
 
 /** At most four by name, so a notice keeps its last sentence (500 characters). */
@@ -262,5 +315,5 @@ export function backText(
       ? ` Still not working: ${list(some(still, en), en)}.`
       : ` Sigue sin funcionar: ${list(some(still, en), en)}.`
     : "";
-  return `${text}${mail}${rest}`;
+  return fitting(`${text}${mail}${rest}`, disk(things, en, true));
 }

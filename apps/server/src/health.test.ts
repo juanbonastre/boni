@@ -16,13 +16,17 @@ import { addUser, login, tokenHash } from "./auth.ts";
 import { backupCode, startBackups } from "./backups.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds, feedCode, makeFetcher } from "./feeds.ts";
-import { AT_ONCE, forgetGone, HEALTH, recheckCalendars, watched } from "./health.ts";
+import { AT_ONCE, forgetGone, HEALTH, recheckCalendars, type Thing, watched } from "./health.ts";
 import { backText, downText, type HealthKind, type Said } from "./healthWords.ts";
 import { makeApp } from "./http.ts";
 import { Mails } from "./mail.ts";
 import { AccountModels } from "./models.ts";
-import { Push } from "./reminders.ts";
+import { noteDisk, resetSlowness } from "./perf.ts";
+import { Push, REFUSED_WAITS } from "./reminders.ts";
 import { deviceKeys } from "./webpush.test-util.ts";
+
+// A provider that refuses is asked again at once here (A-53).
+Object.assign(HEALTH, { askAgainMs: 1 });
 
 const PASSWORD = "una contraseña larga de ejemplo";
 const MIN = 60_000;
@@ -55,6 +59,7 @@ const listen = () =>
   );
 
 beforeEach(() => {
+  resetSlowness();
   dir = mkdtempSync(join(tmpdir(), "boni-health-"));
   db = openDb(join(dir, "system.db"));
   addUser(db, "elena", PASSWORD);
@@ -75,6 +80,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
 });
+
+/** `t`, whose cause was asked about twice already: told at its first failure here. */
+const sure = <T extends object>(t: T) => ({ ...t, twice: true });
 
 const health = () => log.filter((l) => l.startsWith("health "));
 
@@ -136,12 +144,18 @@ async function mailbox() {
 }
 
 describe("A-53 · what stops working is told once, and once more when it works again", () => {
-  it("the mailbox refuses the password: told at the first check, with what to do, once in 17 days and a restart; and once when it is back", async () => {
+  it("the mailbox refuses the password: told at the second check, with what to do, once in 17 days and a restart; and once when it is back", async () => {
     const m = await mailbox();
     await m.mails.check(1);
     expect(phone).toEqual([]);
     m.state.login = "NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)";
     now += 5 * MIN;
+    await m.mails.check(1);
+    // Asked again at once by his hand, it is not sure yet.
+    now += MIN;
+    await m.mails.check(1);
+    expect(phone).toEqual([]);
+    now += 4 * MIN;
     await m.mails.check(1);
     expect(phone).toEqual([
       "Ha dejado de funcionar: tu correo, desde el 4 de diciembre a las 10:10. El servidor de correo no acepta el usuario o la contraseña; pasa, por ejemplo, al cambiar la contraseña de la cuenta. Crea una contraseña de aplicación nueva en tu cuenta de correo y ponla en Ajustes → Correo.",
@@ -206,7 +220,7 @@ describe("A-53 · what stops working is told once, and once more when it works a
   it("what he turns off or removes is no failure and no return", async () => {
     const m = await mailbox();
     m.state.login = "NO";
-    await m.during(5 * MIN);
+    await m.during(10 * MIN);
     expect(phone).toHaveLength(1);
     await m.mails.save(1, { on: false });
     expect(host.health.failing(1)).toEqual({});
@@ -221,7 +235,9 @@ describe("A-53 · what stops working is told once, and once more when it works a
     const thing = { key: "mail", kind: "mail" as const };
     for (let i = 0; i < 60; i++) {
       h.failed(1, thing, "auth");
-      now += 5 * MIN;
+      now += 4 * MIN;
+      h.failed(1, thing, "auth");
+      now += MIN;
       h.works(1, thing.key);
       now += MIN;
     }
@@ -367,7 +383,7 @@ describe("what changes while it fails", () => {
     every(90 * MIN, () => h.failed(1, mail, "network"));
     host.close();
     open({ desktop: false });
-    host.health.failed(1, mail, "auth");
+    host.health.failed(1, sure(mail), "auth");
     host.health.works(1, mail.key);
     listen();
     host.health.tick(1);
@@ -417,7 +433,7 @@ describe("what changes while it fails", () => {
   it("turned off before the desktop heard that it failed: it does not hear it later", () => {
     host.close();
     open({ desktop: false });
-    host.health.failed(1, mail, "auth");
+    host.health.failed(1, sure(mail), "auth");
     host.health.drop(1, mail.key);
     listen();
     host.health.tick(1);
@@ -449,7 +465,7 @@ describe("what changes while it fails", () => {
   it("a provider told as down and never called again explains no later failure", () => {
     const h = host.health;
     const models = { key: "models:openrouter", kind: "models" as const, name: "openrouter" };
-    h.failed(1, models, "bad-key");
+    h.failed(1, sure(models), "bad-key");
     expect(h.explains(1, "model-bad-key-account")).toBe(true);
     now += HOUR;
     expect(h.explains(1, "model-bad-key-account")).toBe(false);
@@ -472,7 +488,7 @@ describe("a notice reaches the phone and the desktop, each once", () => {
       };
     };
     reach();
-    host.health.failed(1, thing, "auth");
+    host.health.failed(1, sure(thing), "auth");
     await vi.waitFor(() => expect(tries).toHaveLength(1));
     now += MIN;
     host.health.tick(1);
@@ -496,7 +512,7 @@ describe("a notice reaches the phone and the desktop, each once", () => {
   it("a device that never heard of the failure does not hear of its return", () => {
     host.close();
     open({ desktop: false });
-    host.health.failed(1, thing, "auth");
+    host.health.failed(1, sure(thing), "auth");
     now += HOUR;
     host.health.works(1, thing.key);
     expect(phone).toHaveLength(2);
@@ -702,14 +718,19 @@ describe("what tells it", () => {
     await new Promise<void>((r) => ntfy.listen(0, "127.0.0.1", () => r()));
     closing.push(() => new Promise((r) => ntfy.close(r)));
     const at = `127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
-    const push = new Push(db, { hosts: [at], now: () => now });
+    const push = new Push(db, { hosts: [at], now: () => now, refusedWaits: [] });
     closing.push(() => push.close());
     const app = makeApp({ db, key, feeds: new Feeds(async () => ""), agent: host, push });
     closing.push(() => app.close());
     const phoneOf = login(db, "elena", PASSWORD, "pixel-ejemplo");
     push.register(tokenHash(phoneOf?.token ?? ""), 1, `http://${at}/up1`, deviceKeys().keys);
     host.notify(1, "Un aviso de ejemplo", "own");
-    await vi.waitFor(() => expect(desktop).toHaveLength(2));
+    await vi.waitFor(() => expect(host.health.failing(1).push?.code).toBe("push-refused"));
+    // One refusal is not believed: ntfy refuses a good key while its disk is stalled.
+    expect(desktop).toHaveLength(1);
+    now += 4 * MIN;
+    await push.probe(1);
+    expect(desktop).toHaveLength(2);
     expect(desktop[1]).toMatch(
       /^Ha dejado de funcionar: los avisos en el móvil, desde .*BONI_PUSH_TOKEN/,
     );
@@ -717,19 +738,200 @@ describe("what tells it", () => {
     now += HOUR;
     host.health.tick(1);
     await push.probe(1);
-    expect(got).toHaveLength(2);
+    expect(got).toHaveLength(3);
     expect(desktop).toHaveLength(2);
     status = 200;
     await push.probe(1);
     expect(desktop).toHaveLength(3);
     expect(desktop[2]).toMatch(/^Vuelve a funcionar: los avisos en el móvil\./);
     host.health.tick(1);
-    expect(got).toHaveLength(3);
+    expect(got).toHaveLength(4);
     // With only Boni Calendar's address left it is tried with its own message.
     expect([push.shows(1), push.reaches(1)]).toEqual([true, true]);
     // What reached nobody took no place among the ten of the hour.
     for (let i = 0; i < 12; i++) await push.notice(1, `Aviso ${i}`);
-    expect(got).toHaveLength(13);
+    expect(got).toHaveLength(14);
+  });
+
+  it("the waits of a refused notice last what makes a cause sure, and ask few times", () => {
+    const all = REFUSED_WAITS.reduce((a, b) => a + b, 0);
+    expect(all).toBeGreaterThanOrEqual(HEALTH.sureMs);
+    expect(all).toBeLessThan(HEALTH.sureMs + MIN);
+    expect(REFUSED_WAITS.length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("a cause is said only when it is sure (task 352)", () => {
+  const mail: Thing = { key: "mail", kind: "mail" };
+  const push: Thing = { key: "push", kind: "push" };
+  const cal: Thing = { key: "calendar:ext-a", kind: "calendar", name: "Festivos de ejemplo" };
+  /** The same failure every `step` minutes for `ms`. */
+  const every = (step: number, ms: number, thing: Thing, code: string) => {
+    for (const until = now + ms; now < until; now += step * MIN) host.health.failed(1, thing, code);
+  };
+
+  it("a good key refused for a minute while the disk is stalled tells nothing", () => {
+    noteDisk(28_000, now);
+    host.health.failed(1, push, "push-refused");
+    now += MIN;
+    host.health.works(1, "push");
+    expect([desktop, phone]).toEqual([[], []]);
+    expect(health()).toEqual([
+      "health 1: push is failing (push-refused), with a write that took 28 s",
+      "health 1: push works again, after 1 min",
+    ]);
+  });
+
+  it("refused while the disk stays slow: after an hour it says what is known and never the key; once the disk is well and it is still refused, the key", () => {
+    for (const until = now + 65 * MIN; now < until; now += 2 * MIN) {
+      noteDisk(12_000, now);
+      host.health.failed(1, push, "push-refused");
+    }
+    expect(desktop).toEqual([
+      expect.stringMatching(
+        /no es seguro que sea por la clave\..* el disco del servidor iba muy lento \(escribir en él tardó 12 s\): puede ser por eso\.$/,
+      ),
+    ]);
+    expect(desktop[0]).not.toContain("BONI_PUSH_TOKEN");
+    now += 5 * MIN;
+    every(5, 20 * MIN, push, "push-refused");
+    expect(desktop).toHaveLength(2);
+    expect(desktop[1]).toMatch(/BONI_PUSH_TOKEN/);
+    expect(desktop[1]).not.toMatch(/disco/);
+    host.health.works(1, "push");
+    expect(desktop).toHaveLength(3);
+  });
+
+  it("back after a failure the disk may have caused, it says so", () => {
+    noteDisk(28_000, now);
+    every(5, 70 * MIN, push, "push-failed");
+    host.health.works(1, "push");
+    expect(desktop[1]).toMatch(
+      /^Vuelve a funcionar: los avisos en el móvil\. .* \(escribir en él tardó 28 s\): pudo ser por eso\.$/,
+    );
+  });
+
+  it("a slow disk between two tries far apart is said too, and one from before the failure is not", () => {
+    noteDisk(40_000, now - HOUR);
+    for (let i = 0; i < 8; i++) {
+      host.health.failed(1, cal, "timeout");
+      noteDisk(20_000, now + 2 * MIN);
+      now += 10 * MIN;
+    }
+    expect(phone).toEqual([expect.stringMatching(/escribir en él tardó 20 s/)]);
+  });
+
+  it("a cause already told as sure stays so: a desktop that connects later hears it, whatever the disk did since", () => {
+    host.close();
+    open({ desktop: false });
+    every(5, 10 * MIN, push, "push-refused");
+    noteDisk(9000, now);
+    host.health.failed(1, push, "push-refused");
+    listen();
+    host.health.tick(1);
+    every(5, 2 * HOUR, push, "push-refused");
+    expect(desktop).toEqual([expect.stringMatching(/BONI_PUSH_TOKEN/)]);
+  });
+
+  it("a mail server that answers now one thing and now another for an hour: told, without blaming the password", () => {
+    for (const until = now + 70 * MIN; now < until; ) {
+      host.health.failed(1, mail, "timeout");
+      now += 5 * MIN;
+      host.health.failed(1, mail, "auth");
+      now += 2 * MIN;
+      host.health.failed(1, mail, "auth");
+      now += 5 * MIN;
+    }
+    expect(phone).toEqual([expect.not.stringMatching(/Crea una contraseña/)]);
+  });
+
+  it("an address that fails for an hour and says once that it is gone is not said to be gone until it says it again", () => {
+    every(10, 60 * MIN, cal, "http-500");
+    host.health.failed(1, cal, "http-404");
+    expect(phone).toEqual([expect.stringMatching(/Aún no se sabe por qué/)]);
+    now += 10 * MIN;
+    host.health.failed(1, cal, "http-404");
+    now += 10 * MIN;
+    host.health.failed(1, cal, "http-404");
+    expect(phone).toHaveLength(2);
+    expect(phone[1]).toMatch(/Su dirección ya no da el calendario/);
+  });
+
+  it("a provider that refuses once and answers when asked again a moment later: the call is made, and nothing fails", async () => {
+    const answers = ["bad-key", null, "bad-key", "bad-key", "bad-key"];
+    let asked = 0;
+    const p = watched(
+      host.health,
+      1,
+      {
+        id: "x",
+        privacy: "zdr",
+        model: "x",
+        complete: async () => {
+          const code = answers[asked++];
+          if (code) throw new ProviderError(code);
+          return { output: {}, usage: { input: 0, output: 0 } };
+        },
+      } as unknown as ModelProvider,
+      { connection: "openrouter", model: "ejemplo/lector", server: false },
+    );
+    const req = { role: "reader" as const, system: "", input: "", schema: {}, maxTokens: 1 };
+    await expect(p.complete(req)).resolves.toMatchObject({ output: {} });
+    expect([asked, host.health.failing(1), phone]).toEqual([2, {}, []]);
+    // Refused twice, it is told; known to refuse, it is asked once each time.
+    await expect(p.complete(req)).rejects.toThrow("bad-key");
+    expect([asked, phone.length]).toEqual([4, 1]);
+    await expect(p.complete(req)).rejects.toThrow("bad-key");
+    expect([asked, phone.length]).toEqual([5, 1]);
+  });
+});
+
+describe("a model's refusal, asked again before it is believed (task 352)", () => {
+  const req = { role: "reader" as const, system: "", input: "", schema: {}, maxTokens: 1 };
+  /** A provider that answers these codes in order, then well. */
+  const answering = (codes: (string | null)[]) => {
+    const p = { asked: 0 };
+    const complete = async () => {
+      const code = codes[p.asked++];
+      if (code) throw new ProviderError(code);
+      return { output: {}, usage: { input: 0, output: 0 } };
+    };
+    const inner = { id: "x", privacy: "zdr", model: "x", complete } as unknown as ModelProvider;
+    const o = { connection: "openrouter", model: "ejemplo/lector", server: false };
+    return { p, call: watched(host.health, 1, inner, o) };
+  };
+
+  it("stopped while it waits, it was answered once: nothing is told", async () => {
+    Object.assign(HEALTH, { askAgainMs: 60_000 });
+    try {
+      const { p, call } = answering(["bad-key"]);
+      const stop = new AbortController();
+      const run = call.complete(req, { signal: stop.signal });
+      setImmediate(() => stop.abort());
+      await expect(run).rejects.toThrow("bad-key");
+      expect([p.asked, phone]).toEqual([1, []]);
+    } finally {
+      Object.assign(HEALTH, { askAgainMs: 1 });
+    }
+  });
+
+  it("refused for one thing and then for another, neither is told; not reached the second time, the refusal is what it fails with", async () => {
+    await expect(answering(["bad-key", "no-credit"]).call.complete(req)).rejects.toThrow(
+      "no-credit",
+    );
+    await expect(answering(["bad-key", "overloaded"]).call.complete(req)).rejects.toThrow(
+      "bad-key",
+    );
+    expect(phone).toEqual([]);
+  });
+
+  it("told, and not used for over a week: asked twice again", async () => {
+    await expect(answering(["bad-key", "bad-key"]).call.complete(req)).rejects.toThrow();
+    expect(phone).toHaveLength(1);
+    now += HEALTH.forgetMs + DAY;
+    const later = answering(["bad-key"]);
+    await expect(later.call.complete(req)).resolves.toBeDefined();
+    expect(later.p.asked).toBe(2);
   });
 });
 
@@ -746,9 +948,10 @@ describe("the words", () => {
     automation: ["failed"],
   };
   const all = Object.entries(KINDS).flatMap(([kind, codes]) =>
-    codes.map(
-      (code): Said => ({ kind: kind as HealthKind, code, since: START, name: "x".repeat(300) }),
-    ),
+    codes.flatMap((code): Said[] => {
+      const s = { kind: kind as HealthKind, code, since: START, name: "x".repeat(300) };
+      return [s, { ...s, unsure: true, slow: 28_000 }];
+    }),
   );
 
   it("say what it is and what to do, in both languages, and fit in a notice", () => {
@@ -771,7 +974,7 @@ describe("the words", () => {
       ["es", /Mientras tanto, para «Lectura» Boni usa .+, que ya evaluaste\.$/],
       ["en", /Meanwhile, for “Reading” Boni uses .+, which you already evaluated\.$/],
     ] as const)
-      for (const s of all.filter((x) => ["models", "mail"].includes(x.kind))) {
+      for (const s of all.filter((x) => ["models", "mail"].includes(x.kind) && !x.unsure)) {
         const down = downText(
           [{ ...s, instead: { model: "y".repeat(300), kind: "reading" } }],
           lang,

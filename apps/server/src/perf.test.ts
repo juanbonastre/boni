@@ -7,15 +7,29 @@ import {
   longestHold,
   minuteLine,
   noteBeside,
+  noteDisk,
   noteRequest,
   resetSlowness,
   SLOW_REQUEST_MS,
+  slowDisk,
   takeMinute,
   timed,
 } from "./perf.ts";
 
 describe("the minute's line about slowness", () => {
   afterEach(() => resetSlowness());
+  it("a save the disk kept waiting for very long is remembered for some minutes, the longest one", () => {
+    const at = 1_800_000_000_000;
+    noteDisk(1500, at);
+    expect(slowDisk(at)).toBeNull();
+    noteDisk(28_000, at);
+    noteDisk(6000, at + 60_000);
+    expect(slowDisk(at + 60_000)).toBe(28_000);
+    expect(slowDisk(at + 200_000)).toBe(6000);
+    expect(slowDisk(at + 600_000)).toBeNull();
+    // What is tried now and then asks since its last try.
+    expect(slowDisk(at + 600_000, at + 1000)).toBe(6000);
+  });
   it("counts slow requests by route and slow named work, the worst first; then starts again", () => {
     noteRequest("GET /api/changes", SLOW_REQUEST_MS + 200);
     noteRequest("GET /api/changes", SLOW_REQUEST_MS + 900);

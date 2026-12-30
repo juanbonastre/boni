@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   accountZone,
   type CalEvent,
@@ -115,12 +116,27 @@ const SEALED = {
   "content-type": "application/octet-stream",
 };
 
+/** How a post went: taken or not, `refused` (the distributor does not accept who sends it), or nobody answered. */
+type Tried = boolean | "refused" | "no-answer";
+
+/**
+ * How long a post that the distributor refused (401, 403) waits before each new try: a good key is refused too while
+ * ntfy cannot read its accounts, as on a stalled disk (task 352). In all, a little over what makes a cause sure
+ * (`HEALTH.sureMs`), so a key that is really bad is told then. Few, because ntfy bans who is refused often.
+ */
+export const REFUSED_WAITS = [5000, 15_000, 40_000, 60_000, 70_000] as const;
+
 export class Push {
   private timers = new Map<number, ReturnType<typeof setTimeout>>();
   /** When each account's latest notices went out (the hourly cap). */
   private sentAt = new Map<number, number[]>();
   /** Those left out by the hourly cap, by account, until one says how many they were. */
   private left = new Map<number, { n: number; timer: ReturnType<typeof setTimeout> }>();
+  /** By host, the refused post that is being tried again: the others refused meanwhile wait for how it ends. */
+  private trying = new Map<string, Promise<boolean>>();
+  /** Hosts that refused to the last try: asked once each time, until one takes a post. */
+  private refusing = new Set<string>();
+  private readonly closed = new AbortController();
   private readonly db: Db;
   /** How the distributor took the last posts to an account's devices: null, or a code (health.ts, task 208). */
   onPost:
@@ -132,6 +148,7 @@ export class Push {
     delayMs?: number;
     now?: () => number;
     log?: (line: string) => void;
+    refusedWaits?: readonly number[];
   };
 
   constructor(
@@ -142,6 +159,8 @@ export class Push {
       delayMs?: number;
       now?: () => number;
       log?: (line: string) => void;
+      /** Tests only: `REFUSED_WAITS` in less time. */
+      refusedWaits?: readonly number[];
     },
   ) {
     this.db = db;
@@ -214,10 +233,10 @@ export class Push {
     }[];
   }
 
-  private async send(userId: number): Promise<void> {
+  private async send(userId: number, again = true): Promise<void> {
     await Promise.all(
       this.rows(userId, "reminders").map((r) =>
-        this.post(userId, r.token_hash, r.endpoint, "reminders", {}),
+        this.post(userId, r.token_hash, r.endpoint, "reminders", {}, again),
       ),
     );
   }
@@ -230,7 +249,7 @@ export class Push {
     const text = Buffer.from(JSON.stringify({ kind: "probe" }));
     const rows = this.rows(userId, "notices");
     // Only Boni Calendar's: its own message, which makes it ask for its reminders again and shows nothing.
-    if (!rows.length) return this.send(userId);
+    if (!rows.length) return this.send(userId, false);
     for (const r of rows) {
       let body: Buffer;
       try {
@@ -240,11 +259,8 @@ export class Push {
         this.unregister(r.token_hash);
         continue;
       }
-      await this.post(userId, r.token_hash, r.endpoint, body, {
-        ...SEALED,
-        ttl: "0",
-        urgency: "very-low",
-      });
+      const headers = { ...SEALED, ttl: "0", urgency: "very-low" };
+      await this.post(userId, r.token_hash, r.endpoint, body, headers, false);
     }
   }
 
@@ -307,11 +323,8 @@ export class Push {
         return false;
       }
       // RFC 8030: how it is sealed, how long it may wait for the device (a day at most) and that it should wake it.
-      return this.post(userId, r.token_hash, r.endpoint, body, {
-        ...SEALED,
-        ttl: String(more.one?.ttl ?? 86_400),
-        urgency: "high",
-      });
+      const headers = { ...SEALED, ttl: String(more.one?.ttl ?? 86_400), urgency: "high" };
+      return this.post(userId, r.token_hash, r.endpoint, body, headers, !more.again);
     };
     let n = 0;
     if (more.one) {
@@ -356,14 +369,71 @@ export class Push {
     this.left.set(userId, { n: more, timer });
   }
 
-  /** One post to a distributor's address; false when it did not take it. */
+  /**
+   * A post to a distributor's address, tried again while it is refused; false when it was not taken. Only a refusal
+   * starts that: it is answered before anything is sent on, and after another failure the device may have it. One of
+   * those tries that gets no answer is still within the same trouble, and the next is made: a notice that did arrive
+   * then takes its own place on the phone, by its id. `again` false: whoever sends it tries again by itself, later.
+   */
   private async post(
     userId: number,
     tokenHash: string,
     endpoint: string,
     body: string | Buffer,
     headers: Record<string, string>,
+    again: boolean,
   ): Promise<boolean> {
+    // Its device may have signed out while it waited.
+    const once = async () =>
+      this.db
+        .prepare("SELECT 1 FROM push WHERE token_hash = ? AND account_id = ? AND endpoint = ?")
+        .get(tokenHash, userId, endpoint)
+        ? this.postOnce(userId, tokenHash, endpoint, body, headers)
+        : false;
+    const { host } = new URL(endpoint);
+    let refused = false;
+    // Its turn to try again comes, at most, after others' twice.
+    for (let turn = 0; turn < 3; turn++) {
+      const r = await once();
+      if (typeof r === "boolean") return r;
+      refused ||= r === "refused";
+      if (!refused || !again || this.refusing.has(host)) return false;
+      const other = this.trying.get(host);
+      if (!other) {
+        const mine = this.tryAgain(host, once).finally(() => this.trying.delete(host));
+        this.trying.set(host, mine);
+        return mine;
+      }
+      await other;
+      if (this.closed.signal.aborted) return false;
+    }
+    return false;
+  }
+
+  /** `once` after each wait, until it is taken or its device is gone. */
+  private async tryAgain(host: string, once: () => Promise<Tried>): Promise<boolean> {
+    let last: Tried = "refused";
+    for (const ms of this.opts.refusedWaits ?? REFUSED_WAITS) {
+      try {
+        await sleep(ms, undefined, { signal: this.closed.signal, ref: false });
+      } catch {
+        return false;
+      }
+      last = await once();
+      if (typeof last === "boolean") return last;
+    }
+    if (last === "refused") this.refusing.add(host);
+    return false;
+  }
+
+  /** One try. */
+  private async postOnce(
+    userId: number,
+    tokenHash: string,
+    endpoint: string,
+    body: string | Buffer,
+    headers: Record<string, string>,
+  ): Promise<Tried> {
     if (!this.allowed(endpoint)) {
       this.unregister(tokenHash);
       return false;
@@ -378,21 +448,20 @@ export class Push {
         body: typeof body === "string" ? body : new Uint8Array(body),
         signal: AbortSignal.timeout(10_000),
       });
+      const refused = res.status === 401 || res.status === 403;
       // The distributor forgot this address (the app was removed): stop posting there.
       if (res.status === 404 || res.status === 410) this.unregister(tokenHash);
-      else if (res.ok) this.onPost?.(userId, null);
-      else
-        this.onPost?.(
-          userId,
-          res.status === 401 || res.status === 403 ? "push-refused" : "push-failed",
-        );
+      else if (res.ok) {
+        this.refusing.delete(new URL(endpoint).host);
+        this.onPost?.(userId, null);
+      } else this.onPost?.(userId, refused ? "push-refused" : "push-failed");
       // What it says besides is not read, however long it is.
       await res.body?.cancel().catch(() => {});
-      return res.ok;
+      return refused ? "refused" : res.ok;
     } catch (e) {
       console.warn("push failed", e instanceof Error ? e.message : e);
       this.onPost?.(userId, "network");
-      return false;
+      return "no-answer";
     }
   }
 
@@ -401,6 +470,7 @@ export class Push {
   }
 
   close(): void {
+    this.closed.abort();
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
     for (const l of this.left.values()) clearTimeout(l.timer);

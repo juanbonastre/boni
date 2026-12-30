@@ -20,7 +20,7 @@ import { Mails } from "./mail.ts";
 import { ServerMeasures } from "./measuring.ts";
 import { memory, memoryLine } from "./memory.ts";
 import { AccountModels } from "./models.ts";
-import { note, noteBeside, watchSlowness } from "./perf.ts";
+import { note, noteBeside, noteDisk, watchSlowness } from "./perf.ts";
 import { ReadThreads } from "./readThreads.ts";
 import { Push, renewCalendars } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
@@ -123,6 +123,7 @@ const agent = new AgentHost({
     cacheBytes: mem.cache,
     onSlowCommit: (ms, walBytes) => {
       note("commit", ms, 250);
+      noteDisk(ms);
       console.warn(`slow commit: ${ms} ms, wal ${(walBytes / 1e6).toFixed(1)} MB`);
     },
   },
@@ -367,7 +368,11 @@ const checkpoints = onDisk
   ? startCheckpoints({
       paths: () => agent.storePaths(),
       log: console.warn,
-      onDone: (ms) => noteBeside("wal checkpoint", ms, 250),
+      onDone: (ms, what) => {
+        noteBeside("wal checkpoint", ms, 250);
+        // A checkpoint writes a great deal and takes long on a disk that is well.
+        if (what === "sync") noteDisk(ms);
+      },
     })
   : null;
 // What Boni records by itself (docs/datos.md §6.5): its months closed, and what he deleted gone, once an hour.

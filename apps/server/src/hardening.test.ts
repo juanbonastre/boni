@@ -8,6 +8,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
@@ -564,6 +565,35 @@ describe("backups", () => {
         vi.useRealTimers();
       }
       other.close();
+    } finally {
+      vi.useRealTimers();
+      c.close();
+    }
+  });
+
+  it("A-58 · a store that the disk does not let be looked at is not said to be gone", async () => {
+    const c = copying();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      await c.round();
+      const db = join(c.users, "1.db");
+      renameSync(db, `${db}.away`);
+      // A link to itself: it is there, and looking at it is an error.
+      symlinkSync(db, db);
+      const codes: (string | null)[] = [];
+      const stop = startBackups(
+        c.sys,
+        c.out,
+        1,
+        c.o,
+        (x) => codes.push(x),
+        async () => whole,
+      );
+      await vi.waitFor(() => expect(codes).toHaveLength(1));
+      stop();
+      expect(codes).not.toContain("store-gone");
+      rmSync(db);
+      renameSync(`${db}.away`, db);
     } finally {
       vi.useRealTimers();
       c.close();

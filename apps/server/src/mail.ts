@@ -115,7 +115,7 @@ import {
   REVIEW_FLOW,
   stepsOf,
 } from "./flows.ts";
-import type { Thing } from "./health.ts";
+import { HEALTH, type Thing } from "./health.ts";
 import { proposalSays } from "./inboxCard.ts";
 import {
   beyondDay,
@@ -253,6 +253,8 @@ export interface MailState {
   rescans?: string[];
   /** The version of «Traer correo» that ran without bringing the mail (D-50): no run until it changes. */
   fetchStopped?: number;
+  /** The version of «Traer correo» whose run ended so, and since when: tried again before it is left stopped. */
+  stoppedOnce?: { version: number; at: number };
   /** When «Leer correo» first found its day's cap reached in this streak (AU-253): told once, cleared when it reads. */
   capped?: number;
   /** When «Leer correo» was first found off with mail to read in this streak (task 189): told once, cleared when it reads. */
@@ -2805,12 +2807,23 @@ export class Mails {
           const failed = this.bringError.get(account);
           this.bringError.delete(account);
           if (failed) throw failed;
-          if (stopped) {
+          const once = st.stoppedOnce?.version === fetching.version ? st.stoppedOnce : null;
+          if (stopped && (!once || this.now() - once.at < HEALTH.sureMs)) {
+            // Once may be a passing failure of that run (A-53): the mail is still in the mailbox, and the next check
+            // tries again before it is left stopped.
+            st.stoppedOnce = once ?? { version: fetching.version, at: this.now() };
+            console.warn(
+              `mail ${account}: «Traer correo» v${fetching.version} ran without bringing the mail (${ran?.status ?? "?"}): tried again at the next check`,
+            );
+          } else if (stopped) {
             st.fetchStopped = fetching.version;
             console.warn(
               `mail ${account}: «Traer correo» v${fetching.version} ran without bringing the mail (${ran?.status ?? "?"}): no run until it changes`,
             );
-          } else delete st.fetchStopped;
+          } else {
+            delete st.fetchStopped;
+            delete st.stoppedOnce;
+          }
         } else await bring();
       }
       // Whether the owner opened the mails the Bandeja's cards come from (task 73), in the same session.
@@ -2824,7 +2837,11 @@ export class Mails {
       // The look back of task 34, once: done when it ran (or there was nothing to look back at).
       if (!restart && (rescanned || !rescan.length))
         st.rescans = [...new Set([...(st.rescans ?? []), RESCAN.id])];
-      st.lastError = stopped ? "fetch-stopped" : null;
+      st.lastError = !stopped
+        ? null
+        : st.fetchStopped === fetching?.version
+          ? "fetch-stopped"
+          : "failed";
     } catch (e) {
       st.lastError = e instanceof MailError ? e.code : e instanceof ImapError ? e.code : "failed";
       if (!(e instanceof MailError || e instanceof ImapError))
