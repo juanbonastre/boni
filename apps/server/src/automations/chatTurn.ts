@@ -1,6 +1,6 @@
 /**
- * A message of a page's chat once that chat is an automation (docs/automatizaciones.md AU-137, F16 S2c, the switch):
- * the turn route sends it here instead of the engine of before. What runs is read from what is stored, never from the
+ * A message of a page's chat, which is an automation (docs/automatizaciones.md AU-137): the turn route sends it here.
+ * What runs is read from what is stored, never from the
  * request: the automation the conversation names, its published version, the page its «Mensaje de chat» names and
  * that page's «Chat» block naming it. The message is one run of the automation (its row in «Ejecuciones»), started
  * from the device that sent it; its row carries the page's values and the chat's last messages (`$chat`), each with
@@ -10,6 +10,7 @@
  */
 import {
   type AskView,
+  type ChatButton,
   type ConversationInfo,
   deepLabel,
   type HistoryTurn,
@@ -48,7 +49,6 @@ import { join, type Label, type Labeled, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { heldValue } from "@boni/views";
 import { handLabel } from "../actions.ts";
-import type { ChatView } from "../pageChat.ts";
 import { getPage } from "../pages.ts";
 import { fileOnScreen } from "../screen.ts";
 import { refusalCode } from "./boni.ts";
@@ -77,9 +77,22 @@ export const CHAT_LINE = 2000;
 
 const CODE = label("own", "personal", [{ kind: "code", id: "chat" }]);
 
-/** Whether a conversation's chat is an automation now: its flow was converted (F16 S1, AU-228). */
-export const chatIsAutomation = (store: UserStore, flow: string): boolean =>
-  !!flow && store.journal.flowConversion(flow)?.state === "converted";
+/** A page's chat as its block shows it: what its automation's published version says. */
+export interface ChatView {
+  /** The automation's id (a «Chat» block names it in `flow`, from when it was one). */
+  flow: string;
+  version: number;
+  name: string;
+  page: string;
+  welcome: string;
+  buttons: ChatButton[];
+  enabled: boolean;
+  /** Always: it is changed in «Automatizaciones». The three after it are there for an app of before, which reads them. */
+  automation: true;
+  instructions: "";
+  actions: never[];
+  defaults: { instructions: ""; actions: never[] };
+}
 
 /**
  * The chat an automation is, as stored now: its published version, the page its «Mensaje de chat» names, and a «Chat»
@@ -100,18 +113,20 @@ export function chatAutomationOf(
   return { id, page };
 }
 
-/**
- * The block panel's chat once it is an automation: what its published version says (its welcome, its buttons, on or
- * off), marked as an automation so the panel opens it in «Automatizaciones» instead of changing it.
- */
-export function automatedChatView(store: UserStore, view: ChatView): ChatView {
-  if (!chatIsAutomation(store, view.flow)) return view;
-  const doc = publishedOf(store, view.flow)?.automation;
-  const t = doc?.steps.find((s) => s.type === BONI_TRIGGERS.chat);
+/** The chat an automation is, for its block; null when it is no page's chat, or is not published. */
+export function chatView(store: UserStore, id: string): ChatView | null {
+  const row = store.journal.automation(id);
+  const doc = publishedOf(store, id)?.automation;
+  const page = doc ? chatPageOf(doc) : null;
+  if (!row || !doc || !page) return null;
+  const t = doc.steps.find((s) => s.type === BONI_TRIGGERS.chat);
   const welcome = t?.params[BONI_PARAMS.welcome];
   const buttons = t?.params[BONI_PARAMS.buttons];
   return {
-    ...view,
+    flow: id,
+    version: row.published ?? 0,
+    name: doc.name,
+    page,
     welcome: typeof welcome === "string" ? welcome : "",
     buttons: Array.isArray(buttons)
       ? buttons.flatMap((b) => {
@@ -121,8 +136,11 @@ export function automatedChatView(store: UserStore, view: ChatView): ChatView {
             : [];
         })
       : [],
-    enabled: store.journal.automation(view.flow)?.enabled === true,
+    enabled: row.enabled,
     automation: true,
+    instructions: "",
+    actions: [],
+    defaults: { instructions: "", actions: [] },
   };
 }
 
@@ -419,7 +437,7 @@ const others = (store: UserStore, run: string): Pick<TurnResult, "instead"> => {
 };
 
 /**
- * A message of a page's chat that is an automation (`chatIsAutomation`): its run, and the turn kept in the
+ * A message of a page's chat that is an automation (`c.flow`): its run, and the turn kept in the
  * conversation. Refused before it ran (the chat is gone, off, or a run of it is under way), nothing is kept.
  */
 export async function chatTurn(

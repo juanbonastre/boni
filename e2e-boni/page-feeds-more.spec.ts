@@ -72,7 +72,7 @@ const open = async (page: Page, over: Record<string, unknown> = {}) => {
     money: true,
     pages: [gastos],
     automations: [total(), noting()],
-    agent: BEFORE({ flows: [] }),
+    agent: BEFORE(),
     ...rest,
   } as never);
 };

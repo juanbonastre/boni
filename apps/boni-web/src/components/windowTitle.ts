@@ -1,5 +1,5 @@
 /** The name of the screen in the browser's tab, its history and the desktop window (task 225, problem 376). */
-import { automationRowTarget, flowRowTarget, SYS } from "@boni/views";
+import { automationRowTarget, SYS } from "@boni/views";
 import { useEffect } from "react";
 import { titleShown } from "../core/fileName.ts";
 import { placeIn } from "../core/otherLayout.ts";
@@ -42,11 +42,11 @@ export function screenName(s: State, phone: boolean): string {
       return typeof title === "string" ? titleShown(type, title) || t("page.untitled") : "";
     }
     case "flows": {
-      const { automation, flow } = view;
-      const open = (id: string) =>
-        automation ? automationRowTarget(id) === automation : flow && flowRowTarget(id) === flow;
-      const row = s.rows[SYS.flows.id]?.rows.find((r) => open(r.id));
-      const name = row?.values[SYS.flows.title];
+      const { automation } = view;
+      const row =
+        automation &&
+        s.rows[SYS.flows.id]?.rows.find((r) => automationRowTarget(r.id) === automation);
+      const name = row && row.values[SYS.flows.title];
       return typeof name === "string" && name ? name : t("nav.flows");
     }
   }

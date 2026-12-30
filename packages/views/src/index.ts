@@ -98,7 +98,6 @@ export {
   dataLevel,
   dataRowFixed,
   dataRowTarget,
-  flowRowTarget,
   mapNodeOfRow,
   resolveTemplateLinks,
   runRowTarget,

@@ -1,8 +1,8 @@
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
-import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
-import { arrow, readMail, step, TESTED } from "./automation-data.ts";
-import { type FakeRun, openApp } from "./fixtures.ts";
+import { MAP, MODELS } from "./agent-scenarios.ts";
+import { arrow, LEER_CORREO, readMail, step, TESTED } from "./automation-data.ts";
+import { type FakeRun, openApp, openInTree } from "./fixtures.ts";
 
 /**
  * What came from before, in the app (docs/automatizaciones.md §5.10 to §5.13, phase F16): the flows converted to
@@ -10,10 +10,9 @@ import { type FakeRun, openApp } from "./fixtures.ts";
  * from the assistant, and the old editor gone (AU-127, AU-137, AU-140, AU-152, AU-221, AU-225, AU-229).
  *
  * P1 makes the screens of the conversion real: the band «Convertidas en automatizaciones» and «⋯ → Conversión»,
- * the app's one notice, «Convertida» in «Versiones», «⋯ → Volver al formato anterior» and «Convertir otra vez», Boni's
- * «De: Boni» and «Volver al de Boni», on a shared device and at phone size. They run over the mocked server of
- * fixtures.ts with ids shaped like the user's and a name that would be HTML if it were painted as such. The rest stay
- * pending, each kept with its rule's id in its name (`make check` reads them, T-10).
+ * the app's one notice, «Convertida» in «Versiones», Boni's «De: Boni» and «Volver al de Boni», on a shared device and
+ * at phone size. They run over the mocked server of fixtures.ts with ids shaped like the user's and a name that would
+ * be HTML if it were painted as such. There is no way back to the flow (AU-152).
  */
 
 /** A value that looks like HTML, Markdown and a link: a model wrote it, so it is read letter by letter (A-01). */
@@ -47,14 +46,10 @@ const AUTO_PROPOSAL = {
   },
 };
 
-/** What the flows of before need to be listed (agent-scenarios.ts). */
+/** What the server answers before anything is done: «Modelos» and the map (agent-scenarios.ts). */
 const BEFORE = () => ({
   "GET api/agent/models": [MODELS],
   "GET api/agent/map": [MAP],
-  "GET api/agent/flows": [FLOWS],
-  "GET api/agent/flows/:id": [{ ...FLOW_DETAIL, enabled: true }],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
-  "POST api/agent/flows/check": [FLOW_CHECK],
 });
 
 const DAY = 86_400_000;
@@ -297,7 +292,7 @@ test.describe("what came from before, as automations (F16)", () => {
     expect(await recorded(page, "__automations")).not.toContain("GET conversion");
   });
 
-  test("AU-225 · a converted automation opens in the canvas with its steps, «Versiones» marks the converted ones, and «Volver al formato anterior» leaves it off with the flow running", async ({
+  test("AU-225 · a converted automation opens in the canvas with its steps, «Versiones» marks the converted ones, and there is no way back to the flow", async ({
     page,
   }) => {
     await openApp(page, "/?still", { automations: [CONVERTED], agent: BEFORE() });
@@ -311,51 +306,12 @@ test.describe("what came from before, as automations (F16)", () => {
     ]);
     await expect(page.locator(".auto-run-line")).toContainText("Convertida");
     await page.getByRole("button", { name: "Volver al editor" }).click();
-    // Back to the flow: off, its state instead of the switch, and «Convertir otra vez» in «⋯».
+    // On, as any other: nothing goes back to the flow.
     await expect(toggle(page)).toBeChecked();
-    expect(await menuItems(page)).toContain("Volver al formato anterior");
-    await more(page, "Volver al formato anterior");
-    await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
-    await expect(toggle(page)).toHaveCount(0);
-    await expect(toast(page)).toContainText("«Revisar pendientes»: en el formato anterior");
-    const items = await menuItems(page);
-    expect(items).toContain("Convertir otra vez");
-    expect(items).not.toContain("Volver al formato anterior");
-    // And back again: on, as it was.
-    await more(page, "Convertir otra vez");
-    await expect(toggle(page)).toBeChecked();
-    await expect(head(page).locator(".auto-conv-state")).toHaveCount(0);
-    await expect(toast(page)).toContainText("«Revisar pendientes»: convertida otra vez");
-    // A round trip loses nothing and sets no «Sí»: only its two touches; no draft, no version, no switch.
-    expect(await sent(page, `POST api/agent/automations/${CONVERTED.id}/conversion `)).toEqual([
-      { do: "back" },
-      { do: "again" },
-    ]);
-    const touched = (await recorded(page, "__automations")).filter(
-      (x) => !x.startsWith("GET ") && /\/(draft|publish|enabled|versions)/.test(x),
-    );
-    expect(touched).toEqual([]);
-    await more(page, "Versiones");
-    await expect(page.locator(".auto-vers-item")).toHaveCount(2);
+    expect((await menuItems(page)).join(" ")).not.toMatch(/formato anterior|convertir/i);
   });
 
-  test("AU-225 · off when it went back, «Convertir otra vez» leaves it off: the switch comes as the owner left it", async ({
-    page,
-  }) => {
-    await openApp(page, "/?still", {
-      automations: [{ ...CONVERTED, published: { versions: 2, enabled: false } }],
-      agent: BEFORE(),
-    });
-    await openCanvas(page, CONVERTED.name);
-    await expect(toggle(page)).not.toBeChecked();
-    await more(page, "Volver al formato anterior");
-    await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
-    await more(page, "Convertir otra vez");
-    await expect(head(page).locator(".auto-conv-state")).toHaveCount(0);
-    await expect(toggle(page)).not.toBeChecked();
-  });
-
-  test("AU-225 · on a shared device the band and the editor say the state, and going back or closing is refused with nothing changed", async ({
+  test("AU-225 · on a shared device closing the band is refused with nothing changed", async ({
     page,
   }) => {
     await openApp(page, "/?still", {
@@ -367,12 +323,6 @@ test.describe("what came from before, as automations (F16)", () => {
     await band(page).getByRole("button", { name: "Cerrar" }).click();
     await expect(toast(page)).toContainText("Solo desde un dispositivo personal.");
     await expect(band(page)).toBeVisible();
-    await page.locator(".db-table tbody tr").getByText(CONVERTED.name, { exact: true }).click();
-    await expect(nameBox(page)).toHaveValue(CONVERTED.name);
-    await more(page, "Volver al formato anterior");
-    await expect(toast(page)).toContainText("Solo desde un dispositivo personal.");
-    await expect(toggle(page)).toBeChecked();
-    await expect(head(page).locator(".auto-conv-state")).toHaveCount(0);
   });
 
   test("AU-225 · P1 A-15 · with 200 converted automations and a year of runs, the band is drawn at once from one read", async ({
@@ -403,8 +353,7 @@ test.describe("what came from before, as automations (F16)", () => {
   test("AU-127 · a piece of Boni opens its panel with only what it lets change, and the add panel does not offer it in another automation", async ({
     page,
   }) => {
-    // «Leer correo» as the server sends it: Boni's (`boni`), its pieces as steps of their own types. Its own name,
-    // since the flows of before (BEFORE) list a «Leer correo» too.
+    // «Leer correo» as the server sends it: Boni's (`boni`), its pieces as steps of their own types.
     const mail = {
       ...readMail("a_01jx8x0t2v4x6z8b0d2f4h6b05"),
       name: "Leer el correo de prueba",
@@ -628,7 +577,67 @@ test.describe("what came from before, as automations (F16)", () => {
     ).toHaveCount(0);
     await expect(page.locator(".automation-proposal")).toHaveCount(0);
   });
-  test.fixme("AU-152 · no flow of the old format is left: the list, the map and every link open the new canvas, and the old editor's route is gone", async () => {});
+  test("AU-152 · no flow of the old format is left: the list and the map open the new canvas, a page's button made before still starts the same one, and the old editor's route is asked for nothing", async ({
+    page,
+  }) => {
+    // What was a flow keeps its id as an automation: a page's button made before still names it.
+    const mine = {
+      ...TESTED,
+      id: "revisar-pendientes",
+      // Opened to pages by the server, as a page's button names it (convertedButtons.ts).
+      steps: TESTED.steps.map((s) =>
+        s.type === "manual" ? { ...s, params: { fields: [], startFrom: ["page"] } } : s,
+      ),
+      published: { versions: 2 },
+      conversion: CONVERTED.conversion,
+    };
+    await openApp(page, "/?still", {
+      automations: [LEER_CORREO, mine],
+      agent: BEFORE(),
+      pages: [
+        {
+          id: "p_gastos",
+          title: "Gastos",
+          spec: {
+            version: 1,
+            blocks: [{ id: "b_ir", type: "action", label: "Revisar", does: "flow", flow: mine.id }],
+          },
+        },
+      ],
+    });
+    const former = async () =>
+      expect(page.locator("body")).not.toContainText(/formato anterior|flujo/i);
+    // The list.
+    await openList(page);
+    await expect(page.locator(".db-table tbody tr")).toHaveCount(2);
+    await former();
+    await page.locator(".db-table tbody tr").getByText(mine.name, { exact: true }).click();
+    await expect(page.locator(".auto-card")).toHaveCount(mine.steps.length);
+    await former();
+    await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
+    // The map.
+    await page.getByRole("tab", { name: "Mapa" }).click();
+    await page.locator(".mp-stage .mp-card.automation", { hasText: "Leer correo" }).click();
+    await former();
+    await page.locator(".mp-panel").getByRole("button", { name: "Abrir", exact: true }).click();
+    await expect(page.locator(".auto-card")).toHaveCount(LEER_CORREO.steps.length);
+    await expect(nameBox(page)).toHaveValue("Leer correo");
+    // A page's button: pressed it starts it, and its panel names it.
+    await openInTree(page, "Gastos");
+    const button = page.locator('.blk[data-block="b_ir"]');
+    await button.getByRole("button", { name: "Revisar", exact: true }).click();
+    await expect.poll(() => recorded(page, "__pressed")).toHaveLength(1);
+    await button.hover();
+    await button.getByRole("button", { name: /^Mover o modificar/ }).click();
+    await page.getByRole("menuitem", { name: "Modificar…" }).click();
+    await expect(
+      page.locator(".side-panel").getByRole("combobox", { name: "Automatización" }),
+    ).toHaveValue(mine.id);
+    await former();
+    expect(
+      (await recorded(page, "__requests")).filter((r) => r.includes("api/agent/flows")),
+    ).toEqual([]);
+  });
 });
 
 test.describe("what came from before, on a phone (F16)", () => {
@@ -637,19 +646,12 @@ test.describe("what came from before, on a phone (F16)", () => {
   test("AU-229 · at phone size a converted automation is seen, run and switched, the notice shows, and nothing offers to edit", async ({
     page,
   }) => {
-    const reverted = {
-      ...SAME,
-      conversion: { ...SAME.conversion, state: "reverted" as const },
-    };
     await page.setViewportSize({ width: 360, height: 740 });
-    await openApp(page, "/?still", { automations: [CONVERTED, reverted], agent: BEFORE() });
+    await openApp(page, "/?still", { automations: [CONVERTED, SAME], agent: BEFORE() });
     // The notice, and «Ver» opens the list with the band.
     await expect(toast(page)).toContainText("Convertidas en automatizaciones");
     await toast(page).getByRole("button", { name: "Ver" }).tap();
     await expect(band(page)).toBeVisible();
-    await expect(band(page).locator(".auto-conv-item.reverted .auto-conv-state")).toHaveText(
-      "Formato anterior",
-    );
     // A converted one: looked at, run and switched; no «Publicar», no «⋯», the name not a field.
     await page.getByText(CONVERTED.name, { exact: true }).last().tap();
     await expect(head(page).locator(".auto-name")).toHaveText(CONVERTED.name);
@@ -661,20 +663,6 @@ test.describe("what came from before, on a phone (F16)", () => {
     await expect(toggle(page)).not.toBeChecked();
     await toggle(page).tap();
     await expect(toggle(page)).toBeChecked();
-    // One on the flow of before says so and cannot be switched from here.
-    await page
-      .locator(".m-tabs")
-      .getByRole("button", { name: /^Páginas/ })
-      .tap();
-    await page.locator(".m-item-main", { hasText: "Automatizaciones" }).tap();
-    await page
-      .locator(".db-table, .m-scroll")
-      .getByText(reverted.name, { exact: true })
-      .last()
-      .tap();
-    await expect(head(page).locator(".auto-name")).toHaveText(reverted.name);
-    await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
-    await expect(toggle(page)).toHaveCount(0);
     expect(await recorded(page, "__autoConversion")).toEqual([]);
   });
 });

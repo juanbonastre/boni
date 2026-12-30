@@ -91,7 +91,7 @@ const open = (page: Page, over: Record<string, unknown> = {}) =>
     money: true,
     pages: [spending(number, graph)],
     automations: [total(), calc()],
-    agent: BEFORE({ flows: [] }),
+    agent: BEFORE(),
     ...over,
   } as never);
 const block = (page: Page, id: string) => page.locator(`.blk[data-block="${id}"]`);
@@ -712,7 +712,7 @@ test("AU-134 · AU-203 · answered in the Bandeja, over the page he started it f
     pages: [spending(button), detail],
     automations: [total(), asking()],
     agent: {
-      ...BEFORE({ flows: [] }),
+      ...BEFORE(),
       "GET api/agent/proposals": [{ proposals: [] }],
       "GET api/agent/requests": [{ requests: [request] }],
       "POST api/agent/requests/:id/answer": [
