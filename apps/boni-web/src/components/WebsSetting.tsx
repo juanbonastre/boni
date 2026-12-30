@@ -12,7 +12,7 @@ export function WebsSetting() {
   const t = useStore((s) => s.t);
   const { value, setValue, failed, again } = useRead(() => beforeIsNull(agentApi.webs()));
   const [busy, setBusy] = useState(false);
-  if (failed) return <LoadFailed failed={failed} again={again} />;
+  if (failed) return <LoadFailed failed={failed} again={again} said />;
   if (!value) return null;
   const change = async (on: boolean) => {
     setBusy(true);

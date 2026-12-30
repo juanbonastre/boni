@@ -123,6 +123,7 @@ test.describe("adding a step", () => {
       "Crear o modificar",
       "Eliminar filas",
       "Contar o sumar",
+      "Consultar una web",
     ]);
     await expect(p.locator("> *").last()).toHaveText("Añadir otro disparador");
     await page.screenshot({ path: `${SHOTS}/automation-add.png` });
