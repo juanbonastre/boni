@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { AnthropicProvider, JevProvider, OpenAIProvider } from "@boni/agent";
+import { AnthropicProvider, anthropicOptions, JevProvider, OpenAIProvider } from "@boni/agent";
 import { toLocal } from "@boni/calendar";
 import { devicesOf, wrappedKeysIn } from "@boni/identity";
 import { startCheckpoints, wrappedKeyProvider } from "@boni/store";
@@ -132,12 +132,12 @@ const agent = new AgentHost({
         planner: new AnthropicProvider({
           apiKey,
           model: process.env.BONI_PLANNER_MODEL ?? "claude-opus-5-5",
-          effort: "medium",
-          fallbacks: true,
+          ...anthropicOptions(process.env.BONI_PLANNER_MODEL ?? "claude-opus-5-5", "planner"),
         }),
         reader: new AnthropicProvider({
           apiKey,
           model: process.env.BONI_READER_MODEL ?? "claude-haiku-4-5",
+          ...anthropicOptions(process.env.BONI_READER_MODEL ?? "claude-haiku-4-5", "reader"),
         }),
         ...(decider ? { decider } : {}),
       }

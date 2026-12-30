@@ -1329,6 +1329,10 @@ export const MODELS = {
     { connection: "anthropic", mine: false, server: true },
     { connection: "typesafe", mine: false, server: false },
   ],
+  direct: [
+    { model: "claude-haiku-5-5", input: 0.1, output: 0.5 },
+    { model: "claude-opus-5-6", input: 4, output: 20 },
+  ],
   budget: { monthlyEur: 10, warnAt: 0.8 },
   usdToEur: 0.9,
   spending: {

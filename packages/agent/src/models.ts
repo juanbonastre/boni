@@ -91,17 +91,20 @@ export function modelsErrors(x: unknown): string[] {
 }
 
 /**
- * Anthropic's own API, dollars per million tokens (input, output), from its price table of 2026-10-06. A model
+ * Anthropic's own API, dollars per million tokens (input, output), from its price table of 2026-12-30. A model
  * not listed costs what its family's newest one does, rounded up, so spending is never under-counted.
  */
 const ANTHROPIC_PRICES: Record<string, [number, number]> = {
+  "claude-fable-5-2": [8, 40],
   "claude-fable-5-1": [10, 50],
   "claude-fable-5": [10, 50],
+  "claude-opus-5-6": [4, 20],
   "claude-opus-5-5": [4, 20],
   "claude-opus-5": [5, 25],
   "claude-opus-4-8": [5, 25],
   "claude-opus-4-7": [5, 25],
   "claude-opus-4-6": [5, 25],
+  "claude-sonnet-5-6": [2, 10],
   "claude-sonnet-5-5": [2, 10],
   "claude-sonnet-5": [2, 10],
   "claude-sonnet-4-6": [3, 15],
@@ -121,6 +124,49 @@ export function anthropicCost(model: string, input: number, output: number): num
   let [i, o] = ANTHROPIC_PRICES[id] ?? FAMILY.find(([re]) => re.test(id))?.[1] ?? [10, 50];
   if (id === "claude-haiku-5-5" && input > 100_000) [i, o] = [0.5, 2.5];
   return (input * i + output * o) / 1_000_000;
+}
+
+/** A model reached with the account's own Anthropic key, and its dollars per million tokens. */
+export interface DirectModel {
+  model: string;
+  input: number;
+  output: number;
+}
+
+/**
+ * What «Añadir modelo» offers through Anthropic's own API (D-122): the newest of each size, cheapest first, at the very
+ * prices its calls are counted by. A new model enters here and in `ANTHROPIC_PRICES`, together.
+ */
+export const DIRECT_MODELS: readonly DirectModel[] = [
+  "claude-haiku-5-5",
+  "claude-sonnet-5-6",
+  "claude-opus-5-6",
+  "claude-fable-5-2",
+].map((model) => {
+  const price = ANTHROPIC_PRICES[model];
+  if (!price) throw new Error(`${model}: no price`);
+  return { model, input: price[0], output: price[1] };
+});
+
+/**
+ * How a use calls a Claude on Anthropic's API, by what that model takes (the API's documentation, 2026-12-30). The
+ * planner reasons at medium effort and asks for the API's own fallback when the model declines; no Haiku has that
+ * fallback. A reader reads and fills a schema: from 5 on a model reasons unless told otherwise, and its reasoning
+ * comes out of the answer's room, so it does at the lowest effort. Older models that refuse `effort` never get it.
+ */
+export function anthropicOptions(
+  model: string,
+  role: Role,
+): { effort?: "low" | "medium"; fallbacks?: boolean } {
+  const reasons = Number(/^claude-[a-z]+-(\d+)/.exec(model)?.[1] ?? 0) >= 5;
+  if (role === "reader") return reasons ? { effort: "low" } : {};
+  if (role !== "planner") return {};
+  return {
+    ...(reasons || /^claude-(opus-4-[5-8]|sonnet-4-6)/.test(model)
+      ? { effort: "medium" as const }
+      : {}),
+    ...(/haiku/.test(model) ? {} : { fallbacks: true }),
+  };
 }
 
 // ---------------------------------------------------------------- «Modelos» without uses (docs/automatizaciones.md §5.16)

@@ -1671,6 +1671,8 @@ export interface ModelsView {
     server: boolean;
     refused?: string;
   }[];
+  /** The Claude models his own Anthropic key reaches, in dollars per million tokens (D-122); none from an older server. */
+  direct: { model: string; input: number; output: number }[];
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -2610,6 +2612,11 @@ export function parseModels(b: unknown): ModelsView | null {
         },
       ];
     }),
+    direct: (Array.isArray(b.direct) ? b.direct : [])
+      .filter(isObj)
+      .slice(0, 20)
+      .map((m) => ({ model: s200(m.model, 120), input: num(m.input), output: num(m.output) }))
+      .filter((m) => m.model),
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),

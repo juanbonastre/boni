@@ -4916,7 +4916,8 @@ explica nada dentro de la app: son nombres y valores.
   («AU-232 AU-237 · the list holds 30 models and 20 tags: one more of either is refused and nothing of the list
   changes»).
 - **AU-233** (FM, hecho) · Añadir y quitar. «Añadir modelo» abre el buscador de hoy (la conexión y su catálogo,
-  con la ruta sin retención cuando la hay); pide la clave de esa conexión en «Claves» si falta, con el aviso de hoy.
+  con la ruta sin retención cuando la hay) y, antes, los Claude que se alcanzan con la clave propia de Anthropic, con su
+  precio (D-122, tarea 363); pide la clave de esa conexión en «Claves» si falta, con el aviso de hoy.
   El modelo entra «Sin evaluar» y no se puede elegir en ningún sitio hasta tener su evaluación (AU-235). «Quitar»
   pregunta antes cuando el modelo se usa, y dice dónde: «Se usa en 2 automatizaciones y en «De la cuenta ·
   Lectura»». Quitado, su evaluación y su gasto en el diario se quedan (volver a cargarlo la recupera si sigue
