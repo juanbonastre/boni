@@ -19,6 +19,7 @@ export {
   type Pending,
   PLANNER_PROMPT,
   PLANNER_PROMPT_HASH,
+  PROSE_READERS,
   paint,
   proposeFlow,
   type RehearsalItem,
@@ -32,6 +33,7 @@ export {
   type TurnResult,
   toolsFor,
   type Would,
+  withDays,
 } from "./agent.ts";
 export { AnthropicProvider, apiSchema, ProviderError } from "./anthropic.ts";
 export {
