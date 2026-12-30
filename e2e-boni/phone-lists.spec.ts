@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FILTER_REPLY, filterTurn } from "./agent-scenarios.ts";
-import { elsewhere, fault, openApp, recorded, TEMPLATE, touch } from "./fixtures.ts";
+import { elsewhere, emit, fault, openApp, recorded, TEMPLATE, touch } from "./fixtures.ts";
 
 /**
  * The phone's lists and what is around them (task 221; docs/design-guide.md, «El móvil»): what each record says, their
@@ -568,4 +568,18 @@ test("a book read on another device joins the list Boni filters, and a filter th
   await page.getByRole("button", { name: "Guardar en la vista" }).tap();
   await expect(page.locator(".toast")).toContainText("No se pudo guardar el cambio");
   await expect(titles(page)).toHaveText(["Ficciones", "Zama"]);
+});
+
+test("the name of a home-screen widget's view opens that view in its collection, over what was open (task 364)", async ({
+  page,
+}) => {
+  await openList(page, "Movimiento");
+  // What its press sends the app (ListWidget.kt): `ListRules.View.target`.
+  await emit(page, { type: "navigate", screen: "view:t_01m7tarea:v_ejemplo2" });
+  const views = page.getByRole("tablist", { name: "Vistas" });
+  await expect(views.getByRole("tab", { name: "Huerto" })).toHaveAttribute("aria-selected", "true");
+  await expect(titles(page)).toHaveText(["Vallar el huerto", "Agua del huerto"]);
+  // One that was deleted: its collection, on the first of those it has.
+  await emit(page, { type: "navigate", screen: "view:t_01m7tarea:v_eliminada" });
+  await expect(views.getByRole("tab", { name: "Todo" })).toHaveAttribute("aria-selected", "true");
 });
