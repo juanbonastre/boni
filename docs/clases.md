@@ -301,9 +301,9 @@ Cada paso es un PR con sus pruebas, y se despliega al cerrarse:
 6. Sin rutas: fuera `f_vault_path`. **Hecho (2026-10-29):** un registro se conoce por su id en Boni Calendar (sus
    filas), en los enlaces `boni://note?id=`, en el MCP (ni lee ni enseña rutas) y en el dinero: la conciliación, las
    gráficas y «Apuntar gasto» trabajan con ids, y las personas de un movimiento, lo que salda y la madre de un proyecto
-   son relaciones (una relación con una madre acepta toda su rama, D-18). Lo que dejó el vault lo limpia la
-   reestructuración, en la misma ejecución que se deshace entera: los enlaces por nombre de fichero pasan a relaciones,
-   un registro sin título toma el encabezado de su texto o el nombre de su fichero, una rama se reparte por el prefijo de
-   su ruta (la wiki en colecciones), los campos de Obsidian se archivan, las incrustaciones `![[…]]` salen del texto y,
-   al final, se archiva la ruta. Desde ahí nada la lee (`paths.test.ts`).
+   son relaciones (una relación con una madre acepta toda su rama, D-18). Lo que dejó el vault lo limpió la
+   reestructuración (la del paso 5, ya retirada), en la misma ejecución: los enlaces por nombre de fichero pasaron a
+   relaciones, un registro sin título tomó el encabezado de su texto o el nombre de su fichero, una rama se repartió por
+   el prefijo de su ruta (la wiki en colecciones), los campos de Obsidian se archivaron, las incrustaciones `![[…]]`
+   salieron del texto y, al final, se archivó la ruta. Desde ahí nada la lee (`paths.test.ts`).
 7. Interfaces.
