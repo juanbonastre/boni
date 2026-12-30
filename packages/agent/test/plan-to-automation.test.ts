@@ -39,6 +39,7 @@ import {
   CHANGES,
   FN_JS,
   LANGUAGE,
+  listReference,
   planToAutomation,
   TRANSLATION,
   TRIGGER_NAMES,
@@ -47,7 +48,7 @@ import {
 import { callFn } from "../src/fns.ts";
 import { MAX_EACH, MAX_STEPS, type Plan, validatePlan } from "../src/plan.ts";
 import { coreTools } from "../src/tools.ts";
-import { type Json, leaf, list, plain, rec, type Val } from "../src/values.ts";
+import { atOrNull, type Json, leaf, list, parseRef, plain, rec, type Val } from "../src/values.ts";
 import {
   boniPort,
   jsBox,
@@ -680,6 +681,153 @@ describe("a plan translated to an automation (F16)", () => {
   it.todo(
     "AU-143 · a turn's plan is validated as today, translated by the same function and saved as a draft by «Guardar como automatización», every «Sí» lowered",
   );
+
+  it("AU-223 · a path into a list reads as before: `items` is the list itself, a number one of its items and a key that key of every item; what is not there is nothing (task 356)", () => {
+    const J = label("user", "personal", []);
+    const val = (j: Json): Val =>
+      Array.isArray(j)
+        ? list(j.map(val), J)
+        : j !== null && typeof j === "object"
+          ? rec(Object.fromEntries(Object.entries(j).map(([k, v]) => [k, val(v)])), J)
+          : leaf(j, J);
+    const answer: Json[] = [
+      { titulo: "Uno", etiquetas: ["a", "b"], casa: { calle: "Mayor" } },
+      { titulo: "Dos", etiquetas: [], nota: null },
+    ];
+    // Rows of a collection: a field with several options was one value, and one with no value was not there.
+    const kept = [{ titulo: "Uno", etiquetas: ["a", "b"] }, { titulo: "Dos" }];
+    const keptVal = list(
+      kept.map((r) =>
+        rec(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, leaf(v, J)])), J),
+      ),
+      J,
+    );
+    const rows: Json[] = [
+      { titulo: "Uno", etiquetas: ["a", "b"], nota: null },
+      { titulo: "Dos", etiquetas: null, nota: null },
+    ];
+    const paths = [
+      "",
+      ".items",
+      ".items.items",
+      ".items[1]",
+      ".items[7]",
+      ".items[0].titulo",
+      ".items[1].titulo",
+      "[1].titulo",
+      ".items[0].etiquetas",
+      ".items[0].etiquetas.items",
+      ".items[0].etiquetas[1]",
+      ".items[1].etiquetas[0]",
+      ".items[0].casa.calle",
+      ".items[1].casa.calle",
+      ".items.titulo",
+      ".titulo",
+      ".items.etiquetas",
+      ".items.etiquetas[2]",
+      ".items.casa.calle",
+      ".items.nada",
+      ".items.nota",
+    ];
+    const given = (k: string, v: unknown) => (k && Number.isNaN(Number(k)) ? (v ?? undefined) : v);
+    // Read through a query (its rows) and through what Boni's code answered (its value), as the box gives each.
+    const read = (p: Plan, answered: Json[]) => {
+      const c = convert(p);
+      expect(c.untranslated).toEqual([]);
+      const text = params(c.automation, "p-n")?.text as { expr: string };
+      const src = /^\{\{ ([\s\S]*) \}\}$/.exec(text.expr)?.[1];
+      const $ = () => ({ all: () => answered, first: () => answered[0] });
+      return new Function("$", `"use strict"; return (${src}) ?? null;`)($);
+    };
+    const notify = (r: string) => ({ id: "n", op: "call", tool: "notify", args: { text: ref(r) } });
+    const search = { id: "q", op: "call", tool: "entities.search", args: { query: lit("x") } };
+    for (const path of paths) {
+      const parts = (parseRef(`$q${path}`) ?? []).slice(1);
+      expect(read(plan(search, notify(`$q${path}`)), [{ value: answer }]), `value ${path}`).toEqual(
+        plain(atOrNull(val(answer), parts)),
+      );
+      // A row has no records inside. One option of a field of a row was never reached: it was nothing, and is there now.
+      if (path.includes(".casa")) continue;
+      if (/etiquetas(\.items|\[)/.test(path) && path !== ".items.etiquetas[2]") continue;
+      const now = read(plan(pending, notify(`$q${path}`)), rows);
+      expect(JSON.parse(JSON.stringify(now, given)), `rows ${path}`).toEqual(
+        plain(atOrNull(keptVal, parts)),
+      );
+    }
+  });
+
+  it("AU-224 · an expression converted before is written as today: its path into a list, and nothing else of it (task 356)", () => {
+    const all = "$('t1').all()";
+    expect(listReference(`{{ ${all}?.items }}`)).toBe(`{{ ${all} }}`);
+    expect(listReference(`{{ ${all}?.items[0]?.titulo }}`)).toBe(`{{ ${all}[0]?.titulo }}`);
+    expect(listReference(`{{ $('l\\'a').all()?.items }}`)).toBe("{{ $('l\\'a').all() }}");
+    const every = /^\{\{ (.*) \}\}$/.exec(listReference(`{{ ${all}?.items?.titulo }}`))?.[1];
+    const $ = () => ({ all: () => [{ titulo: "Uno" }, { titulo: "Dos" }] });
+    expect(new Function("$", `return ${every}`)($)).toEqual(["Uno", "Dos"]);
+    // What Boni's code answered: `items` of a list is the list; of a record, that key of it, as before.
+    for (const src of ["$('s').first().value.items", "($('s').first().value?.items ?? null)"]) {
+      const now = new Function("$", `return ${listReference(src)}`);
+      const gives = (value: unknown) => now(() => ({ first: () => ({ value }) }));
+      expect(gives([{ title: "Uno" }])).toEqual([{ title: "Uno" }]);
+      expect(gives({ items: ["Uno"] })).toEqual(["Uno"]);
+    }
+    for (const same of [
+      `{{ ${all}[0]?.titulo }}`,
+      `{{ ${all}[0]?.titulo?.toUpperCase() }}`,
+      `{{ ${all}[0]?.importe?.amount }}`,
+      `{{ ${all}[0]?.["Mi campo"] }}`,
+      `{{ ${all}?.items?.join(", ") }}`,
+      "{{ $('s').first().value }}",
+      "{{ $('s').first().value.title }}",
+      "{{ $('s').first().value?.items?.map((x) => x.title) }}",
+      `{{ ${all}?.length }}`,
+      `{{ ${all}?.map((r) => r?.items) }}`,
+      "{{ $('t1').first().items }}",
+      "Un texto con .all()?.items",
+    ])
+      expect(listReference(same)).toBe(same);
+  });
+
+  it("AU-201 · a converted summary of what a query found is given its rows, and its notice says the summary (task 356)", async () => {
+    const c = convert(
+      plan(
+        pending,
+        { id: "s", op: "read", reader: "summarize", input: ref("$q.items") },
+        { id: "n", op: "call", tool: "notify", args: { text: ref("$s.text") } },
+      ),
+    );
+    expect(c.untranslated).toEqual([]);
+    const seen: string[] = [];
+    const told: string[] = [];
+    const e = await run(
+      {
+        automation: c.automation,
+        trigger: "trigger",
+        fields: { json: {}, label: OWN },
+        test: false,
+      },
+      {
+        policy: policy(),
+        collections: store([TASKS], { [TASKS.key]: tasks() }, next),
+        clock: clock(),
+        dates,
+        own: OWN,
+        locale: "es",
+        box: jsBox(),
+        people: { notify: async (n) => void told.push(n.text), waiting: () => 0 },
+        ai: {
+          read: async (call: { texts: readonly string[] }) => {
+            seen.push(...call.texts);
+            return { answer: { items: [{ line: "Tres pendientes" }] }, model: "modelo-de-ejemplo" };
+          },
+        } as never,
+      },
+    );
+    expect(e.state, JSON.stringify(e.error ?? null)).toBe("done");
+    expect(seen).toHaveLength(1);
+    for (const i of [1, 2, 3]) expect(seen[0]).toContain(`Tarea de ejemplo ${i}`);
+    expect(told).toEqual(["Tres pendientes"]);
+  });
 
   it("AU-137 · a page's chat: its «Agente» with its instructions, reading only the page's collections and writing none, then «Responder» with its text; the page's own actions are «Esta página» with those abilities only, a value of the page now proposed («pageValueAsks»), and without the page's collections the «Agente» is not translated", () => {
     const trigger = { chat: { page: "e_pagina_ejemplo", welcome: "Hola", buttons: [] } };

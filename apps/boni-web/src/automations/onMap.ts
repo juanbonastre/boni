@@ -146,7 +146,7 @@ const asksIn = (v: RunView): string[] =>
     .map(([id]) => id);
 export const tellsIn = (v: RunView): string[] =>
   Object.entries(v.steps)
-    .filter(([, s]) => s.notices?.sent)
+    .filter(([, s]) => s.notices?.sent && s.notices.notices.length)
     .map(([id]) => id);
 const keyed = (nodes: readonly MapNode[], key: string) =>
   nodes.find((n) => n.kind === "collection" && n.key === key)?.id;

@@ -2706,7 +2706,8 @@ AU-222). Who answers it or puts it away is what the server
   question has an answer) and «Sin respuesta» (ghost). A test the server no longer has says «Prueba caducada» in a
   toast. In SALIDA, under the head, the same small block as «Lo que hizo»: «Pregunta» with how it ended («Esperando
   respuesta · hasta …», «Respondida», «Sin respuesta») and its questions; «Avisaría» (or «Avisó») with one line per
-  notice, «Archivados 3 · ordenador», the one that groups the rest «y 12 más · ordenador»; «Respuesta» with the
+  notice, «Archivados 3 · ordenador», the one that groups the rest «y 12 más · ordenador», or «Sin aviso» and «Texto
+  vacío» when its text came out empty (its run says «Aviso vacío» where others say «Completada»); «Respuesta» with the
   test's answer whole, wrapped. In «Ejecuciones» a run that waits says «Esperando respuesta · hasta …», not in
   `--bad`. In the Bandeja an automation's question says under its prompt «De «Archivar leídos»» in `--muted`; its
   buttons are what the server says this device may do (`mayAnswer`): without the right, neither its controls nor

@@ -391,6 +391,7 @@ export interface RunSummary {
   /**
    * `byAgent`: an «Agente» saved something without asking (AU-204). `reply`: its «Responder»'s first 200 characters
    * (AU-202), plain text. `noAnswer`: a «Preguntar» ended by «sin respuesta» (AU-125).
+   * `noText`: an «Avisar» had no text and told nothing (AU-201).
    * `waits`: what it waits for when it is not his answer: an hour (AU-119), or the automation it called (AU-112).
    */
   line: {
@@ -400,6 +401,7 @@ export interface RunSummary {
     byAgent?: boolean;
     reply?: string | null;
     noAnswer?: boolean;
+    noText?: boolean;
     /** What of a model's answer could not be used and was left out, by why (task 345); from a server of before, nothing. */
     left?: Record<string, number>;
     waits?: "time" | "automation";
@@ -808,6 +810,7 @@ export function runSummaryOf(x: unknown): RunSummary {
           byAgent: line.byAgent === true,
           reply: typeof line.reply === "string" ? [...line.reply].slice(0, 200).join("") : null,
           noAnswer: line.noAnswer === true,
+          noText: line.noText === true,
           ...(isObj(line.left)
             ? {
                 left: Object.fromEntries(

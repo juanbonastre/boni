@@ -487,6 +487,9 @@ describe("what «Ejecuciones» says of a run", () => {
     expect(r.line?.reply?.startsWith("<b>")).toBe(true);
     const answered = { ...r, line: { writes: [], asked: [], outside: false, noAnswer: false } };
     expect(howWords(es, "es", answered, () => undefined)).toBe("Completada · 2,0 s");
+    // An «Avisar» with no text told nothing (AU-201, task 356).
+    const silent = runSummaryOf({ id: "r_1", state: "done", ms: 2_000, line: { noText: true } });
+    expect(howWords(es, "es", silent, () => undefined)).toBe("Aviso vacío · 2,0 s");
     expect(
       runSummaryOf({ id: "r_1", line: { writes: [], asked: [], reply: 7 } }).line?.reply,
     ).toBeNull();

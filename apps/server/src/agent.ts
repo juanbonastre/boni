@@ -73,6 +73,7 @@ import {
   chatTurn,
 } from "./automations/chatTurn.ts";
 import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
+import { repairConvertedLists } from "./automations/convertedLists.ts";
 import { deleteChat, restoreChat } from "./automations/deletedChats.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
 import {
@@ -492,6 +493,12 @@ export class AgentHost {
         convertFlows(s, (this.o.now ?? Date.now)());
       } catch (e) {
         console.error(`conversion of account ${account}:`, e);
+      }
+      // Those converted before task 356, which read a list as nothing: put right once (convertedLists.ts).
+      try {
+        repairConvertedLists(s, (this.o.now ?? Date.now)());
+      } catch (e) {
+        console.error(`converted lists of account ${account}:`, e);
       }
       const copying = s;
       setImmediate(() =>

@@ -1817,6 +1817,19 @@ describe("what a run's line says of its own record (F15 P2)", () => {
     expect(
       marksOf({ steps: { s_preguntar: { ask: { ended: "answered" } } as never } } as never),
     ).toEqual({});
+    // An «Avisar» with no text told nothing, and the line says so (AU-201, task 356); one that told something else does not.
+    const told = (notices: unknown[]) =>
+      marksOf({ steps: { s_avisar: { notices: { notices, sent: true, empty: 1 } } } } as never);
+    expect(told([])).toEqual({ noText: true });
+    expect(told([{ text: "Hola" }])).toEqual({});
+    expect(
+      marksOf({
+        steps: {
+          s_avisar: { notices: { notices: [], sent: true, empty: 1 } },
+          s_otro: { notices: { notices: [{ text: "Hola" }], sent: true } },
+        },
+      } as never),
+    ).toEqual({});
   });
 });
 

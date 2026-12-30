@@ -429,12 +429,21 @@ export function PeopleOut({
     const n = test.notices;
     return (
       <section className="auto-did auto-people" aria-label={t("auto.notice.title")}>
-        <h4 className="auto-did-title">{t(n.sent ? "auto.notice.sent" : "auto.notice.title")}</h4>
+        <h4 className="auto-did-title">
+          {t(
+            !n.notices.length && n.empty
+              ? "auto.notice.none"
+              : n.sent
+                ? "auto.notice.sent"
+                : "auto.notice.title",
+          )}
+        </h4>
         <ul className="auto-did-lines">
           {n.notices.map((x, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a notice is its place in the step's list.
             <li key={i}>{noticeWords(t, x, locale)}</li>
           ))}
+          {n.empty ? <li>{t("auto.notice.empty")}</li> : null}
         </ul>
       </section>
     );

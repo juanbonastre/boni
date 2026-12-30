@@ -101,6 +101,7 @@ export {
   FN_JS,
   ITEMS_FIELD,
   LANGUAGE,
+  listReference,
   planToAutomation,
   TRANSLATION,
   TRIGGER_NAMES,
