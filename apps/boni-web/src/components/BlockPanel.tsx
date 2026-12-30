@@ -28,7 +28,7 @@ import { automationsClient } from "../automations/client.ts";
 import { buttonStarting, loadPageLinks, newFromPage } from "../automations/pagePress.ts";
 import type { Page } from "../core/agent.ts";
 import { numberText, parseNumber } from "../core/answers.ts";
-import { buttonFlows, catalogueOf } from "../core/blocks.ts";
+import { catalogueOf } from "../core/blocks.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { setHeight, setWidth } from "../core/grid.ts";
 import { blockTitle } from "../core/ownNames.ts";
@@ -90,21 +90,11 @@ export function BlockPanel({ id }: { id: string }) {
     | Record<string, unknown>
     | undefined;
   const [filterOpen, setFilterOpen] = useState(Boolean(raw?.filterField));
-  // The flows a button may start, once its panel is open (D-60).
-  const [flows, setFlows] = useState<CatalogueFlow[] | null>(null);
   const links = useStore((s) => s.pageLinks);
   const isButton = block?.type === "action";
+  // What a button may start (D-60), once its panel is open.
   useEffect(() => {
-    if (!isButton) return;
-    let live = true;
-    void loadPageLinks();
-    agentApi
-      .flows()
-      .then((fs) => live && setFlows(buttonFlows(fs)))
-      .catch(() => live && setFlows([]));
-    return () => {
-      live = false;
-    };
+    if (isButton) void loadPageLinks();
   }, [isButton]);
   // What a block that shows data may take it from besides its collection, and a table's name (AU-130, AU-135).
   const showsData = block !== undefined && mayBeFed(block);
@@ -112,7 +102,7 @@ export function BlockPanel({ id }: { id: string }) {
     if (showsData) void loadPageLinks();
   }, [showsData]);
   const [choosing, setChoosing] = useState(false);
-  const draft = useDraftName(block?.type === "action" ? block.flow : undefined, flows, links);
+  const draft = useDraftName(block?.type === "action" ? block.flow : undefined, links);
   // The setting of a control that cannot change while other blocks follow it, and which ones.
   const [held, setHeld] = useState<{ key: string; by: string[] } | null>(null);
   if (!block || !raw)
@@ -122,7 +112,7 @@ export function BlockPanel({ id }: { id: string }) {
       </p>
     );
   const controls = controlsOf(blocks);
-  const starts = flows && buttonStarts(flows, links);
+  const starts = links && buttonStarts(links);
   // What it names and cannot start now (an automation not published yet, one that went, the list still on its way): kept
   // while something else of the button changes, never swapped for the first of the list.
   const named = typeof raw.flow === "string" ? raw.flow : null;
@@ -693,19 +683,10 @@ export function filledFrom(f: CatalogueFlow | undefined, controls: readonly Cont
 }
 
 /** The name of the automation a button names when a page cannot start it yet («Gasto · Sin publicar»); null otherwise. */
-export function useDraftName(
-  id: string | undefined,
-  flows: readonly CatalogueFlow[] | null,
-  links: PageLinks | null,
-): string | null {
+export function useDraftName(id: string | undefined, links: PageLinks | null): string | null {
   const t = useStore((s) => s.t);
   const [got, setGot] = useState<{ id: string; name: string } | null>(null);
-  const known =
-    !id ||
-    !flows ||
-    !links ||
-    links.startable.some((a) => a.id === id) ||
-    flows.some((f) => f.value === id);
+  const known = !id || !links || links.startable.some((a) => a.id === id);
   useEffect(() => {
     if (known || !id) return;
     let live = true;

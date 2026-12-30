@@ -591,10 +591,10 @@ export function limitCases(automation: string): LimitCase[] {
     value("f_titulo", "Documentos"),
     no("taken", 409),
   );
-  add("PUT", "data/rows/sys_flow_nada")(
-    "values that are none, in «Flujos»",
-    { values: 3 },
-    no("bad-body"),
+  add("PUT", "data/rows/sys_auto_nada")(
+    "a change to a row of «Automatizaciones», which is changed in its editor",
+    { values: { f_titulo: "Otro" } },
+    no("read-only"),
   );
 
   // ------------------------------------------------------------------ automations
@@ -773,7 +773,6 @@ export function limitCases(automation: string): LimitCase[] {
   );
   add("PUT", "agent/models/roles/nadie")("a use there is not", {}, no("not-found", 404));
   add("POST", "agent/confirm")("a card confirmed with no run", {}, no("bad-request"));
-  add("POST", "agent/flows")("a flow's name over its limit", { name: x(81) }, no("bad-request"));
   add("PUT", "agent/learning")("learning, neither on nor off", { on: 1 }, no("bad-request"));
 
   add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"))(
@@ -785,8 +784,6 @@ export function limitCases(automation: string): LimitCase[] {
     { page: "p_nada", block: "b", event: "close" },
     no("bad-request"),
   );
-  add("PUT", "agent/chats/c_nada")("a chat changed with no version", {}, no("bad-request"));
-  add("PUT", "agent/flows/f_nada")("a flow with no plan", { base: 1 }, no("bad-request"));
 
   // ------------------------------------------------------------------ «Memoria»
   // The longest there may be (`ownerWords`, apps/server/src/proposalEdits.ts).

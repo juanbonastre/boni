@@ -11,10 +11,6 @@ import {
   CHOICES_READING,
   confirmTurn,
   EXTENSIONS,
-  FLOW_CATALOG,
-  FLOW_CHECK,
-  FLOW_DETAIL,
-  FLOWS,
   GUIDE,
   MAIL_SUGGESTED,
   MAP,
@@ -40,6 +36,7 @@ import {
   settingsAudit,
   templatesAudit,
 } from "./audit.ts";
+import { LEER_CORREO } from "./automation-data.ts";
 import { mapSettled, openApp, openInboxPage, PAGE_FROM_HOME, TEMPLATE } from "./fixtures.ts";
 
 /**
@@ -551,7 +548,7 @@ for (const language of ["es", "en"] as const) {
   });
 }
 
-/** «Flujos» (F8): its table, its map with a node's panel, its filters open and a flow unfolded, and a flow's page. */
+/** «Automatizaciones» (F8): its table, its map with a node's panel, its filters open and one unfolded, and its canvas. */
 const FLOWS_TEXT = {
   es: {
     nav: "Automatizaciones",
@@ -570,7 +567,9 @@ const FLOWS_TEXT = {
 };
 for (const language of ["es", "en"] as const) {
   for (const width of [1440, 900]) {
-    test(`«Flujos», its map and a flow's page fit (${language}, ${width} px)`, async ({ page }) => {
+    test(`«Automatizaciones», its map and an automation's canvas fit (${language}, ${width} px)`, async ({
+      page,
+    }) => {
       const l = FLOWS_TEXT[language];
       await page.setViewportSize({ width, height: 860 });
       await openApp(page, "/?still", {
@@ -578,11 +577,8 @@ for (const language of ["es", "en"] as const) {
         agent: {
           "GET api/agent/map": [MAP],
           "GET api/agent/models": [MODELS_EVALUATED],
-          "GET api/agent/flows": [FLOWS],
-          "GET api/agent/flows/:id": [FLOW_DETAIL],
-          "GET api/agent/flows/catalog": [FLOW_CATALOG],
-          "POST api/agent/flows/check": [FLOW_CHECK],
         },
+        automations: [LEER_CORREO],
       });
       const issues: string[] = [];
       await page.locator(".sidebar").getByRole("button", { name: l.nav, exact: true }).click();
@@ -592,7 +588,7 @@ for (const language of ["es", "en"] as const) {
       await page.locator(".mp-card").first().waitFor();
       issues.push(...(await audit(page, `${width} flows map`)));
       await mapSettled(page);
-      await page.locator(".mp-card.flow .mp-name").first().click();
+      await page.locator(".mp-card.automation .mp-name").first().click();
       await page.locator(".mp-panel").waitFor();
       await page.locator(".mp-panel").getByRole("button", { name: l.steps }).click();
       await page.locator(".mp-step").first().waitFor();
@@ -606,8 +602,8 @@ for (const language of ["es", "en"] as const) {
         .first()
         .getByText(/Leer correo|Read mail/)
         .click();
-      await page.locator(".flow-editor .fl-node").first().waitFor();
-      issues.push(...(await audit(page, `${width} flow page`)));
+      await page.locator(".auto-card").first().waitFor();
+      issues.push(...(await audit(page, `${width} automation page`)));
       expect(issues).toEqual([]);
     });
   }
@@ -629,8 +625,6 @@ for (const language of ["es", "en"] as const) {
           "GET api/agent/models/choices": [CHOICES_READING],
           "GET api/agent/models/evaluation": [MODELS_PARTS],
           "GET api/agent/map": [MAP],
-          "GET api/agent/flows": [FLOWS],
-          "GET api/agent/flows/:id": [FLOW_DETAIL],
           "GET api/data/audit/summary": [AUDIT_SUMMARY],
           "GET api/data/audit/actions": [AUDIT_ACTIONS],
           "GET api/data/audit/actions/:seq": [AUDIT_DETAIL],

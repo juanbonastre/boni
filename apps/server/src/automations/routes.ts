@@ -180,16 +180,14 @@ export const SHARED_DEVICE_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * F16 P1's touch (conversion.ts; decision 21, AU-225): «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on
- * the band «Tus flujos son ahora automatizaciones». The owner's, from a personal device only (decision 13). Its read, the
- * band's list, is `automations.read`'s part `conversion`.
+ * F16 P1's touch (conversion.ts; AU-225): «Cerrar» on the band «Tus flujos son ahora automatizaciones», from a personal
+ * device only. Its read, the band's list, is `automations.read`'s part `conversion`.
  */
 export const CONVERSION_ACTIONS: Readonly<Record<string, AutomationAction>> = {
   "automations.convert": {
     effect: "touch",
-    undo: "the other way: «Convertir otra vez» after «Volver al formato anterior» and back; a closed band stays in «⋯ → Conversión»",
-    control:
-      "«Volver al formato anterior» and «Convertir otra vez» in the editor's «⋯»; «Cerrar» on the list's band",
+    undo: "nothing to take back: the list stays in «⋯ → Conversión»",
+    control: "«Cerrar» on the list's band",
   },
 };
 
@@ -199,10 +197,6 @@ export const CONVERSION_ROUTES: Readonly<Record<string, { action: string; runs: 
   "GET /api/agent/automations/pages": { action: "automations.read", runs: "pagesAndAutomations" },
   "GET /api/agent/automations/conversion": { action: "automations.read", runs: "conversionList" },
   "POST /api/agent/automations/conversion": { action: "automations.convert", runs: "closeBand" },
-  "POST /api/agent/automations/:id/conversion": {
-    action: "automations.convert",
-    runs: "convertAgain",
-  },
 };
 
 /**

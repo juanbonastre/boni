@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 const NOW = "2025-09-17T14:29";
 
 async function open(page: Page, extra = "") {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid${extra}`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid${extra}`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(400);
 }
@@ -49,7 +49,7 @@ test("number keys set N-day views and the mini month highlights exactly those da
 
 test("back from the month, the week is today's when today is in that month", async ({ page }) => {
   // A Monday whose week is not the month's middle row (found by the Obsidian suite on 2026-10-19).
-  await page.goto("/?now=2026-10-19T20:14&tz=Europe/Madrid");
+  await page.goto("/?sample&now=2026-10-19T20:14&tz=Europe/Madrid");
   await page.waitForSelector(".ev");
   await page.waitForTimeout(400);
   const week = ["19", "20", "21", "22", "23", "24", "25"];

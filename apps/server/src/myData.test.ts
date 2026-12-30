@@ -6,6 +6,7 @@ import { cpu, TIMED, under } from "@boni/pace";
 import { openUserStore, setLanguage, type UserStore } from "@boni/store";
 import { dataLevel, SYS } from "@boni/views";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { made, ok } from "./automations/run.test-util.ts";
 import { createCollection, createRow, DataError, notesInTree } from "./data.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import { createPage, listPages, seedTemplates } from "./pages.ts";
@@ -60,20 +61,11 @@ describe("«Mis datos» as a collection", () => {
     const viajes = createPage(store, { title: "Viajes", parent: inicio }, "portatil").id;
     seedTemplates(store);
     store.setAiAccess(libros, "private", "portatil");
-    store.journal.saveFlow({
-      id: "lecturas",
-      name: "Lecturas",
-      trigger: { manual: true },
-      inputs: [],
-      plan: {
-        version: 1,
-        steps: [{ id: "q", op: "call", tool: "entities.query", args: { type: { lit: "libros" } } }],
-      },
-      layout: null,
-      by: "user",
-      enabled: true,
-      created: 1,
-    });
+    const reading = made(store, [
+      ["Inicio", "manual"],
+      ["Buscar", "collection", { collection: "libros", action: "find" }],
+    ]);
+    ok(reading.publish());
     const all = rows();
     const kinds = all.map((r) => r.values[D.kind]);
     expect(all.slice(0, 5).map((r) => r.values[D.title])).toEqual([
@@ -98,10 +90,10 @@ describe("«Mis datos» as a collection", () => {
     // A mother counts her daughters' rows, as her page does.
     expect(row(agenda)?.values[D.notes]).toBe(2);
     expect(row(libros)?.values[D.level]).toBe(dataLevel("private"));
-    // Who reads it: the flow whose step names it, by its name.
+    // Who reads it: the automation whose step names it, by its name.
     const type = sys().types[SYS_DATA];
     const reads = type?.fields.find((f) => f.id === D.reads)?.options ?? [];
-    const lecturas = reads.find((x) => x.name === "Lecturas");
+    const lecturas = reads.find((x) => x.name === "Revisar pedidos");
     expect(row(libros)?.values[D.reads]).toEqual([lecturas?.id]);
     expect(type?.fields.find((f) => f.id === D.mother)?.relation).toEqual({
       target: SYS_DATA,

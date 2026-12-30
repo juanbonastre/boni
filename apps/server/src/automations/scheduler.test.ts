@@ -13,7 +13,7 @@ import { measure, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "../agent.ts";
-import { lastSlot } from "../flowScheduler.ts";
+import { lastSlot } from "../schedule.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { NOTICE_REASONS } from "./notices.ts";
 import { setEnabled } from "./publish.ts";

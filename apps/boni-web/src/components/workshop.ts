@@ -5,5 +5,4 @@
  */
 export { DataDiagram } from "./DataDiagram.tsx";
 export { FlowMap } from "./FlowMap.tsx";
-export { FlowPreview } from "./FlowPreview.tsx";
 export { FlowsView } from "./FlowsView.tsx";

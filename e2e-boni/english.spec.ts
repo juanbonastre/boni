@@ -56,9 +56,9 @@ async function setLanguage(page: Page, settings: string, language: string) {
   await expect(page.locator(".modal")).toHaveCount(0);
 }
 
-/** Names of the user's that Boni's texts have too: his home's button and chart, and his movements' columns. */
+/** Names of the user's that Boni's texts have too: his home's button and chart, and his movements' columns and an account. */
 const HOME = ["Apuntar gasto", "Gasto del mes"];
-const COLUMNS = ["Fecha", "Importe", "Categoría", "Cuenta"];
+const COLUMNS = ["Fecha", "Importe", "Categoría", "Cuenta", "Banco"];
 /** Every text of `i18n.ts` that is Spanish alone: said nowhere in English. */
 const EN = new Set(KEYS.map((k) => translator("en")(k)));
 const SPANISH = KEYS.map((k) => translator("es")(k)).filter(
