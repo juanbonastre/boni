@@ -8,7 +8,7 @@
  */
 import { dayToIso, fromLocal, todayIn, toLocal } from "@boni/calendar";
 import { type AppLanguage, languageOf, type UserStore } from "@boni/store";
-import { graceOf, lastSlot, type Schedule } from "./flowScheduler.ts";
+import { graceOf, lastSlot, type Schedule } from "./schedule.ts";
 import type { LeftItem } from "./today.ts";
 
 const SETTING = "today/left-notice";

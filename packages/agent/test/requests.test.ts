@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { REQUEST_DAYS } from "../src/agent.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { endFlowWaits, REQUEST_DAYS } from "../src/agent.ts";
+import { createConversation, turnViews } from "../src/conversations.ts";
 import { fakePlanner, ScriptedProvider } from "../src/providers.ts";
-import { type Env, makeEnv } from "./fixture.ts";
+import { type Env, makeEnv, PERSONAL } from "./fixture.ts";
 
 /**
- * The panel of requests (decided 2026-10-24): background work may ask the owner; the run waits in the journal (days, a
- * restart) and goes on when he answers, still as background work (P7: it proposes); unanswered it expires.
+ * Questions (docs/conversacion.md §3.4): they are the conversation's. Work with no turn asks nothing (an automation asks
+ * with its own «Preguntar», AU-125), and what still waited on the engine of before is closed (AU-226).
  */
 let env: Env;
 afterEach(() => env?.close());
@@ -14,19 +15,11 @@ const lit = (v: string | number | boolean | null) => ({ lit: v });
 const ref = (r: string) => ({ ref: r });
 const DAY = 24 * 60 * 60_000;
 
-/** A plan made by code: ask, then create a task with the answer. */
-const plan = (control: "choice" | "text") => ({
+/** A plan that asks, then creates a task with the answer. */
+const plan = {
   version: 1,
   steps: [
-    control === "choice"
-      ? {
-          id: "q",
-          op: "ask",
-          control: "choice",
-          prompt: lit("¿Qué título le pongo?"),
-          options: { fn: "list", args: [lit("Llamar a la gestoría"), lit("Pagar el IBI")] },
-        }
-      : { id: "q", op: "ask", control: "text", prompt: lit("¿Qué título le pongo?") },
+    { id: "q", op: "ask", control: "text", prompt: lit("¿Qué título le pongo?") },
     {
       id: "c",
       op: "call",
@@ -34,78 +27,85 @@ const plan = (control: "choice" | "text") => ({
       args: { type: lit("tarea"), values: { fn: "obj", args: [lit("titulo"), ref("$q")] } },
     },
   ],
+};
+
+describe("work with no turn asks nothing", () => {
+  it("a plan that would ask stops there, with no card left in the Bandeja", async () => {
+    env = makeEnv();
+    const r = await env.agent(fakePlanner([])).background(plan);
+    expect([r.status, r.error]).toEqual(["stopped", "ask-only-in-a-turn"]);
+    expect(env.store.journal.requests()).toEqual([]);
+    expect(env.store.journal.runState(r.run)).toBeNull();
+  });
 });
 
-describe("questions from background work (the panel of requests)", () => {
-  it("waits in the journal, survives a restart and goes on as background work", async () => {
+describe("what waited on the engine of before", () => {
+  it("AU-226 · a store opened with a question of a flow, a flow by hand, a page's chat and a proposed flow waiting closes them as «Caducada», once, and leaves a turn's own question waiting", async () => {
     env = makeEnv();
-    let now = Date.UTC(2026, 9, 24, 9);
-    const clock = { now: () => now };
-    const r = await env.agent(fakePlanner([]), undefined, clock).background(plan("choice"));
-    expect(r.status).toBe("waiting");
-    if (r.pending?.kind !== "ask") throw new Error("expected a question");
-    const [req] = env.store.journal.requests("pending");
-    expect(req).toMatchObject({ id: r.pending.id, run: r.run, expires: now + REQUEST_DAYS * DAY });
-    expect(env.store.journal.runState(r.run)).not.toBeNull();
-
-    // Another Agent over the same store: the server restarted.
-    now += 2 * DAY;
-    const again = env.agent(fakePlanner([]), undefined, clock);
-    expect(again.requests().map((x) => x.id)).toEqual([r.pending.id]);
-    const done = await again.answer(r.run, r.pending.id, { choice: 1 }, { trust: "personal" });
-    expect(done.status).toBe("done");
-    // Still background work: the task is a proposal, not made.
-    expect(done.proposals).toHaveLength(1);
-    expect(env.store.list("t_tarea").some((s) => s.entity.values.f_titulo === "Pagar el IBI")).toBe(
-      false,
-    );
-    expect(env.store.journal.request(r.pending.id)).toMatchObject({
-      status: "answered",
-      answer: { choice: 1 },
-    });
-    expect(env.store.journal.runState(r.run)).toBeNull();
-    expect(again.requests()).toEqual([]);
-    // Answered once: a second answer finds nothing.
-    expect((await again.answer(r.run, r.pending.id, { choice: 0 })).error).toBe("nothing-pending");
-  });
-
-  it("what the owner types is his only from a personal device", async () => {
-    env = makeEnv();
-    const typed = async (trust: "personal" | "shared") => {
-      const a = env.agent(fakePlanner([]));
-      const r = await a.background(plan("text"));
-      if (r.pending?.kind !== "ask") throw new Error("expected a question");
-      const done = await a.answer(r.run, r.pending.id, { text: `Tarea ${trust}` }, { trust });
-      const p = env.store.journal.proposal(done.proposals[0] as string);
-      return JSON.stringify(p?.args);
+    const now = Date.UTC(2026, 9, 24, 9);
+    const { journal } = env.store;
+    const agent = env.agent(fakePlanner([plan, plan, plan]), undefined, { now: () => now });
+    const talk = createConversation(env.store, { now });
+    const turn = async () => {
+      const r = await agent.turn({
+        text: "apunta una tarea",
+        origin: PERSONAL,
+        conversation: talk,
+      });
+      expect(r.status).toBe("waiting");
+      return r.run;
     };
-    expect(await typed("personal")).toContain('"integrity":"user"');
-    expect(await typed("shared")).toContain('"integrity":"ambient"');
-  });
-
-  it("expires after its days, and the owner can put it away: either way its run ends doing nothing more", async () => {
-    env = makeEnv();
-    let now = Date.UTC(2026, 9, 24, 9);
-    const a = env.agent(fakePlanner([]), undefined, { now: () => now });
-    const late = await a.background(plan("choice"));
-    const away = await a.background(plan("choice"));
-    if (late.pending?.kind !== "ask" || away.pending?.kind !== "ask") throw new Error("questions");
-
-    expect(a.dismissRequest(away.pending.id)).toBe(true);
-    expect(a.dismissRequest(away.pending.id)).toBe(false);
-    expect(env.store.journal.run(away.run)?.status).toBe("stopped:dismissed");
-    expect((await a.answer(away.run, away.pending.id, { choice: 0 })).error).toBe(
-      "nothing-pending",
-    );
-
-    now += REQUEST_DAYS * DAY + 1;
-    expect(a.requests()).toEqual([]);
-    expect(env.store.journal.request(late.pending.id)?.status).toBe("expired");
-    expect(env.store.journal.run(late.run)?.status).toBe("stopped:expired");
-    expect((await a.answer(late.run, late.pending.id, { choice: 0 })).error).toBe(
-      "nothing-pending",
-    );
-    expect(env.store.journal.proposals()).toEqual([]);
+    // Kept as that engine kept them: the state of a run that waits, with what made it a flow's.
+    const kept = (run: string, more: object) =>
+      journal.saveRunState(run, { ...(journal.runState(run) as object), ...more }, now);
+    const own = await turn();
+    const byHand = await turn();
+    kept(byHand, { flowRun: true });
+    const chat = await turn();
+    kept(chat, { chat: { flow: "chat-gastos", instructions: "", scope: {} } });
+    journal.startRun({
+      id: "r_flujo",
+      turn: null,
+      origin: "background",
+      device: null,
+      started: now,
+      flow: "avisos",
+      flowVersion: 1,
+    });
+    journal.saveRunState("r_flujo", { origin: { kind: "background", trust: "personal" } }, now);
+    journal.addRequest({
+      id: "p_flujo",
+      run: "r_flujo",
+      view: { kind: "ask", id: "p_flujo" },
+      created: now,
+      expires: now + REQUEST_DAYS * DAY,
+    });
+    journal.addProposal({
+      id: "pr_flujo",
+      run: "r_flujo",
+      tool: "flows.save",
+      args: { values: {}, origins: [] },
+      view: {},
+      sources: [],
+      created: now,
+    });
+    expect(endFlowWaits(env.store, now)).toBe(4);
+    expect(journal.request("p_flujo")?.status).toBe("expired");
+    expect(journal.proposal("pr_flujo")?.status).toBe("stale");
+    for (const run of ["r_flujo", byHand, chat]) {
+      expect(journal.run(run)?.status, run).toBe("stopped:run-expired");
+      expect(journal.runState(run), run).toBeNull();
+    }
+    // The conversation says so of its turns; the one that is no flow's goes on waiting, and is answered.
+    const said = turnViews(env.store, talk).map((t) => [t.run, t.status, t.error]);
+    expect(said).toContainEqual([byHand, "stopped", "run-expired"]);
+    expect(said).toContainEqual([chat, "stopped", "run-expired"]);
+    expect(said).toContainEqual([own, "waiting", null]);
+    expect(endFlowWaits(env.store, now)).toBe(0);
+    const again = env.agent(fakePlanner([]), undefined, { now: () => now });
+    const ask = turnViews(env.store, talk).find((t) => t.run === own)?.pending;
+    const done = await again.answer(own, ask?.id ?? "", { text: "Pagar el IBI" });
+    expect(done.status).toBe("done");
   });
 });
 
@@ -140,23 +140,29 @@ const titled = (e: Env, id: string) =>
   JSON.stringify(e.store.journal.proposal(id)?.args).match(/"value":"(Docencia|Gestiones)"/)?.[1];
 
 describe("classify asks the owner only when the decider is unsure", () => {
+  const ASK = { text: "¿a qué colección va?", origin: PERSONAL };
+  const made = () =>
+    env.store
+      .list("t_tarea")
+      .map((s) => s.entity.values.f_titulo)
+      .filter((t) => t === "Docencia" || t === "Gestiones");
+
   it("the decider disagrees with itself: the owner chooses, and no model is called again", async () => {
     env = makeEnv();
     const reader = new ScriptedProvider("fake", () => ({ choice: "Gestiones" }));
     const decider = jev(["Docencia", 0.9], ["Gestiones", 0.8]);
-    const a = env.agent(fakePlanner([]), reader, { decider });
-    const r = await a.background(classify);
+    const a = env.agent(fakePlanner([classify]), reader, { decider });
+    const r = await a.turn(ASK);
     expect(r.status).toBe("waiting");
     if (r.pending?.kind !== "ask") throw new Error("expected a question");
     expect(r.pending.options.map((o) => (o.t === "v" ? o.value : null))).toEqual([
       "Docencia",
       "Gestiones",
     ]);
-    expect(env.store.journal.requests("pending")).toHaveLength(1);
     expect(reader.requests).toHaveLength(0);
     const done = await a.answer(r.run, r.pending.id, { choice: 0 }, { trust: "personal" });
     expect(done.status).toBe("done");
-    expect(titled(env, done.proposals[0] as string)).toBe("Docencia");
+    expect(made()).toEqual(["Docencia"]);
     expect(decider.requests).toHaveLength(1);
     expect(reader.requests).toHaveLength(0);
   });
@@ -165,14 +171,25 @@ describe("classify asks the owner only when the decider is unsure", () => {
     env = makeEnv();
     const reader = new ScriptedProvider("fake", () => ({ choice: "Docencia" }));
     const low = await env
-      .agent(fakePlanner([]), reader, { decider: jev(["Gestiones", 0.5], ["Gestiones", 0.9]) })
-      .background(classify);
+      .agent(fakePlanner([classify]), reader, {
+        decider: jev(["Gestiones", 0.5], ["Gestiones", 0.9]),
+      })
+      .turn(ASK);
     expect(low.status).toBe("waiting");
     const sure = await env
-      .agent(fakePlanner([]), reader, { decider: jev(["Gestiones", 0.9], ["Gestiones", 0.7]) })
-      .background(classify);
+      .agent(fakePlanner([classify]), reader, {
+        decider: jev(["Gestiones", 0.9], ["Gestiones", 0.7]),
+      })
+      .turn(ASK);
     expect(sure.status).toBe("done");
-    expect(titled(env, sure.proposals[0] as string)).toBe("Gestiones");
+    expect(made()).toEqual(["Gestiones"]);
+    // With no turn there is nobody to ask: the reader decides.
+    const alone = await env
+      .agent(fakePlanner([]), reader, { decider: jev(["Gestiones", 0.5], ["Gestiones", 0.9]) })
+      .background(classify);
+    expect(alone.status).toBe("done");
+    expect(titled(env, alone.proposals[0] as string)).toBe("Docencia");
+    expect(env.store.journal.requests()).toEqual([]);
   });
 
   it("each choice is a decision with its confidence, judged by what the owner does with the proposal (docs/fiabilidad.md)", async () => {
@@ -243,5 +260,23 @@ describe("the month's budget (Modelos)", () => {
     expect(reader.requests).toHaveLength(0);
     const turn = await a.turn({ text: "hola", origin: { kind: "turn", trust: "personal" } });
     expect(turn.status).toBe("done");
+  });
+
+  it("AU-226 · one that fails halfway is closed whole at the next opening, never left running", () => {
+    env = makeEnv();
+    const now = Date.UTC(2026, 9, 24, 9);
+    const { journal } = env.store;
+    const run = "r_flujo";
+    journal.startRun({ id: run, turn: null, origin: "background", device: null, started: now });
+    journal.saveRunState(run, { origin: { kind: "background", trust: "personal" } }, now);
+    const finish = vi.spyOn(journal, "finishRun").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    const { store } = env;
+    expect(() => endFlowWaits(store, now)).toThrow("disk full");
+    expect(journal.runState(run)).not.toBeNull();
+    expect(endFlowWaits(store, now)).toBe(1);
+    expect(journal.run(run)?.status).toBe("stopped:run-expired");
+    finish.mockRestore();
   });
 });

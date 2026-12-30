@@ -7,23 +7,6 @@ import type {
 } from "@boni/views";
 import type { ChartData } from "./contract.ts";
 
-/** The flows a button may start (D-60): the ones run by hand with a form, each with its form's names. */
-export function buttonFlows(
-  flows: readonly { id: string; name: string; trigger: Record<string, unknown> | null }[],
-): CatalogueFlow[] {
-  return flows
-    .filter((f) => f.trigger?.manual === true)
-    .map((f) => ({
-      value: f.id,
-      label: f.name,
-      inputs: (Array.isArray(f.trigger?.inputs) ? f.trigger.inputs : []).flatMap((i: unknown) =>
-        i && typeof i === "object" && typeof (i as { name?: unknown }).name === "string"
-          ? [(i as { name: string }).name]
-          : [],
-      ),
-    }));
-}
-
 /**
  * A page's data blocks (the block catalogue's number, bar list and chart) as the server computes them
  * (`POST /api/data/blocks`): each block's numbers, or what is wrong with it, said in the block itself.

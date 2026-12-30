@@ -48,7 +48,6 @@ import {
   type Zone,
 } from "@boni/store";
 import {
-  automationRowTarget,
   dataRowFixed,
   filterErrors,
   hasNote,
@@ -347,10 +346,11 @@ export function listTypes(store: UserStore, sys?: SystemCollections): DataType[]
       rules: [],
       rowUi: rowUiOf(store, t.id),
       system: true,
+      // «Automatizaciones» has nothing to change in a cell, and is not only to be read: «Nueva», its rows deleted.
       ...(t.id === SYS.data.id
         ? { editable: [...SYS.data.editable] }
         : t.id === SYS.flows.id
-          ? { editable: [...SYS.flows.editable] }
+          ? { editable: [] }
           : {}),
     }),
   );
@@ -553,7 +553,7 @@ export function listRows(
     };
   }
   if (mine && type === SYS.flows.id) {
-    // «Flujos» (flowsCollection.ts): the flows on first, then by name.
+    // «Automatizaciones» (flowsCollection.ts).
     const rows = (sys?.rows(type) ?? []).map(flowRow);
     return { rows, titles: {}, total: rows.length, next: null, ghosts: [] };
   }
@@ -675,27 +675,15 @@ export function myDataRowOf(sys: SystemCollections, id: string): DataRow | null 
   return e ? myDataRow(e) : null;
 }
 
-/** A row of «Flujos» as the app takes it: a flow of Boni's keeps the name Boni gives it. */
-export function flowRow(e: Entity): DataRow {
+/** A row of «Automatizaciones» as the app takes it: it is renamed in its editor and switched there (AU-62). */
+function flowRow(e: Entity): DataRow {
   return {
     id: e.id,
     values: e.values,
     updated: e.updated,
-    // An automation of the new format is renamed in its editor and has no state to switch until F14d (AU-62).
-    ...(automationRowTarget(e.id) !== null
-      ? {
-          fixed: [SYS.flows.title, SYS.flows.state],
-          ...(startsByBoni(e.values[SYS.flows.trigger]) ? { byBoni: true as const } : {}),
-        }
-      : e.values[SYS.flows.by] === SYS.flows.boni
-        ? { fixed: [SYS.flows.title] }
-        : {}),
+    fixed: [SYS.flows.title, SYS.flows.state],
+    ...(startsByBoni(e.values[SYS.flows.trigger]) ? { byBoni: true as const } : {}),
   };
-}
-/** One row of «Flujos» as the app takes it, made again (after a change to it); null when it is gone. */
-export function flowRowOf(sys: SystemCollections, id: string): DataRow | null {
-  const e = sys.rows(SYS.flows.id).find((r) => r.id === id);
-  return e ? flowRow(e) : null;
 }
 
 /**

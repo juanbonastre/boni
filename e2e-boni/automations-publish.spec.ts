@@ -2,10 +2,6 @@ import { CLOCK_CAP, clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import {
   DONE,
-  FLOW_CATALOG,
-  FLOW_CHECK,
-  FLOW_DETAIL,
-  FLOWS,
   litTurn,
   MAP,
   MODELS,
@@ -17,6 +13,7 @@ import {
   ALL_DONE,
   arrow,
   autoNode,
+  LEER_CORREO,
   mapWith,
   step,
   TESTED,
@@ -43,11 +40,6 @@ import { emit, fault, openApp, recorded as saw } from "./fixtures.ts";
 const BEFORE = () => ({
   "GET api/agent/models": [MODELS],
   "GET api/agent/map": [MAP],
-  "GET api/agent/flows": [FLOWS],
-  "GET api/agent/flows/:id": [{ ...FLOW_DETAIL, enabled: true }],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
-  "POST api/agent/flows/check": [FLOW_CHECK],
-  "PUT api/agent/flows/:id/enabled": [{ ...FLOW_DETAIL, enabled: false }],
 });
 const FIVE_MIN = 5 * 60_000;
 /** «Revisar pendientes» published once and on: its draft is the version that runs. */
@@ -1923,12 +1915,12 @@ test.describe("«Fijar» and «Programada»", () => {
     await expect(panel).toContainText(PUBLISHED.name);
     await expect(page.locator(".mp-stage .mp-card.automation")).toHaveCount(1);
   });
-  test("AU-61 · what the search of «Automatizaciones» leaves out is not on its «Mapa», an automation as a flow of before (task 292)", async ({
+  test("AU-61 · what the search of «Automatizaciones» leaves out is not on its «Mapa», one of his as one of Boni's (task 292)", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openApp(page, "/?still", {
-      automations: [WITH_RUNS],
+      automations: [LEER_CORREO, WITH_RUNS],
       agent: { ...BEFORE(), "GET api/agent/map": [mapWith([AUTO_NODE, OFF_NODE])] },
     });
     await openList(page);
@@ -1937,10 +1929,10 @@ test.describe("«Fijar» and «Programada»", () => {
     await search.fill("pendientes");
     await expect(page.locator(".db-table tbody tr")).toHaveCount(1);
     await page.getByRole("tab", { name: "Mapa" }).click();
-    const cards = page.locator(".mp-stage .mp-card.automation, .mp-stage .mp-card.flow");
+    const cards = page.locator(".mp-stage .mp-card.automation");
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText(PUBLISHED.name);
-    // The other way: the flow of before stays, and the automation goes.
+    // The other way: Boni's stays, and his goes.
     await page.getByRole("tab", { name: "Tabla" }).click();
     await page.locator(".db-head").getByRole("textbox").fill("correo");
     await expect(page.locator(".db-table tbody tr")).toHaveCount(1);

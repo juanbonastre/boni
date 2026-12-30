@@ -1,5 +1,5 @@
 // What the app reads of the pages and the automations that act on each other (docs/automatizaciones.md §5.11).
-import { type CatalogueFlow, SHOWN_LIMITS } from "@boni/views";
+import { SHOWN_LIMITS } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import {
   actsOn,
@@ -26,18 +26,11 @@ const calc = {
 };
 
 describe("the pages and the automations", () => {
-  it("AU-131 · a button lists the automations open to pages first, then the flows of before, a converted one once and with its fields' names", () => {
-    const links = pageLinksOf({ startable: [calc], buttons: {} });
-    const flows: CatalogueFlow[] = [
-      { value: "a_calc", label: "La de antes", inputs: ["mes"] },
-      { value: "f_correo", label: "Leer correo", inputs: [] },
-    ];
-    expect(buttonStarts(flows, links)).toEqual([
+  it("AU-131 · a button lists the automations open to pages, with their fields' names", () => {
+    expect(buttonStarts(pageLinksOf({ startable: [calc], buttons: {} }))).toEqual([
       { value: "a_calc", label: "Gasto por tipo", inputs: ["mes"], names: { mes: "Mes" } },
-      flows[1],
     ]);
-    // A server from before pages says nothing of them: the flows, as they were.
-    expect(buttonStarts(flows, null)).toEqual(flows);
+    expect(buttonStarts(pageLinksOf({}))).toEqual([]);
   });
   it("AU-132 · what a button acts on is the blocks of its own page and the controls it changes, each once", () => {
     const links = pageLinksOf({ startable: [calc] });

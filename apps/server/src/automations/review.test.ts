@@ -11,12 +11,12 @@ import { cpu, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAction } from "../actions.ts";
-import { MAIL_FLOW, REVIEW_FLOW } from "../flows.ts";
+import { MAIL_FLOW, REVIEW_FLOW } from "../boniIds.ts";
 import { GUIDE_AREA, setLearning } from "../learning.ts";
 import { seed } from "../seed.test-util.ts";
 import { withAutomationActions, withPublishActions, withRunActions } from "./actions.ts";
-import { BONI_AUTHOR, boniEnabled, onNewEngine, wireBoni } from "./boni.ts";
-import { convertBoniFlows, keepBoniFlows } from "./convert.ts";
+import { BONI_AUTHOR, boniEnabled, boniOf, wireBoni } from "./boni.ts";
+import { keepBoni } from "./convert.ts";
 import { copiesOutside } from "./copies.ts";
 import { drawReadMail, type ReadMailConfig } from "./mailAutomation.ts";
 import { publish, setEnabled } from "./publish.ts";
@@ -56,7 +56,7 @@ const CONFIG: ReadMailConfig = {
   days: 60,
 };
 
-/** A store with «Leer correo» and «Revisar instrucciones» converted, as mail.ts keeps them (Boni wired, no agent). */
+/** A store with «Leer correo» and «Revisar instrucciones», as mail.ts keeps them (Boni wired, no agent). */
 function both(config: ReadMailConfig = CONFIG): UserStore {
   const s = f.store();
   seed(
@@ -79,30 +79,14 @@ function both(config: ReadMailConfig = CONFIG): UserStore {
       throw new Error("no piece runs here");
     },
   });
-  const flow = (id: string, name: string, trigger: unknown) =>
-    s.journal.saveFlow({
-      id,
-      name,
-      trigger,
-      inputs: [],
-      plan: { version: 1, steps: [] },
-      layout: null,
-      by: "preset",
-      enabled: true,
-      created: NOW - 30 * 86_400_000,
-    } as never);
-  flow(MAIL_FLOW, "Leer correo", { kind: "mail" });
-  flow(REVIEW_FLOW, "Revisar la guía", { learning: "mail", every: 20 });
-  convertBoniFlows(s, [{ id: MAIL_FLOW, boni: "readMail", draw: () => drawReadMail(config) }], NOW);
-  keepBoniFlows(
+  keepBoni(s, { id: MAIL_FLOW, boni: "readMail", draw: () => drawReadMail(config) }, NOW);
+  keepBoni(
     s,
-    [
-      {
-        id: REVIEW_FLOW,
-        boni: "reviewGuide",
-        draw: () => drawReview({ id: REVIEW_FLOW, every: 20, mails: 20 }),
-      },
-    ],
+    {
+      id: REVIEW_FLOW,
+      boni: "reviewGuide",
+      draw: () => drawReview({ id: REVIEW_FLOW, every: 20, mails: 20 }),
+    },
     NOW,
   );
   return s;
@@ -165,7 +149,7 @@ describe("«Revisar instrucciones», one of Boni's automations (AU-211)", () => 
   it("AU-211 · it is drawn «De: Boni» with its five steps and its switch, born every 20 decisions, once «Leer correo» is an automation", () => {
     const s = both();
     try {
-      expect(onNewEngine(s, REVIEW_FLOW)).toBe(true);
+      expect(boniOf(s, REVIEW_FLOW)).toBe("reviewGuide");
       expect(s.journal.automation(REVIEW_FLOW)?.by).toBe(BONI_AUTHOR);
       expect(boniEnabled(s, REVIEW_FLOW)).toBe(true);
       const doc = publishedOf(s, REVIEW_FLOW)?.automation as Automation;
@@ -400,7 +384,7 @@ describe("«Revisar instrucciones», one of Boni's automations (AU-211)", () => 
       };
       const s = both(config);
       try {
-        expect([onNewEngine(s, MAIL_FLOW), onNewEngine(s, REVIEW_FLOW)]).toEqual([true, true]);
+        expect([boniOf(s, MAIL_FLOW), boniOf(s, REVIEW_FLOW)]).toEqual(["readMail", "reviewGuide"]);
         for (let d = 0; d < 365; d++)
           s.journal.addDecision({
             id: `dec-${d}`,

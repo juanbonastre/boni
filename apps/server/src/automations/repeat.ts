@@ -26,7 +26,7 @@ import { aiFor } from "./ai.ts";
 import { sandboxBox } from "./box.ts";
 import { runDeps } from "./service.ts";
 
-/** The reviewer's day of measuring, as the mail's measure always counted it (mail.ts `measureBudget`). */
+/** The reviewer's day of measuring, in the account's count but never in the mail's own (P13), so measuring leaves no mail unread. */
 export const REVIEW_MEASURE_PER_DAY = REVIEW_CAP.perDay;
 /** Its count in the journal: the old agent's key for the mail extension's measure budget (P13). */
 export const reviewMeasureKey = (extension: string) => `reader:ext:${extension}:measure`;
