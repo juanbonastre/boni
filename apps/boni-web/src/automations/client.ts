@@ -575,6 +575,11 @@ export function cellCountOf(x: unknown): CellCount | null {
 export const isRefused = (x: unknown): x is Refused =>
   !!x && typeof x === "object" && typeof (x as Refused).refused === "string";
 
+/** Why «Pedir a Boni» and «Escribir con IA» gave nothing: `why`, the model's refusal by its code, or its own sentence. */
+export interface AskRefused extends Refused {
+  why?: string;
+}
+
 export interface AutomationsClient {
   /** `GET automations/:id`. */
   open(id: string): Promise<Opened>;
@@ -620,6 +625,19 @@ export interface AutomationsClient {
     id: string,
     what: { rev: number; functions?: Record<string, string> } | { version: number },
   ): Promise<PublishAnswer>;
+  /**
+   * `POST automations/:id/ask` (AU-141): what Boni proposes over the draft at `rev`, as the whole document; nothing is
+   * kept. `outside`: the collections with values from outside, by key, for «Lo que podrá hacer».
+   */
+  askChange(
+    id: string,
+    what: { rev: number; text: string },
+  ): Promise<{ automation: Automation; outside: string[] } | AskRefused>;
+  /** The same route (AU-39): the code of a «Código» step or, with `param`, an expression of any other. */
+  askCode(
+    id: string,
+    what: { rev: number; text: string; step: string; param?: string },
+  ): Promise<{ source: string } | AskRefused>;
   /** `GET automations/:id/versions`. */
   versions(id: string): Promise<Versions>;
   /**
@@ -910,6 +928,12 @@ export const ASK_AGAIN = [1_000, 3_000, 8_000, 20_000, 30_000];
 /** The code of the error `test` throws when the server no longer has the long test it was asked for. */
 export const TEST_GONE = "test-gone";
 
+const askRefusedOf = (r: Refused & { why?: unknown }): AskRefused => ({
+  refused: r.refused,
+  names: strings(r.names),
+  ...(typeof r.why === "string" ? { why: r.why } : {}),
+});
+
 /** The calls over the app's one way to the server. */
 export function automationsClient(api: AutomationsApi): AutomationsClient {
   return {
@@ -1010,6 +1034,21 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
       if (isRefused(r)) return r;
       const o = isObj(r) ? r : {};
       return { version: Number(o.version) || 0, enabled: o.enabled === true };
+    },
+    askChange: async (id, what) => {
+      const r = await api.automations("POST", path(id, "/ask"), { what: "change", ...what });
+      if (isRefused(r)) return askRefusedOf(r);
+      if (!isObj(r) || !isObj(r.automation)) throw new Error("automations: not a proposal");
+      return {
+        automation: r.automation as unknown as Automation,
+        outside: strings(r.outside),
+      };
+    },
+    askCode: async (id, what) => {
+      const r = await api.automations("POST", path(id, "/ask"), { what: "code", ...what });
+      if (isRefused(r)) return askRefusedOf(r);
+      if (!isObj(r) || typeof r.source !== "string") throw new Error("automations: not a proposal");
+      return { source: r.source };
     },
     versions: async (id) => {
       const o = await api.automations("GET", path(id, "/versions"));

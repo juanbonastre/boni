@@ -121,6 +121,7 @@ describe("one list of actions (D-41, F10)", () => {
       // `flow`: his hand's, or his turn's with his card (AU-142).
       "automations.answer",
       "automations.arrange",
+      "automations.ask",
       "automations.convert",
       "automations.delete",
       "automations.duplicate",

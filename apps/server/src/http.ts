@@ -788,6 +788,11 @@ export function makeApp(opts: ServerOptions): App {
         }
         case "DELETE /api/agent/automations/:id":
           return automation("automations.delete", { id });
+        // «Pedir a Boni» (AU-141) and «Escribir con IA» (AU-39): a proposal, and nothing kept. A slow route of the apps.
+        case "POST /api/agent/automations/:id/ask": {
+          const { what, rev, text, step, param } = await bodyOf(req);
+          return automation("automations.ask", { id, what, rev, text, step, param });
+        }
         case "POST /api/agent/automations/:id/restore":
           return automation("automations.restore", { id });
         // «Probar» and «Probar paso» (AU-90, AU-91): the trigger, its fields and, for one step, that step.

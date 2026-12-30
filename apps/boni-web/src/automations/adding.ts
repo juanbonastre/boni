@@ -4,25 +4,20 @@
  * a later phase's category appears with its first step and nothing here changes.
  */
 import {
-  AGENT_TYPE,
   AI_CATEGORY,
   BATCH_TYPE,
   CALL_TYPE,
-  CATALOGUE,
   type Category,
   CHANGE_TYPE,
-  CODE_TYPE,
   FAILURE_TYPE,
+  OFFERED,
   PAGE_ACTS,
   PAGE_CATEGORY,
   PAGE_OPEN_TYPE,
   PAGE_SHOW_TYPE,
   PEOPLE_CATEGORY,
-  PEOPLE_TYPES,
-  READER_TYPES,
   RETURN_TYPE,
   type StepTypeSpec,
-  specOf,
   templateTypes,
   UPLOAD_TYPE,
   WAIT_TYPE,
@@ -107,31 +102,8 @@ export function panelList(
   };
 }
 
-/**
- * The types the engine runs that are not in `CATALOGUE` yet (code.ts says why), each at the end of its category:
- * «Código» under «Transformar» (AU-30), the «Agente» (AU-50) and the four that read a text (AU-57) under «Usar IA»,
- * the three that talk to the owner under
- * «Preguntar o avisar» (AU-69), the ones that work with a page (AU-134, AU-139), the four of calls.ts under «Decidir el
- * camino» (AU-112, AU-119) and the triggers «Falla una automatización» (AU-118), «Cuando cambia una colección» (AU-113)
- * and «Al subir un archivo» (AU-117).
- */
-export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
-  CODE_TYPE,
-  AGENT_TYPE,
-  ...Object.keys(READER_TYPES),
-  ...PEOPLE_TYPES,
-  ...Object.keys(PAGE_ACTS),
-  WAIT_TYPE,
-  BATCH_TYPE,
-  CALL_TYPE,
-  RETURN_TYPE,
-  CHANGE_TYPE,
-  UPLOAD_TYPE,
-  FAILURE_TYPE,
-].map((type) => specOf(type) as StepTypeSpec);
-
 const entriesOf = (category: (typeof PANEL_CATEGORIES)[number] | "trigger"): PanelEntry[] =>
-  [...CATALOGUE, ...BESIDE_CATALOGUE].filter((t) => t.category === category).flatMap(entriesOfType);
+  OFFERED.filter((t) => t.category === category).flatMap(entriesOfType);
 const entriesOfType = (spec: StepTypeSpec): PanelEntry[] =>
   ACTIONS_AS_ENTRIES.includes(spec.type)
     ? spec.actions.map((a) => ({ type: spec.type, action: a.key }))

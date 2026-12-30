@@ -260,7 +260,8 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
   );
   return (
     <div
-      {...(automation
+      // A step of a proposal (AU-141) is nowhere the server knows yet: it cannot be pointed at.
+      {...(automation && look !== "proposal"
         ? pointAttrs(
             stepRef(automation, step.id, look),
             chipTitle(stepKind(t, isTrigger(step), look), stepName(t, step)),
@@ -548,7 +549,7 @@ const NODE_TYPES: NodeTypes = { step: StepCard };
 const EDGE_TYPES: EdgeTypes = { arrow: ArrowLine };
 
 /** The fields of each collection by key, as a condition sees them: what a citation of a step reading it is named by. */
-function useCollectionFields(): (key: string) => readonly ConditionField[] | undefined {
+export function useCollectionFields(): (key: string) => readonly ConditionField[] | undefined {
   const types = useStore((s) => s.dataTypes);
   return usePageFields(
     useMemo(() => {

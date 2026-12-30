@@ -22,6 +22,26 @@ export function arrivingFields(
   /** The controls of a page (`ValidationContext.controls`): the fields of a «Leer valores». */
   controls?: (page: string) => readonly string[] | undefined | null,
 ): (step: string, input: string) => ArrivingFields | undefined {
+  return walk(automation, collection, controls).into;
+}
+
+/** The fields of the rows a step gives, as the draft alone says them: what «Escribir con IA» is told of it (AU-39). */
+export function leavingFields(
+  automation: Automation,
+  collection: (key: string) => CollectionShape | undefined,
+): (step: string) => ArrivingFields | undefined {
+  const { outOf } = walk(automation, collection);
+  return (id) => {
+    const step = automation.steps.find((s) => s.id === id);
+    return step && outOf(step);
+  };
+}
+
+function walk(
+  automation: Automation,
+  collection: (key: string) => CollectionShape | undefined,
+  controls?: (page: string) => readonly string[] | undefined | null,
+) {
   const byId = new Map(automation.steps.map((s) => [s.id, s]));
   const arrows = new Map<string, Automation["arrows"]>();
   for (const a of automation.arrows) {
@@ -139,7 +159,7 @@ export function arrivingFields(
         return undefined;
     }
   };
-  return into;
+  return { into, outOf };
 }
 
 /** Fields a step writes: their keys are known, their type is not. */

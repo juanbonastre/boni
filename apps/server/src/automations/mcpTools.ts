@@ -98,7 +98,8 @@ const typeOf = (t: StepTypeSpec) => ({
   })),
 });
 
-const paramOf = (p: ParamSpec): Record<string, unknown> => ({
+/** One parameter as a model reads it, the MCP's or the one the editor asks (asking.ts). */
+export const paramOf = (p: ParamSpec): Record<string, unknown> => ({
   key: p.key,
   control: p.control,
   ...(p.required ? { required: true } : {}),

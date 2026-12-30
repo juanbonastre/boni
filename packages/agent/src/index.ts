@@ -35,6 +35,14 @@ export {
 } from "./agent.ts";
 export { AnthropicProvider, apiSchema, ProviderError } from "./anthropic.ts";
 export {
+  ASK_CHANGE_HASH,
+  ASK_CHANGE_PROMPT,
+  ASK_CODE_HASH,
+  ASK_CODE_PROMPT,
+  NOT_TOLD,
+  STEP_ABOUT,
+} from "./asking.ts";
+export {
   type AgentStep,
   agentStepOf,
   CHAT_ACTIONS,

@@ -19,6 +19,7 @@ import {
 } from "@boni/agent";
 import type { Cell } from "@boni/automations";
 import type { UserStore } from "@boni/store";
+import { askBoni } from "./asking.ts";
 import { closeBand, conversionList, convertAgain } from "./conversion.ts";
 import { functionsView, keepFunction, setFunctionDeleted, testFunction } from "./functions.ts";
 import {
@@ -41,6 +42,7 @@ import { pagesAndAutomations } from "./pages.ts";
 import { publish, publishView, setEnabled, versionOf, versionsOf } from "./publish.ts";
 import { dropInstructions, pendingSuggestion, takeInstructions } from "./review.ts";
 import {
+  ASK_ACTIONS,
   AUTOMATION_ACTIONS,
   CONVERSION_ACTIONS,
   FUNCTION_ACTIONS,
@@ -149,6 +151,7 @@ const undoOf = (name: string) => ({
       RUN_ACTIONS[name] ??
       CONVERSION_ACTIONS[name] ??
       FUNCTION_ACTIONS[name] ??
+      ASK_ACTIONS[name] ??
       PACKAGE_ACTIONS[name]
     )?.undo ?? "",
 });
@@ -626,6 +629,47 @@ export function withFunctionActions(r: ToolRegistry): ToolRegistry {
         answer(setFunctionDeleted(s.store, idOf(a.id), what === "delete", h)) as never,
         code,
       );
+    },
+  });
+  return r;
+}
+
+/** «Pedir a Boni» and «Escribir con IA» (AU-141, AU-39; asking.ts): the owner's touch, from a personal device only. */
+export function withAskActions(r: ToolRegistry): ToolRegistry {
+  r.register({
+    name: "automations.ask",
+    icon: "Sparkles",
+    effect: "touch",
+    area: "flows",
+    service: "automations",
+    undo: undoOf("automations.ask"),
+    title: "Pedir un cambio de una automatización",
+    describe:
+      "Inside the automations' editor: ask a model for a change of the open draft, or for one code; it only proposes",
+    args: {
+      id: { role: "option", required: true, describe: "the automation's id" },
+      what: { role: "option", required: true, describe: "change or code" },
+      rev: { role: "option", required: true, describe: "the draft's rev its screen shows" },
+      text: { role: "definition", required: true, describe: "what he wants" },
+      step: { role: "option", describe: "code: the step's id" },
+      param: { role: "option", describe: "code: the parameter of an expression" },
+    },
+    async run(c, a) {
+      const s = handOf(c.service);
+      if (!s.trust) throw new ToolError("not-available");
+      const what = textOf(a.what);
+      const step = textOf(a.step);
+      if (what !== "change" && (what !== "code" || !step)) throw new ToolError("bad-argument");
+      const said = { rev: numberOf(a.rev), text: textOf(a.text) };
+      const r = await askBoni(
+        s.store,
+        idOf(a.id),
+        what === "change"
+          ? { ...said, what }
+          : { ...said, what: "code", step: step as string, param: textOf(a.param) },
+        { now: Date.now(), zone: s.zone ?? DEFAULT_ZONE, trust: s.trust },
+      );
+      return leaf(answer(r) as never, code);
     },
   });
   return r;

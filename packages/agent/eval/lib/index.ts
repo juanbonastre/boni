@@ -10,6 +10,7 @@ import { evalReader } from "./reader.ts";
 import type { EvalResult } from "./types.ts";
 
 export { capped, maxCostFlag, newSpend, type Spend } from "./budget.ts";
+export { callFail, type Miss, miss } from "./fails.ts";
 export { type EvalKeys, evalKeys, evalProvider } from "./providers.ts";
 export type { EvalResult } from "./types.ts";
 export { EVAL_NOW, evalDecider, evalPlanner, evalReader, seedEval };

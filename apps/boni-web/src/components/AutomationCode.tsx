@@ -33,6 +33,7 @@ import { wouldLines } from "../automations/connections.ts";
 import { DO, KEY, type SaidNames, said } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
 import { carriesField, draggedOf, WouldTable } from "./AutomationRows.tsx";
+import { WriteAi } from "./AutomationWrite.tsx";
 import type { CodeMark } from "./CodeEditor.tsx";
 import { alone } from "./Later.tsx";
 
@@ -78,6 +79,7 @@ export function CodeParams({
         <span className="auto-param-name">{sourceName}</span>
         <div className="auto-param-control">
           <SourceBox {...rest} t={t} source={codeSource(step)} label={sourceName} />
+          <WriteAi key={step.id} step={step.id} put={rest.setSource} />
         </div>
       </div>
     </>

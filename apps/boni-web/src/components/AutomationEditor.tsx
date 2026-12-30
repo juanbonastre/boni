@@ -14,6 +14,7 @@ import { newId } from "@boni/entities";
 import { SYS } from "@boni/views";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askedTaken, askRefusedWords, type Proposal, withoutYes } from "../automations/asking.ts";
 import { copyLoses } from "../automations/boni.ts";
 import {
   automationsClient,
@@ -89,6 +90,7 @@ import {
   toast,
   useStore,
 } from "../store.ts";
+import { AskReview, AskScreen } from "./AutomationAsk.tsx";
 import { AutomationCanvas } from "./AutomationCanvas.tsx";
 import { convertStep } from "./AutomationConversion.tsx";
 import { FunctionsScreen } from "./AutomationFunctions.tsx";
@@ -106,6 +108,7 @@ import {
   triggerFields,
 } from "./AutomationTest.tsx";
 import { VersionsPane } from "./AutomationVersions.tsx";
+import { type Writer, WriterContext } from "./AutomationWrite.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { Part } from "./Part.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
@@ -225,6 +228,10 @@ export function AutomationPage({
   }>({ conversion: null, boni: false, boniLast: null });
   /** «Ejecutar»'s box open (AU-97). */
   const [asking, setAsking] = useState(false);
+  /** «Pedir a Boni» open (AU-141): his words, whether Boni prepares it, and why there was no proposal. */
+  const [ask, setAsk] = useState<{ text: string; busy: boolean; said: string | null } | null>(null);
+  /** What Boni proposes, until he takes it or not; it is in no draft and on no server (D-112). */
+  const [proposal, setProposal] = useState<Proposal | null>(null);
   const latest = useRef(state);
   /** Every change goes through here: the ref first, so what is sent is always the latest. */
   const apply = useCallback((f: (s: EditorState) => EditorState) => {
@@ -572,15 +579,14 @@ export function AutomationPage({
     };
   }, [arrived]);
   /** Why what he asks cannot go on: his draft is not on the server. */
-  const notSaved = useCallback(() => {
+  const notSavedWords = useCallback(() => {
     const s = latest.current;
     const over = s?.save === "failed" ? draftOver(s.draft) : 0;
-    toast(
-      over
-        ? tooLarge(t, over)
-        : t(s?.save === "clash" || s?.save === "gone" ? SAVE_WORDS[s.save] : "auto.save.failed"),
-    );
+    return over
+      ? tooLarge(t, over)
+      : t(s?.save === "clash" || s?.save === "gone" ? SAVE_WORDS[s.save] : "auto.save.failed");
   }, [t]);
+  const notSaved = useCallback(() => toast(notSavedWords()), [notSavedWords]);
 
   /**
    * Whether the test just asked is still the one this editor waits for (task 347): not once he opened another
@@ -774,6 +780,97 @@ export function AutomationPage({
       toast(touchError(t, e));
     }
   };
+  /** The asking an answer is of: closed, asked again or another automation, what arrives of another is left. */
+  const askRound = useRef(0);
+  /** Sends the draft and gives what is asked over: it and its `rev`; or, when it is not on the server, why, in words. */
+  const keptRev = useCallback(async (): Promise<
+    { id: string; rev: number; base: Automation } | { said: string }
+  > => {
+    await keep();
+    const s = latest.current;
+    return s?.id && !s.owed.draft
+      ? { id: s.id, rev: s.rev, base: s.draft }
+      : { said: notSavedWords() };
+  }, [keep, notSavedWords]);
+  /**
+   * «Pedir a Boni» (AU-141): what is owed goes first, since Boni reads the draft the server has; what comes back is
+   * shown over it and changes nothing.
+   */
+  const askChange = async (text: string) => {
+    const mine = ++askRound.current;
+    const say = (said: string) => {
+      if (mine === askRound.current) setAsk({ text, busy: false, said });
+    };
+    setAsk({ text, busy: true, said: null });
+    const at = await keptRev();
+    if ("said" in at) return say(at.said);
+    const { base } = at;
+    try {
+      const r = await client.askChange(at.id, { rev: at.rev, text });
+      if (mine !== askRound.current) return;
+      if (isRefused(r)) {
+        if (r.refused === "stale") void reload(false);
+        return say(askRefusedWords(t, r, locale));
+      }
+      setAsk(null);
+      setVersions(null);
+      setProposal({ id: at.id, text, base, proposed: r.automation, outside: r.outside });
+    } catch (e) {
+      say(touchError(t, e));
+    }
+  };
+  /** «Descartar», and Esc: the proposal goes, with a way back while its notice shows. */
+  const dropProposal = () => {
+    const was = proposal;
+    setProposal(null);
+    if (!was) return;
+    toast(t("auto.asked.dropped"), {
+      label: t(DO.undo),
+      boniAction: "automations.read",
+      run: () => {
+        if (latest.current?.id === was.id) setProposal(was);
+      },
+    });
+  };
+  /** «Escribir con IA» (AU-39): the code comes back as text; `use` writes it with the step's own control. */
+  const writer = useMemo<Omit<Writer, "draft">>(
+    () => ({
+      ask: () => setAsk({ text: "", busy: false, said: null }),
+      write: async (step, param, text) => {
+        const at = await keptRev();
+        if ("said" in at) return at;
+        try {
+          const r = await client.askCode(at.id, {
+            rev: at.rev,
+            text,
+            step,
+            ...(param === undefined ? {} : { param }),
+          });
+          if (!isRefused(r)) return { source: r.source, base: at.base };
+          if (r.refused === "stale") void reload(false);
+          return { said: askRefusedWords(t, r, locale) };
+        } catch (e) {
+          return { said: touchError(t, e) };
+        }
+      },
+      use: (step, put) => {
+        const before = latest.current?.draft;
+        if (!before) return;
+        // One step of «Deshacer» of its own, never joined to the typing before it nor to the one after.
+        apply((s) => ({ ...s, typing: null }));
+        put();
+        let lowered = false;
+        apply((s) => {
+          const r = withoutYes(s, before);
+          lowered = r.lowered;
+          return { ...r.state, typing: null };
+        });
+        const s = latest.current;
+        if (lowered && s) toast(t("auto.asked.lowered", { name: stepIn(t, s.draft, step) }));
+      },
+    }),
+    [apply, keptRev, t, locale],
+  );
   /**
    * «Volver a esta» (AU-98): «Publicar» with that version's document instead of the draft: what changes against the
    * one that runs, what stops it with today's collections and what it will be able to do, as the server says.
@@ -970,11 +1067,22 @@ export function AutomationPage({
   const tab = runs && state?.id ? "runs" : "editor";
   // On the phone it is looked at and tested, never changed (AU-74); another layout mounts another app.
   const phone = phoneLayout();
+  const draftNow = state?.draft;
+  const writing = useMemo<Writer | null>(
+    () => (draftNow && !phone && !origin.boni ? { ...writer, draft: draftNow } : null),
+    [writer, draftNow, phone, origin.boni],
+  );
   // «Versiones» is of the editor's tab and of this automation: another tab or another automation leaves it.
   useEffect(() => {
     if (tab === "runs") setVersions(null);
   }, [tab]);
-  useEffect(() => setVersions(null), [id]);
+  useEffect(() => {
+    setVersions(null);
+    // Another automation: what was asked of this one, and what it proposed, are not of that.
+    askRound.current++;
+    setAsk(null);
+    setProposal(null);
+  }, [id]);
   return (
     <div className="content page-doc full auto-page" data-boni-action="automations.read">
       <div className="doc">
@@ -1000,6 +1108,7 @@ export function AutomationPage({
             onVersions={() => {
               // They are of the editor's tab: asked from «Ejecuciones», that one opens with them (task 311).
               if (tab === "runs" && id) showAutomation(id);
+              setProposal(null);
               setVersions((v) => v ?? { shown: 0 });
             }}
             onFunctions={() => setFunctions(true)}
@@ -1030,6 +1139,23 @@ export function AutomationPage({
                 }}
               />
             </Part>
+          ) : proposal && state.id === proposal.id && !phone ? (
+            <Part on={proposal}>
+              <AskReview
+                proposal={proposal}
+                draft={state.draft}
+                places={state.places}
+                onTake={(accepted) => {
+                  apply((s) => askedTaken(s, proposal, accepted));
+                  setProposal(null);
+                }}
+                onDrop={dropProposal}
+                onAgain={() => {
+                  setProposal(null);
+                  setAsk({ text: proposal.text, busy: false, said: null });
+                }}
+              />
+            </Part>
           ) : versions && state.id && !phone ? (
             <Part>
               <VersionsPane
@@ -1049,9 +1175,11 @@ export function AutomationPage({
                 <TesterContext.Provider value={tester}>
                   <KeptContext.Provider value={published?.names ?? null}>
                     <CellAimContext.Provider value={aim}>
-                      <Part>
-                        <AutomationCanvas state={state} apply={apply} />
-                      </Part>
+                      <WriterContext.Provider value={writing}>
+                        <Part>
+                          <AutomationCanvas state={state} apply={apply} />
+                        </Part>
+                      </WriterContext.Provider>
                     </CellAimContext.Provider>
                   </KeptContext.Provider>
                 </TesterContext.Provider>
@@ -1078,6 +1206,19 @@ export function AutomationPage({
                     ? { ...s, selected: [step], arrow: null, open: step }
                     : s,
                 );
+              }}
+            />
+          </Part>
+        )}
+        {ask && !phone && (
+          <Part look="over" close={() => setAsk(null)}>
+            <AskScreen
+              {...ask}
+              onText={(text) => setAsk((a) => a && { ...a, text })}
+              onAsk={() => void askChange(ask.text)}
+              onClose={() => {
+                askRound.current++;
+                setAsk(null);
               }}
             />
           </Part>

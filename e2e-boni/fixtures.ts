@@ -273,6 +273,15 @@ export interface Options {
     manyRuns?: number;
     /** The published cells with their counts (AU-208), as `GET automations/:id/learning` answers them. */
     learning?: Record<string, unknown>[];
+    /**
+     * What Boni answers in the editor (`POST automations/:id/ask`, AU-141, AU-39), in order, the last one from then on: a
+     * draft with these `steps` and `arrows`, a code, or why not. Every asking: `window.__autoAsk`.
+     */
+    asks?: (
+      | { steps: Record<string, unknown>[]; arrows: Record<string, unknown>[]; outside?: string[] }
+      | { source: string }
+      | { refused: string; why?: string; names?: string[] }
+    )[];
     /** F16 P1 (AU-221): one of Boni's own: «De: Boni» in the list and its view, never deleted. */
     boni?: boolean;
     /**
@@ -1639,6 +1648,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         enabled: boolean;
         publish?: Record<string, unknown>;
         run?: { refused?: string; problems?: Record<string, unknown>[]; gives?: Partial<FakeRun> };
+        asks?: NonNullable<Options["automations"]>[number]["asks"];
         feeds?: Record<string, Record<string, unknown>>;
         /** A test answered `running` (task 347): how many answers are left until its own, and what was asked. */
         late?: { test: string; left: number; body: Record<string, unknown> };
@@ -1682,6 +1692,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         publish: a.publish,
         run: a.run,
         feeds: a.feeds,
+        asks: [...(a.asks ?? [])],
         runs: (a.runs ?? []).map((r) => ({ ...r })),
         pins: {},
         boni: a.boni,
@@ -2589,6 +2600,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             c.state = "converted";
           } else return bad;
           return [200, JSON.stringify({ state: c.state, enabled: a.enabled })];
+        }
+        // «Pedir a Boni» and «Escribir con IA» (asking.ts): over the draft it has, and nothing is kept.
+        if (rest === "/ask") {
+          if (method !== "POST") return bad;
+          record("__autoAsk", JSON.stringify(b));
+          if (a.boni) return [200, '{"refused":"boni-own"}'];
+          if (b.rev !== a.rev) return [200, '{"refused":"stale"}'];
+          const said = (a.asks?.length ?? 0) > 1 ? a.asks?.shift() : a.asks?.[0];
+          if (!said) return [200, '{"refused":"model","why":"no-model"}'];
+          if (!("steps" in said)) return [200, JSON.stringify(said)];
+          const { steps, arrows, outside = [] } = said;
+          return [200, JSON.stringify({ automation: { ...a.doc, steps, arrows }, outside })];
         }
         // While the flow of before runs, it is neither published nor switched (`publish.ts`).
         if (
@@ -4778,7 +4801,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const packed = /^api\/agent\/automations\/packages(?:\/([^/]+))?(\/restore)?$/.exec(p);
         if (packed) return packageAnswer(method, packed[1] ?? "", !!packed[2], body);
         const automation =
-          /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
+          /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/ask|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
             p,
           );
         if (automation)

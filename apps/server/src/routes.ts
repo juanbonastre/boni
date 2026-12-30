@@ -142,6 +142,8 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   // F15 P2: the cells' counts, «Quitar pausa» and «No» to a suggestion (automations.read, automations.learn).
   "GET /api/agent/automations/:id/learning": "tailnet",
   "POST /api/agent/automations/:id/learning": "tailnet",
+  // «Pedir a Boni» and «Escribir con IA» (automations.ask; automations/asking.ts, F19).
+  "POST /api/agent/automations/:id/ask": "tailnet",
   // F15 P2 (C): a waiting run's question answered from the run (automations.answer; AU-247).
   "POST /api/agent/automations/:id/runs/:run/answer": "tailnet",
   "PUT /api/agent/automations/:id/pins/:step": "tailnet",

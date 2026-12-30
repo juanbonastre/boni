@@ -42,7 +42,7 @@ export function keepBlob(blob: Blob, name: string): void {
 export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
 
 export const requestTimeout = (path: string) =>
-  /^api\/(agent\/(turn|answer|confirm|decline)|data\/(files|server\/measures|audit\/verify))$/.test(
+  /^api\/(agent\/(turn|answer|confirm|decline|automations\/[^/]+\/ask)|data\/(files|server\/measures|audit\/verify))$/.test(
     path,
   )
     ? 180_000

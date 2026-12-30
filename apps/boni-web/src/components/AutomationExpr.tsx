@@ -49,6 +49,7 @@ import {
 import type { T } from "../i18n.ts";
 import { carriesField, cellText, draggedOf } from "./AutomationRows.tsx";
 import { usePhone } from "./AutomationTest.tsx";
+import { WriteAi } from "./AutomationWrite.tsx";
 import { iconOf } from "./automationIcons.ts";
 
 /** What every value of the view needs to cite and to preview: given once by the step's view. */
@@ -685,6 +686,14 @@ export function ValueBox({
         </button>
       </div>
       {expr && <Preview value={expr} param={param} />}
+      {expr && param !== undefined && (
+        <WriteAi
+          key={`${view.into}.${param}`}
+          step={view.into}
+          param={param}
+          put={(x) => set({ expr: x })}
+        />
+      )}
       {!expr && note && <p className="auto-preview">{note}</p>}
     </div>
   );
