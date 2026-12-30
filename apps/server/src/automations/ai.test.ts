@@ -367,6 +367,8 @@ async function serve(
   return { status: got.status, json: JSON.parse(got.body || "null") as Record<string, unknown> };
 }
 
+const START_OF_YEAR = Date.UTC(2025, 11, 31, 23, 30);
+
 // ---------------------------------------------------------------- AU-199: the model of a step
 
 describe("«Reintentar si el modelo falla» on the server (decision 28 of docs/automatizaciones.md §10)", () => {
@@ -378,10 +380,43 @@ describe("«Reintentar si el modelo falla» on the server (decision 28 of docs/a
         reader: "summarize",
         texts: ["Una nota"],
         again: { fault },
+        now: START_OF_YEAR,
+        zone: "Europe/Madrid",
       }).input as Record<string, unknown>;
     expect(asked("link")).toMatchObject({ refused: "link", fix: LINK_FIX });
     expect(asked("text")).toMatchObject({ refused: "text" });
     expect(asked("text")).not.toHaveProperty("fix");
+    expect(asked("text")).toHaveProperty("today", "2026-01-01");
+  });
+
+  it("AU-57 · a reader that writes for him is told where each date of a list stands from his today, and one whose answer is a value is not (task 362)", () => {
+    const list = JSON.stringify([{ titulo: "Una", dia: "2025-12-31" }, { titulo: "Otra" }]);
+    const content = (reader: "summarize_each" | "classify", text = list, again = {}) =>
+      (
+        readerRequest({
+          use: "reader",
+          model: null,
+          reader,
+          texts: [text],
+          options: ["aviso"],
+          json: [0],
+          // Half past midnight of the 1st in Madrid, still the 31st in UTC.
+          now: START_OF_YEAR,
+          zone: "Europe/Madrid",
+          ...again,
+        }).input as { content: string }
+      ).content;
+    expect(content("summarize_each")).toContain("2025-12-31 (yesterday: Wednesday 31 December)");
+    expect(content("classify")).not.toContain("yesterday");
+    // A text that came looking like one is told as it came, digits and all.
+    const mail = '{"id": 12345678901234567890, "dia": "2025-12-31"}';
+    expect(content("summarize_each", mail, { json: [] })).toContain(mail);
+    expect(content("summarize_each", "[una nota")).toContain("[una nota");
+    // A list the engine shortened is not cut again.
+    const again = { again: { fault: "text", short: [0] } };
+    const long = JSON.stringify(Array.from({ length: 20 }, () => ({ titulo: "a".repeat(40) })));
+    expect(content("summarize_each", long, again)).toContain(long);
+    expect(content("summarize_each", long, { again: { fault: "text" } })).toContain("[…]");
   });
 
   it("AU-57 · the port marks `transient` only our timeout and the provider's own timeout, overload or 5xx; its limit (429), a 4xx, a network fault, a key or the budget are not, so the engine never asks again after them", async () => {
@@ -417,6 +452,8 @@ describe("«Reintentar si el modelo falla» on the server (decision 28 of docs/a
           model: null,
           reader: "summarize",
           texts: ["un texto de ejemplo"],
+          now: START_OF_YEAR,
+          zone: "Europe/Madrid",
         }),
       );
     expect(got.map((r) => ("refused" in r ? [r.refused, r.transient ?? false] : r))).toEqual([
@@ -858,6 +895,8 @@ describe("a list a reader answered badly (AU-59, A-32)", () => {
       texts: [long, "corto"],
       options: ["aviso"],
       again: { fault: "number" },
+      now: START_OF_YEAR,
+      zone: "Europe/Madrid",
     }).input as { count: number; content: string };
     expect(again.count).toBe(2);
     expect(again.content).toContain("[2]\ncorto");

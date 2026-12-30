@@ -48,6 +48,7 @@ import {
   openProposal,
   openRow,
   openRowById,
+  setRunOpen,
   showAutomation,
   showMap,
   toast,
@@ -360,6 +361,11 @@ function RunDetail({
   useEffect(() => {
     void load();
   }, [load]);
+  // Which run he looks at goes with what he writes to Boni (F9, task 351).
+  useEffect(() => {
+    setRunOpen(runId);
+    return () => setRunOpen(null);
+  }, [runId]);
   const again = useSettled(() => void load(), SETTLE_MS);
   useRunEvents(id, (run) => {
     if (!run || run === runId) again();

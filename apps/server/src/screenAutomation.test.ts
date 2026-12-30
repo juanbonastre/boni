@@ -187,6 +187,54 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
     ).toMatchObject({ automation: { version: 1 }, step: { id: a.step("Crear") } });
   });
 
+  it("D-113 · the run he is looking at says how it ended and what each step did, with no step pointed at; over a collection closed since, no rows (task 351)", async () => {
+    const s = files.store();
+    const a = made(s, STEPS);
+    ok(a.publish());
+    const run = await ran(s, a.id, a.step("Inicio"), { nota: "tercero" });
+    // What runs today is another thing: the run says its own steps.
+    a.edit([START]);
+    ok(a.publish());
+    const open = { kind: "flows", id: null, automation: a.id, run: run.id };
+    expect(said(s, { open }).open?.run).toMatchObject({
+      id: run.id,
+      automation: { id: a.id },
+      state: "failed",
+      at: new Date(run.at).toISOString(),
+      steps: [
+        { id: a.step("Inicio"), did: "done" },
+        { type: "collection", name: "Buscar", did: "done", in: ["main: 1"], out: ["main: 2"] },
+        { type: "collection", name: "Crear", did: "failed", error: "code.unavailable" },
+      ],
+    });
+    s.setAiAccess(PEDIDO, "private", "user");
+    const shut = said(s, { open }).open?.run;
+    expect(shut).toMatchObject({ state: "failed" });
+    // Nor what each step did: that one went on and the next did not says what was there.
+    expect(JSON.stringify(shut)).not.toMatch(/"in"|"out"|"did"|"error"/);
+    // One that is gone, or that only «Automatizaciones» has open, is not said.
+    expect(said(s, { open: { ...open, run: "r_nada" } }).open).not.toHaveProperty("run");
+    expect(said(s, { open: { ...open, kind: "log" } }).open).not.toHaveProperty("run");
+  });
+
+  it("D-113 · a long run says forty of its steps, how many more there are, and always the one that failed (task 351)", async () => {
+    const s = files.store();
+    const waits = Array.from(
+      { length: 45 },
+      (_, i): StepSpec => [`Avisar ${i}`, "notify", { text: "Hola" }],
+    );
+    const a = made(s, [START, ...waits, CREATE(cite("Inicio.nota"), "ask")]);
+    ok(a.publish());
+    const run = await ran(s, a.id, a.step("Inicio"), { nota: "tercero" });
+    const got = said(s, { open: { kind: "flows", id: null, run: run.id } }).open?.run as {
+      steps: { name?: string; did?: string }[];
+      more: number;
+    };
+    expect(got.steps).toHaveLength(41);
+    expect(got.steps.at(-1)).toMatchObject({ name: "Crear", did: "failed" });
+    expect(got.more).toBe(6);
+  });
+
   it("a test says the step as his draft had it; a version, a run or a step that is not there is gone, and never today's (task 300)", async () => {
     const s = files.store();
     const a = made(s, STEPS);

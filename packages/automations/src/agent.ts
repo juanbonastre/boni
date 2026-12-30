@@ -10,7 +10,7 @@
 import { isDay, join, type Label, type Labeled, plannerMaySee } from "@boni/entities";
 import { AiFault, type Instead, RETRY_PARAM, type ReaderField } from "./ai.ts";
 import type { CodeRead, Reader } from "./box.ts";
-import { CodeFault } from "./code.ts";
+import { AGENT_TYPE, CodeFault } from "./code.ts";
 import type { Connection } from "./connections.ts";
 import { type CollectionShape, Denied } from "./effects.ts";
 import { StepFault } from "./failures.ts";
@@ -66,6 +66,27 @@ export function agentExamplesOf(v: unknown): AgentExample[] {
     if (typeof e !== "object" || e === null || Array.isArray(e)) return [];
     const { day, read, want } = e as Record<string, unknown>;
     return cut(read) ? [{ ...(isDay(day) ? { day } : {}), read: cut(read), want: cut(want) }] : [];
+  });
+}
+/** A step without its «Ejemplos», for a model or an assistant: they hold values of the owner's rows. */
+export function withoutExamples(s: Step): Step {
+  if (s.type !== AGENT_TYPE) return s;
+  const { [AGENT_PARAMS.examples]: _his, ...params } = s.params;
+  return { ...s, params };
+}
+/** The steps a model or an assistant proposed: one with no «Ejemplos», which it was not told of, keeps those it had. */
+export function keepOwnExamples(before: readonly Step[], proposed: readonly Step[]): Step[] {
+  const had = new Map(
+    before.flatMap((s) => {
+      const examples = s.type === AGENT_TYPE ? s.params[AGENT_PARAMS.examples] : undefined;
+      return examples === undefined ? [] : [[s.id, examples] as const];
+    }),
+  );
+  return proposed.map((s) => {
+    const examples = s.type === AGENT_TYPE ? had.get(s.id) : undefined;
+    return examples === undefined || s.params[AGENT_PARAMS.examples] !== undefined
+      ? s
+      : { ...s, params: { ...s.params, [AGENT_PARAMS.examples]: examples } };
   });
 }
 /** «Memoria» (AU-222): born at 10 messages of the chat, from 0 to 20. */

@@ -15,6 +15,7 @@ import {
   type ParamSpec,
   parseAutomation,
   type StepTypeSpec,
+  withoutExamples,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import { type AutomationRunRow, type Level, reaches, type UserStore } from "@boni/store";
@@ -115,7 +116,7 @@ export const paramOf = (p: ParamSpec): Record<string, unknown> => ({
  * them), and the owner's automations as their published documents, never a draft (D-55). Boni's own («Leer correo»: its
  * rules quote his mail) are named, without their document; one never published has none either. Each says what starts it
  * and what of his pages it acts on (starts.ts, AU-139). One that uses a collection closed to who asks, or a field of one hidden from it, is
- * named alone.
+ * named alone. An «Agente»'s «Ejemplos» are not given: they hold values of his rows (D-118).
  */
 export function describeAutomations(c: McpAutomationsCtx, collections: unknown) {
   const links = linksOf(c.store);
@@ -144,7 +145,9 @@ export function describeAutomations(c: McpAutomationsCtx, collections: unknown) 
         ...(wordsOfPackage(r.by) !== null ? { outside: true } : {}),
         enabled: r.enabled,
         published: p ? p.n : null,
-        ...(p && !shut ? { automation: p.automation } : {}),
+        ...(p && !shut
+          ? { automation: { ...p.automation, steps: p.automation.steps.map(withoutExamples) } }
+          : {}),
         // What starts it and what of his pages it acts on (AU-139), Boni's own too: keys and ids.
         ...(shut ? {} : (links.get(r.id) ?? {})),
       };

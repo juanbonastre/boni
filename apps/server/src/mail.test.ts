@@ -4978,6 +4978,13 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       const changing = publishedOf(store, b.id)?.automation as Automation;
       const changer = changing.steps.find((x) => x.type === "agent") as typeof step;
       expect(exampleOfRun(store, changing, changer, changed.id, "Europe/Madrid")).toBeNull();
+      // Nor one whose row he keeps from the models by a rule; opened again, it does.
+      const filter = [{ field: "t_docencia_t", op: "is" as const, value: "Revisar" }];
+      const rule = store.setAiRule({ type: "t_docencia", level: "private", filter }, "d_portatil");
+      expect(example()).toBeNull();
+      expect(instructionsNotices(store, REVIEW_FLOW)).toEqual([]);
+      store.removeAiRule(rule, "d_portatil", { unlock: true });
+      expect(example()).not.toBeNull();
       store.remove(saved, { actor: "user" });
       expect(example()).toBeNull();
       // He closes the collection while it waits: the card goes, and «Aceptar» from an open one writes nothing.
@@ -6375,6 +6382,177 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
       rmSync(d, { recursive: true, force: true });
     }
   }
+
+  it("AU-249 · «Buscar relaciones» fills the person who writes and the project the mail names, by code", async () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-fill-"));
+    const sdb = openDb(join(d, "system.db"));
+    addUser(sdb, "elena", PASSWORD);
+    const reader = new ScriptedProvider("fake", (req) => {
+      if (/find what it asks of the user/.test(req.system))
+        return {
+          items: [
+            {
+              quote: "revisad las actas de FUP 1",
+              actor: "recipient",
+              kind: "task",
+              title: "Revisar las actas de FUP 1",
+              due: "2026-10-29",
+            },
+          ],
+        };
+      return {
+        values: { f0: "Pendiente", f1: true },
+        note: null,
+      };
+    });
+    const h = new AgentHost({
+      dataDir: d,
+      providers: { planner: reader, reader },
+    });
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const store = h.store(1);
+    const type = (id: string, key: string, name: string, fields: FieldDef[]): TypeDef => ({
+      id,
+      key,
+      name,
+      fields: [
+        { id: `${id}_t`, key: "titulo", name: "Título", type: "text", label: own },
+        ...fields,
+      ],
+      titleField: `${id}_t`,
+      sensitivity: "personal",
+      schemaVersion: 1,
+      label: own,
+    });
+    store.applySchema(
+      { op: "create_type", type: type("t_proy", "proyectos", "Proyectos", []) },
+      { actor: "user" },
+    );
+    const fup = store.create(
+      "t_proy",
+      { t_proy_t: { value: "FUP 1", label: own } },
+      { actor: "user" },
+    );
+    // People the mail's sender is one of (task 51, phase B): records no model is shown (`noModel`), which no
+    // reader is offered: the code sets the relation, from the sender's name.
+    const imported = { ...own, noModel: true as const };
+    store.applySchema(
+      { op: "create_type", type: type("t_pers", "personas", "Personas", []) },
+      { actor: "user" },
+    );
+    const lucia = store.create(
+      "t_pers",
+      { t_pers_t: { value: "Lucía Ejemplo", label: imported } },
+      { actor: "user" },
+    );
+    store.create(
+      "t_pers",
+      { t_pers_t: { value: "Pedro Ejemplo", label: imported } },
+      { actor: "user" },
+    );
+    store.create("t_proy", { t_proy_t: { value: "TFG", label: own } }, { actor: "user" });
+    store.applySchema(
+      {
+        op: "create_type",
+        type: type("t_docencia", "docencia", "Docencia", [
+          { id: "t_docencia_d", key: "date", name: "Fecha", type: "date", label: own },
+          {
+            id: "t_docencia_e",
+            key: "estado",
+            name: "Estado",
+            type: "select",
+            options: [
+              { id: "o_pend", name: "Pendiente", label: own },
+              { id: "o_hecha", name: "Hecha", label: own },
+            ],
+            label: own,
+          },
+          {
+            id: "t_docencia_p",
+            key: "proyecto",
+            name: "Proyecto",
+            type: "relation",
+            relation: { target: "t_proy", many: false },
+            label: own,
+          },
+          { id: "t_docencia_u", key: "urgente", name: "Urgente", type: "checkbox", label: own },
+          {
+            id: "t_docencia_pe",
+            key: "persona",
+            name: "Persona",
+            type: "relation",
+            relation: { target: "t_pers", many: false },
+            label: own,
+          },
+        ]),
+      },
+      { actor: "user" },
+    );
+    const m = new Mails({
+      db: sdb,
+      key,
+      host: h,
+      now: () => NOW,
+      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+    });
+    wireBoni({
+      reaches: (st) => h.accountOf(st) !== null,
+      agentOf: () => h.agent(1, true),
+      mail: () => m.hooksFor(1),
+      mailRow: (_st, id) => m.mailRow(1, id),
+    });
+    wireAutomationModels({
+      models: {
+        stepProvider: (_a, kind) =>
+          kind === "decision"
+            ? { refused: "no-model" }
+            : { provider: reader, model: reader.id, tag: null, key: "server" as const },
+        overBudget: () => false,
+        resolveModel: () => ({ refused: "no-model" }),
+        offered: () => false,
+      },
+      accountOf: () => 1,
+    });
+    box.uidValidity = 21;
+    box.mails = new Map([
+      [1, mail(31, "Actas", "Hola, antes del jueves revisad las actas de FUP 1.")],
+    ]);
+    await m.save(1, {
+      host: "imap.example.com",
+      user: "elena@example.com",
+      password: APP_PASSWORD,
+    });
+    await m.save(1, { collections: ["t_docencia"] });
+    h.mailFlowCurrent?.(1);
+    await m.check(1);
+    const [p] = store.journal.proposals("pending");
+    const rows = (p?.view as { rows: { arg: string; value: unknown }[] } | undefined)?.rows ?? [];
+    const v = (arg: string) => rows.find((r) => r.arg === arg)?.value;
+    expect(v("values.titulo")).toBe("Revisar las actas de FUP 1");
+    expect(v("values.estado")).toBe("o_pend");
+    expect(v("values.proyecto")).toBe(fup.entity.id);
+    expect(String(v("values.urgente"))).toBe("true");
+    // The sender, as the record of Personas with her name, set by code (task 51, phase B).
+    expect(v("values.persona")).toBe(lucia.entity.id);
+    // Shown by their names: the option, and the project's title.
+    const shown = (arg: string) => (rows.find((r) => r.arg === arg) as { detail?: string })?.detail;
+    expect([shown("values.estado"), shown("values.proyecto")]).toEqual(["Pendiente", "FUP 1"]);
+    expect(shown("values.persona")).toBe("Lucía Ejemplo");
+    // Accepted, it is a row with them.
+    expect((await h.agent(1).acceptProposal(p?.id as string, "personal")).error).toBeNull();
+    const made = store.list("t_docencia")[0]?.entity;
+    expect(made?.values).toMatchObject({
+      t_docencia_e: "o_pend",
+      t_docencia_p: fup.entity.id,
+      t_docencia_pe: lucia.entity.id,
+      t_docencia_u: true,
+    });
+    wireBoni(null);
+    wireAutomationModels(null);
+    h.close();
+    sdb.close();
+    rmSync(d, { recursive: true, force: true });
+  });
 
   it("AU-224 AU-254 · over the same invented mails and scripted readers, the automation proposes what the flow of before proposed (collection, title, day, hours, from outside) and accepting each card writes the same values with the same labels", async () => {
     const before = await readOn(false);

@@ -146,6 +146,7 @@ import {
   setChosenRows,
   setColumnWidth,
   setNotesInTree,
+  setTableNow,
   showAutomation,
   showMapOf,
   showOrigin,
@@ -273,6 +274,13 @@ export function DatabaseBlock({
   const [bar, setBar] = useState<{ what: BarFocus; n: number }>({ what: null, n: 0 });
   // The head's search: rows whose title has these words (this device, this moment; nothing saved).
   const [query, setQuery] = useState<string | null>(null);
+  // What it looks for is on the screen for Boni too: he sees those rows and no others (task 351).
+  const looks = (query ?? "").trim();
+  useEffect(() => {
+    if (!looks) return;
+    setTableNow(tableKey, { type: source, search: looks, rules: [] });
+    return () => setTableNow(tableKey, null);
+  }, [looks, source, tableKey]);
   const drop = useFileDrop(source);
   const also = view.layout === "calendar" ? (view.also ?? []) : [];
   // Boni's filter (F9, `screen.filter`): over the view's while its collection is on screen, never saved.

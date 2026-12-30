@@ -31,7 +31,13 @@ import {
   type UserStore,
   wholeOf,
 } from "@boni/store";
-import { type DatabaseFilter, matchesFilters, wallClock } from "@boni/views";
+import {
+  type DatabaseFilter,
+  type DayClock,
+  matchesFilters,
+  sortRows,
+  wallClock,
+} from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
 import { type MemoryPart, memoryPart } from "./memories.ts";
 import { namedAddresses } from "./namedAddresses.ts";
@@ -51,6 +57,7 @@ import {
   rec,
   type Val,
 } from "./values.ts";
+import { comparedFields, filterRules, WHERE_DESCRIBE } from "./where.ts";
 
 /**
  * The tool registry (docs/nucleo.md, 7.5 and 7.9). A whitelist that fails closed: a tool, an effect or
@@ -290,6 +297,8 @@ export interface Caps {
     store: ReadStore;
     origin?: OriginReader;
     now?: () => number;
+    /** The owner's zone: the day «hoy» is, and the one a date-time falls on. */
+    zone?: string;
     functions?: unknown;
     service?: unknown;
   };
@@ -377,6 +386,12 @@ export interface ToolDef<E extends Effect = Effect> {
    * a reader of the run is shown.
    */
   sees?: boolean;
+  /**
+   * It reads across the whole account without naming a collection (what falls on some days, the last changes, a page):
+   * only in the owner's own turn on a personal device, or for one of his assistants (P30). Whatever runs by itself
+   * says which collections it reads, so its page can say what it reaches (`accessList.ts`).
+   */
+  wide?: boolean;
   /**
    * It saves what an automation's run proposed (AU-193): only the owner's acceptance of that proposal runs it (origin
    * `accepted`, P28), and its removals are the confirmation P5 asks for (`Call.ofRun`). Any other origin is refused.
@@ -715,6 +730,7 @@ export function asNamed(
   }
   return out;
 }
+
 /**
  * A call in the owner's words while it runs (docs/conversacion.md §3.5): each argument by its role, as the owner named what it
  * points at (a collection's name, a record's title, a field's name) or as the text it is. Data that each app words in
@@ -735,6 +751,17 @@ const titleIn = (def: TypeDef, values: Record<string, unknown>): string | null =
   }
   return null;
 };
+
+/** The names of the fields a filter written by a model compares, in its order, each once. */
+function fieldsNamed(def: TypeDef, where: unknown): string[] {
+  if (!where || typeof where !== "object" || Array.isArray(where)) return [];
+  const names = Object.entries(where).flatMap(([k, v]) => {
+    const f = fieldByName(def, k);
+    if (f) return [f.name];
+    return k === "or" && Array.isArray(v) ? v.flatMap((x) => fieldsNamed(def, x)) : [];
+  });
+  return [...new Set(names)];
+}
 
 export function stepWords(
   store: ReadStore,
@@ -757,7 +784,7 @@ export function stepWords(
     const v = args[k];
     if (!v || spec.role === "type" || spec.role === "limit") continue;
     const x = plain(v);
-    if (spec.role === "entity") {
+    if (spec.role === "entity" || spec.role === "page") {
       // By its id, or a record a tool gave whole (`screen.open`).
       const id =
         typeof x === "string"
@@ -773,6 +800,10 @@ export function stepWords(
     } else if (spec.role === "field") {
       const f = def && typeof x === "string" ? fieldByName(def, x) : undefined;
       if (f) out[k] = cut(f.name);
+    } else if (k === "where" && spec.role === "definition") {
+      // What a filter goes by, in the names of its fields: its values are many and in the model's own form.
+      const names = def ? fieldsNamed(def, x) : [];
+      if (names.length) out[k] = cut(names.join(", "));
     } else if (x && typeof x === "object" && !Array.isArray(x)) {
       // The values a record is written with: its title among them.
       const title = def ? titleIn(def, x) : null;
@@ -795,7 +826,6 @@ const optNum = (v: Val | undefined, def: number, max: number): number => {
   return Math.min(x, max);
 };
 
-/** What a `where` (field key = value) keeps, and the labels the decision read. */
 /** Text compared without case or accents ("Ána" contains "ana"). */
 const fold = (s: string) =>
   s
@@ -803,49 +833,106 @@ const fold = (s: string) =>
     .replace(/\p{Mn}/gu, "")
     .toLowerCase();
 
+/** The day and the zone a filter's «today» and its date-times go by. */
+const clockOf = (c: Caps["read"]): DayClock => {
+  const zone = c.zone ?? "Europe/Madrid";
+  return { today: wallClock(new Date((c.now ?? Date.now)()).toISOString(), zone).day, zone };
+};
+
+/**
+ * The records `field` with `equals` or `contains` and `where` keep, both holding, and the labels the decision read: of
+ * every record, those of every field compared, kept or not (what is left out says something too).
+ */
 function matching(
   store: ReadStore,
   def: TypeDef,
-  field?: Val,
-  equals?: Val,
-  contains?: Val,
+  a: Readonly<Record<string, Val>>,
+  clock: DayClock,
 ): { kept: StoredEntity[]; read: Label[] } {
   // Their values alone: a text is read only for the records a query gives back (task 173, A-49).
-  const all = store.list(def.id, { body: false });
-  if (!field) return { kept: all, read: [] };
-  const key = str(field);
-  const f = fieldByName(def, key);
-  if (!f) throw new ToolError("unknown-field");
-  const given = equals ? plain(equals) : null;
-  const want = JSON.stringify(namedValue(store, f, given));
+  let kept = store.list(def.id, { body: false });
   const read: Label[] = [];
-  const kept = all.filter((s) => {
-    const l = s.labels[f.id];
-    if (l) read.push(l);
-    const v = s.entity.values[f.id] ?? null;
-    if (contains) {
-      const part = plain(contains);
-      if (typeof part !== "string" || !part) throw new ToolError("bad-argument");
-      return typeof v === "string" && fold(v).includes(fold(part));
+  const reads = (field: string, rows: readonly StoredEntity[]) => {
+    for (const s of rows) {
+      const l = s.labels[field];
+      if (l) read.push(l);
     }
-    // A checkbox nobody has ever ticked holds no value: it is unticked, as the views' `unchecked` says.
-    if (f.type === "checkbox" && given === false) return v !== true;
-    return JSON.stringify(v) === want;
-  });
-  return { kept, read };
+  };
+  if (a.where) {
+    const rules = filterRules(store, typeName(def), plain(a.where));
+    const typeOf = (id: string) => def.fields.find((f) => f.id === id)?.type;
+    for (const f of comparedFields(rules)) reads(f, kept);
+    kept = kept.filter((s) => matchesFilters(s.entity.values, typeOf, rules, clock));
+  }
+  if (!a.field) return { kept, read };
+  const f = fieldByName(def, str(a.field));
+  if (!f) throw new ToolError("unknown-field");
+  const given = a.equals ? plain(a.equals) : null;
+  const want = JSON.stringify(namedValue(store, f, given));
+  const { contains } = a;
+  reads(f.id, kept);
+  return {
+    kept: kept.filter((s) => {
+      const v = s.entity.values[f.id] ?? null;
+      if (contains) {
+        const part = plain(contains);
+        if (typeof part !== "string" || !part) throw new ToolError("bad-argument");
+        return typeof v === "string" && fold(v).includes(fold(part));
+      }
+      // A checkbox nobody has ever ticked holds no value: it is unticked, as the views' `unchecked` says.
+      if (f.type === "checkbox" && given === false) return v !== true;
+      return JSON.stringify(v) === want;
+    }),
+    read,
+  };
 }
 
-/** The label of what `entities.query` finds: the query's, with every value its filter compared (`matching`). */
+/** What a list is ordered by (`sort`), with the labels of what the order read: which come first says something too. */
+function ordered(
+  def: TypeDef,
+  a: Readonly<Record<string, Val>>,
+  rows: StoredEntity[],
+): { rows: StoredEntity[]; read: Label[] } {
+  if (!a.sort) return { rows, read: [] };
+  const f = fieldByName(def, str(a.sort));
+  // By the names of the records it points to, which this list does not have.
+  if (!f || f.type === "relation") throw new ToolError("unknown-field");
+  const order = a.order ? plain(a.order) : "asc";
+  if (order !== "asc" && order !== "desc") throw new ToolError("bad-option");
+  const by = new Map(rows.map((s) => [s.entity.id, s]));
+  const sorted = sortRows(
+    rows.map((s) => ({ id: s.entity.id, values: s.entity.values })),
+    def,
+    { layout: "table", sort: { field: f.id, desc: order === "desc" } },
+  );
+  return {
+    rows: sorted.map((r) => by.get(r.id) as StoredEntity),
+    read: rows.flatMap((s) => s.labels[f.id] ?? []),
+  };
+}
+
+/** The label of what `entities.query` finds: the query's, with every value its filter and its order compared. */
 const queryListLabel = (read: readonly Label[]): Label =>
   read.length ? join(codeLabel("query"), ...read) : codeLabel("query");
+
+/** What `entities.query` finds, all of it in its order, and the label of the list. */
+function queried(
+  store: ReadStore,
+  a: Readonly<Record<string, Val>>,
+  clock: DayClock,
+): { def: TypeDef; rows: StoredEntity[]; label: Label } {
+  const def = typeByKey(store, str(a.type));
+  const { kept, read } = matching(store, def, a, clock);
+  const { rows, read: sorted } = ordered(def, a, kept);
+  return { def, rows, label: queryListLabel([...read, ...sorted]) };
+}
 
 /**
  * The label `entities.query` gives the list it finds, with these arguments, over the store as it is: what a turn on the
  * new engine gives each item of that list walked as what decided it (AU-143, `TurnOnNew.walked`), as the old one did.
  */
-export function queryLabel(store: ReadStore, a: Record<string, Val>): Label {
-  const def = typeByKey(store, str(a.type));
-  return queryListLabel(matching(store, def, a.field, a.equals, a.contains).read);
+export function queryLabel(store: ReadStore, a: Record<string, Val>, clock: DayClock): Label {
+  return queried(store, a, clock).label;
 }
 
 // ---------------------------------------------------------------- the first tools
@@ -866,6 +953,12 @@ export const FIELD_KINDS: readonly FieldType[] = [
   "multiselect",
 ];
 
+/**
+ * Several conditions, days and amounts between two, one or another: only for what is asked in a turn. An automation's
+ * plan says them in its «Colección» step, so one with it is told that it cannot be said (`convert.ts`).
+ */
+const WHERE = `not in an automation's plan. Several rules at once, from a day or an amount, or one of several: {"lit": {field: value, field: {"op": value}, "or": [{field: value}, {field: {"op": value}}]}}, ${WHERE_DESCRIBE}`;
+
 export function coreTools(): ToolRegistry {
   const r = new ToolRegistry();
   r.register({
@@ -875,22 +968,27 @@ export function coreTools(): ToolRegistry {
     area: "data",
     title: "Consultar",
     describe:
-      "Entities of a type, optionally where a field equals a value or a text field contains a text",
+      "Entities of a type: those whose field equals a value or contains a text, and those that hold every rule of where; sort gives their order",
     args: {
       type: { role: "type", required: true, describe: "type key" },
       field: { role: "field", describe: "field key to compare" },
       equals: { role: "value", describe: "the value it must have" },
       contains: { role: "value", describe: "or: text the field contains (any case, any accents)" },
+      where: { role: "definition", describe: WHERE },
+      sort: { role: "field", describe: "field key they are ordered by" },
+      order: {
+        role: "option",
+        describe: '"asc" (the default) or "desc" (the last or the most first)',
+      },
       limit: { role: "limit", describe: "at most this many (default 50, max 200)" },
     },
-    run({ store }, a) {
-      const def = typeByKey(store, str(a.type));
-      const { kept, read } = matching(store, def, a.field, a.equals, a.contains);
+    run(c, a) {
+      const { store } = c;
+      const { def, rows, label } = queried(store, a, clockOf(c));
       const limit = optNum(a.limit, 50, 200);
-      const l = queryListLabel(read);
       return list(
-        kept.slice(0, limit).map((s) => entityVal(store.get(s.entity.id) ?? s, def)),
-        l,
+        rows.slice(0, limit).map((s) => entityVal(store.get(s.entity.id) ?? s, def)),
+        label,
       );
     },
   });
@@ -1056,17 +1154,22 @@ export function coreTools(): ToolRegistry {
     area: "data",
     title: "Calcular",
     describe:
-      "Count of entities of a type, or the sum of a number or money field, optionally where a field equals a value",
+      "Count of entities of a type, or the sum of a number or money field: of all, or of those whose field equals a value and that hold every rule of where",
     args: {
       type: { role: "type", required: true, describe: "type key" },
       op: { role: "option", required: true, describe: '"count" or "sum"' },
       of: { role: "field", describe: "field key to sum" },
       field: { role: "field", describe: "field key to compare" },
       equals: { role: "value", describe: "the value it must have" },
+      where: {
+        role: "definition",
+        describe: "as entities.query's, not in an automation's plan either",
+      },
     },
-    run({ store }, a) {
+    run(c, a) {
+      const { store } = c;
       const def = typeByKey(store, str(a.type));
-      const { kept, read } = matching(store, def, a.field, a.equals);
+      const { kept, read } = matching(store, def, a, clockOf(c));
       const op = str(a.op);
       if (op === "count")
         return leaf(
@@ -1577,7 +1680,20 @@ export interface Closed {
   any(ids: readonly string[]): boolean;
   /** Whether one of these words names, as a plan does, a collection where he closed something from `since` on. */
   named(words: readonly string[], since: number): boolean;
+  /** Whether he closed something of any collection from `since` on. */
+  since(at: number): boolean;
 }
+
+/**
+ * The tools that read collections their call does not name: a page's figures, and what looks in the whole account (every
+ * `wide` one). What a turn said from them may be of any collection closed since (closedSince.ts).
+ */
+export const UNNAMED_READS: ReadonlySet<string> = new Set([
+  "pages.figures",
+  "pages.read",
+  "entities.dated",
+  "entities.changes",
+]);
 
 /**
  * Whether the owner keeps a record from the models now, by its id: what was read of it before (a memory, an answer of
@@ -1589,7 +1705,8 @@ export function closedNow(store: UserStore): Closed {
   const v = accessNow(store);
   const byRule = v.rules.filter((r) => r.level !== "visible");
   const some = byRule.length > 0 || Object.values(v.levels).some((l) => l !== "visible");
-  if (!some) return { some, has: () => false, any: () => false, named: () => false };
+  if (!some)
+    return { some, has: () => false, any: () => false, named: () => false, since: () => false };
   const shut = (type: string) => (v.levels[type] ?? "visible") !== "visible";
   const ruled = (type: string) => {
     const line = [type, ...ancestors({ types: v.types }, type)];
@@ -1622,6 +1739,7 @@ export function closedNow(store: UserStore): Closed {
       learn(ids);
       return ids.some((id) => known.get(id) === true);
     },
+    since: (from) => [...store.aiClosedAt().values()].some((at) => at >= from),
     named(words, since) {
       const types = [...store.aiClosedAt()].flatMap(([id, at]) =>
         at >= since && v.types[id] ? [v.types[id]] : [],
@@ -2024,6 +2142,7 @@ export function makeCaps(c: CapsContext): Caps {
     read: {
       store: ro,
       now: c.now,
+      ...(c.zone ? { zone: c.zone } : {}),
       ...(c.origin ? { origin: c.origin } : {}),
       ...(c.functions !== undefined ? { functions: c.functions } : {}),
       ...(c.service !== undefined ? { service: c.service } : {}),

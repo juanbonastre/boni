@@ -589,7 +589,15 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     frozen: the seconds move), web.dev's offline UX guidance (say the state and what can still be done) and the
     «stalled» state of search UIs, apart from error and success. Boni departs from Gmail's «Still loading…»: it names
     the server, so a slow answer is not read as the app hanging. The same in the desktop app, the browser and Boni
-    Android (its WebView runs this app; `Net.kt` needed no change).
+    Android (its WebView runs this app).
+  - **A server out of reach is not a slow one** (task 353, I-51; on the phone). Behind a VPN, airplane mode or no signal refuses
+    nothing: requests are left waiting. One with no answer after 1 s makes the app ask whether the server is there, and if
+    it is not, the bar says «Sin conexión» and what the device has is shown, before «Servidor lento» would come (with a
+    network that is there but takes nothing, that notice may be seen for a moment first); with
+    «Sin conexión» in the bar that notice is not shown. A new row opens to be written half a second after it is asked
+    for, answered or not, and waits as any other change («1 cambio por enviar»). On a device with no copy nothing is
+    made and a toast says it: «Sin conexión: no se ha hecho nada». A form's lists (an expense's categories) are kept on
+    the device, so it can be filled in with the app opened without network.
 - **A part that failed** (task 330, I-50; `components/Part.tsx` of each app). A fault in the code that draws a part
   takes only that part: a page's block, a table, a row's panel and each of its properties, a field of a form, an
   editor, a card of the Bandeja, a dialog, the calendar's view, its detail and each property of it. In its place, a
@@ -1785,7 +1793,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   and the window stay beside it, never over its cards, and the window is narrower (280 px at the least, while they fit) so
   that some of the page is seen on its left. Each message goes with what is on the
   screen, by reference (what is open, the Bandeja's cards in its order when it is seen, the rows chosen, what was
-  pointed at); on the phone the conversation is the Boni tab, and the circle is on the home screen (below). What is
+  pointed at), with the filter of the moment and what is looked for in the table; on the phone the conversation is the Boni tab, and the circle is on the home screen (below).
+  **When the conversation fills the screen** (the phone's Boni, «Ampliar», «Conversación»; task 351, D-113) it goes with what was
+  there before: a line over the box says it, «Sobre «Libros»», 12.5 px in `--muted` with no background, as it is not one of the
+  chips he put there, and its «×» (18 px, 36 px on the phone; «Escribir sin esto») takes it off for what he writes next. None from
+  Inicio, «Hoy» or a list of places, and none in the window, where what it is about is in sight. What is
   being written to a conversation (its text and its chips) is its
   draft: it stays when the window closes, widens or docks. When Boni opens something («ábreme Libros», I-30) the main area is outlined in `--accent` (2 px,
   10 px radius) for 1.4 s, fading, never in the way of a click; the conversation says «Abierto: Libros» in `--muted`;

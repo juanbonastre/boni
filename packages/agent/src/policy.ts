@@ -321,6 +321,7 @@ function byReach(call: Call, tool: ToolDef): Decision | null {
 function byAutomation(call: Call, tool: ToolDef, external: boolean): Decision {
   switch (tool.effect) {
     case "read":
+      if (tool.wide) return deny("P30", "wide-outside-turn");
       return tool.sees ? deny("P23", "file-outside-turn") : allow("P1");
     case "memory":
       return external ? deny("P9", "external-to-memory") : deny("P28", "not-an-automation's");
@@ -523,7 +524,10 @@ export function decide(
     }
     // A file the owner dropped, read whole for a reader, its images too (docs/sistema.md §4.7, A-24): the file is one the
     // screen gave (its keys his), in his own turn, never in a flow, background work, a mini-app or from outside (P23).
+    // What reads across the whole account (`wide`): his own turn, on a personal device, nothing else (P30).
     case "read": {
+      if (tool.wide && (origin.kind !== "turn" || !personal || call.flow))
+        return deny("P30", "wide-outside-turn");
       if (!tool.sees) return allow("P1");
       const chosen = entries.map(([k, v]) =>
         tool.args[k]?.role === "target" ? choosing(v) : deepLabel(v),

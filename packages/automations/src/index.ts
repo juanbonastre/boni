@@ -7,7 +7,9 @@ export {
   type AgentExample,
   agentExamplesOf,
   CITE_SLOTS,
+  keepOwnExamples,
   SAVED_TOOL,
+  withoutExamples,
 } from "./agent.ts";
 export * from "./ai.ts";
 export { arrivingFields, leavingFields } from "./arriving.ts";

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { FILTER_REPLY, filterTurn } from "./agent-scenarios.ts";
+import { FILTER_REPLY, filterTurn, TEXT_REPLY } from "./agent-scenarios.ts";
 import { elsewhere, fault, openApp, recorded, TEMPLATE, touch } from "./fixtures.ts";
 
 /**
@@ -425,6 +425,39 @@ test("task 285 · a row ticked in a list that goes by its box stays under the fi
   }
   await all.tap();
   await expect(titles(page).first()).not.toHaveText("Agua del huerto");
+});
+
+test("D-113 · «Pendientes» goes with what he writes to Boni from the list, and «Todas» leaves nothing out", async ({
+  page,
+}) => {
+  await openList(page, "Tareas", { agent: { "POST api/agent/turn": [TEXT_REPLY] } });
+  await expect(titles(page).first()).toBeVisible();
+  const tab = (name: RegExp) => page.locator(".m-tabs").getByRole("button", { name });
+  const box = page.getByRole("textbox", { name: "Escribe a Boni…" });
+  const sent = async (words: string) => {
+    await tab(/^Boni/).tap();
+    await box.fill(words);
+    await box.press("Enter");
+    const find = async () =>
+      (await recorded(page)).requests.find(
+        (r) => r.startsWith("POST api/agent/turn ") && r.includes(words),
+      ) ?? "";
+    await expect.poll(find).not.toBe("");
+    // The keyboard away: the tabs are back.
+    await box.blur();
+    return JSON.parse((await find()).split(" ").slice(2).join(" ")).screen.open;
+  };
+  const list = { kind: "collection", id: "t_01m7tarea", before: true };
+  expect(await sent("cuántas quedan")).toMatchObject({
+    ...list,
+    filter: [{ field: "f_h", op: "unchecked" }],
+  });
+  await tab(/^Páginas/).tap();
+  await main(page, "Tareas").tap();
+  await page.getByRole("tablist", { name: "Qué ver" }).getByRole("tab", { name: "Todas" }).tap();
+  const all = await sent("y en total");
+  expect(all).toMatchObject(list);
+  expect(all).not.toHaveProperty("filter");
 });
 
 test("a task ticked in the phone's list that the server refuses is not left ticked (254)", async ({
