@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget of a view he saved (ListWidget): which one is chosen as it is put, and again by holding it. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="io.github.juanbonastre.boni.ListConfigActivity"
+    android:description="@string/list_description"
+    android:initialLayout="@layout/widget_chart"
+    android:minWidth="250dp"
+    android:minHeight="220dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="140dp"
+    android:previewImage="@drawable/ic_launcher_foreground"
+    android:previewLayout="@layout/widget_list_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable" />
