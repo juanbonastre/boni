@@ -95,9 +95,9 @@ Working preferences and traps met in this project, one file per subject. Decisio
   has a name of its own, so it is revoked alone (`docs/servidor.md`, «Un asistente desde fuera»). Neither is printed,
   written in a file of the repository or put in a message. No other secret goes there (the Android signing secrets are
   CI's, a model key is the owner's).
-- **Setup script:** installs the private network's client and never stops a thread from starting. pnpm is the version
-  `package.json` asks for (12.8.1) in the image since 2026-12-22; where it is not, a thread runs
-  `npm install -g pnpm@12.8.1` and says so.
+- **Setup script:** installs the private network's client and never stops a thread from starting. pnpm is in the
+  image since 2026-12-22, and fetches by itself the exact version `package.json` asks for; where it is not, a thread
+  runs `npm install -g` with that version and says so.
 - **Node:** the whole check passes with Node 24, CI's. With the image's default, 22, the tests of `packages/store` fail
   (`db.enableDefensive is not a function`), although `package.json` says `>=22`. A thread selects 24 before `make setup`.
 

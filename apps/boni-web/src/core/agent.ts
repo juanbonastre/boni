@@ -1662,6 +1662,8 @@ export interface ModelsView {
     server: boolean;
     refused?: string;
   }[];
+  /** The Claude models his own Anthropic key reaches, in dollars per million tokens (D-122); none from an older server. */
+  direct: DirectModel[];
   budget: { monthlyEur: number; warnAt: number };
   /** Passing the warning tells: Boni's «Aviso del presupuesto» is on (a server from before it always told). */
   notice: boolean;
@@ -1675,6 +1677,13 @@ export interface ModelsView {
   over: boolean;
   evaluations: ModelEvaluation[];
   evaluating: (ModelChoice & { role: ModelRole }) | null;
+}
+/** A Claude his own key reaches; `long`: what a call costs once its input passes `over` tokens. */
+export interface DirectModel {
+  model: string;
+  input: number;
+  output: number;
+  long?: { over: number; input: number; output: number };
 }
 export interface CatalogueModel {
   id: string;
@@ -2107,6 +2116,24 @@ export function parseModels(b: unknown): ModelsView | null {
         },
       ];
     }),
+    direct: (Array.isArray(b.direct) ? b.direct : [])
+      .filter(isObj)
+      .slice(0, 20)
+      .map((m) => ({
+        model: s200(m.model, 120),
+        input: num(m.input),
+        output: num(m.output),
+        ...(isObj(m.long)
+          ? {
+              long: {
+                over: num(m.long.over),
+                input: num(m.long.input),
+                output: num(m.long.output),
+              },
+            }
+          : {}),
+      }))
+      .filter((m) => m.model),
     budget: { monthlyEur: num(budget.monthlyEur, 10), warnAt: num(budget.warnAt, 0.8) },
     notice: b.notice !== false,
     usdToEur: num(b.usdToEur, 0.9),

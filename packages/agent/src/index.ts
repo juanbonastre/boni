@@ -153,10 +153,13 @@ export {
 } from "./memories.ts";
 export {
   anthropicCost,
+  anthropicOptions,
   CONNECTIONS,
   type Connection,
   choiceId,
   DEFAULT_MODELS,
+  DIRECT_MODELS,
+  type DirectModel,
   EMPTY_LIST,
   EVAL_DAYS,
   type EvalMark,

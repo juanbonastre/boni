@@ -4998,7 +4998,8 @@ explica nada dentro de la app: son nombres y valores.
   («AU-232 AU-237 · the list holds 30 models and 20 tags: one more of either is refused and nothing of the list
   changes»).
 - **AU-233** (FM, hecho) · Añadir y quitar. «Añadir modelo» abre el buscador de hoy (la conexión y su catálogo,
-  con la ruta sin retención cuando la hay); pide la clave de esa conexión en «Claves» si falta, con el aviso de hoy.
+  con la ruta sin retención cuando la hay) y, antes, los Claude que se alcanzan con la clave propia de Anthropic, con su
+  precio (D-122, tarea 363); pide la clave de esa conexión en «Claves» si falta, con el aviso de hoy.
   El modelo entra «Sin evaluar» y no se puede elegir en ningún sitio hasta tener su evaluación (AU-235). «Quitar»
   pregunta antes cuando el modelo se usa, y dice dónde: «Se usa en 2 automatizaciones y en «De la cuenta ·
   Lectura»». Quitado, su evaluación y su gasto en el diario se quedan (volver a cargarlo la recupera si sigue
@@ -5010,6 +5011,13 @@ explica nada dentro de la app: son nombres y valores.
   where it is used, keeps its evaluation and leaves every reference answering «no-model»») y
   `e2e-boni/models.spec.ts` («AU-233 · a model added is «Sin evaluar» and is offered nowhere» y «AU-233 AU-241 ·
   «Quitar» a model or a key in use asks first and says where it is used»).
+  Lo de los Claude directos, **cuando falla** (tarea 363):
+  - **Límites**: los 30 modelos de la lista (AU-232): «Como mucho 30 modelos.», y lo elegido se queda elegido.
+  - **Errores**: sin la lista de OpenRouter se dice y los Claude siguen ahí. Si añadirlo falla o no hay red, se dice al
+    lado de «Añadir», con lo elegido como estaba. Una clave que Anthropic rechaza, como las demás (tarea 133).
+  - **Conflicto**: si otro equipo lo añadió antes, «Ya está en la lista.».
+  - **Vacío**: con un servidor de antes no hay grupo de Claude; una búsqueda sin nada, «Ningún modelo coincide.».
+  - **Móvil**: no aplica, porque ahí «Modelos» solo se lee (AU-243).
 - **AU-234** (FM, hecho) · Una evaluación por modelo (decidido el 2026-11-18, decisión 25). «Evaluar» en un modelo
   corre, de una vez, todos los casos que ese modelo puede contestar y da un resultado: «22 de 24». No se elige qué
   evaluar. Los casos son los inventados de hoy y no se escribe ninguno nuevo: para un modelo que contesta como
@@ -5402,8 +5410,9 @@ automatewithai) y las páginas de Zapier de correo a tarea.
 - **AU-251** (F16, hecho) · Una tarjeta por cosa. La propuesta de una ejecución sigue siendo una en el registro
   (AU-193). Cuando lo único que pide es crear filas, y son cinco o menos, la Bandeja la pinta como una tarjeta por
   fila, con la tarjeta de siempre: el título y los valores, la marca de fuera, de dónde viene cuando la ejecución
-  empezó con un correo (remitente, asunto, la frase del correo y «Abrir correo»: de la fila del disparador,
-  calculado al pintar y siempre como texto), el cruce con el calendario de hoy (`inboxCard.ts`: «Ya está en el
+  empezó con un correo (remitente, asunto y «Abrir correo»: de la fila del disparador, calculado al pintar; y la
+  frase del correo de la que sale, `CHOSEN.quote`, guardada con lo pedido y nunca aplicada; siempre como texto), la
+  nota que dejó la lectura (`CHOSEN.note`), que al aceptar queda como texto del registro (tarea 357), el cruce con el calendario de hoy (`inboxCard.ts`: «Ya está en el
   calendario», la hora libre, lo que se solapa), su «Antes» si el hilo la cambió, y [Aceptar] [Corregir]
   [Descartar]. Aceptar una fila guarda esa fila por `decide` con el origen aceptado, desde un dispositivo personal;
   las demás siguen esperando; lo corregido es de su mano. «Unir» (la tarjeta dice «Posible duplicado») no crea la fila:

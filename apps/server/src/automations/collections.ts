@@ -116,7 +116,8 @@ export interface CollectionsFor {
   storeOrder?: true;
   /**
    * A write may set the note's text by `$body` (the store's `BODY`), as the old engine's tools did: a turn on the new
-   * engine, whose rows are the planner's (AU-257). An automation's rows have no text to write (AU-52).
+   * engine, whose rows are the planner's (AU-257), and the note «Crear en la elegida» saves with what a mail asks
+   * (`CHOSEN.note`). Any other automation's rows have no text to write (AU-52).
    */
   body?: true;
 }

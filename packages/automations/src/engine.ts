@@ -73,6 +73,7 @@ import {
   type BoniPort,
   boniPiece,
   CHOSEN,
+  CHOSEN_BODY,
   CREATE_CHOSEN,
   isBoniTrigger,
   isBoniType,
@@ -3998,6 +3999,11 @@ async function chosenUnit(ctx: StepContext, rows: readonly Row[]): Promise<StepO
         fields[k] = v;
         values[k] = { value: v, label, derived: true };
       }
+    const note = row.json[CHOSEN.note];
+    if (typeof note === "string" && note) {
+      fields[CHOSEN_BODY] = note;
+      values[CHOSEN_BODY] = { value: note, label, derived: true };
+    }
     const change = { kind: "create" as const, collection, fields };
     const narrowed =
       mode === "yes" &&
@@ -4010,6 +4016,11 @@ async function chosenUnit(ctx: StepContext, rows: readonly Row[]): Promise<StepO
       narrowed && ctx.gate.propose
         ? await ctx.gate.propose([{ change, values }])
         : [await ctx.gate.write(change, values)];
+    if (result?.kind === "asked") {
+      const quote = row.json[CHOSEN.quote];
+      if (typeof quote === "string" && quote)
+        result.asked.why = { value: quote, label, derived: true };
+    }
     if (!result || result.kind === "asked") continue;
     const { json, fields: labels, origin } = result.row;
     out.push({
