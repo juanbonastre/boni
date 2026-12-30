@@ -13,7 +13,7 @@ import {
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
 import { assistantSession } from "@boni/identity";
-import { setLanguage, type UserStore } from "@boni/store";
+import { languageOf, setLanguage, type UserStore } from "@boni/store";
 import { automationRowTarget, dataRowTarget, flowRowTarget, readShow } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
@@ -98,6 +98,7 @@ import {
 import type { Db } from "./db.ts";
 import { receiveDrop } from "./drops.ts";
 import { ExternalItems } from "./externalItems.ts";
+import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import { checkFlow } from "./flows.ts";
 import {
@@ -1146,6 +1147,7 @@ export function makeApp(opts: ServerOptions): App {
           },
           recorded: async (from, to) =>
             (await observations?.segments(s.user.id, { from, to }, `mcp:${s.device}`)) ?? [],
+          failures: (day, time) => (opts.agent as AgentHost).failures(s.user.id, day, time),
         },
       );
       if (out === null) {
@@ -1167,17 +1169,27 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "GET /api/data/server/measures") {
           if (!measures || !opts.agent) return send(res, 503, { error: "no-store" });
           const m = await measured(measures, s.user.id, res);
-          const types = opts.agent.store(s.user.id).schema().types;
-          return send(
-            res,
-            200,
-            measuresView(
+          const store = opts.agent.store(s.user.id);
+          const types = store.schema().types;
+          const { externals } = readAccount(db, opts.key, s.user.id);
+          return send(res, 200, {
+            ...measuresView(
               m,
               measures.slow(),
               measures.copies(s.user.id),
               (t) => types[t]?.name ?? t,
             ),
-          );
+            // What failed these days, with his names: only a personal device gets here (A-53).
+            failures: failuresShown(
+              opts.agent.health.past.view(s.user.id),
+              opts.agent.now(),
+              languageOf(store),
+              (kind, id) =>
+                (kind === "calendar"
+                  ? externals.find((c) => c.id === id)?.name
+                  : store.journal.automationDraft(id)?.name) ?? null,
+            ),
+          });
         }
         if (route === "POST /api/data/server/look") {
           await update.look();

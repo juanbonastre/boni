@@ -1,5 +1,5 @@
 /**
- * «Medidas» under «Servidor» in Ajustes (A-56): what was slow these days, what takes the space and which engine the
+ * «Medidas» under «Servidor» in Ajustes (A-56): what failed (A-53), what was slow these days, what takes the space and which engine the
  * conversation's turns run on, measured when it is opened. The names of slow work are routes and functions of the
  * server's code, shown as they are but for the few a person knows by another name.
  */
@@ -23,6 +23,8 @@ const WORDS: Record<string, string> = {
 };
 /** The lines of space shown; the rest are added up in «Otras». */
 const TOP = 8;
+/** The failures shown at first, the newest: two weeks of something that comes and goes may be a hundred. */
+const NEWEST = 6;
 
 /** The days' lines as one per name: how often in all, the worst time and the last. The worst first. */
 export function slowInAll(days: SlowLine[][]): SlowLine[] {
@@ -97,6 +99,7 @@ function Measures() {
   const nf = new Intl.NumberFormat(localeOf(lang));
   return (
     <div className="measures">
+      {view.failures && <Failures failures={view.failures} />}
       {slow && (
         <section>
           <h4>{t("measures.slow")}</h4>
@@ -134,6 +137,43 @@ function Measures() {
         />
       </section>
     </div>
+  );
+}
+
+/** What failed of what Boni does alone (A-53): what, when it began and when it was back, and why. */
+function Failures({ failures }: { failures: NonNullable<ServerMeasuresView["failures"]> }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const [all, setAll] = useState(false);
+  const at = (ms: number) => moment(ms, localeOf(lang));
+  const { list } = failures;
+  return (
+    <section data-boni-action="server.failures">
+      <h4>{t("measures.failures")}</h4>
+      {!list.length && (
+        <p className="muted small">{t("measures.failures.none", { when: at(failures.since) })}</p>
+      )}
+      {list.length > 0 && (
+        <ul className="measures-failures">
+          {(all ? list : list.slice(0, NEWEST)).map((f, i) => (
+            <li key={`${i} ${f.since}`}>
+              <span>{f.what}</span>
+              <span className={f.state === "failing" ? "small measures-bad" : "muted small"}>
+                {f.until !== null
+                  ? t("measures.failures.works", { from: at(f.since), to: at(f.until) })
+                  : t(`measures.failures.${f.state}`, { from: at(f.since) })}
+              </span>
+              <span className="muted small">{f.why}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!all && list.length > NEWEST && (
+        <button type="button" className="link-btn" onClick={() => setAll(true)}>
+          {t("measures.failures.more")}
+        </button>
+      )}
+    </section>
   );
 }
 

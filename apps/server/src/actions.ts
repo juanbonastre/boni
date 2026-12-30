@@ -32,6 +32,7 @@ import { calendarDefs } from "./calendarStore.ts";
 import { withClashes } from "./clashes.ts";
 import { withConnectorActions } from "./connectorActions.ts";
 import { withDataActions } from "./dataActions.ts";
+import { withFailureActions } from "./failureActions.ts";
 import { withFileActions } from "./fileActions.ts";
 import { withFlowActions } from "./flowActions.ts";
 import { withFunctionSteps } from "./functionSteps.ts";
@@ -68,9 +69,11 @@ export function serverRegistry(): ToolRegistry {
                           withInboxActions(
                             withFlowActions(
                               withFileActions(
-                                withTurnActions(
-                                  withDataActions(
-                                    withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                withFailureActions(
+                                  withTurnActions(
+                                    withDataActions(
+                                      withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -665,6 +668,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "turns.undo": {
     why: "The owner's touch on a turn of his own conversation (P21): an assistant's turns are its own chat's",
   },
+  "server.failures": "server_failures",
   "entities.aggregate": "query",
   "entities.search": "search",
   "schema.describe": "collections",
@@ -777,7 +781,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
 export const FLOW_ONLY_AREAS: readonly string[] = ["boni", "extensions"];
 /**
  * Whether an action runs only inside a flow: Boni's pieces and an extension's steps. The owner's touch on an extension
- * (switching it on or off) is his, in Ajustes, not a step.
+ * (switching it on or off) is his, in Ajustes, not a step; and what Boni says of itself is read from his chat.
  */
 export const flowOnly = (t: Pick<ToolDef, "area" | "effect">): boolean =>
-  FLOW_ONLY_AREAS.includes(t.area) && t.effect !== "touch";
+  FLOW_ONLY_AREAS.includes(t.area) &&
+  t.effect !== "touch" &&
+  !(t.area === "boni" && t.effect === "read");

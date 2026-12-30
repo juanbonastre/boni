@@ -648,6 +648,8 @@ export interface AgentOptions {
     | { args: Record<string, Val> }
     | { errors: string[] }
     | Promise<{ args: Record<string, Val> } | { errors: string[] }>;
+  /** The registered actions that have nothing to act on now, by name: the planner is not offered them. */
+  idle?: () => readonly string[];
   /**
    * Why a proposal cannot be accepted as it would be saved, with the owner's corrections in its arguments (`into`: the
    * record it goes into), as a code; null when it may. Asked on every acceptance, his or Boni's own; refused, the
@@ -2815,7 +2817,7 @@ export class Agent {
   /** The tools the planner is given: a chat's only those its step names (P26 allows no other). */
   private plannerTools(st: RunState): ToolDef[] {
     // Where automations are proposed (`proposalCheck`, AU-140), the flows of before are no longer made by a turn.
-    const gone = this.flowToolsGone();
+    const gone = new Set([...this.flowToolsGone(), ...(this.o.idle?.() ?? [])]);
     const all = this.catalogFor(st.origin).filter(
       (t) => !(this.o.proposalCheck && t.name === "flows.save") && !gone.has(t.name),
     );

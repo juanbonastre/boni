@@ -421,12 +421,26 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
 - **Lo que quita o apaga** (el correo, un calendario) no es un fallo ni una vuelta.
 - **En el registro**, una línea por fallo, aviso y vuelta, con la cuenta por su número: `health 1: mail is failing (auth)`,
   `health 1: told: mail stopped working (auth)`, `health 1: mail works again, after 95 min`.
-- **Dónde se guarda**: en los datos de la cuenta (`health` en sus ajustes), fuera del registro de operaciones. Los tiempos
+- **El historial** (tarea 355, 2026-12-30). Un aviso dice lo que se sabe en ese momento; lo que pasó se pregunta después. Cada
+  fallo se guarda 14 días, también el que pasó antes de merecer un aviso (`failures.ts`): qué fue, sus códigos, desde
+  cuándo, hasta cuándo, cuántos intentos, si la causa es segura y si se avisó. Con él va lo que el servidor medía entonces, de
+  lo que ya mide para «Medidas»: lo que tardó un guardado en el disco (`slowDisk`), cuánto estuvo el servidor sin contestar y por
+  qué función, y lo que tardó de más, en los tres minutos de antes de cada intento y en el suyo. Son códigos, horas y nombres del
+  código: de un calendario o una automatización solo su número, y el nombre se busca al enseñárselo a su dueño.
+- **Preguntar por él**: «¿por qué falló a las 16:32?» en el chat de Boni (la acción `server.failures`, por día y por hora, con
+  cinco minutos de margen; sin día, la última vez que fue esa hora), un asistente con `server_failures`, y Ajustes → Servidor →
+  «Medidas», «Qué falló». Sin ningún fallo guardado, la acción no se ofrece al planificador, y así no alarga cada turno. A un modelo
+  no se le dice el nombre de un calendario ni de una automatización, ni que algo de lo que Boni recoge solo iba lento (D-99).
+- **Dónde se guarda**: en los datos de la cuenta (`health` y `failures` en sus ajustes), fuera del registro de operaciones. Los tiempos
   están en `HEALTH` y las palabras en `healthWords.ts`.
 
 **Cuando falla:**
 - **Límites**: diez avisos por hora al móvil (A-17); el que no cabe se intenta después. Un aviso tiene como mucho 500
-  caracteres y nombra cuatro cosas; esperan como mucho veinte.
+  caracteres y nombra cuatro cosas; esperan como mucho veinte. Del historial, 200 fallos por cuenta, los más nuevos; un modelo recibe
+  veinte y cuántos más hay. De lo que se quitó o que nadie probó en
+  tres horas (un modelo que no se ha vuelto a usar) se dice que no se sabe cuándo acabó; una copia o una automatización con hora
+  siguen fallando hasta su siguiente intento. Si el historial no se puede leer o escribir un momento, no se pierde lo que había y
+  los avisos siguen igual.
 - **Errores**: un aviso rechazado más de tres minutos, o que esperaba cuando el servidor se para, no llega al móvil. Si no se
   alcanza el móvil para decirle un fallo, se intenta cada diez minutos, y si se arregla antes no recibe ni el fallo ni la vuelta. Que los avisos al móvil no funcionan solo se dice en el ordenador; cada diez minutos se prueban con un
   mensaje que la app no enseña. Un disco lleno no impide avisar. Una automatización con hora que coincide con un corte
@@ -452,6 +466,7 @@ minute» del registro, que siguen donde estaban.
   suman el almacén (DT-06).
 - **Historial**: en qué paso va su cambio a hechos y si algo no cuadra (`docs/datos.md` §6.2): cuentas, nunca lo que dice un cambio. Lo
   dan `server_measures`, `diagnose` y la ruta de la app, que aún no lo enseña.
+- **Qué falló**: lo de «Cuando algo deja de funcionar», «El historial». A un asistente se lo da `server_failures`.
 - **Copias**: cuántas guarda el servidor de la cuenta y si cada una volvería entera (A-58): las que no, por su día y con qué les
   pasa. Al arrancar, después de la más nueva, abre las demás una a una en otro hilo; hasta que acaba (unos minutos) dice cuántas
   quedan. Una antigua dañada se dice aquí y no avisa: el aviso es de la más nueva. A un modelo no se le dice cuántos

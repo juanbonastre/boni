@@ -18,13 +18,15 @@
  *
  * It goes to the phone and to the desktop. One that could not be reached is tried again until it can or the thing
  * works again: then neither its failure nor its return is told there. Everything is kept in the account's store,
- * outside the operation log, and said in the server's log by its key and code, never by a name or an address.
+ * outside the operation log, and said in the server's log by its key and code, never by a name or an address. What
+ * failed, told or not, is remembered some days with what was slow then (`past`, failures.ts).
  */
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ACCOUNT_REFUSED, type Kind, type ModelProvider } from "@boni/agent";
 import { MS_DAY } from "@boni/calendar";
 import { languageOf, type UserStore } from "@boni/store";
+import { FailureLog } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
 import { backText, downText, type HealthKind } from "./healthWords.ts";
 import { slowDisk } from "./perf.ts";
@@ -170,9 +172,12 @@ export class Health {
   private answered = new Map<number, number>();
   /** The notices on their way to a phone now. */
   private sending = new Set<string>();
+  /** Every failure of the last days, told or not (task 355). */
+  readonly past: FailureLog;
 
   constructor(host: HealthHost) {
     this.host = host;
+    this.past = new FailureLog(host);
   }
 
   private state(account: number): State {
@@ -265,6 +270,15 @@ export class Health {
       if (f.kind === "push" && slowDisk(now)) f.same = now;
     }
     const sure = isSure(f);
+    this.past.tried(account, {
+      key,
+      kind: f.kind,
+      code,
+      since: f.back ? now : f.since,
+      sure,
+      said,
+      first: fresh,
+    });
     // It failed again before its return was told: he still knows it as failing.
     delete f.back;
     const renewed = !!f.renewed;
@@ -330,6 +344,7 @@ export class Health {
       if (same) {
         f.told = same;
         f.part = true;
+        this.past.told(account, [key]);
         this.log(account, `${key} is part of what was told`);
         this.save(account, s);
         return;
@@ -357,6 +372,10 @@ export class Health {
       account,
       `told: ${with_.map(([k, x]) => `${k} stopped working (${x.code}${isSure(x) ? "" : ", not sure"})`).join(", ")}`,
     );
+    this.past.told(
+      account,
+      with_.map(([k]) => k),
+    );
     // That the phone's notices do not work cannot be told on the phone.
     const phone = with_.some(([, x]) => x.kind !== "push");
     s.out.push({ notice, way: "down", phone, desktop: true, next: 0 });
@@ -371,6 +390,7 @@ export class Health {
   private onWorks(account: number, key: string): void {
     if (OUTSIDE.test(key)) this.answered.set(account, this.host.now());
     if (!this.host.hasStore(account)) return;
+    this.past.ended(account, key);
     const s = this.state(account);
     const f = s.failing[key];
     if (!f || f.back) return;
@@ -443,13 +463,14 @@ export class Health {
     });
   }
 
-  /** It is no longer his to know about: he turned it off or removed it. */
-  drop(account: number, key: string): void {
+  /** It is no longer his to know about: he turned it off or removed it, or (`worked`) he saw it work again himself. */
+  drop(account: number, key: string, worked = false): void {
     this.safely(account, () => {
       if (!this.host.hasStore(account)) return;
       const s = this.state(account);
       const f = s.failing[key];
       if (!f) return;
+      if (!f.back) this.past.ended(account, key, !worked);
       delete s.failing[key];
       this.leave(s, f);
       this.save(account, s);
@@ -532,6 +553,8 @@ export class Health {
   /** What only time brings: a return that waited for the rest, and the devices not reached yet. */
   tick(account: number): void {
     if (!this.host.hasStore(account)) return;
+    // Kept from the server's first minute on, so that one with no failure says since when it has none.
+    this.past.tick(account);
     const s = this.state(account);
     const waiting = new Set(
       Object.values(s.failing).flatMap((f) => (f.back && f.told ? [f.told] : [])),
@@ -561,6 +584,7 @@ export class Health {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.states.clear();
+    this.past.close();
   }
 }
 

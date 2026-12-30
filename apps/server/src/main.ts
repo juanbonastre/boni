@@ -358,7 +358,11 @@ if (agent.hasData) for (const u of listUsers(db)) agent.store(u.id);
 const slowDays = new SlowDays(onDisk ? join(dirname(dbPath), "slow-days.json") : null, tz);
 const stopSlowness = watchSlowness(console.warn, {
   sample: true,
-  keep: (minute) => slowDays.add(minute),
+  keep: (minute) => {
+    slowDays.add(minute);
+    // Beside what failed around it, to be asked about later (failures.ts, task 355).
+    agent.health.past.measured(minute);
+  },
 });
 const measures = agent.hasData ? new ServerMeasures(agent, slowDays, copiesSeen) : null;
 // Whole collections are read by a thread of its own (DT-36), started now: until it is ready, the server reads them.

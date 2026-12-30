@@ -39,7 +39,7 @@ import {
 import { type Box, type Cell, RUN_TEXT_MAX, type StepError } from "@boni/automations";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { type Label, label } from "@boni/entities";
-import { openUserStore, type StoreOptions, type UserStore } from "@boni/store";
+import { languageOf, openUserStore, type StoreOptions, type UserStore } from "@boni/store";
 import { type Around, accessList, setAccess } from "./accessList.ts";
 import { areasView, setAuto } from "./accuracy.ts";
 import { serverRegistry } from "./actions.ts";
@@ -111,6 +111,8 @@ import type { MailService } from "./connectorActions.ts";
 import { setProtection } from "./data.ts";
 import { ensurePresets, installed, setEnabled } from "./extensions.ts";
 import type { ExternalItem } from "./externalItems.ts";
+import { FAILURES, type FailuresService } from "./failureActions.ts";
+import { failureFacts } from "./failures.ts";
 import { filesService, imageOf } from "./fileActions.ts";
 import { type FlowsService, runFacts } from "./flowActions.ts";
 import { flowMap, mapOwnerOf } from "./flowMap.ts";
@@ -620,6 +622,8 @@ export class AgentHost {
         // The services an action's area needs (F10): the pages' and the data's writer, with the run it belongs to
         // (its Undo); the flows' and the Bandeja's code, as their routes run it.
         services: (name, run) => this.service(account, name, run),
+        // With nothing that failed these days there is nothing to ask about (task 355).
+        idle: () => (this.health.past.any(account) ? [] : [FAILURES]),
         // A turn's automations.create or automations.edit (AU-140): the document the server makes, checks, tries
         // dry and keeps with every «Sí» lowered, or why not; never the model's words as they came (assistant.ts).
         proposalCheck: (tool, args) =>
@@ -726,6 +730,13 @@ export class AgentHost {
         : null;
     }
     if (name === "files") return filesService(store);
+    // What failed is asked in his turn: a flow has no use for it (task 355).
+    if (name === "failures")
+      return run.inFlow
+        ? null
+        : ({
+            failures: (day, time) => this.failures(account, day, time),
+          } satisfies FailuresService);
     // Accepting a run's proposal (AU-193): it saves with that run's id, in the account's zone.
     if (name === "automation-runs")
       return { store, zone: this.tz, device: run.device ?? null } satisfies RunsService;
@@ -929,7 +940,7 @@ export class AgentHost {
     } else if (e.state === "done" && r && !r.test && this.health.failing(account)[key]) {
       // By his own hand he sees it on the screen.
       if (onItsHour) this.health.works(account, key);
-      else this.health.drop(account, key);
+      else this.health.drop(account, key, true);
     }
   }
 
@@ -981,6 +992,20 @@ export class AgentHost {
    * took it.
    */
   pushNotice: ((account: number, text: string, more?: NoticeMore) => unknown) | null = null;
+  /**
+   * What failed of a day or at a time, as a model reads it (failures.ts). An automation or a calendar goes by its id:
+   * its name may be a package's words, or say what a closed one is about.
+   */
+  failures(account: number, day: string | null, time: string | null) {
+    return failureFacts(this.health.past.view(account), {
+      day,
+      time,
+      now: this.now(),
+      tz: this.tz,
+      language: languageOf(this.store(account)),
+      nameOf: () => null,
+    });
+  }
   /** What of Boni's own stopped working, told once, and its return (health.ts, task 208). */
   readonly health = new Health(this);
   /**
