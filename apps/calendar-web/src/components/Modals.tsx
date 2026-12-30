@@ -41,6 +41,7 @@ import { useApp } from "../store.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
 import { ExternalSettings } from "./ExternalSettings.tsx";
 import { ChoicePicker, DraftInput } from "./fields.tsx";
+import { LanguageSetting } from "./LanguageSetting.tsx";
 import { RemindersSettings } from "./Reminders.tsx";
 import { ServerSettings } from "./ServerSettings.tsx";
 import { Segmented, Setting, SettingSelect } from "./Setting.tsx";
@@ -118,7 +119,7 @@ const TIMEZONES = [
 ];
 
 interface Section {
-  id: "look" | "time" | "data" | "external" | "reminders" | "desktop" | "general";
+  id: "look" | "time" | "data" | "external" | "reminders" | "desktop";
   name: Key;
   body: ReactNode;
 }
@@ -126,7 +127,6 @@ interface Section {
 /** Settings: every section one under another; on a phone, one at a time, under a tab each. */
 export function SettingsModal() {
   const compact = useApp((s) => s.compact);
-  const source = useApp((s) => s.source);
   const focus = useApp((s) => s.settingsFocus);
   const [tab, setTab] = useState<Section["id"]>(focus === "feeds" ? "external" : (focus ?? "look"));
   const close = () => useApp.getState().set({ settingsOpen: false });
@@ -140,17 +140,6 @@ export function SettingsModal() {
       id: "desktop",
       name: "settings.desktop",
       body: <DesktopSettings />,
-    },
-    source === "sample" && {
-      id: "general",
-      name: "settings.general",
-      body: (
-        <Setting label={t("settings.reset")} hint={t("settings.resetHint")}>
-          <button type="button" className="btn" onClick={() => useApp.getState().resetData()}>
-            {t("settings.reset")}
-          </button>
-        </Setting>
-      ),
     },
   ];
   const sections = all.filter((x) => x !== false);
@@ -220,16 +209,7 @@ function LookSettings() {
           ]}
         />
       </Setting>
-      <Setting label={t("settings.language")}>
-        <Segmented
-          value={settings.locale}
-          onChange={(v) => set({ locale: v })}
-          options={[
-            { v: "es", label: "Español" },
-            { v: "en", label: "English" },
-          ]}
-        />
-      </Setting>
+      <LanguageSetting />
     </>
   );
 }

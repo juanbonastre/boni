@@ -1,6 +1,6 @@
 // Electron shell for Boni Calendar: loads the built web UI and remembers the window size.
 // Env vars (benchmark only):
-//   BONI_START_QUERY  query string appended to the page URL, e.g. "bench=auto"
+//   BONI_START_QUERY  query string appended to the page URL, e.g. "sample&bench=auto" (a build with BONI_TEST_PAGES=1)
 //   BONI_BENCH_OUT    file where the benchmark result is written (the app then quits)
 //   BONI_SCREENSHOT   file where a PNG of the window is written after load (the app then quits)
 const {

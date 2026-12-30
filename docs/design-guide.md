@@ -332,8 +332,8 @@ slate `#94a3b8`.
   calendario» under the group opens a menu of the candidates (name and count; «Ninguna colección con fecha» when none
   is left; the collections without one, disabled, with «Sin fecha de Calendario: elígela en Boni», task 218) and one click makes the collection a calendar with its title, its day and the first free colour of the
   palette (its roles give the times, the end and the task box). «Quitar calendario» in a calendar's properties takes
-  the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the sample has no
-  collections to offer), and also with no calendar at all: the first is added there, and the account's external
+  the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the invented calendar
+  of the tests has no collections to offer), and also with no calendar at all: the first is added there, and the account's external
   calendars show meanwhile (task 338). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
   offered under the calendars, one at a time, in a box with a `--line` border: ««Tareas» no está en el calendario» with
   «Añadir», which does the same as the menu, and a cross, «Ahora no», that puts it away on this device; with no day
@@ -376,7 +376,7 @@ slate `#94a3b8`.
   calendars are only on this device (task 216). «Añadir» can always be pressed and says what is missing; where to find the
   address is folded under one line; «Quitar» has «Deshacer» (task 224). A description that comes as HTML is shown as its
   plain text, with its lines and its links' addresses (`plainText.ts`).
-- **Data from a server** (Settings → Data; without a server, the invented sample): address (a missing `https://` is added),
+- **Data from a server** (the screen to sign in; once in, Settings → Data): address (a missing `https://` is added),
   user, password, and this device's name, filled in with the phone's model (Android), «navegador» or «Escritorio», or the one it logged in with last (task 329: two of one name are one device for the server); «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
   writes, the gestures change its entries, also offline: changes show at once and wait on the device until the connection
@@ -406,7 +406,11 @@ slate `#94a3b8`.
   own and joins the account's. Logging out can not be undone: logging in again brings the account's calendars. A device
   that logged out with an
   app from before this forgets the external calendars it kept when the app starts, and a toast says it.
-  Without a server, «Ejemplo: no se guarda» stays under the month: the sample is made anew at every start (task 216).
+- **Nobody signed in** (`SignIn.tsx`, task 360, A-64): on a device's first start and after «Cerrar sesión» there is only the
+  way in, in the middle of the window: «Boni Calendar», «Entra en tu cuenta para ver tu calendario», the same form as
+  Settings and the language, which whoever cannot read the screen needs first. No calendar, invented or the device's
+  own, is drawn or downloaded, and no shortcut opens anything; the device's own external calendars wait and join the account's.
+  A toast about what logging out lost still shows. Signing in shows the account's calendar at once, empty until it comes.
 - **An event deleted elsewhere while its detail is open** closes it, and a toast says so («“Reunión” se borró en otro
   sitio») with «Conservar», which makes it again with what was typed in it (of a repetition, that occurrence, as an event of its own), and a cross
   to let it go. It waits for one of

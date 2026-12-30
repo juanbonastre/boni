@@ -5,7 +5,7 @@ const NOW = "2025-09-17T14:29";
 
 /** One calendar with a few events of its own: the week from Monday 15, and one the week after. */
 async function open(page: Page) {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.locator(".ev").first().waitFor();
   await page.evaluate(() => {
     // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
@@ -299,7 +299,7 @@ test("a dialog takes the focus, keeps Tab inside and gives it back; Esc closes o
 test("a menu inside a dialog closes alone with Esc, and a series' question gives the focus back", async ({
   page,
 }) => {
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.locator(".ev").first().waitFor();
   await page.evaluate(() => {
     // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
