@@ -16,12 +16,13 @@ export interface Handle {
 }
 
 function shape(v: Val): Pick<Handle, "kind" | "size" | "fields"> {
-  // How many of what the owner keeps from the models is something of them: asked with one condition after another, a
+  // How many of what the owner keeps from the models, or how long, is something of them: asked with one condition after another, a
   // value is found by halves.
   if (v.t === "list") return { kind: "list", ...(v.label.noModel ? {} : { size: v.items.length }) };
   if (v.t === "rec") return { kind: "record", fields: Object.keys(v.fields) };
   const x = v.value;
-  if (typeof x === "string") return { kind: "text", size: [...x].length };
+  if (typeof x === "string")
+    return { kind: "text", ...(v.label.noModel ? {} : { size: [...x].length }) };
   if (typeof x === "number") return { kind: "number" };
   if (typeof x === "boolean") return { kind: "boolean" };
   if (x === null) return { kind: "null" };

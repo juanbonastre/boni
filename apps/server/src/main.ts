@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { AnthropicProvider, anthropicOptions, JevProvider, OpenAIProvider } from "@boni/agent";
 import { toLocal } from "@boni/calendar";
-import { devicesOf, wrappedKeysIn } from "@boni/identity";
+import { devicesOf, keepsServer, wrappedKeysIn } from "@boni/identity";
 import { startCheckpoints, wrappedKeyProvider } from "@boni/store";
 import { readAccount } from "./account.ts";
 import { AgentHost } from "./agent.ts";
@@ -150,6 +150,8 @@ const agent = new AgentHost({
       : null,
   tz,
 });
+// Before anything calls a model: somebody else's account never does with the server's keys (D-125).
+agent.serverKeysFor = (account) => keepsServer(db, account);
 const keep = backupsKept(process.env.BONI_BACKUPS, console.warn);
 // system.db, and each account's store (encrypted with the account's data key).
 const copiesSeen =
@@ -383,7 +385,15 @@ const app = makeApp({
   mails,
   update: new ServerUpdate(process.env.BONI_UPDATE || null),
   ...(measures ? { measures } : {}),
-  ...(copiesSeen ? { copies: new CopiesOut(copiesSeen, (a) => keys.dataKey(String(a))) } : {}),
+  ...(copiesSeen
+    ? {
+        copies: new CopiesOut(
+          copiesSeen,
+          (a) => keys.dataKey(String(a)),
+          (a) => keepsServer(db, a),
+        ),
+      }
+    : {}),
   ...(reads ? { reads } : {}),
   ...(observations ? { observations } : {}),
   trustedProxies: new Set(

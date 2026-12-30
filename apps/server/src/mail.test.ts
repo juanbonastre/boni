@@ -26,6 +26,7 @@ import {
   newConnection,
 } from "@boni/automations";
 import { type FieldDef, label, type TypeDef } from "@boni/entities";
+import { keepsServer, setKeepsServer } from "@boni/identity";
 import { measureAsync, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -402,7 +403,7 @@ const key = randomBytes(32);
  * host's own (a test's scripted ones). The «Decisora» is the host's, or its reader asked to «choose the one option»,
  * the option said by its name.
  */
-function mailsOf(o: ConstructorParameters<typeof Mails>[0]): Mails {
+function mailsOf(o: ConstructorParameters<typeof Mails>[0], account = 1): Mails {
   const m = new Mails(o);
   const h = o.host;
   const providers = () =>
@@ -410,7 +411,7 @@ function mailsOf(o: ConstructorParameters<typeof Mails>[0]): Mails {
       h as unknown as {
         providersOf(a: number): ConstructorParameters<typeof AgentHost>[0]["providers"];
       }
-    ).providersOf(1);
+    ).providersOf(account);
   const decider: ModelProvider = {
     id: "fake:decider",
     privacy: "local",
@@ -427,9 +428,9 @@ function mailsOf(o: ConstructorParameters<typeof Mails>[0]): Mails {
   };
   wireBoni({
     reaches: (st) => h.accountOf(st) !== null,
-    agentOf: () => h.agent(1, true),
-    mail: () => m.hooksFor(1),
-    mailRow: (_st, id) => m.mailRow(1, id),
+    agentOf: () => h.agent(account, true),
+    mail: () => m.hooksFor(account),
+    mailRow: (_st, id) => m.mailRow(account, id),
   });
   wireAutomationModels({
     models: {
@@ -444,7 +445,7 @@ function mailsOf(o: ConstructorParameters<typeof Mails>[0]): Mails {
       resolveModel: () => ({ refused: "no-model" }),
       offered: () => false,
     },
-    accountOf: () => 1,
+    accountOf: () => account,
   });
   return m;
 }
@@ -7834,6 +7835,82 @@ describe("«Leer correo» on the server's «Modelos» (task 189)", () => {
       } finally {
         a.done();
       }
+    }
+  });
+});
+
+describe("the mail of an account that does not keep the server (D-125)", () => {
+  it("D-125, DT-54 · with no key of its own its mail comes in and waits unread, with no call and nothing thrown; so does the next one once an account stops keeping it", async () => {
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-other-"));
+    const sdb = openDb(join(d, "system.db"));
+    for (const name of ["elena", "marta"]) addUser(sdb, name, PASSWORD);
+    const calls: string[] = [];
+    const reader = new ScriptedProvider("anthropic", (req) => {
+      calls.push(req.role);
+      return { items: [] };
+    });
+    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
+    h.serverKeysFor = (a) => keepsServer(sdb, a);
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const field: FieldDef = {
+      id: "t_d_t",
+      key: "titulo",
+      name: "Título",
+      type: "text",
+      label: own,
+    };
+    const type: TypeDef = {
+      id: "t_docencia",
+      key: "docencia",
+      name: "Docencia",
+      fields: [field],
+      titleField: field.id,
+      sensitivity: "personal",
+      schemaVersion: 1,
+      label: own,
+    };
+    h.store(2).applySchema({ op: "create_type", type }, { actor: "user" });
+    let now = NOW;
+    const m = mailsOf(
+      {
+        db: sdb,
+        key,
+        host: h,
+        now: () => now,
+        tz: "Europe/Madrid",
+        connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+      },
+      2,
+    );
+    const waiting = () => {
+      const st = m.state(2);
+      return [st.count, st.pending?.length ?? 0, st.lastError];
+    };
+    const kept = box.mails;
+    box.uidValidity = 940;
+    box.mails = new Map([[1, mail(941, "Acta", "¿Revisas el acta?", "jefa@example.com")]]);
+    try {
+      const mailbox = { host: "imap.example.com", user: "elena@example.com" };
+      await m.save(2, { ...mailbox, password: APP_PASSWORD, collections: ["t_docencia"] });
+      await m.check(2);
+      expect([calls, waiting()]).toEqual([[], [1, 1, null]]);
+      // Keeping it, what waited is read.
+      setKeepsServer(sdb, "marta", true);
+      now += 600_000;
+      await m.check(2);
+      expect([calls.length > 0, waiting()]).toEqual([true, [1, 0, null]]);
+      setKeepsServer(sdb, "marta", false);
+      calls.length = 0;
+      now += 600_000;
+      box.mails.set(2, mail(942, "Notas", "¿Envías las notas?", "jefa@example.com"));
+      await m.check(2);
+      expect([calls, waiting()]).toEqual([[], [2, 1, null]]);
+    } finally {
+      box.mails = kept;
+      await m.close();
+      h.close();
+      sdb.close();
+      rmSync(d, { recursive: true, force: true });
     }
   });
 });

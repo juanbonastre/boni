@@ -12,6 +12,7 @@ import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { host } from "../host.ts";
 import type { Lang } from "../i18n.ts";
 import { loadToday, openRowHere, tickToday, useStore, watchDay } from "../store.ts";
+import { FreeButton } from "./FreeTime.tsx";
 import { LeftUndone } from "./LeftUndone.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { LargeHeading } from "./titleInView.tsx";
@@ -97,7 +98,10 @@ export function TodayView() {
       <div className="doc">
         <div className="today-head">
           <LargeHeading>{t("home.today")}</LargeHeading>
-          <CalendarLink className="btn" />
+          <div className="today-ways">
+            <FreeButton className="btn" />
+            <CalendarLink className="btn" />
+          </div>
         </div>
         <p className="today-day">{dayWords(day, lang)}</p>
         {items ? (

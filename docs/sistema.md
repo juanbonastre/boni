@@ -1291,8 +1291,8 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     - **Móvil**: la conversación ocupa la pantalla entera, así que no hay controles a la vista que mandar ni nada que
       resaltar: el turno contesta como siempre.
 - **Undécima parte (2026-12-30; la 351; D-113 y P30): un solo chat que lo ve todo.** Decidido el 2026-12-30: nada de
-  chats en distintas partes de la app; el de Boni se abre con distintos contextos. Compartir la cuenta con otras
-  personas queda para más adelante. Se miró pantalla por pantalla qué sabía el chat de lo abierto y a qué datos llegaba.
+  chats en distintas partes de la app; el de Boni se abre con distintos contextos. Compartir con otras
+  personas es aparte (D6, `docs/datos.md` §12). Se miró pantalla por pantalla qué sabía el chat de lo abierto y a qué datos llegaba.
   - **Lo que tiene delante.** Una fila, una nota, una página, un evento, una gráfica, una propuesta y una automatización ya
     iban. Faltaban, y van desde esta parte (`OpenRef` en `screenRefs.ts`):
     - el filtro puesto y no guardado en la vista: el de `screen.filter` y, en el teléfono, «Pendientes» y «Hechas»
@@ -1321,7 +1321,11 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
       cada uno de sus días; el mismo código que `timeline` del MCP (`observations/timeline.ts`);
     - `entities.changes`: lo último hecho o cambiado, y quién; como `recent_changes`;
     - `pages.read`: una página que no está abierta, con sus bloques y sus cifras, como si lo estuviera.
-    Las tres últimas miran en toda la cuenta, así que solo existen en un turno suyo desde un dispositivo personal (P30):
+    - `calendar.free` (tarea 372): el texto con sus ratos libres para que lo envíe él. Cuenta también los calendarios cerrados,
+      así que llega cerrado al modelo, que solo lo coloca (`datos.md` §12.2, DT-55): `onlyShown` hace que un plan que lo use para
+      otra cosa se rechace. En la respuesta, un `text` con
+      `copy` va aparte, en su recuadro y con «Copiar».
+    Las cuatro últimas miran en toda la cuenta, así que solo existen en un turno suyo desde un dispositivo personal (P30):
     ni un flujo, ni una automatización, ni un botón las tienen. Una prueba (D-113) compara lo que lee el MCP con lo que lee
     Boni: una lectura nueva allí pide aquí la suya o su porqué.
   - **Lo cerrado a los modelos** no sale por ninguno de estos caminos, ni se nota: no ocupa sitio entre los cambios, no

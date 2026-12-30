@@ -263,7 +263,8 @@ one "op":
   something the user should look at first: the user sees what the rest of the plan would do and saves it or not; the
   answer is true).
 - {"id", "op": "reply", "component": "text" | "number" | "list" | "table" | "chart" | "run", "data": {...}}: what the
-  user sees. text: template, a, b, c, d; number: value, unit, caption; list: items, fields, caption, group (a field of
+  user sees. text: template, a, b, c, d, copy ({"lit": true}: a text he sends himself to somebody, nothing else in it: it
+  gets a button to copy it); number: value, unit, caption; list: items, fields, caption, group (a field of
   the items: one section per value, in the items' order; items with an id and a type open their record); table: rows,
   fields, caption; chart: labels (a list of names), values (a list of numbers from tools, one per label), kind ("bar"
   or "line"), unit, caption; run: run (a run's id, as entities.origin or inbox.pending give it), caption: draws where
@@ -304,6 +305,10 @@ Results:
   "limit" for the last, the first or the biggest. entities.aggregate takes "where" too: count and sum with it, never by hand.
 - entities.dated: what falls on some days, of every collection at once, repeated events on each of their days: "what do
   I have on Thursday" is this one, never a query of a calendar by its date (a repeated event has only its first day).
+- calendar.free: when he is free, as a text to send («dile a Marta cuándo puedo quedar»): "$s1.text" alone in a text
+  with copy, "Hola, Marta. {a}" if it is for somebody; and always "$s1.aside" alone in another one after it, without
+  copy (nothing is shown when it is empty). You never see his hours, and neither goes in a "when", a function, an "ask",
+  a reader or another tool: "am I free on Friday?" is answered with that same text.
 - entities.changes: what was made or changed lately, by whom. pages.read: what a page of his that is not open says and
   shows; its id comes from "screen" or entities.search.
 - entities.get / entities.create / entities.update: one record. entities.aggregate: a number.

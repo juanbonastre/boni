@@ -847,6 +847,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   leaves the last good picture, with «Datos del 24 dic, 18:30» along its foot when it is not of today. Signed out, or
   with the session closed from elsewhere, it says «Entra en Boni para ver tu gráfica» and keeps which chart it was;
   pinned shortcuts are greyed out as «Boni» until their account is back (A-61).
+- **«Cuándo estás libre»** (`FreeTime.tsx`, task 372) opens from a button at the head of «Hoy» and of Inicio's «Hoy», on
+  every device. Its window goes from what he does each time to what he sets once: which days (this week, the next one,
+  others), the text in a box he can write in, «Solo lo ves tú» in `--muted` with what the text leaves out, and «Horas,
+  días y calendarios» folded with what they are now. «Copiar» stays at the foot, with «Compartir» beside it on Android.
+  In the conversation, a text he is to send stands in a box of its own (`.reply-send`, a 1 px `--line-strong` border) with
+  the same buttons (`SendText.tsx`); what is only for him goes under it, outside the box.
 - **The widget of «Hoy»** (task 325) is the day on the computer's desktop and on the phone's home screen, to look at and
   tick without opening anything. The same card and the same line in both: the date; what the calendars hold today, in
   «Hoy»'s order; and «Sin hacer de días anteriores» under it, when there is any. One line each: its box, or a 3 px

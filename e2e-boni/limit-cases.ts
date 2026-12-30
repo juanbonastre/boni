@@ -539,6 +539,11 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "data/files/uses")("files that are no list", { ids: "uno" }, no("bad-request"));
   add("PUT", "data/language")("a language there is not", { language: "fr" }, no("bad-request"));
   add("PUT", "data/left-notice")("an hour there is not", { at: "24:00" }, no("bad-request"));
+  add("PUT", "data/free")("no hour left", { start: "20:00", end: "10:00" }, no("bad-request"))(
+    "nothing to change",
+    {},
+    no("bad-request"),
+  )("no day of the week", { days: [] }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»

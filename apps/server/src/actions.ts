@@ -35,6 +35,7 @@ import { withConnectorActions } from "./connectorActions.ts";
 import { withDataActions } from "./dataActions.ts";
 import { withFailureActions } from "./failureActions.ts";
 import { withFileActions } from "./fileActions.ts";
+import { withFreeActions } from "./free.ts";
 import { withFunctionSteps } from "./functionSteps.ts";
 import { withInboxActions } from "./inboxActions.ts";
 import { withInvitations } from "./invitationEvents.ts";
@@ -54,25 +55,27 @@ import { withTurnActions } from "./turnActions.ts";
 
 /** The server's registry: the planner's, «Acción de Boni»'s (D-41) and the MCP's. */
 export function serverRegistry(): ToolRegistry {
-  const all = withInvitations(
-    withClashes(
-      withRunProposal(
-        withRunActions(
-          withConversionActions(
-            withPackageActions(
-              withAskActions(
-                withFunctionActions(
-                  withPublishActions(
-                    withAutomationActions(
-                      withConnectorActions(
-                        withCalendarActions(
-                          withInboxActions(
-                            withFileActions(
-                              withFailureActions(
-                                withTurnActions(
-                                  withDataActions(
-                                    withAccountActions(
-                                      withPageActions(withFunctionSteps(withPieces(coreTools()))),
+  const all = withFreeActions(
+    withInvitations(
+      withClashes(
+        withRunProposal(
+          withRunActions(
+            withConversionActions(
+              withPackageActions(
+                withAskActions(
+                  withFunctionActions(
+                    withPublishActions(
+                      withAutomationActions(
+                        withConnectorActions(
+                          withCalendarActions(
+                            withInboxActions(
+                              withFileActions(
+                                withFailureActions(
+                                  withTurnActions(
+                                    withDataActions(
+                                      withAccountActions(
+                                        withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -595,6 +598,8 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
   "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
+  "PUT /api/data/free":
+    "the hours, days and calendars «Cuándo estás libre» works with, chosen in its own window (DT-55)",
   "PUT /api/data/left-notice":
     "whether his devices are told each day of what was left undone, and when, chosen in «Ajustes» (A-17)",
   "PUT /api/account/prefs":
@@ -626,6 +631,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "entities.origin": "origin",
   "entities.dated": "timeline",
   "entities.changes": "recent_changes",
+  "calendar.free": {
+    why: "no model may read it (DT-55): beside timeline, his free hours would say that something is kept from it",
+  },
   "pages.read": {
     why: "no tool of the MCP reads a page: an assistant reads the rows it shows with query, and writes pages by their id",
   },

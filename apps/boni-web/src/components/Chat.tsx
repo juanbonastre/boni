@@ -149,6 +149,7 @@ import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { Part, useKept } from "./Part.tsx";
 import { RunPath } from "./RunPath.tsx";
 import { wantsWords } from "./RunProposalCard.tsx";
+import { SendText } from "./SendText.tsx";
 import { showPlace } from "./talkPlace.ts";
 import { MAX_QUERY, useTalks } from "./useTalks.ts";
 
@@ -1175,6 +1176,8 @@ function wordsText(t: T, w: StepWords): string | null {
       return t("chat.w.highlight");
     case "screen.scroll":
       return t("chat.w.scroll");
+    case "calendar.free":
+      return t("chat.w.free");
     case "server.failures":
       return t("chat.w.failures");
     default:
@@ -1804,9 +1807,10 @@ function ReplyView({ reply }: { reply: Reply }) {
       // A slot that is a block's figure lists its rows on a click (D-08): which one, by what it holds.
       const slotKey = (p: Painted) =>
         (Object.keys(slots) as (keyof typeof slots)[]).find((k) => slots[k] === p);
-      return (
+      const filled = fillTemplate(template, slots);
+      const words = (
         <p className="reply-text">
-          {fillTemplate(template, slots).map((part, i, parts) => {
+          {filled.map((part, i, parts) => {
             if ("text" in part) return <span key={i}>{part.text}</span>;
             const k = slotKey(part.slot);
             const of = k ? reply.rows?.[k] : undefined;
@@ -1825,6 +1829,22 @@ function ReplyView({ reply }: { reply: Reply }) {
             );
           })}
         </p>
+      );
+      // Only a value, and there is none («calendar.free» with nothing to tell him apart): nothing to show.
+      if (filled.length && filled.every((x) => !("text" in x ? x.text : textOf(x.slot)).trim()))
+        return null;
+      // A text he is to send himself (DT-55): apart from what Boni says, with its buttons.
+      if (d.copy?.t !== "v" || d.copy.value !== true) return words;
+      return (
+        <div className="reply-send">
+          {words}
+          <div className="reply-send-ways">
+            <SendText
+              small
+              text={filled.map((x) => ("text" in x ? x.text : textOf(x.slot))).join("")}
+            />
+          </div>
+        </div>
       );
     }
     case "number": {

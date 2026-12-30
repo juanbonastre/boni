@@ -1286,7 +1286,7 @@ export class Mails {
     try {
       const s = this.settings(account);
       const st = this.state(account);
-      if (!s || !st.type || !this.o.host.on) return null;
+      if (!s || !st.type || !this.o.host.onFor(account)) return null;
       // Off, or without models, the reviewer does not look: nothing counts as looked at (D-51).
       if (this.reviewOff(account)) return null;
       const store = this.o.host.store(account);
@@ -2048,7 +2048,7 @@ export class Mails {
       this.o.host.emit(account, "proposals", { n: 0 });
       this.o.host.emit(account, "requests", {});
     }
-    void this.check(account);
+    this.look(account);
     return { mails: mails.length, withdrawn };
   }
 
@@ -2291,7 +2291,7 @@ export class Mails {
    * and not only when a mail comes (AU-221): made when they are not there. Nothing without a mailbox or a model.
    */
   keepCurrent(account: number): void {
-    if (!this.o.host.on || !this.o.host.hasData) return;
+    if (!this.o.host.onFor(account) || !this.o.host.hasData) return;
     const s = this.settings(account);
     if (!s) return;
     try {
@@ -2659,7 +2659,7 @@ export class Mails {
 
   /** Whether the account has an agent; with no models it has none, and the mail is brought with no run. */
   private agentOn(account: number): boolean {
-    if (!this.o.host.on) return false;
+    if (!this.o.host.onFor(account)) return false;
     try {
       this.o.host.agent(account);
       return true;
@@ -2814,7 +2814,7 @@ export class Mails {
       if (!running) break;
       await running.catch(() => null);
     }
-    if (!this.o.host.on || !this.o.host.hasData) throw new MailError("agent-off");
+    if (!this.o.host.onFor(account)) throw new MailError("agent-off");
     const st = this.state(account);
     const e = this.o.host.store(account).get(id);
     if (!st.type || !e || e.entity.deleted !== undefined || e.entity.type !== st.type)
@@ -3009,7 +3009,7 @@ export class Mails {
    * no collection marked.
    */
   private async propose(account: number, s: MailSettings, st: MailState): Promise<void> {
-    if (!this.o.host.on || !this.enabled(account)) return;
+    if (!this.o.host.onFor(account) || !this.enabled(account)) return;
     this.tellSkipped(account, st);
     const of = this.o.host.store(account);
     if (!st.pending?.length && !st.fresh?.length && !this.toReadAgain(account, of, st).length)
@@ -3307,10 +3307,17 @@ export class Mails {
     return null;
   }
 
+  /** A look nobody waits for: what fails in it is said in the log, and never ends the server, which is everybody's. */
+  private look(account: number): void {
+    void this.check(account).catch((e: unknown) =>
+      console.error(`mail ${account}: ${(e as Error).message}`),
+    );
+  }
+
   /** Every `everyMs`, the accounts whose mailbox is on. */
   start(accounts: () => { id: number }[], everyMs = 5 * 60_000): void {
     const tick = () => {
-      for (const a of accounts()) if (this.settings(a.id)?.on) void this.check(a.id);
+      for (const a of accounts()) if (this.settings(a.id)?.on) this.look(a.id);
     };
     this.timer = setInterval(tick, everyMs);
     this.timer.unref();
