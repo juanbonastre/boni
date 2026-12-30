@@ -5,9 +5,7 @@ import { extension, setEnabled } from "./extensions.ts";
 
 /**
  * What a run changed beside the store's operation log, kept with the run so that its Undo takes it back
- * (docs/sistema.md §4.1, F10): a flow it switched or deleted in «Flujos» (journal rows), an extension it switched on
- * or off, and a setting of the store
- * it rewrote (a calendar's definition, a collection's saved views or its notes in the tree, the mail's settings and
+ * (docs/sistema.md §4.1, F10): an extension it switched on or off, and a setting of the store it rewrote (a calendar's definition, a collection's saved views or its notes in the tree, the mail's settings and
  * its guide). Undo of the run (`POST /api/agent/runs/:id/undo`, the MCP's `undo`) takes them back newest first,
  * and only what is still as the run left it: a change of the owner's since then wins.
  */
@@ -16,16 +14,18 @@ import { extension, setEnabled } from "./extensions.ts";
 export const RUN_UNDO = "flows/undo/";
 
 /**
- * One thing a run changed beside the log: a flow (agent.ts `undoKept`), an extension it switched (Boni's own collection,
- * which only the system writes: `enabled` is how it was) or a setting, with its value before and after.
+ * One thing a run changed beside the log: an extension it switched (Boni's own collection, which only the system writes:
+ * `enabled` is how it was) or a setting, with its value before and after.
  */
 export type Kept =
-  | { flow: string; enabled?: boolean; deleted?: boolean }
   | { extension: string; enabled: boolean }
   | { setting: string; before: string | null; after: string | null };
 
 const listOf = (store: UserStore, run: string): Kept[] =>
-  JSON.parse(store.setting(`${RUN_UNDO}${run}`) ?? "[]") as Kept[];
+  (JSON.parse(store.setting(`${RUN_UNDO}${run}`) ?? "[]") as (Kept | { flow: string })[]).filter(
+    // A flow of the engine of before that a run switched or deleted: there is nothing to put back (AU-152).
+    (k): k is Kept => !("flow" in k),
+  );
 
 /** Keeps one more thing the run changed. */
 export function keep(store: UserStore, run: string, k: Kept): void {
@@ -111,21 +111,13 @@ export function undoable(store: UserStore, run: string): boolean {
 
 /**
  * Whether something the run kept can no longer be taken back, a change since then standing on it: a setting rewritten
- * again, a flow deleted since. What is already as before is not in the way. A correction (§3.1), all or nothing, asks
- * first.
+ * again. What is already as before is not in the way. A correction (§3.1), all or nothing, asks first.
  */
-export function keptInTheWay(
-  store: UserStore,
-  run: string,
-  flow: (k: Extract<Kept, { flow: string }>) => boolean = () => false,
-): boolean {
+export function keptInTheWay(store: UserStore, run: string): boolean {
   return listOf(store, run).some((k) => {
-    if ("setting" in k) {
-      const now = store.setting(k.setting) ?? null;
-      return now !== k.after && now !== k.before;
-    }
     if ("extension" in k) return false;
-    return flow(k);
+    const now = store.setting(k.setting) ?? null;
+    return now !== k.after && now !== k.before;
   });
 }
 
@@ -133,27 +125,17 @@ export function keptInTheWay(
 const inverse = (k: Kept): Kept =>
   "setting" in k
     ? { setting: k.setting, before: k.after, after: k.before }
-    : "extension" in k
-      ? { extension: k.extension, enabled: !k.enabled }
-      : k.deleted !== undefined
-        ? { flow: k.flow, deleted: !k.deleted }
-        : { flow: k.flow, enabled: !k.enabled };
+    : { extension: k.extension, enabled: !k.enabled };
 
 /**
- * Takes back what the run kept, newest first: a setting only if it is still as the run left it; a flow by `flow`
- * (the host's, which knows how to switch one back). How many came back; what did not (a change since then stands on
+ * Takes back what the run kept, newest first: a setting only if it is still as the run left it. How many came back; what did not (a change since then stands on
  * it) stays kept, so Undo of the later change first lets this one be taken back after.
  *
  * `into`: the run that takes it back (a correction by `turns.undo`, §3.1). It keeps how to put back each thing that
  * came back, and the run's own list as it was, so its Undo, or its stop after (task 120: all or nothing), leaves
  * the corrected run as it was, its Undo included.
  */
-export function undoKept(
-  store: UserStore,
-  run: string,
-  flow: (k: Extract<Kept, { flow: string }>) => boolean = () => false,
-  into?: string,
-): number {
+export function undoKept(store: UserStore, run: string, into?: string): number {
   let n = 0;
   const left: Kept[] = [];
   const key = `${RUN_UNDO}${run}`;
@@ -164,11 +146,11 @@ export function undoKept(
       back = store.setting(k.setting) === k.after;
       if (back) store.setSetting(k.setting, k.before);
       if (back && k.setting.startsWith(ROW_UI)) moveViews(store);
-    } else if ("extension" in k) {
+    } else {
       const x = extension(store, k.extension);
       back = !!x && x.enabled !== k.enabled;
       if (back) setEnabled(store, k.extension, k.enabled);
-    } else back = flow(k);
+    }
     if (back) {
       n++;
       if (into) keep(store, into, inverse(k));

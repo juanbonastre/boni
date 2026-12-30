@@ -31,29 +31,22 @@ export interface Links {
   acts: PageAct[];
 }
 
-/** Those back on their flow of before (AU-228), in one read. */
-const revertedOf = (store: UserStore): ReadonlySet<string> =>
-  new Set(store.journal.flowConversions().flatMap((c) => (c.state === "reverted" ? [c.id] : [])));
-
 /** Those the assistant may run (AU-142), for «Se inicia»: the list is asked often, so nothing else is read (A-15). */
 export function openToAssistant(store: UserStore): ReadonlySet<string> {
-  const back = revertedOf(store);
   return new Set(
     [...published(store)].flatMap(([id, v]) =>
-      !back.has(id) && v.starters.some((s) => s.by === "assistant") ? [id] : [],
+      v.starters.some((s) => s.by === "assistant") ? [id] : [],
     ),
   );
 }
 
-/** By automation, those with a published version; one back on its flow of before is none (AU-228). */
+/** By automation, those with a published version. */
 export function linksOf(store: UserStore): ReadonlyMap<string, Links> {
   const buttons = pageButtons(store);
   const feeds = fedBlocks(store);
   const callers = callersByAutomation(store);
-  const back = revertedOf(store);
   const out = new Map<string, Links>();
   for (const [id, v] of published(store)) {
-    if (back.has(id)) continue;
     const used = (by: Starter, step: string): StartedBy[] => {
       if (by === "page")
         return [

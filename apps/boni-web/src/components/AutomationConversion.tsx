@@ -7,7 +7,6 @@
  * converted. Asked once when the list opens and once when the app starts (until its notice was given): never on a
  * clock (A-15). Every name is painted as plain text (A-01).
  */
-import { SYS } from "@boni/views";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -18,7 +17,7 @@ import {
 } from "../automations/client.ts";
 import type { OffReason } from "../core/agent.ts";
 import type { T } from "../i18n.ts";
-import { agentApi, loadRows, showAutomation, toast, useStore } from "../store.ts";
+import { agentApi, showAutomation, toast, useStore } from "../store.ts";
 import { Modal } from "./AutomationModal.tsx";
 import { touchError } from "./AutomationRuns.tsx";
 
@@ -34,6 +33,7 @@ const CHANGE_KEYS: readonly string[] = [
   "pageValueAsks",
   "permissionDecides",
   "doubtAsks",
+  "boniRuns",
 ];
 export const changeWords = (t: T, key: string) =>
   t(CHANGE_KEYS.includes(key) ? `auto.conv.change.${key}` : "auto.conv.change.other");
@@ -195,35 +195,4 @@ export function ConversionScreen({ list, onClose }: { list: ConversionList; onCl
       </div>
     </Modal>
   );
-}
-
-/**
- * «Volver al formato anterior» or «Convertir otra vez» (decision 21): the new state and the switch after it (coming
- * again, as the owner left it before going back), or null when refused (its words shown). From a personal device only: the server refuses another, and nothing changes.
- */
-export async function convertStep(
-  t: T,
-  id: string,
-  name: string,
-  step: "back" | "again",
-): Promise<{ state: "converted" | "reverted"; enabled: boolean } | null> {
-  try {
-    const r = await client.convert(id, step);
-    if (isRefused(r)) {
-      toast(
-        r.refused === "changed"
-          ? t("auto.conv.refused.changed")
-          : r.refused === "not-personal"
-            ? t("mail.error.personal-device-only")
-            : t("error.generic"),
-      );
-      return null;
-    }
-    void loadRows(SYS.flows.id);
-    toast(t(step === "back" ? "auto.conv.backDone" : "auto.conv.againDone", { name }));
-    return r.state === "kept" ? null : { state: r.state, enabled: r.enabled };
-  } catch (e) {
-    toast(touchError(t, e));
-    return null;
-  }
 }

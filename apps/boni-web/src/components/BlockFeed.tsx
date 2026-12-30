@@ -24,7 +24,6 @@ import { editingDoc, isNote, setPageBlocks, useStore } from "../store.ts";
 import { ArgsControl, Choice, filledFrom, StartedAutomation, useDraftName } from "./BlockPanel.tsx";
 import { namesOfBlocks } from "./blockNaming.ts";
 
-const NO_FLOWS = [] as const;
 const PASSES: Setting = { key: "inputs", label: "Valores", type: "args", section: "data" } as const;
 /** The kinds that show data. */
 export const mayBeFed = (b: PageBlock) => (FEED_BLOCKS as readonly string[]).includes(b.type);
@@ -108,10 +107,10 @@ function FeedSettings({
 }) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
-  const draft = useDraftName(feed?.flow, NO_FLOWS, links);
+  const draft = useDraftName(feed?.flow, links);
   const controls = controlsOf(page.spec.blocks);
   const reading = links.startable.filter((a) => a.feeds);
-  const starts = buttonStarts([], { ...links, startable: reading });
+  const starts = buttonStarts({ ...links, startable: reading });
   const flow = feed?.flow;
   const kept = links.startable.find((a) => a.id === flow);
   const known = starts.some((a) => a.value === flow);

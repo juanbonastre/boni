@@ -366,27 +366,6 @@ describe("a card with a free way out (§3.4, C3)", () => {
     expect(done.replies.map((r) => r.component)).toEqual(["asked", "text"]);
     expect(JSON.stringify(done.replies[1]?.data)).toContain("Llamar a la gestoría");
   });
-
-  it("a question of background work keeps its options: no words, no new row", async () => {
-    env = makeEnv();
-    const a = env.agent(fakePlanner([]));
-    const asked = await a.background(PICK);
-    if (asked.pending?.kind !== "ask") throw new Error("expected a question");
-    const words = await a.answer(
-      asked.run,
-      asked.pending.id,
-      { words: "otra" },
-      { trust: "personal" },
-    );
-    expect(words.error).toBe("wrong-answer");
-    const row = await a.answer(
-      asked.run,
-      asked.pending.id,
-      { record: env.ids.tarea1 as string },
-      { trust: "personal" },
-    );
-    expect(row.error).toBe("wrong-answer");
-  });
 });
 
 /** A question of a kind, and a reply with its answer: what the owner answered reaches the rest of the plan. */

@@ -143,7 +143,7 @@ const open = (page: Page, over: Record<string, unknown> = {}) =>
     money: true,
     pages: [gastos(starts(DRAW))],
     automations: [drawing(), saving()],
-    agent: BEFORE({ flows: [] }),
+    agent: BEFORE(),
     ...over,
   } as never);
 const block = (page: Page, id: string) => page.locator(`.blk[data-block="${id}"]`);

@@ -72,9 +72,9 @@ export const SYS = {
     editable: ["f_titulo", "f_madre", "f_nivel", "f_barra"],
   },
   /**
-   * «Flujos» (docs/sistema.md §4.4, F8): a row per flow of the account, Boni's and the user's, with what starts it,
-   * whether it is on and how it ran. Its views are «Tabla» and «Mapa» (the map, the layout `diagram` of this
-   * collection). A row's name and state are the flow's: changed in place, as in its editor.
+   * «Automatizaciones» (docs/sistema.md §4.4, AU-151): a row per automation of the account, Boni's and the user's, with
+   * what starts it, whether it is on and how it ran. Its views are «Tabla» and «Mapa» (the map, the layout `diagram`
+   * of this collection).
    */
   flows: {
     id: "t_sys_flujos",
@@ -86,7 +86,7 @@ export const SYS = {
     runs: "f_ejecuciones",
     last: "f_ultima",
     version: "f_version",
-    /** «Estado»: a flow of before is on or off; an automation of the new format is unpublished until F14d. */
+    /** «Estado»: on, off, or a draft with nothing published yet. */
     on: "o_estado_encendido",
     off: "o_estado_apagado",
     unpublished: "o_estado_sin_publicar",
@@ -100,12 +100,8 @@ export const SYS = {
     record: "o_disp_llega",
     schedule: "o_disp_horario",
     manual: "o_disp_mano",
-    /** A row's id: this, then the flow's own id. */
-    row: "sys_flow_",
-    /** The row of an automation of the new format (AU-151): this, then the automation's id. */
+    /** A row's id (AU-151): this, then the automation's id. */
     automation: "sys_auto_",
-    /** What a person changes in a row (the rest is computed). */
-    editable: ["f_titulo", "f_estado"],
   },
 } as const;
 
@@ -124,9 +120,6 @@ export const dataRowFixed = (values: Record<string, unknown>): readonly string[]
 /** A row of «Mis datos» as the id of what it is (a collection's, a page's); null for any other row. */
 export const dataRowTarget = (row: string): string | null =>
   row.startsWith(SYS.data.row) ? row.slice(SYS.data.row.length) : null;
-/** A row of «Flujos» as its flow's id; null for any other row. */
-export const flowRowTarget = (row: string): string | null =>
-  row.startsWith(SYS.flows.row) ? row.slice(SYS.flows.row.length) : null;
 /** What a row of «Ejecuciones» opens: a run, or an automation's own run; null for any other row. */
 export const runRowTarget = (row: string): { automation?: string; run: string } | null => {
   if (row.startsWith(SYS.runs.row)) return { run: row.slice(SYS.runs.row.length) };
@@ -134,14 +127,13 @@ export const runRowTarget = (row: string): { automation?: string; run: string } 
   const [automation, run] = row.slice(SYS.runs.automation.length).split(".");
   return automation && run ? { automation, run } : null;
 };
-/** The automation of the new format a row of «Automatizaciones» is (AU-151), or null for a flow of before. */
+/** The automation a row of «Automatizaciones» is (AU-151); null for any other row. */
 export const automationRowTarget = (row: string): string | null =>
   row.startsWith(SYS.flows.automation) ? row.slice(SYS.flows.automation.length) : null;
-/** A row of «Automatizaciones» as its node of the map: an automation's or a flow's of before; null for any other row. */
+/** A row of «Automatizaciones» as its node of the map; null for any other row. */
 export const mapNodeOfRow = (row: string): string | null => {
   const automation = automationRowTarget(row);
-  const flow = flowRowTarget(row);
-  return automation ? `auto:${automation}` : flow ? `flow:${flow}` : null;
+  return automation ? `auto:${automation}` : null;
 };
 
 const at = (row: string, col: number, w: number, h?: "s" | "m" | "l") => ({

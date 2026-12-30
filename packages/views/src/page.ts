@@ -170,7 +170,7 @@ export type PageBlock = (
       collection?: string;
       record?: string;
       set?: ButtonArgs;
-      /** «Flujo»: the flow it starts and what its form gets. */
+      /** «Automatización»: the one it starts and what its form gets. */
       flow?: string;
       inputs?: ButtonArgs;
       /** «Página»: the page it opens and the values it carries there, as a link's. */
@@ -183,7 +183,7 @@ export type PageBlock = (
   /** `pass`: values for the controls of the page it opens, by their ids (a value, or `$<a control of this page>`). */
   | { id: string; type: "link"; title?: string; to: string; pass?: Record<string, string | number> }
   /**
-   * The page's chat (docs/sistema.md §4.6 point 6, D-61): the flow it is (a «Chat» trigger on this page and one «Agente»
+   * The page's chat (docs/sistema.md §4.6 point 6, D-61): the automation it is («Mensaje de chat» on this page and one «Agente»
    * step), by id. Only the app adds it (a model's `pages.add_block` does not); what it says and may do is the flow's.
    */
   | { id: string; type: "chat"; flow: string }

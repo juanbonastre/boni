@@ -36,7 +36,6 @@ import type {
   DataField,
   DataType,
   DataValue,
-  FlowProposalView,
   FollowSaid,
   InboxCard,
   InboxRequest,
@@ -56,7 +55,6 @@ import {
   setCorrection,
   useCorrectionOf,
 } from "../core/corrections.ts";
-import { triggerText } from "../core/flowText.ts";
 import { invitationLines, seriesText, spanText } from "../core/invitationText.ts";
 import { MAX_MEMORY, PARTS, pickPart, usePartPicked } from "../core/memories.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
@@ -96,7 +94,6 @@ import { Cell } from "./DatabaseBlock.tsx";
 import { type OptionsLoader, SearchList } from "./FormView.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
 import { useCardFocus } from "./inboxFocus.ts";
-import { FlowPreview } from "./Later.tsx";
 import { LearningCard } from "./LearningCard.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { GmailMark, KeptMail } from "./MailIcons.tsx";
@@ -701,11 +698,7 @@ function ProposalCardOf({ p, wide = false }: { p: Proposal; wide?: boolean }) {
   if (p.clash) return <ClashCard p={p} clash={p.clash} />;
   if (p.drop) return <ClashCard p={p} drop={p.drop.who} />;
   if (p.card?.follow) return <FollowCard p={p} card={p.card} follow={p.card.follow} />;
-  return p.flow ? (
-    <FlowProposalCard p={p} flow={p.flow} />
-  ) : (
-    <RecordProposalCard p={p} wide={wide} />
-  );
+  return <RecordProposalCard p={p} wide={wide} />;
 }
 
 /** What the model wants to remember (packages/agent `memory.save`). */
@@ -1035,55 +1028,6 @@ function FollowCard({ p, card, follow }: { p: Proposal; card: InboxCard; follow:
           acceptLabel={t(off ? "inbox.follow.remove" : "inbox.follow.take")}
           reject={() => void rejectProposal(p.id)}
           rejectLabel={t("inbox.follow.keep")}
-        />
-      </div>
-    </section>
-  );
-}
-
-/**
- * A flow a model proposed (docs/flujos.md F5): its name, what starts it and what it changes, the flow drawn (what it
- * adds in `--accent`, what it takes away struck); «Activar» saves it as the user's and turns it on.
- */
-function FlowProposalCard({ p, flow }: { p: Proposal; flow: FlowProposalView }) {
-  const t = useStore((s) => s.t);
-  const count = (c: "new" | "changed" | "removed") =>
-    flow.nodes.filter((n) => n.change === c).length;
-  const said = (c: "new" | "changed" | "removed") => {
-    const n = count(c);
-    return n ? t(n === 1 ? `inbox.flow.${c}.one` : `inbox.flow.${c}.n`, { n }) : null;
-  };
-  const steps = flow.nodes.filter((n) => n.change !== "removed").length;
-  const summary = flow.changes
-    ? [said("new"), said("changed"), said("removed")].filter(Boolean).join(" · ") ||
-      t("inbox.flow.same")
-    : t(steps === 1 ? "inbox.flow.steps.one" : "inbox.flow.steps", { n: steps });
-  return (
-    <section
-      className="card proposal inbox-card detailed flow-proposal"
-      {...pointAttrs(
-        { kind: "proposal", id: p.id },
-        chipTitle(t("inbox.kind.proposal"), flow.changes?.name ?? flow.name),
-      )}
-    >
-      <p className="inbox-kind">
-        <Inbox size={12} strokeWidth={1.8} aria-hidden="true" />
-        {t("inbox.kind.flow")}
-      </p>
-      <header className="inbox-card-head">
-        <h3>{flow.changes ? t("inbox.flow.change", { name: flow.changes.name }) : flow.name}</h3>
-      </header>
-      <p className="inbox-what">
-        <span className="inbox-title">{triggerText(t, flow.trigger)}</span>
-        <span className="muted"> · {summary}</span>
-      </p>
-      <FlowPreview flow={flow} />
-      <div className="inbox-actions">
-        <DecideButtons
-          id={p.id}
-          accept={() => void acceptProposal(p.id)}
-          acceptLabel={t("inbox.flow.activate")}
-          reject={() => void rejectProposal(p.id)}
         />
       </div>
     </section>
@@ -2083,12 +2027,6 @@ export function ProposalPage({ id, onDone }: { id: string; onDone?: () => void }
     return (
       <div className="content proposal-page">
         {!loading && <p className="muted center-note">{t("inbox.gone")}</p>}
-      </div>
-    );
-  if (p.flow)
-    return (
-      <div className="content proposal-page">
-        <FlowProposalCard p={p} flow={p.flow} />
       </div>
     );
   if (p.automation)

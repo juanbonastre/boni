@@ -138,14 +138,12 @@ export interface Opened {
   pins: Record<string, Pin>;
   device: string | null;
   updated: number;
-  /** A flow of before made it (F16, AU-225): its state, «Lo que cambia» and the versions not converted; or null. */
-  conversion: Conversion | null;
   /** One of Boni's own (AU-221): «De: Boni», no «Eliminar», and «Volver al de Boni». */
   boni: boolean;
 }
 
-/** Where a converted flow is (decision 21): `converted`, `reverted` («Volver al formato anterior») or `kept`. */
-export type ConversionState = "converted" | "reverted" | "kept";
+/** Where a flow of before is (AU-225): `converted`, or `kept` when it could not be. */
+export type ConversionState = "converted" | "kept";
 export interface Conversion {
   state: ConversionState;
   at: number;
@@ -172,7 +170,7 @@ export interface ConversionList {
   items: ConvertedItem[];
 }
 
-const STATES: readonly string[] = ["converted", "reverted", "kept"];
+const STATES: readonly string[] = ["converted", "kept"];
 const strings = (v: unknown) =>
   Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
 const count0 = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
@@ -712,12 +710,6 @@ export interface AutomationsClient {
   ): Promise<{ done: true } | Refused>;
   /** `GET automations/conversion` (AU-225): the band's and «⋯ → Conversión»'s list. */
   conversion(): Promise<ConversionList>;
-  /** `POST automations/:id/conversion`: «Volver al formato anterior» (`back`) or «Convertir otra vez» (`again`). */
-  /** The state, and the switch after it: coming again, as the owner left it before going back. */
-  convert(
-    id: string,
-    step: "back" | "again",
-  ): Promise<{ state: ConversionState; enabled: boolean } | Refused>;
   /** `POST automations/conversion`: «Cerrar» on the band, for every device. */
   closeBand(): Promise<{ closed: number } | Refused>;
   /** `GET automations/functions` (AU-147): his saved functions, each with who calls it. */
@@ -770,7 +762,6 @@ export function openedOf(x: unknown): Opened {
     pins: pinsOf(x.pins),
     device: typeof x.device === "string" ? x.device : null,
     updated: typeof x.updated === "number" ? x.updated : 0,
-    conversion: conversionOf(x.conversion),
     boni: x.boni === true,
   };
 }
@@ -1187,12 +1178,6 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
       return { pins: pinsOf(o.pins), trigger: typeof o.trigger === "string" ? o.trigger : "" };
     },
     conversion: async () => conversionListOf(await api.automations("GET", "conversion")),
-    convert: async (id, step) => {
-      const r = await api.automations("POST", path(id, "/conversion"), { do: step });
-      if (isRefused(r)) return r;
-      const state = isObj(r) && STATES.includes(r.state as string) ? r.state : "converted";
-      return { state: state as ConversionState, enabled: isObj(r) && r.enabled === true };
-    },
     closeBand: async () => {
       const r = await api.automations("POST", "conversion", {});
       if (isRefused(r)) return r;

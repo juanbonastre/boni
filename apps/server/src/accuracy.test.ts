@@ -6,7 +6,7 @@ import { leaf, rec } from "@boni/agent";
 import { label } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
-import { accuracy, areasView, setAuto } from "./accuracy.ts";
+import { accuracy, areasView } from "./accuracy.ts";
 
 /** Proposals from invented mail and the owner's decisions on them, as the journal keeps them (as autoAccept.test.ts). */
 function mailEnv(store: UserStore) {
@@ -116,8 +116,8 @@ describe("how right Boni's decisions are (docs/fiabilidad.md)", () => {
   });
 });
 
-describe("each area's «Solo» (docs/fiabilidad.md §3.4)", () => {
-  it("«Aceptar solas» shows from the first mail decided, earns its switch at 20 right of 20, and the owner turns it", () => {
+describe("each area in «Acierto» (docs/fiabilidad.md §3.4)", () => {
+  it("«Aceptar solas» shows from the first mail decided, judged by the rule's replay, and no area has a switch (AU-250)", () => {
     const store = openUserStore(":memory:");
     expect(areasView(store, 0)).toEqual([]);
     // One choice decision, and no mail decided yet: the choice area, without a switch.
@@ -134,14 +134,14 @@ describe("each area's «Solo» (docs/fiabilidad.md §3.4)", () => {
     expect(areasView(store, 0)).toMatchObject([
       { area: "choice", cost: "A", switchable: false, auto: false, earned: false },
     ]);
-    // A mail decided: the area appears, judged by the rule's replay, not earned, so the switch stays off.
+    // A mail decided: the area appears, judged by the rule's replay.
     const mail = mailEnv(store);
     for (let i = 0; i < 4; i++) mail.proposal("boletin@example.edu", { accept: true });
     expect(areasView(store, 0).map((a) => a.area)).toEqual(["choice", "mail.accept"]);
     expect(areasView(store, 0)[1]).toMatchObject({
       area: "mail.accept",
       cost: "B",
-      switchable: true,
+      switchable: false,
       total: 4,
       done: 0,
       asked: 4,
@@ -151,15 +151,8 @@ describe("each area's «Solo» (docs/fiabilidad.md §3.4)", () => {
       auto: false,
       earnsWith: { decisions: 20, accuracy: 0.95 },
     });
-    expect(setAuto(store, "mail.accept", true, 5)).toBe("not-earned");
-    expect(setAuto(store, "choice", true, 5)).toBe("not-switchable");
-    expect(setAuto(store, "nope", true, 5)).toBe("not-switchable");
     for (let i = 0; i < 19; i++) mail.proposal("boletin@example.edu", { accept: true });
     const a = areasView(store, 0)[1];
-    expect(a).toMatchObject({ judged: 20, right: 20, earned: true, auto: false });
-    expect(setAuto(store, "mail.accept", true, 5)).toBe("ok");
-    expect(areasView(store, 6)[1]).toMatchObject({ auto: true, autoBy: "owner", autoAt: 5 });
-    expect(setAuto(store, "mail.accept", false, 7)).toBe("ok");
-    expect(areasView(store, 8)[1]).toMatchObject({ auto: false, autoBy: "owner", autoAt: 7 });
+    expect(a).toMatchObject({ judged: 20, right: 20, earned: false, auto: false });
   });
 });

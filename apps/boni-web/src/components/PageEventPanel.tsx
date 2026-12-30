@@ -21,7 +21,6 @@ import {
   usePanelFocus,
 } from "./BlockPanel.tsx";
 
-const NO_FLOWS = [] as const;
 const PASSES: Setting = { key: "inputs", label: "Valores", type: "args", section: "data" } as const;
 
 /** «guarda en tus datos y usa la IA»: what it does that wants his word, joined as the language does. */
@@ -48,10 +47,10 @@ function EventSettings({
   useEffect(() => {
     void loadPageLinks();
   }, []);
-  const draft = useDraftName(start?.flow, NO_FLOWS, links);
+  const draft = useDraftName(start?.flow, links);
   if (!links?.events) return null;
   const controls = controlsOf(page.spec.blocks);
-  const starts = buttonStarts([], links);
+  const starts = buttonStarts(links);
   const flow = start?.flow;
   const known = starts.some((a) => a.value === flow);
   const offered = [
