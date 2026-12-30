@@ -1,7 +1,7 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
 import { type DatabaseView, filterRulesOf, sortRows } from "@boni/views";
 import { ChevronRight, Database, ListFilter, Search, Trash2, Workflow, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
 import { foundRows, type PhoneSection, phoneSections } from "../core/phoneList.ts";
 import {
@@ -14,6 +14,7 @@ import {
   openCollection,
   openFind,
   openPage,
+  setTableNow,
   showFlows,
   useStore,
   useViews,
@@ -186,6 +187,16 @@ export function MobileList({ type }: { type: string }) {
   const boxed =
     !!done && !boni && !filterRulesOf(view.filter ?? []).some((r) => r.field === done.id);
   const show = boxed ? filter : "all";
+  // What the list leaves out and its view does not say, for Boni (F9, task 351): what is looked for, «Por hacer», «Hechas».
+  const listKey = useId();
+  const looks = query.trim();
+  const box = show === "all" ? undefined : done?.id;
+  useEffect(() => {
+    if (!looks && !box) return;
+    const op = show === "done" ? ("checked" as const) : ("unchecked" as const);
+    setTableNow(listKey, { type, search: looks, rules: box ? [{ field: box, op }] : [] });
+    return () => setTableNow(listKey, null);
+  }, [looks, box, show, type, listKey]);
   // In the view's order, or null when it has none; one ticked in a list that goes by its box stays under the finger.
   const list = useRef<HTMLElement>(null);
   const [inOrder, own] = useMemo((): [DataRow[], PhoneSection[] | null] => {

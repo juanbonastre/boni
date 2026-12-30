@@ -171,7 +171,7 @@ test("problem 303 · writing to Boni with «Hoy» open says it as Inicio, which 
       async () =>
         (await recorded(page)).requests.find((r) => r.startsWith("POST api/agent/turn")) ?? "",
     )
-    .toContain('"open":{"kind":"home","id":null}');
+    .toContain('"open":{"kind":"home","id":null,"screen":"today"}');
 });
 
 test("problem 303 · «Hoy» in English, by the keyboard", async ({ page }) => {

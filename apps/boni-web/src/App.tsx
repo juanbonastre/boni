@@ -50,6 +50,7 @@ import { useTitleInView } from "./components/titleInView.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
 import { OfflineBar } from "./components/Waits.tsx";
 import { useWindowTitle } from "./components/windowTitle.ts";
+import "./chatAbout.ts";
 import { inAccount, signedOut } from "./core/account.ts";
 import { focusAtEnd } from "./core/caret.ts";
 import { useAskAboutCorrections } from "./core/corrections.ts";

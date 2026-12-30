@@ -47,7 +47,9 @@ import {
   type DataBlock,
   type DatabaseFilter,
   type DatabaseView,
+  type FilterItem,
   feedOf,
+  filterErrors,
   findPart,
   heldValue,
   isFilterGroup,
@@ -310,7 +312,10 @@ export function screenOf(
   const fields: Record<string, Val> = {};
   const open = refs.open;
   if (open) {
-    const what: Record<string, Val> = { kind: leaf(open.kind, code) };
+    const what: Record<string, Val> = {
+      kind: leaf(open.screen ?? open.kind, code),
+      ...(open.before ? { before: leaf(true, code) } : {}),
+    };
     const def = open.kind === "collection" && open.id ? visible[open.id] : undefined;
     if (def && !def.system) {
       // By the name the models know it by (a collection named from outside, by its id).
@@ -320,7 +325,14 @@ export function screenOf(
       if (reader.open(def.id)) {
         const views = rowUiOf(store, def.id).views;
         const shown = views.find((x) => x.id === open.view) ?? views[0];
-        what.view = reader.view(def, shown ?? { layout: "table" }, def.label, shown?.name);
+        // What filters it now without being saved in it counts too: he sees those rows and no others.
+        const over = open.filter && !filterErrors(open.filter).length ? open.filter : [];
+        const now: DatabaseView = {
+          ...(shown ?? { layout: "table" }),
+          filter: [...(shown?.filter ?? []), ...(over as FilterItem[])],
+        };
+        what.view = reader.view(def, now, def.label, shown?.name);
+        if (open.search) what.search = leaf(open.search, def.label);
       }
     }
     if (open.kind === "flows" && open.id) {
@@ -329,6 +341,8 @@ export function screenOf(
     }
     const a = open.automation ? reader.automations.automation(open.automation, true) : null;
     if (a) what.automation = a;
+    const ran = open.run ? reader.automations.ran(open.run, reader.mayHide) : null;
+    if (ran) what.run = ran;
     if (open.kind === "chart" && open.id) {
       const c = reader.chart(open.id);
       if (typeof c !== "string") what.chart = c;
@@ -457,6 +471,48 @@ export function blockFigures(
   if (v?.t !== "rec") return null;
   const kind = v.fields.kind;
   return kind?.t === "v" && (kind.value === "closed" || kind.value === "gone") ? null : v;
+}
+
+/**
+ * A page that need not be open (`pages.read`), as the screen would give it: its name and its blocks from one on, at most
+ * MAX_VISIBLE of them, `more` how many are left and `next` where they go on. What a block closed to the models is, is
+ * not said. Null when the page is closed to them or is not there.
+ */
+export function pageRead(
+  store: UserStore,
+  page: string,
+  from: number,
+  o: Omit<Parameters<typeof screenOf>[2] & object, "mailAccount">,
+): Val | null {
+  const whole = getPage(store, page);
+  if (!whole) return null;
+  const code = codeLabel("screen");
+  const blocks = whole.spec.blocks.slice(from, from + MAX_VISIBLE);
+  const s = screenOf(
+    store,
+    {
+      open: { kind: "page", id: page },
+      inbox: [],
+      chosen: [],
+      visible: blocks.map((b) => ({ kind: "block" as const, page, block: b.id })),
+    },
+    { mailAccount: null, ...o },
+  );
+  const open = s?.t === "rec" ? s.fields.open : undefined;
+  const record = open?.t === "rec" ? open.fields.record : undefined;
+  if (s?.t !== "rec" || record?.t !== "rec") return null;
+  const next = from + blocks.length;
+  const more = whole.spec.blocks.length - next;
+  return rec(
+    {
+      id: record.fields.id as Val,
+      type: record.fields.type as Val,
+      ...(record.fields.title ? { title: record.fields.title } : {}),
+      blocks: s.fields.visible ?? list([], code),
+      ...(more > 0 ? { more: leaf(more, code), next: leaf(next + 1, code) } : {}),
+    },
+    code,
+  );
 }
 
 /**

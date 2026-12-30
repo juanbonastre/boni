@@ -312,8 +312,9 @@ export function automationReader(
     run: AutomationRunRow,
     stepId: string,
     mayHide: (type: string) => boolean,
+    records = store.journal.automationRunSteps(run.id),
   ): Record<string, Val> => {
-    const kept = store.journal.automationRunSteps(run.id).find((s) => s.step === stepId);
+    const kept = records.find((s) => s.step === stepId);
     if (!kept) return { did: leaf(run.pruned === null ? "not-reached" : "not-kept", code) };
     const r = JSON.parse(kept.record) as RunRecord;
     const fault = faultOf(r);
@@ -364,6 +365,42 @@ export function automationReader(
     }
     return null;
   };
+  /**
+   * The run he is looking at (task 351): which it is, how it ended, when, and what each of its steps did, as pointing at the
+   * step says it. Null when it is gone, or no longer keeps what it ran.
+   */
+  const ran = (runId: string, mayHide: (type: string) => boolean): Val | null => {
+    const row = store.journal.automationRun(runId);
+    const a = row && seenBefore(store, row.automation, { run: runId });
+    if (!row || !a) return null;
+    const records = store.journal.automationRunSteps(runId);
+    return rec(
+      {
+        id: leaf(runId, code),
+        automation: rec(named(a), code),
+        state: leaf(row.state, code),
+        ...(row.test ? { test: leaf(true, code) } : {}),
+        at: leaf(new Date(row.at).toISOString(), code),
+        steps: list(
+          ordered(a.doc)
+            .slice(0, MAX_STEPS)
+            .map((s) =>
+              rec(
+                {
+                  id: part(a, s.id, MADE.test(s.id)),
+                  type: part(a, s.type, stepType(s.type) !== undefined),
+                  ...(s.name && !names(s.name) ? { name: leaf(s.name, a.words) } : {}),
+                  ...didIn(a, row, s.id, mayHide, records),
+                },
+                code,
+              ),
+            ),
+          code,
+        ),
+      },
+      code,
+    );
+  };
   /** `runReadClosed`; a run of a version this server cannot read counts as closed. */
   const readClosed = (run: string): boolean => {
     try {
@@ -400,5 +437,5 @@ export function automationReader(
   /** Whether a step's place on the screen may be said: its id is part of it, and a package's may be words. */
   const placeable = (flow: string, stepId: string): boolean =>
     MADE.test(stepId) || !packaged(store, seenIn(flow).id);
-  return { automation, step, asks, placeable };
+  return { automation, step, ran, asks, placeable };
 }

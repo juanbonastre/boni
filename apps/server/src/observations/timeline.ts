@@ -16,9 +16,16 @@ import {
   rowToEvent,
   toLocal,
 } from "@boni/calendar";
-import { type Roles, rolesOf, type Schema } from "@boni/entities";
-import type { StoredEntity } from "@boni/store";
-import type { CalendarSource } from "../calendarStore.ts";
+import {
+  branch,
+  interfacesOf,
+  type Roles,
+  rolesOf,
+  type Schema,
+  type TypeDef,
+} from "@boni/entities";
+import type { StoredEntity, UserStore } from "@boni/store";
+import { type CalendarSource, calendarDefs } from "../calendarStore.ts";
 
 export interface Dated {
   id: string;
@@ -110,4 +117,73 @@ export function rolesDated(
     });
   }
   return out;
+}
+
+/** The most days one question may ask for. */
+export const MAX_DATED_DAYS = 31;
+
+/** Who asks what is dated: an assistant by the MCP (`timeline`) or the owner in the chat (`entities.dated`). */
+export interface DatedAsk {
+  /** The account's store, and as who asks has it (`access.as`: the same one for the owner's own chat). */
+  base: UserStore;
+  store: UserStore;
+  /** Only the records a model reads whole (`readWhole`), over `store`. */
+  whole: Pick<UserStore, "get" | "list">;
+  /** The collections who asks may know of. */
+  types: readonly TypeDef[];
+  /** What his calendars hold on those days (`calendarDated`), when the server has them. */
+  calendars?: ((from: number, to: number) => Promise<Dated[]>) | undefined;
+  tz: string;
+}
+
+/**
+ * Everything with a day between two, of every collection, in order, each with its record: only what who asks reads whole,
+ * since which day one is on says what it holds. One code for the chat and the MCP, so both answer the same (D-111).
+ */
+export async function datedRecords(
+  o: DatedAsk,
+  from: number,
+  to: number,
+): Promise<{ d: Dated; s: StoredEntity }[]> {
+  const schema = o.store.schema();
+  const all = o.base.schema().types;
+  const fields = (t: TypeDef | undefined) =>
+    new Set((t?.fields ?? []).filter((f) => !f.hidden && !f.archived).map((f) => f.id));
+  // His calendars place a record by every field it has (its end, its repetition): with one kept from who asks, it is
+  // placed by the others alone (D-100).
+  const inCalendars = new Set(
+    o.calendars
+      ? calendarDefs(o.base)
+          .flatMap((p) => branch(schema, p.type))
+          .filter((id) => {
+            const seen = fields(schema.types[id]);
+            return all[id]?.fields.every((f) => f.hidden || f.archived || seen.has(f.id));
+          })
+      : [],
+  );
+  const dated = (o.calendars ? await o.calendars(from, to) : []).filter((d) =>
+    inCalendars.has(o.whole.get(d.id)?.entity.type ?? ""),
+  );
+  const may = (t: TypeDef) => {
+    const seen = fields(t);
+    const roles = Object.fromEntries(
+      Object.entries(rolesOf(schema, t.id)).filter(([, f]) => seen.has(f)),
+    ) as Roles;
+    return interfacesOf(roles).includes("dated") ? seen : null;
+  };
+  for (const t of o.types) {
+    const seen = inCalendars.has(t.id) ? null : may(t);
+    if (seen)
+      dated.push(
+        ...rolesDated(schema, t.id, o.whole.list(t.id, { body: false }), from, to, o.tz, (f) =>
+          seen.has(f),
+        ),
+      );
+  }
+  dated.sort((x, y) => (x.start < y.start ? -1 : x.start > y.start ? 1 : 0));
+  return dated.flatMap((d) => {
+    const s = o.whole.get(d.id);
+    const t = s && schema.types[s.entity.type];
+    return s && s.entity.deleted === undefined && t && may(t) ? [{ d, s }] : [];
+  });
 }

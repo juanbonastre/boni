@@ -20,7 +20,7 @@ título siguiente. Quien añade, quita o renombra un apartado cambia su línea a
   - **4.4 El mapa**: el grafo que se calcula: qué es, qué se ve, cómo se abre, dónde vive, «Ver en el mapa» y cómo quedó en la F8 (el Recorrido, una ejecución encima, las llamadas y el coste).
   - **4.5 Las extensiones pasan a paquetes**: dónde vive cada parte de una extensión, cómo quedó el paso «Función» y los ejemplos (Correo, Conciliación, Bancos).
   - **4.6 Páginas conectadas**: los valores de una página, los enlaces y botones con acción o con flujo, el chat de la página, el ejemplo de Gastos y lo hecho por puntos (tarea 87).
-  - **4.7 Boni sobre la pantalla**: el círculo y `Ctrl+E`, lo que Boni ve y lo que hace, «Señalar», cómo quedó cada parte (de la primera a la novena) y lo que falta.
+  - **4.7 Boni sobre la pantalla**: el círculo y `Ctrl+E`, lo que Boni ve y lo que hace, «Señalar», cómo quedó cada parte (de la primera a la undécima) y lo que falta.
   - **4.8 Agentes que se hablan**: un flujo le pasa algo a otro solo por datos, con su procedencia: la defensa contra la propagación.
   - **4.9 Páginas y colecciones en ventanas propias**: varias a la vez en el escritorio, lo que se queda en la ventana principal, lo escrito en cada una y la vista previa de Boni Calendar.
 - **5. ¿Se puede hacer bien, y que aguante?**: lo que sigue siendo código a propósito y la tabla de riesgos con cómo se cubre cada uno.
@@ -1298,6 +1298,51 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
       y el planificador lo sabe: dice que ahí no hay ninguno. Un turno que no escribe nada no resalta nada solo.
     - **Móvil**: la conversación ocupa la pantalla entera, así que no hay controles a la vista que mandar ni nada que
       resaltar: el turno contesta como siempre.
+- **Undécima parte (2026-12-30; la 351; D-111 y P30): un solo chat que lo ve todo.** Decidido el 2026-12-30: nada de
+  chats en distintas partes de la app; el de Boni se abre con distintos contextos. Compartir la cuenta con otras
+  personas queda para más adelante. Se miró pantalla por pantalla qué sabía el chat de lo abierto y a qué datos llegaba.
+  - **Lo que tiene delante.** Una fila, una nota, una página, un evento, una gráfica, una propuesta y una automatización ya
+    iban. Faltaban, y van desde esta parte (`OpenRef` en `screenRefs.ts`):
+    - el filtro puesto y no guardado en la vista: el de `screen.filter` y, en el teléfono, «Por hacer» y «Hechas»
+      (`filter`, sumado al de la vista), y lo que se busca en la tabla (`search`). Son lo único que la app dice con
+      palabras y no por referencia: las escribió el dueño. El servidor comprueba la forma del filtro y deja fuera el campo que
+      no conoce o está cerrado; sobre una colección cerrada no dice nada;
+    - la ejecución abierta de una automatización, en su lienzo o en el mapa (`run`): cómo acabó, cuándo y qué hizo cada
+      paso, como lo dice un paso señalado en ella (A-22): cuántas filas, solo si nada de lo que leyó está cerrado;
+    - «Hoy» y «Memoria» (`screen`), que iban como Inicio y Conversación, y las filas de «Hoy» y de «Sin hacer de días
+      anteriores» entre lo que se ve.
+  - **Lo que tenía antes de pasar al chat** (`chatAbout.ts`). En el teléfono la conversación tapa la pantalla, y en el
+    ordenador también «Ampliar» y «Conversación»: el mensaje iba sin nada. Al ocupar la pantalla se guarda, por
+    referencia, lo que había (una página, una fila, una colección, «Automatizaciones», una gráfica, una propuesta o la
+    Bandeja) y va con cada mensaje marcado (`before`), sin controles porque ya no se ven. Lo dice una línea sobre la
+    barra, «Sobre «Libros»», con «×». Dura hasta que se quita o se llega desde otro sitio; desde Inicio, «Hoy» o la
+    lista de páginas no hay nada que decir. «Registro», «Memoria» y «Auditoría» son del propio chat: al volver, sigue. No
+    se guarda al cerrar la app.
+  - **A qué llega.** Un asistente conectado por el MCP leía más que Boni. En un turno del dueño, Boni tiene ya:
+    - `entities.query` y `entities.aggregate` con varias condiciones (`where`, las mismas reglas que `screen.filter`) y
+      `entities.query` con orden (`sort`, `order`). La etiqueta del resultado cuenta todos los campos comparados, no
+      solo los que salen;
+    - `entities.dated`: lo que cae en unos días (31 como mucho) en todas las colecciones, con lo que se repite en
+      cada uno de sus días; el mismo código que `timeline` del MCP (`observations/timeline.ts`);
+    - `entities.changes`: lo último hecho o cambiado, y quién; como `recent_changes`;
+    - `pages.read`: una página que no está abierta, con sus bloques y sus cifras, como si lo estuviera.
+    Las tres últimas miran en toda la cuenta, así que solo existen en un turno suyo desde un dispositivo personal (P30):
+    ni un flujo, ni una automatización, ni un botón las tienen. Una prueba (D-111) compara lo que lee el MCP con lo que lee
+    Boni: una lectura nueva allí pide aquí la suya o su porqué.
+  - **Con versiones distintas:** un servidor anterior no lee los campos nuevos de lo abierto y contesta como antes; de lo
+    que había antes de pasar al chat sabe qué es, y no que ya no está delante.
+  - **Lo que sigue fuera:** «Dónde has estado» no se da al chat si no se pide; un calendario al que solo se está
+    suscrito no sale en `entities.dated`. El chat de una página (§4.6, D-61) sigue como estaba. Nada de esto está medido
+    con un modelo de verdad.
+  - **Cuando falla (undécima parte):**
+    - **Límites**: 20 reglas y 200 letras de búsqueda; 40 pasos de una ejecución; 31 días; 30 bloques de una página por
+      lectura, y dice que hay más.
+    - **Errores**: un filtro mal formado se deja fuera y el mensaje sigue; unos días que no lo son paran el paso con su
+      código (`bad-days`), y la conversación lo dice como cualquier otro.
+    - **Conflicto**: lo que había antes se resuelve con cada mensaje: borrado mientras tanto, deja de decirse; cambiado,
+      va como está ahora.
+    - **Vacío**: sin nada antes no hay línea y el mensaje va como hasta ahora.
+    - **Móvil**: la línea va igual sobre la barra, con la «×» de 36 px.
 - **Falta:**
   - en el teléfono, resaltar en la pantalla (la conversación la tapa entera): ahí lo dice la conversación;
   - resaltar lo que cambia fuera del registro (encender una automatización, un ajuste) y lo que escribe una propuesta
