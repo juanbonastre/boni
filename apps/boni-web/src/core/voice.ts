@@ -57,6 +57,20 @@ export class Cutter {
     return out;
   }
 
+  /** How much voice there is in what is being said now. */
+  get voicedMs(): number {
+    return this.voiced * 20;
+  }
+
+  /** What is being heard is not him: it goes, and his silence counts from here. */
+  forget(): void {
+    this.rest = new Float32Array(0);
+    this.kept = [];
+    this.voiced = 0;
+    this.quiet = 0;
+    this.silentMs = 0;
+  }
+
   /** What was being said when it was stopped, if anything was. */
   end(): Float32Array | null {
     this.kept.push({ x: this.rest, level: 0, voice: false });

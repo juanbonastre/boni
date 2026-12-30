@@ -47,12 +47,13 @@ class AndroidBridge(
     // The dictation's recogniser (D-124) takes minutes to come, and each piece of speech some seconds.
     private val fetching = Executors.newSingleThreadExecutor()
     private val hearing = Executors.newSingleThreadExecutor()
+    private val speaking = Executors.newSingleThreadExecutor()
     private val answers = ConcurrentHashMap<String, String>()
     /** Whose a picture page is: what it asked for is not kept once that account has left. */
     private val account = shell.inAccount()
 
     /** Its page is gone: a widget's picture is drawn often, and each one's threads end with it. */
-    fun close() = listOf(pool, network, reaching, sending, picking, fetching, hearing).forEach { it.shutdown() }
+    fun close() = listOf(pool, network, reaching, sending, picking, fetching, hearing, speaking).forEach { it.shutdown() }
 
     @JavascriptInterface
     fun call(id: String, method: String, args: String) {
@@ -63,6 +64,7 @@ class AndroidBridge(
             Lane.REACH -> reaching
             Lane.FETCH -> fetching
             Lane.HEAR -> hearing
+            Lane.SPEAK -> speaking
             Lane.PHONE -> pool
         }
         val work = Runnable {
@@ -108,6 +110,10 @@ class AndroidBridge(
     /** Whether the page may dictate: this app turns speech into words, and its window is there to be spoken to. */
     @JavascriptInterface
     fun hasVoice(): Boolean = activity != null
+
+    /** Whether it says a sentence aloud too, for the page to talk with him. */
+    @JavascriptInterface
+    fun hasSpeech(): Boolean = activity != null
 
     private fun ok(value: Any?): String =
         JSONObject().put("ok", true).put("value", value ?: JSONObject.NULL).toString()
@@ -156,10 +162,18 @@ class AndroidBridge(
         }
         // Dictation (Voice, D-124): the page opens the microphone, and hands over the sound of each piece in base64.
         "voiceState" -> Voice.get(context).state()
-        "voiceGet" -> getVoice()
+        "voiceGet" -> bring(Voice.get(context), "voice", VoiceModel.PARAKEET)
         "voiceCancel" -> Voice.get(context).cancel().let { null }
         "voiceWarm" -> Voice.get(context).warm().let { null }
         "voiceRecognise" -> Voice.get(context).recognise(Base64.decode(a.getString(0), Base64.DEFAULT))
+        // Boni's voice (Speech): a sentence comes back as its sound, in base64 too.
+        "speechState" -> Speech.get(context).state()
+        "speechGet" -> bring(Speech.get(context), "speech", VoiceModel.SUPERTONIC)
+        "speechCancel" -> Speech.get(context).cancel().let { null }
+        "speechWarm" -> Speech.get(context).warm().let { null }
+        "speechSpeak" -> Speech.get(context).speak(a.getString(0), a.getString(1)).let {
+            JSONObject().put("pcm", Base64.encodeToString(it.pcm, Base64.NO_WRAP)).put("rate", it.rate)
+        }
         "openPermissions" -> {
             val page = Uri.fromParts("package", context.packageName, null)
             context.startActivity(
@@ -205,22 +219,21 @@ class AndroidBridge(
         }
     }
 
-    /** Brings the dictation's recogniser, telling the page each percent more (`voice` events). */
-    private fun getVoice(): String {
-        val voice = Voice.get(context)
-        val bytes = VoiceModel.PARAKEET.bytes
+    /** Brings the recogniser or the voice, telling the page each percent more (events named `type`). */
+    private fun bring(what: Local<*>, type: String, model: VoiceModel): String {
+        val bytes = model.bytes
         var told = -1L
-        return voice.get { have ->
+        return what.get { have ->
             val percent = have * 100 / bytes
             if (percent != told) {
                 told = percent
-                shell.emit?.invoke(JSONObject().put("type", "voice").put("have", have).put("bytes", bytes))
+                shell.emit?.invoke(JSONObject().put("type", type).put("have", have).put("bytes", bytes))
             }
         }
     }
 
     /** What a call waits for, each on threads of its own. */
-    internal enum class Lane { PHONE, NETWORK, REACH, UPLOAD, OWNER, FETCH, HEAR }
+    internal enum class Lane { PHONE, NETWORK, REACH, UPLOAD, OWNER, FETCH, HEAR, SPEAK }
 
     internal companion object {
         /** How `JSON.stringify` writes that question. */
@@ -233,8 +246,9 @@ class AndroidBridge(
             // Told by how it begins: what a request carries may be long, and this runs on the page's own call.
             "request" -> if (args.startsWith(REACHES)) Lane.REACH else Lane.NETWORK
             "login", "logout" -> Lane.NETWORK
-            "voiceGet" -> Lane.FETCH
+            "voiceGet", "speechGet" -> Lane.FETCH
             "voiceRecognise" -> Lane.HEAR
+            "speechSpeak" -> Lane.SPEAK
             else -> Lane.PHONE
         }
 

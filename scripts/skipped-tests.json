@@ -98,6 +98,14 @@
       "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
     },
     {
+      "file": "e2e-boni-desktop/voice.spec.ts",
+      "kind": "skip",
+      "title": "test.skip(!REAL || !REAL_SPEECH, \"by hand, with the recogniser and the voice\"…",
+      "task": 81,
+      "since": "2026-12-30",
+      "why": "By hand only: it needs the recogniser's and the voice's files (617 MB of models), never downloaded in CI"
+    },
+    {
       "file": "e2e-boni/automations-before.spec.ts",
       "kind": "fixme",
       "title": "AU-152 · no flow of the old format is left: the list, the map and every link open the new canvas, and the old editor's route is gone",

@@ -1890,6 +1890,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     «Sin conexión», «Sin espacio», «Faltan palabras», with «Reintentar»), and a «×». Only the installed apps have it. Material
     Design 3, «Icon buttons»: a toggle shows its selected state; Apple HIG, «Privacy»: make it plain when the
     microphone is on, and ask for it when it is first used; NN/g, «Visibility of system status».
+  - **Talking with Boni** (task 81, D-124; `Dictation.tsx`, `talk.ts`; docs/conversacion.md §3.7): with nothing written, the
+    round button of «Enviar» is «Hablar», its icon the bars of a sound, in the same place and size; with a letter in the box
+    it is «Enviar» again. While they talk, the microphone's button is lit and named «Dejar de hablar», and one line over
+    the box says whose turn it is: «Te escucho», «Pensando…», «Hablando» with «Callar», and «· Sin voz» when Boni's
+    voice failed. What he says is seen in the box before it goes; `Enter` or «Enviar» send it at once and `Escape` ends;
+    what is typed or corrected by hand waits for them. What
+    is missing is offered in one download, «Hablar · 617 MB». Only the installed apps have it. Apple HIG,
+    «Playing audio» and NN/g, «Visibility of system status»: who speaks is always seen, and one touch makes it quiet.
 - **What Boni acts on, lit** (F9, task 85, fifth part; `App.tsx` `ScreenLight`, `store.ts` `screenActs`; docs/sistema.md
   §4.7; I-34): what `screen.highlight` or `screen.scroll` names (rows, blocks, a flow's steps, paragraphs), and the
   step that stopped a run opened over the map, get a 2 px `--accent` outline, 2 px away, held for half the time and

@@ -1,8 +1,8 @@
 /** The microphone of a dictation (D-124): when it closes, where the words go, and a download that is left. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { VoiceGot, VoiceHost } from "./host.ts";
+import type { SpeechHost, VoiceGot, VoiceHost } from "./host.ts";
 
-const host: { voice: VoiceHost } = vi.hoisted(() => ({ voice: {} as never }));
+const host: { voice: VoiceHost; speech?: SpeechHost } = vi.hoisted(() => ({ voice: {} as never }));
 vi.mock("./host.ts", () => ({ host }));
 
 const settle = () => vi.advanceTimersByTimeAsync(1);
@@ -25,6 +25,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.resetModules();
   written.length = 0;
+  host.speech = undefined;
   stopped = 0;
   module = async () => undefined;
   recognise = async () => "Compra pan.";
@@ -157,9 +158,66 @@ it("D-124 · once the account leaves, nothing it said is kept or written", async
   expect(written).toEqual([]);
 });
 
+it("D-124 · talking with Boni, its turn is no silence of his, and an hour is the most", async () => {
+  let busy = true;
+  let closed = 0;
+  const talk = {
+    heard: () => true,
+    ignores: () => false,
+    busy: () => busy,
+    closed: () => closed++,
+  };
+  void voice.startVoice("k_1", write, talk);
+  await settle();
+  sound(50, 0);
+  expect(stopped).toBe(0);
+  busy = false;
+  sound(1, 0);
+  expect([stopped, closed]).toEqual([1, 1]);
+  busy = true;
+  void voice.startVoice("k_1", write, talk);
+  await settle();
+  sound(3599, 0);
+  expect(stopped).toBe(1);
+  sound(2, 0);
+  expect([stopped, closed]).toEqual([2, 2]);
+});
+
+it("the recogniser and the voice come as one download, and only what is missing", async () => {
+  const seen: number[] = [];
+  const part = (bytes: number, ready = false) => ({
+    ...host.voice,
+    state: async () => ({ ready, bytes, have: 0 }),
+    get: async (progress: (have: number, bytes: number) => void) => {
+      progress(bytes / 2, bytes);
+      seen.push(voice.useVoice.getState().percent);
+      progress(bytes, bytes);
+      return "ready" as const;
+    },
+  });
+  const talk = {
+    heard: () => true,
+    ignores: () => false,
+    busy: () => false,
+    closed: () => undefined,
+  };
+  host.voice = part(300);
+  host.speech = { ...part(100), speak: async () => ({ pcm: new Int16Array(0), rate: 1 }) };
+  await voice.startVoice("k_1", write, talk);
+  expect(voice.useVoice.getState()).toMatchObject({ phase: "offer", bytes: 400, talk: true });
+  await voice.getVoice();
+  expect(seen).toEqual([37, 87]);
+  expect(voice.useVoice.getState().phase).toBe("off");
+  host.voice = part(300, true);
+  await voice.startVoice("k_1", write, talk);
+  expect(voice.useVoice.getState().bytes).toBe(100);
+});
+
 it("a download left and asked for again waits for the first to stop; left while it waits, it never starts", async () => {
   const ends: ((got: VoiceGot) => void)[] = [];
   host.voice.get = () => new Promise((ok) => ends.push(ok));
+  host.voice.state = async () => ({ ready: false, bytes: 10, have: 0 });
+  await voice.startVoice(null, write);
   void voice.getVoice();
   await settle();
   voice.leaveVoice(null);

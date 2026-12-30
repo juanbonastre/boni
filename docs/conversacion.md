@@ -294,7 +294,7 @@ Las reglas:
 ### 3.7 La voz
 
 La voz es otra entrada a la misma conversación, no otro sistema: lo que se dice entra como lo que se escribe, con las
-mismas herramientas, tarjetas y permisos. Va por partes; está hecha la primera (tarea 81, D-124).
+mismas herramientas, tarjetas y permisos. Va por partes; están hechas las dos primeras (tarea 81, D-124).
 
 **1. Dictar en la barra (hecho).** El micrófono, junto a enviar, en las apps del ordenador y del teléfono. En un
 navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
@@ -326,11 +326,42 @@ navegador no está: no tiene con qué pasar la voz a texto sin mandarla fuera.
   - **Vacío**: un golpe o un ruido no escribe nada.
   - **Móvil**: igual, con el permiso del micrófono de Android la primera vez. Una app anterior no enseña el botón.
 
-**2. La conversación hablada (después).** Boni contesta en voz alta y se le puede interrumpir. Se estudiaron los modelos
-hechos para voz (GPT-Live, Gemini Live, Muse) y se descartaron por su precio y porque el sonido sale fuera. Se hace por piezas,
-en el aparato y cambiables: este mismo reconocedor, Smart Turn v3 para saber cuándo se ha terminado de hablar, el chat
-de Boni para pensar y una voz local (Supertonic 3). Boni lee en alto las tarjetas; lo que pida confirmación se confirma
-con un toque en la pantalla, nunca solo con la voz.
+**2. La conversación hablada (hecho).** Se habla con Boni y contesta en voz alta, en las mismas apps. Es la misma
+conversación: lo que se dice entra como un mensaje y lo que Boni dice es lo que enseña la pantalla.
+
+- **Cómo se usa.** Con la barra vacía, el botón de enviar es «Hablar». Al pulsarlo se abre el micrófono y una línea
+  sobre la barra dice de quién es el turno: «Te escucho», «Pensando…» o «Hablando». Lo dicho se ve en la barra y se
+  envía solo tras 1,3 segundos de silencio; 3 si la frase queda a medias («y», «que», «de»…). Intro lo envía ya, y
+  Escape o el botón terminan. Lo que se escribe o se corrige a mano no se envía solo.
+- **Interrumpir.** Si se habla mientras Boni habla (0,3 segundos de voz), se calla y escucha; con «Para» o «Calla» se
+  calla y no se envía nada. «Callar» hace lo mismo con un toque.
+- **Su propia voz.** El navegador quita del micrófono lo que suena en el aparato. Si aun así Boni se oye a sí mismo (lo
+  oído son las palabras que estaba diciendo, en su orden), sigue hablando y no escribe nada. A la segunda vez, o si
+  fueron más de tres palabras, en lo que queda de esa conversación solo se le calla con un toque.
+- **La voz.** Supertonic 3 (Supertone; código MIT, pesos OpenRAIL-M) con sherpa-onnx, en el aparato y sin coste: una
+  descarga de 129 MB más, con las reglas de la del reconocedor. En el ordenador, otro proceso (`speech-worker.cjs`); en
+  el teléfono, `Speech` en `Voice.kt`. Es una pieza que se puede cambiar: `SpeechHost` recibe una frase y devuelve su
+  sonido.
+- **Lo que dice.** Solo lo que se contesta mientras se habla, y cada cosa una vez: las frases y las cifras, los cinco
+  primeros de una lista, una pregunta con sus opciones y lo que haya fallado; de una respuesta larga, el principio y «El
+  resto está en la pantalla». Los números, las horas y los euros se pasan a palabras (`core/aloud.ts`), porque la voz
+  los lee mal en cifras.
+- **Contestar a Boni.** Una pregunta se contesta hablando: con el nombre de una opción, con su lugar («la segunda») o
+  con «sí» y «no». Lo que la pregunta no admite se queda en la barra y Boni dice qué necesita. **Una confirmación no:**
+  Boni la lee y dice «Confírmalo en la pantalla»; solo vale el toque.
+- **El final del turno se sabe por el silencio.** Se midió Smart Turn v3, un modelo hecho para eso, con 76 frases
+  inventadas cortadas a la mitad: dio por acabadas el 62 %. No mejora la espera, y se dejó fuera.
+- **Cuando falla:**
+  - **Límites**: el micrófono se cierra tras 30 segundos en los que nadie habla (mientras Boni piensa o habla no
+    cuentan) y a los 60 minutos. Un mensaje de más de 8.000 caracteres, o con un archivo todavía subiendo, no se envía:
+    se queda en la barra.
+  - **Errores**: si la voz falla, la línea dice «Sin voz» y las respuestas siguen escritas. Si falla el reconocedor, se
+    cierra el micrófono y vale lo de dictar («Reintentar»), y no se envía solo. Sin red, el mensaje no llega y Boni lo
+    dice, como al escribir; lo que contestaba a una pregunta vuelve a la barra.
+  - **Conflicto**: lo que se diga mientras Boni piensa se envía y espera su turno. Si se está hablando cuando llega una
+    respuesta, esa no se lee en alto. Al cambiar de conversación, esconder la app o recargar, se termina.
+  - **Vacío**: sin palabras no se envía nada. Una respuesta sin nada que leer deja el turno a quien habla.
+  - **Móvil**: igual; con la pantalla apagada o la app escondida se termina. Una app anterior solo dicta.
 
 **3. «Oye Boni» (después).** Escucha siempre, así que tiene sus propias reglas: el detector corre solo en el teléfono;
 recuerda dos segundos de sonido, que se van borrando, y no los pasa a texto; ningún sonido sale del teléfono antes de la

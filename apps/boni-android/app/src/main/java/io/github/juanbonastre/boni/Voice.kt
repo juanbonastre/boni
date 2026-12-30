@@ -3,10 +3,15 @@ package io.github.juanbonastre.boni
 import android.content.Context
 import android.util.Log
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.json.JSONObject
@@ -24,24 +29,27 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * Dictation on this phone (docs/conversacion.md §3.7, D-124): the recogniser's files, downloaded once from their public
- * release, and the recogniser itself, which turns what was said into words. The page opens the microphone and hands over
- * the sound; it is never written down nor sent anywhere.
+ * Boni's ears and its voice on this phone (docs/conversacion.md §3.7, D-124): what each one needs is downloaded once
+ * from its public release, and works here. The page opens the microphone and hands over the sound (`Voice`), and plays
+ * what comes of a sentence (`Speech`): neither is written down nor sent anywhere.
  */
-class Voice private constructor(context: Context) {
-    private val files = VoiceFiles(File(context.filesDir, "voice"), VoiceModel.PARAKEET, ::open)
+abstract class Local<T : Any>(context: Context, folder: String, model: VoiceModel) {
+    private val files = VoiceFiles(File(context.filesDir, folder), model, ::open)
 
     /** One at a time, on its own thread: its native code is asked by nobody else, and it goes from here too. */
     private val lane = Executors.newSingleThreadScheduledExecutor()
-    private var recogniser: OfflineRecognizer? = null
+    private var one: T? = null
     private var idle: ScheduledFuture<*>? = null
+
+    protected abstract fun make(path: (String) -> String): T
+    protected abstract fun end(it: T)
 
     fun state(): JSONObject = JSONObject()
         .put("ready", files.ready())
         .put("bytes", files.model.bytes)
         .put("have", files.have())
 
-    /** Downloads them, from where they were left; it returns when it ended, and how ("ready", "cancelled", "offline"…). */
+    /** Downloads it, from where it was left; it returns when it ended, and how ("ready", "cancelled", "offline"…). */
     fun get(progress: (have: Long) -> Unit): String = files.get(progress)
 
     fun cancel() = files.cancel()
@@ -57,59 +65,29 @@ class Voice private constructor(context: Context) {
         }
     }
 
-    /** What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. */
-    fun recognise(pcm: ByteArray): String = lane.submit<String> {
-        if (!files.ready()) throw IOException("The recogniser is not here")
-        val r = loaded()
-        val stream = r.createStream()
+    protected fun <R> use(work: (T) -> R): R = lane.submit<R> {
+        if (!files.ready()) throw IOException("${files.model.name} is not here")
         try {
-            stream.acceptWaveform(samples(pcm), RATE)
-            r.decode(stream)
-            r.getResult(stream).text
+            work(loaded())
         } finally {
-            stream.release()
             rest()
         }
     }.get()
 
-    private fun loaded(): OfflineRecognizer = recogniser ?: OfflineRecognizer(
-        null,
-        OfflineRecognizerConfig(
-            featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
-            modelConfig = OfflineModelConfig(
-                transducer = OfflineTransducerModelConfig(
-                    encoder = files.path("encoder.int8.onnx"),
-                    decoder = files.path("decoder.int8.onnx"),
-                    joiner = files.path("joiner.int8.onnx"),
-                ),
-                tokens = files.path("tokens.txt"),
-                modelType = "nemo_transducer",
-                numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4),
-            ),
-        ),
-    ).also { recogniser = it }
+    private fun loaded(): T = one ?: make(files::path).also { one = it }
 
-    /** It takes about 1 GB of the phone's memory: with nothing asked of it for a while, it goes. */
+    /** The recogniser takes about 1 GB of the phone's memory: with nothing asked of it for a while, it goes. */
     private fun rest() {
         idle?.cancel(false)
         idle = lane.schedule({
-            recogniser?.release()
-            recogniser = null
+            one?.let(::end)
+            one = null
         }, IDLE_S, TimeUnit.SECONDS)
     }
 
-    companion object {
-        const val RATE = 16_000
-        private const val IDLE_S = 90L
-
-        @Volatile private var one: Voice? = null
-        fun get(context: Context): Voice =
-            one ?: synchronized(this) { one ?: Voice(context.applicationContext).also { one = it } }
-
-        fun samples(pcm: ByteArray): FloatArray {
-            val s = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            return FloatArray(s.remaining()) { s.get(it) / 32768f }
-        }
+    protected companion object {
+        const val IDLE_S = 90L
+        fun threads() = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
 
         /** The file from byte `from` on; the server may give it whole instead, and says so. */
         private fun open(url: String, from: Long): VoiceFiles.Answer {
@@ -124,6 +102,100 @@ class Voice private constructor(context: Context) {
                 throw IOException("download $status")
             }
             return VoiceFiles.Answer(conn.inputStream, rest = status == 206)
+        }
+    }
+}
+
+/** What turns speech into words. */
+class Voice private constructor(context: Context) :
+    Local<OfflineRecognizer>(context, "voice", VoiceModel.PARAKEET) {
+    override fun make(path: (String) -> String) = OfflineRecognizer(
+        null,
+        OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
+            modelConfig = OfflineModelConfig(
+                transducer = OfflineTransducerModelConfig(
+                    encoder = path("encoder.int8.onnx"),
+                    decoder = path("decoder.int8.onnx"),
+                    joiner = path("joiner.int8.onnx"),
+                ),
+                tokens = path("tokens.txt"),
+                modelType = "nemo_transducer",
+                numThreads = threads(),
+            ),
+        ),
+    )
+
+    override fun end(it: OfflineRecognizer) = it.release()
+
+    /** What is said in `pcm`: 16-bit samples, the low byte first, one channel, 16,000 a second. */
+    fun recognise(pcm: ByteArray): String = use { r ->
+        val stream = r.createStream()
+        try {
+            stream.acceptWaveform(samples(pcm), RATE)
+            r.decode(stream)
+            r.getResult(stream).text
+        } finally {
+            stream.release()
+        }
+    }
+
+    companion object {
+        const val RATE = 16_000
+
+        @Volatile private var one: Voice? = null
+        fun get(context: Context): Voice =
+            one ?: synchronized(this) { one ?: Voice(context.applicationContext).also { one = it } }
+
+        fun samples(pcm: ByteArray): FloatArray {
+            val s = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            return FloatArray(s.remaining()) { s.get(it) / 32768f }
+        }
+    }
+}
+
+/** What says a sentence aloud: its sound, for the page to play. */
+class Speech private constructor(context: Context) :
+    Local<OfflineTts>(context, "speech", VoiceModel.SUPERTONIC) {
+    class Said(val pcm: ByteArray, val rate: Int)
+
+    override fun make(path: (String) -> String) = OfflineTts(
+        null,
+        OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                supertonic = OfflineTtsSupertonicModelConfig(
+                    durationPredictor = path("duration_predictor.int8.onnx"),
+                    textEncoder = path("text_encoder.int8.onnx"),
+                    vectorEstimator = path("vector_estimator.int8.onnx"),
+                    vocoder = path("vocoder.int8.onnx"),
+                    ttsJson = path("tts.json"),
+                    unicodeIndexer = path("unicode_indexer.bin"),
+                    voiceStyle = path("voice.bin"),
+                ),
+                numThreads = threads(),
+            ),
+        ),
+    )
+
+    override fun end(it: OfflineTts) = it.release()
+
+    /** Which of its voices, how fast and in how many steps: the same in boni-desktop's speech-worker.cjs. */
+    fun speak(text: String, lang: String): Said = use { v ->
+        val how = GenerationConfig(sid = 0, speed = 1.1f, numSteps = 8, extra = mapOf("lang" to lang))
+        val said = v.generateWithConfig(text.take(1000), how)
+        Said(bytes(said.samples), said.sampleRate)
+    }
+
+    companion object {
+        @Volatile private var one: Speech? = null
+        fun get(context: Context): Speech =
+            one ?: synchronized(this) { one ?: Speech(context.applicationContext).also { one = it } }
+
+        /** As the page reads it: 16-bit samples, the low byte first. */
+        fun bytes(samples: FloatArray): ByteArray {
+            val out = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            for (v in samples) out.putShort((v.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+            return out.array()
         }
     }
 }
@@ -149,6 +221,23 @@ class VoiceModel(
                 "decoder.int8.onnx" to 11_845_274,
                 "joiner.int8.onnx" to 6_355_277,
                 "tokens.txt" to 93_939,
+            ),
+        )
+
+        /** Supertonic 3 (Supertone; code MIT, weights OpenRAIL-M), as sherpa-onnx packs it. The same in voice.cjs. */
+        val SUPERTONIC = VoiceModel(
+            name = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+            bytes = 128_774_318,
+            sha256 = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+            files = mapOf(
+                "duration_predictor.int8.onnx" to 3_700_147,
+                "text_encoder.int8.onnx" to 36_416_150,
+                "vector_estimator.int8.onnx" to 78_400_833,
+                "vocoder.int8.onnx" to 25_991_073,
+                "tts.json" to 8_253,
+                "unicode_indexer.bin" to 262_144,
+                "voice.bin" to 517_168,
             ),
         )
     }

@@ -4546,6 +4546,19 @@ const es = {
   "voice.problem.error": "Falló",
   "voice.problem.words": "Faltan palabras",
   "voice.problem.silence": "No se oye nada",
+  "talk.start": "Hablar",
+  "talk.end": "Dejar de hablar",
+  "talk.size": "Hablar · {size} MB",
+  "talk.opening": "Abriendo el micrófono…",
+  "talk.listening": "Te escucho",
+  "talk.thinking": "Pensando…",
+  "talk.speaking": "Hablando",
+  "talk.hush": "Callar",
+  "talk.mute": "Sin voz",
+  "talk.touch": "Confírmalo en la pantalla.",
+  "talk.yesOrNo": "Dime solo sí o no.",
+  "talk.onScreen": "Contéstalo en la pantalla.",
+  "talk.more": "El resto está en la pantalla.",
   "chat.thinking": "Boni está pensando…",
   "chat.undo": "Deshacer lo que hizo",
   "chat.edit": "Editar",
@@ -9859,6 +9872,19 @@ const en: Record<Key, string> = {
   "voice.problem.error": "Failed",
   "voice.problem.words": "Some words are missing",
   "voice.problem.silence": "Nothing is heard",
+  "talk.start": "Talk",
+  "talk.end": "Stop talking",
+  "talk.size": "Talk · {size} MB",
+  "talk.opening": "Opening the microphone…",
+  "talk.listening": "Listening",
+  "talk.thinking": "Thinking…",
+  "talk.speaking": "Speaking",
+  "talk.hush": "Quiet",
+  "talk.mute": "No voice",
+  "talk.touch": "Confirm it on the screen.",
+  "talk.yesOrNo": "Just say yes or no.",
+  "talk.onScreen": "Answer it on the screen.",
+  "talk.more": "The rest is on the screen.",
   "chat.thinking": "Boni is thinking…",
   "chat.undo": "Undo what it did",
   "chat.edit": "Edit",
@@ -10646,3 +10672,77 @@ export const catText = (t: T, label: string) => {
   return v === k ? label : v;
 };
 export const missingIn = (lang: Lang) => KEYS.filter((k) => !(k in dictionaries[lang]));
+
+/** The words a number, a day and a sign are said with, for Boni's voice (`core/aloud.ts`); «-» fills a place never asked for. */
+interface Aloud {
+  small: string[];
+  tens: string[];
+  months: string[];
+  cents: string;
+  /** What a sign or an abbreviation after a number is said as: one, and many. */
+  units: Record<string, [string, string]>;
+}
+export const ALOUD: {
+  es: Aloud & { hundreds: string[]; million: [string, string]; twentyOne: string };
+  en: Aloud;
+} = {
+  es: {
+    small: (
+      "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete " +
+      "dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete " +
+      "veintiocho veintinueve"
+    ).split(" "),
+    tens: "- - - treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(" "),
+    hundreds:
+      "- ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos".split(
+        " ",
+      ),
+    million: ["un millón", "millones"],
+    twentyOne: "veintiún",
+    months:
+      "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(
+        " ",
+      ),
+    cents: "céntimos",
+    units: {
+      "€": ["euro", "euros"],
+      $: ["dólar", "dólares"],
+      kg: ["kilo", "kilos"],
+      g: ["gramo", "gramos"],
+      km: ["kilómetro", "kilómetros"],
+      m: ["metro", "metros"],
+      h: ["hora", "horas"],
+      min: ["minuto", "minutos"],
+      s: ["segundo", "segundos"],
+      "%": ["por ciento", "por ciento"],
+      "°C": ["grado", "grados"],
+      "°": ["grado", "grados"],
+    },
+  },
+  en: {
+    small: (
+      "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen " +
+      "eighteen nineteen"
+    ).split(" "),
+    tens: "- - twenty thirty forty fifty sixty seventy eighty ninety".split(" "),
+    months:
+      "January February March April May June July August September October November December".split(
+        " ",
+      ),
+    cents: "cents",
+    units: {
+      "€": ["euro", "euros"],
+      $: ["dollar", "dollars"],
+      kg: ["kilo", "kilos"],
+      g: ["gram", "grams"],
+      km: ["kilometre", "kilometres"],
+      m: ["metre", "metres"],
+      h: ["hour", "hours"],
+      min: ["minute", "minutes"],
+      s: ["second", "seconds"],
+      "%": ["percent", "percent"],
+      "°C": ["degree", "degrees"],
+      "°": ["degree", "degrees"],
+    },
+  },
+};

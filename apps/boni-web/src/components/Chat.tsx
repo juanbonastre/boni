@@ -60,7 +60,7 @@ import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { lineOfTalk, wordsOfTalk } from "../core/talkFound.ts";
 import { percent } from "../core/uploads.ts";
 import { maybeYear, yearColumn, yearFigure, yearInText } from "../core/years.ts";
-import { phoneLayout } from "../host.ts";
+import { host, phoneLayout } from "../host.ts";
 import { catText, type T } from "../i18n.ts";
 import {
   addFieldOption,
@@ -129,11 +129,12 @@ import {
   watchTalk,
   writingInCard,
 } from "../store.ts";
+import { sendNow, useTalk } from "../talk.ts";
 import { stopVoice } from "../voice.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
 import { AskFile } from "./AskFile.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
-import { DictationLine, Microphone, useDictating } from "./Dictation.tsx";
+import { Aloud, DictationLine, Microphone, TalkButton, useDictating } from "./Dictation.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -756,7 +757,10 @@ function Composer({ inWindow }: { inWindow: boolean }) {
   }, [text]);
   // While he dictates, the last words are still to come: it is sent once they are there and he has read them (D-124).
   const talking = useDictating();
+  // Talking with Boni it goes by itself; touched, it goes now.
+  const aloud = useTalk((s) => s.on);
   const send = () => {
+    if (aloud) return sendNow();
     if (!text.trim() || uploading || talking || overMessage(text)) return;
     void sendTurn(text);
     setDraftText("");
@@ -868,7 +872,8 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         onKeyDown={(e) => {
           if (talking && ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape")) {
             e.preventDefault();
-            stopVoice();
+            if (e.key === "Enter" && aloud) send();
+            else stopVoice();
           } else if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send();
@@ -935,18 +940,22 @@ function Composer({ inWindow }: { inWindow: boolean }) {
           </button>
         )}
         {/* While Boni answers, what is written is sent too: it waits its turn. */}
-        {(!here || !!text.trim()) && (
+        {!here && !text.trim() && !uploading && !talking && host.speech ? (
+          <TalkButton />
+        ) : !here || text.trim() ? (
           <button
             type="submit"
             className="chat-send"
             onPointerDown={keepFocus}
-            disabled={!text.trim() || uploading || talking || overMessage(text)}
+            disabled={
+              (!text.trim() && !aloud) || uploading || (talking && !aloud) || overMessage(text)
+            }
             title={uploading ? t("drop.uploading") : t("chat.send")}
             aria-label={uploading ? t("drop.uploading") : t("chat.send")}
           >
             <ArrowUp size={16} strokeWidth={2.2} />
           </button>
-        )}
+        ) : null}
       </div>
     </form>
   );
@@ -1483,6 +1492,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
           <p className="turn-stopped">{t(entry.working ? "chat.thinking" : "chat.runWaits")}</p>
         )}
         {r && <Notices t={t} result={r} />}
+        {!live && <Aloud entry={entry} />}
         {/* Done with nothing to say, as an automation that answers nothing (AU-142): never an empty turn. */}
         {!live &&
           r?.status === "done" &&
@@ -2380,6 +2390,7 @@ function Choices({
               key={i}
               type="button"
               className="pill"
+              data-option
               disabled={busy}
               onClick={() => void answerAsk(entryId, { choice: i })}
             >
