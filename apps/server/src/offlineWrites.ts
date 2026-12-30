@@ -5,6 +5,7 @@
  * same transaction. No clock decides anything, and sending the same twice (its answer was lost) does it once.
  */
 import { isDeepStrictEqual } from "node:util";
+import { MS_DAY } from "@boni/calendar";
 import {
   checkValue,
   type FieldDef,
@@ -15,19 +16,30 @@ import {
   type TypeDef,
   type Value,
 } from "@boni/entities";
-import { BODY, type Clash, reaches, type UserStore, type Writer, type Writes } from "@boni/store";
+import {
+  BODY,
+  type Clash,
+  reaches,
+  type Settled,
+  type UserStore,
+  type Writer,
+  type Writes,
+} from "@boni/store";
 import { textMark } from "@boni/views";
 import { offerClashes, offerDrop } from "./clashes.ts";
 import {
   changedSince,
   chosenIn,
   DataError,
+  getRow,
   markOf,
   meta,
   optionNames,
   ROW_ID,
   removeRow,
+  restoreRow,
   trashTypes,
+  updateRow,
   userTypes,
   withPart,
   writesOf,
@@ -73,6 +85,11 @@ export interface OfferedWrite {
   bodyWas?: unknown;
   /** Which write waiting on the device it is: sent twice, it asks once. */
   entry?: unknown;
+  /**
+   * Of each field (`body`, the text), the names of the device's writes: this one's, then those it takes the place of
+   * (`named` in the app's core/unsent.ts, D-119).
+   */
+  ids?: unknown;
   /** Of each field, the collection it was shown in and the change of the log its columns were of («t_x~4210»). */
   seen?: unknown;
 }
@@ -83,6 +100,137 @@ const MOST_VERSIONS = 8;
 const isMap = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 const entryOf = (x: unknown) => (typeof x === "string" && x.length <= 100 ? x : "");
+
+// ------------------------------------------------------------------ what comes late (D-119)
+
+/** More names than these of one field are not looked at. */
+const MOST_NAMES = 100;
+const TEXT = "body";
+/** A name is forgotten after this: a device may be out of reach for weeks with a write whose answer was lost. */
+const NAMES_KEPT_MS = 90 * MS_DAY;
+const sayOver = (store: UserStore, name: string, as: Settled, now: number) =>
+  store.journal.settleWrite(name, as, now, NAMES_KEPT_MS);
+/** The names of what the request writes of `f`, its own first; one that says something else than what came has none. */
+function namesOf(b: OfferedWrite, f: string): { own?: string; before: string[] } {
+  const said = isMap(b.ids) && Object.hasOwn(b.ids, f) ? b.ids[f] : undefined;
+  const all = (Array.isArray(said) ? said : [])
+    .slice(0, MOST_NAMES)
+    .filter((x): x is string => typeof x === "string" && x !== "" && x.length <= 100);
+  const [own, ...before] = all;
+  if (own === undefined) return { before };
+  const mark = /\.([^.]*)$/.exec(own)?.[1];
+  // A part of a text says nothing of the whole: the app names it as it sends it.
+  const what =
+    f !== TEXT
+      ? JSON.stringify((isMap(b.values) ? b.values[f] : null) ?? null)
+      : typeof b.body === "string"
+        ? b.body
+        : null;
+  return mark === undefined || what === null || mark === textMark(what)
+    ? { own, before }
+    : { before: all };
+}
+const nameOf = (f: string, name: string) => `${f} ${name}`;
+const settledAs = (store: UserStore, b: OfferedWrite, f: string): Settled | null => {
+  const { own } = namesOf(b, f);
+  return own === undefined ? null : store.journal.settledWrite(nameOf(f, own));
+};
+/** What the request wrote of `fields` is over, and nothing it takes the place of is done when it comes. */
+function settle(store: UserStore, b: OfferedWrite, fields: Iterable<string>, now = Date.now()) {
+  for (const f of fields) {
+    const { own, before } = namesOf(b, f);
+    if (own !== undefined) sayOver(store, nameOf(f, own), "in", now);
+    for (const n of before) if (n !== own) sayOver(store, nameOf(f, n), "over", now);
+  }
+}
+/** What `b` writes, by its names: its fields, and its text. */
+const writtenBy = (b: OfferedWrite): string[] => [
+  ...(isMap(b.values) ? Object.keys(b.values) : []),
+  ...(b.body !== undefined || b.bodyPart !== undefined ? [TEXT] : []),
+];
+/** `b` without what `gone` says is over. */
+function leftOf(b: OfferedWrite, gone: (f: string) => boolean): OfferedWrite {
+  const out = writtenBy(b).filter(gone);
+  if (!out.length) return b;
+  const left = { ...b };
+  if (isMap(b.values))
+    left.values = Object.fromEntries(Object.entries(b.values).filter(([f]) => !out.includes(f)));
+  if (out.includes(TEXT)) for (const k of ["body", "bodyPart", "bodyWas"] as const) delete left[k];
+  return left;
+}
+
+/**
+ * A change of a row, as `updateRow`, but for what of it is over: it came before, or the device wrote it again since and
+ * that came first. A slow network brings the older request last, and what it was changed from may be there again.
+ */
+export function putRow(
+  store: UserStore,
+  id: string,
+  b: OfferedWrite,
+  device: string,
+  now?: number,
+): ReturnType<typeof updateRow> & { body?: string } {
+  return store.batch(() => {
+    const left = leftOf(b, (f) => settledAs(store, b, f) !== null);
+    // Its text did not go in: the one there is, for the app to show it.
+    const textOver = writtenBy(b).includes(TEXT) && !writtenBy(left).includes(TEXT);
+    if (left !== b && !writtenBy(left).length) {
+      const { values, updated, body } = getRow(store, id);
+      return { id, values, updated, ...(textOver ? { body: body ?? "" } : {}) };
+    }
+    const { values, body, was, bodyPart, bodyWas } = left;
+    const row = updateRow(store, id, values, device, body, was, bodyPart, bodyWas);
+    settle(store, b, writtenBy(left), now);
+    return textOver ? { ...row, body: store.get(id)?.entity.body ?? "" } : row;
+  });
+}
+
+const dropName = (entry: string) => `drop ${entry}`;
+/** That deletion was not done, and the Bandeja asked: sent again it is told so, and as it went first it does nothing. */
+const askedName = (entry: string) => `asked ${entry}`;
+/** A row to the trash; `entry`, the name of that deletion: one that is over does nothing more. */
+export function putInTrash(
+  store: UserStore,
+  id: string,
+  device: string,
+  entry: string | null,
+  now = Date.now(),
+): void {
+  const name = entryOf(entry);
+  if (name && [dropName, askedName].some((of) => store.journal.settledWrite(of(name)))) return;
+  store.batch(() => {
+    removeRow(store, id, device);
+    if (name) sayOver(store, dropName(name), "in", now);
+  });
+}
+/**
+ * A row back from the trash, taking back the deletion called `entry`: if that is still on its way, it does nothing when
+ * it comes. Once for each deletion: this one, coming late too, does not bring back what was deleted again since.
+ */
+export function takeDropBack(
+  store: UserStore,
+  id: string,
+  entry: unknown,
+  device: string,
+  now = Date.now(),
+): ReturnType<typeof restoreRow> {
+  const name = entryOf(entry);
+  if (!name) return restoreRow(store, id, device);
+  if (store.journal.settledWrite(dropName(name)) === "over") throw new DataError("not-found");
+  return (
+    store.batch(() => {
+      const e = store.get(id, { body: false });
+      const there = !!e && e.entity.deleted === undefined;
+      const back = there ? null : restoreRow(store, id, device);
+      sayOver(store, dropName(name), "over", now);
+      return back;
+    }) ?? notThere()
+  );
+}
+/** Not in the trash, as any that is asked for and is not: said once what had to be kept of it is. */
+const notThere = (): never => {
+  throw new DataError("not-found");
+};
 
 /** The fields of `values` the row's collection takes, and those it does not. */
 function fitting(store: UserStore, def: TypeDef, values: unknown, id?: string) {
@@ -117,13 +265,19 @@ function columnsSeen(store: UserStore, type: string, said: unknown, device: stri
  * now. `lost`: what has no place there, with the column it was.
  */
 function asSeen(store: UserStore, type: string, b: OfferedWrite, device: string) {
-  const none = { values: b.values, was: b.was, lost: new Map<string, FieldDef & { of: string }>() };
+  const none = {
+    values: b.values,
+    was: b.was,
+    lost: new Map<string, FieldDef & { of: string }>(),
+    /** The field each was written in, by the one it is now. */
+    from: new Map<string, string>(),
+  };
   const { seen } = b;
   if (!isMap(b.values) || !isMap(seen)) return none;
   const told = new Map<unknown, ReturnType<typeof columnsSeen>>();
   const values: Record<string, unknown> = {};
   const was: Record<string, unknown> = {};
-  const { lost } = none;
+  const { lost, from } = none;
   for (const [f, v] of Object.entries(b.values)) {
     if (!told.has(seen[f])) told.set(seen[f], columnsSeen(store, type, seen[f], device));
     const then = told.get(seen[f]);
@@ -146,13 +300,16 @@ function asSeen(store: UserStore, type: string, b: OfferedWrite, device: string)
     if (!column || !to) values[f] = v;
     else if (place === undefined || size(value) < size(to.had))
       lost.set(f, { ...column, of: then?.of ?? type });
-    else values[place] = value;
+    else {
+      values[place] = value;
+      from.set(place, f);
+    }
     if (Array.isArray(known) && !lost.has(f))
       was[to && place !== undefined ? place : f] = known.map(
         (k) => now(k)?.is[0]?.[1] ?? (to ? null : k),
       );
   }
-  return { values, was: b.was === undefined ? undefined : was, lost };
+  return { values, was: b.was === undefined ? undefined : was, lost, from };
 }
 
 /** Whether what was written in a row with its columns in sight says something else by them as they are now. */
@@ -195,13 +352,28 @@ function collection(store: UserStore, type: string): TypeDef {
 export function makeRow(
   store: UserStore,
   type: string,
-  b: { id?: unknown; values?: unknown; body?: unknown; sent?: unknown },
+  b: { id?: unknown; values?: unknown; body?: unknown; sent?: unknown; ids?: unknown },
   device: string,
   now?: number,
 ): Offered | null {
   const { id } = b;
   if (typeof id !== "string" || !ROW_ID.test(id)) throw new DataError("bad-id");
   const body = textOf(b.body);
+  // The names are of the row whole: this version's, and those of the ones sent before.
+  const names = Array.isArray(b.ids) ? b.ids : [];
+  const all = [...Object.keys(isMap(b.values) ? b.values : {}), TEXT];
+  const whole = {
+    values: b.values,
+    body: body ?? "",
+    ids: Object.fromEntries(all.map((f) => [f, names])),
+  };
+  const over = (not: readonly string[]) =>
+    settle(
+      store,
+      whole,
+      all.filter((f) => !not.includes(f)),
+      now,
+    );
   return store.batch(() => {
     const had = store.typesOf([id]).get(id);
     if (had === undefined) {
@@ -210,8 +382,9 @@ export function makeRow(
       const writes: Writes = writesOf(store, type, fits, device);
       if (body) writes[BODY] = { value: body, label: textLabel(def, device) };
       store.create(type, writes, meta(device), id);
-      const all = answer(store, id, { own: [store.version()], not }, device);
-      return withNames(store, all, b.values);
+      over(not);
+      const a = answer(store, id, { own: [store.version()], not }, device);
+      return withNames(store, a, b.values);
     }
     const may =
       trashTypes(store).some((t) => t.id === had) &&
@@ -247,12 +420,14 @@ export function makeRow(
           Object.keys(since).map((f) => [f, known.map((v) => v.values[f] ?? null)]),
         ),
         ...text,
+        ids: whole.ids,
         entry: id,
       },
       device,
       now,
     );
     if (making) done.own.push(making.seq);
+    over([...(done.not?.fields ?? []), ...(done.text ? [TEXT] : [])]);
     if (done.text) {
       const his = (v: Value) => known.some((x) => x.body === (typeof v === "string" ? v : ""));
       const last = store.putSince(id, BODY, his).at(-1)?.was;
@@ -374,7 +549,9 @@ export function offerRow(
     const e = store.get(id);
     if (!e || e.entity.deleted !== undefined) throw new DataError("not-found");
     const def = collection(store, e.entity.type);
-    const { lost, ...said } = asSeen(store, def.id, b, device);
+    const sent = b;
+    b = leftOf(b, (f) => settledAs(store, sent, f) === "over");
+    const { lost, from, ...said } = asSeen(store, def.id, b, device);
     const written = b.values;
     b = { ...b, ...said };
     const { fits, not } = fitting(store, def, b.values, id);
@@ -408,8 +585,9 @@ export function offerRow(
       const is = as(f);
       const known = changed.get(f);
       if (!known) {
-        // What is there already is not written again; what this device put there itself is its own.
-        if (is(e.entity.values[f] ?? null)) {
+        // What is there already is not written again, nor what came before and somebody changed back since; what this
+        // device put there itself is its own.
+        if (is(e.entity.values[f] ?? null) || settledAs(store, sent, from.get(f) ?? f) === "in") {
           if (wasKnown(f)) came(f, is, (v) => !is(v));
           delete writes[f];
         }
@@ -464,7 +642,8 @@ export function offerRow(
       const { bodyWas } = b;
       const known = (v: Value) =>
         Array.isArray(bodyWas) && bodyWas.includes(textMark(typeof v === "string" ? v : ""));
-      if (!Array.isArray(bodyWas) || known(there))
+      if (settledAs(store, sent, TEXT) === "in") came(BODY, (v) => (v ?? "") === body, known);
+      else if (!Array.isArray(bodyWas) || known(there))
         writes[BODY] = { value: body || null, label: textLabel(def, device) };
       else if (!came(BODY, (v) => (v ?? "") === body, known))
         text = { now: there, ...markOf(there) };
@@ -482,6 +661,13 @@ export function offerRow(
     const entry = entryOf(b.entry);
     offerClashes(store, id, given, meta(device), now);
     offerClashes(store, id, left, meta(device), now, `${mine}/${entry}`);
+    const out = new Set([...not, ...(text ? [TEXT] : [])]);
+    settle(
+      store,
+      sent,
+      writtenBy(b).flatMap((f) => (out.has(f) ? [] : (from.get(f) ?? f))),
+      now,
+    );
     const all = answer(store, id, { own, clashed: his, not, ...(text ? { text } : {}) }, device);
     // Its column is said as it was: that id may be another's where the row is now.
     for (const [f, column] of lost)
@@ -494,7 +680,7 @@ export function offerRow(
  * A row a device deleted without network, having the store's changes until `seen` (`mark`: that change's print). It goes
  * to the trash when nobody has changed it since but the device itself (`own`: the changes of its that were answered);
  * otherwise, or when that number is of another history, it stays and the Bandeja asks (`asked`). One that is not there
- * is done.
+ * is done. `back`: it was done, or taken back, before this came, and the row is there.
  */
 export function dropRow(
   store: UserStore,
@@ -502,10 +688,18 @@ export function dropRow(
   b: { seen: number; mark: string; own: readonly number[]; entry: string },
   device: string,
   now?: number,
-): { asked?: true } {
+): { asked?: true; back?: true } {
+  const name = entryOf(b.entry);
+  const over = (as: (entry: string) => string) => {
+    if (name) sayOver(store, as(name), "in", now ?? Date.now());
+  };
   return store.batch(() => {
     const e = store.get(id, { body: false });
-    if (!e || e.entity.deleted !== undefined) return {};
+    if (!e || e.entity.deleted !== undefined) {
+      over(dropName);
+      return {};
+    }
+    if (name && store.journal.settledWrite(dropName(name))) return { back: true };
     if (!userTypes(store).some((t) => t.id === e.entity.type)) throw new DataError("not-found");
     const known = !!b.mark && store.changeMark(b.seen) === b.mark;
     const since = store.changedAfter(id, known ? b.seen : 0);
@@ -516,15 +710,19 @@ export function dropRow(
     const past = (w: Writer) => its(w) || b.own.some((n) => n > w.seq);
     const deleted = since.filter((w) => w.kind === "delete" && w.by === mine);
     // Deleted already by this very request, whose answer was lost, and brought back by somebody since.
-    if (known && deleted.some((w) => !past(w))) return {};
+    if (known && deleted.some((w) => !past(w))) {
+      over(dropName);
+      return { back: true };
+    }
     // Made by the device itself, and the answer that said its number was lost.
     const others = since.filter(
       (w) => !its(w) && !(w.kind === "create" && w.by === mine) && !deleted.includes(w),
     );
     if (known && !others.length) {
-      removeRow(store, id, device);
+      putInTrash(store, id, device, name, now);
       return {};
     }
+    over(askedName);
     const by = others[0]?.by;
     offerDrop(
       store,

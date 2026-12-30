@@ -356,7 +356,11 @@ export class Device {
           }
           return got
             ? { ok: true, status: got.status, body: got.text }
-            : { ok: false, offline: true, message: net === "lost" ? CUT : "refused" };
+            : {
+                ok: false,
+                offline: true,
+                message: net === "lost" || net === "late" ? CUT : "refused",
+              };
         },
       },
       store: {

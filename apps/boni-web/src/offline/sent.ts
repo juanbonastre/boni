@@ -43,9 +43,11 @@ export function sentBy(
   const mine = own.length ? { own } : {};
   const id = (m: RegExpExecArray) => decodeURIComponent(m[1] as string);
   const row = ROW.exec(path);
-  // Asked about in the Bandeja (`asked`), it was not deleted.
+  // Asked about in the Bandeja (`asked`), or brought back before (`back`), it is there.
   if (row && method === "DELETE")
-    return answer.asked === true ? [] : [{ seq, row: id(row), gone: true, ...mine }];
+    return answer.asked === true || answer.back === true
+      ? []
+      : [{ seq, row: id(row), gone: true, ...mine }];
   // Written without network, what went in is what the row says now: a field may have clashed, or have no place in it.
   if (row && method === "PUT" && said.offer === true) {
     const now = isObj(answer.row) ? answer.row : {};
@@ -65,12 +67,16 @@ export function sentBy(
   }
   if (row && method === "PUT") {
     const now = isObj(answer.row) ? answer.row : {};
+    // What the row says, when it says it: one that came late was not written (D-119).
+    const has = values(now.values);
+    const wrote = Object.entries(values(said.values));
+    const text = typeof now.body === "string" ? now.body : said.body;
     return [
       {
         seq,
         row: id(row),
-        values: values(said.values),
-        ...(typeof said.body === "string" ? { text: said.body } : {}),
+        values: Object.fromEntries(wrote.map(([f, v]) => [f, f in has ? (has[f] ?? null) : v])),
+        ...(said.body !== undefined && typeof text === "string" ? { text } : {}),
         ...(typeof now.updated === "number" ? { updated: now.updated } : {}),
         ...mine,
       },

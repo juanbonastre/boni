@@ -164,6 +164,7 @@ export {
 } from "./parts.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
 export { indexing, saysIt } from "./searchText.ts";
+export type { Settled } from "./settledWrites.ts";
 export {
   type Actor,
   AI_LEVELS,

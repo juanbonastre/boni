@@ -33,7 +33,7 @@ import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { formatLanguage } from "./format.ts";
-import { type DropRow, type NewRow, sentBefore } from "./made.ts";
+import { type DropRow, type NewRow, sentBefore, versionNames } from "./made.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
@@ -5882,7 +5882,14 @@ export class AgentApi {
         `/${encodeURIComponent(type)}/rows`,
         // `copy`: a server gone back to one that knows no ids is asked for the duplicate of a row it has not, and refuses
         // it; it would make a row of its own, and another when this one is sent again.
-        { id, copy: id, values, ...(body ? { body } : {}), ...(sent.length ? { sent } : {}) },
+        {
+          id,
+          copy: id,
+          values,
+          ...(body ? { body } : {}),
+          ...(sent.length ? { sent } : {}),
+          ids: versionNames(e),
+        },
         "api/data/types",
       ),
     );
@@ -5890,15 +5897,16 @@ export class AgentApi {
   /** A change made without network: joined with what the row is now, and what clashes is not written over (DT-48). */
   offerRow = async (
     id: string,
-    w: Pick<RowWrite, "values"> & Partial<Pick<RowWrite, "body" | "was" | "seen">>,
+    w: Pick<RowWrite, "values"> & Partial<Pick<RowWrite, "body" | "was" | "seen" | "ids">>,
     entry: string,
     bodyWas?: readonly string[],
   ) => {
-    const { values, body, was, seen } = w;
+    const { values, body, was, seen, ids } = w;
     const what = {
       offer: true,
       entry,
       values,
+      ...(ids ? { ids } : {}),
       ...(was ? { was } : {}),
       ...(seen ? { seen } : {}),
       ...(body !== undefined ? { body, ...(bodyWas ? { bodyWas } : {}) } : {}),
@@ -5918,7 +5926,7 @@ export class AgentApi {
       undefined,
       "api/data/rows",
     );
-    return { asked: isObj(b) && b.asked === true };
+    return { asked: isObj(b) && b.asked === true, back: isObj(b) && b.back === true };
   };
   /** Another row like `copy`, with its values and its text, named `title`. */
   copyRow = (type: string, copy: string, title: string) => this.newRow(type, { copy, title });
@@ -5933,11 +5941,13 @@ export class AgentApi {
     was?: Record<string, DataValue[]>,
     bodyWas?: readonly string[],
     seen?: Record<string, string>,
+    ids?: Record<string, string[]>,
   ) => {
     const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
       const what = {
         values,
         ...text,
+        ...(ids ? { ids } : {}),
         ...(was ? { was } : {}),
         ...(seen ? { seen } : {}),
         ...(body !== undefined && bodyWas ? { bodyWas } : {}),
@@ -6057,11 +6067,16 @@ export class AgentApi {
   /** What «Buscar» (Ctrl+K) finds among the records and pages by the words typed (task 169). */
   dataSearch = async (q: string) =>
     parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));
-  deleteRow = async (id: string) =>
-    void (await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/rows"));
+  /** `entry`: the name of this deletion, for the server to know it if it comes late (D-119). */
+  deleteRow = async (id: string, entry?: string) => {
+    const q = entry ? `?entry=${encodeURIComponent(entry)}` : "";
+    await this.call("DELETE", `/${encodeURIComponent(id)}${q}`, undefined, "api/data/rows");
+  };
   /** `collection`: the name of its collection, when that was deleted too and came back with it (task 244). */
-  restoreRow = async (id: string): Promise<{ collection?: string } | undefined> => {
-    const r = await this.call("POST", `/${encodeURIComponent(id)}/restore`, {}, "api/data/rows");
+  /** `over`: the name of the deletion it takes back, which may still be on its way. */
+  restoreRow = async (id: string, over?: string): Promise<{ collection?: string } | undefined> => {
+    const what = over ? { over } : {};
+    const r = await this.call("POST", `/${encodeURIComponent(id)}/restore`, what, "api/data/rows");
     return isObj(r) && typeof r.collection === "string" ? { collection: r.collection } : {};
   };
   /** A part of a collection with its own level: added (no id), changed or removed. */

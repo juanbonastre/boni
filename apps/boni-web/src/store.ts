@@ -272,6 +272,7 @@ import {
   lateWrite,
   made,
   merged,
+  named,
   newPageWrite,
   ofAccount,
   overPage,
@@ -9426,15 +9427,19 @@ async function makeRow(type: string, values: Record<string, DataValue>): Promise
 
 /** The rows made and deleted here before the server said it had them, for «Deshacer»: they may be nowhere else. */
 const neverSent = new Map<string, NewRow>();
+/** The name of the last deletion of each row from here (D-119): what «Deshacer» takes back. */
+const dropNames = new Map<string, string>();
 /** A row to the trash; out of reach, it leaves the screens and goes when the server is there (DT-48). */
 async function removeRow(type: string, id: string): Promise<void> {
   await madeHere.settled(id);
   let no: unknown = null;
+  const entry = newId();
+  dropNames.set(id, entry);
   if (!madeHere.row(id)) {
     const keeps = keepsRows(type);
     if (!keeps || !get().lost)
       try {
-        return await agent.deleteRow(id);
+        return await agent.deleteRow(id, keeps ? entry : undefined);
       } catch (e) {
         if (!keeps || !unreached(e)) throw e;
         no = e;
@@ -9442,7 +9447,7 @@ async function removeRow(type: string, id: string): Promise<void> {
   }
   const made = madeHere.row(id);
   const at = (await offlineCopy.point(id)) ?? (made ? { seen: 0, mark: "", own: [] } : null);
-  const what = { type: made?.type ?? type, title: titleHere(type, id) };
+  const what = { type: made?.type ?? type, title: titleHere(type, id), entry };
   if (!at || !madeHere.delete(id, what, at)) throw no ?? new OfflineError("not kept");
   // The server may have it: «Deshacer» has to ask it for the row back.
   if (mayHaveArrived(no)) madeHere.wasSent(id);
@@ -9455,14 +9460,18 @@ async function removeRow(type: string, id: string): Promise<void> {
 /** Back from the trash, or from among what waits to be deleted. */
 async function bringRowBack(id: string): Promise<void> {
   if (!(await madeHere.undelete(id))) {
-    const made = madeHere.gone(id)?.row ?? neverSent.get(id);
-    // Sent, with no answer: whether or not the server had deleted it, it is there now.
-    if (!made || made.tried) await broughtBack(agent.restoreRow(id));
+    const drop = madeHere.gone(id);
+    const made = drop?.row ?? neverSent.get(id);
+    // Sent, with no answer: whether or not the server had deleted it, it is there now, and if that request is still on
+    // its way it does nothing when it comes (D-119).
+    if (!made || made.tried)
+      await broughtBack(agent.restoreRow(id, drop?.entry ?? dropNames.get(id)));
     // Made here, it goes again as it is: whole if it never got there, or what of it did not.
     const kept = made ? madeHere.again(made) : !madeHere.gone(id) || madeHere.forget(id);
     if (!kept) throw new OfflineError("not kept");
   }
   neverSent.delete(id);
+  dropNames.delete(id);
   isBack(id);
   if (!get().lost) void sendUnsent();
 }
@@ -11003,13 +11012,22 @@ function takeUnsent(list: readonly UnsentWrite[]) {
 }
 
 const saidLong = new Set<string>();
+/**
+ * The names of what went of each text another window left, joined or not, while it has no answer (D-119): read again
+ * from its file, or sent again, it takes the place of all of it.
+ */
+const leftNames = new Map<string, string[]>();
 /** A text another window left, sent as that window would: joined with what the server has if it changed since. */
 async function sendLeft(w: RowWrite, sending?: (body: string) => void): Promise<boolean> {
   let { body = "", bodyMade: made } = w;
   for (let i = 0; made && i < JOIN_TRIES && body.length <= MAX_LONGTEXT; i++)
     try {
       sending?.(body);
-      await agent.updateRow(w.id, {}, body, undefined, made.was);
+      const before = leftNames.get(w.path) ?? w.ids?.body ?? [];
+      const { ids } = named({ ...w, body, ids: { body: before } }, newId);
+      leftNames.set(w.path, ids?.body ?? []);
+      await agent.updateRow(w.id, {}, body, undefined, made.was, undefined, ids);
+      leftNames.delete(w.path);
       return true;
     } catch (e) {
       const theirs = textChangedIn(e);
@@ -11226,6 +11244,15 @@ function bodyTaken(w: UnsentWrite, turn: number) {
   madeOn(w.id, () => ({ base, was: [textMark(base)] }));
 }
 
+/** The server had taken the text of `w` before, and has another since: what is open of the note shows that one. */
+function otherText(w: UnsentWrite, now: unknown, turn: number) {
+  const { body } = (now ?? {}) as Partial<DataRow>;
+  if (w.kind !== "row" || w.body === undefined || body === undefined || body === w.body) return;
+  // Written in since, that goes joined with what the server has.
+  const type = typeOfRow(w.id);
+  if (type && openNote(w.id) && !olderText(w, turn)) void rowAgain(type, w.id, true);
+}
+
 /** The notes whose text, joined, does not fit: what is kept of them is not sent until the person makes it fit. */
 const longJoined = new Set<string>();
 /** How many times in a row each note's text was joined and refused again. */
@@ -11313,7 +11340,7 @@ function joinNote(id: string, theirs: string): UnsentWrite | "held" | null {
 /** A row's write to the server (a page's goes through its sender, `pageSends`). */
 const put = (w: UnsentWrite): Promise<unknown> =>
   w.kind === "row"
-    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was, w.seen)
+    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was, w.seen, w.ids)
     : Promise.resolve(null);
 
 /** With no answer after this long (ms), what was typed is on the device too, whatever becomes of the app. */
@@ -11348,6 +11375,13 @@ function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown
   }
   return sending;
 }
+/** `w`, about to go, with the names of what it writes (D-119), kept with it for when it goes again. */
+function namedHere<W extends UnsentWrite>(w: W): W | RowWrite {
+  if (w.kind !== "row") return w;
+  const now = named(w, newId);
+  if (now !== w) unsent = unsent.map((x) => (x === w ? now : x));
+  return now;
+}
 async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<unknown> {
   if (fresh) forgetStarts();
   if (w.kind === "row" && madeHere.row(w.id)) {
@@ -11360,9 +11394,11 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
         ...lateOf(w),
       };
   }
+  // Written now, it is another write than one of before that said the same and has no answer yet.
+  if (merge && w.kind === "row") w = named(w, newId);
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
-  const kept = unsent.find((x) => x.path === w.path) ?? w;
+  const kept = namedHere(unsent.find((x) => x.path === w.path) ?? w);
   // Its text waits to be made to fit: only its values go.
   const held = kept.kind === "row" && kept.body !== undefined && longJoined.has(kept.id);
   const all = held
@@ -11408,6 +11444,7 @@ async function sendNow(w: UnsentWrite, fresh: boolean, merge: boolean): Promise<
     bodyTaken(all, turn);
     settleUnsent(w.path, sent, held ? all : undefined);
     notHeld(all);
+    otherText(all, r, turn);
     if (all.kind === "row" && Object.keys(all.values).length) rowsChanged(typeOfRow(all.id));
     return r;
   } catch (e) {
@@ -11510,6 +11547,7 @@ async function sendLate(w: RowWrite, sent: number, turn: number): Promise<unknow
   if (a.not.length) await holdNot(w.id, picked(w.values, a.not), a, sent);
   if (Object.keys(w.values).length) rowsChanged(typeOfRow(w.id));
   if (a.row) rowEverywhere(a.row, Object.keys(w.values));
+  otherText(went, a.row, turn);
   if (a.text && !olderText(w, turn)) {
     const joined = joinNote(w.id, a.text.now);
     if (joined && joined !== "held") return sendWrite(joined, false);
@@ -11614,8 +11652,11 @@ async function rowArrived(e: NewRow, a: Offered, more: boolean) {
   }
 }
 
-/** A row deleted here is in the trash of the server; or it is not, and the Bandeja asks (`asked`). */
-function dropArrived(e: DropRow, asked: boolean) {
+/**
+ * A row deleted here is in the trash of the server; or it is not, and the Bandeja asks (`asked`), or it was brought back
+ * before this came (`back`).
+ */
+function dropArrived(e: DropRow, { asked, back }: { asked: boolean; back: boolean }) {
   unreachable = false;
   neverSent.delete(e.id);
   arrived(1, asked ? 1 : 0);
@@ -11626,7 +11667,7 @@ function dropArrived(e: DropRow, asked: boolean) {
     keepUnsent();
   }
   rowsChanged(e.type);
-  if (asked && get().rows[e.type]) void loadRows(e.type);
+  if ((asked || back) && get().rows[e.type]) void loadRows(e.type);
   void loadTree();
 }
 

@@ -151,6 +151,14 @@ const joined = (earlier, later) => {
   Object.assign(seen, later.seen);
   if (Object.keys(seen).length) out.seen = seen;
   else delete out.seen;
+  // The names of each field's writes (`lateOf` in core/unsent.ts): the later's first, and only of what each writes.
+  const ids = {};
+  for (const w of [earlier, later])
+    for (const [f, l] of Object.entries(w.ids ?? {}))
+      if (Array.isArray(l) && (f === "body" ? w.body !== undefined : f in (w.values ?? {})))
+        ids[f] = [...new Set([...l, ...(ids[f] ?? [])])].slice(0, 100);
+  if (Object.keys(ids).length) out.ids = ids;
+  else delete out.ids;
   const made = madeOf(earlier, later);
   if (made) out.bodyMade = made;
   else delete out.bodyMade;
