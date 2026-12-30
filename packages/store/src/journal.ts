@@ -57,7 +57,10 @@ export interface RunMark {
   rowid: number;
   finished: number;
 }
-/** A flow (docs/flujos.md): a plan with a trigger, kept as data; a row per version, the latest one is the flow. */
+/**
+ * A flow of before (docs/flujos.md): a plan with a trigger, a row per version, the latest one is the flow. An archive
+ * since the engine that ran them went (docs/automatizaciones.md AU-152): what the conversion reads as a store is opened.
+ */
 export interface FlowRow {
   id: string;
   version: number;
@@ -75,21 +78,6 @@ export interface FlowRow {
   /** A hash of the plan: the same plan is not saved twice as two versions. */
   hash: string;
   created: number;
-}
-/**
- * A flow's draft (docs/flujos.md §6, decision 6): what the editor changed since the version it started from, kept
- * as he changes it so that leaving, closing the app or another device lose nothing. It is no version: no trigger,
- * run or assistant reads it; «Guardar» makes it one, «Descartar» drops it.
- */
-export interface FlowDraftRow {
-  id: string;
-  /** The version it started from: «Guardar» is refused when another was saved since. */
-  base: number;
-  trigger: unknown;
-  plan: unknown;
-  /** The device that wrote it last. */
-  device: string | null;
-  updated: number;
 }
 export interface StepRow {
   run: string;
@@ -232,39 +220,25 @@ export interface Journal
   runsIn(from: number, to: number): RunRow[];
   /** How many runs started in the period, but those of `except` origin: counted, never read (task 108). */
   countRunsIn(from: number, to: number, except?: string): number;
-  /** The flows (docs/flujos.md), each at its latest version, by name. */
+  /** The flows of before not converted yet, each at its latest version, by name. */
   flows(): FlowRow[];
   /** A flow at its latest version, or at `version`. */
   flow(id: string, version?: number): FlowRow | null;
   /** Every version of a flow, the newest first. */
   flowVersions(id: string): FlowRow[];
-  /** A new version of a flow (the first when it is new); the hash of its plan is computed here. */
+  /**
+   * A new version of a flow, as the engine of before kept it. Only the tests of the conversion write one, and turn it
+   * on or off (`convert.test.ts`, AU-228).
+   */
   saveFlow(f: Omit<FlowRow, "version" | "hash">): FlowRow;
-  /** Turns a flow on or off (its latest version). */
   setFlowEnabled(id: string, enabled: boolean): void;
-  /** A flow the user deleted: out of the list, its versions kept for the runs that name them. */
-  setFlowDeleted(id: string, deleted: boolean): void;
-  /** A flow's draft, or null (task 80): only the editor reads it. */
-  flowDraft(id: string): FlowDraftRow | null;
-  /** Keeps a flow's draft, over the one it had. */
-  saveFlowDraft(d: FlowDraftRow): void;
-  /** Drops a flow's draft («Guardar» made it a version, or «Descartar»). */
-  deleteFlowDraft(id: string): void;
   /** How many runs a flow had, and when the last started. */
   flowRuns(id: string): { runs: number; last: number | null };
-  /** A flow's runs, the newest first, its tries («Probar») left out; every flow's when `id` is null. */
-  runsOfFlow(id: string | null, limit: number): RunRow[];
-  /** The steps of a flow's runs in a period, counted by step and decision. */
-  stepCountsOf(
-    flow: string,
-    from: number,
-    to: number,
-  ): { step: string; decision: string; n: number }[];
   /**
    * The calls of tools with one effect that went through, by run and step: in the runs a period started, or in one
    * run. A call went through when it was allowed (or confirmed) and its tool did not refuse it afterwards (the tool's
    * error is the step's next line). Each line says its own tool's effect, so neither a step's name nor the version of
-   * the flow matters. A «Probar» is no run of its flow (as in `stepCountsOf`): none of its calls, nor any line that
+   * the flow matters. A «Probar» is no run of its flow: none of its calls, nor any line that
    * says it was only tried.
    */
   callsDone(
@@ -353,12 +327,6 @@ export interface Journal
   runsAccepting(id: string, decided: number): string[];
   /** The proposals decided in a period, by the run that made them and what was decided (whose decisions teach). */
   proposalsDecidedByRun(from: number, to: number): { run: string; status: string; n: number }[];
-  /** A flow's model calls of a period by the step they answered in, with their cost (US dollars); no dry runs. */
-  callsByStep(
-    flow: string,
-    from: number,
-    to: number,
-  ): { step: string; calls: number; cost: number }[];
   /**
    * The proposals made in a period by their run, the collection they propose in (its key, as the tool's arguments
    * say it) and what became of them (the map's arrows: each run's owner, a flow or the conversation, says whose).
@@ -425,16 +393,6 @@ export interface Journal
   spent(day: string, key: string): number;
   spend(day: string, key: string, n: number): void;
 }
-
-/**
- * Each step's model calls of a flow in a period (the map, a flow's page): the flow's runs of the period by their index
- * (flow, started), then their calls by `model_calls_step`, which covers what is summed, so no row with a model's
- * texts is read (A-15). Its query plan is checked in `journal.test.ts`.
- */
-export const CALLS_BY_STEP = `SELECT c.step AS step, count(*) AS calls, sum(coalesce(json_extract(c.usage, '$.cost'), 0)) AS cost
-  FROM runs r JOIN model_calls c ON c.run = r.id
-  WHERE r.flow = ? AND r.started >= ? AND r.started < ? AND r.origin != 'test' AND c.step IS NOT NULL
-  GROUP BY c.step`;
 
 const j = (v: unknown) => JSON.stringify(v ?? null);
 const p = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : null);
@@ -664,38 +622,12 @@ export function openJournal(db: DatabaseSync): Journal {
       );
       return { ...f, layout: f.layout ?? null, version, hash };
     },
-    setFlowDeleted: (id, deleted) =>
-      void db.prepare("UPDATE flows SET deleted = ? WHERE id = ?").run(deleted ? 1 : 0, id),
     setFlowEnabled: (id, enabled) =>
       void db
         .prepare(
           "UPDATE flows SET enabled = ? WHERE id = ? AND version = (SELECT max(version) FROM flows WHERE id = ?)",
         )
         .run(enabled ? 1 : 0, id, id),
-    flowDraft: (id) => {
-      const r = db.prepare("SELECT * FROM flow_drafts WHERE id = ?").get(id) as
-        | Record<string, unknown>
-        | undefined;
-      return r
-        ? {
-            id: r.id as string,
-            base: Number(r.base),
-            trigger: p(r.trigger),
-            plan: p(r.plan),
-            device: (r.device as string | null) ?? null,
-            updated: Number(r.updated),
-          }
-        : null;
-    },
-    saveFlowDraft: (d) =>
-      void db
-        .prepare(
-          `INSERT INTO flow_drafts (id, base, trigger, plan, device, updated) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET base = excluded.base, trigger = excluded.trigger, plan = excluded.plan,
-             device = excluded.device, updated = excluded.updated`,
-        )
-        .run(d.id, d.base, j(d.trigger), j(d.plan), d.device, d.updated),
-    deleteFlowDraft: (id) => void db.prepare("DELETE FROM flow_drafts WHERE id = ?").run(id),
     flowRuns: (id) => {
       const r = db
         .prepare(
@@ -704,29 +636,6 @@ export function openJournal(db: DatabaseSync): Journal {
         .get(id) as { n: number; last: number | null };
       return { runs: Number(r.n), last: r.last === null ? null : Number(r.last) };
     },
-    runsOfFlow: (id, limit) =>
-      (id === null
-        ? db
-            .prepare(
-              "SELECT * FROM runs WHERE flow IS NOT NULL AND origin != 'test' ORDER BY started DESC, rowid DESC LIMIT ?",
-            )
-            .all(limit)
-        : db
-            .prepare(
-              "SELECT * FROM runs WHERE flow = ? AND origin != 'test' ORDER BY started DESC, rowid DESC LIMIT ?",
-            )
-            .all(id, limit)
-      ).map(runOf),
-    stepCountsOf: (flow, from, to) =>
-      (
-        db
-          .prepare(
-            `SELECT s.step, s.decision, count(*) AS n FROM run_steps s JOIN runs r ON r.id = s.run
-             WHERE r.flow = ? AND r.started >= ? AND r.started < ? AND r.origin != 'test'
-             GROUP BY s.step, s.decision`,
-          )
-          .all(flow, from, to) as { step: string; decision: string; n: number }[]
-      ).map((r) => ({ step: r.step, decision: r.decision, n: Number(r.n) })),
     // The runs first, then each one's own lines by their key (`CROSS JOIN` keeps that order): left to itself SQLite
     // read the whole journal for a week's runs (55 ms against 4 with 40,000 runs and 181,000 lines, 2026-11-11).
     callsDone: (effect, of) =>
@@ -1192,11 +1101,6 @@ export function openJournal(db: DatabaseSync): Journal {
         .get(at - ms, at + ms, at) as Record<string, unknown> | undefined;
       return r ? proposalOf(r) : null;
     },
-    callsByStep: (flow, from, to) =>
-      db
-        .prepare(CALLS_BY_STEP)
-        .all(flow, from, to)
-        .map((r) => ({ step: r.step as string, calls: Number(r.calls), cost: Number(r.cost) })),
     proposalsDecidedByRun: (from, to) =>
       db
         .prepare(

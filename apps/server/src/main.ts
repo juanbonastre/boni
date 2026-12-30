@@ -13,7 +13,6 @@ import { backupsKept, CopiesSeen, startBackups } from "./backups.ts";
 import { CopiesOut } from "./copiesOut.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
-import { FlowScheduler } from "./flowScheduler.ts";
 import { forgetGone, recheckCalendars } from "./health.ts";
 import { makeApp, observationsOf, serve } from "./http.ts";
 import { LeftNotices } from "./leftNotice.ts";
@@ -62,8 +61,6 @@ import { ServerUpdate } from "./update.ts";
  *   TYPESAFE_API_KEY  the decider (Jev) straight from TypeSafe: the mail's collection and its proposals' fields
  *                    (docs/extensiones.md 9); without either key the reader decides
  *   BONI_DECIDER_MODEL  default jev-1.14.0 (TypeSafe) / typesafe/jev-1.14 (OpenRouter); "off": no decider
- *   BONI_TURN_ENGINE  "before": every turn of the conversation runs on the old engine (the way back of AU-143)
- *                    default: a turn's plan runs on the new engine when it does there what it did (automations/turn.ts)
  *   BONI_FILES  "db": the accounts' files go back into their stores (docs/datos.md §6.1, the way back of D1)
  *                    default: on disk, users/<id>/files, moved out of the stores while the server runs
  *   BONI_HISTORY  "ops": the history is read as before D2 and its move stands still (docs/datos.md §6.2, the way back)
@@ -269,7 +266,7 @@ wireAutomationModels({
   models,
   accountOf: (store) => agent.accountOf(store),
 });
-// The Boni steps of automations (AU-127, AU-223): today's code through the account's agent, as a flow ran it.
+// The Boni steps of automations (AU-127, AU-223): today's code through the account's agent.
 wireBoni({
   reaches: (store) => agent.accountOf(store) !== null,
   agentOf: (store) => {
@@ -301,19 +298,9 @@ agent.devicesOf = (account) => {
   return new Set(all.filter((d) => d.sessions > 0).map((d) => d.name));
 };
 agent.mailTypeOf = (account) => mails.state(account).type;
-agent.mailModulesOf = (account) => mails.moduleIdsOf(account);
-agent.mailSample = (account, mail, plan) => mails.sample(account, mail, plan);
 // The owner's reading guide reaches the readers of mail in the conversation too (docs/correo.md §4.1, task 23).
 agent.readingGuideOf = (account) => mails.readingGuide(account);
 mails.start(() => listUsers(db));
-// Each account's flows on a schedule (docs/flujos.md F4), checked once a minute in the server's zone.
-const flowScheduler = new FlowScheduler({
-  host: agent,
-  accounts: () => listUsers(db).map((u) => u.id),
-  tz,
-  log: (line) => console.log(line),
-});
-if (agent.on) flowScheduler.start();
 // Each account's «Programada» automations (docs/automatizaciones.md AU-114): no model runs them, so they go on whether
 // or not the agent is on; only an account whose store is open has any (automations/scheduler.ts).
 const automationScheduler = new AutomationScheduler({
@@ -446,7 +433,6 @@ const stop = () => {
   void checkpoints?.stop();
   app.close();
   void mails.close();
-  void flowScheduler.close();
   void automationScheduler.close();
   void leftNotices.close();
   agent.close();

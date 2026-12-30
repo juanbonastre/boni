@@ -1,9 +1,8 @@
 /**
  * A page's button that starts an automation (docs/automatizaciones.md AU-111, AU-131): the server starts the run and
  * answers at once; the app follows it with the button waiting (only that one: the page goes on being used), then asks
- * for what it showed in the page's blocks, and says what it did, or why not, where the owner is. A button of a flow of
- * before is a turn of the conversation, as it was (`pressButton`). What a page starts by itself (AU-116) goes the same way
- * once `pageEvents.ts` lets it through, and says less: nobody pressed anything.
+ * for what it showed in the page's blocks, and says what it did, or why not, where the owner is. A button of an action is
+ * a turn of the conversation (`pressButton`). What a page starts by itself (AU-116) goes the same way once `pageEvents.ts` lets it through, and says less: nobody pressed anything.
  */
 import { type Cell, openedBy } from "@boni/automations";
 import {
@@ -76,16 +75,6 @@ export async function askPageLinks() {
   }
 }
 
-/** Whether `id` is an automation and not a flow of before: one the server says nothing of is one it can refuse. */
-async function isAutomation(id: string): Promise<boolean> {
-  const known = (links = get().pageLinks) => links?.startable.some((a) => a.id === id) === true;
-  if (known()) return true;
-  const links = await loadPageLinks();
-  if (!links || known(links)) return !!links;
-  const flows = await agentApi.flows().catch(() => null);
-  return !!flows && !flows.some((f) => f.id === id);
-}
-
 /** A button of a page that runs something, pressed. */
 export async function pressPageButton(page: string, b: Button): Promise<void> {
   const key = `${page}:${b.id}`;
@@ -93,19 +82,15 @@ export async function pressPageButton(page: string, b: Button): Promise<void> {
   const open = get().page;
   const as = open?.id === page ? pressedAs(b, controlsOf(open.spec.blocks)) : undefined;
   if (b.does !== "flow" || !b.flow) return pressButton(page, b.id, b.label, as);
-  const { flow } = b;
   set((s) => ({ starting: { ...s.starting, [key]: true } }));
-  let before = false;
   try {
-    before = !(await isAutomation(flow));
-    if (!before) await start(page, b, as);
+    await start(page, b, as);
   } finally {
     set((s) => {
       const { [key]: _done, ...starting } = s.starting;
       return { starting };
     });
   }
-  if (before) await pressButton(page, b.id, b.label, as);
 }
 
 async function start(page: string, b: Button, as?: string) {

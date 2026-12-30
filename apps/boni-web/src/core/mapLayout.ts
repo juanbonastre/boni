@@ -1,76 +1,10 @@
 /**
  * Where the boxes of Boni's flow pictures go, computed and never dragged (docs/sistema.md §4.4; decided 2026-11-05: the
- * canvas of «Leer correo» opened in a heap, with positions left over from an older version): a flow's steps read
- * downwards in the order they run, with the steps that run only for one choice side by side, one lane per choice
- * (`stepLayout`, for the editor, a run's path and the map's unfolded flows); Boni's map, left to right from where
- * things come in to where they end, with its frames around a group (`mapLayout`, dagre). Pure: the same flow and the
- * same map give the same picture every time.
+ * canvas of «Leer correo» opened in a heap, with positions left over from an older version): Boni's map, left to right
+ * from where things come in to where they end, with its frames around a group (`mapLayout`, dagre); the steps of an
+ * automation unfolded on it are laid out by automations/onMap.ts. Pure: the same map gives the same picture every time.
  */
 import dagre from "@dagrejs/dagre";
-
-type Step = { id: string; op: string } & Record<string, unknown>;
-
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * The choice a step runs for: its condition says «this value equals that literal» (alone, or as one of an «and»), so
- * a step with the same value and another literal never runs with it. Null for any other condition.
- */
-export function choiceOf(step: Step): { on: string; value: string } | null {
-  const when = step.when;
-  if (!isObj(when)) return null;
-  const terms =
-    when.fn === "and" && Array.isArray(when.args) ? (when.args as unknown[]) : [when as unknown];
-  for (const t of terms) {
-    if (!isObj(t) || t.fn !== "eq" || !Array.isArray(t.args) || t.args.length !== 2) continue;
-    const [a, b] = t.args as unknown[];
-    const lit = (x: unknown) => (isObj(x) && typeof x.lit === "string" ? x.lit : null);
-    if (lit(b) !== null && lit(a) === null)
-      return { on: JSON.stringify(a), value: lit(b) as string };
-    if (lit(a) !== null && lit(b) === null)
-      return { on: JSON.stringify(b), value: lit(a) as string };
-  }
-  return null;
-}
-
-/** A part of a flow in order: one step, or steps that run for one choice each, side by side. */
-export type Segment =
-  | { kind: "step"; id: string }
-  | { kind: "lanes"; lanes: { value: string; steps: string[] }[] };
-
-/**
- * A plan's steps in the order they run, the runs of steps that each run for one value of the same choice gathered
- * into lanes (two values at least: a choice with one value is a step like any other).
- */
-export function segmentsOf(steps: readonly Step[]): Segment[] {
-  const out: Segment[] = [];
-  let i = 0;
-  while (i < steps.length) {
-    const s = steps[i] as Step;
-    const c = choiceOf(s);
-    if (c) {
-      let k = i;
-      const lanes: { value: string; steps: string[] }[] = [];
-      while (k < steps.length) {
-        const x = choiceOf(steps[k] as Step);
-        if (!x || x.on !== c.on) break;
-        const lane = lanes.find((l) => l.value === x.value);
-        if (lane) lane.steps.push((steps[k] as Step).id);
-        else lanes.push({ value: x.value, steps: [(steps[k] as Step).id] });
-        k++;
-      }
-      if (lanes.length > 1) {
-        out.push({ kind: "lanes", lanes });
-        i = k;
-        continue;
-      }
-    }
-    out.push({ kind: "step", id: s.id });
-    i++;
-  }
-  return out;
-}
 
 export interface StepLayout {
   /** Each step's top left corner; the trigger's at (x, 0). */
@@ -82,82 +16,18 @@ export interface StepLayout {
   height: number;
 }
 
-/**
- * A flow downwards in its run's order: the trigger (`trigger`, when given) on top, each step under the one before,
- * lanes side by side. `size` says each box's height (all are `width` wide).
- */
-export function stepLayout(
-  steps: readonly Step[],
-  o: {
-    trigger?: { id: string; height: number } | null;
-    width: number;
-    height: (id: string) => number;
-    gapY?: number;
-    gapX?: number;
-    /** Room above a lane's first step for its choice's label. */
-    laneHead?: number;
-  },
-): StepLayout {
-  const gapY = o.gapY ?? 40;
-  const gapX = o.gapX ?? 32;
-  const head = o.laneHead ?? 26;
-  const at = new Map<string, { x: number; y: number }>();
-  const links: StepLayout["links"] = [];
-  let y = 0;
-  let width = o.width;
-  // The ends the next part joins from: the step before, or every lane's last.
-  let ends: string[] = [];
-  if (o.trigger) {
-    at.set(o.trigger.id, { x: -o.width / 2, y: 0 });
-    y = o.trigger.height + gapY;
-    ends = [o.trigger.id];
-  }
-  for (const seg of segmentsOf(steps)) {
-    if (seg.kind === "step") {
-      at.set(seg.id, { x: -o.width / 2, y });
-      for (const e of ends) links.push({ from: e, to: seg.id });
-      ends = [seg.id];
-      y += o.height(seg.id) + gapY;
-      continue;
-    }
-    const n = seg.lanes.length;
-    const total = n * o.width + (n - 1) * gapX;
-    width = Math.max(width, total);
-    let bottom = y;
-    const next: string[] = [];
-    seg.lanes.forEach((lane, i) => {
-      const x = -total / 2 + i * (o.width + gapX);
-      let ly = y + head;
-      let prev: string | null = null;
-      for (const id of lane.steps) {
-        at.set(id, { x, y: ly });
-        if (prev) links.push({ from: prev, to: id });
-        else for (const e of ends) links.push({ from: e, to: id, lane: lane.value });
-        prev = id;
-        ly += o.height(id) + gapY;
-      }
-      bottom = Math.max(bottom, ly);
-      if (prev) next.push(prev);
-    });
-    ends = next;
-    y = bottom;
-  }
-  return { at, links, width, height: Math.max(0, y - gapY) };
-}
-
 // ------------------------------------------------------------------ the map
 
 export type MapKind =
   | "connector"
   | "collection"
-  | "flow"
   | "boni"
   | "actor"
   | "page"
   /** A block of a page that paints a collection, or a value (a «Control») one of them reads. */
   | "block"
   | "device"
-  /** An automation of the new format, as its published version says (AU-47): never one never published. */
+  /** An automation, as its published version says (AU-47): never one never published. */
   | "automation";
 export type MapEdgeKind =
   | "brings"
@@ -174,7 +44,7 @@ export type MapEdgeKind =
   | "controls"
   /** An automation's «Abrir página» (docs/automatizaciones.md AU-134). */
   | "opens"
-  /** Out to the account's devices: what a flow's «Avisar» or a turn of the conversation told them. */
+  /** Out to the account's devices: what an automation's «Avisar» or a turn of the conversation told them. */
   | "tells";
 /** A node of the map as the server computes it (apps/server flowMap.ts), with what the lenses look at. */
 export interface MapNodeLike {
@@ -188,8 +58,6 @@ export interface MapNodeLike {
   starts?: string[];
   parent?: string | null;
   pack?: string | null;
-  trigger?: unknown;
-  boni?: boolean;
   /** The Bandeja: what goes through it is followed to where it goes, as if it were not a step of its own. */
   through?: boolean;
   /** A block's page (its node's id). */
@@ -217,7 +85,7 @@ export interface Lens {
   /** How many arrows back and forth from the centre (Infinity: all). */
   before: number;
   after: number;
-  /** Only flows and Boni's work with a model, only what changes data, only flows that are on, only what happened in
+  /** Only automations and Boni's work with a model, only what changes data, only automations that are on, only what happened in
    * the period (an arrow with a number), pages too. */
   ai: boolean;
   writes: boolean;
@@ -261,7 +129,7 @@ const CHANGES: ReadonlySet<MapEdgeKind> = new Set([
  *
  * A page's blocks are drawn only around one of them (docs/sistema.md §4.6 point 7, «Ver en el mapa» on a block): the
  * centre's page's, none of another. With a block in the centre, its values and the collection it paints are one step
- * with it, so «Antes: 1» is what controls it, what it paints and the flows that write there.
+ * with it, so «Antes: 1» is what controls it, what it paints and the automations that write there.
  */
 export function lensOf<N extends MapNodeLike, E extends MapEdgeLike>(
   map: { nodes: readonly N[]; edges: readonly E[] },
@@ -273,10 +141,10 @@ export function lensOf<N extends MapNodeLike, E extends MapEdgeLike>(
     n.id === lens.center ||
     ((n.kind !== "page" || lens.pages || !!lens.keep?.has(n.id)) &&
       (n.kind !== "block" || (!!blockPage && n.page === blockPage)) &&
-      (!lens.on || (n.kind !== "flow" && n.kind !== "automation") || n.on !== false) &&
+      (!lens.on || n.kind !== "automation" || n.on !== false) &&
       (!lens.ai ||
         n.through ||
-        (n.kind !== "flow" && n.kind !== "boni" && n.kind !== "automation") ||
+        (n.kind !== "boni" && n.kind !== "automation") ||
         (n.roles?.length ?? 0) > 0 ||
         n.ai === true));
   let nodes = map.nodes.filter(keep);
@@ -376,7 +244,7 @@ export function lensOf<N extends MapNodeLike, E extends MapEdgeLike>(
 /**
  * A map with what a run told drawn on it (docs/sistema.md §4.4: «Una ejecución que avisó la recorre»): the arrow
  * «avisa» from whose run it was to the devices, leaving from the steps that told in it. The map of a period may have
- * neither the arrow nor the devices (the run is from before it, or its flow tells no more): they are added, the arrow
+ * neither the arrow nor the devices (the run is from before it, or its automation tells no more): they are added, the arrow
  * with no number (the period's notices are not this run's). A run of something the map does not have is drawn nowhere.
  */
 export function withTold<N extends MapNodeLike, E extends MapEdgeLike>(
@@ -405,12 +273,12 @@ export function withTold<N extends MapNodeLike, E extends MapEdgeLike>(
   };
 }
 
-/** How the map gathers its nodes into frames (docs/sistema.md §4.4): none, by what starts the flows, by flow (each
+/** How the map gathers its nodes into frames (docs/sistema.md §4.4): none, by what starts the automations, by automation (each
  * unfolded into its steps, its own frame), by the collection they are inside, by what came together (the package). */
 export type Grouping = "none" | "trigger" | "flow" | "collection" | "pack";
 
-/** An automation's triggers that started a flow before: with it, in one frame, while flows are left. */
-const AS_FLOWS: Readonly<Record<string, string>> = {
+/** The frames whose name is not the trigger step's own (`flows.on.*`). */
+const NAMED: Readonly<Record<string, string>> = {
   manual: "on:manual",
   schedule: "on:schedule",
   "boni.mailbox": "on:connector:mail",
@@ -432,20 +300,9 @@ export function groupOf(n: MapNodeLike, by: Grouping): string | null {
     if (n.kind === "automation") {
       const [type, ...more] = new Set(n.starts ?? []);
       if (!type) return null;
-      return more.length ? "on:several" : (AS_FLOWS[type] ?? `on:step:${type}`);
+      return more.length ? "on:several" : (NAMED[type] ?? `on:step:${type}`);
     }
-    if (n.kind !== "flow") return null;
-    const t = (n.trigger ?? {}) as Record<string, unknown>;
-    if (typeof t.created === "string") return `on:created:${t.created}`;
-    // Boni's «Traer correo»: the mail connector starts it (never «by the user»).
-    if (t.connector === "mail") return "on:connector:mail";
-    if (t.learning === "mail") return "on:learning:mail";
-    // Boni's «Aviso del presupuesto»: the month's spending starts it.
-    if (t.spending === "warn") return "on:spending:warn";
-    // A page's chat (D-61): what the owner writes in it.
-    if (t.chat) return "on:chat";
-    if (t.schedule) return "on:schedule";
-    return "on:manual";
+    return null;
   }
   return null;
 }

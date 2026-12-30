@@ -10,7 +10,7 @@ async function type(page: Page, locale: "es" | "en", line: string) {
     (locale) => localStorage.setItem("boni-calendar:settings", JSON.stringify({ locale })),
     locale,
   );
-  await page.goto("/?now=2026-12-22T09:00&tz=Europe/Madrid");
+  await page.goto("/?sample&now=2026-12-22T09:00&tz=Europe/Madrid");
   await page.waitForSelector(".grid-head");
   await page.keyboard.press("Control+k");
   await page.locator(".palette-input").fill(line);

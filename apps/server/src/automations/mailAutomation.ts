@@ -1,7 +1,7 @@
 /**
  * «Leer correo» as Boni draws it (docs/automatizaciones.md §5.17, AU-249, AU-254): ten steps, from the mail's
  * configuration as it stands (its collections, the guide's instructions, examples and rules), never a translation of
- * the old plan (`mailPlan`). What each step does is said by its panel alone:
+ * the plan of its flow of before. What each step does is said by its panel alone:
  *
  * «Llega un correo» → «Regla del remitente» (the guide's rules) → «Leer invitación» → «Lectora» («Busca»,
  * «Indicaciones», «Ejemplos») → «Plegar hilo» (its days) → «Decisora» (every collection, decision 20) → on «Duda»,
@@ -25,6 +25,26 @@ import {
 } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { AUTO_AREA, autoOn } from "../autoAccept.ts";
+
+/** «Traer correo» drawn by hand (D-50): the mailbox's trigger and «Guardar en Correos». */
+export const drawFetchMail = (id: string): Automation => ({
+  format: FORMAT,
+  id,
+  version: 0,
+  name: "Traer correo",
+  steps: [
+    { id: "trigger", name: "Llega correo al buzón", type: BONI_TRIGGERS.mailbox, params: {} },
+    {
+      id: "p-save",
+      name: "Guardar en Correos",
+      type: "boni.mailSave",
+      params: { [BONI_PARAMS.args]: [] },
+      settings: { continueEmpty: true, firstRowOnly: true },
+    },
+  ],
+  arrows: [{ from: { step: "trigger", output: MAIN }, to: { step: "p-save", input: MAIN } }],
+  settings: {},
+});
 
 /** The configuration «Leer correo» is drawn from, by keys of collections (never their ids). */
 export interface ReadMailConfig {
@@ -51,6 +71,15 @@ export const readMailChanges = (store: UserStore): Change[] => [
 
 /** What the «Preguntar» on «Duda» answers when nothing fits: nothing is created. */
 export const NONE_OPTION = "Ninguna";
+/**
+ * The collections as that «Preguntar» offers them: by name, with its key beside a name two of them share (or that is
+ * «Ninguna»). A question's options are all different (`optionsOk`): with two alike there would be no «Leer correo».
+ */
+export function doubtOptions(collections: readonly { key: string; name: string }[]): string[] {
+  const alike = (name: string) =>
+    name === NONE_OPTION || collections.filter((c) => c.name === name).length > 1;
+  return collections.map(({ key, name }) => (alike(name) ? `${name} (${key})` : name));
+}
 /** How long it waits for his answer (§5.17). */
 export const DOUBT_WAIT_DAYS = 7;
 
@@ -94,7 +123,7 @@ export function drawReadMail(c: ReadMailConfig): Automation | null {
     step("p-ask", "Preguntar", ASK_TYPE, {
       [ASK_PARAMS.question]: { expr: "¿Dónde va «{{ $json.title }}»?" },
       [ASK_PARAMS.answer]: "one",
-      [ASK_PARAMS.options]: [...c.collections.map((x) => x.name), NONE_OPTION],
+      [ASK_PARAMS.options]: [...doubtOptions(c.collections), NONE_OPTION],
       [ASK_PARAMS.via]: ["inbox"],
       [ASK_PARAMS.waitDays]: DOUBT_WAIT_DAYS,
       [ASK_PARAMS.mode]: "perRow",
