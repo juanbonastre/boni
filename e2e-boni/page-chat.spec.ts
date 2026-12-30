@@ -65,12 +65,6 @@ const view = (o: Record<string, unknown> = {}) => ({
   page: "p_gastos",
   welcome: "Pregúntame por tus gastos.",
   buttons: [{ label: "El súper", text: "¿cuánto gasté en el súper el mes pasado?" }],
-  instructions: "You answer in the chat of one of the owner's pages.",
-  actions: ["pages.figures", "entities.query", "entities.aggregate", "pages.set_value"],
-  defaults: {
-    instructions: "You answer in the chat of one of the owner's pages.",
-    actions: ["pages.figures", "entities.query", "entities.aggregate", "pages.set_value"],
-  },
   enabled: true,
   ...o,
 });
@@ -179,7 +173,7 @@ test("what the owner writes in a page's chat is answered in its mode with the co
     .toContain('"flow":""');
 });
 
-test("«/Chat» puts a chat on the page and its panel changes what it says", async ({ page }) => {
+test("«/Chat» puts a chat on the page and its panel leads to its automation", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const p: FakePage = {
     id: "p_gastos",
@@ -192,9 +186,6 @@ test("«/Chat» puts a chat on the page and its panel changes what it says", asy
     agent: {
       "POST api/agent/chats": [{ chat: view({ welcome: "", buttons: [] }) }],
       "GET api/agent/chats/:id": [{ chat: view({ welcome: "", buttons: [] }) }],
-      "PUT api/agent/chats/:id": [
-        { chat: view({ version: 2, welcome: "¿Qué quieres saber?", buttons: [] }) },
-      ],
     },
   });
   await page.locator(".doc-tail").click();
@@ -211,24 +202,14 @@ test("«/Chat» puts a chat on the page and its panel changes what it says", asy
       return last ? JSON.parse(last.split(" ").slice(2).join(" ")).spec.blocks : [];
     })
     .toContainEqual(expect.objectContaining({ type: "chat", flow: FLOW }));
-  // Its panel: what it says, its agent's instructions and what it may do.
+  // Its panel: it is an automation, changed in its editor.
   const panel = page.locator(".side-panel");
-  await expect(panel.locator(".pchat-settings")).toBeVisible();
-  await expect(
-    panel.getByRole("checkbox", { name: "Cambiar los valores de la página" }),
-  ).toBeChecked();
-  await panel.getByRole("textbox", { name: "Bienvenida" }).fill("¿Qué quieres saber?");
-  await panel.getByRole("button", { name: "Guardar" }).click();
-  await expect(panel).toContainText("Guardado");
-  const put = (await sent(page, "PUT api/agent/chats/")).at(-1) ?? "";
-  expect(JSON.parse(put.split(" ").slice(2).join(" "))).toMatchObject({
-    base: 1,
-    welcome: "¿Qué quieres saber?",
-  });
-  await expect(page.locator(".pchat .pchat-welcome")).toHaveText("¿Qué quieres saber?");
+  await expect(panel.locator(".pchat-settings")).toContainText("Automatizaciones");
+  await expect(panel.locator(".pchat-settings").getByRole("textbox")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Abrir la automatización" })).toBeVisible();
 });
 
-test("AU-137 · a chat's panel opens from its block's handle, and shows what another tab saved; with words typed it saves over nothing it has not shown, and a refusal keeps them", async ({
+test("AU-137 · a chat's panel opens from its block's handle, leads to its automation with the keyboard, and the block says what was changed elsewhere; refused or with no network, the chat stays as it was", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -252,40 +233,32 @@ test("AU-137 · a chat's panel opens from its block's handle, and shows what ano
   await expect(page.locator(".pchat-welcome")).toHaveText("Pregúntame por tus gastos.");
   const block = page.locator('.blk[data-block="b_chat"]');
   const panel = page.locator(".side-panel");
-  const welcome = panel.getByRole("textbox", { name: "Bienvenida" });
   const open = async () => {
     await block.hover();
     await block.getByRole("button", { name: /^Mover o modificar/ }).click();
     await page.getByRole("menuitem", { name: "Modificar…" }).click();
   };
-  const bases = async () =>
-    (await sent(page, "PUT api/agent/chats/")).map(
-      (p) => JSON.parse(p.split(" ").slice(2).join(" ")).base,
-    );
   await open();
-  await expect(welcome).toHaveValue("Dicho en otra pestaña.");
-  await welcome.fill("Lo mío");
-  for (const [f, says] of [
-    [{ status: 409, error: "conflict" }, "Se cambió en otro sitio. Vuelve a abrir el panel."],
-    [{ status: 500, error: "disk" }, "No se pudo guardar."],
-    [{}, "No se pudo guardar."],
-  ] as const) {
-    await fault(page, { on: "PUT api/agent/chats/", ...f });
-    await panel.getByRole("button", { name: "Guardar" }).click();
-    await expect(panel.getByRole("alert")).toHaveText(says);
-    await expect(welcome).toHaveValue("Lo mío");
-  }
-  await fault(page, null);
-  for (const b of await bases()) expect(b).toBe(2);
-  // Closed with Esc, and opened again as it says: what there is now.
-  await welcome.focus();
-  await page.keyboard.press("Tab");
-  await expect(panel.getByRole("textbox", { name: "Nombre" })).toBeFocused();
+  const lead = panel.getByRole("button", { name: "Abrir la automatización" });
+  await expect(lead).toBeVisible();
+  await expect(page.locator(".pchat-welcome")).toHaveText("Dicho en otra pestaña.");
+  // Closed with Esc, and opened again with what there is now, whatever the server answers.
+  await lead.focus();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(block).toHaveClass(/selected/);
+  for (const f of [{ status: 500, error: "disk" }, {}]) {
+    await fault(page, { on: "GET api/agent/chats/", ...f });
+    await open();
+    await expect(lead).toBeVisible();
+    await expect(page.locator(".pchat-welcome")).toHaveText("Dicho en otra pestaña.");
+    await lead.focus();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+  await fault(page, null);
   await open();
-  await expect(welcome).toHaveValue("Dicho otra vez.");
+  await expect(page.locator(".pchat-welcome")).toHaveText("Dicho otra vez.");
 });
 
 test("a chat whose flow is gone says so, and writes nothing", async ({ page }) => {

@@ -48,7 +48,7 @@ export function RunPath({ run: id, caption }: { run: string; caption?: React.Rea
     const n = map?.nodes.find((x) => x.id === node);
     return n ? mapNodeName(t, n) : fallback;
   };
-  const owner = d.owner ?? (d.flow ? `flow:${d.flow}` : "boni:chat");
+  const owner = d.owner ?? (d.flow ? `auto:${d.flow}` : "boni:chat");
   // A line from a mail or a model is marked as from outside, as the reply's words are.
   const boxes: {
     id: string;

@@ -12146,180 +12146,7 @@ body.dragging-image * {
   color: var(--muted);
   font-size: 9px;
 }
-
-/* A flow's canvas (the editor, a run's path, a proposed flow): Boni's colours. */
-.flow-canvas {
-  position: relative;
-  height: 760px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--surface);
-}
-.flow-canvas .react-flow__background {
-  color: var(--line-strong);
-}
-.flow-canvas .react-flow__node {
-  cursor: default;
-}
-.flow-canvas .react-flow__node.model {
-  cursor: pointer;
-}
-.fl-card {
-  position: relative;
-  width: 200px;
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  color: var(--text);
-  font-size: 12px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
-}
-.fl-card .react-flow__handle {
-  width: 1px;
-  height: 1px;
-  min-width: 0;
-  min-height: 0;
-  border: 0;
-  opacity: 0;
-}
-/* In the editor, where an arrow starts and lands (task 78; decided 2026-11-05: steps could not be connected): a
-   dot under a step to drag from (the accent's), one over each step to land on, shown under the pointer and, while an
-   arrow is drawn, on every step; the whole step takes the arrow too. */
-.flow-editing .fl-card .react-flow__handle {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--surface-2);
-  border-radius: 50%;
-  background: var(--line-strong);
-  transition: opacity 120ms;
-}
-.flow-editing .fl-card .react-flow__handle.source {
-  background: var(--accent);
-  cursor: crosshair;
-}
-.flow-editing .react-flow__node:hover .fl-card .react-flow__handle,
-.flow-editing.connecting .fl-card .react-flow__handle.target {
-  opacity: 1;
-}
-/* The trigger starts no arrow (its values are the flow's inputs, taken by name): no dot, but its box stays, as React
-   Flow measures it to draw the trigger's arrows (display: none would start them at the window's corner). */
-.flow-editing .fl-card.source .react-flow__handle,
-.flow-editing .react-flow__node:hover .fl-card.source .react-flow__handle {
-  opacity: 0;
-  pointer-events: none;
-}
-.fl-card.model {
-  border-color: var(--accent);
-}
-.fl-card.code {
-  border-style: dashed;
-}
-.fl-card.source {
-  background: var(--surface);
-}
-.fl-card.user {
-  background: var(--accent-soft);
-}
-.fl-card.inbox,
-.fl-card.store {
-  border-color: var(--text-2);
-}
-.fl-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 10px;
-  font-weight: 600;
-}
-.fl-card.model .fl-head,
-.fl-card.source .fl-head,
-.fl-body + .fl-head {
-  border-bottom: 1px solid var(--line);
-}
-.fl-icon {
-  display: inline-flex;
-  color: var(--muted);
-}
-.fl-card.model .fl-icon {
-  color: var(--accent);
-}
-.fl-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fl-body {
-  padding: 6px 10px 8px;
-  border-top: 1px solid var(--line);
-}
-/* One row per line: the canvas places each box by its lines (the whole text is in its panel and its tooltip). */
-.fl-line {
-  line-height: 18px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.flow-canvas .react-flow__edge-path {
-  stroke: var(--line-strong);
-  stroke-width: 1.5;
-}
-.flow-canvas .react-flow__edge.busy .react-flow__edge-path {
-  stroke: var(--accent);
-}
-.flow-canvas .react-flow__arrowhead polyline {
-  stroke: var(--line-strong);
-  fill: var(--line-strong);
-}
-.flow-canvas .react-flow__edge-text {
-  fill: var(--muted);
-  font-size: 11px;
-}
-.flow-canvas .react-flow__edge.busy .react-flow__edge-text {
-  fill: var(--text);
-}
-.flow-canvas .react-flow__edge-textbg {
-  fill: var(--surface);
-}
-.flow-canvas .react-flow__controls {
-  box-shadow: none;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.flow-canvas .react-flow__controls button {
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
-  fill: var(--text);
-}
-.flow-canvas .react-flow__attribution {
-  background: transparent;
-  color: var(--muted);
-  font-size: 9px;
-}
-/* «Flujos» (docs/flujos.md, F1; docs/sistema.md §4.4, F8): a flow's page, its canvas and a step's panel. */
-.flow-detail {
-  margin-top: 8px;
-}
-.flow-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  flex: 1;
-}
-.flow-stage {
-  display: flex;
-  gap: 12px;
-  align-items: stretch;
-}
-.flow-stage .flow-canvas {
-  flex: 1;
-  min-width: 0;
-}
+/* A card's panel in the collections' diagram (docs/flujos.md, F1): its head and its settings. */
 .flow-step-panel {
   width: 300px;
   flex-shrink: 0;
@@ -12339,99 +12166,6 @@ body.dragging-image * {
   color: var(--muted);
   font-weight: 600;
 }
-.flow-args {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: 12px;
-}
-.flow-args li {
-  padding: 3px 0;
-  border-bottom: 1px solid var(--line-soft);
-  word-break: break-word;
-}
-.flow-args code {
-  font-size: 11.5px;
-}
-.fl-badge {
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 10px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-/* What a trigger binds, by name as a person says it («Correo», «Asunto»: F7, I-08), in the app's own type. */
-.fl-input {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-}
-
-/* The flow editor (docs/flujos.md, F2): its toolbar, checklist, step panel, value fields and the arrow's menu. */
-.flow-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 4px 0 10px;
-  flex-wrap: wrap;
-}
-.flow-name {
-  min-width: 160px;
-  max-width: 320px;
-  font-size: 15px;
-  font-weight: 600;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 3px 6px;
-  color: var(--text);
-}
-.flow-name:hover,
-.flow-name:focus {
-  border-color: var(--line-strong);
-}
-.flow-name[readonly]:hover,
-.flow-name[readonly]:focus {
-  border-color: transparent;
-}
-/* The draft's word next to «Guardar» (task 80, I-15): «Borrador», «Guardando…», «Sin guardar». */
-.flow-draft-state {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.flow-draft-state.failed {
-  color: var(--bad);
-}
-.flow-checklist {
-  list-style: none;
-  margin: 0 0 10px;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--bad) 8%, transparent);
-  font-size: 12.5px;
-}
-.flow-checklist li + li {
-  margin-top: 2px;
-}
-.flow-problems {
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-  color: var(--bad);
-  font-size: 12px;
-}
-.fl-card.bad {
-  border-color: var(--bad);
-  box-shadow: 0 0 0 1px var(--bad);
-}
-.fl-card.on {
-  box-shadow: 0 0 0 2px var(--accent);
-}
 .flow-panel-head {
   display: flex;
   align-items: center;
@@ -12443,332 +12177,10 @@ body.dragging-image * {
   margin: 0;
   font-size: 14px;
 }
-.flow-step-id {
-  font-family: var(--mono, monospace);
-  font-size: 11px;
-}
-.flow-panel-sep {
-  height: 1px;
-  margin: 10px 0;
-  background: var(--line);
-}
-.flow-setting {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-bottom: 8px;
-}
 .flow-setting-name {
   color: var(--muted);
   font-size: 11.5px;
   font-weight: 600;
-}
-/* A step's panel: what it does, in one line under its name. */
-.flow-step-desc {
-  margin: -4px 0 10px;
-  font-size: 12.5px;
-  line-height: 1.4;
-}
-/* The decider's panel (task 83): what it chooses among, whether it asks, and the guide's rules that choose for it. */
-.decider-facts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0 0 10px;
-  font-size: 12.5px;
-  line-height: 1.4;
-}
-.decider-facts p {
-  margin: 0;
-}
-.decider-facts-title {
-  margin: 4px 0 0;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-.decider-facts-rules {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.decider-facts-rules li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 6px;
-  min-width: 0;
-}
-/* A piece's own settings in its panel (task 83): «Aceptar solas»' «Solo» switch, «Plegar hilo»'s days. */
-.piece-facts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0 0 10px;
-  font-size: 12.5px;
-  line-height: 1.4;
-}
-.piece-facts p {
-  margin: 0;
-}
-.piece-facts-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-weight: 600;
-}
-/* «Función»'s code (task 93): to read, never edited here. */
-.flow-fn-code {
-  margin-top: 6px;
-  font-size: 12px;
-}
-.flow-fn-code pre {
-  max-height: 240px;
-  overflow: auto;
-  margin: 6px 0 0;
-  padding: 8px;
-  border-radius: 6px;
-  background: var(--surface-2);
-  font-size: 11.5px;
-  white-space: pre-wrap;
-}
-.flow-fn-tests {
-  margin: 6px 0 0;
-  padding-left: 18px;
-}
-/* «Crear en la elegida»: the collections it chooses among, said, not chosen here. */
-.flow-chosen {
-  font-size: 12.5px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.flow-setting select,
-.flow-setting input,
-.expr-field select,
-.expr-field input {
-  min-width: 0;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--control);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-}
-.expr-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  position: relative;
-}
-.expr-row {
-  display: flex;
-  gap: 4px;
-  min-width: 0;
-}
-.expr-mode {
-  flex: 0 0 auto;
-  max-width: 96px;
-}
-.expr-input {
-  flex: 1;
-}
-.expr-ref {
-  font-family: var(--mono, monospace);
-}
-.expr-quote {
-  font-size: 12px;
-  color: var(--text-2);
-}
-.expr-args {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-left: 10px;
-  border-left: 2px solid var(--line);
-}
-.expr-clear {
-  position: absolute;
-  top: 1px;
-  right: -22px;
-}
-.flow-values .flow-value-row,
-.flow-value-row {
-  display: flex;
-  gap: 4px;
-  align-items: flex-start;
-}
-.flow-value-row > select {
-  flex: 0 0 96px;
-}
-.flow-value-row > .expr-field {
-  flex: 1;
-  min-width: 0;
-}
-.flow-parts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.flow-parts .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 4px 0 8px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-family: var(--mono, monospace);
-  font-size: 11px;
-}
-.flow-link-menu {
-  position: absolute;
-  top: 48px;
-  right: 12px;
-  z-index: 6;
-  width: 220px;
-  padding: 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface-2);
-  box-shadow: var(--shadow);
-}
-.flow-link-title {
-  margin: 2px 6px 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-/* «Añadir paso» (task 70): a search on top, the kinds in their groups under it, scrolling alone. */
-.flow-kinds {
-  display: flex;
-  flex-direction: column;
-  max-height: 420px;
-}
-.flow-kind-search {
-  margin: 4px 4px 6px;
-}
-.flow-kind-list {
-  overflow: auto;
-  min-height: 0;
-}
-.flow-kind-none {
-  margin: 6px 8px;
-}
-.flow-kind-group + .flow-kind-group {
-  margin-top: 6px;
-}
-/* A step's «Entra» and «Sale» (task 70): each value it takes or gives, and what it is, muted. */
-.flow-io {
-  margin: 4px 0 8px;
-}
-.flow-step-panel h4.flow-io-title {
-  margin: 6px 0 4px;
-}
-.flow-io-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 2px;
-  font-size: 12.5px;
-}
-.flow-io-list li {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  min-width: 0;
-}
-.flow-io-list code,
-.flow-io-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.flow-io-list .muted {
-  flex: none;
-  margin-left: auto;
-  font-size: 11.5px;
-}
-.flow-tried .flow-io-list li {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.flow-run-form {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 360px;
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-
-.flow-editor .flow-step-panel {
-  width: 340px;
-  max-height: 760px;
-}
-.flow-editor .flow-value-row > select {
-  flex: 0 0 84px;
-}
-
-/* «Probar» and the Recorrido on the canvas (docs/flujos.md F3). */
-.fl-test {
-  color: var(--text);
-}
-.fl-card.idle {
-  opacity: 0.55;
-}
-.flow-test-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  background: var(--accent-soft);
-  font-size: 12.5px;
-}
-.run-canvas {
-  height: 440px;
-  margin: 6px 0 10px;
-}
-
-/* A scheduled flow's time (docs/flujos.md F4): hour and minutes side by side. */
-.flow-time {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.flow-time select {
-  width: auto;
-}
-
-/* A flow a model proposed, drawn in the inbox (docs/flujos.md F5): what it adds, changes and takes away. */
-.flow-preview {
-  height: 320px;
-  margin: 6px 0 10px;
-}
-.fl-card.new {
-  border-color: var(--accent);
-}
-.fl-card.changed {
-  border: 1px dashed var(--accent);
-}
-.fl-card.removed {
-  opacity: 0.5;
-}
-.fl-card.removed .fl-name {
-  text-decoration: line-through;
-}
-.fl-change {
-  color: var(--accent);
 }
 
 /* The diagram edited (docs/flujos.md F6): filters, who writes and reads each card, its panel, relations drawn. */
@@ -12878,124 +12290,9 @@ body.dragging-image * {
 .data-diagram.editable.connecting .dg-card .react-flow__handle.target {
   opacity: 1;
 }
-
-/* A flow on a page of its own (docs/sistema.md §4.4): the way back to «Flujos» and its period above the editor; the
-   canvas takes the window's height. */
-.flow-page .doc {
-  max-width: none;
-}
-.flow-crumbs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0 10px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.flow-crumbs .link-btn {
-  color: var(--muted);
-}
-.flow-crumbs .link-btn:hover {
-  color: var(--text);
-}
-.flow-crumb-here {
-  color: var(--text);
-  font-weight: 600;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .segmented.small button {
   padding: 3px 9px;
   font-size: 12px;
-}
-.flow-page .flow-canvas {
-  height: calc(100vh - 210px);
-  min-height: 420px;
-}
-.flow-page .flow-step-panel {
-  max-height: calc(100vh - 210px);
-}
-/* Whose version runs: Boni's (kept up to date) or his own. */
-.flow-whose {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-.flow-whose.boni {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-/* The run's order and the values the chosen step takes (docs/sistema.md §4.4). */
-.flow-canvas .fl-edge.order {
-  stroke: var(--line-strong);
-  stroke-width: 1.5;
-}
-.flow-canvas .fl-edge.data {
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
-}
-.fl-hidden-handle {
-  pointer-events: none;
-}
-.flow-editing .fl-card .react-flow__handle.fl-hidden-handle,
-.flow-editing .react-flow__node:hover .fl-card .react-flow__handle.fl-hidden-handle {
-  opacity: 0;
-}
-.fl-card.feeds {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-/* A lane's name, cut to the lane's width (task 90's review): the whole name in its tooltip, so it takes the pointer
-   (xyflow's label layer lets none through). */
-.fl-lane {
-  pointer-events: all;
-  position: absolute;
-  max-width: 184px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.fl-plus {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  background: var(--surface-2);
-  color: var(--muted);
-  cursor: pointer;
-  pointer-events: all;
-  opacity: 0;
-  transition:
-    opacity 120ms,
-    color 120ms,
-    border-color 120ms;
-}
-.flow-canvas:hover .fl-plus {
-  opacity: 0.75;
-}
-.fl-plus:hover,
-.fl-plus:focus-visible {
-  opacity: 1;
-  color: var(--accent);
-  border-color: var(--accent);
 }
 
 /* Boni's map (docs/sistema.md §4.4, F8): the view «Mapa» of «Flujos». */
@@ -13493,9 +12790,6 @@ body.dragging-image * {
     border-left: 0;
     border-top: 1px solid var(--line-strong);
   }
-  .flow-page .flow-canvas {
-    height: calc(100vh - 240px);
-  }
 }
 
 /* An automation on the phone (AU-74): its name and its canvas, which fills what is left above the tab bar. */
@@ -13565,16 +12859,6 @@ body.dragging-image * {
   flex: none;
   height: max(320px, calc(100dvh - 470px));
 }
-.m-flows .flow-crumbs {
-  margin-top: 0;
-}
-.m-flows .flow-toolbar {
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.m-flows .flow-page .flow-canvas {
-  height: calc(100vh - 300px);
-}
 
 /* A run on the map (§4.4; task 90, decided 2026-11-06: highlighted in another colour, such as orange, with an
    elegant animation; task 91: a constant animation that slowly repeats the flow
@@ -13586,7 +12870,6 @@ body.dragging-image * {
   --way-hop: 700ms;
   --way-cycle: calc((var(--way-n, 6) + 3) * var(--way-hop));
 }
-.mp-step.run-ran,
 .mp-card.way {
   border-color: var(--c2);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--c2) 30%, transparent);
@@ -13631,16 +12914,10 @@ body.dragging-image * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mp-step.run-ran,
   .mp-card.way,
   .mp-edge.way {
     animation: none;
   }
-}
-/* What is this run's on a step, next to what it did: its calls and their cost (task 91: «todo lo que sea de un
-   recorrido concreto aparece en naranja, el resto son datos generales»). */
-.mp-run-line .mp-run-own {
-  color: var(--c2);
 }
 /* Under the map: whose numbers they are. */
 .mp-legend {
@@ -13758,14 +13035,6 @@ body.dragging-image * {
 .mp-out dd {
   margin: 0;
 }
-.mp-out-list {
-  margin: 0;
-  padding-left: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-}
 .mp-out-card {
   display: flex;
   flex-direction: column;
@@ -13775,12 +13044,6 @@ body.dragging-image * {
   border-radius: 8px;
   background: var(--surface);
   font-size: 12.5px;
-}
-.mp-out-text {
-  margin: 0;
-  white-space: pre-wrap;
-  font-size: 11.5px;
-  color: var(--muted);
 }
 
 /* The run's card: its head with «Ocultar»; hidden, a chip brings it back (task 91). */
@@ -14473,22 +13736,6 @@ tr[data-boni-pointed] > td {
   flex-direction: column;
   gap: 12px;
 }
-.pchat-set-button {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-.pchat-actions {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.pchat-save {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .chat-mode {
   display: flex;
   padding: 0 0 6px;
@@ -14896,16 +14143,6 @@ tr[data-boni-pointed] > td {
 }
 .auto-panel .auto-start-row > svg {
   flex: none;
-}
-/* A flow of before, in the editor of before (AU-151). */
-.former-format {
-  flex: none;
-  font-size: 11px;
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 1px 7px;
-  white-space: nowrap;
 }
 /* The labels of a step (AU-79): on its card, in one line under the summary, and above its SALIDA. */
 .auto-card-labels {
@@ -17690,7 +16927,6 @@ button.auto-log-line {
 .auto-conv-runs,
 .auto-conv-same,
 .auto-conv-off,
-.flow-off,
 .auto-conv-skipped {
   font-size: 12px;
   color: var(--muted);

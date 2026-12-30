@@ -121,8 +121,8 @@ tests guard most of them.
   different, none if none did; only those count as changed for conflicts (task 209), less the ones that differ only
   in the words of options renamed or taken out (`unchanged`): an old word sent for them is read as the option it was
   (`chosen`, task 210).
-- **No vault mode** (2026-10-28): the calendar is a server's (or the invented sample). The desktop shell only says
-  where an event's note opens (`window.boniNotes`: Boni, or its own peek); Android has none.
+- **No vault mode**: the data is a server's; signed out, only `SignIn.tsx`. The invented one: `?sample` (`askedSample`, A-64).
+  The desktop shell only says where an event's note opens (`window.boniNotes`: Boni, or its own peek); Android has none.
 
 ## Hosts
 

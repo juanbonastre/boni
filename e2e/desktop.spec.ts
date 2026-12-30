@@ -23,7 +23,7 @@ test("Settings → Desktop keeps running in the tray and can open at login", asy
       setLabels: (labels: unknown) => calls.push({ labels }),
     };
   });
-  await page.goto("/?now=2025-09-17T14:29&tz=Europe/Madrid");
+  await page.goto("/?sample&now=2025-09-17T14:29&tz=Europe/Madrid");
   await page.waitForSelector(".ev");
   const calls = () =>
     // biome-ignore lint/suspicious/noExplicitAny: test hooks
@@ -58,7 +58,7 @@ test("Settings → Desktop keeps running in the tray and can open at login", asy
 });
 
 test("without the desktop app there is no Desktop section", async ({ page }) => {
-  await page.goto("/?now=2025-09-17T14:29&tz=Europe/Madrid");
+  await page.goto("/?sample&now=2025-09-17T14:29&tz=Europe/Madrid");
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
   await expect(page.locator(".modal")).toContainText("Avisos");

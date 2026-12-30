@@ -24,12 +24,12 @@ test.afterEach(async () => {
 type Sent = { id: string; at: number; until: number; eventId: string; title: string; body: string };
 
 /** Opens the app: what hands it a list of reminders, and the titles it put on the screen since. */
-async function open() {
+async function open(query = "") {
   await app?.close();
   const run = await electron.launch({
     executablePath: createRequire(join(SHELL, "package.json"))("electron") as string,
     args: [SHELL, `--user-data-dir=${join(dir, "electron")}`],
-    env: { ...process.env, XDG_CONFIG_HOME: join(dir, "config") },
+    env: { ...process.env, XDG_CONFIG_HOME: join(dir, "config"), BONI_START_QUERY: query },
   });
   app = run;
   const page = await run.firstWindow();
@@ -47,7 +47,7 @@ async function open() {
     };
   });
   return {
-    // As the page hands over its own, which is empty: the sample's calendars remind of nothing.
+    // As the page hands over its own, which is empty: nobody is signed in.
     schedule: (list: Sent[]) =>
       page.evaluate((l) => {
         const w = window as unknown as { boniNotify: { schedule(list: unknown): void } };
@@ -61,6 +61,14 @@ async function open() {
     said: () => run.evaluate(() => (globalThis as unknown as { said: string[] }).said),
   };
 }
+
+test("A-64 · the app as it is published opens on the way in, also where the address asks for the invented calendar", async () => {
+  await open("sample");
+  const page = await (app as ElectronApplication).firstWindow();
+  await expect(page.locator(".sign-in .server-form")).toBeVisible();
+  expect(new URL(page.url()).search).toBe("?sample");
+  await expect(page.locator(".ev, .cal-row, .topbar")).toHaveCount(0);
+});
 
 test("a reminder due while the app was closed shows on opening it, once", async () => {
   const now = Date.now();

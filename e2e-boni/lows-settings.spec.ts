@@ -87,7 +87,7 @@ test("problem 442 · each failed «Entrar» is said again, empties the password 
 });
 
 const area = (over: object) => ({ ...ACCURACY.areas[2], ...over });
-test("problem 444 · «Decisiones» counts as the Registro does and says when «Solo» can be turned on", async ({
+test("problem 444 · «Decisiones» counts as the Registro does; what is accepted alone is each step's «Permiso», not a switch here (AU-152)", async ({
   page,
 }) => {
   const few = area({ total: 2, asked: 2, judged: 2, right: 2, earned: false });
@@ -98,11 +98,7 @@ test("problem 444 · «Decisiones» counts as the Registro does and says when «
   const row = modal(page).locator(".setting", { hasText: "Aceptar propuestas" });
   await expect(row).toContainText("2 decisiones");
   await expect(row).not.toContainText("de 20");
-  const solo = row.getByRole("checkbox", { name: "Solo · Aceptar propuestas" });
-  await expect(solo).toBeDisabled();
-  await expect(solo).toHaveAccessibleDescription(
-    "«Solo» se activa con 20 juzgadas y un acierto del 95 %",
-  );
+  await expect(modal(page).getByRole("checkbox", { name: /^Solo/ })).toHaveCount(0);
 });
 
 test("problem 445 · the tabs open with what they hold, and what a level means is on its control", async ({

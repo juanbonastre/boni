@@ -235,7 +235,7 @@ describe("the format of an automation", () => {
     ]);
   });
 
-  it("AU-26 · a parameter that gives the step its shape (the collection, the action, the mode) holding an expression does not validate", () => {
+  it("AU-26 D-48 · a parameter that gives the step its shape (the collection, the action, the mode) holding an expression does not validate", () => {
     const next = ids(2);
     const c = collection(next, ["text", "number"]);
     const s = sketch()

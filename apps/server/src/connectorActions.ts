@@ -36,7 +36,7 @@ const mailOf = (s: unknown, turnOnly = false): MailService => {
   if (!s || typeof s !== "object" || !("mails" in s)) throw new ToolError("not-available");
   const m = s as MailService;
   if (!m.mails.view(m.account)) throw new ToolError("not-configured");
-  // Asked from a turn only (flows.ts `TURN_ONLY`): Boni's own flows and its scheduler already do it.
+  // Asked from a turn only: Boni's own automations and their scheduler already do it.
   if (turnOnly && m.inFlow) throw new ToolError("turn-only");
   return m;
 };

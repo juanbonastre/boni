@@ -22,7 +22,7 @@ async function open(page: Page) {
       },
     };
   });
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
 }
 

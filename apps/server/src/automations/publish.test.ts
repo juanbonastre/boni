@@ -614,13 +614,15 @@ describe("a «Sí» only from the user's hand, on the server (F14d)", () => {
     const files = sources();
     const bodies: { path: string; name: string; body: string }[] = [];
     for (const [path, text] of files) {
-      const starts = [...text.matchAll(/^(?:export )?(?:async )?function (\w+)/gm)];
+      // A class ends the function before it; its own methods reach a draft only through these functions.
+      const starts = [...text.matchAll(/^(?:export )?(?:(?:async )?function|class) (\w+)/gm)];
       for (const [i, m] of starts.entries())
-        bodies.push({
-          path,
-          name: m[1] as string,
-          body: text.slice(m.index, starts[i + 1]?.index ?? text.length),
-        });
+        if (!m[0].includes("class "))
+          bodies.push({
+            path,
+            name: m[1] as string,
+            body: text.slice(m.index, starts[i + 1]?.index ?? text.length),
+          });
     }
     /** Whether a function of the file `path` reaches `name` of the file `of`: the same file, or an import of it. */
     const reaches = (path: string, name: string, of: string) => {

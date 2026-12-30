@@ -18,7 +18,6 @@ import { askedTaken, askRefusedWords, type Proposal, withoutYes } from "../autom
 import { copyLoses } from "../automations/boni.ts";
 import {
   automationsClient,
-  type Conversion,
   isRefused,
   type Opened,
   type PublishView,
@@ -51,7 +50,9 @@ import {
   change,
   clashed,
   created,
+  DRAFT_PAUSE_MS,
   draftOver,
+  draftRetryMs,
   type EditorState,
   emptyEditor,
   goneElsewhere,
@@ -73,7 +74,6 @@ import {
 import { DO, localeOf, said, stepIn } from "../automations/words.ts";
 import type { CellName } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
-import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { type NotLoaded, outOfReach } from "../core/notLoaded.ts";
 import { ownName } from "../core/ownNames.ts";
@@ -92,7 +92,6 @@ import {
 } from "../store.ts";
 import { AskReview, AskScreen } from "./AutomationAsk.tsx";
 import { AutomationCanvas } from "./AutomationCanvas.tsx";
-import { convertStep } from "./AutomationConversion.tsx";
 import { FunctionsScreen } from "./AutomationFunctions.tsx";
 import { PublishScreen, RunScreen, SettingsScreen } from "./AutomationPublish.tsx";
 import { RunsPane, touchError } from "./AutomationRuns.tsx";
@@ -218,14 +217,13 @@ export function AutomationPage({
   const [versions, setVersions] = useState<{ shown: number } | null>(null);
   const [running, setRunning] = useState(false);
   /**
-   * Where it came from (F16 P1): the conversion of a flow of before (decision 21) and whether it is one of Boni's
-   * own (AU-221); `boniLast`, the newest of Boni's versions when the one that runs is not one («Volver al de Boni»).
+   * Whether it is one of Boni's own (AU-221); `boniLast`, the newest of Boni's versions when the one that runs is not one
+   * («Volver al de Boni»).
    */
   const [origin, setOrigin] = useState<{
-    conversion: Conversion | null;
     boni: boolean;
     boniLast: number | null;
-  }>({ conversion: null, boni: false, boniLast: null });
+  }>({ boni: false, boniLast: null });
   /** «Ejecutar»'s box open (AU-97). */
   const [asking, setAsking] = useState(false);
   /** «Pedir a Boni» open (AU-141): his words, whether Boni prepares it, and why there was no proposal. */
@@ -426,7 +424,7 @@ export function AutomationPage({
           unanswered.current = [];
           setState(latest.current);
           setPublished(null);
-          setOrigin({ conversion: o.conversion, boni: o.boni, boniLast: null });
+          setOrigin({ boni: o.boni, boniLast: null });
           void readPublished(o.id).then((p) => !gone && setPublished(p));
           if (o.boni) void boniLastOf(o.id).then((n) => !gone && setBoniLast(n));
         },
@@ -515,7 +513,6 @@ export function AutomationPage({
     (now: Opened) => {
       unanswered.current = [];
       apply((cur) => refreshed(cur, now));
-      setOrigin((o) => ({ ...o, conversion: now.conversion }));
       void readPublished(now.id, publishedRef.current).then(
         (p) => p && latest.current?.id === now.id && setPublished(p),
       );
@@ -703,7 +700,7 @@ export function AutomationPage({
       setState(latest.current);
       // Its own, never the original's: a copy is his, off and never published, and opening it reads nothing again.
       setPublished(null);
-      setOrigin({ conversion: copy.conversion, boni: copy.boni, boniLast: null });
+      setOrigin({ boni: copy.boni, boniLast: null });
       void readPublished(copy.id).then((p) => latest.current?.id === copy.id && setPublished(p));
       showAutomation(copy.id);
       const loses = copyLoses(t, copy.automation);
@@ -946,19 +943,6 @@ export function AutomationPage({
     }
   };
   const setBoniLast = (n: number | null) => setOrigin((o) => ({ ...o, boniLast: n }));
-  /**
-   * «Volver al formato anterior» and «Convertir otra vez» (decision 21): the flow runs as it was and this is off, or
-   * this runs again, its switch as the owner left it before going back. Neither changes a version nor sets a «Sí».
-   */
-  const convert = async (step: "back" | "again") => {
-    const s = latest.current;
-    if (!s?.id || !origin.conversion) return;
-    const done = await convertStep(t, s.id, s.draft.name, step);
-    if (!done) return;
-    const { state, enabled } = done;
-    setOrigin((o) => (o.conversion ? { ...o, conversion: { ...o.conversion, state } } : o));
-    setPublished((p) => (p ? { ...p, enabled } : p));
-  };
   /** «Volver al de Boni» (AU-221): «Volver a esta» on Boni's newest version, with its screen. */
   const toBoni = async () => {
     const s = latest.current;
@@ -1112,9 +1096,7 @@ export function AutomationPage({
               setVersions((v) => v ?? { shown: 0 });
             }}
             onFunctions={() => setFunctions(true)}
-            conversion={origin.conversion}
             boni={origin.boni}
-            onConvert={(step) => void convert(step)}
             onToBoni={origin.boniLast !== null ? () => void toBoni() : null}
             tab={id ? tab : null}
           />
@@ -1286,9 +1268,7 @@ function Header({
   onSettings,
   onVersions,
   onFunctions,
-  conversion,
   boni,
-  onConvert,
   onToBoni,
   tab,
 }: {
@@ -1312,11 +1292,8 @@ function Header({
   onVersions: () => void;
   /** «⋯ → Funciones» (AU-147). */
   onFunctions: () => void;
-  /** F16 P1: the conversion it came from, if any, and whether it is one of Boni's own (no «Eliminar»). */
-  conversion: Conversion | null;
+  /** Whether it is one of Boni's own (no «Eliminar»). */
   boni: boolean;
-  /** «⋯ → Volver al formato anterior» (`back`) and «⋯ → Convertir otra vez» (`again`), decision 21. */
-  onConvert: (step: "back" | "again") => void;
   /** «⋯ → Volver al de Boni» (AU-221): null while Boni's runs, or for one that is not Boni's. */
   onToBoni: (() => void) | null;
   /** «Editor | Ejecuciones» (pantalla 8): null on «Nueva»'s empty canvas, which has no runs. */
@@ -1342,8 +1319,6 @@ function Header({
   const isPublished = published !== null && published.running !== null;
   // One only Boni's code starts has no «Ejecutar»; until its document arrives it is offered, and says why not.
   const byHand = isPublished && (!published.doc || handTriggers(published.doc).length > 0);
-  // On the flow of before (decision 21): its state instead of the switch, which would be refused (AU-228).
-  const reverted = conversion?.state === "reverted";
   return (
     <header className={phone ? "auto-head phone" : "auto-head"}>
       {/* On the phone its own bar goes back. */}
@@ -1453,14 +1428,8 @@ function Header({
             ))}
           </div>
         )}
-        {/* Seen everywhere, the phone too; changed only from «⋯» on a personal device. */}
-        {exists && reverted && (
-          <span className="auto-conv-state auto-head-state" role="status">
-            {t("auto.conv.state.reverted")}
-          </span>
-        )}
         {/* The switch is on the phone too (decision 15): turning it off or on changes no document. */}
-        {exists && isPublished && !reverted && (
+        {exists && isPublished && (
           <label className="toggle-row auto-switch">
             <input
               type="checkbox"
@@ -1534,7 +1503,7 @@ function Header({
                     }}
                   />
                 )}
-                {/* On the map once it is published (AU-47), as a flow of before from its «⋯» (I-25). */}
+                {/* On the map once it is published (AU-47), from its «⋯» (I-25). */}
                 {isPublished && state?.id && (
                   <MenuRow
                     label={t("map.show")}
@@ -1544,18 +1513,8 @@ function Header({
                     }}
                   />
                 )}
-                {/* F16 P1 (decision 21, AU-221): back to the flow of before and again; back to Boni's version. */}
-                {conversion && conversion.state !== "kept" && (
-                  <MenuRow
-                    label={t(reverted ? "auto.conv.again" : "auto.conv.back")}
-                    boniAction="automations.convert"
-                    onClick={() => {
-                      close();
-                      onConvert(reverted ? "again" : "back");
-                    }}
-                  />
-                )}
-                {onToBoni && !reverted && (
+                {/* Back to Boni's version (AU-221). */}
+                {onToBoni && (
                   <MenuRow
                     label={t("auto.conv.toBoni")}
                     boniAction="automations.publish"
