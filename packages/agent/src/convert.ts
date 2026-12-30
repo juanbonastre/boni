@@ -132,6 +132,8 @@ export const CHANGES = [
    * control's value alone (P27); its «Esta página» proposes it, as it proposes a block, until the owner says otherwise.
    */
   "pageValueAsks",
+  /** «Corre la de Boni; tu versión queda guardada» (AU-152): one of Boni's own that he had changed as a flow. */
+  "boniRuns",
 ] as const;
 export type Change = (typeof CHANGES)[number];
 
@@ -281,7 +283,7 @@ export interface ConvertInput {
   name: string;
   /** Checked before (`validatePlan`, `checkPlan`): a flow's or a turn's plan, or a page's chat's «Agente». */
   plan: Plan | { version: 1; steps: AgentStep[] };
-  /** The flow's trigger (`triggerOk`); a turn's plan has none (`undefined`): «Disparado por el usuario». */
+  /** The flow's trigger; a turn's plan has none (`undefined`): «Disparado por el usuario». */
   trigger: unknown;
   /** Where the plan comes from: a saved flow, or a turn of the conversation (AU-143). */
   from: "flow" | "turn";
@@ -416,7 +418,7 @@ const PRESENT =
 const AT =
   "((v, p) => p.reduce((c, k) => { if (!Array.isArray(c)) return (c !== null && typeof c === 'object' && typeof k === 'string' ? c[k] : null) ?? null; if (k === 'items') return c; if (typeof k === 'number') return c[k] ?? null; const f = c.filter((x) => x !== null && typeof x === 'object' && !Array.isArray(x) && x[k] !== undefined); return f.length || !c.length ? f.flatMap((x) => x[k]) : null; }, v))";
 
-/** Boni's actions whose whole answer is a list (`list(…)` in tools.ts and the server's flowActions.ts). */
+/** Boni's actions whose whole answer is a list (`list(…)` in tools.ts and in the actions of the server). */
 const LIST_ACTIONS: ReadonlySet<string> = new Set([
   "entities.search",
   "inbox.pending",
@@ -678,7 +680,7 @@ class Translator {
           {
             key: "r1",
             every: s.every ?? "day",
-            // The scheduler of before: «08:00» when not given (flowScheduler.ts); a week starts on Monday.
+            // The scheduler of before: «08:00» when not given; a week starts on Monday.
             at: s.at ?? "08:00",
             ...(s.every === "week" ? { day: WEEK_DAYS[s.day ?? 1] ?? "monday" } : {}),
           },

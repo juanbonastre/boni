@@ -172,7 +172,6 @@ describe("a connected assistant, at each level", () => {
       ["inbox", {}],
       ["recent_changes", {}],
       ["automations_runs", {}],
-      ["flows_runs", {}],
     ];
     const answers = async (device: string) => {
       const out: string[] = [];
@@ -233,8 +232,7 @@ describe("a connected assistant, at each level", () => {
     const find = { collection: "plan", action: "find" };
     const uses = made(store, [START, ["Buscar", "collection", find]], { at: Date.now() });
     ok(uses.publish(Date.now()));
-    const said = async () =>
-      (await mcp("automations_describe", {})).text + (await mcp("flows_describe", {})).text;
+    const said = async () => (await mcp("automations_describe", {})).text;
     expect(await said()).toContain('"collection": "plan"');
     for (const close of [
       () => give("none"),

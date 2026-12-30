@@ -14,8 +14,7 @@
  * the step's view, the sea of options and «Probar» are automations-steps.spec.ts. What both use is automations-kit.ts.
  */
 import { expect, test } from "@playwright/test";
-import { FLOWS_WITH_SUMMARY } from "./agent-scenarios.ts";
-import { ALL_DONE, arrow, step, TESTED, testOf } from "./automation-data.ts";
+import { ALL_DONE, arrow, LEER_CORREO, step, TESTED, testOf } from "./automation-data.ts";
 import {
   AUTOMATIONS,
   arrowMiddle,
@@ -75,11 +74,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("the list", () => {
-  test("AU-60 · the sidebar, the collection's page and its crumbs, «Buscar», the conversation and the map say «Automatizaciones»; nothing on the screen says «Flujos», and «flujo» is read only in «Formato anterior»", async ({
+  test("AU-60 · the sidebar, the collection's page and its crumbs, «Buscar», the conversation and the map say «Automatizaciones»; nothing on the screen says «flujo» nor «Formato anterior»", async ({
     page,
   }) => {
-    await openApp(page, "/?still", { automations: AUTOMATIONS, agent: BEFORE() });
-    const noFlujo = async () => expect(page.locator("body")).not.toContainText(/flujo/i);
+    await openApp(page, "/?still", {
+      automations: [LEER_CORREO, ...AUTOMATIONS],
+      agent: BEFORE(),
+    });
+    const noFlujo = async () =>
+      expect(page.locator("body")).not.toContainText(/flujo|formato anterior/i);
     // The sidebar and the collection's page.
     await expect(page.locator(".sidebar")).toContainText("Automatizaciones");
     await list(page);
@@ -95,23 +98,26 @@ test.describe("the list", () => {
     await page.keyboard.press("Enter");
     await expect(page.locator(".auto-start h2")).toHaveText(["Disparador", "Plantillas"]);
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
-    // The map: its groups by automation, its cards of the flows of before.
+    // The map: its groups by automation, its cards.
     await page.getByRole("tab", { name: "Mapa" }).click();
     await expect(page.locator(".mp-stage .mp-card").first()).toBeVisible();
     await noFlujo();
-    // A flow of before: its crumbs say the section, and «Formato anterior» by its name.
+    // Boni's own, in the canvas of any other.
     await page.getByRole("tab", { name: "Tabla" }).click();
     await page.locator(".db-table tbody tr").getByText("Leer correo", { exact: true }).click();
-    await expect(page.locator(".flow-crumbs")).toContainText("Automatizaciones");
-    await expect(page.locator(".flow-crumbs .former-format")).toHaveText("Formato anterior");
+    await expect(page.locator(".auto-card")).toHaveCount(LEER_CORREO.steps.length);
     await noFlujo();
   });
-  test("AU-61 · the list is a collection page, «Tabla | Mapa», with six columns: Nombre, Se inicia, Estado, Última ejecución, Ejecuciones and De; an automation of the new format says «Sin publicar» and one with no trigger «—»; a flow of before says «Encendida» or «Apagada»", async ({
+  test("AU-61 · the list is a collection page, «Tabla | Mapa», with six columns: Nombre, Se inicia, Estado, Última ejecución, Ejecuciones and De; one not published says «Sin publicar», one with no trigger «—», and a published one «Encendida» or «Apagada»", async ({
     page,
   }) => {
     await openApp(page, "/?still", {
-      automations: AUTOMATIONS,
-      agent: BEFORE(FLOWS_WITH_SUMMARY),
+      automations: [
+        LEER_CORREO,
+        ...AUTOMATIONS,
+        { ...TESTED, updated: 1761700000000, published: { versions: 1, enabled: false } },
+      ],
+      agent: BEFORE(),
     });
     const rows = await list(page);
     await expect(page.getByRole("tab")).toHaveText(["Tabla", "Mapa"]);
@@ -123,22 +129,22 @@ test.describe("the list", () => {
       "Ejecuciones",
       "De",
     ]);
-    // The automations of the new format first, the newest first; then the flows of before, those on first.
+    // The newest first.
     await expect(rows).toHaveCount(4);
-    for (const text of ["Revisar gastos", "Disparado por el usuario", "Sin publicar", "Tú"])
+    for (const text of ["Leer correo", "Encendida", "Boni"])
       await expect(rows.nth(0)).toContainText(text);
-    for (const text of ["Borrador sin pasos", "—", "Sin publicar"])
+    for (const text of ["Revisar gastos", "Disparado por el usuario", "Sin publicar", "Tú"])
       await expect(rows.nth(1)).toContainText(text);
-    for (const text of ["Leer correo", "Encendida", "Boni", "42"])
+    for (const text of ["Borrador sin pasos", "—", "Sin publicar"])
       await expect(rows.nth(2)).toContainText(text);
     await expect(rows.nth(3)).toContainText("Apagada");
     await expect(page.locator(".db-table[data-boni-action]")).not.toContainText("Encendido");
     await page.screenshot({ path: `${SHOTS}/automations-list.png` });
   });
-  test("AU-61 · with no automation the page says what any empty collection says, with its «Nueva»; «Mapa» shows the flows of before and no automation that is not published", async ({
+  test("AU-61 · with no automation the page says what any empty collection says, with its «Nueva»", async ({
     page,
   }) => {
-    await openApp(page, "/?still", { agent: BEFORE({ flows: [] }) });
+    await openApp(page, "/?still", { agent: BEFORE() });
     const rows = await list(page);
     // What any empty collection shows: its columns, no row, and its «Nueva» above and under the table.
     await expect(page.locator(".db-table thead th .th-name")).toHaveCount(6);
@@ -150,9 +156,7 @@ test.describe("the list", () => {
     await page.screenshot({ path: `${SHOTS}/automations-empty.png` });
   });
 
-  test("AU-61 · «Mapa» shows the flows of before and no automation that is not published", async ({
-    page,
-  }) => {
+  test("AU-61 · «Mapa» shows no automation that is not published", async ({ page }) => {
     await openApp(page, "/?still", { automations: AUTOMATIONS, agent: BEFORE() });
     await list(page);
     await page.getByRole("tab", { name: "Mapa" }).click();
@@ -166,7 +170,7 @@ test.describe("the list", () => {
   }) => {
     await openApp(page, "/?still", { agent: BEFORE() });
     const rows = await list(page);
-    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveCount(0);
     await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
     await expect(page.locator(".auto-start h2")).toHaveText(["Disparador", "Plantillas"]);
     await expect(nameBox(page)).toHaveValue("Nueva automatización");
@@ -177,7 +181,7 @@ test.describe("the list", () => {
     await page.screenshot({ path: `${SHOTS}/automation-new.png` });
     // Back with nothing done: the list as it was.
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
-    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveCount(0);
     expect(await asked(page)).toEqual([]);
     // Its first step makes it.
     await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
@@ -195,40 +199,32 @@ test.describe("the list", () => {
     const [box] = await layouts(page, id);
     expect(box?.map((p) => p.step)).toEqual([first.steps[0]?.id]);
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(1);
     for (const text of ["Nueva automatización", "Disparado por el usuario", "Sin publicar"])
       await expect(rows.first()).toContainText(text);
   });
-  test("AU-151 · «Nueva» always opens the new canvas; a flow of before opens the editor of before with «Formato anterior» by its name, and is saved, turned on and run as it was", async ({
+  test("AU-151 · «Nueva» opens the new canvas, and so does one of Boni's own: nothing has another editor", async ({
     page,
   }) => {
-    await openApp(page, "/?still", { automations: AUTOMATIONS, agent: BEFORE() });
+    await openApp(page, "/?still", {
+      automations: [LEER_CORREO, ...AUTOMATIONS],
+      agent: BEFORE(),
+    });
     const rows = await list(page);
-    // «Nueva» is the new canvas, also with flows of before in the list.
     await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
     await expect(page.locator(".auto-page .auto-start")).toBeVisible();
-    await expect(page.locator(".flow-editor")).toHaveCount(0);
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
-    // A flow of before: the editor of before, marked by its name.
     await rows.getByText("Leer correo", { exact: true }).click();
-    await expect(page.locator(".flow-editor .flow-canvas .fl-node").first()).toBeVisible();
-    await expect(page.locator(".auto-page")).toHaveCount(0);
-    const crumbs = page.locator(".flow-crumbs");
-    await expect(crumbs).toContainText("Leer correo");
-    await expect(crumbs.locator(".former-format")).toHaveText("Formato anterior");
-    // As it was: saved with «Guardar», turned on and off with its switch, through the routes of the flows.
-    await expect(page.getByRole("button", { name: "Guardar", exact: true })).toBeDisabled();
-    const on = page.locator('[data-boni-action="flows.enable"]');
+    await expect(page.locator(".auto-page .auto-card")).toHaveCount(LEER_CORREO.steps.length);
+    await expect(nameBox(page)).toHaveValue("Leer correo");
+    // On and off with the switch of any other.
+    const on = page.locator('.auto-head input[data-boni-action="automations.enable"]');
     await expect(on).toBeChecked();
     await on.click();
-    await expect
-      .poll(async () => (await sent(page, "PUT api/agent/flows/leer-correo/enabled ")).length)
-      .toBe(1);
-    expect(await sent(page, "PUT api/agent/flows/leer-correo/enabled ")).toEqual([
+    await expect(on).not.toBeChecked();
+    expect(await sent(page, "PUT api/agent/automations/leer-correo/enabled ")).toEqual([
       { enabled: false },
     ]);
-    await expect(on).not.toBeChecked();
-    await page.screenshot({ path: `${SHOTS}/automations-former-format.png` });
   });
 });
 
@@ -311,7 +307,7 @@ test.describe("the editor", () => {
   }) => {
     await openApp(page, "/?still", { automations: AUTOMATIONS, agent: BEFORE() });
     const rows = await list(page);
-    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveCount(2);
     let confirmed = false;
     page.on("dialog", (d) => {
       confirmed = true;
@@ -327,7 +323,7 @@ test.describe("the editor", () => {
     ).toEqual([{ name: "Revisar gastos (copia)" }]);
     await expect(page.locator(".auto-start")).toHaveCount(0);
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
-    await expect(rows).toHaveCount(4);
+    await expect(rows).toHaveCount(3);
     for (const text of ["Revisar gastos (copia)", "Disparado por el usuario"])
       await expect(rows.first()).toContainText(text);
     // «Eliminar» without asking: off the list, and the notice's «Deshacer» brings it back.
@@ -336,7 +332,7 @@ test.describe("the editor", () => {
     await head(page).getByRole("button", { name: "Más" }).click();
     await page.getByRole("menuitem", { name: "Eliminar" }).click();
     await expect(page.locator(".topbar h1")).toHaveText("Automatizaciones");
-    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveCount(2);
     await expect(rows.getByText("Revisar gastos", { exact: true })).toHaveCount(0);
     expect(confirmed).toBe(false);
     await expect(page.locator(".modal")).toHaveCount(0);
@@ -344,7 +340,7 @@ test.describe("the editor", () => {
     await expect(page.locator(".toast")).toContainText("«Revisar gastos» eliminada");
     await expect(undo).toHaveAttribute("data-boni-action", "automations.restore");
     await undo.click();
-    await expect(rows).toHaveCount(4);
+    await expect(rows).toHaveCount(3);
     await expect(rows.getByText("Revisar gastos", { exact: true })).toHaveCount(1);
   });
 

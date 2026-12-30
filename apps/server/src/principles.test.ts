@@ -88,7 +88,7 @@ describe("principles (docs/principios.md)", () => {
       expect(existsSync(join(root, ...gone)), gone.join("/")).toBe(false);
   });
 
-  it("D-55: a flow's draft never runs: only the flow editor's functions in flows.ts read it, only the journal touches its table", () => {
+  it("D-55: a draft of the format of before never runs: nothing reads it nor touches its table", () => {
     const root = join(import.meta.dirname, "..", "..", "..");
     const sources = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -108,13 +108,9 @@ describe("principles (docs/principios.md)", () => {
       .flatMap(sources);
     const where = (re: RegExp) =>
       files.filter((f) => re.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length + 1));
-    // The scheduler, a run, the mail, «Probar», the MCP and the map read `journal.flow` (the saved version); the
-    // draft is read only to show it in the editor (`flowView`) and to keep or move it (`keepDraft`, `renameFlow`).
-    expect(where(/\.flowDraft\(/)).toEqual(["apps/server/src/flows.ts"]);
-    expect(where(/\bflow_drafts\b/).sort()).toEqual([
-      "packages/store/src/journal.ts",
-      "packages/store/src/migrations.ts",
-    ]);
+    // Kept as an archive (AU-152): an automation's own draft is apart (AU-98, automations/publish.test.ts).
+    expect(where(/\.flowDraft\(/)).toEqual([]);
+    expect(where(/\bflow_drafts\b/).sort()).toEqual(["packages/store/src/migrations.ts"]);
   });
 
   it("A-28: the history, the audit and the models' calls only grow: nothing deletes their rows, and only what is deleted for good empties them (the storage figures count each row once)", () => {

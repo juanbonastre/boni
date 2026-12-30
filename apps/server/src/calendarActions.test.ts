@@ -20,7 +20,6 @@ import { notesInTree, rowUiOf, viewsMoved } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { installed } from "./extensions.ts";
 import { Feeds } from "./feeds.ts";
-import { flowCatalog } from "./flows.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { forMcp } from "./mcpToken.test-util.ts";
@@ -453,16 +452,5 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(installed(store)[0]?.enabled).toBe(false);
     expect(await undo(token, off.run)).toBeGreaterThan(0);
     expect(installed(store)[0]?.enabled).toBe(true);
-    // Not a step of «Añadir paso», nor the mail's: his touch, and what only a turn asks (P21, flows.ts TURN_ONLY).
-    const steps = JSON.stringify(flowCatalog(host.tools, store, []));
-    for (const n of [
-      "extensions.enable",
-      "connectors.mail",
-      "connectors.mail_check",
-      "connectors.mail_reread",
-      "connectors.mail_guide",
-    ])
-      expect(steps).not.toContain(`"${n}"`);
-    expect(steps).toContain('"calendars.add"');
   });
 });

@@ -8,14 +8,13 @@
 // `@boni/pace`), and no model. What is still `todo` is S2's, P1's or the removal's (the rule's «Falta»).
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   decide,
   fakePlanner,
   LANGUAGE,
-  leaf,
   type Origin,
   type Plan,
   planToAutomation,
@@ -24,17 +23,14 @@ import { BONI_ACTION_TYPE, consentOf, parseAutomation } from "@boni/automations"
 import { label, newId } from "@boni/entities";
 import { cpu, measure, TIMED, under } from "@boni/pace";
 import { AUTOMATION_FAILED_IN_SQL, openUserStore, type UserStore } from "@boni/store";
-import { SYS } from "@boni/views";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../../packages/agent/test/convert.test-util.ts";
 import { ACTION_MCP, ACTIONS, ROUTE_ACTIONS, ROUTE_RUNS, runAction } from "../actions.ts";
-import { AgentHost, switchFlow, trashFlow } from "../agent.ts";
-import { DataError } from "../data.ts";
-import { FlowScheduler, lastSlot } from "../flowScheduler.ts";
-import { checkFlow, flowsView, REVIEW_FLOW } from "../flows.ts";
-import { deleteFlowRow, flowsCollection, updateFlowRow } from "../flowsCollection.ts";
+import { AgentHost } from "../agent.ts";
+import { FETCH_FLOW, REVIEW_FLOW } from "../boniIds.ts";
 import { mcpToolNames } from "../mcp.ts";
 import { ROUTES } from "../routes.ts";
+import { lastSlot } from "../schedule.ts";
 import { seed } from "../seed.test-util.ts";
 import { wireBoni } from "./boni.ts";
 import { BAND_CLOSED, conversionList } from "./conversion.ts";
@@ -44,37 +40,28 @@ import {
   convertFlow,
   convertFlows,
   copyBeforeRuns,
-  keepBoniFlows,
-  reconvertFlow,
-  revertFlow,
+  keepBoni,
   wireDryConversion,
 } from "./convert.ts";
 import { pruneRuns } from "./keep.ts";
-import { publish, setEnabled, versionsOf } from "./publish.ts";
+import { drawFetchMail } from "./mailAutomation.ts";
+import { setEnabled, versionsOf } from "./publish.ts";
 import { drawReview } from "./review.ts";
 import { CONVERSION_ROUTES, NOT_IN_MCP, SHARED_DEVICE_ROUTES } from "./routes.ts";
 import {
-  CREATE as CREATE_STEP,
-  docOf,
   folder,
-  HAND,
   HOUR,
   NOW,
-  notes,
   OUTSIDE,
   OWNER,
-  ok,
   PEDIDO,
   ran,
-  START,
-  type StepSpec,
   scheduler,
   seeded,
   ZONE,
 } from "./run.test-util.ts";
-import { answerAsk, runView, settled, undoAutomationRun } from "./runs.ts";
-import { automationView, keepDraft, publishedOf, testAutomation } from "./service.ts";
-import { askCardId } from "./waits.ts";
+import { undoAutomationRun } from "./runs.ts";
+import { automationView, publishedOf, testAutomation } from "./service.ts";
 
 const DAY = 24 * HOUR;
 const lit = (v: unknown) => ({ lit: v });
@@ -129,8 +116,6 @@ const CLASSIFY = plan({
 const MANUAL = { manual: true, inputs: [{ name: "nota" }] };
 const ALONE = { manual: true };
 const DAILY = { schedule: { every: "day", at: "08:00" } };
-/** A «Preguntar» that waits for his «Sí» or «No» (AU-203). */
-const ASKS: StepSpec = ["Preguntar", "ask", { question: "¿Lo creo?", answer: "yesNo" }];
 
 const f = folder("conversion");
 afterAll(() => f.done());
@@ -192,6 +177,19 @@ function hosted(): { host: AgentHost; s: UserStore } {
   return { host, s };
 }
 
+/** A converted flow gone back to the engine of before, as «Volver al formato anterior» left it until AU-152. */
+function wentBack(path: string, id: string) {
+  const raw = new DatabaseSync(path);
+  raw
+    .prepare(
+      `UPDATE flow_conversions SET state = 'reverted',
+         was_on = (SELECT enabled FROM automations WHERE id = ?) WHERE id = ?`,
+    )
+    .run(id, id);
+  raw.prepare("UPDATE automations SET enabled = 0 WHERE id = ?").run(id);
+  raw.close();
+}
+
 /** A finished run of a flow of before, as the old engine kept it. */
 function oldRun(s: UserStore, id: string, at: number, status = "done", origin = "turn"): string {
   const run = randomUUID();
@@ -211,23 +209,34 @@ function oldRun(s: UserStore, id: string, at: number, status = "done", origin = 
 
 describe("the saved flows converted to automations (F16)", () => {
   // «Ejecuciones» of «Leer correo» with a year of mail (AU-227) is timed in mail.test.ts («AU-253 AU-220 · …»).
-  it.todo(
-    "AU-228 · no id has at once a flow that runs and an automation that is on, and the files already moved import nothing of the old engine",
-  );
-  it.todo(
-    "AU-152 · after the removal nothing imports the old engine or the old editor, and nothing that runs reads the archived flow tables",
-  );
+  it("AU-152 AU-228 · nothing that runs writes a flow of before: `saveFlow` and `setFlowEnabled` are the tests' alone, and no file imports the engine of before or its editor", () => {
+    const root = join(import.meta.dirname, "../../../..");
+    const code = ["apps", "packages"].flatMap((d) =>
+      readdirSync(join(root, d), { recursive: true, encoding: "utf8" })
+        .filter((p) => /\/src\/.*\.tsx?$/.test(p) && !/\.test(-util)?\.tsx?$/.test(p))
+        .filter((p) => !/node_modules|\/dist\//.test(p))
+        .map((p) => [`${d}/${p}`, readFileSync(join(root, d, p), "utf8")] as const),
+    );
+    expect(code.length).toBeGreaterThan(300);
+    const where = (r: RegExp) => code.filter(([, text]) => r.test(text)).map(([p]) => p);
+    expect(where(/\.(saveFlow|setFlowEnabled)\(/)).toEqual([]);
+    const GONE =
+      /from "[^"]*\/(flows|flowActions|flowScheduler|FlowEditor|FlowStepPanel|FlowPreview|ExprField|flowEdit|flowLayout)(\.tsx?)?"/;
+    expect(where(GONE)).toEqual([]);
+    // What reads the archive: the conversion, its copy of the runs of before, and what names a run of then.
+    expect(where(/journal\.(flows|flowVersions)\(\)?|\bj\.(flows|flowVersions)\(/)).toEqual([
+      "apps/server/src/automations/convert.ts",
+    ]);
+  });
 
-  it("AU-223 · everything a flow can be saved with (`checkFlow`) has its step, but a closed list, each said by its name and its reason", () => {
+  it("AU-223 · everything a flow could be saved with has its step, but a closed list, each said by its name and its reason", () => {
     const { host, s } = hosted();
     try {
       const row = s.create(PEDIDO, {}, { actor: "user" }).entity.id;
       const trigger = { manual: true };
-      /** Null when a flow cannot be saved with it; else what has no step of it. */
-      const said = (step: Record<string, unknown>): string[] | null => {
+      /** What has no step of it. */
+      const said = (step: Record<string, unknown>): string[] => {
         const p = plan({ id: "x", ...step });
-        const o = { modules: ["tasks", "events"], mailType: null };
-        if (checkFlow(s, host.tools, { trigger, plan: p }, o).problems.length) return null;
         const c = planToAutomation({
           id: "e_ejemplo",
           name: "Flujo de ejemplo",
@@ -329,14 +338,15 @@ describe("the saved flows converted to automations (F16)", () => {
           { op: "reply", component: "number", data: { value: lit(1), caption: lit("Total") } },
         ],
       ];
-      const saved = steps.flatMap(([name, step]) => {
-        const why = said(step);
-        return why ? [[name, why] as const] : [];
-      });
+      const saved = steps.map(([name, step]) => [name, said(step)] as const);
       // Most of the language is there: what it refuses is the turn's, the screen's or a piece's.
       expect(saved.length).toBeGreaterThan(70);
       expect(Object.fromEntries(saved.filter(([, why]) => why.length))).toEqual({
-        // Boni's own readers, outside its automation.
+        // Boni's own pieces and readers, outside its automation.
+        "guide.decisions": ["tool:guide.decisions · pieceNotHere"],
+        "guide.measure": ["tool:guide.measure · pieceNotHere"],
+        "guide.suggest": ["tool:guide.suggest · pieceNotHere"],
+        "mail.save": ["tool:mail.save · pieceNotHere"],
         read_message: ["reader:read_message · pieceNotHere"],
         review_reading: ["reader:review_reading · pieceNotHere"],
         // Fields worked out as it runs.
@@ -344,6 +354,7 @@ describe("the saved flows converted to automations (F16)", () => {
         // The conversation's: nobody answers them in a flow.
         "ask file": ["ask:file · turnOnly"],
         "ask rehearsal": ["ask:rehearsal · turnOnly"],
+        "reply run": ["reply:run · turnOnly"],
         // A reader's question, a why and a number's words: their steps have no place for them.
         "classify with its question": ["classify.question · laterPhase"],
         "label_each with its question": ["label_each.question · laterPhase"],
@@ -452,26 +463,78 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(view.conversion?.changes).toContain("asksNow");
   });
 
-  it("AU-225 · S1: «Volver al formato anterior» leaves the flow running as it was and the automation off; «Convertir otra vez» comes back only while the flow has no version the automation lacks; nothing is deleted from the old tables", () => {
-    const id = flow({ trigger: DAILY, plans: [COUNT, COUNT] });
-    const run = oldRun(store, id, NOW - DAY, "done", "background");
-    const plain = () => ({ flows: store.journal.flowVersions(id), run: store.journal.run(run) });
-    const was = plain();
-    convertFlow(store, id, NOW);
-    expect(store.journal.flows().map((x) => x.id)).not.toContain(id);
-    expect(revertFlow(store, id, NOW + HOUR)).toBe(true);
-    expect(store.journal.automation(id)?.enabled).toBe(false);
-    expect(store.journal.flows().map((x) => x.id)).toContain(id);
-    expect(plain()).toEqual(was);
-    // Again, and back: the automation on from now.
-    expect(reconvertFlow(store, id, NOW + 2 * HOUR)).toBe("ok");
-    expect(store.journal.automation(id)?.enabled).toBe(true);
-    expect(store.journal.flows().map((x) => x.id)).not.toContain(id);
-    // Changed while it ran as before: not converted again by this.
-    revertFlow(store, id, NOW + 3 * HOUR);
-    flow({ id, trigger: DAILY, plans: [CREATE(lit("tres"))], created: NOW + 3 * HOUR });
-    expect(reconvertFlow(store, id, NOW + 4 * HOUR)).toBe("changed");
-    expect(store.journal.automation(id)?.enabled).toBe(false);
+  it("AU-152 · AU-225 · S1: one that had gone back to the engine of before comes back to its automation at the next opening, with the switch he had; one he changed while it was back comes back off, that version in the archive", () => {
+    const path = join(f.dir, `vuelta-${randomUUID()}.db`);
+    store.close();
+    store = openUserStore(path, { now: () => NOW });
+    seeded(store);
+    const on = flow({ name: "Encendido", trigger: DAILY, plans: [COUNT, COUNT] });
+    const off = flow({ name: "Apagado", trigger: DAILY, enabled: false });
+    const changed = flow({ name: "Cambiado", trigger: DAILY });
+    const run = oldRun(store, on, NOW - DAY, "done", "background");
+    const archive = () => ({ flows: store.journal.flowVersions(on), run: store.journal.run(run) });
+    const was = archive();
+    convertFlows(store, NOW);
+    for (const id of [on, off, changed]) wentBack(path, id);
+    expect(store.journal.automation(on)?.enabled).toBe(false);
+    flow({
+      id: changed,
+      name: "Cambiado",
+      trigger: DAILY,
+      plans: [CREATE(lit("tres"))],
+      created: NOW + HOUR,
+    });
+    convertFlows(store, NOW + 2 * HOUR);
+    const enabled = (id: string) => store.journal.automation(id)?.enabled;
+    expect([enabled(on), enabled(off), enabled(changed)]).toEqual([true, false, false]);
+    for (const id of [on, off, changed])
+      expect(store.journal.flowConversion(id)?.state).toBe("converted");
+    expect(store.journal.flowVersions(changed)).toHaveLength(2);
+    expect(store.journal.flows()).toEqual([]);
+    expect(archive()).toEqual(was);
+    // Boni's own come back with its code (`keepBoni`), as the rest.
+    expect(convertFlow(store, on, NOW + 3 * HOUR)).toEqual({ id: on, state: "already" });
+  });
+
+  it("AU-152 · AU-225 · one that had gone back and that he turned off, or deleted, meanwhile stays off when it comes back; one of Boni's with a newer version of Boni's comes back on", () => {
+    const path = join(f.dir, `vuelta-${randomUUID()}.db`);
+    store.close();
+    store = openUserStore(path, { now: () => NOW });
+    seeded(store);
+    const [off, gone, boni] = ["Apagado", "Borrado", "De Boni"].map((name) =>
+      flow({ name, trigger: DAILY }),
+    ) as [string, string, string];
+    convertFlows(store, NOW);
+    for (const id of [off, gone, boni]) wentBack(path, id);
+    // His switch on the flow writes no version of it.
+    store.journal.setFlowEnabled(off, false);
+    const raw = new DatabaseSync(path);
+    raw.prepare("UPDATE flows SET deleted = 1 WHERE id = ?").run(gone);
+    raw.close();
+    flow({ id: boni, name: "De Boni", trigger: DAILY, by: "preset", created: NOW + HOUR });
+    convertFlows(store, NOW + 2 * HOUR);
+    const enabled = (id: string) => store.journal.automation(id)?.enabled;
+    expect([enabled(off), enabled(gone), enabled(boni)]).toEqual([false, false, true]);
+  });
+
+  it("AU-150 · one flow whose conversion throws stops none of the others", () => {
+    const wrong = flow({ name: "Roto", plans: [{ version: 1, steps: "no" }] });
+    const right = flow({ name: "Bueno" });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    convertFlows(store, NOW);
+    expect(store.journal.automation(right)?.enabled).toBe(true);
+    expect(store.journal.automation(wrong)).toBeNull();
+    expect(error.mock.calls.map((c) => String(c[0]))).toEqual([`conversion of ${wrong}:`]);
+    error.mockRestore();
+  });
+
+  it("AU-152 · one of Boni's that he had changed as a flow runs as Boni draws it, and «Lo que cambia» says that his is kept", () => {
+    flow({ id: FETCH_FLOW, name: "Traer correo", by: "preset" });
+    flow({ id: FETCH_FLOW, name: "Traer correo", by: "user", created: NOW - DAY });
+    const draw = () => drawFetchMail(FETCH_FLOW);
+    expect(keepBoni(store, { id: FETCH_FLOW, boni: "fetchMail", draw }, NOW)).toBe("made");
+    expect(store.journal.flowConversion(FETCH_FLOW)?.changes).toEqual(["boniRuns"]);
+    expect(store.journal.flowVersions(FETCH_FLOW)).toHaveLength(2);
   });
 
   it("AU-228 · S1: a flow whose running version does not convert whole stays a flow, off, saying why step by step, and is tried again at the next opening; one id never runs on both", () => {
@@ -516,46 +579,22 @@ describe("the saved flows converted to automations (F16)", () => {
     expect((await ran(store, id, String(start))).state).toBe("done");
   });
 
-  it("AU-150 · S1: a flow of his that cannot be converted is off on every path of the engine of before, with why, and his switch stays as he left it (decided 2026-12-03: off for now)", async () => {
-    const { host, s } = hosted();
-    try {
-      const kept = flow({ name: "Arreglar pedido", trigger: DAILY, plans: [UPDATE] }, s);
-      const byHand = flow({ name: "Arreglar a mano", trigger: ALONE, plans: [UPDATE] }, s);
-      convertFlows(s, NOW);
-      expect(s.journal.flowConversion(kept)?.state).toBe("kept");
-      // Nothing of his changes: the switch he left on is still on in his data.
-      expect(s.journal.flow(kept)?.enabled).toBe(true);
-      // The clock of before does not start it, at its hour or after.
-      let clock = NOW + DAY;
-      const sched = new FlowScheduler({ host, accounts: () => [1], tz: ZONE, now: () => clock });
-      expect(sched.tick()).toHaveLength(0);
-      clock += DAY;
-      expect(sched.tick()).toHaveLength(0);
-      expect(s.journal.flowRuns(kept).runs).toBe(0);
-      // Turning it on is refused, saying why; turning it off is his to do, and stays.
-      expect(switchFlow(host, 1, byHand, true)).toEqual({ error: "unconvertible" });
-      const row = `${SYS.flows.row}${kept}`;
-      expect(() =>
-        updateFlowRow(s, row, { [SYS.flows.state]: SYS.flows.on }, () => [], NOW),
-      ).toThrow("flow-unconvertible");
-      expect(switchFlow(host, 1, byHand, false)).toBeNull();
-      expect(s.journal.flow(byHand)?.enabled).toBe(false);
-      expect(switchFlow(host, 1, byHand, true)).toEqual({ error: "unconvertible" });
-      // The list says «Apagada» and why; the old editor's view says off with the same reasons.
-      const listed = flowsCollection(s).rows.find((r) => r.id === row);
-      expect(listed?.values[SYS.flows.state]).toBe(SYS.flows.off);
-      const view = flowsView(s).find((x) => x.id === kept);
-      expect(view).toMatchObject({
-        enabled: false,
-        off: [{ what: "tool:entities.update", reason: "noCollection" }],
-      });
-      expect(conversionList(s).items.find((x) => x.id === kept)).toMatchObject({
-        state: "kept",
-        off: [{ what: "tool:entities.update", reason: "noCollection" }],
-      });
-    } finally {
-      host.close();
-    }
+  it("AU-150 · S1: a flow of his that cannot be converted runs nowhere, with why, and his switch stays as he left it (decided 2026-12-03: off for now)", async () => {
+    const kept = flow({ name: "Arreglar pedido", trigger: DAILY, plans: [UPDATE] });
+    convertFlows(store, NOW);
+    expect(store.journal.flowConversion(kept)?.state).toBe("kept");
+    // Nothing of his changes: the switch he left on is still on in his data.
+    expect(store.journal.flow(kept)?.enabled).toBe(true);
+    // The clock starts nothing of it, at its hour or after.
+    const t = scheduler(store);
+    await t.at(NOW + DAY);
+    await t.at(NOW + 2 * DAY);
+    expect(store.journal.flowRuns(kept).runs).toBe(0);
+    expect(store.journal.automation(kept)).toBeNull();
+    expect(conversionList(store).items.find((x) => x.id === kept)).toMatchObject({
+      state: "kept",
+      off: [{ what: "tool:entities.update", reason: "noCollection" }],
+    });
   });
 
   it("AU-150 · AU-225 · S1: a flow off because it could not be converted is born off when a later version converts, and he turns it on; one that converts at once keeps its switch", () => {
@@ -634,40 +673,6 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(r.leftForTrigger).toEqual(named.leftForTrigger.map(({ name: _, ...x }) => x));
   });
 
-  it("AU-228 · S1: one id, one engine across the switches: a reverted flow's automation is neither published nor turned on, and the old engine's switch, «Borrar» and the «Flujos» row refuse a converted flow", () => {
-    const id = flow({ trigger: ALONE, plans: [COUNT] });
-    convertFlow(store, id, NOW);
-    // Converted: the old engine's writes are refused, the flow as it was.
-    expect(trashFlow(store, id)).toEqual({ error: "converted" });
-    const row = `${SYS.flows.row}${id}`;
-    const code = (f: () => void) => {
-      try {
-        f();
-        return null;
-      } catch (e) {
-        return e instanceof DataError ? e.code : String(e);
-      }
-    };
-    expect(code(() => deleteFlowRow(store, row))).toBe("flow-converted");
-    expect(code(() => updateFlowRow(store, row, { state: "off" }, () => [], NOW))).toBe(
-      "flow-converted",
-    );
-    // Back to before: the flow runs, so its automation stays off and unpublished from here.
-    revertFlow(store, id, NOW + HOUR);
-    // Not deleted by the refused «Borrar»: back to before, it is listed again.
-    expect(store.journal.flows().map((x) => x.id)).toContain(id);
-    const hand = { ...OWNER, now: NOW + 2 * HOUR };
-    expect(setEnabled(store, id, true, hand)).toEqual({ refused: "reverted" });
-    expect(publish(store, id, { version: 1 }, hand)).toEqual({ refused: "reverted" });
-    expect(setEnabled(store, id, false, hand)).toEqual({ enabled: false });
-    expect(store.journal.automation(id)?.enabled).toBe(false);
-    // «Convertir otra vez» is the way back, and then the switch is the automation's again.
-    expect(reconvertFlow(store, id, NOW + 3 * HOUR)).toBe("ok");
-    expect(setEnabled(store, id, false, { ...hand, now: NOW + 4 * HOUR })).toEqual({
-      enabled: false,
-    });
-  });
-
   it("AU-150 · S1: the dry report sees Boni's code and «Modelos» as the server does, with no agent and no key: a flow with a reader converts in it", () => {
     const id = flow({ trigger: ALONE, plans: [CLASSIFY] });
     // With no «Modelos» wired, an AI step would block publishing: the report would say kept where the server converts.
@@ -708,11 +713,7 @@ describe("the saved flows converted to automations (F16)", () => {
     try {
       const id = flow({ trigger: ALONE, plans: [CREATE(lit("de antes"))] }, s);
       const agent = host.agent(1, true);
-      const old = await agent.background(CREATE(lit("de antes")), {}, [], undefined, {
-        id,
-        version: 1,
-        by: "user",
-      });
+      const old = await agent.background(CREATE(lit("de antes")), {});
       expect(old.proposals).toHaveLength(1);
       const proposal = old.proposals[0] as string;
       expect(convertFlow(s, id, NOW)).toMatchObject({ state: "converted" });
@@ -730,53 +731,59 @@ describe("the saved flows converted to automations (F16)", () => {
     }
   });
 
-  it("AU-226 · S2: an old run waiting on a question at the conversion is resumed only by the engine that started it, and its row is copied once it has ended", async () => {
-    const { host, s } = hosted();
+  it("AU-226 · S2: what an old run left waiting on a question is closed as past its time at the opening, its flow converted and its row copied; what it proposed stays in the Bandeja", async () => {
+    const dir = join(f.dir, `host-${randomUUID()}`);
+    mkdirSync(join(dir, "users"), { recursive: true });
+    const first = new AgentHost({ dataDir: dir, providers: null });
+    const run = "r_espera";
+    const request = "p_espera";
+    let proposal = "";
+    let id = "";
     try {
-      const asking = plan(
-        { id: "q", op: "ask", control: "text", prompt: lit("¿Qué nota?") },
-        {
-          id: "c",
-          op: "call",
-          tool: "entities.create",
-          args: { type: lit("pedido"), values: fn("obj", lit("nota"), ref("$q")) },
-        },
-      );
-      const id = flow({ trigger: ALONE, plans: [asking] }, s);
-      const agent = host.agent(1, true);
-      const asked = await agent.background(asking, {}, [], undefined, {
-        id,
-        version: 1,
-        by: "user",
+      const s = first.store(1);
+      seeded(s);
+      const agent = first.agent(1, true);
+      // As the engine of before kept a run that waits.
+      s.journal.startRun({
+        id: run,
+        turn: null,
+        origin: "background",
+        device: null,
+        started: NOW,
+        flow: "preguntar-nota",
+        flowVersion: 1,
       });
-      if (asked.pending?.kind !== "ask") throw new Error("expected a question");
-      expect(convertFlow(s, id, NOW)).toMatchObject({ state: "converted" });
-      // While it waits, the copy takes nothing of it and is not marked done.
-      expect(await copyBeforeRuns(s, NOW)).toBe(0);
-      expect(s.journal.automationRun(asked.run)).toBeNull();
-      expect(s.journal.flowConversion(id)?.copied).toBeNull();
-      // Answered: the old engine goes on with it, and what it creates is proposed, as before.
-      const done = await agent.answer(
-        asked.run,
-        asked.pending.id,
-        { text: "una nota de ejemplo" },
-        { trust: "personal" },
-      );
-      expect(done.error).toBeNull();
-      expect(done.proposals).toHaveLength(1);
-      expect(
-        s.journal.automationRuns(id, { filter: "all", limit: 10 }).filter((r) => !r.before),
-      ).toEqual([]);
-      // Ended, it is copied as a run «De antes» of the automation, and the copy is done.
-      expect(await copyBeforeRuns(s, NOW + HOUR)).toBe(1);
-      expect(s.journal.automationRun(asked.run)).toMatchObject({ before: true, version: 1 });
-      expect(s.journal.flowConversion(id)?.copied).toBe(NOW + HOUR);
+      s.journal.saveRunState(run, { origin: { kind: "background", trust: "personal" } }, NOW);
+      s.journal.addRequest({
+        id: request,
+        run,
+        view: { kind: "ask", id: request, control: "text", prompt: "¿Qué nota?" },
+        created: NOW,
+        expires: Date.now() + 7 * DAY,
+      });
+      proposal = (await agent.background(CREATE(lit("de antes")))).proposals[0] as string;
+      id = flow({ trigger: ALONE, plans: [COUNT] }, s);
+      expect(s.journal.request(request)?.status).toBe("pending");
+    } finally {
+      first.close();
+    }
+    const host = new AgentHost({ dataDir: dir, providers: null });
+    try {
+      const s = host.store(1);
+      const agent = host.agent(1, true);
+      expect(s.journal.request(request)?.status).toBe("expired");
+      expect(s.journal.run(run)?.status).toBe("stopped:run-expired");
+      const late = await agent.answer(run, request, { text: "tarde" }, { trust: "personal" });
+      expect(late.error).not.toBeNull();
+      expect(s.journal.flowConversion(id)?.state).toBe("converted");
+      // Accepting a proposal is a run of its own, on the one-step executor that stays.
+      expect((await agent.acceptProposal(proposal, "personal")).error).toBeNull();
     } finally {
       host.close();
     }
   });
 
-  it("AU-224 · S2: the same flows shaped like a person's, dry on the engine of before and in «Probar» converted, ask for the same writes: one by the clock, a search with no rows, a list of 50, a «Solo si» false and a count", async () => {
+  it("AU-224 · S2: flows shaped like a person's, tried with «Probar» once converted, ask for the writes their plans say: one by the clock, a search with no rows, a list of 50, a «Solo si» false and a count", async () => {
     const { host, s } = hosted();
     try {
       // A list of 50 «Pedido», as a person's grows: the two seeded and 48 more.
@@ -823,22 +830,9 @@ describe("the saved flows converted to automations (F16)", () => {
         },
         { name: "Contar", trigger: DAILY, plan: COUNT, writes: 0 },
       ];
-      const agent = host.agent(1, true);
       const log = s.logPage(0, 1_000_000).length;
       for (const c of cases) {
         const id = flow({ name: c.name, trigger: c.trigger, plans: [c.plan] }, s);
-        const old = await agent.dryRun(
-          c.plan,
-          {},
-          {
-            origin: { kind: "background", trust: "personal" },
-            flow: { id, version: 1, by: "user" },
-          },
-        );
-        expect(old.status, `${c.name}: ${old.error}`).toBe("done");
-        const before = Object.values(old.would)
-          .flat()
-          .filter((w) => w.tool === "entities.create");
         expect(convertFlow(s, id, NOW), c.name).toMatchObject({ state: "converted" });
         // The sandbox runs in its own process on the server; here, the translator's tests' box evaluates the same.
         const t = await testAutomation(s, id, { trigger: "trigger", fields: {} }, OWNER, jsBox());
@@ -847,20 +841,16 @@ describe("the saved flows converted to automations (F16)", () => {
           t.state,
           `${c.name}: ${t.failedAt} ${JSON.stringify(t.failedAt ? t.tests[t.failedAt]?.error : t.problems)}`,
         ).toBe("done");
-        // Born «Preguntar» (decision 13): each write is asked about, none done, as the engine of before proposed it.
+        // Born «Preguntar» (decision 13): each write is asked about, none done.
         const views = Object.values(t.tests);
         const asks = views.reduce((n, x) => n + x.wouldAsk, 0);
-        expect([before.length, asks], c.name).toEqual([c.writes, c.writes]);
+        expect(asks, c.name).toBe(c.writes);
         expect(
           views.reduce((n, x) => n + x.wouldWrite, 0),
           c.name,
         ).toBe(0);
-        expect(
-          before.every((w) => w.decision === "propose"),
-          c.name,
-        ).toBe(true);
       }
-      // Both dry: neither wrote anything.
+      // Dry: nothing was written.
       expect(s.logPage(0, 1_000_000).length).toBe(log);
     } finally {
       host.close();
@@ -904,7 +894,11 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(store.journal.automationRun(wrote)?.undone).toBe(NOW);
   });
 
-  it("AU-227 · the runs of before take no place among the last 100 kept whole (AU-103): not on a first conversion, nor when the flow ran again after «Volver al formato anterior»", async () => {
+  it("AU-227 · the runs of before take no place among the last 100 kept whole (AU-103): not on a first conversion, nor when the flow ran again while it had gone back to the engine of before", async () => {
+    const path = join(f.dir, `sitio-${randomUUID()}.db`);
+    store.close();
+    store = openUserStore(path, { now: () => NOW });
+    seeded(store);
     const id = flow({ trigger: ALONE, plans: [COUNT] });
     for (let i = 0; i < 20; i++) oldRun(store, id, NOW - (100 - i) * HOUR);
     convertFlow(store, id, NOW - 10 * HOUR);
@@ -948,11 +942,11 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(pruneRuns(store, id, NOW)).toBe(0);
     expect(whole()).toEqual(own);
     // Back to the format of before for a while: what it runs then is newer than all of them.
-    expect(revertFlow(store, id, NOW - 5 * HOUR)).toBe(true);
+    wentBack(path, id);
     const later = Array.from({ length: 30 }, (_, i) =>
       oldRun(store, id, NOW - 4 * HOUR + i * 60_000),
     );
-    expect(reconvertFlow(store, id, NOW - HOUR)).toBe("ok");
+    expect(convertFlow(store, id, NOW - HOUR)).toMatchObject({ state: "already" });
     expect(await copyBeforeRuns(store, NOW - HOUR)).toBe(30);
     expect(store.journal.automationRun(later[0] as string)?.before).toBe(true);
     expect(pruneRuns(store, id, NOW)).toBe(0);
@@ -1046,7 +1040,7 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(conversionReport(store, NOW).reasons).not.toHaveProperty("chat");
   });
 
-  it("AU-228 · AU-230 · a flow that queries and then updates each row it found converts, dry on the engine of before and in «Probar» converted, and asks about the same writes, none done", async () => {
+  it("AU-228 · AU-230 · a flow that queries and then updates each row it found converts, and in «Probar» asks about a write for each row, none done", async () => {
     const { host, s } = hosted();
     try {
       // A list of 50 «Pedido», as a person's grows: the two seeded and 48 more.
@@ -1072,18 +1066,6 @@ describe("the saved flows converted to automations (F16)", () => {
       );
       const id = flow({ name: "Revisar pedidos", trigger: ALONE, plans: [p] }, s);
       const log = s.logPage(0, 1_000_000).length;
-      const old = await host.agent(1, true).dryRun(
-        p,
-        {},
-        {
-          origin: { kind: "background", trust: "personal" },
-          flow: { id, version: 1, by: "user" },
-        },
-      );
-      expect(old.status, old.error ?? "").toBe("done");
-      const before = Object.values(old.would)
-        .flat()
-        .filter((w) => w.tool === "entities.update");
       // It converts whole now: «Modificar filas» of «Pedido» on the rows the find gives, born «Preguntar».
       expect(convertFlow(s, id, NOW)).toMatchObject({ state: "converted" });
       const a = automationView(s, id);
@@ -1102,10 +1084,8 @@ describe("the saved flows converted to automations (F16)", () => {
         `${t.failedAt} ${JSON.stringify(t.failedAt ? t.tests[t.failedAt]?.error : t.problems)}`,
       ).toBe("done");
       const views = Object.values(t.tests);
-      // The same fifty writes: each proposed before (P7, a flow in the background), each asked now (its «Permiso»),
-      // none done in either.
-      expect([before.length, views.reduce((n, x) => n + x.wouldAsk, 0)]).toEqual([50, 50]);
-      expect(before.every((w) => w.decision === "propose" && w.rule === "P7")).toBe(true);
+      // Fifty writes, each asked (its «Permiso»), none done.
+      expect(views.reduce((n, x) => n + x.wouldAsk, 0)).toBe(50);
       expect(views.reduce((n, x) => n + x.wouldWrite, 0)).toBe(0);
       expect(s.logPage(0, 1_000_000).length).toBe(log);
     } finally {
@@ -1256,7 +1236,7 @@ describe("the saved flows converted to automations (F16)", () => {
   });
 
   it("AU-221 · AU-225 · P1: one of Boni's, converted by the code that keeps it, says `boni` in its view and in the conversion's list; a person's flow under another id does not", () => {
-    // «Revisar la guía» as Boni keeps it: its flow of before by «preset», then `keepBoniFlows` as mail.ts calls it.
+    // «Revisar la guía» as Boni keeps it: its flow of before by «preset», then `keepBoni` as mail.ts calls it.
     flow({
       id: REVIEW_FLOW,
       name: "Revisar la guía",
@@ -1264,15 +1244,13 @@ describe("the saved flows converted to automations (F16)", () => {
       plans: [{ version: 1, steps: [] }],
       by: "preset",
     });
-    keepBoniFlows(
+    keepBoni(
       store,
-      [
-        {
-          id: REVIEW_FLOW,
-          boni: "reviewGuide",
-          draw: () => drawReview({ id: REVIEW_FLOW, every: 20, mails: 20 }),
-        },
-      ],
+      {
+        id: REVIEW_FLOW,
+        boni: "reviewGuide",
+        draw: () => drawReview({ id: REVIEW_FLOW, every: 20, mails: 20 }),
+      },
       NOW,
     );
     const mine = flow({ name: "Contar pedidos", trigger: DAILY, plans: [COUNT] });
@@ -1288,43 +1266,15 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(theirs.boni).toBe(false);
   });
 
-  it("AU-225 · P1: «Volver al formato anterior», «Convertir otra vez» and «Cerrar» go through their action from a personal device only; a round trip loses nothing and sets no «Sí»", async () => {
-    const id = flow({ trigger: MANUAL, plans: [CREATE(lit("una")), CREATE(ref("$nota"))] });
+  it("AU-225 · P1: «Cerrar» on the band goes through its action from a personal device only, and is kept for the account; the list stays", async () => {
+    flow({ trigger: MANUAL, plans: [CREATE(lit("una"))] });
     convertFlows(store, NOW);
-    const was = {
-      versions: versionsOf(store, id),
-      draft: store.journal.automationDraft(id)?.doc,
-      published: store.journal.automation(id)?.published,
-    };
     const personal = { store, trust: "personal" as const, device: "d_portatil" };
     const shared = { store, trust: "shared" as const, device: "d_salon" };
-    // A shared device sees the state and cannot switch it.
-    const refused = await runAction("automations.convert", { id, do: "back" }, shared);
-    expect(JSON.stringify(refused)).toMatch(/not-personal|refused/);
-    expect(store.journal.flowConversion(id)?.state).toBe("converted");
-    const closed = await runAction("automations.convert", { do: "close" }, shared);
+    const closed = await runAction("automations.convert", {}, shared);
     expect(JSON.stringify(closed)).toMatch(/not-personal|refused/);
     expect(store.setting(BAND_CLOSED)).toBeNull();
-    // His own: back, and again.
-    expect(await runAction("automations.convert", { id, do: "back" }, personal)).toEqual({
-      out: { state: "reverted", enabled: false },
-    });
-    expect(store.journal.automation(id)?.enabled).toBe(false);
-    expect(conversionList(store).items[0]?.state).toBe("reverted");
-    expect(await runAction("automations.convert", { id, do: "again" }, personal)).toEqual({
-      out: { state: "converted", enabled: true },
-    });
-    expect(store.journal.automation(id)?.enabled).toBe(true);
-    // Nothing lost, nothing more: the same versions, draft and running version, and no step says «Sí».
-    expect(versionsOf(store, id)).toEqual(was.versions);
-    expect(store.journal.automationDraft(id)?.doc).toBe(was.draft);
-    expect(store.journal.automation(id)?.published).toBe(was.published);
-    for (const n of [1, 2]) {
-      const doc = parseAutomation(JSON.parse(store.journal.automationVersion(id, n)?.doc ?? "{}"));
-      expect(doc.steps.map((x) => consentOf(x, "pedido", "create"))).not.toContain("yes");
-    }
-    // «Cerrar»: kept for the account; the list stays.
-    expect(await runAction("automations.convert", { do: "close" }, personal)).toMatchObject({
+    expect(await runAction("automations.convert", {}, personal)).toMatchObject({
       out: { closed: expect.any(Number) },
     });
     expect(conversionList(store).closed).not.toBeNull();
@@ -1339,9 +1289,7 @@ describe("the saved flows converted to automations (F16)", () => {
     }
   });
 
-  it("AU-225 · P1: automations.convert, which changes the engine a flow runs on, is never a model's nor the MCP's: a turn only as a card the owner confirms, every other origin refused, the agent's runner has no service for it, and the MCP no tool", async () => {
-    const id = flow({ trigger: MANUAL, plans: [CREATE(lit("una"))] });
-    convertFlows(store, NOW);
+  it("AU-225 · P1: automations.convert is never a model's nor the MCP's: a turn only as a card the owner confirms, every other origin refused, the agent's runner has no service for it, and the MCP no tool", async () => {
     const tool = ACTIONS.get("automations.convert");
     if (!tool?.run) throw new Error("no action automations.convert");
     expect(tool.effect).toBe("touch");
@@ -1351,7 +1299,7 @@ describe("the saved flows converted to automations (F16)", () => {
         sensitiveReads: 0,
       }).kind;
     expect(at({ kind: "hand", trust: "personal", device: "d_portatil" })).toBe("allow");
-    // A shared device's hand reaches it and is refused by the action itself (`not-personal`, the round trip above).
+    // A shared device's hand reaches it and is refused by the action itself (`not-personal`, above).
     // A model's turn: at most a card he confirms with his hand (P21); nothing runs it on its own.
     expect(at({ kind: "turn", trust: "personal" })).toBe("confirm");
     for (const kind of ["background", "miniapp", "accepted", "assistant"] as const)
@@ -1359,7 +1307,7 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(at({ kind: "background", trust: "personal" }, true)).toBe("deny");
     expect(at({ kind: "turn", trust: "ambient" })).toBe("deny");
     // Through the agent's runner (a confirmed card, a flow, an assistant) the host names no «automations» service:
-    // the action answers `not-available` and the conversion stays as it was.
+    // the action answers `not-available` and the band stays.
     const dataDir = join(f.dir, `host-${randomUUID()}`);
     mkdirSync(dataDir);
     const planner = fakePlanner([]);
@@ -1370,88 +1318,20 @@ describe("the saved flows converted to automations (F16)", () => {
     const fromHost = services.service(1, "automations", { run: "r_ejemplo" });
     expect(fromHost).toBeNull();
     const asAgent = { store, meta: { actor: "agent", run: "r_ejemplo" } };
-    for (const step of ["back", "again"])
-      for (const service of [fromHost, asAgent, undefined]) {
-        const vals = { id: leaf(id as never, OUTSIDE), do: leaf(step as never, OUTSIDE) };
-        let code = "";
-        try {
-          await tool.run({ store: null, service } as never, vals, OUTSIDE);
-        } catch (e) {
-          code = (e as { code?: string }).code ?? String(e);
-        }
-        expect(code, step).toBe("not-available");
-        expect(store.journal.flowConversion(id)?.state).toBe("converted");
-        expect(store.journal.automation(id)?.enabled).toBe(true);
+    for (const service of [fromHost, asAgent, undefined]) {
+      let code = "";
+      try {
+        await tool.run({ store: null, service } as never, {}, OUTSIDE);
+      } catch (e) {
+        code = (e as { code?: string }).code ?? String(e);
       }
+      expect(code).toBe("not-available");
+      expect(store.setting(BAND_CLOSED)).toBeNull();
+    }
+    host.close();
     // The MCP has no tool for it, and says why.
     expect(ACTION_MCP["automations.convert"]).toEqual({ why: NOT_IN_MCP });
     expect(mcpToolNames().filter((t) => /conver/.test(t))).toEqual([]);
-  });
-
-  it("AU-225 · AU-203 · P1: «Volver al formato anterior» cancels the automation's waits with its state, so a «Preguntar» answered after it resumes nothing; and a wait that finds its automation back on the flow of before is cancelled by its own check, even with the switch on", async () => {
-    const personal = { store, trust: "personal" as const, device: "d_portatil" };
-    const NOTA = "creado tras la respuesta";
-    const id = flow({ trigger: MANUAL, plans: [CREATE(lit("una"))] });
-    convertFlows(store, NOW);
-    const ids = new Map<string, string>();
-    const doc = { ...docOf([START, ASKS, CREATE_STEP(NOTA)], ids), id };
-    ok(publish(store, id, { rev: ok(keepDraft(store, id, doc, HAND)).rev }, OWNER));
-    const start = ids.get("Inicio") as string;
-    const ask = ids.get("Preguntar") as string;
-    const first = await ran(store, id, start, { nota: "uno" });
-    expect(first.state).toBe("waiting");
-    expect(await runAction("automations.convert", { id, do: "back" }, personal)).toEqual({
-      out: { state: "reverted", enabled: false },
-    });
-    // With the state, no wait of it holds: its card answered later says so and starts nothing.
-    expect(store.journal.waitingAutomationRuns(id)).toEqual([]);
-    expect(answerAsk(store, askCardId(first.id, ask, 0), { yes: true }, OWNER)).toEqual({
-      gone: true,
-      cancelled: true,
-    });
-    await settled(store);
-    expect(ok(runView(store, id, first.id)).run.state).toBe("cancelled");
-    expect(notes(store)).not.toContain(NOTA);
-    // The other order, by the store alone: the state says «reverted» and the switch was put back on by hand, while a
-    // wait still holds. Answered, its run checks the conversion before going on, and is cancelled: nothing is saved.
-    expect(await runAction("automations.convert", { id, do: "again" }, personal)).toEqual({
-      out: { state: "converted", enabled: true },
-    });
-    const second = await ran(store, id, start, { nota: "dos" });
-    expect(second.state).toBe("waiting");
-    expect(revertFlow(store, id, NOW)).toBe(true);
-    store.journal.setAutomationEnabled(id, true, NOW);
-    expect(answerAsk(store, askCardId(second.id, ask, 0), { yes: true }, OWNER)).toEqual({
-      run: second.id,
-    });
-    await settled(store);
-    expect(ok(runView(store, id, second.id)).run.state).toBe("cancelled");
-    expect(notes(store)).not.toContain(NOTA);
-  });
-
-  it("AU-225 · P1: «Convertir otra vez» leaves the switch as the owner left it before going back: off stays off, on stays on, however many times", async () => {
-    const personal = { store, trust: "personal" as const, device: "d_portatil" };
-    const off = flow({ name: "Apagado", trigger: MANUAL, plans: [CREATE(lit("una"))] });
-    const on = flow({ name: "Encendido", trigger: MANUAL, plans: [CREATE(lit("dos"))] });
-    convertFlows(store, NOW);
-    ok(setEnabled(store, off, false, OWNER));
-    for (let round = 0; round < 2; round++)
-      for (const id of [off, on]) {
-        expect(await runAction("automations.convert", { id, do: "back" }, personal)).toEqual({
-          out: { state: "reverted", enabled: false },
-        });
-        expect(store.journal.automation(id)?.enabled).toBe(false);
-        expect(await runAction("automations.convert", { id, do: "again" }, personal)).toEqual({
-          out: { state: "converted", enabled: id === on },
-        });
-      }
-    expect(store.journal.automation(off)?.enabled).toBe(false);
-    expect(store.journal.automation(on)?.enabled).toBe(true);
-    // Turned on by his hand afterwards, it goes back and comes again on.
-    ok(setEnabled(store, off, true, OWNER));
-    await runAction("automations.convert", { id: off, do: "back" }, personal);
-    await runAction("automations.convert", { id: off, do: "again" }, personal);
-    expect(store.journal.automation(off)?.enabled).toBe(true);
   });
 
   it(

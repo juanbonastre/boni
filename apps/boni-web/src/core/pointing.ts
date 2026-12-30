@@ -9,9 +9,9 @@ import type { T } from "../i18n.ts";
 
 /**
  * Something pointed at: a block of a page, a row, a card of the Bandeja, a paragraph of a note (its words' key and
- * which of the identical ones it is, `@boni/views` partOf), a collection, a flow, a chart on its own screen, a node of
- * the map that is none of these (a connector, a piece of Boni) and a step of a flow. An automation and a step of one are
- * a flow's reference with the mark `automation` (apps/server/src/screenRefs.ts says why; task 292).
+ * which of the identical ones it is, `@boni/views` partOf), a collection, a chart on its own screen, a node of
+ * the map that is none of these (a connector, a piece of Boni), an automation and a step of one. These two are what was
+ * a flow's reference, with the mark `automation` (apps/server/src/screenRefs.ts says why; task 292).
  */
 export type PointedRef =
   | { kind: "block"; page: string; block: string }
@@ -111,23 +111,20 @@ export function readRef(raw: string | null | undefined): PointedRef | null {
 }
 
 /**
- * What a node of «Automatizaciones» → «Mapa» stands for, from its id (FlowMap's): a collection, a flow, an automation
- * (`auto:<id>`), a page as a row, a
- * flow's step (`step:flow:<id>:<step>`, its trigger as the step «trigger», which the server tells as what starts it), an
- * automation's (`step:auto:<id>:<step>`, of the version or the run the map draws, `seen`) and any other as a node; null for none.
+ * What a node of «Automatizaciones» → «Mapa» stands for, from its id (FlowMap's): a collection, an automation
+ * (`auto:<id>`), a page as a row, an automation's step (`step:auto:<id>:<step>`, of the version or the run the map draws,
+ * `seen`) and any other as a node; null for none.
  */
 export function mapRef(nodeId: string, seen: SeenIn | null = null): PointedRef | null {
   const [head, ...rest] = nodeId.split(":");
   const tail = rest.join(":");
   if (head === "col" && id(tail)) return { kind: "collection", id: tail };
-  if (head === "flow" && id(tail)) return { kind: "flow", id: tail };
   if (head === "auto" && id(tail)) return { kind: "flow", id: tail, automation: true };
   if (head === "page" && id(tail)) return { kind: "row", id: tail };
-  if (head === "step" && (rest[0] === "flow" || rest[0] === "auto") && rest.length >= 3) {
+  if (head === "step" && rest[0] === "auto" && rest.length >= 3) {
     const step = rest[rest.length - 1] ?? "";
     const flow = rest.slice(1, -1).join(":");
-    if (!id(flow) || !id(step)) return null;
-    return rest[0] === "auto" ? stepRef(flow, step, seen) : { kind: "step", flow, step };
+    return id(flow) && id(step) ? stepRef(flow, step, seen) : null;
   }
   return MAP_NODE.test(nodeId) ? { kind: "node", id: nodeId } : null;
 }

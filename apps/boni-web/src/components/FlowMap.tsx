@@ -2,11 +2,11 @@
  * Boni's map (docs/sistema.md §4.4, F8; decided 2026-11-05: one flow where everything is seen, grouped and
  * filtered): the view «Mapa» of «Flujos», everything that brings, starts, reads and writes the data as one picture
  * computed by the server (apps/server flowMap.ts) and never drawn by hand: the mail coming in, the collections, the
- * flows and the automations (each unfolds into its steps, in the order they run), the conversation and the guide's
- * reviewer, the user, the assistants and, when asked, the pages. Left to right, from where things come in to where they end, with each
- * arrow's verb and its number of the period. Its lenses (`core/flowLayout.ts`): something in the centre (a search, a
- * click, or «Ver en el mapa» from anywhere in the app) with how far before and after, frames by what starts a flow,
- * by collection or by package, and filters (only with a model, only what changes data, only what is on, the
+ * automations (each unfolds into its steps, in the order they run), the conversation and the guide's reviewer, the user,
+ * the assistants and, when asked, the pages. Left to right, from where things come in to where they end, with each
+ * arrow's verb and its number of the period. Its lenses (`core/mapLayout.ts`): something in the centre (a search, a
+ * click, or «Ver en el mapa» from anywhere in the app) with how far before and after, frames by what starts an
+ * automation, by collection or by package, and filters (only with a model, only what changes data, only what is on, the
  * pages). A click shows a node's panel (what comes in and goes out, its numbers, «Abrir»); a double click opens it.
  * Docs: docs/design-guide.md «Flujos».
  */
@@ -34,15 +34,12 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import {
-  Bot,
-  Braces,
   ChartColumn,
   ChevronDown,
   ChevronRight,
   Database,
   FileText,
   Hash,
-  HelpCircle,
   Inbox,
   Mail,
   MessageSquare,
@@ -54,7 +51,6 @@ import {
   Table2,
   Upload,
   User,
-  Workflow,
   X,
   Zap,
 } from "lucide-react";
@@ -75,8 +71,6 @@ import { ended } from "../automations/runWords.ts";
 import { KEY, stepName as nameOfStep } from "../automations/words.ts";
 import {
   changeWords,
-  type FlowStep,
-  type FlowStepNode,
   graphIn,
   MAP_DEVICES,
   type MapEdge,
@@ -89,9 +83,8 @@ import {
   type RunDetail,
 } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
-import { refsUsed, typeKeysOf } from "../core/flowEdit.ts";
+import { localeOf, moment } from "../core/format.ts";
 import {
-  choiceOf,
   type Grouping,
   groupOf,
   LENS,
@@ -99,11 +92,8 @@ import {
   lensOf,
   mapLayout,
   type StepLayout,
-  stepLayout,
   withTold,
-} from "../core/flowLayout.ts";
-import { triggerText } from "../core/flowText.ts";
-import { localeOf, moment } from "../core/format.ts";
+} from "../core/mapLayout.ts";
 import { modelName, modelsByUse } from "../core/modelChoices.ts";
 import {
   chipTitle,
@@ -119,10 +109,7 @@ import {
   moneyText,
   runCopy,
   runStatusLine,
-  runStepLine,
   runWords,
-  stepDesc,
-  stepName,
   stopStep,
   valueText,
   whyText,
@@ -140,16 +127,12 @@ import {
   openPage,
   showAutomation,
   showChat,
-  showFlow,
   showInbox,
   toast,
   useStore,
 } from "../store.ts";
 import { AutomationHere, AutomationWay } from "./AutomationOnMap.tsx";
 import { iconOf } from "./automationIcons.ts";
-import { DeciderFacts } from "./DeciderFacts.tsx";
-import { inputName, stepDetail } from "./FlowStepPanel.tsx";
-import { PieceFacts } from "./PieceFacts.tsx";
 import { MenuRow, PointMenu, PopButton } from "./Popover.tsx";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -162,9 +145,6 @@ const W = 212;
 const STEP_W = 196;
 const STEP_H = 50;
 const FRAME_HEAD = 46;
-/** An unfolded flow's first box: what starts it, as in its editor. */
-const TRIGGER = "trigger";
-const TRIGGER_H = 54;
 const FRAME_PAD = 14;
 const KEPT = "boni:mapLens";
 const WAY_HIDDEN = "boni:mapWayHidden";
@@ -216,20 +196,19 @@ function keep(k: Kept) {
   } catch {}
 }
 
-/** Whether its steps can be seen on the map: a flow's plan, an automation's (none from a server before task 300). */
-const unfolds = (n: MapNode) => (n.plan?.steps.length ?? 0) > 0 || !!n.graph;
+/** Whether its steps can be seen on the map (none from a server before task 300). */
+const unfolds = (n: MapNode) => !!n.graph;
 /** Whether a type of step starts an automation. */
 const starts = (type: string) => specOf(type)?.category === "trigger";
-/** A box of the canvas as a node of the map: a step's (`step:auto:<id>:<step>`), its flow's or automation's. */
+/** A box of the canvas as a node of the map: a step's (`step:auto:<id>:<step>`), its automation's. */
 const ofNode = (id: string, type: string | undefined) =>
-  type === "step" || type === "trig" ? id.split(":").slice(1, 3).join(":") : id;
+  type === "step" ? id.split(":").slice(1, 3).join(":") : id;
 
 /** A node's icon, by its kind. */
 function KindIcon({ n, size = 14 }: { n: Pick<MapNode, "kind" | "code">; size?: number }) {
   const p = { size, strokeWidth: 1.8, "aria-hidden": true } as const;
   if (n.kind === "connector") return <Mail {...p} />;
   if (n.kind === "collection") return <Database {...p} />;
-  if (n.kind === "flow") return <Workflow {...p} />;
   if (n.kind === "automation") return <Zap {...p} />;
   if (n.kind === "page") return <FileText {...p} />;
   if (n.kind === "block")
@@ -255,16 +234,9 @@ function KindIcon({ n, size = 14 }: { n: Pick<MapNode, "kind" | "code">; size?: 
   if (n.code === "import") return <Upload {...p} />;
   return <User {...p} />;
 }
-function StepIcon({ op, type }: { op: string; type?: string }) {
-  const p = { size: 13, strokeWidth: 1.8, "aria-hidden": true } as const;
-  if (type) {
-    const Its = iconOf(type);
-    return <Its {...p} />;
-  }
-  if (op === "read") return <Bot {...p} />;
-  if (op === "ask") return <HelpCircle {...p} />;
-  if (op === "reply") return <MessageSquare {...p} />;
-  return <Braces {...p} />;
+function StepIcon({ type }: { type: string }) {
+  const Its = iconOf(type);
+  return <Its size={13} strokeWidth={1.8} aria-hidden />;
 }
 
 /** The models a node uses: those that answered in the period, else those that would answer its roles now. */
@@ -278,7 +250,6 @@ function lineOf(
   t: T,
   n: MapNode,
   money: (usd: number) => string,
-  keyName: (key: string) => string | undefined,
   pageName: (id: string) => string | undefined,
 ): string[] {
   const out: string[] = [];
@@ -291,7 +262,6 @@ function lineOf(
     ];
   if (n.kind === "collection")
     out.push(t(n.rows === 1 ? "map.rows.one" : "map.rows", { n: n.rows ?? 0 }));
-  if (n.kind === "flow" && n.trigger) out.push(triggerText(t, n.trigger, keyName));
   // An automation (AU-47): what starts it and its version, then its runs of the period.
   if (n.kind === "automation") {
     const starts = (n.starts ?? []).map((type) => t(`auto.step.${type}`));
@@ -303,7 +273,7 @@ function lineOf(
     );
     out.push(t(n.runs === 1 ? "map.runs.one" : "map.runs", { n: n.runs }));
   }
-  if (n.kind === "flow" || n.kind === "boni") {
+  if (n.kind === "boni") {
     const runs =
       n.code === "chat"
         ? t(n.runs === 1 ? "map.turns.one" : "map.turns", { n: n.runs })
@@ -337,42 +307,33 @@ type CardData = {
 };
 type FrameData = { label: string; kind: "group" | "flow" };
 type StepData = {
-  step: Pick<FlowStepNode, "op" | "detail">;
-  /** A step of an automation: its type, and the version or the run it is seen in. */
-  auto?: { type: string; seen: SeenIn | null };
+  /** Its type, and the version or the run it is seen in. */
+  type: string;
+  seen: SeenIn | null;
   name: string;
-  model: string | null;
-  /** Its model calls of the period and their cost, in words. */
-  numbers: string | null;
-  /** What it does, in one line (its tooltip). */
-  desc: string | null;
+  /** A model answers in it. */
+  ai: boolean;
+  /** That it is off, or the collection its name does not say. */
+  detail: string | null;
   dim: boolean;
   /** With a run on the map: what came of this step in it, and whether it ran. */
-  /** What came of it in the run on the map, and that run's own calls and cost (in orange). */
-  run?: { line: string; state: "ran" | "idle" | "bad"; own?: string | null };
+  run?: { line: string; state: "ran" | "idle" | "bad" };
   /** Its place along the run's way (the light reaches it in that order). */
   wayI?: number;
 };
-type TrigData = { text: string; brings: string; dim: boolean; way: boolean; wayI?: number };
-type RFNode =
-  | Node<CardData, "card">
-  | Node<FrameData, "frame">
-  | Node<StepData, "step">
-  | Node<TrigData, "trig">;
+type RFNode = Node<CardData, "card"> | Node<FrameData, "frame"> | Node<StepData, "step">;
 
 /** What a card of the map carries to be pointed at (`Ctrl+Shift+E`): what its id stands for, with its chip's words. */
-function mapPoint(t: T, id: string, name: string, auto?: StepData["auto"]) {
-  const ref = mapRef(id, auto?.seen);
+function mapPoint(t: T, id: string, name: string, step?: StepData) {
+  const ref = mapRef(id, step?.seen);
   if (!ref) return {};
-  const kind = auto
-    ? stepKind(t, starts(auto.type), auto.seen)
-    : ref.kind === "step" && ref.step === TRIGGER
-      ? t("point.kind.trigger")
-      : ref.kind === "collection" || ref.kind === "flow" || ref.kind === "step"
-        ? t(`point.kind.${ref.kind}`)
-        : ref.kind === "row"
-          ? t("point.kind.page")
-          : t("point.kind.node");
+  const kind = step
+    ? stepKind(t, starts(step.type), step.seen)
+    : ref.kind === "collection" || ref.kind === "flow"
+      ? t(`point.kind.${ref.kind}`)
+      : ref.kind === "row"
+        ? t("point.kind.page")
+        : t("point.kind.node");
   return pointAttrs(ref, chipTitle(kind, name));
 }
 
@@ -382,7 +343,7 @@ const MapCard = memo(function MapCard({ id, data }: NodeProps<Node<CardData, "ca
   return (
     <div
       {...mapPoint(t, id, data.name)}
-      className={`mp-card ${n.kind}${data.hot ? " hot" : ""}${data.dim ? " dim" : ""}${data.way ? " way" : ""}${data.centre ? " centre" : ""}${(n.kind === "flow" || n.kind === "automation") && !n.on ? " off" : ""}`}
+      className={`mp-card ${n.kind}${data.hot ? " hot" : ""}${data.dim ? " dim" : ""}${data.way ? " way" : ""}${data.centre ? " centre" : ""}${n.kind === "automation" && !n.on ? " off" : ""}`}
       title={data.name}
       style={data.way ? ({ "--way-i": data.wayI ?? 0 } as React.CSSProperties) : undefined}
     >
@@ -392,7 +353,7 @@ const MapCard = memo(function MapCard({ id, data }: NodeProps<Node<CardData, "ca
           {n.kind === "collection" && n.icon ? <span>{n.icon}</span> : <KindIcon n={n} />}
         </span>
         <span className="mp-name">{data.name}</span>
-        {(n.kind === "flow" || n.graph) && (
+        {n.graph && (
           <button
             type="button"
             className="mp-fold"
@@ -412,14 +373,9 @@ const MapCard = memo(function MapCard({ id, data }: NodeProps<Node<CardData, "ca
           {l}
         </div>
       ))}
-      {(data.models.length > 0 ||
-        (n.kind === "flow" && (n.boni || !n.on)) ||
-        (n.kind === "automation" && !n.on)) && (
+      {(data.models.length > 0 || (n.kind === "automation" && !n.on)) && (
         <div className="mp-tags">
-          {n.kind === "flow" && n.boni && (
-            <span className="mp-tag boni">{t("flows.group.boni")}</span>
-          )}
-          {(n.kind === "flow" || n.kind === "automation") && !n.on && (
+          {n.kind === "automation" && !n.on && (
             <span className="mp-tag">{t("flows.disabled")}</span>
           )}
           {data.models.slice(0, 2).map((m) => (
@@ -439,7 +395,7 @@ const Frame = memo(function Frame({ id, data }: NodeProps<Node<FrameData, "frame
   return (
     <div className={`mp-frame ${data.kind}`}>
       <Handle type="target" position={Position.Left} id="l" />
-      {/* An unfolded flow's name chooses it (a press on it is a click, not the start of a pan); pointed at, the flow. */}
+      {/* An unfolded automation's name chooses it (a press on it is a click, not the start of a pan) and points at it. */}
       <span
         className={`mp-frame-label${data.kind === "flow" ? " nopan" : ""}`}
         {...(data.kind === "flow" ? mapPoint(t, id, data.label) : {})}
@@ -455,9 +411,9 @@ const StepCard = memo(function StepCard({ id, data }: NodeProps<Node<StepData, "
   const t = useStore((s) => s.t);
   return (
     <div
-      {...mapPoint(t, id, data.name, data.auto)}
-      className={`mp-step ${data.step.op}${data.auto && starts(data.auto.type) ? " mp-trig" : ""}${data.dim ? " dim" : ""}${data.run ? ` run-${data.run.state}` : ""}`}
-      title={data.desc ? `${data.name} — ${data.desc}` : data.name}
+      {...mapPoint(t, id, data.name, data)}
+      className={`mp-step ${data.ai ? "read" : "call"}${starts(data.type) ? " mp-trig" : ""}${data.dim ? " dim" : ""}${data.run ? ` run-${data.run.state}` : ""}`}
+      title={data.name}
       style={
         data.run?.state === "ran"
           ? ({ "--way-i": data.wayI ?? 0 } as React.CSSProperties)
@@ -468,60 +424,14 @@ const StepCard = memo(function StepCard({ id, data }: NodeProps<Node<StepData, "
       <Handle type="target" position={Position.Left} id="l" />
       <div className="mp-head">
         <span className="mp-icon">
-          <StepIcon op={data.step.op} type={data.auto?.type} />
+          <StepIcon type={data.type} />
         </span>
         <span className="mp-name">{data.name}</span>
       </div>
-      {(data.model || data.numbers || data.step.detail) && (
-        <div className="mp-line">
-          {data.model || data.numbers
-            ? [data.model && modelName(data.model), data.numbers].filter(Boolean).join(" · ")
-            : data.step.detail}
-        </div>
-      )}
-      {data.run && (
-        <div className="mp-line mp-run-line">
-          {data.run.line}
-          {data.run.own && <span className="mp-run-own"> · {data.run.own}</span>}
-        </div>
-      )}
+      {data.detail && <div className="mp-line">{data.detail}</div>}
+      {data.run && <div className="mp-line mp-run-line">{data.run.line}</div>}
       <Handle type="source" position={Position.Bottom} id="b" />
       <Handle type="source" position={Position.Right} id="r" />
-    </div>
-  );
-});
-
-/** What a flow's trigger brings: the names its steps read that no step makes («mail», «text»), in their order. */
-function bringsOf(steps: readonly FlowStep[]): string[] {
-  const own = new Set([...steps.map((s) => s.id), "item", "zip"]);
-  const out: string[] = [];
-  for (const s of steps)
-    for (const r of refsUsed(s)) {
-      const name = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(r)?.[1];
-      if (name && !own.has(name) && !out.includes(name)) out.push(name);
-    }
-  return out;
-}
-
-/** An unfolded flow's first box: what starts it («Llega a Correos») and what it brings, as its editor shows it. */
-const TrigCard = memo(function TrigCard({ id, data }: NodeProps<Node<TrigData, "trig">>) {
-  const t = useStore((s) => s.t);
-  return (
-    <div
-      {...mapPoint(t, id, data.text)}
-      className={`mp-step mp-trig${data.dim ? " dim" : ""}${data.way ? " run-ran" : ""}`}
-      title={data.text}
-      style={data.way ? ({ "--way-i": data.wayI ?? 0 } as React.CSSProperties) : undefined}
-    >
-      <Handle type="target" position={Position.Left} id="l" />
-      <div className="mp-head">
-        <span className="mp-icon">
-          <Zap size={13} strokeWidth={1.8} aria-hidden />
-        </span>
-        <span className="mp-name">{data.text}</span>
-      </div>
-      {data.brings && <div className="mp-line">{data.brings}</div>}
-      <Handle type="source" position={Position.Bottom} id="b" />
     </div>
   );
 });
@@ -567,64 +477,6 @@ function MapEdgeView(p: EdgeProps<Edge<EdgeData>>) {
     </>
   );
 }
-
-/**
- * What a step gave the next one, said as a person reads it (task 91: what it sent to the next step, in a readable
- * form): a list as its items (a thing by its title and its day), a record as its fields by name, a value as
- * text, a day or an instant as a date. A model's words stay text: nothing becomes a link or markup.
- */
-function Readable({ v, depth = 0 }: { v: unknown; depth?: number }) {
-  const t = useStore((s) => s.t);
-  const lang = useStore((s) => s.settings.language);
-  const name = (k: string) => {
-    const x = t(`run.out.${k}`);
-    return x === `run.out.${k}` ? k.replace(/_/g, " ") : x;
-  };
-  if (v === null || v === undefined || v === "") return <span className="muted">—</span>;
-  if (typeof v !== "object") return <span>{valueText(v, lang)}</span>;
-  if (depth > 3) return <span>{JSON.stringify(v).slice(0, 300)}</span>;
-  if (Array.isArray(v)) {
-    if (!v.length) return <span className="muted">{t("run.out.none")}</span>;
-    return (
-      <ul className="mp-out-list">
-        {v.slice(0, 20).map((x, i) => (
-          <li key={i}>
-            {isRecord(x) && typeof x.title === "string" ? (
-              <>
-                <strong>{x.title}</strong>
-                <Readable
-                  v={Object.fromEntries(Object.entries(x).filter(([k]) => k !== "title"))}
-                  depth={depth + 1}
-                />
-              </>
-            ) : (
-              <Readable v={x} depth={depth + 1} />
-            )}
-          </li>
-        ))}
-        {v.length > 20 && <li className="muted">{t("way.more", { n: v.length - 20 })}</li>}
-      </ul>
-    );
-  }
-  const entries = Object.entries(v as Record<string, unknown>).filter(
-    ([, x]) => x !== null && x !== undefined && x !== "" && !(Array.isArray(x) && !x.length),
-  );
-  if (!entries.length) return null;
-  return (
-    <dl className="mp-out">
-      {entries.slice(0, 20).map(([k, x]) => (
-        <div key={k}>
-          <dt>{name(k)}</dt>
-          <dd>
-            <Readable v={x} depth={depth + 1} />
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A proposal as the Bandeja showed it: its title, where it goes and what became of it, its fields by name. */
 function ProposalOut({ p, collection }: { p: RunDetail["proposals"][number]; collection: string }) {
@@ -684,14 +536,12 @@ function RecordOut({ r }: { r: RecordView }) {
 function RunHere({
   run,
   node,
-  step,
   collectionName,
   money,
   onWay,
 }: {
   run: RunDetail & { owner: string };
   node: MapNode;
-  step: string | null;
   collectionName: (type: string | null) => string;
   money: (usd: number) => string;
   /** The box is on the run's way (a connector off it brought something else). */
@@ -709,36 +559,7 @@ function RunHere({
     />
   ) : null;
   let body: React.ReactNode = null;
-  if (node.id === run.owner && step === TRIGGER) body = mail;
-  else if (node.id === run.owner && step) {
-    const s = run.steps.find((x) => x.id === step);
-    const made = run.proposals.filter((p) => p.step === step);
-    body = s ? (
-      <>
-        <p className="mp-out-line">
-          {runStepLine(t, s)}
-          {s.calls ? (
-            <span>
-              {" · "}
-              {t(s.calls === 1 ? "map.calls.one" : "map.callsShort", { n: s.calls })}
-              {s.cost ? ` · ${money(s.cost)}` : ""}
-            </span>
-          ) : null}
-        </p>
-        {s.output !== null && s.output !== undefined ? (
-          <Readable v={s.output} />
-        ) : s.answers.length ? (
-          <pre className="mp-out-text">{s.answers.join("\n")}</pre>
-        ) : null}
-        {s.what === "entities.get" && !made.length && mail}
-        {made.map((p) => (
-          <ProposalOut key={p.id ?? p.title} p={p} collection={collectionName(p.type)} />
-        ))}
-      </>
-    ) : (
-      <p className="mp-out-line">{t("run.node.never")}</p>
-    );
-  } else if (node.id === run.owner) {
+  if (node.id === run.owner) {
     const calls = run.steps.reduce((n, x) => n + (x.calls ?? 0), 0);
     const cost = run.steps.reduce((n, x) => n + (x.cost ?? 0), 0);
     body = (
@@ -864,16 +685,13 @@ export function wordsWhereFree(nodes: RFNode[], edges: Edge<EdgeData>[]): Edge<E
     : edges;
 }
 
-const NODE_TYPES: NodeTypes = { card: MapCard, frame: Frame, step: StepCard, trig: TrigCard };
+const NODE_TYPES: NodeTypes = { card: MapCard, frame: Frame, step: StepCard };
 const EDGE_TYPES: EdgeTypes = { map: MapEdgeView };
 
 /** The heights of a node's card by what it shows. */
 function heightOf(n: MapNode, models: number): number {
-  const lines = n.kind === "flow" || n.kind === "automation" ? 2 : 1;
-  const tags =
-    models > 0 || (n.kind === "flow" && (n.boni || !n.on)) || (n.kind === "automation" && !n.on)
-      ? 1
-      : 0;
+  const lines = n.kind === "automation" ? 2 : 1;
+  const tags = models > 0 || (n.kind === "automation" && !n.on) ? 1 : 0;
   return 34 + lines * 17 + tags * 24;
 }
 
@@ -1016,24 +834,6 @@ function Joined({
       </ul>
     </section>
   );
-}
-
-/**
- * Each lane of a flow by the collection its steps write in («Tarea»), when one of them writes in a single written
- * collection; else as its choice says it (the decider's whole option, «Tarea (p. ej.: …)», is too long for a pill).
- */
-function laneNames(
-  steps: readonly FlowStep[],
-  keyName: (key: string) => string | undefined,
-): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const s of steps) {
-    const c = choiceOf(s as never);
-    if (!c || out.has(c.value)) continue;
-    const keys = typeKeysOf((s as { args?: Record<string, unknown> }).args?.type);
-    if (keys.length === 1) out.set(c.value, keyName(keys[0] as string) ?? (keys[0] as string));
-  }
-  return out;
 }
 
 /** At most this many of a run's proposals or changes are named in its card; the rest are counted. */
@@ -1236,7 +1036,7 @@ function Canvas({
       // A private window keeps nothing: it is hidden until the map is left.
     }
   };
-  // A step of the chosen flow, when a step was clicked: its own panel (task 91).
+  // A step of the chosen automation, when a step was clicked: its own panel (task 91).
   const [picked, setPicked] = useState<string | null>(null);
   // A box chosen any other way (its name in a panel, the search, a menu, «×»): the step picked before is forgotten.
   const pick = (id: string | null) => {
@@ -1249,9 +1049,9 @@ function Canvas({
   const [uses, setUses] = useState<Record<string, string>>({});
   const choices = useStore((s) => s.modelChoices);
   const byRole = useMemo(() => modelsByUse(uses, choices), [uses, choices]);
-  // A run on the map (§4.4, «una ejecución encima»): its flow unfolded, each step with what came of it.
+  // A run on the map (§4.4, «una ejecución encima»): the conversation's, or one of the engine of before (AU-152).
   const [run, setRun] = useState<(RunDetail & { owner: string }) | null>(null);
-  // The same of an automation's run (task 300), whose record is its own.
+  // An automation's (task 300): its steps unfolded, each with what came of it.
   const [auto, setAuto] = useState<RunOnMap | null>(null);
   const owner = auto?.owner ?? run?.owner ?? null;
   // The map with what that run told on it (docs/sistema.md §4.4, «Una ejecución que avisó la recorre»): its arrow to
@@ -1282,13 +1082,8 @@ function Canvas({
     if (!asked) return;
     let gone = false;
     const has = (id: string) => period.nodes.some((n) => n.id === id);
-    // A flow that is an automation now (F16) is drawn as one: its runs of before belong to it.
-    const drawnAs = (id: string) => {
-      const now = `auto:${id.slice("flow:".length)}`;
-      return id.startsWith("flow:") && !has(id) && has(now) ? now : id;
-    };
     // Something the map does not have (a page no block of which shows a collection): the map, and it says so.
-    const centre = asked.center && drawnAs(asked.center);
+    const centre = asked.center;
     const known = !centre || has(centre);
     // Of an automation it draws what runs (AU-47): one never published is not there for that.
     if (!known) toast(t(centre.startsWith("auto:") ? "map.notPublished" : "map.notOnIt"));
@@ -1309,7 +1104,7 @@ function Canvas({
             const owner = `auto:${its}`;
             setAuto({ ...seenRun(v), owner });
             setOpen((o) => new Set([...o, owner]));
-            // The step that stopped it, lit for a moment (docs/sistema.md §4.7), as a flow's.
+            // The step that stopped it, lit for a moment (docs/sistema.md §4.7).
             const stop = v.run.held ? null : v.run.error?.step;
             if (stop && ended(v.run)) lightKeys([pointKey(stepRef(its, stop, { run: v.run.id }))]);
           },
@@ -1323,14 +1118,10 @@ function Canvas({
       agentApi.runDetail(asked.run).then(
         (d) => {
           if (!d || gone) return;
-          // Whose run it is, as the server counts it (its flow, the conversation, the reviewer, the Bandeja for an
-          // «Aceptar»); from an older server, its flow or what it was asked from.
-          const owner = drawnAs(d.owner ?? (d.flow ? `flow:${d.flow}` : (centre ?? "boni:chat")));
+          // Whose run it is, as the server counts it (its automation, the conversation, the reviewer, the Bandeja for an
+          // «Aceptar»); from an older server, its flow's or what it was asked from.
+          const owner = d.owner ?? (d.flow ? `auto:${d.flow}` : (centre ?? "boni:chat"));
           setRun({ ...d, owner });
-          if (owner.startsWith("flow:")) setOpen((o) => new Set([...o, owner]));
-          // The step that stopped it, lit for a moment over its flow unfolded (docs/sistema.md §4.7, «Flujos»).
-          const stop = d.flow ? stopStep(d.steps) : null;
-          if (d.flow && stop) lightKeys([pointKey({ kind: "step", flow: d.flow, step: stop })]);
           // «Recorrido» (task 90): asked with no centre, it is centred on where the run belongs.
           if (!centre && has(owner)) setCenter(owner);
         },
@@ -1359,13 +1150,11 @@ function Canvas({
   // What the filter or the search of «Automatizaciones» leaves out is not on the map.
   const base = useMemo(() => {
     if (!only) return map;
-    const nodes = map.nodes.filter(
-      (n) => (n.kind !== "flow" && n.kind !== "automation") || only.has(n.id),
-    );
+    const nodes = map.nodes.filter((n) => n.kind !== "automation" || only.has(n.id));
     const ids = new Set(nodes.map((n) => n.id));
     return { ...map, nodes, edges: map.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
   }, [map, only]);
-  // The way a run on the map went (§4.4, «una ejecución encima»): what started it, its flow or the conversation, what
+  // The way a run on the map went (§4.4, «una ejecución encima»): what started it, its automation or the conversation, what
   // it read, the Bandeja and where what it proposed was accepted, where it wrote. The rest goes quiet.
   const way = useMemo((): Way | null => {
     if (auto) return wayOfRun(auto, map);
@@ -1383,7 +1172,7 @@ function Canvas({
       nodes.add(b);
       edges.add(`${a}>${b}>${kind}`);
     };
-    /** A flow a connector starts (Boni's «Traer correo», D-50): what it brings in. */
+    /** One a connector starts (Boni's «Traer correo», D-50): what it brings in. */
     const byConnector = (id: string) => map.edges.some((x) => x.to === id && x.kind === "brings");
     const bringIn = (to: string) => broughtTo(map.edges, owner, to, { from, add });
     for (const c of col(run.input?.type)) {
@@ -1429,9 +1218,7 @@ function Canvas({
     const proposed = new Set(run.steps.filter((x) => x.decision === "propose").map((x) => x.id));
     return { nodes, edges, from, accepted, wrote, did, proposed, owner, told };
   }, [run, auto, map]);
-  // A run's flow drawn as it ran: the version it ran when that is not the flow's latest (review of task 90: a reading
-  // of the version before «Crear en la elegida» lost its way after the Decisora), its boxes and its steps by its plan.
-  // An automation's always says its document: the version it ran, or none when its steps were let go (AU-103).
+  // An automation's run drawn as it ran: by the version it ran (task 90), or with no steps when they were let go (AU-103).
   const drawn = useMemo(() => {
     if (auto)
       return {
@@ -1448,15 +1235,8 @@ function Canvas({
             : n,
         ),
       };
-    if (!run?.drawn) return base;
-    const d = run.drawn;
-    return {
-      ...base,
-      nodes: base.nodes.map((n) =>
-        n.id === run.owner ? { ...n, plan: d.plan, steps: d.steps } : n,
-      ),
-    };
-  }, [base, run, auto]);
+    return base;
+  }, [base, auto]);
   /** The steps of the automation's run on the map, for its frame; none when they were let go (AU-103). */
   const ranSteps = (id: string): Record<string, RunStep> | null =>
     auto?.owner === id && Object.keys(auto.steps).length ? auto.steps : null;
@@ -1484,31 +1264,13 @@ function Canvas({
       if (lensOf(drawn, { ...o, before: k, after: k }).nodes.length >= all) return k;
     return 12;
   }, [drawn, center, lens.ai, lens.writes, lens.on, lens.pages, lens.happened]);
-  // «Agrupar por flujo»: every flow unfolded, its steps in its frame.
+  // «Agrupar por flujo»: every automation unfolded, its steps in its frame.
   const unfolded = (id: string) => kept.group === "flow" || open.has(id);
 
   const graph = useMemo(() => {
-    // The boxes: a card per node; an unfolded flow a frame with its steps in the order they run.
-    const inner = new Map<string, ReturnType<typeof stepLayout>>();
+    // The boxes: a card per node; an unfolded automation a frame with its steps in the order they run.
+    const inner = new Map<string, StepLayout>();
     const boxes = view.nodes.map((n) => {
-      if (n.kind === "flow" && unfolded(n.id) && n.plan?.steps.length) {
-        // A run's line under each step of the flow it is a run of.
-        const runLine = run?.owner === n.id ? 17 : 0;
-        const l = stepLayout(n.plan.steps, {
-          trigger: { id: TRIGGER, height: TRIGGER_H },
-          width: STEP_W,
-          height: () => STEP_H + runLine,
-          gapY: 22,
-          gapX: 18,
-          laneHead: 22,
-        });
-        inner.set(n.id, l);
-        return {
-          id: n.id,
-          width: Math.max(W, l.width + 2 * FRAME_PAD),
-          height: FRAME_HEAD + l.height + FRAME_PAD,
-        };
-      }
       if (n.graph && unfolded(n.id)) {
         const l = graphLayout(
           n.graph,
@@ -1550,12 +1312,11 @@ function Canvas({
         way.edges.has(`${e.from}>${e.to}>${e.kind}`),
     );
     return { boxes, inner, layout: mapLayout(boxes, along, groups, left) };
-  }, [way, view, open, kept.group, byRole, run, auto, t]);
+  }, [way, view, open, kept.group, byRole, auto, t]);
 
   /**
    * The way's places, from where it came in to where it ended (task 91: the animation shown from start
-   * to end): the connector, the collection, what started the flow, each step that did something and, between two of
-   * them, the shortest way along the canvas's arrows (never another lane's, which lit every line), the
+   * to end): the connector, the collection, what started the automation, each step that ran, the
    * Bandeja after the step that proposed, the collection after the Bandeja. A light goes along them in this order.
    */
   const wayOrder = useMemo(() => {
@@ -1567,9 +1328,8 @@ function Canvas({
     };
     let i = 0;
     for (const id of way.from) put(id, i++);
-    // A run from before its flow was an automation is not drawn over the automation's steps.
-    const its = graph.inner.get(way.owner);
-    const frame = auto || way.owner.startsWith("flow:") ? its : null;
+    // A run of the engine of before is not drawn over the automation's steps.
+    const frame = auto ? graph.inner.get(way.owner) : null;
     const stepId = (x: string) => `step:${way.owner}:${x}`;
     let last = i;
     if (frame && auto) {
@@ -1577,51 +1337,11 @@ function Canvas({
       for (const x of inside.lit) lit.add(x);
       for (const [x, p] of inside.at) put(stepId(x), i + p);
       last = i + Math.max(0, ...inside.at.values());
-    } else if (frame) {
-      const next = new Map<string, string[]>();
-      for (const k of frame.links) next.set(k.from, [...(next.get(k.from) ?? []), k.to]);
-      const pathTo = (a: string, b: string): string[] | null => {
-        const back = new Map<string, string>([[a, a]]);
-        const queue = [a];
-        while (queue.length) {
-          const x = queue.shift() as string;
-          if (x === b) break;
-          for (const y of next.get(x) ?? [])
-            if (!back.has(y)) {
-              back.set(y, x);
-              queue.push(y);
-            }
-        }
-        if (!back.has(b)) return null;
-        const path = [b];
-        while (path[0] !== a) path.unshift(back.get(path[0] as string) as string);
-        return path;
-      };
-      const at = new Map<string, number>([[TRIGGER, i]]);
-      const miles = [TRIGGER, ...way.did.filter((x) => frame.at.has(x))];
-      for (let m = 1; m < miles.length; m++) {
-        const to = miles[m] as string;
-        // From the latest step that leads to it (a step in another lane went on from the choice before it).
-        for (let k = m - 1; k >= 0; k--) {
-          const a = miles[k] as string;
-          const path = pathTo(a, to);
-          if (!path) continue;
-          let p = at.get(a) ?? i;
-          for (let q = 1; q < path.length; q++) {
-            lit.add(`${path[q - 1]}>${path[q]}`);
-            p++;
-            if (!at.has(path[q] as string)) at.set(path[q] as string, p);
-          }
-          break;
-        }
-      }
-      for (const [x, p] of at) put(stepId(x), p);
-      last = Math.max(i, ...at.values());
     } else {
       put(way.owner, i);
       last = i;
     }
-    // The Bandeja after the step that proposed (or the flow), the collections after it; where it wrote, after its end.
+    // The Bandeja after the step that proposed (or its owner), the collections after it; where it wrote, after its end.
     if (way.nodes.has("boni:inbox") && way.owner !== "boni:inbox") {
       const by = [...way.proposed].map((x) => pos.get(stepId(x)) ?? -1);
       const b = (by.length && Math.max(...by) >= 0 ? Math.max(...by) : last) + 1;
@@ -1729,137 +1449,39 @@ function Canvas({
             zIndex: 1,
           });
         };
-        if (n.graph) {
-          const steps = ranSteps(n.id);
-          for (const s of n.graph.steps) {
-            const p = l.at.get(s.id);
-            if (!p) continue;
-            const name = nameOfStep(t, { id: s.id, type: s.type, name: s.name ?? s.id });
-            const where = s.collection ? (keyName(s.collection) ?? null) : null;
-            const ran = steps?.[s.id];
-            out.push({
-              id: `step:${n.id}:${s.id}`,
-              type: "step",
-              position: { x: cx + p.x, y: top + p.y },
-              data: {
-                step: {
-                  op: s.ai ? "read" : "call",
-                  // The collection its name does not say already («Buscar filas en Gastos»).
-                  detail: s.off
-                    ? t("auto.setting.off")
-                    : where && !name.includes(where)
-                      ? where
-                      : null,
-                },
-                auto: {
-                  type: s.type,
-                  seen:
-                    auto?.owner === n.id
-                      ? { run: auto.run.id }
-                      : n.version != null
-                        ? { version: n.version }
-                        : null,
-                },
-                name,
-                model: null,
-                numbers: null,
-                desc: null,
-                dim: dimHere,
-                wayI: wayOrder?.pos.get(`step:${n.id}:${s.id}`),
-                ...(steps ? { run: ranLine(t, lang, ran) } : {}),
-              },
-              draggable: false,
-              className: "nopan",
-              zIndex: BOX_Z,
-            });
-          }
-          for (const k of l.links) order(k, k.lane ?? "");
-          continue;
-        }
-        if (!n.plan) continue;
-        // The run on the map, when it is one of this flow's.
-        const ran = run?.owner === n.id ? run.steps : null;
-        const byId = new Map(n.steps.map((s) => [s.id, s]));
-        const tp = l.at.get(TRIGGER);
-        if (tp)
-          out.push({
-            id: `step:${n.id}:${TRIGGER}`,
-            type: "trig",
-            position: { x: cx + tp.x, y: top + tp.y },
-            data: {
-              text: n.trigger ? triggerText(t, n.trigger, keyName) : t("flows.on.manual"),
-              brings: bringsOf(n.plan.steps)
-                .map((x) => inputName(t, x))
-                .join(" · "),
-              dim: dimHere,
-              way: onWay,
-              wayI: wayOrder?.pos.get(`step:${n.id}:${TRIGGER}`),
-            },
-            draggable: false,
-            className: "nopan",
-            zIndex: BOX_Z,
-          });
-        // A lane by the collection its steps write in («Tarea»), not the whole option the decider read.
-        const lanes = laneNames(n.plan.steps, keyName);
-        for (const s of n.plan.steps) {
+        const steps = ranSteps(n.id);
+        for (const s of n.graph?.steps ?? []) {
           const p = l.at.get(s.id);
-          const node = byId.get(s.id);
-          if (!p || !node) continue;
-          const role =
-            node.op === "read"
-              ? node.what === "classify"
-                ? "decider"
-                : node.what === "review_reading"
-                  ? "reviewer"
-                  : "reader"
-              : null;
+          if (!p) continue;
+          const name = nameOfStep(t, { id: s.id, type: s.type, name: s.name ?? s.id });
+          const where = s.collection ? (keyName(s.collection) ?? null) : null;
+          const ran = steps?.[s.id];
           out.push({
             id: `step:${n.id}:${s.id}`,
             type: "step",
             position: { x: cx + p.x, y: top + p.y },
             data: {
-              step: {
-                ...node,
-                detail: stepDetail(
-                  t,
-                  s,
-                  node.detail ?? (node.into?.length ? t("flows.inChosen") : null),
-                ),
-              },
-              name: stepName(t, node),
-              model: role ? (byRole[role] ?? null) : null,
-              // The period's numbers, when no run is on it (with one, its own, in orange: «datos generales» apart).
-              numbers:
-                !ran && node.calls && node.calls > 0
-                  ? `${t(node.calls === 1 ? "map.calls.one" : "map.callsShort", { n: node.calls })}${node.cost ? ` · ${money(node.cost)}` : ""}`
-                  : null,
-              desc: stepDesc(t, node),
+              type: s.type,
+              seen:
+                auto?.owner === n.id
+                  ? { run: auto.run.id }
+                  : n.version != null
+                    ? { version: n.version }
+                    : null,
+              name,
+              ai: !!s.ai,
+              // The collection its name does not say already («Buscar filas en Gastos»).
+              detail: s.off ? t("auto.setting.off") : where && !name.includes(where) ? where : null,
               dim: dimHere,
               wayI: wayOrder?.pos.get(`step:${n.id}:${s.id}`),
-              ...(ran
-                ? (() => {
-                    const r = ran.find((x) => x.id === s.id);
-                    if (!r) return { run: { line: t("run.node.never"), state: "idle" as const } };
-                    const bad = !!r.error || r.decision === "deny" || r.decision === "stopped";
-                    const idle = r.decision === null || r.decision === "skip";
-                    return {
-                      run: {
-                        line: runStepLine(t, r),
-                        state: bad ? ("bad" as const) : idle ? ("idle" as const) : ("ran" as const),
-                        own: r.calls
-                          ? `${t(r.calls === 1 ? "map.calls.one" : "map.callsShort", { n: r.calls })}${r.cost ? ` · ${money(r.cost)}` : ""}`
-                          : null,
-                      },
-                    };
-                  })()
-                : {}),
+              ...(steps ? { run: ranLine(t, lang, ran) } : {}),
             },
             draggable: false,
             className: "nopan",
             zIndex: BOX_Z,
           });
         }
-        for (const k of l.links) order(k, k.lane ? (lanes.get(k.lane) ?? k.lane) : "");
+        for (const k of l.links) order(k, k.lane ?? "");
         continue;
       }
       const models = modelsOf(n, byRole);
@@ -1870,7 +1492,7 @@ function Canvas({
         data: {
           node: n,
           name: nameOf.get(n.id) ?? n.id,
-          lines: lineOf(t, n, money, keyName, pageName),
+          lines: lineOf(t, n, money, pageName),
           models,
           hot: n.id === selected,
           dim: near ? !near.has(n.id) : !!way && !way.nodes.has(n.id),
@@ -1892,14 +1514,13 @@ function Canvas({
         zIndex: BOX_Z,
       });
     }
-    // An arrow to or from an unfolded flow goes to the steps that make it, when it says them; what starts it, to its
+    // An arrow to or from an unfolded automation goes to the steps that make it, when it says them; what starts it, to its
     // trigger; what it proposes leaves it once (task 90: one arrow per step crossed the other lanes), from the steps
     // that proposed when a run of it is on the map.
     const ends = (id: string, steps: string[], e: MapEdge, from: boolean) => {
       const frame = graph.inner.get(id);
       if (!frame) return [id];
       const its = view.nodes.find((n) => n.id === id)?.graph;
-      if (!its && !from && e.kind === "starts") return [`step:${id}:${TRIGGER}`];
       // Each step once, and only those its frame draws (a run of an earlier version has its own). What starts an
       // automation goes to a trigger of it, and nothing else does; an arrow out of one that starts another names its step.
       const triggers = new Set(its?.steps.filter((s) => starts(s.type)).map((s) => s.id));
@@ -1923,7 +1544,7 @@ function Canvas({
       // boxes in between: its words only when it is lit, never over a card's name.
       const back =
         (graph.layout.at.get(e.from)?.x ?? 0) > (graph.layout.at.get(e.to)?.x ?? 0) && !hot;
-      // What a run told left from the steps that told in it: of its flow's «avisa», only those arrows are its way
+      // What a run told left from the steps that told in it: of its automation's «avisa», only those arrows are its way
       // (another «Avisar» it skipped stays quiet), and they come first.
       const toldFrom =
         onWay && e.kind === "tells" && way
@@ -1943,7 +1564,7 @@ function Canvas({
             id: `${from}>${to}>${e.kind}`,
             source: from,
             target: to,
-            sourceHandle: from.startsWith("step:flow:") && from.endsWith(`:${TRIGGER}`) ? "b" : "r",
+            sourceHandle: "r",
             targetHandle: "l",
             type: "map",
             data: {
@@ -1962,76 +1583,18 @@ function Canvas({
         }
     }
     return { nodes: out, edges: rfEdges };
-  }, [
-    graph,
-    view,
-    near,
-    focus,
-    selected,
-    center,
-    nameOf,
-    t,
-    byRole,
-    lang,
-    run,
-    auto,
-    way,
-    wayOrder,
-  ]);
+  }, [graph, view, near, focus, selected, center, nameOf, t, byRole, lang, auto, way, wayOrder]);
 
   const chosen = selected ? map.nodes.find((n) => n.id === selected) : undefined;
-  // The step clicked in the chosen flow, by its name, what it does, its model and the period's numbers.
+  // The step clicked in the chosen automation, by its name and what it does.
   const pickedStep = (() => {
     if (!chosen || !picked) return null;
-    const drawnNode = drawn.nodes.find((n) => n.id === chosen.id) ?? chosen;
-    if (chosen.kind === "automation") {
-      const s = drawnNode.graph?.steps.find((x) => x.id === picked);
-      if (!s) return null;
-      const name = nameOfStep(t, { id: s.id, type: s.type, name: s.name ?? s.id });
-      const kind = t(KEY.step(s.type));
-      return {
-        name,
-        desc: starts(s.type) ? t("map.triggerDesc") : kind === name ? null : kind,
-        model: null,
-        numbers: null,
-        decider: null,
-        piece: null,
-      };
-    }
-    if (chosen.kind !== "flow") return null;
-    if (picked === TRIGGER)
-      return {
-        name: chosen.trigger ? triggerText(t, chosen.trigger, keyName) : t("flows.on.manual"),
-        desc: t("map.triggerDesc"),
-        model: null,
-        numbers: null,
-        decider: null,
-        piece: null,
-      };
-    const node = drawnNode.steps.find((x) => x.id === picked);
-    if (!node) return null;
-    const role =
-      node.op === "read"
-        ? node.what === "classify"
-          ? "decider"
-          : node.what === "review_reading"
-            ? "reviewer"
-            : "reader"
-        : null;
-    return {
-      name: stepName(t, node),
-      desc: stepDesc(t, node),
-      model: role ? (byRole[role] ?? null) : null,
-      numbers:
-        node.calls && node.calls > 0
-          ? `${t(node.calls === 1 ? "map.calls.one" : "map.callsShort", { n: node.calls })}${node.cost ? ` · ${money(node.cost)}` : ""}`
-          : null,
-      // The decider says what it chooses among and the guide's rules that choose for it (task 83).
-      decider: role === "decider" && drawnNode.plan ? { plan: drawnNode.plan, id: node.id } : null,
-      // A piece's own settings: «Aceptar solas»' «Solo» switch, «Plegar hilo»'s days (task 83).
-      piece:
-        node.op === "call" ? (drawnNode.plan?.steps.find((x) => x.id === node.id) ?? null) : null,
-    };
+    const its = drawn.nodes.find((n) => n.id === chosen.id) ?? chosen;
+    const s = its.graph?.steps.find((x) => x.id === picked);
+    if (!s) return null;
+    const name = nameOfStep(t, { id: s.id, type: s.type, name: s.name ?? s.id });
+    const kind = t(KEY.step(s.type));
+    return { name, desc: starts(s.type) ? t("map.triggerDesc") : kind === name ? null : kind };
   })();
   // The box chosen stays in view when its panel narrows the canvas: moved just enough, the zoom kept.
   const stage = useRef<HTMLDivElement>(null);
@@ -2061,8 +1624,7 @@ function Canvas({
   const label = (e: MapEdge) =>
     `${t(`map.edge.${e.kind}`)}${e.n !== null && e.n > 0 ? ` · ${e.n}` : ""}`;
   const open_ = (n: MapNode) => {
-    if (n.kind === "flow") showFlow(n.id.slice("flow:".length));
-    else if (n.kind === "automation") showAutomation(n.id.slice("auto:".length));
+    if (n.kind === "automation") showAutomation(n.id.slice("auto:".length));
     else if (n.kind === "collection") openCollection(n.id.slice("col:".length));
     else if (n.kind === "page") openPage(n.id.slice("page:".length));
     else if (n.kind === "block" && n.page) openPage(n.page.slice("page:".length));
@@ -2070,7 +1632,7 @@ function Canvas({
     else if (n.code === "inbox") showInbox();
   };
   const canOpen = (n: MapNode) =>
-    ["flow", "automation", "collection", "page"].includes(n.kind) ||
+    ["automation", "collection", "page"].includes(n.kind) ||
     (n.kind === "block" && !!n.page) ||
     n.code === "chat" ||
     n.code === "inbox";
@@ -2097,7 +1659,7 @@ function Canvas({
   // The boxes as React Flow's state, measured once and kept (core/useKeptNodes.ts).
   const { nodes, onNodesChange } = useKeptNodes(made);
   const shownEdges = useMemo(() => wordsWhereFree(nodes, edges), [nodes, edges]);
-  // Fitted when the boxes on the canvas move (a new centre, a grouping, a flow unfolded) and all are measured: never on a
+  // Fitted when the boxes on the canvas move (a new centre, a grouping, an automation unfolded) and all are measured: never on a
   // hover, which only redraws them, and a fit then would move them under the pointer in the middle of a click.
   const ready = useNodesInitialized();
   const placed = `${nodes
@@ -2110,7 +1672,7 @@ function Canvas({
     // A moment later, once React Flow has the new places too; a new measure in between starts the wait again.
     const id = setTimeout(() => {
       fitted.current = placed;
-      // A run's card over the top left corner never covers what it tells (task 90: its card hid the flow's name):
+      // A run's card over the top left corner never covers what it tells (task 90: its card hid the first box's name):
       // the map fits below it (on the phone the card is above the map, not over it).
       const card = stage.current?.querySelector<HTMLElement>(".mp-way");
       const over = !!card && getComputedStyle(card).position === "absolute";
@@ -2318,11 +1880,10 @@ function Canvas({
             fitView
             fitViewOptions={{ padding: 0.06, maxZoom: 1 }}
             onNodeClick={(_, n) => {
-              const inFlow = n.type === "step" || n.type === "trig";
               const id = ofNode(n.id, n.type);
-              if (n.type === "frame" && !/^(flow|auto):/.test(id)) return;
+              if (n.type === "frame" && !id.startsWith("auto:")) return;
               setSelected(id);
-              setPicked(inFlow ? n.id.split(":").slice(3).join(":") : null);
+              setPicked(n.type === "step" ? n.id.split(":").slice(3).join(":") : null);
             }}
             onNodeDoubleClick={(_, n) => {
               const id = ofNode(n.id, n.type);
@@ -2361,9 +1922,9 @@ function Canvas({
                   {pickedStep
                     ? t("map.stepOf", { name: nameOf.get(chosen.id) ?? "" })
                     : t(`map.kind.${chosen.kind}`)}
-                  {!pickedStep && chosen.kind === "flow" && chosen.boni
-                    ? ` · ${t("flows.group.boni")}`
-                    : ""}
+                  {!pickedStep && chosen.kind === "automation" && chosen.boni
+                    ? ` · ${t("map.group.boni")}`
+                    : null}
                 </span>
               </div>
               <button
@@ -2377,21 +1938,12 @@ function Canvas({
               </button>
             </div>
             {pickedStep ? (
-              <dl className="mp-facts">
-                {pickedStep.desc && <dd>{pickedStep.desc}</dd>}
-                {pickedStep.model && <dd>{modelName(pickedStep.model)}</dd>}
-                {pickedStep.numbers && (
-                  <dd>{t("map.inPeriod", { what: pickedStep.numbers, n: kept.days })}</dd>
-                )}
-              </dl>
+              <dl className="mp-facts">{pickedStep.desc && <dd>{pickedStep.desc}</dd>}</dl>
             ) : (
               <dl className="mp-facts">
-                {lineOf(t, chosen, money, keyName, pageName).map((l) => (
+                {lineOf(t, chosen, money, pageName).map((l) => (
                   <dd key={l}>{l}</dd>
                 ))}
-                {chosen.kind === "flow" && (
-                  <dd>{chosen.on ? t("flows.enabled") : t("flows.disabled")}</dd>
-                )}
                 {chosen.proposals > 0 && (
                   <dd>{t("map.proposals", { n: chosen.proposals, a: chosen.accepted })}</dd>
                 )}
@@ -2402,20 +1954,10 @@ function Canvas({
                 )}
               </dl>
             )}
-            {pickedStep?.decider && (
-              <DeciderFacts
-                plan={pickedStep.decider.plan}
-                step={pickedStep.decider.id}
-                nameOfKey={keyName}
-                keyOfId={(id) => map.nodes.find((n) => n.id === `col:${id}`)?.key}
-              />
-            )}
-            {pickedStep?.piece && <PieceFacts step={pickedStep.piece} />}
             {run && (
               <RunHere
                 run={run}
                 node={chosen}
-                step={chosen.id === run.owner && chosen.kind === "flow" ? picked : null}
                 collectionName={(type) => (type ? (nameOf.get(`col:${type}`) ?? "") : "")}
                 money={money}
                 onWay={!!way?.nodes.has(chosen.id)}
@@ -2523,7 +2065,7 @@ function Canvas({
   );
 }
 
-/** «Mapa», the diagram of «Flujos»: `only`, the flows its filter or search keeps (none: all of them). */
+/** «Mapa», the diagram of «Automatizaciones»: `only`, those its filter or search keeps (none: all of them). */
 export function FlowMap({ only }: { only?: Set<string> }) {
   const t = useStore((s) => s.t);
   // Its lenses, kept on this device; the map is asked again when the period changes.

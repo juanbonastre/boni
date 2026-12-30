@@ -9,7 +9,6 @@ import {
   isProposalId,
   type Locale,
   layoutSpans,
-  startOfMonth,
   startOfWeek,
   weekdayNames,
 } from "@boni/calendar";

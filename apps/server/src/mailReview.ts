@@ -56,7 +56,7 @@ export const MIN_DECISIONS = 10;
 const MAX_DECISIONS = 60;
 /**
  * Mail read again to measure, with each guide: «Medir releyendo»'s setting (`mails`, F7), never more than 20 (two
- * readings each, so a review fits in the day's 45 of mail.ts `MEASURE_PER_DAY`) nor fewer than 1; 20 when not given.
+ * readings each, so a review fits in the day's 45 of automations/repeat.ts) nor fewer than 1; 20 when not given.
  */
 export const MEASURE = 20;
 
@@ -300,19 +300,17 @@ export function score(ds: readonly Decision[], produced: Map<string, string[]>):
 }
 
 /** The context the reviewer needs from Mails. */
-/** What a review works on (the flow «Revisar la guía»'s pieces, D-51). */
+/** What a review works on («Revisar instrucciones»'s pieces, D-51). */
 export interface ReviewHost {
   store: UserStore;
   guide: MailGuide;
   targets: Target[];
   ds: Decision[];
-  /** Reads one mail with a guide (null: as the code would skip it) and gives the titles it keeps. */
-  read: (mail: string, guide: MailGuide) => Promise<string[] | null>;
   /**
    * Reads one mail by repeating «Leer correo»'s published «Lectora» with the candidate's change, or as published
-   * (null): AU-211 part 2b, the measure of a change of its panels. When given, it measures instead of `read`.
+   * (null): AU-211 part 2b, the measure of a change of its panels. The titles it keeps; null when it is not read.
    */
-  repeat?: (mail: string, c: ReviewCandidate | null) => Promise<string[] | null>;
+  repeat: (mail: string, c: ReviewCandidate | null) => Promise<string[] | null>;
   now: number;
   /** Rules (by sender) and examples (by id) the owner rejected before: never suggested again. */
   excluded: ReadonlySet<string>;
@@ -428,7 +426,7 @@ export function measuredMail(
 
 /** «Medir releyendo»: how many of the owner's decisions today's guide and the candidate get right, reading that mail again. */
 export async function measureCandidate(
-  h: Pick<ReviewHost, "ds" | "guide" | "read" | "repeat">,
+  h: Pick<ReviewHost, "ds" | "repeat">,
   c: ReviewCandidate,
   mails: unknown = MEASURE,
 ): Promise<{ before: number; after: number; total: number }> {
@@ -436,12 +434,7 @@ export async function measureCandidate(
   const on = h.ds.filter((d) => measured.includes(d.mail));
   const produce = async (with_: ReviewCandidate | null) => {
     const p = new Map<string, string[]>();
-    for (const m of measured)
-      p.set(
-        m,
-        (h.repeat ? await h.repeat(m, with_) : await h.read(m, with_ ? with_.guide : h.guide)) ??
-          [],
-      );
+    for (const m of measured) p.set(m, (await h.repeat(m, with_)) ?? []);
     return p;
   };
   const before = score(on, await produce(null));

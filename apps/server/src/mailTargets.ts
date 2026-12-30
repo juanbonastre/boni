@@ -1,16 +1,15 @@
 /**
  * The collections a mail may propose into («targets»), as the mail plan needs them: the field a due day goes to,
- * the examples each option shows and the fields to fill, kept per store while nothing each reads changes (task 43:
+ * and the fields to fill, kept per store while nothing each reads changes (task 43:
  * each check of the mailbox read every record of each, 0.66 s on the NAS; and on 2026-11-04 one record changed
  * in any of them made every target read again, his Agenda's 2,805 among them, 0.55–0.9 s each time a mail was
- * read). A target has two parts, each remembered on its own: its own (due field, examples) follows its own
+ * read). A target has two parts, each remembered on its own: its own (due field) follows its own
  * records; its fields to fill follow the collections those fields point to. The schema, the levels or the rules
  * changing starts all over.
  */
-import { FILL_LIMITS, type FillField, type From, readStore } from "@boni/agent";
+import { FILL_LIMITS, type FillField, readStore } from "@boni/agent";
 import { type FieldDef, rolesOf, type TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import type { Prefill } from "./prefill.ts";
 
 /** A collection tasks may go to, as the plan names it. */
 export interface Target {
@@ -18,8 +17,6 @@ export interface Target {
   id?: string;
   key: string;
   name: string;
-  /** The option the reader sees: the name and a few of the owner's own titles in it, so it knows what goes there. */
-  option: string;
   /** The date field a task's due day goes to (`dueField`; none: the day is left out). */
   date: string | null;
   /** The fields playing `time` and `endTime` (docs/clases.md §6), where the mail's times go; none: left out. */
@@ -27,15 +24,6 @@ export interface Target {
   endTime?: string | null;
   /** Its fields with a closed set of values, filled per item by the reader `fill` (docs/extensiones.md 9). */
   fill?: FillField[];
-  /** The name the code binds `fill` to in the plan (`$fields_<n>`). */
-  fillRef?: string;
-  /** The entries whose titles `option` names, and those `fill` offers: the audit says a model saw them. */
-  optionRefs?: From[];
-  fillRefs?: From[];
-  /** Relations the mail plainly names, set by code for this mail (prefill.ts; task 51): the reader's choice first. */
-  prefill?: Prefill[];
-  /** The name the code binds them to in the plan (`$prefill_<n>`: each key, the record's id, labelled the code's). */
-  prefillRef?: string;
 }
 
 export const RELATION_CHOICES = 40;
@@ -50,7 +38,6 @@ export function fillFields(
   ro: ReturnType<typeof readStore>,
   t: TypeDef,
   date: string | null,
-  refs: From[] = [],
 ): FillField[] {
   const types = ro.schema().types;
   const out: FillField[] = [];
@@ -101,11 +88,9 @@ export function fillFields(
             .slice(0, FILL_LIMITS.label);
           if (seen.has(label)) return [];
           seen.add(label);
-          return [{ value: e.entity.id, label, at: e.entity.version }];
+          return [{ value: e.entity.id, label }];
         })
         .slice(0, Math.min(RELATION_CHOICES, FILL_LIMITS.options));
-      for (const o of options)
-        refs.push({ e: o.value, v: o.at, f: target.titleField, t: target.id });
       if (options.length)
         out.push({
           key: f.key,
@@ -156,17 +141,12 @@ export function dueField(
   return best ?? unknown;
 }
 
-/** The latest records looked at for a collection's three examples: enough, without reading every label. */
-const EXAMPLE_CANDIDATES = 40;
-
 interface OwnPart {
   date: FieldDef | null;
-  examples: { id: string; version: number; title: string }[];
 }
 interface FillPart {
   dateKey: string | null;
   fields: FillField[];
-  refs: From[];
   /** The collections its relation fields point to: a change in one of them makes this part again. */
   watch: string[];
 }
@@ -200,17 +180,15 @@ export class TargetMemo {
       const opaque = levels[id] === "opaque";
       let own = memo.own.get(id);
       if (!own) {
-        own = ownPart(store, view, t, opaque);
+        own = { date: dueField(t, store.entities(t.id, { body: false })) };
         memo.own.set(id, own);
       }
       const dateKey = own.date?.key ?? null;
       let fill = memo.fill.get(id);
       if (!fill || fill.dateKey !== dateKey) {
-        fill = opaque ? { dateKey, fields: [], refs: [], watch: [] } : fillPart(view(), t, dateKey);
+        fill = opaque ? { dateKey, fields: [], watch: [] } : fillPart(view(), t, dateKey);
         memo.fill.set(id, fill);
       }
-      const titles = own.examples.map((e) => e.title);
-      const option = titles.length ? `${t.name} (p. ej.: ${titles.join("; ")})` : t.name;
       const roles = rolesOf(schema, id);
       const keyOf = (fid: string | undefined) =>
         fid ? (t.fields.find((f) => f.id === fid)?.key ?? null) : null;
@@ -219,17 +197,10 @@ export class TargetMemo {
           id: t.id,
           key: t.key,
           name: t.name,
-          option: option.slice(0, 200),
           date: dateKey,
           time: keyOf(roles.time),
           endTime: keyOf(roles.endTime),
-          optionRefs: own.examples.map((e) => ({
-            e: e.id,
-            v: e.version,
-            f: t.titleField,
-            t: t.id,
-          })),
-          ...(fill.fields.length ? { fill: fill.fields, fillRefs: fill.refs } : {}),
+          ...(fill.fields.length ? { fill: fill.fields } : {}),
         },
       ];
     });
@@ -260,46 +231,9 @@ export class TargetMemo {
   }
 }
 
-/**
- * A collection's own part: the field its due days go to (from every record's values, no labels read) and up to
- * three of its latest titles the models may see (only those are read with their labels, through the view).
- */
-function ownPart(store: UserStore, view: () => View, t: TypeDef, opaque: boolean): OwnPart {
-  const all = store.entities(t.id, { body: false });
-  const date = dueField(t, all);
-  const examples: OwnPart["examples"] = [];
-  if (!opaque) {
-    const latest = [...all]
-      .sort((a, b) => b.updated - a.updated || b.created - a.created)
-      .slice(0, EXAMPLE_CANDIDATES);
-    for (const e of latest) {
-      if (examples.length >= 3) break;
-      const s = view().get(e.id);
-      const l = s?.labels[t.titleField];
-      const title = s?.entity.values[t.titleField];
-      if (
-        !s ||
-        typeof title !== "string" ||
-        l === undefined ||
-        l.noModel ||
-        !(l.integrity === "user" || l.integrity === "own" || l.integrity === "imported") ||
-        l.sensitivity === "sensitive"
-      )
-        continue;
-      examples.push({
-        id: e.id,
-        version: e.version,
-        title: title.replace(/\s+/g, " ").slice(0, 40),
-      });
-    }
-  }
-  return { date, examples };
-}
-
 /** A collection's fields to fill, and which collections they read (its relations' targets). */
 function fillPart(ro: View, t: TypeDef, dateKey: string | null): FillPart {
-  const refs: From[] = [];
-  const fields = fillFields(ro, t, dateKey, refs);
+  const fields = fillFields(ro, t, dateKey);
   const watch = [
     ...new Set(
       t.fields.flatMap((f) =>
@@ -307,5 +241,5 @@ function fillPart(ro: View, t: TypeDef, dateKey: string | null): FillPart {
       ),
     ),
   ];
-  return { dateKey, fields, refs, watch };
+  return { dateKey, fields, watch };
 }
