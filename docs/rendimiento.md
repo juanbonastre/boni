@@ -4,7 +4,8 @@ Medido el 2026-10-15 en el portatil del dueño (Linux Mint Cinnamon, X11, i5-103
 ventana de 1600x900) con el banco integrado (`?bench=auto`): reproduce rueda, Ctrl+rueda y Shift+rueda sobre la rejilla
 real y mide el tiempo entre fotogramas. "jank" = fotogramas de mas de 25 ms (un fotograma perdido a 60 Hz). Cada
 escenario dura 3 s con la rueda girando sin parar (mas duro que el uso real). Datos completos en
-`docs/medidas/2026-10-15-contenedor.json`.
+`docs/medidas/2026-10-15-contenedor.json`. Desde la tarea 360 el banco pide además `?sample` y una compilación con
+`BONI_TEST_PAGES=1`: la publicada no lleva el calendario inventado (A-64).
 
 | Escenario | Chrome (ventana) | Electron 44 | Tauri 2 (WebKitGTK) |
 |---|---|---|---|

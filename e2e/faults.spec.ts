@@ -118,7 +118,7 @@ test.describe("on the computer", () => {
     expectFaults(page);
     let refuse = true;
     await page.route(/\/assets\/App-[^/]*\.js$/, (r) => (refuse ? r.abort() : r.continue()));
-    await page.goto("/");
+    await page.goto("/?sample");
     await expect(page.locator(".stopped")).toBeVisible();
     refuse = false;
     await page.locator(".stopped").getByRole("button").click();
@@ -131,7 +131,7 @@ test.describe("on the computer", () => {
     await page.reload();
     await expect(page.locator(".stopped").getByRole("button", { name: "Reload" })).toBeVisible();
     // Inside another app, that app's page stays as it is.
-    await page.goto("/embed.html?shadow=0");
+    await page.goto("/embed.html?sample&shadow=0");
     await expect(page.locator(".stopped")).toBeVisible();
     await page.locator("#host-input").fill("de la otra app");
     refuse = false;
@@ -144,7 +144,7 @@ test.describe("on the computer", () => {
     page,
   }) => {
     expectFaults(page);
-    await page.goto("/embed.html?now=2025-09-17T14:29&tz=Europe/Madrid");
+    await page.goto("/embed.html?sample&now=2025-09-17T14:29&tz=Europe/Madrid");
     await page.locator(".ev").first().waitFor();
     await page.locator("#host-input").fill("de la otra app");
     await page.locator(".title").click();

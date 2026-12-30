@@ -2375,7 +2375,7 @@ export function makeApp(opts: ServerOptions): App {
     const boni = pathname === "/boni" || pathname.startsWith("/boni/");
     const calendarPage = pathname === "/calendar" || pathname.startsWith("/calendar/");
     // The tailnet's address is Boni's (`boni.`, decided 2026-10-23): its root opens Boni, not the calendar's page
-    // (which, logged out, shows invented data). The public entry (`calendar.`) keeps the calendar there.
+    // (another sign-in). The public entry (`calendar.`) keeps the calendar there.
     const home = pathname === "/" || pathname === "/index.html";
     if (home && listener === "tailnet" && boniRoot) {
       res.writeHead(302, { ...SAFE, location: "/boni/" });
