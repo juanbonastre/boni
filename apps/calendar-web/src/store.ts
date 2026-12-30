@@ -367,7 +367,11 @@ export interface AppState {
   settingsOpen: boolean;
   /** A part of Settings to show when it opens ("external": the external calendars, to add one). */
   settingsFocus: "external" | "feeds" | "reminders" | "data" | null;
+  /** The calendar whose reminders, or whose external address, `settingsFocus` asks for (task 375). */
+  settingsFor: string | null;
   paletteOpen: boolean;
+  /** Opened to make an event («N»), not to look for one. */
+  paletteNew: boolean;
   helpOpen: boolean;
   schemaCalendarId: string | null;
   /** The changes of definitions on their way to the server: only the properties screen shows them. */
@@ -1742,7 +1746,9 @@ export const useApp = create<AppState>((set, get) => {
     lost: null,
     settingsOpen: false,
     settingsFocus: null,
+    settingsFor: null,
     paletteOpen: false,
+    paletteNew: false,
     helpOpen: false,
     schemaCalendarId: null,
     edits: [],

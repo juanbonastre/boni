@@ -36,6 +36,7 @@ import {
   type Asked,
   BONI_TRIGGERS,
   type Cell,
+  CHOSEN_BODY,
   isPageAsked,
   type Labelled,
   type PageAsked,
@@ -366,7 +367,8 @@ function rowCardRows(store: UserStore, a: Asked): RunProposalView["rows"] {
   for (const [k, v] of Object.entries(a.change.fields)) {
     if (v === null || v === undefined) continue;
     const l = a.values[k];
-    fields[k] = leaf((l?.value ?? v) as Json, l?.label ?? code);
+    // The record's text goes under the name the agent's card of one gives it, which the app shows as its note.
+    fields[k === CHOSEN_BODY ? "body" : k] = leaf((l?.value ?? v) as Json, l?.label ?? code);
   }
   return confirmView(
     ROW_TOOL,
@@ -442,6 +444,7 @@ export function proposeRun(
   };
   const add = (rows: readonly AnyAsked[], row: number | null): string => {
     const proposal = randomUUID();
+    const why = row === null ? undefined : (rows[0] as Asked).why;
     const view: RunProposalView = {
       tool: ACCEPT_RUN,
       title: "Guardar lo que propuso una automatización",
@@ -465,6 +468,8 @@ export function proposeRun(
           run: leaf(run, code),
           ...(row === null ? {} : { row: leaf(String(row), code) }),
         },
+        // Its reason, shown on its card (inboxCard.ts) and never applied, as the agent keeps a proposal's.
+        ...(why ? { why: leaf(why.value as Json, why.label) } : {}),
         origins: [],
       },
       view,
@@ -517,6 +522,8 @@ export async function acceptRun(
     own,
     run,
     strict: true,
+    // What was asked with a note (`CHOSEN.note`) is saved with it.
+    body: true,
   });
   const rows = asked.filter((a): a is Asked => !isPageAsked(a));
   const pages = asked.filter(isPageAsked);

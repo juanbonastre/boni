@@ -137,7 +137,6 @@ test("Enter opens an event's detail with the focus in it and Esc comes back; Ctr
   await page.keyboard.press("Control+k");
   await page.keyboard.type("vacuna");
   await expect(page.locator(".palette-item", { hasText: "Vacuna ·" })).toBeVisible();
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Vacuna" })).toBeFocused();
   await page.keyboard.press("Escape");

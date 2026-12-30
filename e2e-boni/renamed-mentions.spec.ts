@@ -139,8 +139,9 @@ test.describe("on the computer", () => {
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await open(page);
-    // Wide enough for its line to be one.
     await inFull(page);
+    // Its line is one in any font: Home and End go to the ends of what is seen, and with a wider letter it was two.
+    await page.addStyleTag({ content: ".row-doc .blk-input { white-space: pre }" });
     await rename(page, "r2", NOW);
     await expect(mentions(page).first()).toHaveText(NOW, FOLLOWS);
     await mentions(page).first().click();

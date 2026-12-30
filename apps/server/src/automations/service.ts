@@ -40,6 +40,7 @@ import {
   CODE_LIMITS,
   type Collections,
   type Connection,
+  CREATE_CHOSEN,
   callFault,
   DRAFT_MAX,
   type Execution,
@@ -897,6 +898,7 @@ export function runDeps(
       actors,
       known,
       ...(run ? { run } : {}),
+      ...(doc?.steps.some((s) => s.type === CREATE_CHOSEN) ? { body: true as const } : {}),
     }),
     clock: {
       now: () => Date.now(),
