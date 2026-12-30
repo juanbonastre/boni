@@ -1194,7 +1194,10 @@ test("a step pressed while the map is still fitting opens its panel: the map hol
   await page.mouse.down();
   // Longer than what is left of the fit: the step is still under the pointer.
   await page.clock.runFor(300);
-  expect(await step.boundingBox()).toEqual(b);
+  // To a tenth of a pixel: the browser places a box again to the nearest 1/64 of one, which the map's scale carries.
+  const held = await step.boundingBox();
+  for (const k of ["x", "y", "width", "height"] as const)
+    expect(Math.abs((held?.[k] ?? 0) - b[k]), k).toBeLessThan(0.1);
   await page.mouse.up();
   await expect(page.locator(".mp-panel h3")).toHaveText("Buscar filas en Libros");
   // Then the fit goes on to its end.

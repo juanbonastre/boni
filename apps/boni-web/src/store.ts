@@ -3823,6 +3823,8 @@ export function agentErrorText(t: T, code: string): string {
     code,
   )?.[1];
   if (kept) return t(`agent.error.automation.${kept}`);
+  // A flow of before that is an automation now, asked for by its flow: a server before AU-152, or a turn kept from it.
+  if (code === "tool-flow-converted") return t("agent.error.automation.closed");
   // The mail's collections or guide asked for in the chat, once «Leer correo» holds them in its panels (task 287).
   if (code === "tool-mail-automation") return t("agent.error.mailAutomation");
   if (code === "automation-failed") return t("agent.error.automation.failed");
