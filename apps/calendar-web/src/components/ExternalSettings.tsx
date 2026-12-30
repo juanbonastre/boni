@@ -178,13 +178,18 @@ export function ExternalSettings() {
   const locale = useApp((s) => s.settings.locale);
   const tz = useApp((s) => s.settings.tz);
   const focus = useApp((s) => s.settingsFocus);
-  const [editing, setEditing] = useState<string | null>(focus === "external" ? "new" : null);
+  const asked = useApp((s) => s.settingsFor);
+  const [editing, setEditing] = useState<string | null>(
+    focus === "external" ? (asked ?? "new") : null,
+  );
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus !== "external" && focus !== "feeds") return;
-    ref.current?.scrollIntoView({ block: "start" });
-    useApp.getState().set({ settingsFocus: null });
-  }, [focus]);
+    const form = asked && ref.current?.querySelector(".ext-form");
+    if (form) form.scrollIntoView({ block: "center" });
+    else ref.current?.scrollIntoView({ block: "start" });
+    useApp.getState().set({ settingsFocus: null, settingsFor: null });
+  }, [focus, asked]);
   const app = useApp.getState();
   // Of an account whose session is over (A-61): changed blind, what is not seen would go with it.
   if (away)
