@@ -11,7 +11,7 @@ const allowedPath = (p) => typeof p === "string" && API_PATH.test(p) && !p.inclu
 // file takes what the connection takes (task 274); anything else answers in seconds. Cut sooner, a slow answer looked like "no connection" (decided
 // 2026-10-23). The same in apps/boni-web/src/host.ts and apps/boni-android's Net.kt.
 const SLOW_PATH =
-  /^api\/(agent\/(turn|answer|confirm|decline)|data\/(files|server\/measures|audit\/verify))$/;
+  /^api\/(agent\/(turn|answer|confirm|decline|automations\/[^/]+\/ask)|data\/(files|server\/measures|audit\/verify))$/;
 const timeoutFor = (p) => (SLOW_PATH.test(p) ? 180_000 : 30_000);
 
 module.exports = { allowedPath, timeoutFor };

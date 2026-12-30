@@ -58,6 +58,7 @@ import { useStore } from "../store.ts";
 import { ConsoleLines } from "./AutomationCode.tsx";
 import { AskPanel, waitingAsks } from "./AutomationPeople.tsx";
 import { type RowsAsk, type RowsShow, TestRows } from "./AutomationRows.tsx";
+import { AskButton } from "./AutomationWrite.tsx";
 import { RecordValue } from "./DatabaseBlock.tsx";
 import { MailToTry } from "./MailToTry.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
@@ -106,7 +107,7 @@ export const usePhone = () => useContext(PhoneContext);
  * which the page's `Tester` gives (AutomationRuns.tsx). It says which run or version it is, so that a step pointed at
  * there is that one's (task 300); null in the editor.
  */
-export const LookContext = createContext<SeenIn | null>(null);
+export const LookContext = createContext<SeenIn | "proposal" | null>(null);
 export const useLook = () => useContext(LookContext);
 /**
  * The names the version that runs kept for each collection its code cites (AU-192): with them, the draft's code that
@@ -413,6 +414,7 @@ export function TestBar({
           {t(DO.changeLimit)}
         </button>
       )}
+      <AskButton />
     </div>
   );
 }

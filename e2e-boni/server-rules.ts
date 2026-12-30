@@ -824,12 +824,24 @@ function badPackage(method: string, rest: string, b: Rec, held: Held): Answer | 
   return "pkg" in read ? null : [200, JSON.stringify({ refused: "package", problem: read })];
 }
 
+/** The most he may ask in one request, in characters (`ASK_LIMITS`, apps/server/src/automations/asking.ts). */
+export const ASK_TEXT_MAX = 2_000;
+/** What he asks Boni in the editor (`automations.ask`, apps/server/src/automations/actions.ts, and asking.ts). */
+function askedBoni(b: Rec): Answer | null {
+  if (b.what !== "change" && (b.what !== "code" || typeof b.step !== "string"))
+    return bad("bad-argument");
+  const text = typeof b.text === "string" ? b.text.trim() : "";
+  if (!text) return badRequest();
+  return text.length > ASK_TEXT_MAX ? [200, JSON.stringify({ refused: "too-long" })] : null;
+}
+
 function askedAutomation(method: string, id: string | null, rest: string, b: Rec, held: Held) {
   if (id === "packages") return badPackage(method, rest, b, held);
   if (id === "functions") return badFunction(method, rest, b, held);
   if (!held.automation(id)) return null;
   if (method === "POST" && id === null) return badDraft(b.automation, null);
   if (method === "PUT" && rest === "draft") return badDraft(b.automation, id);
+  if (method === "POST" && rest === "ask") return askedBoni(b);
   if (method === "POST" && /^runs\/[^/]+\/answer$/.test(rest))
     return !Number.isInteger(b.i) || (b.answer != null && !isGiven(rec(b.answer)))
       ? bad("bad-argument")

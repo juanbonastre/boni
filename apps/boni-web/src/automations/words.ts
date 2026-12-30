@@ -15,7 +15,6 @@ import {
   BONI_TYPES,
   boniOwner,
   boniSpec,
-  CATALOGUE,
   CATEGORIES,
   type Cell,
   type Citation,
@@ -27,6 +26,7 @@ import {
   isChangeType,
   isExpr,
   isReaderType,
+  OFFERED,
   OUT,
   type ParamSpec,
   type ParamValue,
@@ -43,7 +43,6 @@ import {
   WRITE_ACTIONS,
 } from "@boni/automations";
 import { type T, translator } from "../i18n.ts";
-import { BESIDE_CATALOGUE } from "./adding.ts";
 import type { RowView } from "./client.ts";
 import { MODEL_REFUSALS } from "./failure.ts";
 import { type CardLabel, type ConditionField, isEmpty } from "./panel.ts";
@@ -142,6 +141,14 @@ export const DO = {
   recover: "auto.do.recover",
   /** «Cambiar a «Compras»» under a code that cites a renamed collection by its name of before (AU-192). */
   renameCited: "auto.do.renameCited",
+  /** F19: «Pedir a Boni» on the bar of «Probar» (AU-141) and «Escribir con IA» under a code or an expression (AU-39). */
+  askBoni: "auto.do.askBoni",
+  writeAi: "auto.do.writeAi",
+  sendAsk: "auto.do.sendAsk",
+  askAgain: "auto.do.askAgain",
+  takeAsked: "auto.do.takeAsked",
+  dropAsked: "auto.do.dropAsked",
+  useCode: "auto.do.useCode",
 } as const;
 
 /** Every key of `i18n.ts` the catalogue needs as it is today: what a test asks `i18n.ts` for. */
@@ -163,7 +170,7 @@ export function catalogueKeys(): string[] {
   // «Código», the five of «Usar IA» and the three that talk to the owner (AU-30, AU-50, AU-57, AU-69): in the panel beside the catalogue
   // (adding.ts), worded the same. Boni's steps (AU-127, AU-249): only in Boni's automations, worded all the same.
   const boni = BONI_TYPES.flatMap((type) => boniSpec(type) ?? []);
-  for (const spec of [...CATALOGUE, ...BESIDE_CATALOGUE, ...boni]) {
+  for (const spec of [...OFFERED, ...boni]) {
     keys.add(KEY.step(spec.type));
     params(spec.type, spec.params);
     if (spec.actions.length > 1) {

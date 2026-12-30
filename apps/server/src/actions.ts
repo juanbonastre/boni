@@ -17,6 +17,7 @@ import {
 import { type Label, label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
+  withAskActions,
   withAutomationActions,
   withConversionActions,
   withFunctionActions,
@@ -58,17 +59,19 @@ export function serverRegistry(): ToolRegistry {
         withRunActions(
           withConversionActions(
             withPackageActions(
-              withFunctionActions(
-                withPublishActions(
-                  withAutomationActions(
-                    withConnectorActions(
-                      withCalendarActions(
-                        withInboxActions(
-                          withFlowActions(
-                            withFileActions(
-                              withTurnActions(
-                                withDataActions(
-                                  withPageActions(withFunctionSteps(withPieces(coreTools()))),
+              withAskActions(
+                withFunctionActions(
+                  withPublishActions(
+                    withAutomationActions(
+                      withConnectorActions(
+                        withCalendarActions(
+                          withInboxActions(
+                            withFlowActions(
+                              withFileActions(
+                                withTurnActions(
+                                  withDataActions(
+                                    withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                                  ),
                                 ),
                               ),
                             ),
@@ -154,6 +157,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/automations/:id/runs/:run/retry": ["automations.run"],
   "POST /api/agent/automations/:id/runs/:run/undo": ["automations.undo_run"],
   "POST /api/agent/automations/:id/learning": ["automations.learn"],
+  // «Pedir a Boni» and «Escribir con IA» (automations/asking.ts, AU-141, AU-39).
+  "POST /api/agent/automations/:id/ask": ["automations.ask"],
   "POST /api/agent/automations/:id/runs/:run/answer": ["automations.answer"],
   "PUT /api/agent/automations/:id/pins/:step": ["automations.pin"],
   "DELETE /api/agent/automations/:id/pins/:step": ["automations.pin"],
@@ -298,6 +303,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/agent/automations/:id/runs/:run/retry": "automations.run",
   "POST /api/agent/automations/:id/runs/:run/undo": "automations.undo_run",
   "POST /api/agent/automations/:id/learning": "automations.learn",
+  "POST /api/agent/automations/:id/ask": "automations.ask",
   "POST /api/agent/automations/:id/runs/:run/answer": "automations.answer",
   "PUT /api/agent/automations/:id/pins/:step": "automations.pin",
   "DELETE /api/agent/automations/:id/pins/:step": "automations.pin",
@@ -734,6 +740,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "automations.pin": { why: NOT_IN_MCP },
   "automations.convert": { why: NOT_IN_MCP },
   "automations.function": { why: NOT_IN_MCP },
+  "automations.ask": { why: NOT_IN_MCP },
   "automations.package": { why: NOT_IN_MCP },
   "automations.accept_run": {
     why: "The owner's touch: a run's proposal is his card in the Bandeja, accepted from a personal device (AU-193)",

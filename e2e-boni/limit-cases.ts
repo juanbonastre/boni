@@ -625,6 +625,16 @@ export function limitCases(automation: string): LimitCase[] {
     { name: " " },
     no("bad-request"),
   );
+  const ask = (more: object = {}) => ({ what: "change", rev: 1, text: "Añade un aviso", ...more });
+  add("POST", `agent/automations/${automation}/ask`)(
+    "what he asks Boni, over its limit",
+    ask({ text: x(2_001) }),
+    [200, { refused: "too-long" }],
+  )("nothing asked of Boni", ask({ text: " " }), no("bad-request"))(
+    "something else asked of Boni",
+    ask({ what: "todo" }),
+    no("bad-argument"),
+  )("a code asked of Boni for no step", ask({ what: "code" }), no("bad-argument"));
   const fn = (more: object = {}) => ({
     fn: { name: "iva", inputs: [], code: "return 1;", about: "", tests: [], ...more },
   });

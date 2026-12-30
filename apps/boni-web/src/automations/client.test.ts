@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAsk, parseDecisions } from "../core/agent.ts";
+import { requestTimeout } from "../host.ts";
 import {
   automationsClient,
   conversionListOf,
@@ -120,6 +121,40 @@ describe("«Publicar», the versions, the switch and «Ejecutar» asked of the s
       `POST api/agent/automations/${id}/run`,
     ]);
     for (const p of asked) expect(allowed(p.split(" ")[1] as string), p).toBe(true);
+  });
+
+  it("AU-141 · AU-39 · a change and a code are asked of one route, which both apps let through and wait minutes for; what the server refuses comes with why", async () => {
+    const asked: [string, unknown][] = [];
+    let answer: unknown = { automation: { name: "Una" }, outside: ["correo"] };
+    const client = automationsClient({
+      automations: async (_: string, path: string, body: unknown) => {
+        asked.push([`api/agent/automations/${path}`, body]);
+        return answer;
+      },
+    } as never);
+    const id = "a_01jx8x0t2v4x6z8b0d2f4h6k9p";
+    expect(await client.askChange(id, { rev: 3, text: "añade un aviso" })).toEqual({
+      automation: { name: "Una" },
+      outside: ["correo"],
+    });
+    answer = { source: "return [];" };
+    expect(
+      await client.askCode(id, { rev: 3, text: "cuenta", step: "s_1", param: "text" }),
+    ).toEqual({ source: "return [];" });
+    expect(asked.map(([, body]) => body)).toEqual([
+      { what: "change", rev: 3, text: "añade un aviso" },
+      { what: "code", rev: 3, text: "cuenta", step: "s_1", param: "text" },
+    ]);
+    for (const [p] of asked) {
+      expect(allowed(p), p).toBe(true);
+      expect(requestTimeout(p), p).toBe(180_000);
+    }
+    answer = { refused: "cannot", why: "no hay correo" };
+    expect(await client.askChange(id, { rev: 3, text: "x" })).toEqual({
+      refused: "cannot",
+      names: [],
+      why: "no hay correo",
+    });
   });
 
   it("AU-98 · AU-192 · a version comes with the names its code kept, and none from a server before them", async () => {

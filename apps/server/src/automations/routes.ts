@@ -230,6 +230,19 @@ export const PACKAGE_ACTIONS: Readonly<Record<string, AutomationAction>> = {
   },
 };
 
+/**
+ * «Pedir a Boni» and «Escribir con IA» (asking.ts, AU-141, AU-39, F19), from a personal device only: it spends on a model
+ * and gives a proposal, which only the editor's own save (`automations.edit`) keeps.
+ */
+export const ASK_ACTIONS: Readonly<Record<string, AutomationAction>> = {
+  "automations.ask": {
+    effect: "touch",
+    undo: "nothing to undo: it keeps nothing; what he accepts of it is one step of the editor's own «Deshacer» (AU-68)",
+    control:
+      "«Pedir a Boni» on the bar of «Probar», and «Escribir con IA» under a code and an expression",
+  },
+};
+
 /** The routes P1 adds with the controls, each with its action and the function of publish.ts it runs. */
 export const PUBLISH_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
   "POST /api/agent/automations/:id/publish": { action: "automations.publish", runs: "publish" },

@@ -2361,6 +2361,25 @@ AU-222). Who answers it or puts it away is what the server
   «Sobrescribir». One that changes while «Publicar» is open stops it: «Sin publicar: cambió en «Funciones» «iva»», and the
   screen comes again with what changes (task 267). With none, «Sin funciones» and «Nueva función» in the middle. A missing name or code is said after «Guardar» or «Probar», under its field. Numbers are typed and shown
   as his language writes them.
+- **«Pedir a Boni»** (F19, task 89, `AutomationAsk.tsx`; AU-141). A small button with `Sparkles` at the end of the bar of
+  «Probar», at the foot of the canvas: the header keeps its six things (AU-62). Not on the phone, nor in one of Boni's own. A modal of 520 px: a
+  field of four lines (Intro asks, Mayús+Intro is another line), «Cancelar» and «Pedir»; while it waits, «Preparando la
+  propuesta…» in `--muted` and only «Cancelar»; with no proposal, why in `--bad` under the field, whose words stay.
+  The proposal takes the place of the canvas, laid out as «Versiones». On the left (a column) «Propuesta», his words in
+  `--muted`, then each change with a checkbox, ticked: «Añade «…»», «Cambia «…»: texto», «Quita «…»», «Cambia las flechas»; under it
+  what it touches, each value whole with «Antes» and «Después», one condition, field or permission a line («Gastos · Modificar»: «No»,
+  «Preguntar»), a code with its lines, an empty one «Vacío»; of a new step, what its card says and then what the card only counts. Then «Lo que podrá hacer», as «Publicar»
+  says it, and at the foot, always seen, «Descartar» and «Aceptar» (primary, off with nothing ticked). On the right the draft «Aceptar»
+  would leave, with the pills «Añadido», «Cambiado» and «Quitado» of two versions compared; unticking one changes it at
+  once. Esc closes a step looked at, then is «Descartar», whose notice «Propuesta descartada» has «Deshacer». A
+  part that needs another change says «Incompleta: falta otro cambio en «…»» in `--bad` over the buttons, and «Aceptar» is off. A draft
+  changed meanwhile: «Caducada: el borrador cambió después» in `--bad`, the boxes off, and «Pedir otra vez» in the place of
+  «Aceptar».
+- **«Escribir con IA»** (F19, task 89, `AutomationWrite.tsx`; AU-39). A text button with `Sparkles` under the code of a «Código»
+  and under a value in its expression mode. It opens in its place, never a window: a field of two lines, «Cancelar» and «Pedir»; then the
+  code proposed as text in a box of its own and, for a «Código», «Lo que podrá hacer» with it, over the buttons «Descartar», «Pedir otra
+  vez» and «Usar» (primary; gone when it is «Caducada»). Esc leaves the box and not the step's view. The code that is
+  there does not change until «Usar», which is one «Deshacer» and says «Permisos de «Código»: «Preguntar»» when a «Sí» came down.
 - **«Paquetes»** (F19, task 89, `AutomationPackages.tsx`; AU-145). In the «⋯» of the list, and from «Buscar»; a modal of
   640 px whose head and foot stay on the screen. On top «Instalar paquete…» (the system's file dialog) and «Crear paquete»;
   then «Instalados», each with its name, when, «Quitar» on the right and what it brought that is still here by kind, in two
