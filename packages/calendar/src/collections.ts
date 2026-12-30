@@ -118,7 +118,7 @@ export interface CalendarView {
   /** Timezone for rows that do not carry their own. Falls back to the model default. */
   tz?: string;
   mapping: CalendarMapping;
-  /** Reminders of its events unless an event has its own (none when missing). */
+  /** Reminders of its events unless an event has its own; missing, those for all calendars (task 380). */
   reminders?: ReminderDefaults;
   /** For a calendar made by a split: the node right above it (docs/clases.md §6, D-24). */
   group?: { id: string; name: string; field: string; fieldName: string };

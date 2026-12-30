@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   accountZone,
   type CalEvent,
+  type CollectionSnapshot,
   externalCalendarOf,
   hasReminders,
   linkExternals,
@@ -10,15 +11,33 @@ import {
   parseIcal,
   parseReminderDefaults,
   type ReminderDefaults,
+  remindersForAll,
+  remindersInForce,
   rowToEvent,
 } from "@boni/calendar";
 import { type Notice, noticesFor } from "@boni/calendar-web/src/notifications.ts";
-import type { Account } from "./account.ts";
+import type { Account, Prefs } from "./account.ts";
 import { mayAnswer, type NoticeMore } from "./automations/waits.ts";
 import type { CalendarSource } from "./calendarStore.ts";
 import type { Db } from "./db.ts";
 import type { Feeds } from "./feeds.ts";
 import { encrypt, type PushKeys, validKeys } from "./webpush.ts";
+
+/**
+ * A snapshot with the reminders in force in each calendar, its own or those for all: an app from before task 380 knows
+ * no others. `follows` says which are not its own.
+ */
+export function withReminders<T extends Pick<CollectionSnapshot, "views">>(
+  snap: T,
+  prefs: Prefs,
+): T {
+  const all = remindersForAll(prefs);
+  if (!hasReminders(all)) return snap;
+  return {
+    ...snap,
+    views: snap.views.map((v) => ({ ...v, reminders: remindersInForce(v.reminders, all) })),
+  };
+}
 
 /**
  * Reminders for a device that is not running the calendar (phase 5): the Android app asks for the
@@ -49,15 +68,16 @@ export async function noticesOfAccount(
     const ev = rowToEvent(model, row);
     if (ev) events.push(ev);
   }
+  const all = remindersForAll(account.prefs);
   const defaults = new Map<string, ReminderDefaults>();
-  for (const v of snap.views) if (v.reminders) defaults.set(v.id, v.reminders);
+  for (const v of snap.views) defaults.set(v.id, remindersInForce(v.reminders, all));
   // A record linked to an outside event is reminded at that event's time and once, as the app shows it.
   const linkedTo = new Set(events.map((e) => e.external && externalCalendarOf(e.external)));
   const here = new Set<string>();
   const reminding = account.externals.filter((ext) => {
-    const d = parseReminderDefaults(ext.reminders);
-    if (hasReminders(d)) defaults.set(ext.id, d);
-    return defaults.has(ext.id) || linkedTo.has(ext.id);
+    const d = remindersInForce(ext.reminders && parseReminderDefaults(ext.reminders), all);
+    defaults.set(ext.id, d);
+    return hasReminders(d) || linkedTo.has(ext.id);
   });
   // The device's list is replaced by this one: a calendar that does not answer now keeps the reminders of its last
   // copy, and all are asked at once, so that slow ones do not make the device give up (task 278, D-96).

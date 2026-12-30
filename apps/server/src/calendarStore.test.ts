@@ -1231,7 +1231,7 @@ describe("the calendar over Boni's collections", () => {
     expect(def?.mapping.reminders).toBe("avisos");
     expect(def?.reminders?.timed).toEqual([{ kind: "before", minutes: 10 }]);
     expect((await cal.snapshot()).views[0]?.reminders).toBeDefined();
-    expect(await cal.setReminders("nada", { reminders: null })).toBe("conflict");
+    expect(await cal.setReminders("nada", { reminders: {} })).toBe("conflict");
   });
 
   it("keeps the column that links a record to an external calendar's event in the definition, once (task 50)", async () => {

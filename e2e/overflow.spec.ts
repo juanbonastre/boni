@@ -193,6 +193,17 @@ async function walkEverything(page: Page): Promise<string[]> {
   await form.locator(".btn.primary").click();
   await page.locator(".ext-settings .setting small", { hasText: /descargar|download/ }).waitFor();
   await check("external calendar with an error");
+  await page.locator(".reminder-add .btn.add").click();
+  await check("another calendar with reminders of its own");
+  await page.locator(".reminder-add .menu-item").first().click();
+  await page.locator(".reminder-cal .choice-btn").first().click();
+  await check("a calendar's reminders");
+  await page.locator(".reminder-cal .menu-item[role=menuitemcheckbox]").first().click();
+  await page.keyboard.press("Escape");
+  await check("reminders of all and a different one");
+  await page.locator(".ext-settings .icon-btn").nth(1).click();
+  await check("an external calendar's properties");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
 
   // event detail popover and side panel
@@ -318,6 +329,24 @@ test.describe("on a phone", () => {
         await tab.tap();
         await check(`settings, ${await tab.textContent()}`);
       }
+      // The last tab, the reminders: a calendar with its own, and an external one's properties.
+      await page.locator(".reminder-add .btn.add").tap();
+      await check("another calendar with reminders of its own");
+      await page.locator(".reminder-add .menu-item").first().tap();
+      await check("reminders of all and a different one");
+      await page.evaluate(() => {
+        // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+        const app = (window as any).__app;
+        app.getState().addExternal({
+          name: "Un calendario externo con un nombre bastante largo",
+          url: "https://calendario-con-un-nombre-muy-largo.example.com/x.ics",
+          color: "#a78bfa",
+        });
+        app.setState({ schemaCalendarId: app.getState().settings.externals.at(-1).id });
+      });
+      await page.getByRole("dialog", { name: /externo/ }).waitFor();
+      await check("an external calendar's properties");
+      await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await page.locator(".topbar .icon-btn").first().tap();
       await page.getByTitle(/^(Gestos|Gestures)$/).tap();

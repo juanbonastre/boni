@@ -120,10 +120,18 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 - Los cambios llegan en vivo a los demas dispositivos (evento `account` del flujo).
 
 ## Avisos (fase 5, en marcha)
-- Cada calendario tiene avisos por defecto (uno para eventos con hora y otro para los de todo el dia) en su definicion:
-  `reminders: { timed: "10m", allDay: "0d@09:00" }`. Por defecto ninguno avisa. Un evento puede tener los suyos en la
+- Los avisos de todos los calendarios (una lista para eventos con hora y otra para los de todo el día) son dos preferencias
+  de la cuenta, `timedReminders` y `allDayReminders`: textos como «10m» o «none»; sin elegir, ninguno avisa. Un calendario
+  guarda en su definición solo lo suyo (`reminders: { timed: "10m" }`): la lista que no está sigue a la de todos, y «none»
+  es un valor propio (tarea 380, D-134).
+- El servidor manda cada calendario con los avisos que tiene en vigor, y `follows` dice qué listas siguen a la de todos: así
+  una app anterior avisa bien, y al devolver la lista de calendarios externos no convierte en propio lo que seguía a todos.
+  En `PUT /api/collections/reminders`, una app que conoce esto dice en `follows` qué listas siguen a la de todos; de una
+  anterior, que manda las dos (o `null`, «Sin avisos»), la que seguía y vuelve igual no se hace propia. Lo que no es una
+  lista de avisos no cambia nada. Una app anterior que guarda sus preferencias no borra estas dos.
+- Un evento puede tener los suyos en la
   propiedad `avisos` de su nota ("1h, 10m", "none"); la columna se anade a la definicion la primera vez.
-- Los calendarios externos guardan sus avisos en la cuenta (junto a su direccion).
+- Los calendarios externos guardan los suyos en la cuenta (junto a su direccion), con la misma regla.
 - Hecho: configuracion (Ajustes, Avisos; detalle del evento), notificaciones en la app de escritorio mientras esta abierta.
 - El servidor calcula los avisos de la cuenta de los proximos dias (`GET /api/reminders`), redactados en la zona horaria e
   idioma del dispositivo, incluidos los calendarios externos que avisan (los descarga el).
