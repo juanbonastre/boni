@@ -6,7 +6,7 @@ import { openUserStore, type UserStore } from "@boni/store";
 import { Agent, type AgentOptions } from "../src/agent.ts";
 import type { ModelProvider } from "../src/providers.ts";
 import { coreTools, ensureSystemTypes, type Net, type ToolRegistry } from "../src/tools.ts";
-import { leaf, plain } from "../src/values.ts";
+import { leaf, plain, type Val } from "../src/values.ts";
 
 /** Invented data only: the repo is public. */
 export const OWN: Label = label("imported", "personal", [{ kind: "vault", id: "ejemplo.md" }]);
@@ -56,9 +56,40 @@ export interface Env {
   close(): void;
 }
 
-/** A registry with the core tools and two that leave (only in tests: production has none yet). */
+/**
+ * A registry with the core tools, two that leave (only in tests: production has none yet) and the two of the server's
+ * that reach an automation: one runs it (AU-142), one proposes it (AU-140).
+ */
 export function testRegistry(): ToolRegistry {
   const r = coreTools();
+  r.register({
+    name: "automations.run",
+    effect: "flow",
+    area: "flows",
+    service: "automations",
+    title: "Ejecutar automatización",
+    describe: "Run an automation",
+    args: {
+      id: { role: "option", required: true, describe: "its id" },
+      fields: { role: "content", describe: "its fields" },
+    },
+    run: (c, a) => c.flows.start(a.id as Val, a.fields),
+  });
+  r.register({
+    name: "automations.create",
+    effect: "flow_save",
+    area: "flows",
+    title: "Proponer automatización",
+    describe: "Propose an automation",
+    args: {
+      name: { role: "content", required: true, describe: "its name" },
+      trigger: { role: "definition", required: true, describe: "what starts it" },
+      plan: { role: "definition", required: true, describe: "what it does" },
+    },
+    run: () => {
+      throw new Error("only proposed");
+    },
+  });
   r.register({
     name: "mail.send",
     effect: "send",

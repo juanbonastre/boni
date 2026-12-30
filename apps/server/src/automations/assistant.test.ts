@@ -18,8 +18,6 @@ import { AgentHost, acceptCorrected } from "../agent.ts";
 import { addUser } from "../auth.ts";
 import { type Db, openDb } from "../db.ts";
 import { Feeds } from "../feeds.ts";
-import { runFacts } from "../flowActions.ts";
-import { type TestView, testFacts } from "../flows.ts";
 import { type App, makeApp, serve } from "../http.ts";
 import { LoginGuard } from "../limits.ts";
 import { seed } from "../seed.test-util.ts";
@@ -753,8 +751,7 @@ describe("an automation proposed by a model (F16)", () => {
     ).toBeLessThanOrEqual(20);
   });
 
-  it("AU-144 · the four `flows_*` tools answer one more version through their twins, and `flows_propose` takes the old trigger and plan through the translator", async () => {
-    const store = host.store(1);
+  it("AU-144 · the MCP has the four `automations_*` tools and none of the format of before (AU-152)", async () => {
     const names = await toolNames();
     expect(names).toEqual(
       expect.arrayContaining([
@@ -762,135 +759,8 @@ describe("an automation proposed by a model (F16)", () => {
         "automations_propose",
         "automations_test",
         "automations_runs",
-        "flows_describe",
-        "flows_propose",
-        "flows_test",
-        "flows_runs",
       ]),
     );
-    // A flow of the format of before, not converted (one that changes a row by its id stays on the old engine).
-    store.journal.saveFlow({
-      id: "f_01m8ejemplo0antes0sin0convertir",
-      name: "Marcar pedido",
-      trigger: { manual: true, inputs: [{ name: "pedido" }] },
-      inputs: [{ name: "pedido" }],
-      plan: orderPlan("de antes"),
-      layout: null,
-      by: "user",
-      enabled: true,
-      created: Date.now() - 86_400_000,
-    });
-    const d = (await tool("flows_describe")).json as {
-      automations: unknown[];
-      language: unknown;
-      tools: { name: string }[];
-      triggers: unknown;
-      flows: { id: string; plan: unknown; steps: number }[];
-      extension_functions: { how: string; active: unknown[] };
-    };
-    expect(d.automations.length).toBeGreaterThan(0);
-    expect(d.language).toBeTruthy();
-    // What it answered before stays for this version: the flows of before with their plans, and the functions.
-    expect(d.flows).toContainEqual(
-      expect.objectContaining({ id: "f_01m8ejemplo0antes0sin0convertir", steps: 1 }),
-    );
-    expect(d.extension_functions.how).toContain("function.run");
-    expect(Array.isArray(d.extension_functions.active)).toBe(true);
-    // Its runs and its «Probar» are answered as before, byte for byte: what the old tools gave (`runFacts` over
-    // `runsOfFlow`, and `testFacts` of the editor's own «Probar»).
-    const before = "f_01m8ejemplo0antes0sin0convertir";
-    const at = Date.parse("2026-11-30T08:15:00Z");
-    for (const [n, status] of [
-      [1, "done"],
-      [2, "failed"],
-    ] as const) {
-      const id = `r_01m8ejemplo0antes0${n}`;
-      store.journal.startRun({
-        id,
-        turn: null,
-        origin: "background",
-        device: null,
-        started: at + n * 60_000,
-        flow: before,
-        flowVersion: 1,
-      });
-      store.journal.finishRun(id, status, null, at + n * 60_000 + 500);
-    }
-    const oldRuns = {
-      runs: store.journal.runsOfFlow(before, 10).map((r) => runFacts(store, r, host.tz)),
-    };
-    expect(oldRuns.runs.map((r) => [r.run, r.status, r.flow.name])).toEqual([
-      ["r_01m8ejemplo0antes02", "failed", "Marcar pedido"],
-      ["r_01m8ejemplo0antes01", "done", "Marcar pedido"],
-    ]);
-    expect(JSON.stringify((await tool("flows_runs", { flow: before })).json)).toBe(
-      JSON.stringify(oldRuns),
-    );
-    const token = await login();
-    const editor = await send(token, "POST", `/api/agent/flows/${before}/test`, {
-      inputs: { pedido: "ejemplo" },
-    });
-    expect(editor.status).toBe(200);
-    // Every «Probar» is a run of its own, so its id is new each time: the rest, byte for byte.
-    const { run: _mcpRun, ...mcpTried } = (
-      await tool("flows_test", { flow: before, inputs: { pedido: "ejemplo" } })
-    ).json as { run: string };
-    const { run: _editorRun, ...editorTried } = testFacts(editor.body as unknown as TestView);
-    expect(JSON.stringify(mcpTried)).toBe(JSON.stringify(editorTried));
-    // A plan of before that changes a row by its id has no step yet (no «Modificar»): `flows_propose` refuses it with
-    // its problem and writes nothing (no proposal, no flow, no automation).
-    const counts = () => [
-      store.journal.proposals("pending").length,
-      store.journal.flows().length,
-      store.journal.automations().length,
-    ];
-    const was = counts();
-    const byId = (
-      await tool("flows_propose", {
-        name: "Marcar como hecho",
-        trigger: { manual: true, inputs: [{ name: "pedido" }] },
-        plan: {
-          version: 1,
-          steps: [
-            {
-              id: "u",
-              op: "call",
-              tool: "entities.update",
-              args: {
-                id: { ref: "$pedido" },
-                values: { fn: "obj", args: [lit("nota"), lit("hecho")] },
-              },
-            },
-          ],
-        },
-      })
-    ).json as { proposed: boolean; problems?: string[]; errors?: string[] };
-    expect(byId.proposed).toBe(false);
-    expect(JSON.stringify(byId)).toContain("untranslated");
-    expect(counts()).toEqual(was);
-    expect(d.tools.map((t) => t.name)).not.toEqual(
-      expect.arrayContaining(["flows.save", "automations.create"]),
-    );
-    const made = (
-      await tool("flows_propose", {
-        name: "Pedidos del lunes",
-        trigger: { schedule: { every: "week", day: 1, at: "08:00" } },
-        plan: orderPlan("del lunes"),
-      })
-    ).json as { proposed: boolean; proposal: string };
-    expect(made.proposed).toBe(true);
-    const p = store.journal.proposal(made.proposal);
-    expect(p?.tool).toBe("automations.create");
-    const view = automationProposalView(store, p as NonNullable<typeof p>);
-    expect(view?.steps.map((s) => s.type)).toEqual(
-      expect.arrayContaining(["schedule", "collection"]),
-    );
-    expect(yeses(p?.args)).toBe(0);
-    store.journal.setProposal(made.proposal, "rejected", Date.now(), null);
-    const mine = his("Con alias");
-    expect((await tool("flows_test", { flow: mine.id })).json).toHaveProperty("state");
-    expect((await tool("flows_runs", { flow: mine.id })).json).toHaveProperty("runs");
-    // A model's words are its own: what it proposes is never labelled as the owner's.
-    expect(JSON.stringify(p?.args)).toContain('"model"');
+    expect(names.filter((n) => n.startsWith("flows"))).toEqual([]);
   });
 });

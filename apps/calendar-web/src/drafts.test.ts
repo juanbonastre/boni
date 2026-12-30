@@ -1,3 +1,4 @@
+// @vitest-environment-options { "url": "http://localhost/?sample" }
 /**
  * New events and copies (task 209): a new event without a title goes when its detail closes only if nothing else was
  * written in it, and a copy's title stays within what a title takes.

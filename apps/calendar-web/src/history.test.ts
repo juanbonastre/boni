@@ -1,3 +1,4 @@
+// @vitest-environment-options { "url": "http://localhost/?sample" }
 /**
  * The undo history: a step takes back what the edit changed on the rows of now, and nothing that came from elsewhere;
  * and the store over it (the steps passed over, the toast's own step, a discarded draft's).

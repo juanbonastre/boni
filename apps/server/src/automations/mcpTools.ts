@@ -3,7 +3,7 @@
  * published automations (`automations_describe`, never a draft: D-55), a proposal that waits for his hand
  * (`automations_propose`, AU-140), a test that keeps nothing (`automations_test`) and the runs as codes and counts
  * (`automations_runs`). No text of his data and nothing a model wrote comes back as anything but a value: these answer
- * keys, ids, states and counts. `mcp.ts` registers them, and its `flows_*` of before call them for one more version.
+ * keys, ids, states and counts. `mcp.ts` registers them.
  */
 
 import { randomUUID } from "node:crypto";
@@ -17,7 +17,7 @@ import {
   type StepTypeSpec,
   withoutExamples,
 } from "@boni/automations";
-import type { Label } from "@boni/entities";
+import { type Label, rolesOf } from "@boni/entities";
 import { type AutomationRunRow, type Level, reaches, type UserStore } from "@boni/store";
 import { declared } from "../accessList.ts";
 import { proposalDoc, proposeAutomation } from "./assistant.ts";
@@ -112,20 +112,50 @@ export const paramOf = (p: ParamSpec): Record<string, unknown> => ({
 });
 
 /**
- * `automations_describe`: the catalogue of steps, the collections by key (given by the caller, as the editor reads
- * them), and the owner's automations as their published documents, never a draft (D-55). Boni's own («Leer correo»: its
+ * The collections who asks may see and an automation write in (not closed to the AI, not Boni's), by key: a collection,
+ * a field or a relation's target kept from it is not named, as one that is not there (D-92, DT-22).
+ */
+function collectionsOf(c: McpAutomationsCtx) {
+  const schema = readStore(c.store.access.as(c.as)).schema();
+  return Object.values(schema.types)
+    .filter((t) => !t.system)
+    .map((def) => {
+      const roles = Object.entries(rolesOf(schema, def.id) as Record<string, string | undefined>);
+      return {
+        key: def.key,
+        name: def.name,
+        parent: def.parent ? (schema.types[def.parent]?.key ?? null) : null,
+        fields: def.fields
+          .filter((f) => !f.hidden && !f.archived)
+          .map((f) => ({
+            key: f.key,
+            name: f.name,
+            type: f.type,
+            roles: [
+              ...roles.filter(([, id]) => id === f.id).map(([r]) => r),
+              ...(f.id === def.titleField ? ["title"] : []),
+            ],
+            relation: f.relation ? (schema.types[f.relation.target]?.key ?? null) : null,
+          })),
+      };
+    });
+}
+
+/**
+ * `automations_describe`: the catalogue of steps, the collections by key (those a model may
+ * see, with their fields and roles), and the owner's automations as their published documents, never a draft (D-55). Boni's own («Leer correo»: its
  * rules quote his mail) are named, without their document; one never published has none either. Each says what starts it
  * and what of his pages it acts on (starts.ts, AU-139). One that uses a collection closed to who asks, or a field of one hidden from it, is
  * named alone. An «Agente»'s «Ejemplos» are not given: they hold values of his rows (D-118).
  */
-export function describeAutomations(c: McpAutomationsCtx, collections: unknown) {
+export function describeAutomations(c: McpAutomationsCtx) {
   const links = linksOf(c.store);
   const { ids } = hidden(c);
   return {
     format:
       'An automation is {"name", "steps": [{"id", "name", "type", "params": {<key>: value}}], "arrows": [{"from": {"step", "output"}, "to": {"step", "input"}}]}: a trigger first, then steps of the catalogue joined by arrows (output "main", "yes", "no", "other" or "error"; input "main", or "a" and "b" of «Combinar»). A step\'s write may be "yes", "ask" or "no": a proposal always comes as "ask", and only the owner sets "yes" in Boni.',
     steps: CATALOGUE.map(typeOf),
-    collections,
+    collections: collectionsOf(c),
     // «Funciones» (AU-147): what a code or an expression may call, by its inputs; its code stays in Boni.
     functions: libraryOf(c.store).map((f) => ({
       name: f.name,
@@ -156,7 +186,7 @@ export function describeAutomations(c: McpAutomationsCtx, collections: unknown) 
 }
 
 /**
- * `automations_propose`: a document (or the plan of before, through the translator: `flows_propose`) checked as the
+ * `automations_propose`: a document checked as the
  * app checks it, every «Sí» lowered, tried dry with `fields` for its trigger, and left as an inert proposal for
  * the owner's hand in Boni (AU-140). Its problems, or what it waits for with the test's facts.
  */
@@ -165,9 +195,6 @@ export async function proposeForMcp(
   input: {
     id?: string | null;
     automation?: unknown;
-    name?: unknown;
-    trigger?: unknown;
-    plan?: unknown;
     fields?: Record<string, unknown>;
   },
 ) {

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { FLOWS, MAP, MODELS, RUN_MAIL } from "./agent-scenarios.ts";
+import { MAP, MODELS, RUN_MAIL } from "./agent-scenarios.ts";
 import { ALL_DONE, books, step, TESTED, testOf } from "./automation-data.ts";
 import {
   BEFORE,
@@ -495,7 +495,6 @@ test.describe("on the computer", () => {
         "GET api/agent/runs/:id": [RUN_MAIL],
         "GET api/agent/map": [MAP],
         "GET api/agent/models": [MODELS],
-        "GET api/agent/flows": [FLOWS],
       },
     });
     await openInTree(page, "Registro");

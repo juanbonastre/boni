@@ -954,46 +954,8 @@ describe("a chart of the first pages pointed at (F9, task 85)", () => {
 });
 
 describe("the map, a flow's steps, a note's paragraphs and the screen without pointing (F9, task 85, A-22)", () => {
-  const flowPlan = (into: string) => ({
-    version: 1,
-    steps: [
-      {
-        id: "crear",
-        op: "call",
-        tool: "entities.create",
-        args: {
-          type: { lit: into },
-          values: { fn: "obj", args: [{ lit: "titulo" }, { ref: "$titulo" }] },
-        },
-      },
-      { id: "decir", op: "reply", component: "text", data: { template: { lit: "Hecho" } } },
-    ],
-  });
-  function withFlows() {
+  function world() {
     const s = setUp();
-    s.store.journal.saveFlow({
-      id: "apuntar-x1",
-      name: "Apuntar tarea",
-      trigger: { created: "libro" },
-      inputs: [],
-      plan: flowPlan("tarea"),
-      layout: null,
-      by: "user",
-      enabled: true,
-      created: 1000,
-    });
-    // One that writes into a collection closed to the models.
-    s.store.journal.saveFlow({
-      id: "guardar-x2",
-      name: "Guardar lo mío",
-      trigger: { manual: true },
-      inputs: [],
-      plan: flowPlan("privado"),
-      layout: null,
-      by: "user",
-      enabled: false,
-      created: 2000,
-    });
     const one = (ref: Record<string, unknown>) =>
       (
         plain(
@@ -1054,56 +1016,26 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
     expect(many?.visible).toHaveLength(MAX_VISIBLE);
   });
 
-  it("«¿qué hace esto?» over the map: a flow is its name, its trigger and its steps; a step, what it does and where", () => {
-    const { one } = withFlows();
-    expect(one({ kind: "flow", id: "apuntar-x1" })).toMatchObject({
-      kind: "flow",
-      id: "apuntar-x1",
-      name: "Apuntar tarea",
-      on: true,
-      by: "user",
-      trigger: { on: "created", collection: "libro" },
-      collections: ["tarea"],
-      steps: [
-        { id: "crear", op: "call", title: "Crear", collections: ["tarea"] },
-        { id: "decir", op: "reply" },
-      ],
-    });
-    expect(one({ kind: "step", flow: "apuntar-x1", step: "crear" })).toMatchObject({
-      kind: "step",
-      flow: { id: "apuntar-x1", name: "Apuntar tarea" },
-      step: { id: "crear", op: "call", collections: ["tarea"] },
-    });
-    // A node of the map that is none of the account's records says what it is.
+  it("a node of the map says what it is; one of the flows of before, which an older app may still point at, is gone", () => {
+    const { one } = world();
     expect(one({ kind: "node", id: "conn:mail" })).toEqual({
       at: "node:conn:mail",
       kind: "connector",
       node: "conn:mail",
       code: "mail",
     });
-    expect(one({ kind: "step", flow: "apuntar-x1", step: "otro" })).toEqual({ kind: "gone" });
-    expect(one({ kind: "flow", id: "no-existe" })).toEqual({ kind: "gone" });
-  });
-
-  it("a flow over a collection closed to the models never names it, not in a step's arguments either", () => {
-    const { one } = withFlows();
-    const f = one({ kind: "flow", id: "guardar-x2" });
-    expect(f).toMatchObject({ kind: "flow", name: "Guardar lo mío", trigger: { on: "manual" } });
-    expect(JSON.stringify(f)).not.toContain("privado");
-    expect(f).not.toHaveProperty("collections");
-    // Its step into that collection says none of its arguments: they name its fields. The open flow's step does.
-    expect(JSON.stringify(f)).not.toContain("titulo");
-    expect(JSON.stringify(one({ kind: "flow", id: "apuntar-x1" }))).toContain("titulo");
     // A node is what it is: what an id carries past its code (an MCP client's name) is not said.
     expect(one({ kind: "node", id: "actor:mcp:cliente-x" })).toEqual({
       kind: "actor",
       node: "actor:mcp",
       code: "mcp",
     });
+    expect(one({ kind: "flow", id: "apuntar-x1" })).toEqual({ kind: "gone" });
+    expect(one({ kind: "step", flow: "apuntar-x1", step: "crear" })).toEqual({ kind: "gone" });
   });
 
   it("a collection of the sidebar or the map is its key and its name; one closed to the models, «closed»", () => {
-    const { one, typeOf } = withFlows();
+    const { one, typeOf } = world();
     expect(one({ kind: "collection", id: typeOf("libro").id })).toEqual({
       at: `collection:${typeOf("libro").id}`,
       kind: "collection",
@@ -1115,7 +1047,7 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
   });
 
   it("a paragraph of a note is found again by its words, even after the text above it changed", () => {
-    const { store, typeOf, rowOf, one } = withFlows();
+    const { store, typeOf, rowOf, one } = world();
     const id = rowOf("libro");
     const body = "# El primero\n\nUna idea que vuelve.\n\nOtra cosa.\n\nUna idea que vuelve.\n";
     const own = label("own", "personal", [{ kind: "user-edit", id: "portatil" }]);
@@ -1148,7 +1080,7 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
   });
 
   it("«¿qué estoy viendo?» with nothing pointed: the open collection's view with its filters, what is in view, the focus and the panel", () => {
-    const { store, typeOf, rowOf } = withFlows();
+    const { store, typeOf, rowOf } = world();
     const libro = typeOf("libro");
     const estado = libro.fields.find((f) => f.key === "estado");
     const read = estado?.options?.find((o) => o.name === "Leído");
@@ -1219,7 +1151,7 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
   });
 
   it("D-113 · the open collection is said as he sees it: what filters it now and its view does not keep, and what he looks for; nothing of that over one closed to the models", () => {
-    const { store, typeOf } = withFlows();
+    const { store, typeOf } = world();
     const libro = typeOf("libro");
     const field = (key: string) => libro.fields.find((f) => f.key === key);
     const read = field("estado")?.options?.find((o) => o.name === "Leído")?.id;
@@ -1278,7 +1210,7 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
   });
 
   it("D-113 · says «Hoy» and «Memoria» by their names, and what he had open before the conversation filled the screen as that", () => {
-    const { store, rowOf } = withFlows();
+    const { store, rowOf } = world();
     const open = (o: Record<string, unknown>) =>
       (plain(screenOf(store, screenRefs({ open: o }) as never) as Val) as { open: unknown }).open;
     expect(open({ kind: "home", id: null, screen: "today" })).toEqual({ kind: "today" });
@@ -1295,68 +1227,6 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
     const gone = rowOf("libro");
     store.remove(gone, { actor: "user" });
     expect(open({ kind: "row", id: gone, before: true })).toEqual({ kind: "row", before: true });
-  });
-
-  it("a question of the Bandeja says what it asks, its options and where it comes from; its words only when nothing it read was kept", () => {
-    const { store } = withFlows();
-    let n = 0;
-    const ask = (flow: string, words: string) => {
-      n += 1;
-      const run = `r_pregunta${n}`;
-      store.journal.startRun({
-        id: run,
-        turn: null,
-        origin: "flow",
-        device: null,
-        started: 1000,
-        flow,
-      });
-      store.journal.setPlan(run, store.journal.flow(flow)?.plan);
-      const id = `q_pregunta${n}`;
-      store.journal.addRequest({
-        id,
-        run,
-        created: 1000,
-        view: {
-          kind: "ask",
-          control: "choice",
-          prompt: { t: "v", value: words, integrity: "external", sensitivity: "personal" },
-          options: [
-            { t: "v", value: "Sí", integrity: "own", sensitivity: "personal" },
-            { t: "v", value: "No", integrity: "own", sensitivity: "personal" },
-          ],
-        },
-        expires: Date.now() + 60_000,
-      });
-      return id;
-    };
-    const open = ask("apuntar-x1", "¿Lo apunto?");
-    const kept = ask("guardar-x2", "¿Lo guardo?");
-    const screen = screenOf(store, {
-      open: { kind: "inbox", id: null },
-      inbox: [
-        { kind: "question", id: open },
-        { kind: "question", id: kept },
-      ],
-      chosen: [],
-    }) as Val;
-    if (screen.t !== "rec" || screen.fields.inbox?.t !== "list") throw new Error("no cards");
-    const [a, b] = screen.fields.inbox.items;
-    expect(plain(a as Val)).toMatchObject({
-      kind: "question",
-      id: open,
-      flow: { id: "apuntar-x1", name: "Apuntar tarea" },
-      control: "choice",
-      prompt: "¿Lo apunto?",
-      options: ["Sí", "No"],
-    });
-    // Its words keep the label they were painted with: from outside, as a handle.
-    if (a?.t !== "rec") throw new Error("no question");
-    expect(deepLabel(a.fields.prompt as Val).integrity).toBe("external");
-    // A run over a closed collection: where it comes from, never its words.
-    expect(plain(b as Val)).toMatchObject({ kind: "question", flow: { id: "guardar-x2" } });
-    expect(plain(b as Val)).not.toHaveProperty("prompt");
-    expect(JSON.stringify(plain(screen))).not.toContain("privado");
   });
 
   it("what goes with every message is read in time with the owner's volume: 3,000 notes, a view with filters, 30 rows on screen, a paragraph (A-15)", {

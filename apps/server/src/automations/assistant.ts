@@ -1,7 +1,7 @@
 /**
  * What a model may do with an automation (docs/automatizaciones.md §5.12, phase F16: AU-140, AU-143, AU-144): propose
  * one, never make, change, publish or turn one on. A turn's `automations.create` and `automations.edit` (the policy
- * gives them P19 from a turn and from the MCP, as it gave `flows.save`) and the MCP's `automations_propose` all come
+ * gives them P19 from a turn and from the MCP) and the MCP's `automations_propose` all come
  * here: the document is made (from the plan language through `planToAutomation`, or given whole), its «Modelo»s kept
  * as the person chose them (`keepOwnModels`, AU-243), every «Sí» lowered (`lowerYes`, AU-188), checked as «Publicar»
  * checks it, and kept as an inert proposal. Only the owner's hand on a personal device accepts it (`acceptAutomationProposal`,
@@ -20,9 +20,7 @@ import {
   planToAutomation,
   readStore,
   rowCollectionIn,
-  runnableNames,
   type ToolRegistry,
-  triggerOk,
   type Val,
 } from "@boni/agent";
 import {
@@ -65,13 +63,12 @@ const PROPOSED_ID = "a_propuesta";
 const NAME_MAX = 80;
 const code = codeLabel("automations");
 
-/** What a model gives: a document whole (the MCP), or a name and a plan (with the trigger of before) to translate. */
+/** What a model gives: a document whole (the MCP), or a name and a plan (a turn's) to translate. */
 export interface ProposalInput {
   /** The automation it changes (`automations.edit`); none: a new one. */
   id?: string | null;
   automation?: unknown;
   name?: unknown;
-  trigger?: unknown;
   plan?: unknown;
 }
 
@@ -111,23 +108,14 @@ export function proposalDoc(
   else {
     const name = typeof input.name === "string" ? input.name.trim() : "";
     if (!name || name.length > NAME_MAX) return { ok: false, problems: ["name:bad-name"] };
-    const trigger = input.trigger ?? undefined;
-    // The trigger of before (`flows_propose`): by hand or on a schedule; a turn's plan has none (AU-143).
-    if (trigger !== undefined && (!triggerOk(trigger) || !runnableNames(trigger)))
-      return { ok: false, problems: ["trigger:bad-trigger"] };
-    const checked = checkPlan(
-      input.plan,
-      registry,
-      { kind: "turn", trust: "personal" },
-      trigger === undefined ? [] : (runnableNames(trigger) ?? []),
-    );
+    const checked = checkPlan(input.plan, registry, { kind: "turn", trust: "personal" }, []);
     if (!checked.ok) return { ok: false, problems: checked.errors.slice(0, 20) };
     const c = planToAutomation({
       id: id ?? PROPOSED_ID,
       name,
       plan: checked.plan,
-      trigger,
-      from: trigger === undefined ? "turn" : "flow",
+      trigger: undefined,
+      from: "turn",
       rowCollection: rowCollectionIn(store),
     });
     if (!c.complete)
@@ -153,7 +141,7 @@ export function proposalDoc(
     ...publishChecks(safe, contextOf(store, safe.id, {}, known)).blocks,
     ...blocking(safe, aiProblems(store, safe)),
   ].map((p) => `${p.step ?? "automation"}:${p.code}`);
-  // A model names only the collections it may see (as `flows_propose` did, D-18): one kept from the models, or one
+  // A model names only the collections it may see (D-18): one kept from the models, or one
   // that does not exist, is not proposed.
   const visible = new Set(Object.values(readStore(known).schema().types).map((t) => t.key));
   const all = new Set(Object.values(known.schema().types).map((t) => t.key));
@@ -254,7 +242,6 @@ export async function checkProposal(
     id: tool === "automations.edit" ? (id as string) : null,
     automation: v("automation"),
     name: v("name"),
-    trigger: v("trigger"),
     plan: v("plan"),
   });
   if (!p.ok) return { errors: p.problems };

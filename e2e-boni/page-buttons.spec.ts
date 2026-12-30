@@ -1,22 +1,18 @@
 import { expect, type Page, test } from "@playwright/test";
 import { confirmTurn } from "./agent-scenarios.ts";
+import { step } from "./automation-data.ts";
 import { type FakePage, fault, openApp, recorded } from "./fixtures.ts";
 import { CATS, F, MOV } from "./money-records.ts";
 
 /**
  * A page's buttons (docs/sistema.md §4.6 points 4 and 5, F11; D-60), as the owner uses them: a page of his spending with a
- * «Control» of the category and three buttons. One starts a flow with the page's values, one runs an action of the
- * one list (a record made, its Undo; a record deleted, confirmed first), one opens another page carrying the value.
+ * «Control» of the category and its buttons. Two run an action of the one list (a record made, its Undo; a record
+ * deleted, confirmed first), one opens another page carrying the value; the one that starts an automation is pressed in
+ * page-automations.spec.ts, and here only its panel is looked at.
  * The server reads what a button runs and passes from the saved page (apps/server/src/buttons.test.ts): the app only
  * saves the page and says which button was pressed. Data shaped like his (money-records.ts).
  */
 
-const v = (value: unknown, integrity: string) => ({
-  t: "v",
-  value,
-  integrity,
-  sensitivity: "personal",
-});
 const turn = (run: string, o: Record<string, unknown> = {}) => ({
   run,
   status: "done",
@@ -85,27 +81,29 @@ const detalle: FakePage = {
   title: "Detalle",
   spec: { version: 1, blocks: [control("b_c2")] },
 };
-const flows = {
-  flows: [
-    {
-      id: FLOW,
-      name: "Resumen del mes",
-      version: 1,
-      trigger: { manual: true, inputs: [{ name: "categoria" }, { name: "nota" }] },
-      by: "user",
-      enabled: true,
-      steps: 1,
-      runs: 0,
-      last: null,
-    },
+/** The automation its button starts, with the values it asks of a page (F17). */
+const resumen = {
+  id: FLOW,
+  name: "Resumen del mes",
+  updated: 1761990000000,
+  steps: [
+    step("s_inicio", "Disparado por el usuario", "manual", {
+      startFrom: ["page"],
+      fields: [
+        { key: "categoria", name: "categoria", type: "text" },
+        { key: "nota", name: "nota", type: "text" },
+      ],
+    }),
   ],
+  arrows: [],
+  published: { versions: 1, enabled: true },
 };
 
 const sent = async (page: Page, prefix: string) =>
   (await recorded(page)).requests.filter((r) => r.startsWith(prefix));
 const bodyOf = (r: string) => JSON.parse(r.split(" ").slice(2).join(" "));
 
-test("a page's buttons start a flow with its values, run an action with Undo or a confirmation, and open a page with a value", async ({
+test("a page's buttons run an action with a confirmation or with Undo, with the page saved first, and open a page with a value", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -114,39 +112,21 @@ test("a page's buttons start a flow with its values, run an action with Undo or 
     pages: [gastos, detalle],
     slow: { path: "api/agent/press", ms: 800 },
     agent: {
-      "POST api/agent/press": [
-        turn("run-b1", {
-          replies: [
-            {
-              component: "text",
-              data: {
-                template: v("Resumen de {a}: {b}", "model"),
-                a: v("bebida/cafe", "user"),
-                b: v("desde la página", "user"),
-              },
-            },
-          ],
-        }),
-        turn("run-b2", { changed: true }),
-        confirmTurn("c-b3"),
-      ],
+      "POST api/agent/press": [confirmTurn("c-b3"), turn("run-b2", { changed: true })],
       "POST api/agent/runs/:id/undo": [{ undone: 1 }],
-      "GET api/agent/flows": [flows],
     },
   });
   const [cafe] = CATS.map(([id]) => id) as [string];
   await page.getByLabel("Categoría", { exact: true }).selectOption({ label: "bebida/cafe" });
 
-  // The flow's button: the page is saved with the value first, then the press names only the page and the button.
-  const resumir = page.getByRole("button", { name: "Resumir" });
-  await resumir.click();
+  // The page is saved with the value first, then the press names only the page and the button.
+  await page.getByRole("button", { name: "Quitar categoría" }).click();
   // Waiting is shown on the button itself (I-15). A busy button is out of the roles' tree, so it is found by its class.
   const busy = page.locator(".blk-action .decide-btn.busy");
-  await expect(busy).toHaveText("Resumir");
+  await expect(busy).toHaveText("Quitar categoría");
   await expect(busy).toHaveAttribute("aria-busy", "true");
-  await expect(page.getByRole("dialog", { name: "Boni" })).toContainText(
-    "Resumen de bebida/cafe: desde la página",
-  );
+  // Deleting waits for the owner's yes, in Boni's window, as the action always does.
+  await expect(page.getByRole("dialog", { name: "Boni" }).locator(".confirm-card")).toBeVisible();
   await expect(busy).toHaveCount(0);
   const all = (await recorded(page)).requests;
   const pressed = all.findIndex((r) => r.startsWith("POST api/agent/press "));
@@ -155,8 +135,8 @@ test("a page's buttons start a flow with its values, run an action with Undo or 
     .filter((r) => r.startsWith("PUT api/pages/p_gastos "))
     .at(-1);
   expect(savedBefore && bodyOf(savedBefore).spec.blocks[0].value).toBe(cafe);
-  expect(bodyOf(all[pressed] ?? "")).toMatchObject({ page: "p_gastos", block: "b_resumen" });
-  expect(Object.keys(bodyOf(all[pressed] ?? ""))).not.toContain("inputs");
+  expect(bodyOf(all[pressed] ?? "")).toMatchObject({ page: "p_gastos", block: "b_quitar" });
+  expect(Object.keys(bodyOf(all[pressed] ?? ""))).not.toContain("record");
   await page.getByRole("dialog", { name: "Boni" }).getByRole("button", { name: "Cerrar" }).click();
 
   // The action's button: done at once, said where the owner is, with «Deshacer».
@@ -166,17 +146,13 @@ test("a page's buttons start a flow with its values, run an action with Undo or 
   await toast.getByRole("button", { name: "Deshacer" }).click();
   await expect.poll(() => sent(page, "POST api/agent/runs/run-b2/undo")).toHaveLength(1);
 
-  // Deleting waits for the owner's yes, in Boni's window, as the action always does.
-  await page.getByRole("button", { name: "Quitar categoría" }).click();
-  await expect(page.getByRole("dialog", { name: "Boni" }).locator(".confirm-card")).toBeVisible();
   const presses = (await sent(page, "POST api/agent/press ")).map(bodyOf);
-  expect(presses.map((b) => b.block)).toEqual(["b_resumen", "b_cafe", "b_quitar"]);
-  await page.getByRole("dialog", { name: "Boni" }).getByRole("button", { name: "Cerrar" }).click();
+  expect(presses.map((b) => b.block)).toEqual(["b_quitar", "b_cafe"]);
 
   // The page's button opens the other page with the value, as a link does; nothing goes to the agent.
   await page.getByRole("button", { name: "Ver el detalle" }).click();
   await expect(page.getByLabel("Categoría", { exact: true })).toHaveValue(cafe);
-  expect(await sent(page, "POST api/agent/press ")).toHaveLength(3);
+  expect(await sent(page, "POST api/agent/press ")).toHaveLength(2);
 });
 
 test("problem 120 · another conversation opened while a button's turn runs stays open; its answer is said there", async ({
@@ -193,7 +169,6 @@ test("problem 120 · another conversation opened while a button's turn runs stay
       "GET api/agent/conversations/k_1": [{ conversation: lisbon, turns: [] }],
       "POST api/agent/conversations": [{ conversation: pressed }],
       "POST api/agent/press": [confirmTurn("c-b3")],
-      "GET api/agent/flows": [flows],
     },
   });
   await page.getByRole("button", { name: "Quitar categoría" }).click();
@@ -217,14 +192,14 @@ test("problem 120 · another conversation opened while a button's turn runs stay
   await expect(page.getByRole("dialog", { name: "Boni" })).toHaveCount(0);
 });
 
-test("a button's panel: what it does, the flow it starts and where each input comes from", async ({
+test("a button's panel: what it does, the automation it starts and where each input comes from", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", {
     money: true,
     pages: [gastos, detalle],
-    agent: { "GET api/agent/flows": [flows] },
+    automations: [resumen],
   });
   const button = page.locator(".blk").filter({ hasText: "Resumir" });
   await button.hover();
@@ -234,7 +209,7 @@ test("a button's panel: what it does, the flow it starts and where each input co
   await expect(panel.locator("h2")).toHaveText("Botón");
   await expect(panel.getByRole("combobox", { name: "Hace" })).toHaveValue("flow");
   await expect(panel.getByRole("combobox", { name: "Automatización" })).toHaveValue(FLOW);
-  // One row per input of the flow: a control of the page, or a value saved with the page.
+  // One row per value it asks for: a control of the page, or a value saved with the page.
   await expect(panel.getByRole("combobox", { name: "categoria" })).toHaveValue("$b_cat");
   await expect(panel.getByRole("combobox", { name: "nota" })).toHaveValue("=");
   await expect(panel.getByRole("textbox", { name: "Valor" })).toHaveValue("desde la página");
@@ -259,28 +234,18 @@ test.describe("on the phone", () => {
     await tab(page, pages).tap();
     await page.locator(".m-item-main").filter({ hasText: "Gastos del mes" }).first().tap();
   };
-  const said = turn("run-b1", {
-    replies: [{ component: "text", data: { template: v("Resumen hecho.", "model") } }],
-  });
-
-  test("a button that answers or waits for a «Sí» opens its conversation in «Boni», and Back returns to the page (task 301)", async ({
+  test("a button that waits for a «Sí» opens its conversation in «Boni», and Back returns to the page (task 301)", async ({
     page,
   }) => {
     await openApp(page, "/?still", {
       money: true,
       pages: [gastos, detalle],
       agent: {
-        "POST api/agent/press": [said, confirmTurn("c-b3"), turn("run-b2", { changed: true })],
-        "GET api/agent/flows": [flows],
+        "POST api/agent/press": [confirmTurn("c-b3"), turn("run-b2", { changed: true })],
       },
     });
     await openPage(page);
     await page.getByLabel("Categoría", { exact: true }).selectOption({ label: "bebida/cafe" });
-    await page.getByRole("button", { name: "Resumir" }).tap();
-    await expect(boni(page)).toHaveAttribute("aria-current", "page");
-    await expect(page.locator(".reply-text")).toHaveText("Resumen hecho.");
-    // Android's Back is Esc.
-    await page.keyboard.press("Escape");
     const quitar = page.getByRole("button", { name: "Quitar categoría" });
     await quitar.tap();
     const card = page.locator(".confirm-card");
@@ -290,6 +255,7 @@ test.describe("on the phone", () => {
       390,
     );
     await page.screenshot({ path: "e2e-boni/screenshots/page-button-phone.png" });
+    // Android's Back is Esc.
     await page.keyboard.press("Escape");
     // Done at once, it is said where he is, as on the computer.
     await page.getByRole("button", { name: "Café", exact: true }).tap();
@@ -304,18 +270,18 @@ test.describe("on the phone", () => {
       money: true,
       pages: [gastos, detalle],
       slow: { path: "api/agent/press", ms: 2500 },
-      agent: { "POST api/agent/press": [said], "GET api/agent/flows": [flows] },
+      agent: { "POST api/agent/press": [confirmTurn("c-b3")] },
     });
     await openPage(page);
-    await page.getByRole("button", { name: "Resumir" }).tap();
-    await expect(page.locator(".blk-action .decide-btn.busy")).toHaveText("Resumir");
+    await page.getByRole("button", { name: "Quitar categoría" }).tap();
+    await expect(page.locator(".blk-action .decide-btn.busy")).toHaveText("Quitar categoría");
     await tab(page, "Inicio").tap();
     const toast = page.locator(".toast");
-    await expect(toast).toContainText("Boni ha contestado en «Resumir»");
+    await expect(toast).toContainText("Boni ha contestado en «Quitar categoría»");
     await expect(tab(page, "Inicio")).toHaveAttribute("aria-current", "page");
     await toast.getByRole("button", { name: "Abrir" }).tap();
     await expect(boni(page)).toHaveAttribute("aria-current", "page");
-    await expect(page.locator(".reply-text")).toHaveText("Resumen hecho.");
+    await expect(page.locator(".confirm-card")).toBeVisible();
   });
 
   for (const [what, way, why] of [
@@ -329,14 +295,13 @@ test.describe("on the phone", () => {
         language: "en",
         money: true,
         pages: [gastos, detalle],
-        agent: { "GET api/agent/flows": [flows] },
       });
       await openPage(page, "Pages");
       await fault(page, { on: "POST api/agent/press", ...way });
-      await page.getByRole("button", { name: "Resumir" }).tap();
+      await page.getByRole("button", { name: "Café", exact: true }).tap();
       await expect(boni(page)).toHaveAttribute("aria-current", "page");
       await expect(page.locator(".turn-error")).toContainText(why);
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: "Resumir" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Café", exact: true })).toBeVisible();
     });
 });

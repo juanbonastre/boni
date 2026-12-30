@@ -4,11 +4,8 @@ export {
   type AskAnswer,
   type AskView,
   type AutomationRan,
-  type Budget,
-  checkFlowDef,
   checkPlan,
-  type FlowDef,
-  flowDefOf,
+  endFlowWaits,
   IMAGES_NOTE,
   IMAGES_PER_READ,
   IMAGES_PER_TURN,
@@ -21,7 +18,6 @@ export {
   PLANNER_PROMPT_HASH,
   PROSE_READERS,
   paint,
-  proposeFlow,
   type RehearsalItem,
   type Reply,
   type RowsOf,
@@ -46,7 +42,6 @@ export {
 } from "./asking.ts";
 export {
   type AgentStep,
-  agentStepOf,
   CHAT_ACTIONS,
   CHAT_INSTRUCTIONS,
   CHAT_LIMITS,
@@ -54,9 +49,7 @@ export {
   type ChatButton,
   type ChatScope,
   type ChatTrigger,
-  chatFlowOk,
   chatPlan,
-  chatPlanErrors,
   chatTrigger,
 } from "./chat.ts";
 export { historyNow } from "./closedSince.ts";
@@ -205,7 +198,6 @@ export {
   type Plan,
   type PlanResult,
   planSchema,
-  planVocabulary,
   READERS,
   REPLY_COMPONENTS,
   type ReaderKind,
@@ -317,7 +309,6 @@ export {
   entityVal,
   FIELD_KINDS,
   type FlowStarter,
-  type FlowWriter,
   fieldByName,
   fieldName,
   fieldSaid,
@@ -352,7 +343,7 @@ export {
   undecidedBy,
 } from "./tools.ts";
 export { refsOf } from "./trace.ts";
-export { manualInputs, newFlowId, originOf, runnableNames, triggerOk } from "./trigger.ts";
+export { manualInputs, newFlowId, runnableNames } from "./trigger.ts";
 export {
   rowCollectionIn,
   TURN_STEPS,
