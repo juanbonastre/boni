@@ -18,7 +18,7 @@ export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, is
 /** Wednesday 17 September 2025, 14:29. */
 export const NOW = "2025-09-17T14:29";
 
-/** Opens the calendar with these events and no other. */
+/** Opens the invented calendar (`?sample`, only in a build for the tests) with these events and no other. */
 export async function open(
   page: Page,
   events: Ev[] = [],
@@ -28,7 +28,7 @@ export async function open(
     if (!localStorage.getItem("boni-calendar:settings"))
       localStorage.setItem("boni-calendar:settings", JSON.stringify(s));
   }, settings);
-  await page.goto(`/?now=${now}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${now}&tz=Europe/Madrid`);
   await page.locator(".grid-head").waitFor();
   await page.evaluate((events) => {
     // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
@@ -52,6 +52,24 @@ export async function open(
     app.setState({ newEventId: null, toast: null });
     app.getState().clearSelection();
   }, events);
+}
+
+/** Signs in on the screen there is while nobody is in (A-64), and waits for the calendar to take its place. */
+export async function signIn(page: Page, url: string, user: string, password: string) {
+  const inputs = page.locator(".sign-in .server-form input");
+  await inputs.nth(0).fill(url);
+  await inputs.nth(1).fill(user);
+  await inputs.nth(2).fill(password);
+  await page.locator(".sign-in").getByRole("button", { name: "Conectar" }).click();
+  await page.locator(".sign-in").waitFor({ state: "detached" });
+}
+
+/** Settings, where it says how the server is («Datos»: on a phone, a tab). */
+export async function openData(page: Page) {
+  await page.keyboard.press("Control+,");
+  await page.locator(".modal").waitFor();
+  const tab = page.getByRole("tab", { name: "Datos" });
+  if (await tab.isVisible()) await tab.click();
 }
 
 /** An event painted in the grid, in the all-day row, in the month or in the phone's week. */

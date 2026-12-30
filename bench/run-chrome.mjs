@@ -1,11 +1,12 @@
 // Runs the in-app benchmark in a real (headed) Chrome window: the baseline for Electron/Tauri.
-// Usage: node bench/run-chrome.mjs [url]   (needs `pnpm build` and a static server, see Makefile `bench-chrome`)
+// Usage: node bench/run-chrome.mjs [url]   (needs a `BONI_TEST_PAGES=1 pnpm build` and a static server, see Makefile `bench-chrome`)
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const url =
-  process.argv[2] ?? "http://localhost:4173/?bench=auto&now=2025-09-17T14:29&tz=Europe/Madrid";
+  process.argv[2] ??
+  "http://localhost:4173/?sample&bench=auto&now=2025-09-17T14:29&tz=Europe/Madrid";
 const headless = process.env.HEADLESS === "1";
 const browser = await chromium.launch({
   channel: "chrome",
@@ -24,6 +25,7 @@ const result = await new Promise((resolve, reject) => {
       resolve(JSON.parse(text.slice("BENCH_RESULT ".length)));
     }
   });
+  page.on("pageerror", reject);
   if (process.env.STYLE)
     page.addInitScript(
       (css) =>

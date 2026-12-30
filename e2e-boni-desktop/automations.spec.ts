@@ -470,5 +470,3 @@ test("AU-62 AU-05 · the draft made in the desktop app is on the server: after a
 test.fixme("AU-75 · in the desktop app over the real server no step of the catalogue, with any of its actions, shows more than seven rows of «Parámetros» before «Añadir opción»", async () => {});
 
 test.fixme("AU-71 AU-20 · with a test of 3,000 rows, opening a step, asking for more rows and «Probar paso» answer within their time (A-15), and typing in an expression at a person's pace asks the server for nothing", async () => {});
-
-test.fixme("AU-151 · over the real server a flow of before is still in the list, opens the editor of before, and runs as it did; «Nueva» makes an automation of the new format beside it", async () => {});

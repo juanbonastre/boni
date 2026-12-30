@@ -3,8 +3,7 @@
  * extension's function run in the box as a step of a flow; in the background its changes wait in the Bandeja as one
  * proposal, applied when the owner accepts it, in that run, and undone whole; «Probar» changes nothing; by hand the policy
  * counts each row; applying runs the function again and makes its set only when it is still the one proposed (else
- * the proposal is stale), so a set a plan writes is never made; what it says carries what it read; the checklist
- * wants the function named literally and «Aplicar cambios» over a «Función» step's result.
+ * the proposal is stale), so a set a plan writes is never made; what it says carries what it read.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -15,7 +14,6 @@ import { label } from "@boni/entities";
 import type { ExtensionManifest, FunctionInput } from "@boni/extensions";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
-import { checkFlow, flowCatalog } from "./flows.ts";
 import type { Runner } from "./functions.ts";
 import { inboxCard } from "./inboxCard.ts";
 import { activate, propose } from "./proposals.ts";
@@ -135,24 +133,15 @@ const typeOf = (store: ReturnType<AgentHost["store"]>, key: string) => {
   if (!t) throw new Error(`no ${key}`);
   return t;
 };
-/** The flow run by hand (as «Ejecutar» runs it: a turn of the owner's, on his device). */
-const byHand = (h: AgentHost, lineas: string[], plan: unknown = PLAN) =>
-  h.agent(1).turn({
+/** The plan run by the owner's hand (as a page's button runs its action: a turn of his, on his device). */
+const byHand = (h: AgentHost, lineas: string[], plan: unknown = PLAN) => {
+  const his = label("user", "personal", [{ kind: "user-edit", id: "button:x" }]);
+  return h.agent(1).turn({
     text: "«Importar extracto»",
     origin: { kind: "turn", trust: "personal", device: "portatil" },
-    flow: {
-      id: "importar-extracto",
-      version: 1,
-      by: "user",
-      plan,
-      bind: {
-        extracto: leaf(
-          { lineas } as never,
-          label("user", "personal", [{ kind: "user-edit", id: "flow:x" }]),
-        ),
-      },
-    },
+    button: { plan, bind: { extracto: leaf({ lineas } as never, his) }, lit: his },
   });
+};
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `línea ${i + 1}`);
 
 /** A function that reads what no model may read (an opaque collection) and would write into an open one. */
@@ -200,10 +189,7 @@ describe("the step «Función» (task 93)", () => {
         ) ?? ""
       ]?.id ?? "",
     ).length;
-    const r = await host.agent(1).background(PLAN, data(), [], undefined, {
-      id: "importar-extracto",
-      version: 1,
-    });
+    const r = await host.agent(1).background(PLAN, data());
     expect(r.status).toBe("done");
     // One proposal for the whole set, nothing written yet; the card says what it would change, never its JSON.
     expect(r.proposals).toHaveLength(1);
@@ -241,47 +227,10 @@ describe("the step «Función» (task 93)", () => {
     const mov = Object.values(store.schema().types).find((t) => t.key === "movimiento");
     if (!mov) throw new Error("no movimiento");
     const before = store.list(mov.id).length;
-    const r = await host.agent(1).dryRun(PLAN, data(), {
-      origin: { kind: "background", trust: "personal" },
-      flow: { id: "importar-extracto", version: 1, by: "user" },
-    });
-    expect(r.status).toBe("done");
-    expect(r.proposals).toHaveLength(0);
+    const r = await host.agent(1).boniCall(PLAN, data(), true);
+    expect(r.error).toBeNull();
     expect(store.list(mov.id)).toHaveLength(before);
     expect(store.journal.proposals("pending")).toHaveLength(0);
-  });
-
-  it("the checklist wants the function named literally, an active one, and «Aplicar cambios» over a «Función»", async () => {
-    const { host, store } = await setUp();
-    const o = { modules: ["tasks"], mailType: null };
-    const check = (steps: unknown[]) =>
-      checkFlow(
-        store,
-        host.tools,
-        { trigger: { manual: true, inputs: [{ name: "extracto" }] }, plan: { version: 1, steps } },
-        o,
-      ).problems;
-    expect(check(PLAN.steps)).toEqual([]);
-    // The editor's catalogue: the function by its name, its code and its tests' names, to read in its panel.
-    expect(flowCatalog(host.tools, store, ["tasks"]).functions).toEqual([
-      {
-        id: "banco/importar",
-        name: "Banco · importar",
-        code: CODE,
-        tests: ["dos líneas dan dos movimientos"],
-      },
-    ]);
-    expect(
-      check([
-        { id: "f", op: "call", tool: "function.run", args: { funcion: { lit: "banco/otra" } } },
-      ]),
-    ).toContainEqual({ step: "f", at: "args.funcion", code: "function-unknown" });
-    expect(
-      check([
-        { id: "n", op: "call", tool: "entities.count", args: {} },
-        { id: "a", op: "call", tool: "function.apply", args: { cambios: { ref: "$n" } } },
-      ]),
-    ).toContainEqual({ step: "a", at: "args.cambios", code: "apply-needs-function" });
   });
 
   it("by hand the policy decides: a few rows are made at once, many are confirmed first (P11, as `decideApply`)", async () => {
@@ -300,13 +249,7 @@ describe("the step «Función» (task 93)", () => {
     const { host, store } = await setUp();
     const r = await host
       .agent(1)
-      .background(
-        PLAN,
-        { extracto: leaf({ lineas: lines(25) } as never, codeLabel("extracto")) },
-        [],
-        undefined,
-        { id: "importar-extracto", version: 1 },
-      );
+      .background(PLAN, { extracto: leaf({ lineas: lines(25) } as never, codeLabel("extracto")) });
     expect(r.proposals).toHaveLength(1);
     const done = await host.agent(1).acceptProposal(r.proposals[0] as string, "personal");
     expect(done.status).toBe("done");
@@ -429,10 +372,7 @@ describe("the step «Función» (task 93)", () => {
   it("applying runs it again: a set that is no longer the one proposed is not made, and its proposal is stale", async () => {
     const { host, store } = await setUp();
     const mov = typeOf(store, "movimiento");
-    const r = await host.agent(1).background(PLAN, data(), [], undefined, {
-      id: "importar-extracto",
-      version: 1,
-    });
+    const r = await host.agent(1).background(PLAN, data());
     const id = r.proposals[0] as string;
     // What it reads changed since, and it now gives another set: nothing made, and the Bandeja says it no longer
     // stands (never «accepted» with nothing done).
@@ -445,10 +385,7 @@ describe("the step «Función» (task 93)", () => {
 
   it("when the box does not answer on accepting, nothing is made and the proposal waits again", async () => {
     const { host, store } = await setUp();
-    const r = await host.agent(1).background(PLAN, data(), [], undefined, {
-      id: "importar-extracto",
-      version: 1,
-    });
+    const r = await host.agent(1).background(PLAN, data());
     const id = r.proposals[0] as string;
     host.sandboxRun = async (req) => ({ id: req.id, ok: false, error: "timeout", message: "x" });
     const failed = await host.agent(1).acceptProposal(id, "personal");
@@ -608,15 +545,9 @@ describe("the step «Función» in the real box (task 93)", () => {
         { id: "a", op: "call", tool: "function.apply", args: { cambios: { ref: "$f" } } },
       ],
     };
-    const r = await host.agent(1).background(
-      plan,
-      {
-        extracto: leaf({ lineas: ["cena", "taxi"], azar: true } as never, codeLabel("extracto")),
-      },
-      [],
-      undefined,
-      { id: "sortear-extracto", version: 1 },
-    );
+    const r = await host.agent(1).background(plan, {
+      extracto: leaf({ lineas: ["cena", "taxi"], azar: true } as never, codeLabel("extracto")),
+    });
     expect(r.proposals).toHaveLength(1);
     const done = await host.agent(1).acceptProposal(r.proposals[0] as string, "personal");
     expect(done.status).toBe("done");

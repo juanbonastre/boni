@@ -1,28 +1,24 @@
 // Accepting a mail's proposals alone: the code's rule, measured over the owner's decisions, and the area «Aceptar solas» of the procedure (docs/fiabilidad.md).
-import { randomUUID } from "node:crypto";
-import { type Agent, backOff, type CostClass, resolve } from "@boni/agent";
+import { backOff, type CostClass } from "@boni/agent";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { likeKey } from "./inboxCard.ts";
 import { CELL_AREA } from "./learning.ts";
-import { mailOfRun } from "./mailReview.ts";
 import { corrected } from "./proposalEdits.ts";
 
 /**
  * When Boni accepts a proposal alone ("pseudoaceptado", decided 2026-10-23: measure first; he turns it on when it is
  * right often enough, and the rule may change as it is seen). The code decides, never a model: a proposal to create
  * something from a mail, when the owner already decided at least `MIN` like it (same sender, same collection) and the
- * last `WINDOW` of those he accepted as they were (nothing corrected: a correction means the reading was wrong). The inbox shows the prediction and the Registro how often it would have been right. Since F3 of
- * docs/fiabilidad.md it is an area of the procedure, `AUTO_AREA`, class B with its «Solo» switch: with it on,
- * `acceptAlone` accepts what the rule says and writes each as a decision the owner judges by leaving it (right) or
- * undoing or deleting it (wrong); three wrong in a row or a fifth of the last turn the switch off on its own.
+ * last `WINDOW` of those he accepted as they were (nothing corrected: a correction means the reading was wrong). The inbox shows the prediction and the Registro how often it would have been right.
+ * What goes in alone now is each «Permiso»'s to say (AU-250). The engine of before had a «Solo» switch for the area
+ * `AUTO_AREA`: what it accepted is still judged by the owner leaving it (right) or undoing or deleting it (wrong), and
+ * whether the switch was on is what the conversion of an old copy reads (automations/mailAutomation.ts).
  */
 export const MIN = 3;
 export const WINDOW = 5;
 export const AUTO_AREA = "mail.accept";
 export const AUTO_COST: CostClass = "B";
-/** Today's rule as the area's thresholds: alone only when every one of the last `WINDOW` was kept as proposed. */
-export const AUTO_THRESHOLDS = { ask: 0, do: 1 } as const;
 /** A proposal accepted alone and neither undone nor deleted in this long was right. */
 export const JUDGE_AFTER = 7 * 24 * 3_600_000;
 /** The store setting with each area's «Solo»: `{ [area]: { on, at, by } }`. */
@@ -34,16 +30,6 @@ export const asProposed = (store: UserStore, p: ProposalRow): boolean =>
 
 export function wouldAccept(prior: readonly boolean[]): boolean {
   return prior.length >= MIN && prior.slice(-WINDOW).every(Boolean);
-}
-
-/**
- * The rule as a confidence (docs/fiabilidad.md §3.5: today's numbers are the first thresholds): below `MIN` decided
- * there is no basis, 0; from there, the share of the last `WINDOW` kept as proposed, so 1 is `wouldAccept`.
- */
-export function confidence(prior: readonly boolean[]): number {
-  if (prior.length < MIN) return 0;
-  const last = prior.slice(-WINDOW);
-  return last.filter(Boolean).length / last.length;
 }
 
 // ------------------------------------------------------------------ the «Solo» switch, per area
@@ -218,70 +204,7 @@ export function measure(store: UserStore): { decided: number; would: number; rig
   return { decided: all.length - from, would, right };
 }
 
-// ------------------------------------------------------------------ accepting alone, and judging it
-
-/** What `acceptAlone` needs of the agent: accepting a proposal under the policy, without judging the run itself. */
-type Acceptor = Pick<Agent, "acceptProposal">;
-
-/**
- * With «Solo» on, the proposals of a mail just read: each is a decision of the area, written down with its
- * confidence; the ones the rule is sure of are accepted here (the acceptance run is theirs to undo), the rest wait
- * in the inbox as always. Judges the earlier ones first, so a back-off stops this before it accepts anything; the
- * switch is read again before each, so turning it off stops at once what is left. `known`: whether the sender of the
- * mail is who it says (its provider's authentication, AU-250): with no word of it nothing is accepted alone. What a
- * reply changed of something already proposed, or a mail read again after his decision on it, waits for him: accepting
- * it would make the same thing twice.
- */
-export async function acceptAlone(
-  store: UserStore,
-  agent: Acceptor,
-  ids: readonly string[],
-  now: number,
-  known: (p: ProposalRow) => boolean,
-): Promise<number> {
-  judgeAlone(store, now);
-  if (!autoOn(store, AUTO_AREA)) return 0;
-  const history = decisionHistory(store);
-  let n = 0;
-  for (const id of ids) {
-    const p = store.journal.proposal(id);
-    if (!p || p.status !== "pending" || p.tool !== "entities.create") continue;
-    if (!autoOn(store, AUTO_AREA)) break;
-    const k = likeKey(p);
-    if (!k) continue;
-    const conf = known(p) && !p.before && !again(store, p) ? confidence(history.get(k) ?? []) : 0;
-    const outcome = resolve(conf, AUTO_COST, true, AUTO_THRESHOLDS);
-    const base = {
-      id: randomUUID(),
-      run: p.run,
-      area: AUTO_AREA,
-      cost: AUTO_COST,
-      p: conf,
-      at: now,
-    };
-    if (outcome !== "do") {
-      store.journal.addDecision({ ...base, outcome, detail: { proposal: id } });
-      continue;
-    }
-    const r = await agent.acceptProposal(id, "personal", undefined, { judge: false });
-    if (!r.run) {
-      console.warn(`mail: proposal ${id} not accepted alone (${r.error ?? r.status})`);
-      continue;
-    }
-    store.journal.addDecision({ ...base, outcome: "do", detail: { proposal: id, run: r.run } });
-    n++;
-  }
-  return n;
-}
-
-/** Whether the mail a proposal comes from had another he decided, or Boni accepted: it was read again. */
-function again(store: UserStore, p: ProposalRow): boolean {
-  const mail = mailOfRun(store, p.run);
-  if (!mail) return false;
-  return [...store.journal.proposals("accepted"), ...store.journal.proposals("rejected")].some(
-    (x) => x.run !== p.run && x.tool === p.tool && mailOfRun(store, x.run) === mail,
-  );
-}
+// ------------------------------------------------------------------ judging what was accepted alone
 
 /** How many of the area's decisions are read to judge the ones taken alone: more than a week of asked ones between. */
 const JUDGED = 1000;

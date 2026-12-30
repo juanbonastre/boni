@@ -11,6 +11,43 @@ export function ServerSettings() {
   const cfg = useApp((s) => s.settings.server);
   const remote = useApp((s) => s.remote);
   const unsent = useApp((s) => s.unsent);
+  const status =
+    remote.status === "live"
+      ? t("server.status.live")
+      : remote.status === "offline"
+        ? t("server.status.offline")
+        : remote.status === "undated"
+          ? t("server.undated")
+          : t("server.status.connecting");
+
+  if (!cfg || remote.status === "login") return <ServerForm />;
+  return (
+    <>
+      <NetworkHint />
+      <Setting
+        label={
+          deviceName()
+            ? t("server.connectedAs", { user: cfg.user, device: deviceName() })
+            : t("server.connected", { user: cfg.user })
+        }
+        hint={unsent ? `${status} · ${t("server.unsent", { n: unsent })}` : status}
+      >
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void useApp.getState().disconnectServer()}
+        >
+          {t("server.disconnect")}
+        </button>
+      </Setting>
+    </>
+  );
+}
+
+/** Logs this device in: in Settings once a session ended, and all there is on the screen while nobody is in (`SignIn.tsx`). */
+export function ServerForm() {
+  const cfg = useApp((s) => s.settings.server);
+  const remote = useApp((s) => s.remote);
   // Logged out a moment ago: the same account, to be written again only if it is another.
   const last = useApp((s) => s.lastServer);
   const [url, setUrl] = useState((cfg ?? last)?.url ?? "https://");
@@ -48,40 +85,6 @@ export function ServerSettings() {
     }
   };
 
-  const status =
-    remote.status === "live"
-      ? t("server.status.live")
-      : remote.status === "offline"
-        ? t("server.status.offline")
-        : remote.status === "login"
-          ? t("server.status.login")
-          : remote.status === "undated"
-            ? t("server.undated")
-            : t("server.status.connecting");
-
-  if (cfg && remote.status !== "login") {
-    return (
-      <>
-        <NetworkHint />
-        <Setting
-          label={
-            deviceName()
-              ? t("server.connectedAs", { user: cfg.user, device: deviceName() })
-              : t("server.connected", { user: cfg.user })
-          }
-          hint={unsent ? `${status} · ${t("server.unsent", { n: unsent })}` : status}
-        >
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void useApp.getState().disconnectServer()}
-          >
-            {t("server.disconnect")}
-          </button>
-        </Setting>
-      </>
-    );
-  }
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!busy) void connect();

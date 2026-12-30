@@ -2,6 +2,8 @@
  * What the agent's API answers in the conversation tests (apps/server/src/agent.ts): invented values only.
  * `{RTL}` and `{ZW}` stand for a right-to-left override and a zero-width space.
  */
+import { graphOf } from "../packages/automations/src/picture.ts";
+
 export const v = (value: unknown, integrity: string, sensitivity = "public") => ({
   t: "v",
   value,
@@ -798,7 +800,7 @@ export const RUN_MAIL = {
     },
   ],
   // Where the map draws it, as the server says.
-  owner: "flow:leer-correo",
+  owner: "auto:leer-correo",
   steps: [
     {
       id: "m",
@@ -966,14 +968,6 @@ export const ACCURACY = {
     },
   ],
 };
-/** The same once the owner turned «Solo» on for the mail's proposals. */
-export const ACCURACY_ON = {
-  learning: true,
-  areas: ACCURACY.areas.map((a) =>
-    a.area === "mail.accept" ? { ...a, auto: true, autoBy: "owner", autoAt: 1_762_000_000_000 } : a,
-  ),
-};
-
 export const RUNS_EXPLAINED = {
   runs: [
     {
@@ -2036,305 +2030,9 @@ export const STORAGE = {
   advice: [{ code: "model-texts", bytes: 130_000_000 }],
 };
 
-export const FLOWS = {
-  flows: [
-    {
-      id: "leer-correo",
-      name: "Leer correo",
-      version: 3,
-      trigger: { created: "correo" },
-      by: "preset",
-      enabled: true,
-      steps: 5,
-      runs: 42,
-      last: 1761900000000,
-    },
-  ],
-};
-const flowStep = (
-  id: string,
-  op: string,
-  what: string,
-  o: Partial<{
-    title: string;
-    detail: string;
-    when: boolean;
-    each: boolean;
-    args: string[];
-    deps: string[];
-    ran: Record<string, number>;
-    into: string[];
-    calls: number;
-    cost: number;
-  }> = {},
-) => ({
-  id,
-  op,
-  what,
-  title: null,
-  detail: null,
-  when: false,
-  each: false,
-  args: [],
-  deps: [],
-  ran: {},
-  ...o,
-});
-/** «Leer correo» as kept data (docs/flujos.md): its plan (one collection, Docencia), what the editor changes. */
-export const FLOW_PLAN = {
-  version: 1,
-  steps: [
-    { id: "m", op: "call", tool: "entities.get", args: { id: { ref: "$mail" } } },
-    {
-      id: "r",
-      op: "read",
-      reader: "read_message",
-      input: { ref: "$text" },
-      params: {
-        modules: { ref: "$modules" },
-        user_in: { ref: "$userIn" },
-        known: { ref: "$known" },
-        guide: { ref: "$guide" },
-      },
-    },
-    {
-      id: "n0_tasks_f",
-      op: "read",
-      reader: "fill",
-      each: { ref: "$r.tasks" },
-      input: {
-        fn: "concat",
-        args: [{ ref: "$text" }, { lit: "\n\nElemento: " }, { ref: "$item.title" }],
-      },
-      params: { fields: { ref: "$fill.docencia" } },
-    },
-    {
-      id: "n0_tasks",
-      op: "call",
-      tool: "entities.create",
-      each: { ref: "$r.tasks" },
-      zip: { ref: "$n0_tasks_f" },
-      why: { ref: "$item.quote" },
-      args: {
-        type: { lit: "docencia" },
-        values: {
-          fn: "merge",
-          args: [
-            { ref: "$prefill.docencia" },
-            { ref: "$zip.values" },
-            {
-              fn: "obj",
-              args: [
-                { lit: "title" },
-                { ref: "$item.title" },
-                { lit: "fecha" },
-                { ref: "$item.due" },
-                { lit: "body" },
-                { ref: "$zip.note" },
-              ],
-            },
-          ],
-        },
-      },
-    },
-  ],
-};
-export const FLOW_DETAIL = {
-  ...FLOWS.flows[0],
-  inputs: [
-    { id: "mail", what: "record" },
-    { id: "text", what: "text" },
-    { id: "modules", what: "modules" },
-    { id: "userIn", what: "value" },
-    { id: "known", what: "list" },
-    { id: "guide", what: "guide" },
-    { id: "fill", what: "fields" },
-    { id: "prefill", what: "relations" },
-  ],
-  nodes: [
-    flowStep("m", "call", "entities.get", {
-      title: "Leer",
-      args: ["id: $mail"],
-      deps: ["mail"],
-      ran: { allow: 42 },
-    }),
-    flowStep("r", "read", "read_message", {
-      args: ["input: $text"],
-      deps: ["text", "modules", "userIn", "known", "guide"],
-      ran: { allow: 42 },
-      calls: 42,
-      cost: 0.21,
-    }),
-    flowStep("n0_tasks_f", "read", "fill", {
-      each: true,
-      deps: ["text", "r", "fill"],
-      ran: { allow: 12 },
-    }),
-    flowStep("n0_tasks", "call", "entities.create", {
-      title: "Crear",
-      detail: "Docencia",
-      each: true,
-      deps: ["r", "n0_tasks_f", "prefill"],
-      ran: { propose: 12 },
-    }),
-  ],
-  days: 7,
-  versions: [
-    { version: 3, by: "preset", created: 1761800000000 },
-    { version: 2, by: "preset", created: 1761300000000 },
-    { version: 1, by: "preset", created: 1760300000000 },
-  ],
-  plan: FLOW_PLAN,
-  layout: null,
-  preset: 3,
-};
-
-/** «Leer correo» creating in the chosen collection (docs/sistema.md §4.2): one «Rellenadora» and one «Crear» for
- * everything the reader found (`$r.all`), the collection from `case` over the decider's choice, as `mailPlan` writes
- * it with the collections given (each option the decider reads and its collection's key); the decider asks when
- * unsure and takes a rule of the guide as its answer (`given`). */
-const chosenPlan = (options: [string, string][]) => {
-  const chosenKey = {
-    fn: "case",
-    args: [{ ref: "$c.choice" }, ...options.flatMap(([o, k]) => [{ lit: o }, { lit: k }])],
-  };
-  const mail = { ref: "$mail" };
-  return {
-    version: 1,
-    steps: [
-      FLOW_PLAN.steps[0],
-      // Boni's pieces, as `mailPlan` writes them (docs/sistema.md §4.2): the sender's rule first.
-      { id: "only", op: "call", tool: "mail.rule", args: { mail } },
-      FLOW_PLAN.steps[1],
-      {
-        id: "c",
-        op: "read",
-        reader: "classify",
-        input: { ref: "$text" },
-        params: {
-          options: { ref: "$options" },
-          ask: { lit: "¿A qué colección va este correo?" },
-          given: { ref: "$only" },
-        },
-        when: { ref: "$r.all" },
-      },
-      {
-        id: "n_f",
-        op: "read",
-        reader: "fill",
-        each: { ref: "$r.all" },
-        when: { ref: "$c.choice" },
-        input: {
-          fn: "concat",
-          args: [{ ref: "$text" }, { lit: "\n\nElemento: " }, { ref: "$item.title" }],
-        },
-        params: { fields: { ref: "$fill" }, collection: chosenKey },
-      },
-      {
-        id: "n",
-        op: "call",
-        tool: "entities.create",
-        each: { ref: "$r.all" },
-        zip: { ref: "$n_f" },
-        when: { ref: "$c.choice" },
-        why: { ref: "$item.quote" },
-        args: {
-          type: chosenKey,
-          values: {
-            fn: "merge",
-            args: [
-              { fn: "pick", args: [{ ref: "$prefill" }, chosenKey] },
-              { ref: "$zip.values" },
-              {
-                fn: "obj",
-                args: [
-                  { lit: "title" },
-                  { ref: "$item.title" },
-                  { lit: "body" },
-                  { ref: "$zip.note" },
-                ],
-              },
-            ],
-          },
-        },
-      },
-      // One thread, one proposal, over the days its setting says; then «Aceptar solas».
-      { id: "fold", op: "call", tool: "inbox.fold", args: { mail, days: { lit: 60 } } },
-      { id: "alone", op: "call", tool: "inbox.accept_alone", args: {} },
-    ],
-  };
-};
-export const FLOW_PLAN_CHOSEN = chosenPlan([
-  ["Docencia (p. ej.: Corregir exámenes)", "docencia"],
-  ["Gestiones (p. ej.: Renovar el DNI)", "gestiones"],
-]);
-/** The same over the map's collections, Tarea and Evento (MAP_CHOSEN). */
-const FLOW_PLAN_CHOSEN_MAP = chosenPlan([
-  ["Tarea (p. ej.: Preparar la reunión)", "tarea"],
-  ["Evento (p. ej.: Cena de empresa)", "evento"],
-]);
-/** The owner's reading guide (invented): a rule that skips a list, one that the list's rule takes first, and two that send
- * a sender to a collection (Gestiones in the editor's fixtures, Tarea on the map's). */
-export const GUIDE_RULES = {
-  guide: {
-    instructions: "",
-    rules: [
-      { id: "r1", from: "@lista.example.com", action: "skip" },
-      {
-        id: "r4",
-        from: "boletin@lista.example.com",
-        action: "collection",
-        collection: "t_gestiones",
-      },
-      {
-        id: "r2",
-        from: "secretaria.ejemplo@universidad.example",
-        action: "collection",
-        collection: "t_gestiones",
-      },
-      {
-        id: "r3",
-        from: "coordinacion.ejemplo@universidad.example",
-        action: "collection",
-        collection: "t_01tarea",
-      },
-    ],
-    examples: [],
-  },
-};
-export const FLOW_DETAIL_CHOSEN = {
-  ...FLOW_DETAIL,
-  inputs: [...FLOW_DETAIL.inputs, { id: "options", what: "list" }],
-  // The mail's connector brings records to «correo»: the trigger says so (docs/sistema.md §4.2).
-  mailKey: "correo",
-  nodes: [
-    FLOW_DETAIL.nodes[0],
-    flowStep("only", "call", "mail.rule", { title: "Regla del remitente", deps: ["mail"] }),
-    FLOW_DETAIL.nodes[1],
-    flowStep("c", "read", "classify", { when: true, deps: ["text", "options", "only", "r"] }),
-    flowStep("n_f", "read", "fill", {
-      each: true,
-      when: true,
-      deps: ["text", "r", "fill", "c"],
-      ran: { allow: 12 },
-    }),
-    flowStep("n", "call", "entities.create", {
-      title: "Crear",
-      each: true,
-      when: true,
-      deps: ["r", "n_f", "prefill", "c"],
-      ran: { propose: 12 },
-      into: ["Docencia", "Gestiones"],
-    }),
-    flowStep("fold", "call", "inbox.fold", { title: "Plegar hilo", deps: ["mail"] }),
-    flowStep("alone", "call", "inbox.accept_alone", { title: "Aceptar solas" }),
-  ],
-  plan: FLOW_PLAN_CHOSEN,
-};
-
 /**
  * Boni's map (docs/sistema.md §4.4, F8) with a week's invented numbers, as GET api/agent/map answers (apps/server
- * flowMap.ts): the mail coming in and «Leer correo» proposing in Tarea and Evento, a flow of his by hand that writes,
+ * flowMap.ts): the mail coming in and «Leer correo» proposing in Tarea and Evento, one of his by hand that writes,
  * the conversation, the guide's reviewer, the owner from his apps, Claude through the MCP and a page over Tarea. Generated
  * collection ids and his collections' names, as the server sends them.
  */
@@ -2352,6 +2050,37 @@ const mapNode = (n: Record<string, unknown> & { id: string; kind: string }) => (
   accepted: 0,
   ...n,
 });
+/** One of the automations on it, as `flowMap.ts` gives it: what starts it and its steps, one after another. */
+const autoMapNode = (
+  id: string,
+  name: string,
+  list: readonly (readonly [string, string, string])[],
+  more: Record<string, unknown> = {},
+) => {
+  const steps = list.map(([sid, called, type]) => ({ id: sid, name: called, type, params: {} }));
+  const arrows = steps.slice(1).map((s, i) => ({
+    from: { step: (steps[i] as { id: string }).id, output: "main" },
+    to: { step: s.id, input: "main" },
+  }));
+  return mapNode({
+    id: `auto:${id}`,
+    kind: "automation",
+    name,
+    on: true,
+    version: 1,
+    trigger: steps.slice(0, 1).map((s) => ({ step: s.id, type: s.type })),
+    graph: graphOf({ steps, arrows }),
+    ...more,
+  });
+};
+/** «Leer correo», shortened, as Boni draws it (apps/server automations/mailAutomation.ts). */
+const LEER = [
+  ["trigger", "Llega un correo", "boni.mail"],
+  ["p-rule", "Regla del remitente", "boni.mailRule"],
+  ["p-reader", "Lectora", "boni.mailReader"],
+  ["p-filler", "Rellenadora", "boni.mailFiller"],
+  ["p-create", "Crear en la elegida", "boni.createChosen"],
+] as const;
 const mapEdge = (from: string, to: string, kind: string, n: number | null, more = {}) => ({
   from,
   to,
@@ -2360,147 +2089,6 @@ const mapEdge = (from: string, to: string, kind: string, n: number | null, more 
   outside: false,
   ...more,
 });
-/**
- * A reading of an earlier version of «Leer correo» (v2, before «Crear en la elegida»): its steps had other ids, so
- * the server sends that version to draw it over (task 90's review: drawn over the latest, its way broke).
- */
-const OLD_PLAN = {
-  version: 1,
-  steps: [
-    { id: "m", op: "call", tool: "entities.get", args: { id: { ref: "$mail" } } },
-    { id: "r", op: "read", reader: "read_message", input: { ref: "$text" } },
-    {
-      id: "n0_docencia_f",
-      op: "read",
-      reader: "fill",
-      input: { ref: "$item" },
-      each: { ref: "$r.tasks" },
-    },
-    {
-      id: "n0_docencia",
-      op: "call",
-      tool: "entities.create",
-      each: { ref: "$r.tasks" },
-      args: { type: { lit: "docencia" }, values: { ref: "$item" } },
-    },
-  ],
-};
-export const RUN_MAIL_OLD = {
-  ...RUN_MAIL,
-  id: "run-4",
-  flowVersion: 2,
-  steps: RUN_MAIL.steps.map((s) =>
-    s.id === "n0_tasks_f"
-      ? { ...s, id: "n0_docencia_f" }
-      : s.id === "n0_tasks"
-        ? { ...s, id: "n0_docencia" }
-        : s,
-  ),
-  drawn: {
-    version: 2,
-    plan: OLD_PLAN,
-    steps: [
-      flowStep("m", "call", "entities.get", { title: "Leer" }),
-      flowStep("r", "read", "read_message"),
-      flowStep("n0_docencia_f", "read", "fill", { each: true }),
-      flowStep("n0_docencia", "call", "entities.create", {
-        title: "Crear",
-        detail: "Docencia",
-        each: true,
-      }),
-    ],
-  },
-};
-const choose = (value: string) => ({ fn: "eq", args: [{ ref: "$c.choice" }, { lit: value }] });
-const LANES_PLAN = {
-  version: 1,
-  steps: [
-    { id: "m", op: "call", tool: "entities.get", args: { id: { ref: "$mail" } } },
-    { id: "r", op: "read", reader: "read_message", input: { ref: "$text" } },
-    { id: "c", op: "read", reader: "classify", input: { ref: "$text" } },
-    {
-      id: "n0_tasks",
-      op: "call",
-      tool: "entities.create",
-      when: choose("Docencia"),
-      each: { ref: "$r.tasks" },
-      args: { type: { lit: "docencia" }, values: { ref: "$item" } },
-    },
-    {
-      id: "n1_tasks",
-      op: "call",
-      tool: "entities.create",
-      when: choose("Gestiones"),
-      each: { ref: "$r.tasks" },
-      args: { type: { lit: "gestiones" }, values: { ref: "$item" } },
-    },
-    { id: "fold", op: "call", tool: "inbox.fold", args: { mail: { ref: "$mail" } } },
-  ],
-};
-export const RUN_MAIL_LANES = {
-  ...RUN_MAIL,
-  id: "run-5",
-  flowVersion: 6,
-  // It read Evento (what was pending there) without going there: Evento is not on its way.
-  read: [...RUN_MAIL.read, { collection: "Evento", type: "t_01evento", titles: [], n: 3 }],
-  proposals: [{ ...RUN_MAIL.proposals[0], step: "n1_tasks" }],
-  steps: [
-    ...RUN_MAIL.steps.filter((x) => x.id === "m" || x.id === "r"),
-    {
-      ...RUN_MAIL.steps[1],
-      id: "c",
-      what: "classify",
-      calls: 1,
-      cost: 0.0004,
-      output: { choice: "Gestiones" },
-    },
-    {
-      ...RUN_MAIL.steps[0],
-      id: "n0_tasks",
-      what: "entities.create",
-      title: "Crear",
-      decision: "skip",
-      rule: null,
-    },
-    {
-      ...RUN_MAIL.steps[0],
-      id: "n1_tasks",
-      what: "entities.create",
-      title: "Crear",
-      decision: "propose",
-      rule: "P7",
-    },
-    {
-      ...RUN_MAIL.steps[0],
-      id: "fold",
-      what: "inbox.fold",
-      title: "Plegar hilo",
-      decision: "allow",
-    },
-  ],
-  drawn: {
-    version: 6,
-    plan: LANES_PLAN,
-    steps: [
-      flowStep("m", "call", "entities.get", { title: "Leer" }),
-      flowStep("r", "read", "read_message"),
-      flowStep("c", "read", "classify"),
-      flowStep("n0_tasks", "call", "entities.create", {
-        title: "Crear",
-        detail: "Docencia",
-        when: true,
-        each: true,
-      }),
-      flowStep("n1_tasks", "call", "entities.create", {
-        title: "Crear",
-        detail: "Gestiones",
-        when: true,
-        each: true,
-      }),
-      flowStep("fold", "call", "inbox.fold", { title: "Plegar hilo" }),
-    ],
-  },
-};
 export const MAP = {
   days: 7,
   from: 1761300000000,
@@ -2540,46 +2128,23 @@ export const MAP = {
       parent: "col:t_01trabajo",
     }),
     mapNode({ id: "col:t_01gastos", kind: "collection", name: "Gastos", key: "gastos", rows: 905 }),
-    mapNode({
-      id: "flow:leer-correo",
-      kind: "flow",
-      name: "Leer correo",
-      trigger: { created: "correo" },
-      on: true,
-      by: "preset",
+    autoMapNode("leer-correo", "Leer correo", LEER, {
       boni: true,
+      version: 3,
       runs: 42,
-      last: 1761900000000,
-      calls: 96,
-      cost: 0.41,
-      models: ["claude-haiku-4-5", "jev-1.14.0"],
-      roles: ["reader", "decider"],
       proposals: 12,
       accepted: 9,
-      plan: FLOW_PLAN,
-      steps: [
-        flowStep("m", "call", "entities.get", { title: "Leer", ran: { allow: 42 } }),
-        flowStep("r", "read", "read_message", { ran: { allow: 42 }, calls: 42, cost: 0.21 }),
-        flowStep("n0_tasks_f", "read", "fill", { each: true, ran: { allow: 12 } }),
-        flowStep("n0_tasks", "call", "entities.create", {
-          title: "Crear",
-          detail: "Tarea",
-          each: true,
-          ran: { propose: 12 },
-        }),
-      ],
       pack: "correo",
     }),
-    mapNode({
-      id: "flow:apuntar-gasto",
-      kind: "flow",
-      name: "Apuntar gasto",
-      trigger: { manual: true, inputs: [{ name: "concepto" }] },
-      on: false,
-      by: "user",
-      runs: 3,
-      steps: [],
-    }),
+    autoMapNode(
+      "apuntar-gasto",
+      "Apuntar gasto",
+      [
+        ["s_inicio", "Disparado por el usuario", "manual"],
+        ["s_crear", "Crear una fila en Gastos", "collection"],
+      ],
+      { on: false, runs: 3 },
+    ),
     mapNode({
       id: "boni:chat",
       kind: "boni",
@@ -2624,10 +2189,13 @@ export const MAP = {
   ],
   edges: [
     mapEdge("conn:mail", "col:t_01m6correo", "brings", 42, { outside: true }),
-    mapEdge("col:t_01m6correo", "flow:leer-correo", "starts", 42, { outside: true }),
-    mapEdge("flow:leer-correo", "boni:inbox", "proposes", 12, {
+    mapEdge("col:t_01m6correo", "auto:leer-correo", "starts", null, {
       outside: true,
-      steps: ["n0_tasks"],
+      steps: ["trigger"],
+    }),
+    mapEdge("auto:leer-correo", "boni:inbox", "proposes", 12, {
+      outside: true,
+      steps: ["p-create"],
       into: ["col:t_01evento", "col:t_01tarea", "col:t_libro"],
       per: { "col:t_01tarea": 8, "col:t_01evento": 3, "col:t_libro": 1 },
     }),
@@ -2639,14 +2207,14 @@ export const MAP = {
     mapEdge("boni:inbox", "col:t_01evento", "accepts", 2, { outside: true }),
     mapEdge("boni:inbox", "col:t_01gastos", "accepts", 1),
     mapEdge("boni:inbox", "col:t_libro", "accepts", 1, { outside: true }),
-    mapEdge("flow:apuntar-gasto", "col:t_01gastos", "writes", 3),
+    mapEdge("auto:apuntar-gasto", "col:t_01gastos", "writes", 3),
     mapEdge("boni:chat", "col:t_01tarea", "writes", 2),
     mapEdge("col:t_01gastos", "boni:chat", "reads", 30),
     mapEdge("actor:user", "col:t_01tarea", "writes", 14),
     mapEdge("actor:user", "col:t_01gastos", "writes", 61),
     mapEdge("actor:user", "boni:inbox", "decides", 11),
-    mapEdge("boni:inbox", "boni:review", "learns", 9, { via: ["flow:leer-correo"] }),
-    mapEdge("boni:review", "flow:leer-correo", "improves", 1),
+    mapEdge("boni:inbox", "boni:review", "learns", 9, { via: ["auto:leer-correo"] }),
+    mapEdge("boni:review", "auto:leer-correo", "improves", 1),
     mapEdge("actor:mcp:claude-ejemplo", "col:t_01evento", "writes", 2),
     mapEdge("col:t_01tarea", "page:p_01agenda", "shows", null),
     mapEdge("actor:user", "col:t_libro", "writes", 3),
@@ -2699,69 +2267,27 @@ export const MAP_BLOCKS = {
     mapEdge("col:t_01gastos", "block:p_01agenda:b_n", "shows", null),
   ],
 };
-/** The map with «Leer correo» creating in the chosen collection, Tarea or Evento (task 83: the decider's panel). */
-export const MAP_CHOSEN = {
-  ...MAP,
-  nodes: MAP.nodes.map((n) =>
-    n.id === "flow:leer-correo"
-      ? {
-          ...n,
-          plan: FLOW_PLAN_CHOSEN_MAP,
-          steps: [
-            flowStep("m", "call", "entities.get", { title: "Leer", ran: { allow: 42 } }),
-            flowStep("r", "read", "read_message", { ran: { allow: 42 }, calls: 42, cost: 0.21 }),
-            flowStep("c", "read", "classify", {
-              when: true,
-              ran: { allow: 30 },
-              calls: 30,
-              cost: 0.05,
-            }),
-            flowStep("n_f", "read", "fill", { each: true, when: true, ran: { allow: 12 } }),
-            flowStep("n", "call", "entities.create", {
-              title: "Crear",
-              each: true,
-              when: true,
-              ran: { propose: 12 },
-              into: ["Tarea", "Evento"],
-            }),
-            flowStep("fold", "call", "inbox.fold", { title: "Plegar hilo", ran: { allow: 42 } }),
-            flowStep("alone", "call", "inbox.accept_alone", {
-              title: "Aceptar solas",
-              ran: { allow: 42 },
-            }),
-          ],
-        }
-      : n,
-  ),
-};
 /** The map with Boni's «Traer correo» (D-50), as the server draws it: connector → «Traer correo» → Correos. */
 export const MAP_FETCH = {
   ...MAP,
   nodes: [
     ...MAP.nodes,
-    mapNode({
-      id: "flow:traer-correo",
-      kind: "flow",
-      name: "Traer correo",
-      trigger: { connector: "mail" },
-      on: true,
-      by: "preset",
-      boni: true,
-      runs: 30,
-      last: 1761900000000,
-      pack: "correo",
-      plan: { version: 1, steps: [{ id: "save", op: "call", tool: "mail.save", args: {} }] },
-      steps: [
-        flowStep("save", "call", "mail.save", { title: "Guardar en Correos", ran: { allow: 30 } }),
+    autoMapNode(
+      "traer-correo",
+      "Traer correo",
+      [
+        ["trigger", "Llega correo al buzón", "boni.mailbox"],
+        ["p-save", "Guardar en Correos", "boni.mailSave"],
       ],
-    }),
+      { boni: true, runs: 30, pack: "correo" },
+    ),
   ],
   edges: [
     ...MAP.edges.filter((e) => !(e.from === "conn:mail" && e.kind === "brings")),
-    mapEdge("conn:mail", "flow:traer-correo", "brings", 42, { outside: true }),
-    mapEdge("flow:traer-correo", "col:t_01m6correo", "writes", 42, {
+    mapEdge("conn:mail", "auto:traer-correo", "brings", 42, { outside: true }),
+    mapEdge("auto:traer-correo", "col:t_01m6correo", "writes", 42, {
       outside: true,
-      steps: ["save"],
+      steps: ["p-save"],
     }),
   ],
 };
@@ -2798,7 +2324,7 @@ export const ORIGIN_MAIL = {
     flow: "leer-correo",
     flowVersion: 3,
     started: Date.UTC(2026, 9, 20, 9, 5),
-    owner: "flow:leer-correo",
+    owner: "auto:leer-correo",
   },
   input: {
     id: "e_01m6mail0002",
@@ -2830,538 +2356,38 @@ export const ORIGIN_STAY = {
     to: Date.UTC(2026, 9, 21, 16, 30),
   },
 };
-/** After «Guardar»: the user's version, Boni's still in the history. */
-export const FLOW_DETAIL_SAVED = {
-  ...FLOW_DETAIL,
-  version: 4,
-  by: "user",
-  versions: [{ version: 4, by: "user", created: 1761900000000 }, ...FLOW_DETAIL.versions],
-};
-const catalogField = (key: string, name: string, roles: string[] = [], type = "text") => ({
-  key,
-  name,
-  type,
-  roles,
-  relation: null,
-});
-/** The editor's catalog (the server's `flowCatalog`), shortened: the tools and readers a flow may use. */
-export const FLOW_CATALOG = {
-  tools: [
-    {
-      name: "entities.query",
-      title: "Consultar",
-      effect: "read",
-      args: [
-        { name: "type", role: "type", required: true },
-        { name: "field", role: "field", required: false },
-        { name: "equals", role: "value", required: false },
-      ],
-    },
-    {
-      name: "entities.get",
-      title: "Leer",
-      effect: "read",
-      args: [{ name: "id", role: "entity", required: true }],
-    },
-    {
-      name: "entities.create",
-      title: "Crear",
-      effect: "write",
-      args: [
-        { name: "type", role: "type", required: true },
-        { name: "values", role: "content", required: true },
-      ],
-    },
-    {
-      name: "notify",
-      title: "Avisar",
-      effect: "notify",
-      args: [{ name: "text", role: "content", required: true }],
-    },
-    // Boni's pieces (docs/sistema.md §4.2, F7): the code that works on the mail, offered in a flow a mail starts.
-    {
-      name: "mail.rule",
-      title: "Regla del remitente",
-      effect: "piece",
-      record: true,
-      args: [
-        { name: "mail", role: "entity", required: true },
-        { name: "asked", role: "value", required: false },
-      ],
-    },
-    {
-      name: "inbox.fold",
-      title: "Plegar hilo",
-      effect: "piece",
-      record: true,
-      changes: true,
-      args: [
-        { name: "mail", role: "entity", required: true },
-        { name: "again", role: "value", required: false },
-        // Its setting (task 83): how many days back a thread's earlier proposals count.
-        { name: "days", role: "value", required: false },
-      ],
-    },
-    {
-      name: "inbox.accept_alone",
-      title: "Aceptar solas",
-      effect: "piece",
-      record: true,
-      changes: true,
-      args: [],
-    },
-    {
-      name: "flows.run",
-      title: "Ejecutar automatización",
-      effect: "flow",
-      args: [
-        { name: "flow", role: "option", required: true },
-        { name: "inputs", role: "content", required: false },
-      ],
-    },
-    // «Función» and «Aplicar cambios» (task 93): offered under «Funciones» only with an active function to name.
-    {
-      name: "function.run",
-      title: "Función",
-      effect: "read",
-      args: [
-        { name: "funcion", role: "option", required: true },
-        { name: "datos", role: "content", required: false },
-      ],
-    },
-    {
-      name: "function.apply",
-      title: "Aplicar cambios",
-      effect: "write",
-      args: [{ name: "cambios", role: "content", required: true }],
-    },
-  ],
-  readers: {
-    read_message: {
-      params: ["modules", "user_in", "known", "guide"],
-      required: [],
-      out: ["all", "tasks", "events"],
-    },
-    classify: { params: ["options", "question", "ask"], required: ["options"], out: ["choice"] },
-    fill: { params: ["fields"], required: ["fields"], out: ["values", "note"] },
-    summarize: { params: [], required: [], out: ["text"] },
-  },
-  asks: ["choice", "text"],
-  replies: { text: ["template", "a", "b", "c", "d"], number: ["value", "unit", "caption"] },
-  fns: { concat: [1, 40], obj: [2, 40], merge: [2, 8], first: [1, 8], eq: [2, 2] },
-  limits: { steps: 40, each: 50, nesting: 3 },
-  collections: [
-    {
-      id: "t_docencia",
-      key: "docencia",
-      name: "Docencia",
-      parent: null,
-      fields: [
-        catalogField("titulo", "Título", ["title"]),
-        catalogField("fecha", "Fecha", ["date"], "date"),
-      ],
-    },
-    {
-      id: "t_gestiones",
-      key: "gestiones",
-      name: "Gestiones",
-      parent: null,
-      fields: [
-        catalogField("nombre", "Nombre", ["title"]),
-        catalogField("dia", "Día", ["date"], "date"),
-        catalogField("prioridad", "Prioridad", [], "select"),
-      ],
-    },
-    // The mail's own collection (its key is what «Leer correo» starts on): «Llega a Correos».
-    {
-      id: "t_01m6correo",
-      key: "correo",
-      name: "Correos",
-      parent: null,
-      fields: [catalogField("asunto", "Asunto", ["title"])],
-    },
-  ],
-  modules: ["tasks", "events"],
-};
 /** The catalog with an active extension's function (task 93): «Funciones» in «Añadir paso», its code and tests. */
-/** With «Revisar la guía»'s «Medir releyendo» and its setting (F7): how many mails it reads again. */
-export const FLOW_CATALOG_REVIEW = {
-  ...FLOW_CATALOG,
-  tools: [
-    ...FLOW_CATALOG.tools,
-    {
-      name: "guide.measure",
-      title: "Medir releyendo",
-      effect: "piece",
-      args: [
-        { name: "reading", role: "value", required: false },
-        { name: "mails", role: "value", required: false },
-      ],
-    },
-  ],
-};
-export const FLOW_CATALOG_FUNCTIONS = {
-  ...FLOW_CATALOG,
-  functions: [
-    {
-      id: "banco/importar",
-      name: "Banco · importar",
-      code: 'function importar(input) {\n  return { summary: "0 nuevos", changes: [] };\n}',
-      tests: ["dos líneas dan dos movimientos"],
-    },
-  ],
-};
-/** The checklist with nothing missing, and the values each step may take (a few). */
-export const FLOW_CHECK = {
-  problems: [],
-  refs: {
-    m: [
-      { ref: "$mail", t: "text" },
-      { ref: "$text", t: "text" },
-    ],
-    r: [
-      { ref: "$text", t: "text" },
-      { ref: "$m", t: "record" },
-      { ref: "$m.asunto", t: "text" },
-    ],
-    n0_tasks_f: [
-      { ref: "$r.tasks", t: "list" },
-      { ref: "$item.title", t: "text" },
-    ],
-    n0_tasks: [
-      { ref: "$r.tasks", t: "list" },
-      { ref: "$item.title", t: "text" },
-      { ref: "$item.due", t: "text" },
-      { ref: "$zip.note", t: "text" },
-    ],
-  },
-  // What each step gives (task 70: its panel's «Sale»).
-  outs: {
-    m: [
-      { ref: "$m", t: "record" },
-      { ref: "$m.asunto", t: "text" },
-    ],
-    r: [
-      { ref: "$r", t: "record" },
-      { ref: "$r.all", t: "list" },
-      { ref: "$r.tasks", t: "list" },
-      { ref: "$r.events", t: "list" },
-    ],
-    n0_tasks_f: [{ ref: "$n0_tasks_f", t: "list" }],
-    n0_tasks: [{ ref: "$n0_tasks", t: "list" }],
-  },
-};
-
-/** «Probar» on «Leer correo» (docs/flujos.md F3): what each step did with the latest mail, and what it would do. */
-export const FLOW_TEST = {
-  run: "run-test-1",
-  status: "done",
-  error: null,
-  sample: { mail: "e_mail1", subject: "Informe y sala" },
-  steps: {
-    m: {
-      decision: "allow",
-      rule: "P1",
-      error: null,
-      out: { t: "record", text: "Informe y sala", n: null },
-      would: [],
-    },
-    r: {
-      decision: "allow",
-      rule: "P1",
-      error: null,
-      out: { t: "record", text: null, n: 2 },
-      would: [],
-    },
-    n0_tasks_f: { decision: "allow", rule: "P1", error: null, out: { t: "list", n: 2 }, would: [] },
-    n0_tasks: {
-      decision: "propose",
-      rule: "P4",
-      error: null,
-      out: { t: "list", n: 2 },
-      would: [
-        {
-          decision: "propose",
-          rule: "P4",
-          tool: "entities.create",
-          title: "Crear",
-          type: "Docencia",
-          text: "Enviar el informe",
-        },
-        {
-          decision: "propose",
-          rule: "P4",
-          tool: "entities.create",
-          title: "Crear",
-          type: "Docencia",
-          text: "Reservar la sala",
-        },
-      ],
-    },
-  },
-};
-
-/** A flow of the user's by hand (docs/flujos.md F4): it counts the tasks and says it; made a daily summary. */
-const SUMMARY_PLAN = {
-  version: 1,
-  steps: [
-    {
-      id: "n",
-      op: "call",
-      tool: "entities.aggregate",
-      args: { type: { lit: "docencia" }, op: { lit: "count" } },
-    },
-    {
-      id: "a",
-      op: "call",
-      tool: "notify",
-      args: { text: { fn: "concat", args: [{ lit: "Tareas: " }, { ref: "$n" }] } },
-    },
-  ],
-};
-export const FLOW_SUMMARY = {
-  id: "resumen-diario",
-  name: "Resumen diario",
-  version: 1,
-  trigger: { manual: true },
-  by: "user",
-  enabled: false,
-  steps: 2,
-  runs: 0,
-  last: null,
-  inputs: [],
-  nodes: [
-    flowStep("n", "call", "entities.aggregate", { title: "Contar", detail: "Docencia" }),
-    flowStep("a", "call", "notify", { title: "Avisar", deps: ["n"] }),
-  ],
-  days: 7,
-  versions: [{ version: 1, by: "user", created: 1761900000000 }],
-  plan: SUMMARY_PLAN,
-  layout: null,
-  preset: null,
-};
-export const FLOWS_WITH_SUMMARY = {
-  flows: [
-    ...FLOWS.flows,
-    {
-      id: "resumen-diario",
-      name: "Resumen diario",
-      version: 1,
-      trigger: { manual: true },
-      by: "user",
-      enabled: false,
-      steps: 2,
-      runs: 0,
-      last: null,
-    },
-  ],
-};
 
 /**
- * Boni's «Aviso del presupuesto» (D-53), as the server gives it (apps/server models.ts and flows.ts; copied from what
+ * Boni's «Aviso del presupuesto» (D-53), as the server gives it (apps/server models.ts; copied from what
  * a server of the tests answered): started by the month's spending, one «Avisar» whose text is
  * the notice its trigger brings, in the account's language.
  */
-const BUDGET_PLAN = {
-  version: 1,
-  steps: [
-    {
-      id: "notify",
-      op: "call",
-      tool: "notify",
-      args: {
-        text: { ref: "$notice" },
-      },
-    },
-  ],
-};
-const BUDGET_ROW = {
-  id: "aviso-presupuesto",
-  name: "Aviso del presupuesto",
-  version: 1,
-  trigger: { spending: "warn" },
-  by: "preset",
-  enabled: true,
-  steps: 1,
-  runs: 1,
-  last: Date.UTC(2026, 9, 21, 7, 40),
-};
-const BUDGET_STEP = flowStep("notify", "call", "notify", {
-  title: "Avisar",
-  args: ["text: $notice"],
-  deps: ["notice"],
-  ran: { allow: 1 },
-});
-export const FLOWS_WITH_BUDGET = { flows: [...FLOWS.flows, BUDGET_ROW] };
-export const FLOW_BUDGET = {
-  ...BUDGET_ROW,
-  inputs: [
-    { id: "spent", what: "text" },
-    { id: "budget", what: "text" },
-    { id: "notice", what: "text" },
-  ],
-  nodes: [BUDGET_STEP],
-  days: 7,
-  versions: [{ version: 1, by: "preset", created: Date.UTC(2026, 9, 12, 8, 0) }],
-  plan: BUDGET_PLAN,
-  preset: 1,
-  mailKey: null,
-};
-/** Boni's «Revisar la guía» (D-51), with its settings (F7): every 20 decisions, 20 mails read again. */
-const REVIEW_ROW = {
-  id: "revisar-guia",
-  name: "Revisar la guía",
-  version: 1,
-  trigger: { learning: "mail", every: 20 },
-  by: "preset",
-  enabled: true,
-  steps: 4,
-  runs: 0,
-  last: null,
-};
-export const FLOWS_WITH_REVIEW = { flows: [...FLOWS.flows, REVIEW_ROW] };
-export const FLOW_REVIEW = {
-  ...REVIEW_ROW,
-  inputs: [],
-  nodes: [
-    flowStep("d", "call", "guide.decisions", { title: "Tus decisiones" }),
-    flowStep("r", "read", "review_reading", { title: "Revisora", deps: ["d"] }),
-    flowStep("m", "call", "guide.measure", {
-      title: "Medir releyendo",
-      args: ["reading: $r", "mails: 20"],
-      deps: ["r"],
-    }),
-    flowStep("s", "call", "guide.suggest", { title: "Sugerencia", deps: ["m"] }),
-  ],
-  days: 7,
-  versions: [{ version: 1, by: "preset", created: Date.UTC(2026, 9, 12, 8, 0) }],
-  plan: {
-    version: 1,
-    steps: [
-      { id: "d", op: "call", tool: "guide.decisions", args: {} },
-      {
-        id: "r",
-        op: "read",
-        reader: "review_reading",
-        input: { ref: "$d.lines" },
-        params: { options: { ref: "$d.options" } },
-        when: { ref: "$d.lines" },
-      },
-      {
-        id: "m",
-        op: "call",
-        tool: "guide.measure",
-        args: { reading: { ref: "$r" }, mails: { lit: 20 } },
-      },
-      { id: "s", op: "call", tool: "guide.suggest", args: {} },
-    ],
-  },
-  preset: 1,
-  mailKey: null,
-};
-export const FLOW_REVIEW_CHECK = { problems: [], refs: {}, outs: {} };
-/** His own version of it, whose text takes neither figure (the server lists as inputs only what the plan takes). */
-export const FLOW_BUDGET_MINE = {
-  ...FLOW_BUDGET,
-  version: 2,
-  by: "user",
-  inputs: [],
-  nodes: [
-    flowStep("notify", "call", "notify", {
-      title: "Avisar",
-      args: ['text: "Ojo con el gasto en IA"'],
-    }),
-  ],
-  versions: [
-    { version: 2, by: "user", created: Date.UTC(2026, 9, 22, 18, 0) },
-    ...FLOW_BUDGET.versions,
-  ],
-  plan: {
-    version: 1,
-    steps: [
-      {
-        id: "notify",
-        op: "call",
-        tool: "notify",
-        args: { text: { lit: "Ojo con el gasto en IA" } },
-      },
-    ],
-  },
-};
-/** Its checklist, empty, with what its «Avisar» may take: the two figures and the notice its trigger gives. */
-export const FLOW_BUDGET_CHECK = {
-  problems: [],
-  refs: {
-    notify: [
-      { ref: "$spent", t: "text" },
-      { ref: "$budget", t: "text" },
-      { ref: "$notice", t: "text" },
-    ],
-  },
-  outs: { notify: [{ ref: "$notify", t: "bool" }] },
-};
-/** Its checklist with «Avisar» taken out. */
-export const FLOW_BUDGET_CHECK_NONE = {
-  problems: [
-    { step: null, at: null, code: "no-steps" },
-    { step: null, at: "trigger", code: "budget-needs-notice" },
-  ],
-  refs: {},
-  outs: {},
-};
-/** «Probar» on it: nothing is told; the step says what it would tell, with the month's figures. */
-export const FLOW_BUDGET_TEST = {
-  run: "run-test-budget",
-  status: "done",
-  error: null,
-  sample: null,
-  steps: {
-    notify: {
-      decision: "allow",
-      rule: "P1",
-      error: null,
-      out: { t: "none" },
-      would: [
-        {
-          decision: "allow",
-          rule: "P1",
-          tool: "notify",
-          title: "Avisar",
-          type: null,
-          text: "Los modelos llevan 8,55 € de 10,00 € este mes.",
-        },
-      ],
-    },
-  },
-};
+/** When the month's notice was given. */
+const BUDGET_AT = Date.UTC(2026, 9, 21, 7, 40);
 /**
- * The map with it (the server's `flowMap`): a flow of Boni's with its run of the month; it reads and writes no
+ * The map with Boni's «Aviso del presupuesto» (the server's `flowMap`) and its run of the month; it reads and writes no
  * collection, and what its «Avisar» told goes to the account's devices («avisa»).
  */
 export const MAP_BUDGET = {
   ...MAP,
   nodes: [
     ...MAP.nodes,
-    mapNode({
-      id: "flow:aviso-presupuesto",
-      kind: "flow",
-      name: "Aviso del presupuesto",
-      trigger: { spending: "warn" },
-      on: true,
-      by: "preset",
-      boni: true,
-      runs: 1,
-      last: BUDGET_ROW.last,
-      plan: BUDGET_PLAN,
-      steps: [BUDGET_STEP],
-      pack: null,
-    }),
+    autoMapNode(
+      "aviso-presupuesto",
+      "Aviso del presupuesto",
+      [
+        ["trigger", "El gasto llega al aviso", "boni.spending"],
+        ["p-notify", "Avisar", "notify"],
+      ],
+      { boni: true, runs: 1 },
+    ),
     // As the server gives it: only what the devices' node has.
     { id: "dev:all", kind: "device", name: null, code: "devices", notices: 1 },
   ],
   edges: [
     ...MAP.edges,
-    mapEdge("flow:aviso-presupuesto", "dev:all", "tells", 1, { steps: ["notify"] }),
+    mapEdge("auto:aviso-presupuesto", "dev:all", "tells", 1, { steps: ["p-notify"] }),
   ],
 };
 /** The month's run of it, as the Registro lists it and as its Recorrido says it: one «Avisar», no model call. */
@@ -3372,8 +2398,8 @@ export const RUNS_BUDGET = {
       origin: "background",
       device: null,
       status: "done",
-      started: BUDGET_ROW.last,
-      finished: BUDGET_ROW.last,
+      started: BUDGET_AT,
+      finished: BUDGET_AT,
       what: { kind: "flow", flow: "Aviso del presupuesto" },
       proposals: { pending: 0, accepted: 0, rejected: 0, postponed: 0, stale: 0 },
       changes: [],
@@ -3385,8 +2411,8 @@ export const RUN_BUDGET = {
   id: "run-b1",
   status: "done",
   origin: "background",
-  started: BUDGET_ROW.last,
-  finished: BUDGET_ROW.last,
+  started: BUDGET_AT,
+  finished: BUDGET_AT,
   request: null,
   flow: "aviso-presupuesto",
   flowVersion: 1,
@@ -3396,7 +2422,7 @@ export const RUN_BUDGET = {
       id: "notify",
       op: "call",
       what: "notify",
-      args: BUDGET_PLAN.steps[0]?.args,
+      args: { text: { ref: "$notice" } },
       decision: "allow",
       rule: "P1",
       error: null,
@@ -3417,8 +2443,7 @@ export const RUN_BUDGET = {
   input: null,
   decisions: [],
   models: [],
-  owner: "flow:aviso-presupuesto",
-  drawn: null,
+  owner: "auto:aviso-presupuesto",
 };
 /** A «Probar» of it: its «Avisar» is logged as allowed (it says what it would tell) and nothing was told. */
 export const RUN_BUDGET_TEST = {
@@ -3430,10 +2455,10 @@ export const RUN_BUDGET_TEST = {
 };
 
 /**
- * Who tells, on the whole map (docs/sistema.md §4.4): Boni's flow with the month's notice, a flow of the user's with
+ * Who tells, on the whole map (docs/sistema.md §4.4): Boni's with the month's notice, one of the user's with
  * two «Avisar» that told nothing in the period (its arrow has no number) and the conversation (two notices).
  */
-const DAILY = "flow:resumen-diario-a1";
+const DAILY = "auto:resumen-diario-a1";
 const DAILY_PLAN = {
   version: 1,
   steps: [
@@ -3463,25 +2488,17 @@ export const MAP_TELLS = {
   ...MAP_BUDGET,
   nodes: [
     ...MAP_BUDGET.nodes.map((n) => (n.id === "dev:all" ? { ...n, notices: 3 } : n)),
-    mapNode({
-      id: DAILY,
-      kind: "flow",
-      name: "Resumen diario",
-      trigger: { schedule: { every: "day", at: "08:00" } },
-      on: true,
-      by: "user",
-      plan: DAILY_PLAN,
-      steps: [
-        flowStep("n", "call", "entities.aggregate", { title: "Contar", detail: "Tarea" }),
-        flowStep("a", "call", "notify", { title: "Avisar", when: true, deps: ["n"] }),
-        flowStep("b", "call", "notify", { title: "Avisar", when: true, deps: ["n"] }),
-      ],
-    }),
+    autoMapNode("resumen-diario-a1", "Resumen diario", [
+      ["s_dia", "Cada día", "schedule"],
+      ["s_contar", "Contar filas en Tarea", "collection"],
+      ["s_a", "Avisar", "notify"],
+      ["s_b", "Avisar 2", "notify"],
+    ]),
   ],
   edges: [
     ...MAP_BUDGET.edges,
-    mapEdge("col:t_01tarea", DAILY, "reads", null, { steps: ["n"] }),
-    mapEdge(DAILY, "dev:all", "tells", 0, { steps: ["a", "b"] }),
+    mapEdge("col:t_01tarea", DAILY, "reads", null, { steps: ["s_contar"] }),
+    mapEdge(DAILY, "dev:all", "tells", 0, { steps: ["s_a", "s_b"] }),
     mapEdge("boni:chat", "dev:all", "tells", 2),
   ],
 };
@@ -3508,8 +2525,8 @@ const dailyRun = (id: string) => ({
       origin: id === "run-d0" ? "test" : "background",
       device: null,
       status: "done",
-      started: BUDGET_ROW.last,
-      finished: BUDGET_ROW.last,
+      started: BUDGET_AT,
+      finished: BUDGET_AT,
       what: { kind: id === "run-d0" ? "test" : "flow", flow: "Resumen diario" },
       proposals: { pending: 0, accepted: 0, rejected: 0, postponed: 0, stale: 0 },
       changes: [],
@@ -3523,8 +2540,8 @@ export const RUN_DAILY = {
   id: "run-d1",
   status: "done",
   origin: "background",
-  started: BUDGET_ROW.last,
-  finished: BUDGET_ROW.last,
+  started: BUDGET_AT,
+  finished: BUDGET_AT,
   request: null,
   flow: "resumen-diario-a1",
   flowVersion: 1,
@@ -3542,7 +2559,6 @@ export const RUN_DAILY = {
   decisions: [],
   models: [],
   owner: DAILY,
-  drawn: null,
 };
 /** A «Probar» of it: every step logged as allowed, nothing told; the server gives a try no owner. */
 export const RUNS_DAILY_TEST = dailyRun("run-d0");
@@ -3611,50 +2627,6 @@ export const RUN_TURN_TOLD = {
   decisions: [],
   models: [],
   owner: "boni:chat",
-  drawn: null,
-};
-
-/** Flows a model proposed (docs/flujos.md F5): a new one, and a change of one of the user's. */
-export const FLOW_PROPOSAL = {
-  id: "pf1",
-  tool: "flows.save",
-  view: { tool: "flows.save", title: "Proponer automatización", rows: [] },
-  sources: [],
-  created: 1761900000000,
-  run: "run-f1",
-  card: null,
-  flow: {
-    name: "Resumen del lunes",
-    changes: null,
-    trigger: { schedule: { every: "week", day: 1, at: "08:00" } },
-    inputs: [{ id: "today", what: "text" }],
-    nodes: [
-      {
-        ...flowStep("n", "call", "entities.aggregate", { title: "Contar", detail: "Docencia" }),
-        change: "same",
-      },
-      { ...flowStep("a", "call", "notify", { title: "Avisar", deps: ["n"] }), change: "same" },
-    ],
-  },
-};
-export const FLOW_CHANGE = {
-  ...FLOW_PROPOSAL,
-  id: "pf2",
-  run: "run-f2",
-  flow: {
-    name: "Resumen diario",
-    changes: { id: "resumen-diario", name: "Resumen diario", version: 1 },
-    trigger: { manual: true },
-    inputs: [],
-    nodes: [
-      {
-        ...flowStep("n", "call", "entities.aggregate", { title: "Contar", detail: "Docencia" }),
-        change: "same",
-      },
-      { ...flowStep("r", "reply", "text", { deps: ["n"] }), change: "new" },
-      { ...flowStep("a", "call", "notify", { title: "Avisar", deps: ["n"] }), change: "removed" },
-    ],
-  },
 };
 
 /** The screen acts of a turn (F9, docs/sistema.md §4.7): what `screen.filter`, `screen.highlight` and `screen.open` give. */

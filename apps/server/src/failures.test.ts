@@ -9,13 +9,11 @@ import { fakePlanner, type ModelRequest } from "@boni/agent";
 import { issueSession } from "@boni/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveExternals } from "./account.ts";
-import { ACTIONS } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { FAILURE_DAYS, type FailureFacts, type FailureShown, MAX_FAILURES } from "./failures.ts";
 import { Feeds } from "./feeds.ts";
-import { flowCatalog } from "./flows.ts";
 import type { HealthKind } from "./healthWords.ts";
 import { makeServer } from "./http.ts";
 import { forMcp } from "./mcpToken.test-util.ts";
@@ -318,10 +316,16 @@ describe("A-53 · what failed is kept some days, told or not, with what the serv
     expect(facts("2026-10-25", "03:30")).toEqual([]);
   });
 
-  it("no automation is offered it as a step: it is a question of his", () => {
-    const { tools } = flowCatalog(ACTIONS, host.store(1), []);
-    expect(tools.length).toBeGreaterThan(5);
-    expect(tools.map((t) => t.name)).not.toContain("server.failures");
+  it("no automation asks it, not even dry: it is a question of his", async () => {
+    stalled();
+    const plan = {
+      version: 1,
+      steps: [{ id: "a", op: "call", tool: "server.failures", args: {}, why: "x" }],
+    };
+    for (const dry of [true, false]) {
+      const r = await host.agent(1).boniCall(plan, {}, dry);
+      expect([r.status, r.error, r.value]).toEqual(["stopped", "tool-not-available", null]);
+    }
   });
 
   it("asked for a day or a time: what was failing then, five minutes around; without a day, the last time it was that hour", () => {

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { FLOWS, MAP_BLOCKS, MODELS } from "./agent-scenarios.ts";
+import { MAP_BLOCKS, MODELS } from "./agent-scenarios.ts";
 import { type FakePage, openApp, openInTree, recorded } from "./fixtures.ts";
 import { ACCOUNTS, CATS, F, MOV, moneyEngine } from "./money-records.ts";
 
@@ -260,7 +260,6 @@ test("«Ver en el mapa» on a block: the map shows the values that control it, t
     agent: {
       "GET api/agent/map": [MAP_BLOCKS],
       "GET api/agent/models": [MODELS],
-      "GET api/agent/flows": [FLOWS],
     },
   });
   const blk = page.locator('[data-block="b_total"]');
