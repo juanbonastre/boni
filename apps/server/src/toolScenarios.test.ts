@@ -13,6 +13,9 @@ import { TURN_ONLY } from "./flows.ts";
  * tool means writing its scenario, and the review of that scenario is where «who runs this?» gets asked.
  */
 const ROOT = join(import.meta.dirname, "..", "..", "..");
+const ACCOUNT = "apps/server/src/accountActions.test.ts";
+const WHERE_TEST =
+  "«¿cuántas horas desde el 4 de noviembre?», «la más larga»: several conditions, days between two and the order, counted and summed by the code";
 const AGENT = "packages/agent/test/agent.test.ts";
 const MAIL = "apps/server/src/mail.test.ts";
 const AUTOMATION_ROUTES = "apps/server/src/automations/routes.test.ts";
@@ -168,7 +171,26 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "pages.delete": [{ file: ACTIONS, test: TABLE_TEST }],
   "inbox.accept": [{ file: ACTIONS, test: INBOX_TEST }],
   "inbox.reject": [{ file: ACTIONS, test: INBOX_TEST }],
+  "entities.dated": [
+    {
+      file: ACCOUNT,
+      test: "«¿qué tengo hoy y mañana?»: a repeated event on its day and a task of another collection, the same as the MCP says, and nothing closed",
+    },
+  ],
+  "entities.changes": [
+    {
+      file: ACCOUNT,
+      test: "«¿qué ha cambiado?»: each record once, who did it, and nothing of what is closed to the models",
+    },
+  ],
+  "pages.read": [
+    {
+      file: ACCOUNT,
+      test: "a page that is not open is read as the screen says it, in parts, and one closed to the models is not there",
+    },
+  ],
   "entities.query": [
+    { file: ACCOUNT, test: WHERE_TEST },
     {
       file: AGENT,
       test: "reads several mails in one call: a line per mail, and the counts by kind are the code's",
@@ -181,6 +203,7 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     },
   ],
   "entities.aggregate": [
+    { file: ACCOUNT, test: WHERE_TEST },
     { file: AGENT, test: "answers about data with numbers the code computed" },
   ],
   "entities.origin": [

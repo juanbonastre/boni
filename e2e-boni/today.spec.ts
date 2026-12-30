@@ -171,7 +171,10 @@ test("problem 303 · writing to Boni with «Hoy» open says it as Inicio, which 
       async () =>
         (await recorded(page)).requests.find((r) => r.startsWith("POST api/agent/turn")) ?? "",
     )
-    .toContain('"open":{"kind":"home","id":null}');
+    .toContain('"open":{"kind":"home","id":null,"screen":"today"}');
+  // And its rows, so «esa» is one of them (task 351).
+  const sent = (await recorded(page)).requests.find((r) => r.startsWith("POST api/agent/turn"));
+  expect(sent).toContain('"visible":[{"kind":"row","id":"r2"},{"kind":"row","id":"r1"}]');
 });
 
 test("problem 303 · «Hoy» in English, by the keyboard", async ({ page }) => {

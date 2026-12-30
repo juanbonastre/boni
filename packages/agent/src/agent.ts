@@ -38,6 +38,7 @@ import {
   type Seen,
   type UserStore,
 } from "@boni/store";
+import type { DayClock } from "@boni/views";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
 import { closedSinceRead, historyNow } from "./closedSince.ts";
 import {
@@ -223,11 +224,13 @@ automations.edit with its id) with its name and its trigger and plan as {"lit": 
 text reply saying it waits as a card: it is only proposed, the user opens it as a draft and publishes it or not. A
 flow never runs or saves another flow. "screen", when there is
 one: what Boni's app shows the user as he writes (the page, collection or record open, of a collection the view he
-sees with its layout, group, sort and filters, the inbox's cards in the order he sees them, the first at the top, a
+sees with its layout, group, sort and filters, the ones of this moment too, and in "search" what he looks for in its
+table, in "run" how the automation's run he looks at ended and what each step did, the inbox's cards in the order he sees them, the first at the top, a
 question with what it asks, its options, its automation or flow and the record it is about, the rows he chose, in
 "visible" what is in view, in "focus" what he was on, in "panel" what the right panel shows, in "controls" what he can press there: its
 "name" as the app writes it (or its action's, when its buttons say several things), the "action" it does, a tool's
-name, and "on" what it is in, if anything narrower than what is open; "more_controls": how many are left out) and, in "pointed", what he pointed at for this message, in his
+name, and "on" what it is in, if anything narrower than what is open; "more_controls": how many are left out; "before": true in "open": he is in the conversation now, and this is what he
+had open just before it, which "this" and "here" still mean; open it before lighting any of it) and, in "pointed", what he pointed at for this message, in his
 order: a row, a card of the inbox, a paragraph of a note (kind text: its record and its words), a collection, an
 automation (its id for the automations tools, name, on, "published": false when nothing of it runs yet, "draft": true
 when what is given is his draft, with changes that do not run yet, triggers, collections and steps, each with its
@@ -309,7 +312,13 @@ A reply's template is an expression too: {"lit": "Hecho: {a}"}, with "a".."d" fi
 
 Results:
 - entities.query / entities.search: a list of records {id, type, <field keys>...}: "$s1.items[0].email";
-  query by "field" with "equals" (exact) or "contains" (text inside, e.g. a first name in a full name).
+  query by "field" with "equals" (exact) or "contains" (text inside, e.g. a first name in a full name), or by "where"
+  for several conditions, days or amounts between two («gastos de más de 50 en octubre»); "sort" with "order" and
+  "limit" for the last, the first or the biggest. entities.aggregate takes "where" too: count and sum with it, never by hand.
+- entities.dated: what falls on some days, of every collection at once, repeated events on each of their days: "what do
+  I have on Thursday" is this one, never a query of a calendar by its date (a repeated event has only its first day).
+- entities.changes: what was made or changed lately, by whom. pages.read: what a page of his that is not open says and
+  shows; its id comes from "screen" or entities.search.
 - entities.get / entities.create / entities.update: one record. entities.aggregate: a number.
 - pages.figures: one block of the page as "screen" shows it, its numbers computed now with the page's values as the
   steps before left them: "$s3.total", "$s3.labels", "$s3.values", and "$s3.count", how many rows they sum (say it
@@ -1251,7 +1260,10 @@ export function toolsFor(registry: ToolRegistry, origin: Origin, inFlow = false)
       ? new Set(["egress", "send", "flow", "flow_save", "screen"])
       : new Set<string>();
   if (!inFlow) blocked.add("piece");
-  return registry.all().filter((t) => !blocked.has(t.effect) && !t.acceptedOnly);
+  const turn = origin.kind === "turn" && origin.trust === "personal" && !inFlow;
+  return registry
+    .all()
+    .filter((t) => !blocked.has(t.effect) && !t.acceptedOnly && (turn || !t.wide));
 }
 
 /** A flow a model proposes (`flows.save`, docs/flujos.md F5): its name, trigger and plan, and the flow it changes. */
@@ -1295,8 +1307,11 @@ export function checkFlowDef(
   const v = checkPlan(def.plan, registry, originOf(def.trigger), names, false, false);
   if (!v.ok) return v;
   for (const s of v.plan.steps) {
-    const effect = s.op === "call" ? registry.get(s.tool)?.effect : null;
-    if (effect === "flow" || effect === "flow_save") errors.push(`step ${s.id}: flow-in-flow`);
+    const tool = s.op === "call" ? registry.get(s.tool) : null;
+    if (tool?.effect === "flow" || tool?.effect === "flow_save")
+      errors.push(`step ${s.id}: flow-in-flow`);
+    // It would read the whole account by itself (P30).
+    if (tool?.wide) errors.push(`step ${s.id}: only-in-a-turn`);
   }
   return errors.length ? { ok: false, errors } : v;
 }
@@ -1533,6 +1548,11 @@ export class Agent {
       ...(p.decider ? { decider: p.decider } : {}),
       ...(p.reviewer ? { reviewer: p.reviewer } : {}),
     };
+  }
+
+  /** The day and the zone a filter's «today» goes by. */
+  private clock(): DayClock {
+    return { today: this.today(), zone: this.o.tz ?? "Europe/Madrid" };
   }
 
   private today(): string {
@@ -1965,7 +1985,7 @@ export class Agent {
         const args = Object.fromEntries(
           Object.entries(query.args).map(([k, e]) => [k, this.evalExpr(st, e)]),
         );
-        const l = decidedBy(queryLabel(readStore(this.o.store), args));
+        const l = decidedBy(queryLabel(readStore(this.o.store), args, this.clock()));
         lists.set(p, l);
         return l;
       },
@@ -3428,6 +3448,7 @@ export class Agent {
         l = queryLabel(
           readStore(this.o.store),
           Object.fromEntries(Object.entries(q.args).map(([k, a]) => [k, this.evalExpr(st, a)])),
+          this.clock(),
         );
       } catch {
         l = codeLabel("query");

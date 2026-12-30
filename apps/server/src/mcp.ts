@@ -103,7 +103,7 @@ import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/servic
 import { FILES, storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
 import type { SeriesTold } from "./observations/service.ts";
-import { type Dated, localText, rolesDated } from "./observations/timeline.ts";
+import { type Dated, datedRecords, localText, MAX_DATED_DAYS } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, runOf } from "./origin.ts";
 import { leftOfBlock, leftOfView, NO_VALUE, UnfitError } from "./pageActions.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
@@ -968,7 +968,7 @@ interface Tool {
   call(c: Ctx, a: Args): unknown | Promise<unknown>;
 }
 /** The scope each tool needs (docs/extensiones.md §11, E3): reading, writing, or proposing extensions. */
-const READS = new Set([
+export const MCP_READS: ReadonlySet<string> = new Set([
   "automations_describe",
   "automations_test",
   "automations_runs",
@@ -991,7 +991,7 @@ const READS = new Set([
 ]);
 const PROPOSES = new Set(["extensions_propose", "extensions_test"]);
 const scopeOf = (name: string): Scope =>
-  READS.has(name) ? "read" : PROPOSES.has(name) ? "extensions:propose" : "write";
+  MCP_READS.has(name) ? "read" : PROPOSES.has(name) ? "extensions:propose" : "write";
 const mayUse = (c: Ctx, name: string) => !c.scope || c.scope.includes(scopeOf(name));
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object",
@@ -2044,7 +2044,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "recent_changes",
-    notAction: "it reads the operation log, what actions did, not one of them",
+    actions: ["entities.changes"],
     description:
       "The latest changes in the owner's Boni (what, when, by whom), newest first. Each says its `change` number: with `since`, what changed after that one, oldest first, as { changes, upto, more }; ask again with `since: upto` for what comes next.",
     inputSchema: obj({
@@ -2087,8 +2087,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "timeline",
-    notAction:
-      "it answers his dated notes and what Boni records by itself together, which no action reads",
+    actions: ["entities.dated"],
     description:
       "Everything with a date between two days, of every collection, in order (events, tasks, movements…), together with what Boni records by itself, when the owner lets you see it: `where` is each stay (from, to, the place by the name he gave it or its coordinates) and each trip between two. Days and times are in his time zone.",
     inputSchema: obj(
@@ -2104,53 +2103,21 @@ const TOOLS: Tool[] = [
       );
       if (from === null || from === undefined || to === null || to === undefined || to < from)
         throw new ToolFail("from and to: two days, 'YYYY-MM-DD'");
-      if (to - from > 30) throw new ToolFail("at most 31 days at a time");
+      if (to - from >= MAX_DATED_DAYS)
+        throw new ToolFail(`at most ${MAX_DATED_DAYS} days at a time`);
       const v = view(c);
-      const schema = c.store.schema();
-      const whole = c.base.schema().types;
-      // His calendars place a record by every field it has (its end, its repetition): with one kept from who asks, it is
-      // placed by the others alone (D-100).
-      const inCalendars = new Set(
-        c.dated
-          ? calendarDefs(c.base)
-              .flatMap((p) => branch(schema, p.type))
-              .filter((id) => {
-                const seen = new Set(v.fields(schema.types[id] as TypeDef).map((f) => f.id));
-                return whole[id]?.fields.every((f) => f.hidden || f.archived || seen.has(f.id));
-              })
-          : [],
+      const { found: notes } = await datedRecords(
+        {
+          base: c.base,
+          store: c.store,
+          whole: v.whole,
+          types: v.types(),
+          calendars: c.dated,
+          tz: c.tz,
+        },
+        from,
+        to,
       );
-      const dated = (c.dated ? await c.dated(from, to) : []).filter((d) =>
-        inCalendars.has(v.whole.get(d.id)?.entity.type ?? ""),
-      );
-      const may = (t: TypeDef) => {
-        const seen = v.fields(t).map((f) => f.id);
-        return interfacesOf(seenRoles(c, t.id, seen)).includes("dated") ? new Set(seen) : null;
-      };
-      for (const t of v.types())
-        if (!inCalendars.has(t.id)) {
-          const seen = may(t);
-          if (seen)
-            dated.push(
-              ...rolesDated(
-                schema,
-                t.id,
-                v.whole.list(t.id, { body: false }),
-                from,
-                to,
-                c.tz,
-                (f) => seen.has(f),
-              ),
-            );
-        }
-      dated.sort((x, y) => (x.start < y.start ? -1 : x.start > y.start ? 1 : 0));
-      // Only what this assistant reads whole: which day one is on says what it holds.
-      const notes = dated.flatMap((d) => {
-        const s = v.whole.get(d.id);
-        const t = s && schema.types[s.entity.type];
-        if (!s || s.entity.deleted !== undefined || !t || !may(t)) return [];
-        return [{ d, s }];
-      });
       const MOST = 300;
       const series =
         (await c.recorded?.(fromLocal(from, 0, c.tz), fromLocal(to + 1, 0, c.tz))) ?? [];

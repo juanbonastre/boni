@@ -277,7 +277,7 @@ export function PageView({ after }: { after?: ReactNode }) {
     );
   return (
     <div className={`content page-doc${page.spec.full ? " full" : ""}`}>
-      <div className="doc">
+      <div className="doc" data-boni-action="pages.read">
         <PageIcon page={page} />
         <PageTitle page={page} />
         <PageHeld page={page} />
