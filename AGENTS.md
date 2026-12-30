@@ -50,7 +50,9 @@ The `change-cycle` skill has the steps, up to the merged PR. What holds for ever
   records, a year of runs; `e2e/server-data.ts`). A feature tested with three records once read 2,805 every second.
 - A decision that code can check enters `docs/principios.md` with its test, in the same PR; a visual or behavioural
   change updates `docs/design-guide.md`.
-- Merged with `main`'s CI green is «en main». «Hecha» is the owner's word.
+- Merged with `main`'s CI green is «en main». The session that finishes a task marks it «hecha» then, if its criterion is
+  met and nothing is left. A task that still needs a release installed, a real phone or a decision stays open, and its
+  first line says what for; whoever sees that happen marks it. A caution that no criterion asks for keeps none open.
 - A red `main` is fixed before the next merge.
 
 ## How a session works
