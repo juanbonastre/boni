@@ -25,6 +25,27 @@ export function noteBeside(name: string, ms: number, budget: number): void {
   if (ms > budget) tally(beside, name, ms);
 }
 
+/** A disk that keeps a small write waiting this long makes others fail too: ntfy gives up on its accounts at 5 s. */
+const SLOW_DISK_MS = 5000;
+/** For how long after it such a wait may still explain what fails. */
+const SLOW_DISK_FOR_MS = 3 * 60_000;
+/** How long they are kept, for what is tried only now and then. */
+const DISK_KEPT_MS = 3 * 3_600_000;
+let diskWaits: { ms: number; at: number }[] = [];
+
+/** A save, or leaving what was saved on the disk, took `ms`. */
+export function noteDisk(ms: number, now = Date.now()): void {
+  if (ms < SLOW_DISK_MS) return;
+  diskWaits = [...diskWaits.filter((w) => now - w.at < DISK_KEPT_MS), { ms, at: now }].slice(-500);
+}
+
+/** The longest the disk kept a write waiting in the last minutes, or since `since`, when that was very long; else null. */
+export function slowDisk(now = Date.now(), since = now): number | null {
+  const from = Math.min(since, now - SLOW_DISK_FOR_MS);
+  const near = diskWaits.filter((w) => w.at > from && w.at <= now);
+  return near.length ? Math.max(...near.map((w) => w.ms)) : null;
+}
+
 function tally(into: Map<string, Tally>, name: string, ms: number): void {
   const t = into.get(name) ?? { count: 0, max: 0 };
   t.count++;
@@ -318,4 +339,5 @@ export function watchSlowness(
 export function resetSlowness(): void {
   slow.clear();
   beside.clear();
+  diskWaits = [];
 }

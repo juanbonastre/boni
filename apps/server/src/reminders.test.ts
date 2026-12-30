@@ -11,7 +11,7 @@ import { timeouts } from "@boni/pace";
 import type { UserStore } from "@boni/store";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
-import { addUser } from "./auth.ts";
+import { addUser, tokenHash } from "./auth.ts";
 import { made, ok, ran, START } from "./automations/run.test-util.ts";
 import { settled } from "./automations/runs.ts";
 import { type Db, openDb } from "./db.ts";
@@ -531,5 +531,106 @@ describe("Boni's notices by UnifiedPush (task 62, A-17)", () => {
       "3 avisos más no llegaron al móvil: hubo demasiados en una hora.",
     );
     p.close();
+  });
+
+  describe("a distributor that refuses Boni (task 352)", () => {
+    /** One that answers these statuses in order, then 200; `waits`, before each new try. */
+    async function refusing(statuses: number[], waits = [1, 1, 1]) {
+      const got: string[] = [];
+      const srv = createHttp((req, res) => {
+        got.push(req.url ?? "");
+        const status = statuses.shift() ?? 200;
+        // 0: it hangs up without an answer.
+        if (!status) return void req.socket.destroy();
+        req.resume().on("end", () => res.writeHead(status).end());
+      });
+      await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+      const host = `127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      db.prepare("DELETE FROM push").run();
+      const p = new Push(db, {
+        hosts: [host],
+        token: "tk_inventado",
+        log: () => {},
+        refusedWaits: waits,
+      });
+      const codes: (string | null)[] = [];
+      p.onPost = (_a, code) => codes.push(code);
+      const token = tokenHash(await session("elena", "pixel-rechazado"));
+      p.register(token, 1, `http://${host}/upRechazo`, deviceKeys().keys);
+      const close = () => {
+        p.close();
+        srv.close();
+      };
+      return { p, got, codes, token, close };
+    }
+
+    it("refused twice and then taken: the notice arrives once, and each try is said to health", async () => {
+      const t = await refusing([401, 403]);
+      expect(await t.p.notice(1, "Un aviso de ejemplo")).toBe(1);
+      expect([t.got.length, t.codes]).toEqual([3, ["push-refused", "push-refused", null]]);
+      t.close();
+    });
+
+    it("refused, then no answer, then taken: it is the same trouble, and the notice is not lost", async () => {
+      const t = await refusing([401, 0]);
+      expect(await t.p.notice(1, "Un aviso de ejemplo")).toBe(1);
+      expect(t.codes).toEqual(["push-refused", "network", null]);
+      t.close();
+    });
+
+    it("any other failure is not tried again: ntfy may have passed it on before failing", async () => {
+      const t = await refusing([500]);
+      expect(await t.p.notice(1, "Un aviso de ejemplo")).toBe(0);
+      expect([t.got.length, t.codes]).toEqual([1, ["push-failed"]]);
+      t.close();
+    });
+
+    it("a key that is really bad: few tries, and once each time after that, until one is taken", async () => {
+      const t = await refusing(Array(5).fill(401));
+      expect(await t.p.notice(1, "uno")).toBe(0);
+      expect(t.got).toHaveLength(4);
+      expect(await t.p.notice(1, "dos")).toBe(0);
+      expect(t.got).toHaveLength(5);
+      await t.p.probe(1);
+      expect(t.codes.at(-1)).toBeNull();
+      expect(await t.p.notice(1, "tres")).toBe(1);
+      t.close();
+    });
+
+    it("several at once: one tries again and the rest wait for it, so ntfy does not ban Boni; all arrive once", async () => {
+      const t = await refusing(Array(6).fill(401));
+      const all = ["uno", "dos", "tres", "cuatro", "cinco"].map((x) => t.p.notice(1, x));
+      expect(await Promise.all(all)).toEqual([1, 1, 1, 1, 1]);
+      // Five refused, one more try refused, and then each of the five taken.
+      expect(t.got).toHaveLength(11);
+      t.close();
+    });
+
+    it("the one that tries again goes away: another takes its place, and the rest are not lost", async () => {
+      const t = await refusing([401, 401, 401, 500, 401]);
+      const all = ["uno", "dos", "tres"].map((x) => t.p.notice(1, x));
+      expect((await Promise.all(all)).sort()).toEqual([0, 1, 1]);
+      t.close();
+    });
+
+    it("one that its sender sends again is tried once: it would arrive after what is said later", async () => {
+      const t = await refusing([401]);
+      expect(await t.p.notice(1, "Un aviso de ejemplo", { again: true })).toBe(0);
+      expect(t.got).toHaveLength(1);
+      t.close();
+    });
+
+    it("a device that signs out while its notice waits is not sent it; nor is anything once the server stops", async () => {
+      const t = await refusing([401]);
+      t.p.onPost = () => t.p.unregister(t.token);
+      expect(await t.p.notice(1, "Un aviso de ejemplo")).toBe(0);
+      expect(t.got).toHaveLength(1);
+      t.close();
+      const u = await refusing([401], [60_000]);
+      const cut = u.p.notice(1, "Un aviso de ejemplo");
+      await vi.waitFor(() => expect(u.codes).toHaveLength(1));
+      u.close();
+      expect(await cut).toBe(0);
+    });
   });
 });

@@ -83,6 +83,7 @@ import { Feeds } from "./feeds.ts";
 import { SHEET_READ_MAX } from "./fileReading.ts";
 import { flowMap } from "./flowMap.ts";
 import { FETCH_FLOW, MAIL_FLOW, REVIEW_FLOW, revertFlow, saveUserFlow } from "./flows.ts";
+import { HEALTH } from "./health.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { type InboxCard, inboxCard, inboxContext, proposalNamed } from "./inboxCard.ts";
 import { stillThere } from "./invitationEvents.ts";
@@ -104,6 +105,9 @@ import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 import { flate, pdf } from "./pdf.test-util.ts";
 import { acceptEdits } from "./proposalEdits.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
+
+// A provider that refuses is asked again at once here (A-53).
+Object.assign(HEALTH, { askAgainMs: 1 });
 
 /** The mail a reading's run read (the run's input, bound to the flow as `$mail`), as mail.ts tells a mail's proposals apart. */
 const mailOfRun = (
@@ -1325,6 +1329,7 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
   });
 
   it("brings the mail through its piece «Guardar en Correos»: a look that finds mail is a run, one that finds none is not, and turned off it brings nothing", async () => {
+    let now = NOW;
     const d = mkdtempSync(join(tmpdir(), "boni-mail-fetch-flow-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);
@@ -1356,7 +1361,7 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
       db: sdb,
       key,
       host: h,
-      now: () => NOW,
+      now: () => now,
       connect: () => new Socket().connect(imapPort, "127.0.0.1"),
     });
     box.uidValidity = 13;
@@ -1405,8 +1410,9 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
     expect(runs()).toHaveLength(2);
     store.access.setGrant("connector", correo, null, "user:portatil");
     expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
-    // A version that stops before «Guardar en Correos» (the checklist refuses it; one saved some other way): one run,
-    // Ajustes says so, and no run more until the flow changes; Boni's again brings what waited.
+    // A version that stops before «Guardar en Correos» (the checklist refuses it; one saved some other way): once may
+    // pass, so it runs again (A-53); then Ajustes says so, and no run more until the flow changes; Boni's again
+    // brings what waited.
     store.journal.saveFlow({
       ...(store.journal.flow(FETCH_FLOW) as NonNullable<ReturnType<typeof store.journal.flow>>),
       plan: { version: 1, steps: [] },
@@ -1414,13 +1420,18 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
       created: NOW,
     });
     box.mails.set(3, mail(29, "Tres", "El tercero."));
-    expect(await m.check(1)).toMatchObject({ count: 2, lastError: "fetch-stopped" });
+    expect(await m.check(1)).toMatchObject({ count: 2, lastError: "failed" });
     expect(runs()).toHaveLength(3);
-    expect(await m.check(1)).toMatchObject({ count: 2, lastError: "fetch-stopped" });
-    expect(runs()).toHaveLength(3);
+    // Asked for again at once by his hand, it is the same moment still.
+    expect(await m.check(1)).toMatchObject({ count: 2, lastError: "failed" });
+    now += 5 * 60_000;
+    for (let i = 0; i < 2; i++) {
+      expect(await m.check(1)).toMatchObject({ count: 2, lastError: "fetch-stopped" });
+      expect(runs()).toHaveLength(5);
+    }
     revertFlow(store, FETCH_FLOW, { preset: true }, NOW);
     expect(await m.check(1)).toMatchObject({ count: 3, lastError: null });
-    expect(runs()).toHaveLength(4);
+    expect(runs()).toHaveLength(6);
     // The mailbox hangs up while it brings the mail: the look says so as before, the run ends (never left «en
     // curso»), and the next look brings it.
     box.dropOn = 4;
@@ -1428,7 +1439,7 @@ describe("«Traer correo», Boni's flow (docs/sistema.md §4.2, D-50)", () => {
     const failed = await m.check(1);
     expect(failed.count).toBe(3);
     expect(failed.lastError).not.toBeNull();
-    expect(runs()).toHaveLength(5);
+    expect(runs()).toHaveLength(7);
     box.dropOn = 0;
     expect(await m.check(1)).toMatchObject({ count: 4, lastError: null });
     // Each run of it finished, none left «en curso».
@@ -6952,6 +6963,10 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       await a.m.check(1);
       expect(a.runs()).toEqual([]);
       expect(a.pending()).toHaveLength(1);
+      // Once may be a passing failure: told at the next check (A-53).
+      expect(pushed).toEqual([]);
+      vi.spyOn(a.host, "now").mockReturnValue(a.host.now() + 5 * 60_000);
+      await a.m.check(1);
       expect(pushed.filter((t) => /«Leer correo», desde .* No puede empezar/.test(t))).toHaveLength(
         1,
       );
@@ -7090,7 +7105,8 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       await a.m.check(1);
       const [run] = a.runs();
       expect([run?.state, run?.step]).toEqual(["failed", "p-reader"]);
-      expect(a.keys).toEqual(["own"]);
+      // Asked twice before its refusal is believed (A-53).
+      expect(a.keys).toEqual(["own", "own"]);
       expect(stepErrorCode(JSON.parse(run?.error ?? "{}"))).toBe("boni.model-bad-key-account");
       expect(
         a.said.some((l) =>
@@ -7112,7 +7128,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
       await a.m.check(1);
       const [run] = a.runs();
-      expect(a.keys).toEqual(["server"]);
+      expect(a.keys).toEqual(["server", "server"]);
       expect(stepErrorCode(JSON.parse(run?.error ?? "{}"))).toBe("boni.model-bad-key-server");
     } finally {
       a.done();
