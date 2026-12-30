@@ -447,6 +447,17 @@ describe("the Boni API v1", () => {
         })
       ).status,
     ).toBe(422);
+    for (const replaces of ["x", ["no-uuid"], [null]])
+      expect(
+        (
+          await json("POST", "/api/v1/actions", {
+            action: "expenses.capture",
+            client_id: id,
+            values: {},
+            replaces,
+          })
+        ).status,
+      ).toBe(422);
   });
 
   it("task 332 · captures still waiting as the server starts: one it had written is not written twice, one of a renamed category is written, one of a deleted one is given back", async () => {

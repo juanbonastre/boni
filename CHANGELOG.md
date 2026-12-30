@@ -7,6 +7,83 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-30 (seventy-third) — server 0.8.149 · Boni desktop 0.4.114 · Boni Android
+
+What it brings is, above all, that a mail is no longer lost whole for one thing Boni cannot use in it, that a mention goes on
+naming its record after a change of name, and that a relation's names open their records. The assistant and the automations
+mend what trying them with real models showed, and what is written with a bad connection stays where it was written, once.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Android, all on the same day. Boni Calendar does not change, on the
+  computer or on the phone. With an older server the new app goes on as until now: mentions keep the old name and
+  «Relacionado» ends at 50.
+- **It goes over 0.8.148 (release 72)**, which was tried. The jump from an earlier one was not.
+- The server, 0.8.149. From «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's
+  one-time code. No copy by hand, because the piece copies the databases with the server stopped.
+- **Its first start adds a table to the database**, in an instant, for the names records had. It is filled from the history the
+  first time a note with mentions is opened, which takes a second or two that once, and nothing in a note is written.
+- Boni desktop 0.4.114, after the server, with one button: «Actualizar», in Boni's «Ajustes → Escritorio». An AppImage goes
+  on being replaced by hand.
+- Boni Android 0.2.686, from main, through Obtainium, on the same day.
+- **After the update some cards may come from old mails**: those of the last 30 days that were given up are read once
+  more, a few a day, after the new ones.
+- **An automation with no limits of its own may now take 5 minutes and 100 calls to models a run** (it was one minute and
+  20). To keep the old ones, write them in its «Ajustes». The month's budget in «Modelos» is the same.
+- **What «Clasificar» labelled in a list before this version is worth a look**: with some models each label could be one row
+  off. Nothing is corrected by itself.
+- **Going back to 0.8.148 is possible at any time**, and nothing written is lost. What changes while it runs
+  is this:
+  - mentions say the name that is written in the note again; names changed meanwhile are known once this one is back;
+  - an automation whose limit of calls to models is above 40 does not run, and says that the limit is over its ceiling;
+    it runs again with this one, or with 40 or fewer;
+  - a mail with one thing that cannot be used is lost whole again, and is read once more when this one is back.
+- Before putting an older app back, let it send what waits. On Android an older app needs this one uninstalled, and what
+  waited goes with it.
+
+Not verified: the apps on a real phone; the owner's own store, mail and disk; an invented mail read again with a real model
+after the update.
+
+What it brings:
+- One thing Boni cannot use in what the model answers about a mail (a link in a title, a date that does not exist) no longer loses the
+  whole mail. The good things are proposed, and the run in «Leer correo» → «Ejecuciones» says what was left out: «dejó fuera 1 cosa que no
+  valía: un título llevaba un enlace». The model is asked a second time and told what was wrong.
+- The same when Boni does not get a usable answer on where something goes (it asks you) or on its other fields (they stay empty).
+- A mail Boni gives up on, after several tries, is told once to the app and the phone. The notice opens its run, which has «Abrir el
+  correo» and «Reintentar».
+- The mails of the last 30 days that were lost this way are read once more after the update, a few a day, after the new ones.
+- «Clasificar» in an automation puts each label on its own row. With some models the labels came back one row off, with
+  no error: what they saved before this version is worth a look. Labelling a list in the chat had the same fault.
+- «¿Cuántas tareas pendientes tengo?» counts the ones whose box was never ticked too.
+- An «Agente» stops far less: it is told how to write its searches, an answer Boni cannot read is asked again once, and it
+  does not propose the same thing twice.
+- The models that always reason (Sonnet 5.6, Opus 5.6 and others through OpenRouter) can read for you: every reading failed.
+- An automation starts with 5 minutes and 100 calls to models a run (it was 60 seconds and 20), up to 10 minutes and 200:
+  «Resumir» with medium or long texts stopped after 20 rows. An automation that already says its own limits keeps them.
+- A record or a page that changes its name keeps its mentions. A note that says `[[its old title]]` shows the new name, and
+  opens it, instead of «No existe»; also what was renamed before this version.
+- No note is written because of it: with the caret in the mention you see what the text says, with «Ahora: …» beside it, and
+  undoing the new name leaves everything as it was.
+- When it may be of two (both had that title, or a new one has it now), it asks which, and says which one «Se llamaba así».
+- With no network it opens the ones the open notes already knew; of the others it says «Sin conexión».
+- A relation's names open: in a table, on a card and in a record's page, press the name and its record opens; press the
+  rest of the cell, where a pencil shows, and the list to change it opens, as until now. With the keyboard, `Tab` stops
+  at the cell and then at each name.
+- From a table or the panel beside it, the linked record opens in the panel and the table stays; from a record in full
+  it takes its place, and Back returns.
+- One in the trash, deleted for good or not on this device with no network says so, and what was open stays.
+- «Relacionado» is no longer only its first 50: «Cargar más» gives the rest.
+- The first message of a new conversation, sent with a bad connection, stays in that conversation with «Reintentar». It went to another
+  one before.
+- An expense corrected after «No se pudo guardar» is there once, as you corrected it, also when the server had saved the first one.
+- A message Boni already had is no longer in the bar too when you open the app again; and one that was on its way when you closed the
+  app, and did not arrive, is in the bar instead of lost.
+- An expense whose connection was cut just as it was being sent may be on the server. Undone with no network, Boni no longer says
+  «Deshecho: ya no cuenta»: it says «Sin conexión», and the expense goes on waiting where you can see it.
+- The expenses that wait go as soon as you open Boni or sign in again, as the other changes did, not up to a minute later; and
+  signing out counts them in «Quedan 3 cambios por enviar».
+- What you type in a column that was just deleted on another device waits in its notice, which can bring the column back, also when the network
+  goes at that very moment. It was dropped before.
+
 ## 2026-12-27 (seventy-second) — server 0.8.148 · Boni desktop 0.4.113 · Boni Calendar desktop 0.8.42 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, that «Buscar» finds what was said in the conversations with Boni, a notice a day of what was

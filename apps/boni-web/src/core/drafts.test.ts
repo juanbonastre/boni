@@ -1,6 +1,15 @@
 /** (test) The message being written to each conversation (F9, task 85): kept apart, never lost, never another's. */
 import { describe, expect, it } from "vitest";
-import { type Drafts, draftIn, draftToNew, madeDraft, withDraft, withQueued } from "./drafts.ts";
+import { readKept } from "./boniWindow.ts";
+import {
+  type Drafts,
+  draftIn,
+  draftToNew,
+  madeDraft,
+  withDraft,
+  withoutHeard,
+  withQueued,
+} from "./drafts.ts";
 import type { Pointed } from "./pointing.ts";
 
 const chart: Pointed = {
@@ -51,10 +60,10 @@ describe("drafts (F9, task 85)", () => {
       k_gone: { text: "lo que escribía", pointed: [] },
       k_2: { text: "otra", pointed: [] },
     };
-    expect(draftToNew(d, "k_gone")).toEqual({ k_2: d.k_2, new: d.k_gone });
+    expect(draftToNew(d, "k_gone", true)).toEqual({ k_2: d.k_2, new: d.k_gone });
     const mine = { ...d, new: { text: "mía", pointed: [] } };
-    expect(draftToNew(mine, "k_gone")).toEqual({ k_2: d.k_2, new: mine.new });
-    expect(draftToNew({}, "k_gone")).toEqual({});
+    expect(draftToNew(mine, "k_gone", true)).toEqual({ k_2: d.k_2, new: mine.new });
+    expect(draftToNew({}, "k_gone", true)).toEqual({});
   });
 
   it("problem 120 · messages that waited go back to their own conversation's bar, in order and before what is written there", () => {
@@ -68,5 +77,35 @@ describe("drafts (F9, task 85)", () => {
       pointed: [chart],
     });
     expect(draftIn(drafts, "c2").text).toBe("de otra");
+  });
+
+  it("task 346 · a message that had arrived leaves the bar with what was pointed at for it, and nothing else does", () => {
+    const back = { conversation: "c1", request: "sí", pointed: [chart], sent: "s1" };
+    const other = { conversation: "c1", request: "dos\nlíneas", pointed: [], sent: "s2" };
+    const drafts = withQueued(typed({}, "c1", "sí, y leche"), [back, other]);
+    expect(draftIn(drafts, "c1").text).toBe("sí\ndos\nlíneas\nsí, y leche");
+    expect(withoutHeard(drafts, () => false)).toBe(drafts);
+    const first = withoutHeard(drafts, (x) => x === "s1");
+    expect(draftIn(first, "c1")).toMatchObject({
+      text: "dos\nlíneas\nsí, y leche",
+      pointed: [],
+      unheard: [{ sent: "s2" }],
+    });
+    expect(withoutHeard(first, () => true)).toEqual({ c1: { text: "sí, y leche", pointed: [] } });
+    // Alone, nothing of it is left; changed since, it is what he is writing now.
+    expect(withoutHeard(withQueued({}, [back]), () => true)).toEqual({});
+    const changed = typed(withQueued({}, [back]), "c1", "sí, claro");
+    expect(withoutHeard(changed, () => true)).toEqual({
+      c1: { text: "sí, claro", pointed: [chart] },
+    });
+  });
+
+  it("task 346 · moved to the new conversation, it says where it was sent, but to one deleted", () => {
+    const d = withQueued({}, [{ conversation: "c1", request: "hola", pointed: [], sent: "s1" }]);
+    const where = (gone: boolean) => draftIn(draftToNew(d, "c1", gone), null).unheard;
+    expect(where(false)).toMatchObject([{ sent: "s1", conversation: "c1" }]);
+    expect(where(true)).toMatchObject([{ sent: "s1", conversation: null }]);
+    // Kept on the device and read back.
+    expect(readKept(JSON.parse(JSON.stringify({ drafts: d }))).drafts).toEqual(d);
   });
 });

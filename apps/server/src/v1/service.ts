@@ -708,7 +708,10 @@ export class V1Service {
   }
 
   // ----- actions -----
-  /** `req` is already checked (http.ts): action, client_id (canonical), values, created_at (ms or null). */
+  /**
+   * `req` is already checked (http.ts): action, client_id (canonical), values, created_at (ms or null). `replaces`:
+   * the ones it corrects, whose device was answered with a failure and does not know whether they are here (task 346).
+   */
   action(
     c: Caller,
     req: {
@@ -716,12 +719,15 @@ export class V1Service {
       client_id: string;
       values: Record<string, unknown>;
       created_at: string | null;
+      replaces?: string[];
     },
   ): ActionResult {
     if (req.action !== ACTION) return result("error", `Accion desconocida: ${req.action}`);
     const prev = this.store.capture(c.account, req.client_id);
     // Refused and sent again, corrected: it is judged by what it says now (task 332).
     if (prev && REFUSED.has(prev.status)) this.store.discardCapture(c.account, req.client_id);
+    // Before it is kept: stopped in between, its device sends it again, and they are out already.
+    for (const id of req.replaces ?? []) if (id !== req.client_id) this.takeOut(c, id);
     if (
       !this.store.insertCapture(c.account, req.client_id, c.device, req.action, req, newId("e"))
     ) {
@@ -748,6 +754,18 @@ export class V1Service {
     // Asked of one that waits too: the server may have stopped just after writing it.
     const out = cap.record ? this.outOfBoni?.(c.account, cap.record, c.device) : false;
     if (!waits && !out) throw new Invalid("Esta captura no se puede deshacer");
+    return this.isUndone(c, clientId);
+  }
+
+  /** One that another corrects, out if it is here: written, waiting, or neither, as one he deleted since. */
+  private takeOut(c: Caller, clientId: string): void {
+    const cap = this.store.capture(c.account, clientId);
+    if (cap?.status !== "queued" && cap?.status !== "written") return;
+    if (cap.record) this.outOfBoni?.(c.account, cap.record, c.device);
+    this.isUndone(c, clientId);
+    this.publish(c.account, "data");
+  }
+  private isUndone(c: Caller, clientId: string): ActionResult {
     const done = result("ok", "Deshecho");
     this.store.finishCapture(
       c.account,

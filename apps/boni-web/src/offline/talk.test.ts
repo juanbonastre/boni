@@ -452,3 +452,270 @@ describe("the session closed from elsewhere (A-61, task 328)", () => {
     expect((await t.kept(id)).map((x) => x.request)).toEqual(["hola", "lento uno"]);
   });
 });
+
+describe("a bad connection leaves nothing in the wrong place (task 346)", () => {
+  const MAKES = "agent/conversations";
+  const cut = (d: Device, path: string, what: "lost" | "down" | "late") => {
+    d.net = (m, p) => (m === "POST" && p.endsWith(path) ? what : "up");
+  };
+  const bars = (d: Device) => Object.values(d.state.chatDrafts).map((x: Any) => x.text);
+  /** Closed once it has kept what it had, and opened again. */
+  const reopened = async (d: Device) => {
+    await new Promise((r) => setTimeout(r, 400));
+    return d.open();
+  };
+
+  for (const how of ["down", "lost", "late"] as const)
+    it(`the first message of a conversation that could not be made stays in it (${how})`, async () => {
+      A.newConversation();
+      cut(a, MAKES, how);
+      await A.sendTurn("crea Pan");
+      expect(t.asked).not.toContain("crea Pan");
+      expect(last(a)).toMatchObject({ request: "crea Pan", result: null });
+      expect(last(a).error).toBeTruthy();
+      a.net = "up";
+      await a.deliver();
+      await A.retryTurn(last(a).id);
+      expect(last(a)).toMatchObject({ request: "crea Pan", error: null });
+      const made = a.state.conversationId as string;
+      expect((await t.kept(made)).map((x) => x.request)).toEqual(["crea Pan"]);
+      expect((await t.list()).map((c) => c.id).sort()).toEqual([id, made].sort());
+    });
+
+  it("a message whose answer was lost is not in the bar too once the app is opened again", async () => {
+    cut(a, "agent/turn", "lost");
+    await A.sendTurn("crea Leche");
+    a.net = "up";
+    A = await reopened(a);
+    await until(() => expect(requests(a)).toEqual(["hola", "crea Leche"]));
+    expect(bars(a)).toEqual([]);
+  });
+
+  it("one that did not arrive is in the bar, and only there", async () => {
+    cut(a, "agent/turn", "down");
+    await A.sendTurn("crea Leche");
+    a.net = "up";
+    A = await reopened(a);
+    await until(() => expect(requests(a)).toEqual(["hola"]));
+    expect(bars(a)).toEqual(["crea Leche"]);
+  });
+
+  it("closed while a message is on its way, it is in the bar if it did not arrive, and there if it did", async () => {
+    for (const [net, words, bar] of [
+      ["down", "crea Leche", ["crea Leche"]],
+      ["lost", "crea Pan", []],
+    ] as const) {
+      cut(a, "agent/turn", net as "down");
+      a.holds = (m, p) => m === "POST" && p.endsWith("agent/turn");
+      void A.sendTurn(words);
+      A = await reopened(a);
+      a.holds = null;
+      a.net = "up";
+      const kept = net === "down" ? ["hola"] : ["hola", words];
+      await until(() => expect(requests(a)).toEqual(kept));
+      expect(bars(a)).toEqual(bar);
+      A.setDraftText("");
+    }
+  });
+
+  it("opened with no network, what is in the bar is sent as it is: there once, in its conversation", async () => {
+    for (const net of ["lost", "down"] as const) {
+      const words = `crea ${net}`;
+      cut(a, "agent/turn", net);
+      await A.sendTurn(words);
+      a.net = "down";
+      A = await reopened(a);
+      await until(() => expect(a.state.conversationId).toBeNull());
+      expect(bars(a)).toEqual([words]);
+      a.net = "up";
+      const going = A.sendTurn(words);
+      A.setDraftText("");
+      await going;
+      expect(a.state.conversationId).toBe(id);
+      expect(bars(a)).toEqual([]);
+      await agree();
+      expect(t.asked.filter((x) => x === words)).toHaveLength(1);
+    }
+    expect(requests(a)).toEqual(["hola", "crea lost", "crea down"]);
+    expect(await t.list()).toHaveLength(1);
+  });
+
+  it("opened with no network, two of them and what he added: only what the server does not have goes", async () => {
+    cut(a, "agent/turn", "lost");
+    await A.sendTurn("crea Leche");
+    await A.sendTurn("crea Pan");
+    a.net = "down";
+    A = await reopened(a);
+    await until(() => expect(a.state.conversationId).toBeNull());
+    expect(bars(a)).toEqual(["crea Leche\ncrea Pan"]);
+    const send = async (words: string) => {
+      const going = A.sendTurn(words);
+      A.setDraftText("");
+      await going;
+    };
+    A.setDraftText("crea Leche\ncrea Pan\ncrea Vino");
+    // Still with none: they stay where he sees them.
+    await send("crea Leche\ncrea Pan\ncrea Vino");
+    await until(() => expect(bars(a)).toEqual(["crea Leche\ncrea Pan\ncrea Vino"]));
+    expect(a.state.chatBusy).toBe(false);
+    a.net = "up";
+    await send("crea Leche\ncrea Pan\ncrea Vino");
+    expect(a.state.conversationId).toBe(id);
+    await until(() => expect(requests(a)).toHaveLength(4));
+    await until(() => expect(a.state.chatBusy).toBe(false));
+    expect(bars(a)).toEqual([]);
+    await agree();
+    expect(requests(a)).toEqual(["hola", "crea Leche", "crea Pan", "crea Vino"]);
+    expect(await t.list()).toHaveLength(1);
+  });
+
+  describe("opened with no network, what he sends while the server says what it has", () => {
+    const CHECK = (m: string, p: string) => m === "GET" && p.endsWith(`agent/conversations/${id}`);
+    const send = (words: string) => {
+      const going = A.sendTurn(words);
+      A.setDraftText("");
+      return going;
+    };
+    beforeEach(async () => {
+      cut(a, "agent/turn", "down");
+      await A.sendTurn("crea Leche");
+      a.net = "down";
+      A = await reopened(a);
+      await until(() => expect(a.state.conversationId).toBeNull());
+      a.net = "up";
+    });
+
+    it("closed then, it is in the bar", async () => {
+      a.holds = CHECK;
+      void send("crea Leche");
+      A = await reopened(a);
+      a.holds = null;
+      a.arrive();
+      await until(() => expect(bars(a)).toEqual(["crea Leche"]));
+    });
+
+    it("an example touched is a message of its own, and the bar's words stay", async () => {
+      await A.sendTurn("hola de ejemplo");
+      expect(a.state.conversationId).not.toBe(id);
+      expect(bars(a)).toEqual(["crea Leche"]);
+      expect((await t.kept(id)).map((x) => x.request)).toEqual(["hola"]);
+    });
+
+    it("another message waits after it, in the same conversation", async () => {
+      a.holds = CHECK;
+      void send("crea Leche");
+      await until(() => expect(a.waiting).toBe(1));
+      void send("crea Vino");
+      a.arrive();
+      await until(() => expect(requests(a)).toEqual(["hola", "crea Leche", "crea Vino"]));
+      await until(() => expect(a.state.chatBusy).toBe(false));
+      await agree();
+      expect(await t.list()).toHaveLength(1);
+    });
+
+    it("if it cannot be asked, all he wrote is in the bar, in order", async () => {
+      a.net = "down";
+      a.holds = CHECK;
+      void send("crea Leche");
+      await until(() => expect(a.waiting).toBe(1));
+      void send("crea Vino");
+      a.arrive();
+      await until(() => expect(bars(a)).toEqual(["crea Leche\ncrea Vino"]));
+      expect(a.state).toMatchObject({ chatBusy: false, chatQueue: [] });
+    });
+
+    it("sent while Boni answers in another, or taken back and sent again, it is there once", async () => {
+      await A.sendTurn("de otra");
+      const other = a.state.conversationId;
+      cut(a, "agent/turn", "lost");
+      A.setDraftText("");
+      await A.openConversation(id);
+      await A.sendTurn("crea Pan");
+      await A.sendTurn("crea Vino");
+      a.net = "down";
+      A = await reopened(a);
+      await until(() => expect(a.state.conversationId).toBeNull());
+      a.net = "up";
+      await A.openConversation(other as string);
+      const slow = A.sendTurn("lento va");
+      await waits(1);
+      A.newConversation();
+      const words = a.state.chatDrafts.new?.text as string;
+      expect(words).toContain("crea Pan\ncrea Vino");
+      await send(words);
+      A.unqueue(a.state.chatQueue[0]?.id as string);
+      await send(a.state.chatDrafts[id]?.text as string);
+      t.go();
+      await slow;
+      await until(() => expect(a.state).toMatchObject({ chatBusy: false, chatQueue: [] }));
+      for (const x of ["crea Pan", "crea Vino"])
+        expect(t.asked.filter((y) => y.includes(x))).toEqual([x]);
+    });
+  });
+
+  it("the empty conversation of a first message, used for another, is not given to that one", async () => {
+    A.newConversation();
+    cut(a, MAKES, "lost");
+    await A.sendTurn("crea Leche");
+    a.net = "up";
+    const empty = (await t.list()).find((c) => c.id !== id)?.id;
+    await A.openConversation(empty);
+    await A.sendTurn("crea Pan");
+    A.newConversation();
+    A.setDraftText("");
+    await A.sendTurn("crea Vino");
+    expect((await t.kept(empty)).map((x) => x.request)).toEqual(["crea Pan"]);
+    expect((await t.kept(a.state.conversationId as string)).map((x) => x.request)).toEqual([
+      "crea Vino",
+    ]);
+  });
+
+  it("the first message changed after a restart leaves no empty conversation", async () => {
+    A.newConversation();
+    cut(a, MAKES, "lost");
+    await A.sendTurn("crea Leche");
+    a.net = "up";
+    A = await reopened(a);
+    await until(() => expect(bars(a)).toEqual(["crea Leche"]));
+    A.setDraftText("crea Leche entera");
+    await A.sendTurn("crea Leche entera");
+    expect(await t.list()).toHaveLength(2);
+    expect((await t.kept(a.state.conversationId as string)).map((x) => x.request)).toEqual([
+      "crea Leche entera",
+    ]);
+  });
+
+  it("what he wrote after it stays in the bar", async () => {
+    cut(a, "agent/turn", "lost");
+    await A.sendTurn("crea Leche");
+    A.setDraftText("y también\ncrea Leche y pan");
+    a.net = "up";
+    A = await reopened(a);
+    await until(() => expect(requests(a)).toEqual(["hola", "crea Leche"]));
+    expect(bars(a)).toEqual(["y también\ncrea Leche y pan"]);
+  });
+
+  it("two messages of a conversation that could not be made are of one, and no empty one is left", async () => {
+    A.newConversation();
+    cut(a, MAKES, "lost");
+    await A.sendTurn("crea Pan");
+    await A.sendTurn("crea Leche");
+    a.net = "up";
+    for (const words of ["crea Pan", "crea Leche"])
+      await A.retryTurn(a.state.chat.find((e) => e.request === words)?.id as string);
+    const made = a.state.conversationId as string;
+    expect((await t.kept(made)).map((x) => x.request)).toEqual(["crea Pan", "crea Leche"]);
+    expect(await t.list()).toHaveLength(2);
+  });
+
+  it("his session closed as a message went, that is not in the bar once he is back if it arrived", async () => {
+    cut(a, "agent/turn", "lost");
+    await A.sendTurn("crea Leche");
+    a.net = "over";
+    await A.askTalk();
+    await until(() => expect(a.state.chat).toEqual([]));
+    a.back();
+    await until(() => expect(requests(a)).toEqual(["hola", "crea Leche"]));
+    await until(() => expect(bars(a)).toEqual([]));
+  });
+});

@@ -4,7 +4,7 @@
  * the device (`boni-window.json`, docs/preferencias.md: neither his data nor the account's), read back after a
  * restart; what the file holds is checked here, so a broken or old one opens the window as it always did.
  */
-import type { Draft, Drafts } from "./drafts.ts";
+import type { Draft, Drafts, Unheard } from "./drafts.ts";
 import { MAX_POINTED, type Pointed, readRef } from "./pointing.ts";
 
 export type WindowMode = "closed" | "float" | "right";
@@ -27,6 +27,8 @@ export const EDGE = 8;
 /** How many conversations' drafts it keeps (the last ones written to), and how long each text may be. */
 const MAX_DRAFTS = 20;
 const MAX_TEXT = 20_000;
+/** How many messages that were not heard of it keeps of each. */
+const MAX_UNHEARD = 50;
 
 const id = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 80;
 const px = (x: unknown): x is number =>
@@ -48,12 +50,9 @@ export function clampPlace(
   };
 }
 
-function readDraft(v: unknown): Draft | null {
-  if (!v || typeof v !== "object") return null;
-  const d = v as Record<string, unknown>;
-  const text = typeof d.text === "string" ? d.text.slice(0, MAX_TEXT) : "";
+function readPointed(list: unknown): Pointed[] {
   const pointed: Pointed[] = [];
-  for (const p of Array.isArray(d.pointed) ? d.pointed.slice(0, MAX_POINTED) : []) {
+  for (const p of Array.isArray(list) ? list.slice(0, MAX_POINTED) : []) {
     const o = p as Record<string, unknown> | null;
     const ref = o && typeof o.title === "string" ? readRef(JSON.stringify(o.ref)) : null;
     if (!ref || !o) continue;
@@ -61,7 +60,23 @@ function readDraft(v: unknown): Draft | null {
       o.file === "read" || o.file === "too-big" || o.file === "unreadable" ? o.file : null;
     pointed.push({ ref, title: (o.title as string).slice(0, 120), ...(file ? { file } : {}) });
   }
-  return text || pointed.length ? { text, pointed } : null;
+  return pointed;
+}
+const readUnheard = (list: unknown): Unheard[] =>
+  (Array.isArray(list) ? list.slice(0, MAX_UNHEARD) : []).flatMap((u) => {
+    const o = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
+    if (!id(o.sent) || typeof o.request !== "string") return [];
+    const conversation = id(o.conversation) ? o.conversation : null;
+    return [{ sent: o.sent, conversation, request: o.request, pointed: readPointed(o.pointed) }];
+  });
+function readDraft(v: unknown): Draft | null {
+  if (!v || typeof v !== "object") return null;
+  const d = v as Record<string, unknown>;
+  const text = typeof d.text === "string" ? d.text.slice(0, MAX_TEXT) : "";
+  const pointed = readPointed(d.pointed);
+  const unheard = readUnheard(d.unheard);
+  if (!text && !pointed.length) return null;
+  return { text, pointed, ...(unheard.length ? { unheard } : {}) };
 }
 
 /** What the device file says, checked: anything off is left out, never the whole thing in doubt. */
