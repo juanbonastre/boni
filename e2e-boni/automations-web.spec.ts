@@ -19,11 +19,12 @@ import {
   panel,
   param,
   pick,
+  press,
   SHOTS,
   saved,
   view,
 } from "./automations-kit.ts";
-import { type Options, openApp } from "./fixtures.ts";
+import { fault, type Options, openApp } from "./fixtures.ts";
 
 const ID = "a_01jx9webprecios7n9q2r4t6v8";
 const NAME = "Mirar los precios";
@@ -124,6 +125,25 @@ test("IN-02 · IN-03 · IN-07 · he pastes the site's own example, puts the day 
   await expect(allow(page)).toBeDisabled();
 });
 
+test("IN-07 · Esc leaves the address with what was typed, and «Deshacer» gives back the address he had allowed, with its permission", async ({
+  page,
+}) => {
+  await open(page, [made(ALLOWED)]);
+  await openCanvas(page, NAME, 3);
+  await openStep(page, "s_01jweb");
+  await expect(allow(page)).toBeChecked();
+  await address(page).fill("https://otra.example.org/?dia=");
+  await expect(allow(page)).not.toBeChecked();
+  await press(page, "Escape");
+  await expect(address(page)).not.toBeFocused();
+  await expect(address(page)).toHaveValue("https://otra.example.org/?dia=");
+  await press(page, "Escape");
+  await expect(view(page)).toHaveCount(0);
+  await expect.poll(async () => Object.keys((await params(page)) ?? {})).toEqual(["address"]);
+  await press(page, "Control+z");
+  await expect.poll(() => params(page)).toEqual(ALLOWED);
+});
+
 test("IN-09 · IN-12 · what the site answered is said, its rows are taken from one of its lists, and each row's needed fields are chosen", async ({
   page,
 }) => {
@@ -199,6 +219,24 @@ test("IN-08 · «Publicar» says which site it asks, when, and what the site get
   await page.screenshot({ path: `${SHOTS}/automations-web-publish.png` });
 });
 
+test("IN-08 · in English, «Publish» says the site too", async ({ page }) => {
+  await open(
+    page,
+    [
+      made(ALLOWED, {
+        publish: {
+          webs: [{ host: "api.example.org", steps: ["s_01jweb"], triggers: ["s_inicio"] }],
+        },
+      }),
+    ],
+    { language: "en" },
+  );
+  await page.locator(".sidebar").getByRole("button", { name: "Automations", exact: true }).click();
+  await page.locator(".db-table tbody tr").getByText(NAME, { exact: true }).click();
+  await head(page).getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Asks api.example.org, when you run it.");
+});
+
 test("IN-13 · Ajustes › Privacidad: the switch, and under it the automations that ask a web, each with its sites", async ({
   page,
 }) => {
@@ -224,6 +262,56 @@ test("IN-13 · Ajustes › Privacidad: the switch, and under it the automations 
   await modal.getByRole("button", { name: NAME }).click();
   await expect(modal).toHaveCount(0);
   await expect(head(page)).toBeVisible();
+});
+
+test("IN-13 · the switch says what the server left: refused or with no connection it goes back, and what could not be read is asked again", async ({
+  page,
+}) => {
+  await open(page, [made(ALLOWED)], {
+    agent: { ...BEFORE(), "GET api/agent/webs": [{ on: true, askers: [] }] },
+  });
+  await fault(page, { on: "GET api/agent/webs", status: 500 });
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const modal = page.locator(".modal");
+  await modal.getByRole("tab", { name: "Privacidad" }).click();
+  const on = modal.getByLabel("Las automatizaciones pueden consultar webs");
+  await expect(modal.getByRole("button", { name: "Reintentar" }).first()).toBeVisible();
+  await expect(on).toHaveCount(0);
+  await fault(page, null);
+  await modal.getByRole("button", { name: "Reintentar" }).first().click();
+  await expect(on).toBeChecked();
+  for (const [f, says] of [
+    [{ status: 403, error: "personal-device-only" }, "Solo se puede cambiar desde un dispositivo"],
+    [{}, "No se pudo guardar"],
+  ] as const) {
+    await fault(page, { on: "PUT api/agent/webs", ...f });
+    await on.click();
+    await expect(page.locator(".toast")).toContainText(says);
+    await expect(on).toBeEnabled();
+    await expect(on).toBeChecked();
+  }
+});
+
+test("IN-13 · the switch and its sites in English, within a narrow screen", async ({ page }) => {
+  const askers = [{ id: ID, name: NAME, hosts: ["api.example.org", "datos.example.net"] }];
+  await open(page, [made(ALLOWED)], {
+    language: "en",
+    agent: { ...BEFORE(), "GET api/agent/webs": [{ on: true, askers }] },
+  });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const modal = page.locator(".modal");
+  // The phone's layout draws Settings anew, at its first tab.
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(page.locator(".m-tabs")).toHaveCount(1);
+  await modal.getByRole("tab", { name: "Privacy" }).click();
+  await expect(modal.getByLabel("Automations may ask websites")).toBeVisible();
+  const list = modal.getByRole("list", { name: "Those that ask websites" });
+  await expect(list).toContainText("api.example.org, datos.example.net");
+  const over = await modal
+    .locator(".webs-setting")
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(over).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `${SHOTS}/settings-webs-narrow.png` });
 });
 
 const two: WebPart[] = [
@@ -267,5 +355,24 @@ test.describe("on the phone", () => {
     await expect(param(page, "address")).toContainText("&formato=json&moneda=eur&zona=peninsula");
     expect(await outside(page)).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/automations-web-phone.png` });
+  });
+
+  test("IN-07 · in English, the step within the screen", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await open(page, [long()], {
+      language: "en",
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    await page.getByText(NAME, { exact: true }).first().tap();
+    await page.getByRole("button", { name: "Fit" }).tap();
+    await card(page, "s_01jweb").tap();
+    await expect(view(page)).toContainText("Address");
+    await expect(view(page)).toContainText("It may ask this address");
+    await expect(view(page)).not.toContainText(/Dirección|Permiso|Mañana/);
+    expect(await outside(page)).toEqual([]);
   });
 });
