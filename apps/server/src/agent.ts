@@ -8,6 +8,7 @@ import {
   codeLabel,
   conversation,
   conversationByKey,
+  conversationFor,
   createConversation,
   endCutTurns,
   ensureSystemTypes,
@@ -235,7 +236,8 @@ import type { TurnsService } from "./turnActions.ts";
  *                            ?find= -> { found: [{ conversation, title, last, turn, run, mine, line }], more } those
  *                            where it was said, with the line (`findTalk`)
  *                            ?since=&open=&turns= -> { version, conversations?, turns?, part?, gone? } what changed (`talkNews`)
- *   POST /api/agent/conversations            { title? } -> { conversation } a new one
+ *   POST /api/agent/conversations            { title?, first? } -> { conversation } a new one; `first`: the id of the
+ *                                            message it is made for, asked twice with it, it is the same one
  *   GET  /api/agent/conversations/:id        -> { conversation, version, turns } its turns as the devices show them
  *   PUT  /api/agent/conversations/:id        { title?, model?, pinned? } -> { conversation } (model: one of
  *                                               /planners; pinned: on top of the list, on every device)
@@ -1585,18 +1587,16 @@ async function serveConversations(
       return send(res, 200, talkNews(host, who, q));
     }
     case "POST /api/agent/conversations": {
-      const b = ((await bodyOf(req)) ?? {}) as { title?: unknown; flow?: unknown };
+      const b = ((await bodyOf(req)) ?? {}) as { title?: unknown; flow?: unknown; first?: unknown };
       const title = b.title === undefined ? "" : str(b.title, 120);
       // In a page's chat (D-61): what is written in it is answered in that chat's mode.
       const flow = b.flow === undefined ? undefined : str(b.flow, 80);
       if (title === null || flow === null || (flow && !chatView(store, flow)))
         return send(res, 400, { error: "bad-request" });
-      const made = createConversation(store, {
-        title,
-        device: who.device,
-        now: Date.now(),
-        ...(flow ? { flow } : {}),
-      });
+      const o = { title, device: who.device, now: Date.now(), ...(flow ? { flow } : {}) };
+      // Asked again for the same first message, its answer lost on the way: the one it made (task 346).
+      const first = liveId(b.first);
+      const made = first ? conversationFor(store, first, o) : createConversation(store, o);
       return send(res, 200, { conversation: conversation(store, made) });
     }
     // A page's chat (D-61): its flow made for a page («/Chat»), read, and changed in its block's panel. Changing what

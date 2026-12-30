@@ -210,6 +210,25 @@ export function conversationByKey(
   return had ? had.entity.id : createConversation(store, { key, ...o });
 }
 
+/**
+ * The conversation made for the message its device sends as `first`: asked again, its answer lost on the way, the one it
+ * made (task 346), unless something else was said in it meanwhile.
+ */
+export function conversationFor(
+  store: UserStore,
+  first: string,
+  o: { title?: string; flow?: string; device?: string; now: number },
+): string {
+  const key = `first:${first}`;
+  const had = (store.schema().types[CONVERSATION] ? store.list(CONVERSATION) : []).find(
+    (s) =>
+      alive(s) &&
+      text(s, "key") === key &&
+      turnsOf(store, s.entity.id).every((t) => text(t, "sent") === first),
+  );
+  return had ? had.entity.id : createConversation(store, { key, ...o });
+}
+
 export function updateConversation(
   store: UserStore,
   id: string,

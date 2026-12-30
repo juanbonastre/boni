@@ -259,6 +259,36 @@ test.describe("on a phone", () => {
     await expect(sheet(page).getByLabel("Importe")).not.toHaveValue("45");
   });
 
+  for (const language of ["es", "en"] as const)
+    test(`task 346 · an expense corrected after the server failed goes in the place of the first, once (${language})`, async ({
+      page,
+    }) => {
+      await openApp(page, "/?still", { language });
+      await launcher(page, "capture");
+      const amount = sheet(page).locator('input[inputmode="decimal"]').first();
+      await amount.fill("12,50");
+      const category = sheet(page).locator(".field", { hasText: "Categor" }).locator("input");
+      await category.fill(PERSON.label.slice(0, 3));
+      await category.press("Enter");
+      const save = () => sheet(page).locator("button[type=submit]").tap();
+      await fault(page, { on: POST, status: 500 });
+      await save();
+      await expect(sheet(page).locator(".form-error")).toBeVisible();
+      await expect(amount).toHaveValue("12,50");
+      await fault(page, null);
+      await amount.fill("21,50");
+      await save();
+      await expect(sheet(page)).toHaveCount(0);
+      const [first, second, ...more] = await sent(page);
+      expect(more).toEqual([]);
+      expect(second).toMatchObject({ values: { amount: 21.5 }, replaces: [first.client_id] });
+      expect(second.client_id).not.toBe(first.client_id);
+      // The next one is another: it takes the place of none.
+      await launcher(page, "shortcut:cafe");
+      await expect.poll(() => sent(page)).toHaveLength(3);
+      expect((await sent(page))[2]).not.toHaveProperty("replaces");
+    });
+
   test("task 332 · one shortcut's form after another's has its own data", async ({ page }) => {
     const list = JSON.parse(EXAMPLES["shortcuts.json"]!);
     const [coffee] = list.shortcuts;

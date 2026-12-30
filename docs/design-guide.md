@@ -705,7 +705,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     never sent. On the phone «Guardar como atajo» is beside it (task 223).
     **It is there once, or Boni says why not** (task 332). It is on the device before it leaves, so Boni closed before
     the answer sends it when it opens. One cut on its way may be on the server, so with no network «Deshacer» does not say
-    «Deshecho»: it goes on waiting (task 343). A shortcut that saves at once, tapped again before the answer or twice in half a
+    «Deshecho»: it goes on waiting (task 343). Corrected after the server failed on it, in its form or from the refused
+    ones, it takes the place of the one the server may have (task 346). A shortcut that saves at once, tapped again before the answer or twice in half a
     second, is one («Apuntando «Café»…» after 0.4 s); «+», one row. The day of the form is today's until one is chosen: left
     open over midnight, it follows it. Refused with its form closed, or with another one being written, it goes to
     «1 sin enviar» with its notice and «Corregir»; so does one the server said it kept and refused later. On the phone,

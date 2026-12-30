@@ -67,8 +67,11 @@ export interface World {
   end(): Promise<void>;
 }
 
-/** `providers`: the models of a world where Boni answers in the conversation (talk.test-util.ts); none, he is off. */
-export async function world(o: { providers?: Any } = {}): Promise<World> {
+/**
+ * `providers`: the models of a world where Boni answers in the conversation (talk.test-util.ts); none, he is off.
+ * `money`: the account keeps its movements, for what is noted down (captures.test.ts).
+ */
+export async function world(o: { providers?: Any; money?: boolean } = {}): Promise<World> {
   const dir = mkdtempSync(join(tmpdir(), "boni-devices-"));
   const db = openDb(join(dir, "system.db"));
   addUser(db, "ejemplo", "clave larga de ejemplo");
@@ -89,8 +92,9 @@ export async function world(o: { providers?: Any } = {}): Promise<World> {
         },
       },
       { key: "evento", name: "Evento", folder: "", fields: { sala: "text" } },
+      ...(o.money ? MONEY : []),
     ],
-    {},
+    o.money ? { "categorias/cafe.md": "---\nnombre: cafe\n---\n\n# cafe\n" } : {},
   );
   const T = "t_tarea";
   const def = store.schema().types[T];
@@ -102,6 +106,7 @@ export async function world(o: { providers?: Any } = {}): Promise<World> {
     feeds: new Feeds(async () => ""),
     guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
     agent: host,
+    ...(o.money ? { write: true } : {}),
   });
   const http: HttpServer = serve(app, "tailnet");
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
@@ -166,6 +171,15 @@ export async function world(o: { providers?: Any } = {}): Promise<World> {
   };
 }
 
+const MONEY = [
+  { key: "categoria", name: "Categorias", folder: "categorias/" },
+  {
+    key: "movimiento",
+    name: "Movimiento",
+    folder: "movimientos/",
+    fields: { date: "date", amount: "number", category: { type: "relation", to: "categoria" } },
+  },
+];
 const FAILED = { status: 500, text: JSON.stringify({ error: "internal" }) };
 const NO_ROUTE = { status: 404, text: '{"error":"not-found"}' };
 type Send = (
@@ -190,8 +204,8 @@ export class Device {
   /** The answers that are slow to come, as the server read them when it was asked, until `arrive`. */
   holds: ((method: string, path: string) => boolean) | null = null;
   readonly coming: (() => void)[] = [];
-  /** What the server answers with an error (500). */
-  fails: ((method: string, path: string) => boolean) | null = null;
+  /** What the server answers with an error (500), having done it; `before`: it failed before it did. */
+  fails: ((method: string, path: string) => boolean | "before") | null = null;
   /** The server is one of before this: it does not say what it can do. */
   old = false;
   loggedOut = 0;
@@ -318,11 +332,14 @@ export class Device {
             this.late.push(() => this.send(this.name, method, path, as));
           }
           const there = net === "up" || net === "lost" || (net === "late" && method === "GET");
-          // One of before reads no `id` in a new row.
-          const { id: _, ...known } = (body ?? {}) as Record<string, unknown>;
-          const asked = this.old && method === "POST" && /\/rows$/.test(path) ? known : body;
-          const sent = there ? await this.send(this.name, method, path, asked) : null;
-          const a = sent && this.fails?.(method, path) ? FAILED : sent;
+          // One of before reads no `id` in a new row, nor what a capture replaces.
+          const { id: _, replaces: _r, ...known } = (body ?? {}) as Record<string, unknown>;
+          const asked =
+            this.old && method === "POST" && /\/(rows|actions)$/.test(path) ? known : body;
+          const fails = there && this.fails?.(method, path);
+          const sent =
+            there && fails !== "before" ? await this.send(this.name, method, path, asked) : null;
+          const a = fails ? FAILED : sent;
           if (this.holds?.(method, path)) await new Promise<void>((go) => this.coming.push(go));
           const got = net === "lost" ? null : this.old && /copy\?can/.test(path) ? NO_ROUTE : a;
           if (window.gone && got && method !== "GET" && taken(got.status)) {
