@@ -1399,6 +1399,9 @@ cambio.
 - **Mover una fila** le cambia las columnas, y una que ya no está da hoy `bad-field` para toda la escritura. Con `offer`
   entra lo que cabe y se dice lo que no.
 - **Escribir en IndexedDB con la ventana cerrándose no está garantizado.** Nada que no se pueda volver a bajar va ahí.
+- **En Android, leer la copia no puede esperar detrás de la red.** La página pide sus ficheros por el mismo puente que
+  las peticiones: con todo en los mismos cuatro hilos, cuatro peticiones colgadas dejaban la app sin poder abrir ni lo
+  que tenía guardado. Cada cosa va en los suyos (`AndroidBridge.lane`), y `e2e-boni/phone-shell.ts` los repite.
 - **Chromium puede no contestar nunca a lo que tenía la copia abierta cuando se le quitan los ficheros**
   (`clearStorageData`): una transacción acaba sin más aviso que el `close` de su conexión, y una apertura, sin ninguno.
   Nada espera a la copia sin límite (`tables.ts`), y al cerrar sesión o apagarla sus ficheros se quitan conteste o no
@@ -1533,6 +1536,12 @@ escritorio, los 40 ms, y que lo guardado no diga que lo es mientras el servidor 
   actualizado el 24 dic», y se intenta otra vez a la hora. Si el sistema la vacía o está dañada, se baja otra vez; sin
   red dice «No está en este equipo». Una bajada cortada sigue por donde iba. Lo pendiente no depende de nada de esto.
   Con el servidor ahí y dando un error, lo guardado que se enseñaba mientras tanto se quita y se dice el error (DT-52).
+- **Una red que no contesta** (tarea 353, I-51): con una VPN puesta, el modo avión y la falta de cobertura no rechazan
+  nada, dejan cada petición esperando hasta su límite (antes 15 s por conexión; ahora 1,5 s sin red ninguna y 10 s con una que
+  no lleva a nada). La app del móvil no la espera: al segundo pregunta si el servidor está, y si no, deja las lecturas y
+  enseña la copia. Una escritura no se deja, porque podría llegar después de otra más nueva; está ya en el equipo, y si
+  llegó sin respuesta, el servidor reconoce la fila por su id y no hace otra (DT-47). En el escritorio esa pregunta
+  acaba a los 30 s, y hasta entonces no dice «Sin conexión».
 - **Conflicto**: las tablas de §11.2 y §11.4. Lo pendiente en dos ventanas del mismo equipo, como hoy (D-77, D-83).
 - **Vacío**: recién instalada y sin red no hay nada que abrir: cada sitio dice «No está en este equipo», y Ajustes,
   «Boni necesita conexión la primera vez». Una

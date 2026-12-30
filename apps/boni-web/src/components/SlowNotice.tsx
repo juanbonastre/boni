@@ -3,7 +3,7 @@ import { Hourglass, TimerOff, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { dismissCut, useSlow } from "../core/slow.ts";
-import { useStore } from "../store.ts";
+import { isOffline, useStore } from "../store.ts";
 
 /**
  * Drawn on the page's body, fixed under the top bar: inside it the notice could not rise over a dialog (`.main` is a
@@ -17,7 +17,10 @@ const Layer = ({ phone, children }: { phone: boolean; children: ReactNode }) =>
 
 export function SlowNotice({ phone = false }: { phone?: boolean }) {
   const t = useStore((s) => s.t);
-  const { since, cut } = useSlow();
+  const slow = useSlow();
+  // Out of reach is not slow, and the bar says it already (task 353).
+  const offline = useStore(isOffline);
+  const { since, cut } = offline ? { since: null, cut: null } : slow;
   const [now, setNow] = useState(() => Date.now());
   // The seconds keep counting: a notice that stands still reads as frozen (Apple HIG, «Progress indicators»).
   useEffect(() => {

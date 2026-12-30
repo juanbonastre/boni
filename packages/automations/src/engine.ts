@@ -2223,6 +2223,8 @@ class Run {
           modelCall: () => this.modelCall(),
           retry: (n) => this.retryCall(n),
           now: () => clock.now(),
+          zone: clock.zone,
+          locale: this.deps.locale,
           model: modelLabelOf(this.input.automation.id, step.id),
           record: record.ai,
         });

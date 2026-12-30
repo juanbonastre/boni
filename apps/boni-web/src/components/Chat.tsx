@@ -54,6 +54,7 @@ import { dayAndTime, localeOf, moment, number } from "../core/format.ts";
 import { hasWords, wordsOf } from "../core/formLogic.ts";
 import { modelOptions, standInNames } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
+import { dayText } from "../core/recordLine.ts";
 import { moneyText, refusedWhy, runCopy, runWords, valueText } from "../core/runText.ts";
 import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { lineOfTalk, wordsOfTalk } from "../core/talkFound.ts";
@@ -79,6 +80,7 @@ import {
   declinePending,
   draftOf,
   dropFiles,
+  forgetChatAbout,
   forgetUpload,
   hostPicks,
   isAt,
@@ -106,6 +108,7 @@ import {
   renameConversation,
   retryTurn,
   saveTurnAsAutomation,
+  screenView,
   sendTurn,
   setDraftText,
   showAudit,
@@ -735,6 +738,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
   const text = draft.text;
   const pointed = draft.pointed;
   const pointing = useStore((s) => s.pointing);
+  const about = useStore((s) => (screenView(s).kind === "chat" ? s.chatAbout : null));
   const uploads = useStore(uploadsOf);
   const uploading = uploads.some((u) => u.state === "uploading");
   const area = useRef<HTMLTextAreaElement | null>(null);
@@ -763,6 +767,26 @@ function Composer({ inWindow }: { inWindow: boolean }) {
       }}
     >
       <ChatMode />
+      {/* What was on the screen before the conversation filled it: what he writes is about it (task 351). */}
+      {about && (
+        <p className="chat-about">
+          <span className="chat-chip-text">{t("chat.about", { name: about.name })}</span>
+          <button
+            type="button"
+            className="chat-chip-x"
+            onPointerDown={keepFocus}
+            onClick={(e) => {
+              forgetChatAbout();
+              // Pressed by the keyboard, its focus goes on to where he writes; by a finger it never left there.
+              if (e.detail === 0) area.current?.focus();
+            }}
+            title={t("chat.aboutOff")}
+            aria-label={t("chat.aboutOff")}
+          >
+            <X size={12} strokeWidth={2} />
+          </button>
+        </p>
+      )}
       {/* What the owner pointed at for this message (F9): each a reference, taken off with its «×». */}
       {(pointed.length > 0 || uploads.length > 0) && (
         <ul className="chat-pointed" aria-label={t("point.list")}>
@@ -1081,11 +1105,13 @@ function wordsText(t: T, w: StepWords): string | null {
   // A checkbox's value in words («Hecha: no»), not as the code writes it.
   const said = (x: string) => (x === "true" ? t("chat.w.yes") : x === "false" ? t("chat.w.no") : x);
   const where =
-    a.field && a.contains
+    (a.field && a.contains
       ? t("chat.w.contains", { field: a.field, value: a.contains })
       : a.field && a.equals
         ? t("chat.w.where", { field: a.field, value: said(a.equals) })
-        : "";
+        : "") + (a.where ? t("chat.w.by", { fields: a.where }) : "");
+  const dayIn = (x: string) =>
+    dayText(x === "today" ? today() : x, useStore.getState().settings.language) || x;
   switch (w.tool) {
     case "entities.query":
       return a.type ? t("chat.w.query", { type: a.type }) + where : null;
@@ -1104,6 +1130,16 @@ function wordsText(t: T, w: StepWords): string | null {
           ? t("chat.w.sum", { field: a.of, type: a.type })
           : t("chat.w.count", { type: a.type })) + where
       );
+    case "entities.dated":
+      return !a.from
+        ? null
+        : !a.to || a.to === a.from
+          ? t("chat.w.day", { day: dayIn(a.from) })
+          : t("chat.w.days", { from: dayIn(a.from), to: dayIn(a.to) });
+    case "entities.changes":
+      return t("chat.w.changes");
+    case "pages.read":
+      return a.page ? t("chat.w.page", { title: a.page }) : null;
     case "entities.create":
       return a.type
         ? a.title

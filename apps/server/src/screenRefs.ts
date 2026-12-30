@@ -43,6 +43,30 @@ const KINDS = new Set([
   "proposal",
   "chart",
 ]);
+/** Screens said beside `kind`, as a server from before refuses the whole message for a kind it does not know (task 351). */
+const SCREENS = new Set(["today", "memory"]);
+/** The most of a table's search given: words to look for, not a text. */
+const MAX_SEARCH = 200;
+
+/** What is open, as the app says it. All but its kind and id are left out by a server from before. */
+export interface OpenRef {
+  kind: string;
+  id: string | null;
+  /** Of a collection, the view (its tab) it shows. */
+  view?: string;
+  /** Of «Automatizaciones», the automation open, by its id. */
+  automation?: string;
+  /** The run of an automation he is looking at, on its canvas or drawn on the map. */
+  run?: string;
+  /** «Hoy» and «Memoria», whose `kind` says another. */
+  screen?: string;
+  /** The filter over the view, never saved in it (`screen.filter`): its shape is checked where it is read. */
+  filter?: unknown[];
+  /** What he looks for in the table. */
+  search?: string;
+  /** He is in the conversation, which fills the screen: this is what he had open before it. */
+  before?: true;
+}
 
 /**
  * Something on the screen, by reference: a block of a page, a row (a record, a page), a card of the Bandeja, a
@@ -96,8 +120,7 @@ export function seenIn(flow: string): { id: string; seen: SeenIn | null } {
 
 /** The app's references to what is on its screen. */
 export interface ScreenRefs {
-  /** What is open; of a collection, the view (its tab) it shows; of «Automatizaciones», the automation open, by its id. */
-  open: { kind: string; id: string | null; view?: string; automation?: string } | null;
+  open: OpenRef | null;
   /** The Bandeja's cards in the order it shows them: a proposal or a question, by id. */
   inbox: { kind: "proposal" | "question"; id: string }[];
   /** Rows the owner chose (a table's selection), by id. */
@@ -201,13 +224,22 @@ export function screenRefs(b: unknown): ScreenRefs | null {
   const o = b.open;
   const view = isObj(o) ? id80(o.view) : null;
   const automation = isObj(o) && o.kind === "flows" ? id80(o.automation) : null;
-  const open =
+  const run = isObj(o) && o.kind === "flows" ? id80(o.run) : null;
+  const over = isObj(o) && o.kind === "collection" ? o : null;
+  const filter = Array.isArray(over?.filter) ? over.filter.slice(0, MAX_POINTED) : [];
+  const search = typeof over?.search === "string" ? over.search.trim().slice(0, MAX_SEARCH) : "";
+  const open: OpenRef | null =
     isObj(o) && typeof o.kind === "string" && KINDS.has(o.kind)
       ? {
           kind: o.kind,
           id: id80(o.id),
           ...(view ? { view } : {}),
           ...(automation ? { automation } : {}),
+          ...(run ? { run } : {}),
+          ...(typeof o.screen === "string" && SCREENS.has(o.screen) ? { screen: o.screen } : {}),
+          ...(filter.length ? { filter } : {}),
+          ...(search ? { search } : {}),
+          ...(o.before === true ? { before: true as const } : {}),
         }
       : null;
   if (o !== undefined && o !== null && !open) return null;

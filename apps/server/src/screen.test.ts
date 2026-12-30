@@ -1218,6 +1218,85 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
     expect(JSON.stringify(got)).not.toContain("solo el código");
   });
 
+  it("D-113 · the open collection is said as he sees it: what filters it now and its view does not keep, and what he looks for; nothing of that over one closed to the models", () => {
+    const { store, typeOf } = withFlows();
+    const libro = typeOf("libro");
+    const field = (key: string) => libro.fields.find((f) => f.key === key);
+    const read = field("estado")?.options?.find((o) => o.name === "Leído")?.id;
+    const kept = { field: field("paginas")?.id, op: "gt", value: 100 };
+    store.setSetting(
+      `ui/row/${libro.id}`,
+      JSON.stringify({
+        views: [{ id: "v_largos", name: "Largos", layout: "table", filter: [kept] }],
+      }),
+    );
+    const open = (o: Record<string, unknown>) => {
+      const refs = screenRefs({
+        open: { kind: "collection", id: libro.id, view: "v_largos", ...o },
+      });
+      const v = plain(screenOf(store, refs as never) as Val) as { open: Record<string, unknown> };
+      return v.open as { view: { filter?: unknown[] }; search?: string };
+    };
+    const now = [{ field: field("estado")?.id, op: "is", value: read }];
+    const seen = open({ filter: now, search: " primero " });
+    expect(seen.view.filter).toEqual([
+      { field: "paginas", op: "gt", value: 100 },
+      { field: "estado", op: "is", value: "Leído" },
+    ]);
+    expect(seen.search).toBe("primero");
+    // Its words may be a model's (`screen.filter`): nothing is sent to an address read there (P2).
+    const to = "alguien@ejemplo.example";
+    const words = screenOf(
+      store,
+      screenRefs({
+        open: {
+          kind: "collection",
+          id: libro.id,
+          filter: [{ field: libro.titleField, op: "is", value: to }],
+          search: to,
+        },
+      }) as never,
+    ) as Val;
+    const labels = JSON.stringify(words).split(`"value":"${to}"`).slice(1);
+    expect(labels).toHaveLength(2);
+    for (const l of labels) expect(l).toMatch(/^,"label":\{"integrity":"model"/);
+    // What is not a filter, or names a field it has not, says nothing, and never refuses the message.
+    for (const filter of [[{ field: "x y", op: "is" }], [{ sql: "1" }], [{ field: "f", op: "is" }]])
+      expect(open({ filter }).view.filter).toHaveLength(1);
+    expect(open({ filter: "todo", search: 3 })).not.toHaveProperty("search");
+    // Bounded: twenty rules and two hundred characters.
+    const long = open({ filter: Array(30).fill(now[0]), search: "a".repeat(300) });
+    expect(long.view.filter).toHaveLength(21);
+    expect(long.search).toHaveLength(200);
+    // Closed to the models: it says that something is open, and nothing he looks for in it.
+    const shut = screenRefs({
+      open: { kind: "collection", id: typeOf("privado").id, search: "secreto", filter: now },
+    });
+    expect(JSON.stringify(plain(screenOf(store, shut as never) as Val))).not.toMatch(
+      /secreto|privado|Le\u00eddo|Leído/,
+    );
+  });
+
+  it("D-113 · says «Hoy» and «Memoria» by their names, and what he had open before the conversation filled the screen as that", () => {
+    const { store, rowOf } = withFlows();
+    const open = (o: Record<string, unknown>) =>
+      (plain(screenOf(store, screenRefs({ open: o }) as never) as Val) as { open: unknown }).open;
+    expect(open({ kind: "home", id: null, screen: "today" })).toEqual({ kind: "today" });
+    expect(open({ kind: "chat", id: null, screen: "memory" })).toEqual({ kind: "memory" });
+    // Any other word is an app's from after: its kind is said.
+    expect(open({ kind: "home", id: null, screen: "otra" })).toEqual({ kind: "home" });
+    expect(open({ kind: "row", id: rowOf("libro"), before: true })).toMatchObject({
+      kind: "row",
+      before: true,
+      record: { title: "El primero" },
+    });
+    expect(open({ kind: "row", id: rowOf("libro"), before: "si" })).not.toHaveProperty("before");
+    // Deleted since, elsewhere too: it is no longer said.
+    const gone = rowOf("libro");
+    store.remove(gone, { actor: "user" });
+    expect(open({ kind: "row", id: gone, before: true })).toEqual({ kind: "row", before: true });
+  });
+
   it("a question of the Bandeja says what it asks, its options and where it comes from; its words only when nothing it read was kept", () => {
     const { store } = withFlows();
     let n = 0;

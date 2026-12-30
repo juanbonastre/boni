@@ -2873,14 +2873,29 @@ export const parseDecisions = (b: unknown): DecisionsView => ({
   cells: (isObj(b) && Array.isArray(b.cells) ? b.cells : []).flatMap(learnedCellOf),
   mayDecide: isObj(b) && b.mayDecide === true,
 });
+/** What is open, as the server reads it (apps/server/src/screenRefs.ts, where each is said). */
+export interface OpenRef {
+  kind: string;
+  id: string | null;
+  /** Of a collection, the view (its tab) it shows, the filter over it that is not saved in it, and what he looks for. */
+  view?: string;
+  filter?: FilterItem[];
+  search?: string;
+  /** Of «Automatizaciones», the automation open, and the run of one he is looking at. */
+  automation?: string;
+  run?: string;
+  /** The screen a server from before does not know by its kind. */
+  screen?: "today" | "memory";
+  /** He is in the conversation, and this is what he had open before it. */
+  before?: true;
+}
 /**
  * What is on the screen as the owner writes (docs/sistema.md §4.7, F9; task 85), by reference only: what is open, the
  * Bandeja's cards in the order it shows them, the rows he chose, what he pointed at. The server makes them values
  * from what the store holds, through the models' view.
  */
 export interface ScreenRefs {
-  /** What is open; of a collection, the view (its tab) it shows; of «Automatizaciones», the automation open, by its id. */
-  open: { kind: string; id: string | null; view?: string; automation?: string } | null;
+  open: OpenRef | null;
   inbox: { kind: "proposal" | "question"; id: string }[];
   chosen: string[];
   /** What the owner pointed at for this message (`Ctrl+Shift+E`): blocks, rows, cards, paragraphs, nodes, steps. */

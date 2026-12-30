@@ -234,11 +234,11 @@ En el teléfono se ve y se ejecuta, no se edita, como las demás (AU-74).
     escribirlo un asistente que ha visto sus datos, así que mirar la dirección es parte de instalarlo;
   - si el paso ya estaba en el borrador y llega igual, conserva el suyo, salvo que el modelo haya cambiado el
     disparador: las horas a las que se pide también podrían decir algo. Un paso copiado cuenta como nuevo.
-- **IN-08** (F20a) · Lo decide la política, con una fila nueva. **P30**: `egress` desde una automatización se permite
+- **IN-08** (F20a) · Lo decide la política, con una fila nueva. **P31**: `egress` desde una automatización se permite
   solo si la dirección y el permiso son los que el servidor lee de la versión publicada (nunca de la llamada, como el
   «Sí» de P28), el paso cumple IN-05 y no lleva otro argumento que el día. En una prueba que inicia su mano desde un
   dispositivo personal («Probar», «Probar paso»), son los del borrador guardado. Todo lo demás se niega. P7 y P28 ganan
-  «salvo P30». P2, P3, P14 y P18 no cambian. «Publicar» lo dice en «Lo que podrá hacer»: «Pedir a api.esios.ree.es, cada
+  «salvo P31». P2, P3, P14 y P18 no cambian. «Publicar» lo dice en «Lo que podrá hacer»: «Pedir a api.esios.ree.es, cada
   día a las 07:00. Ese sitio verá la dirección de internet de tu casa, y nada de tus datos».
 - **IN-09** (F20a) · Lo que vuelve es de fuera:
   - se entiende como JSON, CSV o texto por lo que dice ser y por lo que es; otra cosa (una imagen, una página) falla por su
@@ -321,7 +321,7 @@ ofrece abrirlo. Él lo relee y pulsa enviar en su correo.
   exactos (la huella de §7.5 del núcleo). Solo desde un dispositivo personal.
 - **IN-21** (F20b) · A quién: solo a quien escribió ese correo. La dirección no la elige ni la escribe un modelo: la
   acción recibe el correo que se contesta y el código toma su remitente. Es una dirección de fuera, así que hace falta
-  una fila nueva. **P31**: dejar una respuesta en Borradores es un efecto propio (`draft`), no un `send`, porque no
+  una fila nueva. **P32**: dejar una respuesta en Borradores es un efecto propio (`draft`), no un `send`, porque no
   llega a nadie: va de Boni a su propio buzón. Se confirma siempre, en un turno suyo o al aceptar la propuesta, y se
   niega en todo lo demás. Es la única excepción a P2 y a P18, solo para el remitente de ese correo, y su texto puede
   llevar algo de fuera o de un modelo, que P3 no dejaría enviar. `send` sigue negado como hoy. La tarjeta enseña la
