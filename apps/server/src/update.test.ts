@@ -13,6 +13,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { issueSession } from "@boni/identity";
+import { timeouts } from "@boni/pace";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -21,6 +22,9 @@ import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
 import { forMcp } from "./mcpToken.test-util.ts";
 import { ServerUpdate } from "./update.ts";
+
+/** How long a wait lasts before it fails: as long as this machine's load asks for, never a fixed 5 s (T-11). */
+const WAIT = timeouts().testTimeout / 2;
 
 /** A-51, the server's side: what it shows of its update and how it asks for one; it can install nothing. */
 const PASSWORD = "una contraseña larga de ejemplo";
@@ -45,7 +49,7 @@ const tell = (name: string, v: unknown) =>
 const asked = () => join(shared, "in", "request.json");
 /** The piece outside, for one request: it reads it and takes it away. */
 const taken = async (): Promise<Record<string, string>> => {
-  await vi.waitFor(() => expect(existsSync(asked())).toBe(true), { timeout: 5000, interval: 10 });
+  await vi.waitFor(() => expect(existsSync(asked())).toBe(true), { timeout: WAIT, interval: 10 });
   const mode = statSync(asked()).mode & 0o777;
   const q = JSON.parse(readFileSync(asked(), "utf8"));
   rmSync(asked());
