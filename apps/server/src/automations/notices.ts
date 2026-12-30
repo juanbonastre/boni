@@ -29,7 +29,7 @@ import {
   type WebFailureCode,
 } from "@boni/automations";
 import type { AutomationRunRow, UserStore } from "@boni/store";
-import { MAIL_FLOW } from "../flows.ts";
+import { MAIL_FLOW } from "../boniIds.ts";
 import { firstHeld, mailLeft, NO_ROOM, noRoom } from "./mailAgain.ts";
 import type { RunCount, RunLine } from "./runs.ts";
 

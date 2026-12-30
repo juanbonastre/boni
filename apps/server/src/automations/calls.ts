@@ -398,8 +398,7 @@ export function calledNow(
   const row = store.journal.automation(c.automation);
   const version = publishedOf(store, c.automation);
   if (!row || !version) throw callFault("call.gone");
-  if (!row.enabled || store.journal.flowConversion(c.automation)?.state === "reverted")
-    throw callFault("call.off");
+  if (!row.enabled) throw callFault("call.off");
   const trigger = callTrigger(version.automation);
   if (!trigger) throw callFault("call.closed");
   const asks = new Map(askedFields(trigger).map((f) => [f.key, f]));

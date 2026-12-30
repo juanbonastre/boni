@@ -47,14 +47,13 @@ import { createRow } from "../data.ts";
 import { openDb } from "../db.ts";
 import { AccountModels } from "../models.ts";
 import { blockFrom, withBlock } from "../pageActions.ts";
-import { createChat, updateChat } from "../pageChat.ts";
 import { createPage, getPage, type Page, updatePage } from "../pages.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "../paths.ts";
 import { purgeOne } from "../trash.ts";
 import { wireAutomationModels } from "./ai.ts";
 import { refusalCode, wireBoni } from "./boni.ts";
-import { CHAT_MEMORY, chatIsAutomation, chatMemory, replyOf } from "./chatTurn.ts";
-import { convertFlow } from "./convert.ts";
+import { CHAT_MEMORY, chatMemory, replyOf } from "./chatTurn.ts";
+import { newChat } from "./newChat.ts";
 import {
   AUTOMATION,
   automationPolicy,
@@ -765,30 +764,26 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     wireAutomationModels(null);
   });
 
-  /** A page's chat made in its block's panel, «Leer sus cifras» off, its block on the page, converted at the start. */
-  function converted(
-    t: ReturnType<typeof server>,
-    actions = ["entities.query", "pages.set_value", "pages.add_block"],
-    convert = true,
-  ) {
+  /** A page's chat as «/Chat» makes it (AU-137), its block on the page, its «Agente» doing on the page what is said. */
+  function chatOn(t: ReturnType<typeof server>, abilities: PageAbility[] = ["value", "block"]) {
     const { page: p, total } = page(t.s);
-    const made = createChat(t.s, p.id, NOW);
-    if (!made) throw new Error("no chat");
-    const edit = { base: made.version, actions };
-    expect(typeof updateChat(t.s, made.flow, edit, NOW)).toBe("object");
+    const made = newChat(t.s, p.id, NOW);
+    const doc = made && publishedOf(t.s, made.flow)?.automation;
+    if (!made || !doc) throw new Error("no chat");
+    republish(t, made.flow, {
+      ...doc,
+      steps: doc.steps.map((x) =>
+        x.type === "agent" ? { ...x, params: { ...x.params, page: abilities } } : x,
+      ),
+    } as Automation);
     const chatBlock = { id: "b_chat", type: "chat", flow: made.flow };
     const shown = updatePage(t.s, p.id, {
       spec: { ...p.spec, blocks: [...p.spec.blocks, chatBlock] },
     });
-    const outcome = convert ? convertFlow(t.s, made.flow, NOW) : null;
-    if (convert)
-      expect(outcome, JSON.stringify(outcome)).toMatchObject({ id: made.flow, state: "converted" });
     // Its «Agente» reads the collection the page shows, by its key, and nothing else (D-61).
     const agent = publishedOf(t.s, made.flow)?.automation.steps.find((x) => x.type === "agent");
-    if (convert) {
-      expect(agent?.connections?.map((x) => x.collection)).toEqual(["pedido"]);
-      expect(agent?.connections?.every((x) => !x.create && !x.update && !x.remove)).toBe(true);
-    }
+    expect(agent?.connections?.map((x) => x.collection)).toEqual(["pedido"]);
+    expect(agent?.connections?.every((x) => !x.create && !x.update && !x.remove)).toBe(true);
     const conversation = createConversation(t.s, {
       title: "",
       device: OWNER.device,
@@ -804,7 +799,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-137 · a message that another model answered, because the «Agente»'s own was refused by its provider (A-54), says so in its turn, and again when the conversation is opened later", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     t.models.setKey(1, "openrouter", "clave-de-openrouter-inventada-0002");
     t.models.addModel(1, { connection: "openrouter", model: "ejemplo/modelo-a", zdr: false });
     const part = { right: 9, total: 10, wrong: 1, tokens: 900, cost: 0.01, cases: [], at: NOW };
@@ -826,7 +821,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-137 · a message is one run of the published version: its answer is the reply, its change a card in the chat; a shared device cannot accept it, a personal one saves it, and the run's Undo takes it back; the next message carries the last ones in `$chat`", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const before = getPage(t.s, c.page.id)?.spec;
     t.answers.plan = say("Puesto octubre", "2026-10");
     // The request names the page it says it is on: the server reads the page from what is stored, not from that.
@@ -937,19 +932,11 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     },
   );
 
-  it("AU-137 AU-231 · the chat is the automation's now, in the list of automations: its panel says so and changes nothing, a correction is refused, a message with the chat off or its block gone runs nothing, and an incomplete chat stays on the engine of before", async () => {
+  it("AU-137 AU-231 · the chat is the automation's now, in the list of automations: its panel says so and changes nothing, a correction is refused, a message with the chat off or its block gone runs nothing", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const panel = await serve(t.host, "GET /api/agent/chats/:id", { id: c.flow });
     expect(panel.json.chat).toMatchObject({ flow: c.flow, automation: true, enabled: true });
-    expect(
-      (
-        await serve(t.host, "PUT /api/agent/chats/:id", {
-          id: c.flow,
-          body: { base: 1, welcome: "Hola" },
-        })
-      ).json,
-    ).toEqual({ error: "flow-converted" });
     expect(
       (
         await serve(t.host, "POST /api/agent/turn", {
@@ -980,38 +967,11 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     });
     expect([gone.status, gone.json]).toEqual([409, { error: "no-chat" }]);
     expect(t.answers.seen).toEqual([]);
-    // A chat not converted yet shows as before until its first message.
-    const { page: q } = page(t.s);
-    const figures = createChat(t.s, q.id, NOW);
-    if (!figures) throw new Error("no chat");
-    expect(
-      (await serve(t.host, "GET /api/agent/chats/:id", { id: figures.flow })).json.chat,
-    ).not.toHaveProperty("automation");
-    // The engine is chosen from what is stored, never from the request: its first message converts it, whatever the
-    // request says, and with no «Chat» block on its page nothing runs.
-    const figuresTalk = createConversation(t.s, {
-      title: "",
-      device: OWNER.device,
-      now: NOW,
-      flow: figures.flow,
-    });
-    const first = await serve(t.host, "POST /api/agent/turn", {
-      body: {
-        text: "¿cuánto llevo?",
-        conversation: figuresTalk,
-        automation: true,
-        engine: "automation",
-        run: "r_ejemplo",
-      },
-    });
-    expect([first.status, first.json]).toEqual([409, { error: "no-chat" }]);
-    expect(chatIsAutomation(t.s, figures.flow)).toBe(true);
-    expect(t.s.journal.automationRuns(figures.flow, { filter: "all", limit: 10 })).toEqual([]);
   });
 
   it("AU-137 A-46 A-45 · `$chat` keeps who wrote each earlier message: a shared device's is ambient and its words stay out, a model's reply is model text, one quoting outside outside; none reads as a «Sí», and a shared device sees the card but cannot accept it", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const before = getPage(t.s, c.page.id)?.spec;
     // A model's reply: model text.
     t.answers.plan = say("Puesto octubre", "2026-10");
@@ -1092,7 +1052,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-137 A-46 AU-222 · a shared device's message keeps its label across a wait: its question is a card in the chat, never in the Bandeja; a personal device answers it there, the model still reads none of it, and what it would write still asks", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const before = getPage(t.s, c.page.id)?.spec;
     // A «Preguntar» between the message and its «Agente»: the run waits for an answer.
     const doc = publishedOf(t.s, c.flow)?.automation as Automation;
@@ -1168,7 +1128,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · a page's chat deleted while its run waits: the question goes to the Bandeja and so does what it asks next; brought back, its turn says how the run ended", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const doc = publishedOf(t.s, c.flow)?.automation as Automation;
     const trigger = chatStep(doc);
     const asks = ["¿Sigo?", "¿Seguro?"].map((question) => ({
@@ -1230,7 +1190,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · a chat's run that waited and ended away from its card leaves its turn as it ended: answered in «Ejecuciones», what it answered; cancelled, stopped; past its limit, no longer waiting", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const doc = publishedOf(t.s, c.flow)?.automation as Automation;
     const trigger = chatStep(doc).id;
     const ask = {
@@ -1331,7 +1291,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · AU-119 · a chat's run that waits for an hour leaves its turn waiting with no card; if it then asks, the question's card comes to the turn, and answered, the turn says what it answered", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     between(t, c.flow, [
       { name: "Esperar", type: "wait", params: { how: "for", amount: 1, unit: "hours" } },
       { name: "Preguntar", type: "ask", params: { question: "¿Sigo?", answer: "yesNo" } },
@@ -1364,7 +1324,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · «Una fila de…» in a chat: its card offers his orders that reached it by their titles, closed; the one chosen is answered by its row's id and said by its title", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const titleOf = (id: string) => {
       const e = t.s.get(id)?.entity;
       const def = t.s.schema().types[PEDIDO];
@@ -1425,7 +1385,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · «Un archivo» in a chat: its card uploads; answered with one of his files it goes on and says the file, with any other row it is no answer", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const file = uploaded(t.s);
     const [ask] = between(t, c.flow, [
       { name: "Preguntar", type: "ask", params: { question: "¿Qué factura?", answer: "file" } },
@@ -1470,7 +1430,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · «Un archivo» whose conversation is deleted for good is answered in the Bandeja: his file goes to the run, which goes on (task 275)", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const file = uploaded(t.s);
     const [ask] = between(t, c.flow, [
       { name: "Preguntar", type: "ask", params: { question: "¿Qué factura?", answer: "file" } },
@@ -1497,7 +1457,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · a page's chat opened on a shared device has no card of a question only a personal one answers, brought back from the trash or not (task 275)", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     between(t, c.flow, [
       {
         name: "Preguntar",
@@ -1601,7 +1561,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
   });
 
   /** A chat whose «Agente» reads its page's figures (the default chats do), converted. */
-  const FIGURES = ["entities.query", "pages.figures", "pages.set_value"];
+  const FIGURES: PageAbility[] = ["figures", "value"];
   /** The model reads the page's count, then answers with it by ref: its words a template, the figure in `a`. */
   const cites = (total: string) => (n: number) =>
     n % 2 === 1
@@ -1611,9 +1571,9 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
         );
   const turnOf = (r: { json: unknown }) => r.json as unknown as TurnResult;
 
-  it("AU-137 D-62 · a chat that reads its figures converts, and a figure in its reply is the code's: the model's words are a template, the figure goes in its slot by ref to what «Esta página» computed and is painted with the rows it is, kept so; a digit of the model's own, in its words or in a slot, is refused and nothing of it reaches the chat", async () => {
+  it("AU-137 D-62 · a chat that reads its figures answers with them, and a figure in its reply is the code's: the model's words are a template, the figure goes in its slot by ref to what «Esta página» computed and is painted with the rows it is, kept so; a digit of the model's own, in its words or in a slot, is refused and nothing of it reaches the chat", async () => {
     const t = server();
-    const c = converted(t, FIGURES);
+    const c = chatOn(t, FIGURES);
     const orders = t.s.list(PEDIDO).length;
     expect(orders).toBeGreaterThan(0);
     t.answers.plan = cites(c.total);
@@ -1656,7 +1616,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-166 · what a page's chat answered from a collection closed to the models since is no longer in `$chat`: his question stays, the answer's words and figure do not, until he opens it again", async () => {
     const t = server();
-    const c = converted(t, FIGURES);
+    const c = chatOn(t, FIGURES);
     const orders = t.s.list(PEDIDO).length;
     t.answers.plan = cites(c.total);
     const question = "¿cuántos pedidos llevo?";
@@ -1679,7 +1639,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("task 189 · a chat whose «Agente» the provider refuses for its key says why and whose, by code: `run-failed:model-bad-key-server`; any other failure stays `run-failed`", async () => {
     const t = server();
-    const c = converted(t, FIGURES);
+    const c = chatOn(t, FIGURES);
     // The provider rejects the key the call went with: the server's, since the account has none of its own.
     t.answers.plan = () => {
       throw new ProviderError("bad-key", '{"error":{"code":401,"message":"User not found."}}');
@@ -1705,7 +1665,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-222 · «Se ve como» paints a chat's reply by code: «Número» its number with the rows it is, «Tabla» the rows that came in with «Respuesta» as their caption, and «Número» with words fails the run; «Memoria» 0 sends no earlier message", async () => {
     const t = server();
-    const c = converted(t, FIGURES);
+    const c = chatOn(t, FIGURES);
     const orders = t.s.list(PEDIDO).length;
     const doc = publishedOf(t.s, c.flow)?.automation as Automation;
     const agent = doc.steps.find((x) => x.type === "agent");
@@ -1776,24 +1736,9 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     );
   });
 
-  it("AU-137 · a chat made while the server runs is its automation from its first message, as the others are since the store opened", async () => {
-    const t = server();
-    const c = converted(t, undefined, false);
-    expect(chatIsAutomation(t.s, c.flow)).toBe(false);
-    t.answers.plan = say("Hola", "2026-10");
-    const sent = await serve(t.host, "POST /api/agent/turn", {
-      body: { text: "pon octubre", conversation: c.conversation, page: c.page.id, screen: null },
-    });
-    expect(sent.status, JSON.stringify(sent.json)).toBe(200);
-    expect(chatIsAutomation(t.s, c.flow)).toBe(true);
-    const turn = sent.json as unknown as TurnResult;
-    expect(t.s.journal.automationRun(turn.run)).toMatchObject({ automation: c.flow });
-    expect(turn.pending).toMatchObject({ kind: "confirm" });
-  });
-
   it("AU-231 · the conversation with the assistant is no automation: its turn starts no run of one, and it is not in the list of automations nor has «Ejecuciones», what it did stays in «Registro»; a page's chat is and has", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const talk = createConversation(t.s, { title: "", device: OWNER.device, now: NOW });
     t.answers.plan = () =>
       plan({ id: "r1", op: "reply", component: "text", data: { template: lit("Hola") } });
@@ -1822,7 +1767,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
 
   it("AU-137 · a published version with no «Mensaje de chat» is no chat: its turn gets `no-chat`, and nothing runs", async () => {
     const t = server();
-    const c = converted(t);
+    const c = chatOn(t);
     const doc = publishedOf(t.s, c.flow)?.automation as Automation;
     const trigger = chatStep(doc);
     // The same step, by hand now, and its «Agente» with no ability on a page (publishing refuses one with no chat):

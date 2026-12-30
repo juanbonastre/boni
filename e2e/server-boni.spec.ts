@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { calendarDef } from "../apps/server/src/seed.test-util.ts";
-import { PHONE } from "./calendar-page.ts";
+import { openData, PHONE, signIn } from "./calendar-page.ts";
 import { proposeEntries, seedAccount, setRoles } from "./server-data.ts";
 
 /**
@@ -154,17 +154,8 @@ test.afterAll(() => {
 
 async function connect(page: Page, user = "elena", said = "En directo") {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  await page.locator(".modal").waitFor();
-  // On a phone Settings goes by tabs.
-  const tab = page.getByRole("tab", { name: "Datos" });
-  if (await tab.isVisible()) await tab.click();
-  const form = page.locator(".modal .server-form");
-  await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill(user);
-  await form.locator("input").nth(2).fill(PASSWORD);
-  await form.getByRole("button", { name: "Conectar" }).click();
+  await signIn(page, url, user, PASSWORD);
+  await openData(page);
   await expect(page.locator(".modal")).toContainText(said);
   await page.keyboard.press("Escape");
 }

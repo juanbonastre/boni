@@ -5,17 +5,16 @@ import {
   Agent,
   type AskAnswer,
   closedToModels,
-  codeLabel,
   conversation,
   conversationByKey,
   conversationFor,
   createConversation,
   endCutTurns,
+  endFlowWaits,
   ensureSystemTypes,
   findTalk,
   KIND_OF_ROLE,
   type LiveEvent,
-  leaf,
   listConversations,
   type ModelProvider,
   markCorrected,
@@ -23,7 +22,6 @@ import {
   plain,
   ROLES,
   type Role,
-  runnableNames,
   ToolError,
   type ToolRegistry,
   type Trust,
@@ -36,13 +34,12 @@ import {
   updateConversation,
   type Val,
 } from "@boni/agent";
-import { type Box, type Cell, RUN_TEXT_MAX, type StepError } from "@boni/automations";
+import type { Box, StepError } from "@boni/automations";
 import { dayToIso, todayIn } from "@boni/calendar";
-import { type Label, label } from "@boni/entities";
 import { languageOf, openUserStore, type StoreOptions, type UserStore } from "@boni/store";
 import { type Around, accessList, setAccess } from "./accessList.ts";
 import type { AccountService } from "./accountActions.ts";
-import { areasView, setAuto } from "./accuracy.ts";
+import { areasView } from "./accuracy.ts";
 import { serverRegistry } from "./actions.ts";
 import { aloneRuns, measure } from "./autoAccept.ts";
 import { runRowOf } from "./automations/acceptRunName.ts";
@@ -66,14 +63,9 @@ import {
 } from "./automations/assistantRuns.ts";
 import { refusalCode } from "./automations/boni.ts";
 import { sandboxBox } from "./automations/box.ts";
-import {
-  automatedChatView,
-  chatAskAnswered,
-  chatCardAnswered,
-  chatIsAutomation,
-  chatTurn,
-} from "./automations/chatTurn.ts";
-import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
+import { chatAskAnswered, chatCardAnswered, chatTurn, chatView } from "./automations/chatTurn.ts";
+import { convertFlows, copyBeforeRuns } from "./automations/convert.ts";
+import { openToButtons } from "./automations/convertedButtons.ts";
 import { repairConvertedLists } from "./automations/convertedLists.ts";
 import { deleteChat, restoreChat } from "./automations/deletedChats.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
@@ -84,6 +76,7 @@ import {
   learningNotices,
   unlearnAnswer,
 } from "./automations/learning.ts";
+import { newChat } from "./automations/newChat.ts";
 import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
 import {
@@ -93,10 +86,9 @@ import {
   interruptRuns,
   onRunEvent,
   type RunEvent,
-  startRun,
   tellLearned,
 } from "./automations/runs.ts";
-import { turnEngineFor, turnEngineOn } from "./automations/turn.ts";
+import { turnEngineFor } from "./automations/turn.ts";
 import {
   askPlace,
   mayAnswer,
@@ -108,6 +100,7 @@ import {
 } from "./automations/waits.ts";
 import { setWebsOn, websView } from "./automations/web.ts";
 import { leaving } from "./automations/words.ts";
+import { REVIEW_FLOW } from "./boniIds.ts";
 import { pressButton } from "./buttons.ts";
 import { type ClashesService, isClash, offerClashes, onClash } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
@@ -117,28 +110,7 @@ import type { ExternalItem } from "./externalItems.ts";
 import { FAILURES, type FailuresService } from "./failureActions.ts";
 import { failureFacts } from "./failures.ts";
 import { filesService, imageOf } from "./fileActions.ts";
-import { type FlowsService, runFacts } from "./flowActions.ts";
 import { flowMap, mapOwnerOf } from "./flowMap.ts";
-import {
-  checkFlow,
-  createFlow,
-  drawnRun,
-  flowCatalog,
-  flowProposalView,
-  flowsView,
-  flowView,
-  keepDraft,
-  MAIL_FLOW,
-  originOf,
-  REVIEW_FLOW,
-  revertFlow,
-  saveUserFlow,
-  type TestView,
-  testFacts,
-  testView,
-  triggerNames,
-  WHOLE_FLOW_ONLY,
-} from "./flows.ts";
 import type { Runner } from "./functions.ts";
 import { Health, watched } from "./health.ts";
 import type { InboxService } from "./inboxActions.ts";
@@ -167,7 +139,6 @@ import { mailOfRun } from "./mailReview.ts";
 import { type AccountModels, type PlannerChoice, serveModels } from "./models.ts";
 import type { Dated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
-import { type ChatEdit, chatTurnOf, chatView, createChat, updateChat } from "./pageChat.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
@@ -181,14 +152,13 @@ import {
   runMark,
   withTouched,
 } from "./runInfo.ts";
-import { keep as keepForRun, keptInTheWay, undoable, undoKept } from "./runUndo.ts";
+import { keptInTheWay, undoable, undoKept } from "./runUndo.ts";
 import {
   blockFigures,
   fileOnScreen,
   MAX_POINTED,
   type PointedRef,
   pageRead,
-  pageScreen,
   pointedRef,
   type SavedChart,
   screenOf,
@@ -218,7 +188,7 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/confirm  { run, confirmation, live? }
  *   POST /api/agent/decline  { run, confirmation }
  *   GET  /api/agent/proposals                -> { proposals } pending, with the view painted by the code
- *   GET  /api/agent/requests                 -> { requests } questions from background work waiting for the owner
+ *   GET  /api/agent/requests                 -> { requests } questions and notices of his automations waiting for the owner
  *                                               (the panel of requests; expired ones end first)
  *   POST /api/agent/requests/:id/answer      { choice | text } -> TurnResult (the run goes on, as background work)
  *   POST /api/agent/requests/:id/dismiss     put away unanswered: its run ends having done nothing more
@@ -227,9 +197,7 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/proposals/:id/restore    { run? } a decision taken back («Deshacer»): the proposal waits again;
  *                                               an accepted one once its run is undone (a personal device)
  *   GET  /api/agent/decisions                -> { areas, learning, cells, mayDecide } how right Boni's decisions are, per area and
- *                                               level of confidence, and whether each area acts alone («Solo») and has
- *                                               earned it; and the automations' cells with their counts (AU-209)
- *   PUT  /api/agent/decisions/:area          { auto } «Solo» on or off for an area (a personal device; on only when earned)
+ *                                               level of confidence; and the automations' cells with their counts (AU-209)
  *   GET  /api/agent/runs                     -> { runs } the latest, for the log, each with what it was and
  *                                               what came of it (runInfo.ts), and `autoAccept`: how often
  *                                               Boni would have accepted alone, and been right (autoAccept.ts)
@@ -306,7 +274,7 @@ export class AgentHost {
   private o: AgentHostOptions;
   private stores = new Map<number, UserStore>();
   /** The accounts whose «Aviso del presupuesto» was kept current since their store opened (`store`). */
-  private flowsKept = new Set<number>();
+  private budgetKept = new Set<number>();
   private agents = new Map<number, Agent>();
   /** The providers each account's agent was last given (they change when the owner chooses other models). */
   private used = new Map<number, Providers>();
@@ -361,15 +329,10 @@ export class AgentHost {
   pieces: ((account: number) => unknown) | null = null;
   /** The box an extension's function runs in (the real one when null; a stand-in in tests). */
   sandboxRun: Runner | null = null;
-  /**
-   * Whether a turn's plan runs on the new engine (AU-143, automations/turn.ts): yes unless `BONI_TURN_ENGINE=before`,
-   * read at the start; off, every turn runs on the old engine, as before F16.
-   */
-  turnEngine = turnEngineOn();
-  /** The box a turn's JavaScript runs in on the new engine (the real one when null; a stand-in in tests). */
+  /** The box a turn's JavaScript runs in (the real one when null; a stand-in in tests). */
   turnBox: Box | null = null;
-  /** Brings Boni's «Leer correo» up to date for an account (mail.ts `keepFlowCurrent`), before «Flujos» shows it. */
-  mailFlowCurrent: ((account: number) => void) | null = null;
+  /** Brings Boni's automations of the mail up to date for an account (mail.ts `keepCurrent`), before they are shown. */
+  mailCurrent: ((account: number) => void) | null = null;
   /** «Modelos» (models.ts): its routes are served here, under /api/agent/models. */
   models: AccountModels | null = null;
   /** The planners a conversation may use, and one of them by its id (models.ts); none: only the account's. */
@@ -498,18 +461,22 @@ export class AgentHost {
       this.stores.set(account, s);
       // The flows of before made automations (F16, AU-225 to AU-228; automations/convert.ts), each in its own
       // transaction, before a scheduler reads this store; their runs of before are copied after, in chunks, the
-      // server free between them. A conversion that fails leaves the flows as they were, running as before.
-      try {
-        convertFlows(s, (this.o.now ?? Date.now)());
-      } catch (e) {
-        console.error(`conversion of account ${account}:`, e);
-      }
-      // Those converted before task 356, which read a list as nothing: put right once (convertedLists.ts).
-      try {
-        repairConvertedLists(s, (this.o.now ?? Date.now)());
-      } catch (e) {
-        console.error(`converted lists of account ${account}:`, e);
-      }
+      // server free between them. A conversion that fails leaves the flows as they were, for the next opening. What
+      // still waited on the engine of before, which is gone, ends as «Caducada» first (AU-226).
+      // Then those converted before task 356, which read a list as nothing, put right once (convertedLists.ts), and those
+      // a page's button started, opened to pages (convertedButtons.ts). Each on its own: one that fails stops no other.
+      const opening = (this.o.now ?? Date.now)();
+      for (const [what, step] of [
+        ["waits of before", endFlowWaits],
+        ["conversion", convertFlows],
+        ["converted lists", repairConvertedLists],
+        ["converted buttons", openToButtons],
+      ] as const)
+        try {
+          step(s, opening);
+        } catch (e) {
+          console.error(`${what} of account ${account}:`, e);
+        }
       const copying = s;
       setImmediate(() =>
         copyBeforeRuns(
@@ -519,22 +486,22 @@ export class AgentHost {
         ).catch((e) => console.error(`runs of before of account ${account}:`, e)),
       );
     }
-    // Boni's «Aviso del presupuesto» is among the account's flows from the first time its store is asked for with
+    // Boni's «Aviso del presupuesto» is among the account's automations from the first time its store is asked for with
     // «Modelos» there (models.ts, D-53): once per account, also for a store opened before (the day's copy at start).
-    if (this.models && !this.flowsKept.has(account)) {
-      this.flowsKept.add(account);
-      this.models.keepFlowCurrent(account);
+    if (this.models && !this.budgetKept.has(account)) {
+      this.budgetKept.add(account);
+      this.models.keepCurrent(account);
     }
     return s;
   }
 
   /**
-   * Boni's own flows brought up to date for an account before «Flujos» or the map show them: the mail's (mail.ts
-   * `keepFlowCurrent`) and «Aviso del presupuesto» (models.ts).
+   * Boni's own automations as its code draws them now, before «Automatizaciones» or the map show them: the mail's
+   * (mail.ts `keepCurrent`) and «Aviso del presupuesto» (models.ts).
    */
-  boniFlowsCurrent(account: number): void {
-    this.mailFlowCurrent?.(account);
-    this.models?.keepFlowCurrent(account);
+  boniCurrent(account: number): void {
+    this.mailCurrent?.(account);
+    this.models?.keepCurrent(account);
   }
 
   /** The files of the stores open now (the checkpoint worker asks every few seconds). */
@@ -574,24 +541,6 @@ export class AgentHost {
         // A reader of mail in the conversation reads with the owner's guide, as the background reading does.
         readingGuide: () => this.readingGuideOf?.(account) ?? null,
         pieces: () => this.pieces?.(account) ?? null,
-        // A converted flow started by `flows.run` (AU-225): its automation's published version, as «Ejecutar» starts it.
-        runAutomation: async (id, fields, origin) => {
-          const r = await startRun(
-            this.store(account),
-            id,
-            { trigger: "trigger", fields: fields as Record<string, Cell> },
-            {
-              device: origin.device ?? "",
-              now: Date.now(),
-              trust: origin.trust,
-              zone: this.tz,
-            },
-            { byTurn: true },
-          );
-          if ("error" in r) return { run: null, status: "refused", error: r.error };
-          if ("refused" in r) return { run: null, status: "refused", error: r.refused };
-          return { run: r.run.id, status: r.run.state, error: null };
-        },
         // Those of his automations that let the assistant, when he asks for one (AU-142).
         automations: turnAutomations({
           store: () => this.store(account),
@@ -632,11 +581,10 @@ export class AgentHost {
         ...(this.o.now ? { now: this.o.now } : {}),
         // To this account's devices only: the recipient is the code's (7.9).
         notify: (text, l) => this.notify(account, text, l.integrity),
-        onRequest: () => this.emit(account, "requests", {}),
         accepted: (p, run) => this.mails?.accepted(account, p, run),
         clashed: (id, clashes, meta) => offerClashes(this.store(account), id, clashes, meta),
         // The services an action's area needs (F10): the pages' and the data's writer, with the run it belongs to
-        // (its Undo); the flows' and the Bandeja's code, as their routes run it.
+        // (its Undo); the Bandeja's code, as its routes run it.
         services: (name, run) => this.service(account, name, run),
         // With nothing that failed these days there is nothing to ask about (task 355).
         idle: () => (this.health.past.any(account) ? [] : [FAILURES]),
@@ -651,28 +599,15 @@ export class AgentHost {
         // No proposal is accepted with its end before its start, whoever wrote it or accepts it (problem 26).
         acceptCheck: (tool, args, into) =>
           acceptProblem(this.store(account), tool, args, into, this.tz),
-        // A turn's plan on the new engine (AU-143), unless the way back is on.
-        ...(this.turnEngine
-          ? {
-              turnEngine: turnEngineFor(this.store(account), {
-                zone: this.tz,
-                box: this.turnBox ?? sandboxBox(),
-              }),
-              onTurnEngine: (run: string, engine: "new" | "before", reason: string | null) =>
-                console.log(
-                  `agent ${account}: turn ${run} on ${engine}${reason ? ` (${reason})` : ""}`,
-                ),
-            }
-          : {}),
+        // A turn's plan runs on the automations' engine (AU-143).
+        turnEngine: turnEngineFor(this.store(account), {
+          zone: this.tz,
+          box: this.turnBox ?? sandboxBox(),
+        }),
+        onTurnEngine: (run, engine, reason) =>
+          console.log(`agent ${account}: turn ${run} on ${engine}${reason ? ` (${reason})` : ""}`),
         undoable: (run) => this.keptUndoable(account, run),
         undoKept: (run) => this.undoKept(account, run),
-        chatNow: (flow) => {
-          const store = this.store(account);
-          if (chatIsAutomation(store, flow)) return { error: "chat-is-automation" };
-          return store.journal.flowOff(flow)
-            ? { error: "flow-unconvertible" }
-            : chatTurnOf(store, flow);
-        },
         // A file's images for a model that sees them, by the references `files.read` gave (A-24, P23).
         image: (ref) => imageOf(this.store(account), ref),
         // A file of his as the answer to a question with a file (§3.4): as the screen gives one he points at.
@@ -808,44 +743,11 @@ export class AgentHost {
         undo: (r) => this.correctTurn(account, conversation, r, run.device, run.run),
       } satisfies TurnsService;
     }
-    if (name !== "flows") return null;
-    // What this run switched or deleted, so that its Undo takes it back (`undoKept`).
-    const keep = (flow: string, was: { enabled?: boolean; deleted?: boolean }) =>
-      keepForRun(store, run.run, { flow, ...was });
-    const named = (flow: string) => store.journal.flow(flow)?.name ?? "";
-    return {
-      enable: (flow, on) => {
-        const r = switchFlow(this, account, flow, on);
-        if (r)
-          throw new ToolError(
-            r.error === "already" ? (on ? "already-on" : "already-off") : `flow-${r.error}`,
-          );
-        keep(flow, { enabled: !on });
-        return { flow, name: named(flow), enabled: on };
-      },
-      remove: (flow) => {
-        const r = trashFlow(store, flow);
-        if (r) throw new ToolError(`flow-${r.error}`);
-        keep(flow, { deleted: false });
-        return { flow, name: named(flow) };
-      },
-      test: async (flow, inputs, said) => {
-        // Trying a flow from a flow's run, or from its «Probar», would never end.
-        if (run.inFlow) throw new ToolError("flow-in-flow");
-        const r = await tryFlow(this, who, flow, { inputs }, said);
-        if (r.status !== 200) throw new ToolError(`flow-${(r.body as { error: string }).error}`);
-        // The model reads the decisions and counts, never the sample's or the steps' texts.
-        return testFacts(r.body as TestView);
-      },
-      runs: (flow, limit) => {
-        if (flow !== null && !store.journal.flow(flow)) throw new ToolError("unknown-flow");
-        return store.journal.runsOfFlow(flow, limit).map((r) => runFacts(store, r, this.tz));
-      },
-    } satisfies FlowsService;
+    return null;
   }
 
   /**
-   * Whether a run changed something beside the log (a flow, a setting), or an automation it ran did (AU-142), that its
+   * Whether a run changed something beside the log (a setting), or an automation it ran did (AU-142), that its
    * Undo has not taken back yet.
    */
   keptUndoable(account: number, run: string): boolean {
@@ -854,35 +756,13 @@ export class AgentHost {
   }
 
   /**
-   * Takes back what a run changed beside the store's log (runUndo.ts): what it switched on or off or deleted in
-   * «Flujos» (journal rows) and the settings it rewrote, newest first; how many. Undo of the run
-   * (`POST /api/agent/runs/:id/undo`, the MCP's `undo`) calls it with the store's own. `into`: the run that takes it
-   * back (a correction by `turns.undo`), which keeps how to put each back, so its own Undo does (task 120).
+   * Takes back what a run changed beside the store's log (runUndo.ts), the settings it rewrote and the extensions it
+   * switched, newest first; how many. Undo of the run (`POST /api/agent/runs/:id/undo`, the MCP's `undo`) calls it with
+   * the store's own. `into`: the run that takes it back (a correction by `turns.undo`), which keeps how to put each
+   * back, so its own Undo does (task 120).
    */
   undoKept(account: number, run: string, into?: string): number {
-    const store = this.store(account);
-    return undoKept(
-      store,
-      run,
-      (c) => {
-        const f = store.journal.flow(c.flow);
-        if (!f) return false;
-        const live = store.journal.flows().some((x) => x.id === c.flow);
-        // Brought back (or deleted again, by the undo of a correction) only if it is still as the run left it.
-        if (c.deleted !== undefined) {
-          if (live !== c.deleted) return false;
-          store.journal.setFlowDeleted(c.flow, c.deleted);
-          return true;
-        }
-        // The owner's own change since then wins: only a flow still as the run left it is switched back. Switching one
-        // back on goes through the same checks as his switch.
-        if (c.enabled === undefined || !live || f.enabled === c.enabled) return false;
-        if (c.enabled) return !switchFlow(this, account, c.flow, true);
-        store.journal.setFlowEnabled(c.flow, false);
-        return true;
-      },
-      into,
-    );
+    return undoKept(this.store(account), run, into);
   }
 
   /**
@@ -921,14 +801,10 @@ export class AgentHost {
 
   /**
    * Whether something the run changed beside the log can no longer be taken back (runUndo.ts `keptInTheWay`): a
-   * setting rewritten since, a flow deleted since. A correction (§3.1) asks before it undoes anything.
+   * setting rewritten since. A correction (§3.1) asks before it undoes anything.
    */
   keptInTheWay(account: number, run: string): boolean {
-    const store = this.store(account);
-    return keptInTheWay(store, run, (c) => {
-      const live = store.journal.flows().some((x) => x.id === c.flow);
-      return c.deleted === undefined && !live;
-    });
+    return keptInTheWay(this.store(account), run);
   }
 
   /** What an automation's run that ended tells his devices: its failure, or that it works again. */
@@ -1042,7 +918,7 @@ export class AgentHost {
   /** What of Boni's own stopped working, told once, and its return (health.ts, task 208). */
   readonly health = new Health(this);
   /**
-   * A notice of Boni's for this account's devices (the agent's `notify`, a flow's «Avisar», the month's budget): to
+   * A notice of Boni's for this account's devices (the agent's `notify`, the month's budget): to
    * those connected now («notify» on GET /api/agent/events, the desktop app's) and, by UnifiedPush, to the phone
    * with Boni closed. The recipient is the code's, never an argument (docs/nucleo.md 7.9).
    */
@@ -1135,7 +1011,7 @@ export class AgentHost {
   now(): number {
     return this.o.now?.() ?? Date.now();
   }
-  /** Today's civil day in the server's zone (YYYY-MM-DD): a scheduled flow's `$today` (docs/flujos.md F4). */
+  /** Today's civil day in the server's zone (YYYY-MM-DD). */
   today(): string {
     return dayToIso(todayIn(this.o.tz ?? "Europe/Madrid", this.o.now?.() ?? Date.now()));
   }
@@ -1152,7 +1028,7 @@ export class AgentHost {
     this.health.close();
     for (const s of this.stores.values()) s.close();
     this.stores.clear();
-    this.flowsKept.clear();
+    this.budgetKept.clear();
     this.agents.clear();
   }
 }
@@ -1252,18 +1128,16 @@ export async function serveAgent(
     if (!host.hasData) return send(res, 503, { error: "no-store" });
     return serveConversations(host, req, res, route, params, who);
   }
-  // The flows (docs/flujos.md) are data of the account: drawn with the agent off too.
-  if (route.includes(" /api/agent/flows")) {
-    if (!host.hasData) return send(res, 503, { error: "no-store" });
-    return serveFlows(host, req, res, route, params, who);
-  }
+  // The engine of before had its flows here (AU-152): an app of before asks for the list, and there is none (AU-229).
   switch (route) {
+    case "GET /api/agent/flows":
+      return send(res, 200, { flows: [] });
     // The map (docs/sistema.md §4.4, F8): the account's data and what moves it, drawn with the agent off too, on his
     // personal devices (it names his collections and counts their rows).
     case "GET /api/agent/map": {
       if (!host.hasData) return send(res, 503, { error: "no-store" });
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
-      host.boniFlowsCurrent(who.account);
+      host.boniCurrent(who.account);
       const q = new URL(req.url ?? "/", "http://boni").searchParams;
       const days = Math.min(90, Math.max(1, Math.round(Number(q.get("days")) || 7)));
       return send(
@@ -1275,7 +1149,6 @@ export async function serveAgent(
           tz: host.tz,
           mailType: host.mailTypeOf?.(who.account) ?? null,
           mailAccount: host.mailAccountOf?.(who.account) ?? null,
-          titleOf: (tool) => host.toolTitle(tool),
           answerOf: (role) =>
             ROLES.includes(role as Role)
               ? (host.models?.answerOf(who.account, role as Role) ?? null)
@@ -1338,238 +1211,6 @@ const isRunProposal = (store: UserStore, p: { tool: string; run: string } | null
   p?.tool === ACCEPT_RUN || isClash(p?.tool) || p?.tool === FOLLOW || fromAssistant(store, p);
 const fromAssistant = (store: UserStore, p: { run: string } | null): boolean =>
   !!p && store.journal.run(p.run)?.origin === ASSISTANT_RUN;
-
-/** The flow routes that write a flow of the old engine: refused on a converted one (F16 S1, AU-228). */
-const FLOW_WRITES = new Set([
-  "PUT /api/agent/flows/:id",
-  "PUT /api/agent/flows/:id/draft",
-  "DELETE /api/agent/flows/:id/draft",
-  "PUT /api/agent/flows/:id/enabled",
-  "POST /api/agent/flows/:id/revert",
-  "DELETE /api/agent/flows/:id",
-]);
-
-/** The flows of the account (docs/flujos.md, F1): the list with their runs, and one as nodes and arrows. */
-async function serveFlows(
-  host: AgentHost,
-  req: IncomingMessage,
-  res: ServerResponse,
-  route: string,
-  params: Record<string, string>,
-  who: { account: number; device: string; trust: "personal" | "shared" | "ambient" },
-): Promise<void> {
-  const store = host.store(who.account);
-  const id = params.id ?? "";
-  // Changing a flow is the user's, from a personal device (D-41); reading one, any of his devices.
-  const mine = who.trust === "personal";
-  const forEditor = () => ({
-    modules: host.mailModulesOf?.(who.account) ?? ["tasks", "events"],
-    mailType: host.mailTypeOf?.(who.account) ?? null,
-  });
-  const detail = (fid: string, days = 7) => {
-    const types = Object.values(store.schema().types);
-    const v = flowView(
-      store,
-      fid,
-      Date.now(),
-      days,
-      (tool) => host.toolTitle(tool),
-      (key) => types.find((t) => t.key === key)?.name ?? null,
-    );
-    if (!v) return v;
-    // The key of the collection the mail's connector brings records to: a trigger on it says «viene del conector
-    // Correo» (docs/sistema.md §4.2), the editor's draft as much as the saved version.
-    const mailType = host.mailTypeOf?.(who.account) ?? null;
-    return { ...v, mailKey: types.find((t) => t.id === mailType)?.key ?? null };
-  };
-  if (route !== "GET /api/agent/flows" && route !== "GET /api/agent/flows/:id" && !mine)
-    return send(res, 403, { error: "personal-device-only" });
-  // A converted flow is an automation now (F16 S1, AU-228): what the old editor would write to it would never run.
-  if (FLOW_WRITES.has(route) && store.journal.flowConversion(id)?.state === "converted")
-    return send(res, 409, { error: "flow-converted" });
-  switch (route) {
-    case "GET /api/agent/flows":
-      host.boniFlowsCurrent(who.account);
-      return send(res, 200, { flows: flowsView(store) });
-    case "GET /api/agent/flows/catalog":
-      return send(res, 200, flowCatalog(host.tools, store, forEditor().modules, { ids: true }));
-    case "POST /api/agent/flows/check": {
-      const b = (await bodyOf(req)) as { trigger?: unknown; plan?: unknown };
-      return send(
-        res,
-        200,
-        checkFlow(store, host.tools, { trigger: b.trigger, plan: b.plan }, forEditor()),
-      );
-    }
-    case "POST /api/agent/flows": {
-      const b = (await bodyOf(req)) as { name?: unknown; from?: unknown };
-      const name = str(b.name, 80);
-      const from = b.from === undefined ? undefined : str(b.from, 80);
-      if (!name || from === null) return send(res, 400, { error: "bad-request" });
-      const made = createFlow(store, { name, ...(from ? { from } : {}) }, Date.now());
-      return made ? send(res, 200, detail(made.id)) : send(res, 404, { error: "not-found" });
-    }
-    case "PUT /api/agent/flows/:id": {
-      const b = (await bodyOf(req)) as {
-        base?: unknown;
-        name?: unknown;
-        trigger?: unknown;
-        plan?: unknown;
-      };
-      if (typeof b.base !== "number" || !b.plan) return send(res, 400, { error: "bad-request" });
-      const name = b.name === undefined ? undefined : str(b.name, 80);
-      if (name === null) return send(res, 400, { error: "bad-request" });
-      const latest = store.journal.flow(id);
-      const trigger = b.trigger ?? latest?.trigger;
-      const check = checkFlow(store, host.tools, { trigger, plan: b.plan }, forEditor());
-      const r = saveUserFlow(
-        store,
-        id,
-        {
-          base: b.base,
-          plan: b.plan,
-          ...(name ? { name } : {}),
-          ...(b.trigger !== undefined ? { trigger: b.trigger } : {}),
-        },
-        check.problems,
-        Date.now(),
-      );
-      if ("error" in r) {
-        const status = r.error === "not-found" ? 404 : r.error === "conflict" ? 409 : 400;
-        return send(res, status, { error: r.error, problems: check.problems });
-      }
-      // «Guardar» made the draft a version: there is nothing left to keep (task 80).
-      store.journal.deleteFlowDraft(id);
-      return send(res, 200, detail(id));
-    }
-    // The editor keeps what the owner changes as the flow's draft, as he changes it (docs/flujos.md §6, decision 6): no
-    // version, nothing runs it; the answer is only the draft, so a keystroke costs no drawing of the flow.
-    case "PUT /api/agent/flows/:id/draft": {
-      const b = (await bodyOf(req)) as { base?: unknown; trigger?: unknown; plan?: unknown };
-      const r = keepDraft(
-        store,
-        id,
-        { base: b.base, trigger: b.trigger, plan: b.plan },
-        who.device,
-        Date.now(),
-      );
-      if ("error" in r) return send(res, r.error === "not-found" ? 404 : 400, { error: r.error });
-      return send(res, 200, r);
-    }
-    // «Descartar»: the draft dropped, the flow as its last version.
-    case "DELETE /api/agent/flows/:id/draft": {
-      if (!store.journal.flow(id)) return send(res, 404, { error: "not-found" });
-      store.journal.deleteFlowDraft(id);
-      return send(res, 200, detail(id));
-    }
-    case "PUT /api/agent/flows/:id/enabled": {
-      const b = (await bodyOf(req)) as { enabled?: unknown };
-      if (typeof b.enabled !== "boolean") return send(res, 400, { error: "bad-request" });
-      const r = switchFlow(host, who.account, id, b.enabled);
-      if (r?.error === "not-found") return send(res, 404, { error: "not-found" });
-      // Already so: nothing to do.
-      if (r && r.error !== "already") return send(res, 400, r);
-      return send(res, 200, detail(id));
-    }
-    case "POST /api/agent/flows/:id/revert": {
-      const b = (await bodyOf(req)) as { version?: unknown; preset?: unknown };
-      const to =
-        b.preset === true
-          ? ({ preset: true } as const)
-          : typeof b.version === "number"
-            ? { version: b.version }
-            : null;
-      if (!to) return send(res, 400, { error: "bad-request" });
-      const v = revertFlow(store, id, to, Date.now());
-      return v ? send(res, 200, detail(id)) : send(res, 404, { error: "not-found" });
-    }
-    case "DELETE /api/agent/flows/:id": {
-      const r = trashFlow(store, id);
-      if (r) return send(res, r.error === "not-found" ? 404 : 409, r);
-      return send(res, 200, {});
-    }
-    case "POST /api/agent/flows/:id/test": {
-      const r = await tryFlow(host, who, id, await bodyOf(req));
-      return send(res, r.status, r.body);
-    }
-    case "POST /api/agent/flows/:id/run": {
-      if (!host.onFor(who.account)) return send(res, 503, { error: "agent-off" });
-      const f = store.journal.flow(id);
-      if (!f) return send(res, 404, { error: "not-found" });
-      // By hand: a flow with a form, or a scheduled one now (its `$today` today); not one a record starts.
-      const names = runnableNames(f.trigger);
-      if (!names) return send(res, 409, { error: "not-manual" });
-      const b = (await bodyOf(req)) as { inputs?: unknown; conversation?: unknown; live?: unknown };
-      // A converted flow (AU-225, AU-228): only its automation runs, its published version as «Ejecutar» starts it,
-      // what he typed as the trigger's fields. The answer says the run; the flow of before is not run.
-      if (store.journal.flowConversion(id)?.state === "converted") {
-        const typed = (b.inputs && typeof b.inputs === "object" ? b.inputs : {}) as Record<
-          string,
-          unknown
-        >;
-        const fields: Record<string, Cell> = {};
-        for (const n of names) {
-          const v = typed[n];
-          if (v !== undefined && (typeof v !== "string" || v.length > RUN_TEXT_MAX))
-            return send(res, 400, { error: "bad-request" });
-          if (typeof v === "string") fields[n] = v;
-        }
-        const r = await startRun(
-          store,
-          id,
-          { trigger: "trigger", fields },
-          {
-            device: who.device,
-            now: Date.now(),
-            trust: who.trust,
-            zone: host.tz,
-          },
-        );
-        if ("error" in r || "refused" in r) return send(res, 409, r);
-        return send(res, 200, { automation: { id, run: r.run.id, state: r.run.state } });
-      }
-      // Off while it cannot be converted (AU-150): the engine of before does not run it, by hand either.
-      if (store.journal.flowOff(id)) return send(res, 409, { error: "flow-unconvertible" });
-      const given = (b.inputs && typeof b.inputs === "object" ? b.inputs : {}) as Record<
-        string,
-        unknown
-      >;
-      // What the user types in the run's form is his (integrity user), as a turn's words are.
-      const typed = label("user", "personal", [{ kind: "user-edit", id: `flow:${f.id}` }]);
-      const bind: Record<string, Val> = {};
-      for (const n of names) {
-        const v = given[n];
-        if (v !== undefined && (typeof v !== "string" || v.length > RUN_TEXT_MAX))
-          return send(res, 400, { error: "bad-request" });
-        bind[n] =
-          n === "today" && v === undefined
-            ? leaf(host.today(), codeLabel("today"))
-            : leaf(typeof v === "string" ? v : "", typed);
-      }
-      const asked = typeof b.conversation === "string" ? str(b.conversation, 80) : null;
-      const c = asked ? conversation(store, asked) : null;
-      const live = liveId(b.live);
-      const r = await host.agent(who.account).turn({
-        text: `«${f.name}»`,
-        origin: { kind: "turn", trust: who.trust, device: who.device },
-        ...(c ? { conversation: c.id } : {}),
-        ...(live ? { live: host.liveStart(who.account, live) } : {}),
-        flow: { id: f.id, version: f.version, by: f.by, plan: f.plan, bind },
-      });
-      if (r.proposals.length) host.emit(who.account, "proposals", { n: r.proposals.length });
-      return send(res, 200, r);
-    }
-    case "GET /api/agent/flows/:id": {
-      if (id === MAIL_FLOW) host.mailFlowCurrent?.(who.account);
-      const q = new URL(req.url ?? "/", "http://boni").searchParams;
-      const days = Math.min(90, Math.max(1, Math.round(Number(q.get("days")) || 7)));
-      const v = detail(id, days);
-      return v ? send(res, 200, v) : send(res, 404, { error: "not-found" });
-    }
-    default:
-      return send(res, 404, { error: "not-found" });
-  }
-}
 
 /** A conversation's turns for the device that asks; `working`, one Boni is on right now, here or for another device. */
 function turnsShown(
@@ -1660,32 +1301,19 @@ async function serveConversations(
       const made = first ? conversationFor(store, first, o) : createConversation(store, o);
       return send(res, 200, { conversation: conversation(store, made) });
     }
-    // A page's chat (D-61): its flow made for a page («/Chat»), read, and changed in its block's panel. Changing what
-    // Boni does is done on his own devices, as in «Flujos».
+    // A page's chat (D-61, AU-137): its automation made for a page («/Chat»), and read for its block. It is changed in
+    // «Automatizaciones».
     case "POST /api/agent/chats": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const b = ((await bodyOf(req)) ?? {}) as { page?: unknown };
       const page = str(b.page, 80);
       if (!page) return send(res, 400, { error: "bad-request" });
-      const made = createChat(store, page, Date.now());
+      const made = newChat(store, page, Date.now());
       return made ? send(res, 200, { chat: made }) : send(res, 404, { error: "not-found" });
     }
     case "GET /api/agent/chats/:id": {
       const c = chatView(store, id);
-      return c
-        ? send(res, 200, { chat: automatedChatView(store, c) })
-        : send(res, 404, { error: "not-found" });
-    }
-    case "PUT /api/agent/chats/:id": {
-      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
-      // An automation now (AU-137): changed in «Automatizaciones», where its versions are.
-      if (chatIsAutomation(store, id)) return send(res, 409, { error: "flow-converted" });
-      const b = ((await bodyOf(req)) ?? {}) as ChatEdit;
-      if (typeof b.base !== "number") return send(res, 400, { error: "bad-request" });
-      const r = updateChat(store, id, b, Date.now());
-      if (typeof r === "string")
-        return send(res, r === "not-found" ? 404 : r === "conflict" ? 409 : 400, { error: r });
-      return send(res, 200, { chat: r });
+      return c ? send(res, 200, { chat: c }) : send(res, 404, { error: "not-found" });
     }
     case "GET /api/agent/conversations/:id": {
       const c = conversation(store, id);
@@ -1820,13 +1448,8 @@ async function turnAsked(
       }),
     );
   if (!c) return NOT_ASKED;
-  // A page's chat that is an automation now (AU-137): its message is a run of its published version, read from
-  // what is stored; the engine of before does not see it. A correction takes back an engine of before's turn.
-  // A chat made since the store opened is converted at its first message, as the others were when it opened
-  // (`convertFlow` does nothing to one reached before: converted, kept or sent back).
-  if (c.flow && !chatIsAutomation(store, c.flow) && b.corrects === undefined)
-    convertFlow(store, c.flow, Date.now());
-  if (chatIsAutomation(store, c.flow)) {
+  // A page's chat (AU-137): its message is a run of its automation's published version, read from what is stored.
+  if (c.flow) {
     if (b.corrects !== undefined) return { status: 409, body: { error: "chat-is-automation" } };
     const r = await chatTurn(store, c, text, {
       device: who.device,
@@ -1837,19 +1460,11 @@ async function turnAsked(
     });
     return "result" in r ? { status: 200, body: told(r.result) } : r;
   }
-  // Off while it cannot be converted (AU-150): the engine of before answers no message of its chat.
-  if (c.flow && store.journal.flowOff(c.flow))
-    return { status: 409, body: { error: "flow-unconvertible" } };
-  // A page's chat (D-61): its mode read from what is saved now; its screen is its page, whatever window it is
-  // written from.
-  const chat = c.flow ? chatTurnOf(store, c.flow) : null;
-  if (chat && "error" in chat) return { status: 409, body: { error: chat.error } };
   // What is on the owner's screen as he writes (F9): the app's references, made into values by the server.
   const asSent = b.screen === undefined || b.screen === null ? null : screenRefs(b.screen);
   if (b.screen !== undefined && b.screen !== null && !asSent) return NOT_ASKED;
-  const refs = chat ? pageScreen(store, chat.page) : asSent;
-  const screen = refs
-    ? screenOf(store, refs, {
+  const screen = asSent
+    ? screenOf(store, asSent, {
         mailAccount: host.mailAccountOf?.(who.account) ?? null,
         mailType: host.mailTypeOf?.(who.account) ?? null,
         today: host.today(),
@@ -1886,7 +1501,6 @@ async function turnAsked(
     ...(chips.length ? { chips } : {}),
     ...(corrects ? { corrects } : {}),
     ...(sent ? { sent } : {}),
-    ...(chat ? { chat } : {}),
   });
   return { status: 200, body: told(r) };
 }
@@ -2092,17 +1706,6 @@ async function answerAgent(
             } catch {
               // a proposal the card cannot read still shows with its rows
             }
-            // A flow a model proposed (docs/flujos.md F5): drawn, with what it changes.
-            const flow =
-              p.tool === "flows.save"
-                ? flowProposalView(
-                    store,
-                    p,
-                    (tool) => host.toolTitle(tool),
-                    (key) =>
-                      Object.values(store.schema().types).find((t) => t.key === key)?.name ?? null,
-                  )
-                : null;
             const accepted = acceptedOf(p);
             return {
               id: p.id,
@@ -2111,10 +1714,9 @@ async function answerAgent(
               sources: p.sources,
               created: p.created,
               run: p.run,
-              // The flow whose run made it, for «Ver en el mapa» (null: a turn of the conversation).
+              // The automation (or, of before, the flow) whose run made it, for «Ver en el mapa» (null: a turn of the conversation).
               madeBy: store.journal.run(p.run)?.flow ?? null,
               card,
-              ...(flow ? { flow } : {}),
               // Of a run's proposal: how many of his last answers to each step that asks were a «Sí» (AU-208).
               ...(accepted.length ? { accepted } : {}),
               // «¿Lo recuerdo?»: the part it goes to unless he picks the other, and whether no model will have it.
@@ -2150,14 +1752,13 @@ async function answerAgent(
       return send(res, 200, {
         requests: agent
           .requests()
-          .filter((r) => !off || askPlace(r.view) || noticePlace(r.view))
+          .filter((r) => askPlace(r.view) || noticePlace(r.view))
           .map((r) => {
             // Where it comes from (the mail that was being read), as the Registro says it.
             let about: RunInfo["what"] | null = null;
             let open: { type: string; id: string } | null = null;
             const run = store.journal.run(r.run);
             // Whether this device answers it (decision 26 of §10): the screen reads it, it keeps no rule of its own.
-            // The agent's own questions take any device's answer, as they did.
             const place = askPlace(r.view);
             try {
               if (run) about = runInfo(store, run, { mailAccount }).what;
@@ -2184,11 +1785,7 @@ async function answerAgent(
               ...(from
                 ? { automation: { id: from.automation, name: askerOf(r.run, from.automation) } }
                 : {}),
-              mayAnswer: place
-                ? mayAnswer(place, who.trust)
-                : notice
-                  ? mayDismissNotice(who.trust)
-                  : true,
+              mayAnswer: place ? mayAnswer(place, who.trust) : mayDismissNotice(who.trust),
             };
           }),
         // The pauses and the suggestions that wait (AU-209, AU-210), with no model: the app words them, and only a
@@ -2216,15 +1813,8 @@ async function answerAgent(
       }
       // A notice's card has nothing to answer (AU-246).
       if (noticePlace(r.view)) return bad();
-      if (off) return agentOff();
-      const answer =
-        typeof b.choice === "number" && Number.isInteger(b.choice)
-          ? { choice: b.choice }
-          : str(b.text, 500)
-            ? { text: b.text as string }
-            : null;
-      if (!answer) return bad();
-      return send(res, 200, after(await agent.answer(r.run, r.id, answer, { trust: who.trust })));
+      // A question of a flow of before, closed as its engine went (AU-226).
+      return send(res, 404, { error: "not-found" });
     }
     case "POST /api/agent/requests/:id/dismiss": {
       const r = host.store(who.account).journal.request(params.id ?? "");
@@ -2237,8 +1827,7 @@ async function answerAgent(
         host.emit(who.account, "requests", {});
         return send(res, 200, { dismissed });
       }
-      if (off) return agentOff();
-      return send(res, 200, { dismissed: agent.dismissRequest(params.id ?? "") });
+      return send(res, 200, { dismissed: false });
     }
     case "POST /api/agent/proposals/:id/accept": {
       if (
@@ -2318,17 +1907,6 @@ async function answerAgent(
     }
     case "GET /api/agent/decisions":
       return send(res, 200, decisionsView(host.store(who.account), who.trust));
-    case "PUT /api/agent/decisions/:area": {
-      if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
-      const store = host.store(who.account);
-      const b = await bodyOf(req);
-      const area = params.area ?? "";
-      if (typeof b.auto !== "boolean" || !areasView(store, Date.now()).some((a) => a.area === area))
-        return send(res, 400, { error: "bad-request" });
-      const r = setAuto(store, area, b.auto, Date.now());
-      if (r === "ok") return send(res, 200, decisionsView(store, who.trust));
-      return send(res, r === "not-earned" ? 409 : 400, { error: r });
-    }
     // «Aprender» (docs/preferencias.md §5): off, no learner suggests anything on its own. A personal device only.
     case "PUT /api/agent/learning": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
@@ -2381,18 +1959,7 @@ async function answerAgent(
       const store = host.store(who.account);
       const r = store.journal.run(d.id);
       const owner = r ? mapOwnerOf(store, r, host.mailAccountOf?.(who.account) ?? null) : null;
-      // Drawn over its own version when that is not the flow's latest (its steps by their names then).
-      const types = Object.values(store.schema().types);
-      const drawn = r
-        ? drawnRun(
-            store,
-            r,
-            owner,
-            (tool) => host.toolTitle(tool),
-            (key) => types.find((t) => t.key === key)?.name ?? null,
-          )
-        : null;
-      return send(res, 200, { ...d, owner, drawn });
+      return send(res, 200, { ...d, owner });
     }
     case "GET /api/agent/origin/:id": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
@@ -2423,7 +1990,7 @@ async function answerAgent(
       return send(res, 200, r);
     }
     case "POST /api/agent/runs/:id/undo": {
-      // The store's operations of the run, then what it changed beside the log (F10: «Flujos», settings); a later change of
+      // The store's operations of the run, then what it changed beside the log (F10: settings); a later change of
       // the owner's in the way stops both.
       const run = params.id ?? "";
       const store = host.store(who.account);
@@ -2435,10 +2002,10 @@ async function answerAgent(
         const ran = undoStarted(store, run, who.device);
         if (typeof ran === "string") return send(res, 409, { error: "cannot-undo" });
         const undone = ran + (store.runUndoable(run) ? agent.undoRun(run).length : 0);
-        const flows = host.undoKept(who.account, run);
+        const kept = host.undoKept(who.account, run);
         // A question or a proposal of its automation taken back counts as done, with nothing saved.
-        return undone + flows || started
-          ? send(res, 200, { undone: undone + flows })
+        return undone + kept || started
+          ? send(res, 200, { undone: undone + kept })
           : send(res, 409, { error: "cannot-undo" });
       } catch {
         return send(res, 409, { error: "cannot-undo" });
@@ -2643,120 +2210,4 @@ export async function acceptCorrected(
   });
   if (p && !r.error) judgeTime(store, p, final.values ?? {}, Date.now());
   return { done: r };
-}
-
-/** What «Flujos» checks a flow against: the mail's reading modules and its collection. */
-const editorOf = (host: AgentHost, account: number) => ({
-  modules: host.mailModulesOf?.(account) ?? ["tasks", "events"],
-  mailType: host.mailTypeOf?.(account) ?? null,
-});
-
-/**
- * A flow switched on or off (its switch in «Flujos», and the action `flows.enable`, F10): on, only when it has no
- * problems. Null when done; `already` when it was so.
- */
-export function switchFlow(
-  host: AgentHost,
-  account: number,
-  id: string,
-  on: boolean,
-): { error: string; problems?: unknown } | null {
-  const store = host.store(account);
-  const latest = store.journal.flow(id);
-  if (!latest) return { error: "not-found" };
-  // Converted (AU-228): the automation's switch is the one that counts.
-  if (store.journal.flowConversion(id)?.state === "converted") return { error: "converted" };
-  // Off while it cannot be converted (AU-150): it is not turned on; off, it stays as it is.
-  if (on && store.journal.flowOff(id)) return { error: "unconvertible" };
-  if (latest.enabled === on) return { error: "already" };
-  if (on) {
-    const check = checkFlow(store, host.tools, latest, editorOf(host, account));
-    if (check.problems.length) return { error: "invalid", problems: check.problems };
-  }
-  store.journal.setFlowEnabled(id, on);
-  return null;
-}
-
-/** A flow to the trash («Borrar» in «Flujos», and `flows.delete`): Boni's own are turned off, never deleted. */
-export function trashFlow(store: UserStore, id: string): { error: string } | null {
-  if (!store.journal.flow(id)) return { error: "not-found" };
-  // Converted (AU-228): the automation is what runs; its own «Borrar» is the automation's.
-  if (store.journal.flowConversion(id)?.state === "converted") return { error: "converted" };
-  if (store.journal.flowVersions(id).some((v) => v.by === "preset")) return { error: "preset" };
-  store.journal.setFlowDeleted(id, true);
-  return null;
-}
-
-/**
- * «Probar» (docs/flujos.md F3): the draft as the editor has it (or the saved flow), dry, with a sample. The route's,
- * and the action `flows.test` (the MCP's `flows_test`, task 63 point 13), the same code.
- */
-export async function tryFlow(
-  host: AgentHost,
-  who: { account: number; device: string; trust: "personal" | "shared" | "ambient" },
-  id: string,
-  raw: unknown,
-  /** Whose the form's values are: the owner's, typed in the editor; a model's, from the action. */
-  said?: Label,
-  /** False from an assistant over the MCP: a flow started by mail is tried in Boni, where its sample is read. */
-  sampleMail = true,
-): Promise<{ status: number; body: unknown }> {
-  // «Probar» (docs/flujos.md F3): the draft as the editor has it (or the saved flow), dry, with a sample.
-  if (!host.onFor(who.account)) return { status: 503, body: { error: "agent-off" } };
-  const store = host.store(who.account);
-  const f = store.journal.flow(id);
-  if (!f) return { status: 404, body: { error: "not-found" } };
-  const b = (raw && typeof raw === "object" ? raw : {}) as {
-    plan?: unknown;
-    trigger?: unknown;
-    mail?: unknown;
-    inputs?: unknown;
-  };
-  const plan = b.plan ?? f.plan;
-  const trigger = b.trigger ?? f.trigger;
-  const check = checkFlow(store, host.tools, { trigger, plan }, editorOf(host, who.account));
-  // A part of a flow may be tried («Probar hasta aquí»): what only the whole flow must have is not asked here.
-  const problems = check.problems.filter((p) => !WHOLE_FLOW_ONLY.has(p.code));
-  if (problems.length) return { status: 400, body: { error: "invalid", problems } };
-  let bind: Record<string, Val> = {};
-  let sample: { mail: string; subject: string } | null = null;
-  if (typeof (trigger as { created?: unknown }).created === "string") {
-    if (!sampleMail) return { status: 409, body: { error: "mail-sample-in-boni" } };
-    const mail = b.mail === undefined ? null : str(b.mail, 80);
-    const s = await host.mailSample?.(who.account, mail, plan);
-    if (!s) return { status: 409, body: { error: "no-sample" } };
-    bind = s.bind;
-    sample = { mail: s.mail, subject: s.subject };
-  } else {
-    const given = (b.inputs && typeof b.inputs === "object" ? b.inputs : {}) as Record<
-      string,
-      unknown
-    >;
-    const typed = said ?? label("user", "personal", [{ kind: "user-edit", id: `flow:${f.id}` }]);
-    // «Aviso del presupuesto» (D-53): the month's spending and the budget as they are now, the code's own, never
-    // what the request brings.
-    const figures =
-      (trigger as { spending?: unknown }).spending === "warn"
-        ? (host.models?.noticeBind(who.account) ?? {})
-        : null;
-    for (const n of triggerNames(trigger)) {
-      const v = given[n];
-      bind[n] = figures
-        ? (figures[n] ?? leaf("", codeLabel("spending")))
-        : typeof v === "string"
-          ? leaf(v.slice(0, RUN_TEXT_MAX), typed)
-          : leaf(n === "today" ? host.today() : "", codeLabel("today"));
-    }
-  }
-  const unchanged = JSON.stringify(plan) === JSON.stringify(f.plan);
-  const r = await host.agent(who.account).dryRun(plan, bind, {
-    origin: originOf(trigger, who.device),
-    flow: {
-      id: f.id,
-      version: f.version,
-      by: unchanged ? f.by : "user",
-      ...(sample ? { input: sample.mail } : {}),
-    },
-  });
-  return { status: 200, body: testView(store, r, sample, (tool) => host.toolTitle(tool), plan) };
 }

@@ -44,6 +44,11 @@ export interface Snapshot {
   places: Record<string, { x: number; y: number }>;
 }
 
+/** How long the editor waits after a change before keeping the draft (one request per pause, not per keystroke). */
+export const DRAFT_PAUSE_MS = 800;
+/** After a failed keep, when it tries again: twice as long each time, up to a minute. */
+export const draftRetryMs = (failures: number) => Math.min(60_000, 2_000 * 2 ** failures);
+
 /**
  * «Guardado» in the header (AU-62), each a key of i18n.ts. `clash`: the server has a draft this editor has not seen
  * (another tab or device saved it), so nothing of here is sent until the owner chooses («Recargar», «Sobrescribir»).

@@ -29,7 +29,7 @@ describe("host", () => {
     expect(notesBridge()).toBe(bridge);
     const s = useApp.getState();
     expect(s.settings.weekNumbers).toBe(true);
-    expect(s.source).toBe("sample");
+    expect(s.source).toBe("none");
     s.setSettings({ h24: false });
     expect(JSON.parse(storage.data.get("boni-calendar:settings") ?? "{}")).toMatchObject({
       h24: false,

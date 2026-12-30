@@ -71,14 +71,13 @@ describe("principles (docs/principios.md)", () => {
   });
 
   it("I-25: «Ver en el mapa» is in the menus of what the map knows; a run's «Recorrido» is that run on the map", () => {
-    // A collection and a page in the sidebar, a row, a block, an automation's and a flow's «⋯».
+    // A collection and a page in the sidebar, a row, a block, an automation's «⋯».
     for (const file of [
       "components/CollectionTree.tsx",
       "components/Sidebar.tsx",
       "components/DatabaseBlock.tsx",
       "components/PageView.tsx",
       "components/AutomationEditor.tsx",
-      "components/FlowEditor.tsx",
     ])
       expect(readFileSync(join(SRC, file), "utf8"), file).toContain('t("map.show")');
     // A run's «Recorrido» (the Registro, an Inbox card and its page) opens it on the map; no drawing of its own
@@ -100,13 +99,12 @@ describe("principles (docs/principios.md)", () => {
   });
 
   it("I-27: a step has one name everywhere, from one place, and what a run did is said in words", () => {
-    // The editor, the map, a flow's preview and the Registro name a step through core/runText.ts; nothing else maps
+    // The map, a run's path, the Registro and «Auditoría» name a step through core/runText.ts; nothing else maps
     // a reader to its name, so they cannot drift apart (task 90: «Crear», «Regla del remitente», `entities.get`).
     for (const file of [
-      "components/FlowStepPanel.tsx",
-      "components/FlowEditor.tsx",
       "components/FlowMap.tsx",
-      "components/FlowPreview.tsx",
+      "components/RunPath.tsx",
+      "components/Audit.tsx",
       "components/Chat.tsx",
     ])
       expect(readFileSync(join(SRC, file), "utf8"), file).toContain('from "../core/runText.ts"');

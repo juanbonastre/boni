@@ -1,7 +1,6 @@
 /**
  * Who reads and who writes each collection (docs/flujos.md §4.7, F6), for «Mis datos» and a collection's diagram: the
- * automations whose published version reads or writes it (never a draft, nothing run), the flows not converted whose
- * steps name it, and who did in the last thirty days (the audit's running activity, `systemCollections.ts`): the user
+ * automations whose published version reads or writes it (never a draft, nothing run), and who did in the last thirty days (the audit's running activity, `systemCollections.ts`): the user
  * from his devices, an assistant through the MCP, a model's use, Boni's own work, and an automation by its runs, also
  * one that no longer names it or was deleted. Code only; the names are Boni's words and the user's own. It names every
  * automation and collection there is, so only his own devices are told (http.ts), never an assistant (D-92, D-100).
@@ -20,21 +19,19 @@ import type { UserStore } from "@boni/store";
 import { declared } from "./accessList.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { installed } from "./extensions.ts";
-import { stepsOf } from "./flows.ts";
 import { actorOf, automationIn, recentActivity } from "./systemCollections.ts";
 
 export interface Who {
   /**
-   * A flow's or an automation's id (a converted flow keeps its own), or the actor's (`user`, `mcp:<device>`,
-   * `model:<use>`, `boni`).
+   * An automation's id, or the actor's (`user`, `mcp:<device>`, `model:<use>`, `boni`).
    */
   id: string;
   name: string;
-  /** `flow`: an automation too, so an app from before shows it. */
+  /** `flow`: an automation (its name from when they were flows, so an app from before shows it). */
   kind: "flow" | "user" | "assistant" | "model" | "boni";
-  /** How many: a flow's runs; an actor's records read or changed in the period. */
+  /** How many: an automation's runs; an actor's records read or changed in the period. */
   n: number;
-  /** A flow: whether it is on. */
+  /** An automation: whether it is on. */
   on?: boolean;
   /** An automation that wrote in the period and was deleted since. */
   gone?: true;
@@ -44,13 +41,6 @@ export interface Usage {
   /** By the collection's id. */
   types: Record<string, { reads: Who[]; writes: Who[] }>;
 }
-
-const READS = new Set(["entities.query", "entities.search", "entities.aggregate", "entities.get"]);
-const WRITES = new Set(["entities.create", "entities.update", "entities.delete"]);
-const litOf = (v: unknown): string | null =>
-  v && typeof v === "object" && typeof (v as { lit?: unknown }).lit === "string"
-    ? (v as { lit: string }).lit
-    : null;
 
 /** The step of Boni's that keeps each mail that arrives: its collection is the mailbox's, which its document cannot name. */
 const KEEPS_MAIL = "boni.mailSave";
@@ -129,7 +119,6 @@ export function usageOf(
 ): Usage {
   const days = o.days ?? 30;
   const types = store.schema().types;
-  const byKey = new Map(Object.values(types).map((t) => [t.key, t.id]));
   const out: Usage["types"] = {};
   const add = (type: string, side: "reads" | "writes", w: Who) => {
     if (!types[type] || types[type].system) return;
@@ -139,19 +128,6 @@ export function usageOf(
     if (was) was.n += w.kind === "flow" ? 0 : w.n;
     else u[side].push({ ...w });
   };
-  // The flows: what their steps name, read or written.
-  const flows = store.journal.flows();
-  for (const f of flows) {
-    const runs = store.journal.flowRuns(f.id).runs;
-    for (const s of stepsOf(f.plan)) {
-      if (s.op !== "call" || typeof s.tool !== "string") continue;
-      const side = READS.has(s.tool) ? "reads" : WRITES.has(s.tool) ? "writes" : null;
-      const key = litOf((s.args as Record<string, unknown> | undefined)?.type);
-      const type = key ? byKey.get(key) : undefined;
-      if (side && type)
-        add(type, side, { id: f.id, name: f.name, kind: "flow", n: runs, on: f.enabled });
-    }
-  }
   // The automations: what their published version declares, as «Quién llega» lists it.
   const counts = store.journal.automationRunCounts();
   const automations = new Map<string, Who>();
@@ -165,8 +141,7 @@ export function usageOf(
       on: row.enabled,
     };
     automations.set(row.id, who);
-    // One turned back into its flow does nothing: the flow, listed above, runs.
-    if (row.published === null || flows.some((f) => f.id === row.id)) continue;
+    if (row.published === null) continue;
     const version = store.journal.automationVersion(row.id, row.published);
     let doc: Automation;
     try {
@@ -201,7 +176,7 @@ export function usageOf(
     if (a.reads) add(a.type, "reads", { ...who, n: a.reads });
     if (a.writes) add(a.type, "writes", { ...who, n: a.writes });
   }
-  // Flows first, then the most active.
+  // The automations first, then the most active.
   for (const u of Object.values(out))
     for (const side of [u.reads, u.writes])
       side.sort((a, b) => Number(b.kind === "flow") - Number(a.kind === "flow") || b.n - a.n);

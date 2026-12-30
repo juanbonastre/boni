@@ -12,7 +12,6 @@ import {
   deepLabel,
   entityVal,
   fieldName,
-  flowLabel,
   leaf,
   list,
   pendingVal,
@@ -61,7 +60,6 @@ import {
 } from "@boni/views";
 import { rowUiOf } from "./data.ts";
 import { fileFacts } from "./fileActions.ts";
-import { collectionKeysOf, nodesOf, stepsOf, typeKeysOf } from "./flows.ts";
 import type { MoneyReads } from "./money/book.ts";
 import { pendingFacts } from "./origin.ts";
 import { getPage } from "./pages.ts";
@@ -90,9 +88,6 @@ export {
 const MAX_POINTS = 60;
 /** The most of a text block given (a page's paragraph; the rest is read with the page). */
 const MAX_TEXT = 2000;
-/** The most steps of a flow, and lines of a step's arguments, given with it. */
-const MAX_STEPS = 40;
-const MAX_ARGS = 8;
 /** A saved chart of the first pages (the v1 API's): its spec, and its numbers over the money a source gives. */
 export interface SavedChart {
   spec: ChartSpec;
@@ -100,9 +95,6 @@ export interface SavedChart {
   collection?: string;
   over(money: MoneySource): ChartData;
 }
-
-/** A flow's trigger on its canvas and on the map, pointed at as one of its steps. */
-const TRIGGER = "trigger";
 
 /**
  * What a control of the app says, by its action (task 167): the app's own words, one for every control of that action,
@@ -113,8 +105,6 @@ export const CONTROL_WORDS: Readonly<Record<string, { key: string; es: string; e
   "entities.create": { key: "db.new", es: "Nuevo", en: "New" },
   "pages.create": { key: "page.new", es: "Nueva página", en: "New page" },
   "screen.filter": { key: "db.filter", es: "Filtro", en: "Filter" },
-  "flows.run": { key: "flows.run", es: "Ejecutar", en: "Run" },
-  "flows.test": { key: "flows.test", es: "Probar", en: "Try" },
   "connectors.mail_check": { key: "mail.check", es: "Comprobar ahora", en: "Check now" },
 };
 
@@ -140,8 +130,8 @@ const GROUP_TIME: Record<string, string> = { "@day": "day", "@week": "week", "@m
  * comes from, when nothing it read was kept from the models. What was pointed at, in its order: a row and a card as
  * those; a block of a page as what it is (its kind, its title, the collection it shows), what it counts (its
  * measure, its field, its group, its period, its filter, by the keys the planner knows) and its numbers, computed
- * here over the rows the models may read; a paragraph of a note as its words; a node of the map or a step of a flow
- * as what it stands for (the automation, the flow, the step, the collection, the connector); something closed to the
+ * here over the rows the models may read; a paragraph of a note as its words; a node of the map or a step as
+ * what it stands for (the automation, the step, the collection, the connector); something closed to the
  * models says only that it is closed. Without pointing: the view of the open collection with its filters, what is in view,
  * what had the focus and what the right panel shows, resolved the same way, leaving out what is closed or gone. And
  * the controls in view (task 167), each by its action's name, its words and what it is in.
@@ -157,7 +147,7 @@ export function screenOf(
     /** The owner's IANA zone: their «hoy» when it is not given, and the day a date-time counts in. */
     zone?: string;
     chart?: (id: string) => SavedChart | null;
-    /** A tool's title from the registry («Crear»), for a step. */
+    /** A tool's title from the registry («Crear»), for a control of the app. */
     toolTitle?: (tool: string) => string | null;
   } = {
     mailAccount: null,
@@ -213,10 +203,7 @@ export function screenOf(
       expires: leaf(new Date(q.expires).toISOString(), code),
     };
     const run = store.journal.run(q.run);
-    const flow = run?.flow ? store.journal.flow(run.flow) : null;
-    if (flow)
-      out.flow = rec({ id: leaf(flow.id, code), name: leaf(flow.name, flowLabel(flow.id)) }, code);
-    // An automation's question says which one asks; its run is not one of the engine's of before (task 292).
+    // An automation's question says which one asks (task 292).
     const asked = reader.automations.asks(q.view, reader.mayHide);
     if (asked?.ref) out.automation = asked.ref;
     // The record that started its run (the mail being read), by reference, as a row.
@@ -225,14 +212,7 @@ export function screenOf(
     // What it asks and its options, with the labels they were painted with (a mail's words reach the planner as a
     // handle). Its words were made from what its run read: when that was a collection the models may not read whole
     // (closed, opaque, a rule keeping rows from them), or a record they may not read, it does not say them.
-    const kept = asked
-      ? !asked.told
-      : !run ||
-        collectionKeysOf(run.plan).some((k) => {
-          const def = Object.values(visible).find((t) => t.key === k);
-          return !def || !reader.open(def.id) || reader.mayHide(def.id);
-        }) ||
-        (!!run.input && !about);
+    const kept = !asked?.told;
     const v = q.view as { kind?: unknown; control?: unknown; prompt?: unknown; options?: unknown };
     if (!kept && v?.kind === "ask") {
       const prompt = paintedLeaf(v.prompt);
@@ -268,14 +248,15 @@ export function screenOf(
     if (p.kind === "question") return question(p.id) ?? "gone";
     if (p.kind === "part") return reader.part(p.id, p.part, p.n);
     if (p.kind === "collection") return reader.collection(p.id);
+    // One of the format of before (an app of before may point at it) is not there any more (AU-152).
     if (p.kind === "flow")
-      return p.automation
-        ? (reader.automations.automation(p.id, p.id === inEditor) ?? "gone")
-        : reader.flow(p.id);
+      return (p.automation && reader.automations.automation(p.id, p.id === inEditor)) || "gone";
     if (p.kind === "step")
-      return p.automation
-        ? (reader.automations.step(p.flow, p.step, p.flow === inEditor, reader.mayHide) ?? "gone")
-        : reader.step(p.flow, p.step);
+      return (
+        (p.automation &&
+          reader.automations.step(p.flow, p.step, p.flow === inEditor, reader.mayHide)) ||
+        "gone"
+      );
     if (p.kind === "chart") return reader.chart(p.id);
     if (p.kind === "node") return reader.node(p.id);
     const r = record(p.id);
@@ -299,7 +280,7 @@ export function screenOf(
     // A node's id past its code is outside text (an MCP client's name): such a node is said without its place.
     const outside =
       (p.kind === "node" && p.id.split(":").length > 2) ||
-      (p.kind === "step" && p.automation && !reader.automations.placeable(p.flow, p.step));
+      (p.kind === "step" && !reader.automations.placeable(p.flow, p.step));
     return typeof v !== "string" && v.t === "rec" && !outside
       ? rec({ ...v.fields, at: leaf(screenAt(p), code) }, v.label)
       : v;
@@ -342,10 +323,6 @@ export function screenOf(
             : view;
         if (open.search) what.search = leaf(open.search, said);
       }
-    }
-    if (open.kind === "flows" && open.id) {
-      const f = reader.flow(open.id);
-      if (typeof f !== "string") what.flow = f;
     }
     const a = open.automation ? reader.automations.automation(open.automation, true) : null;
     if (a) what.automation = a;
@@ -525,22 +502,6 @@ export function pageRead(
   );
 }
 
-/**
- * What a page's chat sees (D-61): the page open, and every block of it in view, from the top (at most MAX_VISIBLE),
- * as the server reads the saved page, whatever window the message was written from.
- */
-export function pageScreen(store: UserStore, page: string): ScreenRefs {
-  const p = getPage(store, page);
-  return {
-    open: { kind: "page", id: page },
-    inbox: [],
-    chosen: [],
-    visible: (p?.spec.blocks ?? [])
-      .slice(0, MAX_VISIBLE)
-      .map((b) => ({ kind: "block" as const, page, block: b.id })),
-  };
-}
-
 /** A value the app was painted (a question's words) back as a value with its label; null for anything else. */
 function paintedLeaf(p: unknown): Val | null {
   if (!isObj(p) || p.t !== "v") return null;
@@ -579,7 +540,7 @@ function joined(first: Label, rest: readonly Label[]): Label {
 /**
  * What the screen's references are, as the planner gets them; «closed» when the models may not see it (its page or
  * its collection closed or opaque to them), «gone» when it is no longer there. A block of a page; a chart of the
- * first pages; a view of a collection; a paragraph of a note; a collection, a flow, a step of a flow and the other
+ * first pages; a view of a collection; a paragraph of a note; a collection and the other
  * nodes of the map. A collection's rows are read once for all the blocks of a message (A-15: his thousands of
  * records, never once per block).
  */
@@ -594,7 +555,6 @@ function screenReader(
     today?: string;
     zone?: string;
     chart?: (id: string) => SavedChart | null;
-    toolTitle?: (tool: string) => string | null;
   },
 ) {
   const zone = o.zone ?? "Europe/Madrid";
@@ -1082,121 +1042,6 @@ function screenReader(
     );
   };
 
-  /** The collections a flow names, by the names the models know them by: only the ones they may read. */
-  const byKey = new Map(Object.values(visible).map((t) => [t.key, t]));
-  const closedKeys = Object.values(schema.types).flatMap((t) => {
-    const seen = byKey.get(t.key);
-    return seen && open(seen.id) ? [] : [t.key];
-  });
-  const named = (keys: readonly string[]): Val[] =>
-    keys.flatMap((k) => {
-      const def = byKey.get(k);
-      return def && open(def.id) ? [leaf(typeName(def), code)] : [];
-    });
-  /** What starts a flow, in the words of its trigger (a collection only when the models may read it). */
-  const triggerOf = (t: unknown): Val => {
-    const x = isObj(t) ? t : {};
-    if (typeof x.created === "string") {
-      const c = named([x.created]);
-      return rec({ on: leaf("created", code), ...(c[0] ? { collection: c[0] } : {}) }, code);
-    }
-    if (isObj(x.schedule)) {
-      const every = typeof x.schedule.every === "string" ? x.schedule.every : "";
-      const at = typeof x.schedule.at === "string" ? x.schedule.at : "";
-      return rec(
-        { on: leaf("schedule", code), every: leaf(every, code), at: leaf(at, code) },
-        code,
-      );
-    }
-    if (x.manual) return rec({ on: leaf("manual", code) }, code);
-    return rec({ on: leaf(Object.keys(x)[0] ?? "manual", code) }, code);
-  };
-  const flowRow = (id: string) => store.journal.flow(id);
-  /** A step of a flow: what it does (its op, its tool or reader, its title), the collections and its arguments. */
-  const stepVal = (f: NonNullable<ReturnType<typeof flowRow>>, stepId: string): Val | null => {
-    const by = flowLabel(f.id);
-    const steps = stepsOf(f.plan);
-    const s = steps.find((x) => x.id === stepId);
-    const n = nodesOf(f.plan, f.trigger, o.toolTitle ?? (() => null), () => null).find(
-      (x) => x.id === stepId,
-    );
-    if (!s || !n) return null;
-    const keys =
-      n.op === "call" ? typeKeysOf((s.args as Record<string, unknown> | undefined)?.type) : [];
-    // Its arguments as the editor writes them, without what names a collection the models may not read. A step over
-    // a closed collection says none: its values and conditions name that collection's fields.
-    const word = (k: string) => new RegExp(`(^|[^A-Za-z0-9_])${k}([^A-Za-z0-9_]|$)`);
-    const shut = keys.some((k) => closedKeys.includes(k));
-    const args = (shut ? [] : n.args)
-      .filter((a) => !a.startsWith("type:") && !closedKeys.some((k) => word(k).test(a)))
-      .slice(0, MAX_ARGS)
-      .map((a) => leaf(a.slice(0, 200), by));
-    const into = named(keys);
-    return rec(
-      {
-        id: leaf(n.id, code),
-        op: leaf(n.op, code),
-        what: leaf(n.what, code),
-        ...(n.title ? { title: leaf(n.title, code) } : {}),
-        ...(into.length ? { collections: list(into, code) } : {}),
-        ...(n.when ? { when: leaf(true, code) } : {}),
-        ...(n.each ? { each: leaf(true, code) } : {}),
-        ...(args.length ? { args: list(args, by) } : {}),
-      },
-      code,
-    );
-  };
-  /** A flow: its name, whether it is on, what starts it, the collections it names and its steps. */
-  const flow = (id: string): Val | Missing => {
-    const f = flowRow(id);
-    if (!f) return "gone";
-    const steps = stepsOf(f.plan)
-      .slice(0, MAX_STEPS)
-      .flatMap((s) => {
-        const v = stepVal(f, s.id);
-        return v ? [v] : [];
-      });
-    const cols = named(collectionKeysOf(f.plan));
-    return rec(
-      {
-        kind: leaf("flow", code),
-        id: leaf(f.id, code),
-        name: leaf(f.name, flowLabel(f.id)),
-        on: leaf(f.enabled, code),
-        by: leaf(f.by, code),
-        trigger: triggerOf(f.trigger),
-        ...(cols.length ? { collections: list(cols, code) } : {}),
-        steps: list(steps, code),
-      },
-      code,
-    );
-  };
-  /**
-   * A step of a flow pointed at on its canvas or on the map: the step, with its flow by id and name. Its trigger
-   * (`trigger`, the first node of its canvas) is what starts it.
-   */
-  const step = (flowId: string, stepId: string): Val | Missing => {
-    const f = flowRow(flowId);
-    if (f && stepId === TRIGGER)
-      return rec(
-        {
-          kind: leaf("trigger", code),
-          flow: rec({ id: leaf(f.id, code), name: leaf(f.name, flowLabel(f.id)) }, code),
-          trigger: triggerOf(f.trigger),
-        },
-        code,
-      );
-    const v = f ? stepVal(f, stepId) : null;
-    if (!f || !v) return "gone";
-    return rec(
-      {
-        kind: leaf("step", code),
-        flow: rec({ id: leaf(f.id, code), name: leaf(f.name, flowLabel(f.id)) }, code),
-        step: v,
-      },
-      code,
-    );
-  };
   /** A node of the map that is none of the account's records: what it is (a connector, a piece of Boni, someone). */
   const KIND: Record<string, string> = {
     conn: "connector",
@@ -1226,8 +1071,6 @@ function screenReader(
     chart,
     part,
     collection,
-    flow,
-    step,
     automations,
     node,
     view: viewOf,

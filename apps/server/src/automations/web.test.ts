@@ -9,7 +9,7 @@ import {
   webAllowed,
   webPrint,
 } from "@boni/automations";
-import { newId } from "@boni/entities";
+import { label, newId } from "@boni/entities";
 import { type WebAnswer, WebError } from "@boni/net";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
@@ -385,7 +385,6 @@ describe("«Consultar una web»: a run (IN-05, IN-06, IN-10)", () => {
       { startedBy: "user", call: {} },
       { startedBy: "user", page: { event: "open" } },
       { startedBy: "user", turn: { run: "r_1" } },
-      { startedBy: "user", byTurn: true as const },
       { startedBy: "user", chat: {} },
       { startedBy: "schedule", slot: 1, boni: {} },
       { startedBy: "change" },
@@ -396,10 +395,12 @@ describe("«Consultar una web»: a run (IN-05, IN-06, IN-10)", () => {
 
     const s = files.store();
     const net = internet(s, (_, n) => json([1], n === 1 ? 404 : 200));
-    const a = made(s, [PRESSED, WEB()]);
+    const a = made(s, [["Inicio", "manual", { startFrom: ["assistant"] }], WEB()]);
     a.publish();
+    const own = label("own", "personal", [{ kind: "turn", id: "r_1" }]);
+    const turn = { run: "r_1", label: own, fields: {}, path: null };
     const { run } = ok(
-      await startRun(s, a.id, { trigger: a.step("Inicio"), fields: {} }, OWNER, { byTurn: true }),
+      await startRun(s, a.id, { trigger: a.step("Inicio"), fields: {} }, OWNER, { turn }),
     );
     await settled(s);
     expect(net.asked).toEqual([]);

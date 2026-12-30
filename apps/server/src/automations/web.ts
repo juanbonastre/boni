@@ -123,8 +123,6 @@ export interface WebStart {
   turn?: { run: string };
   boni?: unknown;
   chat?: unknown;
-  /** The assistant's turn started it, with nothing else that says so. */
-  byTurn?: true;
 }
 
 /**
@@ -132,7 +130,7 @@ export interface WebStart {
  * assistant, a change, a page that opens or a control that moves say something by starting it.
  */
 export function mayAsk(o: WebStart): boolean {
-  if (o.byTurn || o.turn?.run || o.boni || o.chat || o.page?.event) return false;
+  if (o.turn?.run || o.boni || o.chat || o.page?.event) return false;
   if (o.retryOf !== undefined) return true;
   if (o.startedBy === "schedule") return o.slot !== undefined;
   return o.startedBy === "user" && !o.call;
