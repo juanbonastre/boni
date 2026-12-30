@@ -32,7 +32,6 @@ export type BackCloses =
   | "visit"
   | "chart"
   | "chatScreen"
-  | "flow"
   | "map"
   | "row"
   | "place"
@@ -68,9 +67,7 @@ export function backStep(
   if (view.kind === "chart") return { closes: "chart", leaves: { view: HOME } };
   if (view.kind === "inbox" || view.kind === "log" || view.kind === "memory")
     return { closes: "chatScreen", leaves: { view: { kind: "chat" } } };
-  // A flow's page goes back to «Flujos»; the map asked for from another place, back to it.
-  if (view.kind === "flows" && view.flow)
-    return { closes: "flow", leaves: { view: { kind: "flows" } } };
+  // The map asked for from another place goes back to it.
   if (view.kind === "flows" && view.map?.back) return { closes: "map", leaves: view.map.back };
   // The phone's «Páginas» goes back a step at a time: a record to its collection, a collection or a page to the tree.
   if (s.tab === "pages" && view.kind === "row")

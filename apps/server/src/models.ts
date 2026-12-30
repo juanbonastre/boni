@@ -22,7 +22,6 @@ import {
   KINDS,
   type Kind,
   kindsOf,
-  leaf,
   listConversations,
   listErrors,
   MODELS_MAX,
@@ -45,17 +44,23 @@ import {
   TAG_REF,
   TAGS_MAX,
   tagOfRef,
-  type Val,
   withStandby,
 } from "@boni/agent";
 import { type EvalResult, evalModel, evalRole } from "@boni/agent/evals";
-import { BONI_TRIGGERS, callKindOf } from "@boni/automations";
+import {
+  type Automation,
+  BONI_TRIGGERS,
+  callKindOf,
+  FORMAT,
+  MAIN,
+  NOTIFY_PARAMS,
+  NOTIFY_TYPE,
+} from "@boni/automations";
 import { addMonths, dayToIso, fromLocal, startOfMonth, todayIn } from "@boni/calendar";
 import { wrappedKeysIn } from "@boni/identity";
 import { fetchText } from "@boni/net";
 import {
   type AppLanguage,
-  type FlowRow,
   languageOf,
   open,
   type SpendRow,
@@ -64,12 +69,12 @@ import {
   wrappedKeyProvider,
 } from "@boni/store";
 import type { AgentHost, Providers } from "./agent.ts";
-import { type BoniRow, boniEnabled, onNewEngine } from "./automations/boni.ts";
-import { type BoniFlow, keepBoniFlows } from "./automations/convert.ts";
+import { type BoniRow, boniEnabled, boniOf } from "./automations/boni.ts";
+import { type BoniDrawing, keepBoni } from "./automations/convert.ts";
 import { runBoni } from "./automations/runs.ts";
 import { publishedOf } from "./automations/service.ts";
+import { BUDGET_FLOW } from "./boniIds.ts";
 import type { Db } from "./db.ts";
-import { BUDGET_FLOW, ensureFlow } from "./flows.ts";
 import { watched } from "./health.ts";
 import { bodyOf, send } from "./reply.ts";
 import type { SecretKey } from "./secret.ts";
@@ -96,26 +101,34 @@ const LIST = "models/list";
 const MARKS = "models/evaluation";
 
 /**
- * Boni's «Aviso del presupuesto» (docs/sistema.md §4.2, D-53): what `overBudget` did by itself when the month's
- * spending passed the budget's warning, as a flow the owner sees, changes and turns off. Its trigger («El gasto del mes
- * pasa del aviso») gives the month's spending and the budget, and the sentence that says them in the person's language
- * and format (`notice`); its one step tells it to his devices. One run a month, with no
- * model call. Changing or turning it off changes what is told, never the cap: `overBudget` answers the same.
+ * Boni's «Aviso del presupuesto» (docs/sistema.md §4.2, D-53): what `overBudget` does when the month's spending passes the
+ * budget's warning, as an automation the owner sees, changes and turns off, drawn by hand. Its trigger («El gasto llega al
+ * aviso») gives the month's spending, the budget and the sentence that says them in the person's language and format
+ * (`notice`); its one step tells it to his devices. One run a month, with no model call. Changing or turning it off
+ * changes what is told, never the cap: `overBudget` answers the same.
  */
-export const BUDGET_TRIGGER = { spending: "warn" };
-export const BUDGET_PLAN = {
-  version: 1,
+const drawBudget = (): Automation => ({
+  format: FORMAT,
+  id: BUDGET_FLOW,
+  version: 0,
+  name: "Aviso del presupuesto",
   steps: [
+    { id: "trigger", name: "El gasto llega al aviso", type: BONI_TRIGGERS.spending, params: {} },
     {
-      id: "notify",
-      op: "call",
-      tool: "notify",
-      args: { text: { ref: "$notice" } },
+      id: "p-notify",
+      name: "Avisar",
+      type: NOTIFY_TYPE,
+      params: {
+        [NOTIFY_PARAMS.text]: { expr: "{{ $('El gasto llega al aviso').first().notice }}" },
+      },
+      settings: { continueEmpty: true, firstRowOnly: true },
     },
   ],
-};
+  arrows: [{ from: { step: "trigger", output: MAIN }, to: { step: "p-notify", input: MAIN } }],
+  settings: {},
+});
 /**
- * The month's spending and the budget as the notice says them (euros; the names of flows.ts `SPENDING_INPUTS`).
+ * The month's spending and the budget as the notice says them (euros).
  * `spent` and `budget` stay plain numbers in a text: a version the owner made of before reads them.
  */
 const figuresOf = (eur: number, monthlyEur: number, language: AppLanguage) => {
@@ -135,23 +148,9 @@ const figuresOf = (eur: number, monthlyEur: number, language: AppLanguage) => {
   };
 };
 type Figures = ReturnType<typeof figuresOf>;
-/** What the trigger binds to the flow's plan: the code's own figures. */
-const bindOf = (f: Figures): Record<string, Val> => ({
-  spent: leaf(f.spent, codeLabel("spending")),
-  budget: leaf(f.budget, codeLabel("spending")),
-  notice: leaf(f.notice, codeLabel("spending")),
-});
-/** Whether a run told: its «Avisar» ran (the journal's step of the tool `notify`, allowed). */
-const toldIn = (store: UserStore, run: string): boolean =>
-  store.journal
-    .steps(run)
-    .some(
-      (x) => x.decision === "allow" && (x.detail as { tool?: unknown } | null)?.tool === "notify",
-    );
-
-/** «Aviso del presupuesto» as one of Boni's automations (F16 S2c): converted and kept current by `noticeFlow`. */
-const BUDGET_BONI: BoniFlow = { id: BUDGET_FLOW, boni: "budgetNotice" };
-/** The row its trigger gets on the engine of automations: the code's own figures, as the flow's trigger bound them. */
+/** «Aviso del presupuesto» as one of Boni's automations (AU-221), kept by `keepCurrent`. */
+const BUDGET_BONI: BoniDrawing = { id: BUDGET_FLOW, boni: "budgetNotice", draw: drawBudget };
+/** The row its trigger gets: the code's own figures. */
 const rowOf = (f: Figures): BoniRow => ({
   json: { ...f },
   label: codeLabel("spending"),
@@ -265,6 +264,14 @@ export class AccountModels {
     return k;
   }
 
+  /** What the server brings for an account: nothing for somebody else's, whose calls its owner would pay (D-125). */
+  private serverKeys(account: number): Partial<Record<Connection, string>> {
+    return this.o.host.serverKeysFor(account) ? this.o.serverKeys : {};
+  }
+  private defaults(account: number): Partial<Record<Role, RoleChoice>> {
+    return this.o.host.serverKeysFor(account) ? this.o.defaults : {};
+  }
+
   config(account: number): ModelsConfig {
     const v = this.o.host.store(account).setting(CONFIG);
     if (!v) return structuredClone(DEFAULT_MODELS);
@@ -345,19 +352,19 @@ export class AccountModels {
   }
 
   private keyFor(account: number, c: Connection): string | null {
-    return this.keys(account)[c] ?? this.o.serverKeys[c] ?? null;
+    return this.keys(account)[c] ?? this.serverKeys(account)[c] ?? null;
   }
 
   /** The server's own model of a role and its connection (its environment); null when it brings none. */
-  serverChoice(role: Role): RoleChoice | null {
-    return this.o.defaults[role] ?? null;
+  serverChoice(account: number, role: Role): RoleChoice | null {
+    return this.defaults(account)[role] ?? null;
   }
 
   /** Whose key `keyFor` gives for a connection: the account's own, the server's, or none. */
   private keySource(account: number, c: Connection): KeySource | null {
     const own = this.keys(account)[c];
     if (own !== undefined) return own ? "account" : null;
-    return this.o.serverKeys[c] ? "server" : null;
+    return this.serverKeys(account)[c] ? "server" : null;
   }
 
   /** Each role as it runs now: the owner's choice when its key is there, else the server's default. */
@@ -366,7 +373,7 @@ export class AccountModels {
     return ROLES.flatMap((role): RoleView[] => {
       const mine = c.roles[role];
       const missingKey = !!mine && !this.keyFor(account, mine.connection);
-      const use = mine && !missingKey ? mine : this.o.defaults[role];
+      const use = mine && !missingKey ? mine : this.defaults(account)[role];
       if (!use) return [];
       return [
         {
@@ -385,7 +392,7 @@ export class AccountModels {
   /**
    * The providers of an account that chose something of its own (models, keys, rows or tags); null: the server's,
    * unchanged. The agent, the reader and the decider are «De la cuenta»'s rows as they answer now (AU-236); the
-   * reviewer is still its use's, for the engine of before until the conversion (AU-244). Built once per what
+   * reviewer is its use's. Built once per what
    * answers, so the agent keeps the same objects until it changes.
    */
   providers(account: number): Providers | null {
@@ -475,7 +482,7 @@ export class AccountModels {
    * The month's budget is spent (asked before each background model call). The month's spending is read whole once its
    * figure is 30 s old, or of the month before, and in between what each new call cost is added to it: a burst of
    * readings, or several runs at once, pass the cap by the calls already on their way and no more. Passing the budget's warning fraction starts Boni's «Aviso del presupuesto» once a month (`warn`). The
-   * answer is the cap, and nothing of that flow changes it: on, off or changed, background work stops at the budget
+   * answer is the cap, and nothing of that automation changes it: on, off or changed, background work stops at the budget
    * (D-53). A «Probar» that asks (`dry`) gets the same answer and starts nothing: the notice waits for the next call
    * that is no test (D-43).
    */
@@ -511,27 +518,20 @@ export class AccountModels {
   }
 
   /**
-   * The month's spending passed the warning and the month is not marked yet: one run of «Aviso del presupuesto», whose
-   * «Avisar» tells the devices. Turned off, nothing is told and the month stays unmarked (turned on later in the
-   * month, the next check tells). The month is marked before the run starts, so there is one run a month whatever it
-   * does, and the run's own budget check (a model step the owner added to it) starts no other. On, the month's notice is
-   * never lost to the machinery: without the flow (it could not be kept), without models for the account (nothing to
-   * run it) or when its run stops before its «Avisar» (a model step of his version stopped by the cap, a model down),
-   * the code tells as before, with its own text.
+   * The month's spending passed the warning and the month is not marked yet: one run of «Aviso del presupuesto», its
+   * published version by `runBoni`, its trigger's row the code's figures (AU-220). Off (its switch), nothing is told and
+   * the month stays unmarked: turned on later in the month, the next check tells. The month is marked before the run
+   * starts, so there is one run a month whatever it does, and the run's own budget check (a model step the owner added)
+   * starts no other. On, the notice is never lost to the machinery: the automation could not be made, was refused before
+   * it ran (unpublished, a version that does not validate), or failed before its «Avisar» told, and the code tells with
+   * its own text. A run that ended or waits on a question of a version of the owner's without telling is his version's
+   * doing.
    */
   private warn(account: number, store: UserStore, month: string, figures: Figures): void {
-    let flow: FlowRow | null = null;
-    try {
-      flow = this.noticeFlow(store);
-    } catch (e) {
-      console.warn(`models ${account}: «Aviso del presupuesto» not kept (${(e as Error).message})`);
-    }
+    this.keep(account, store);
     const passed = `${figures.spent} € of ${figures.budget} € this month, past the warning`;
-    if (onNewEngine(store, BUDGET_FLOW)) {
-      this.warnByAutomation(account, store, month, figures);
-      return;
-    }
-    if (flow && !flow.enabled) {
+    const there = boniOf(store, BUDGET_FLOW) !== undefined;
+    if (there && !boniEnabled(store, BUDGET_FLOW)) {
       if (this.silent.get(account) !== month)
         console.log(`models ${account}: ${passed}; «Aviso del presupuesto» is off: no notice`);
       this.silent.set(account, month);
@@ -542,70 +542,10 @@ export class AccountModels {
       this.o.host.notify(account, figures.notice, "own");
       console.log(`models ${account}: ${passed}: told by code (${why})`);
     };
-    const agent = flow ? this.agentOf(account) : null;
-    if (!flow || !agent) {
-      byCode(flow ? "no models to run the flow" : "the flow could not be kept");
+    if (!there) {
+      byCode("its automation could not be made");
       return;
     }
-    const version = flow;
-    // After this check has answered: the run is its own work, not a part of the model call that asked.
-    const job = Promise.resolve()
-      .then(() =>
-        agent.background(version.plan, bindOf(figures), [], undefined, {
-          id: BUDGET_FLOW,
-          version: version.version,
-          by: version.by,
-        }),
-      )
-      .then(
-        (r) => {
-          console.log(
-            `models ${account}: ${passed}: «Aviso del presupuesto» v${version.version} ran (${r.status}${r.error ? `, ${r.error}` : ""})`,
-          );
-          if (r.status === "stopped" && !toldIn(store, r.run))
-            byCode("its run stopped before «Avisar»");
-        },
-        (e) => {
-          console.error(
-            `models ${account}: «Aviso del presupuesto» failed (${(e as Error).message})`,
-          );
-          byCode("its run failed");
-        },
-      )
-      // Whatever goes wrong telling, the job ends: nothing here may take the server down.
-      .catch((e) =>
-        console.error(`models ${account}: the notice failed (${(e as Error).message})`),
-      );
-    this.jobs.add(job);
-    void job.finally(() => this.jobs.delete(job));
-  }
-
-  /**
-   * `warn` once «Aviso del presupuesto» is one of Boni's automations (F16 S2c, AU-220, AU-221): the same, with its
-   * published version run by `runBoni`, its trigger's row the code's figures. Off (its switch), nothing is told and the
-   * month stays unmarked. The month is marked before the run starts, as for the flow. The notice is never lost to the
-   * machinery: refused before it ran (unpublished, a version that does not validate), or failed before its «Avisar»
-   * told, the code tells with its own text. A run that ended or waits on a question of a version of the owner's without
-   * telling is his version's doing, as a flow's run that ended was.
-   */
-  private warnByAutomation(
-    account: number,
-    store: UserStore,
-    month: string,
-    figures: Figures,
-  ): void {
-    const passed = `${figures.spent} € of ${figures.budget} € this month, past the warning`;
-    if (!boniEnabled(store, BUDGET_FLOW)) {
-      if (this.silent.get(account) !== month)
-        console.log(`models ${account}: ${passed}; «Aviso del presupuesto» is off: no notice`);
-      this.silent.set(account, month);
-      return;
-    }
-    store.setSetting(WARNED, month);
-    const byCode = (why: string) => {
-      this.o.host.notify(account, figures.notice, "own");
-      console.log(`models ${account}: ${passed}: told by code (${why})`);
-    };
     const trigger =
       publishedOf(store, BUDGET_FLOW)?.automation.steps.find(
         (x) => x.type === BONI_TRIGGERS.spending,
@@ -648,32 +588,13 @@ export class AccountModels {
     void job.finally(() => this.jobs.delete(job));
   }
 
-  /**
-   * Boni's «Aviso del presupuesto» at its latest version: the user's when he saved one, else Boni's, saved only when
-   * it changed (as the mail's flows are kept). Then, as one of Boni's automations (F16 S2c): converted while it is not
-   * yet, and Boni's version kept current with that flow version (`keepBoniFlows`); a version the owner published stays,
-   * and one he sent back to the flow («Volver al formato anterior») runs on the engine of before.
-   */
-  private noticeFlow(store: UserStore): FlowRow {
-    const now = this.now();
-    const flow = ensureFlow(
-      store,
-      {
-        id: BUDGET_FLOW,
-        name: "Aviso del presupuesto",
-        trigger: BUDGET_TRIGGER,
-        plan: BUDGET_PLAN,
-        by: "preset",
-      },
-      now,
-    );
+  /** «Aviso del presupuesto» kept (`keepBoni`): made when it is not there, else its drawing followed. */
+  private keep(account: number, store: UserStore): void {
     try {
-      keepBoniFlows(store, [BUDGET_BONI], now);
+      keepBoni(store, BUDGET_BONI, this.now());
     } catch (e) {
-      // The flow stays as it was, and runs on the engine of before.
-      console.warn(`«Aviso del presupuesto» not converted (${(e as Error).message})`);
+      console.warn(`models ${account}: «Aviso del presupuesto» not kept (${(e as Error).message})`);
     }
-    return flow;
   }
 
   private figuresNow(account: number): Figures {
@@ -690,32 +611,12 @@ export class AccountModels {
   }
 
   /**
-   * «Aviso del presupuesto» is among the account's flows from the first time its store is asked for with «Modelos»
-   * there (agent.ts `store`), and before «Flujos» or the map list them: on a server with no model at all too, where it
-   * never fires. Nothing without a data folder (then there is no store, no agent, and nobody asks the budget).
+   * «Aviso del presupuesto» is among the account's automations from the first time its store is asked for with
+   * «Modelos» there (agent.ts `store`), and before «Automatizaciones» or the map list them: on a server with no model at
+   * all too, where it never fires. Nothing without a data folder (then there is no store, and nobody asks the budget).
    */
-  keepFlowCurrent(account: number): void {
-    if (!this.o.host.hasData) return;
-    try {
-      this.noticeFlow(this.o.host.store(account));
-    } catch (e) {
-      console.warn(`models ${account}: «Aviso del presupuesto» not kept (${(e as Error).message})`);
-    }
-  }
-
-  /** What «Aviso del presupuesto»'s trigger would bind now («Probar»): the month's spending and the budget. */
-  noticeBind(account: number): Record<string, Val> {
-    return bindOf(this.figuresNow(account));
-  }
-
-  /** The account's agent, or null when it has no models (then the notice is told by code, with no run). */
-  private agentOf(account: number): ReturnType<AgentHost["agent"]> | null {
-    if (!this.o.host.onFor(account)) return null;
-    try {
-      return this.o.host.agent(account);
-    } catch {
-      return null;
-    }
+  keepCurrent(account: number): void {
+    if (this.o.host.hasData) this.keep(account, this.o.host.store(account));
   }
 
   /**
@@ -773,7 +674,14 @@ export class AccountModels {
     const reader = this.roles(account).find((r) => r.role === "reader");
     const make = (v: Pick<RoleView, "role" | "connection" | "model" | "zdr">) => {
       const k = this.keyFor(account, v.connection);
-      return k ? (this.o.makeProvider ?? provider)(v, k) : null;
+      if (!k) return null;
+      const p = (this.o.makeProvider ?? provider)(v, k);
+      // As in `make`: a key changed, removed or no longer for this account meanwhile is not used again.
+      const complete: ModelProvider["complete"] = (req, call) =>
+        this.keyFor(account, v.connection) === k
+          ? p.complete(req, call)
+          : Promise.reject(new ProviderError("no-api-key"));
+      return { id: p.id, privacy: p.privacy, ...(p.model ? { model: p.model } : {}), complete };
     };
     const readerP = reader ? make(reader) : null;
     this.running.set(account, candidate);
@@ -1001,16 +909,16 @@ export class AccountModels {
   }
 
   /** The kinds of call the server brings this model for (its environment): valid there with no evaluation (AU-235). */
-  private serverKinds(id: string): Kind[] {
+  private serverKinds(account: number, id: string): Kind[] {
     return KINDS.filter((k) => {
-      const d = this.o.defaults[ROLE_OF_KIND[k]];
+      const d = this.defaults(account)[ROLE_OF_KIND[k]];
       return !!d && choiceId({ ...d, zdr: !!d.zdr }) === id;
     });
   }
 
   /** The server's model of a kind, by its id; null when it brings none. */
-  private serverModel(kind: Kind): string | null {
-    const d = this.o.defaults[ROLE_OF_KIND[kind]];
+  private serverModel(account: number, kind: Kind): string | null {
+    const d = this.defaults(account)[ROLE_OF_KIND[kind]];
     return d ? choiceId({ ...d, zdr: !!d.zdr }) : null;
   }
 
@@ -1018,7 +926,7 @@ export class AccountModels {
   private loaded(account: number, l = this.list(account)): { id: string; tags: string[] }[] {
     const out = [...l.models];
     for (const k of KINDS) {
-      const s = this.serverModel(k);
+      const s = this.serverModel(account, k);
       if (s && !out.some((m) => m.id === s)) out.push({ id: s, tags: [] });
     }
     return out;
@@ -1031,7 +939,9 @@ export class AccountModels {
   private usable(account: number, id: string, kind: Kind): boolean {
     const r = parseChoice(id);
     if (!r || !kindsOf(r).includes(kind) || !this.keyFor(account, r.connection)) return false;
-    return this.serverKinds(id).includes(kind) || evaluatedFor(this.partsOf(account, id), kind);
+    return (
+      this.serverKinds(account, id).includes(kind) || evaluatedFor(this.partsOf(account, id), kind)
+    );
   }
 
   /**
@@ -1044,7 +954,7 @@ export class AccountModels {
     if (!r || !kindsOf(r).includes(kind) || !this.keyFor(account, r.connection)) return false;
     // What is already chosen keeps its place when its evaluation expires (AU-235): the row of its kind.
     return (
-      this.serverKinds(id).includes(kind) ||
+      this.serverKinds(account, id).includes(kind) ||
       this.list(account).account[kind] === id ||
       gateOpen(this.partsOf(account, id), kind, this.now())
     );
@@ -1078,7 +988,7 @@ export class AccountModels {
       if (!route || !this.loaded(account, l).some((m) => m.id === v)) return none;
       // «El de la cuenta» whose key is gone runs as the server's, as the use did (`roles`).
       if (fromRow && !this.keyFor(account, route.connection)) {
-        const s = this.serverModel(kind);
+        const s = this.serverModel(account, kind);
         const sr = s ? parseChoice(s) : null;
         return s && sr ? { id: s, route: sr } : none;
       }
@@ -1087,7 +997,7 @@ export class AccountModels {
     if (value) return byValue(value, false);
     const row = l.account[kind];
     if (row) return byValue(row, true);
-    const s = this.serverModel(kind);
+    const s = this.serverModel(account, kind);
     const route = s ? parseChoice(s) : null;
     return s && route ? { id: s, route } : none;
   }
@@ -1108,7 +1018,7 @@ export class AccountModels {
         model: r.model,
         zdr: r.zdr,
         privacy: privacyOf(r),
-        server: this.serverKinds(id).length > 0 && !l.models.some((m) => m.id === id),
+        server: this.serverKinds(account, id).length > 0 && !l.models.some((m) => m.id === id),
       };
     };
     return {
@@ -1344,7 +1254,7 @@ export class AccountModels {
     | { error: "in-use"; where: ReturnType<AccountModels["whereUsed"]> } {
     const l = this.list(account);
     if (!l.models.some((m) => m.id === id))
-      return { error: this.serverKinds(id).length ? "server" : "not-found" };
+      return { error: this.serverKinds(account, id).length ? "server" : "not-found" };
     const after: ModelsList = structuredClone(l);
     after.models = after.models.filter((m) => m.id !== id);
     for (const k of KINDS) if (after.account[k] === id) after.account[k] = null;
@@ -1456,7 +1366,7 @@ export class AccountModels {
   /** A row «Decisión» exists (AU-236): a decision model loaded with its evaluation, or the server's. */
   private hasDecision(account: number): boolean {
     return (
-      !!this.serverModel("decision") ||
+      !!this.serverModel(account, "decision") ||
       this.list(account).models.some((m) => this.offered(account, m.id, "decision"))
     );
   }
@@ -1696,10 +1606,9 @@ export class AccountModels {
     store.setSetting(LIST, JSON.stringify(list));
   }
 
-  /** «Aviso del presupuesto» is on: its automation's switch once converted, else its flow's (on when not kept yet). */
+  /** «Aviso del presupuesto» is on: its automation's switch (on when it is not made yet: the code tells). */
   private noticeOn(store: UserStore): boolean {
-    if (onNewEngine(store, BUDGET_FLOW)) return boniEnabled(store, BUDGET_FLOW);
-    return store.journal.flow(BUDGET_FLOW)?.enabled ?? true;
+    return !boniOf(store, BUDGET_FLOW) || boniEnabled(store, BUDGET_FLOW);
   }
 
   /** What the page reads. */
@@ -1714,7 +1623,7 @@ export class AccountModels {
         return {
           connection: x,
           mine: !!own[x],
-          server: !!this.o.serverKeys[x],
+          server: !!this.serverKeys(account)[x],
           // Its provider refused that key (or its account) the last time it was used: the code.
           ...(refused ? { refused } : {}),
         };

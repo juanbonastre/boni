@@ -8,7 +8,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 const NOW = "2025-09-17T14:29";
 
 async function open(page: Page, shadow = true) {
-  await page.goto(`/embed.html?now=${NOW}&tz=Europe/Madrid${shadow ? "" : "&shadow=0"}`);
+  await page.goto(`/embed.html?sample&now=${NOW}&tz=Europe/Madrid${shadow ? "" : "&shadow=0"}`);
   await page.locator(".ev").first().waitFor();
   await page.waitForTimeout(400);
 }

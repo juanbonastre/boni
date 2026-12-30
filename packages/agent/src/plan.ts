@@ -31,8 +31,7 @@ export type ReaderKind = (typeof READERS)[number];
 export const CODE_READERS: readonly ReaderKind[] = ["fill", "read_message", "review_reading"];
 /**
  * The controls of a question (docs/conversacion.md §3.4): choose one or several, words, a number, a civil day, a file,
- * yes or no, and the rehearsal (what the rest of the plan would do, saved or not with one button). Background work
- * asks only with the first two (its card in the Bandeja, `FLOW_ASKS`): the others are the conversation's.
+ * yes or no, and the rehearsal (what the rest of the plan would do, saved or not with one button). Only a turn asks.
  */
 export const ASK_CONTROLS = [
   "choice",
@@ -45,8 +44,6 @@ export const ASK_CONTROLS = [
   "rehearsal",
 ] as const;
 export type AskControl = (typeof ASK_CONTROLS)[number];
-/** What a flow's question may be: it waits in the Bandeja, whose card chooses or takes words. */
-export const FLOW_ASKS: readonly AskControl[] = ["choice", "text"];
 /** The questions whose options may be a property's (`field`): a choice among categories. */
 const FIELD_ASKS: readonly AskControl[] = ["choice", "several"];
 export const REPLY_COMPONENTS = ["text", "number", "list", "table", "chart", "run"] as const;
@@ -125,7 +122,8 @@ const READER_PARAMS: Readonly<Record<ReaderKind, string[]>> = {
   label_each: ["options", "question"],
 };
 const REPLY_DATA: Readonly<Record<(typeof REPLY_COMPONENTS)[number], string[]>> = {
-  text: ["template", "a", "b", "c", "d"],
+  // `copy` true: what he is to send himself, shown apart with «Copiar».
+  text: ["template", "a", "b", "c", "d", "copy"],
   number: ["value", "unit", "caption"],
   // `group`: a field of the items; the list shows one section per value, in the items' order (decided 2026-11-02).
   list: ["items", "fields", "caption", "group"],
@@ -136,35 +134,16 @@ const REPLY_DATA: Readonly<Record<(typeof REPLY_COMPONENTS)[number], string[]>> 
   run: ["run", "caption"],
 };
 
-/**
- * What a plan may say besides the tools, for whoever writes plans by hand (docs/flujos.md: the flow editor's catalog
- * of nodes): each reader with its parameters (and which are required), the ask controls, the reply components with
- * their data, the functions with their arity, and the limits.
- */
-export function planVocabulary() {
-  return {
-    readers: Object.fromEntries(
-      READERS.map((r) => [
-        r,
-        {
-          params: READER_PARAMS[r],
-          required: r === "classify" ? ["options"] : r === "fill" ? ["fields"] : [],
-        },
-      ]),
-    ) as Record<ReaderKind, { params: string[]; required: string[] }>,
-    asks: [...FLOW_ASKS],
-    replies: { ...REPLY_DATA } as Record<string, string[]>,
-    fns: { ...FNS },
-    limits: { steps: MAX_STEPS, each: MAX_EACH, nesting: MAX_NESTING },
-  };
-}
-
 /** What the validator needs to know of the tools the planner may use. */
 export interface PlanCatalog {
-  /** `objects`: the arguments that take a JSON object as it is, {"lit": {...}} (a flow's trigger and plan). */
-  args(
-    tool: string,
-  ): { names: readonly string[]; required: readonly string[]; objects?: readonly string[] } | null;
+  /** `objects`: the arguments that take a JSON object as it is, {"lit": {...}} (an automation's trigger and plan). */
+  args(tool: string): {
+    names: readonly string[];
+    required: readonly string[];
+    objects?: readonly string[];
+    /** `ToolDef.onlyShown`: what it gives goes whole in a text reply and nowhere else. */
+    onlyShown?: readonly string[];
+  } | null;
   /** The plan is a turn's (the planner's, a button's): `CODE_READERS` are refused. */
   turn?: boolean;
 }
@@ -255,6 +234,8 @@ export function validatePlan(
   if (raw.steps.length === 0) return { ok: false, errors: ["plan: no-steps"] };
   if (raw.steps.length > MAX_STEPS) return { ok: false, errors: ["plan: too-many-steps"] };
   const seen = new Set<string>(bound);
+  // The steps whose result is only for him to see, with the parts he may send (`ToolDef.onlyShown`).
+  const onlyShown = new Map<string, readonly string[]>();
   // Whether the step being checked walks a second list along its `each` (`$zip`).
   let zipped = false;
   // What a plan opens and filters on the screen (F9): one of each per plan.
@@ -387,6 +368,36 @@ export function validatePlan(
     }
   };
 
+  /** What is only for him to see is cited whole in a slot of a text, and in one to send only what may be sent. */
+  const checkShown = (where: string, s: Record<string, unknown>) => {
+    const { data, ...rest } = s;
+    const text = s.op === "reply" && s.component === "text" && isObj(data) ? data : null;
+    const cited = (x: unknown): string[] =>
+      isObj(x) || Array.isArray(x)
+        ? Object.entries(x).flatMap(([k, y]) =>
+            k === "ref" && typeof y === "string" ? [y] : cited(y),
+          )
+        : [];
+    const shown = (ref: string) => onlyShown.get(/^\$(\w+)/.exec(ref)?.[1] ?? "");
+    const slots = text ? Object.entries(text) : [];
+    const whole = slots.flatMap(([k, e]) =>
+      /^[a-d]$/.test(k) && isObj(e) && typeof e.ref === "string" ? [e.ref] : [],
+    );
+    const others = [
+      rest,
+      ...(text ? slots.filter(([k]) => !/^[a-d]$/.test(k)).map(([, e]) => e) : [data]),
+      ...slots.flatMap(([k, e]) => (/^[a-d]$/.test(k) && isObj(e) && "fn" in e ? [e] : [])),
+    ];
+    if (others.flatMap(cited).some(shown)) errors.push(`${where}: only-to-show`);
+    const sent = text && "copy" in text;
+    for (const ref of whole) {
+      const parts = shown(ref);
+      const part = /^\$\w+\.(\w+)$/.exec(ref)?.[1];
+      if (parts && (!part || (sent && !parts.includes(part))))
+        errors.push(`${where}.data: not-to-send`);
+    }
+  };
+
   for (const [i, given] of (raw.steps as unknown[]).entries()) {
     const s = legacyOpen(given);
     if (s !== given) (raw.steps as unknown[])[i] = s;
@@ -416,6 +427,7 @@ export function validatePlan(
       else checkAtom(`${where}.zip`, s.zip, false);
       zipped = true;
     }
+    if (onlyShown.size) checkShown(where, s);
     const common = ["id", "op", "when", "each", "zip"];
     switch (s.op) {
       case "call": {
@@ -432,6 +444,7 @@ export function validatePlan(
             inEach,
             spec.objects ?? [],
           );
+        if (spec?.onlyShown && typeof s.id === "string") onlyShown.set(s.id, spec.onlyShown);
         if (typeof s.tool === "string" && s.tool.startsWith("screen.") && spec)
           checkScreen(where, s.tool, isObj(s.args) ? s.args : {}, inEach);
         if (s.tool === UNDO_TURN && spec) {

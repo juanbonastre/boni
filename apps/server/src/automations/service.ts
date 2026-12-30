@@ -1,8 +1,7 @@
 /**
  * What the server does with an automation in F14b (docs/automatizaciones.md §5.7, §5.8): keep it and its draft, keep
  * where its boxes are, and test it. Each function is what one route or one action runs; none of them is reached but
- * through the list of actions (routes.ts in this folder), and the two engines live side by side until F16 (AU-151):
- * nothing here touches `flows.ts`.
+ * through the list of actions (routes.ts in this folder).
  *
  * «Se guarda solo» (AU-62), in calls:
  * 1. «Nueva» makes no call. The first step added is `createAutomation` with the whole document: the automation
@@ -41,6 +40,7 @@ import {
   CODE_LIMITS,
   type Collections,
   type Connection,
+  CREATE_CHOSEN,
   callFault,
   DRAFT_MAX,
   type Execution,
@@ -247,7 +247,7 @@ export interface AutomationView {
    * convert, for the band the screens show (P1); null for one made here.
    */
   conversion: {
-    state: "converted" | "reverted" | "kept";
+    state: "converted" | "kept";
     at: number;
     changes: string[];
     skipped: number;
@@ -346,19 +346,16 @@ export const DRAFT_WRITERS: Readonly<Record<string, "hand" | "outside">> = {
   // The flows of before made automations (convert.ts, F16): a document no hand wrote, every «Sí» lowered.
   convertFlow: "outside",
   convertFlows: "outside",
-  // A page's chat made while the server runs is converted at its first message (agent.ts, AU-137), by `convertFlow`.
-  turnAsked: "outside",
+  // A page's new chat (newChat.ts, AU-137), Boni's document with every «Sí» lowered, and its route (agent.ts).
+  newChat: "outside",
+  serveConversations: "outside",
   conversionReport: "outside",
   // The converted ones whose lists read as nothing, put right once (convertedLists.ts, task 356).
+  openToButtons: "outside",
   repairConvertedLists: "outside",
-  // Boni's own (F16 S2c): converted together, and kept current with Boni's code, every «Sí» lowered.
-  convertBoniFlows: "outside",
-  followBoniFlow: "outside",
-  // A new drawing of «Leer correo» or «Revisar instrucciones» (AU-221), through `followBoniFlow`.
+  // Boni's own (AU-221): made from its code's drawing and kept with it, every «Sí» lowered.
+  keepBoni: "outside",
   followDrawn: "outside",
-  keepBoniFlows: "outside",
-  // «Traer correo» and «Leer correo» converted together (mail.ts, F16 S2b), through `convertBoniFlows`.
-  convertMailFlows: "outside",
   // «Aceptar» of «Revisar instrucciones»'s suggestion (review.ts, AU-211): his hand, a change a model proposed.
   takeInstructions: "outside",
   // A model's proposal opened by his hand in the Bandeja, and a turn's plan saved as one (assistant.ts, AU-140,
@@ -527,7 +524,14 @@ export function automationView(store: UserStore, id: string): AutomationView | S
 
 function conversionOf(store: UserStore, id: string): AutomationView["conversion"] {
   const c = store.journal.flowConversion(id);
-  return c ? { state: c.state, at: c.at, changes: c.changes, skipped: c.skipped } : null;
+  return c
+    ? {
+        state: c.state === "kept" ? "kept" : "converted",
+        at: c.at,
+        changes: c.changes,
+        skipped: c.skipped,
+      }
+    : null;
 }
 
 /** A save of the draft: see «Se guarda solo» above. `over`: the `rev` it started from; a newer draft is not overwritten. */
@@ -894,6 +898,7 @@ export function runDeps(
       actors,
       known,
       ...(run ? { run } : {}),
+      ...(doc?.steps.some((s) => s.type === CREATE_CHOSEN) ? { body: true as const } : {}),
     }),
     clock: {
       now: () => Date.now(),

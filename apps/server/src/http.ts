@@ -12,12 +12,12 @@ import {
   todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
-import { assistantSession } from "@boni/identity";
+import { assistantSession, keepsServer } from "@boni/identity";
 import { languageOf, setLanguage, type UserStore } from "@boni/store";
-import { automationRowTarget, dataRowTarget, flowRowTarget, readShow } from "@boni/views";
+import { automationRowTarget, dataRowTarget, readShow } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
-import { type AgentHost, serveAgent, tryFlow } from "./agent.ts";
+import { type AgentHost, serveAgent } from "./agent.ts";
 import {
   auditAction,
   auditActions,
@@ -73,7 +73,6 @@ import {
   DataError,
   deleteCollection,
   fileInline,
-  flowRowOf,
   getRow,
   inTrash,
   listRows,
@@ -101,17 +100,13 @@ import { receiveDrop } from "./drops.ts";
 import { ExternalItems } from "./externalItems.ts";
 import { failuresShown } from "./failures.ts";
 import type { Feeds } from "./feeds.ts";
-import { checkFlow } from "./flows.ts";
 import {
-  createFlowRow,
   deleteAutomationRow,
   deletedAutomationRows,
-  deleteFlowRow,
-  restoreFlowRow,
   SYS_FLOWS,
-  updateFlowRow,
   withFlows,
 } from "./flowsCollection.ts";
+import { type FreeSource, freeOf, freePrefs, freeView, setFreePrefs } from "./free.ts";
 import { inboxContext } from "./inboxCard.ts";
 import { leftNoticeView, setLeftNotice } from "./leftNotice.ts";
 import { changeLeft } from "./leftUndone.ts";
@@ -489,10 +484,27 @@ export function makeApp(opts: ServerOptions): App {
     return got;
   };
   const external = new ExternalItems(opts.feeds, tz);
+  /** What «Cuándo estás libre» is worked out from (free.ts), with the days as they are in `tz`; null without a store. */
+  const freeSource = (account: number, tz: string): FreeSource | null => {
+    const calendar = calendarOf({ id: account });
+    if (!calendar || !opts.agent) return null;
+    const { externals } = readAccount(db, key, account);
+    const without = new Set(freePrefs(opts.agent.store(account)).without);
+    const counted = externals.filter((c) => !without.has(c.id));
+    return {
+      store: opts.agent.store(account),
+      calendar,
+      external: externals,
+      merged: (own) => external.merged(account, counted, own),
+      tz,
+      now: (opts.now ?? Date.now)(),
+    };
+  };
   if (opts.agent) {
     // Task 51: the inbox crosses each proposal with the account's external calendars, and a card accepted with
     // «Enlazar» needs the field its record keeps the link in (the calendar's, made if missing).
     const agentHost = opts.agent;
+    agentHost.serverKeysFor = (account) => keepsServer(db, account);
     // F10: the actions of «Conectores» run on the accounts' mailboxes, as Ajustes does.
     agentHost.mails = opts.mails ?? null;
     agentHost.externalItems = (account, days) =>
@@ -513,6 +525,10 @@ export function makeApp(opts: ServerOptions): App {
     agentHost.datedOf = async (account, from, to) => {
       const calendar = calendarOf({ id: account });
       return calendar ? calendarDated(calendar, from, to, agentHost.tz) : [];
+    };
+    agentHost.freeOf = async (account, asked) => {
+      const source = freeSource(account, agentHost.tz);
+      return source && freeOf(source, asked);
     };
     agentHost.linkField = async (account, typeId, device) =>
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
@@ -718,15 +734,15 @@ export function makeApp(opts: ServerOptions): App {
       switch (route) {
         case "GET /api/agent/automations/:id":
           return automation("automations.read", { id });
-        // F16 P1 (automations/conversion.ts): the conversion's band and «⋯ → Conversión», by any of his devices;
-        // «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on the band, from a personal one only.
+        // F16 P1 (automations/conversion.ts): the conversion's band and «⋯ → Conversión», by any of his devices; «Cerrar»
+        // on the band, from a personal one only.
         // F17: what connects his pages and the automations, by any of his devices.
         case "GET /api/agent/automations/pages":
           return automation("automations.read", { id: "pages", part: "pages" });
         case "GET /api/agent/automations/conversion":
           return automation("automations.read", { id: "conversion", part: "conversion" });
         case "POST /api/agent/automations/conversion":
-          return automation("automations.convert", { do: "close" });
+          return automation("automations.convert", {});
         // «Funciones» (AU-147; automations/functions.ts): read by any of his devices, changed and tried from a personal one.
         case "GET /api/agent/automations/functions":
           return automation("automations.read", { id: "functions", part: "functions" });
@@ -771,10 +787,6 @@ export function makeApp(opts: ServerOptions): App {
           return automation("automations.package", { do: "remove", id: params.pack ?? "" });
         case "POST /api/agent/automations/packages/:pack/restore":
           return automation("automations.package", { do: "restore", id: params.pack ?? "" });
-        case "POST /api/agent/automations/:id/conversion": {
-          const b = await bodyOf(req);
-          return automation("automations.convert", { id, do: b.do });
-        }
         case "POST /api/agent/automations": {
           const b = await bodyOf(req);
           return automation(
@@ -1009,13 +1021,8 @@ export function makeApp(opts: ServerOptions): App {
         req.method !== "GET" &&
         req.method !== "POST" &&
         req.method !== "PUT" &&
-        // Only a conversation and a flow are deleted here (to the trash), and a flow's draft («Descartar»).
-        !(
-          req.method === "DELETE" &&
-          (route === "DELETE /api/agent/conversations/:id" ||
-            route === "DELETE /api/agent/flows/:id" ||
-            route === "DELETE /api/agent/flows/:id/draft")
-        )
+        // Only a conversation is deleted here (to the trash).
+        !(req.method === "DELETE" && route === "DELETE /api/agent/conversations/:id")
       )
         return send(res, 404, { error: "not-found" });
       const s = sessionUser(db, tokenOf(req));
@@ -1115,15 +1122,6 @@ export function makeApp(opts: ServerOptions): App {
         opts.now ?? Date.now,
         s.scope,
         opts.agent.mailAccountOf?.(s.user.id) ?? null,
-        (flow, inputs, said) =>
-          tryFlow(
-            opts.agent as AgentHost,
-            { account: s.user.id, device: s.device, trust: s.trust },
-            flow,
-            { inputs },
-            said,
-            false,
-          ),
         (seen) =>
           inboxContext(seen, {
             external: (day) => opts.agent?.externalItems?.(s.user.id, [day]) ?? [],
@@ -1134,10 +1132,10 @@ export function makeApp(opts: ServerOptions): App {
           }),
         (opts.agent as AgentHost).tz,
         opts.actions,
-        opts.update,
+        keepsServer(db, s.user.id) ? opts.update : undefined,
         measures && {
           store: () => measured(measures, s.user.id, res),
-          slow: () => measures.slow(),
+          slow: () => (keepsServer(db, s.user.id) ? measures.slow() : null),
           copies: () => measures.copies(s.user.id),
         },
         (tool, args, at) =>
@@ -1174,7 +1172,10 @@ export function makeApp(opts: ServerOptions): App {
       const s = sessionUser(db, tokenOf(req));
       if (!s) return send(res, 401, { error: "unauthorized" });
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
-      const update = opts.update ?? new ServerUpdate(null);
+      // Of the machine an account that does not keep the server gets nothing (D-125): neither its update nor what was slow,
+      // which is of everybody's work. What its own data takes, it does.
+      const keeps = keepsServer(db, s.user.id);
+      const update = (keeps && opts.update) || new ServerUpdate(null);
       try {
         // `measures`: this server knows how to measure itself (an app newer than its server asks nothing it cannot say).
         if (route === "GET /api/data/server")
@@ -1188,7 +1189,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, {
             ...measuresView(
               m,
-              measures.slow(),
+              keeps ? measures.slow() : null,
               measures.copies(s.user.id),
               (t) => types[t]?.name ?? t,
             ),
@@ -1241,16 +1242,6 @@ export function makeApp(opts: ServerOptions): App {
           ),
           { now: now(), tz: opts.tz ?? "Europe/Madrid", mailType: mailType() },
         );
-      // A flow turned on from «Flujos» passes the same checklist as in its editor.
-      const flowProblems = (f: { trigger: unknown; plan: unknown }) => {
-        const host = opts.agent;
-        // With no agent here its checklist cannot be made: a flow is not turned on blind.
-        if (!host) return [{ step: null, at: null, code: "no-agent" }];
-        return checkFlow(store, host.tools, f, {
-          modules: host.mailModulesOf?.(s.user.id) ?? ["tasks", "events"],
-          mailType: host.mailTypeOf?.(s.user.id) ?? null,
-        }).problems;
-      };
       try {
         if (route === "GET /api/data/today" || route === "POST /api/data/today") {
           // Inicio's «Hoy» on the phone (today.ts): the device's timezone says which day it is.
@@ -1275,6 +1266,17 @@ export function makeApp(opts: ServerOptions): App {
           const r = await changeLeft(store, calendar, body, at);
           return send(res, "error" in r ? (LEFT_STATUS[r.error] ?? 409) : 200, r);
         }
+        // «Cuándo estás libre» (free.ts, DT-55): its text for some days, and what he chooses for it.
+        if (route === "GET /api/data/free") {
+          const tz = url.searchParams.get("tz") ?? "";
+          const source = isZone(tz) ? freeSource(s.user.id, tz) : null;
+          const view = source && (await freeView(source, url.searchParams));
+          return view ? send(res, 200, view) : send(res, 400, { error: "bad-request" });
+        }
+        if (route === "PUT /api/data/free")
+          return setFreePrefs(store, await bodyOf(req))
+            ? send(res, 200, {})
+            : send(res, 400, { error: "bad-request" });
         // The app's language: what Boni writes on its own is in it (packages/store language.ts).
         if (route === "PUT /api/data/language")
           return setLanguage(store, (await bodyOf(req)).language)
@@ -1399,6 +1401,8 @@ export function makeApp(opts: ServerOptions): App {
           // «Eliminadas» of «Automatizaciones» (AU-191): its deleted automations, as rows of the same collection.
           if (type === SYS_FLOWS && url.searchParams.get("deleted") === "1")
             return send(res, 200, { rows: deletedAutomationRows(store), columns: {} });
+          // Boni's own are among them from the first time he looks (AU-221), as on the map.
+          if (type === SYS_FLOWS) opts.agent?.boniCurrent(s.user.id);
           // More rows than an answer holds: each says its `next`, the `after` of the one that follows.
           const after = url.searchParams.get("after");
           if (isSystemCollection(type))
@@ -1471,10 +1475,8 @@ export function makeApp(opts: ServerOptions): App {
           });
         }
         if (route === "POST /api/data/types/:type/rows" && params.type === SYS_FLOWS) {
-          // «Nuevo» in «Flujos»: a flow by hand, off; its row back.
-          const b = (await bodyOf(req)) as { values?: unknown };
-          const id = createFlowRow(store, b.values ?? {}, now());
-          return send(res, 200, { row: flowRowOf(sys(), id) });
+          // «Nueva» in «Automatizaciones» makes one by its own route.
+          throw new DataError("read-only");
         }
         if (route === "POST /api/data/types/:type/rows" && params.type === SYS_DATA) {
           // «Nuevo» in «Mis datos»: a collection (or a page), its row back.
@@ -1610,24 +1612,7 @@ export function makeApp(opts: ServerOptions): App {
           const r = setAuditSettings(store, await bodyOf(req));
           return r ? send(res, 200, r) : send(res, 400, { error: "bad-request" });
         }
-        // A row of «Flujos» is a flow: what changes in it is done to the flow (flowsCollection.ts).
-        if (flowRowTarget(params.id ?? "") !== null) {
-          const id = params.id ?? "";
-          if (route === "PUT /api/data/rows/:id") {
-            const b = (await bodyOf(req)) as { values?: unknown };
-            updateFlowRow(store, id, b.values, flowProblems, now());
-            return send(res, 200, { row: flowRowOf(sys(), id) });
-          }
-          if (route === "DELETE /api/data/rows/:id") {
-            deleteFlowRow(store, id);
-            return send(res, 200, {});
-          }
-          if (route === "POST /api/data/rows/:id/restore") {
-            restoreFlowRow(store, id);
-            return send(res, 200, {});
-          }
-        }
-        // A row of an automation of the new format (AU-62): «Eliminar» and its Undo; it changes in its editor.
+        // A row of an automation (AU-62): «Eliminar» and its Undo; it changes in its editor.
         if (automationRowTarget(params.id ?? "") !== null) {
           const id = params.id ?? "";
           if (route === "PUT /api/data/rows/:id") throw new DataError("read-only");
@@ -2426,7 +2411,7 @@ export function makeApp(opts: ServerOptions): App {
     const boni = pathname === "/boni" || pathname.startsWith("/boni/");
     const calendarPage = pathname === "/calendar" || pathname.startsWith("/calendar/");
     // The tailnet's address is Boni's (`boni.`, decided 2026-10-23): its root opens Boni, not the calendar's page
-    // (which, logged out, shows invented data). The public entry (`calendar.`) keeps the calendar there.
+    // (another sign-in). The public entry (`calendar.`) keeps the calendar there.
     const home = pathname === "/" || pathname === "/index.html";
     if (home && listener === "tailnet" && boniRoot) {
       res.writeHead(302, { ...SAFE, location: "/boni/" });

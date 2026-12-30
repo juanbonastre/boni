@@ -539,6 +539,11 @@ export function limitCases(automation: string): LimitCase[] {
   add("POST", "data/files/uses")("files that are no list", { ids: "uno" }, no("bad-request"));
   add("PUT", "data/language")("a language there is not", { language: "fr" }, no("bad-request"));
   add("PUT", "data/left-notice")("an hour there is not", { at: "24:00" }, no("bad-request"));
+  add("PUT", "data/free")("no hour left", { start: "20:00", end: "10:00" }, no("bad-request"))(
+    "nothing to change",
+    {},
+    no("bad-request"),
+  )("no day of the week", { days: [] }, no("bad-request"));
   add("PUT", "data/left-notice")("neither the switch nor the hour", {}, no("bad-request"));
 
   // ------------------------------------------------------------------ «Mis datos»
@@ -588,10 +593,10 @@ export function limitCases(automation: string): LimitCase[] {
     value("f_titulo", "Documentos"),
     no("taken", 409),
   );
-  add("PUT", "data/rows/sys_flow_nada")(
-    "values that are none, in «Flujos»",
-    { values: 3 },
-    no("bad-body"),
+  add("PUT", "data/rows/sys_auto_nada")(
+    "a change to a row of «Automatizaciones», which is changed in its editor",
+    { values: { f_titulo: "Otro" } },
+    no("read-only"),
   );
 
   // ------------------------------------------------------------------ automations
@@ -770,7 +775,6 @@ export function limitCases(automation: string): LimitCase[] {
   );
   add("PUT", "agent/models/roles/nadie")("a use there is not", {}, no("not-found", 404));
   add("POST", "agent/confirm")("a card confirmed with no run", {}, no("bad-request"));
-  add("POST", "agent/flows")("a flow's name over its limit", { name: x(81) }, no("bad-request"));
   add("PUT", "agent/learning")("learning, neither on nor off", { on: 1 }, no("bad-request"));
 
   add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"))(
@@ -782,8 +786,6 @@ export function limitCases(automation: string): LimitCase[] {
     { page: "p_nada", block: "b", event: "close" },
     no("bad-request"),
   );
-  add("PUT", "agent/chats/c_nada")("a chat changed with no version", {}, no("bad-request"));
-  add("PUT", "agent/flows/f_nada")("a flow with no plan", { base: 1 }, no("bad-request"));
 
   // ------------------------------------------------------------------ «Memoria»
   // The longest there may be (`ownerWords`, apps/server/src/proposalEdits.ts).

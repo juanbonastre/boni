@@ -317,7 +317,7 @@ select,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Under the month: what is shown is the sample, and nothing done in it is kept. */
+/* Under the month: there is no connection, and what waits to be sent. */
 .title-note {
   display: block;
   overflow: hidden;
@@ -1379,6 +1379,11 @@ select,
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.allday-more {
+  width: calc(var(--colw) - 4px);
+  height: 20px;
+  padding-top: 2px;
 }
 .ev-crowd:hover {
   background: color-mix(in srgb, var(--text) 8%, var(--surface-2));
@@ -2770,6 +2775,26 @@ textarea.field-input {
   gap: 12px;
   color: var(--muted);
   background: var(--bg);
+}
+
+/* Nobody signed in: the way in, in the middle, whatever the height; it scrolls where it does not fit. */
+.app.signed-out {
+  display: flex;
+  overflow: auto;
+}
+.sign-in {
+  width: min(520px, 100%);
+  box-sizing: border-box;
+  margin: auto;
+  padding: 24px 16px;
+}
+.sign-in h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+.sign-in > p {
+  margin: 6px 0 16px;
 }
 
 /* ---------------------------------------------------------------- external calendars (Settings) */

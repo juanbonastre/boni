@@ -2350,10 +2350,10 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
             body: { choice: 0 },
           })
         ).status,
-      ).toBe(503);
+      ).toBe(404);
       expect(
-        (await ask("POST /api/agent/requests/:id/dismiss", { id: "q_del_agente" })).status,
-      ).toBe(503);
+        (await ask("POST /api/agent/requests/:id/dismiss", { id: "q_del_agente" })).json,
+      ).toEqual({ dismissed: false });
       expect(
         (
           await ask("POST /api/agent/requests/:id/answer", {

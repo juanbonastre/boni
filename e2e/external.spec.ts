@@ -43,7 +43,7 @@ async function open(page: Page, served = FEED) {
       },
     };
   }, served);
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(300);
 }
@@ -77,7 +77,7 @@ test("an event of a calendar kept in another zone is told in the one chosen (tas
   await expect(page.locator(".ext-settings")).toContainText(/\d+ eventos/);
   await page.keyboard.press("Escape");
   await expect(taller(page).first()).toContainText("13:00");
-  await page.goto(`/?now=${NOW}&tz=Europe/London`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/London`);
   await expect(taller(page).first()).toContainText("12:00");
 });
 
@@ -199,7 +199,7 @@ test("external events are never edited or deleted with the calendar's own", asyn
     // biome-ignore lint/suspicious/noExplicitAny: test double of the desktop shell
     (window as any).boniNet = { fetchText: async () => ok(feed) };
   }, FEED);
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await addCalendar(page, "Calendario de ejemplo", "https://example.com/ejemplo.ics");
   await page.keyboard.press("Escape");
@@ -209,4 +209,35 @@ test("external events are never edited or deleted with the calendar's own", asyn
   await page.waitForTimeout(500);
   // The sample's own events went; the external one is still there (it is never a row).
   await expect(taller(page).first()).toBeAttached();
+});
+
+test("«Propiedades…» and the row's button open that external calendar, not an empty form (task 375)", async ({
+  page,
+}) => {
+  await open(page);
+  await addCalendar(page, "Uno de ejemplo", "https://example.com/ejemplo.ics");
+  await addCalendar(page, "Dos de ejemplo", "https://example.com/ejemplo-dos.ics");
+  await page.keyboard.press("Escape");
+  const row = page.locator(".cal-row", { hasText: "Dos de ejemplo" });
+  const name = page.locator(".ext-form input").first();
+  await row.click({ button: "right" });
+  await page.locator(".ctx").getByRole("menuitem", { name: "Propiedades…" }).click();
+  await expect(name).toHaveValue("Dos de ejemplo");
+  await expect(name).toBeFocused();
+  await expect(page.locator(".ext-form")).toBeInViewport();
+  await name.fill("Dos con otro nombre");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.locator(".cal-row", { hasText: "Dos con otro nombre" }).hover();
+  await page.locator(".cal-row", { hasText: "Dos con otro nombre" }).locator(".gear").click();
+  await expect(name).toHaveValue("Dos con otro nombre");
+  await page.keyboard.press("Escape");
+  // «Añadir calendario externo» is still an empty one.
+  await page.locator(".add-account").click();
+  await expect(name).toHaveValue("");
+  await page.keyboard.press("Escape");
+  // One of its events is only looked at: it cannot be deleted from here.
+  await taller(page).first().click();
+  await page.locator(".popover").getByTitle("Más acciones").click();
+  await expect(page.locator(".popover").getByRole("menuitem", { name: "Eliminar" })).toBeDisabled();
 });

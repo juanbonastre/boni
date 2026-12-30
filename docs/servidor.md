@@ -8,8 +8,8 @@ Servidor propio para que todos los dispositivos usen el mismo calendario, como N
 > también (`v1/storeMoney.ts`; «Apuntar gasto» crea el movimiento en Boni), y se fueron el espejo Markdown, la importación
 > del vault, el modo `core` y los comandos `mirror` de `cli.ts` (`add-user <nombre>` ya no lleva carpeta; mover las
 > categorías es `money <nombre>`). Las copias diarias son solo de `system.db` y de cada almacén. Las apps de Boni Calendar
-> tampoco tienen ya modo sin servidor (parte B): sin servidor muestran el calendario de ejemplo. Lo que sigue describe
-> cada fase tal como se hizo: donde habla del vault o del espejo, es historia.
+> tampoco tienen ya modo sin servidor (parte B): sin sesión solo está la pantalla para entrar (tarea 360, A-64). Lo que
+> sigue describe cada fase tal como se hizo: donde habla del vault o del espejo, es historia.
 
 ## Principios
 - **La verdad son las notas del vault.** El servidor lee y escribe el vault con las mismas reglas que las apps (reutiliza
@@ -62,6 +62,10 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
 - Cuentas: `node apps/server/src/cli.ts add-user <nombre> <carpeta del vault>` (pide la contrasena, 12 caracteres o mas),
   `users`, `devices <nombre>`, `revoke <nombre> [dispositivo]` (cierra las sesiones de ese dispositivo o todas, por ejemplo
   si se pierde un movil).
+- Quien lleva el servidor (D-125): la primera cuenta, y no las que se hacen después. Solo ella ve y empieza la
+  actualización, y solo sus llamadas van con las claves de modelos del entorno. `keeps-server <nombre> on|off` lo cambia;
+  `users` dice cuáles no lo llevan. Las cuentas que ya había al llegar esta versión lo llevan todas: si una es de otra
+  persona, `keeps-server <nombre> off`.
 - **Contraseña olvidada, o que otro conoce:** `cli.ts password <nombre>` pide una nueva (12 caracteres o mas) y cierra todas
   las sesiones: hay que volver a entrar en cada dispositivo. Lo que un dispositivo tuviera sin enviar espera en el y sale al
   entrar. No hace falta saber la anterior ni reiniciar el servidor.
@@ -75,8 +79,8 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
   dispositivo guarda solo su token de sesion (nunca la contrasena), en su propio almacenamiento.
 - La app muestra la ultima copia al abrirse (IndexedDB del dispositivo) y luego la del servidor; sigue los cambios en vivo y,
   si se corta la conexion, se reconecta sola (esperando cada vez mas, hasta un minuto) y pide lo que se perdio.
-- Si la sesion se revoca (`cli.ts revoke`), la app lo dice y pide volver a iniciarla. "Cerrar sesion" vuelve a la carpeta
-  local (o a los datos de ejemplo en un navegador).
+- Si la sesion se revoca (`cli.ts revoke`), la app lo dice y pide volver a iniciarla. "Cerrar sesion" deja solo la
+  pantalla para entrar (A-64).
 - El servidor admite peticiones de cualquier origen (CORS): las apps de escritorio y Android no se sirven desde el.
 
 ## Escritura (fase 3)
@@ -378,7 +382,8 @@ Con la app de escritorio de Boni abierta, las copias selladas de la cuenta se tr
 
 - **Qué viaja**: `GET /api/backups` dice las copias de la cuenta (nombre, tamaño, instante y si se abrieron bien) y `GET
   /api/backups/part?name=&from=` da una parte de una, de 4 MB como mucho, con el sha256 de lo que leyó el disco. Solo a un
-  dispositivo personal de la cuenta, y nunca por la entrada pública. Todo va sellado: `secret.key` no está en `backups/`, no viaja
+  dispositivo personal de la cuenta, y nunca por la entrada pública. La copia de `system.db`, que es de todas las cuentas, solo a
+  la que lleva el servidor (DT-54). Todo va sellado: `secret.key` no está en `backups/`, no viaja
   y no se guarda en el ordenador, así que **hay que tenerla en otro sitio**: sin ella esa carpeta no se abre.
 - **Cada cosa una vez**: un fichero que ya está, con su tamaño y su instante, no se vuelve a pedir. Un día nuevo trae el
   almacén de ese día y los adjuntos nuevos. Un adjunto no cambia bajo su nombre: el que está solo se cambia por uno más

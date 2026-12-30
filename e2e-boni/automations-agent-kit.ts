@@ -4,19 +4,14 @@
  * the app saved. Not a spec: Playwright runs none of it.
  */
 import { expect, type Page } from "@playwright/test";
-import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
+import { MAP, MODELS } from "./agent-scenarios.ts";
 import { TESTED } from "./automation-data.ts";
 import { openApp } from "./fixtures.ts";
 
-/** What the flows of before need to be listed and opened (agent-scenarios.ts). */
+/** What the server answers before anything is done: «Modelos» and the map (agent-scenarios.ts). */
 export const BEFORE = () => ({
   "GET api/agent/models": [MODELS],
   "GET api/agent/map": [MAP],
-  "GET api/agent/flows": [FLOWS],
-  "GET api/agent/flows/:id": [{ ...FLOW_DETAIL, enabled: true }],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
-  "POST api/agent/flows/check": [FLOW_CHECK],
-  "PUT api/agent/flows/:id/enabled": [{ ...FLOW_DETAIL, enabled: false }],
 });
 /**
  * «Modelo»'s choices for an «Agente» (`GET api/agent/models/choices?kind=agent`, §5.16): the account's, his tags each

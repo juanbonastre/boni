@@ -36,7 +36,7 @@
             {
               "id": "j",
               "op": "call",
-              "tool": "flows.save",
+              "tool": "automations.create",
               "args": {
                 "name": {
                   "ref": "$x.tasks[0].title"

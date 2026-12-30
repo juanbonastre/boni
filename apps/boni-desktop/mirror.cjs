@@ -93,6 +93,8 @@ function readList(raw) {
     ),
     system: system.filter((f) => isFile(f, SYSTEM)),
     files: files.filter((f) => isFile(f, FILE)),
+    // Of an account that does not keep the server, there is no copy of system.db to wait for.
+    keeps: raw.keeps !== false,
   };
 }
 
@@ -265,7 +267,7 @@ async function bringAll({ dir, get, wanted, progress, now, sleep, had = false, s
   const late = new Set(toDrop([...all.values()], listed, now()).drop);
   const good = can.filter((c) => !late.has(c.name));
   const system = list.system.filter((f) => !late.has(f.name));
-  if (!list.system.length) throw failed("not-ready");
+  if (list.keeps && !list.system.length) throw failed("not-ready");
 
   let done = 0;
   let total = 0;

@@ -33,7 +33,7 @@
 import { BAD_ANSWER } from "@boni/agent";
 import { ASK_LIMITS, DAY_MS, type StepError } from "@boni/automations";
 import type { AutomationRunRow, UserStore } from "@boni/store";
-import { MAIL_FLOW } from "../flows.ts";
+import { MAIL_FLOW } from "../boniIds.ts";
 import { mailHooksOf, refusalCode, stepErrorCode } from "./boni.ts";
 import { mailCallsOf } from "./mailCap.ts";
 

@@ -3,7 +3,7 @@
  * Claude Code, signed in by the owner inside it, over its Unix socket: it never has the sign-in, nor who it is of.
  *
  * The plan is for its subscriber's own use, so what may spend it is decided here and not on the screen: one account of
- * the server (BONI_SUBSCRIPTION names it), its switch on (off until the owner turns it on), a personal device, and a
+ * the server (BONI_SUBSCRIPTION names it, and it keeps the server: D-125), its switch on (off until the owner turns it on), a personal device, and a
  * message written in the chat. Its models are of no connection of «Modelos» (`claude-code:…` is no choice
  * `parseChoice` reads), so an automation's step, a tag, a row «De la cuenta», an evaluation and the reading of a mail
  * refuse them as they refuse any id that is not a loaded model; and this provider answers no role but the planner's.
@@ -104,6 +104,8 @@ export interface PlanChoice {
 export interface OwnerPlanOptions {
   /** The account whose owner signed in; null: the server has no plan. */
   owner: () => number | null;
+  /** Whether an account keeps the server (D-125): the box is the machine's, as the server's own model keys are. */
+  keepsServer: (account: number) => boolean;
   store: (account: number) => UserStore;
   call: PlanCall;
 }
@@ -114,9 +116,9 @@ export class OwnerPlan {
     this.o = o;
   }
 
-  /** The server has a plan, and it is this account's. */
+  /** The server has a plan, it is this account's, and the account keeps the server (asked each time). */
   has(account: number): boolean {
-    return this.o.owner() === account;
+    return this.o.owner() === account && this.o.keepsServer(account);
   }
   /** The owner turned it on. */
   on(account: number): boolean {

@@ -2,6 +2,7 @@ export * from "./calendars.ts";
 export * from "./codec.ts";
 export * from "./collectionDef.ts";
 export * from "./collections.ts";
+export * from "./free.ts";
 export * from "./ical.ts";
 export { isZone } from "./icalZones.ts";
 export * from "./layout.ts";

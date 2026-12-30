@@ -14,7 +14,6 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
-import { forMcp } from "./mcpToken.test-util.ts";
 import { createPage } from "./pages.ts";
 import { touchedBy } from "./runInfo.ts";
 
@@ -358,116 +357,33 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
     expect(replyOf(made, "highlight")).toBeUndefined();
   });
 
-  it("«¿por qué paró el flujo de ayer?»: its runs read, and the one that stopped opened over the map", async () => {
+  it("«enséñame qué lo apuntó»: a run a tool gave opens drawn over the map; one the model wrote does not", async () => {
     const token = await login();
     const store = host.store(1);
-    const made = (await post(token, "/api/agent/flows", { name: "Resumen de ejemplo" })) as {
-      id: string;
-    };
-    const yesterday = NOW - 86_400_000;
     store.journal.startRun({
       id: "run-ayer",
       turn: null,
-      origin: "background",
-      device: null,
-      started: yesterday,
-      flow: made.id,
-      flowVersion: 1,
+      origin: "turn",
+      device: "movil-ejemplo",
+      started: NOW - 86_400_000,
     });
-    store.journal.step({
-      run: "run-ayer",
-      step: "leer",
-      kind: "read",
-      decision: "allow",
-      rule: "P1",
-      detail: null,
-      at: yesterday,
-    });
-    store.journal.step({
-      run: "run-ayer",
-      step: "aviso",
-      kind: "call",
-      decision: "deny",
-      rule: "P7",
-      detail: { reason: "background-egress" },
-      at: yesterday,
-    });
-    store.journal.finishRun("run-ayer", "stopped", null, yesterday + 1000);
-    const t = await turnOf(token, "¿por qué paró el flujo de ayer?", [
-      { id: "r", op: "call", tool: "flows.runs", args: { flow: lit(made.id), limit: lit(3) } },
-      {
-        id: "o",
-        op: "call",
-        tool: "screen.open",
-        args: { run: ref("$r[0].run"), map: lit(true), caption: lit("Paró en «aviso»") },
-      },
+    store.journal.finishRun("run-ayer", "done", null, NOW - 86_400_000 + 1000);
+    const made = store.create(
+      AGENDA as string,
+      { [A.titulo as string]: { value: "Revisar la caldera", label: own } },
+      { actor: "agent", run: "run-ayer" },
+    );
+    const t = await turnOf(token, "enséñame qué lo apuntó", [
+      { id: "w", op: "call", tool: "entities.origin", args: { id: lit(made.entity.id) } },
+      { id: "o", op: "call", tool: "screen.open", args: { run: ref("$w.run"), map: lit(true) } },
     ]);
+    store.remove(made.entity.id, { actor: "user" });
     expect([t.status, t.error]).toEqual(["done", null]);
-    expect(replyOf(t, "open")?.data).toEqual({
-      run: "run-ayer",
-      map: true,
-      caption: "Paró en «aviso»",
-    });
-    // What the model read: when, how it ended and where, in codes.
-    const runs = store.journal.steps(t.run).find((s) => s.step === "r");
-    expect(runs?.decision).toBe("allow");
-    const facts = (await post(forMcp(db, token), "/api/mcp", {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "flows_runs", arguments: { flow: made.id } },
-    })) as { result: { content: { text: string }[] } };
-    expect(JSON.parse(facts.result.content[0]?.text ?? "{}")).toEqual({
-      runs: [
-        {
-          run: "run-ayer",
-          flow: { id: made.id, name: "Resumen de ejemplo" },
-          day: "2026-11-11",
-          time: "10:00",
-          status: "stopped",
-          stopped: { step: "aviso", decision: "deny", rule: "P7", code: "background-egress" },
-        },
-      ],
-    });
-    // A run's id the model wrote is not one a tool gave.
+    expect(replyOf(t, "open")?.data).toEqual({ run: "run-ayer", map: true });
     const bad = await turnOf(token, "abre esa", [
       { id: "o", op: "call", tool: "screen.open", args: { run: lit("run-ayer"), map: lit(true) } },
     ]);
     expect(replyOf(bad, "open")).toBeUndefined();
-  });
-
-  it("a plan acts on a flow he points at, its trigger as its steps, through the list's actions", async () => {
-    const token = await login();
-    const store = host.store(1);
-    const made = (await post(token, "/api/agent/flows", { name: "Avisar de ejemplo" })) as {
-      id: string;
-    };
-    const screen = { pointed: [{ kind: "step", flow: made.id, step: "trigger" }] };
-    const t = await turnOf(
-      token,
-      "enciende este",
-      [
-        {
-          id: "e",
-          op: "call",
-          tool: "flows.enable",
-          args: { flow: ref("$screen.pointed[0].flow.id"), on: lit(true) },
-        },
-      ],
-      screen,
-    );
-    // His touch (P21): a card naming the flow he pointed at.
-    expect(t.pending?.kind).toBe("confirm");
-    expect(JSON.stringify(t.pending?.view.rows)).toContain("Avisar de ejemplo");
-    expect(store.journal.flow(made.id)?.enabled).toBe(false);
-    // And it is lit where he pointed (the trigger's key on the map and the canvas).
-    const lit2 = await turnOf(
-      token,
-      "señálamelo",
-      [{ id: "h", op: "call", tool: "screen.highlight", args: { target: ref("$screen.pointed") } }],
-      screen,
-    );
-    expect(replyOf(lit2, "highlight")?.data).toMatchObject({ at: [`step:${made.id}/trigger`] });
   });
 
   it("an automation opens in its editor or on the map, and a plan acts on the one he points at (task 292)", async () => {
@@ -499,7 +415,7 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
       map: true,
     });
     // One thing at a time, and an id that is none is refused.
-    expect(replyOf(await open({ automation: it, flow: it }), "open")).toBeUndefined();
+    expect(replyOf(await open({ automation: it, place: lit("flows") }), "open")).toBeUndefined();
     expect(replyOf(await open({ automation: lit("../otro") }), "open")).toBeUndefined();
     // Lit where he pointed, by the app's own key.
     const lit2 = await turnOf(
@@ -713,16 +629,15 @@ describe("the controls on the screen: named, lit and prepared through the policy
   it("A-57: a control never goes round the policy: his touch waits for his «Sí», and a key the model writes is refused", async () => {
     const token = await login();
     const store = host.store(1);
-    const made = (await post(token, "/api/agent/flows", { name: "Ordenar de ejemplo" })) as {
-      id: string;
-    };
+    const id = store.list(AGENDA).find((e) => e.entity.values[A.titulo] === "Dentista")?.entity
+      .id as string;
     const screen = {
-      open: { kind: "flows", id: made.id },
-      controls: [{ action: "flows.enable", on: { kind: "flow", id: made.id } }],
+      open: { kind: "collection", id: AGENDA },
+      controls: [{ action: "entities.delete", on: { kind: "row", id } }],
     };
     const t = await turnOf(
       token,
-      "pulsa Encender",
+      "pulsa Eliminar",
       [
         {
           id: "h",
@@ -733,17 +648,17 @@ describe("the controls on the screen: named, lit and prepared through the policy
         {
           id: "e",
           op: "call",
-          tool: "flows.enable",
-          args: { flow: ref("$screen.controls[0].on.id"), on: lit(true) },
+          tool: "entities.delete",
+          args: { id: ref("$screen.controls[0].on.id") },
         },
       ],
       screen,
     );
     expect(replyOf(t, "highlight")?.data).toMatchObject({
-      at: [`control:flows.enable@flow:${made.id}`],
+      at: [`control:entities.delete@row:${id}`],
     });
     expect(t.pending?.kind).toBe("confirm");
-    expect(store.journal.flow(made.id)?.enabled).toBe(false);
+    expect(store.get(id)?.entity.deleted).toBeUndefined();
     // The model names no control of its own.
     const bad = await turnOf(
       token,

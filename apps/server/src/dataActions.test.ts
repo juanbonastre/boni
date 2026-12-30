@@ -53,14 +53,6 @@ async function login() {
   });
   return ((await r.json()) as { token: string }).token;
 }
-const call = async (token: string, method: string, path: string, body?: unknown) =>
-  (await (
-    await fetch(`${base}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${token}` },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-  ).json()) as Record<string, unknown>;
 const post = async (token: string, path: string, body: unknown = {}) =>
   (await (
     await fetch(`${base}${path}`, {
@@ -301,111 +293,6 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
     expect((await post(token, `/api/agent/runs/${del.run}/undo`)).undone).toBe(2);
     expect(typeOf(LIBRO)?.archived).toBeFalsy();
     expect(typeOf(MOV)?.fields.find((f) => f.id === F.fecha)?.archived).toBeFalsy();
-  });
-
-  it("a flow switched on only on the owner's touch, never from background work, tried by an assistant, deleted on his card, and Undo of the run switches it back", async () => {
-    const token = await login();
-    const made = (await call(token, "POST", "/api/agent/flows", {
-      name: "Cuántas tareas",
-    })) as { id: string };
-    const trigger = { manual: true, inputs: [{ name: "titulo" }] };
-    const plan = {
-      version: 1,
-      steps: [
-        {
-          id: "n",
-          op: "call",
-          tool: "entities.aggregate",
-          args: { type: lit("tareas"), op: lit("count") },
-        },
-        {
-          id: "r",
-          op: "reply",
-          component: "text",
-          data: { template: { ref: "$titulo" }, a: { ref: "$n" } },
-        },
-      ],
-    };
-    expect(
-      await call(token, "PUT", `/api/agent/flows/${made.id}`, { base: 1, trigger, plan }),
-    ).toMatchObject({ version: 2 });
-    const store = host.store(1);
-    const on = await turnOf(token, "enciende Cuántas tareas", [
-      { id: "e", op: "call", tool: "flows.enable", args: { flow: lit(made.id), on: lit(true) } },
-    ]);
-    // His touch (P21): the card names the flow, and it is off until he confirms.
-    expect(on.pending?.kind).toBe("confirm");
-    expect(JSON.stringify(on.pending?.view.rows)).toContain("Cuántas tareas");
-    expect(store.journal.flow(made.id)?.enabled).toBe(false);
-    const done = await confirm(token, on);
-    expect(done.status).toBe("done");
-    // Its turn offers «Deshacer», though the store's log has nothing of it.
-    expect(done.changed).toBe(true);
-    expect(store.journal.flow(made.id)?.enabled).toBe(true);
-    // Undo of the run switches it back off.
-    expect(await post(token, `/api/agent/runs/${on.run}/undo`)).toEqual({ undone: 1 });
-    expect(store.journal.flow(made.id)?.enabled).toBe(false);
-
-    // Never from what Boni does on its own.
-    const bg = await host.agent(1).background({
-      version: 1,
-      steps: [
-        { id: "e", op: "call", tool: "flows.enable", args: { flow: lit(made.id), on: lit(true) } },
-      ],
-    });
-    expect(JSON.stringify(bg)).toContain("P21");
-    expect(store.journal.flow(made.id)?.enabled).toBe(false);
-
-    // Tried in his turn (it changes nothing) and by an assistant by the MCP (task 63, point 13).
-    const tried = await turnOf(token, "prueba Cuántas tareas", [
-      {
-        id: "t",
-        op: "call",
-        tool: "flows.test",
-        args: { flow: lit(made.id), inputs: { fn: "obj", args: [lit("titulo"), lit("Hay {a}")] } },
-      },
-    ]);
-    expect(tried.error).toBeNull();
-    expect(tried.status).toBe("done");
-    const mcp = (await post(forMcp(db, token), "/api/mcp", {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "flows_test", arguments: { flow: made.id, inputs: { titulo: "Hay {a}" } } },
-    })) as { result: { content: { text: string }[]; isError: boolean } };
-    expect(mcp.result.isError).toBe(false);
-    const dry = JSON.parse(mcp.result.content[0]?.text ?? "{}") as {
-      status: string;
-      steps: Record<string, { decision: string }>;
-    };
-    expect(dry.status).toBe("done");
-    expect(dry.steps.n).toMatchObject({ decision: "allow" });
-    // Decisions and counts, never a text of his (the sample, what a step would write).
-    expect(mcp.result.content[0]?.text).not.toContain("Hay");
-
-    // A flow never tries one: no step of «Añadir paso», and its checklist says why.
-    const inFlow = (await call(token, "POST", "/api/agent/flows/check", {
-      trigger,
-      plan: {
-        version: 1,
-        steps: [{ id: "t", op: "call", tool: "flows.test", args: { flow: lit(made.id) } }],
-      },
-    })) as { problems: { step: string; code: string }[] };
-    expect(inFlow.problems).toContainEqual(
-      expect.objectContaining({ step: "t", code: "flow-in-flow" }),
-    );
-
-    // Deleting is his card; Undo of the run brings it back.
-    const del = await turnOf(token, "borra Cuántas tareas", [
-      { id: "d", op: "call", tool: "flows.delete", args: { flow: lit(made.id) } },
-    ]);
-    expect(del.pending?.kind).toBe("confirm");
-    const listed = () => store.journal.flows().some((f) => f.id === made.id);
-    expect(listed()).toBe(true);
-    expect((await confirm(token, del)).status).toBe("done");
-    expect(listed()).toBe(false);
-    expect(await post(token, `/api/agent/runs/${del.run}/undo`)).toEqual({ undone: 1 });
-    expect(listed()).toBe(true);
   });
 
   it("«corrígela: Pedir cita en el taller el lunes, en Notas»: a proposal accepted corrected on the owner's touch", async () => {

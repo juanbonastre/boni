@@ -129,6 +129,8 @@ export function importAccounts(
   const run = () => {
     const devicesSeen = new Set<string>();
     const names = [...new Set(sources.flatMap((s) => s.users.map((u) => u.name)))].sort();
+    // An old server's own accounts keep the new one; brought to a server that has its own, they are somebody else's.
+    const keeps = system.prepare("SELECT 1 FROM accounts").get() ? 0 : 1;
     for (const name of names) {
       const from = sources.filter((s) => s.users.some((u) => u.name === name));
       const pick = from.find((s) => s.kind === preferred) ?? (from[0] as (typeof from)[number]);
@@ -142,8 +144,10 @@ export function importAccounts(
       if (!existing && opts.apply)
         accountId = Number(
           system
-            .prepare("INSERT INTO accounts (name, pass, vault, created) VALUES (?, ?, ?, ?)")
-            .run(name, user.pass, vault, user.created || now).lastInsertRowid,
+            .prepare(
+              "INSERT INTO accounts (name, pass, vault, created, keeps_server) VALUES (?, ?, ?, ?, ?)",
+            )
+            .run(name, user.pass, vault, user.created || now, keeps).lastInsertRowid,
         );
       let sessions = 0;
       for (const src of from) {

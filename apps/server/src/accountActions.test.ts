@@ -26,7 +26,6 @@ import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
-import { flowCatalog } from "./flows.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { MCP_READS, mcpTools } from "./mcp.ts";
@@ -542,10 +541,11 @@ describe("the general chat reaches what an assistant does (D-113)", () => {
     expect(given({ where })).not.toBe("external");
   });
 
-  it("P30: the whole account is read only in his own turn on a personal device, or by his assistant: no flow, no automation and nothing on its own", () => {
+  it("P30: the whole account is read only in his own turn on a personal device, or by his assistant: no automation, no step of Boni's and nothing on its own", () => {
     const registry = serverRegistry();
     const wide = registry.all().filter((t) => t.wide);
     expect(wide.map((t) => t.name).sort()).toEqual([
+      "calendar.free",
       "entities.changes",
       "entities.dated",
       "pages.read",
@@ -566,13 +566,11 @@ describe("the general chat reaches what an assistant does (D-113)", () => {
       for (const kind of ["background", "miniapp", "accepted", "automation"])
         expect(by(kind), kind).toBe("deny");
       expect(toolsFor(registry, { kind: "turn", trust: "personal" }, true)).not.toContain(tool);
-      expect(toolsFor(registry, { kind: "background", trust: "personal" })).not.toContain(tool);
+      for (const step of [false, true])
+        expect(toolsFor(registry, { kind: "background", trust: "personal" }, step)).not.toContain(
+          tool,
+        );
     }
-    expect(
-      flowCatalog(registry, host.store(1), []).tools.filter((t) =>
-        wide.some((w) => w.name === t.name),
-      ),
-    ).toEqual([]);
   });
 });
 

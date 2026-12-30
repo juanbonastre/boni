@@ -9,7 +9,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { countOf, KINDS, type ModelProvider, parseChoice } from "@boni/agent";
-import { setTrust } from "@boni/identity";
+import { keepsServer, setKeepsServer, setTrust } from "@boni/identity";
 import type { PlanRequest } from "@boni/subscription";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
@@ -114,6 +114,7 @@ beforeAll(async () => {
     makeProvider: (v) => model(v.role),
     plan: new OwnerPlan({
       owner: () => 1,
+      keepsServer: (account) => keepsServer(db, account),
       store: (account) => host.store(account),
       call: async (q, signal) => {
         if (q.op === "status") return { ...ready, id: q.id };
@@ -249,6 +250,29 @@ describe("D-126 · only a message written in the chat, by its owner, spends the 
     host.store(2).setSetting("models/plan", "on");
     expect(models.plannerProvider(2, ID, "personal")).toBeNull();
     expect(asked).toEqual([]);
+  });
+
+  it("nor the account it is of, once it no longer keeps the server: the box is the machine's (D-125)", async () => {
+    await turnOn();
+    const c = await chat();
+    setKeepsServer(db, "otra", true);
+    setKeepsServer(db, "elena", false);
+    try {
+      expect((await api(mine, "GET", "models")).body.plan).toBe(false);
+      expect((await api(mine, "GET", "models/plan")).status).toBe(404);
+      expect((await api(mine, "PUT", "models/plan", { on: true })).status).toBe(404);
+      expect((await chat()).status).toBe(400);
+      expect(models.plannerProvider(1, ID, "personal")).toBeNull();
+      await say(mine, c.id);
+      // Keeping the server gives nobody the plan either: it is still one account's.
+      expect((await api(other, "GET", "models")).body.plan).toBe(false);
+      expect(asked).toEqual([]);
+    } finally {
+      setKeepsServer(db, "elena", true);
+      setKeepsServer(db, "otra", false);
+    }
+    await say(mine, c.id);
+    expect(asked).toHaveLength(1);
   });
 
   it("no shared device, though the conversation has it chosen: it answers with the account's model", async () => {

@@ -81,7 +81,8 @@ hay que preguntar se pregunta.
 
 Lo decide el servidor, no la pantalla:
 
-- **Una cuenta**, la que dice `BONI_SUBSCRIPTION` (su nombre de usuario). A las demás no se les enseña ni se les ofrece.
+- **Una cuenta**, la que dice `BONI_SUBSCRIPTION` (su nombre de usuario), y solo mientras lleve el servidor (D-125): la caja es
+  de la máquina, como las claves de modelos de su entorno. A las demás no se les enseña ni se les ofrece.
 - **Encendido por ella.** Apagado de fábrica, y solo se enciende si la caja contesta y tiene la sesión iniciada.
 - **Desde un dispositivo personal.** En uno compartido, esa conversación contesta con el modelo de la cuenta.
 - **Un mensaje escrito en el chat.** Sus modelos no son de ninguna conexión de «Modelos» (`claude-code:…`), así que un paso

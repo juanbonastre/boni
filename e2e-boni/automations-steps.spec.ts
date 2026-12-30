@@ -1863,7 +1863,7 @@ test.describe("against a sea of options", () => {
     // A list with nothing, with «Nueva»; an empty canvas; a search with nothing.
     const empty = await page.context().newPage();
     await empty.setViewportSize({ width: 1440, height: 900 });
-    await openApp(empty, "/?still", { automations: [], agent: BEFORE([]) });
+    await openApp(empty, "/?still", { automations: [], agent: BEFORE() });
     await list(empty);
     const nueva = empty.getByRole("button", { name: "Nueva", exact: true });
     await expect(nueva.first()).toBeVisible();

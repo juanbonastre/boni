@@ -21,6 +21,7 @@ import {
   change,
   clashed,
   created,
+  draftRetryMs,
   emptyEditor,
   failedAt,
   goneElsewhere,
@@ -66,11 +67,13 @@ const opened: Opened = {
   pins: {},
   device: "d_portatil",
   updated: 1,
-  conversion: null,
   boni: false,
 };
 
 describe("the draft saves itself", () => {
+  it("one that failed is tried again, twice as long after each time and never more than a minute", () => {
+    expect([0, 1, 2, 3, 10].map(draftRetryMs)).toEqual([2_000, 4_000, 8_000, 16_000, 60_000]);
+  });
   it("AU-62 · «Nueva» owes the server nothing until its first step; every change after it is owed, and «Guardado» says saving, saved or failed", () => {
     const empty = emptyEditor("Nueva automatización");
     expect(empty.id).toBeNull();
