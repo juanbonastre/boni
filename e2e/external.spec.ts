@@ -43,7 +43,7 @@ async function open(page: Page, served = FEED) {
       },
     };
   }, served);
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(300);
 }
@@ -77,7 +77,7 @@ test("an event of a calendar kept in another zone is told in the one chosen (tas
   await expect(page.locator(".ext-settings")).toContainText(/\d+ eventos/);
   await page.keyboard.press("Escape");
   await expect(taller(page).first()).toContainText("13:00");
-  await page.goto(`/?now=${NOW}&tz=Europe/London`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/London`);
   await expect(taller(page).first()).toContainText("12:00");
 });
 
@@ -199,7 +199,7 @@ test("external events are never edited or deleted with the calendar's own", asyn
     // biome-ignore lint/suspicious/noExplicitAny: test double of the desktop shell
     (window as any).boniNet = { fetchText: async () => ok(feed) };
   }, FEED);
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await addCalendar(page, "Calendario de ejemplo", "https://example.com/ejemplo.ics");
   await page.keyboard.press("Escape");

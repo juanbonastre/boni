@@ -1,3 +1,4 @@
+// @vitest-environment-options { "url": "http://localhost/?sample" }
 /**
  * Several events of one series dragged together, each with the ones after it (task 244) or with all (task 254): the whole series moves once,
  * whichever of them was dragged.

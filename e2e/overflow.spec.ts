@@ -104,7 +104,7 @@ async function open(page: Page, locale: "es" | "en") {
       }),
     };
   });
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(400);
 }
@@ -128,7 +128,7 @@ async function desktopSettings(page: Page, locale: "es" | "en"): Promise<string[
     ({ locale }) => localStorage.setItem("boni-calendar:settings", JSON.stringify({ locale })),
     { locale },
   );
-  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
   await page.waitForTimeout(200);

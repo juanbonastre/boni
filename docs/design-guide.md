@@ -337,8 +337,8 @@ slate `#94a3b8`.
   calendario» under the group opens a menu of the candidates (name and count; «Ninguna colección con fecha» when none
   is left; the collections without one, disabled, with «Sin fecha de Calendario: elígela en Boni», task 218) and one click makes the collection a calendar with its title, its day and the first free colour of the
   palette (its roles give the times, the end and the task box). «Quitar calendario» in a calendar's properties takes
-  the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the sample has no
-  collections to offer), and also with no calendar at all: the first is added there, and the account's external
+  the calendar away, never its records, and a toast's «Deshacer» or adding it again brings it back with its colour and its split. Only with a server (the invented calendar
+  of the tests has no collections to offer), and also with no calendar at all: the first is added there, and the account's external
   calendars show meanwhile (task 338). **A collection of tasks that is no calendar** (it has its done box and at least one task) is
   offered under the calendars, one at a time, in a box with a `--line` border: ««Tareas» no está en el calendario» with
   «Añadir», which does the same as the menu, and a cross, «Ahora no», that puts it away on this device; with no day
@@ -381,7 +381,7 @@ slate `#94a3b8`.
   calendars are only on this device (task 216). «Añadir» can always be pressed and says what is missing; where to find the
   address is folded under one line; «Quitar» has «Deshacer» (task 224). A description that comes as HTML is shown as its
   plain text, with its lines and its links' addresses (`plainText.ts`).
-- **Data from a server** (Settings → Data; without a server, the invented sample): address (a missing `https://` is added),
+- **Data from a server** (the screen to sign in; once in, Settings → Data): address (a missing `https://` is added),
   user, password, and this device's name, filled in with the phone's model (Android), «navegador» or «Escritorio», or the one it logged in with last (task 329: two of one name are one device for the server); «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
   writes, the gestures change its entries, also offline: changes show at once and wait on the device until the connection
@@ -411,7 +411,11 @@ slate `#94a3b8`.
   own and joins the account's. Logging out can not be undone: logging in again brings the account's calendars. A device
   that logged out with an
   app from before this forgets the external calendars it kept when the app starts, and a toast says it.
-  Without a server, «Ejemplo: no se guarda» stays under the month: the sample is made anew at every start (task 216).
+- **Nobody signed in** (`SignIn.tsx`, task 360, A-64): on a device's first start and after «Cerrar sesión» there is only the
+  way in, in the middle of the window: «Boni Calendar», «Entra en tu cuenta para ver tu calendario», the same form as
+  Settings and the language, which whoever cannot read the screen needs first. No calendar, invented or the device's
+  own, is drawn or downloaded, and no shortcut opens anything; the device's own external calendars wait and join the account's.
+  A toast about what logging out lost still shows. Signing in shows the account's calendar at once, empty until it comes.
 - **An event deleted elsewhere while its detail is open** closes it, and a toast says so («“Reunión” se borró en otro
   sitio») with «Conservar», which makes it again with what was typed in it (of a repetition, that occurrence, as an event of its own), and a cross
   to let it go. It waits for one of
@@ -861,9 +865,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     send is only shown: two lists asking for one box would leave it as the last to arrive. A tick not yet sent does not
     hold signing out back: it waits on the phone, with nothing but which box it is, for its account to come back.
   - Signed out it says «Entra en Boni para ver tu día» and nothing of the list stays on the device (A-61).
-- **The widget of a saved view** (task 336, `ViewCard.tsx`, on the computer only) shows the first rows of a view he saved,
-  the same and in the same order as its table: the card, size and lines of «Hoy»'s, to look at and not to tick. It is
-  added in Ajustes → Escritorio → «Añadir widget» → «Vista guardada», which lists the views by collection («Pagos · Lo
+- **The widget of a saved view** (task 336, `ViewCard.tsx`; on the phone, task 364) shows the first rows of a view he saved,
+  the same and in the same order as its table: the card, size and lines of «Hoy»'s, to look at and not to tick. On the
+  computer it is added in Ajustes → Escritorio → «Añadir widget» → «Vista guardada», which lists the views by collection («Pagos · Lo
   que vence»), each once; a calendar or a diagram is no list of rows and is not there. Its title is the view's name, with
   its collection's under it in `--muted`; the other way round while the view is still called after its layout («Tabla»).
   - A line is one button, that opens the row in Boni: its name, cut with «…», and at the right its amount and its day,
@@ -876,6 +880,17 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - 30 rows at most, and then «Se muestran 30 de 42». None: «No hay nada en esta vista.»
   - What it shows without the server says so along its foot. A view that was deleted leaves only its name and «Esta vista
     ya no existe»; on a device made a shared one, «Solo se ve en un dispositivo personal».
+  - **On Android** (`ListWidget.kt`, `ListRules.kt`) it is «Una lista de Boni» in the launcher's list, 4 × 3 cells and
+    resizable, as many as he wants. Putting it asks which view, from the same list as on the computer, asked of the
+    server then; without it, it says so with «Volver a intentar». Holding the widget changes it. What each line says and
+    the groups' names are the computer's; the head is «Hoy»'s: «Próximos pagos · Pagos», the collection in `--muted` and
+    the first to be cut, and the hour it is of, which is its button to ask again, with its day when it is not of today.
+    It does not scroll: the lines of 44 dp that fit, and «12 más» under them. A line opens its row in Boni; the head and
+    «12 más», the view. It asks when «Hoy» does, so a change made elsewhere is in it at the next of those. A server that
+    fails leaves the last list with «Sin actualizar · 18:40» («No se ha podido actualizar» when there is none), and a
+    view gone or closed says so until the server says another thing. With no view saved, choosing one says how to save
+    it on the computer. Signed out it says «Entra en Boni para ver tu lista», nothing of it
+    stays on the device, and which view it was does (A-61).
 - **Boni's notices outside the app** (task 62, A-17): what Boni says on its own (a flow's «Avisar», the agent's
   `notify`, the month's budget) is a system notification on the phone and on the computer even when Boni is closed,
   so the summary of 08:00 is seen at 08:00. From Material 3 («Notifications»: short, timely information from an app
@@ -1724,7 +1739,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (where the host can save a file; a toast says how it went). In the desktop app, "Tus datos" is the **daily copy on
   this computer** (decided 2026-10-23): the switch "Copia diaria en este equipo" with what it does and how many are kept,
   then "Última copia" (date · size, "Haciendo la copia…", or why the last try failed, in `--bad`) with "Hacer copia
-  ahora", then the folder in a closed disclosure whose summary is the path. Above it, in the desktop app and on Android,
+  ahora", then the folder in a closed disclosure whose summary is the path. Under it, with the same three parts, «Copias
+  del servidor en este equipo» (task 359, D-115), on from the start: its line says «hoy, 18:40 · la última es del 30 dic
+  2026 · 11,2 GB», «Trayendo 3,2 GB de 11 GB» or why not, in `--bad` only when it does not pass by itself, with «Traer
+  ahora». Above the daily one, in the desktop app and on Android,
   «Disponible sin conexión» (task 284): the switch with «Actualizado hoy, 18:40 · 13 MB», «Guardando · 3 de 20 colecciones»
   or why it could not («Sin espacio en este equipo · actualizado el 24 dic», with «Reintentar»), and a closed disclosure
   with each collection, its tick and what it takes; what does not fit says «No cabe».

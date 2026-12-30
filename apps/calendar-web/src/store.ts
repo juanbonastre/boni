@@ -1,6 +1,7 @@
+/// <reference path="./vite-env.d.ts" />
 /**
  * The calendar's state (zustand): rows and what derives from them, settings, the view and the visible days, selection,
- * drag, undo, and the source of the data (the server or the samples).
+ * drag, undo, and the source of the data (the server; with no session, nothing).
  */
 import {
   type Account,
@@ -151,7 +152,7 @@ export interface Settings {
   density: "compact" | "comfortable";
   /** Calendars of other services read by their iCal address (kept on this device only). */
   externals: ExternalCal[];
-  /** Boni Calendar Server this device uses (the session token is kept apart); none: the sample. */
+  /** Boni Calendar Server this device uses (the session token is kept apart); none: nobody is signed in. */
   server: { url: string; user: string } | null;
 }
 
@@ -315,7 +316,11 @@ export interface AppState {
   views: CalendarView[];
   rows: Row[];
   /** What `rows` were read from. */
-  source: "sample" | "server";
+  /**
+   * Where the events come from: the server; «none», nobody is signed in and there is only the way in (`SignIn.tsx`); or
+   * «sample», the invented calendar of whoever develops or tests the app (`askedSample`).
+   */
+  source: "none" | "sample" | "server";
   /** The connection to Boni Calendar Server (source "server"). */
   remote: RemoteState;
   /** The account is out, or its session is over: nothing of it is seen, and it reminds of nothing (A-61). */
@@ -545,7 +550,7 @@ export interface AppState {
   resetData: () => void;
   /** Logs this device in to a Boni Calendar Server and shows its calendar; throws on a bad login. */
   connectServer: (url: string, user: string, password: string, device?: string) => Promise<void>;
-  /** Leaves the server (ends this device's session) and goes back to the sample. */
+  /** Leaves the server (ends this device's session): only the way in is left on the screen. */
   disconnectServer: () => Promise<void>;
   /** Shows the server's calendar (the last copy first) and follows its changes live. */
   loadServer: () => Promise<void>;
@@ -562,7 +567,15 @@ export interface AppState {
   set: (patch: Partial<AppState>) => void;
 }
 
-function makeSnapshot(settings: Settings, hidden: Set<string>): CollectionSnapshot {
+const NOTHING: CollectionSnapshot = { accounts: [], collections: [], views: [], rows: [] };
+
+/**
+ * The invented calendar of whoever develops or tests the app: only where the address asks for it (`?sample`), and only
+ * in a build made for that (`vite.config.ts`). A published one has neither it nor a way to it (A-64). Null: none.
+ */
+function askedSample(settings: Settings, hidden: Set<string>): CollectionSnapshot | null {
+  if (!import.meta.env.BONI_SAMPLE) return null;
+  if (!new URLSearchParams(globalThis.location?.search).has("sample")) return null;
   const snap = generateCollectionSample({
     anchorDay: todayIn(settings.tz, nowMs()),
     tz: settings.tz,
@@ -811,7 +824,7 @@ const server: {
   remote: Remote | null;
   /** The account `remote` is a session of (`serverKey`; "" while there is none). */
   key: string;
-  /** The account whose events are shown, also once its session ended ("" with the sample). */
+  /** The account whose events are shown, also once its session ended ("" when signed out). */
   shown: string;
   writer: ServerWriter | null;
   /** Reads the snapshot again over the same connection (`loadServer` makes another, the stream stays with the first). */
@@ -860,9 +873,9 @@ function stopFollowing() {
 const NO_EXTERNALS: readonly ExternalCal[] = [];
 /** The external calendars held here are of an account whose session is over: neither seen nor changed until it is back. */
 export const externalsAway = (s: AppState): boolean => s.heldOut && s.heldAccount !== "";
-/** The external calendars there are to see: the device's own always, an account's while it is in (A-61). */
+/** The external calendars there are to see: an account's while it is in (A-61), the device's own while anybody is. */
 export const externalsShown = (s: AppState): readonly ExternalCal[] =>
-  externalsAway(s) ? NO_EXTERNALS : s.settings.externals;
+  s.source === "none" || externalsAway(s) ? NO_EXTERNALS : s.settings.externals;
 const lastWords = new Set<() => void>();
 /** `save` is called as the session ends and takes the detail with it: a field has no other time to be saved in. */
 export function onSessionEnd(save: () => void): () => void {
@@ -958,11 +971,10 @@ export const useApp = create<AppState>((set, get) => {
   const hidden = new Set(ui.hiddenCalendars ?? []);
   setLocale(settings.locale);
   // A device logged in to a server shows the server's calendar (the last copy until it connects; the first
-  // picture is empty, no flash of sample data); otherwise invented sample data.
+  // picture is empty); one with nobody in shows nothing but the way in.
   const wantServer = !!settings.server && !!getHost().storage.get(SERVER_TOKEN_KEY);
-  const snapshot: CollectionSnapshot = wantServer
-    ? { accounts: [], collections: [], views: [], rows: [] }
-    : makeSnapshot(settings, hidden);
+  const sample = wantServer ? null : askedSample(settings, hidden);
+  const snapshot = sample ?? NOTHING;
 
   /**
    * The calendars that are hidden. Of the account's that are not on the screen (its session over, not read yet, or
@@ -971,6 +983,7 @@ export const useApp = create<AppState>((set, get) => {
   const hiddenNow = (s: AppState): string[] => {
     const hidden = s.data.calendars.filter((c) => !c.visible).map((c) => c.id);
     const { server: cfg } = s.settings;
+    if (s.source === "none") return load<UiPersist>(UI_KEY).hiddenCalendars ?? [];
     if (s.source !== "server" || !cfg) return hidden;
     const none = s.collections.length === 0;
     // Its external calendars come after its events.
@@ -1511,7 +1524,7 @@ export const useApp = create<AppState>((set, get) => {
     stopFollowing();
     applyLoad(
       {
-        snapshot: { accounts: [], collections: [], views: [], rows: [] },
+        snapshot: NOTHING,
         notes: 0,
         ignored: [],
         problems: [],
@@ -1692,7 +1705,7 @@ export const useApp = create<AppState>((set, get) => {
   return {
     ...snapshot,
     ...derive(snapshot, settings.tz),
-    source: wantServer ? "server" : "sample",
+    source: wantServer ? "server" : sample ? "sample" : "none",
     remote: { status: wantServer ? "connecting" : "off" },
     accountLeft: false,
     heldAccount: getHost().storage.get(ACCOUNT_SYNCED_KEY) ?? "",
@@ -1879,7 +1892,9 @@ export const useApp = create<AppState>((set, get) => {
       // was scrolled to.
       if (compact && !s.compact && (s.view === "week" || s.view === "month"))
         set({ room: Number.POSITIVE_INFINITY });
-      if (compact && !s.compact && s.view === "week") turnTo(useVisible.getState().heading, false);
+      // With nobody in there is no grid that says which days are seen.
+      if (compact && !s.compact && s.view === "week" && s.source !== "none")
+        turnTo(useVisible.getState().heading, false);
     },
 
     toggleSidebar: () => {
@@ -2675,7 +2690,10 @@ export const useApp = create<AppState>((set, get) => {
 
     resetData: () => {
       const s = get();
-      const snap = makeSnapshot(s.settings, new Set());
+      const sample = askedSample(s.settings, new Set());
+      const snap = sample ?? NOTHING;
+      // First, so that no external calendar is joined to what nobody is signed in to see (`externalsShown`).
+      set({ source: sample ? "sample" : "none" });
       const d = derive(snap, s.settings.tz);
       set({
         ...snap,
@@ -2689,6 +2707,16 @@ export const useApp = create<AppState>((set, get) => {
         selectedIds: [],
         anchorId: null,
         popoverId: null,
+        newEventId: null,
+        ctxMenu: null,
+        scopePrompt: null,
+        drag: null,
+        settingsOpen: false,
+        paletteOpen: false,
+        helpOpen: false,
+        schemaCalendarId: null,
+        // The drawer it was asked from: the phone's Back would close it, unseen, instead of leaving the app.
+        ...(s.compact ? { sidebarOpen: false } : {}),
         accountLeft: false,
       });
     },
@@ -2709,8 +2737,6 @@ export const useApp = create<AppState>((set, get) => {
         (leaving && !!(left.externals || left.prefs)) ||
         // Changed before its session was closed from elsewhere, which left the device no account's.
         (!!left.prefs && !!left.prefsOf && left.prefsOf !== serverKey(next));
-      // What was tried out in the sample goes with it.
-      const tried = get().source === "sample" && get().past.length > 0;
       // Nor do its undo steps reach the next account.
       const was = get().settings.server;
       if (was && serverKey(was) !== serverKey(next)) {
@@ -2724,10 +2750,19 @@ export const useApp = create<AppState>((set, get) => {
       stopFollowing();
       backIn();
       get().setSettings({ server: next });
+      // From the way in to the account's calendar, empty until it comes: nothing of before is under it or can be undone.
+      if (get().source !== "server")
+        set({
+          ...NOTHING,
+          ...derive(NOTHING, get().settings.tz),
+          source: "server",
+          provider: memoryProvider(NOTHING),
+          past: [],
+          future: [],
+        });
       set({ remote: { status: "connecting" } });
       await get().loadServer();
       if (unsent) get().showToast("account.unsent");
-      else if (tried) get().showToast("account.sampleGone");
     },
 
     disconnectServer: async () => {
@@ -2759,8 +2794,7 @@ export const useApp = create<AppState>((set, get) => {
       if (cfg) void forgetSnapshot(serverKey(cfg));
       get().setSettings({ server: null });
       set({ remote: { status: "off" }, lastServer: cfg });
-      // Back to the sample.
-      set({ source: "sample" });
+      // Only the way in is left.
       get().resetData();
       if (lost) get().showToast("account.unsent");
       if (cfg) void notesBridge()?.signedOut?.(cfg.url);
@@ -3029,6 +3063,8 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     loadExternal: async (only, o = {}) => {
+      // Nobody is signed in to see them.
+      if (get().source === "none") return;
       const fresh = o.fresh ?? !!only;
       // Never the calendars of an account another tab took off the device.
       catchUpAccount();

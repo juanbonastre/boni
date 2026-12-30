@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { calendarDef } from "../apps/server/src/seed.test-util.ts";
+import { openData, signIn } from "./calendar-page.ts";
 import { mcpOf, seedAccount } from "./server-data.ts";
 
 /**
@@ -140,13 +141,8 @@ test.afterAll(() => {
 
 async function connect(page: Page, who: Account) {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  const form = page.locator(".modal .server-form");
-  await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill(who);
-  await form.locator("input").nth(2).fill(PASSWORD);
-  await form.getByRole("button", { name: "Conectar" }).click();
+  await signIn(page, url, who, PASSWORD);
+  await openData(page);
   await expect(page.locator(".modal")).toContainText("En directo");
   await page.keyboard.press("Escape");
   await expect(page.locator(".ev", { hasText: "Cena con Marta" })).toHaveCount(1);
@@ -981,7 +977,8 @@ test("a server that fails: the change it refuses goes back and is said, in one e
   await expect(page.locator(".ext-settings")).toContainText("Club de ejemplo");
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(toast).toContainText("no se han guardado");
-  await expect(page.locator(".ext-settings")).not.toContainText("Club de ejemplo");
+  await expect(page.locator(".sign-in")).toBeVisible();
+  await expect(page.locator(".app")).not.toContainText("Club de ejemplo");
   expect(await page.evaluate(() => JSON.stringify(Object.values(localStorage)))).not.toContain(
     "private-7d1e4b",
   );
@@ -1242,7 +1239,7 @@ for (const phone of [false, true])
     });
     expect(snap.status).toBe(403);
     await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
-    await page.waitForSelector(".ev");
+    await page.waitForFunction(() => "__app" in window);
     // The language once in: it is the account's, and what it had would take the place of one chosen before (task 338).
     await page.evaluate(
       async ([to, user, password, locale]) => {
