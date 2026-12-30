@@ -920,6 +920,67 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     );
   });
 
+  test("AU-201 · an «Avisar» whose text came out empty says so: «Sin aviso» in SALIDA, «Aviso vacío» in «Ejecuciones» and never «Completada»; on the phone in English too (task 356)", async ({
+    page,
+  }) => {
+    const until = Date.now() + 24 * HOUR;
+    const answered = ANSWERED(until);
+    const silent = {
+      ...answered,
+      steps: {
+        ...answered.steps,
+        [NOTIFY_ID]: {
+          in: { main: 1 },
+          out: { main: 1 },
+          notices: { notices: [], sent: false, empty: 1 },
+        },
+      },
+    };
+    const a = {
+      ...archiving("a_01jx8x0t2v4x6z8b0d2f4h6p03", waitingTest(until, silent)),
+      runs: [
+        {
+          id: "r_01jvacio",
+          at: Date.now() - HOUR,
+          version: 1,
+          state: "done",
+          ms: 600,
+          line: { writes: [], asked: [], outside: false, noText: true },
+        },
+      ],
+    };
+    await openApp(page, "/?still", { automations: [a as never], agent: BEFORE() });
+    await openCanvas(page, "Archivar leídos", 4);
+    await testBar(page).locator(".auto-test-go").click();
+    await askPanel(page).getByRole("button", { name: "Sin respuesta" }).click();
+    await openStep(page, NOTIFY_ID);
+    await expect(salida(page).locator(".auto-people .auto-did-title")).toHaveText("Sin aviso");
+    await expect(salida(page).locator(".auto-people li")).toHaveText(["Texto vacío"]);
+    await page.keyboard.press("Escape");
+    const runs = page.locator(".auto-runs-item");
+    await page.locator(".auto-head").getByRole("tab", { name: "Ejecuciones" }).click();
+    await expect(runs.first()).toContainText("Aviso vacío · 0,6 s");
+    await expect(runs.first()).not.toContainText("Completada");
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", {
+      language: "en",
+      automations: [a as never],
+      agent: BEFORE(),
+      agenda: true,
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .click();
+    await page.locator(".m-item-main", { hasText: "Automations" }).click();
+    await page.getByText("Archivar leídos", { exact: true }).first().click();
+    await page.getByRole("tab", { name: "Runs" }).click();
+    await expect(runs.first()).toContainText("Empty notice");
+    const box = await runs.first().boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 360).toBe(true);
+  });
+
   test("AU-203 · «Sin respuesta» answers every question with nothing, and a test the server no longer has says «Prueba caducada»", async ({
     page,
   }) => {

@@ -302,6 +302,8 @@ export function askNotice(
 export interface NoticeRecord {
   notices: Notice[];
   sent: boolean;
+  /** Those whose text came out empty: none was sent, as it would say nothing and the phone would not show it. */
+  empty?: number;
 }
 
 // ---------------------------------------------------------------- the port

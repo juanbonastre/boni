@@ -384,8 +384,8 @@ type Out =
   | { kind: "leaf"; name: string; field: string }
   /** A reader's record of before (`{ text }`, `{ choice }`), whose keys are fields of the new step's row. */
   | { kind: "record"; name: string; keys: Readonly<Record<string, string>> }
-  /** What Boni's code answered: `$('n').first().value`. */
-  | { kind: "value"; name: string }
+  /** What Boni's code answered: `$('n').first().value`. `list`: it is a list, as far as the plan says. */
+  | { kind: "value"; name: string; list?: true }
   /** A list reader of before: its one key is the list of a field of every row (`{ choices }`, `{ items }`). */
   | { kind: "listOf"; name: string; key: string; js: (r: string) => string }
   /** A step that ran per item: the list of what each gave. */
@@ -408,6 +408,23 @@ const TEXT = "((v) => (v === null || v === undefined ? '' : String(v)))";
 /** A value that says something (fns.ts `present`): not null, not "", not an empty list. */
 const PRESENT =
   "((v) => !(v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)))";
+
+/**
+ * A path into a value as the old engine read it (values.ts `at`): through a list, `items` is the list itself, a number
+ * one of its items, and a key that key of every item that has it, in one list one level flat; null when it is not there.
+ */
+const AT =
+  "((v, p) => p.reduce((c, k) => { if (!Array.isArray(c)) return (c !== null && typeof c === 'object' && typeof k === 'string' ? c[k] : null) ?? null; if (k === 'items') return c; if (typeof k === 'number') return c[k] ?? null; const f = c.filter((x) => x !== null && typeof x === 'object' && !Array.isArray(x) && x[k] !== undefined); return f.length || !c.length ? f.flatMap((x) => x[k]) : null; }, v))";
+
+/** Boni's actions whose whole answer is a list (`list(…)` in tools.ts and the server's flowActions.ts). */
+const LIST_ACTIONS: ReadonlySet<string> = new Set([
+  "entities.search",
+  "inbox.pending",
+  "inbox.accept",
+  "inbox.reject",
+  "schema.describe",
+  "flows.runs",
+]);
 
 /** Each function of the plan language as JavaScript over its arguments' JavaScript (AU-223: one row per function). */
 export const FN_JS: Readonly<Record<keyof typeof FNS, (a: string[]) => string>> = {
@@ -1012,7 +1029,8 @@ class Translator {
       typeof type.lit === "string"
     )
       this.sources.set(s.id, { kind: "ids", collection: type.lit });
-    return { step, out: { kind: "value", name: step.name }, one: true };
+    const found = LIST_ACTIONS.has(s.tool) ? { list: true as const } : {};
+    return { step, out: { kind: "value", name: step.name, ...found }, one: true };
   }
 
   private boniMode(params: Record<string, ParamValue>): Record<string, ParamValue> {
@@ -1996,17 +2014,26 @@ class Translator {
     const first = row ? base : `${base}.first()`;
     switch (out.kind) {
       case "rows": {
+        // `$q.items` is the list itself: JavaScript's lists have no such key, and it would read as nothing (task 356).
+        while (path[0] === ITEMS_FIELD) path = path.slice(1);
         // The first row's field (`$q[0].estado`) is a citation of `.first()`: the value with that field's label, as
         // the old engine gave it, where code would carry every row's whole and the model's (AU-257).
         const [i, ...rest] = path;
-        if (i === 0 && rest.length && rest.every((p) => typeof p === "string"))
+        if (i === 0 && rest.length && rest.every((p) => typeof p === "string" && p !== ITEMS_FIELD))
           return along(`${base}.first()`, rest);
-        return along(`${base}.all()`, path, false);
+        return ofRows(`${base}.all()`, path);
       }
       case "row":
         return along(first, path);
       case "value":
-        return along(`${first}.${BONI_VALUE}`, path);
+        // What Boni's code answered may be a list, or have one inside: a citation only where the path meets none. What
+        // Boni's own flows cite are records, by code that knows them.
+        return !path.length ||
+          (!out.list &&
+            (path.length === 1 || this.input.boni) &&
+            path.every((p) => typeof p === "string" && p !== ITEMS_FIELD))
+          ? along(`${first}.${BONI_VALUE}`, path)
+          : { js: at(`${first}.${BONI_VALUE}`, path) };
       case "leaf":
         if (path.length) {
           this.miss("atom:ref", "notExpressible");
@@ -2032,7 +2059,7 @@ class Translator {
           this.miss("atom:ref", "notExpressible");
           return { js: "null" };
         }
-        return along(`${base}.all().map((r) => ${out.js("r")})`, rest, false);
+        return into(`${base}.all().map((r) => ${out.js("r")})`, rest);
       }
       case "each": {
         const [i, ...rest] = path;
@@ -2122,6 +2149,55 @@ function along(base: string, path: readonly (string | number)[], citable = true)
   const cite = simple ? base + path.map((p) => prop(p as string)).join("") : undefined;
   return { js: cite ? `(${js} ?? null)` : js, ...(cite ? { cite } : {}) };
 }
+
+const at = (base: string, path: readonly (string | number)[]) =>
+  `${AT}(${base}, ${JSON.stringify(path)})`;
+
+/** A path into a list: plain JavaScript where it reads the same (the list, an item, a field of one), else `AT`. */
+function into(list: string, path: readonly (string | number)[]): Translated {
+  while (path[0] === ITEMS_FIELD) path = path.slice(1);
+  const [i, , ...more] = path;
+  if (!path.length || (typeof i === "number" && !more.length && path[1] !== ITEMS_FIELD))
+    return along(list, path, false);
+  return { js: at(list, path) };
+}
+
+/**
+ * A path into the rows of a collection. What a row has no value for is null now and was not there before, so a key
+ * leaves those rows out; and a field with several options is one value, never flattened, as it was.
+ */
+function ofRows(list: string, path: readonly (string | number)[]): Translated {
+  while (path[0] === ITEMS_FIELD) path = path.slice(1);
+  const [key, ...rest] = path;
+  if (typeof key !== "string") return into(list, path);
+  const every = `((l) => { const f = l.map((r) => r?.[${JSON.stringify(key)}] ?? null).filter((v) => v !== null); return f.length || !l.length ? f : null; })(${list})`;
+  return { js: rest.length ? at(every, rest) : every };
+}
+
+/** `$('n').all()` or what Boni's code answered, and the path of names and numbers `along` writes after it. */
+const LIST_PATH =
+  /(\$\('(?:[^'\\]|\\.)*'\)\.(?:all\(\)|first\(\)\.value))((?:\??\.[A-Za-z_$][A-Za-z0-9_$]*|(?:\?\.)?\["(?:[^"\\]|\\.)*"\]|\[\d+\])+)/g;
+/**
+ * An expression converted before task 356, with the paths into a list that were written wrong as they are written
+ * today: a key right after the rows, or `items` anywhere. What reads right stays letter by letter, and so does
+ * JavaScript's own (`.length`, `.map(…)`), which the translator never wrote.
+ */
+export const listReference = (expr: string): string =>
+  expr.replace(LIST_PATH, (whole, base: string, tail: string, from: number) => {
+    const path = [
+      ...tail.matchAll(/\.([A-Za-z_$][A-Za-z0-9_$]*)|\["((?:[^"\\]|\\.)*)"\]|\[(\d+)\]/g),
+    ].map((x) =>
+      x[3] !== undefined ? Number(x[3]) : (x[1] ?? (JSON.parse(`"${x[2]}"`) as string)),
+    );
+    const rows = base.endsWith(".all()");
+    if (
+      /^\s*(?:\?\.)?\(/.test(expr.slice(from + whole.length)) ||
+      path.some((p) => typeof p === "string" && p in []) ||
+      !(path.includes(ITEMS_FIELD) || (rows && typeof path[0] === "string"))
+    )
+      return whole;
+    return rows ? ofRows(base, path).js : at(base, path);
+  });
 
 /** Text as a parameter keeps it: `{{` would start a citation, so it goes as JavaScript's string. */
 function escapeText(text: string): string {

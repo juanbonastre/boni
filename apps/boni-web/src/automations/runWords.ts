@@ -90,6 +90,7 @@ export function howWords(
     case "done":
       // A «Preguntar» that ended by «sin respuesta» says so (AU-125, AU-203), never only «Completada».
       if (!r.test && r.line?.noAnswer) return `${t("auto.run.how.noAnswer")}${secs}`;
+      if (!r.test && r.line?.noText) return `${t("auto.run.how.noText")}${secs}`;
       return `${t(r.test ? "auto.run.how.test" : "auto.run.how.done")}${secs}`;
     case "interrupted":
       return `${at ? t("auto.run.how.interruptedAt", { step: at }) : t("auto.run.how.interrupted")}${secs}`;

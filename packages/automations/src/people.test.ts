@@ -503,6 +503,26 @@ describe("the people steps (F15)", () => {
     });
   });
 
+  it("AU-201 · a notice with no text is not sent, in a run or by row, and the step's record says how many had none (task 356)", async () => {
+    const s = sketch(153)
+      .step("Inicio", "manual", INICIO)
+      .step("Avisar", NOTIFY_TYPE, { text: { expr: "{{ $('Inicio').first().asunto }}" } })
+      .arrow("Inicio", "Avisar");
+    for (const [asunto, sent] of [
+      ["", []],
+      [" \n", []],
+      ["Hola", ["Hola"]],
+    ] as const)
+      for (const test of [false, true]) {
+        const port = recorder();
+        const e = await go(s.build(), { people: port }, { test, json: { asunto } });
+        expect(e.state).toBe("done");
+        expect(port.sent.map((n) => n.text)).toEqual(test ? [] : sent);
+        const { notices, empty } = rec(e, s.id("Avisar")).notices ?? {};
+        expect([notices?.map((n) => n.text), empty]).toEqual([sent, sent.length ? undefined : 1]);
+      }
+  });
+
   it("AU-202 · a run has one answer, the last «Responder» that ran, as plain text with the label of what it cites", async () => {
     const s = sketch(152)
       .step("Inicio", "manual", INICIO)

@@ -1871,12 +1871,16 @@ class Run {
 
   /**
    * One notice of an «Avisar» (AU-201): its text plain and cut to 300 characters, to the devices its «Dónde» names
-   * as saved. Past the fifth of the step in this run, it is counted to be sent as one that groups them. In a test it
-   * is kept as what it would send, and nothing is sent.
+   * as saved. One with no text is not sent, and its record says so (`empty`). Past the fifth of the step in this run,
+   * it is counted to be sent as one that groups them. In a test it is kept as what it would send, and nothing is sent.
    */
   async notify(step: Step, record: StepRecord, text: Labeled<Cell> | null): Promise<void> {
     record.notices ??= { notices: [], sent: !this.input.test };
     const notices = record.notices;
+    if (text && !asPlainText(text.value).trim()) {
+      notices.empty = (notices.empty ?? 0) + 1;
+      return;
+    }
     const where = (step.params[NOTIFY_PARAMS.where] ?? "all") as NotifyWhere;
     const told = this.noticed.get(step.id) ?? 0;
     if (text && told >= NOTIFY_LIMITS.notices) {
@@ -3611,7 +3615,13 @@ function joinedRecords(a: StepRecord, b: StepRecord): StepRecord {
   const units = list(a.agent?.units, b.agent?.units);
   if (units) out.agent = { units };
   const notices = list(a.notices?.notices, b.notices?.notices);
-  if (notices) out.notices = { notices, sent: !!(a.notices?.sent || b.notices?.sent) };
+  const empty = (a.notices?.empty ?? 0) + (b.notices?.empty ?? 0);
+  if (a.notices || b.notices)
+    out.notices = {
+      notices: notices ?? [],
+      sent: !!(a.notices?.sent || b.notices?.sent),
+      ...(empty ? { empty } : {}),
+    };
   if (a.called && b.called)
     out.called = {
       ...b.called,

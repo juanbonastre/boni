@@ -349,6 +349,8 @@ export const DRAFT_WRITERS: Readonly<Record<string, "hand" | "outside">> = {
   // A page's chat made while the server runs is converted at its first message (agent.ts, AU-137), by `convertFlow`.
   turnAsked: "outside",
   conversionReport: "outside",
+  // The converted ones whose lists read as nothing, put right once (convertedLists.ts, task 356).
+  repairConvertedLists: "outside",
   // Boni's own (F16 S2c): converted together, and kept current with Boni's code, every «Sí» lowered.
   convertBoniFlows: "outside",
   followBoniFlow: "outside",

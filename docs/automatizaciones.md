@@ -2879,6 +2879,10 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   contestar. «Dónde» es de la notificación. Sigue sin destinatario: «Por dónde» y «Dónde» son listas cerradas de
   lo suyo, fijas en el paso. En SALIDA, cada aviso dice también por dónde iría («Archivados 3 · ordenador ·
   Bandeja»).
+  Un aviso sin texto no se manda a ningún sitio (el móvil no lo enseñaría): el registro del paso dice cuántos
+  salieron vacíos (`notices.empty`), SALIDA dice «Sin aviso» con «Texto vacío», y la ejecución que no avisó de nada
+  dice «Aviso vacío» en vez de «Completada» (`noText`). No es un fallo: un resumen puede no tener nada que decir (tarea
+  356, 2026-12-30; `people.test.ts`, `runs.test.ts` del servidor y de `boni-web`, `e2e-boni/automations-ai.spec.ts`).
   Hecho en el segundo PR de lo que quedaba (tarea 129, 2026-12-24): en la app de escritorio, tocar el aviso abre su
   ejecución (`e2e-boni-desktop/automations-ai.spec.ts`, «AU-201 · AU-247 · AU-102 · …»).
 - **AU-202** (F15, hecho) · «Responder» enseña una cosa: **Respuesta** (texto, con expresiones). Pone la
@@ -4273,6 +4277,13 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   pedía (`plan-to-automation.test.ts`, «AU-224 · with the same inputs…»). Lo que corre se queda como está: «Lo que
   cambia» (E1), la diferencial del servidor (S2), la del «Aviso del presupuesto» (S2c) y la de «Leer correo» (S2b),
   que guarda la automatización del correo.
+  Corregido (tarea 356, 2026-12-30): una referencia dentro de una lista (`$t1.items`, `$t1.items[0].x`, `$t1.x`) se lee
+  como la leía el motor de antes (`at` de `values.ts`); se traducía a una clave que las listas de JavaScript no tienen,
+  y el paso no recibía nada. Las convertidas antes se corrigen una sola vez cada una, al abrir el almacén (`convertedLists.ts`):
+  la que corre, con una versión nueva «De Boni», y la anterior se queda en «Versiones»; el borrador, conservando lo que
+  él cambió; sus horas siguen contando desde cuando contaban, y una de la papelera se corrige cuando se recupera. Si
+  después vuelve a la anterior, se queda como él la deja. La prueba: `plan-to-automation.test.ts` («AU-223 ·
+  a path into a list…») y `convertedLists.test.ts`.
 - **AU-225** (F16, hecho) · Cuándo se convierte, qué ve el dueño, cómo lo comprueba y cómo vuelve. Una vez: al abrir
   su almacén tras el despliegue que la trae, por código, sin modelo y sin que él haga nada. Para el dueño es un solo
   momento: se decidió (2026-11-17) que nada de estas fases se despliega hasta acabar la F16, así que ese despliegue es

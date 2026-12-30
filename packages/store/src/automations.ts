@@ -162,8 +162,10 @@ export interface AutomationsJournal {
   publishAutomation(
     v: Omit<AutomationVersionRow, "n" | "flow">,
     expect: number,
-    /** The version's «Programada» hours (`ScheduledAutomation.schedule`), or null; its hours count from `v.at`. */
+    /** The version's «Programada» hours (`ScheduledAutomation.schedule`), or null. */
     schedule?: string | null,
+    /** What its hours count from: `v.at`, unless what ran before keeps an hour that is due (task 356). */
+    since?: number,
   ): { n: number; enabled: boolean };
   /**
    * Writes the next version without making it the one that runs (AU-221: a new version of Boni's waits in «Versiones»
@@ -435,7 +437,7 @@ export function automationsJournal(db: DatabaseSync): AutomationsJournal {
       ) as Record<string, unknown> | undefined;
       return r ? { ...info(r), doc: r.doc as string, names: r.names as string } : null;
     },
-    publishAutomation: (v, expect, schedule = null) =>
+    publishAutomation: (v, expect, schedule = null, since = v.at) =>
       atomic(() => {
         const last = db
           .prepare("SELECT coalesce(max(n), 0) AS n FROM automation_versions WHERE id = ?")
@@ -451,7 +453,7 @@ export function automationsJournal(db: DatabaseSync): AutomationsJournal {
                schedule = ?, since = ?
              WHERE id = ? RETURNING enabled`,
           )
-          .get(n, schedule, v.at, v.id) as { enabled: number } | undefined;
+          .get(n, schedule, since, v.id) as { enabled: number } | undefined;
         if (!r) throw new Error(`no automation ${v.id}`);
         return { n, enabled: Number(r.enabled) === 1 };
       }),
