@@ -6,6 +6,13 @@ allowBuilds:
   esbuild: true
   electron: true
   electron-winstaller: false
+# What may enter the lockfile (D-130). A stolen publisher's account or an invented name is usually found within hours, so
+# a version waits three days before it can be chosen; one published with less proof of where it was built than its
+# earlier ones is refused; and a dependency of a dependency comes from the registry, never from git or a web address.
+# A security fix that cannot wait goes by name and exact version in `minimumReleaseAgeExclude`, and leaves it afterwards.
+minimumReleaseAge: 4320
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
 # Security fixes (task 204) that electron-builder's own ranges do not reach: it only packages the desktop apps, so what
 # proves them is `make package-boni` and `make package`. Drop a line once electron-builder asks for that version itself.
 overrides:

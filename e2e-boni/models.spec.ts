@@ -213,8 +213,10 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
   await page.getByRole("button", { name: "Añadir modelo" }).click();
   const panel = page.locator(".models-panel");
   await expect(panel.locator("h3").first()).toHaveText("Añadir modelo");
-  // The finder of before: OpenRouter's catalogue, cheapest first, then the decision models.
+  // The Claude of his own key, OpenRouter's catalogue, each cheapest first, then the decision models.
   await expect(panel.locator(".models-option .models-name")).toHaveText([
+    "Claude Haiku 5.5",
+    "Claude Opus 5.6",
     "Ejemplo: sin esquema",
     "DeepSeek: V4.1 Flash",
     "Z.ai: GLM 5.2",
@@ -223,7 +225,7 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
     "jev-1.14.0",
   ]);
   await panel.getByRole("textbox", { name: "Buscar un modelo" }).pressSequentially("opus");
-  await expect(panel.locator(".models-option")).toHaveCount(1);
+  await expect(panel.locator(".models-option")).toHaveCount(2);
   await panel.getByRole("button", { name: /^Anthropic: Claude Opus 5\.5/ }).click();
   const compare = panel.locator(".models-compare");
   await compare.getByRole("button", { name: "Añadir" }).click();
@@ -239,6 +241,104 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
     'POST api/agent/models/list {"connection":"openrouter","model":"anthropic/claude-opus-5.5","zdr":true}',
     'POST api/agent/models/list {"connection":"openrouter","model":"anthropic/claude-opus-5.5","zdr":true}',
   ]);
+});
+
+test("D-122 · «Añadir modelo» offers the Claude of his own Anthropic key with their prices, even when OpenRouter's list cannot be read", async ({
+  page,
+}) => {
+  const added = {
+    ...MODELS_LIST,
+    models: [
+      {
+        ...(MODELS_LIST.models[1] as object),
+        id: "anthropic:claude-opus-5-6",
+        connection: "anthropic",
+        model: "claude-opus-5-6",
+        zdr: false,
+      },
+      ...MODELS_LIST.models,
+    ],
+  };
+  const noKeys = MODELS.connections.map((c) => ({ ...c, mine: false, server: false }));
+  await openApp(page, "/?still", {
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models": [{ ...MODELS, connections: noKeys }],
+      "GET api/agent/models/catalogue": [{ __status: 502, error: "catalogue-unreachable" }],
+      "POST api/agent/models/list": [{ __status: 409, error: "full" }, added],
+    },
+  });
+  await openModels(page);
+  await page.getByRole("button", { name: "Añadir modelo" }).click();
+  const panel = page.locator(".models-panel");
+  await expect(panel).toContainText("No se pudo leer la lista de modelos de OpenRouter.");
+  await expect(panel.locator(".models-sub").first()).toHaveText(
+    "Claude, con tu clave de Anthropic",
+  );
+  await panel.getByRole("textbox", { name: "Buscar un modelo" }).pressSequentially("opus");
+  const opus = panel.getByRole("button", { name: /^Claude Opus 5\.6/ });
+  // Tab goes from the search to what it found.
+  await page.keyboard.press("Tab");
+  await expect(opus).toBeFocused();
+  await expect(panel.locator(".models-option")).toHaveCount(1);
+  await expect(opus).toContainText("4 $ / 20 $ por millón de tokens");
+  await expect(opus).toContainText("Anthropic (directa) · Borra lo que recibe en 30 días");
+  await opus.click();
+  const compare = panel.locator(".models-compare");
+  await expect(compare).toContainText("Falta la clave de Anthropic (directa) en Claves.");
+  await page.screenshot({ path: `${SHOTS}/models-direct.png` });
+  // Refused, what was picked stays, to try again.
+  await compare.getByRole("button", { name: "Añadir" }).click();
+  await expect(compare.getByRole("alert")).toHaveText("Como mucho 30 modelos.");
+  await compare.getByRole("button", { name: "Añadir" }).click();
+  await expect(panel.locator("h3").first()).toHaveText("Claude Opus 5.6");
+  await expect(panel.getByRole("region", { name: "Evaluación" })).toContainText("Sin evaluar");
+  expect((await requests(page, "POST api/agent/models/list")).at(-1)).toBe(
+    'POST api/agent/models/list {"connection":"anthropic","model":"claude-opus-5-6","zdr":false}',
+  );
+});
+
+test("D-122 · in English and in a narrow window, a Claude picked stays picked when it could not be sent", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 960, height: 700 });
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      ...LISTED(),
+      "GET api/agent/models/catalogue": [MODELS_CATALOGUE],
+      "POST api/agent/models/list": [MODELS_LIST],
+    },
+  });
+  await page
+    .getByRole("button", { name: /^Settings$/ })
+    .first()
+    .click();
+  await page.locator(".modal").getByRole("tab", { name: "Models" }).click();
+  await page.getByRole("button", { name: "Add model" }).click();
+  const panel = page.locator(".models-panel");
+  await expect(panel.locator(".models-sub")).toHaveText([
+    "Claude, with your Anthropic key",
+    "Through OpenRouter",
+    "Decision models",
+  ]);
+  const haiku = panel.getByRole("button", { name: /^Claude Haiku 5\.5/ });
+  await expect(haiku).toContainText("$0.1 / $0.5 per million tokens");
+  await expect(haiku).toContainText("$0.5 / $2.5 when the call passes 100,000 tokens");
+  await expect(haiku).toContainText("Anthropic (direct) · Deletes what it gets within 30 days");
+  await haiku.click();
+  await fault(page, { on: "POST api/agent/models/list" });
+  await panel.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(panel.locator(".models-compare").getByRole("alert")).toBeVisible();
+  await expect(haiku).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: `${SHOTS}/models-direct-en.png` });
+  // A search with nothing to show says so; Esc goes back to the list, nothing added.
+  await fault(page, null);
+  await panel.getByRole("textbox", { name: "Search a model" }).fill("zzz");
+  await expect(panel).toContainText("No model matches.");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(4);
 });
 
 test("AU-233 AU-241 · «Quitar» a model or a key in use asks first and says where it is used", async ({

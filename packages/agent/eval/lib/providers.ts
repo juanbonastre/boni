@@ -5,6 +5,7 @@
  */
 
 import { AnthropicProvider } from "../../src/anthropic.ts";
+import { anthropicOptions } from "../../src/models.ts";
 import { OpenAIProvider } from "../../src/openai.ts";
 import type { ModelProvider } from "../../src/providers.ts";
 
@@ -21,13 +22,13 @@ export function evalKeys(env: NodeJS.ProcessEnv = process.env): EvalKeys | null 
   return router ? { router } : null;
 }
 
-/** A planner reasons (medium effort, with its fallbacks); a reader answers without reasoning first (task 29). */
+/** A planner reasons (medium effort, with its fallbacks); a reader answers without reasoning first, or as little as it can (task 29). */
 export function evalProvider(keys: EvalKeys, model: string, planner: boolean): ModelProvider {
   return keys.anthropic
     ? new AnthropicProvider({
         apiKey: keys.anthropic,
         model,
-        ...(planner ? { effort: "medium" as const, fallbacks: true } : {}),
+        ...anthropicOptions(model, planner ? "planner" : "reader"),
       })
     : new OpenAIProvider({
         apiKey: keys.router,

@@ -880,6 +880,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     if (def) Object.assign(values, instantsOf(store, def, spanKept(e.entity.values)));
     const fields = fillOf(store, key, t.fill);
     let lab = CODE_LABEL;
+    let note: string | null = null;
     if (fields.length) {
       const read = readChecked<Filled>(
         call,
@@ -915,6 +916,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
         sayLeft(call, got.left);
         for (const [k, v] of Object.entries(got.value.values))
           if (values[k] === undefined) values[k] = v as Cell;
+        note = got.value.note;
         lab = got.label;
       }
     }
@@ -922,6 +924,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
       ...row.json,
       [CHOSEN.collection]: key,
       [CHOSEN.values]: values,
+      ...(note ? { [CHOSEN.note]: note } : {}),
     };
     delete json[ANSWER_FIELD];
     return { rows: [{ json }], label: lab };
