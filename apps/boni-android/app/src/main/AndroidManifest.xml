@@ -6,6 +6,17 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Boni's notices (task 62): a system notification, also with the app closed. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Boni receives them by itself (OwnPushService, task 358): a connection kept open, also after the phone restarts, that
+         the system does not stop to save battery. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Boni Calendar, which Boni then tells that something changed. -->
+    <queries>
+        <package android:name="io.github.juanbonastre.bonicalendar" />
+    </queries>
     <!-- Where the phone is (Recorder.kt, docs/datos.md §6.5): asked for only when it is turned on in Privacidad. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -106,7 +117,36 @@
             android:name=".LocationReceiver"
             android:exported="false" />
 
-        <!-- UnifiedPush: the distributor (the ntfy app) delivers Boni's notices here, sealed for this device. -->
+        <!-- Boni's own connection to the notices server (OwnPush, D-114). -->
+        <service
+            android:name=".OwnPushService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a connection open to the user's own server to receive its notices without a push service of a third party" />
+        </service>
+        <receiver
+            android:name=".OwnPushWake"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- Boni as UnifiedPush's distributor for itself and Boni Calendar: off until it is one (`OwnPush.listed`), and
+             it answers to those two alone. -->
+        <receiver
+            android:name=".OwnPush$DistributorReceiver"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+                <action android:name="org.unifiedpush.android.distributor.UNREGISTER" />
+            </intent-filter>
+        </receiver>
+
+        <!-- UnifiedPush: the distributor (Boni itself, or the ntfy app) delivers Boni's notices here, sealed for this device. -->
         <service
             android:name=".BoniPushService"
             android:exported="false">

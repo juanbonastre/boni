@@ -19,7 +19,7 @@ import { Feeds } from "./feeds.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
 import { makeServer } from "./http.ts";
 import { LeftNotices } from "./leftNotice.ts";
-import { NOTICES_PER_HOUR, Push } from "./reminders.ts";
+import { NOTICES_PER_HOUR, ownPush, Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
 import { decrypt, deviceKeys } from "./webpush.test-util.ts";
@@ -221,6 +221,48 @@ describe("UnifiedPush", () => {
         timeout: WAIT,
       })
       .toBe(0);
+  });
+});
+
+describe("D-114 · Boni's app receives its notices by itself", () => {
+  it("the server gives it where to listen and a key that only reads; not set up, it says so and the rest goes on", async () => {
+    const phone = await session("elena", "pixel-boni-propio");
+    expect(await (await call(phone, "GET", "/api/push")).json()).toEqual({ own: null });
+    const said: string[] = [];
+    const log = (l: string) => void said.push(l);
+    const hosts = ["avisos.example.com", "otro.example.com"];
+    const own = ownPush(
+      hosts,
+      { key: " tk_lee ", alerts: "equipo, red ,", writes: "tk_escribe" },
+      log,
+    );
+    expect(own).toEqual({
+      server: "https://avisos.example.com",
+      key: "tk_lee",
+      alerts: ["equipo", "red"],
+    });
+    expect(ownPush([], { key: "tk_lee" }, log)).toBeNull();
+    expect(ownPush(hosts, { key: " " }, log)).toBeNull();
+    expect(said).toEqual([]);
+    // The key that writes is never given, though it was set here by mistake.
+    expect(ownPush(hosts, { key: "tk_escribe", writes: "tk_escribe" }, log)).toBeNull();
+    expect(said).toHaveLength(1);
+    // Six topics, or one that is none: the rest go on, and it is said.
+    expect(ownPush(hosts, { key: "tk_lee", alerts: "a,b,no vale,c,d,e,f" }, log)?.alerts).toEqual([
+      ..."abcde",
+    ]);
+    expect(said).toHaveLength(2);
+    const before = push.own;
+    push.own = () => own;
+    try {
+      expect(await (await call(phone, "GET", "/api/push")).json()).toEqual({ own });
+      // Nobody without a session, and never the key the server writes with.
+      const none = await call("nadie", "GET", "/api/push");
+      expect(none.status).toBe(401);
+      expect(await none.text()).not.toContain("tk_");
+    } finally {
+      push.own = before;
+    }
   });
 });
 
