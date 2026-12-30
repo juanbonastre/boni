@@ -134,9 +134,11 @@ test.afterAll(async () => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
-const peekPage = async () => {
+const peekPage = async (address = "") => {
   for (let i = 0; i < 100; i++) {
-    const p = (app as ElectronApplication).windows().find((w) => w.url().includes("/boni/?peek=1"));
+    const p = (app as ElectronApplication)
+      .windows()
+      .find((w) => w.url().includes(`${address}/boni/?peek=1`));
     if (p) return p;
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -412,7 +414,7 @@ const setPrefs = (patch: Record<string, unknown>) =>
 async function writing(address = BONI): Promise<Page> {
   expect(await setPrefs({ boniUrl: address })).toMatchObject({ ok: true });
   await doubleClick();
-  const peek = await peekPage();
+  const peek = await peekPage(address);
   await expect(peek.locator(".peek-login, .row-doc .blk-input").first()).toBeVisible();
   if (await peek.locator(".peek-login").isVisible()) {
     await peek.getByLabel("Usuario").fill("ejemplo");
@@ -545,6 +547,33 @@ test("D-94 A-61 · Boni's address changed: what was typed at the one before stil
   await expect.poll(onServer, { timeout: 45_000 }).toContain("En la otra dirección.");
   await main.evaluate((url) => (window as unknown as Bridges).boniNotes.signedOut(url), BONI);
   expect([await session(old), await session(token)]).toEqual([401, 401]);
+});
+
+test("D-94 · a note asked for while something waits at another address: its window, still loading, is not taken to send it", async () => {
+  await again();
+  const other = BONI.replace("127.0.0.1", "localhost");
+  const before = await writing(other);
+  await serverDown();
+  await before.keyboard.type(" Mientras carga.");
+  await expect.poll(waits, { timeout: 15_000 }).toEqual([other]);
+  await setPrefs({ boniUrl: BONI });
+  await app?.close();
+  await serverUp();
+  await launch();
+  // Its page takes longer to come than the calendar takes to send what waits (4 s after it starts).
+  await (app as ElectronApplication).evaluate(({ session }, slow) => {
+    session
+      .fromPartition("persist:boni-peek")
+      .webRequest.onBeforeRequest({ urls: [`${slow}/boni/*peek=1*`] }, (_d, go) => {
+        setTimeout(() => go({}), 6000);
+      });
+  }, BONI);
+  expect(await doubleClick()).toMatchObject({ ok: true });
+  await expect((await peekPage(BONI)).locator(".peek-login, .row-doc").first()).toBeVisible();
+  expect(await peekVisible()).toBe(true);
+  // And what waited goes all the same, once nobody is looking.
+  await again("--hidden");
+  await expect.poll(onServer, { timeout: 45_000 }).toContain("Mientras carga.");
 });
 
 test("I-49 · its page ended by itself, the calendar's window is loaded again", async () => {
