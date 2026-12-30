@@ -1365,7 +1365,9 @@ test("a step pressed while the map is still fitting opens its panel: the map hol
   await page.mouse.down();
   // Longer than what is left of the fit: the step is still under the pointer.
   await page.clock.runFor(300);
-  expect(await step.boundingBox()).toEqual(b);
+  // To a hundredth of a pixel: the browser rounds the same place in more than one way (0.0007 px apart, once).
+  const held = await step.boundingBox();
+  for (const k of ["x", "y", "width", "height"] as const) expect(held?.[k]).toBeCloseTo(b[k], 2);
   await page.mouse.up();
   await expect(page.locator(".mp-panel h3")).toHaveText("Decisora");
   // Then the fit goes on to its end.
