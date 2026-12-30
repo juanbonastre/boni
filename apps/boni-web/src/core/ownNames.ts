@@ -90,7 +90,7 @@ export const isOwnType = (id: string | undefined): boolean => !!id?.startsWith("
 export const ownTypeOf = (row: string): string =>
   row.startsWith(SYS.data.row)
     ? SYS.data.id
-    : row.startsWith(SYS.flows.row) || row.startsWith(SYS.flows.automation)
+    : row.startsWith(SYS.flows.automation)
       ? SYS.flows.id
       : "";
 

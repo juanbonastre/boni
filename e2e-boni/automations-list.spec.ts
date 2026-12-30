@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { FLOWS } from "./agent-scenarios.ts";
 import { step, TESTED, testOf } from "./automation-data.ts";
 import { BEFORE, head, list, openCanvas, openStep, param, view } from "./automations-kit.ts";
 import { fault, openApp, recorded } from "./fixtures.ts";
@@ -75,21 +74,15 @@ test.describe("on the computer", () => {
     await expect(summary).not.toContainText("$");
   });
 
-  test("problem 244 · a row whose name is changed only in its editor does not offer «Cambiar nombre»; a flow of before does", async ({
+  test("problem 244 · a row whose name is changed only in its editor does not offer «Cambiar nombre»", async ({
     page,
   }) => {
-    const mine = { ...FLOWS.flows[0], id: "mis-lecturas", name: "Mis lecturas", by: "user" };
-    await open(page, [NOTICE, MINE], { agent: BEFORE({ flows: [mine] }) });
+    await open(page);
     const rows = await list(page);
-    const menu = async (name: string) => {
-      await rows.getByText(name, { exact: true }).click({ button: "right" });
-      const box = page.locator(".pop-box, [role=menu]").last();
-      await expect(box.getByText("Copiar enlace")).toBeVisible();
-      return box;
-    };
-    await expect((await menu(MINE.name)).getByText("Cambiar nombre")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect((await menu("Mis lecturas")).getByText("Cambiar nombre")).toHaveCount(1);
+    await rows.getByText(MINE.name, { exact: true }).click({ button: "right" });
+    const menu = page.locator(".pop-box, [role=menu]").last();
+    await expect(menu.getByText("Copiar enlace")).toBeVisible();
+    await expect(menu.getByText("Cambiar nombre")).toHaveCount(0);
   });
 
   test("problem 245 · the order chosen in the list is kept: the views go with ids the server takes, and it is there after coming back", async ({
@@ -98,7 +91,7 @@ test.describe("on the computer", () => {
     await open(page);
     await list(page);
     const names = page.locator(".db-table tbody tr .db-title-open");
-    await expect(names).toHaveCount(3);
+    await expect(names).toHaveCount(2);
     const before = await names.allInnerTexts();
     const up = [...before].sort((a, z) => a.localeCompare(z, "es"));
     await page.locator(".db-head").getByRole("button", { name: "Ordenar" }).click();

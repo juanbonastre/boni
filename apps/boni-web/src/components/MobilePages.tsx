@@ -25,7 +25,7 @@ export function MobilePages() {
         <PageView />
       </div>
     );
-  // «Flujos»: its views and a flow's page, to look at and run (edited on the computer).
+  // «Automatizaciones»: its list, its map and one's page, to look at and run (edited on the computer).
   if (view.kind === "flows")
     return (
       <div className="m-scroll m-flows">

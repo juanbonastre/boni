@@ -265,23 +265,14 @@ export function pageShownOf(x: unknown): PageShown {
   };
 }
 
-/**
- * What a button's «Automatización» lists: the automations open to pages, then the flows of before; a converted flow
- * keeps its id and is listed once, as the automation it is.
- */
-export function buttonStarts(
-  flows: readonly CatalogueFlow[],
-  links: PageLinks | null,
-): CatalogueFlow[] {
-  const mine = (links?.startable ?? []).map((a) => ({
+/** What a button's «Automatización» lists: the automations open to pages. */
+export const buttonStarts = (links: PageLinks): CatalogueFlow[] =>
+  links.startable.map((a) => ({
     value: a.id,
     label: a.name,
     inputs: a.inputs.map((i) => i.key),
     names: Object.fromEntries(a.inputs.map((i) => [i.key, i.name])),
   }));
-  const taken = new Set(mine.map((a) => a.value));
-  return [...mine, ...flows.filter((f) => !taken.has(String(f.value)))];
-}
 
 /** The blocks of `page` an automation shows something in, and the controls it changes («Actúa sobre», AU-132), each once. */
 export const actsOn = (links: PageLinks | null, automation: string, page: string): string[] => {

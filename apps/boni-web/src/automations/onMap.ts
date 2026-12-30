@@ -5,7 +5,7 @@
  */
 import type { Automation, StepsGraph } from "@boni/automations";
 import { MAP_DEVICES, type MapEdge, type MapNode } from "../core/agent.ts";
-import type { StepLayout } from "../core/flowLayout.ts";
+import type { StepLayout } from "../core/mapLayout.ts";
 import type { RunView } from "./client.ts";
 import { CARD, tidy } from "./places.ts";
 import { treeOrder } from "./runs.ts";
@@ -17,7 +17,7 @@ const INBOX = "boni:inbox";
 export type RunOnMap = RunView & { owner: string };
 
 /**
- * Its steps inside its frame, centred on 0 as a flow's (`stepLayout`): downwards in the order they run, the branches side
+ * Its steps inside its frame, centred on 0: downwards in the order they run, the branches side
  * by side, which is «Ordenar»'s order on the canvas turned, so that the map's own arrows come in and go out by the sides. An
  * arrow for each two steps joined, with what `say` calls the outputs it leaves by.
  */

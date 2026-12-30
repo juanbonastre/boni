@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
  * The page inside the Android app (a stand-in for `window.boniAndroid`, apps/calendar-android/AndroidBridge.kt):
  * without GrapheneOS's "Network" permission, Settings says so and opens the app's permissions.
  */
-test("without network permission, Settings says so and opens the app's permissions", async ({
+test("without network permission, the way in says so and opens the app's permissions", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -27,9 +27,8 @@ test("without network permission, Settings says so and opens the app's permissio
     };
   });
   await page.goto("/?now=2025-09-17T14:29&tz=Europe/Madrid");
-  await page.waitForSelector(".ev");
-  await page.keyboard.press("Control+,");
-  const hint = page.locator(".modal .network-hint");
+  // On the way in: without the network nobody could sign in.
+  const hint = page.locator(".sign-in .network-hint");
   await expect(hint).toContainText("no tiene permiso de red");
   await hint.getByRole("button", { name: "Abrir permisos" }).click();
   await expect

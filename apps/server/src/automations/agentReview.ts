@@ -30,8 +30,8 @@ import {
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import type { DecisionRow, UserStore } from "@boni/store";
+import { REVIEW_FLOW } from "../boniIds.ts";
 import { MAIL_EXTENSION } from "../extensions.ts";
-import { REVIEW_FLOW } from "../flows.ts";
 import {
   DAY,
   GUIDE_AREA,
@@ -43,7 +43,7 @@ import {
 } from "../learning.ts";
 import { MEASURE, sameThing } from "../mailReview.ts";
 import { runRowOf } from "./acceptRunName.ts";
-import { type BoniRow, boniEnabled, boniOf, onNewEngine, setReviewedText } from "./boni.ts";
+import { type BoniRow, boniEnabled, boniOf, setReviewedText } from "./boni.ts";
 import { runReadClosed } from "./closed.ts";
 import { copiesOutside } from "./copies.ts";
 import { cellArea } from "./learning.ts";
@@ -491,8 +491,7 @@ export async function reviewAfterAnswer(
   if (!learningOn(store)) return { skip: "learning-off" };
   if (!maySuggest(store, hand.now)) return { skip: "budget" };
   if (pendingSuggestion(store)) return { skip: "waiting" };
-  if (!onNewEngine(store, REVIEW_FLOW) || !boniEnabled(store, REVIEW_FLOW))
-    return { skip: "reviewer-off" };
+  if (!boniEnabled(store, REVIEW_FLOW)) return { skip: "reviewer-off" };
   if (mailReviewing(store) || agentReviewOf(store)) return { skip: "busy" };
   const p = store.journal.proposal(proposal);
   const run = (p?.view as { run?: { run?: unknown } } | null)?.run?.run;

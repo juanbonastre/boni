@@ -76,5 +76,4 @@ export const alone = <P extends object>(
 
 export const DataDiagram = part(workshop, (m) => m.DataDiagram);
 export const FlowMap = part(workshop, (m) => m.FlowMap);
-export const FlowPreview = part(workshop, (m) => m.FlowPreview);
 export const FlowsView = part(workshop, (m) => m.FlowsView);

@@ -28,6 +28,7 @@ it("A-61 · while its account is out Settings says they come back with it, with 
     setLocale(locale);
     act(() =>
       s.set({
+        source: "server",
         heldOut: true,
         heldAccount,
         settings: { ...s.settings, locale, externals: [cal] },

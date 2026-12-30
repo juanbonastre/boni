@@ -34,10 +34,10 @@ import { clock, measure, measureAsync, TIMED, under } from "@boni/pace";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { areasView, setAuto } from "../accuracy.ts";
+import { areasView } from "../accuracy.ts";
 import { AgentHost, serveAgent } from "../agent.ts";
 import { AUTO_AREA, setAutoState } from "../autoAccept.ts";
-import { MAIL_FLOW } from "../flows.ts";
+import { MAIL_FLOW } from "../boniIds.ts";
 import { flowsCollection } from "../flowsCollection.ts";
 import { inboxCard, likeKey } from "../inboxCard.ts";
 import { AUTHSERV, authservSeen } from "../mail.ts";
@@ -47,7 +47,7 @@ import { runRowOf } from "./acceptRunName.ts";
 import { pieceRequest, wireAutomationModels } from "./ai.ts";
 import { BONI_AUTHOR, wireBoni } from "./boni.ts";
 import { closeKept } from "./closed.ts";
-import { convertBoniFlows, followBoniFlow, revertFlow } from "./convert.ts";
+import { keepBoni } from "./convert.ts";
 import { PRUNE_BATCH, pruneRuns } from "./keep.ts";
 import { cellArea, judgeCells, learningOf } from "./learning.ts";
 import {
@@ -390,7 +390,7 @@ function wired(
   return { hooks, reader, decider };
 }
 
-/** «Leer correo» as Boni's code had it before (a preset flow version), converted as mail.ts does (AU-254). */
+/** «Leer correo» as Boni's code had it before (a preset flow version), and kept as mail.ts keeps it (AU-254). */
 function converted(s: UserStore, config: ReadMailConfig = CONFIG, by = "preset") {
   s.journal.saveFlow({
     id: MAIL_FLOW,
@@ -403,16 +403,14 @@ function converted(s: UserStore, config: ReadMailConfig = CONFIG, by = "preset")
     enabled: true,
     created: NOW - 30 * 86_400_000,
   });
-  return convertBoniFlows(
+  return keepBoni(
     s,
-    [
-      {
-        id: MAIL_FLOW,
-        boni: "readMail",
-        draw: () => drawReadMail(config),
-        changes: readMailChanges,
-      },
-    ],
+    {
+      id: MAIL_FLOW,
+      boni: "readMail",
+      draw: () => drawReadMail(config),
+      changes: readMailChanges,
+    },
     NOW,
   );
 }
@@ -522,9 +520,7 @@ describe("mail as an automation (§5.17)", () => {
       const { reader, decider } = wired(s, {
         read: () => reading([{ kind: "task", title: "Enviar el informe", due: "2026-11-20" }]),
       });
-      expect(converted(s)).toEqual([
-        expect.objectContaining({ id: MAIL_FLOW, state: "converted" }),
-      ]);
+      expect(converted(s)).toBe("made");
       const running = publishedOf(s, MAIL_FLOW);
       expect(s.journal.automation(MAIL_FLOW)?.by).toBe(BONI_AUTHOR);
       expect(running?.automation.steps.map((x) => x.type)).toEqual([
@@ -593,23 +589,12 @@ describe("mail as an automation (§5.17)", () => {
         ["evento", "tarea"],
       ]);
 
-      // Nothing regenerates it: another conversion, and Boni's same drawing from a new configuration, change nothing
-      // of what runs (a new drawing is AU-221's, below).
+      // Nothing regenerates it: Boni's same drawing from a new configuration changes nothing of what runs (a new
+      // drawing is AU-221's, below).
       const hash = running?.hash;
-      expect(converted(s, { ...CONFIG, instructions: "Otra cosa." })).toEqual([
-        { id: MAIL_FLOW, state: "already" },
-      ]);
-      expect(
-        followBoniFlow(
-          s,
-          {
-            id: MAIL_FLOW,
-            boni: "readMail",
-            draw: () => drawReadMail({ ...CONFIG, instructions: "Otra cosa." }),
-          },
-          NOW,
-        ),
-      ).toBe("same");
+      const other = { ...CONFIG, instructions: "Otra cosa." };
+      const drawing = { id: MAIL_FLOW, boni: "readMail" as const, draw: () => drawReadMail(other) };
+      expect(keepBoni(s, drawing, NOW)).toBe("same");
       expect(publishedOf(s, MAIL_FLOW)?.hash).toBe(hash);
     } finally {
       s.close();
@@ -1803,7 +1788,7 @@ describe("mail as an automation (§5.17)", () => {
       const waiting = "p_espera";
       proposal(s, { id: waiting, sender: OTHER, collection: "tarea", title: "Tarjeta que espera" });
       const marked = mail(s, { from: OTHER, subject: "Leído" });
-      expect(converted(s)).toEqual([expect.objectContaining({ state: "converted" })]);
+      expect(converted(s)).toBe("made");
       const doc = publishedOf(s, MAIL_FLOW)?.automation as Automation;
       const create = doc.steps.find((x) => x.type === CREATE_CHOSEN);
       expect(create?.params.onlyKnown).toBe(true);
@@ -1828,28 +1813,21 @@ describe("mail as an automation (§5.17)", () => {
       expect(s.journal.proposal(waiting)?.status).toBe("pending");
       expect(s.get(marked)?.entity.deleted).toBeUndefined();
 
-      // A last version of his hand is not converted: it stays on the engine of before, and says so.
+      // A flow whose last version was his: Boni's drawing is what there is from now on, and his stays in the archive.
       const t = mailStore();
       try {
         wired(t);
-        expect(converted(t, CONFIG, "user")).toEqual([
-          expect.objectContaining({
-            id: MAIL_FLOW,
-            state: "kept",
-            reasons: [{ step: "", what: "version", reason: "his" }],
-          }),
-        ]);
-        expect(publishedOf(t, MAIL_FLOW)).toBeNull();
+        expect(converted(t, CONFIG, "user")).toBe("made");
+        expect(publishedOf(t, MAIL_FLOW)?.n).toBe(1);
+        expect(t.journal.flowVersions(MAIL_FLOW).map((v) => v.by)).toEqual(["user"]);
       } finally {
         t.close();
       }
-      // Without a collection there is nothing to draw: kept, nothing written.
+      // Without a collection there is nothing to draw: nothing written.
       const u = mailStore();
       try {
         wired(u);
-        expect(converted(u, { ...CONFIG, collections: [] })).toEqual([
-          expect.objectContaining({ state: "kept" }),
-        ]);
+        expect(converted(u, { ...CONFIG, collections: [] })).toBe("not");
         expect(publishedOf(u, MAIL_FLOW)).toBeNull();
       } finally {
         u.close();
@@ -1859,29 +1837,16 @@ describe("mail as an automation (§5.17)", () => {
     }
   });
 
-  it("AU-254 AU-224 · «Lo que cambia» of the mail says its two sentences: «Ya no acepta sola: lo decide «Permiso»» only when its «Solo» was on, and always «Su duda es una pregunta en la Bandeja, y caduca»; «Volver al formato anterior» leaves the flow as it was and it is not converted again", () => {
+  it("AU-254 AU-224 · «Lo que cambia» of the mail says its two sentences: «Ya no acepta sola: lo decide «Permiso»» only when its «Solo» was on, and always «Su duda es una pregunta en la Bandeja, y caduca»; the flow of before stays as it was in the archive", () => {
     const s = mailStore();
     try {
       wired(s);
-      expect(converted(s)).toEqual([
-        expect.objectContaining({ state: "converted", changes: ["doubtAsks"] }),
-      ]);
-      const before = s.journal.flow(MAIL_FLOW);
-      expect(s.journal.flowConversion(MAIL_FLOW)?.changes).toEqual(["doubtAsks"]);
-      // Sent back: the flow of before runs again, as it was; a later keeping does not convert it again.
-      expect(revertFlow(s, MAIL_FLOW, NOW + 1000)).toBe(true);
-      expect(s.journal.flowConversion(MAIL_FLOW)?.state).toBe("reverted");
-      expect(s.journal.flow(MAIL_FLOW)).toMatchObject({
-        version: before?.version,
-        by: "preset",
-        plan: before?.plan,
+      expect(converted(s)).toBe("made");
+      expect(s.journal.flowConversion(MAIL_FLOW)).toMatchObject({
+        state: "converted",
+        changes: ["doubtAsks"],
       });
-      convertBoniFlows(
-        s,
-        [{ id: MAIL_FLOW, boni: "readMail", draw: () => drawReadMail(CONFIG) }],
-        NOW + 2000,
-      );
-      expect(s.journal.flowConversion(MAIL_FLOW)?.state).toBe("reverted");
+      expect(s.journal.flow(MAIL_FLOW)).toMatchObject({ by: "preset", version: 1 });
     } finally {
       s.close();
     }
@@ -1896,21 +1861,20 @@ describe("mail as an automation (§5.17)", () => {
         title: "A",
         status: "accepted",
       });
-      const solo = () => areasView(t, NOW).map((a) => [a.area, a.switchable, a.auto]);
-      expect(solo()).toEqual([[AUTO_AREA, true, true]]);
-      expect(converted(t)).toEqual([
-        expect.objectContaining({ changes: ["permissionDecides", "doubtAsks"] }),
+      expect(converted(t)).toBe("made");
+      expect(t.journal.flowConversion(MAIL_FLOW)?.changes).toEqual([
+        "permissionDecides",
+        "doubtAsks",
       ]);
       // «Solo» on still gives no «Sí»: the notice says it, and every cell asks.
       const create = publishedOf(t, MAIL_FLOW)?.automation.steps.find(
         (x) => x.type === CREATE_CHOSEN,
       );
       expect(create?.connections?.map((c) => c.create)).toEqual([{ mode: "ask" }, { mode: "ask" }]);
-      // Nor does Settings show a switch that decides nothing any more; sent back, it is there as he left it.
-      expect(solo()).toEqual([[AUTO_AREA, false, false]]);
-      expect(setAuto(t, AUTO_AREA, true, NOW)).toBe("not-switchable");
-      expect(revertFlow(t, MAIL_FLOW, NOW + 1000)).toBe(true);
-      expect(solo()).toEqual([[AUTO_AREA, true, true]]);
+      // Nor does Settings show a switch: it decides nothing any more.
+      expect(areasView(t, NOW).map((a) => [a.area, a.switchable, a.auto])).toEqual([
+        [AUTO_AREA, false, false],
+      ]);
     } finally {
       t.close();
     }
@@ -1973,7 +1937,7 @@ describe("mail as an automation (§5.17)", () => {
       const at = (n: number) => NOW + n * 60_000;
       /** Boni's code of a later deploy: today's configuration drawn, then the drawing changed by `change`. */
       const follow = (change: (a: Automation) => Automation, n: number) =>
-        followBoniFlow(
+        keepBoni(
           s,
           {
             id: MAIL_FLOW,

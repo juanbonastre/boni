@@ -89,7 +89,6 @@ export type {
 export type {
   ConfirmationRow,
   DecisionRow,
-  FlowDraftRow,
   FlowRow,
   Journal,
   ModelCallRow,

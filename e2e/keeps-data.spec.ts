@@ -1,7 +1,7 @@
 /**
  * What one key, one click or the clock change used to take from an event without a word (task 216): a delete key after
- * typing, a «Deshacer» left on screen, «Todo el día» ticked by mistake, undo and redo over a copy, the hour March
- * skips; and the sample, which says that it keeps nothing.
+ * typing, a «Deshacer» left on screen, «Todo el día» ticked by mistake, undo and redo over a copy, and the hour March
+ * skips.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
@@ -13,7 +13,7 @@ async function open(page: Page, o: { now?: string; locale?: "es" | "en" } = {}) 
     (locale) => localStorage.setItem("boni-calendar:settings", JSON.stringify({ locale })),
     o.locale ?? "es",
   );
-  await page.goto(`/?now=${o.now ?? NOW}&tz=Europe/Madrid`);
+  await page.goto(`/?sample&now=${o.now ?? NOW}&tz=Europe/Madrid`);
   // The events are drawn after the shortcuts are listened to.
   await expect(page.locator(".ev").first()).toBeVisible();
 }
@@ -261,13 +261,6 @@ test("the reminders menu shows whole, in the popover, in the panel and in a low 
   await expect(row).not.toContainText("1 día antes");
 });
 
-test("the sample says that nothing done in it is kept, also in Settings", async ({ page }) => {
-  await open(page);
-  await expect(page.locator(".topbar")).toContainText("Ejemplo: no se guarda");
-  await page.keyboard.press("Control+,");
-  await expect(page.locator(".modal")).toContainText("Tus cambios no se guardan");
-});
-
 test("an external calendar over a limit is not added, and the form says which", async ({
   page,
 }) => {
@@ -358,13 +351,8 @@ test.describe("on a phone, in English", () => {
     expect(await kept).toBe(0);
   });
 
-  test("the reminders menu shows whole, the hours come back and the sample says it keeps nothing", async ({
-    page,
-  }) => {
+  test("the reminders menu shows whole and the hours come back", async ({ page }) => {
     await open(page, { locale: "en" });
-    const note = page.locator(".topbar").getByText("Sample: nothing is saved");
-    await expect(note).toBeVisible();
-    expect(await note.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await ev(page, "Natación").first().tap();
     const row = detail(page).locator(".prop-row", { hasText: "Reminders" });
     await row.locator(".choice-btn").tap();

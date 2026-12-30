@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { EFFECTS, READERS } from "@boni/agent";
 import { describe, expect, it } from "vitest";
 import { serverRegistry } from "./actions.ts";
-import { TURN_ONLY } from "./flows.ts";
 
 /**
  * A-18 (docs/principios.md; decided 2026-11-05, task 64, measure E): every tool a model can call has its scenario, a test
@@ -34,9 +33,9 @@ const AUTOMATION_RUNS = "apps/server/src/automations/runs.test.ts";
 const RUNS_TEST =
   "AU-97 AU-18 AU-100 AU-93 · the touches over HTTP as the app calls them: «Ejecutar», «Reintentar», «Deshacer lo que hizo» and «Fijar», refused from a shared device and done from his own";
 
-/** The flow «Revisar la guía»'s pieces, all three in one review (D-51). */
+/** The pieces of «Revisar instrucciones», all three in one review (D-51). */
 const REVIEW_TEST =
-  "«Revisar la guía» is Boni's flow: a review is a run of its four steps, and turned off there is none (D-51)";
+  "AU-211 D-51 · his decisions start «Revisar instrucciones»: a run of its five steps reviews the panels, measures dry from its own cap and leaves a change of the draft, never of the published version; at most one a day, and off with «Aprender» or its switch";
 /** The list of actions in the conversation (F10): pages, their blocks and views, the Bandeja's cards. */
 const ACTIONS = "apps/server/src/pageActions.test.ts";
 const PAGE_TEST =
@@ -54,8 +53,6 @@ const DATA_TEST =
   "«llama Gastos a Movimientos, mete Libros en Lecturas y pasa esta nota a Tareas»: done in his turn, and Undo of the run takes it all back";
 const DELETE_TEST =
   "a collection deleted and a field taken out only on the owner's touch, and back with Undo of the run";
-const FLOW_TEST =
-  "a flow switched on only on the owner's touch, never from background work, tried by an assistant, deleted on his card, and Undo of the run switches it back";
 const CORRECT_TEST =
   "«corrígela: Pedir cita en el taller el lunes, en Notas»: a proposal accepted corrected on the owner's touch";
 /** «Calendarios», a collection's tabs and tree, «Conectores» and «Extensiones» (F10, part 3). */
@@ -66,8 +63,8 @@ const FILTER_TEST =
 const OPEN_TEST = "«ábreme Agenda»: opened, with today's lit by the rows a tool gave";
 const LIT_TEST =
   "what is lit or scrolled to is what the screen or a tool gave, never a model's own key";
-const RUN_TEST =
-  "«¿por qué paró el flujo de ayer?»: its runs read, and the one that stopped opened over the map";
+const SCREEN_RUN_TEST =
+  "«enséñame qué lo apuntó»: a run a tool gave opens drawn over the map; one the model wrote does not";
 const CAL_TEST =
   "«pon Viajes como calendario, sepáralo por Tipo, en verde y con aviso un día antes»: done in his turn, taking it away is his card, and Undo of the run takes each back";
 const CAL_MCP_TEST =
@@ -126,10 +123,6 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "entities.move": [{ file: DATA_ACTIONS, test: DATA_TEST }],
   "schema.delete_type": [{ file: DATA_ACTIONS, test: DELETE_TEST }],
   "schema.remove_field": [{ file: DATA_ACTIONS, test: DELETE_TEST }],
-  "flows.enable": [{ file: DATA_ACTIONS, test: FLOW_TEST }],
-  "flows.delete": [{ file: DATA_ACTIONS, test: FLOW_TEST }],
-  "flows.test": [{ file: DATA_ACTIONS, test: FLOW_TEST }],
-  "flows.runs": [{ file: SCREEN, test: RUN_TEST }],
   "server.failures": [
     {
       file: "apps/server/src/failures.test.ts",
@@ -138,7 +131,7 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   ],
   "screen.open": [
     { file: SCREEN, test: OPEN_TEST },
-    { file: SCREEN, test: RUN_TEST },
+    { file: SCREEN, test: SCREEN_RUN_TEST },
   ],
   "screen.filter": [{ file: SCREEN, test: FILTER_TEST }],
   "screen.highlight": [
@@ -164,8 +157,8 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "pages.update": [{ file: ACTIONS, test: TABLE_TEST }],
   "pages.figures": [
     {
-      file: "apps/server/src/pageChat.test.ts",
-      test: "«¿cuánto gasté en restaurantes en octubre?» sets the page's values, the chart follows, and the figure is the code's",
+      file: "apps/server/src/automations/page.test.ts",
+      test: "AU-137 D-62 · a chat that reads its figures answers with them, and a figure in its reply is the code's: the model's words are a template, the figure goes in its slot by ref to what «Esta página» computed and is painted with the rows it is, kept so; a digit of the model's own, in its words or in a slot, is refused and nothing of it reaches the chat",
     },
   ],
   "pages.delete": [{ file: ACTIONS, test: TABLE_TEST }],
@@ -262,12 +255,6 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "what a model wants to remember in its own words asks first: nothing is kept until the owner says yes, and then it is his (A-11)",
     },
   ],
-  "flows.run": [
-    {
-      file: AGENT,
-      test: "asks to confirm it, by its name; once confirmed it runs as a run of its own and its answers come in the turn",
-    },
-  ],
   // «Automatizaciones» (C1 and C2 of F14b): the editor's own routes, each run as its action (AU-168).
   "automations.read": [
     { file: AUTOMATION_ROUTES, test: AUTOMATION_TEST },
@@ -313,7 +300,7 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "automations.convert": [
     {
       file: "apps/server/src/automations/convert.test.ts",
-      test: "AU-225 · P1: «Volver al formato anterior», «Convertir otra vez» and «Cerrar» go through their action from a personal device only; a round trip loses nothing and sets no «Sí»",
+      test: "AU-225 · P1: «Cerrar» on the band goes through its action from a personal device only, and is kept for the account; the list stays",
     },
   ],
   "automations.answer": [
@@ -346,17 +333,6 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "AU-193 · accepting it passes through the policy again as accepted, from a personal device only, and saves every change in one transaction with the run in the log; with one change that cannot be saved, none is",
     },
   ],
-  "flows.save": [
-    {
-      file: AGENT,
-      test: "only waits in the inbox; accepting it saves it as the user's and turns it on",
-    },
-    // Who runs what it saved: the scheduler, once per slot.
-    {
-      file: "apps/server/src/flowScheduler.test.ts",
-      test: "is due once: not for a time before the version was saved, nor again after it ran, nor long after",
-    },
-  ],
   notify: [
     {
       file: "apps/server/src/agent.test.ts",
@@ -364,50 +340,10 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     },
     {
       file: "apps/server/src/reminders.test.ts",
-      test: "a scheduled flow's «Avisar» reaches the phone with Boni closed, sealed for it alone; the calendar's address only hears «reminders»",
+      test: "a scheduled automation's «Avisar» reaches the phone with Boni closed, sealed for it alone; the calendar's address only hears «reminders»",
     },
   ],
   // Boni's pieces (docs/sistema.md §4.2): no model calls them; the flow «Leer correo» runs each, for real.
-  "mail.rule": [
-    {
-      file: MAIL,
-      test: "his words reach the reader; rules are code: never read, or straight to one collection",
-    },
-    {
-      file: MAIL,
-      test: "the guide's rule ends the reading at its step, as done, without a model; a mail the owner asks for is read",
-    },
-  ],
-  "mail.known": [
-    {
-      file: MAIL,
-      test: "become proposals in a collection the reader picks among the marked ones, never writes",
-    },
-  ],
-  "mail.invitation": [
-    {
-      file: MAIL,
-      test: "gives its event from the .ics by code, with its hours; not again when a calendar of the account has it",
-    },
-  ],
-  "mail.relations": [
-    {
-      file: MAIL,
-      test: "come with their other fields filled from the owner's own options, and a note (Jev when there is one)",
-    },
-  ],
-  "inbox.fold": [
-    {
-      file: MAIL,
-      test: "proposes once what replies repeat; a changed hour gives way to the new proposal, which says what it was",
-    },
-  ],
-  "inbox.accept_alone": [
-    {
-      file: MAIL,
-      test: "with «Solo» on, a proposal like the ones the owner always kept is accepted in its own reading, a step of the flow",
-    },
-  ],
   "function.run": [
     {
       file: FUNCTIONS,
@@ -483,11 +419,21 @@ describe("every tool a model can call has its scenario (A-18)", () => {
   });
 });
 
+/** What he only asks for in a turn, never a step: the mail's own work sooner, starting an automation (AU-142), what failed. */
+const TURN_ONLY = new Set([
+  "connectors.mail_check",
+  "connectors.mail_propose",
+  "connectors.mail_reread",
+  "connectors.mail_review",
+  "automations.run",
+  "server.failures",
+]);
+
 describe("every step a flow may have says in one line what it does (I-27)", () => {
   it("each tool of the registry and each reader has its `flow.desc` line, in Spanish and in English", () => {
     const words = readFileSync(join(ROOT, "apps/boni-web/src/i18n.ts"), "utf8");
     const steps = [
-      // The owner's touch is no flow's step (P21), nor what only a turn asks (flows.ts `TURN_ONLY`), nor accepting a run's
+      // The owner's touch is no flow's step (P21), nor what only a turn asks (`TURN_ONLY`), nor accepting a run's
       // proposal (`acceptsRun`, P28): not in «Añadir paso».
       ...serverRegistry()
         .all()
