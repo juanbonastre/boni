@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openApp, recorded } from "./fixtures.ts";
+import { fault, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The conversation with Boni open on two devices, and when it is long (task 324): what the other one says comes by
@@ -70,6 +70,49 @@ test.describe("on a phone", () => {
     await thread(page).evaluate((el) => el.scrollTo(0, 0));
     await expect(page.getByText("Mensaje 1", { exact: true })).toBeInViewport();
   });
+
+  for (const language of ["es", "en"] as const)
+    test(`task 346 · the first message of a conversation that could not be made says so there, and tried again it is made with it (${language})`, async ({
+      page,
+    }) => {
+      const made = { id: "k_9", title: "", model: "", last: 1762900000009 };
+      await openApp(page, "/?still", {
+        language,
+        agent: {
+          "GET api/agent/conversations": [{ conversations: [] }],
+          "POST api/agent/conversations": [{ conversation: made }],
+          "POST api/agent/turn": [{ run: "r_9", ...turn(9) }],
+        },
+      });
+      await page.getByRole("button", { name: "Boni", exact: true }).click();
+      const asked = async (path: string) =>
+        (await recorded(page)).requests
+          .filter((r) => r.startsWith(`POST ${path} `))
+          .map((r) => JSON.parse(r.slice(r.indexOf("{"))));
+      await fault(page, { on: "POST api/agent/conversations", status: 500, error: "internal" });
+      const words = page.locator(".chat-composer textarea");
+      await words.fill("Mensaje 9");
+      await page
+        .getByRole("button", { name: language === "es" ? "Enviar" : "Send", exact: true })
+        .click();
+      const again = page.getByRole("button", {
+        name: language === "es" ? "Reintentar" : "Try again",
+      });
+      await expect(again).toBeVisible();
+      await expect(page.locator(".turn-request")).toHaveText(["Mensaje 9"]);
+      await expect(page.locator(".turn-error")).toHaveText(
+        language === "es" ? "Algo ha fallado" : "Something went wrong",
+      );
+      expect(await asked("api/agent/turn")).toEqual([]);
+      await fault(page, null);
+      await again.click();
+      await expect(page.locator(".turn-answer")).toContainText("Respuesta 9");
+      const [first, second] = await asked("api/agent/conversations");
+      expect(second.first).toBe(first.first);
+      expect(await asked("api/agent/turn")).toMatchObject([
+        { conversation: "k_9", sent: first.first },
+      ]);
+    });
 });
 
 test("another device's message shows, at the end he is at, and what he is writing stays", async ({

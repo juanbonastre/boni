@@ -6,7 +6,7 @@
 import type { ClientSettings } from "../host.ts";
 import type { State } from "../store.ts";
 import { readKept } from "./boniWindow.ts";
-import { type Drafts, withQueued } from "./drafts.ts";
+import { both, type Drafts, withQueued } from "./drafts.ts";
 import { pointKey } from "./pointing.ts";
 import type { QueuedAction } from "./queue.ts";
 import { readJson, type TextStore } from "./storage.ts";
@@ -154,6 +154,7 @@ function bothDrafts(had: Drafts, more: Drafts): Drafts {
           ...was.pointed,
           ...d.pointed.filter((p) => !was.pointed.some((w) => pointKey(w.ref) === pointKey(p.ref))),
         ],
+        ...both(was.unheard, d.unheard),
       };
   }
   return all;

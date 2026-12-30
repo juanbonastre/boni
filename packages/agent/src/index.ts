@@ -71,6 +71,7 @@ export {
   type ConversationInfo,
   conversation,
   conversationByKey,
+  conversationFor,
   createConversation,
   deleteConversation,
   endCutTurns,

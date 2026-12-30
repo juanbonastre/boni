@@ -4880,6 +4880,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           // A flow's draft kept as the server keeps it (task 80), unless a test says otherwise.
           if (!list?.length && key === "PUT api/agent/flows/:id/draft")
             return [200, JSON.stringify({ draft: { ...(body as object), updated: Date.now() } })];
+          // Unscripted, a server without the list: what is said goes in the device's own conversation.
+          if (!list?.length && key === "POST api/agent/conversations")
+            return [404, '{"error":"not-found"}'];
           if (!list?.length) return [503, '{"error":"agent-off"}'];
           const n = agentCalls[key] ?? 0;
           agentCalls[key] = n + 1;

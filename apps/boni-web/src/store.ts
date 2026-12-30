@@ -165,12 +165,16 @@ import {
 import { onCutPaste } from "./core/cutPaste.ts";
 import { inRun } from "./core/docModel.ts";
 import {
+  type Back,
+  both,
   type Draft,
   type Drafts,
   draftIn,
   draftToNew,
   madeDraft,
+  type Unheard,
   withDraft,
+  withoutHeard,
   withQueued,
 } from "./core/drafts.ts";
 import { forgetFiles, sendFile } from "./core/fileSends.ts";
@@ -505,6 +509,8 @@ export interface Queued {
   pointed: Pointed[];
   /** What was on the screen as he wrote it, which may not be there when its turn comes. */
   screen: ScreenRefs;
+  /** Messages in it that left before and were not heard of (`sendUnheard`). */
+  unheard?: Unheard[];
 }
 /** The turn that runs now: its entry, the live id the device gave it, what it did and said so far. */
 export interface LiveTurn {
@@ -2912,10 +2918,44 @@ const SENDING_MS = 30_000;
 let unsure: { id: string; what: string } | null = null;
 /** What names a capture's values, for `unsure`. */
 const valuesKey = (action: string, values: F.Values) => JSON.stringify([action, values]);
+/** Those sent from each form open that ended so, and what corrected them: the next one goes in their place (task 346). */
+const failedFrom = new WeakMap<object, string[]>();
 
-function captureRequest(action: string, values: Record<string, Json>): ActionRequest {
-  const same = unsure?.what === valuesKey(action, values) ? unsure.id : null;
-  return { action, client_id: same ?? newId(), values, created_at: nowIso() };
+/** `instead`: those the server may have and he was told were not saved, which this one corrects. */
+function captureRequest(
+  action: string,
+  values: Record<string, Json>,
+  { instead = [], at = nowIso() }: { instead?: string[]; at?: string | null } = {},
+): ActionRequest {
+  // Of a form that corrects some, only one of those: another's with the same values is another.
+  const known = unsure?.what === valuesKey(action, values) ? unsure.id : null;
+  const same = known && (!instead.length || instead.includes(known)) ? known : null;
+  const client_id = same ?? newId();
+  const replaces = instead.filter((id) => id !== client_id);
+  return {
+    action,
+    client_id,
+    values,
+    created_at: at,
+    ...(replaces.length ? { replaces } : {}),
+  };
+}
+/** The refused capture `again` with what was corrected in it, or a new one, sent from the form of `from`. */
+function requestFrom(
+  from: object | null,
+  action: string,
+  values: Record<string, Json>,
+  again?: QueuedAction,
+): ActionRequest {
+  const was = again?.request;
+  const maybeThere = again?.tried && was ? [...(was.replaces ?? []), was.client_id] : [];
+  const instead = [...new Set([...maybeThere, ...((from && failedFrom.get(from)) ?? [])])];
+  // Never at the server, or as it is and nothing sent since: the same one, with its id and its day.
+  const same = was && valuesKey(was.action, was.values) === valuesKey(action, values);
+  const its = [was?.client_id, ...(was?.replaces ?? [])];
+  if (was && (!instead.length || (same && instead.every((id) => its.includes(id)))))
+    return { ...was, action, values };
+  return captureRequest(action, values, { instead, at: was?.created_at });
 }
 
 /**
@@ -2930,8 +2970,9 @@ async function sendCapture(request: ActionRequest): Promise<ActionResult> {
   // A device that cannot keep it still sends it.
   await queue
     .put({ request, hold_until: Date.now() + SENDING_MS, tried: true })
+    .then(() => inPlaceOf(request))
     .catch(() => undefined);
-  if (unsure?.id === id) unsure = null;
+  if (unsure && [id, ...(request.replaces ?? [])].includes(unsure.id)) unsure = null;
   const done = async () => {
     await queue.dismiss(id);
     // Its account left meanwhile (a session over answers so), and what waited was put aside: neither is it there.
@@ -2941,6 +2982,8 @@ async function sendCapture(request: ActionRequest): Promise<ActionResult> {
   try {
     const r = await api.action(request);
     await done();
+    // A server from before does not know that it takes their place.
+    if (r.status === "ok") await takenOut(request).catch(() => undefined);
     return r;
   } catch (e) {
     if (!(e instanceof OfflineError)) {
@@ -2949,6 +2992,17 @@ async function sendCapture(request: ActionRequest): Promise<ActionResult> {
     }
     throw e;
   }
+}
+/** Those a capture corrects are not in the queue any more: it is there for them. */
+async function inPlaceOf({ replaces = [] }: ActionRequest) {
+  for (const id of replaces) await queue.dismiss(id);
+}
+/** Those a capture corrects, off the server if they are there. Throws when nobody knows whether they are. */
+async function takenOut({ replaces = [] }: ActionRequest) {
+  for (const id of replaces)
+    await api.undoAction(id).catch((e) => {
+      if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 422)) throw e;
+    });
 }
 /** Whether `user`, who was in, is not any more: signed out, their session over or another one in. */
 const hasLeft = (user: string) => !!user && (away || get().settings.user !== user);
@@ -2982,9 +3036,7 @@ export async function submit(
     panel: from,
     settings: { user },
   } = get();
-  const request = again
-    ? { ...again.request, action: form.submit.action, values }
-    : captureRequest(form.submit.action, values);
+  const request = requestFrom(from, form.submit.action, values, again);
   const undo = () => void takeBack(request);
   if (!configured(get().settings)) {
     await waitHere({ request }, user);
@@ -2993,7 +3045,12 @@ export async function submit(
   /** Not saved: the form says why while it is open; closed, or one refused before, it stays among the refused. */
   const refused = async (message: string, fieldErrors: Record<string, string> = {}) => {
     const why = Object.keys(fieldErrors).length ? { field_errors: fieldErrors } : {};
-    const item: QueuedAction = { request, error: message, ...why };
+    // The server failed on it, and may have it: corrected, it is another in its place, and so is one after that.
+    const { client_id: id, replaces } = request;
+    const maybeThere = unsure?.id === id;
+    if ((maybeThere || replaces) && from) failedFrom.set(from, [...(replaces ?? []), id]);
+    const tried = maybeThere ? { tried: true } : {};
+    const item: QueuedAction = { request, error: message, ...why, ...tried };
     if (get().panel !== from) await keepRefused(item, user);
     else if (again) await waitHere(item, user);
   };
@@ -3046,7 +3103,7 @@ async function takeBack(request: ActionRequest) {
     await api.undoAction(request.client_id);
     afterCapture();
   } catch (e) {
-    const unsent = waited && !waited.tried && e instanceof OfflineError;
+    const unsent = waited && !waited.tried && !request.replaces && e instanceof OfflineError;
     // The server never had it: what waited here is gone, and that was all.
     const never = waited && e instanceof ApiError && e.status === 404;
     if (!unsent && !never) {
@@ -3055,6 +3112,14 @@ async function takeBack(request: ActionRequest) {
       if (waited && !has) await queue.putBack([{ request, tried: true }]);
       await countQueue();
       return toast(has ? t("shortcut.undoFailed") : errorText(t, e));
+    }
+    // Nor are those it corrected to stay, which it would have taken out.
+    try {
+      if (never) await takenOut(request);
+    } catch (e) {
+      await queue.putBack([{ request, tried: true }]);
+      await countQueue();
+      return toast(errorText(t, e));
     }
   }
   toast(t("shortcut.undone"));
@@ -3825,7 +3890,7 @@ async function agentCall(
   call: (live: string) => Promise<TurnResult>,
   conversation = get().conversationId,
   /** What he wrote that goes with it: back to him when it did not arrive and his session ended meanwhile. */
-  words?: Pick<Said, "request" | "pointed">,
+  words?: Omit<Said, "conversation">,
 ): Promise<string | null> {
   let failed: string | null = null;
   const [mine, who] = [era, account];
@@ -3918,7 +3983,10 @@ async function agentCall(
       error:
         code === "agent-off" || code === "chat-is-automation"
           ? agentErrorText(get().t, code)
-          : errorText(get().t, e),
+          : // A fault of the server's, whose code says nothing to him (I-08).
+            code === "internal" || code?.startsWith("http_5")
+            ? get().t("error.generic")
+            : errorText(get().t, e),
     });
   } finally {
     running = false;
@@ -3962,13 +4030,22 @@ function runNext() {
   const { chatBusy, chatQueue } = get();
   const next = chatQueue.find((q) => q.conversation !== null || !makingChat);
   if (chatBusy || !next) return;
+  const from = next.unheard?.find((u) => u.conversation)?.conversation;
+  if (from) return void sendUnheard(next, from);
   set({ chatQueue: chatQueue.filter((q) => q !== next) });
-  void turnOf(next.request, next.pointed, undefined, next.conversation, next.screen);
+  void turnOf(next.request, next.pointed, undefined, next.conversation, next.screen, next.id);
 }
+/** One that waits as it goes back to the bar: its first message made a conversation, or was to, with its id. */
+const waited = ({ id, conversation, request, pointed, unheard }: Queued): Back => ({
+  conversation,
+  request,
+  pointed,
+  ...(unheard ? { unheard } : conversation ? {} : { sent: id }),
+});
 /** A conversation's messages that wait, back in its bar. */
 const unqueueOf = (conversation: string | null) =>
   set((s) => {
-    const back = s.chatQueue.filter((q) => q.conversation === conversation);
+    const back = s.chatQueue.filter((q) => q.conversation === conversation).map(waited);
     return back.length
       ? {
           chatQueue: s.chatQueue.filter((q) => q.conversation !== conversation),
@@ -3983,7 +4060,7 @@ export function unqueue(id: string) {
     return q
       ? {
           chatQueue: s.chatQueue.filter((x) => x !== q),
-          chatDrafts: withQueued(s.chatDrafts, [q]),
+          chatDrafts: withQueued(s.chatDrafts, [waited(q)]),
         }
       : {};
   });
@@ -4132,21 +4209,39 @@ export async function sendTurn(text: string) {
   if (!request) return;
   // A file still going up is not on the bar yet: the message waits for it (the send button says so).
   if (uploadsOf(get()).some((u) => u.state === "uploading")) return;
+  const bar = draftOf(get());
+  // What the bar has that left before and was not heard of; an example touched is no part of it.
+  const unheard = bar.text.trim() === request ? bar.unheard : undefined;
+  const { conversationId: open, chat, chatBusy } = get();
+  const left = unheard?.find((u) => u.conversation)?.conversation;
+  // Moved to the new one's bar as Boni opened with no network: it goes where it was written (task 346).
+  const back = !open && !chat.length && !!left;
+  // The conversation asked for the message that was here, if the server made it: never left empty.
+  if (!open && !back) madeWith ??= unheard?.find((u) => !u.conversation)?.sent ?? null;
   // What was pointed at goes with this message, once, and stays shown with it.
-  const chips = draftOf(get()).pointed.slice(-MAX_POINTED);
+  const chips = bar.pointed.slice(-MAX_POINTED);
+  const sent = sentAs(request, unheard);
   if (chips.length) putDraft((d) => ({ ...d, pointed: [] }));
   set({ pointing: false });
-  // While Boni answers it waits its turn, a message of its own (task 222, problem 120).
-  if (get().chatBusy) {
+  if (back) {
+    putDraft(() => ({ text: "", pointed: [] }));
+    set({ conversationId: left });
+    if (chatBusy) void loadTurns(left);
+  }
+  // While Boni answers it waits its turn, a message of its own (task 222, problem 120); and while the server says what
+  // it has of it.
+  if (chatBusy || back || (left && left === open)) {
     const conversation = get().conversationId;
     const screen = screenNow(chips.map((p) => p.ref));
-    const waits = { id: newId(), conversation, request, pointed: chips, screen };
+    const more = unheard ? { unheard } : {};
+    const waits = { id: sent, conversation, request, pointed: chips, screen, ...more };
     set((s) => ({ chatQueue: [...s.chatQueue, waits] }));
+    if (!chatBusy && left) return sendUnheard(waits, left);
     // Written in a new conversation while he answers in another: made now, for the message to have where to wait.
     if (!conversation && get().live?.conversation && !makingChat) {
       const mine = era;
       try {
-        await madeFor(request);
+        await madeFor(request, sent);
       } catch (e) {
         // What waited was put aside as his account left.
         if (mine !== era) return;
@@ -4157,17 +4252,68 @@ export async function sendTurn(text: string) {
     }
     return;
   }
-  await turnOf(request, chips);
+  await turnOf(request, chips, undefined, undefined, undefined, sent);
+}
+/** The id a message goes with: the one it left with before, not heard of and sent as it was, or a new one (task 346). */
+const sentAs = (request: string, unheard: readonly Unheard[] = []): string =>
+  unheard.find((u) => u.request === request)?.sent ?? newId();
+/**
+ * A message that waits with others in it that left before and were not heard of: the server says first which it has, and
+ * only the rest goes (task 346). It waits meanwhile, so closed now or his session over, it is in the bar.
+ */
+async function sendUnheard(q: Queued, from: string): Promise<void> {
+  const mine = era;
+  set({ chatBusy: true });
+  let turns: readonly TurnView[] = [];
+  let failed: unknown = null;
+  try {
+    turns = (await agent.conversation(from)).turns;
+  } catch (e) {
+    // Deleted: sent there, it says so.
+    if (!(e instanceof ApiError && e.status === 404)) failed = e;
+  }
+  if (mine !== era) return;
+  set({ chatBusy: false });
+  // Taken back to the bar meanwhile.
+  if (!get().chatQueue.includes(q)) return runNext();
+  if (failed) {
+    unqueueOf(q.conversation);
+    toast(errorText(get().t, failed));
+    return runNext();
+  }
+  const has = new Set(turns.flatMap((x) => x.sent ?? []));
+  const draft = { text: q.request, pointed: q.pointed, ...both(q.unheard) };
+  const { text, pointed, unheard } = draftIn(
+    withoutHeard({ [from]: draft }, (x) => has.has(x)),
+    from,
+  );
+  set((s) => ({
+    chatQueue: s.chatQueue.filter((x) => x !== q),
+    // What he pointed at since is of what he writes next.
+    ...(text
+      ? {}
+      : { chatDrafts: withQueued(s.chatDrafts, [{ ...q, request: "", pointed, unheard: [] }]) }),
+  }));
+  putTurns(from, turns, true);
+  if (!text) return runNext();
+  await turnOf(text, pointed, undefined, q.conversation, q.screen, sentAs(text, unheard));
 }
 
 /** A conversation is being made for its first message. */
 let makingChat = false;
-/** A new conversation, made with its first message (its title comes from it): its id. */
-async function madeFor(request: string): Promise<string> {
+/** The message a conversation was asked for and not heard of: the next one is that one, never left empty behind it. */
+let madeWith: string | null = null;
+/**
+ * A new conversation, made with its first message (its title comes from it): its id. `sent`: the id that message goes
+ * with, so that asked for again it is the one the server made, its answer lost on the way.
+ */
+async function madeFor(request: string, sent: string): Promise<string> {
   makingChat = true;
   const mine = era;
   try {
-    const made = await agent.newConversation();
+    madeWith ??= sent;
+    const made = await agent.newConversation({ first: madeWith });
+    madeWith = null;
     // His account left meanwhile: it is not the next one's, and the message goes back to him (`turnOf`).
     if (mine !== era) throw new Error("signed out");
     talkMoved++;
@@ -4221,22 +4367,27 @@ async function turnOf(
   // A new conversation is made with its first message (its title comes from it).
   let conversation = into;
   const [mine, who] = [era, account];
+  let unmade: unknown = null;
   if (!conversation)
     try {
-      conversation = await madeFor(request);
-    } catch {
-      // A server without the list: the device keeps a conversation of its own there, as before.
+      conversation = await madeFor(request, sent);
+    } catch (e) {
+      // A server without the list: the device keeps a conversation of its own there, as before. With any other, the
+      // message did not arrive, and says so where it was written (task 346).
+      if (!(e instanceof ApiError && e.status === 404)) unmade = e;
     }
   if (mine !== era) {
-    giveBack(who, { conversation, request, pointed: chips });
+    giveBack(who, { conversation, request, pointed: chips, sent });
     return "signed-out";
   }
   return agentCall(
     id,
-    (live) =>
-      agent.turn(request, conversation ?? CONVERSATION, live, screen, chips, corrects, sent),
+    async (live) => {
+      if (unmade) throw unmade;
+      return agent.turn(request, conversation ?? CONVERSATION, live, screen, chips, corrects, sent);
+    },
     conversation,
-    { request, pointed: chips },
+    { request, pointed: chips, sent },
   );
 }
 
@@ -5023,10 +5174,19 @@ function leftChat(s: State, next: string | null): Pick<State, "chatsAway" | "cha
   return { chatsAway: going ? { ...away, [id]: s.chat } : away, chatDrafts };
 }
 /** Words written in a conversation, with what was pointed at in them. */
-type Said = { conversation: string | null; request: string; pointed: Pointed[] };
-/** The messages of a conversation that did not arrive, as what waits to be sent is kept. */
-const notArrived = (conversation: string | null, chat: readonly ChatEntry[]) =>
-  chat.filter(notHere).map((e) => ({ conversation, request: e.request, pointed: e.pointed ?? [] }));
+type Said = Back;
+/** The messages of a conversation that did not arrive (`which`), as what waits to be sent is kept. */
+const notArrived = (
+  conversation: string | null,
+  chat: readonly ChatEntry[],
+  which: (e: ChatEntry) => boolean = notHere,
+): Said[] =>
+  chat.filter(which).map(({ request, pointed = [], sent }) => ({
+    conversation,
+    request,
+    pointed,
+    ...(sent ? { sent } : {}),
+  }));
 /**
  * A conversation's turns, as the server keeps them, into the one shown now (core/talk.ts). `quiet`: the one the device
  * remembered (I-35), which may be gone: then a new one starts, with nothing said.
@@ -5050,8 +5210,13 @@ async function loadTurns(id: string, quiet = false) {
     }
     // Kept after a restart but not read back (deleted on another device, or the server out of reach): a new
     // conversation, never one whose turns are not shown; what was being written to it goes to the new one.
+    const gone = e instanceof ApiError && e.status === 404;
     if (get().conversationId === id)
-      set((s) => ({ conversationId: null, chat: [], chatDrafts: draftToNew(s.chatDrafts, id) }));
+      set((s) => ({
+        conversationId: null,
+        chat: [],
+        chatDrafts: draftToNew(s.chatDrafts, id, gone),
+      }));
   }
 }
 /** What the server keeps of a conversation, joined with what is shown of it. `part`: not all of it, or not the latest. */
@@ -5154,7 +5319,7 @@ function goneElsewhere(id: string) {
       chat: [],
       conversations: x.conversations?.filter((c) => c.id !== id) ?? null,
       // A new one already begun keeps its own words: these wait with the conversation.
-      chatDrafts: draftIn(chatDrafts, null).text ? chatDrafts : draftToNew(chatDrafts, id),
+      chatDrafts: draftIn(chatDrafts, null).text ? chatDrafts : draftToNew(chatDrafts, id, true),
     };
   });
   toast(t("chats.goneElsewhere"), {
@@ -8125,12 +8290,27 @@ async function restoreBoniWindow() {
   if (id && id === k.conversation && !s.conversationId) await loadTurns(id, true);
 }
 /** The bars as they are kept: with what waits to be sent and what did not arrive, which only this window has. */
-const draftsToKeep = (s: State) =>
+const draftsToKeep = (s: State, which = notHere) =>
   withQueued(s.chatDrafts, [
-    ...notArrived(s.conversationId, s.chat),
-    ...Object.entries(s.chatsAway).flatMap(([id, chat]) => notArrived(id, chat)),
-    ...s.chatQueue,
+    ...notArrived(s.conversationId, s.chat, which),
+    ...Object.entries(s.chatsAway).flatMap(([id, chat]) => notArrived(id, chat, which)),
+    ...s.chatQueue.map(waited),
   ]);
+/** Not at the server as far as is known, or on its way there: closed now, nobody hears whether it arrives. */
+const maybeNotHere = (e: ChatEntry) => notHere(e) || (!!e.sent && !e.result && !e.error);
+// What was not heard of and is in its conversation after all leaves the bar, whichever of the two is read first.
+useStore.subscribe((s, prev) => {
+  if (s.chat === prev.chat && s.chatsAway === prev.chatsAway && s.chatDrafts === prev.chatDrafts)
+    return;
+  if (!Object.values(s.chatDrafts).some((d) => d.unheard)) return;
+  const there = new Set(
+    [s.chat, ...Object.values(s.chatsAway)]
+      .flat()
+      .flatMap((e) => (e.result?.run ? (e.sent ?? []) : [])),
+  );
+  const chatDrafts = withoutHeard(s.chatDrafts, (sent) => there.has(sent));
+  if (chatDrafts !== s.chatDrafts) set({ chatDrafts });
+});
 function keepBoniWindow() {
   windowTimer = undefined;
   const s = get();
@@ -8141,7 +8321,7 @@ function keepBoniWindow() {
       place: s.boniPlace,
       conversation: s.conversationId,
       // A message that waits is not sent yet: closed now, it comes back to the bar.
-      drafts: draftsToKeep(s),
+      drafts: draftsToKeep(s, maybeNotHere),
     }),
   );
 }
