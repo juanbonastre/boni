@@ -346,6 +346,7 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
               type="button"
               role="menuitem"
               className="menu-item danger"
+              disabled={locked}
               onClick={() => {
                 setMenu(false);
                 app.removeEvents([ev.id]);

@@ -240,8 +240,7 @@ test("palette searches events and jumps to them", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Control+k");
   await page.locator(".palette-input").fill("natación");
-  await expect(page.locator(".palette-item").nth(1)).toContainText("Natación");
-  await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".palette-item").first()).toContainText("Natación");
   await page.keyboard.press("Enter");
   await expect(page.locator(".popover .title-input")).toHaveValue("Natación");
 });

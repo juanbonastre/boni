@@ -730,6 +730,8 @@ export function Palette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const box = useDialog(close);
   const app = useApp();
+  /** Opened with «N», to make an event. */
+  const making = app.paletteNew;
   useEffect(() => inputRef.current?.focus(), []);
 
   const parsed = useMemo(
@@ -852,10 +854,12 @@ export function Palette() {
         };
       });
   }, [needle, tz]);
+  // Looked for, the events come first: Enter opens the one found instead of making another (task 375).
   const items = [
+    ...(making ? [] : eventItems),
     ...(createItem ? [createItem] : []),
     ...(gotoItem ? [gotoItem] : []),
-    ...eventItems,
+    ...(making ? eventItems : []),
     ...commands,
   ];
   const run = (c: Command | undefined, byKeys = false) => {
@@ -919,7 +923,8 @@ export function Palette() {
             </span>
           </div>
         )}
-        {parsed && when && createItem && (
+        {/* Of the event Enter would make: not when it opens one found. */}
+        {parsed && when && createItem && items[0] === createItem && (
           <div className="palette-preview">
             {[
               when.kind === "allday" ? t("event.allDay") : `${hour(when.start)}–${hour(when.end)}`,
