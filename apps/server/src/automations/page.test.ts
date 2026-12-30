@@ -14,10 +14,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import {
+  AGENT_PROMPT,
   createConversation,
   decide,
   fakePlanner,
   type ModelProvider,
+  PAGE_PROMPT,
   ProviderError,
   readStore,
   recordTurn,
@@ -931,6 +933,95 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
       under(turn, 100, "the turn of a run over 3,000 turns");
     },
   );
+
+  it("AU-137 D-62 · the model of a page's chat is told Boni's rules for a page and what this one shows, each block by its id and each control by its name, with no figure among them; a title from outside goes as a handle and hides only itself; an «Agente» with no page is told neither", async () => {
+    const t = server();
+    const c = chatOn(t);
+    t.answers.plan = () => plan(call("s1", "answer", { texto: lit("Hola") }));
+    const ask = async () => {
+      t.answers.seen.length = 0;
+      const sent = await serve(t.host, "POST /api/agent/turn", {
+        body: { text: "qué ves", conversation: c.conversation },
+      });
+      expect(sent.status, JSON.stringify(sent.json)).toBe(200);
+      return JSON.parse(t.answers.seen[0] as string) as {
+        system: string;
+        input: { page?: unknown[] };
+      };
+    };
+    const told = await ask();
+    expect(told.system).toContain(PAGE_PROMPT);
+    const mes = c.page.spec.blocks.find((b) => b.type === "control")?.id;
+    expect(told.input.page).toEqual([
+      { block: mes, kind: "control", name: "Mes", type: "month" },
+      {
+        block: c.total,
+        kind: "number",
+        title: "Pedidos",
+        collection: "pedido",
+        measure: "count",
+        period: "all",
+      },
+      { block: "b_chat", kind: "block" },
+    ]);
+    // What it is for, said in its block, is what the model is told from its next message on (task 361).
+    const say = (o: { trust?: "shared"; body: unknown }) =>
+      serve(t.host, "PUT /api/agent/chats/:id", { id: c.flow, ...o });
+    const body = { version: 2, instructions: "Solo habla de los pedidos del taller." };
+    expect(await say({ trust: "shared", body })).toEqual({
+      status: 403,
+      json: { error: "personal-device-only" },
+    });
+    expect(await say({ body: { ...body, version: 1 } })).toMatchObject({
+      status: 409,
+      json: { error: "chat-stale" },
+    });
+    expect(await say({ body: { ...body, name: 3 } })).toMatchObject({ status: 400 });
+    expect(await say({ body })).toMatchObject({
+      status: 200,
+      json: { chat: { version: 3, instructions: body.instructions } },
+    });
+    expect(JSON.stringify((await ask()).input)).toContain(body.instructions);
+    // Written by something from outside: its words are not read, what each block is still is.
+    const from = label("external", "personal", [{ kind: "mail", id: "m_ejemplo" }]);
+    const spec = {
+      ...c.page.spec,
+      blocks: c.page.spec.blocks.map((b) => (b.id === c.total ? { ...b, title: "Ajeno" } : b)),
+    };
+    updatePage(t.s, c.page.id, { spec }, { meta: { actor: "system" }, label: from });
+    const outside = await ask();
+    expect(JSON.stringify(outside.input.page)).not.toContain("Ajeno");
+    expect(outside.input.page?.[1]).toMatchObject({
+      block: c.total,
+      collection: "pedido",
+      title: { $handle: "$page[1].title" },
+    });
+    // A long page: what counts or changes something is all there, before its words, and what does not fit is said.
+    const texts = Array.from({ length: 120 }, (_, i) => ({
+      id: `b_t${i}`,
+      type: "text" as const,
+      text: `Línea ${i}`,
+    }));
+    updatePage(t.s, c.page.id, {
+      spec: { ...c.page.spec, blocks: [...texts, ...c.page.spec.blocks] },
+    });
+    const long = (await ask()).input.page as Record<string, unknown>[];
+    expect(long).toHaveLength(101);
+    expect(long.slice(0, 2).map((x) => x.block)).toEqual([mes, c.total]);
+    expect(long.at(-1)).toEqual({ more: 23 });
+    const doc = publishedOf(t.s, c.flow)?.automation as Automation;
+    republish(t, c.flow, {
+      ...doc,
+      steps: doc.steps.map((x) =>
+        x.type === "agent"
+          ? { ...x, params: { instructions: x.params.instructions as string } }
+          : x,
+      ),
+    });
+    const without = await ask();
+    expect(without.system).toBe(AGENT_PROMPT);
+    expect(without.input).not.toHaveProperty("page");
+  });
 
   it("AU-137 AU-231 · the chat is the automation's now, in the list of automations: its panel says so and changes nothing, a correction is refused, a message with the chat off or its block gone runs nothing", async () => {
     const t = server();

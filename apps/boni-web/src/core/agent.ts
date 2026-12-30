@@ -38,6 +38,12 @@ import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./
 import { parseRecorded, parseSeries } from "./observations.ts";
 import { startOnce } from "./once.ts";
 import {
+  CHAT_ABILITIES,
+  type ChatAbility,
+  type ChatLevel,
+  type PageChatEdit,
+} from "./pageChatEdit.ts";
+import {
   type FeedProblem,
   type PageLinks,
   type PageShown,
@@ -235,7 +241,7 @@ export interface ConversationSummary {
   /** A page's chat it is answered in (D-61): its flow; "" for an ordinary conversation. */
   flow: string;
 }
-/** A page's chat (D-61, AU-137): the automation it is, its page and what it says. */
+/** A page's chat (D-61, AU-137): the automation it is, its page, what it says and what it is for (task 361). */
 export interface PageChat {
   flow: string;
   version: number;
@@ -244,6 +250,13 @@ export interface PageChat {
   welcome: string;
   buttons: { label: string; text: string }[];
   enabled: boolean;
+  /** What it is for, in the owner's words; "" while nobody has said it. */
+  instructions: string;
+  /** Its instructions carry data: they are changed in its editor. */
+  fixed: boolean;
+  /** Each collection it may see and what it does with it; null from a server that does not change a chat in its block. */
+  sees: { collection: string; name: string; level: ChatLevel; shown: boolean }[] | null;
+  does: ChatAbility[];
 }
 /** A turn of a conversation as the server keeps it. */
 export interface TurnView extends TurnResult {
@@ -2652,6 +2665,29 @@ function parsePageChat(v: unknown): PageChat | null {
           : [],
       ),
     enabled: v.enabled !== false,
+    instructions: typeof v.instructions === "string" ? v.instructions : "",
+    fixed: v.fixed === true,
+    sees: Array.isArray(v.sees)
+      ? v.sees.flatMap((x) =>
+          isObj(x) && typeof x.collection === "string"
+            ? [
+                {
+                  collection: x.collection,
+                  name: typeof x.name === "string" ? x.name : x.collection,
+                  level:
+                    x.level === "no" ||
+                    x.level === "read" ||
+                    x.level === "ask" ||
+                    x.level === "closed"
+                      ? x.level
+                      : "own",
+                  shown: x.shown === true,
+                },
+              ]
+            : [],
+        )
+      : null,
+    does: CHAT_ABILITIES.filter((x) => Array.isArray(v.does) && v.does.includes(x)),
   };
 }
 
@@ -4224,6 +4260,13 @@ export class AgentApi {
   async pageChat(flow: string): Promise<PageChat | null> {
     const b = await this.call("GET", `chats/${encodeURIComponent(flow)}`);
     return isObj(b) ? parsePageChat(b.chat) : null;
+  }
+  /** What changed of it, over the version its block was showing: the chat as it is then. */
+  async savePageChat(flow: string, version: number, change: PageChatEdit): Promise<PageChat> {
+    const b = await this.call("PUT", `chats/${encodeURIComponent(flow)}`, { version, ...change });
+    const c = isObj(b) ? parsePageChat(b.chat) : null;
+    if (!c) throw new ApiError(0, "bad-answer", "bad answer");
+    return c;
   }
   /** To the trash. How many questions of an automation that waits in it went to the Bandeja (AU-222). */
   deleteConversation = async (id: string): Promise<number> => {

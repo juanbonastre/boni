@@ -31,6 +31,7 @@ import {
   AGENT_PROMPT,
   type AgentRequest,
   type AgentCall as AgentRoundsCall,
+  agentPrompt,
   checkAnswers,
   classifySchema,
   countOf,
@@ -127,7 +128,7 @@ export const whoseKey = (refused: string, key: KeySource | undefined): string =>
 
 const hashOf = (s: string) => createHash("sha256").update(s).digest("hex");
 const READER_HASHES = new Map<string, string>();
-const AGENT_HASH = hashOf(AGENT_PROMPT);
+const AGENT_HASHES = new Map([AGENT_PROMPT, agentPrompt({ page: [] })].map((s) => [s, hashOf(s)]));
 
 /** A provider's error as a fixed key: what it said never goes on. */
 function errorKey(e: unknown, timedOut: boolean): string {
@@ -476,17 +477,18 @@ export function serverAi(o: AiFor): AiPort {
         if (o.cap && !o.cap()) return { refused: "daily-cap" };
         const p = providerOf("agent", request.model);
         if ("refused" in p) return { refused: p.refused };
+        const system = agentPrompt(request);
         const got = await complete(
           p,
           {
             role: "planner",
-            system: AGENT_PROMPT,
+            system,
             input: request,
             schema,
             structured: false,
             maxTokens: 16000,
           },
-          AGENT_HASH,
+          AGENT_HASHES.get(system) as string,
         );
         return "refused" in got ? notAnswered(p, got) : { plan: got.json, ...answered(p, got) };
       });

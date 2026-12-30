@@ -170,6 +170,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/agent/automations/packages/:pack/restore": ["automations.package"],
   // A page's chat (automations/newChat.ts, D-61) is an automation, made for its page.
   "POST /api/agent/chats": ["automations.create"],
+  "PUT /api/agent/chats/:id": ["automations.publish"],
   // A page's button (buttons.ts, D-60): the action it names, as a turn of the owner's, or its automation.
   "POST /api/agent/press": [
     "entities.create",
@@ -351,6 +352,8 @@ export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "PUT /api/data/rows/:id": "a row's change is its area's own by the row's kind: three actions",
   "DELETE /api/data/rows/:id": "a row's deletion is its area's own by the row's kind: four actions",
   "POST /api/agent/chats": "a page's chat is made with Boni's own document, published and on",
+  "PUT /api/agent/chats/:id":
+    "a page's chat changed in its block: only what the block shows, published over the version that runs",
   "POST /api/agent/press":
     "a page's button runs what it is set to do: one of four actions, chosen by the button",
   "POST /api/observations/:series/promote":

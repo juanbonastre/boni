@@ -907,7 +907,7 @@ export function Blocks({ page }: { page: Page }) {
       ) : b.type === "link" ? (
         <LinkBlock block={b} controls={controls} />
       ) : b.type === "chat" ? (
-        <PageChatBlock flow={b.flow} />
+        <PageChatBlock id={b.id} flow={b.flow} />
       ) : b.type === "chart" ? (
         specs.some((s) => s.id === b.chart) ? (
           <ChartCard chartId={b.chart} />

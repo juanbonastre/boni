@@ -63,6 +63,7 @@ import {
 } from "./automations/assistantRuns.ts";
 import { refusalCode } from "./automations/boni.ts";
 import { sandboxBox } from "./automations/box.ts";
+import { saveChat } from "./automations/chatSettings.ts";
 import { chatAskAnswered, chatCardAnswered, chatTurn, chatView } from "./automations/chatTurn.ts";
 import { convertFlows, copyBeforeRuns } from "./automations/convert.ts";
 import { openToButtons } from "./automations/convertedButtons.ts";
@@ -1296,8 +1297,7 @@ async function serveConversations(
       const made = first ? conversationFor(store, first, o) : createConversation(store, o);
       return send(res, 200, { conversation: conversation(store, made) });
     }
-    // A page's chat (D-61, AU-137): its automation made for a page («/Chat»), and read for its block. It is changed in
-    // «Automatizaciones».
+    // A page's chat (D-61, AU-137): its automation made for a page («/Chat»), read for its block and changed in it.
     case "POST /api/agent/chats": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const b = ((await bodyOf(req)) ?? {}) as { page?: unknown };
@@ -1309,6 +1309,20 @@ async function serveConversations(
     case "GET /api/agent/chats/:id": {
       const c = chatView(store, id);
       return c ? send(res, 200, { chat: c }) : send(res, 404, { error: "not-found" });
+    }
+    case "PUT /api/agent/chats/:id": {
+      const made = saveChat(store, id, await bodyOf(req), {
+        device: who.device,
+        trust: who.trust,
+        now: Date.now(),
+      });
+      if ("error" in made)
+        return send(res, made.error === "not-found" ? 404 : 400, { error: made.error });
+      if ("refused" in made)
+        return made.refused === "not-personal"
+          ? send(res, 403, { error: "personal-device-only" })
+          : send(res, 409, { ...made, error: `chat-${made.refused}` });
+      return send(res, 200, { chat: chatView(store, id) });
     }
     case "GET /api/agent/conversations/:id": {
       const c = conversation(store, id);

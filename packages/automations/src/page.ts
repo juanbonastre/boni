@@ -8,7 +8,7 @@
 import type { Label } from "@boni/entities";
 import { BONI_TRIGGERS } from "./boni.ts";
 import type { Automation } from "./format.ts";
-import type { Cell } from "./rows.ts";
+import type { Cell, FieldLabel } from "./rows.ts";
 
 /** The three things «Esta página» lets an «Agente» do, the old chat's `pages.figures`, `pages.set_value`, `pages.add_block`. */
 export const PAGE_ABILITIES = ["figures", "value", "block"] as const;
@@ -39,6 +39,13 @@ export const PAGE_ACTIONS: Readonly<Record<PageAbility, string>> = {
   block: "page.block",
 };
 
+/** One block of the page as the model knows it: its keys, each with its label where it is not the block's. */
+export interface Shown {
+  json: Record<string, Cell>;
+  label: Label;
+  fields?: Record<string, FieldLabel>;
+}
+
 /** A change of the page an «Agente» asked for: a control's value (null: none), or a block added at its end. */
 export type PageChange =
   | { kind: "value"; control: string; value: Cell }
@@ -51,6 +58,12 @@ export type PageChange =
  */
 export interface PagePort {
   readonly page: string;
+  /**
+   * What the page shows now, block by block, for the model to know what it may ask for: each block's id, kind, title,
+   * collection and what it counts, or a control's name, kind and value; never a figure (those are read one by one, so
+   * that code gives each). Each part with its own label. A block closed to the models is not there.
+   */
+  shows(): readonly Shown[];
   /** One block's figures as the screen shows them now, with their label (the code's); null: no such block. */
   figures(block: string): Promise<{ value: Cell; label: Label } | null>;
   /**

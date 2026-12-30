@@ -52,6 +52,7 @@ import { handLabel } from "../actions.ts";
 import { getPage } from "../pages.ts";
 import { fileOnScreen } from "../screen.ts";
 import { refusalCode } from "./boni.ts";
+import { type ChatSettings, chatSettings } from "./chatSettings.ts";
 import { runReadClosed } from "./closed.ts";
 import { chatCardOf } from "./proposal.ts";
 import {
@@ -78,7 +79,7 @@ export const CHAT_LINE = 2000;
 const CODE = label("own", "personal", [{ kind: "code", id: "chat" }]);
 
 /** A page's chat as its block shows it: what its automation's published version says. */
-export interface ChatView {
+export interface ChatView extends ChatSettings {
   /** The automation's id (a «Chat» block names it in `flow`, from when it was one). */
   flow: string;
   version: number;
@@ -87,9 +88,8 @@ export interface ChatView {
   welcome: string;
   buttons: ChatButton[];
   enabled: boolean;
-  /** Always: it is changed in «Automatizaciones». The three after it are there for an app of before, which reads them. */
+  /** Always. The two after it are there for an app of before, which reads them. */
   automation: true;
-  instructions: "";
   actions: never[];
   defaults: { instructions: ""; actions: never[] };
 }
@@ -138,7 +138,7 @@ export function chatView(store: UserStore, id: string): ChatView | null {
       : [],
     enabled: row.enabled,
     automation: true,
-    instructions: "",
+    ...chatSettings(store, doc),
     actions: [],
     defaults: { instructions: "", actions: [] },
   };
