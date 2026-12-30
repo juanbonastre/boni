@@ -19,7 +19,7 @@
  *   provider charged it (a provider error that carries `usage`) is kept too, with only its error code as response. What
  *   the provider said on an error never goes on: the step gets a fixed key.
  * - **What a model receives.** A reader: its prompt and schema of packages/agent, the texts between markers and what
- *   the owner set in the step; nothing else of the run (`docs/nucleo.md` §7.4). An «Agente»: `AGENT_PROMPT` and the
+ *   the owner set in the step; nothing else of the run (`docs/nucleo.md` §7.4). An «Agente»: its prompt (`agentPrompt`) and the
  *   round's request as packages/agent's `runRounds` builds it (AU-197); its plan is checked by the code, and every
  *   call it makes goes through the engine's gate and the server's policy (P29, policy.ts).
  *
@@ -28,9 +28,9 @@
  */
 import { createHash } from "node:crypto";
 import {
-  AGENT_PROMPT,
   type AgentRequest,
   type AgentCall as AgentRoundsCall,
+  agentPrompt,
   checkAnswers,
   classifySchema,
   countOf,
@@ -123,8 +123,15 @@ export const whoseKey = (refused: string, key: KeySource | undefined): string =>
   key && KEY_REFUSALS.has(refused) ? `${refused}-${key}` : refused;
 
 const hashOf = (s: string) => createHash("sha256").update(s).digest("hex");
-const READER_HASHES = new Map<string, string>();
-const AGENT_HASH = hashOf(AGENT_PROMPT);
+const PROMPT_HASHES = new Map<string, string>();
+/** A prompt's hash, for the journal: made once for each of the few there are. */
+const promptHash = (system: string) => {
+  const had = PROMPT_HASHES.get(system);
+  if (had) return had;
+  const hash = hashOf(system);
+  PROMPT_HASHES.set(system, hash);
+  return hash;
+};
 
 /** A provider's error as a fixed key: what it said never goes on. */
 function errorKey(e: unknown, timedOut: boolean): string {
@@ -406,12 +413,7 @@ export function serverAi(o: AiFor): AiPort {
       const p = providerOf("reading", call.model);
       if ("refused" in p) return { refused: p.refused };
       const req = readerRequest(call);
-      let hash = READER_HASHES.get(req.system);
-      if (!hash) {
-        hash = hashOf(req.system);
-        READER_HASHES.set(req.system, hash);
-      }
-      const got = await complete(p, req, hash);
+      const got = await complete(p, req, promptHash(req.system));
       return "refused" in got ? notAnswered(p, got) : { answer: got.json, ...answered(p, got) };
     },
     /**
@@ -449,17 +451,18 @@ export function serverAi(o: AiFor): AiPort {
         if (o.cap && !o.cap()) return { refused: "daily-cap" };
         const p = providerOf("agent", request.model);
         if ("refused" in p) return { refused: p.refused };
+        const system = agentPrompt(request);
         const got = await complete(
           p,
           {
             role: "planner",
-            system: AGENT_PROMPT,
+            system,
             input: request,
             schema,
             structured: false,
             maxTokens: 16000,
           },
-          AGENT_HASH,
+          promptHash(system),
         );
         return "refused" in got ? notAnswered(p, got) : { plan: got.json, ...answered(p, got) };
       });

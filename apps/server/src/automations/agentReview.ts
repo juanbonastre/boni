@@ -4,7 +4,8 @@
  * automations. It starts from his hand: his «Aceptar», correction or «Rechazar» of what that step proposed (the
  * signals of AU-207, one decision per cell), once the step has gathered «Cada cuántas decisiones» new ones. The
  * «Revisora» (quarantined, no tools) reads the cases he corrected or rejected, marked as from outside, with the
- * step's text, and may rewrite it; code refuses a text that copies the cases (`copiesOutside`), measures it by
+ * step's text, and may rewrite it, or name the cases that would teach the step best as examples (D-118), which code
+ * makes (agentExamples.ts). Code refuses a text that copies the cases (`copiesOutside`), measures the change by
  * repeating the published step over up to 20 of his cases with the steps before it pinned from each case's own run
  * (a test: nothing written; the reviewer's cap of 45 a day), and keeps it as a suggestion of the draft only when it
  * gets more of them right. Nothing here touches a published version or sets a «Sí».
@@ -15,9 +16,11 @@
 import { randomUUID } from "node:crypto";
 import type { Trust } from "@boni/agent";
 import {
+  AGENT_EXAMPLES,
   AGENT_PARAMS,
   AGENT_TYPE,
   type Automation,
+  agentExamplesOf,
   BONI_PARAMS,
   BONI_TRIGGERS,
   type Cell,
@@ -43,6 +46,7 @@ import {
 } from "../learning.ts";
 import { MEASURE, sameThing } from "../mailReview.ts";
 import { runRowOf } from "./acceptRunName.ts";
+import { exampleOfRun, readOfRun } from "./agentExamples.ts";
 import { type BoniRow, boniEnabled, boniOf, onNewEngine, setReviewedText } from "./boni.ts";
 import { runReadClosed } from "./closed.ts";
 import { copiesOutside } from "./copies.ts";
@@ -55,6 +59,7 @@ import {
   keepSuggestion,
   parkedItems,
   pendingSuggestion,
+  type SuggestedCase,
   textItem,
   withSuggestion,
 } from "./review.ts";
@@ -68,6 +73,8 @@ const EVERY_DEFAULT = 20;
 const CASES_READ = 60;
 /** What one case says of what the step read and proposed, at most (the «Revisora»'s lines stay short). */
 const SAID = 300;
+/** The examples one suggestion adds, at most (D-118): each is read by every run of the step. */
+const EXAMPLES_ASKED = 2;
 /** Where it keeps when it last reviewed, and each step's last review (by `textItem`). */
 const STATE = "automations/review-agents";
 
@@ -121,7 +128,7 @@ interface Reviewed {
 }
 
 /** The «Agente» steps of a published automation of his whose text the review may change. */
-function reviewedSteps(store: UserStore, automation: string): Reviewed[] {
+export function reviewedSteps(store: UserStore, automation: string): Reviewed[] {
   if (boniOf(store, automation)) return [];
   const doc = publishedOf(store, automation)?.automation;
   if (!doc) return [];
@@ -249,9 +256,7 @@ function readOf(store: UserStore, doc: Automation, step: string, run: string): s
 export function caseLines(store: UserStore, r: Reviewed, cases: readonly AgentCase[]): string {
   const types = Object.values(store.schema().types);
   const nameOf = (key: string) => types.find((t) => t.key === key)?.name ?? key;
-  return cases
-    .filter((c) => c.wrong)
-    .slice(0, MEASURE)
+  return readCases(cases)
     .map((c, i) =>
       [
         `d${i + 1}`,
@@ -421,13 +426,20 @@ async function repeatCase(
   return rightFor(c, rec.writes?.records ?? []);
 }
 
-/** The suggestion a text makes of a step, before it is measured. */
-const suggestionOf = (r: Reviewed, text: string): InstructionsSuggestion => ({
+/** What a review would change of a step: its text, examples (D-118), or both. */
+export interface StepChange {
+  text: string | null;
+  examples: SuggestedCase[];
+}
+
+/** The suggestion a change makes of a step, before it is measured. */
+const suggestionOf = (r: Reviewed, c: StepChange): InstructionsSuggestion => ({
   id: "",
   automation: r.automation,
   rules: [],
   examples: [],
-  text: { step: r.step.id, before: r.text, after: text },
+  text: c.text === null ? null : { step: r.step.id, before: r.text, after: c.text },
+  cases: c.examples.length ? { step: r.step.id, add: c.examples } : null,
   before: 0,
   after: 0,
   total: 0,
@@ -435,25 +447,61 @@ const suggestionOf = (r: Reviewed, text: string): InstructionsSuggestion => ({
   run: null,
 });
 
+/** The cases the «Revisora» reads, in the order of its lines (d1, d2…): those he corrected or rejected. */
+const readCases = (cases: readonly AgentCase[]) => cases.filter((c) => c.wrong).slice(0, MEASURE);
+
 /**
- * «Medir repitiendo» of an «Agente»: the published step and the step with only its text changed, each repeated over
- * the same cases (paired). Null when code refuses the text: none, the same, or one that copies the cases.
+ * What code keeps of the «Revisora»'s answer, or null when nothing is left. Its text: not the same, nor one that
+ * copies the cases. Its examples (D-118): the runs of the lines it named, each made by code, new to the step, and as
+ * many as its «Ejemplos» still hold.
  */
-export async function measureText(
+export function changeOf(
   store: UserStore,
   r: Reviewed,
   cases: readonly AgentCase[],
   lines: string,
-  text: string | null,
+  asked: { text: string | null; examples: readonly string[] },
+  zone: string,
+): StepChange | null {
+  const t = asked.text;
+  const text = t?.trim() && t !== r.text && !copiesOutside(t, [lines], r.text) ? t : null;
+  const have = agentExamplesOf(r.step.params[AGENT_PARAMS.examples]);
+  const read = readCases(cases);
+  const runs = new Set(
+    asked.examples.flatMap((id) => read[Number(/^d(\d{1,3})$/.exec(id)?.[1] ?? 0) - 1]?.run ?? []),
+  );
+  const examples: SuggestedCase[] = [];
+  for (const run of runs) {
+    if (examples.length >= Math.min(EXAMPLES_ASKED, AGENT_EXAMPLES.max - have.length)) break;
+    const e = exampleOfRun(store, r.doc, r.step, run, zone);
+    if (e && ![...have, ...examples].some((x) => x.read === e.read && x.want === e.want))
+      examples.push({ run, ...e });
+  }
+  return text === null && !examples.length ? null : { text, examples };
+}
+
+/**
+ * «Medir repitiendo» of an «Agente»: the published step and the step with only the change, each repeated over the same
+ * cases (paired), never one an example was made from, nor one that got the very same: it would only be read back.
+ */
+export async function measureChange(
+  store: UserStore,
+  r: Reviewed,
+  cases: readonly AgentCase[],
+  c: StepChange,
   n: number,
   zone: string,
 ): Promise<{ before: number; after: number; total: number } | null> {
-  if (text === null || !text.trim() || text === r.text) return null;
-  if (copiesOutside(text, [lines], r.text)) return null;
-  const doc = withSuggestion(r.doc, suggestionOf(r, text));
+  const doc = withSuggestion(r.doc, suggestionOf(r, c));
   if (doc === r.doc) return null;
   const cap = reviewerCap(store, reviewMeasureKey(MAIL_EXTENSION.id), zone);
-  const on = measuredCases(cases, n);
+  const shown = new Set(c.examples.map((x) => x.read));
+  const on = measuredCases(
+    shown.size
+      ? cases.filter((x) => !shown.has(readOfRun(store, r.doc, r.step, x.run)?.text ?? ""))
+      : cases,
+    n,
+  );
   let before = 0;
   let after = 0;
   for (const c of on) {
@@ -552,6 +600,7 @@ async function review(
 ): Promise<InstructionsSuggestion | null> {
   const decisions = cases.length;
   const types = Object.values(store.schema().types);
+  let change: StepChange | null = null;
   const ctx: AgentReviewCtx = {
     lines,
     label: CASES_LABEL,
@@ -563,10 +612,12 @@ async function review(
       ),
     ],
     decisions,
-    measure: async (text, asked) => {
-      const m = await measureText(store, r, cases, lines, text, asked ?? n, hand.zone);
-      if (m && text) ctx.measured = { text, ...m };
-      return m;
+    measure: async (asked, most) => {
+      change = changeOf(store, r, cases, lines, asked, hand.zone);
+      const m = change && (await measureChange(store, r, cases, change, most ?? n, hand.zone));
+      if (!change || !m) return null;
+      ctx.measured = { text: change.text !== null, examples: change.examples.length, ...m };
+      return ctx.measured;
     },
   };
   const trigger =
@@ -599,9 +650,9 @@ async function review(
     setReviewedText(store, null);
   }
   const m = ctx.measured;
-  if (!started || !ctx.chosen || !m || m.after <= m.before) return null;
+  if (!started || !ctx.chosen || !change || !m || m.after <= m.before) return null;
   const suggestion: InstructionsSuggestion = {
-    ...suggestionOf(r, m.text),
+    ...suggestionOf(r, change),
     id: `a-${hand.now}-${started.slice(0, 8)}`,
     before: m.before,
     after: m.after,
@@ -619,7 +670,13 @@ async function review(
     cost: GUIDE_COST,
     p: m.total ? m.after / m.total : 0,
     outcome: "ask",
-    detail: { suggestion: suggestion.id, rules: 0, examples: 0, text: true, step: r.step.id },
+    detail: {
+      suggestion: suggestion.id,
+      rules: 0,
+      examples: m.examples,
+      text: m.text,
+      step: r.step.id,
+    },
     at: hand.now,
   });
   return suggestion;

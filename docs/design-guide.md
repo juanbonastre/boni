@@ -2782,7 +2782,10 @@ AU-222). Who answers it or puts it away is what the server
   with the «de fuera» chip (`run-asked-outside`), since a model wrote it from someone else's mail, and stays so until
   he publishes it; no text says «Ninguno». A suggestion for an «Agente» (part 2b's second PR) has only its text:
   «Texto de «Ordenar»» (the step's name) before and after, the new one «de fuera», and no «Reglas» or «Ejemplos»
-  (the server says `mail: false`). Under them [Aceptar] (primary) [No]. «Aceptar» puts the change in the draft («Cambio en el
+  (the server says `mail: false`). When it adds examples (D-118) each side has «Ejemplos de «Ordenar»»: every one whole,
+  its day, «Llega» and «Debe guardar» as labels in 12 px `--muted` over plain text that keeps its line breaks, «Nada»
+  when nothing is to be saved, the added ones first with «Nuevo». They carry no «de fuera»: code wrote them from what the
+  step could already see, and «…» stands for a value it could not. Under them [Aceptar] (primary) [No]. «Aceptar» puts the change in the draft («Cambio en el
   borrador» in a toast) and opens the automation, where he publishes it himself; never a «Sí», never a publish. On a
   device that may not decide only [Ver el cambio], and «Solo desde un dispositivo personal» on the card and in the
   modal. Every sender, subject and title is someone else's text, painted as plain text.
@@ -2921,6 +2924,10 @@ AU-222). Who answers it or puts it away is what the server
   cell the count of his answers («18 de 20 aceptadas»), and under a «Sí» with «Solo conocidos» on, «Solo conocidos». No
   «Leer», no «Conectar» nor «Desconectar»; «No» takes the cell away. On the phone everything is disabled and there is no
   «Añadir» nor «Borrar» (AU-74).
+- **«Ejemplos» of an «Agente»** (task 187, AU-211, D-118; `AgentExamples` in `AutomationMail.tsx`): an option, behind
+  «Añadir opción», with the list of «Leer correo»'s «Ejemplos»: each one its «Día» (a date field), «Llega» and «Debe
+  guardar» (plain text boxes; empty, the placeholder «Nada»), «Borrar» under it and «Añadir» under the list, up to 5. No
+  «de fuera» pill and no «{ }»: they are the owner's fixed text.
 - **The steps of Boni's other three** (task 130, AU-127; `automations/boni.ts`, `AutomationMail.tsx` `BoniCap`): each
   panel shows only what its step lets change, nothing else: «Cuando tus decisiones lo piden» «Cada cuántas decisiones» (a
   number, 10 to 500), «Medir repitiendo» «Cuántos casos repite» (up to 20), «Avisar», a step as anyone's, the notice's «Texto» with «Acción» and «Por dónde». A step whose

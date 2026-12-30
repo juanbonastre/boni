@@ -139,6 +139,7 @@ import { CodeConsole, CodeParams, CodeWould, SourceBox } from "./AutomationCode.
 import { type AgentConnections, ConnectionsTable } from "./AutomationConnections.tsx";
 import { CiteContext, type CiteView, citeNames, ValueBox } from "./AutomationExpr.tsx";
 import {
+  AgentExamples,
   BoniCap,
   ChosenCells,
   MailExamples,
@@ -1759,8 +1760,9 @@ export function AutomationStepView({
                   : param.key === START_FROM && Array.isArray(value) && !value.length
                     ? edit((d) => removeOption(d, step.id, START_FROM))
                     : edit((d) => setParam(d, step.id, param.key, value, names), typing);
-          // «Leer correo»'s own panels (AU-249): called, not drawn as a component, so each keeps its own type.
-          const mail = piece
+          // «Leer correo»'s own panels (AU-249) and an «Agente»'s «Ejemplos» (D-118): called, not drawn as a component, so each keeps its own type.
+          const own = piece || (isAgent && param.key === AGENT_PARAMS.examples);
+          const mail = own
             ? {
                 t,
                 type: step.type,
@@ -1804,7 +1806,9 @@ export function AutomationStepView({
             >
               <span className="auto-param-name">{name}</span>
               <div className="auto-param-control">
-                {mail && param.key === BONI_PARAMS.rules ? (
+                {mail && isAgent ? (
+                  <AgentExamples {...mail} />
+                ) : mail && param.key === BONI_PARAMS.rules ? (
                   <SenderRules {...mail} collections={collectionList} />
                 ) : mail && param.key === BONI_PARAMS.instructions ? (
                   <MailInstructions {...mail} />

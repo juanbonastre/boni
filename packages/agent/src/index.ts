@@ -245,6 +245,7 @@ export {
   labelEachSchema,
   READER_PROMPTS,
   READER_SCHEMAS,
+  readerSchema,
   shortenInput,
   shortenText,
   summarizeEachSchema,
@@ -276,12 +277,14 @@ export {
   weekdayOf,
 } from "./reading.ts";
 export {
+  AGENT_EXAMPLES_NOTE,
   AGENT_PROMPT,
   AGENT_VIEW,
   type AgentCall,
   type AgentReply,
   type AgentRequest,
   type AnswerField,
+  agentPrompt,
   type CodeTool,
   type Planner,
   roundArgNames,

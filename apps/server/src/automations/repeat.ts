@@ -32,7 +32,7 @@ export const REVIEW_MEASURE_PER_DAY = REVIEW_CAP.perDay;
 export const reviewMeasureKey = (extension: string) => `reader:ext:${extension}:measure`;
 
 /** The civil day of `now` in `zone`, as the journal counts it (the old agent's `today`). */
-const dayOf = (now: number, zone: string) =>
+export const dayOf = (now: number, zone: string) =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",

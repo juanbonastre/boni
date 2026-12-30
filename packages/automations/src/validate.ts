@@ -8,7 +8,14 @@
  */
 import { isDay } from "@boni/entities";
 import { FILTER_OPS } from "@boni/views";
-import { AGENT_PARAMS, AGENT_ROUNDS, AGENT_TOOLS, codeToolsOf, SAVED_TOOL } from "./agent.ts";
+import {
+  AGENT_EXAMPLES,
+  AGENT_PARAMS,
+  AGENT_ROUNDS,
+  AGENT_TOOLS,
+  codeToolsOf,
+  SAVED_TOOL,
+} from "./agent.ts";
 import {
   AI_RETRY,
   fieldsOf,
@@ -704,7 +711,7 @@ export const optionsOk = (v: unknown): v is string[] =>
  * What an «Agente» takes beyond its controls (AU-51, AU-53, AU-58): «Rondas máximas» a whole number from 1 to
  * `AGENT_ROUNDS.max`, «Campos» what AU-53 says (each key once, a known type, options for an «options» field), the code
  * of «Las hace este código» a text and never an expression, and «Herramientas de código» what `codeToolsOf` takes.
- * With no box (no `CodeContext`), its code is `expr.code`, as any JavaScript is.
+ * «Ejemplos» within its sizes (D-118). With no box (no `CodeContext`), its code is `expr.code`, as any JavaScript is.
  */
 function agentParams(step: Step, add: Add, withBox: boolean): void {
   const at = { step: step.id };
@@ -733,6 +740,17 @@ function agentParams(step: Step, add: Add, withBox: boolean): void {
   const memory = step.params[AGENT_PARAMS.memory];
   if (memory !== undefined && !memoryFits(memory))
     add("param.value", { ...at, param: AGENT_PARAMS.memory });
+  // «Ejemplos» (D-118): each side within its size, and a day that is one.
+  const examples = step.params[AGENT_PARAMS.examples];
+  for (const [i, e] of (Array.isArray(examples) ? examples : []).entries()) {
+    if (!e || typeof e !== "object" || Array.isArray(e) || isExpr(e as ParamValue)) continue;
+    const { day, read, want } = e as Record<string, unknown>;
+    const wrong = (key: string) =>
+      add("param.value", { ...at, param: `${AGENT_PARAMS.examples}.${i}.${key}` });
+    if (typeof day === "string" && day !== "" && !isDay(day)) wrong("day");
+    if (typeof read === "string" && read.length > AGENT_EXAMPLES.text) wrong("read");
+    if (typeof want === "string" && want.length > AGENT_EXAMPLES.text) wrong("want");
+  }
   const fields = step.params[AGENT_PARAMS.fields];
   if (
     step.params[AGENT_PARAMS.answer] === "fields" &&

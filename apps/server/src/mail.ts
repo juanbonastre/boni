@@ -2030,18 +2030,23 @@ export class Mails {
     reading: unknown,
     cases: unknown,
   ): Promise<Val> {
-    const r = reading as { instructions?: unknown } | null;
-    const text =
-      r && typeof r === "object" && typeof r.instructions === "string" ? r.instructions : null;
+    const r = (reading && typeof reading === "object" ? reading : {}) as {
+      instructions?: unknown;
+      examples?: unknown;
+    };
+    const text = typeof r.instructions === "string" ? r.instructions : null;
+    const examples = Array.isArray(r.examples)
+      ? r.examples.filter((x): x is string => typeof x === "string")
+      : [];
     const n = (x: number) => leaf(x, CODE);
     try {
-      const m = await agent.measure(text, measureMails(cases));
+      const m = await agent.measure({ text, examples }, measureMails(cases));
       if (!m) return rec({ rules: n(0), examples: n(0), text: leaf(false, CODE) }, CODE);
       return rec(
         {
           rules: n(0),
-          examples: n(0),
-          text: leaf(true, CODE),
+          examples: n(m.examples),
+          text: leaf(m.text, CODE),
           before: n(m.before),
           after: n(m.after),
           total: n(m.total),

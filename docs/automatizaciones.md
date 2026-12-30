@@ -1495,6 +1495,7 @@ que un paso espere al dueño.
   «Las hace este código» el esquema va sin lecturas (`reads: false`) y las filas son lo que devolvió el código.
   Hecho en S1: el servidor da el nombre y la descripción de cada colección y el nombre de cada opción, como los ve
   el planificador (lo que no puede ver no va).
+  Con «Ejemplos» en el paso (AU-211, D-118), la lista lleva además `examples`: el día, lo que llegó y lo que se guardó.
 - **AU-198** (F15, hecho) · Las rondas tienen fin y una sola forma. En cada ronda el modelo escribe un plan, en
   el lenguaje de planes de hoy sin preguntar (`ask`), sin memoria y sin nada que salga fuera. El código lo valida
   (`validatePlan`, `checkPlan`), pasa cada llamada por la política y lo ejecuta. Un plan sin respuesta abre otra ronda
@@ -4631,7 +4632,7 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   `automations-ai.spec.ts`). Una ejecución que esperaba y sigue lee la pausa puesta mientras tanto (prueba del
   cierre, 2026-12-04, en `learning.test.ts`). Hecho en la tarea 129: su registro y su «Deshacer», los de AU-209;
   deshecho, la celda vuelve a la pausa que tenía, salvo que Boni la haya pausado otra vez o ya no esté en «Sí».
-- **AU-211** (F16, en parte) · Lo que necesita un modelo para aprender: un revisor que mira lo que el dueño corrigió y
+- **AU-211** (F16, hecho) · Lo que necesita un modelo para aprender: un revisor que mira lo que el dueño corrigió y
   propone
   un cambio en las «Instrucciones» de un «Agente», un ejemplo, o filas en una colección que el paso lee. Lo propone
   como un cambio del borrador que el dueño ve con su antes y su después, acepta (con `lowerYes`) y publica: nunca cambia
@@ -4714,8 +4715,54 @@ cuando las pruebas llegan, una sugerencia de abrir la celda (AU-208, AU-209).
   lo publicado parecía acertar y no se sugería nada (`apps/server/src/mail.test.ts`, «AU-211 · part 2b: …»). Con
   pruebas también: la corrección de punta a punta, un paso que escribe en dos colecciones, un borrador cambiado después
   de medir, y «Cada cuántas decisiones» de 10 a 500.
-  Falta: que la «Revisora» proponga a un «Agente» un ejemplo o filas en una colección que el paso lee (solo reescribe el
-  texto). Un «Agente» sin «Instrucciones» no se publica, y uno con una expresión en ellas no se revisa: su texto cambia
+  Hecho el 2026-12-30 (tarea 187, D-118): **ejemplos para un «Agente»**. El «Agente» tiene un parámetro más, detrás de
+  «Añadir opción»: «Ejemplos», hasta 5, cada uno con su día, lo que llega («Llega») y lo que debe guardar («Debe
+  guardar»; vacío, nada), de hasta 1500 caracteres por lado y siempre texto fijo. El dueño los escribe a mano o los propone
+  «Revisar instrucciones», con la misma revisión, la misma medida y la misma tarjeta que el texto:
+  - La «Revisora» solo **señala** decisiones, por el número de su línea, y se quedan dos como mucho. El ejemplo lo escribe
+    el código (`agentExamples.ts`) de esa ejecución: lo que llegó al paso y lo que el dueño dejó de lo que propuso, con lo
+    que corrigió. Puede proponer además un texto; se miden y se aceptan juntos.
+  - Un «Agente» planifica, así que un ejemplo no lleva nada que un modelo que planifica no pueda ver (A-01, AU-197): un
+    valor de fuera o privado es «…». Lo que el dueño corrigió no dice de dónde lo sacó, y pudo copiar una palabra o una
+    cifra de un correo: se enseña solo si en esa ejecución nada de lo que leyeron los pasos de antes ni lo que buscó el
+    propio «Agente» era de fuera o privado (`handles` en lo que guarda el paso); si no, es «…». Un paso que trabaja con
+    correos aprende de los ejemplos qué guardar y qué no, y no cómo escribirlo: para eso está el texto. Un valor de más
+    de 300 caracteres se corta y acaba en «…».
+  - Hay ejemplo solo de una ejecución que pidió crear filas y nada más, contestada entera, sin una fila juntada con otra
+    que ya había, con las lecturas a cargo del modelo y con cinco filas de entrada como mucho (una, en «Una vez por
+    fila»). No lo hay si no enseñaría nada de lo que llegó, si una fila que guardó ya no está (deshecha o borrada) o si
+    lo que leyó o guardó está cerrado a los modelos; si se cierra mientras la sugerencia espera, la sugerencia se va.
+  - Se mide como el texto, pero nunca con las ejecuciones de las que salen los ejemplos ni con otras a las que les llegó lo
+    mismo: acertarlas sería copiarlas.
+  - «Ver el cambio» los enseña enteros, como texto plano. «Aceptar» los pone en el borrador y los publica el dueño; «No»
+    aparta una semana todo el paso, su texto y sus ejemplos. Nada se aprende sin ese «Aceptar».
+  - El modelo del «Agente» los recibe como dato, con una nota que solo va cuando hay alguno (`AGENT_EXAMPLES_NOTE`): el
+    texto que se manda a los demás «Agente» es el mismo de antes. Salen de los datos del dueño, así que ningún otro modelo
+    de Boni los recibe: ni «Pedir a Boni», que los deja como estaban (D-112), ni la conversación. Un paquete que se
+    exporta tampoco los lleva, y lo dice.
+  - Al revisarlo se cerró un hueco de antes: las filas de «Incluir relacionadas» llevaban solo la etiqueta de la primera, y
+    una de fuera detrás de una propia le llegaba como texto a un «Agente». Ahora la lista lleva la de todas.
+  Lo que hay que saber: un ejemplo aceptado es texto del paso, como el que escribe el dueño, y si después se cierra a los
+  modelos la colección de la que salió, el ejemplo se queda hasta que lo borre.
+  No se construye lo tercero que decía esta decisión, proponer filas en una colección que el paso lee: un ejemplo enseña
+  lo mismo sin escribir en los datos del dueño. Si un día hace falta, es otra propuesta.
+  Cuando falla:
+  - **Límites**: cinco ejemplos por paso (con cinco no hay «Añadir», y la revisión no propone más), 1500 caracteres por
+    lado (el cuadro no deja escribir más; un ejemplo que no cabe no se propone), dos por sugerencia y 45 llamadas al día para medir.
+  - **Errores**: sin red o si el servidor lo rechaza, lo escrito se queda con «Sin guardar» y «Reintentar»; un «Aceptar»
+    que falla lo dice y la tarjeta sigue. «Aceptar» no tiene un «Deshacer» propio: lo publicado no ha cambiado, y un
+    ejemplo se quita del paso con «Borrar». Si la revisión se corta o llega al tope, no sugiere nada y la siguiente empieza
+    de nuevo.
+  - **Conflicto**: un borrador cambiado en otra pestaña se avisa como cualquier cambio del paso. «Aceptar» añade los
+    ejemplos a los que tenga el borrador entonces, sin repetir ninguno y hasta cinco.
+  - **Vacío**: sin ejemplos, la opción no se ve y al modelo no le llega nada de esto; «Ver el cambio» dice «Ninguno».
+  - **Móvil**: la tarjeta se lee y se contesta; el panel solo se lee, como el resto del paso (AU-74).
+  Los casos para modelos de verdad están en `apps/server/eval/examples.ts` (qué señala la «Revisora», y cuánto acierta el
+  «Agente» con el ejemplo y sin él): se corren a mano y con tope, y todavía no se han corrido. Con `--dry
+  anthropic/claude-haiku-5.5` dice lo que costarían sin llamar a ningún modelo: unos 0,13 dólares cada pasada, 41 llamadas. Las pruebas: `apps/server/src/mail.test.ts`
+  («AU-211 · D-118 · …»), `packages/automations/src/agent.test.ts`, `packages/agent/test/automation-ai.test.ts`,
+  `automations-ai.spec.ts` y `automations-agent.spec.ts`.
+  Lo que no se revisa: un «Agente» sin «Instrucciones» no se publica, y uno con una expresión en ellas no se revisa: su texto cambia
   en cada ejecución.
 - **AU-212** (F15, hecho) · Los límites de aprender. El interruptor «Aprender» lo para todo: ni sugerencias ni
   pausas nuevas (las señales se siguen guardando, que son del dueño). Como mucho una sugerencia al día que no nazca de

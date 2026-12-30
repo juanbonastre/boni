@@ -342,6 +342,12 @@ describe("an automation on the screen (F9, A-22, task 292)", () => {
     const text = JSON.stringify(one(s, auto(a.id)));
     expect(text).toContain("Lo del banco es urgente");
     expect(text).not.toContain("example.com");
+    // Nor an «Agente»'s examples, which hold values of his rows (D-118).
+    const examples = [{ read: "nota: Un secreto de ejemplo", want: "" }];
+    const b = made(s, [START, ["Ordenar", "agent", { instructions: "Por día", examples }]]);
+    const said = JSON.stringify(one(s, auto(b.id)));
+    expect(said).toContain("Por día");
+    expect(said).not.toContain("secreto");
   });
 
   it("one that calls another says no setting when that one reads a closed collection", () => {

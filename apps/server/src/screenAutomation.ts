@@ -6,6 +6,8 @@
  */
 import { codeLabel, leaf, list, rec, typeName, type Val } from "@boni/agent";
 import {
+  AGENT_PARAMS,
+  AGENT_TYPE,
   type Automation,
   abilities,
   BONI_PARAMS,
@@ -64,9 +66,13 @@ const does = (a: Automation) => JSON.stringify([a.name, a.steps, a.arrows, a.set
 /** A step's id as the editor makes it (`newStepId`): no sentence fits. One in a package's file may be any text. */
 const MADE = /^s_[0-9a-z]{1,8}$/;
 
-/** What a reader's step holds of his mail: its rules (senders) and its examples, also in a copy of Boni's own. */
-const ofMail = (s: Step, param: string) =>
-  isBoniType(s.type) && (param === BONI_PARAMS.rules || param === BONI_PARAMS.examples);
+/**
+ * What a step holds of his data: a reader's rules (senders) and examples, also in a copy of Boni's own, and an
+ * «Agente»'s examples (D-118).
+ */
+const ofHisData = (s: Step, param: string) =>
+  (isBoniType(s.type) && (param === BONI_PARAMS.rules || param === BONI_PARAMS.examples)) ||
+  (s.type === AGENT_TYPE && param === AGENT_PARAMS.examples);
 
 function seen(store: UserStore, id: string, asDraft: boolean): Seen | null {
   const row = store.journal.automation(id);
@@ -215,7 +221,7 @@ export function automationReader(
       const args = shut
         ? []
         : Object.entries(step.params)
-            .filter(([k]) => !ofMail(step, k))
+            .filter(([k]) => !ofHisData(step, k))
             .filter(([, v]) => v !== null && v !== "" && v !== undefined)
             .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
             .filter((x) => !names(x))

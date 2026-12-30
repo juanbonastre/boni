@@ -1,5 +1,14 @@
 export type { AgentCall, AgentLine, AgentRecord, AgentReply, AgentUnit } from "./agent.ts";
-export { AGENT_MEMORY, AGENT_PARAMS, AGENT_TOOLS, CITE_SLOTS, SAVED_TOOL } from "./agent.ts";
+export {
+  AGENT_EXAMPLES,
+  AGENT_MEMORY,
+  AGENT_PARAMS,
+  AGENT_TOOLS,
+  type AgentExample,
+  agentExamplesOf,
+  CITE_SLOTS,
+  SAVED_TOOL,
+} from "./agent.ts";
 export * from "./ai.ts";
 export { arrivingFields, leavingFields } from "./arriving.ts";
 export * from "./ask.ts";

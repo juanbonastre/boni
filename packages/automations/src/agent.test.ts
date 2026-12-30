@@ -22,7 +22,7 @@ import {
   ref,
   scripted,
 } from "./agent.test-util.ts";
-import { AGENT_ROUNDS } from "./agent.ts";
+import { AGENT_ROUNDS, agentExamplesOf } from "./agent.ts";
 import { collection, ids, knowing } from "./automation.test-util.ts";
 import { paramsOf } from "./catalogue.ts";
 import { type Connection, newConnection } from "./connections.ts";
@@ -131,6 +131,8 @@ describe("the «Agente» step (F15)", () => {
         ],
         more: 0,
         seen: [],
+        // Nothing it read was from outside: an example may say what he corrects (D-118).
+        handles: false,
       },
     ]);
     expect(step?.ai).toMatchObject({ calls: 2, models: [MODEL] });
@@ -505,6 +507,30 @@ describe("the «Agente» step (F15)", () => {
     expect(of([TOOLS[0], { ...TOOLS[1], name: "contar" }])).toEqual([["param.value", "tools"]]);
   });
 
+  it("D-118 · «Ejemplos» of an «Agente»: at most 5, fixed text of up to 1,500 characters a side, what came in never empty, and a day that is one", () => {
+    const context = { ...knowing(tasks, groups), ai: true, collectionNamed: named };
+    const of = (examples: unknown) =>
+      validate(analyst({ examples: examples as never }, [conn()]).automation, context).map((p) => [
+        p.code,
+        p.param,
+      ]);
+    const one = { day: "2026-10-01", read: "nota: Boletín", want: "" };
+    expect(of([one, { read: "nota: Acta" }])).toEqual([]);
+    expect(of(Array(6).fill(one)).map(([, param]) => param)).toEqual(["examples"]);
+    expect(of([{ ...one, read: "" }])).toEqual([["param.required", "examples.0.read"]]);
+    expect(of([{ ...one, day: "ayer" }])).toEqual([["param.value", "examples.0.day"]]);
+    for (const key of ["read", "want"])
+      expect(of([{ ...one, [key]: "x".repeat(1501) }])).toEqual([
+        ["param.value", `examples.0.${key}`],
+      ]);
+    // What a draft with problems holds is read without them.
+    expect(
+      agentExamplesOf([{ ...one, day: "ayer", otra: "x" }, { read: " ", want: "x" }, "x", null]),
+    ).toEqual([{ read: "nota: Boletín", want: "" }]);
+    // Never an expression: nothing a run read becomes an example.
+    expect(of([{ ...one, read: { expr: "{{ $json.nota }}" } }])).toHaveLength(1);
+  });
+
   it("AU-197 · what the model receives is a closed list: a new source in the request breaks this test", async () => {
     const ai = scripted(() => plan(answer("s1")));
     const { automation } = analyst({}, [
@@ -566,6 +592,20 @@ describe("the «Agente» step (F15)", () => {
     expect(Object.keys(q ?? {}).sort()).toEqual([...Object.keys(r ?? {}), "codeTools"].sort());
     expect(q?.tools).toEqual(["create", "update", "trash", "contar", "answer"]);
     expect(q?.codeTools).toEqual([{ name: "contar", inputs: [{ name: "estado", type: "text" }] }]);
+    // «Ejemplos» (D-118) join it only where the step has some: the day, what came in and what to save.
+    const shown = scripted(() => plan(answer("s1")));
+    const examples = [
+      { day: "2026-10-01", read: "nota: Boletín", want: "" },
+      { read: "nota: Acta", want: "tareas\n  titulo: Revisar" },
+    ];
+    await go(analyst({ examples: examples as never }, [conn()]).automation, {
+      collections: db(2),
+      ai: shown.port,
+    });
+    expect(Object.keys(shown.asked[0] ?? {}).sort()).toEqual(
+      [...Object.keys(r ?? {}), "examples"].sort(),
+    );
+    expect(shown.asked[0]?.examples).toEqual(examples);
     const sent = JSON.stringify(q);
     for (const code of [EACH, COUNT, "$col", "$input"]) expect(sent).not.toContain(code);
   });
