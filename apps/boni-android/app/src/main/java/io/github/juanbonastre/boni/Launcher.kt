@@ -33,7 +33,8 @@ object Launcher {
     private val RUN = Regex("^run:[A-Za-z0-9_-]{1,80}:[A-Za-z0-9_-]{1,80}$")
 
     /** What an intent may ask the page to open. */
-    fun opens(target: String): Boolean = valid(target) || target == TODAY || RUN.matches(target)
+    fun opens(target: String): Boolean =
+        valid(target) || target == TODAY || RUN.matches(target) || ListRules.viewOf(target) != null
 
     /**
      * Whether the intent a window starts with was asked for now. Android gives an old one again when it makes the window

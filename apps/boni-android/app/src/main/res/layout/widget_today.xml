@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The widget of the day (TodayWidget): its date and the hour it is of, and under them its lines, added one by one, or
-     a short text while there are none. -->
+<!-- A widget made of lines (WidgetCard): the day (TodayWidget) or a view he saved (ListWidget). Its date or its name and
+     the hour it is of, and under them its lines, added one by one, or a short text while there are none. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/today_root"
     android:layout_width="match_parent"
