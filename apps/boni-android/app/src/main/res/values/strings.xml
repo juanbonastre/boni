@@ -60,6 +60,44 @@
     <string name="today_of">Lista de las %1$s</string>
     <string name="today_refresh">Actualizar</string>
     <string name="today_updating">Actualizando</string>
+    <!-- A view he saved, on the home screen (task 364). -->
+    <string name="list_label">Una lista de Boni</string>
+    <string name="list_description">Las primeras filas de una vista que guardaste, como los próximos pagos</string>
+    <!-- Invented, in the picture of the widget in the launcher's list. -->
+    <string name="list_sample_view">Próximos pagos</string>
+    <string name="list_sample_first">Alquiler</string>
+    <string name="list_sample_second">Seguro del coche</string>
+    <string name="list_sample_third">Gimnasio</string>
+    <string name="list_sample_first_amount">650,00 €</string>
+    <string name="list_sample_second_amount">312,40 €</string>
+    <string name="list_sample_third_amount">29,90 €</string>
+    <string name="list_sample_first_day">1 ene</string>
+    <string name="list_sample_second_day">4 ene</string>
+    <string name="list_sample_third_day">8 ene</string>
+    <string name="list_pick_title">Elige una vista</string>
+    <string name="list_pick">Mantén pulsado para elegir una vista</string>
+    <string name="list_enter">Abre Boni y entra con tu usuario: aquí saldrán tus vistas.</string>
+    <string name="list_no_views">Aún no tienes vistas guardadas. Guarda una en Boni en el ordenador: abre una colección y pulsa «Añadir vista».</string>
+    <string name="list_unreached">Sin conexión con Boni: tus vistas se piden al servidor.</string>
+    <string name="list_again">Volver a intentar</string>
+    <string name="list_signed_out">Entra en Boni para ver tu lista</string>
+    <string name="list_gone">Esta vista ya no existe</string>
+    <string name="list_closed">Solo se ve en un dispositivo personal</string>
+    <string name="list_none">No hay nada en esta vista.</string>
+    <!-- How many rows did not fit. -->
+    <string name="list_more">%1$d más</string>
+    <!-- What a screen reader says of a list that is not of today: its day and its hour. -->
+    <string name="list_of">Lista del %1$s</string>
+    <!-- A group's name, as the app's tables write it: of a box, of the rows with no value, of a record not at hand. -->
+    <string name="list_yes">Sí</string>
+    <string name="list_no">No</string>
+    <string name="list_no_value">Sin %1$s</string>
+    <string name="list_a_record">un registro</string>
+    <!-- What the app calls a new view, by its layout (`db.layouts` in i18n.ts): its collection's name goes first then. -->
+    <string name="list_table">Tabla</string>
+    <string name="list_board">Tablero</string>
+    <string name="list_list">Lista</string>
+    <string name="list_gallery">Galería</string>
     <!-- Its page ended several times in a row (Stopped.kt). -->
     <string name="stopped_title">Boni no consigue quedarse abierto</string>
     <string name="stopped_text">Su pantalla se ha cerrado varias veces seguidas. Suele ser falta de memoria en el móvil: cierra otras aplicaciones y vuelve a abrirlo.</string>

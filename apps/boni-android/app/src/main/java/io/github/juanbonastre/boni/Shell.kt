@@ -52,8 +52,11 @@ class Shell private constructor(context: Context) {
                     liveUnsupported = true
                     emitSettings()
                 }
-                // What the collections hold changed: the page has its own word for it («data»), the widget of the day this one.
-                "records" -> TodayWorker.refresh(app)
+                // What the collections hold changed: the page has its own word for it («data»), the widgets of lines this one.
+                "records" -> {
+                    TodayWorker.refresh(app)
+                    ListWorker.refresh(app)
+                }
                 else -> {
                     if (what == "data" || what == "charts" || what == "all") WidgetWorker.refresh(app)
                     if (liveUnsupported) {
@@ -81,6 +84,7 @@ class Shell private constructor(context: Context) {
         ChartWidget.signedOut(app)
         TodayWidget.signedOut(app)
         OwnPush.signedOut(app)
+        ListWidget.signedOut(app)
         Notices.clear(app)
         // A launcher that refuses its entries does not keep the session open.
         runCatching { Launcher.signedOut(app) }
@@ -435,8 +439,11 @@ class Shell private constructor(context: Context) {
             MadeLogic.Flushed(0, false)
         }
         val retry = rows.retry || out.retry || drops.retry
-        // Out of the list, what was ticked in the app is only in the server's: the widget of the day reads it there.
-        if (rows.answered + out.answered + drops.answered > 0) TodayWorker.refresh(app)
+        // Out of the list, what was ticked in the app is only in the server's: the widgets made of lines read it there.
+        if (rows.answered + out.answered + drops.answered > 0) {
+            TodayWorker.refresh(app)
+            ListWorker.refresh(app)
+        }
         Log.i(
             MainActivity.TAG,
             "unsent: the worker sent ${out.answered} of ${list.size}, made ${rows.answered + drops.answered} of ${made.size}, again later: $retry",
@@ -480,10 +487,19 @@ class Shell private constructor(context: Context) {
 
     /** The day, as the server says it now: null when it was not reached. */
     fun today(): HttpAnswer? {
-        val (server, token) = target() ?: return null
         val zone = URLEncoder.encode(ZoneId.systemDefault().id, "UTF-8")
-        return asked(server, token, "GET", "api/data/today?tz=$zone", null)
+        return read("api/data/today?tz=$zone")
     }
+
+    private fun read(path: String): HttpAnswer? = target()?.let { (server, token) -> asked(server, token, "GET", path, null) }
+
+    // ---------- the widgets of the views he saved (ListWidget, ListRules) ----------
+    /** The first rows of `v`, as the server says them now to `account`: null when it was not reached. */
+    fun view(account: String, v: ListRules.View): HttpAnswer? =
+        read(ListRules.path(v, ZoneId.systemDefault(), ListRules.mark(storeRead(v.file), account)))
+
+    /** His collections, with the views he saved of each. */
+    fun types(): HttpAnswer? = read("api/data/types")
 
     /** What the worker sent, for the page to show it over the device's copy; not once that session (`sent`) is over. */
     private fun noteSent(sent: String, r: UnsentLogic.Request, answer: String) {
@@ -524,7 +540,7 @@ class Shell private constructor(context: Context) {
         // Never the queue's, which is held while a capture is sent: a press on the home screen would wait for the network.
         TodayRules.FILE, TodayRules.TICKS_FILE -> TODAY_LOCK
         QUEUE_FILE -> QUEUE_LOCK
-        // The rest of what the app opens with, for the same reason (task 353).
+        // The rest of what the app opens with, and the lists of the views he saved, for the same reason (task 353).
         else -> FILES_LOCK
     }
 

@@ -32,7 +32,10 @@ class TodayWorker(context: Context, params: WorkerParameters) : Worker(context, 
             TodayWidget.draw(ctx)
             return Result.success() // its ticks wait for it to come back (Shell.login)
         }
-        val left = shell.sendTicks(account, stopped = { isStopped }) { TodayWidget.taken(ctx, account, it) }
+        val left = shell.sendTicks(account, stopped = { isStopped }) {
+            TodayWidget.taken(ctx, account, it)
+            ListWorker.refresh(ctx) // the task may be in one of his views
+        }
         if (!isStopped && TodayWidget.ids(ctx).isNotEmpty()) {
             val asked = System.currentTimeMillis()
             val r = shell.today()
