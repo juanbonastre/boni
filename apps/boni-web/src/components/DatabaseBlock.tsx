@@ -3118,7 +3118,7 @@ export function Cell({
           empty={empty}
           onSave={save}
           onProblem={onProblem}
-          startEditing={!!onWritten}
+          startEditing={onWritten && "alone"}
           onDone={onWritten}
         />
       );
@@ -3194,8 +3194,11 @@ function TextCell({
   decimals?: number;
   /** What it says with nothing in it, in place of the usual blank. */
   empty?: string;
-  /** Written at once (a title renamed by a double click), and told when it is left. */
-  startEditing?: boolean;
+  /**
+   * Written at once (a title renamed by a double click), and told when it is left. «alone»: in a sheet of its own, with
+   * no menu going away that takes the focus, so Back leaves it from its first moment.
+   */
+  startEditing?: boolean | "alone";
   /** Written at once with this in place of its value: the letter typed over a title. */
   typed?: string;
   onDone?: () => void;
@@ -3208,7 +3211,7 @@ function TextCell({
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const [editing, setEditing] = useState(
-    () => startEditing || (!!onProblem && unreadOf(row, field.id) !== undefined),
+    () => !!startEditing || (!!onProblem && unreadOf(row, field.id) !== undefined),
   );
   const value = useStarted(now, editing);
   // A value being written is the first thing Back leaves (`androidBack`).
@@ -3241,7 +3244,8 @@ function TextCell({
    * A day or an hour asked for alone on Android, whose calendar and clock give it once, whole: with no key pressed, it is
    * taken at once. Any other gives each click or turn of a wheel, an hour before its minutes.
    */
-  const picks = !!startEditing && field.type in INPUT_TYPES && /Android/.test(navigator.userAgent);
+  const picks =
+    startEditing === "alone" && field.type in INPUT_TYPES && /Android/.test(navigator.userAgent);
   const keyed = useRef(false);
   /** `over`: the letter typed on the value, which it replaces. */
   const open = (over?: string) => {
@@ -3274,6 +3278,7 @@ function TextCell({
       } catch {
         // None here, or no tap of his behind it: its field is written.
       }
+    if (startEditing === "alone") return;
     settling.current = true;
     const frame = requestAnimationFrame(() => {
       settling.current = false;

@@ -186,6 +186,14 @@ test.describe("on a phone", () => {
     await page.goBack();
     await expect(sheet(page)).toHaveCount(0);
     await expect(chip(page, "Páginas")).toHaveText("Páginas 701");
+    // Back that comes as the sheet does, in the same frame, is not lost.
+    await chip(page, "Páginas").evaluate((el: HTMLElement) => {
+      el.click();
+      history.back();
+    });
+    await page.waitForTimeout(100);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(page.locator(".row-doc .doc-title")).toHaveValue("Rayuela");
     await chip(page, "Páginas").tap();
     await field.fill("702");
     await page.locator(".m-scrim").tap({ position: { x: 20, y: 20 } });
