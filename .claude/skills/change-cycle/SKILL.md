@@ -74,8 +74,9 @@ id is in `docs/principios.md`: grep it.
 
 ## After the merge
 
-Merged with `main`'s CI green (T-13), the task is «en main». What is left goes into the queue. The owner gets no list of
-things to try; name only what changes his data or whose shape is in doubt.
+Merged with `main`'s CI green (T-13), the task is «en main». Mark it «hecha», or leave it open with what it waits for in
+its first line (`AGENTS.md`, «How a change is made»). Anything else left goes into the queue as its own task. The owner
+gets no list of things to try; name only what changes his data or whose shape is in doubt.
 
 ## In a thread of the Claude project
 

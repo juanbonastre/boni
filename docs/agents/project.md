@@ -49,6 +49,8 @@ addresses. If not, stop and say so.
 ## Threads
 - One thread per task of the owner's queue, on branch tNNN-short-words, with one pull request titled "Task NNN: <what
   changed, in one sentence>" and auto-merge (squash) on. A thread stops watching it once it is merged or closed.
+- A thread marks its task done once it is in main and nothing is left. One that needs a real phone, an installation or a
+  decision stays open and says what for.
 - The cloud is the default for any task. A local thread is only for work that needs the owner's machines, local tools or
   signed-in accounts.
 - Start the next recommended thread without asking, and say so. How many at once, and which model and effort: AGENTS.md,
@@ -61,7 +63,6 @@ addresses. If not, stop and say so.
 - Anything on the owner's machines, installing a release there included. A thread installs what it needs in its own
   container without asking.
 - An evaluation with a real model.
-- Calling a task done: merged is "in main"; "done" is the owner's word.
 
 Anything else that can be undone does not wait: finish it, and report minor side effects instead of stopping. Publishing a
 release with its checks green does not wait either; tell him. For a product choice that is easy to change later, take

@@ -68,7 +68,7 @@ import {
   view,
   xy,
 } from "./automations-kit.ts";
-import { openApp } from "./fixtures.ts";
+import { fault, openApp, recorded } from "./fixtures.ts";
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1142,6 +1142,60 @@ test.describe("the editor", () => {
     await choose(page, "Buscar filas");
     await expect(saved(page)).toHaveText("Guardado");
     expect((await lastDraft(page, CHAIN.id))?.steps.at(-1)?.params).toEqual({ action: "find" });
+  });
+  test("AU-64 · a test longer than its request goes on saying «Probando…», through a cut connection too, and ends with its answer; one the server forgot is «Prueba caducada» and can be tried again", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      automations: [testOf(ALL_DONE, { running: 3 })],
+      agent: BEFORE(),
+    });
+    await openCanvas(page, TESTED.name, 7);
+    const again = `GET api/agent/automations/${TESTED.id}/test?`;
+    const askedAgain = async () =>
+      (await recorded(page)).requests.filter((r) => r.startsWith(again)).length;
+    const start = async () => {
+      await testGo(page).click();
+      await testBar(page).getByRole("dialog").getByRole("button", { name: "Probar" }).click();
+    };
+    // With no connection to ask by, it still says it is being tested; once back, the answer comes whole.
+    await fault(page, { on: again });
+    await start();
+    await expect.poll(askedAgain).toBeGreaterThan(1);
+    await expect(testGo(page)).toHaveText("Probando…");
+    await expect(testGo(page)).toBeDisabled();
+    await expect(page.locator(".toast")).toHaveCount(0);
+    await fault(page, null);
+    await expect(testGo(page)).toHaveText("Probar");
+    for (const id of TESTED.steps.map((s) => s.id))
+      await expect(stateOf(page, id)).toHaveText("Completado");
+    // The server started again meanwhile: said, and «Probar» is there.
+    await fault(page, { on: again, status: 404, error: "not-found" });
+    await start();
+    await expect(page.locator(".toast")).toContainText("Prueba caducada");
+    await expect(testGo(page)).toBeEnabled();
+    await fault(page, null);
+    await start();
+    await expect(testGo(page)).toHaveText("Probando…");
+    await expect(testGo(page)).toHaveText("Probar");
+  });
+  test("AU-64 · what comes of a test, once he has another automation open, is neither painted nor said there", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [testOf(ALL_DONE)], agent: BEFORE() });
+    await openCanvas(page, TESTED.name, 7);
+    await fault(page, { on: `POST api/agent/automations/${TESTED.id}/test`, cutAfter: 3000 });
+    await testGo(page).click();
+    await testBar(page).getByRole("dialog").getByRole("button", { name: "Probar" }).click();
+    await expect(testGo(page)).toHaveText("Probando…");
+    await head(page).getByRole("button", { name: "Más" }).click();
+    await page.getByRole("menuitem", { name: "Duplicar" }).click();
+    await expect(nameBox(page)).toHaveValue(`${TESTED.name} (copia)`);
+    await expect(testGo(page)).toHaveText("Probar");
+    // The request is cut now, as the shell does at its limit: the copy says nothing of it.
+    await page.waitForTimeout(3500);
+    await expect(page.locator(".toast")).toHaveCount(0);
+    await expect(testGo(page)).toHaveText("Probar");
   });
   test("AU-67 · after a test each arrow says how many rows passed («128 filas»; «0 filas» dimmed), an output with no arrow its count too, and each step how it ended (bien, falló, saltado, parado); a step that failed says why on its card in two lines at most, whole in its SALIDA with «Ir al parámetro», and in «Registro»; the ones that hung from it are «parados» and its arrows say no count; «saltado» is a step no rows came to", async ({
     page,

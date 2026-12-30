@@ -79,8 +79,10 @@ import {
   setDeleted,
   type TestRequest,
   testAutomation,
+  testLater,
   testRows,
   testSample,
+  testSoon,
   withTitles,
 } from "./service.ts";
 
@@ -186,6 +188,13 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       before: { role: "option", describe: "runs: the id of the last run of the page before" },
       version: { role: "option", describe: "publish and version: a version's number" },
       step: { role: "option", describe: "rows, sample and preview: the step's id" },
+      // The editor's alone, as `later` below: neither is told to the planner, whose tests take as long as they take.
+      test: {
+        role: "option",
+        acceptedOnly: true,
+        describe:
+          "part test, the answer of a test that was answered running: the id it was answered with",
+      },
       side: { role: "option", describe: "rows: in or out" },
       name: { role: "option", describe: "rows: the input's or output's name" },
       offset: { role: "option", describe: "rows, runRows and asked: the first row, from 0" },
@@ -253,6 +262,11 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       // The cells of its published version with their counts, pauses and suggestions (AU-208 to AU-210).
       if (part === "learning")
         return leaf(answer({ cells: learningOf(s.store, automation) }) as never, code);
+      if (part === "test")
+        return leaf(
+          answer(await testLater(s.store, automation, textOf(a.test) ?? "")) as never,
+          code,
+        );
       const step = textOf(a.step);
       if (!step) throw new ToolError("bad-argument");
       if (part === "sample")
@@ -298,6 +312,12 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       fields: { role: "definition", describe: "what that trigger asks, by field key" },
       fn: { role: "definition", describe: "the function, whole, with its tests (any id)" },
       step: { role: "option", describe: "«Probar paso»: only that step's id" },
+      later: {
+        role: "option",
+        acceptedOnly: true,
+        describe:
+          "true: one that takes long is answered running, with its id, and its answer is asked for (automations.read, part test)",
+      },
       answers: {
         role: "definition",
         describe:
@@ -319,11 +339,14 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       };
       // A hand that does not say its device's trust is not one `runAction` gave: nothing runs.
       if (!s.trust) throw new ToolError("not-available");
-      const r = await testAutomation(s.store, idOf(a.id), request, {
+      const testing = testAutomation(s.store, idOf(a.id), request, {
         ...hand(s),
         trust: s.trust,
         zone: s.zone ?? DEFAULT_ZONE,
       });
+      // An app of before task 347 does not ask again: it gets the whole answer, however long it takes.
+      const later = a.later !== undefined && plain(a.later) === true;
+      const r = await (later ? testSoon(s.store, idOf(a.id), testing) : testing);
       return leaf(answer(r) as never, code);
     },
   });

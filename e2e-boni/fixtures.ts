@@ -220,6 +220,8 @@ export interface Options {
       failedAt?: string;
       /** The test's answer (AU-202): the last «Responder» that ran (`RunReply`). */
       reply?: Record<string, unknown>;
+      /** Longer than a request waits (task 347): its app is answered `running` this many times before its answer. */
+      running?: number;
       /**
        * A test that waits (AU-203) goes on when its panel answers: these steps' tests, its state and its answer.
        * `expired`: the server no longer has it (404), as after a restart.
@@ -1648,6 +1650,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         run?: { refused?: string; problems?: Record<string, unknown>[]; gives?: Partial<FakeRun> };
         asks?: NonNullable<Options["automations"]>[number]["asks"];
         feeds?: Record<string, Record<string, unknown>>;
+        /** A test answered `running` (task 347): how many answers are left until its own, and what was asked. */
+        late?: { test: string; left: number; body: Record<string, unknown> };
         /** F14d P2: its runs (each view asked counted, for `advancing`) and the draft's pins (AU-93). */
         runs: (FakeRun & { seenAt?: number })[];
         pins: Record<string, { at: number; out: Record<string, number>; stale: boolean }>;
@@ -3035,8 +3039,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         // «Probar» and «Probar paso» (AU-90, AU-91): what `test` says; «Probar paso» runs the step and what before it
         // has no test or a stale one, and leaves the rest as it was. Every body asked: `window.__autoTests`.
+        if (rest === "/test" && method === "GET") {
+          const late = a.late;
+          if (!late || new URLSearchParams(query).get("test") !== late.test)
+            return [404, '{"error":"not-found"}'];
+          if (--late.left > 0) return [200, JSON.stringify({ state: "running", test: late.test })];
+          return automationAnswer("POST", id, "/test", late.body, "");
+        }
         if (rest === "/test" && method === "POST") {
-          const req = (body ?? {}) as { trigger?: unknown; fields?: unknown; step?: unknown };
+          const { later, ...given } = (body ?? {}) as Record<string, unknown>;
+          if (later === true && a.spec?.running) {
+            a.late = { test: "prueba-larga", left: a.spec.running, body: given };
+            return [200, JSON.stringify({ state: "running", test: a.late.test })];
+          }
+          const req = given as { trigger?: unknown; fields?: unknown; step?: unknown };
           if (typeof req.trigger !== "string" || !req.fields || typeof req.fields !== "object")
             return bad;
           record("__autoTests", JSON.stringify(req));
